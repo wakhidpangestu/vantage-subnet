@@ -1,15 +1,58 @@
-"""Miner core for executing geo-vantage probes and binding cryptographic evidence."""
+"""Miner core for executing geo-vantage probes, HTTP Axon serving, and evidence signing."""
 
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
-import json
+import inspect
 import time
-from typing import Any, Callable, Dict
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from subnet.protocol import VantageProbeSynapse
+from fastapi import FastAPI, HTTPException
+
+from subnet.detector.drainer_parser import analyze_html, compute_cloaking_delta
+from subnet.protocol import (
+    HAS_BITTENSOR,
+    VantageProbeSynapse,
+    bt,
+    compute_evidence_hash,
+    sign_synapse,
+)
+
+
+def fetch_url_compat(url: str, timeout_s: float = 5.0) -> Tuple[int, str, str, List[str], Optional[str]]:
+    """Invoke subnet.prober.http_prober.safe_fetch (async or sync) and normalize fields."""
+    try:
+        from subnet.prober.http_prober import safe_fetch
+    except ImportError:
+        return 0, "", "", [], "http_prober_unavailable"
+
+    try:
+        res = safe_fetch(url, timeout_s=timeout_s)
+        if inspect.isawaitable(res):
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                probe = asyncio.run(res)
+            else:
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    probe = pool.submit(asyncio.run, res).result()
+        else:
+            probe = res
+    except Exception as exc:
+        return 0, "", "", [], str(exc)
+
+    status_code = int(getattr(probe, "status_code", 0) or 0)
+    body_text = getattr(probe, "body_text", None)
+    if body_text is None:
+        body_text = getattr(probe, "text", "") or ""
+    dom_hash = getattr(probe, "dom_hash", None) or getattr(probe, "body_sha256", "") or ""
+    redirect_chain = list(getattr(probe, "redirect_chain", None) or [])
+    error = getattr(probe, "error", None)
+    return status_code, body_text, dom_hash, redirect_chain, error
 
 
 class BaseMiner:
-    """Processes a VantageProbeSynapse and attaches nonced evidence hash."""
+    """Processes a VantageProbeSynapse and attaches nonced evidence hash and signature."""
 
     def __init__(
         self,
@@ -18,37 +61,88 @@ class BaseMiner:
         asn: str = "AS7713",
         asn_tier: str = "residential",
         ip_prefix_hash: str = "prefix_default",
+        hmac_secret: Optional[bytes | str] = None,
+        keypair: Any = None,
+        hotkey: Optional[str] = None,
     ) -> None:
         self.uid = uid
         self.region = region
         self.asn = asn
         self.asn_tier = asn_tier
         self.ip_prefix_hash = ip_prefix_hash
+        self.hmac_secret = hmac_secret
+        self.keypair = keypair
+        self.hotkey = hotkey or getattr(keypair, "ss58_address", None)
+
+    def default_probe(self, synapse: VantageProbeSynapse) -> Dict[str, Any]:
+        """Execute HTML/HTTP probe using payload fixture or subnet.prober.http_prober."""
+        payload = synapse.payload or {}
+        baseline_html = payload.get("baseline_html")
+        baseline_status = int(payload.get("baseline_status", 200))
+
+        if isinstance(payload.get("html"), str):
+            html = payload["html"]
+            status_code = int(payload.get("status_code", 200))
+            probe_dom_hash = ""
+            redirect_chain = []
+            error = None
+        else:
+            timeout_s = max(1.0, min(30.0, float(synapse.deadline_ms) / 1000.0))
+            status_code, html, probe_dom_hash, redirect_chain, error = fetch_url_compat(
+                synapse.target_url, timeout_s=timeout_s
+            )
+
+        if error or status_code == 0:
+            return {
+                "dom_hash": probe_dom_hash or hashlib.sha256(b"").hexdigest(),
+                "status_class": "error",
+                "drainer_signals": [],
+                "cloaking_delta": 0.0,
+                "status_code": status_code,
+                "redirect_chain": redirect_chain,
+                "error": error or "empty_status",
+            }
+
+        analysis = analyze_html(html)
+        if isinstance(baseline_html, str):
+            delta = compute_cloaking_delta(
+                baseline_html,
+                html,
+                base_status=baseline_status,
+                reg_status=status_code,
+            )
+        else:
+            delta = analysis.risk_score if analysis.is_malicious else 0.0
+
+        if analysis.is_malicious or delta >= 0.5:
+            status_class = "cloaked_malicious"
+        elif status_code in (403, 429, 503):
+            status_class = "waf_blocked"
+        else:
+            status_class = "clean"
+
+        return {
+            "dom_hash": probe_dom_hash or analysis.dom_hash,
+            "status_class": status_class,
+            "drainer_signals": analysis.signals,
+            "cloaking_delta": delta,
+            "risk_score": analysis.risk_score,
+            "status_code": status_code,
+            "redirect_chain": redirect_chain,
+        }
 
     def handle(
         self,
         synapse: VantageProbeSynapse,
-        worker_fn: Callable[[VantageProbeSynapse], Dict[str, Any]],
+        worker_fn: Optional[Callable[[VantageProbeSynapse], Dict[str, Any]]] = None,
     ) -> VantageProbeSynapse:
-        """Execute task logic and populate nonced response fields and timing."""
+        """Execute task logic and populate nonced response fields, evidence hash, and signature."""
+        fn = worker_fn or self.default_probe
         start = time.perf_counter()
-        output = worker_fn(synapse)
+        output = fn(synapse)
         elapsed_ms = (time.perf_counter() - start) * 1000.0
 
         dom_hash = str(output.get("dom_hash") or hashlib.sha256(b"").hexdigest())
-        canonical = json.dumps(
-            {
-                "nonce": synapse.nonce,
-                "target_url": synapse.target_url,
-                "region": self.region,
-                "asn": self.asn,
-                "dom_hash": dom_hash,
-                "output": output,
-            },
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-        evidence_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
         synapse.miner_uid = self.uid
         synapse.claimed_region = self.region
@@ -60,6 +154,81 @@ class BaseMiner:
         synapse.drainer_signals = list(output.get("drainer_signals", []))
         synapse.cloaking_delta = float(output.get("cloaking_delta", 0.0))
         synapse.result = output
-        synapse.evidence_hash = evidence_hash
+        if self.hotkey:
+            synapse.signer_hotkey = self.hotkey
+        synapse.evidence_hash = compute_evidence_hash(synapse)
         synapse.latency_ms = round(elapsed_ms, 3)
+
+        if self.keypair is not None or self.hmac_secret is not None:
+            sign_synapse(synapse, secret=self.hmac_secret, keypair=self.keypair)
+
         return synapse
+
+
+def create_miner_app(
+    miner: BaseMiner,
+    worker_fn: Optional[Callable[[VantageProbeSynapse], Dict[str, Any]]] = None,
+) -> FastAPI:
+    """Create a FastAPI HTTP Axon app for local demo and testing."""
+    app = FastAPI(title="Vantage Geo-Miner Axon", version="0.1.0")
+
+    @app.get("/health")
+    def health() -> Dict[str, Any]:
+        return {
+            "status": "ok",
+            "uid": miner.uid,
+            "region": miner.region,
+            "asn": miner.asn,
+            "asn_tier": miner.asn_tier,
+        }
+
+    @app.post("/probe")
+    @app.post("/VantageProbeSynapse")
+    def probe(body: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            synapse = VantageProbeSynapse.from_dict(body)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        handled = miner.handle(synapse, worker_fn=worker_fn)
+        return handled.to_dict()
+
+    return app
+
+
+def run_miner_server(
+    miner: BaseMiner,
+    host: str = "127.0.0.1",
+    port: int = 8091,
+    mode: str = "auto",
+    worker_fn: Optional[Callable[[VantageProbeSynapse], Dict[str, Any]]] = None,
+    wallet: Any = None,
+    subtensor: Any = None,
+    netuid: int = 1,
+) -> None:
+    """Run miner via Bittensor Axon when configured, or FastAPI HTTP Axon."""
+    use_bt = mode == "bittensor" or (mode == "auto" and HAS_BITTENSOR and wallet is not None)
+    if use_bt:
+        if not HAS_BITTENSOR or bt is None:
+            raise RuntimeError("bittensor is not installed; use mode='http'")
+        if wallet is None:
+            raise ValueError("wallet is required for bittensor mode")
+
+        def forward(synapse: VantageProbeSynapse) -> VantageProbeSynapse:
+            return miner.handle(synapse, worker_fn=worker_fn)
+
+        axon = bt.axon(wallet=wallet, port=port)
+        axon.attach(forward_fn=forward)
+        axon.start()
+        if subtensor is not None:
+            axon.serve(netuid=netuid, subtensor=subtensor)
+        try:
+            while True:
+                time.sleep(5)
+        except KeyboardInterrupt:
+            axon.stop()
+        return
+
+    import uvicorn
+
+    app = create_miner_app(miner, worker_fn=worker_fn)
+    uvicorn.run(app, host=host, port=port)

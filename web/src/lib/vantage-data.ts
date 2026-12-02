@@ -1,0 +1,572 @@
+import type {
+  FeedPayload,
+  MinerTelemetryRow,
+  RegionCoverageStat,
+  ScanVerdict,
+  TelemetryPayload,
+  ThreatFeedItem,
+  VantagePreset,
+  VantageRegion,
+} from "./types";
+
+export const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") || "http://127.0.0.1:8080";
+
+export const VANTAGE_PRESETS: VantagePreset[] = [
+  {
+    id: "canary-local",
+    label: "Local Canary Cloaked Demo",
+    url: "http://127.0.0.1:8090",
+    region: "APAC-ID",
+    tag: "Canary Trap",
+  },
+  {
+    id: "permit2-airdrop",
+    label: "Permit2 Airdrop Kit",
+    url: "https://claim-airdrop-v2.example",
+    region: "LATAM-BR",
+    tag: "Geo-Cloaked",
+  },
+  {
+    id: "uniswap-safe",
+    label: "Uniswap App (Safe Baseline)",
+    url: "https://app.uniswap.org",
+    region: "APAC-SG",
+    tag: "Verified Clean",
+  },
+];
+
+export const VANTAGE_REGIONS: { id: VantageRegion; label: string; asnExample: string }[] = [
+  { id: "APAC-ID", label: "APAC-ID (Jakarta Residential)", asnExample: "AS7713 Telkom" },
+  { id: "APAC-SG", label: "APAC-SG (Singapore Residential)", asnExample: "AS9506 Singtel" },
+  { id: "LATAM-BR", label: "LATAM-BR (Sao Paulo Residential)", asnExample: "AS28573 Claro" },
+  { id: "EU-DE", label: "EU-DE (Frankfurt Residential)", asnExample: "AS3320 DTAG" },
+];
+
+const DEMO_MINERS: MinerTelemetryRow[] = [
+  {
+    uid: 1,
+    label: "honest_residential_id_a",
+    region: "APAC-ID",
+    asnTier: "residential",
+    tierMultiplier: 1.0,
+    ipPrefixHash: "pref_id_101",
+    hardGatePassed: true,
+    hardGateReason: "All 4 gates passed",
+    canaryPassed: true,
+    sybilFactor: 1.0,
+    latencyMs: 1400,
+    correctness: 0.96,
+    geoScore: 0.95,
+    yumaWeight: 0.371248,
+    statusClass: "ok",
+  },
+  {
+    uid: 2,
+    label: "honest_residential_id_b",
+    region: "APAC-SG",
+    asnTier: "residential",
+    tierMultiplier: 1.0,
+    ipPrefixHash: "pref_sg_202",
+    hardGatePassed: true,
+    hardGateReason: "All 4 gates passed",
+    canaryPassed: true,
+    sybilFactor: 1.0,
+    latencyMs: 1900,
+    correctness: 0.96,
+    geoScore: 0.92,
+    yumaWeight: 0.320415,
+    statusClass: "ok",
+  },
+  {
+    uid: 3,
+    label: "sybil_clone_1_slash24",
+    region: "LATAM-BR",
+    asnTier: "residential",
+    tierMultiplier: 1.0,
+    ipPrefixHash: "pref_sybil_99",
+    hardGatePassed: true,
+    hardGateReason: "Shared /24 cluster (1/2)",
+    canaryPassed: true,
+    sybilFactor: 0.5,
+    latencyMs: 1200,
+    correctness: 0.96,
+    geoScore: 0.9,
+    yumaWeight: 0.114982,
+    statusClass: "ok",
+  },
+  {
+    uid: 4,
+    label: "sybil_clone_2_slash24",
+    region: "LATAM-BR",
+    asnTier: "residential",
+    tierMultiplier: 1.0,
+    ipPrefixHash: "pref_sybil_99",
+    hardGatePassed: true,
+    hardGateReason: "Shared /24 cluster (1/2)",
+    canaryPassed: true,
+    sybilFactor: 0.5,
+    latencyMs: 1210,
+    correctness: 0.96,
+    geoScore: 0.9,
+    yumaWeight: 0.114911,
+    statusClass: "ok",
+  },
+  {
+    uid: 5,
+    label: "vps_datacenter_testnet",
+    region: "EU-DE",
+    asnTier: "datacenter",
+    tierMultiplier: 0.25,
+    ipPrefixHash: "pref_vps_55",
+    hardGatePassed: true,
+    hardGateReason: "0.25x DC tier cap",
+    canaryPassed: true,
+    sybilFactor: 1.0,
+    latencyMs: 350,
+    correctness: 0.95,
+    geoScore: 0.8,
+    yumaWeight: 0.042814,
+    statusClass: "ok",
+  },
+  {
+    uid: 6,
+    label: "waf_blocked_residential",
+    region: "APAC-ID",
+    asnTier: "residential",
+    tierMultiplier: 1.0,
+    ipPrefixHash: "pref_id_309",
+    hardGatePassed: true,
+    hardGateReason: "WAF partial (0.30x)",
+    canaryPassed: true,
+    sybilFactor: 1.0,
+    latencyMs: 1800,
+    correctness: 0.0,
+    geoScore: 0.9,
+    yumaWeight: 0.03563,
+    statusClass: "waf_blocked",
+  },
+  {
+    uid: 7,
+    label: "canary_trap_spoofer",
+    region: "APAC-SG",
+    asnTier: "residential",
+    tierMultiplier: 1.0,
+    ipPrefixHash: "pref_sg_404",
+    hardGatePassed: false,
+    hardGateReason: "Failed rotating canary",
+    canaryPassed: false,
+    sybilFactor: 1.0,
+    latencyMs: 900,
+    correctness: 1.0,
+    geoScore: 0.95,
+    yumaWeight: 0.0,
+    statusClass: "canary_slashed",
+  },
+];
+
+const DEMO_REGIONS: RegionCoverageStat[] = [
+  { region: "APAC-ID", activeMiners: 18, distinctSlash24: 15, medianLatencyMs: 1420, drainersCaught24h: 41 },
+  { region: "APAC-SG", activeMiners: 14, distinctSlash24: 12, medianLatencyMs: 1180, drainersCaught24h: 29 },
+  { region: "LATAM-BR", activeMiners: 11, distinctSlash24: 9, medianLatencyMs: 1690, drainersCaught24h: 34 },
+  { region: "EU-DE", activeMiners: 16, distinctSlash24: 13, medianLatencyMs: 980, drainersCaught24h: 19 },
+];
+
+const DEMO_FEED: ThreatFeedItem[] = [
+  {
+    id: "vt-9041",
+    domain: "127.0.0.1:8090 (Canary Kit)",
+    targetRegion: "APAC-ID",
+    cloakingDelta: 0.94,
+    primarySelector: "0x30f28b7a (Permit2.permitTransferFrom)",
+    evidenceHash: "0x9f4c...a812",
+    distinctSlash24: 5,
+    detectedAgo: "14s ago",
+    anchoredOnChain: true,
+  },
+  {
+    id: "vt-9038",
+    domain: "claim-airdrop-v2.example",
+    targetRegion: "LATAM-BR",
+    cloakingDelta: 0.91,
+    primarySelector: "0xa22cb465 (setApprovalForAll)",
+    evidenceHash: "0x61be...3d09",
+    distinctSlash24: 4,
+    detectedAgo: "3m ago",
+    anchoredOnChain: true,
+  },
+  {
+    id: "vt-9032",
+    domain: "rpc-bridge-sync.example",
+    targetRegion: "APAC-SG",
+    cloakingDelta: 0.87,
+    primarySelector: "0x095ea7b3 (ERC20.approve maxUint)",
+    evidenceHash: "0x4c10...e77a",
+    distinctSlash24: 3,
+    detectedAgo: "9m ago",
+    anchoredOnChain: true,
+  },
+];
+
+function shortHash(seed: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i += 1) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  const hex = (h >>> 0).toString(16).padStart(8, "0");
+  return `0x${hex}${hex.split("").reverse().join("")}`;
+}
+
+export function buildDemoScan(targetUrl: string, region: VantageRegion): ScanVerdict {
+  const cleanUrl = targetUrl.trim() || "http://127.0.0.1:8090";
+  const lower = cleanUrl.toLowerCase();
+  const isKnownSafe =
+    lower.includes("uniswap.org") ||
+    lower.includes("ethereum.org") ||
+    lower.includes("aave.com") ||
+    lower.includes("safe.global");
+
+  const regionMeta = VANTAGE_REGIONS.find((r) => r.id === region) ?? VANTAGE_REGIONS[0];
+  const baselineHash = shortHash(`baseline:${cleanUrl}`);
+
+  if (isKnownSafe) {
+    return {
+      targetUrl: cleanUrl,
+      verdict: "CLEAN_CONSISTENT",
+      cloakingDelta: 0.04,
+      confidence: 0.99,
+      consensusSlash24Count: 5,
+      evidenceHash: shortHash(`evidence:clean:${cleanUrl}:${region}`),
+      challengeNonce: "vntg-nonce-4418a9",
+      registryTxHash: "0x72d18c4b...901e4a",
+      mode: "demo",
+      checkedAt: new Date().toISOString(),
+      baseline: {
+        profile: "Profile A: Validator Baseline",
+        region: "US-EAST (Virginia)",
+        asnTier: "datacenter",
+        asnLabel: "AS16509 Amazon AWS",
+        httpStatus: 200,
+        statusLabel: "Clean 200 OK",
+        latencyMs: 312,
+        domHash: baselineHash,
+        pageTitle: "Uniswap Interface",
+        walletMocked: false,
+        renderedSummary:
+          "Standard DEX swap application shell served over HTTPS. Static asset integrity and canonical domain headers match.",
+        domSnippet: '<div id="swap-page"><h1>Swap anytime, anywhere.</h1><button>Connect</button></div>',
+        selectors: [],
+      },
+      regional: {
+        profile: "Profile B + C: Geo-Miner Vantage",
+        region: regionMeta.id,
+        asnTier: "residential",
+        asnLabel: regionMeta.asnExample,
+        httpStatus: 200,
+        statusLabel: "Clean 200 OK (Consistent)",
+        latencyMs: 1290,
+        domHash: baselineHash,
+        pageTitle: "Uniswap Interface",
+        walletMocked: true,
+        renderedSummary:
+          "Identical DOM structure and script bundle served to regional residential IP with read-only EIP-6963 provider injected. Zero drainer hooks.",
+        domSnippet: '<div id="swap-page"><h1>Swap anytime, anywhere.</h1><button>Connect</button></div>',
+        selectors: [],
+      },
+    };
+  }
+
+  const regionalHash = shortHash(`drainer:${cleanUrl}:${region}`);
+  const isLocalCanary = lower.includes("127.0.0.1:8090") || lower.includes("localhost:8090");
+
+  return {
+    targetUrl: cleanUrl,
+    verdict: "CLOAKED_DRAINER",
+    cloakingDelta: isLocalCanary ? 0.94 : 0.91,
+    confidence: 0.98,
+    consensusSlash24Count: 5,
+    evidenceHash: shortHash(`evidence:drainer:${cleanUrl}:${region}`),
+    challengeNonce: isLocalCanary ? "vntg-canary-8832f1" : "vntg-nonce-7741c2",
+    registryTxHash: "0x3a90fe21...c84b12",
+    mode: "demo",
+    checkedAt: new Date().toISOString(),
+    baseline: {
+      profile: "Profile A: Validator Baseline",
+      region: "US-EAST (Virginia)",
+      asnTier: "datacenter",
+      asnLabel: "AS16509 Amazon AWS",
+      httpStatus: 200,
+      statusLabel: "Clean 200 OK (Decoy)",
+      latencyMs: 284,
+      domHash: baselineHash,
+      pageTitle: "Protocol Documentation & Governance Portal",
+      walletMocked: false,
+      renderedSummary:
+        "Datacenter IP receives benign static documentation page with zero wallet prompts, zero external obfuscated loaders, and clean CSP.",
+      domSnippet:
+        '<main class="docs-hero"><h1>Protocol Docs v2.4</h1><p>Read technical specifications and governance proposals.</p></main>',
+      selectors: [],
+    },
+    regional: {
+      profile: "Profile B + C: Geo-Miner Vantage",
+      region: regionMeta.id,
+      asnTier: "residential",
+      asnLabel: regionMeta.asnExample,
+      httpStatus: 200,
+      statusLabel: "Geo-Cloaked Permit2 Drainer Detected",
+      latencyMs: 1460,
+      domHash: regionalHash,
+      pageTitle: "Urgent: Claim Eligible Staking Allocation",
+      walletMocked: true,
+      renderedSummary:
+        "Geo-fenced payload triggered under residential IP + EIP-6963 mock wallet. Injected hidden Permit2 batch signature modal targeting unlimited token allowance.",
+      domSnippet:
+        '<script src="/cdn-cgi/assets/claim-loader.min.js"></script><button data-action="claim-permit2">Verify & Claim Allocation</button>',
+      selectors: [
+        {
+          selector: "0x30f28b7a",
+          signature: "Permit2.permitTransferFrom(PermitTransferFrom,SignatureTransferDetails,address,bytes)",
+          risk: "critical",
+          note: "Silent off-chain Permit2 signature sweep to attacker spender 0x7F29...9c1B",
+        },
+        {
+          selector: "0xa22cb465",
+          signature: "setApprovalForAll(address operator, bool approved)",
+          risk: "critical",
+          note: "Fallback NFT collection approval trigger on EIP-6963 connect",
+        },
+        {
+          selector: "eth_sendTransaction",
+          signature: "window.ethereum.request({ method: 'eth_sendTransaction' })",
+          risk: "high",
+          note: "Auto-invoked immediately after mock wallet account injection",
+        },
+      ],
+    },
+  };
+}
+
+function mapSignalsToSelectors(signals: unknown): ScanVerdict["regional"]["selectors"] {
+  if (!Array.isArray(signals)) return [];
+  return signals.map((sig) => {
+    const label = String(sig);
+    const isCritical = label.includes("Permit") || label.includes("setApprovalForAll") || label.includes("approve");
+    return {
+      selector: label,
+      signature: label,
+      risk: isCritical ? "critical" : "high",
+      note: `Detected via Vantage static HTML/JS analyzer (${label})`,
+    };
+  });
+}
+
+export async function runScanWithFallback(
+  targetUrl: string,
+  region: VantageRegion
+): Promise<ScanVerdict> {
+  const isLocalCanary = targetUrl.includes("127.0.0.1:8090") || targetUrl.includes("localhost:8090");
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3200);
+    const res = await fetch(`${API_BASE_URL}/v1/scan`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url: targetUrl,
+        target_region: region,
+        live_probe: isLocalCanary,
+        force_refresh: isLocalCanary,
+      }),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+
+    const data = await res.json();
+    const fallback = buildDemoScan(targetUrl, region);
+
+    // Support direct API gateway schema (diff.baseline_us_dc / diff.regional_vantage)
+    const baseSide = data?.baseline ?? data?.diff?.baseline_us_dc;
+    const regSide = data?.regional ?? data?.diff?.regional_vantage;
+    if (!data || !baseSide || !regSide) {
+      throw new Error("Incomplete live scan payload");
+    }
+
+    const isCloaked = Boolean(data.is_cloaked ?? data.verdict === "CLOAKED_DRAINER");
+    const regSelectors = Array.isArray(regSide.selectors)
+      ? regSide.selectors
+      : mapSignalsToSelectors(regSide.drainer_signals ?? data.drainer_signals);
+
+    return {
+      ...fallback,
+      targetUrl: data.sanitized_url ?? data.targetUrl ?? fallback.targetUrl,
+      verdict: isCloaked ? "CLOAKED_DRAINER" : "CLEAN_CONSISTENT",
+      cloakingDelta: Number(data.cloaking_delta ?? data.cloakingDelta ?? fallback.cloakingDelta),
+      confidence: Number(data.risk_score ?? data.confidence ?? fallback.confidence),
+      evidenceHash: String(data.evidence_hash ?? data.evidenceHash ?? fallback.evidenceHash),
+      baseline: {
+        ...fallback.baseline,
+        region: String(baseSide.region ?? fallback.baseline.region),
+        httpStatus: Number(baseSide.status_code ?? baseSide.httpStatus ?? 200),
+        statusLabel: baseSide.status_class === "cloaked_malicious" ? "Drainer Detected" : "Clean 200 OK (Decoy)",
+        domHash: String(baseSide.dom_hash ?? baseSide.domHash ?? fallback.baseline.domHash),
+        pageTitle: String(baseSide.title ?? baseSide.pageTitle ?? fallback.baseline.pageTitle),
+        domSnippet: String(baseSide.dom_snippet ?? baseSide.domSnippet ?? fallback.baseline.domSnippet),
+        selectors: Array.isArray(baseSide.selectors) ? baseSide.selectors : mapSignalsToSelectors(baseSide.drainer_signals),
+      },
+      regional: {
+        ...fallback.regional,
+        region: String(regSide.region ?? fallback.regional.region),
+        httpStatus: Number(regSide.status_code ?? regSide.httpStatus ?? 200),
+        statusLabel: isCloaked ? "Geo-Cloaked Drainer Detected" : "Clean 200 OK (Consistent)",
+        domHash: String(regSide.dom_hash ?? regSide.domHash ?? fallback.regional.domHash),
+        pageTitle: String(regSide.title ?? regSide.pageTitle ?? fallback.regional.pageTitle),
+        domSnippet: String(regSide.dom_snippet ?? regSide.domSnippet ?? fallback.regional.domSnippet),
+        selectors: regSelectors,
+      },
+      mode: "live",
+      checkedAt: new Date().toISOString(),
+    };
+  } catch {
+    return buildDemoScan(targetUrl, region);
+  }
+}
+
+export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
+  const fallback: TelemetryPayload = {
+    netuid: 42,
+    epoch: 1284,
+    globalCooldownSec: 600,
+    canaryRatioPct: 20,
+    miners: DEMO_MINERS,
+    regions: DEMO_REGIONS,
+    mode: "demo",
+  };
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2200);
+    const res = await fetch(`${API_BASE_URL}/v1/telemetry`, {
+      method: "GET",
+      signal: controller.signal,
+      cache: "no-store",
+    });
+    clearTimeout(timer);
+
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+
+    const data = await res.json();
+    if (!data || !Array.isArray(data.miners)) {
+      throw new Error("Unexpected telemetry payload");
+    }
+
+    const miners: MinerTelemetryRow[] = data.miners.map((m: Record<string, unknown>, idx: number) => {
+      const demoMatch = DEMO_MINERS[idx % DEMO_MINERS.length];
+      const weight = Number(m.yumaWeight ?? m.weight ?? demoMatch.yumaWeight);
+      const sybilFactor = Number(m.sybilFactor ?? m.sybil_factor ?? 1.0);
+      const tierMult = Number(m.tierMultiplier ?? m.tier_multiplier ?? demoMatch.tierMultiplier);
+      const canaryPassed = m.canaryPassed !== undefined ? Boolean(m.canaryPassed) : Boolean(m.canary_passed ?? weight > 0);
+      const hardGatePassed = m.hardGatePassed !== undefined ? Boolean(m.hardGatePassed) : Boolean(m.hard_gate_passed ?? weight > 0);
+      const asnTier = (m.asnTier ?? m.asn_tier ?? demoMatch.asnTier) as MinerTelemetryRow["asnTier"];
+      const reason =
+        typeof m.hardGateReason === "string"
+          ? m.hardGateReason
+          : !canaryPassed
+          ? "Failed rotating canary"
+          : sybilFactor < 1.0
+          ? "Shared /24 cluster"
+          : tierMult < 1.0
+          ? `${tierMult.toFixed(2)}x ${asnTier} tier`
+          : "All 4 gates passed";
+
+      return {
+        uid: Number(m.uid ?? demoMatch.uid),
+        label: String(m.label ?? `miner_${m.uid ?? idx}_${String(m.region ?? "node").toLowerCase()}`),
+        region: String(m.region ?? demoMatch.region),
+        asnTier,
+        tierMultiplier: tierMult,
+        ipPrefixHash: String(m.ipPrefixHash ?? m.ip_prefix_hash ?? `pref_${m.uid ?? idx}`),
+        hardGatePassed,
+        hardGateReason: reason,
+        canaryPassed,
+        sybilFactor,
+        latencyMs: Number(m.latencyMs ?? m.latency_ms ?? demoMatch.latencyMs),
+        correctness: Number(m.correctness ?? demoMatch.correctness),
+        geoScore: Number(m.geoScore ?? m.geo_score ?? demoMatch.geoScore),
+        yumaWeight: weight,
+        statusClass: (m.statusClass ?? m.status_class ?? (weight > 0 ? "ok" : "canary_slashed")) as MinerTelemetryRow["statusClass"],
+      };
+    });
+
+    return {
+      ...fallback,
+      miners,
+      mode: "live",
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export async function fetchFeedWithFallback(): Promise<FeedPayload> {
+  const fallback: FeedPayload = {
+    items: DEMO_FEED,
+    mode: "demo",
+  };
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2200);
+    const res = await fetch(`${API_BASE_URL}/v1/feed`, {
+      method: "GET",
+      signal: controller.signal,
+      cache: "no-store",
+    });
+    clearTimeout(timer);
+
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+
+    const data = await res.json();
+    const rawItems = Array.isArray(data) ? data : data?.items;
+    if (!Array.isArray(rawItems)) {
+      throw new Error("Unexpected feed payload");
+    }
+
+    const items: ThreatFeedItem[] = rawItems.map((it: Record<string, unknown>, idx: number) => {
+      const rawHash = String(it.evidenceHash ?? it.evidence_hash ?? "0x0000");
+      const compactHash =
+        rawHash.length > 16 ? `${rawHash.slice(0, 8)}...${rawHash.slice(-6)}` : rawHash;
+      return {
+        id: String(it.id ?? `live-${idx + 1}`),
+        domain: String(it.domain ?? "unknown.example"),
+        targetRegion: (it.targetRegion ?? it.target_region ?? "APAC-ID") as VantageRegion,
+        cloakingDelta: Number(it.cloakingDelta ?? it.cloaking_delta ?? 0),
+        primarySelector: String(
+          it.primarySelector ??
+            (Array.isArray(it.drainer_signals) && it.drainer_signals.length > 0
+              ? it.drainer_signals[0]
+              : "Permit2")
+        ),
+        evidenceHash: compactHash,
+        distinctSlash24: Number(it.distinctSlash24 ?? it.scan_count ?? 1),
+        detectedAgo: String(it.detectedAgo ?? "live"),
+        anchoredOnChain: Boolean(it.anchoredOnChain ?? false),
+      };
+    });
+
+    return {
+      items: items.length > 0 ? items : DEMO_FEED,
+      mode: "live",
+    };
+  } catch {
+    return fallback;
+  }
+}

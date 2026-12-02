@@ -1,0 +1,160 @@
+"""CLI entrypoints for running Vantage Geo-Miner and Validator nodes."""
+
+import argparse
+import json
+import os
+import time
+from typing import List, Optional
+
+from subnet.miner import BaseMiner, run_miner_server
+from subnet.protocol import HAS_BITTENSOR, bt
+from subnet.validator import BaseValidator, run_validator_step
+
+
+def _load_bt_context(
+    wallet_name: Optional[str],
+    wallet_hotkey: Optional[str],
+    network: str,
+    netuid: int,
+    with_metagraph: bool = False,
+):
+    if not HAS_BITTENSOR or bt is None:
+        raise RuntimeError("bittensor package is not installed")
+    if not wallet_name or not wallet_hotkey:
+        raise ValueError("--wallet-name and --wallet-hotkey are required for bittensor mode")
+    wallet = bt.wallet(name=wallet_name, hotkey=wallet_hotkey)
+    subtensor = bt.subtensor(network=network)
+    metagraph = subtensor.metagraph(netuid) if with_metagraph else None
+    return wallet, subtensor, metagraph
+
+
+def miner_main(argv: Optional[List[str]] = None) -> int:
+    """Entrypoint for vantage-miner CLI."""
+    parser = argparse.ArgumentParser(prog="vantage-miner", description="Run a Vantage Geo-Miner node.")
+    parser.add_argument("--uid", type=int, default=1)
+    parser.add_argument("--region", default="APAC-ID")
+    parser.add_argument("--asn", default="AS7713")
+    parser.add_argument("--asn-tier", choices=["residential", "mobile", "datacenter"], default="residential")
+    parser.add_argument("--ip-prefix-hash", default="prefix_local")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8091)
+    parser.add_argument("--mode", choices=["auto", "http", "bittensor"], default="auto")
+    parser.add_argument("--hmac-secret", default=os.environ.get("VANTAGE_HMAC_SECRET"))
+    parser.add_argument("--netuid", type=int, default=1)
+    parser.add_argument("--wallet-name", default=None)
+    parser.add_argument("--wallet-hotkey", default=None)
+    parser.add_argument("--network", default="test")
+    args = parser.parse_args(argv)
+
+    wallet = None
+    subtensor = None
+    keypair = None
+    if args.mode == "bittensor" or (args.mode == "auto" and HAS_BITTENSOR and args.wallet_name):
+        wallet, subtensor, _ = _load_bt_context(
+            args.wallet_name, args.wallet_hotkey, args.network, args.netuid
+        )
+        keypair = wallet.hotkey
+
+    miner = BaseMiner(
+        uid=args.uid,
+        region=args.region,
+        asn=args.asn,
+        asn_tier=args.asn_tier,
+        ip_prefix_hash=args.ip_prefix_hash,
+        hmac_secret=args.hmac_secret,
+        keypair=keypair,
+    )
+    run_miner_server(
+        miner=miner,
+        host=args.host,
+        port=args.port,
+        mode=args.mode,
+        wallet=wallet,
+        subtensor=subtensor,
+        netuid=args.netuid,
+    )
+    return 0
+
+
+def _parse_miners(raw_miners: List[str]) -> List[str]:
+    endpoints: List[str] = []
+    for item in raw_miners:
+        for part in item.split(","):
+            cleaned = part.strip()
+            if cleaned:
+                endpoints.append(cleaned)
+    return endpoints
+
+
+def validator_main(argv: Optional[List[str]] = None) -> int:
+    """Entrypoint for vantage-validator CLI."""
+    parser = argparse.ArgumentParser(prog="vantage-validator", description="Run a Vantage Validator node.")
+    parser.add_argument("--target-url", required=True, help="Target URL to probe.")
+    parser.add_argument("--target-region", default="APAC-ID")
+    parser.add_argument("--probe-tier", choices=["tier1_fast", "tier2_browser"], default="tier2_browser")
+    parser.add_argument("--miners", nargs="+", default=["http://127.0.0.1:8091"], help="HTTP miner URLs.")
+    parser.add_argument("--state-path", default=None, help="Optional JSON path for cooldown and EMA persistence.")
+    parser.add_argument("--cooldown", type=float, default=600.0)
+    parser.add_argument("--hmac-secret", default=os.environ.get("VANTAGE_HMAC_SECRET"))
+    parser.add_argument("--require-signature", action="store_true")
+    parser.add_argument("--force", action="store_true", help="Bypass per-domain cooldown for this run.")
+    parser.add_argument("--mode", choices=["auto", "http", "bittensor"], default="auto")
+    parser.add_argument("--netuid", type=int, default=1)
+    parser.add_argument("--wallet-name", default=None)
+    parser.add_argument("--wallet-hotkey", default=None)
+    parser.add_argument("--network", default="test")
+    parser.add_argument("--once", action="store_true", help="Run a single validation step and exit.")
+    parser.add_argument("--interval", type=float, default=30.0, help="Loop interval in seconds.")
+    args = parser.parse_args(argv)
+
+    wallet = None
+    subtensor = None
+    metagraph = None
+    if args.mode == "bittensor" or (args.mode == "auto" and HAS_BITTENSOR and args.wallet_name):
+        wallet, subtensor, metagraph = _load_bt_context(
+            args.wallet_name,
+            args.wallet_hotkey,
+            args.network,
+            args.netuid,
+            with_metagraph=True,
+        )
+
+    validator = BaseValidator(
+        domain_cooldown_s=args.cooldown,
+        state_path=args.state_path,
+        hmac_secret=args.hmac_secret,
+        require_signature=args.require_signature,
+    )
+    endpoints = _parse_miners(args.miners)
+
+    while True:
+        if metagraph is not None:
+            metagraph.sync(subtensor=subtensor)
+        responses, weights = run_validator_step(
+            validator=validator,
+            target_url=args.target_url,
+            target_region=args.target_region,
+            probe_tier=args.probe_tier,
+            endpoints=endpoints,
+            mode=args.mode,
+            wallet=wallet,
+            subtensor=subtensor,
+            metagraph=metagraph,
+            netuid=args.netuid,
+            force_probe=args.force,
+        )
+        print(
+            json.dumps(
+                {
+                    "responses": len(responses),
+                    "weights": {str(k): v for k, v in weights.items()},
+                    "ema_scores": {str(k): round(v, 6) for k, v in validator.ema_scores.items()},
+                }
+            ),
+            flush=True,
+        )
+        if args.once:
+            break
+        time.sleep(max(1.0, args.interval))
+
+    return 0

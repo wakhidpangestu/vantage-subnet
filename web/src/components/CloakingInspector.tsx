@@ -1,0 +1,365 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Fingerprint,
+  Globe2,
+  Loader2,
+  Radio,
+  Search,
+  Server,
+  ShieldAlert,
+  ShieldCheck,
+} from "lucide-react";
+import type { ApiMode, ScanVerdict, VantageRegion, VantageSideSnapshot } from "@/lib/types";
+import {
+  API_BASE_URL,
+  VANTAGE_PRESETS,
+  VANTAGE_REGIONS,
+  buildDemoScan,
+  runScanWithFallback,
+} from "@/lib/vantage-data";
+
+interface CloakingInspectorProps {
+  onModeDetected?: (mode: ApiMode) => void;
+}
+
+function VantageCard({
+  snapshot,
+  isThreatSide,
+  isThreatDetected,
+}: {
+  snapshot: VantageSideSnapshot;
+  isThreatSide: boolean;
+  isThreatDetected: boolean;
+}) {
+  const showAlert = isThreatSide && isThreatDetected;
+
+  return (
+    <div
+      className={`flex flex-col justify-between rounded-2xl border p-5 transition-colors sm:p-6 ${
+        showAlert
+          ? "border-[#F97316] bg-[#FFF8F1] shadow-[0_10px_30px_rgba(249,115,22,0.08)]"
+          : "border-[#111113]/12 bg-white/85 shadow-[0_6px_24px_rgba(17,17,19,0.04)]"
+      }`}
+    >
+      <div>
+        {/* Card header */}
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#111113]/10 pb-4">
+          <div>
+            <div className="flex items-center gap-2">
+              {isThreatSide ? (
+                <Globe2 className="h-4 w-4 text-[#F97316]" />
+              ) : (
+                <Server className="h-4 w-4 text-[#111113]/70" />
+              )}
+              <span className="font-mono text-[11px] font-semibold tracking-wider text-[#111113]/65 uppercase">
+                {snapshot.profile}
+              </span>
+            </div>
+            <h3 className="mt-1.5 text-lg font-semibold tracking-tight text-[#111113]">
+              {snapshot.region}
+            </h3>
+            <p className="mt-0.5 font-mono text-[12px] text-[#111113]/65">
+              {snapshot.asnLabel} ({snapshot.asnTier})
+            </p>
+          </div>
+
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-semibold ${
+              showAlert
+                ? "bg-[#111113] text-[#FF8A3D]"
+                : "border border-[#111113]/15 bg-[#FAF7F2] text-[#111113]"
+            }`}
+          >
+            {showAlert ? (
+              <ShieldAlert className="h-3.5 w-3.5 text-[#FF8A3D]" />
+            ) : (
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
+            )}
+            {snapshot.statusLabel}
+          </span>
+        </div>
+
+        {/* Metrics row */}
+        <div className="mt-4 grid grid-cols-3 gap-2.5">
+          <div className="rounded-xl border border-[#111113]/8 bg-[#FAF7F2] px-3 py-2">
+            <div className="text-[11px] font-medium text-[#111113]/55">HTTP / RTT</div>
+            <div className="mt-0.5 font-mono text-[13px] font-semibold text-[#111113]">
+              {snapshot.httpStatus} / {snapshot.latencyMs}ms
+            </div>
+          </div>
+          <div className="rounded-xl border border-[#111113]/8 bg-[#FAF7F2] px-3 py-2">
+            <div className="text-[11px] font-medium text-[#111113]/55">Wallet Mock</div>
+            <div className="mt-0.5 font-mono text-[13px] font-semibold text-[#111113]">
+              {snapshot.walletMocked ? "EIP-6963 RO" : "None"}
+            </div>
+          </div>
+          <div className="rounded-xl border border-[#111113]/8 bg-[#FAF7F2] px-3 py-2">
+            <div className="text-[11px] font-medium text-[#111113]/55">DOM Hash</div>
+            <div className="mt-0.5 truncate font-mono text-[12px] font-semibold text-[#111113]">
+              {snapshot.domHash}
+            </div>
+          </div>
+        </div>
+
+        {/* Rendered observation */}
+        <div className="mt-4">
+          <div className="text-[11px] font-semibold tracking-wider text-[#111113]/55 uppercase">
+            Observed Payload ({snapshot.pageTitle})
+          </div>
+          <p className="mt-1.5 text-[14px] leading-relaxed text-[#111113]/85">
+            {snapshot.renderedSummary}
+          </p>
+          <pre className="mt-3 overflow-x-auto rounded-xl border border-[#111113]/10 bg-[#111113] p-3 font-mono text-[11.5px] leading-relaxed text-[#FAF7F2]/90">
+            <code>{snapshot.domSnippet}</code>
+          </pre>
+        </div>
+      </div>
+
+      {/* Decoded drainer selectors */}
+      <div className="mt-5 border-t border-[#111113]/10 pt-4">
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] font-semibold tracking-wider text-[#111113]/60 uppercase">
+            Decoded EVM Drainer Selectors
+          </span>
+          <span className="font-mono text-[11px] font-semibold text-[#111113]/70">
+            {snapshot.selectors.length} detected
+          </span>
+        </div>
+
+        {snapshot.selectors.length === 0 ? (
+          <div className="mt-2.5 flex items-center gap-2 rounded-xl border border-[#111113]/10 bg-[#FAF7F2] px-3.5 py-2.5 text-[13px] text-[#111113]/70">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-700" />
+            <span>Zero suspicious approval or Permit2 selectors found.</span>
+          </div>
+        ) : (
+          <ul className="mt-2.5 space-y-2">
+            {snapshot.selectors.map((sel) => (
+              <li
+                key={sel.selector}
+                className="rounded-xl border border-[#F97316]/35 bg-white px-3.5 py-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <code className="font-mono text-[12px] font-semibold text-[#C2410C]">
+                    {sel.selector}
+                  </code>
+                  <span className="rounded-full bg-[#111113] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#FF8A3D] uppercase">
+                    {sel.risk}
+                  </span>
+                </div>
+                <div className="mt-1 truncate font-mono text-[11px] text-[#111113]/80">
+                  {sel.signature}
+                </div>
+                <p className="mt-1 text-[12px] text-[#111113]/70">{sel.note}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function CloakingInspector({ onModeDetected }: CloakingInspectorProps) {
+  const [targetUrl, setTargetUrl] = useState<string>(VANTAGE_PRESETS[0].url);
+  const [region, setRegion] = useState<VantageRegion>(VANTAGE_PRESETS[0].region);
+  const [isScanning, setIsScanning] = useState<boolean>(false);
+  const [verdict, setVerdict] = useState<ScanVerdict>(() =>
+    buildDemoScan(VANTAGE_PRESETS[0].url, VANTAGE_PRESETS[0].region)
+  );
+
+  async function handleProbe(nextUrl = targetUrl, nextRegion = region) {
+    setIsScanning(true);
+    const result = await runScanWithFallback(nextUrl, nextRegion);
+    setVerdict(result);
+    onModeDetected?.(result.mode);
+    setIsScanning(false);
+  }
+
+  useEffect(() => {
+    void handleProbe(VANTAGE_PRESETS[0].url, VANTAGE_PRESETS[0].region);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function selectPreset(url: string, presetRegion: VantageRegion) {
+    setTargetUrl(url);
+    setRegion(presetRegion);
+    void handleProbe(url, presetRegion);
+  }
+
+  const isThreat = verdict.verdict === "CLOAKED_DRAINER";
+
+  return (
+    <section id="inspector" className="scroll-mt-20 py-8 sm:py-10">
+      <div className="rounded-3xl border border-[#111113]/12 bg-white/80 p-5 shadow-[0_14px_45px_rgba(17,17,19,0.05)] backdrop-blur-sm sm:p-8">
+        {/* Section header + API mode pill */}
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <span className="font-mono text-[11px] font-semibold tracking-widest text-[#F97316] uppercase">
+              Interactive Geo-Vantage Cloaking Inspector
+            </span>
+            <h2 className="mt-1 font-serif text-3xl tracking-tight text-[#111113] sm:text-4xl">
+              Compare US Datacenter vs. Regional Residential Vantage
+            </h2>
+          </div>
+
+          <div className="flex items-center gap-2 rounded-full border border-[#111113]/12 bg-[#FAF7F2] px-3.5 py-1.5 text-[12px]">
+            <Radio
+              className={`h-3.5 w-3.5 ${
+                verdict.mode === "live" ? "text-emerald-600" : "text-[#F97316]"
+              }`}
+            />
+            <span className="font-semibold text-[#111113]">
+              {verdict.mode === "live" ? "Live Subnet API" : "Offline Demo Mode"}
+            </span>
+            <span className="hidden font-mono text-[11px] text-[#111113]/55 sm:inline">
+              ({API_BASE_URL})
+            </span>
+          </div>
+        </div>
+
+        {/* Presets */}
+        <div className="mt-5 flex flex-wrap items-center gap-2">
+          <span className="mr-1 text-[12px] font-semibold text-[#111113]/60">
+            Canary &amp; Presets:
+          </span>
+          {VANTAGE_PRESETS.map((preset) => {
+            const active = targetUrl === preset.url && region === preset.region;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => selectPreset(preset.url, preset.region)}
+                className={`inline-flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-[12px] font-medium transition-all ${
+                  active
+                    ? "border-[#111113] bg-[#111113] text-[#FAF7F2]"
+                    : "border-[#111113]/15 bg-[#FAF7F2] text-[#111113] hover:border-[#F97316]"
+                }`}
+              >
+                <span>{preset.label}</span>
+                <span
+                  className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                    active ? "bg-[#FF8A3D] text-[#111113]" : "bg-[#111113]/8 text-[#111113]/75"
+                  }`}
+                >
+                  {preset.tag}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* URL & Region form */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleProbe();
+          }}
+          className="mt-4 grid gap-3 md:grid-cols-[1fr_230px_auto]"
+        >
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#111113]/45" />
+            <input
+              type="url"
+              required
+              aria-label="Target URL to probe"
+              value={targetUrl}
+              onChange={(e) => setTargetUrl(e.target.value)}
+              placeholder="http://127.0.0.1:8090 or https://suspicious-dapp.example"
+              className="w-full rounded-xl border border-[#111113]/18 bg-[#FAF7F2] py-3 pr-4 pl-10 font-mono text-[13px] text-[#111113] outline-none transition-colors focus:border-[#F97316] focus:bg-white"
+            />
+          </div>
+
+          <select
+            aria-label="Target Residential Vantage Region"
+            value={region}
+            onChange={(e) => setRegion(e.target.value as VantageRegion)}
+            className="rounded-xl border border-[#111113]/18 bg-[#FAF7F2] px-3.5 py-3 text-[13px] font-medium text-[#111113] outline-none transition-colors focus:border-[#F97316] focus:bg-white"
+          >
+            {VANTAGE_REGIONS.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="submit"
+            disabled={isScanning}
+            className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#111113] px-5 py-3 text-[13px] font-semibold text-[#FAF7F2] shadow-sm transition-all hover:bg-[#F97316] hover:text-[#111113] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {isScanning ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>Probing Cohort...</span>
+              </>
+            ) : (
+              <span>Run Multi-Vantage Probe</span>
+            )}
+          </button>
+        </form>
+
+        {/* Verdict summary banner */}
+        <div
+          className={`mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border px-4 py-3.5 sm:px-5 ${
+            isThreat
+              ? "border-[#F97316] bg-[#FF8A3D]/15"
+              : "border-emerald-700/25 bg-emerald-50/70"
+          }`}
+        >
+          <div className="flex items-center gap-3">
+            {isThreat ? (
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#111113] text-[#FF8A3D]">
+                <AlertTriangle className="h-4 w-4" />
+              </div>
+            ) : (
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-white">
+                <ShieldCheck className="h-4 w-4" />
+              </div>
+            )}
+            <div>
+              <div className="text-[14px] font-bold tracking-tight text-[#111113]">
+                {isThreat
+                  ? `Cloaking Confirmed: ${verdict.regional.region} Residential Sees Permit2 Drainer`
+                  : "Consistent Surface: No Regional Geo-Cloaking Detected"}
+              </div>
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11.5px] text-[#111113]/75">
+                <span>Target: {verdict.targetUrl}</span>
+                <span>Slash-24 Consensus: {verdict.consensusSlash24Count} distinct ASNs</span>
+                <span>Nonce: {verdict.challengeNonce}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="rounded-full bg-[#111113] px-3.5 py-1.5 font-mono text-[12px] font-semibold text-[#FAF7F2]">
+              Cloaking Delta:{" "}
+              <span className="text-[#FF8A3D]">{verdict.cloakingDelta.toFixed(2)}</span>
+            </div>
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-[#111113]/15 bg-white px-3 py-1.5 font-mono text-[11.5px] font-medium text-[#111113]">
+              <Fingerprint className="h-3.5 w-3.5 text-[#F97316]" />
+              <span>Evidence: {verdict.evidenceHash}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Split-screen comparison */}
+        <div className="mt-5 grid gap-5 lg:grid-cols-2">
+          <VantageCard
+            snapshot={verdict.baseline}
+            isThreatSide={false}
+            isThreatDetected={isThreat}
+          />
+          <VantageCard
+            snapshot={verdict.regional}
+            isThreatSide={true}
+            isThreatDetected={isThreat}
+          />
+        </div>
+      </div>
+    </section>
+  );
+}

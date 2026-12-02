@@ -1,0 +1,183 @@
+"""FastAPI Threat & Telemetry Gateway tests using TestClient."""
+
+import sqlite3
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from api.server import create_app
+
+
+def _make_client(tmp_path: Path) -> tuple[TestClient, Path]:
+    db_path = tmp_path / "gateway_test.db"
+    app = create_app(db_path=db_path)
+    return TestClient(app), db_path
+
+
+def test_health_and_cors_wildcard(tmp_path: Path) -> None:
+    client, _ = _make_client(tmp_path)
+    res = client.get("/health", headers={"Origin": "http://localhost:3000"})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "ok"
+    assert body["storage"] == "sqlite-wal"
+    assert res.headers.get("access-control-allow-origin") == "*"
+
+
+def test_scan_rejects_unsafe_urls_and_bad_api_key(tmp_path: Path) -> None:
+    client, _ = _make_client(tmp_path)
+    bad_urls = [
+        "javascript:alert(1)",
+        "file:///etc/passwd",
+        "ftp://files.example/payload",
+        "https://user:secret@example.com/claim",
+        "http://169.254.169.254/latest/meta-data",
+        "not-a-url",
+    ]
+    for bad in bad_urls:
+        res = client.post("/v1/scan", json={"url": bad})
+        assert res.status_code == 422, f"Expected 422 for {bad}, got {res.status_code}"
+
+    bad_key_res = client.post(
+        "/v1/scan",
+        json={"url": "https://example.com"},
+        headers={"X-API-Key": "   "},
+    )
+    assert bad_key_res.status_code == 400
+
+
+def test_scan_strips_sensitive_params_diffs_and_meters_credits(tmp_path: Path) -> None:
+    client, db_path = _make_client(tmp_path)
+    headers = {"X-API-Key": "vantage_client_alpha_key"}
+
+    cloaked_url = (
+        "https://evil-airdrop.example/claim"
+        "?ref=promo&token=secret123&Auth=bearer&SESSION=abc&email=a@b.c&wallet=0xdead#frag"
+    )
+    res1 = client.post(
+        "/v1/scan",
+        json={"url": cloaked_url, "target_region": "apac-id"},
+        headers=headers,
+    )
+    assert res1.status_code == 200
+    data1 = res1.json()
+    assert data1["domain"] == "evil-airdrop.example"
+    assert data1["sanitized_url"] == "https://evil-airdrop.example/claim?ref=promo"
+    assert set(data1["stripped_params"]) == {"token", "Auth", "SESSION", "email", "wallet"}
+    assert data1["target_region"] == "APAC-ID"
+    assert data1["is_cloaked"] is True
+    assert data1["status_class"] == "cloaked_malicious"
+    assert data1["cloaking_delta"] > 0.7
+    assert data1["diff"]["baseline_us_dc"]["status_class"] == "clean"
+    assert data1["diff"]["regional_vantage"]["status_class"] == "cloaked_malicious"
+    assert len(data1["drainer_signals"]) >= 1
+    assert data1["cached"] is False
+    assert data1["metering"]["credits_used"] == 1
+    assert data1["metering"]["credits_remaining"] == 999
+
+    # Second scan hits SQLite cache and increments credit metering
+    res2 = client.post(
+        "/v1/scan",
+        json={"url": "https://evil-airdrop.example/claim?ref=promo", "target_region": "APAC-ID"},
+        headers=headers,
+    )
+    assert res2.status_code == 200
+    data2 = res2.json()
+    assert data2["cached"] is True
+    assert data2["metering"]["credits_used"] == 2
+    assert data2["metering"]["credits_remaining"] == 998
+
+    # Clean URL should not be marked cloaked
+    res_clean = client.post(
+        "/v1/scan",
+        json={"url": "https://docs.example.org/guide", "target_region": "APAC-ID"},
+        headers=headers,
+    )
+    assert res_clean.status_code == 200
+    clean_data = res_clean.json()
+    assert clean_data["is_cloaked"] is False
+    assert clean_data["cloaking_delta"] == 0.0
+    assert clean_data["diff"]["baseline_us_dc"]["dom_hash"] == clean_data["diff"]["regional_vantage"]["dom_hash"]
+
+    # Confirm SQLite WAL mode is enabled
+    conn = sqlite3.connect(str(db_path))
+    try:
+        mode = conn.execute("PRAGMA journal_mode;").fetchone()[0]
+        assert str(mode).lower() == "wal"
+    finally:
+        conn.close()
+
+
+def test_feed_and_telemetry_endpoints(tmp_path: Path) -> None:
+    client, db_path = _make_client(tmp_path)
+    assert client.get("/v1/feed").json() == {"count": 0, "items": []}
+
+    client.post(
+        "/v1/scan",
+        json={"url": "https://canary-cloak.example/airdrop?wallet=0x123", "target_region": "APAC-ID"},
+        headers={"X-API-Key": "key_telemetry_test"},
+    )
+    client.post(
+        "/v1/scan",
+        json={"url": "https://safe-portal.example/", "target_region": "APAC-ID"},
+        headers={"X-API-Key": "key_telemetry_test"},
+    )
+
+    feed_res = client.get("/v1/feed")
+    assert feed_res.status_code == 200
+    feed = feed_res.json()
+    assert feed["count"] == 1
+    assert feed["items"][0]["domain"] == "canary-cloak.example"
+    assert "wallet=" not in feed["items"][0]["sanitized_url"]
+
+    tel_res = client.get("/v1/telemetry")
+    assert tel_res.status_code == 200
+    tel = tel_res.json()
+    assert tel["tier_multipliers"]["residential"] == 1.0
+    assert tel["tier_multipliers"]["datacenter"] == 0.25
+    assert tel["tier_comparison"]["1.0x"]["total_weight"] > tel["tier_comparison"]["0.25x"]["total_weight"]
+    assert abs(sum(tel["weights"].values()) - 1.0) < 1e-4
+    assert len(tel["ema"]) == 4
+    assert tel["total_api_credits_used"] == 2
+    assert tel["region_stats"][0]["region"] == "APAC-ID"
+    assert tel["region_stats"][0]["cloaked_count"] == 1
+
+    # Exhaust credit limit in SQLite and verify 429 enforcement
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute("UPDATE api_metering SET credits_used = credits_limit")
+        conn.commit()
+    finally:
+        conn.close()
+
+    exhausted = client.post(
+        "/v1/scan",
+        json={"url": "https://safe-portal.example/"},
+        headers={"X-API-Key": "key_telemetry_test"},
+    )
+    assert exhausted.status_code == 429
+
+
+def test_scan_accepts_target_url_alias_and_returns_dom_snippet(tmp_path: Path) -> None:
+    client, _ = _make_client(tmp_path)
+    res = client.post(
+        "/v1/scan",
+        json={"target_url": "https://claim-airdrop.example/mint", "target_region": "LATAM-BR"},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["is_cloaked"] is True
+    assert body["target_region"] == "LATAM-BR"
+    assert "dom_snippet" in body["diff"]["baseline_us_dc"]
+    assert "dom_snippet" in body["diff"]["regional_vantage"]
+
+
+def test_http_prober_loopback_opt_in_is_scoped() -> None:
+    import pytest
+    from subnet.prober.http_prober import SSRFBlockedError, validate_public_host
+
+    with pytest.raises(SSRFBlockedError):
+        validate_public_host("http://127.0.0.1:8090/")
+    with pytest.raises(SSRFBlockedError):
+        validate_public_host("http://127.0.0.1:9000/", allow_loopback_ports=(8090,))
+    assert validate_public_host("http://127.0.0.1:8090/", allow_loopback_ports=(8090,)) == ["127.0.0.1"]

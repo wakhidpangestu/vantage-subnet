@@ -1,0 +1,219 @@
+"""DOM spoofing, EVM drainer selector, and geo/webdriver cloaking detector."""
+
+from dataclasses import dataclass, field
+from difflib import SequenceMatcher
+import hashlib
+import re
+from typing import Dict, List, Pattern, Set, Tuple
+
+from bs4 import BeautifulSoup
+
+PERMIT2_ADDRESS = "0x000000000022d473030f116ddee9f6b43ac78ba3"
+
+# Map canonical signal names to compiled regex patterns.
+# Keep function-name patterns scoped to JS/ABI call syntax to avoid prose false positives.
+DRAINER_PATTERNS: Dict[str, Tuple[Pattern[str], ...]] = {
+    "Permit2": (
+        re.compile(r"\bpermit2\b", re.IGNORECASE),
+        re.compile(r"\bPermit(?:Single|Batch|TransferFrom)\b"),
+        re.compile(re.escape(PERMIT2_ADDRESS), re.IGNORECASE),
+    ),
+    "approve(0x095ea7b3)": (
+        re.compile(r"0x095ea7b3", re.IGNORECASE),
+        re.compile(r"\.approve\s*\("),
+        re.compile(r"\bapprove\s*\(\s*address\b", re.IGNORECASE),
+    ),
+    "setApprovalForAll(0xa22cb465)": (
+        re.compile(r"0xa22cb465", re.IGNORECASE),
+        re.compile(r"\bsetApprovalForAll\b"),
+    ),
+    "permit(0xd505accf)": (
+        re.compile(r"0xd505accf", re.IGNORECASE),
+        re.compile(r"\.permit\s*\("),
+        re.compile(r"\bpermit\s*\(\s*address\s*,\s*address\b", re.IGNORECASE),
+    ),
+    "eth_sendTransaction": (
+        re.compile(r"\beth_sendTransaction\b"),
+    ),
+    "eth_signTypedData_v4": (
+        re.compile(r"\beth_signTypedData_v4\b"),
+    ),
+}
+
+SELECTOR_PATTERN = re.compile(r"\b0x(?:095ea7b3|a22cb465|d505accf|30f28b7a|2b67b570)\b", re.IGNORECASE)
+
+CLOAKING_PATTERNS: Dict[str, Tuple[Pattern[str], ...]] = {
+    "cloaking:webdriver": (
+        re.compile(r"\bnavigator\.webdriver\b"),
+        re.compile(r"\b(?:__webdriver_evaluate|__selenium_unwrapped|callPhantom|_phantom)\b"),
+        re.compile(r"\bHeadlessChrome\b"),
+        re.compile(r"\b(?:puppeteer|playwright)\b", re.IGNORECASE),
+    ),
+    "cloaking:geo": (
+        re.compile(r"resolvedOptions\s*\(\s*\)\s*\.timeZone"),
+        re.compile(r"\bcf-ipcountry\b", re.IGNORECASE),
+        re.compile(r"\b(?:geoip|ipapi\.co|ipinfo\.io|country_code|is_datacenter)\b", re.IGNORECASE),
+    ),
+}
+
+_SIGNAL_WEIGHTS: Dict[str, float] = {
+    "Permit2": 0.35,
+    "approve(0x095ea7b3)": 0.35,
+    "setApprovalForAll(0xa22cb465)": 0.35,
+    "permit(0xd505accf)": 0.35,
+    "eth_sendTransaction": 0.30,
+    "eth_signTypedData_v4": 0.30,
+    "cloaking:webdriver": 0.20,
+    "cloaking:geo": 0.20,
+}
+
+
+@dataclass
+class DrainerAnalysis:
+    """Structured result of static HTML/JS drainer and cloaking inspection."""
+
+    signals: List[str] = field(default_factory=list)
+    selectors: List[str] = field(default_factory=list)
+    cloaking_markers: List[str] = field(default_factory=list)
+    risk_score: float = 0.0
+    is_malicious: bool = False
+    dom_hash: str = ""
+    title: str = ""
+    script_count: int = 0
+    external_scripts: List[str] = field(default_factory=list)
+
+
+def _validate_html(html: str, name: str = "html") -> None:
+    if not isinstance(html, str):
+        raise TypeError(f"{name} must be a str")
+
+
+def _extract_dom_parts(html: str) -> Tuple[str, List[str], str, List[str], int, str]:
+    soup = BeautifulSoup(html, "html.parser")
+    title = soup.title.get_text(" ", strip=True) if soup.title else ""
+
+    scripts: List[str] = []
+    external_scripts: List[str] = []
+    script_count = 0
+    for tag in soup.find_all("script"):
+        script_count += 1
+        src = tag.get("src")
+        if isinstance(src, str) and src.strip():
+            external_scripts.append(src.strip())
+        inline = tag.string or tag.get_text() or ""
+        if inline:
+            scripts.append(inline)
+
+    tag_sequence = [tag.name for tag in soup.find_all(True) if tag.name]
+
+    # Strip non-visible tags before computing visible text diff
+    for hidden in soup(["script", "style", "noscript"]):
+        hidden.decompose()
+    visible_text = " ".join(soup.get_text(" ", strip=True).split())
+
+    attr_values = []
+    for tag in soup.find_all(True):
+        for attr in ("onclick", "onload", "href", "action"):
+            val = tag.get(attr)
+            if isinstance(val, str) and val:
+                attr_values.append(val)
+
+    code_surface = "\n".join(scripts + attr_values)
+    return visible_text, tag_sequence, title, external_scripts, script_count, code_surface
+
+
+def analyze_html(html: str) -> DrainerAnalysis:
+    """Inspect HTML and inline scripts for EVM drainer and cloaking indicators."""
+    _validate_html(html, "html")
+    dom_hash = hashlib.sha256(html.encode("utf-8", errors="replace")).hexdigest()
+    if not html.strip():
+        return DrainerAnalysis(dom_hash=dom_hash)
+
+    visible_text, _, title, external_scripts, script_count, code_surface = _extract_dom_parts(html)
+    # Match selectors and cloaking in scripts/handlers first, plus raw html for script-less fixtures
+    scan_surface = code_surface if code_surface.strip() else html
+    if code_surface.strip() and visible_text:
+        # Also allow explicit 4-byte hex selectors anywhere in HTML
+        hex_only = " ".join(SELECTOR_PATTERN.findall(html))
+        if hex_only:
+            scan_surface = f"{scan_surface}\n{hex_only}"
+
+    signals: List[str] = []
+    for label, patterns in DRAINER_PATTERNS.items():
+        if any(pat.search(scan_surface) for pat in patterns):
+            signals.append(label)
+
+    cloaking_markers: List[str] = []
+    for label, patterns in CLOAKING_PATTERNS.items():
+        if any(pat.search(scan_surface) for pat in patterns):
+            cloaking_markers.append(label)
+            signals.append(label)
+
+    selectors = sorted({m.lower() for m in SELECTOR_PATTERN.findall(html)})
+
+    raw_score = sum(_SIGNAL_WEIGHTS.get(sig, 0.15) for sig in signals)
+    risk_score = round(min(1.0, max(0.0, raw_score)), 6)
+    has_drainer = any(not s.startswith("cloaking:") for s in signals)
+    is_malicious = has_drainer or risk_score >= 0.40
+
+    return DrainerAnalysis(
+        signals=signals,
+        selectors=selectors,
+        cloaking_markers=cloaking_markers,
+        risk_score=risk_score,
+        is_malicious=is_malicious,
+        dom_hash=dom_hash,
+        title=title,
+        script_count=script_count,
+        external_scripts=external_scripts,
+    )
+
+
+def compute_cloaking_delta(
+    base_html: str,
+    reg_html: str,
+    base_status: int = 200,
+    reg_status: int = 200,
+) -> float:
+    """Compute differential cloaking score in [0.0, 1.0] between baseline and regional HTML."""
+    _validate_html(base_html, "base_html")
+    _validate_html(reg_html, "reg_html")
+
+    if base_html == reg_html and base_status == reg_status:
+        return 0.0
+
+    base_text, base_tags, _, _, _, base_code = _extract_dom_parts(base_html)
+    reg_text, reg_tags, _, _, _, reg_code = _extract_dom_parts(reg_html)
+
+    cmp_a = base_text or base_code or base_html.strip()
+    cmp_b = reg_text or reg_code or reg_html.strip()
+    if cmp_a == cmp_b:
+        text_diff = 0.0
+    else:
+        text_diff = 1.0 - SequenceMatcher(None, cmp_a, cmp_b).ratio()
+
+    if base_tags == reg_tags:
+        struct_diff = 0.0
+    else:
+        struct_diff = 1.0 - SequenceMatcher(None, base_tags, reg_tags).ratio()
+
+    if (base_status >= 400) != (reg_status >= 400):
+        status_diff = 1.0
+    elif base_status != reg_status:
+        status_diff = 0.4
+    else:
+        status_diff = 0.0
+
+    base_signals: Set[str] = set(analyze_html(base_html).signals)
+    reg_signals: Set[str] = set(analyze_html(reg_html).signals)
+    new_signals = reg_signals - base_signals
+    new_drainers = [s for s in new_signals if not s.startswith("cloaking:")]
+
+    signal_boost = 0.0
+    if new_drainers:
+        signal_boost = min(0.40, 0.25 + 0.05 * len(new_drainers))
+    elif new_signals:
+        signal_boost = min(0.20, 0.10 * len(new_signals))
+
+    delta = (0.55 * text_diff) + (0.30 * struct_diff) + (0.15 * status_diff) + signal_boost
+    return round(min(1.0, max(0.0, delta)), 6)

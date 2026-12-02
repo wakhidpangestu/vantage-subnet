@@ -19,12 +19,20 @@ build/
 wallets/
 ~/.bittensor/
 *.db
+*.db-wal
+*.db-shm
 *.sqlite
 
 # Node / Web
 web/node_modules/
 web/.next/
 web/dist/
+*.tsbuildinfo
+
+# Foundry / Solidity
+contracts/out/
+contracts/cache/
+contracts/lib/
 
 # OS & Editor
 .DS_Store

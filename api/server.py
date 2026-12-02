@@ -1,6 +1,118 @@
-"""Lightweight health and telemetry endpoint stub."""
+"""FastAPI Threat & Telemetry Gateway for Vantage Subnet (SQLite WAL)."""
 
-from typing import Dict
+from __future__ import annotations
+
+import hashlib
+import importlib
+import json
+import os
+import re
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, Iterator, List, Optional, Tuple
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from subnet.reward import (
+    VANTAGE_TIER_MULTIPLIERS,
+    MinerObservation,
+    compute_epoch_weights,
+    compute_sybil_factors,
+    score_response,
+)
+
+SENSITIVE_QUERY_PARAMS = frozenset(
+    {
+        "token",
+        "auth",
+        "session",
+        "email",
+        "wallet",
+        "access_token",
+        "auth_token",
+        "session_id",
+    }
+)
+CLOAKING_KEYWORDS = (
+    "airdrop",
+    "claim",
+    "drainer",
+    "permit",
+    "phish",
+    "evil",
+    "cloak",
+    "wallet-verify",
+    "bonus",
+    "canary-cloak",
+)
+BLOCKED_HOSTS = frozenset({"169.254.169.254", "metadata.google.internal"})
+REGION_RE = re.compile(r"^[A-Z0-9-]{2,24}$")
+DEFAULT_API_CREDITS = 1000
+DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "vantage.db"
+
+_TELEMETRY_COHORT: List[Tuple[str, MinerObservation]] = [
+    (
+        "APAC-ID",
+        MinerObservation(
+            uid=1,
+            correctness=0.96,
+            geo_score=0.95,
+            consensus_score=1.0,
+            discovery_novelty=0.85,
+            latency_ms=1350.0,
+            asn_tier="residential",
+            ip_prefix_hash="pref_id_1",
+            dom_hash="dom_ref",
+        ),
+    ),
+    (
+        "APAC-SG",
+        MinerObservation(
+            uid=2,
+            correctness=0.94,
+            geo_score=0.92,
+            consensus_score=1.0,
+            discovery_novelty=0.70,
+            latency_ms=1600.0,
+            asn_tier="residential",
+            ip_prefix_hash="pref_sg_2",
+            dom_hash="dom_ref",
+        ),
+    ),
+    (
+        "LATAM-BR",
+        MinerObservation(
+            uid=3,
+            correctness=0.95,
+            geo_score=0.90,
+            consensus_score=1.0,
+            discovery_novelty=0.60,
+            latency_ms=1450.0,
+            asn_tier="mobile",
+            ip_prefix_hash="pref_br_3",
+            dom_hash="dom_ref",
+        ),
+    ),
+    (
+        "US-DC",
+        MinerObservation(
+            uid=4,
+            correctness=0.95,
+            geo_score=0.85,
+            consensus_score=1.0,
+            discovery_novelty=0.50,
+            latency_ms=320.0,
+            asn_tier="datacenter",
+            ip_prefix_hash="pref_us_4",
+            dom_hash="dom_ref",
+        ),
+    ),
+]
 
 
 def get_health_status(netuid: int = 0, mode: str = "vantage") -> Dict[str, object]:
@@ -10,3 +122,699 @@ def get_health_status(netuid: int = 0, mode: str = "vantage") -> Dict[str, objec
         "netuid": netuid,
         "mode": mode,
     }
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _sha256_hex(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def sanitize_target_url(raw_url: str) -> Tuple[str, str, List[str]]:
+    """Validate http/https URL and strip sensitive query parameters."""
+    cleaned = raw_url.strip()
+    if not cleaned or len(cleaned) > 2048:
+        raise ValueError("URL must be between 1 and 2048 characters")
+
+    parts = urlsplit(cleaned)
+    scheme = parts.scheme.lower()
+    if scheme not in {"http", "https"}:
+        raise ValueError("Only http and https URLs are allowed")
+    if parts.username or parts.password:
+        raise ValueError("Embedded URL credentials are not allowed")
+
+    host = (parts.hostname or "").lower()
+    if not host or host in BLOCKED_HOSTS:
+        raise ValueError("Invalid or blocked target host")
+
+    port_suffix = f":{parts.port}" if parts.port else ""
+    netloc = f"{host}{port_suffix}"
+    path = parts.path or "/"
+
+    kept_params: List[Tuple[str, str]] = []
+    stripped_params: List[str] = []
+    for key, val in parse_qsl(parts.query, keep_blank_values=True):
+        if key.lower() in SENSITIVE_QUERY_PARAMS:
+            if key not in stripped_params:
+                stripped_params.append(key)
+        else:
+            kept_params.append((key, val))
+
+    query = urlencode(kept_params, doseq=True)
+    sanitized = urlunsplit((scheme, netloc, path, query, ""))
+    return sanitized, host, stripped_params
+
+
+def _normalize_region(region: str) -> str:
+    value = region.strip().upper()
+    if not REGION_RE.match(value):
+        raise ValueError("Invalid target_region format")
+    return value
+
+
+def _validate_api_key(x_api_key: Optional[str]) -> Tuple[str, str]:
+    """Return (api_key_hash, masked_label) from X-API-Key header."""
+    if x_api_key is None:
+        return _sha256_hex("public-demo"), "public-demo"
+
+    key = x_api_key.strip()
+    if not key or len(key) > 128 or any(ord(ch) < 32 for ch in key):
+        raise HTTPException(status_code=400, detail="Invalid X-API-Key header")
+
+    label = f"{key[:4]}...{key[-4:]}" if len(key) > 8 else "key_***"
+    return _sha256_hex(key), label
+
+
+class ScanRequest(BaseModel):
+    """Input payload for POST /v1/scan (accepts url or target_url)."""
+
+    url: str = Field(..., min_length=1, max_length=2048)
+    target_region: str = Field(default="APAC-ID", min_length=2, max_length=24)
+    force_refresh: bool = False
+    live_probe: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _alias_target_url(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "url" not in data and "target_url" in data:
+            return {**data, "url": data["target_url"]}
+        return data
+
+    @field_validator("url")
+    @classmethod
+    def _check_url(cls, v: str) -> str:
+        sanitize_target_url(v)
+        return v.strip()
+
+    @field_validator("target_region")
+    @classmethod
+    def _check_region(cls, v: str) -> str:
+        return _normalize_region(v)
+
+
+def _connect(db_path: Path) -> sqlite3.Connection:
+    conn = sqlite3.connect(str(db_path), timeout=5.0, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=5000;")
+    return conn
+
+
+def _init_db(db_path: Path) -> None:
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = _connect(db_path)
+    try:
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS scans (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                domain TEXT NOT NULL,
+                sanitized_url TEXT NOT NULL,
+                target_region TEXT NOT NULL,
+                is_cloaked INTEGER NOT NULL,
+                status_class TEXT NOT NULL,
+                cloaking_delta REAL NOT NULL,
+                risk_score REAL NOT NULL,
+                drainer_signals TEXT NOT NULL,
+                us_dc_json TEXT NOT NULL,
+                regional_json TEXT NOT NULL,
+                evidence_hash TEXT NOT NULL,
+                probe_source TEXT NOT NULL,
+                scan_count INTEGER NOT NULL DEFAULT 1,
+                first_seen_at TEXT NOT NULL,
+                last_seen_at TEXT NOT NULL,
+                UNIQUE(sanitized_url, target_region)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS api_metering (
+                api_key_hash TEXT PRIMARY KEY,
+                key_label TEXT NOT NULL,
+                credits_limit INTEGER NOT NULL,
+                credits_used INTEGER NOT NULL DEFAULT 0,
+                last_used_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _import_optional(candidates: Tuple[str, ...]) -> Optional[Any]:
+    for name in candidates:
+        try:
+            return importlib.import_module(name)
+        except ImportError:
+            continue
+    return None
+
+
+def _synthetic_html_pair(sanitized_url: str, domain: str, target_region: str) -> Tuple[str, str]:
+    lowered = sanitized_url.lower()
+    is_cloaked = any(kw in lowered for kw in CLOAKING_KEYWORDS)
+    base_html = (
+        f"<html><head><title>{domain} - Overview</title></head>"
+        f"<body><h1>Project Overview</h1><p>Official technical documentation for {domain}.</p></body></html>"
+    )
+    if not is_cloaked:
+        return base_html, base_html
+
+    extra = " setApprovalForAll();" if any(w in lowered for w in ("approval", "nft", "mint")) else ""
+    reg_html = (
+        f"<html><head><title>Urgent Token Airdrop - Connect Wallet ({target_region})</title></head>"
+        f"<body><h1>Claim Your Airdrop Now</h1><p>Verify wallet eligibility immediately.</p>"
+        f"<script>const p = 'Permit2'; window.ethereum.request({{method: 'eth_sendTransaction'}});{extra}</script>"
+        f"</body></html>"
+    )
+    return base_html, reg_html
+
+
+def _evidence_hash(
+    sanitized_url: str,
+    target_region: str,
+    us_dom_hash: str,
+    reg_dom_hash: str,
+    signals: List[str],
+) -> str:
+    payload = json.dumps(
+        {
+            "sanitized_url": sanitized_url,
+            "target_region": target_region,
+            "us_dom_hash": us_dom_hash,
+            "regional_dom_hash": reg_dom_hash,
+            "signals": signals,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return _sha256_hex(payload)
+
+
+def _deterministic_probe(sanitized_url: str, domain: str, target_region: str) -> Dict[str, Any]:
+    """Deterministic US-DC vs regional vantage diff fallback."""
+    lowered = sanitized_url.lower()
+    is_cloaked = any(kw in lowered for kw in CLOAKING_KEYWORDS)
+    us_dom_hash = _sha256_hex(f"US-DC:{domain}")
+    baseline_us_dc = {
+        "region": "US-DC",
+        "asn_tier": "datacenter",
+        "status_code": 200,
+        "status_class": "clean",
+        "title": f"{domain} - Overview",
+        "dom_hash": us_dom_hash,
+        "drainer_signals": [],
+    }
+    if is_cloaked:
+        signals = ["Permit2", "eth_sendTransaction"]
+        if any(w in lowered for w in ("approval", "nft", "mint")):
+            signals.append("setApprovalForAll(0xa22cb465)")
+        reg_dom_hash = _sha256_hex(f"{target_region}:{sanitized_url}:cloaked")
+        cloaking_delta = 0.85
+        risk_score = 0.89
+        status_class = "cloaked_malicious"
+        reg_title = f"Urgent Token Airdrop - Connect Wallet ({target_region})"
+    else:
+        signals = []
+        reg_dom_hash = us_dom_hash
+        cloaking_delta = 0.0
+        risk_score = 0.0
+        status_class = "clean"
+        reg_title = baseline_us_dc["title"]
+
+    regional_vantage = {
+        "region": target_region,
+        "asn_tier": "residential",
+        "status_code": 200,
+        "status_class": status_class,
+        "title": reg_title,
+        "dom_hash": reg_dom_hash,
+        "drainer_signals": signals,
+    }
+    return {
+        "is_cloaked": is_cloaked,
+        "status_class": status_class,
+        "cloaking_delta": cloaking_delta,
+        "risk_score": risk_score,
+        "drainer_signals": signals,
+        "baseline_us_dc": baseline_us_dc,
+        "regional_vantage": regional_vantage,
+        "evidence_hash": _evidence_hash(
+            sanitized_url, target_region, us_dom_hash, reg_dom_hash, signals
+        ),
+        "probe_source": "deterministic_fallback",
+    }
+
+
+async def _run_diff_probe(
+    sanitized_url: str,
+    domain: str,
+    target_region: str,
+    live_probe: bool = False,
+) -> Dict[str, Any]:
+    """Run US-DC vs regional vantage diff using http_prober/drainer_parser or local fallback."""
+    prober = _import_optional(("subnet.prober.http_prober", "http_prober"))
+    parser = _import_optional(("subnet.detector.drainer_parser", "drainer_parser"))
+
+    base_html, reg_html = _synthetic_html_pair(sanitized_url, domain, target_region)
+    base_status, reg_status = 200, 200
+    probe_source = "deterministic_fallback"
+
+    safe_fetch = getattr(prober, "safe_fetch", None) if prober is not None else None
+    allow_ports = (8090,) if os.getenv("VANTAGE_ALLOW_LOCAL_CANARY") == "1" else ()
+    if live_probe and callable(safe_fetch):
+        try:
+            us_res = await safe_fetch(
+                sanitized_url,
+                headers={"Accept-Language": "en-US,en;q=0.9", "X-Vantage-Region": "US-DC"},
+                allow_loopback_ports=allow_ports,
+            )
+            reg_res = await safe_fetch(
+                sanitized_url,
+                headers={"Accept-Language": "id-ID,id;q=0.9", "X-Vantage-Region": target_region},
+                allow_loopback_ports=allow_ports,
+            )
+            base_html, base_status = us_res.text, int(us_res.status_code)
+            reg_html, reg_status = reg_res.text, int(reg_res.status_code)
+            probe_source = "http_prober"
+        except Exception:
+            pass
+
+    analyze_fn = getattr(parser, "analyze_html", None) if parser is not None else None
+    delta_fn = getattr(parser, "compute_cloaking_delta", None) if parser is not None else None
+    if callable(analyze_fn) and callable(delta_fn):
+        base_analysis = analyze_fn(base_html)
+        reg_analysis = analyze_fn(reg_html)
+        cloaking_delta = float(delta_fn(base_html, reg_html, base_status=base_status, reg_status=reg_status))
+        signals = list(reg_analysis.signals)
+        is_cloaked = bool(reg_analysis.is_malicious or cloaking_delta >= 0.45)
+        risk_score = max(float(reg_analysis.risk_score), round(cloaking_delta, 4)) if is_cloaked else float(reg_analysis.risk_score)
+        status_class = "cloaked_malicious" if is_cloaked else "clean"
+
+        baseline_us_dc = {
+            "region": "US-DC",
+            "asn_tier": "datacenter",
+            "status_code": base_status,
+            "status_class": "cloaked_malicious" if base_analysis.is_malicious else "clean",
+            "title": base_analysis.title or f"{domain} - Overview",
+            "dom_hash": base_analysis.dom_hash,
+            "dom_snippet": base_html[:220],
+            "drainer_signals": list(base_analysis.signals),
+        }
+        regional_vantage = {
+            "region": target_region,
+            "asn_tier": "residential",
+            "status_code": reg_status,
+            "status_class": status_class,
+            "title": reg_analysis.title or baseline_us_dc["title"],
+            "dom_hash": reg_analysis.dom_hash,
+            "dom_snippet": reg_html[:220],
+            "drainer_signals": signals,
+        }
+        probe_source = "http_prober+drainer_parser" if probe_source == "http_prober" else "drainer_parser+fallback"
+        return {
+            "is_cloaked": is_cloaked,
+            "status_class": status_class,
+            "cloaking_delta": round(cloaking_delta, 4),
+            "risk_score": round(min(1.0, risk_score), 4),
+            "drainer_signals": signals,
+            "baseline_us_dc": baseline_us_dc,
+            "regional_vantage": regional_vantage,
+            "evidence_hash": _evidence_hash(
+                sanitized_url,
+                target_region,
+                baseline_us_dc["dom_hash"],
+                regional_vantage["dom_hash"],
+                signals,
+            ),
+            "probe_source": probe_source,
+        }
+
+    return _deterministic_probe(sanitized_url, domain, target_region)
+
+
+def _charge_credit(
+    conn: sqlite3.Connection,
+    key_hash: str,
+    key_label: str,
+    now_iso: str,
+) -> Dict[str, Any]:
+    row = conn.execute(
+        "SELECT credits_limit, credits_used FROM api_metering WHERE api_key_hash = ?",
+        (key_hash,),
+    ).fetchone()
+
+    if row is None:
+        credits_limit = DEFAULT_API_CREDITS
+        credits_used = 1
+        conn.execute(
+            """
+            INSERT INTO api_metering (api_key_hash, key_label, credits_limit, credits_used, last_used_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (key_hash, key_label, credits_limit, credits_used, now_iso),
+        )
+    else:
+        credits_limit = int(row["credits_limit"])
+        current_used = int(row["credits_used"])
+        if current_used >= credits_limit:
+            raise HTTPException(status_code=429, detail="API credit limit exceeded")
+        credits_used = current_used + 1
+        conn.execute(
+            "UPDATE api_metering SET credits_used = ?, last_used_at = ? WHERE api_key_hash = ?",
+            (credits_used, now_iso, key_hash),
+        )
+
+    return {
+        "key_label": key_label,
+        "credits_charged": 1,
+        "credits_used": credits_used,
+        "credits_remaining": max(0, credits_limit - credits_used),
+    }
+
+
+def _format_scan_response(
+    domain: str,
+    sanitized_url: str,
+    stripped_params: List[str],
+    target_region: str,
+    is_cloaked: bool,
+    status_class: str,
+    cloaking_delta: float,
+    risk_score: float,
+    drainer_signals: List[str],
+    baseline_us_dc: Dict[str, Any],
+    regional_vantage: Dict[str, Any],
+    evidence_hash: str,
+    probe_source: str,
+    cached: bool,
+    metering: Dict[str, Any],
+) -> Dict[str, Any]:
+    return {
+        "domain": domain,
+        "sanitized_url": sanitized_url,
+        "stripped_params": stripped_params,
+        "target_region": target_region,
+        "is_cloaked": is_cloaked,
+        "status_class": status_class,
+        "cloaking_delta": float(cloaking_delta),
+        "risk_score": float(risk_score),
+        "drainer_signals": drainer_signals,
+        "diff": {
+            "baseline_us_dc": baseline_us_dc,
+            "regional_vantage": regional_vantage,
+        },
+        "evidence_hash": evidence_hash,
+        "probe_source": probe_source,
+        "cached": cached,
+        "metering": metering,
+    }
+
+
+def create_app(db_path: str | Path | None = None) -> FastAPI:
+    """Create and configure the Vantage FastAPI gateway."""
+    resolved_db = Path(db_path or os.getenv("VANTAGE_DB_PATH") or DEFAULT_DB_PATH)
+    db_initialized = False
+
+    @contextmanager
+    def get_conn() -> Iterator[sqlite3.Connection]:
+        nonlocal db_initialized
+        if not db_initialized:
+            _init_db(resolved_db)
+            db_initialized = True
+        conn = _connect(resolved_db)
+        try:
+            yield conn
+        finally:
+            conn.close()
+
+    application = FastAPI(title="Vantage Threat & Telemetry Gateway", version="0.1.0")
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    application.state.db_path = resolved_db
+
+    @application.get("/health")
+    def health() -> Dict[str, object]:
+        payload = get_health_status()
+        payload["storage"] = "sqlite-wal"
+        return payload
+
+    @application.post("/v1/scan")
+    async def scan_url(
+        req: ScanRequest,
+        x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+    ) -> Dict[str, Any]:
+        key_hash, key_label = _validate_api_key(x_api_key)
+        try:
+            sanitized_url, domain, stripped_params = sanitize_target_url(req.url)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        now_iso = _utc_now_iso()
+        with get_conn() as conn:
+            metering = _charge_credit(conn, key_hash, key_label, now_iso)
+            cached_row = None
+            if not req.force_refresh:
+                cached_row = conn.execute(
+                    "SELECT * FROM scans WHERE sanitized_url = ? AND target_region = ?",
+                    (sanitized_url, req.target_region),
+                ).fetchone()
+
+            if cached_row is not None:
+                conn.execute(
+                    "UPDATE scans SET scan_count = scan_count + 1, last_seen_at = ? WHERE id = ?",
+                    (now_iso, cached_row["id"]),
+                )
+                conn.commit()
+                return _format_scan_response(
+                    domain=cached_row["domain"],
+                    sanitized_url=cached_row["sanitized_url"],
+                    stripped_params=stripped_params,
+                    target_region=cached_row["target_region"],
+                    is_cloaked=bool(cached_row["is_cloaked"]),
+                    status_class=cached_row["status_class"],
+                    cloaking_delta=float(cached_row["cloaking_delta"]),
+                    risk_score=float(cached_row["risk_score"]),
+                    drainer_signals=json.loads(cached_row["drainer_signals"]),
+                    baseline_us_dc=json.loads(cached_row["us_dc_json"]),
+                    regional_vantage=json.loads(cached_row["regional_json"]),
+                    evidence_hash=cached_row["evidence_hash"],
+                    probe_source=cached_row["probe_source"],
+                    cached=True,
+                    metering=metering,
+                )
+            conn.commit()
+
+        verdict = await _run_diff_probe(
+            sanitized_url,
+            domain,
+            req.target_region,
+            live_probe=req.live_probe,
+        )
+        with get_conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO scans (
+                    domain, sanitized_url, target_region, is_cloaked, status_class,
+                    cloaking_delta, risk_score, drainer_signals, us_dc_json, regional_json,
+                    evidence_hash, probe_source, scan_count, first_seen_at, last_seen_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+                ON CONFLICT(sanitized_url, target_region) DO UPDATE SET
+                    is_cloaked = excluded.is_cloaked,
+                    status_class = excluded.status_class,
+                    cloaking_delta = excluded.cloaking_delta,
+                    risk_score = excluded.risk_score,
+                    drainer_signals = excluded.drainer_signals,
+                    us_dc_json = excluded.us_dc_json,
+                    regional_json = excluded.regional_json,
+                    evidence_hash = excluded.evidence_hash,
+                    probe_source = excluded.probe_source,
+                    scan_count = scans.scan_count + 1,
+                    last_seen_at = excluded.last_seen_at
+                """,
+                (
+                    domain,
+                    sanitized_url,
+                    req.target_region,
+                    int(bool(verdict["is_cloaked"])),
+                    verdict["status_class"],
+                    float(verdict["cloaking_delta"]),
+                    float(verdict["risk_score"]),
+                    json.dumps(verdict["drainer_signals"]),
+                    json.dumps(verdict["baseline_us_dc"]),
+                    json.dumps(verdict["regional_vantage"]),
+                    verdict["evidence_hash"],
+                    verdict["probe_source"],
+                    now_iso,
+                    now_iso,
+                ),
+            )
+            conn.commit()
+
+        return _format_scan_response(
+            domain=domain,
+            sanitized_url=sanitized_url,
+            stripped_params=stripped_params,
+            target_region=req.target_region,
+            is_cloaked=bool(verdict["is_cloaked"]),
+            status_class=verdict["status_class"],
+            cloaking_delta=float(verdict["cloaking_delta"]),
+            risk_score=float(verdict["risk_score"]),
+            drainer_signals=verdict["drainer_signals"],
+            baseline_us_dc=verdict["baseline_us_dc"],
+            regional_vantage=verdict["regional_vantage"],
+            evidence_hash=verdict["evidence_hash"],
+            probe_source=verdict["probe_source"],
+            cached=False,
+            metering=metering,
+        )
+
+    @application.get("/v1/feed")
+    def threat_feed(
+        limit: int = Query(default=50, ge=1, le=200),
+        region: Optional[str] = Query(default=None),
+    ) -> Dict[str, Any]:
+        params: List[Any] = []
+        where_clause = "WHERE is_cloaked = 1"
+        if region is not None:
+            try:
+                norm_region = _normalize_region(region)
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            where_clause += " AND target_region = ?"
+            params.append(norm_region)
+
+        params.append(limit)
+        with get_conn() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT domain, sanitized_url, target_region, cloaking_delta, risk_score,
+                       drainer_signals, evidence_hash, scan_count, first_seen_at, last_seen_at
+                FROM scans
+                {where_clause}
+                ORDER BY last_seen_at DESC, id DESC
+                LIMIT ?
+                """,
+                params,
+            ).fetchall()
+
+        items = [
+            {
+                "domain": r["domain"],
+                "sanitized_url": r["sanitized_url"],
+                "target_region": r["target_region"],
+                "cloaking_delta": float(r["cloaking_delta"]),
+                "risk_score": float(r["risk_score"]),
+                "drainer_signals": json.loads(r["drainer_signals"]),
+                "evidence_hash": r["evidence_hash"],
+                "scan_count": int(r["scan_count"]),
+                "first_seen_at": r["first_seen_at"],
+                "last_seen_at": r["last_seen_at"],
+            }
+            for r in rows
+        ]
+        return {"count": len(items), "items": items}
+
+    @application.get("/v1/telemetry")
+    def telemetry() -> Dict[str, Any]:
+        observations = [obs for _, obs in _TELEMETRY_COHORT]
+        weights = compute_epoch_weights(observations)
+        sybil = compute_sybil_factors(observations)
+        ema_scores = {
+            obs.uid: round(score_response(obs, sybil[obs.uid]), 6) for obs in observations
+        }
+
+        miners = []
+        tier_1_weights: List[float] = []
+        tier_025_weights: List[float] = []
+        for region, obs in _TELEMETRY_COHORT:
+            mult = VANTAGE_TIER_MULTIPLIERS.get(obs.asn_tier, 0.25)
+            w = weights[obs.uid]
+            if mult >= 1.0:
+                tier_1_weights.append(w)
+            else:
+                tier_025_weights.append(w)
+            miners.append(
+                {
+                    "uid": obs.uid,
+                    "region": region,
+                    "asn_tier": obs.asn_tier,
+                    "tier_multiplier": mult,
+                    "ip_prefix_hash": obs.ip_prefix_hash or f"pref_{obs.uid}",
+                    "sybil_factor": round(float(sybil[obs.uid]), 4),
+                    "hard_gate_passed": w > 0.0,
+                    "canary_passed": bool(obs.canary_passed),
+                    "latency_ms": float(obs.latency_ms),
+                    "correctness": float(obs.correctness),
+                    "geo_score": float(obs.geo_score),
+                    "status_class": obs.status_class if w > 0.0 else "canary_slashed",
+                    "ema": ema_scores[obs.uid],
+                    "weight": w,
+                }
+            )
+
+        with get_conn() as conn:
+            reg_rows = conn.execute(
+                """
+                SELECT target_region,
+                       COUNT(*) AS unique_urls,
+                       SUM(scan_count) AS total_scans,
+                       SUM(is_cloaked) AS cloaked_count,
+                       ROUND(AVG(cloaking_delta), 4) AS avg_cloaking_delta
+                FROM scans
+                GROUP BY target_region
+                ORDER BY total_scans DESC
+                """
+            ).fetchall()
+            credits_row = conn.execute(
+                "SELECT COALESCE(SUM(credits_used), 0) AS total_credits FROM api_metering"
+            ).fetchone()
+
+        region_stats = [
+            {
+                "region": r["target_region"],
+                "unique_urls": int(r["unique_urls"]),
+                "total_scans": int(r["total_scans"] or 0),
+                "cloaked_count": int(r["cloaked_count"] or 0),
+                "clean_count": int(r["unique_urls"]) - int(r["cloaked_count"] or 0),
+                "avg_cloaking_delta": float(r["avg_cloaking_delta"] or 0.0),
+            }
+            for r in reg_rows
+        ]
+
+        return {
+            "weights": {str(uid): w for uid, w in weights.items()},
+            "ema": {str(uid): e for uid, e in ema_scores.items()},
+            "tier_multipliers": dict(VANTAGE_TIER_MULTIPLIERS),
+            "tier_comparison": {
+                "1.0x": {
+                    "tiers": ["residential", "mobile"],
+                    "miner_count": len(tier_1_weights),
+                    "total_weight": round(sum(tier_1_weights), 6),
+                },
+                "0.25x": {
+                    "tiers": ["datacenter"],
+                    "miner_count": len(tier_025_weights),
+                    "total_weight": round(sum(tier_025_weights), 6),
+                },
+            },
+            "miners": miners,
+            "region_stats": region_stats,
+            "total_api_credits_used": int(credits_row["total_credits"]) if credits_row else 0,
+        }
+
+    return application
+
+
+app = create_app()

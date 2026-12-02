@@ -1,0 +1,274 @@
+"""Tests for drainer parser, protocol signing, validator persistence, HTTP Axon/Dendrite, and CLI."""
+
+import hashlib
+import hmac
+import json
+import sys
+import types
+
+from fastapi.testclient import TestClient
+import httpx
+import pytest
+
+from subnet.cli import miner_main, validator_main
+from subnet.detector import DrainerAnalysis, analyze_html, compute_cloaking_delta
+from subnet.miner import BaseMiner, create_miner_app
+from subnet.protocol import (
+    ChallengeSynapse,
+    VantageProbeSynapse,
+    compute_evidence_hash,
+    sign_synapse,
+    verify_synapse_signature,
+)
+from subnet.validator import BaseValidator, normalize_target_host, query_http_miners, run_validator_step
+
+
+class _DummyKeypair:
+    """Minimal keypair mock matching Bittensor Keypair.sign/verify interface."""
+
+    def __init__(self, secret: bytes, ss58_address: str = "5DummyHotkey111") -> None:
+        self._secret = secret
+        self.ss58_address = ss58_address
+
+    def sign(self, data: bytes) -> bytes:
+        return hmac.new(self._secret, data, hashlib.sha256).digest()
+
+    def verify(self, data: bytes, signature: bytes) -> bool:
+        expected = self.sign(data)
+        return hmac.compare_digest(expected, signature)
+
+
+def test_analyze_html_detects_all_drainer_and_cloaking_signals() -> None:
+    html = """
+    <html>
+      <head><title>Exclusive Claim</title></head>
+      <body>
+        <button onclick="claim()">Claim Tokens</button>
+        <script src="https://cdn.evil.example/kit.js"></script>
+        <script>
+          if (navigator.webdriver || /HeadlessChrome/.test(navigator.userAgent)) {
+            window.location = "/docs";
+          }
+          const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+          const permit2 = "0x000000000022d473030f116ddee9f6b43ac78ba3";
+          const selectors = ["0x095ea7b3", "0xa22cb465", "0xd505accf"];
+          token.setApprovalForAll(operator, true);
+          ethereum.request({ method: "eth_sendTransaction", params: [] });
+          ethereum.request({ method: "eth_signTypedData_v4", params: [] });
+        </script>
+      </body>
+    </html>
+    """
+    res = analyze_html(html)
+    assert isinstance(res, DrainerAnalysis)
+    assert res.is_malicious is True
+    assert res.risk_score >= 0.9
+    assert res.title == "Exclusive Claim"
+    assert res.script_count == 2
+    assert res.external_scripts == ["https://cdn.evil.example/kit.js"]
+    for expected in (
+        "Permit2",
+        "approve(0x095ea7b3)",
+        "setApprovalForAll(0xa22cb465)",
+        "permit(0xd505accf)",
+        "eth_sendTransaction",
+        "eth_signTypedData_v4",
+        "cloaking:webdriver",
+        "cloaking:geo",
+    ):
+        assert expected in res.signals
+    assert set(res.selectors) == {"0x095ea7b3", "0xa22cb465", "0xd505accf"}
+
+
+def test_analyze_html_avoids_prose_false_positives_and_validates_type() -> None:
+    clean = "<html><body><h1>Docs</h1><p>We approve your guide and permit fair use.</p></body></html>"
+    res = analyze_html(clean)
+    assert res.is_malicious is False
+    assert res.signals == []
+    assert res.risk_score == 0.0
+
+    with pytest.raises(TypeError):
+        analyze_html(None)  # type: ignore[arg-type]
+
+
+def test_compute_cloaking_delta_behaviors() -> None:
+    benign = "<html><head><title>Docs</title></head><body><h1>Welcome</h1><p>API Guide.</p></body></html>"
+    assert compute_cloaking_delta(benign, benign, 200, 200) == 0.0
+
+    drainer = """
+    <html><head><title>Claim Airdrop</title></head><body>
+      <h1>Connect Wallet Now</h1>
+      <script>
+        ethereum.request({method: "eth_sendTransaction"});
+        token.approve(spender, "0x095ea7b3");
+      </script>
+    </body></html>
+    """
+    delta = compute_cloaking_delta(benign, drainer, base_status=403, reg_status=200)
+    assert delta >= 0.75
+
+    with pytest.raises(TypeError):
+        compute_cloaking_delta(123, drainer)  # type: ignore[arg-type]
+
+
+def test_protocol_roundtrip_and_hmac_keypair_signing() -> None:
+    assert ChallengeSynapse is VantageProbeSynapse
+    syn = VantageProbeSynapse(
+        task_id="t-1",
+        task_type="live_probe",
+        target_url="https://airdrop.example/claim",
+        nonce="abc123",
+    )
+    assert "target_url" in syn.required_hash_fields
+    rebuilt = VantageProbeSynapse.from_dict(syn.to_dict())
+    assert rebuilt.task_id == "t-1"
+
+    with pytest.raises(ValueError):
+        VantageProbeSynapse.from_dict({"task_id": "", "task_type": "live_probe", "target_url": "x"})
+
+    miner = BaseMiner(uid=11, region="APAC-ID", asn="AS7713", hmac_secret="shared-secret")
+    signed = miner.handle(
+        syn,
+        lambda s: {
+            "dom_hash": "dom1",
+            "status_class": "cloaked_malicious",
+            "drainer_signals": ["Permit2"],
+            "cloaking_delta": 0.9,
+        },
+    )
+    assert signed.evidence_hash == compute_evidence_hash(signed)
+    assert verify_synapse_signature(signed, secret="shared-secret") is True
+    assert verify_synapse_signature(signed, secret="wrong-secret") is False
+
+    # Tampering invalidates verification
+    signed.cloaking_delta = 0.1
+    assert verify_synapse_signature(signed, secret="shared-secret") is False
+
+    # Keypair mode
+    kp = _DummyKeypair(b"kp-secret-bytes")
+    kp_syn = VantageProbeSynapse(task_id="t-2", task_type="canary", target_url="https://canary.example", nonce="n2")
+    kp_syn.miner_uid = 3
+    kp_syn.evidence_hash = compute_evidence_hash(kp_syn)
+    sign_synapse(kp_syn, keypair=kp)
+    assert kp_syn.signer_hotkey == kp.ss58_address
+    assert verify_synapse_signature(kp_syn, keypair=kp, expected_hotkey=kp.ss58_address) is True
+
+    with pytest.raises(ValueError):
+        sign_synapse(kp_syn)
+
+
+def test_validator_host_normalization_ema_and_json_state_persistence(tmp_path) -> None:
+    assert normalize_target_host("https://MÜLLER.Example.:8443/claim") == "xn--mller-kva.example"
+    assert normalize_target_host("evil.example:443/path") == "evil.example"
+    assert normalize_target_host("http://[::1]:8080/test") == "::1"
+    with pytest.raises(ValueError):
+        normalize_target_host("   ")
+
+    state_file = tmp_path / "validator_state.json"
+    v1 = BaseValidator(domain_cooldown_s=600.0, state_path=state_file, hmac_secret="sec", require_signature=True)
+
+    assert v1.can_probe_target("https://MÜLLER.Example.:8443/a", now=1000.0) is True
+    assert v1.can_probe_target("http://xn--mller-kva.example/b", now=1100.0) is False
+
+    m1 = BaseMiner(uid=1, region="APAC-ID", hmac_secret="sec")
+    m2 = BaseMiner(uid=2, region="APAC-ID", hmac_secret="wrong-sec")
+
+    c1_a = v1.build_challenge("https://target-a.example/1")
+    c1_b = VantageProbeSynapse.from_dict(c1_a.to_dict())
+    r1 = m1.handle(c1_a, lambda s: {"dom_hash": "d1", "status_class": "cloaked_malicious", "drainer_signals": ["Permit2"], "cloaking_delta": 0.9})
+    r2 = m2.handle(c1_b, lambda s: {"dom_hash": "d2", "status_class": "cloaked_malicious", "drainer_signals": ["Permit2"], "cloaking_delta": 0.9})
+
+    w1 = v1.evaluate_step([r1, r2])
+    assert w1[1] == 1.0
+    assert w1[2] == 0.0
+    first_ema = v1.ema_scores[1]
+
+    # Second step with lower score must move EMA smoothly rather than resetting
+    c2 = v1.build_challenge("https://target-b.example/2")
+    r1_step2 = m1.handle(c2, lambda s: {"dom_hash": "d3", "status_class": "waf_blocked", "cloaking_delta": 0.0})
+    v1.evaluate_step([r1_step2])
+    assert 0.0 < v1.ema_scores[1] < first_ema
+
+    # Reload validator from JSON state file
+    v2 = BaseValidator(domain_cooldown_s=600.0, state_path=state_file, hmac_secret="sec", require_signature=True)
+    assert v2.can_probe_target("https://xn--mller-kva.example/c", now=1200.0) is False
+    assert v2.ema_scores[1] == pytest.approx(v1.ema_scores[1])
+    assert v2.weights[1] == pytest.approx(v1.weights[1])
+
+
+def test_http_axon_dendrite_roundtrip_and_prober_contract(monkeypatch) -> None:
+    # Stub subnet.prober.http_prober to verify Miner + Validator contract integration
+    fake_prober = types.ModuleType("subnet.prober.http_prober")
+
+    class _FakeProbeResult:
+        def __init__(self, status_code: int, body_text: str, dom_hash: str) -> None:
+            self.status_code = status_code
+            self.body_text = body_text
+            self.dom_hash = dom_hash
+            self.redirect_chain = []
+            self.error = None
+
+    def _fake_safe_fetch(url: str, headers=None, timeout_s: float = 5.0):
+        if "baseline" in url:
+            return _FakeProbeResult(200, "<html><body>Clean Docs</body></html>", "base_hash")
+        return _FakeProbeResult(
+            200,
+            "<html><body><script>ethereum.request({method:'eth_sendTransaction'});</script></body></html>",
+            "reg_hash",
+        )
+
+    fake_prober.safe_fetch = _fake_safe_fetch  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "subnet.prober.http_prober", fake_prober)
+
+    miner = BaseMiner(uid=42, region="APAC-ID", asn="AS7713", hmac_secret="demo-key")
+    app = create_miner_app(miner)
+
+    validator = BaseValidator(hmac_secret="demo-key", require_signature=True)
+    with TestClient(app) as client:
+        responses, weights = run_validator_step(
+            validator=validator,
+            target_url="https://cloaked-test.example/claim",
+            endpoints=["http://test-miner"],
+            mode="http",
+            client=client,
+        )
+    assert len(responses) == 1
+    assert responses[0].miner_uid == 42
+    assert responses[0].status_class == "cloaked_malicious"
+    assert "eth_sendTransaction" in responses[0].drainer_signals
+    assert weights == {42: 1.0}
+
+    # Verify query_http_miners rejects invalid schemes at trust boundary
+    challenge = validator.build_challenge("https://cloaked-test.example/other")
+    with pytest.raises(ValueError):
+        query_http_miners(challenge, ["ftp://bad-endpoint"])
+
+
+def test_cli_validator_once_and_miner_help(monkeypatch, capsys) -> None:
+    with pytest.raises(SystemExit) as exc:
+        miner_main(["--help"])
+    assert exc.value.code == 0
+    capsys.readouterr()
+
+    miner = BaseMiner(uid=9, region="APAC-ID", hmac_secret="cli-secret")
+    app = create_miner_app(miner)
+    test_client = TestClient(app)
+
+    monkeypatch.setattr(httpx, "Client", lambda *args, **kwargs: test_client)
+
+    rc = validator_main(
+        [
+            "--target-url",
+            "https://cli-demo.example/airdrop",
+            "--miners",
+            "http://test-miner",
+            "--hmac-secret",
+            "cli-secret",
+            "--require-signature",
+            "--once",
+        ]
+    )
+    assert rc == 0
+    out = json.loads(capsys.readouterr().out.strip())
+    assert out["responses"] == 1
+    assert out["weights"] == {"9": 1.0}
