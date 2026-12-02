@@ -20,6 +20,7 @@ Vantage turns Bittensor's distributed residential ASN diversity and zero-day thr
 - [Execution Roadmap](docs/roadmap.md) : Schedule aligned with HackQuest Checkpoints (#1 Dec 6, #2 Dec 22, Final Jan 12, 2027)
 - [Security & AUP](SECURITY.md) : Read-only probing rules, validator global cooldown, anti-SSRF CIDRs, and miner operator isolation
 - [Submission Checklist](docs/submission-checklist.md) : Saved HackQuest submission form fields
+- [Submission Answers](docs/submission-answers.md) : Ready-to-paste answers for Checkpoint #1 Proposal and Final Form
 
 ## Monorepo Structure
 
