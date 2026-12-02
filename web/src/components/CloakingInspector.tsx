@@ -224,7 +224,9 @@ export function CloakingInspector({ onModeDetected }: CloakingInspectorProps) {
                 : "Simulated Fallback"}
             </span>
             <span className="hidden font-mono text-[11px] text-[#111113]/55 sm:inline">
-              ({API_BASE_URL})
+              {verdict.mode === "subnet"
+                ? `(${API_BASE_URL})`
+                : `(${API_BASE_URL} | Single-host fetch or synthetic fallback; not yet distributed geo-egress)`}
             </span>
           </div>
         </div>
@@ -349,7 +351,12 @@ export function CloakingInspector({ onModeDetected }: CloakingInspectorProps) {
             </div>
             <div className="inline-flex items-center gap-1.5 rounded-full border border-[#111113]/15 bg-white px-3 py-1.5 font-mono text-[11.5px] font-medium text-[#111113]">
               <Fingerprint className="h-3.5 w-3.5 text-[#F97316]" />
-              <span>Evidence: {verdict.evidenceHash}</span>
+              <span>
+                Evidence: {verdict.evidenceHash}{" "}
+                <span className="text-[#111113]/55">
+                  ({verdict.registryTxHash ? `EVM ${verdict.registryTxHash}` : "Off-chain digest (optional EVM anchor)"})
+                </span>
+              </span>
             </div>
           </div>
         </div>

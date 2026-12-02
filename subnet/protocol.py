@@ -1,4 +1,4 @@
-"""Protocol definitions (Synapse schemas) and canonical signing for Vantage."""
+"""Protocol definitions (Synapse schemas) and canonical hotkey/HMAC signing for Vantage (Bittensor v11 compatible)."""
 
 from dataclasses import asdict, dataclass, field, fields
 import hashlib
@@ -8,12 +8,13 @@ from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
 try:
     import bittensor as bt  # type: ignore[import-not-found]
-    from pydantic import Field
 
-    HAS_BITTENSOR = hasattr(bt, "Synapse")
+    HAS_BITTENSOR = hasattr(bt, "Wallet") and hasattr(bt, "Subtensor")
+    BT_KEYPAIR_CLS = getattr(getattr(bt, "sp_core", None), "Keypair", None)
 except ImportError:
     bt = None  # type: ignore[assignment]
     HAS_BITTENSOR = False
+    BT_KEYPAIR_CLS = None
 
 
 REQUIRED_HASH_FIELDS: Tuple[str, ...] = (
@@ -27,99 +28,52 @@ REQUIRED_HASH_FIELDS: Tuple[str, ...] = (
 )
 
 
-if HAS_BITTENSOR:
+@dataclass
+class VantageProbeSynapse:
+    """Challenge and response payload exchanged over HTTP between Validator and Geo-Miner."""
 
-    class VantageProbeSynapse(bt.Synapse):  # type: ignore[misc]
-        """Bittensor Synapse payload exchanged between Validator and Geo-Miner."""
+    required_hash_fields: ClassVar[Tuple[str, ...]] = REQUIRED_HASH_FIELDS
 
-        required_hash_fields: List[str] = Field(default_factory=lambda: list(REQUIRED_HASH_FIELDS))
+    task_id: str
+    task_type: str  # "canary" | "live_probe" | "discovery"
+    target_url: str
+    target_region: str = "APAC-ID"
+    probe_tier: str = "tier2_browser"  # "tier1_fast" | "tier2_browser"
+    payload: Dict[str, Any] = field(default_factory=dict)
+    nonce: str = ""
+    deadline_ms: int = 12000
 
-        task_id: str
-        task_type: str
-        target_url: str
-        target_region: str = "APAC-ID"
-        probe_tier: str = "tier2_browser"
-        payload: Dict[str, Any] = Field(default_factory=dict)
-        nonce: str = ""
-        deadline_ms: int = 12000
+    # Populated by Miner
+    miner_uid: Optional[int] = None
+    claimed_region: Optional[str] = None
+    asn: Optional[str] = None
+    asn_tier: str = "residential"  # "residential" | "mobile" | "datacenter"
+    ip_prefix_hash: Optional[str] = None
+    status_class: str = "clean"  # "clean" | "cloaked_malicious" | "waf_blocked" | "error"
+    dom_hash: Optional[str] = None
+    drainer_signals: List[str] = field(default_factory=list)
+    cloaking_delta: float = 0.0
+    result: Dict[str, Any] = field(default_factory=dict)
+    evidence_hash: Optional[str] = None
+    latency_ms: Optional[float] = None
+    logs: List[str] = field(default_factory=list)
+    signature: Optional[str] = None
+    signer_hotkey: Optional[str] = None
 
-        # Populated by Miner
-        miner_uid: Optional[int] = None
-        claimed_region: Optional[str] = None
-        asn: Optional[str] = None
-        asn_tier: str = "residential"
-        ip_prefix_hash: Optional[str] = None
-        status_class: str = "clean"
-        dom_hash: Optional[str] = None
-        drainer_signals: List[str] = Field(default_factory=list)
-        cloaking_delta: float = 0.0
-        result: Dict[str, Any] = Field(default_factory=dict)
-        evidence_hash: Optional[str] = None
-        latency_ms: Optional[float] = None
-        logs: List[str] = Field(default_factory=list)
-        signature: Optional[str] = None
-        signer_hotkey: Optional[str] = None
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
 
-        def deserialize(self) -> "VantageProbeSynapse":
-            return self
-
-        def to_dict(self) -> Dict[str, Any]:
-            return self.model_dump()
-
-        @classmethod
-        def from_dict(cls, data: Dict[str, Any]) -> "VantageProbeSynapse":
-            if not isinstance(data, dict):
-                raise TypeError("synapse payload must be a dict")
-            return cls.model_validate(data)
-
-else:
-
-    @dataclass
-    class VantageProbeSynapse:  # type: ignore[no-redef]
-        """Fallback Synapse dataclass when bittensor SDK is not installed."""
-
-        required_hash_fields: ClassVar[Tuple[str, ...]] = REQUIRED_HASH_FIELDS
-
-        task_id: str
-        task_type: str  # "canary" | "live_probe" | "discovery"
-        target_url: str
-        target_region: str = "APAC-ID"
-        probe_tier: str = "tier2_browser"  # "tier1_fast" | "tier2_browser"
-        payload: Dict[str, Any] = field(default_factory=dict)
-        nonce: str = ""
-        deadline_ms: int = 12000
-
-        # Populated by Miner
-        miner_uid: Optional[int] = None
-        claimed_region: Optional[str] = None
-        asn: Optional[str] = None
-        asn_tier: str = "residential"  # "residential" | "mobile" | "datacenter"
-        ip_prefix_hash: Optional[str] = None
-        status_class: str = "clean"  # "clean" | "cloaked_malicious" | "waf_blocked" | "error"
-        dom_hash: Optional[str] = None
-        drainer_signals: List[str] = field(default_factory=list)
-        cloaking_delta: float = 0.0
-        result: Dict[str, Any] = field(default_factory=dict)
-        evidence_hash: Optional[str] = None
-        latency_ms: Optional[float] = None
-        logs: List[str] = field(default_factory=list)
-        signature: Optional[str] = None
-        signer_hotkey: Optional[str] = None
-
-        def to_dict(self) -> Dict[str, Any]:
-            return asdict(self)
-
-        @classmethod
-        def from_dict(cls, data: Dict[str, Any]) -> "VantageProbeSynapse":
-            if not isinstance(data, dict):
-                raise TypeError("synapse payload must be a dict")
-            for req in ("task_id", "task_type", "target_url"):
-                val = data.get(req)
-                if not isinstance(val, str) or not val.strip():
-                    raise ValueError(f"missing or invalid required field: {req}")
-            valid_names = {f.name for f in fields(cls)}
-            filtered = {k: v for k, v in data.items() if k in valid_names}
-            return cls(**filtered)
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "VantageProbeSynapse":
+        if not isinstance(data, dict):
+            raise TypeError("synapse payload must be a dict")
+        for req in ("task_id", "task_type", "target_url"):
+            val = data.get(req)
+            if not isinstance(val, str) or not val.strip():
+                raise ValueError(f"missing or invalid required field: {req}")
+        valid_names = {f.name for f in fields(cls)}
+        filtered = {k: v for k, v in data.items() if k in valid_names}
+        return cls(**filtered)
 
 
 # Backward-compatible alias
@@ -127,13 +81,15 @@ ChallengeSynapse = VantageProbeSynapse
 
 
 def canonical_evidence_payload(synapse: VantageProbeSynapse) -> bytes:
-    """Serialize miner response evidence fields into canonical JSON bytes."""
+    """Serialize challenge constraints and miner evidence into canonical JSON bytes."""
     body = {
         "task_id": synapse.task_id,
         "task_type": synapse.task_type,
         "nonce": synapse.nonce,
         "target_url": synapse.target_url,
         "target_region": synapse.target_region,
+        "probe_tier": synapse.probe_tier,
+        "deadline_ms": int(synapse.deadline_ms),
         "miner_uid": synapse.miner_uid,
         "claimed_region": synapse.claimed_region,
         "asn": synapse.asn,
@@ -165,7 +121,7 @@ def sign_synapse(
     secret: Optional[bytes | str] = None,
     keypair: Any = None,
 ) -> str:
-    """Sign synapse canonical evidence using HMAC-SHA256 or a Bittensor keypair."""
+    """Sign canonical evidence using a hotkey keypair or local HMAC secret."""
     payload = canonical_evidence_payload(synapse)
     if keypair is not None:
         raw_sig = keypair.sign(payload)
@@ -187,8 +143,13 @@ def verify_synapse_signature(
     secret: Optional[bytes | str] = None,
     keypair: Any = None,
     expected_hotkey: Optional[str] = None,
+    allow_hmac: bool = True,
 ) -> bool:
-    """Verify evidence hash integrity and HMAC or keypair signature."""
+    """Verify evidence hash integrity and cryptographic keypair or demo HMAC signature.
+
+    When allow_hmac is False or expected_hotkey is given without an explicit HMAC override,
+    verification requires an asymmetric keypair signature matching the bound hotkey.
+    """
     if not synapse.evidence_hash or not synapse.signature:
         return False
 
@@ -207,19 +168,24 @@ def verify_synapse_signature(
             return False
         return bool(keypair.verify(payload, sig_bytes))
 
+    target_ss58 = expected_hotkey or synapse.signer_hotkey
+    if BT_KEYPAIR_CLS is not None and target_ss58:
+        try:
+            sig_bytes = bytes.fromhex(synapse.signature)
+            kp = BT_KEYPAIR_CLS(ss58_address=target_ss58)
+            return bool(kp.verify(payload, sig_bytes))
+        except Exception:
+            return False
+
+    # Reject shared HMAC when strict keypair auth is required or when a specific hotkey identity was bound.
+    if not allow_hmac or expected_hotkey is not None:
+        return False
+
     if secret is not None:
         try:
             expected_sig = hmac.new(_coerce_secret(secret), payload, hashlib.sha256).hexdigest()
         except ValueError:
             return False
         return hmac.compare_digest(expected_sig, synapse.signature)
-
-    if HAS_BITTENSOR and synapse.signer_hotkey and hasattr(bt, "Keypair"):
-        try:
-            sig_bytes = bytes.fromhex(synapse.signature)
-            kp = bt.Keypair(ss58_address=synapse.signer_hotkey)
-            return bool(kp.verify(payload, sig_bytes))
-        except Exception:
-            return False
 
     return False

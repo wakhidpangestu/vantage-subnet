@@ -94,6 +94,7 @@ export interface ThreatFeedItem {
   distinctSlash24: number;
   detectedAgo: string;
   anchoredOnChain: boolean;
+  isSimulated?: boolean;
 }
 
 export interface FeedPayload {

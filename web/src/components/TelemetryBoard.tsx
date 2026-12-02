@@ -87,7 +87,9 @@ export function TelemetryBoard({ onModeDetected }: TelemetryBoardProps) {
                 {reg.region}
               </span>
               <span className="rounded-full bg-[#FF8A3D]/20 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#111113]">
-                {reg.distinctSlash24} /24 ASNs
+                {telemetry?.mode === "demo"
+                  ? "Synthetic Cohort"
+                  : `${reg.distinctSlash24} /24 ASNs`}
               </span>
             </div>
             <div className="mt-3 grid grid-cols-2 gap-2 text-[12px]">
@@ -105,7 +107,7 @@ export function TelemetryBoard({ onModeDetected }: TelemetryBoardProps) {
               </div>
             </div>
             <div className="mt-3 border-t border-[#111113]/8 pt-2.5 text-[12px] text-[#111113]/75">
-              Drainers caught (24h):{" "}
+              {telemetry?.mode === "subnet" ? "Drainers caught (24h): " : "Synthetic Cohort sample: "}
               <span className="font-mono font-semibold text-[#C2410C]">
                 {reg.drainersCaught24h}
               </span>
@@ -129,7 +131,7 @@ export function TelemetryBoard({ onModeDetected }: TelemetryBoardProps) {
               ? "Persisted Validator"
               : telemetry?.mode === "canary"
               ? "API Cohort"
-              : "Simulated Demo"}
+              : "Synthetic Cohort"}
             )
           </span>
         </div>
@@ -263,41 +265,55 @@ export function TelemetryBoard({ onModeDetected }: TelemetryBoardProps) {
               ? "Live Subnet"
               : feed?.mode === "canary"
               ? "SQLite Gateway"
-              : "Simulated Demo"}
+              : "Simulated Fallback"}
             )
           </span>
         </div>
 
-        <div className="mt-4 grid gap-3 md:grid-cols-3">
-          {(feed?.items ?? []).map((item) => (
-            <div
-              key={item.id}
-              className="rounded-2xl border border-[#111113]/10 bg-[#FAF7F2] p-4"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="rounded-full bg-[#111113] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#FF8A3D]">
-                  {item.targetRegion}
-                </span>
-                <span className="font-mono text-[11px] text-[#111113]/60">
-                  {item.detectedAgo}
-                </span>
+        {(feed?.items ?? []).length === 0 ? (
+          <div className="mt-4 rounded-2xl border border-dashed border-[#111113]/15 bg-[#FAF7F2] p-5 text-[13px] text-[#111113]/70">
+            No live cloaked threats recorded yet in <span className="font-mono">/v1/feed</span>. Run a live scan with{" "}
+            <span className="font-mono">live_probe=true</span> or start the local canary server to populate live detections.
+          </div>
+        ) : (
+          <div className="mt-4 grid gap-3 md:grid-cols-3">
+            {(feed?.items ?? []).map((item) => (
+              <div
+                key={item.id}
+                className="rounded-2xl border border-[#111113]/10 bg-[#FAF7F2] p-4"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="rounded-full bg-[#111113] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#FF8A3D]">
+                      {item.targetRegion}
+                    </span>
+                    {item.isSimulated && (
+                      <span className="rounded-full border border-[#F97316]/40 bg-[#FF8A3D]/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#C2410C]">
+                        Simulated
+                      </span>
+                    )}
+                  </div>
+                  <span className="font-mono text-[11px] text-[#111113]/60">
+                    {item.detectedAgo}
+                  </span>
+                </div>
+                <div className="mt-2.5 truncate font-mono text-[13px] font-semibold text-[#111113]">
+                  {item.domain}
+                </div>
+                <div className="mt-1 truncate font-mono text-[11.5px] text-[#C2410C]">
+                  {item.primarySelector}
+                </div>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#111113]/8 pt-2.5 font-mono text-[11px] text-[#111113]/70">
+                  <span>Delta {item.cloakingDelta.toFixed(2)}</span>
+                  <span>{item.distinctSlash24} /24 proofs</span>
+                  <span className="max-w-[115px] truncate" title={item.evidenceHash}>
+                    {item.evidenceHash}
+                  </span>
+                </div>
               </div>
-              <div className="mt-2.5 truncate font-mono text-[13px] font-semibold text-[#111113]">
-                {item.domain}
-              </div>
-              <div className="mt-1 truncate font-mono text-[11.5px] text-[#C2410C]">
-                {item.primarySelector}
-              </div>
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#111113]/8 pt-2.5 font-mono text-[11px] text-[#111113]/70">
-                <span>Delta {item.cloakingDelta.toFixed(2)}</span>
-                <span>{item.distinctSlash24} /24 proofs</span>
-                <span className="max-w-[115px] truncate" title={item.evidenceHash}>
-                  {item.evidenceHash}
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </div>
     </section>
   );

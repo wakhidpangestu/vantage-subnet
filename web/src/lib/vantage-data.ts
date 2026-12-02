@@ -182,7 +182,8 @@ const DEMO_FEED: ThreatFeedItem[] = [
     evidenceHash: "0x9f4c...a812",
     distinctSlash24: 5,
     detectedAgo: "14s ago",
-    anchoredOnChain: true,
+    anchoredOnChain: false,
+    isSimulated: true,
   },
   {
     id: "vt-9038",
@@ -193,7 +194,8 @@ const DEMO_FEED: ThreatFeedItem[] = [
     evidenceHash: "0x61be...3d09",
     distinctSlash24: 4,
     detectedAgo: "3m ago",
-    anchoredOnChain: true,
+    anchoredOnChain: false,
+    isSimulated: true,
   },
   {
     id: "vt-9032",
@@ -204,7 +206,8 @@ const DEMO_FEED: ThreatFeedItem[] = [
     evidenceHash: "0x4c10...e77a",
     distinctSlash24: 3,
     detectedAgo: "9m ago",
-    anchoredOnChain: true,
+    anchoredOnChain: false,
+    isSimulated: true,
   },
 ];
 
@@ -239,7 +242,7 @@ export function buildDemoScan(targetUrl: string, region: VantageRegion): ScanVer
       consensusSlash24Count: 5,
       evidenceHash: shortHash(`evidence:clean:${cleanUrl}:${region}`),
       challengeNonce: "vntg-nonce-4418a9",
-      registryTxHash: "0x72d18c4b...901e4a",
+      registryTxHash: "",
       mode: "demo",
       checkedAt: new Date().toISOString(),
       baseline: {
@@ -288,7 +291,7 @@ export function buildDemoScan(targetUrl: string, region: VantageRegion): ScanVer
     consensusSlash24Count: 5,
     evidenceHash: shortHash(`evidence:drainer:${cleanUrl}:${region}`),
     challengeNonce: isLocalCanary ? "vntg-canary-8832f1" : "vntg-nonce-7741c2",
-    registryTxHash: "0x3a90fe21...c84b12",
+    registryTxHash: "",
     mode: "demo",
     checkedAt: new Date().toISOString(),
     baseline: {
@@ -408,6 +411,7 @@ export async function runScanWithFallback(
       cloakingDelta: Number(data.cloaking_delta ?? data.cloakingDelta ?? fallback.cloakingDelta),
       confidence: Number(data.risk_score ?? data.confidence ?? fallback.confidence),
       evidenceHash: String(data.evidence_hash ?? data.evidenceHash ?? fallback.evidenceHash),
+      registryTxHash: String(data.registry_tx_hash ?? ""),
       baseline: {
         ...fallback.baseline,
         region: String(baseSide.region ?? fallback.baseline.region),
@@ -507,7 +511,7 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
     return {
       ...fallback,
       miners,
-      mode: data.is_simulated === false ? "subnet" : "canary",
+      mode: data.is_simulated === false ? "subnet" : "demo",
     };
   } catch {
     return fallback;
@@ -559,12 +563,14 @@ export async function fetchFeedWithFallback(): Promise<FeedPayload> {
         distinctSlash24: Number(it.distinctSlash24 ?? it.scan_count ?? 1),
         detectedAgo: String(it.detectedAgo ?? "live"),
         anchoredOnChain: Boolean(it.anchoredOnChain ?? false),
+        isSimulated: Boolean(it.is_simulated ?? false),
       };
     });
 
+    const anySimulated = items.some((item) => item.isSimulated);
     return {
-      items: items.length > 0 ? items : DEMO_FEED,
-      mode: items.length > 0 ? "canary" : "demo",
+      items,
+      mode: items.length === 0 ? "canary" : anySimulated ? "demo" : "canary",
     };
   } catch {
     return fallback;

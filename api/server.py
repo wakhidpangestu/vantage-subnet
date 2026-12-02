@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
+from collections import deque
 import hashlib
+import hmac
 import importlib
 import json
 import os
 import re
 import sqlite3
+import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Deque, Dict, Iterator, List, Optional, Tuple
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -174,17 +177,31 @@ def _normalize_region(region: str) -> str:
     return value
 
 
-def _validate_api_key(x_api_key: Optional[str]) -> Tuple[str, str]:
-    """Return (api_key_hash, masked_label) from X-API-Key header."""
+def _validate_api_key(x_api_key: Optional[str]) -> Tuple[str, str, str]:
+    """Return (api_key_hash, masked_label, auth_mode) from X-API-Key header."""
+    raw_allowlist = os.getenv("VANTAGE_API_KEYS", "").strip()
+    allowed_keys = [k.strip() for k in raw_allowlist.split(",") if k.strip()] if raw_allowlist else []
+
+    if allowed_keys:
+        if x_api_key is None:
+            raise HTTPException(status_code=401, detail="X-API-Key header required")
+        key = x_api_key.strip()
+        if not key or len(key) > 128 or any(ord(ch) < 32 for ch in key):
+            raise HTTPException(status_code=400, detail="Invalid X-API-Key header")
+        if not any(hmac.compare_digest(key, candidate) for candidate in allowed_keys):
+            raise HTTPException(status_code=401, detail="Invalid API key")
+        label = f"{key[:4]}...{key[-4:]}" if len(key) > 8 else "key_***"
+        return _sha256_hex(key), label, "allowlist_api_key"
+
     if x_api_key is None:
-        return _sha256_hex("public-demo"), "public-demo"
+        return _sha256_hex("public-demo"), "public-demo", "open_demo_metering"
 
     key = x_api_key.strip()
     if not key or len(key) > 128 or any(ord(ch) < 32 for ch in key):
         raise HTTPException(status_code=400, detail="Invalid X-API-Key header")
 
     label = f"{key[:4]}...{key[-4:]}" if len(key) > 8 else "key_***"
-    return _sha256_hex(key), label
+    return _sha256_hex(key), label, "open_demo_metering"
 
 
 class ScanRequest(BaseModel):
@@ -243,13 +260,62 @@ def _init_db(db_path: Path) -> None:
                 regional_json TEXT NOT NULL,
                 evidence_hash TEXT NOT NULL,
                 probe_source TEXT NOT NULL,
+                is_simulated INTEGER NOT NULL DEFAULT 1,
+                execution_mode TEXT NOT NULL DEFAULT 'synthetic_simulation',
                 scan_count INTEGER NOT NULL DEFAULT 1,
                 first_seen_at TEXT NOT NULL,
                 last_seen_at TEXT NOT NULL,
-                UNIQUE(sanitized_url, target_region)
+                UNIQUE(sanitized_url, target_region, execution_mode)
             )
             """
         )
+        cols = {row["name"] for row in conn.execute("PRAGMA table_info(scans)").fetchall()}
+        if "is_simulated" not in cols or "execution_mode" not in cols:
+            conn.execute("ALTER TABLE scans RENAME TO scans_legacy")
+            conn.execute(
+                """
+                CREATE TABLE scans (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    domain TEXT NOT NULL,
+                    sanitized_url TEXT NOT NULL,
+                    target_region TEXT NOT NULL,
+                    is_cloaked INTEGER NOT NULL,
+                    status_class TEXT NOT NULL,
+                    cloaking_delta REAL NOT NULL,
+                    risk_score REAL NOT NULL,
+                    drainer_signals TEXT NOT NULL,
+                    us_dc_json TEXT NOT NULL,
+                    regional_json TEXT NOT NULL,
+                    evidence_hash TEXT NOT NULL,
+                    probe_source TEXT NOT NULL,
+                    is_simulated INTEGER NOT NULL DEFAULT 1,
+                    execution_mode TEXT NOT NULL DEFAULT 'synthetic_simulation',
+                    scan_count INTEGER NOT NULL DEFAULT 1,
+                    first_seen_at TEXT NOT NULL,
+                    last_seen_at TEXT NOT NULL,
+                    UNIQUE(sanitized_url, target_region, execution_mode)
+                )
+                """
+            )
+            conn.execute(
+                """
+                INSERT INTO scans (
+                    id, domain, sanitized_url, target_region, is_cloaked, status_class,
+                    cloaking_delta, risk_score, drainer_signals, us_dc_json, regional_json,
+                    evidence_hash, probe_source, is_simulated, execution_mode,
+                    scan_count, first_seen_at, last_seen_at
+                )
+                SELECT
+                    id, domain, sanitized_url, target_region, is_cloaked, status_class,
+                    cloaking_delta, risk_score, drainer_signals, us_dc_json, regional_json,
+                    evidence_hash, probe_source,
+                    CASE WHEN probe_source LIKE 'http_prober%' THEN 0 ELSE 1 END,
+                    CASE WHEN probe_source LIKE 'http_prober%' THEN 'single_host_canary' ELSE 'synthetic_simulation' END,
+                    scan_count, first_seen_at, last_seen_at
+                FROM scans_legacy
+                """
+            )
+            conn.execute("DROP TABLE scans_legacy")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS api_metering (
@@ -469,6 +535,7 @@ def _charge_credit(
     key_hash: str,
     key_label: str,
     now_iso: str,
+    auth_mode: str = "open_demo_metering",
 ) -> Dict[str, Any]:
     row = conn.execute(
         "SELECT credits_limit, credits_used FROM api_metering WHERE api_key_hash = ?",
@@ -498,6 +565,7 @@ def _charge_credit(
 
     return {
         "key_label": key_label,
+        "auth_mode": auth_mode,
         "credits_charged": 1,
         "credits_used": credits_used,
         "credits_remaining": max(0, credits_limit - credits_used),
@@ -574,6 +642,24 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         allow_headers=["*"],
     )
     application.state.db_path = resolved_db
+    rate_buckets: Dict[str, Deque[float]] = {}
+
+    def _enforce_rate_limit(bucket_key: str) -> None:
+        raw_limit = os.getenv("VANTAGE_RATE_LIMIT_PER_MIN", "60").strip()
+        try:
+            limit_per_min = int(raw_limit)
+        except ValueError:
+            limit_per_min = 60
+        if limit_per_min <= 0:
+            return
+        now_ts = time.monotonic()
+        cutoff = now_ts - 60.0
+        bucket = rate_buckets.setdefault(bucket_key, deque())
+        while bucket and bucket[0] <= cutoff:
+            bucket.popleft()
+        if len(bucket) >= limit_per_min:
+            raise HTTPException(status_code=429, detail="Rate limit exceeded")
+        bucket.append(now_ts)
 
     @application.get("/health")
     def health() -> Dict[str, object]:
@@ -584,9 +670,12 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     @application.post("/v1/scan")
     async def scan_url(
         req: ScanRequest,
+        request: Request,
         x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
     ) -> Dict[str, Any]:
-        key_hash, key_label = _validate_api_key(x_api_key)
+        key_hash, key_label, auth_mode = _validate_api_key(x_api_key)
+        client_host = request.client.host if request.client else "unknown"
+        _enforce_rate_limit(f"{key_hash}:{client_host}")
         try:
             sanitized_url, domain, stripped_params = sanitize_target_url(req.url)
         except ValueError as exc:
@@ -594,13 +683,29 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
         now_iso = _utc_now_iso()
         with get_conn() as conn:
-            metering = _charge_credit(conn, key_hash, key_label, now_iso)
+            metering = _charge_credit(conn, key_hash, key_label, now_iso, auth_mode=auth_mode)
             cached_row = None
             if not req.force_refresh:
-                cached_row = conn.execute(
-                    "SELECT * FROM scans WHERE sanitized_url = ? AND target_region = ?",
-                    (sanitized_url, req.target_region),
-                ).fetchone()
+                if req.live_probe:
+                    cached_row = conn.execute(
+                        """
+                        SELECT * FROM scans
+                        WHERE sanitized_url = ? AND target_region = ?
+                          AND is_simulated = 0 AND execution_mode != 'synthetic_simulation'
+                        ORDER BY last_seen_at DESC, id DESC LIMIT 1
+                        """,
+                        (sanitized_url, req.target_region),
+                    ).fetchone()
+                else:
+                    cached_row = conn.execute(
+                        """
+                        SELECT * FROM scans
+                        WHERE sanitized_url = ? AND target_region = ?
+                          AND is_simulated = 1
+                        ORDER BY last_seen_at DESC, id DESC LIMIT 1
+                        """,
+                        (sanitized_url, req.target_region),
+                    ).fetchone()
 
             if cached_row is not None:
                 conn.execute(
@@ -633,16 +738,20 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             req.target_region,
             live_probe=req.live_probe,
         )
+        is_live_http = str(verdict["probe_source"]).startswith("http_prober")
+        execution_mode = "single_host_canary" if is_live_http else "synthetic_simulation"
+        is_simulated_int = 0 if is_live_http else 1
         with get_conn() as conn:
             conn.execute(
                 """
                 INSERT INTO scans (
                     domain, sanitized_url, target_region, is_cloaked, status_class,
                     cloaking_delta, risk_score, drainer_signals, us_dc_json, regional_json,
-                    evidence_hash, probe_source, scan_count, first_seen_at, last_seen_at
+                    evidence_hash, probe_source, is_simulated, execution_mode,
+                    scan_count, first_seen_at, last_seen_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
-                ON CONFLICT(sanitized_url, target_region) DO UPDATE SET
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+                ON CONFLICT(sanitized_url, target_region, execution_mode) DO UPDATE SET
                     is_cloaked = excluded.is_cloaked,
                     status_class = excluded.status_class,
                     cloaking_delta = excluded.cloaking_delta,
@@ -652,6 +761,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     regional_json = excluded.regional_json,
                     evidence_hash = excluded.evidence_hash,
                     probe_source = excluded.probe_source,
+                    is_simulated = excluded.is_simulated,
                     scan_count = scans.scan_count + 1,
                     last_seen_at = excluded.last_seen_at
                 """,
@@ -668,6 +778,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     json.dumps(verdict["regional_vantage"]),
                     verdict["evidence_hash"],
                     verdict["probe_source"],
+                    is_simulated_int,
+                    execution_mode,
                     now_iso,
                     now_iso,
                 ),
@@ -696,9 +808,12 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     def threat_feed(
         limit: int = Query(default=50, ge=1, le=200),
         region: Optional[str] = Query(default=None),
+        include_simulated: bool = Query(default=False),
     ) -> Dict[str, Any]:
         params: List[Any] = []
         where_clause = "WHERE is_cloaked = 1"
+        if not include_simulated:
+            where_clause += " AND is_simulated = 0"
         if region is not None:
             try:
                 norm_region = _normalize_region(region)
@@ -712,7 +827,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             rows = conn.execute(
                 f"""
                 SELECT domain, sanitized_url, target_region, cloaking_delta, risk_score,
-                       drainer_signals, evidence_hash, scan_count, first_seen_at, last_seen_at
+                       drainer_signals, evidence_hash, probe_source, is_simulated, execution_mode,
+                       scan_count, first_seen_at, last_seen_at
                 FROM scans
                 {where_clause}
                 ORDER BY last_seen_at DESC, id DESC
@@ -730,16 +846,21 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 "risk_score": float(r["risk_score"]),
                 "drainer_signals": json.loads(r["drainer_signals"]),
                 "evidence_hash": r["evidence_hash"],
+                "probe_source": r["probe_source"],
+                "is_simulated": bool(r["is_simulated"]),
+                "execution_mode": r["execution_mode"],
                 "scan_count": int(r["scan_count"]),
                 "first_seen_at": r["first_seen_at"],
                 "last_seen_at": r["last_seen_at"],
             }
             for r in rows
         ]
+        response_is_simulated = (len(items) == 0) or all(item["is_simulated"] for item in items)
         return {
             "count": len(items),
             "items": items,
-            "is_simulated": False if items else True,
+            "is_simulated": response_is_simulated,
+            "include_simulated": include_simulated,
             "execution_mode": "sqlite_gateway",
         }
 

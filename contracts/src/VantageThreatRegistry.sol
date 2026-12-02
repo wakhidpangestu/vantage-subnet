@@ -130,6 +130,7 @@ contract VantageThreatRegistry {
         reportId = keccak256(abi.encode(domainHash, evidenceHash, targetRegion));
         if (_reports[reportId].timestamp != 0) revert ReportAlreadyExists();
 
+        // forge-lint: disable-next-line(unsafe-typecast)
         uint40 ts = uint40(block.timestamp);
         _reports[reportId] = ThreatReport({
             domainHash: domainHash,

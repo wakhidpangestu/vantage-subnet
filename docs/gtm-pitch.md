@@ -4,29 +4,39 @@
 
 - **Project:** **Vantage** (Asynchronous Geo-Vantage Threat Discovery & Anti-Cloaking Subnet on Bittensor)
 - **Tagline:** *"See what scanners miss. Stop geo-cloaked drainers."*
-- **Core Hook:** Many modern Web3 drainer and phishing kits inspect visitor IP/ASN and serve clean pages to centralized US datacenter scanners while activating drainer payloads (`Permit`, `Permit2`, `setApprovalForAll`, `approve`, `eth_sendTransaction`) for residential users in APAC, LATAM, and EU. Because multi-region probing takes 5-12 seconds and cannot run synchronously inline on every user click, Vantage operates as an **Asynchronous Geo-Vantage Threat Discovery & Anti-Cloaking Subnet**: distributed miners continuously probe suspect domains across global ASNs, verify regional diffs via Hard Gate consensus, and populate cached pre-click threat feeds (`<250ms` lookup target) and webhook alerts.
+- **Core Hook:** Many Web3 drainer and phishing kits inspect visitor IP and ASN metadata, serving clean documentation pages to centralized US datacenter scanners while activating wallet drainers (`Permit`, `Permit2`, `setApprovalForAll`, `approve`, `eth_sendTransaction`, `eth_signTypedData_v4`) for residential users in APAC, LATAM, and EU. Because multi-region probing requires 5 to 12 seconds (`5000ms` Tier-1 and `12000ms` Tier-2 challenge deadlines), wallet integrations cannot block inline on live probes. Vantage targets an **Asynchronous Geo-Vantage Threat Discovery & Anti-Cloaking Subnet** where distributed miners surface regional DOM diffs into a cached SQLite WAL threat feed (`250ms` cached SLA target in `api/pricing.py`) and optional EVM attestations.
 
 ## Where Vantage Wins (Complementing Wallet Simulators)
 
-On-chain transaction simulators (such as Blockaid or Blowfish) protect users *after* they interact with a dApp and trigger a transaction prompt. Vantage solves the blind spot **before the click** through asynchronous discovery and cached threat feeds:
+On-chain transaction simulators such as Blockaid and Blowfish inspect calldata *after* a user connects a wallet and triggers a signing prompt. Vantage targets the **pre-click blind spot** before a user visits or connects to a cloaked domain:
 
-- **Asynchronous Pre-Navigation Blocklists & Threat Feeds:** `GET /v1/feed` and `POST /v1/scan` (`<250ms` cache hits, async probe queue on misses) for wallet blocklist maintainers, RPC gateways, and security teams
-- **Brand & Lookalike Protection:** Scheduled and webhook-triggered regional probing for DEX frontends, RPC providers, and regional exchanges
-- **Ad-Network & Social-Link Verification:** Asynchronous destination verification from residential IPs in APAC/LATAM/EU
+- **Pre-Navigation Threat Feeds & Cached Lookups:** `GET /v1/feed` and `POST /v1/scan` operate today against a SQLite WAL cache with `is_simulated` and `execution_mode` transparency flags. On a cache miss today, `POST /v1/scan` runs an inline probe (`_run_diff_probe`); asynchronous background probe queues and webhook alerts are planned for Post-Hackathon.
+- **Brand & Lookalike Protection (Target ICP):** Scheduled regional probing for DEX frontends, RPC providers, and regional exchanges once distributed residential miners are live.
+- **Ad-Network & Social-Link Verification (Target ICP):** Destination verification from residential ASNs in APAC, LATAM, and EU to catch geo-fenced phishing ads.
 
-## Scope Honesty: Wave 1 Active vs Post-Hackathon Roadmap
+## Scope Honesty: Implemented Now vs Canary / Local Demo vs Planned / Post-Hackathon
 
-- **Active in Wave 1 Build:**
-  - `subnet/`: `VantageProbeSynapse`, `BaseValidator` (`600.0s` per-domain cooldown), `BaseMiner` (nonced SHA-256 `evidence_hash`), Hard Gate + `/24` Sybil + `1.0x`/`0.25x` Vantage Tier reward engine (`subnet/reward.py`), safe async read-only `http_prober` (`httpx` + strict anti-SSRF), and static `drainer_parser` (`beautifulsoup4` + Cloaking Delta)
-  - `scripts/` & `simulator/`: Controlled local `canary_server.py`, `run_local_demo.py`, and offline `simulator/yuma_sim.py`
-  - `api/`, `web/`, & `contracts/`: FastAPI gateway + GTM pricing model (`api/pricing.py`), Next.js split-screen `CloakingInspector` dashboard (`web/`), and `VantageThreatRegistry.sol` (`contracts/`)
-- **Post-Hackathon Roadmap / Phase 2 Optional (Not Active in Wave 1):**
-  - **`extension/` (`Vantage Guard`):** Browser extension and MetaMask Snap pre-navigation wedge (`extension/README.md`) consuming `POST /v1/scan` and `GET /v1/feed`
-  - **Phase 2 Deep Infra:** Isolated Playwright headless Chromium container with runtime mock `window.ethereum` / EIP-6963 and `pHash`, `curl_cffi`, full `eth-abi` decoding, SQLite WAL persistence, live Subtensor Testnet/Mainnet daemon, and commercial billing enforcement
+### Implemented Now
+
+- **`subnet/` (Bittensor v11 Core):** `VantageProbeSynapse` HTTP JSON protocol, `bt.sp_core.Keypair` hotkey signing and verification (`subnet/protocol.py`), FastAPI HTTP axon + `bt.ServeAxon` announcement (`subnet/miner.py`), `BaseValidator` with `600.0s` per-domain cooldown, `bt.metagraph.fetch` discovery, strict hotkey verification (`allow_hmac=False`), and `bt.set_weights` submission (`subnet/validator.py`).
+- **`subnet/prober/`, `subnet/detector/`, & `subnet/reward.py`:** Safe async `httpx` prober (`http_prober.py`) with DNS pre-resolution, IP pinning, manual redirect limits, and anti-SSRF private-range blocking; static `BeautifulSoup` + regex drainer and cloaking parser (`drainer_parser.py`); Hard Gate + `/24` Sybil clustering + `1.0x`/`0.25x` tier multipliers + EMA and `^1.5` sharpening (`reward.py`).
+- **`api/` & `contracts/` & `web/`:** FastAPI gateway with SQLite WAL persistence (`vantage.db`), URL query-param sanitization, `X-API-Key` credit metering, per-minute rate limiting (`api/server.py`), commercial tier definitions (`api/pricing.py`), optional `VantageThreatRegistry.sol` Foundry registry (`contracts/`), and Next.js split-screen diff inspector (`web/`).
+
+### Canary / Local Demo
+
+- **Controlled Local Canary (`scripts/canary_server.py`, `scripts/run_local_demo.py`):** Deterministic canary server on `127.0.0.1:8090` serving clean HTML to `US-DC` and safe drainer-simulation payloads (`Permit2`, `setApprovalForAll(0xa22cb465)`, `eth_signTypedData_v4`) to `APAC-ID` and `LATAM-BR` via `X-Vantage-Region`.
+- **Single-Host Gateway Modes (`api/server.py`):** `POST /v1/scan` runs `synthetic_simulation` when `live_probe=False` and `single_host_canary` (`multi_region_independent=False`, `geo_verified=False`) when `live_probe=True`. `GET /v1/telemetry` pairs a synthetic 4-miner cohort (`is_simulated=True`) with live SQLite scan totals.
+- **Local Subnet & Simulation Loops:** `subnet/cli.py` `--mode http` local endpoint testing (with `--hmac-secret` or `--allow-unsigned`) and offline adversarial epoch simulations in `simulator/yuma_sim.py` (`scripts/run_local_sim.py`).
+
+### Planned / Post-Hackathon
+
+- **Playwright Browser Probing & `curl_cffi`:** Containerized headless Chromium contexts injecting read-only `window.ethereum` and EIP-6963 mock providers, `pHash` visual diffing, `curl_cffi` TLS impersonation, and full `eth-abi` calldata decoding.
+- **Live Distributed Residential Fleet:** Independent geo-verified miners deployed across real APAC, LATAM, and EU residential/mobile ASNs on Bittensor Testnet and Mainnet.
+- **Commercial Infra & Wedge:** Async background scan queue, webhook delivery, STIX feeds, paid subscription billing enforcement, and the `extension/` (`Vantage Guard` browser extension and MetaMask Snap).
 
 ## Ideal Customer Profiles & Target Pricing Tiers (`api/pricing.py`)
 
-Single source of truth for commercial modeling lives in `api/pricing.py` (`PRICING_TIERS`, `REVENUE_SPLIT`; target mainnet/post-hackathon commercialization model, not active billing in Wave 1):
+`api/pricing.py` (`PRICING_TIERS`, `REVENUE_SPLIT`) defines the post-hackathon commercial model. Today `api_metering` tracks integer credits locally in SQLite without payment collection or Stripe billing.
 
 1. **ICP #1 (Months 1-3 Beachhead):** Wallet Blocklist Maintainers & Threat-Feed Aggregators
 2. **ICP #2 (Months 3-6):** DEX Frontends, RPC Providers & Link Aggregators
@@ -41,7 +51,7 @@ Single source of truth for commercial modeling lives in `api/pricing.py` (`PRICI
 
 Target net protocol revenue split (`REVENUE_SPLIT` in `api/pricing.py`): **50% Buyback & Lock dTAO Alpha / 30% Active Pool Bonus / 20% Protocol Treasury**.
 
-## Acquisition Wedge & Community Prize Strategy
+## Acquisition Wedge & Hackathon Verification Path
 
-- **Live Pre-Click Feed (`Missed by US Scanners`):** Contribute verified geo-cloaked detections to open blocklist formats (such as `eth-phishing-detect` style feeds) backed by nonced `evidence_hash` and `VantageThreatRegistry.sol` records.
-- **Zero-Friction Local Canary & Split-Screen Inspector (`web/` + `scripts/canary_server.py`):** Let HackQuest judges and community voters inspect `US Datacenter` vs `APAC/LATAM Residential` diffs directly in `web/` against controlled local canary targets (`scripts/run_local_demo.py`), while positioning `extension/` clearly on the post-hackathon roadmap.
+- **Open Pre-Click Feed (`GET /v1/feed`):** Export verified cloaked domains with `evidence_hash` commitments and optional `VantageThreatRegistry.sol` EVM audit records for open wallet blocklists.
+- **Zero-Friction Local Canary & Split-Screen Inspector (`web/` + `scripts/canary_server.py`):** Judges and community reviewers can inspect `US-DC` vs `APAC-ID` / `LATAM-BR` diffs locally in `web/` using `scripts/run_local_demo.py`, with simulated vs single-host canary flags surfaced directly in the API payloads and `extension/` scoped to Post-Hackathon.

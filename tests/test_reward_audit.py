@@ -8,6 +8,8 @@ from simulator.yuma_sim import (
     run_epoch_simulation,
     run_multi_epoch_simulation,
 )
+from subnet.miner import BaseMiner
+from subnet.protocol import VantageProbeSynapse
 from subnet.reward import (
     MinerObservation,
     _clamp01,
@@ -15,10 +17,12 @@ from subnet.reward import (
     compute_consensus_scores,
     compute_epoch_ema,
     compute_speed_score,
+    compute_sybil_factors,
     normalize_weights,
     passes_hard_gate,
     score_response,
 )
+from subnet.validator import BaseValidator
 
 
 def test_nan_and_inf_fail_closed_no_nan_to_one_trap() -> None:
@@ -208,3 +212,281 @@ def test_consensus_penalizes_same_region_outlier_and_dedups_sybil_prefixes() -> 
     consensus = compute_consensus_scores(obs)
     assert math.isclose(consensus[1], 2.0 / 3.0, rel_tol=1e-9)
     assert math.isclose(consensus[10], 1.0 / 3.0, rel_tol=1e-9)
+
+
+def test_sybil_factors_exact_decay_and_prefix_dom_exemptions() -> None:
+    obs = [
+        *[
+            MinerObservation(
+                uid=1 + i,
+                correctness=0.9,
+                ip_prefix_hash="sybil_24",
+                dom_hash="dom_a",
+            )
+            for i in range(4)
+        ],
+        # Same /24 but distinct DOM is not penalized as a clone.
+        MinerObservation(uid=10, correctness=0.9, ip_prefix_hash="sybil_24", dom_hash="dom_b"),
+        # Distinct /24 with identical DOM is not penalized.
+        MinerObservation(uid=11, correctness=0.9, ip_prefix_hash="honest_24", dom_hash="dom_a"),
+        # Missing prefix or DOM hash gets neutral 1.0 sybil factor.
+        MinerObservation(uid=12, correctness=0.9, ip_prefix_hash=None, dom_hash="dom_a"),
+        MinerObservation(uid=13, correctness=0.9, ip_prefix_hash="honest_24_b", dom_hash=None),
+    ]
+    factors = compute_sybil_factors(obs)
+    for uid in range(1, 5):
+        assert math.isclose(factors[uid], 0.25, rel_tol=1e-9)
+    assert factors[10] == 1.0
+    assert factors[11] == 1.0
+    assert factors[12] == 1.0
+    assert factors[13] == 1.0
+
+
+def test_validator_minority_consensus_rejects_error_unverified_and_failed_gate() -> None:
+    secret = "audit-hmac-secret"
+    validator = BaseValidator(hmac_secret=secret, allow_unverified_geo=False, ema_alpha=0.20)
+    apac_challenge = validator.build_challenge(
+        target_url="https://cloaked-drainer.example/claim",
+        target_region="APAC",
+    )
+    us_challenge = validator.build_challenge(
+        target_url="https://cloaked-drainer.example/claim",
+        target_region="US",
+    )
+
+    def _respond(ch: VantageProbeSynapse, uid: int, region: str, result: dict) -> VantageProbeSynapse:
+        miner = BaseMiner(
+            uid=uid,
+            region=region,
+            asn="AS7713",
+            asn_tier="residential",
+            ip_prefix_hash=f"pref_{uid}",
+            hmac_secret=secret,
+        )
+        return miner.handle(VantageProbeSynapse.from_dict(ch.to_dict()), lambda _syn: result)
+
+    # 1 valid verified APAC minority + 15 verified US clean peers.
+    validator.mark_geo_verified(1, "APAC")
+    valid_apac = _respond(
+        apac_challenge,
+        1,
+        "APAC",
+        {
+            "dom_hash": "drainer_dom",
+            "status_class": "cloaked_malicious",
+            "drainer_signals": ["Permit2"],
+            "cloaking_delta": 0.92,
+            "status_code": 200,
+        },
+    )
+    us_clean = []
+    for i in range(15):
+        uid = 20 + i
+        validator.mark_geo_verified(uid, "US")
+        us_clean.append(
+            _respond(
+                us_challenge,
+                uid,
+                "US",
+                {
+                    "dom_hash": "clean_dom",
+                    "status_class": "clean",
+                    "drainer_signals": [],
+                    "cloaking_delta": 0.0,
+                    "status_code": 200,
+                },
+            )
+        )
+
+    # Fake / unverified / tampered APAC miners must be rejected by hard gate.
+    validator.mark_geo_verified(2, "APAC")
+    error_apac = _respond(
+        apac_challenge,
+        2,
+        "APAC",
+        {
+            "dom_hash": "hijack_dom",
+            "status_class": "error",
+            "drainer_signals": [],
+            "cloaking_delta": 0.0,
+            "status_code": 0,
+        },
+    )
+    # UID 3 is not geo-verified, so default_scorer assigns geo_score=0.50 (< 0.70 gate).
+    unverified_apac = _respond(
+        apac_challenge,
+        3,
+        "APAC",
+        {
+            "dom_hash": "hijack_dom",
+            "status_class": "cloaked_malicious",
+            "drainer_signals": ["Permit2"],
+            "cloaking_delta": 0.99,
+            "status_code": 200,
+        },
+    )
+    validator.mark_geo_verified(4, "APAC")
+    tampered_apac = _respond(
+        apac_challenge,
+        4,
+        "APAC",
+        {
+            "dom_hash": "hijack_dom",
+            "status_class": "cloaked_malicious",
+            "drainer_signals": ["Permit2"],
+            "cloaking_delta": 0.99,
+            "status_code": 200,
+        },
+    )
+    tampered_apac.evidence_hash = "0" * 64
+
+    # Low-confidence cloaked claim without drainer_signals must yield 0.0 correctness.
+    validator.mark_geo_verified(5, "APAC")
+    low_conf_apac = _respond(
+        apac_challenge,
+        5,
+        "APAC",
+        {
+            "dom_hash": "low_conf_dom",
+            "status_class": "cloaked_malicious",
+            "drainer_signals": [],
+            "cloaking_delta": 0.95,
+            "status_code": 200,
+        },
+    )
+    low_conf_obs = validator.default_scorer(low_conf_apac)
+    assert low_conf_obs.correctness == 0.0
+    assert score_response(low_conf_obs) < score_response(validator.default_scorer(valid_apac))
+
+    # Verify APAC consensus stays 1.0 when error/unverified/tampered peers are present.
+    batch = [valid_apac, error_apac, unverified_apac, tampered_apac, *us_clean]
+    obs_list = [validator.default_scorer(resp) for resp in batch]
+    consensus = compute_consensus_scores(obs_list)
+    assert consensus[1] == 1.0
+    assert consensus[2] == 0.0
+    assert consensus[3] == 0.0
+    assert consensus[4] == 0.0
+    assert all(consensus[20 + i] == 1.0 for i in range(15))
+
+    # Verify reward-level hard-gate failures and waf_blocked also never dilute valid APAC consensus.
+    gate_noise = [
+        MinerObservation(uid=100, correctness=0.95, geo_score=0.95, canary_passed=False, ip_prefix_hash="p_c", dom_hash="fake", region="APAC"),
+        MinerObservation(uid=101, correctness=0.95, geo_score=0.95, evidence_valid=False, ip_prefix_hash="p_e", dom_hash="fake", region="APAC"),
+        MinerObservation(uid=102, correctness=0.95, geo_score=0.50, ip_prefix_hash="p_g", dom_hash="fake", region="APAC"),
+        MinerObservation(uid=103, correctness=0.95, geo_score=0.95, latency_ms=15000.0, ip_prefix_hash="p_l", dom_hash="fake", region="APAC"),
+        MinerObservation(uid=104, correctness=0.0, geo_score=0.95, status_class="waf_blocked", ip_prefix_hash="p_w", dom_hash="fake", region="APAC"),
+    ]
+    obs_with_noise = [validator.default_scorer(valid_apac), *gate_noise]
+    noisy_consensus = compute_consensus_scores(obs_with_noise)
+    assert noisy_consensus[1] == 1.0
+    assert all(noisy_consensus[u] == 0.0 for u in (100, 101, 102, 103))
+
+    weights = validator.evaluate_step(batch)
+    assert sum(weights.values()) == 1.0
+    assert weights[1] > 0.0
+    assert weights[2] == 0.0
+    assert weights[3] == 0.0
+    assert weights[4] == 0.0
+
+
+def test_nan_inf_scoring_fields_and_tier_bounds() -> None:
+    nan = float("nan")
+    inf = float("inf")
+    assert not passes_hard_gate(MinerObservation(uid=1, correctness=1.0, max_latency_ms=nan))
+    assert not passes_hard_gate(MinerObservation(uid=2, correctness=1.0, max_latency_ms=inf))
+    assert not passes_hard_gate(MinerObservation(uid=3, correctness=1.0, max_latency_ms=0.0))
+    assert not passes_hard_gate(MinerObservation(uid=4, correctness=1.0, latency_ms=-1.0))
+    assert not passes_hard_gate(MinerObservation(uid=5, correctness=1.0, geo_score=float("-inf")))
+
+    baseline = score_response(
+        MinerObservation(
+            uid=10,
+            correctness=0.8,
+            consensus_score=0.0,
+            discovery_novelty=0.0,
+            evidence_quality=0.0,
+        )
+    )
+    non_finite = score_response(
+        MinerObservation(
+            uid=11,
+            correctness=0.8,
+            consensus_score=nan,
+            discovery_novelty=inf,
+            evidence_quality=float("-inf"),
+        )
+    )
+    assert non_finite == baseline
+
+    # Mobile tier receives 1.0x (equal to residential); non-string asn_tier fails closed.
+    res = score_response(MinerObservation(uid=12, correctness=0.9, asn_tier="residential"))
+    mob = score_response(MinerObservation(uid=13, correctness=0.9, asn_tier="mobile"))
+    bad = score_response(MinerObservation(uid=14, correctness=0.9, asn_tier=None))  # type: ignore[arg-type]
+    assert mob == res > 0.0
+    assert bad == 0.0
+
+    for bad_alpha in (nan, -0.01, 1.01):
+        with pytest.raises(ValueError):
+            compute_epoch_ema([MinerObservation(uid=1, correctness=0.8)], alpha=bad_alpha)
+
+    for bad_power in (0.0, -1.0, inf):
+        with pytest.raises(ValueError):
+            normalize_weights({1: 0.5}, sharpen_power=bad_power)
+
+
+def test_ema_alpha_020_hard_gate_decay_recovery_and_validator_pruning() -> None:
+    # Epoch 1: new UID initializes EMA at raw score.
+    obs_ok = MinerObservation(uid=1, correctness=0.90, ip_prefix_hash="p1", dom_hash="d1")
+    ema1 = compute_epoch_ema([obs_ok], alpha=0.20)
+    raw_ok = score_response(obs_ok)
+    assert math.isclose(ema1[1], raw_ok, rel_tol=1e-9)
+
+    # Epoch 2: non-canary hard-gate failure (timeout) decays EMA by (1 - alpha) = 0.80.
+    obs_timeout = MinerObservation(
+        uid=1,
+        correctness=0.90,
+        canary_passed=True,
+        latency_ms=15000.0,
+        ip_prefix_hash="p1",
+        dom_hash="d1",
+    )
+    ema2 = compute_epoch_ema([obs_timeout], previous_ema=ema1, alpha=0.20)
+    assert math.isclose(ema2[1], 0.80 * ema1[1], rel_tol=1e-9)
+
+    # Epoch 3: valid recovery blends 0.20 * raw + 0.80 * prior.
+    ema3 = compute_epoch_ema([obs_ok], previous_ema=ema2, alpha=0.20)
+    assert math.isclose(ema3[1], (0.20 * raw_ok) + (0.80 * ema2[1]), rel_tol=1e-9)
+
+    # Validator evaluate_step: missed active UID decays and gets 0.0 weight; departed UID is pruned.
+    secret = "prune-secret"
+    validator = BaseValidator(hmac_secret=secret, ema_alpha=0.20)
+    for uid in (1, 2, 3):
+        validator.mark_geo_verified(uid, "APAC")
+    ch1 = validator.build_challenge(target_url="https://example.com", target_region="APAC")
+    r1 = BaseMiner(uid=1, region="APAC", ip_prefix_hash="p1", hmac_secret=secret).handle(
+        VantageProbeSynapse.from_dict(ch1.to_dict()),
+        lambda _s: {"dom_hash": "d1", "status_class": "clean", "status_code": 200},
+    )
+    r2 = BaseMiner(uid=2, region="APAC", ip_prefix_hash="p2", hmac_secret=secret).handle(
+        VantageProbeSynapse.from_dict(ch1.to_dict()),
+        lambda _s: {"dom_hash": "d1", "status_class": "clean", "status_code": 200},
+    )
+    r3 = BaseMiner(uid=3, region="APAC", ip_prefix_hash="p3", hmac_secret=secret).handle(
+        VantageProbeSynapse.from_dict(ch1.to_dict()),
+        lambda _s: {"dom_hash": "d1", "status_class": "clean", "status_code": 200},
+    )
+    w1 = validator.evaluate_step([r1, r2, r3], active_uids=[1, 2, 3])
+    assert sum(w1.values()) == 1.0
+    prior_uid2 = validator.ema_scores[2]
+
+    # Epoch 2: UID 2 is offline (missed active), UID 3 is deregistered (not in active_uids).
+    ch2 = validator.build_challenge(target_url="https://example.org", target_region="APAC")
+    r1_b = BaseMiner(uid=1, region="APAC", ip_prefix_hash="p1", hmac_secret=secret).handle(
+        VantageProbeSynapse.from_dict(ch2.to_dict()),
+        lambda _s: {"dom_hash": "d2", "status_class": "clean", "status_code": 200},
+    )
+    w2 = validator.evaluate_step([r1_b], active_uids=[1, 2])
+    assert w2 == {1: 1.0, 2: 0.0}
+    assert math.isclose(validator.ema_scores[2], 0.80 * prior_uid2, rel_tol=1e-9)
+    assert 3 not in validator.ema_scores
+    assert 3 not in validator._verified_regions

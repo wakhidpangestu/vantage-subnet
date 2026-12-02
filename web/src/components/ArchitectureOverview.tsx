@@ -4,13 +4,13 @@ import { Blocks, Cpu, Layers, Scale } from "lucide-react";
 const PROFILES = [
   {
     code: "Profile A",
-    title: "Validator US Datacenter Baseline",
-    desc: "Fetches the target URL from a standard US Datacenter IP without a wallet provider to capture the clean decoy surface.",
+    title: "Validator Datacenter Baseline",
+    desc: "Protocol baseline fetches the target URL from a standard datacenter IP without a wallet provider to capture the clean decoy surface (single-host HTTP fetch in local MVP).",
   },
   {
     code: "Profile B",
     title: "Geo-Miner Regional Probe",
-    desc: "Regional residential miners (APAC-ID, APAC-SG, LATAM-BR, EU-DE) fetch from local ASNs without wallet hooks to isolate IP-based cloaking.",
+    desc: "Designed for regional residential miners (APAC-ID, APAC-SG, LATAM-BR, EU-DE) probing from local ASNs without wallet hooks (simulated cohort or single-host canary in local MVP).",
   },
   {
     code: "Profile C",
@@ -114,14 +114,16 @@ export function ArchitectureOverview() {
               </h3>
             </div>
             <span className="rounded-full bg-[#FF8A3D]/20 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#111113]">
-              On-Chain Commitment
+              Optional EVM Anchor
             </span>
           </div>
 
           <p className="mt-3 text-[13.5px] leading-relaxed text-[#111113]/75">
             Once distinct <code className="font-mono text-[12px]">/24</code> residential miners
-            confirm a cloaked drainer, validators commit a compact cryptographic attestation so
-            wallets, RPCs, and DEX frontends can verify pre-click blocklists trustlessly.
+            confirm a cloaked drainer, validators produce a deterministic evidence digest that can
+            be optionally anchored in <code className="font-mono text-[12px]">VantageThreatRegistry.sol</code>{" "}
+            for pre-click blocklist verification. Local gateway scans currently emit off-chain
+            digests unless an EVM attester submits a transaction.
           </p>
 
           <pre className="mt-4 overflow-x-auto rounded-2xl bg-[#111113] p-4 font-mono text-[11.5px] leading-relaxed text-[#FAF7F2]">
@@ -139,10 +141,10 @@ export function ArchitectureOverview() {
           <div className="mt-4 flex flex-wrap items-center gap-2.5 text-[12px]">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[#111113]/15 bg-[#FAF7F2] px-3 py-1 font-mono text-[#111113]">
               <Cpu className="h-3.5 w-3.5 text-[#F97316]" />
-              CRv3 Commit-Reveal Ready
+              Deterministic Evidence Digest
             </span>
             <span className="rounded-full border border-[#111113]/15 bg-[#FAF7F2] px-3 py-1 font-mono text-[#111113]">
-              STIX / JSON Webhook Compatible
+              JSON Threat Feed (/v1/feed)
             </span>
           </div>
         </div>

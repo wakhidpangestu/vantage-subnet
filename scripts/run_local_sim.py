@@ -1,6 +1,13 @@
 """Run offline adversarial simulations for Vantage Subnet incentive robustness."""
 
-from simulator.yuma_sim import SimulatedMiner, run_epoch_simulation
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from simulator.yuma_sim import SimulatedMiner, run_epoch_simulation  # noqa: E402
 
 
 def main() -> None:

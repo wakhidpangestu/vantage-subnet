@@ -1,4 +1,4 @@
-"""Miner core for executing geo-vantage probes, HTTP Axon serving, and evidence signing."""
+"""Miner core for executing geo-vantage probes, HTTP serving, and Bittensor v11 registration."""
 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
@@ -121,7 +121,7 @@ class BaseMiner:
         else:
             status_class = "clean"
 
-        return {
+        out: Dict[str, Any] = {
             "dom_hash": probe_dom_hash or analysis.dom_hash,
             "status_class": status_class,
             "drainer_signals": analysis.signals,
@@ -130,6 +130,12 @@ class BaseMiner:
             "status_code": status_code,
             "redirect_chain": redirect_chain,
         }
+        beacon_secret = payload.get("canary_beacon_secret")
+        if isinstance(beacon_secret, str) and beacon_secret:
+            # Cryptographic witness proof bound to challenge nonce and actual exit region
+            token = hashlib.sha256(f"{synapse.nonce}:{self.region}:{beacon_secret}".encode("utf-8")).hexdigest()
+            out["beacon_token"] = token
+        return out
 
     def handle(
         self,
@@ -169,8 +175,8 @@ def create_miner_app(
     miner: BaseMiner,
     worker_fn: Optional[Callable[[VantageProbeSynapse], Dict[str, Any]]] = None,
 ) -> FastAPI:
-    """Create a FastAPI HTTP Axon app for local demo and testing."""
-    app = FastAPI(title="Vantage Geo-Miner Axon", version="0.1.0")
+    """Create a FastAPI HTTP endpoint for serving Bittensor v11 or local demo probes."""
+    app = FastAPI(title="Vantage Geo-Miner", version="0.1.0")
 
     @app.get("/health")
     def health() -> Dict[str, Any]:
@@ -180,6 +186,7 @@ def create_miner_app(
             "region": miner.region,
             "asn": miner.asn,
             "asn_tier": miner.asn_tier,
+            "hotkey": miner.hotkey,
         }
 
     @app.post("/probe")
@@ -204,29 +211,19 @@ def run_miner_server(
     wallet: Any = None,
     subtensor: Any = None,
     netuid: int = 1,
+    external_ip: Optional[str] = None,
 ) -> None:
-    """Run miner via Bittensor Axon when configured, or FastAPI HTTP Axon."""
-    use_bt = mode == "bittensor" or (mode == "auto" and HAS_BITTENSOR and wallet is not None)
+    """Serve miner HTTP API and announce axon on Bittensor v11 Subtensor when configured."""
+    use_bt = mode == "bittensor" or (mode == "auto" and HAS_BITTENSOR and wallet is not None and subtensor is not None)
     if use_bt:
         if not HAS_BITTENSOR or bt is None:
-            raise RuntimeError("bittensor is not installed; use mode='http'")
-        if wallet is None:
-            raise ValueError("wallet is required for bittensor mode")
-
-        def forward(synapse: VantageProbeSynapse) -> VantageProbeSynapse:
-            return miner.handle(synapse, worker_fn=worker_fn)
-
-        axon = bt.axon(wallet=wallet, port=port)
-        axon.attach(forward_fn=forward)
-        axon.start()
-        if subtensor is not None:
-            axon.serve(netuid=netuid, subtensor=subtensor)
-        try:
-            while True:
-                time.sleep(5)
-        except KeyboardInterrupt:
-            axon.stop()
-        return
+            raise RuntimeError("bittensor v11+ is not installed; use mode='http'")
+        if wallet is None or subtensor is None:
+            raise ValueError("wallet and subtensor are required for bittensor mode")
+        subtensor.execute(
+            bt.ServeAxon(netuid=netuid, ip=external_ip or host, port=port),
+            wallet,
+        ).raise_for_failure()
 
     import uvicorn
 

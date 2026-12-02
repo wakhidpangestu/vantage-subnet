@@ -1,4 +1,4 @@
-"""CLI entrypoints for running Vantage Geo-Miner and Validator nodes."""
+"""CLI entrypoints for running Vantage Geo-Miner and Validator nodes (Bittensor v11 compatible)."""
 
 import argparse
 import json
@@ -15,17 +15,14 @@ def _load_bt_context(
     wallet_name: Optional[str],
     wallet_hotkey: Optional[str],
     network: str,
-    netuid: int,
-    with_metagraph: bool = False,
 ):
     if not HAS_BITTENSOR or bt is None:
         raise RuntimeError("bittensor package is not installed")
     if not wallet_name or not wallet_hotkey:
         raise ValueError("--wallet-name and --wallet-hotkey are required for bittensor mode")
-    wallet = bt.wallet(name=wallet_name, hotkey=wallet_hotkey)
+    wallet = bt.Wallet(name=wallet_name, hotkey=wallet_hotkey)
     subtensor = bt.subtensor(network=network)
-    metagraph = subtensor.metagraph(netuid) if with_metagraph else None
-    return wallet, subtensor, metagraph
+    return wallet, subtensor
 
 
 def miner_main(argv: Optional[List[str]] = None) -> int:
@@ -37,6 +34,7 @@ def miner_main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--asn-tier", choices=["residential", "mobile", "datacenter"], default="residential")
     parser.add_argument("--ip-prefix-hash", default="prefix_local")
     parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--external-ip", default=None)
     parser.add_argument("--port", type=int, default=8091)
     parser.add_argument("--mode", choices=["auto", "http", "bittensor"], default="auto")
     parser.add_argument("--hmac-secret", default=os.environ.get("VANTAGE_HMAC_SECRET"))
@@ -50,9 +48,7 @@ def miner_main(argv: Optional[List[str]] = None) -> int:
     subtensor = None
     keypair = None
     if args.mode == "bittensor" or (args.mode == "auto" and HAS_BITTENSOR and args.wallet_name):
-        wallet, subtensor, _ = _load_bt_context(
-            args.wallet_name, args.wallet_hotkey, args.network, args.netuid
-        )
+        wallet, subtensor = _load_bt_context(args.wallet_name, args.wallet_hotkey, args.network)
         keypair = wallet.hotkey
 
     miner = BaseMiner(
@@ -72,6 +68,7 @@ def miner_main(argv: Optional[List[str]] = None) -> int:
         wallet=wallet,
         subtensor=subtensor,
         netuid=args.netuid,
+        external_ip=args.external_ip,
     )
     return 0
 
@@ -110,28 +107,20 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
 
     wallet = None
     subtensor = None
-    metagraph = None
     if args.mode == "bittensor" or (args.mode == "auto" and HAS_BITTENSOR and args.wallet_name):
-        wallet, subtensor, metagraph = _load_bt_context(
-            args.wallet_name,
-            args.wallet_hotkey,
-            args.network,
-            args.netuid,
-            with_metagraph=True,
-        )
+        wallet, subtensor = _load_bt_context(args.wallet_name, args.wallet_hotkey, args.network)
 
     validator = BaseValidator(
         domain_cooldown_s=args.cooldown,
         state_path=args.state_path,
         hmac_secret=args.hmac_secret,
         require_signature=not args.allow_unsigned,
+        allow_hmac=(args.mode != "bittensor" and args.hmac_secret is not None),
         allow_unverified_geo=args.allow_unverified_geo,
     )
     endpoints = _parse_miners(args.miners)
 
     while True:
-        if metagraph is not None:
-            metagraph.sync(subtensor=subtensor)
         responses, weights = run_validator_step(
             validator=validator,
             target_url=args.target_url,
@@ -141,8 +130,8 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
             mode=args.mode,
             wallet=wallet,
             subtensor=subtensor,
-            metagraph=metagraph,
             netuid=args.netuid,
+            network=args.network,
             force_probe=args.force,
         )
         print(

@@ -133,7 +133,7 @@ def compute_consensus_scores(observations: List[MinerObservation]) -> Dict[int, 
     dom_prefixes: Dict[tuple, set] = {}
 
     for obs in observations:
-        if not passes_hard_gate(obs) or obs.status_class == "waf_blocked" or not obs.dom_hash:
+        if not passes_hard_gate(obs) or obs.status_class != "ok" or not obs.dom_hash:
             continue
         region_key = obs.region.strip() if isinstance(obs.region, str) and obs.region.strip() else "__global__"
         prefix_key = obs.ip_prefix_hash or f"uid:{obs.uid}"
@@ -147,6 +147,9 @@ def compute_consensus_scores(observations: List[MinerObservation]) -> Dict[int, 
             continue
         if obs.status_class == "waf_blocked" or not obs.dom_hash:
             scores[obs.uid] = _finite01(obs.consensus_score)
+            continue
+        if obs.status_class != "ok":
+            scores[obs.uid] = 0.0
             continue
         region_key = obs.region.strip() if isinstance(obs.region, str) and obs.region.strip() else "__global__"
         total_prefixes = len(region_prefixes.get(region_key, ()))

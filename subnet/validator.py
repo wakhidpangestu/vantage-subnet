@@ -1,4 +1,4 @@
-"""Validator core for dispatching challenges, cooldown dedup, signature checks, and EMA scoring."""
+"""Validator core for Bittensor v11 / HTTP probing, challenge binding, canary verification, and EMA pruning."""
 
 import hashlib
 import hmac
@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import tempfile
 import time
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 from urllib.parse import urlparse
 import uuid
 
@@ -23,6 +23,9 @@ from subnet.protocol import (
     verify_synapse_signature,
 )
 from subnet.reward import MinerObservation
+
+VALID_STATUS_CLASSES = frozenset({"clean", "cloaked_malicious", "waf_blocked"})
+VALID_CLEAN_HTTP_STATUS = frozenset({200, 301, 302, 304})
 
 
 def normalize_target_host(target_url: str) -> str:
@@ -66,7 +69,7 @@ def _compute_ema_scores(
 
 
 class BaseValidator:
-    """Issues nonced probes with per-domain cooldown, signature verification, and EMA state."""
+    """Issues challenge-bound probes with strict identity/geo checks, canary witness, and EMA pruning."""
 
     def __init__(
         self,
@@ -75,6 +78,7 @@ class BaseValidator:
         state_path: Optional[str | Path] = None,
         hmac_secret: Optional[bytes | str] = None,
         require_signature: bool = True,
+        allow_hmac: Optional[bool] = None,
         allow_unverified_geo: bool = False,
         verified_regions: Optional[Dict[int, str]] = None,
         ema_alpha: float = 0.20,
@@ -84,10 +88,13 @@ class BaseValidator:
         self.state_path = Path(state_path) if state_path is not None else None
         self.hmac_secret = hmac_secret
         self.require_signature = require_signature
+        # Shared HMAC allowed only for local/demo mode when explicitly configured and not in strict keypair mode
+        self.allow_hmac = (hmac_secret is not None) if allow_hmac is None else allow_hmac
         self.allow_unverified_geo = allow_unverified_geo
         self._verified_regions: Dict[int, str] = dict(verified_regions or {})
-        self.ema_alpha = ema_alpha
         self._last_probed: Dict[str, float] = {}
+        self._issued_challenges: Dict[str, Dict[str, Any]] = {}
+        self.ema_alpha = ema_alpha
         self.ema_scores: Dict[int, float] = {}
         self.weights: Dict[int, float] = {}
         self._load_state()
@@ -96,6 +103,33 @@ class BaseValidator:
         """Record that miner UID passed a validator canary/witness check for region."""
         self._verified_regions[int(uid)] = region.strip()
         self._save_state()
+
+    def verify_canary_witness(
+        self,
+        uid: int,
+        resp: VantageProbeSynapse,
+        *,
+        expected_dom_hash: Optional[str] = None,
+        beacon_secret: Optional[str] = None,
+        expected_hotkey: Optional[str] = None,
+        keypair: Any = None,
+    ) -> bool:
+        """Verify miner completed a validator canary probe for its claimed region and mark geo verified."""
+        if not self.verify_response(resp, expected_uid=uid, expected_hotkey=expected_hotkey, keypair=keypair):
+            return False
+        claimed = (resp.claimed_region or "").strip()
+        if not claimed or resp.status_class not in VALID_STATUS_CLASSES:
+            return False
+        if expected_dom_hash is not None and resp.dom_hash != expected_dom_hash:
+            return False
+        if beacon_secret is not None:
+            token = (resp.result or {}).get("beacon_token")
+            expected_tok = hashlib.sha256(f"{resp.nonce}:{claimed}:{beacon_secret}".encode("utf-8")).hexdigest()
+            if not isinstance(token, str) or not hmac.compare_digest(token, expected_tok):
+                return False
+
+        self.mark_geo_verified(uid, claimed)
+        return True
 
     def _load_state(self) -> None:
         if self.state_path is None or not self.state_path.exists():
@@ -153,13 +187,23 @@ class BaseValidator:
         task_type: str | None = None,
         payload: dict | None = None,
     ) -> VantageProbeSynapse:
-        """Create a fresh challenge with cryptographic nonce and tier-appropriate deadline."""
+        """Create a fresh challenge and record immutable challenge bounds."""
         normalize_target_host(target_url)
         nonce = hashlib.sha256(uuid.uuid4().bytes).hexdigest()[:16]
         deadline_ms = 5000 if probe_tier == "tier1_fast" else 12000
+        eff_type = task_type or self.task_type
+        task_id = str(uuid.uuid4())
+        self._issued_challenges[task_id] = {
+            "target_url": target_url,
+            "target_region": target_region,
+            "probe_tier": probe_tier,
+            "deadline_ms": deadline_ms,
+            "task_type": eff_type,
+            "nonce": nonce,
+        }
         return VantageProbeSynapse(
-            task_id=str(uuid.uuid4()),
-            task_type=task_type or self.task_type,
+            task_id=task_id,
+            task_type=eff_type,
             target_url=target_url,
             target_region=target_region,
             probe_tier=probe_tier,
@@ -167,6 +211,35 @@ class BaseValidator:
             nonce=nonce,
             deadline_ms=deadline_ms,
         )
+
+    def _challenge_constraints_match(
+        self,
+        response: VantageProbeSynapse,
+        expected_challenge: Optional[VantageProbeSynapse] = None,
+    ) -> Optional[int]:
+        """Return authoritative validator deadline_ms if challenge fields match, else None."""
+        issued = self._issued_challenges.get(response.task_id)
+        if expected_challenge is not None:
+            issued = {
+                "target_url": expected_challenge.target_url,
+                "target_region": expected_challenge.target_region,
+                "probe_tier": expected_challenge.probe_tier,
+                "deadline_ms": expected_challenge.deadline_ms,
+                "task_type": expected_challenge.task_type,
+                "nonce": expected_challenge.nonce,
+            }
+        if issued is None:
+            return int(response.deadline_ms)
+        if (
+            response.nonce != issued["nonce"]
+            or response.target_url != issued["target_url"]
+            or response.target_region != issued["target_region"]
+            or response.probe_tier != issued["probe_tier"]
+            or response.task_type != issued["task_type"]
+            or int(response.deadline_ms) != int(issued["deadline_ms"])
+        ):
+            return None
+        return int(issued["deadline_ms"])
 
     def verify_response(
         self,
@@ -176,16 +249,21 @@ class BaseValidator:
         expected_hotkey: Optional[str] = None,
         expected_uid: Optional[int] = None,
         require_signature: Optional[bool] = None,
+        expected_challenge: Optional[VantageProbeSynapse] = None,
+        allow_hmac: Optional[bool] = None,
     ) -> bool:
-        """Verify UID binding, evidence hash integrity, and cryptographic hotkey signature."""
+        """Verify challenge bounds, UID binding, evidence hash, and cryptographic signature."""
         if expected_uid is not None and response.miner_uid != expected_uid:
+            return False
+        if self._challenge_constraints_match(response, expected_challenge=expected_challenge) is None:
             return False
         if not response.evidence_hash:
             return False
         if not hmac.compare_digest(response.evidence_hash, compute_evidence_hash(response)):
             return False
 
-        eff_secret = secret if secret is not None else self.hmac_secret
+        eff_hmac_allowed = self.allow_hmac if allow_hmac is None else allow_hmac
+        eff_secret = (secret if secret is not None else self.hmac_secret) if eff_hmac_allowed else None
         must_sign = self.require_signature if require_signature is None else require_signature
         if must_sign or response.signature or eff_secret is not None or keypair is not None or expected_hotkey is not None:
             return verify_synapse_signature(
@@ -193,6 +271,7 @@ class BaseValidator:
                 secret=eff_secret,
                 keypair=keypair,
                 expected_hotkey=expected_hotkey,
+                allow_hmac=eff_hmac_allowed,
             )
         return True
 
@@ -202,14 +281,40 @@ class BaseValidator:
         *,
         expected_uid: Optional[int] = None,
         expected_hotkey: Optional[str] = None,
+        observed_latency_ms: Optional[float] = None,
+        keypair: Any = None,
+        allow_hmac: Optional[bool] = None,
     ) -> MinerObservation:
-        """Convert a verified miner VantageProbeSynapse into a MinerObservation."""
+        """Convert a verified miner VantageProbeSynapse into a MinerObservation (fail-closed on errors)."""
         bound_uid = expected_uid if expected_uid is not None else int(resp.miner_uid if resp.miner_uid is not None else -1)
-        evidence_valid = bound_uid >= 0 and self.verify_response(
-            resp,
-            expected_uid=expected_uid,
-            expected_hotkey=expected_hotkey,
+        auth_deadline = self._challenge_constraints_match(resp)
+        evidence_valid = (
+            bound_uid >= 0
+            and auth_deadline is not None
+            and resp.status_class in VALID_STATUS_CLASSES
+            and self.verify_response(
+                resp,
+                expected_uid=expected_uid,
+                expected_hotkey=expected_hotkey,
+                keypair=keypair,
+                allow_hmac=allow_hmac,
+            )
         )
+
+        if not evidence_valid:
+            return MinerObservation(
+                uid=bound_uid,
+                correctness=0.0,
+                geo_score=0.0,
+                latency_ms=float(observed_latency_ms if observed_latency_ms is not None else (resp.latency_ms or 0.0)),
+                evidence_valid=False,
+                asn_tier=resp.asn_tier,
+                ip_prefix_hash=resp.ip_prefix_hash,
+                dom_hash=resp.dom_hash,
+                status_class="ok",
+                max_latency_ms=float(auth_deadline if auth_deadline is not None else resp.deadline_ms),
+                region=(resp.claimed_region or resp.target_region),
+            )
 
         claimed = (resp.claimed_region or "").strip()
         target = resp.target_region.strip()
@@ -218,27 +323,30 @@ class BaseValidator:
         elif self.allow_unverified_geo and claimed and claimed == target:
             geo_score = 0.75
         else:
-            # Fail closed below GEO_GATE_THRESHOLD (0.70) for unverified or mismatched region claims.
             geo_score = 0.50
 
         status_class = "waf_blocked" if resp.status_class == "waf_blocked" else "ok"
-        correctness = max(0.0, min(1.0, float(resp.cloaking_delta)))
+        correctness = 0.0
         if resp.status_class == "cloaked_malicious" and resp.drainer_signals:
-            correctness = max(correctness, 0.85)
+            correctness = max(0.0, min(1.0, max(float(resp.cloaking_delta), 0.85)))
         elif resp.status_class == "clean" and not resp.drainer_signals:
-            correctness = max(correctness, 0.80) if resp.cloaking_delta == 0.0 else correctness
+            http_status = int((resp.result or {}).get("status_code", 0) or 0)
+            if http_status in VALID_CLEAN_HTTP_STATUS:
+                correctness = 0.80 if float(resp.cloaking_delta) == 0.0 else max(0.0, min(1.0, float(resp.cloaking_delta)))
 
+        latency_val = float(observed_latency_ms) if observed_latency_ms is not None else float(resp.latency_ms or 0.0)
+        evidence_ok = (status_class == "waf_blocked") or (correctness > 0.0)
         return MinerObservation(
             uid=bound_uid,
             correctness=correctness,
             geo_score=geo_score,
-            latency_ms=float(resp.latency_ms or 0.0),
-            evidence_valid=evidence_valid,
+            latency_ms=latency_val,
+            evidence_valid=evidence_ok,
             asn_tier=resp.asn_tier,
             ip_prefix_hash=resp.ip_prefix_hash,
             dom_hash=resp.dom_hash,
             status_class=status_class,
-            max_latency_ms=float(resp.deadline_ms),
+            max_latency_ms=float(auth_deadline),
             region=claimed or target,
         )
 
@@ -247,52 +355,90 @@ class BaseValidator:
         responses: List[VantageProbeSynapse],
         scorer_fn: Optional[Callable[[VantageProbeSynapse], MinerObservation]] = None,
         expected_bindings: Optional[List[Tuple[int, Optional[str]]]] = None,
+        active_uids: Optional[Iterable[int]] = None,
+        observed_latencies_ms: Optional[List[Optional[float]]] = None,
+        allow_hmac: Optional[bool] = None,
     ) -> Dict[int, float]:
-        """Score a batch of miner responses, persist EMA scores, and update normalized weights."""
+        """Score responses, prune off-metagraph UIDs, zero offline weights, and persist state."""
         if expected_bindings is not None:
             if len(expected_bindings) != len(responses):
                 raise ValueError("expected_bindings length must match responses length")
+            latencies = observed_latencies_ms or [None] * len(responses)
             observations = [
-                self.default_scorer(resp, expected_uid=exp_uid, expected_hotkey=exp_hk)
+                self.default_scorer(
+                    resp,
+                    expected_uid=exp_uid,
+                    expected_hotkey=exp_hk,
+                    observed_latency_ms=obs_lat,
+                    allow_hmac=allow_hmac,
+                )
                 if scorer_fn is None
                 else scorer_fn(resp)
-                for resp, (exp_uid, exp_hk) in zip(responses, expected_bindings)
+                for resp, (exp_uid, exp_hk), obs_lat in zip(responses, expected_bindings, latencies)
             ]
         else:
             fn = scorer_fn or self.default_scorer
             observations = [fn(resp) for resp in responses]
 
+        responded_uids = {obs.uid for obs in observations if obs.uid >= 0}
         step_ema = _compute_ema_scores(observations, previous_ema=self.ema_scores, alpha=self.ema_alpha)
+
+        if active_uids is not None:
+            active_set = set(int(u) for u in active_uids)
+            # Prune departed/deregistered UIDs from persisted state
+            for stale_uid in [u for u in list(self.ema_scores.keys()) if u not in active_set]:
+                self.ema_scores.pop(stale_uid, None)
+                self._verified_regions.pop(stale_uid, None)
+            # Decay missed active UIDs and ensure offline UIDs receive 0.0 weight for this epoch
+            for missed_uid in active_set - responded_uids:
+                prior = self.ema_scores.get(missed_uid, 0.0)
+                self.ema_scores[missed_uid] = (1.0 - self.ema_alpha) * prior
         self.ema_scores.update(step_ema)
-        self.weights = reward_mod.normalize_weights(self.ema_scores)
+
+        # Normalize strictly over eligible responded UIDs in this batch (offline miners earn 0.0)
+        eligible_scores = {uid: self.ema_scores.get(uid, 0.0) for uid in responded_uids}
+        if active_uids is not None:
+            for missed_uid in set(int(u) for u in active_uids) - responded_uids:
+                eligible_scores[missed_uid] = 0.0
+        self.weights = reward_mod.normalize_weights(eligible_scores)
         self._save_state()
         return self.weights
 
 
 def query_http_miners(
     synapse: VantageProbeSynapse,
-    endpoints: List[str],
+    endpoints: Sequence[str],
     timeout_s: Optional[float] = None,
     client: Optional[httpx.Client] = None,
-) -> List[VantageProbeSynapse]:
-    """Dispatch a challenge synapse to HTTP Axon endpoints and validate task_id/nonce echo."""
+    endpoint_uids: Optional[Sequence[int]] = None,
+) -> Tuple[List[VantageProbeSynapse], List[Optional[float]]]:
+    """Dispatch challenge to HTTP miner endpoints and measure validator-side latencies."""
+    if endpoint_uids is not None and len(endpoint_uids) != len(endpoints):
+        raise ValueError("endpoint_uids length must match endpoints length")
+
     eff_timeout = timeout_s if timeout_s is not None else max(2.0, synapse.deadline_ms / 1000.0 + 1.0)
     responses: List[VantageProbeSynapse] = []
+    latencies_ms: List[Optional[float]] = []
 
     def _send(http_client: httpx.Client) -> None:
-        for endpoint in endpoints:
+        for idx, endpoint in enumerate(endpoints):
             clean_url = endpoint.strip().rstrip("/")
             if not (clean_url.startswith("http://") or clean_url.startswith("https://")):
                 raise ValueError(f"Invalid miner endpoint URL: {endpoint!r}")
+            start = time.perf_counter()
             try:
                 resp = http_client.post(f"{clean_url}/probe", json=synapse.to_dict())
                 resp.raise_for_status()
                 parsed = VantageProbeSynapse.from_dict(resp.json())
             except Exception:
                 continue
+            elapsed = round((time.perf_counter() - start) * 1000.0, 3)
             if parsed.task_id != synapse.task_id or parsed.nonce != synapse.nonce:
                 continue
+            if endpoint_uids is not None and parsed.miner_uid != endpoint_uids[idx]:
+                continue
             responses.append(parsed)
+            latencies_ms.append(elapsed)
 
     if client is not None:
         _send(client)
@@ -300,7 +446,7 @@ def query_http_miners(
         with httpx.Client(timeout=eff_timeout) as owned_client:
             _send(owned_client)
 
-    return responses
+    return responses, latencies_ms
 
 
 def run_validator_step(
@@ -308,16 +454,20 @@ def run_validator_step(
     target_url: str,
     target_region: str = "APAC-ID",
     probe_tier: str = "tier2_browser",
-    endpoints: Optional[List[str]] = None,
+    endpoints: Optional[Sequence[str]] = None,
+    endpoint_bindings: Optional[List[Tuple[int, Optional[str]]]] = None,
     mode: str = "auto",
     wallet: Any = None,
     subtensor: Any = None,
-    metagraph: Any = None,
     netuid: int = 1,
+    network: str = "test",
     client: Optional[httpx.Client] = None,
     force_probe: bool = False,
+    task_type: Optional[str] = None,
+    canary_expected_dom_hash: Optional[str] = None,
+    canary_beacon_secret: Optional[str] = None,
 ) -> Tuple[List[VantageProbeSynapse], Dict[int, float]]:
-    """Run one validation cycle over Bittensor Dendrite or HTTP miners and update weights."""
+    """Run one validation cycle over Bittensor v11 Subtensor metagraph or HTTP endpoints."""
     if not force_probe and not validator.can_probe_target(target_url):
         return [], dict(validator.weights)
 
@@ -326,55 +476,102 @@ def run_validator_step(
     if not base_err and base_status > 0 and base_body:
         payload["baseline_html"] = base_body
         payload["baseline_status"] = base_status
+    if canary_beacon_secret:
+        payload["canary_beacon_secret"] = canary_beacon_secret
 
     challenge = validator.build_challenge(
         target_url=target_url,
         target_region=target_region,
         probe_tier=probe_tier,
+        task_type=task_type or validator.task_type,
         payload=payload,
     )
 
-    use_bt = mode == "bittensor" or (
-        mode == "auto" and HAS_BITTENSOR and wallet is not None and metagraph is not None
-    )
-
+    use_bt = mode == "bittensor" or (mode == "auto" and HAS_BITTENSOR and wallet is not None and subtensor is not None)
     if use_bt:
         if not HAS_BITTENSOR or bt is None:
-            raise RuntimeError("bittensor is not installed; use mode='http'")
-        if wallet is None or metagraph is None:
-            raise ValueError("wallet and metagraph are required for bittensor mode")
+            raise RuntimeError("bittensor v11+ is not installed; use mode='http'")
+        if wallet is None or subtensor is None:
+            raise ValueError("wallet and subtensor are required for bittensor mode")
 
-        dendrite = bt.dendrite(wallet=wallet)
-        responses = dendrite.query(
-            axons=metagraph.axons,
-            synapse=challenge,
-            deserialize=False,
-            timeout=max(5.0, challenge.deadline_ms / 1000.0),
+        metagraph = bt.metagraph.fetch(subtensor, netuid)
+        if metagraph is None or not getattr(metagraph, "neurons", None):
+            return [], {}
+
+        active_uids = [int(n.uid) for n in metagraph.neurons]
+        served = [n for n in metagraph.neurons if getattr(n, "axon", None)]
+        bt_endpoints = [f"http://{n.axon}" for n in served]
+        bt_uids = [int(n.uid) for n in served]
+        bt_hotkeys = {int(n.uid): str(n.hotkey) for n in served}
+
+        responses, obs_latencies = query_http_miners(
+            challenge,
+            bt_endpoints,
+            endpoint_uids=bt_uids,
+            client=client,
         )
-        hotkeys = list(getattr(metagraph, "hotkeys", []))
-        bound_responses: List[VantageProbeSynapse] = []
-        expected_bindings: List[Tuple[int, Optional[str]]] = []
-        for uid, resp in enumerate(responses):
-            if not isinstance(resp, VantageProbeSynapse) or resp.nonce != challenge.nonce:
-                continue
-            expected_hk = str(hotkeys[uid]) if uid < len(hotkeys) else None
-            bound_responses.append(resp)
-            expected_bindings.append((uid, expected_hk))
+        bindings = [(int(r.miner_uid), bt_hotkeys.get(int(r.miner_uid))) for r in responses if r.miner_uid is not None]
+        if (task_type or validator.task_type) == "canary":
+            for resp, (uid, hk) in zip(responses, bindings):
+                validator.verify_canary_witness(
+                    uid,
+                    resp,
+                    expected_dom_hash=canary_expected_dom_hash,
+                    beacon_secret=canary_beacon_secret,
+                    expected_hotkey=hk,
+                )
 
-        weights = validator.evaluate_step(bound_responses, expected_bindings=expected_bindings)
-        if subtensor is not None and weights:
-            uids = sorted(weights.keys())
-            vals = [weights[u] for u in uids]
-            subtensor.set_weights(
+        weights = validator.evaluate_step(
+            responses,
+            expected_bindings=bindings,
+            active_uids=active_uids,
+            observed_latencies_ms=obs_latencies,
+            allow_hmac=False,  # Strict hotkey signatures only on Bittensor chain
+        )
+        nonzero = {uid: w for uid, w in weights.items() if w > 0.0}
+        if nonzero:
+            bt.set_weights(
+                netuid,
+                weights,
                 wallet=wallet,
-                netuid=netuid,
-                uids=uids,
-                weights=vals,
-                wait_for_inclusion=False,
+                network=network,
             )
-        return bound_responses, weights
+        return responses, weights
 
-    target_endpoints = endpoints or []
-    responses = query_http_miners(challenge, target_endpoints, client=client)
-    weights = validator.evaluate_step(responses) if responses else dict(validator.weights)
+    target_endpoints = list(endpoints or [])
+    req_uids = [b[0] for b in endpoint_bindings] if endpoint_bindings is not None else None
+    responses, obs_latencies = query_http_miners(
+        challenge,
+        target_endpoints,
+        endpoint_uids=req_uids,
+        client=client,
+    )
+    if endpoint_bindings is not None:
+        hk_map = dict(endpoint_bindings)
+        bindings = [(int(r.miner_uid), hk_map.get(int(r.miner_uid))) for r in responses if r.miner_uid is not None]
+        active = [b[0] for b in endpoint_bindings]
+    else:
+        bindings = [(int(r.miner_uid), None) for r in responses if r.miner_uid is not None]
+        active = None
+
+    if (task_type or validator.task_type) == "canary":
+        for resp, (uid, hk) in zip(responses, bindings):
+            validator.verify_canary_witness(
+                uid,
+                resp,
+                expected_dom_hash=canary_expected_dom_hash,
+                beacon_secret=canary_beacon_secret,
+                expected_hotkey=hk,
+            )
+
+    weights = (
+        validator.evaluate_step(
+            responses,
+            expected_bindings=bindings if bindings else None,
+            active_uids=active,
+            observed_latencies_ms=obs_latencies,
+        )
+        if responses
+        else dict(validator.weights)
+    )
     return responses, weights

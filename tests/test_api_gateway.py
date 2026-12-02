@@ -2,8 +2,10 @@
 
 import sqlite3
 from pathlib import Path
+from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
+import pytest
 
 from api.server import create_app
 
@@ -12,6 +14,24 @@ def _make_client(tmp_path: Path) -> tuple[TestClient, Path]:
     db_path = tmp_path / "gateway_test.db"
     app = create_app(db_path=db_path)
     return TestClient(app), db_path
+
+
+def _mock_safe_fetch(monkeypatch: pytest.MonkeyPatch, *, cloaked: bool) -> None:
+    clean_html = "<html><head><title>Docs</title></head><body><h1>Docs</h1><p>Official docs.</p></body></html>"
+    reg_html = (
+        "<html><head><title>Airdrop</title></head><body>"
+        "<script>const p='Permit2'; window.ethereum.request({method:'eth_sendTransaction'});</script>"
+        "</body></html>"
+        if cloaked
+        else clean_html
+    )
+
+    async def _fake_safe_fetch(url: str, headers=None, allow_loopback_ports=(), **kwargs):
+        region = (headers or {}).get("X-Vantage-Region", "")
+        body = clean_html if region == "US-DC" else reg_html
+        return SimpleNamespace(text=body, status_code=200)
+
+    monkeypatch.setattr("subnet.prober.http_prober.safe_fetch", _fake_safe_fetch)
 
 
 def test_health_and_cors_wildcard(tmp_path: Path) -> None:
@@ -108,7 +128,7 @@ def test_scan_strips_sensitive_params_diffs_and_meters_credits(tmp_path: Path) -
         conn.close()
 
 
-def test_feed_and_telemetry_endpoints(tmp_path: Path) -> None:
+def test_feed_and_telemetry_endpoints(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client, db_path = _make_client(tmp_path)
     feed_empty = client.get("/v1/feed").json()
     assert feed_empty["count"] == 0
@@ -125,12 +145,37 @@ def test_feed_and_telemetry_endpoints(tmp_path: Path) -> None:
         headers={"X-API-Key": "key_telemetry_test"},
     )
 
-    feed_res = client.get("/v1/feed")
-    assert feed_res.status_code == 200
-    feed = feed_res.json()
-    assert feed["count"] == 1
-    assert feed["items"][0]["domain"] == "canary-cloak.example"
-    assert "wallet=" not in feed["items"][0]["sanitized_url"]
+    feed_default_res = client.get("/v1/feed")
+    assert feed_default_res.status_code == 200
+    feed_default = feed_default_res.json()
+    assert feed_default["count"] == 0
+    assert feed_default["items"] == []
+    assert feed_default["include_simulated"] is False
+
+    feed_sim_res = client.get("/v1/feed?include_simulated=true")
+    assert feed_sim_res.status_code == 200
+    feed_sim = feed_sim_res.json()
+    assert feed_sim["count"] == 1
+    assert feed_sim["items"][0]["domain"] == "canary-cloak.example"
+    assert feed_sim["items"][0]["is_simulated"] is True
+    assert "wallet=" not in feed_sim["items"][0]["sanitized_url"]
+
+    _mock_safe_fetch(monkeypatch, cloaked=True)
+    live_res = client.post(
+        "/v1/scan",
+        json={"url": "https://live-cloaked.example/claim", "target_region": "APAC-ID", "live_probe": True},
+        headers={"X-API-Key": "key_telemetry_test"},
+    )
+    assert live_res.status_code == 200
+    assert live_res.json()["is_simulated"] is False
+
+    feed_live_res = client.get("/v1/feed")
+    assert feed_live_res.status_code == 200
+    feed_live = feed_live_res.json()
+    assert feed_live["count"] == 1
+    assert feed_live["items"][0]["domain"] == "live-cloaked.example"
+    assert feed_live["items"][0]["is_simulated"] is False
+    assert feed_live["is_simulated"] is False
 
     tel_res = client.get("/v1/telemetry")
     assert tel_res.status_code == 200
@@ -140,9 +185,9 @@ def test_feed_and_telemetry_endpoints(tmp_path: Path) -> None:
     assert tel["tier_comparison"]["1.0x"]["total_weight"] > tel["tier_comparison"]["0.25x"]["total_weight"]
     assert abs(sum(tel["weights"].values()) - 1.0) < 1e-4
     assert len(tel["ema"]) == 4
-    assert tel["total_api_credits_used"] == 2
+    assert tel["total_api_credits_used"] == 3
     assert tel["region_stats"][0]["region"] == "APAC-ID"
-    assert tel["region_stats"][0]["cloaked_count"] == 1
+    assert tel["region_stats"][0]["cloaked_count"] == 2
 
     # Exhaust credit limit in SQLite and verify 429 enforcement
     conn = sqlite3.connect(str(db_path))
@@ -201,3 +246,86 @@ def test_http_prober_loopback_opt_in_is_scoped() -> None:
     with pytest.raises(SSRFBlockedError):
         validate_public_host("http://127.0.0.1:9000/", allow_loopback_ports=(8090,))
     assert validate_public_host("http://127.0.0.1:8090/", allow_loopback_ports=(8090,)) == ["127.0.0.1"]
+
+
+def test_live_probe_bypasses_synthetic_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, _ = _make_client(tmp_path)
+    target = "https://claim-airdrop.example/bypass"
+
+    sim_res = client.post("/v1/scan", json={"url": target, "target_region": "APAC-ID", "live_probe": False})
+    assert sim_res.status_code == 200
+    sim_body = sim_res.json()
+    assert sim_body["is_simulated"] is True
+    assert sim_body["is_cloaked"] is True
+    assert sim_body["cached"] is False
+
+    _mock_safe_fetch(monkeypatch, cloaked=False)
+    live_res = client.post(
+        "/v1/scan",
+        json={"url": target, "target_region": "APAC-ID", "live_probe": True, "force_refresh": False},
+    )
+    assert live_res.status_code == 200
+    live_body = live_res.json()
+    assert live_body["cached"] is False
+    assert live_body["is_simulated"] is False
+    assert live_body["execution_mode"] == "single_host_canary"
+    assert live_body["is_cloaked"] is False
+
+    live_cached = client.post(
+        "/v1/scan",
+        json={"url": target, "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert live_cached.status_code == 200
+    assert live_cached.json()["cached"] is True
+    assert live_cached.json()["is_simulated"] is False
+
+
+def test_api_key_allowlist_enforcement(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VANTAGE_API_KEYS", "alpha_secret_123, beta_secret_456")
+    client, _ = _make_client(tmp_path)
+
+    missing_res = client.post("/v1/scan", json={"url": "https://docs.example.org/"})
+    assert missing_res.status_code == 401
+
+    wrong_res = client.post(
+        "/v1/scan",
+        json={"url": "https://docs.example.org/"},
+        headers={"X-API-Key": "wrong_key"},
+    )
+    assert wrong_res.status_code == 401
+
+    valid_res = client.post(
+        "/v1/scan",
+        json={"url": "https://docs.example.org/"},
+        headers={"X-API-Key": "beta_secret_456"},
+    )
+    assert valid_res.status_code == 200
+    assert valid_res.json()["metering"]["auth_mode"] == "allowlist_api_key"
+
+
+def test_rate_limit_per_min_enforces_429(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VANTAGE_RATE_LIMIT_PER_MIN", "2")
+    client, _ = _make_client(tmp_path)
+
+    for _ in range(2):
+        ok_res = client.post(
+            "/v1/scan",
+            json={"url": "https://docs.example.org/"},
+            headers={"X-API-Key": "rate_limit_key_a"},
+        )
+        assert ok_res.status_code == 200
+
+    blocked_res = client.post(
+        "/v1/scan",
+        json={"url": "https://docs.example.org/"},
+        headers={"X-API-Key": "rate_limit_key_a"},
+    )
+    assert blocked_res.status_code == 429
+    assert "Rate limit exceeded" in blocked_res.json()["detail"]
+
+    other_key_res = client.post(
+        "/v1/scan",
+        json={"url": "https://docs.example.org/"},
+        headers={"X-API-Key": "rate_limit_key_b"},
+    )
+    assert other_key_res.status_code == 200

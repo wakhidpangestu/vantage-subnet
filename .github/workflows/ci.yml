@@ -6,7 +6,7 @@ on:
   pull_request:
 
 jobs:
-  verify:
+  python:
     runs-on: ubuntu-latest
     env:
       PYTHONPATH: .
@@ -35,3 +35,44 @@ jobs:
 
       - name: Run local incentive simulation
         run: python scripts/run_local_sim.py
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Install, typecheck, and build web
+        run: pnpm install --frozen-lockfile && pnpm exec tsc --noEmit && pnpm build
+
+  foundry:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Build and test Solidity contracts
+        run: |
+          if [ ! -d lib/forge-std ]; then forge install foundry-rs/forge-std --no-commit; fi
+          forge build && forge test -vv

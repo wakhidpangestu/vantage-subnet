@@ -12,10 +12,12 @@ import pytest
 
 from subnet.cli import miner_main, validator_main
 from subnet.detector import DrainerAnalysis, analyze_html, compute_cloaking_delta
-from subnet.miner import BaseMiner, create_miner_app
+from subnet.miner import BaseMiner, create_miner_app, run_miner_server
 from subnet.protocol import (
+    HAS_BITTENSOR,
     ChallengeSynapse,
     VantageProbeSynapse,
+    bt,
     compute_evidence_hash,
     sign_synapse,
     verify_synapse_signature,
@@ -278,11 +280,23 @@ def test_http_axon_dendrite_roundtrip_and_prober_contract(monkeypatch) -> None:
             mode="http",
             client=client,
         )
-    assert len(responses) == 1
-    assert responses[0].miner_uid == 42
-    assert responses[0].status_class == "cloaked_malicious"
-    assert "eth_sendTransaction" in responses[0].drainer_signals
-    assert weights == {42: 1.0}
+        assert len(responses) == 1
+        assert responses[0].miner_uid == 42
+        assert responses[0].status_class == "cloaked_malicious"
+        assert "eth_sendTransaction" in responses[0].drainer_signals
+        assert weights == {42: 1.0}
+
+        # Verify query_http_miners returns (responses, latencies_ms) tuple directly
+        direct_challenge = validator.build_challenge("https://cloaked-test.example/direct")
+        direct_resps, direct_latencies = query_http_miners(
+            direct_challenge,
+            ["http://test-miner"],
+            endpoint_uids=[42],
+            client=client,
+        )
+        assert len(direct_resps) == 1
+        assert len(direct_latencies) == 1
+        assert direct_latencies[0] is not None and direct_latencies[0] >= 0.0
 
     # Verify query_http_miners rejects invalid schemes at trust boundary
     challenge = validator.build_challenge("https://cloaked-test.example/other")
@@ -295,6 +309,16 @@ def test_cli_validator_once_and_miner_help(monkeypatch, capsys) -> None:
         miner_main(["--help"])
     assert exc.value.code == 0
     capsys.readouterr()
+
+    fake_prober = types.ModuleType("subnet.prober.http_prober")
+    fake_prober.safe_fetch = lambda url, headers=None, timeout_s=5.0: types.SimpleNamespace(  # type: ignore[attr-defined]
+        status_code=200,
+        body_text="<html><body><h1>Clean Docs</h1></body></html>",
+        dom_hash="cli_dom_hash",
+        redirect_chain=[],
+        error=None,
+    )
+    monkeypatch.setitem(sys.modules, "subnet.prober.http_prober", fake_prober)
 
     miner = BaseMiner(uid=9, region="APAC-ID", hmac_secret="cli-secret")
     app = create_miner_app(miner)
@@ -318,3 +342,127 @@ def test_cli_validator_once_and_miner_help(monkeypatch, capsys) -> None:
     out = json.loads(capsys.readouterr().out.strip())
     assert out["responses"] == 1
     assert out["weights"] == {"9": 1.0}
+
+
+@pytest.mark.skipif(not HAS_BITTENSOR, reason="bittensor v11+ not installed")
+def test_bittensor_v11_keypair_signing_and_verification(tmp_path) -> None:
+    assert bt is not None
+    wallet = bt.Wallet(name="vantage_miner", hotkey="hk", path=str(tmp_path))
+    wallet.create_new_coldkey(use_password=False, overwrite=True, suppress=True)
+    wallet.create_new_hotkey(use_password=False, overwrite=True, suppress=True)
+    other_kp = bt.sp_core.Keypair.create_from_uri("//Bob")
+
+    miner = BaseMiner(uid=7, region="APAC-ID", keypair=wallet.hotkey)
+    syn = VantageProbeSynapse(
+        task_id="bt-v11-1",
+        task_type="live_probe",
+        target_url="https://bt-v11.example/claim",
+        nonce="bt-nonce-1",
+    )
+    signed = miner.handle(
+        syn,
+        lambda s: {
+            "dom_hash": "dom_bt",
+            "status_class": "cloaked_malicious",
+            "drainer_signals": ["Permit2"],
+            "cloaking_delta": 0.92,
+        },
+    )
+
+    assert signed.signer_hotkey == wallet.hotkey.ss58_address
+    assert verify_synapse_signature(signed, expected_hotkey=wallet.hotkey.ss58_address, allow_hmac=False) is True
+    assert verify_synapse_signature(signed, expected_hotkey=other_kp.ss58_address, allow_hmac=False) is False
+
+    signed.cloaking_delta = 0.05
+    assert verify_synapse_signature(signed, expected_hotkey=wallet.hotkey.ss58_address, allow_hmac=False) is False
+
+
+@pytest.mark.skipif(not HAS_BITTENSOR, reason="bittensor v11+ not installed")
+def test_bittensor_v11_validator_step_weights_and_serve_axon(monkeypatch, tmp_path) -> None:
+    assert bt is not None
+    miner_wallet = bt.Wallet(name="vantage_miner", hotkey="hk", path=str(tmp_path))
+    miner_wallet.create_new_coldkey(use_password=False, overwrite=True, suppress=True)
+    miner_wallet.create_new_hotkey(use_password=False, overwrite=True, suppress=True)
+
+    val_wallet = bt.Wallet(name="vantage_val", hotkey="hk", path=str(tmp_path))
+    val_wallet.create_new_coldkey(use_password=False, overwrite=True, suppress=True)
+    val_wallet.create_new_hotkey(use_password=False, overwrite=True, suppress=True)
+    offline_kp = bt.sp_core.Keypair.create_from_uri("//Charlie")
+
+    fake_prober = types.ModuleType("subnet.prober.http_prober")
+    fake_prober.safe_fetch = lambda url, headers=None, timeout_s=5.0: types.SimpleNamespace(  # type: ignore[attr-defined]
+        status_code=200,
+        body_text="<html><body><script>ethereum.request({method:'eth_sendTransaction'});</script></body></html>",
+        dom_hash="bt_reg_hash",
+        redirect_chain=[],
+        error=None,
+    )
+    monkeypatch.setitem(sys.modules, "subnet.prober.http_prober", fake_prober)
+
+    executed: list[tuple[object, object]] = []
+    served_uvicorn: list[tuple[str, int]] = []
+
+    class _FakeSubtensor:
+        def execute(self, intent, wallet):
+            executed.append((intent, wallet))
+            return types.SimpleNamespace(raise_for_failure=lambda: None)
+
+    fake_subtensor = _FakeSubtensor()
+    import uvicorn
+
+    monkeypatch.setattr(uvicorn, "run", lambda app, host, port: served_uvicorn.append((host, port)))
+
+    miner = BaseMiner(uid=7, region="APAC-ID", keypair=miner_wallet.hotkey)
+    run_miner_server(
+        miner=miner,
+        host="127.0.0.1",
+        port=8091,
+        mode="bittensor",
+        wallet=miner_wallet,
+        subtensor=fake_subtensor,
+        netuid=1,
+    )
+    assert len(executed) == 1
+    assert isinstance(executed[0][0], bt.ServeAxon)
+    assert executed[0][0].netuid == 1
+    assert executed[0][0].port == 8091
+    assert executed[0][1] is miner_wallet
+    assert served_uvicorn == [("127.0.0.1", 8091)]
+
+    fake_metagraph = types.SimpleNamespace(
+        neurons=[
+            types.SimpleNamespace(uid=7, hotkey=miner_wallet.hotkey.ss58_address, axon="test-miner"),
+            types.SimpleNamespace(uid=8, hotkey=offline_kp.ss58_address, axon=None),
+        ]
+    )
+    weight_calls: list[dict[str, object]] = []
+
+    monkeypatch.setattr(bt.metagraph, "fetch", lambda sub, nid: fake_metagraph)
+    monkeypatch.setattr(
+        bt,
+        "set_weights",
+        lambda nid, weights, *, wallet=None, network="finney", **kw: weight_calls.append(
+            {"netuid": nid, "weights": dict(weights), "wallet": wallet, "network": network}
+        ),
+    )
+
+    validator = BaseValidator()
+    validator.mark_geo_verified(7, "APAC-ID")
+    app = create_miner_app(miner)
+    with TestClient(app) as client:
+        responses, weights = run_validator_step(
+            validator=validator,
+            target_url="https://bt-v11.example/claim",
+            mode="bittensor",
+            wallet=val_wallet,
+            subtensor=fake_subtensor,
+            netuid=1,
+            network="test",
+            client=client,
+        )
+
+    assert len(responses) == 1
+    assert responses[0].miner_uid == 7
+    assert weights == {7: 1.0, 8: 0.0}
+    assert sum(weights.values()) == pytest.approx(1.0)
+    assert weight_calls == [{"netuid": 1, "weights": {7: 1.0, 8: 0.0}, "wallet": val_wallet, "network": "test"}]

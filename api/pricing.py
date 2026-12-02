@@ -1,12 +1,50 @@
-"""Pricing tiers, revenue split, and MVP benchmark telemetry for Vantage API."""
+"""Pricing tiers, demo gateway limits, revenue split, and unit economics for Vantage API.
+
+Billing disclaimer: Hackathon MVP metering in api/server.py only enforces local
+SQLite credit caps (DEFAULT_API_CREDITS = 1000, 1 credit per POST /v1/scan) and
+in-memory rate limits (VANTAGE_RATE_LIMIT_PER_MIN = 60 default). Paid tiers,
+commercial Stripe billing, x402 settlement, and automated on-chain revenue
+distribution are post-hackathon roadmap items and are NOT live.
+"""
 
 from dataclasses import asdict, dataclass
+import math
 from typing import Any, Dict, Optional, Tuple
+
+from subnet.reward import VANTAGE_TIER_MULTIPLIERS
+
+
+DEFAULT_DEMO_CREDITS = 1000
+DEFAULT_RATE_LIMIT_PER_MIN = 60
+
+BILLING_DISCLAIMER = (
+    "Hackathon MVP runs local SQLite credit metering (1000 default credits, "
+    "VANTAGE_API_KEYS allowlist or open_demo_metering, 60 req/min default). "
+    "Commercial Stripe billing, x402 settlement, and automated dTAO split "
+    "are post-hackathon roadmap items and are not live."
+)
+
+SETTLEMENT_ROADMAP: Dict[str, str] = {
+    "stripe_subscriptions": "post_hackathon_roadmap_not_live",
+    "x402_payg_settlement": "post_hackathon_roadmap_not_live",
+    "onchain_revenue_split": "post_hackathon_roadmap_not_live",
+}
+
+GATEWAY_DEMO_LIMITS: Dict[str, Any] = {
+    "default_api_credits": DEFAULT_DEMO_CREDITS,
+    "credits_per_scan": 1,
+    "default_rate_limit_per_min": DEFAULT_RATE_LIMIT_PER_MIN,
+    "auth_modes": ("allowlist_api_key", "open_demo_metering"),
+    "allowlist_env_var": "VANTAGE_API_KEYS",
+    "rate_limit_env_var": "VANTAGE_RATE_LIMIT_PER_MIN",
+    "quota_exceeded_http_status": 429,
+    "live_billing_enabled": False,
+}
 
 
 @dataclass(frozen=True)
 class PricingTier:
-    """Commercial subscription tier for Vantage Async Threat Discovery API."""
+    """Subscription tier spec for Vantage Async Threat Discovery API."""
 
     name: str
     monthly_price_usd: int
@@ -15,6 +53,7 @@ class PricingTier:
     min_regions: int
     sla_pct: Optional[float]
     features: Tuple[str, ...]
+    billing_status: str = "post_hackathon_roadmap_not_live"
 
     def __post_init__(self) -> None:
         if not self.name.strip():
@@ -27,6 +66,8 @@ class PricingTier:
             raise ValueError("min_regions must be >= 1")
         if self.sla_pct is not None and not (0.0 < self.sla_pct <= 100.0):
             raise ValueError("sla_pct must be in (0, 100]")
+        if not self.billing_status.strip():
+            raise ValueError("billing_status must be non-empty")
 
 
 PRICING_TIERS: Dict[str, PricingTier] = {
@@ -34,13 +75,15 @@ PRICING_TIERS: Dict[str, PricingTier] = {
         name="Open Feed",
         monthly_price_usd=0,
         price_label="$0/mo",
-        monthly_scan_quota=1_000,
+        monthly_scan_quota=DEFAULT_DEMO_CREDITS,
         min_regions=1,
         sla_pct=None,
         features=(
             "public_cloaked_blocklist_feed",
-            "cached_url_checks_1k_mo",
+            "metered_url_scans_1k_credits",
+            "open_demo_or_allowlist_key_auth",
         ),
+        billing_status="free_demo_metered",
     ),
     "Builder": PricingTier(
         name="Builder",
@@ -54,6 +97,7 @@ PRICING_TIERS: Dict[str, PricingTier] = {
             "webhook_alerts",
             "cached_verdict_sub_250ms",
         ),
+        billing_status="post_hackathon_roadmap_not_live",
     ),
     "Growth": PricingTier(
         name="Growth",
@@ -67,6 +111,7 @@ PRICING_TIERS: Dict[str, PricingTier] = {
             "signed_evidence_hash_and_dom_diff",
             "cached_verdict_sub_250ms",
         ),
+        billing_status="post_hackathon_roadmap_not_live",
     ),
     "Enterprise": PricingTier(
         name="Enterprise",
@@ -80,6 +125,7 @@ PRICING_TIERS: Dict[str, PricingTier] = {
             "stix_json_threat_feed",
             "continuous_brand_lookalike_monitoring",
         ),
+        billing_status="post_hackathon_roadmap_not_live",
     ),
 }
 
@@ -104,7 +150,7 @@ MVP_BENCHMARK_METRICS: Dict[str, Any] = {
     "mainnet_bep_mrr_usd": 3200,
     "mainnet_bep_scans_mo": 1_100_000,
     "hackathon_mvp_burn_usd_range": (55, 85),
-    "asn_multipliers": {"residential": 1.0, "mobile": 1.0, "datacenter": 0.25},
+    "asn_multipliers": dict(VANTAGE_TIER_MULTIPLIERS),
 }
 
 assert abs(sum(REVENUE_SPLIT.values()) - 1.0) < 1e-9
@@ -121,44 +167,56 @@ def get_pricing_tier(tier_name: str) -> PricingTier:
     raise ValueError(f"unknown pricing tier: {tier_name!r}")
 
 
-def get_pricing_telemetry() -> Dict[str, Any]:
-    """Return serializable pricing, revenue split, and benchmark telemetry."""
+def allocate_revenue_split(net_revenue_usd: float) -> Dict[str, float]:
+    """Compute target 50/30/20 protocol allocation for a non-negative USD amount."""
+    if isinstance(net_revenue_usd, bool) or not isinstance(net_revenue_usd, (int, float)):
+        raise ValueError("net_revenue_usd must be a finite number >= 0")
+    amount = float(net_revenue_usd)
+    if not math.isfinite(amount) or amount < 0.0:
+        raise ValueError("net_revenue_usd must be a finite number >= 0")
+    return {key: round(amount * share, 4) for key, share in REVENUE_SPLIT.items()}
+
+
+def estimate_scan_economics(tier_name: str, monthly_scans: int) -> Dict[str, Any]:
+    """Estimate quota compliance, COGS range, and target split for a tier and scan count."""
+    if isinstance(monthly_scans, bool) or not isinstance(monthly_scans, int) or monthly_scans < 0:
+        raise ValueError("monthly_scans must be a non-negative integer")
+    tier = get_pricing_tier(tier_name)
+    quota = tier.monthly_scan_quota
+    within_quota = quota is None or monthly_scans <= quota
+    overage_scans = 0 if within_quota or quota is None else monthly_scans - quota
+
+    cogs_low_per_1k, cogs_high_per_1k = MVP_BENCHMARK_METRICS["cogs_per_1k_scans_usd_range"]
+    k_scans = monthly_scans / 1000.0
+    cogs_usd_range = (round(k_scans * cogs_low_per_1k, 4), round(k_scans * cogs_high_per_1k, 4))
+    effective_rev_per_1k = (
+        round((tier.monthly_price_usd / monthly_scans) * 1000.0, 4)
+        if monthly_scans > 0 and tier.monthly_price_usd > 0
+        else 0.0
+    )
+
     return {
+        "tier": tier.name,
+        "monthly_price_usd": tier.monthly_price_usd,
+        "monthly_scans": monthly_scans,
+        "monthly_scan_quota": quota,
+        "within_quota": within_quota,
+        "overage_scans": overage_scans,
+        "cogs_usd_range": cogs_usd_range,
+        "effective_revenue_per_1k_scans_usd": effective_rev_per_1k,
+        "target_revenue_split_usd": allocate_revenue_split(tier.monthly_price_usd),
+        "billing_status": tier.billing_status,
+        "live_billing_enabled": False,
+    }
+
+
+def get_pricing_telemetry() -> Dict[str, Any]:
+    """Return serializable pricing, gateway limits, revenue split, and benchmark telemetry."""
+    return {
+        "billing_disclaimer": BILLING_DISCLAIMER,
+        "settlement_roadmap": dict(SETTLEMENT_ROADMAP),
+        "gateway_demo_limits": dict(GATEWAY_DEMO_LIMITS),
         "tiers": {key: asdict(tier) for key, tier in PRICING_TIERS.items()},
         "revenue_split": dict(REVENUE_SPLIT),
         "mvp_benchmark_metrics": dict(MVP_BENCHMARK_METRICS),
     }
-
-
-def test_pricing_invariants() -> None:
-    assert tuple(PRICING_TIERS.keys()) == ("Open Feed", "Builder", "Growth", "Enterprise")
-    assert abs(sum(REVENUE_SPLIT.values()) - 1.0) < 1e-9
-    assert REVENUE_SPLIT["buyback_lock_dtao_alpha"] == 0.50
-    assert REVENUE_SPLIT["active_pool_bonus"] == 0.30
-    assert REVENUE_SPLIT["protocol_treasury"] == 0.20
-    assert get_pricing_tier("open_feed").monthly_price_usd == 0
-    assert get_pricing_tier("Enterprise").monthly_price_usd == 3500
-    telemetry = get_pricing_telemetry()
-    assert telemetry["mvp_benchmark_metrics"]["cached_verdict_sla_ms"] == 250
-
-
-def test_pricing_trust_boundary_validation() -> None:
-    for bad_name in ("", "   ", "Platinum"):
-        try:
-            get_pricing_tier(bad_name)
-        except ValueError:
-            pass
-        else:
-            raise AssertionError(f"expected ValueError for {bad_name!r}")
-
-    try:
-        PricingTier("Bad", -1, "$-1", 10, 1, 99.0, ())
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("expected ValueError for negative price")
-
-
-if __name__ == "__main__":
-    test_pricing_invariants()
-    test_pricing_trust_boundary_validation()
