@@ -2,27 +2,23 @@
 
 ## Overview
 
-Vantage separates the Bittensor subnet consensus layer (`subnet/`), offline anti-gaming verification (`simulator/`), B2B gateway & telemetry API (`api/`), frontend inspector (`web/`), and optional browser guard wedge (`extension/`).
+Vantage separates Bittensor subnet consensus (`subnet/`), offline adversarial simulation (`simulator/`), threat-feed API gateway (`api/`), and split-screen inspection UI (`web/`).
 
-## End-to-End Components
+## Role Split: 3-Profile Differential Probing
 
-1. **Control & Incentive Layer (`subnet/`):**
-   - `protocol.py`: Defines `ChallengeSynapse` and Bittensor-ready `VantageProbeSynapse` (`target_url`, `required_regions`, `probe_tier`, `nonce`, `deadline_ms`, `geo_metadata`, `dom_hash`, `drainer_signals`, `evidence_hash`).
-   - `prober/`: Hybrid 2-tier stack (`tls_probe.py` via `curl_cffi` fast path <1s; `browser_probe.py` via isolated `playwright`/`camoufox` with read-only mock `window.ethereum` + EIP-6963 honeypot).
-   - `detector/`: `dom_analyzer.py` (brand spoofing & JS hook scanner), `evm_abi.py` (decode `0x095ea7b3` approve, `0xa22cb465` setApprovalForAll, `0xd505accf` Permit/Permit2/Seaport), and `cloaking_diff.py` (3-profile Cloaking Delta calculation).
-   - `validator.py` & `reward.py`: Dispatches nonced challenges across US Datacenter vs APAC/LATAM/EU Residential cohorts, validates canary witness tokens and RTT/ASN bounds, and submits CRv3 weights.
-2. **Offline Simulator (`simulator/`):**
-   - `yuma_sim.py`: Deterministic testbed for `/24` Sybil clustering, datacenter spoofing, canary failure slashing, and WAF handling.
-3. **API Gateway (`api/`):**
-   - FastAPI + SQLite WAL (`POST /v1/scan`, `GET /v1/feed`, `X-API-Key` credit metering, SSE/WebSocket telemetry, URL query-param sanitization).
-4. **Web Inspector (`web/`) & Extension (`extension/`):**
-   - Next.js App Router dashboard with Geo-Vantage map, side-by-side split-screen diff (US Datacenter vs APAC/LATAM Residential), EVM calldata decoder view, and live Yuma miner weights.
+To keep execution realistic for residential nodes without requiring miners to own US datacenter IPs:
 
-## 3-Profile Differential Probing Flow
+- **Validator Baseline (Profile A):** The validator (or a dedicated baseline worker) fetches the target URL from a standard US Datacenter IP without a wallet provider.
+- **Geo-Miner Probe (Profile B):** Regional miners (`APAC-ID`, `APAC-SG`, `LATAM-BR`, `EU-DE`) fetch the target from local/regional egress without a mock wallet.
+- **Geo-Miner Drainer Trigger (Profile C):** Regional miners render the page in an isolated Playwright context injecting read-only `window.ethereum` and EIP-6963 mock providers to observe whether a geo-targeted drainer activates.
 
-For high-risk or suspected cloaked URLs, Vantage compares three vantage profiles:
-- **Profile A:** US Datacenter IP baseline without wallet provider.
-- **Profile B:** Target Residential Region (`ID`/`SG`/`BR`/`DE`) without wallet provider.
-- **Profile C:** Target Residential Region + Read-Only Mock Web3 Wallet (`window.ethereum` / EIP-6963).
+## Implemented & Planned Modules
 
-A high **Cloaking Delta** between A and B/C paired with deterministic malice signals confirms a geo-cloaked drainer.
+1. `subnet/protocol.py` (`VantageProbeSynapse` with `target_url`, `target_region`, `probe_tier`, `asn_tier`, `ip_prefix_hash`, `dom_hash`, `drainer_signals`, `cloaking_delta`, `evidence_hash`)
+2. `subnet/reward.py` (Hard Gate `passes_hard_gate`, 5-factor `score_response`, `VANTAGE_TIER_MULTIPLIERS`, `/24` Sybil clustering, `EMA` + `^1.5` sharpening, safe zero-total `normalize_weights`)
+3. `subnet/validator.py` (`BaseValidator` with global per-domain cooldown deduplication, challenge nonce dispatch, and epoch scoring)
+4. `subnet/miner.py` (`BaseMiner` binding `nonce`, `region`, `asn`, and `dom_hash` into `evidence_hash`)
+5. `subnet/prober/` (`curl_cffi` Tier-1 fast probe + isolated `playwright` Tier-2 browser probe with read-only mock wallet)
+6. `subnet/detector/` (DOM spoofing analyzer, `eth-abi` drainer selector decoder, and Cloaking Delta scorer)
+7. `api/` (FastAPI gateway with `<250ms` cached verdict on `POST /v1/scan`, async live probe fallback, `X-API-Key` metering, and query-param sanitization)
+8. `web/` (Next.js split-screen diff inspector: US Validator Baseline vs Regional Miner Drainer Evidence + live Yuma weight table)
