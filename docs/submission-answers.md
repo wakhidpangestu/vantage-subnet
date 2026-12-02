@@ -14,11 +14,11 @@ Copy-paste pack for both **Checkpoint #1 (Proposal, due Dec 6, 2026)** and the *
 - **Telegram Account\*:** `[FILL: @your_telegram]`
 - **E-mail Address\*:** `[FILL: your_email]`
 - **GitHub Repository Link\*:** `https://github.com/wakhidpangestu/vantage-subnet`
-- **Project Description\* (285 / 300 chars):**
+- **Project Description\* (281 / 300 chars):**
   `Vantage is a Bittensor Track 1 subnet detecting geo-cloaked Web3 drainers and phishing kits. Global residential miners capture regional DOM/ABI diffs missed by US datacenter scanners, verified by Hard Gate incentives, /24 Sybil defense, and canary traps for pre-click threat feeds.`
 - **Project URL\*:** `[FILL AFTER DEPLOY: live web dashboard URL]`
 - **Wallet Address\*:** `[FILL: non-custodial USDC wallet address]`
-- **Anything else you'd like us to know? (Optional) (245 / 300 chars):**
+- **Anything else you'd like us to know? (Optional) (262 / 300 chars):**
   `Built fresh during the 2026 Bittensor Global Hackathon window under MIT License. Hard Gate incentive engine, /24 Sybil simulator (simulator/yuma_sim.py), and full blueprint are live in docs/BLUEPRINT.md. Pre-click threat intel complements on-chain tx simulators.`
 - **Testnet NetUID:** `[FILL AFTER TESTNET REGISTRATION]`
 - **Demo & Pitch Video Link\*:** `[FILL AFTER VIDEO RECORDING]`
