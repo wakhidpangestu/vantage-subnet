@@ -22,7 +22,13 @@ export function TelemetryBoard({ onModeDetected }: TelemetryBoardProps) {
     ]);
     setTelemetry(telData);
     setFeed(feedData);
-    onModeDetected?.(telData.mode === "live" || feedData.mode === "live" ? "live" : "demo");
+    onModeDetected?.(
+      telData.mode === "subnet" || feedData.mode === "subnet"
+        ? "subnet"
+        : telData.mode === "canary" || feedData.mode === "canary"
+        ? "canary"
+        : "demo"
+    );
     setRefreshing(false);
   }
 
@@ -118,7 +124,13 @@ export function TelemetryBoard({ onModeDetected }: TelemetryBoardProps) {
             </h3>
           </div>
           <span className="rounded-full bg-[#FAF7F2] px-3 py-1 font-mono text-[11px] font-semibold text-[#111113]/70">
-            GET /v1/telemetry ({telemetry?.mode === "live" ? "Live" : "Offline Demo Mode"})
+            GET /v1/telemetry (
+            {telemetry?.mode === "subnet"
+              ? "Persisted Validator"
+              : telemetry?.mode === "canary"
+              ? "API Cohort"
+              : "Simulated Demo"}
+            )
           </span>
         </div>
 
@@ -246,7 +258,13 @@ export function TelemetryBoard({ onModeDetected }: TelemetryBoardProps) {
             </h3>
           </div>
           <span className="font-mono text-[11px] text-[#111113]/60">
-            GET /v1/feed ({feed?.mode === "live" ? "Live" : "Offline Demo Mode"})
+            GET /v1/feed (
+            {feed?.mode === "subnet"
+              ? "Live Subnet"
+              : feed?.mode === "canary"
+              ? "SQLite Gateway"
+              : "Simulated Demo"}
+            )
           </span>
         </div>
 

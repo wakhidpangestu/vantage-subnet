@@ -1,4 +1,4 @@
-export type ApiMode = "live" | "demo";
+export type ApiMode = "subnet" | "canary" | "demo";
 
 export type VantageRegion = "APAC-ID" | "APAC-SG" | "LATAM-BR" | "EU-DE";
 

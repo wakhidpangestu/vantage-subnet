@@ -107,13 +107,21 @@ def test_waf_blocked_gets_partial_credit_and_latency_floor_holds() -> None:
 
 
 def test_validator_cooldown_and_miner_roundtrip() -> None:
-    validator = BaseValidator(task_type="live_probe", domain_cooldown_s=600.0)
+    validator = BaseValidator(task_type="live_probe", domain_cooldown_s=600.0, hmac_secret="test-secret")
+    validator.mark_geo_verified(7, "APAC-ID")
     assert validator.can_probe_target("https://evil-airdrop.example/claim", now=1000.0) is True
     assert validator.can_probe_target("https://evil-airdrop.example/other", now=1100.0) is False
     assert validator.can_probe_target("https://evil-airdrop.example/claim", now=1700.0) is True
 
     challenge = validator.build_challenge(target_url="https://evil-airdrop.example/claim")
-    miner = BaseMiner(uid=7, region="APAC-ID", asn="AS7713", asn_tier="residential", ip_prefix_hash="pref_7")
+    miner = BaseMiner(
+        uid=7,
+        region="APAC-ID",
+        asn="AS7713",
+        asn_tier="residential",
+        ip_prefix_hash="pref_7",
+        hmac_secret="test-secret",
+    )
 
     response = miner.handle(
         challenge,

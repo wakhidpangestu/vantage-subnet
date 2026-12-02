@@ -386,6 +386,8 @@ async def _run_diff_probe(
     probe_source = "deterministic_fallback"
 
     safe_fetch = getattr(prober, "safe_fetch", None) if prober is not None else None
+    ssrf_err = getattr(prober, "SSRFBlockedError", ValueError) if prober is not None else ValueError
+    redirect_err = getattr(prober, "TooManyRedirectsError", ValueError) if prober is not None else ValueError
     allow_ports = (8090,) if os.getenv("VANTAGE_ALLOW_LOCAL_CANARY") == "1" else ()
     if live_probe and callable(safe_fetch):
         try:
@@ -402,8 +404,12 @@ async def _run_diff_probe(
             base_html, base_status = us_res.text, int(us_res.status_code)
             reg_html, reg_status = reg_res.text, int(reg_res.status_code)
             probe_source = "http_prober"
+        except (ssrf_err, redirect_err) as exc:
+            raise HTTPException(status_code=422, detail=f"Probe blocked by security policy: {exc}") from exc
         except Exception:
-            pass
+            if allow_ports:
+                # Local canary unavailable in single-host live check -> mark explicit fallback
+                probe_source = "deterministic_fallback"
 
     analyze_fn = getattr(parser, "analyze_html", None) if parser is not None else None
     delta_fn = getattr(parser, "compute_cloaking_delta", None) if parser is not None else None
@@ -515,6 +521,8 @@ def _format_scan_response(
     cached: bool,
     metering: Dict[str, Any],
 ) -> Dict[str, Any]:
+    is_live_http = probe_source.startswith("http_prober")
+    execution_mode = "single_host_canary" if is_live_http else "synthetic_simulation"
     return {
         "domain": domain,
         "sanitized_url": sanitized_url,
@@ -531,6 +539,10 @@ def _format_scan_response(
         },
         "evidence_hash": evidence_hash,
         "probe_source": probe_source,
+        "execution_mode": execution_mode,
+        "is_simulated": not is_live_http,
+        "multi_region_independent": False,
+        "geo_verified": False,
         "cached": cached,
         "metering": metering,
     }
@@ -724,7 +736,12 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             }
             for r in rows
         ]
-        return {"count": len(items), "items": items}
+        return {
+            "count": len(items),
+            "items": items,
+            "is_simulated": False if items else True,
+            "execution_mode": "sqlite_gateway",
+        }
 
     @application.get("/v1/telemetry")
     def telemetry() -> Dict[str, Any]:
@@ -812,6 +829,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             "miners": miners,
             "region_stats": region_stats,
             "total_api_credits_used": int(credits_row["total_credits"]) if credits_row else 0,
+            "execution_mode": "synthetic_cohort",
+            "is_simulated": True,
         }
 
     return application

@@ -7,7 +7,13 @@ interface TopNavProps {
 }
 
 export function TopNav({ apiMode }: TopNavProps) {
-  const isLive = apiMode === "live";
+  const isSubnet = apiMode === "subnet";
+  const isCanary = apiMode === "canary";
+  const label = isSubnet
+    ? "Live Subnet Miners"
+    : isCanary
+    ? "Single-Host Canary Probe"
+    : "Simulated Fallback";
 
   return (
     <header className="sticky top-0 z-30 border-b border-[#111113]/10 bg-[#FAF7F2]/88 backdrop-blur-md">
@@ -61,17 +67,19 @@ export function TopNav({ apiMode }: TopNavProps) {
 
           <div
             className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[12px] font-semibold ${
-              isLive
+              isSubnet
                 ? "border-emerald-700/25 bg-emerald-50 text-emerald-900"
+                : isCanary
+                ? "border-sky-700/25 bg-sky-50 text-sky-900"
                 : "border-[#F97316]/40 bg-[#FF8A3D]/15 text-[#111113]"
             }`}
           >
             <span
               className={`h-2 w-2 rounded-full ${
-                isLive ? "bg-emerald-600" : "bg-[#F97316]"
+                isSubnet ? "bg-emerald-600" : isCanary ? "bg-sky-600" : "bg-[#F97316]"
               }`}
             />
-            <span>{isLive ? "Live Subnet API" : "Offline Demo Mode"}</span>
+            <span>{label}</span>
           </div>
         </div>
       </div>

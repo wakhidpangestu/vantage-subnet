@@ -110,7 +110,9 @@ def test_scan_strips_sensitive_params_diffs_and_meters_credits(tmp_path: Path) -
 
 def test_feed_and_telemetry_endpoints(tmp_path: Path) -> None:
     client, db_path = _make_client(tmp_path)
-    assert client.get("/v1/feed").json() == {"count": 0, "items": []}
+    feed_empty = client.get("/v1/feed").json()
+    assert feed_empty["count"] == 0
+    assert feed_empty["items"] == []
 
     client.post(
         "/v1/scan",
@@ -156,6 +158,24 @@ def test_feed_and_telemetry_endpoints(tmp_path: Path) -> None:
         headers={"X-API-Key": "key_telemetry_test"},
     )
     assert exhausted.status_code == 429
+
+
+def test_api_marks_simulation_vs_ssrf_enforcement(tmp_path: Path) -> None:
+    client, _ = _make_client(tmp_path)
+    sim_res = client.post("/v1/scan", json={"url": "https://claim-airdrop.example/", "target_region": "APAC-ID"})
+    assert sim_res.status_code == 200
+    sim_body = sim_res.json()
+    assert sim_body["execution_mode"] == "synthetic_simulation"
+    assert sim_body["is_simulated"] is True
+    assert sim_body["multi_region_independent"] is False
+    assert sim_body["geo_verified"] is False
+
+    # live_probe=True must enforce prober SSRF policy and reject 127.0.0.1:9999 instead of falling back to simulation
+    ssrf_res = client.post(
+        "/v1/scan",
+        json={"url": "http://127.0.0.1:9999/admin", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert ssrf_res.status_code == 422
 
 
 def test_scan_accepts_target_url_alias_and_returns_dom_snippet(tmp_path: Path) -> None:

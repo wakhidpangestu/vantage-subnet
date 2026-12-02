@@ -96,7 +96,8 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--state-path", default=None, help="Optional JSON path for cooldown and EMA persistence.")
     parser.add_argument("--cooldown", type=float, default=600.0)
     parser.add_argument("--hmac-secret", default=os.environ.get("VANTAGE_HMAC_SECRET"))
-    parser.add_argument("--require-signature", action="store_true")
+    parser.add_argument("--allow-unsigned", action="store_true", help="Dev-only bypass for mandatory signatures.")
+    parser.add_argument("--allow-unverified-geo", action="store_true", help="Dev-only bypass for canary geo witness.")
     parser.add_argument("--force", action="store_true", help="Bypass per-domain cooldown for this run.")
     parser.add_argument("--mode", choices=["auto", "http", "bittensor"], default="auto")
     parser.add_argument("--netuid", type=int, default=1)
@@ -123,7 +124,8 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
         domain_cooldown_s=args.cooldown,
         state_path=args.state_path,
         hmac_secret=args.hmac_secret,
-        require_signature=args.require_signature,
+        require_signature=not args.allow_unsigned,
+        allow_unverified_geo=args.allow_unverified_geo,
     )
     endpoints = _parse_miners(args.miners)
 

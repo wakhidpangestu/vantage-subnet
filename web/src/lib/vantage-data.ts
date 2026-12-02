@@ -428,7 +428,7 @@ export async function runScanWithFallback(
         domSnippet: String(regSide.dom_snippet ?? regSide.domSnippet ?? fallback.regional.domSnippet),
         selectors: regSelectors,
       },
-      mode: "live",
+      mode: data.is_simulated ? "demo" : data.multi_region_independent ? "subnet" : "canary",
       checkedAt: new Date().toISOString(),
     };
   } catch {
@@ -507,7 +507,7 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
     return {
       ...fallback,
       miners,
-      mode: "live",
+      mode: data.is_simulated === false ? "subnet" : "canary",
     };
   } catch {
     return fallback;
@@ -564,7 +564,7 @@ export async function fetchFeedWithFallback(): Promise<FeedPayload> {
 
     return {
       items: items.length > 0 ? items : DEMO_FEED,
-      mode: "live",
+      mode: items.length > 0 ? "canary" : "demo",
     };
   } catch {
     return fallback;

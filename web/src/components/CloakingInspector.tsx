@@ -209,11 +209,19 @@ export function CloakingInspector({ onModeDetected }: CloakingInspectorProps) {
           <div className="flex items-center gap-2 rounded-full border border-[#111113]/12 bg-[#FAF7F2] px-3.5 py-1.5 text-[12px]">
             <Radio
               className={`h-3.5 w-3.5 ${
-                verdict.mode === "live" ? "text-emerald-600" : "text-[#F97316]"
+                verdict.mode === "subnet"
+                  ? "text-emerald-600"
+                  : verdict.mode === "canary"
+                  ? "text-sky-600"
+                  : "text-[#F97316]"
               }`}
             />
             <span className="font-semibold text-[#111113]">
-              {verdict.mode === "live" ? "Live Subnet API" : "Offline Demo Mode"}
+              {verdict.mode === "subnet"
+                ? "Live Subnet Miners"
+                : verdict.mode === "canary"
+                ? "Single-Host Canary Probe"
+                : "Simulated Fallback"}
             </span>
             <span className="hidden font-mono text-[11px] text-[#111113]/55 sm:inline">
               ({API_BASE_URL})

@@ -74,7 +74,9 @@ class BaseValidator:
         domain_cooldown_s: float = 600.0,
         state_path: Optional[str | Path] = None,
         hmac_secret: Optional[bytes | str] = None,
-        require_signature: bool = False,
+        require_signature: bool = True,
+        allow_unverified_geo: bool = False,
+        verified_regions: Optional[Dict[int, str]] = None,
         ema_alpha: float = 0.20,
     ) -> None:
         self.task_type = task_type
@@ -82,11 +84,18 @@ class BaseValidator:
         self.state_path = Path(state_path) if state_path is not None else None
         self.hmac_secret = hmac_secret
         self.require_signature = require_signature
+        self.allow_unverified_geo = allow_unverified_geo
+        self._verified_regions: Dict[int, str] = dict(verified_regions or {})
         self.ema_alpha = ema_alpha
         self._last_probed: Dict[str, float] = {}
         self.ema_scores: Dict[int, float] = {}
         self.weights: Dict[int, float] = {}
         self._load_state()
+
+    def mark_geo_verified(self, uid: int, region: str) -> None:
+        """Record that miner UID passed a validator canary/witness check for region."""
+        self._verified_regions[int(uid)] = region.strip()
+        self._save_state()
 
     def _load_state(self) -> None:
         if self.state_path is None or not self.state_path.exists():
@@ -97,6 +106,9 @@ class BaseValidator:
         self._last_probed = {str(k): float(v) for k, v in raw.get("last_probed", {}).items()}
         self.ema_scores = {int(k): float(v) for k, v in raw.get("ema_scores", {}).items()}
         self.weights = {int(k): float(v) for k, v in raw.get("weights", {}).items()}
+        saved_regions = {int(k): str(v) for k, v in raw.get("verified_regions", {}).items()}
+        for uid, reg in saved_regions.items():
+            self._verified_regions.setdefault(uid, reg)
 
     def _save_state(self) -> None:
         if self.state_path is None:
@@ -106,6 +118,7 @@ class BaseValidator:
             "last_probed": self._last_probed,
             "ema_scores": {str(k): v for k, v in self.ema_scores.items()},
             "weights": {str(k): v for k, v in self.weights.items()},
+            "verified_regions": {str(k): v for k, v in self._verified_regions.items()},
         }
         fd, tmp_name = tempfile.mkstemp(
             dir=str(self.state_path.parent),
@@ -161,9 +174,12 @@ class BaseValidator:
         secret: Optional[bytes | str] = None,
         keypair: Any = None,
         expected_hotkey: Optional[str] = None,
+        expected_uid: Optional[int] = None,
         require_signature: Optional[bool] = None,
     ) -> bool:
-        """Verify evidence hash integrity and optional/required HMAC or keypair signature."""
+        """Verify UID binding, evidence hash integrity, and cryptographic hotkey signature."""
+        if expected_uid is not None and response.miner_uid != expected_uid:
+            return False
         if not response.evidence_hash:
             return False
         if not hmac.compare_digest(response.evidence_hash, compute_evidence_hash(response)):
@@ -171,7 +187,7 @@ class BaseValidator:
 
         eff_secret = secret if secret is not None else self.hmac_secret
         must_sign = self.require_signature if require_signature is None else require_signature
-        if must_sign or response.signature or eff_secret is not None or keypair is not None:
+        if must_sign or response.signature or eff_secret is not None or keypair is not None or expected_hotkey is not None:
             return verify_synapse_signature(
                 response,
                 secret=eff_secret,
@@ -180,10 +196,31 @@ class BaseValidator:
             )
         return True
 
-    def default_scorer(self, resp: VantageProbeSynapse) -> MinerObservation:
-        """Convert a miner VantageProbeSynapse into a MinerObservation with integrity checks."""
-        evidence_valid = self.verify_response(resp)
-        geo_score = 1.0 if resp.claimed_region == resp.target_region else 0.5
+    def default_scorer(
+        self,
+        resp: VantageProbeSynapse,
+        *,
+        expected_uid: Optional[int] = None,
+        expected_hotkey: Optional[str] = None,
+    ) -> MinerObservation:
+        """Convert a verified miner VantageProbeSynapse into a MinerObservation."""
+        bound_uid = expected_uid if expected_uid is not None else int(resp.miner_uid if resp.miner_uid is not None else -1)
+        evidence_valid = bound_uid >= 0 and self.verify_response(
+            resp,
+            expected_uid=expected_uid,
+            expected_hotkey=expected_hotkey,
+        )
+
+        claimed = (resp.claimed_region or "").strip()
+        target = resp.target_region.strip()
+        if claimed and claimed == target and self._verified_regions.get(bound_uid) == claimed:
+            geo_score = 1.0
+        elif self.allow_unverified_geo and claimed and claimed == target:
+            geo_score = 0.75
+        else:
+            # Fail closed below GEO_GATE_THRESHOLD (0.70) for unverified or mismatched region claims.
+            geo_score = 0.50
+
         status_class = "waf_blocked" if resp.status_class == "waf_blocked" else "ok"
         correctness = max(0.0, min(1.0, float(resp.cloaking_delta)))
         if resp.status_class == "cloaked_malicious" and resp.drainer_signals:
@@ -192,7 +229,7 @@ class BaseValidator:
             correctness = max(correctness, 0.80) if resp.cloaking_delta == 0.0 else correctness
 
         return MinerObservation(
-            uid=int(resp.miner_uid or 0),
+            uid=bound_uid,
             correctness=correctness,
             geo_score=geo_score,
             latency_ms=float(resp.latency_ms or 0.0),
@@ -202,17 +239,29 @@ class BaseValidator:
             dom_hash=resp.dom_hash,
             status_class=status_class,
             max_latency_ms=float(resp.deadline_ms),
-            region=resp.claimed_region or resp.target_region,
+            region=claimed or target,
         )
 
     def evaluate_step(
         self,
         responses: List[VantageProbeSynapse],
         scorer_fn: Optional[Callable[[VantageProbeSynapse], MinerObservation]] = None,
+        expected_bindings: Optional[List[Tuple[int, Optional[str]]]] = None,
     ) -> Dict[int, float]:
         """Score a batch of miner responses, persist EMA scores, and update normalized weights."""
-        fn = scorer_fn or self.default_scorer
-        observations = [fn(resp) for resp in responses]
+        if expected_bindings is not None:
+            if len(expected_bindings) != len(responses):
+                raise ValueError("expected_bindings length must match responses length")
+            observations = [
+                self.default_scorer(resp, expected_uid=exp_uid, expected_hotkey=exp_hk)
+                if scorer_fn is None
+                else scorer_fn(resp)
+                for resp, (exp_uid, exp_hk) in zip(responses, expected_bindings)
+            ]
+        else:
+            fn = scorer_fn or self.default_scorer
+            observations = [fn(resp) for resp in responses]
+
         step_ema = _compute_ema_scores(observations, previous_ema=self.ema_scores, alpha=self.ema_alpha)
         self.ema_scores.update(step_ema)
         self.weights = reward_mod.normalize_weights(self.ema_scores)
@@ -302,10 +351,17 @@ def run_validator_step(
             deserialize=False,
             timeout=max(5.0, challenge.deadline_ms / 1000.0),
         )
-        valid_responses = [
-            r for r in responses if isinstance(r, VantageProbeSynapse) and r.nonce == challenge.nonce
-        ]
-        weights = validator.evaluate_step(valid_responses)
+        hotkeys = list(getattr(metagraph, "hotkeys", []))
+        bound_responses: List[VantageProbeSynapse] = []
+        expected_bindings: List[Tuple[int, Optional[str]]] = []
+        for uid, resp in enumerate(responses):
+            if not isinstance(resp, VantageProbeSynapse) or resp.nonce != challenge.nonce:
+                continue
+            expected_hk = str(hotkeys[uid]) if uid < len(hotkeys) else None
+            bound_responses.append(resp)
+            expected_bindings.append((uid, expected_hk))
+
+        weights = validator.evaluate_step(bound_responses, expected_bindings=expected_bindings)
         if subtensor is not None and weights:
             uids = sorted(weights.keys())
             vals = [weights[u] for u in uids]
@@ -316,7 +372,7 @@ def run_validator_step(
                 weights=vals,
                 wait_for_inclusion=False,
             )
-        return valid_responses, weights
+        return bound_responses, weights
 
     target_endpoints = endpoints or []
     responses = query_http_miners(challenge, target_endpoints, client=client)

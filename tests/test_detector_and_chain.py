@@ -165,7 +165,9 @@ def test_validator_host_normalization_ema_and_json_state_persistence(tmp_path) -
         normalize_target_host("   ")
 
     state_file = tmp_path / "validator_state.json"
-    v1 = BaseValidator(domain_cooldown_s=600.0, state_path=state_file, hmac_secret="sec", require_signature=True)
+    v1 = BaseValidator(domain_cooldown_s=600.0, state_path=state_file, hmac_secret="sec")
+    v1.mark_geo_verified(1, "APAC-ID")
+    v1.mark_geo_verified(2, "APAC-ID")
 
     assert v1.can_probe_target("https://MÜLLER.Example.:8443/a", now=1000.0) is True
     assert v1.can_probe_target("http://xn--mller-kva.example/b", now=1100.0) is False
@@ -190,10 +192,53 @@ def test_validator_host_normalization_ema_and_json_state_persistence(tmp_path) -
     assert 0.0 < v1.ema_scores[1] < first_ema
 
     # Reload validator from JSON state file
-    v2 = BaseValidator(domain_cooldown_s=600.0, state_path=state_file, hmac_secret="sec", require_signature=True)
+    v2 = BaseValidator(domain_cooldown_s=600.0, state_path=state_file, hmac_secret="sec")
     assert v2.can_probe_target("https://xn--mller-kva.example/c", now=1200.0) is False
     assert v2.ema_scores[1] == pytest.approx(v1.ema_scores[1])
     assert v2.weights[1] == pytest.approx(v1.weights[1])
+
+
+def test_validator_blocks_uid_spoofing_unsigned_wrong_hotkey_and_unverified_geo() -> None:
+    kp_good = _DummyKeypair(b"good-hotkey-secret", ss58_address="5GoodHotkey111")
+    kp_attacker = _DummyKeypair(b"evil-hotkey-secret", ss58_address="5EvilHotkey999")
+    validator = BaseValidator()
+    validator.mark_geo_verified(1, "APAC-ID")
+
+    c1 = validator.build_challenge("https://target-spoof.example/claim", target_region="APAC-ID")
+    c2 = VantageProbeSynapse.from_dict(c1.to_dict())
+    c3 = VantageProbeSynapse.from_dict(c1.to_dict())
+    c4 = VantageProbeSynapse.from_dict(c1.to_dict())
+
+    payload_worker = lambda s: {
+        "dom_hash": "dom_x",
+        "status_class": "cloaked_malicious",
+        "drainer_signals": ["Permit2"],
+        "cloaking_delta": 0.9,
+    }
+    good_resp = BaseMiner(uid=1, region="APAC-ID", keypair=kp_good).handle(c1, payload_worker)
+    unsigned_resp = BaseMiner(uid=1, region="APAC-ID").handle(c2, payload_worker)
+    wrong_hotkey_resp = BaseMiner(uid=1, region="APAC-ID", keypair=kp_attacker).handle(c3, payload_worker)
+    spoofed_uid_resp = BaseMiner(uid=99, region="APAC-ID", keypair=kp_good).handle(c4, payload_worker)
+
+    # Unsigned response rejected under default strict BaseValidator
+    assert validator.verify_response(unsigned_resp, expected_uid=1, keypair=kp_good, expected_hotkey="5GoodHotkey111") is False
+    # Wrong hotkey rejected
+    assert validator.verify_response(wrong_hotkey_resp, expected_uid=1, keypair=kp_good, expected_hotkey="5GoodHotkey111") is False
+    # UID spoofing (claimed uid=99 when queried uid=1) rejected
+    assert validator.verify_response(spoofed_uid_resp, expected_uid=1, keypair=kp_good, expected_hotkey="5GoodHotkey111") is False
+
+    # Verified UID 1 without verified geo beacon (UID 2 not marked) fails Hard Gate -> 0.0
+    unverified_miner = BaseMiner(uid=2, region="APAC-ID", hmac_secret="sec")
+    strict_hmac_val = BaseValidator(hmac_secret="sec")
+    strict_hmac_val.mark_geo_verified(1, "APAC-ID")
+    m1_resp = BaseMiner(uid=1, region="APAC-ID", hmac_secret="sec").handle(validator.build_challenge("https://g.example"), payload_worker)
+    m2_resp = unverified_miner.handle(validator.build_challenge("https://g.example"), payload_worker)
+    w = strict_hmac_val.evaluate_step([m1_resp, m2_resp], expected_bindings=[(1, None), (2, None)])
+    assert w[1] == 1.0
+    assert w[2] == 0.0
+
+    # Honest keypair-bound UID 1 passes verification when verifier holds public key / hotkey match
+    assert validator.verify_response(good_resp, expected_uid=1, keypair=kp_good, expected_hotkey="5GoodHotkey111") is True
 
 
 def test_http_axon_dendrite_roundtrip_and_prober_contract(monkeypatch) -> None:
@@ -223,7 +268,8 @@ def test_http_axon_dendrite_roundtrip_and_prober_contract(monkeypatch) -> None:
     miner = BaseMiner(uid=42, region="APAC-ID", asn="AS7713", hmac_secret="demo-key")
     app = create_miner_app(miner)
 
-    validator = BaseValidator(hmac_secret="demo-key", require_signature=True)
+    validator = BaseValidator(hmac_secret="demo-key")
+    validator.mark_geo_verified(42, "APAC-ID")
     with TestClient(app) as client:
         responses, weights = run_validator_step(
             validator=validator,
@@ -264,7 +310,7 @@ def test_cli_validator_once_and_miner_help(monkeypatch, capsys) -> None:
             "http://test-miner",
             "--hmac-secret",
             "cli-secret",
-            "--require-signature",
+            "--allow-unverified-geo",
             "--once",
         ]
     )
