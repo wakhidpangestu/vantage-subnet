@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+
+# Env & secrets
+.env
+.env.local
+*.pem
+*.key
+
+# Bittensor wallets & local state
+wallets/
+~/.bittensor/
+*.db
+*.sqlite
+
+# Node / Web
+web/node_modules/
+web/.next/
+web/dist/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
