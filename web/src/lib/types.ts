@@ -37,6 +37,9 @@ export interface VantageSideSnapshot {
   renderedSummary: string;
   domSnippet: string;
   selectors: DecodedSelector[];
+  resolvedTargetIp?: string;
+  probeTimestampUtc?: string;
+  tlsCertSha256?: string;
 }
 
 export interface ScanVerdict {
@@ -49,6 +52,7 @@ export interface ScanVerdict {
   challengeNonce: string;
   registryTxHash: string;
   probeSource?: string;
+  verdictDisclaimer?: string;
   baseline: VantageSideSnapshot;
   regional: VantageSideSnapshot;
   mode: ApiMode;
@@ -91,6 +95,7 @@ export interface TelemetryPayload {
   mode: ApiMode;
   executionMode?: TelemetryExecutionMode;
   onchainConfirmed?: boolean;
+  chainSynced?: boolean;
   simulatedScanCount?: number;
 }
 

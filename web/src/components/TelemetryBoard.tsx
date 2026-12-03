@@ -128,14 +128,19 @@ export function TelemetryBoard({ onModeDetected }: TelemetryBoardProps) {
       {telemetry && executionMode === "onchain_verified" && (
         <div
           role="status"
-          className="mt-5 flex flex-wrap items-center gap-2.5 rounded-2xl border border-emerald-700/25 bg-emerald-50/75 px-4 py-3 text-[13px] text-emerald-950"
+          className="mt-5 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-emerald-700/25 bg-emerald-50/75 px-4 py-3 text-[13px] text-emerald-950"
         >
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600/15 px-2.5 py-0.5 font-mono text-[11px] font-bold tracking-wide text-emerald-900 uppercase">
-            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
-            On-Chain
-          </span>
-          <span className="font-mono text-[12px] font-semibold">
-            On-Chain Confirmed Telemetry
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600/15 px-2.5 py-0.5 font-mono text-[11px] font-bold tracking-wide text-emerald-900 uppercase">
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
+              On-Chain
+            </span>
+            <span className="font-mono text-[12px] font-semibold">
+              On-Chain Confirmed Telemetry
+            </span>
+          </div>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-700/30 bg-white/85 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-emerald-900">
+            Chain Synced: YES (Verified Extrinsic)
           </span>
         </div>
       )}
@@ -143,14 +148,19 @@ export function TelemetryBoard({ onModeDetected }: TelemetryBoardProps) {
       {telemetry && executionMode === "persisted_local_validator" && (
         <div
           role="status"
-          className="mt-5 flex flex-wrap items-center gap-2.5 rounded-2xl border border-sky-700/25 bg-sky-50/75 px-4 py-3 text-[13px] text-sky-950"
+          className="mt-5 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-sky-700/25 bg-sky-50/75 px-4 py-3 text-[13px] text-sky-950"
         >
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-600/15 px-2.5 py-0.5 font-mono text-[11px] font-bold tracking-wide text-sky-900 uppercase">
-            <Radio className="h-3.5 w-3.5 text-sky-700" />
-            Local Validator
-          </span>
-          <span className="font-mono text-[12px] font-semibold">
-            Persisted Local Validator State (Off-Chain, No Weight Tx Confirmed)
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-600/15 px-2.5 py-0.5 font-mono text-[11px] font-bold tracking-wide text-sky-900 uppercase">
+              <Radio className="h-3.5 w-3.5 text-sky-700" />
+              Local Validator
+            </span>
+            <span className="font-mono text-[12px] font-semibold">
+              Off-Chain Local Validator State (Not Synced to Bittensor Chain)
+            </span>
+          </div>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-700/30 bg-white/85 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-sky-900">
+            Chain Synced: NO (Off-Chain)
           </span>
         </div>
       )}
@@ -158,14 +168,19 @@ export function TelemetryBoard({ onModeDetected }: TelemetryBoardProps) {
       {telemetry && executionMode === "synthetic_cohort" && (
         <div
           role="status"
-          className="mt-5 flex flex-wrap items-center gap-2.5 rounded-2xl border border-amber-500/40 bg-amber-50/90 px-4 py-3 text-[13px] text-amber-950"
+          className="mt-5 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-amber-500/40 bg-amber-50/90 px-4 py-3 text-[13px] text-amber-950"
         >
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 px-2.5 py-0.5 font-mono text-[11px] font-bold tracking-wide text-amber-950 uppercase">
-            <AlertTriangle className="h-3.5 w-3.5 text-amber-700" />
-            Non-Live
-          </span>
-          <span className="font-medium">
-            Synthetic Cohort (Non-Live Telemetry): waiting for persisted validator state or confirmed on-chain weights
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 px-2.5 py-0.5 font-mono text-[11px] font-bold tracking-wide text-amber-950 uppercase">
+              <AlertTriangle className="h-3.5 w-3.5 text-amber-700" />
+              Non-Live
+            </span>
+            <span className="font-medium">
+              Synthetic Cohort (Non-Live Telemetry): waiting for persisted validator state or confirmed on-chain weights
+            </span>
+          </div>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-600/30 bg-white/85 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-amber-950">
+            Chain Synced: NO (Off-Chain)
           </span>
         </div>
       )}
@@ -239,7 +254,7 @@ export function TelemetryBoard({ onModeDetected }: TelemetryBoardProps) {
             {executionMode === "onchain_verified"
               ? "On-Chain Confirmed Telemetry"
               : executionMode === "persisted_local_validator"
-              ? "Persisted Local Validator State"
+              ? "Off-Chain Local Validator State"
               : "Synthetic Cohort (Non-Live Telemetry)"}
             )
           </span>

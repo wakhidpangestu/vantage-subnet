@@ -81,6 +81,7 @@ class DrainerAnalysis:
     title: str = ""
     script_count: int = 0
     external_scripts: List[str] = field(default_factory=list)
+    classification_basis: str = "benign_or_prose_only"
 
 
 def _validate_html(html: str, name: str = "html") -> None:
@@ -104,39 +105,55 @@ def _extract_dom_parts(html: str) -> Tuple[str, List[str], str, List[str], int, 
         if inline:
             scripts.append(inline)
 
+    canary_blocks: List[str] = []
+    for tag in soup.find_all(attrs={"data-vantage-canary": "drainer-sim"}):
+        canary_text = tag.get_text(" ", strip=True)
+        if canary_text:
+            canary_blocks.append(canary_text)
+
     tag_sequence = [tag.name for tag in soup.find_all(True) if tag.name]
+
+    attr_values: List[str] = []
+    for tag in soup.find_all(True):
+        for attr_name, raw_val in tag.attrs.items():
+            if not isinstance(attr_name, str):
+                continue
+            attr_lower = attr_name.lower()
+            val = " ".join(raw_val) if isinstance(raw_val, list) else raw_val
+            if not isinstance(val, str) or not val.strip():
+                continue
+            if attr_lower.startswith("on"):
+                attr_values.append(val)
+            elif attr_lower in ("href", "action", "src", "formaction") and val.strip().lower().startswith("javascript:"):
+                attr_values.append(val)
 
     # Strip non-visible tags before computing visible text diff
     for hidden in soup(["script", "style", "noscript"]):
         hidden.decompose()
     visible_text = " ".join(soup.get_text(" ", strip=True).split())
 
-    attr_values = []
-    for tag in soup.find_all(True):
-        for attr in ("onclick", "onload", "href", "action"):
-            val = tag.get(attr)
-            if isinstance(val, str) and val:
-                attr_values.append(val)
-
-    code_surface = "\n".join(scripts + attr_values)
+    code_surface = "\n".join(scripts + attr_values + canary_blocks)
     return visible_text, tag_sequence, title, external_scripts, script_count, code_surface
 
 
 def analyze_html(html: str) -> DrainerAnalysis:
-    """Inspect HTML and inline scripts for EVM drainer and cloaking indicators."""
+    """Inspect executable HTML/JS surfaces and canary markers for EVM drainer indicators."""
     _validate_html(html, "html")
     dom_hash = hashlib.sha256(html.encode("utf-8", errors="replace")).hexdigest()
     if not html.strip():
         return DrainerAnalysis(dom_hash=dom_hash)
 
-    visible_text, _, title, external_scripts, script_count, code_surface = _extract_dom_parts(html)
-    # Match selectors and cloaking in scripts/handlers first, plus raw html for script-less fixtures
-    scan_surface = code_surface if code_surface.strip() else html
-    if code_surface.strip() and visible_text:
-        # Also allow explicit 4-byte hex selectors anywhere in HTML
-        hex_only = " ".join(SELECTOR_PATTERN.findall(html))
-        if hex_only:
-            scan_surface = f"{scan_surface}\n{hex_only}"
+    _, _, title, external_scripts, script_count, code_surface = _extract_dom_parts(html)
+    if not code_surface.strip():
+        return DrainerAnalysis(
+            dom_hash=dom_hash,
+            title=title,
+            script_count=script_count,
+            external_scripts=external_scripts,
+            classification_basis="benign_or_prose_only",
+        )
+
+    scan_surface = code_surface
 
     signals: List[str] = []
     for label, patterns in DRAINER_PATTERNS.items():
@@ -149,12 +166,13 @@ def analyze_html(html: str) -> DrainerAnalysis:
             cloaking_markers.append(label)
             signals.append(label)
 
-    selectors = sorted({m.lower() for m in SELECTOR_PATTERN.findall(html)})
+    selectors = sorted({m.lower() for m in SELECTOR_PATTERN.findall(scan_surface)})
 
     raw_score = sum(_SIGNAL_WEIGHTS.get(sig, 0.15) for sig in signals)
     risk_score = round(min(1.0, max(0.0, raw_score)), 6)
     has_drainer = any(not s.startswith("cloaking:") for s in signals)
     is_malicious = has_drainer or risk_score >= 0.40
+    classification_basis = "executable_js_or_canary" if (signals or selectors) else "benign_or_prose_only"
 
     return DrainerAnalysis(
         signals=signals,
@@ -166,6 +184,7 @@ def analyze_html(html: str) -> DrainerAnalysis:
         title=title,
         script_count=script_count,
         external_scripts=external_scripts,
+        classification_basis=classification_basis,
     )
 
 

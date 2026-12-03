@@ -162,6 +162,7 @@ def test_feed_and_telemetry_endpoints(tmp_path: Path, monkeypatch: pytest.Monkey
     assert tel_sim_only["simulated_scan_count"] == 2
     assert tel_sim_only["execution_mode"] == "synthetic_cohort"
     assert tel_sim_only["onchain_confirmed"] is False
+    assert tel_sim_only["chain_synced"] is False
     assert tel_sim_only["is_simulated"] is True
     assert tel_sim_only["billing_status"] == "demo_metering_not_billing"
 
@@ -209,6 +210,7 @@ def test_feed_and_telemetry_endpoints(tmp_path: Path, monkeypatch: pytest.Monkey
     assert tel["simulated_scan_count"] == 2
     assert tel["execution_mode"] == "synthetic_cohort"
     assert tel["onchain_confirmed"] is False
+    assert tel["chain_synced"] is False
     assert tel["is_simulated"] is True
     assert tel["billing_status"] == "demo_metering_not_billing"
 
@@ -362,6 +364,7 @@ def test_telemetry_validator_state_and_fallback(tmp_path: Path, monkeypatch: pyt
     default_tel = client.get("/v1/telemetry").json()
     assert default_tel["execution_mode"] == "synthetic_cohort"
     assert default_tel["onchain_confirmed"] is False
+    assert default_tel["chain_synced"] is False
     assert default_tel["is_simulated"] is True
     assert default_tel["billing_status"] == "demo_metering_not_billing"
     assert len(default_tel["miners"]) == 4
@@ -403,6 +406,7 @@ def test_telemetry_validator_state_and_fallback(tmp_path: Path, monkeypatch: pyt
     local_tel = local_res.json()
     assert local_tel["execution_mode"] == "persisted_local_validator"
     assert local_tel["onchain_confirmed"] is False
+    assert local_tel["chain_synced"] is False
     assert local_tel["is_simulated"] is False
     assert local_tel["billing_status"] == "demo_metering_not_billing"
     assert local_tel["validator_runtime"] == local_meta
@@ -474,6 +478,7 @@ def test_telemetry_validator_state_and_fallback(tmp_path: Path, monkeypatch: pyt
     chain_tel = client.get("/v1/telemetry").json()
     assert chain_tel["execution_mode"] == "onchain_verified"
     assert chain_tel["onchain_confirmed"] is True
+    assert chain_tel["chain_synced"] is True
     assert chain_tel["is_simulated"] is False
     assert chain_tel["billing_status"] == "demo_metering_not_billing"
     assert chain_tel["miners"][0]["latency_ms"] == 412.5
@@ -557,3 +562,106 @@ def test_require_api_key_fail_closed_and_rate_bucket_bound(
         )
         assert res.status_code == 200
         assert len(bounded_client.app.state.rate_buckets) <= 4
+
+
+def test_disable_synthetic_fallback_and_verdict_disclaimers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import types
+    import api.server as server_mod
+
+    client, _ = _make_client(tmp_path)
+
+    # Simulated scan carries explicit SYNTHETIC_DEMO_VERDICT_NOT_SECURITY_AUDIT disclaimer
+    sim_body = client.post(
+        "/v1/scan",
+        json={"url": "https://claim-airdrop.example/", "target_region": "APAC-ID"},
+    ).json()
+    assert sim_body["is_simulated"] is True
+    assert sim_body["verdict_disclaimer"] == "SYNTHETIC_DEMO_VERDICT_NOT_SECURITY_AUDIT"
+
+    # Strict mode rejects live_probe=False with 400 and fails closed with 503 on unavailable prober or fetch error
+    for flag_val in ("1", "TRUE"):
+        monkeypatch.setenv("VANTAGE_DISABLE_SYNTHETIC_FALLBACK", flag_val)
+        no_sim_res = client.post(
+            "/v1/scan",
+            json={"url": "https://claim-airdrop.example/", "target_region": "APAC-ID", "live_probe": False},
+        )
+        assert no_sim_res.status_code == 400
+        assert "Synthetic simulation disabled" in no_sim_res.json()["detail"]
+
+    monkeypatch.setenv("VANTAGE_DISABLE_SYNTHETIC_FALLBACK", "1")
+    monkeypatch.setattr(server_mod, "_import_optional", lambda names: None)
+    unavailable_live = client.post(
+        "/v1/scan",
+        json={"url": "https://docs.example.org/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert unavailable_live.status_code == 503
+
+    async def _failing_fetch(*args, **kwargs):
+        raise RuntimeError("upstream_unreachable")
+
+    fake_prober = types.SimpleNamespace(
+        safe_fetch=_failing_fetch,
+        SSRFBlockedError=ValueError,
+        TooManyRedirectsError=ValueError,
+    )
+    monkeypatch.setattr(server_mod, "_import_optional", lambda names: fake_prober if "http_prober" in names[0] else None)
+
+    fail_live = client.post(
+        "/v1/scan",
+        json={"url": "https://docs.example.org/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert fail_live.status_code == 503
+
+    async def _witness_fetch(*args, **kwargs):
+        return types.SimpleNamespace(
+            status_code=200,
+            text="<html><head><title>Safe Docs</title></head><body><p>Hello</p></body></html>",
+            probe_timestamp_utc="2026-12-03T06:00:00+00:00",
+            resolved_target_ip="93.184.216.34",
+            dns_answers=("93.184.216.34",),
+            tls_cert_sha256="abc123cert",
+        )
+
+    fake_prober.safe_fetch = _witness_fetch
+    live_ok = client.post(
+        "/v1/scan",
+        json={"url": "https://docs.example.org/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert live_ok.status_code == 200
+    live_body = live_ok.json()
+    assert live_body["is_simulated"] is False
+    assert live_body["verdict_disclaimer"] == "HEURISTIC_SINGLE_HOST_SIGNAL_NOT_CONSENSUS"
+    for side in ("baseline_us_dc", "regional_vantage"):
+        assert live_body["diff"][side]["probe_timestamp_utc"] == "2026-12-03T06:00:00+00:00"
+        assert live_body["diff"][side]["resolved_target_ip"] == "93.184.216.34"
+        assert live_body["diff"][side]["dns_answers"] == ["93.184.216.34"]
+        assert live_body["diff"][side]["tls_cert_sha256"] == "abc123cert"
+
+    # Also verify witness propagation and disclaimer with real drainer_parser enabled and on cached hit
+    monkeypatch.undo()
+    monkeypatch.setenv("VANTAGE_DISABLE_SYNTHETIC_FALLBACK", "1")
+    monkeypatch.setattr("subnet.prober.http_prober.safe_fetch", _witness_fetch)
+    live_parsed = client.post(
+        "/v1/scan",
+        json={"url": "https://docs.example.org/parsed", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert live_parsed.status_code == 200
+    parsed_body = live_parsed.json()
+    assert parsed_body["is_simulated"] is False
+    assert parsed_body["probe_source"] == "http_prober+drainer_parser"
+    assert parsed_body["verdict_disclaimer"] == "HEURISTIC_SINGLE_HOST_SIGNAL_NOT_CONSENSUS"
+    for side in ("baseline_us_dc", "regional_vantage"):
+        assert parsed_body["diff"][side]["probe_timestamp_utc"] == "2026-12-03T06:00:00+00:00"
+        assert parsed_body["diff"][side]["resolved_target_ip"] == "93.184.216.34"
+        assert parsed_body["diff"][side]["dns_answers"] == ["93.184.216.34"]
+        assert parsed_body["diff"][side]["tls_cert_sha256"] == "abc123cert"
+
+    cached_parsed = client.post(
+        "/v1/scan",
+        json={"url": "https://docs.example.org/parsed", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert cached_parsed.status_code == 200
+    assert cached_parsed.json()["cached"] is True
+    assert cached_parsed.json()["verdict_disclaimer"] == "HEURISTIC_SINGLE_HOST_SIGNAL_NOT_CONSENSUS"

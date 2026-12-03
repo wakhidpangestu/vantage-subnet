@@ -1,5 +1,7 @@
 """Post-hackathon presentation and unit-economics reference for Vantage API (not consensus proof or live Stripe/x402 billing).
 
+FROZEN_TRACK1_EXCLUSION: Post-hackathon commercial economics reference only; excluded from Track 1 Bittensor consensus/technical proof.
+
 Hackathon MVP metering in api/server.py only enforces local SQLite credit caps
 (DEFAULT_API_CREDITS = 1000, 1 credit per POST /v1/scan) and in-memory rate limits
 (VANTAGE_RATE_LIMIT_PER_MIN = 60 default). Paid tiers, commercial Stripe billing,
@@ -16,9 +18,14 @@ from subnet.reward import DEFAULT_MAX_LATENCY_MS, VANTAGE_TIER_MULTIPLIERS
 DEFAULT_DEMO_CREDITS = 1000
 DEFAULT_RATE_LIMIT_PER_MIN = 60
 
+FROZEN_TRACK1_EXCLUSION_NOTE = (
+    "FROZEN_TRACK1_EXCLUSION: Post-hackathon commercial economics reference only; "
+    "excluded from Track 1 Bittensor consensus/technical proof."
+)
+
 PRESENTATION_SCOPE_NOTE = (
-    "Post-hackathon presentation and unit-economics reference module; "
-    "not technical consensus proof and not live Stripe/x402 billing."
+    f"{FROZEN_TRACK1_EXCLUSION_NOTE} "
+    "Not live Stripe/x402 billing."
 )
 
 BILLING_DISCLAIMER = (
@@ -44,9 +51,18 @@ GATEWAY_DEMO_LIMITS: Dict[str, Any] = {
     "allowlist_env_var": "VANTAGE_API_KEYS",
     "require_api_key_env_var": "VANTAGE_REQUIRE_API_KEY",
     "fail_closed_auth_mode": "VANTAGE_REQUIRE_API_KEY disables open_demo_metering fallback (fail-closed)",
+    "disable_synthetic_fallback_env_var": "VANTAGE_DISABLE_SYNTHETIC_FALLBACK",
+    "synthetic_fallback_policy": (
+        "VANTAGE_DISABLE_SYNTHETIC_FALLBACK=1 disables synthetic_simulation and "
+        "synthetic_cohort fallbacks fail-closed; gateway metering remains demo_metering_not_billing"
+    ),
     "rate_limit_env_var": "VANTAGE_RATE_LIMIT_PER_MIN",
     "quota_exceeded_http_status": 429,
     "billing_status": "demo_metering_not_billing",
+    "metering_mode_note": (
+        "demo_metering_not_billing: local SQLite credit metering only; "
+        "no live Stripe/x402 billing regardless of VANTAGE_DISABLE_SYNTHETIC_FALLBACK"
+    ),
     "live_billing_enabled": False,
 }
 
@@ -225,6 +241,7 @@ def get_pricing_telemetry() -> Dict[str, Any]:
         "module_scope": "post_hackathon_presentation_unit_economics_reference",
         "technical_consensus_proof": False,
         "live_billing_enabled": False,
+        "frozen_track1_exclusion": FROZEN_TRACK1_EXCLUSION_NOTE,
         "presentation_scope_note": PRESENTATION_SCOPE_NOTE,
         "billing_disclaimer": BILLING_DISCLAIMER,
         "settlement_roadmap": dict(SETTLEMENT_ROADMAP),

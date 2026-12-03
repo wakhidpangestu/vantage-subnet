@@ -61,6 +61,17 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Validate browser sandbox compose and Dockerfile
+        run: |
+          test -f deploy/Dockerfile.browser-sandbox
+          test -f deploy/docker-compose.browser-sandbox.yml
+          if docker compose version >/dev/null 2>&1; then
+            docker compose -f deploy/docker-compose.browser-sandbox.yml config -q
+          else
+            python -m pip install -q pyyaml
+            python -c "import yaml; c=yaml.safe_load(open('deploy/docker-compose.browser-sandbox.yml')); assert isinstance(c, dict) and 'services' in c"
+          fi
+
       - name: Install locked dependencies and Playwright
         run: |
           python -m pip install --upgrade pip

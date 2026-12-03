@@ -10,6 +10,7 @@ from api.pricing import (
     BILLING_DISCLAIMER,
     DEFAULT_DEMO_CREDITS,
     DEFAULT_RATE_LIMIT_PER_MIN,
+    FROZEN_TRACK1_EXCLUSION_NOTE,
     GATEWAY_DEMO_LIMITS,
     MVP_BENCHMARK_METRICS,
     PRESENTATION_SCOPE_NOTE,
@@ -34,6 +35,14 @@ def test_pricing_tier_specs_and_billing_disclaimers() -> None:
     assert "not consensus proof" in doc_first_line
     assert "stripe/x402" in doc_first_line
 
+    expected_exclusion = (
+        "FROZEN_TRACK1_EXCLUSION: Post-hackathon commercial economics reference only; "
+        "excluded from Track 1 Bittensor consensus/technical proof."
+    )
+    assert expected_exclusion in (pricing_module.__doc__ or "")
+    assert FROZEN_TRACK1_EXCLUSION_NOTE == expected_exclusion
+    assert expected_exclusion in PRESENTATION_SCOPE_NOTE
+
     assert tuple(PRICING_TIERS.keys()) == ("Open Feed", "Builder", "Growth", "Enterprise")
     assert PRICING_TIERS["Open Feed"].billing_status == "demo_metering_not_billing"
     for paid_tier in ("Builder", "Growth", "Enterprise"):
@@ -43,6 +52,11 @@ def test_pricing_tier_specs_and_billing_disclaimers() -> None:
     assert GATEWAY_DEMO_LIMITS["require_api_key_env_var"] == "VANTAGE_REQUIRE_API_KEY"
     assert "VANTAGE_REQUIRE_API_KEY" in GATEWAY_DEMO_LIMITS["fail_closed_auth_mode"]
     assert "fail-closed" in GATEWAY_DEMO_LIMITS["fail_closed_auth_mode"]
+    assert GATEWAY_DEMO_LIMITS["disable_synthetic_fallback_env_var"] == "VANTAGE_DISABLE_SYNTHETIC_FALLBACK"
+    assert "VANTAGE_DISABLE_SYNTHETIC_FALLBACK" in GATEWAY_DEMO_LIMITS["synthetic_fallback_policy"]
+    assert "demo_metering_not_billing" in GATEWAY_DEMO_LIMITS["synthetic_fallback_policy"]
+    assert "demo_metering_not_billing" in GATEWAY_DEMO_LIMITS["metering_mode_note"]
+    assert "VANTAGE_DISABLE_SYNTHETIC_FALLBACK" in GATEWAY_DEMO_LIMITS["metering_mode_note"]
     assert GATEWAY_DEMO_LIMITS["live_billing_enabled"] is False
     assert SETTLEMENT_ROADMAP["stripe_subscriptions"] == "post_hackathon_roadmap_not_live"
     assert SETTLEMENT_ROADMAP["x402_payg_settlement"] == "post_hackathon_roadmap_not_live"
@@ -58,6 +72,7 @@ def test_pricing_tier_specs_and_billing_disclaimers() -> None:
     assert telemetry["module_scope"] == "post_hackathon_presentation_unit_economics_reference"
     assert telemetry["technical_consensus_proof"] is False
     assert telemetry["live_billing_enabled"] is False
+    assert telemetry["frozen_track1_exclusion"] == expected_exclusion
     assert telemetry["presentation_scope_note"] == PRESENTATION_SCOPE_NOTE
     assert telemetry["billing_disclaimer"] == BILLING_DISCLAIMER
     assert telemetry["settlement_roadmap"] == SETTLEMENT_ROADMAP

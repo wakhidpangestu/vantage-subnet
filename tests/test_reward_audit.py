@@ -765,3 +765,57 @@ def test_same_prefix_conflicting_doms_equivocation_rejected() -> None:
             "conflicted_prefixes": 1,
         }
     }
+
+
+def test_web3_doc_prose_is_not_flagged_malicious_while_canary_and_js_are() -> None:
+    """Web3 documentation links and prose must not trigger drainer verdicts without JS/canary."""
+    doc_html = """
+    <html>
+      <head><title>Permit2 & Transaction Reference</title></head>
+      <body>
+        <h1>Security Guide</h1>
+        <a href="https://docs.uniswap.org/contracts/permit2">Permit2 Contract Reference</a>
+        <p>How eth_sendTransaction, eth_signTypedData_v4, and setApprovalForAll (0xa22cb465) work.</p>
+      </body>
+    </html>
+    """
+    doc_res = analyze_html(doc_html)
+    assert doc_res.is_malicious is False
+    assert doc_res.signals == []
+    assert doc_res.selectors == []
+    assert doc_res.risk_score == 0.0
+    assert doc_res.classification_basis == "benign_or_prose_only"
+
+    benign_script_with_docs = """
+    <html><body>
+      <script>window.__pageLoaded = true;</script>
+      <a href="https://docs.uniswap.org/contracts/permit2">Permit2 Guide</a>
+      <p>How eth_sendTransaction and 0x095ea7b3 work in EIP-20.</p>
+    </body></html>
+    """
+    mixed_res = analyze_html(benign_script_with_docs)
+    assert mixed_res.is_malicious is False
+    assert mixed_res.signals == []
+    assert mixed_res.classification_basis == "benign_or_prose_only"
+
+    canary_html = """
+    <html><body>
+      <main data-vantage-canary="drainer-sim">
+        <pre><code>Permit2 setApprovalForAll(0xa22cb465) eth_signTypedData_v4</code></pre>
+      </main>
+    </body></html>
+    """
+    canary_res = analyze_html(canary_html)
+    assert canary_res.is_malicious is True
+    assert canary_res.classification_basis == "executable_js_or_canary"
+    assert "Permit2" in canary_res.signals
+
+    js_drainer_html = """
+    <html><body>
+      <button onclick="ethereum.request({method: 'eth_sendTransaction'})">Claim</button>
+    </body></html>
+    """
+    js_res = analyze_html(js_drainer_html)
+    assert js_res.is_malicious is True
+    assert js_res.classification_basis == "executable_js_or_canary"
+    assert "eth_sendTransaction" in js_res.signals

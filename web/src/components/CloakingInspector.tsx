@@ -32,6 +32,8 @@ type VerdictWithProbeSource = ScanVerdict & {
   probeSource?: string;
   probe_backend?: string;
   probeBackend?: string;
+  verdictDisclaimer?: string | null;
+  verdict_disclaimer?: string | null;
   baseline: ScanVerdict["baseline"] & {
     probe_source?: string;
     probeSource?: string;
@@ -44,6 +46,13 @@ type VerdictWithProbeSource = ScanVerdict & {
     probe_backend?: string;
     probeBackend?: string;
   };
+};
+
+type SnapshotWithWitnessMeta = VantageSideSnapshot & {
+  resolvedTargetIp?: string | null;
+  resolved_target_ip?: string | null;
+  probeTimestampUtc?: string | null;
+  probe_timestamp_utc?: string | null;
 };
 
 function formatNullableMs(value: number | null | undefined): string {
@@ -105,6 +114,13 @@ function VantageCard({
   const showAlert = isThreatSide && isThreatDetected;
 
   const selectors = snapshot.selectors ?? [];
+  const snapshotMeta = snapshot as SnapshotWithWitnessMeta;
+  const resolvedIp = String(
+    snapshotMeta.resolvedTargetIp ?? snapshotMeta.resolved_target_ip ?? ""
+  ).trim();
+  const probeUtc = String(
+    snapshotMeta.probeTimestampUtc ?? snapshotMeta.probe_timestamp_utc ?? ""
+  ).trim();
 
   return (
     <div
@@ -171,6 +187,20 @@ function VantageCard({
             <div className="mt-0.5 truncate font-mono text-[12px] font-semibold text-[#111113]">
               {snapshot.domHash}
             </div>
+            {(resolvedIp || probeUtc) && (
+              <div className="mt-1 space-y-0.5 font-mono text-[10px] leading-tight text-[#111113]/60">
+                {resolvedIp && (
+                  <div className="truncate" title={`Resolved Target IP: ${resolvedIp}`}>
+                    IP: {resolvedIp}
+                  </div>
+                )}
+                {probeUtc && (
+                  <div className="truncate" title={`Probe Timestamp UTC: ${probeUtc}`}>
+                    UTC: {probeUtc}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -261,6 +291,12 @@ export function CloakingInspector({ onModeDetected }: CloakingInspectorProps) {
 
   const isThreat = verdict.verdict === "CLOAKED_DRAINER";
   const probeRuntime = resolveProbeRuntime(verdict);
+  const verdictMeta = verdict as VerdictWithProbeSource;
+  const verdictDisclaimer = String(
+    verdictMeta.verdictDisclaimer ?? verdictMeta.verdict_disclaimer ?? ""
+  ).trim();
+  const isSyntheticDemo =
+    verdict.mode === "demo" || verdictDisclaimer.startsWith("SYNTHETIC_DEMO");
 
   return (
     <section id="inspector" className="scroll-mt-20 py-8 sm:py-10">
@@ -424,10 +460,18 @@ export function CloakingInspector({ onModeDetected }: CloakingInspectorProps) {
               </div>
             )}
             <div>
-              <div className="text-[14px] font-bold tracking-tight text-[#111113]">
-                {isThreat
-                  ? `Cloaking Confirmed: ${verdict.regional.region} Residential Sees Permit2 Drainer`
-                  : "Consistent Surface: No Regional Geo-Cloaking Detected"}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[14px] font-bold tracking-tight text-[#111113]">
+                  {isThreat
+                    ? `Cloaking Confirmed: ${verdict.regional.region} Residential Sees Permit2 Drainer`
+                    : "Consistent Surface: No Regional Geo-Cloaking Detected"}
+                </span>
+                {isSyntheticDemo && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-700/35 bg-amber-100 px-2.5 py-0.5 font-mono text-[10.5px] font-bold tracking-wide text-amber-950 uppercase">
+                    <AlertTriangle className="h-3 w-3 text-amber-800" />
+                    SYNTHETIC DEMO (NOT A LIVE SECURITY AUDIT)
+                  </span>
+                )}
               </div>
               <div className="mt-0.5 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11.5px] text-[#111113]/75">
                 <span>Target: {verdict.targetUrl}</span>

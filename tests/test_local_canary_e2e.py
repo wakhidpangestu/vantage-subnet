@@ -2,6 +2,11 @@
 
 import asyncio
 import hashlib
+import json
+from pathlib import Path
+import socket
+import subprocess
+import sys
 from typing import Dict
 
 from bs4 import BeautifulSoup
@@ -374,3 +379,44 @@ def test_export_audit_bundle_reproducible_checks() -> None:
     assert bundle["checks"]["yuma_incentive_weights"]["weight_units_sum"] == WEIGHT_UNITS
     assert bundle["checks"]["anti_ssrf_guardrails"]["passed"] is True
     assert bundle["checks"]["drainer_signatures"]["drainer_pattern_count"] >= 6
+
+
+def test_subtensor_localnet_proof_fails_closed_without_node(tmp_path: Path) -> None:
+    """Verify Subtensor proof harness never fabricates chain state or txs when offline."""
+    import json
+    from scripts.run_subtensor_localnet_proof import check_endpoint_reachable, main
+
+    assert check_endpoint_reachable("ws://127.0.0.1:19944", timeout_s=0.2) is False
+    out_file = tmp_path / "localnet_proof.json"
+    code = main(["--network", "local", "--endpoint", "ws://127.0.0.1:19944", "--out", str(out_file)])
+    assert code == 2
+    report = json.loads(out_file.read_text(encoding="utf-8"))
+    assert report["status"] == "blocked"
+    assert report["blocker"] == "SUBTENSOR_ENDPOINT_UNREACHABLE"
+    assert report.get("extrinsic_hash") is None
+
+
+def test_subtensor_localnet_proof_fails_closed_when_unreachable() -> None:
+    """Verify localnet proof CLI fails closed with exit code 2 when Subtensor RPC is unreachable."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        unused_port = int(sock.getsockname()[1])
+
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "scripts/run_subtensor_localnet_proof.py",
+            "--endpoint",
+            f"ws://127.0.0.1:{unused_port}",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 2
+    report = json.loads(proc.stdout)
+    assert report["status"] == "blocked"
+    assert report["blocker"] == "SUBTENSOR_ENDPOINT_UNREACHABLE"
+    assert isinstance(report["docker_available"], bool)
+    assert "extrinsic_hash" not in report
+    assert "block_number" not in report

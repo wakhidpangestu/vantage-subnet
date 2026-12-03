@@ -1,12 +1,13 @@
 """Anti-SSRF safe HTTP prober with DNS pre-resolution, IP pinning, and manual redirects."""
 
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 import hashlib
 import ipaddress
 import socket
 import ssl
 import time
-from typing import Mapping
+from typing import Mapping, Tuple
 import urllib.parse
 
 import httpx
@@ -54,10 +55,17 @@ class ProbeResult:
     truncated: bool = False
     redirect_chain: list[str] = field(default_factory=list)
     latency_ms: float = 0.0
+    probe_timestamp_utc: str = ""
+    resolved_target_ip: str = ""
+    dns_answers: Tuple[str, ...] = ()
+    tls_cert_sha256: str = ""
 
     @property
     def text(self) -> str:
         return self.body.decode("utf-8", errors="replace")
+
+
+FetchResult = ProbeResult
 
 
 def _check_ip(ip_str: str) -> str:
@@ -149,6 +157,18 @@ def _pin_url(parsed: urllib.parse.SplitResult, ip_str: str) -> str:
     return urllib.parse.urlunsplit((parsed.scheme, netloc, parsed.path or "/", parsed.query, ""))
 
 
+def _extract_tls_cert_sha256(resp: httpx.Response) -> str:
+    stream = resp.extensions.get("network_stream")
+    if stream is None or not hasattr(stream, "get_extra_info"):
+        return ""
+    try:
+        ssl_obj = stream.get_extra_info("ssl_object")
+        cert_der = ssl_obj.getpeercert(binary_form=True) if ssl_obj is not None else None
+    except Exception:
+        return ""
+    return hashlib.sha256(cert_der).hexdigest() if cert_der else ""
+
+
 async def _read_bounded(resp: httpx.Response) -> tuple[bytes, bool]:
     chunks = bytearray()
     truncated = False
@@ -194,7 +214,8 @@ async def safe_fetch(
     ) as client:
         for _ in range(max_redirects + 1):
             parsed, host, _ = _parse_http_url_raw(current_url, allow_loopback_ports=allow_loopback_ports)
-            pinned_ip = validate_public_host(current_url, allow_loopback_ports=allow_loopback_ports)[0]
+            ips = validate_public_host(current_url, allow_loopback_ports=allow_loopback_ports)
+            pinned_ip = ips[0]
             pinned_url = _pin_url(parsed, pinned_ip)
 
             host_header = f"[{host}]" if ":" in host else host
@@ -210,6 +231,7 @@ async def safe_fetch(
                     continue
 
                 body, truncated = await _read_bounded(resp)
+                tls_cert_sha256 = _extract_tls_cert_sha256(resp) if parsed.scheme == "https" else ""
                 return ProbeResult(
                     url=url,
                     final_url=current_url,
@@ -221,6 +243,10 @@ async def safe_fetch(
                     truncated=truncated,
                     redirect_chain=redirect_chain,
                     latency_ms=round((time.perf_counter() - start) * 1000.0, 3),
+                    probe_timestamp_utc=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+                    resolved_target_ip=pinned_ip,
+                    dns_answers=tuple(ips),
+                    tls_cert_sha256=tls_cert_sha256,
                 )
 
     raise TooManyRedirectsError(f"Exceeded max_redirects={max_redirects}")

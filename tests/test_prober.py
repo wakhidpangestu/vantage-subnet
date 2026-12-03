@@ -1,6 +1,7 @@
 """Unit tests for anti-SSRF HTTP prober."""
 
 import asyncio
+from datetime import datetime
 import hashlib
 import socket
 
@@ -103,6 +104,11 @@ def test_safe_fetch_pins_ip_and_sets_sni_and_host(monkeypatch: pytest.MonkeyPatc
     assert isinstance(result, ProbeResult)
     assert result.status_code == 200
     assert result.resolved_ip == "93.184.216.34"
+    assert result.resolved_target_ip == "93.184.216.34"
+    assert result.dns_answers == ("93.184.216.34",)
+    assert result.probe_timestamp_utc.endswith("Z")
+    assert datetime.fromisoformat(result.probe_timestamp_utc).tzinfo is not None
+    assert result.tls_cert_sha256 == ""
     assert result.final_url == "https://phish.example/check?a=1"
     assert result.text == "<html>ok</html>"
     assert result.body_sha256 == hashlib.sha256(b"<html>ok</html>").hexdigest()
@@ -175,3 +181,34 @@ def test_safe_fetch_follows_public_redirect_and_caps_body_and_hops(monkeypatch: 
         asyncio.run(
             safe_fetch("https://hop1.example/", max_redirects=2, transport=httpx.MockTransport(loop_handler))
         )
+
+
+def test_safe_fetch_records_dns_answers_and_tls_cert_sha256(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        _fake_dns({"tls.example": ["93.184.216.34", "2606:2800:220:1::248"]}),
+    )
+    fake_der = b"fake-der-certificate-bytes"
+
+    class _FakeSSLObject:
+        def getpeercert(self, binary_form: bool = False) -> bytes:
+            assert binary_form is True
+            return fake_der
+
+    class _FakeNetworkStream:
+        def get_extra_info(self, info: str) -> object:
+            return _FakeSSLObject() if info == "ssl_object" else None
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            text="ok",
+            extensions={"network_stream": _FakeNetworkStream()},
+        )
+
+    result = asyncio.run(safe_fetch("https://tls.example/", transport=httpx.MockTransport(handler)))
+    assert result.resolved_target_ip == "93.184.216.34"
+    assert result.dns_answers == ("93.184.216.34", "2606:2800:220:1::248")
+    assert result.tls_cert_sha256 == hashlib.sha256(fake_der).hexdigest()
+    assert result.probe_timestamp_utc.endswith("Z")

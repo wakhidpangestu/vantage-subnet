@@ -9,6 +9,7 @@ import type {
   ThreatFeedItem,
   VantagePreset,
   VantageRegion,
+  VantageSideSnapshot,
 } from "./types";
 
 export const API_BASE_URL =
@@ -245,6 +246,7 @@ export function buildDemoScan(targetUrl: string, region: VantageRegion): ScanVer
       evidenceHash: shortHash(`evidence:clean:${cleanUrl}:${region}`),
       challengeNonce: "vntg-nonce-4418a9",
       registryTxHash: "",
+      verdictDisclaimer: "SYNTHETIC_DEMO_VERDICT_NOT_SECURITY_AUDIT",
       mode: "demo",
       checkedAt: new Date().toISOString(),
       baseline: {
@@ -294,6 +296,7 @@ export function buildDemoScan(targetUrl: string, region: VantageRegion): ScanVer
     evidenceHash: shortHash(`evidence:drainer:${cleanUrl}:${region}`),
     challengeNonce: isLocalCanary ? "vntg-canary-8832f1" : "vntg-nonce-7741c2",
     registryTxHash: "",
+    verdictDisclaimer: "SYNTHETIC_DEMO_VERDICT_NOT_SECURITY_AUDIT",
     mode: "demo",
     checkedAt: new Date().toISOString(),
     baseline: {
@@ -366,6 +369,25 @@ function mapSignalsToSelectors(signals: unknown): ScanVerdict["regional"]["selec
   });
 }
 
+function pickNonEmptyString(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function extractSideProbeMeta(
+  side: Record<string, unknown>
+): Partial<Pick<VantageSideSnapshot, "resolvedTargetIp" | "probeTimestampUtc" | "tlsCertSha256">> {
+  const resolvedTargetIp = pickNonEmptyString(side.resolved_target_ip ?? side.resolvedTargetIp);
+  const probeTimestampUtc = pickNonEmptyString(side.probe_timestamp_utc ?? side.probeTimestampUtc);
+  const tlsCertSha256 = pickNonEmptyString(side.tls_cert_sha256 ?? side.tlsCertSha256);
+  return {
+    ...(resolvedTargetIp !== undefined ? { resolvedTargetIp } : {}),
+    ...(probeTimestampUtc !== undefined ? { probeTimestampUtc } : {}),
+    ...(tlsCertSha256 !== undefined ? { tlsCertSha256 } : {}),
+  };
+}
+
 export async function runScanWithFallback(
   targetUrl: string,
   region: VantageRegion
@@ -405,11 +427,12 @@ export async function runScanWithFallback(
     const regSelectors = Array.isArray(regSide.selectors)
       ? regSide.selectors
       : mapSignalsToSelectors(regSide.drainer_signals ?? data.drainer_signals);
-    const rawProbeSource = data.probe_source ?? data.probeSource;
-    const probeSource =
-      typeof rawProbeSource === "string" && rawProbeSource.trim().length > 0
-        ? rawProbeSource.trim()
-        : undefined;
+    const probeSource = pickNonEmptyString(data.probe_source ?? data.probeSource);
+    const verdictDisclaimer =
+      pickNonEmptyString(data.verdict_disclaimer ?? data.verdictDisclaimer) ??
+      (data.is_simulated
+        ? "SYNTHETIC_DEMO_VERDICT_NOT_SECURITY_AUDIT"
+        : "HEURISTIC_SINGLE_HOST_SIGNAL_NOT_CONSENSUS");
 
     return {
       ...fallback,
@@ -419,6 +442,7 @@ export async function runScanWithFallback(
       confidence: Number(data.risk_score ?? data.confidence ?? fallback.confidence),
       evidenceHash: String(data.evidence_hash ?? data.evidenceHash ?? fallback.evidenceHash),
       registryTxHash: String(data.registry_tx_hash ?? ""),
+      verdictDisclaimer,
       ...(probeSource !== undefined ? { probeSource } : {}),
       baseline: {
         ...fallback.baseline,
@@ -429,6 +453,7 @@ export async function runScanWithFallback(
         pageTitle: String(baseSide.title ?? baseSide.pageTitle ?? fallback.baseline.pageTitle),
         domSnippet: String(baseSide.dom_snippet ?? baseSide.domSnippet ?? fallback.baseline.domSnippet),
         selectors: Array.isArray(baseSide.selectors) ? baseSide.selectors : mapSignalsToSelectors(baseSide.drainer_signals),
+        ...extractSideProbeMeta(baseSide as Record<string, unknown>),
       },
       regional: {
         ...fallback.regional,
@@ -439,6 +464,7 @@ export async function runScanWithFallback(
         pageTitle: String(regSide.title ?? regSide.pageTitle ?? fallback.regional.pageTitle),
         domSnippet: String(regSide.dom_snippet ?? regSide.domSnippet ?? fallback.regional.domSnippet),
         selectors: regSelectors,
+        ...extractSideProbeMeta(regSide as Record<string, unknown>),
       },
       mode: data.is_simulated ? "demo" : data.multi_region_independent ? "subnet" : "canary",
       checkedAt: new Date().toISOString(),
@@ -560,6 +586,7 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
     mode: "demo",
     executionMode: "offline_demo",
     onchainConfirmed: false,
+    chainSynced: false,
     simulatedScanCount: 0,
   };
 
@@ -702,6 +729,7 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
       mode,
       executionMode,
       onchainConfirmed,
+      chainSynced: (data.chain_synced ?? data.chainSynced) === true,
       simulatedScanCount: parseFiniteNumber(data.simulated_scan_count ?? data.simulatedScanCount) ?? 0,
     };
   } catch {

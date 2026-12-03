@@ -1,0 +1,22 @@
+# Hardened browser sandbox runtime for Vantage Miner.
+# NET_ADMIN is added strictly for container startup egress firewall rules.
+services:
+  vantage-browser-sandbox:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.browser-sandbox
+    read_only: true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_ADMIN
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+    environment:
+      - VANTAGE_SANDBOX_ACTIVE=1
+      - VANTAGE_REQUIRE_BROWSER_SANDBOX=1
+    ports:
+      - "8091:8091"
+    restart: unless-stopped

@@ -102,6 +102,65 @@ def compute_ip_prefix_hash(ip_addr: str) -> str:
     return hashlib.sha256(str(network).encode("utf-8")).hexdigest()[:16]
 
 
+def _normalize_ip_str(value: Any) -> Optional[str]:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        return str(ipaddress.ip_address(value.strip()))
+    except ValueError:
+        return None
+
+
+def _build_network_witness(
+    result_map: Optional[Dict[str, Any]] = None,
+    *,
+    prior: Optional[Dict[str, Any]] = None,
+    axon_observed_ip: Optional[str] = None,
+    external_witness_egress_ip: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Merge miner probe network fields with validator axon and external egress IPs."""
+    prev = dict(prior) if isinstance(prior, dict) else {}
+    res = result_map if isinstance(result_map, dict) else {}
+
+    def _pick_str(key: str) -> Optional[str]:
+        val = res.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+        old = prev.get(key)
+        return old.strip() if isinstance(old, str) and old.strip() else None
+
+    raw_dns = res.get("dns_answers")
+    if isinstance(raw_dns, (list, tuple)):
+        dns_answers = [str(item).strip() for item in raw_dns if str(item).strip()]
+    elif isinstance(prev.get("dns_answers"), list):
+        dns_answers = [str(item).strip() for item in prev["dns_answers"] if str(item).strip()]
+    else:
+        dns_answers = []
+
+    resolved_target_ip = _pick_str("resolved_target_ip")
+    if not dns_answers and resolved_target_ip:
+        dns_answers = [resolved_target_ip]
+
+    eff_axon_ip = _normalize_ip_str(axon_observed_ip) or _normalize_ip_str(prev.get("axon_observed_ip"))
+    eff_ext_ip = _normalize_ip_str(external_witness_egress_ip) or _normalize_ip_str(
+        prev.get("external_witness_egress_ip")
+    )
+    axon_matches_egress: Optional[bool] = (
+        (eff_axon_ip == eff_ext_ip) if (eff_axon_ip is not None and eff_ext_ip is not None) else None
+    )
+
+    return {
+        "probe_timestamp_utc": _pick_str("probe_timestamp_utc"),
+        "resolved_target_ip": resolved_target_ip,
+        "dns_answers": dns_answers,
+        "tls_cert_sha256": _pick_str("tls_cert_sha256"),
+        "sandbox_mode": _pick_str("sandbox_mode"),
+        "axon_observed_ip": eff_axon_ip,
+        "external_witness_egress_ip": eff_ext_ip,
+        "axon_matches_egress": axon_matches_egress,
+    }
+
+
 def _extract_axon_host(axon: Any) -> Optional[str]:
     """Extract host/IP from a Bittensor axon string ('ip:port', '[ipv6]:port', or host)."""
     if not isinstance(axon, str):
@@ -237,6 +296,8 @@ class BaseValidator:
         self._verified_regions: Dict[int, str] = dict(verified_regions or {})
         self.region_claim_status: Dict[int, str] = {}
         self._observed_prefixes: Dict[int, str] = {}
+        self._axon_observed_ips: Dict[int, str] = {}
+        self._network_witnesses: Dict[int, Dict[str, Any]] = {}
         self._miner_telemetry: Dict[int, Dict[str, Any]] = {}
         self._last_probed: Dict[str, float] = {}
         self._issued_challenges: Dict[str, Dict[str, Any]] = {}
@@ -276,10 +337,15 @@ class BaseValidator:
         expected_hotkey: Optional[str] = None,
         keypair: Any = None,
         observed_ip: Optional[str] = None,
+        axon_ip: Optional[str] = None,
         external_witness_ip: Optional[str] = None,
         external_witness_verified: bool = False,
     ) -> bool:
-        """Verify miner completed a validator canary probe for its claimed region and mark geo verified."""
+        """Verify canary witness and record axon vs external probe-time egress audit trail.
+
+        external_witness_ip proves probe-time egress IP independently of metagraph axon_ip/observed_ip.
+        region_claim_status='egress_verified' is strictly gated on external_witness_verified or external_witness_ip.
+        """
         has_beacon = isinstance(beacon_secret, str) and bool(beacon_secret)
         has_dom = isinstance(expected_dom_hash, str) and bool(expected_dom_hash)
         # Fail closed: signature + claimed_region alone must never mark a miner verified.
@@ -301,6 +367,9 @@ class BaseValidator:
             if not isinstance(token, str) or not hmac.compare_digest(token, expected_tok):
                 return False
 
+        uid_int = int(uid)
+        result_map = resp.result if isinstance(resp.result, dict) else {}
+
         ext_addr = None
         if external_witness_ip is not None:
             try:
@@ -308,15 +377,34 @@ class BaseValidator:
             except ValueError:
                 return False
 
-        if observed_ip is not None or ext_addr is not None:
-            raw_obs = observed_ip.strip() if observed_ip is not None else str(ext_addr)
+        raw_axon = axon_ip if axon_ip is not None else observed_ip
+        axon_addr = None
+        if raw_axon is not None:
             try:
-                obs_addr = ipaddress.ip_address(raw_obs)
+                axon_addr = ipaddress.ip_address(raw_axon.strip())
             except ValueError:
                 return False
-            if ext_addr is not None and obs_addr != ext_addr:
+        if observed_ip is not None and axon_ip is not None:
+            try:
+                if ipaddress.ip_address(observed_ip.strip()) != axon_addr:
+                    return False
+            except ValueError:
                 return False
-            result_map = resp.result or {}
+
+        obs_addr = axon_addr if axon_addr is not None else ext_addr
+        if obs_addr is not None:
+            if ext_addr is not None and obs_addr != ext_addr:
+                mismatch_witness = _build_network_witness(
+                    result_map,
+                    prior=self._network_witnesses.get(uid_int),
+                    axon_observed_ip=str(obs_addr),
+                    external_witness_egress_ip=str(ext_addr),
+                )
+                self._network_witnesses[uid_int] = mismatch_witness
+                entry = dict(self._miner_telemetry.get(uid_int, {"uid": uid_int}))
+                entry["network_witness"] = mismatch_witness
+                self._miner_telemetry[uid_int] = entry
+                return False
             for ip_key in ("public_ip", "egress_ip", "observed_ip"):
                 claimed_ip = result_map.get(ip_key)
                 if isinstance(claimed_ip, str) and claimed_ip.strip():
@@ -329,12 +417,29 @@ class BaseValidator:
             claimed_prefix = (resp.ip_prefix_hash or "").strip()
             if claimed_prefix and not hmac.compare_digest(claimed_prefix, validator_observed_prefix):
                 return False
-            self._observed_prefixes[int(uid)] = validator_observed_prefix
+            self._observed_prefixes[uid_int] = validator_observed_prefix
+
+        if axon_addr is not None:
+            self._axon_observed_ips[uid_int] = str(axon_addr)
 
         # Bare metagraph axon IP only proves beacon reachability, not independent egress verification.
         egress_ok = bool(external_witness_verified) or (ext_addr is not None)
         claim_status = "egress_verified" if egress_ok else "canary_beacon_passed"
-        self.mark_geo_verified(uid, claimed, claim_status=claim_status)
+
+        witness = _build_network_witness(
+            result_map,
+            prior=self._network_witnesses.get(uid_int),
+            axon_observed_ip=str(axon_addr) if axon_addr is not None else self._axon_observed_ips.get(uid_int),
+            external_witness_egress_ip=str(ext_addr) if ext_addr is not None else None,
+        )
+        self._network_witnesses[uid_int] = witness
+        entry = dict(self._miner_telemetry.get(uid_int, {"uid": uid_int}))
+        entry["region"] = claimed
+        entry["region_claim_status"] = claim_status
+        entry["network_witness"] = witness
+        self._miner_telemetry[uid_int] = entry
+
+        self.mark_geo_verified(uid_int, claimed, claim_status=claim_status)
         return True
 
     def get_miner_telemetry_snapshot(self) -> Dict[str, Dict[str, Any]]:
@@ -358,6 +463,14 @@ class BaseValidator:
             tier_mult = base.get("tier_multiplier")
             if tier_mult is None and asn_tier in reward_mod.VANTAGE_TIER_MULTIPLIERS:
                 tier_mult = reward_mod.VANTAGE_TIER_MULTIPLIERS[asn_tier]
+            witness = base.get("network_witness")
+            if not isinstance(witness, dict):
+                witness = self._network_witnesses.get(uid)
+            norm_witness = (
+                dict(witness)
+                if isinstance(witness, dict)
+                else _build_network_witness(axon_observed_ip=self._axon_observed_ips.get(uid))
+            )
             snapshot[str(uid)] = {
                 "uid": int(uid),
                 "region": region,
@@ -374,6 +487,7 @@ class BaseValidator:
                 "status_class": base.get("status_class", "unobserved"),
                 "ema": round(float(self.ema_scores.get(uid, 0.0)), 6),
                 "weight": round(float(self.weights.get(uid, 0.0)), 6),
+                "network_witness": norm_witness,
             }
         return snapshot
 
@@ -402,7 +516,14 @@ class BaseValidator:
         if isinstance(raw_snapshot, dict):
             for k, entry in raw_snapshot.items():
                 if isinstance(entry, dict):
-                    self._miner_telemetry.setdefault(int(k), dict(entry))
+                    uid_int = int(k)
+                    self._miner_telemetry.setdefault(uid_int, dict(entry))
+                    nw = entry.get("network_witness")
+                    if isinstance(nw, dict):
+                        self._network_witnesses.setdefault(uid_int, dict(nw))
+                        axon_ip = _normalize_ip_str(nw.get("axon_observed_ip"))
+                        if axon_ip is not None:
+                            self._axon_observed_ips.setdefault(uid_int, axon_ip)
         if isinstance(saved_meta, dict):
             self.runtime_metadata.update(saved_meta)
 
@@ -742,7 +863,7 @@ class BaseValidator:
         sybil_factors = reward_mod.compute_sybil_factors(observations)
         step_ema = _compute_ema_scores(observations, previous_ema=self.ema_scores, alpha=self.ema_alpha)
 
-        for obs in observations:
+        for resp, obs in zip(responses, observations):
             if obs.uid < 0:
                 continue
             uid_int = int(obs.uid)
@@ -753,6 +874,18 @@ class BaseValidator:
                 if isinstance(obs.asn_tier, str)
                 else 0.0
             )
+            prior_witness = self._network_witnesses.get(uid_int) or (
+                self._miner_telemetry.get(uid_int, {}).get("network_witness")
+            )
+            result_for_witness = (
+                resp.result if obs.evidence_valid and isinstance(resp.result, dict) else None
+            )
+            witness = _build_network_witness(
+                result_for_witness,
+                prior=prior_witness,
+                axon_observed_ip=self._axon_observed_ips.get(uid_int),
+            )
+            self._network_witnesses[uid_int] = witness
             self._miner_telemetry[uid_int] = {
                 "uid": uid_int,
                 "region": obs.region or self._verified_regions.get(uid_int) or "unobserved",
@@ -770,6 +903,7 @@ class BaseValidator:
                 "correctness": float(obs.correctness),
                 "geo_score": float(obs.geo_score),
                 "status_class": obs.status_class if hard_gate_ok else "canary_slashed",
+                "network_witness": witness,
             }
 
         if active_uids is not None:
@@ -780,6 +914,8 @@ class BaseValidator:
                 self._verified_regions.pop(stale_uid, None)
                 self.region_claim_status.pop(stale_uid, None)
                 self._observed_prefixes.pop(stale_uid, None)
+                self._axon_observed_ips.pop(stale_uid, None)
+                self._network_witnesses.pop(stale_uid, None)
                 self._miner_telemetry.pop(stale_uid, None)
             # Decay missed active UIDs and ensure offline UIDs receive 0.0 weight for this epoch
             for missed_uid in active_set - responded_uids:
@@ -788,6 +924,11 @@ class BaseValidator:
                 entry = dict(self._miner_telemetry.get(missed_uid, {"uid": missed_uid}))
                 entry["hard_gate_passed"] = False
                 entry["status_class"] = "canary_slashed"
+                if "network_witness" not in entry:
+                    entry["network_witness"] = dict(
+                        self._network_witnesses.get(missed_uid)
+                        or _build_network_witness(axon_observed_ip=self._axon_observed_ips.get(missed_uid))
+                    )
                 self._miner_telemetry[missed_uid] = entry
         self.ema_scores.update(step_ema)
 
@@ -913,6 +1054,7 @@ def run_validator_step(
         for uid, obs_ip in bt_observed_ips.items():
             if obs_ip is not None:
                 validator._observed_prefixes[uid] = compute_ip_prefix_hash(obs_ip)
+                validator._axon_observed_ips[uid] = obs_ip
 
         responses, obs_latencies = query_http_miners(
             challenge,

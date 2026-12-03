@@ -9,7 +9,9 @@ and/or route traffic through an isolated egress ``proxy_server``.
 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 import json
+import os
 import re
 from typing import Any, Dict, List, Optional
 import urllib.parse
@@ -211,10 +213,10 @@ def _import_async_playwright() -> Any:
     return async_playwright
 
 
-def _validate_url_or_about_blank(url: str, allow_loopback_ports: tuple[int, ...]) -> None:
+def _validate_url_or_about_blank(url: str, allow_loopback_ports: tuple[int, ...]) -> list[str]:
     if url == "about:blank":
-        return
-    validate_public_host(url, allow_loopback_ports=allow_loopback_ports)
+        return []
+    return validate_public_host(url, allow_loopback_ports=allow_loopback_ports)
 
 
 def _origin(url: str) -> str:
@@ -294,6 +296,7 @@ async def probe_with_browser(
     trigger_wallet_prompt: bool = False,
     allow_side_effects: bool = False,
     proxy_server: Optional[str] = None,
+    require_sandbox_env: bool = False,
 ) -> Dict[str, Any]:
     """Render URL in an isolated headless Chromium context with SSRF routing and read-only EVM wallet.
 
@@ -307,7 +310,14 @@ async def probe_with_browser(
     if settle_ms < 0:
         raise ValueError("settle_ms must be >= 0")
 
-    validate_public_host(url, allow_loopback_ports=allow_loopback_ports)
+    sandbox_active = os.getenv("VANTAGE_SANDBOX_ACTIVE") == "1"
+    sandbox_required = require_sandbox_env or os.getenv("VANTAGE_REQUIRE_BROWSER_SANDBOX") == "1"
+    if sandbox_required and not sandbox_active:
+        raise BrowserProberUnavailableError("browser sandbox container enforcement required")
+    sandbox_mode = "container_enforced" if sandbox_active else "app_layer_only"
+
+    dns_answers = list(validate_public_host(url, allow_loopback_ports=allow_loopback_ports))
+    resolved_target_ip = dns_answers[0] if dns_answers else ""
     async_playwright = _import_async_playwright()
 
     bounded_settle_ms = min(settle_ms, 2000)
@@ -395,7 +405,10 @@ async def probe_with_browser(
 
         parsed_page_url = urllib.parse.urlsplit(page.url or "")
         if parsed_page_url.scheme:
-            _validate_url_or_about_blank(page.url, allow_loopback_ports)
+            landed_ips = _validate_url_or_about_blank(page.url, allow_loopback_ports)
+            if landed_ips:
+                dns_answers = list(landed_ips)
+                resolved_target_ip = dns_answers[0]
 
         if bounded_settle_ms > 0:
             await page.wait_for_timeout(bounded_settle_ms)
@@ -438,6 +451,11 @@ async def probe_with_browser(
         "blocked_side_effects": blocked_side_effects,
         "open_pages_count": open_pages_count,
         "probe_backend": "playwright_chromium",
+        "probe_timestamp_utc": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "sandbox_mode": sandbox_mode,
+        "dns_answers": dns_answers,
+        "resolved_target_ip": resolved_target_ip,
+        "tls_cert_sha256": "",
     }
 
 
@@ -450,6 +468,7 @@ def probe_with_browser_sync(
     trigger_wallet_prompt: bool = False,
     allow_side_effects: bool = False,
     proxy_server: Optional[str] = None,
+    require_sandbox_env: bool = False,
 ) -> Dict[str, Any]:
     """Synchronous wrapper around probe_with_browser safe inside or outside an event loop."""
     coro = probe_with_browser(
@@ -460,6 +479,7 @@ def probe_with_browser_sync(
         trigger_wallet_prompt=trigger_wallet_prompt,
         allow_side_effects=allow_side_effects,
         proxy_server=proxy_server,
+        require_sandbox_env=require_sandbox_env,
     )
     try:
         asyncio.get_running_loop()

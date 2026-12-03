@@ -2,6 +2,7 @@
 
 import asyncio
 from contextlib import contextmanager
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
 import sys
@@ -455,10 +456,101 @@ def test_browser_prober_passes_hardened_args_and_proxy_server(monkeypatch: pytes
         )
     )
     assert res["status_code"] == 200
+    assert res["sandbox_mode"] == "app_layer_only"
+    assert res["resolved_target_ip"] == "93.184.216.34"
+    assert res["dns_answers"] == ["93.184.216.34"]
+    assert res["probe_timestamp_utc"].endswith("Z")
+    assert datetime.fromisoformat(res["probe_timestamp_utc"]).tzinfo is not None
     assert captured_launch["headless"] is True
     assert captured_launch["proxy"] == {"server": "http://127.0.0.1:8888"}
     for flag in HARDENED_CHROMIUM_ARGS:
         assert flag in captured_launch["args"]
+
+
+def test_browser_prober_sandbox_enforcement_fails_closed_and_succeeds_when_active(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("VANTAGE_SANDBOX_ACTIVE", raising=False)
+    monkeypatch.setenv("VANTAGE_REQUIRE_BROWSER_SANDBOX", "1")
+    with pytest.raises(BrowserProberUnavailableError, match="browser sandbox container enforcement required"):
+        asyncio.run(probe_with_browser("https://example.com/", settle_ms=0))
+
+    monkeypatch.delenv("VANTAGE_REQUIRE_BROWSER_SANDBOX", raising=False)
+    with pytest.raises(BrowserProberUnavailableError, match="browser sandbox container enforcement required"):
+        asyncio.run(probe_with_browser("https://example.com/", settle_ms=0, require_sandbox_env=True))
+
+    class _FakeResponse:
+        status = 200
+
+    class _FakePage:
+        url = "https://example.com/"
+        main_frame = object()
+
+        def on(self, event: str, handler: object) -> None:
+            return
+
+        async def add_init_script(self, script: str) -> None:
+            return
+
+        async def route(self, pattern: str, handler: object) -> None:
+            return
+
+        async def goto(self, url: str, **kwargs: object) -> _FakeResponse:
+            return _FakeResponse()
+
+        async def wait_for_timeout(self, ms: int) -> None:
+            return
+
+        async def content(self) -> str:
+            return "<html><title>Sandbox OK</title><body>ok</body></html>"
+
+        async def evaluate(self, expr: str) -> list[object]:
+            return []
+
+        async def close(self) -> None:
+            return
+
+    class _FakeContext:
+        pages = [_FakePage()]
+
+        async def new_page(self) -> _FakePage:
+            return self.pages[0]
+
+        async def close(self) -> None:
+            return
+
+    class _FakeBrowser:
+        async def new_context(self, **kwargs: object) -> _FakeContext:
+            return _FakeContext()
+
+        async def close(self) -> None:
+            return
+
+    class _FakeChromium:
+        async def launch(self, **kwargs: object) -> _FakeBrowser:
+            return _FakeBrowser()
+
+    class _FakePwInstance:
+        chromium = _FakeChromium()
+
+        async def stop(self) -> None:
+            return
+
+    class _FakeAsyncPlaywright:
+        async def start(self) -> _FakePwInstance:
+            return _FakePwInstance()
+
+    monkeypatch.setenv("VANTAGE_REQUIRE_BROWSER_SANDBOX", "1")
+    monkeypatch.setenv("VANTAGE_SANDBOX_ACTIVE", "1")
+    monkeypatch.setattr("subnet.prober.browser_prober._import_async_playwright", lambda: _FakeAsyncPlaywright)
+    monkeypatch.setattr("subnet.prober.browser_prober.validate_public_host", lambda *args, **kwargs: ["93.184.216.34"])
+
+    res = asyncio.run(probe_with_browser("https://example.com/", settle_ms=0, require_sandbox_env=True))
+    assert res["status_code"] == 200
+    assert res["sandbox_mode"] == "container_enforced"
+    assert res["resolved_target_ip"] == "93.184.216.34"
+    assert res["dns_answers"] == ["93.184.216.34"]
+    assert res["probe_timestamp_utc"].endswith("Z")
 
 
 def test_cli_validator_accepts_playwright_readonly_probe_tier(

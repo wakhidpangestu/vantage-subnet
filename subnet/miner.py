@@ -2,6 +2,7 @@
 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 import hashlib
 import inspect
 import time
@@ -22,6 +23,51 @@ from subnet.protocol import (
 EVIDENCE_HTML_MAX_CHARS = 65536
 
 
+def utc_now_iso() -> str:
+    """Return current UTC timestamp in ISO-8601 format."""
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _normalize_witness_fields(
+    source: Any = None,
+    *,
+    default_sandbox_mode: str,
+) -> Dict[str, Any]:
+    """Extract and normalize network witness metadata from a dict or probe object."""
+    def _get(key: str) -> Any:
+        if isinstance(source, dict):
+            return source.get(key)
+        return getattr(source, key, None) if source is not None else None
+
+    raw_ip = _get("resolved_target_ip") or _get("resolved_ip")
+    resolved_ip = raw_ip.strip() if isinstance(raw_ip, str) and raw_ip.strip() else None
+
+    raw_dns = _get("dns_answers")
+    if isinstance(raw_dns, (list, tuple)):
+        dns_answers = [str(item).strip() for item in raw_dns if str(item).strip()]
+    elif resolved_ip:
+        dns_answers = [resolved_ip]
+    else:
+        dns_answers = []
+
+    raw_tls = _get("tls_cert_sha256")
+    tls_cert_sha256 = raw_tls.strip() if isinstance(raw_tls, str) and raw_tls.strip() else None
+
+    raw_ts = _get("probe_timestamp_utc")
+    probe_timestamp_utc = raw_ts.strip() if isinstance(raw_ts, str) and raw_ts.strip() else utc_now_iso()
+
+    raw_sb = _get("sandbox_mode")
+    sandbox_mode = raw_sb.strip() if isinstance(raw_sb, str) and raw_sb.strip() else default_sandbox_mode
+
+    return {
+        "probe_timestamp_utc": probe_timestamp_utc,
+        "resolved_target_ip": resolved_ip,
+        "dns_answers": dns_answers,
+        "tls_cert_sha256": tls_cert_sha256,
+        "sandbox_mode": sandbox_mode,
+    }
+
+
 def _extract_vantage_beacon(html: str) -> Optional[str]:
     """Extract server-embedded <meta name='vantage-beacon' content='...'> token from HTML."""
     if not isinstance(html, str) or not html:
@@ -40,11 +86,14 @@ def fetch_url_compat(
     url: str,
     timeout_s: float = 5.0,
     headers: Optional[Dict[str, str]] = None,
+    witness_out: Optional[Dict[str, Any]] = None,
 ) -> Tuple[int, str, str, List[str], Optional[str]]:
     """Invoke subnet.prober.http_prober.safe_fetch (async or sync) and normalize fields."""
     try:
         from subnet.prober.http_prober import safe_fetch
     except ImportError:
+        if witness_out is not None:
+            witness_out.update(_normalize_witness_fields(None, default_sandbox_mode="http_direct"))
         return 0, "", "", [], "http_prober_unavailable"
 
     try:
@@ -60,6 +109,8 @@ def fetch_url_compat(
         else:
             probe = res
     except Exception as exc:
+        if witness_out is not None:
+            witness_out.update(_normalize_witness_fields(None, default_sandbox_mode="http_direct"))
         return 0, "", "", [], str(exc)
 
     status_code = int(getattr(probe, "status_code", 0) or 0)
@@ -69,6 +120,8 @@ def fetch_url_compat(
     dom_hash = getattr(probe, "dom_hash", None) or getattr(probe, "body_sha256", "") or ""
     redirect_chain = list(getattr(probe, "redirect_chain", None) or [])
     error = getattr(probe, "error", None)
+    if witness_out is not None:
+        witness_out.update(_normalize_witness_fields(probe, default_sandbox_mode="http_direct"))
     return status_code, body_text, dom_hash, redirect_chain, error
 
 
@@ -124,6 +177,7 @@ class BaseMiner:
                 trigger_wallet_prompt=trigger_wallet_prompt,
             )
         except Exception as exc:
+            witness_meta = _normalize_witness_fields(payload, default_sandbox_mode="playwright_readonly")
             return {
                 "dom_hash": hashlib.sha256(b"").hexdigest(),
                 "status_class": "error",
@@ -135,8 +189,10 @@ class BaseMiner:
                 "rpc_calls": [],
                 "probe_backend": "playwright_chromium",
                 "error": str(exc) or "browser_prober_unavailable",
+                **witness_meta,
             }
 
+        witness_meta = _normalize_witness_fields(browser_res, default_sandbox_mode="playwright_readonly")
         status_code = int(browser_res.get("status_code") or 0)
         html = str(browser_res.get("html") or "")
         evidence_html = html[:EVIDENCE_HTML_MAX_CHARS]
@@ -154,6 +210,7 @@ class BaseMiner:
                 "rpc_calls": list(browser_res.get("rpc_calls") or []),
                 "probe_backend": browser_res.get("probe_backend", "playwright_chromium"),
                 "error": "empty_status",
+                **witness_meta,
             }
 
         drainer_signals = list(browser_res.get("drainer_signals") or [])
@@ -191,6 +248,7 @@ class BaseMiner:
             "title": browser_res.get("title", ""),
             "rpc_calls": list(browser_res.get("rpc_calls") or []),
             "blocked_subrequests": list(browser_res.get("blocked_subrequests") or []),
+            **witness_meta,
         }
         self._attach_beacon_token(out, html)
         return out
@@ -210,6 +268,7 @@ class BaseMiner:
             probe_dom_hash = ""
             redirect_chain = []
             error = None
+            witness_meta = _normalize_witness_fields(payload, default_sandbox_mode="fixture")
         else:
             timeout_s = max(1.0, min(30.0, float(synapse.deadline_ms) / 1000.0))
             probe_headers = (
@@ -217,9 +276,11 @@ class BaseMiner:
                 if synapse.task_type == "canary" and synapse.nonce
                 else None
             )
+            witness_meta = {}
             status_code, html, probe_dom_hash, redirect_chain, error = fetch_url_compat(
-                synapse.target_url, timeout_s=timeout_s, headers=probe_headers
+                synapse.target_url, timeout_s=timeout_s, headers=probe_headers, witness_out=witness_meta
             )
+            witness_meta = _normalize_witness_fields(witness_meta, default_sandbox_mode="http_direct")
 
         evidence_html = html[:EVIDENCE_HTML_MAX_CHARS] if isinstance(html, str) else ""
         if error or status_code == 0:
@@ -233,6 +294,7 @@ class BaseMiner:
                 "evidence_html": evidence_html,
                 "rpc_calls": [],
                 "error": error or "empty_status",
+                **witness_meta,
             }
 
         analysis = analyze_html(evidence_html)
@@ -263,6 +325,7 @@ class BaseMiner:
             "redirect_chain": redirect_chain,
             "evidence_html": evidence_html,
             "rpc_calls": [],
+            **witness_meta,
         }
         self._attach_beacon_token(out, html)
         return out

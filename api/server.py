@@ -563,6 +563,32 @@ def _deterministic_probe(sanitized_url: str, domain: str, target_region: str) ->
     }
 
 
+def _extract_witness_fields(fetch_res: Any) -> Dict[str, Any]:
+    """Extract optional network witness provenance from a safe_fetch result."""
+    if fetch_res is None:
+        return {}
+    fields: Dict[str, Any] = {}
+    ts = getattr(fetch_res, "probe_timestamp_utc", None)
+    if isinstance(ts, str) and ts.strip():
+        fields["probe_timestamp_utc"] = ts.strip()
+    ip_val = getattr(fetch_res, "resolved_target_ip", None)
+    if isinstance(ip_val, str) and ip_val.strip():
+        fields["resolved_target_ip"] = ip_val.strip()
+    dns_val = getattr(fetch_res, "dns_answers", None)
+    if isinstance(dns_val, (list, tuple)) and dns_val:
+        cleaned_dns = [str(item).strip() for item in dns_val if str(item).strip()]
+        if cleaned_dns:
+            fields["dns_answers"] = cleaned_dns
+    tls_val = getattr(fetch_res, "tls_cert_sha256", None)
+    if isinstance(tls_val, str) and tls_val.strip():
+        fields["tls_cert_sha256"] = tls_val.strip()
+    return fields
+
+
+def _synthetic_disabled() -> bool:
+    return os.getenv("VANTAGE_DISABLE_SYNTHETIC_FALLBACK", "").strip().lower() in {"1", "true", "yes"}
+
+
 async def _run_diff_probe(
     sanitized_url: str,
     domain: str,
@@ -572,15 +598,22 @@ async def _run_diff_probe(
     """Run US-DC vs regional vantage diff using http_prober/drainer_parser or local fallback."""
     prober = _import_optional(("subnet.prober.http_prober", "http_prober"))
     parser = _import_optional(("subnet.detector.drainer_parser", "drainer_parser"))
+    strict_no_synthetic = _synthetic_disabled()
+    if strict_no_synthetic and not live_probe:
+        raise HTTPException(status_code=400, detail="Synthetic simulation disabled; set live_probe=true")
 
-    base_html, reg_html = _synthetic_html_pair(sanitized_url, domain, target_region)
+    base_html, reg_html = ("", "") if strict_no_synthetic else _synthetic_html_pair(sanitized_url, domain, target_region)
     base_status, reg_status = 200, 200
     probe_source = "deterministic_fallback"
+    us_res: Any = None
+    reg_res: Any = None
 
     safe_fetch = getattr(prober, "safe_fetch", None) if prober is not None else None
     ssrf_err = getattr(prober, "SSRFBlockedError", ValueError) if prober is not None else ValueError
     redirect_err = getattr(prober, "TooManyRedirectsError", ValueError) if prober is not None else ValueError
     allow_ports = (8090,) if os.getenv("VANTAGE_ALLOW_LOCAL_CANARY") == "1" else ()
+    if live_probe and not callable(safe_fetch) and strict_no_synthetic:
+        raise HTTPException(status_code=503, detail="Live http_prober unavailable with synthetic fallback disabled")
     if live_probe and callable(safe_fetch):
         try:
             us_res = await safe_fetch(
@@ -598,62 +631,90 @@ async def _run_diff_probe(
             probe_source = "http_prober"
         except (ssrf_err, redirect_err) as exc:
             raise HTTPException(status_code=422, detail=f"Probe blocked by security policy: {exc}") from exc
-        except Exception:
+        except Exception as exc:
+            if strict_no_synthetic:
+                raise HTTPException(status_code=503, detail=f"Live probe failed: {exc}") from exc
             if allow_ports:
                 # Local canary unavailable in single-host live check -> mark explicit fallback
                 probe_source = "deterministic_fallback"
 
+    if strict_no_synthetic and probe_source != "http_prober":
+        raise HTTPException(status_code=503, detail="Live probe unavailable with synthetic fallback disabled")
+
     analyze_fn = getattr(parser, "analyze_html", None) if parser is not None else None
     delta_fn = getattr(parser, "compute_cloaking_delta", None) if parser is not None else None
-    if callable(analyze_fn) and callable(delta_fn):
+    has_parser = callable(analyze_fn) and callable(delta_fn)
+    if not has_parser and probe_source != "http_prober":
+        return _deterministic_probe(sanitized_url, domain, target_region)
+
+    if has_parser:
         base_analysis = analyze_fn(base_html)
         reg_analysis = analyze_fn(reg_html)
         cloaking_delta = float(delta_fn(base_html, reg_html, base_status=base_status, reg_status=reg_status))
         signals = list(reg_analysis.signals)
         is_cloaked = bool(reg_analysis.is_malicious or cloaking_delta >= 0.45)
         risk_score = max(float(reg_analysis.risk_score), round(cloaking_delta, 4)) if is_cloaked else float(reg_analysis.risk_score)
-        status_class = "cloaked_malicious" if is_cloaked else "clean"
+        base_status_class = "cloaked_malicious" if base_analysis.is_malicious else "clean"
+        base_title = base_analysis.title or f"{domain} - Overview"
+        reg_title = reg_analysis.title or base_title
+        us_dom_hash = base_analysis.dom_hash
+        reg_dom_hash = reg_analysis.dom_hash
+        base_signals = list(base_analysis.signals)
+        out_probe_source = "http_prober+drainer_parser" if probe_source == "http_prober" else "drainer_parser+fallback"
+    else:
+        differs = (base_html != reg_html) or ((base_status >= 400) != (reg_status >= 400))
+        cloaking_delta = 0.5 if differs else 0.0
+        signals = []
+        is_cloaked = differs
+        risk_score = cloaking_delta
+        base_status_class = "clean"
+        base_title = f"{domain} - Overview"
+        reg_title = base_title
+        us_dom_hash = _sha256_hex(base_html)
+        reg_dom_hash = _sha256_hex(reg_html)
+        base_signals = []
+        out_probe_source = "http_prober"
 
-        baseline_us_dc = {
-            "region": "US-DC",
-            "asn_tier": "datacenter",
-            "status_code": base_status,
-            "status_class": "cloaked_malicious" if base_analysis.is_malicious else "clean",
-            "title": base_analysis.title or f"{domain} - Overview",
-            "dom_hash": base_analysis.dom_hash,
-            "dom_snippet": base_html[:220],
-            "drainer_signals": list(base_analysis.signals),
-        }
-        regional_vantage = {
-            "region": target_region,
-            "asn_tier": "residential",
-            "status_code": reg_status,
-            "status_class": status_class,
-            "title": reg_analysis.title or baseline_us_dc["title"],
-            "dom_hash": reg_analysis.dom_hash,
-            "dom_snippet": reg_html[:220],
-            "drainer_signals": signals,
-        }
-        probe_source = "http_prober+drainer_parser" if probe_source == "http_prober" else "drainer_parser+fallback"
-        return {
-            "is_cloaked": is_cloaked,
-            "status_class": status_class,
-            "cloaking_delta": round(cloaking_delta, 4),
-            "risk_score": round(min(1.0, risk_score), 4),
-            "drainer_signals": signals,
-            "baseline_us_dc": baseline_us_dc,
-            "regional_vantage": regional_vantage,
-            "evidence_hash": _evidence_hash(
-                sanitized_url,
-                target_region,
-                baseline_us_dc["dom_hash"],
-                regional_vantage["dom_hash"],
-                signals,
-            ),
-            "probe_source": probe_source,
-        }
-
-    return _deterministic_probe(sanitized_url, domain, target_region)
+    status_class = "cloaked_malicious" if is_cloaked else "clean"
+    baseline_us_dc = {
+        "region": "US-DC",
+        "asn_tier": "datacenter",
+        "status_code": base_status,
+        "status_class": base_status_class,
+        "title": base_title,
+        "dom_hash": us_dom_hash,
+        "dom_snippet": base_html[:220],
+        "drainer_signals": base_signals,
+        **_extract_witness_fields(us_res),
+    }
+    regional_vantage = {
+        "region": target_region,
+        "asn_tier": "residential",
+        "status_code": reg_status,
+        "status_class": status_class,
+        "title": reg_title,
+        "dom_hash": reg_dom_hash,
+        "dom_snippet": reg_html[:220],
+        "drainer_signals": signals,
+        **_extract_witness_fields(reg_res),
+    }
+    return {
+        "is_cloaked": is_cloaked,
+        "status_class": status_class,
+        "cloaking_delta": round(cloaking_delta, 4),
+        "risk_score": round(min(1.0, risk_score), 4),
+        "drainer_signals": signals,
+        "baseline_us_dc": baseline_us_dc,
+        "regional_vantage": regional_vantage,
+        "evidence_hash": _evidence_hash(
+            sanitized_url,
+            target_region,
+            us_dom_hash,
+            reg_dom_hash,
+            signals,
+        ),
+        "probe_source": out_probe_source,
+    }
 
 
 def _charge_credit(
@@ -718,6 +779,11 @@ def _format_scan_response(
 ) -> Dict[str, Any]:
     is_live_http = probe_source.startswith("http_prober")
     execution_mode = "single_host_canary" if is_live_http else "synthetic_simulation"
+    verdict_disclaimer = (
+        "HEURISTIC_SINGLE_HOST_SIGNAL_NOT_CONSENSUS"
+        if is_live_http
+        else "SYNTHETIC_DEMO_VERDICT_NOT_SECURITY_AUDIT"
+    )
     return {
         "domain": domain,
         "sanitized_url": sanitized_url,
@@ -735,6 +801,7 @@ def _format_scan_response(
         "evidence_hash": evidence_hash,
         "probe_source": probe_source,
         "execution_mode": execution_mode,
+        "verdict_disclaimer": verdict_disclaimer,
         "is_simulated": not is_live_http,
         "multi_region_independent": False,
         "geo_verified": False,
@@ -822,6 +889,11 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         key_hash, key_label, auth_mode = _validate_api_key(x_api_key)
         client_host = request.client.host if request.client else "unknown"
         _enforce_rate_limit(f"{key_hash}:{client_host}")
+        if _synthetic_disabled() and not req.live_probe:
+            raise HTTPException(
+                status_code=400,
+                detail="Synthetic simulation disabled; set live_probe=true",
+            )
         try:
             sanitized_url, domain, stripped_params = sanitize_target_url(req.url)
         except ValueError as exc:
@@ -1224,6 +1296,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             "total_api_credits_used": int(credits_row["total_credits"]) if credits_row else 0,
             "execution_mode": execution_mode,
             "onchain_confirmed": onchain_confirmed,
+            "chain_synced": execution_mode == "onchain_verified",
             "is_simulated": is_simulated,
             "billing_status": "demo_metering_not_billing",
         }

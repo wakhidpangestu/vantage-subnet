@@ -13,7 +13,13 @@ import pytest
 
 from subnet.cli import miner_main, validator_main
 from subnet.detector import DrainerAnalysis, analyze_html, compute_cloaking_delta
-from subnet.miner import EVIDENCE_HTML_MAX_CHARS, BaseMiner, create_miner_app, run_miner_server
+from subnet.miner import (
+    EVIDENCE_HTML_MAX_CHARS,
+    BaseMiner,
+    create_miner_app,
+    fetch_url_compat,
+    run_miner_server,
+)
 from subnet.protocol import (
     HAS_BITTENSOR,
     ChallengeSynapse,
@@ -1041,3 +1047,154 @@ def test_default_scorer_rejects_fabricated_signals_bad_hash_and_missing_evidence
     obs_rpc_ok = validator.default_scorer(rpc_ok_resp, expected_uid=30)
     assert obs_rpc_ok.evidence_valid is True
     assert score_response(obs_rpc_ok) > 0.0
+
+
+def test_network_witness_propagates_miner_to_snapshot_and_save_state(monkeypatch, tmp_path) -> None:
+    fake_http = types.ModuleType("subnet.prober.http_prober")
+    fake_http.safe_fetch = lambda url, headers=None, timeout_s=5.0: types.SimpleNamespace(  # type: ignore[attr-defined]
+        status_code=200,
+        body_text='<html><head><meta name="vantage-beacon" content="tok-canary"></head><body>Canary</body></html>',
+        dom_hash=analyze_html(
+            '<html><head><meta name="vantage-beacon" content="tok-canary"></head><body>Canary</body></html>'
+        ).dom_hash,
+        redirect_chain=[],
+        error=None,
+        probe_timestamp_utc="2026-12-03T05:00:00+00:00",
+        resolved_target_ip="93.184.216.34",
+        dns_answers=["93.184.216.34", "93.184.216.35"],
+        tls_cert_sha256="a" * 64,
+        sandbox_mode="http_pinned",
+    )
+    monkeypatch.setitem(sys.modules, "subnet.prober.http_prober", fake_http)
+
+    # 1. fetch_url_compat preserves 5-tuple contract and populates witness_out.
+    witness_out: dict = {}
+    st, _, _, _, err = fetch_url_compat("https://witness.example/", witness_out=witness_out)
+    assert st == 200 and err is None
+    assert witness_out == {
+        "probe_timestamp_utc": "2026-12-03T05:00:00+00:00",
+        "resolved_target_ip": "93.184.216.34",
+        "dns_answers": ["93.184.216.34", "93.184.216.35"],
+        "tls_cert_sha256": "a" * 64,
+        "sandbox_mode": "http_pinned",
+    }
+
+    # 2. Fixture default_probe and _probe_playwright_readonly fall back to utc_now_iso() when timestamp omitted.
+    miner = BaseMiner(
+        uid=18,
+        region="APAC-ID",
+        ip_prefix_hash=compute_ip_prefix_hash("203.0.113.55"),
+        hmac_secret="witness-sec",
+    )
+    fixture_out = miner.default_probe(
+        VantageProbeSynapse(
+            task_id="t-fix",
+            task_type="live_probe",
+            target_url="https://fixture.example/",
+            nonce="n-fix",
+            payload={"html": "<html><body>Clean</body></html>", "status_code": 200},
+        )
+    )
+    assert fixture_out["probe_timestamp_utc"]
+    assert fixture_out["sandbox_mode"] == "fixture"
+    assert fixture_out["dns_answers"] == []
+
+    fake_browser = types.ModuleType("subnet.prober.browser_prober")
+    fake_browser.MUTATING_RPC_METHODS = frozenset({"eth_sendTransaction"})  # type: ignore[attr-defined]
+    fake_browser.probe_with_browser_sync = lambda url, **kw: {  # type: ignore[attr-defined]
+        "status_code": 200,
+        "html": "<html><body>Playwright Clean</body></html>",
+        "rpc_calls": [],
+        "drainer_signals": [],
+        "resolved_target_ip": "198.51.100.44",
+        "tls_cert_sha256": "b" * 64,
+    }
+    monkeypatch.setitem(sys.modules, "subnet.prober.browser_prober", fake_browser)
+    pw_out = miner.default_probe(
+        VantageProbeSynapse(
+            task_id="t-pw",
+            task_type="live_probe",
+            target_url="https://pw.example/",
+            probe_tier="playwright_readonly",
+            nonce="n-pw",
+        )
+    )
+    assert pw_out["probe_timestamp_utc"]
+    assert pw_out["resolved_target_ip"] == "198.51.100.44"
+    assert pw_out["dns_answers"] == ["198.51.100.44"]
+    assert pw_out["tls_cert_sha256"] == "b" * 64
+    assert pw_out["sandbox_mode"] == "playwright_readonly"
+
+    # 3. Miner -> verify_canary_witness -> evaluate_step -> telemetry snapshot -> save_state -> reload.
+    state_file = tmp_path / "witness_state.json"
+    validator = BaseValidator(state_path=state_file, hmac_secret="witness-sec")
+    canary_chal = validator.build_challenge("https://canary-witness.example/", target_region="APAC-ID", task_type="canary")
+    canary_resp = miner.handle(canary_chal)
+
+    # Bare metagraph observed_ip gives canary_beacon_passed, never egress_verified.
+    assert (
+        validator.verify_canary_witness(
+            18,
+            canary_resp,
+            expected_dom_hash=canary_resp.dom_hash,
+            observed_ip="203.0.113.55",
+        )
+        is True
+    )
+    assert validator.region_claim_status[18] == "canary_beacon_passed"
+    assert validator._miner_telemetry[18]["network_witness"]["axon_observed_ip"] == "203.0.113.55"
+    assert validator._miner_telemetry[18]["network_witness"]["external_witness_egress_ip"] is None
+    assert validator._miner_telemetry[18]["network_witness"]["axon_matches_egress"] is None
+
+    # External egress witness matching axon upgrades to egress_verified and sets axon_matches_egress=True.
+    assert (
+        validator.verify_canary_witness(
+            18,
+            canary_resp,
+            expected_dom_hash=canary_resp.dom_hash,
+            axon_ip="203.0.113.55",
+            external_witness_ip="203.0.113.55",
+        )
+        is True
+    )
+    assert validator.region_claim_status[18] == "egress_verified"
+
+    live_chal = validator.build_challenge("https://live-witness.example/", target_region="APAC-ID")
+    live_resp = miner.handle(live_chal)
+    validator.evaluate_step([live_resp], expected_bindings=[(18, None)], active_uids=[18])
+
+    expected_nw = {
+        "probe_timestamp_utc": "2026-12-03T05:00:00+00:00",
+        "resolved_target_ip": "93.184.216.34",
+        "dns_answers": ["93.184.216.34", "93.184.216.35"],
+        "tls_cert_sha256": "a" * 64,
+        "sandbox_mode": "http_pinned",
+        "axon_observed_ip": "203.0.113.55",
+        "external_witness_egress_ip": "203.0.113.55",
+        "axon_matches_egress": True,
+    }
+    assert validator._miner_telemetry[18]["network_witness"] == expected_nw
+    assert validator.get_miner_telemetry_snapshot()["18"]["network_witness"] == expected_nw
+
+    persisted = json.loads(state_file.read_text(encoding="utf-8"))
+    assert persisted["miners_snapshot"]["18"]["region_claim_status"] == "egress_verified"
+    assert persisted["miners_snapshot"]["18"]["network_witness"] == expected_nw
+
+    reloaded = BaseValidator(state_path=state_file, hmac_secret="witness-sec")
+    assert reloaded.get_miner_telemetry_snapshot()["18"]["network_witness"] == expected_nw
+
+    # 4. Mismatched axon vs external_witness_ip fails closed and records axon_matches_egress=False.
+    assert (
+        validator.verify_canary_witness(
+            18,
+            canary_resp,
+            expected_dom_hash=canary_resp.dom_hash,
+            observed_ip="203.0.113.55",
+            external_witness_ip="198.51.100.77",
+        )
+        is False
+    )
+    mismatch_nw = validator._miner_telemetry[18]["network_witness"]
+    assert mismatch_nw["axon_observed_ip"] == "203.0.113.55"
+    assert mismatch_nw["external_witness_egress_ip"] == "198.51.100.77"
+    assert mismatch_nw["axon_matches_egress"] is False
