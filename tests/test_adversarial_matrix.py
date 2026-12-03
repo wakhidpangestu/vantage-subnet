@@ -34,6 +34,16 @@ class _Keypair:
         return hmac.compare_digest(self.sign(data), signature)
 
 
+_CLEAN_EVIDENCE_HTML = (
+    "<html><head><title>Overview</title></head>"
+    "<body><h1>Project Overview</h1><p>Official technical documentation.</p></body></html>"
+)
+_DRAINER_EVIDENCE_HTML = (
+    "<html><head><title>Airdrop</title></head>"
+    "<body><script>const p = 'Permit2';</script></body></html>"
+)
+
+
 def _signed_response(
     validator: BaseValidator,
     *,
@@ -49,14 +59,23 @@ def _signed_response(
 ) -> VantageProbeSynapse:
     chal = challenge or validator.build_challenge("https://target.example/claim", target_region=region)
     miner = BaseMiner(uid=uid, region=region, hmac_secret=hmac_secret, keypair=keypair)
+    extra = dict(result or {})
+    evidence_html = str(
+        extra.get(
+            "evidence_html",
+            _CLEAN_EVIDENCE_HTML if status_class == "clean" else _DRAINER_EVIDENCE_HTML,
+        )
+    )
+    computed_dom_hash = hashlib.sha256(evidence_html.encode("utf-8", errors="replace")).hexdigest()
     return miner.handle(
         chal,
         lambda s: {
-            "dom_hash": "dom_hash_1",
+            "dom_hash": extra.get("dom_hash", computed_dom_hash),
+            "evidence_html": evidence_html,
             "status_class": status_class,
             "drainer_signals": ["Permit2"] if drainer_signals is None else drainer_signals,
             "cloaking_delta": cloaking_delta,
-            **(result or {}),
+            **extra,
         },
     )
 
@@ -207,13 +226,17 @@ def test_verify_canary_witness_automatically_enables_geo_gate(monkeypatch: pytes
     assert pre_obs.geo_score == 0.50
     assert passes_hard_gate(pre_obs) is False
 
-    # Bad beacon secret must fail without enabling geo gate.
+    # Server-embedded <meta name="vantage-beacon"> supplies the token without leaking secret to miner.
     canary_chal = validator.build_challenge(
         "https://canary.example/",
         target_region="APAC-ID",
         task_type="canary",
-        payload={"canary_beacon_secret": "real-beacon-secret", "html": "<html><body>Canary</body></html>"},
     )
+    expected_tok = hashlib.sha256(f"{canary_chal.nonce}:APAC-ID:real-beacon-secret".encode("utf-8")).hexdigest()
+    canary_chal.payload = {
+        "canary_beacon_secret": "real-beacon-secret",
+        "html": f'<html><head><meta name="vantage-beacon" content="{expected_tok}"></head><body>Canary</body></html>',
+    }
     miner = BaseMiner(uid=7, region="APAC-ID", keypair=kp)
     canary_resp = miner.handle(canary_chal)
     assert validator.verify_canary_witness(
@@ -242,15 +265,23 @@ def test_verify_canary_witness_automatically_enables_geo_gate(monkeypatch: pytes
     assert passes_hard_gate(post_obs) is True
     assert score_response(post_obs) > 0.0
 
-    # End-to-end run_validator_step(task_type="canary") unlocks geo gate for subsequent live_probe.
+    # End-to-end run_validator_step(task_type="canary") unlocks geo gate without leaking beacon secret in challenge.
+    def _canary_fake_fetch(url, headers=None, timeout_s=5.0):
+        req_nonce = (headers or {}).get("X-Vantage-Nonce", "")
+        meta = ""
+        if req_nonce:
+            tok = hashlib.sha256(f"{req_nonce}:APAC-ID:e2e-beacon".encode("utf-8")).hexdigest()
+            meta = f'<head><meta name="vantage-beacon" content="{tok}"></head>'
+        return types.SimpleNamespace(
+            status_code=200,
+            body_text=f"<html>{meta}<body><script>const p='Permit2';</script></body></html>",
+            dom_hash="live_dom_1",
+            redirect_chain=[],
+            error=None,
+        )
+
     fake_prober = types.ModuleType("subnet.prober.http_prober")
-    fake_prober.safe_fetch = lambda url, headers=None, timeout_s=5.0: types.SimpleNamespace(
-        status_code=200,
-        body_text="<html><body><script>const p='Permit2';</script></body></html>",
-        dom_hash="live_dom_1",
-        redirect_chain=[],
-        error=None,
-    )
+    fake_prober.safe_fetch = _canary_fake_fetch
     monkeypatch.setitem(sys.modules, "subnet.prober.http_prober", fake_prober)
 
     step_validator = BaseValidator(hmac_secret="step-sec")
@@ -307,3 +338,51 @@ def test_departed_uid_pruned_and_offline_uid_zeroed(tmp_path: Path) -> None:
     assert 3 not in reloaded.ema_scores
     assert 3 not in reloaded._verified_regions
     assert reloaded.weights[2] == 0.0
+
+
+def test_verify_canary_witness_rejects_signature_only_without_expected_proof() -> None:
+    kp = _Keypair(b"sig-only-miner", ss58_address="5SigOnlyCanaryMiner")
+    validator = BaseValidator()
+    canary_chal = validator.build_challenge(
+        "https://canary.example/",
+        target_region="APAC-ID",
+        task_type="canary",
+        payload={"html": "<html><body>Canary</body></html>"},
+    )
+    miner = BaseMiner(uid=9, region="APAC-ID", keypair=kp)
+    canary_resp = miner.handle(canary_chal)
+
+    assert validator.verify_canary_witness(
+        9,
+        canary_resp,
+        expected_dom_hash=None,
+        beacon_secret=None,
+        expected_hotkey=kp.ss58_address,
+        keypair=kp,
+    ) is False
+    assert 9 not in validator._verified_regions
+
+
+def test_fabricated_drainer_signals_on_benign_html_fails_closed() -> None:
+    validator = BaseValidator(hmac_secret="sec")
+    validator.mark_geo_verified(5, "APAC-ID")
+
+    benign_html = "<html><head><title>Safe</title></head><body><p>Benign page.</p></body></html>"
+    benign_hash = hashlib.sha256(benign_html.encode("utf-8")).hexdigest()
+    forged_resp = _signed_response(
+        validator,
+        uid=5,
+        status_class="cloaked_malicious",
+        drainer_signals=["Permit2", "eth_sendTransaction"],
+        cloaking_delta=0.95,
+        result={"status_code": 200, "evidence_html": benign_html, "dom_hash": benign_hash},
+    )
+    obs = validator.default_scorer(forged_resp, expected_uid=5)
+    assert obs.correctness == 0.0
+    assert obs.evidence_valid is False
+    assert passes_hard_gate(obs) is False
+    assert score_response(obs) == 0.0
+
+    weights = validator.evaluate_step([forged_resp], expected_bindings=[(5, None)])
+    assert weights[5] == 0.0
+    assert validator.ema_scores[5] == 0.0

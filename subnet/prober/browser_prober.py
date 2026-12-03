@@ -1,10 +1,17 @@
-"""Isolated Playwright Chromium runtime with anti-SSRF routing and read-only EVM wallet."""
+"""Isolated Playwright Chromium runtime with anti-SSRF routing and read-only EVM wallet.
+
+Security boundary note: Playwright ``page.route`` provides application-layer URL/IP
+validation only. Chromium can still initiate OS-level sockets, DNS lookups, or WebRTC
+UDP traffic outside ``page.route``. Untrusted production workloads MUST run inside
+container/OS network firewall isolation (see ``deploy/Dockerfile.browser-sandbox``)
+and/or route traffic through an isolated egress ``proxy_server``.
+"""
 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import json
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 import urllib.parse
 
 from subnet.detector.drainer_parser import analyze_html
@@ -13,6 +20,13 @@ from subnet.prober.http_prober import SSRFBlockedError, validate_public_host
 READONLY_WALLET_ADDRESS = "0x000000000000000000000000000000000000dEaD"
 DEFAULT_BROWSER_TIMEOUT_S = 10.0
 DEFAULT_SETTLE_MS = 350
+
+HARDENED_CHROMIUM_ARGS = (
+    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+    "--disable-background-networking",
+    "--disable-sync",
+    "--no-first-run",
+)
 
 MONITORED_RPC_METHODS = frozenset({
     "eth_requestAccounts",
@@ -142,6 +156,49 @@ _READONLY_WALLET_INIT_SCRIPT = f"""
 """
 
 
+_READONLY_SIDE_EFFECT_GUARD_SCRIPT = """
+(() => {
+  if (window.__vantageSideEffectGuardInstalled) return;
+  window.__vantageSideEffectGuardInstalled = true;
+  window.__vantageBlockedSideEffects = [];
+
+  const record = (kind, detail) => {
+    try {
+      window.__vantageBlockedSideEffects.push(
+        detail ? `${String(kind)}:${String(detail)}` : String(kind)
+      );
+    } catch (_) {}
+  };
+
+  window.open = function(url) {
+    record("window.open", url || "");
+    return null;
+  };
+
+  if (typeof HTMLFormElement !== "undefined" && HTMLFormElement.prototype) {
+    HTMLFormElement.prototype.submit = function() {
+      record("form.submit", this && this.action ? this.action : "");
+    };
+    HTMLFormElement.prototype.requestSubmit = function() {
+      record("form.requestSubmit", this && this.action ? this.action : "");
+    };
+  }
+
+  window.addEventListener(
+    "submit",
+    (event) => {
+      const action = event && event.target && event.target.action ? event.target.action : "";
+      record("form.submitEvent", action);
+      if (event && typeof event.preventDefault === "function") {
+        event.preventDefault();
+      }
+    },
+    true
+  );
+})();
+"""
+
+
 class BrowserProberUnavailableError(RuntimeError):
     """Raised when Playwright or its Chromium runtime is not installed."""
 
@@ -158,6 +215,22 @@ def _validate_url_or_about_blank(url: str, allow_loopback_ports: tuple[int, ...]
     if url == "about:blank":
         return
     validate_public_host(url, allow_loopback_ports=allow_loopback_ports)
+
+
+def _origin(url: str) -> str:
+    parsed = urllib.parse.urlsplit(url)
+    host = (parsed.hostname or "").rstrip(".").lower()
+    if not parsed.scheme or not host:
+        return ""
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    return f"{parsed.scheme.lower()}://{host}:{port}"
+
+
+async def _quietly(coro: Any) -> None:
+    try:
+        await coro
+    except Exception:
+        pass
 
 
 async def _trigger_wallet_hooks(page: Any) -> None:
@@ -219,8 +292,16 @@ async def probe_with_browser(
     *,
     allow_loopback_ports: tuple[int, ...] = (),
     trigger_wallet_prompt: bool = False,
+    allow_side_effects: bool = False,
+    proxy_server: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Render URL in an isolated headless Chromium context with SSRF routing and read-only EVM wallet."""
+    """Render URL in an isolated headless Chromium context with SSRF routing and read-only EVM wallet.
+
+    Note: ``page.route`` is application-layer URL/IP validation only. Chromium still performs
+    OS-level socket, DNS, and WebRTC UDP activity outside ``page.route``, so untrusted
+    production workloads require container/OS network firewall isolation (see
+    ``deploy/Dockerfile.browser-sandbox``) and/or an isolated ``proxy_server``.
+    """
     if timeout_s <= 0:
         raise ValueError("timeout_s must be positive")
     if settle_ms < 0:
@@ -232,15 +313,32 @@ async def probe_with_browser(
     bounded_settle_ms = min(settle_ms, 2000)
     timeout_ms = int(timeout_s * 1000)
     blocked_subrequests: List[str] = []
+    blocked_side_effects: List[str] = []
+    bg_tasks: set[asyncio.Task[Any]] = set()
+    allowed_origin = [_origin(url)]
+    initial_nav_done = False
+
+    def _spawn_guard_task(coro: Any, label: str) -> None:
+        blocked_side_effects.append(label)
+        task = asyncio.create_task(_quietly(coro))
+        bg_tasks.add(task)
+        task.add_done_callback(bg_tasks.discard)
 
     pw = None
     browser = None
     context = None
     page = None
+    open_pages_count = 0
     try:
         pw = await async_playwright().start()
+        launch_kwargs: Dict[str, Any] = {
+            "headless": True,
+            "args": list(HARDENED_CHROMIUM_ARGS),
+        }
+        if proxy_server:
+            launch_kwargs["proxy"] = {"server": proxy_server}
         try:
-            browser = await pw.chromium.launch(headless=True)
+            browser = await pw.chromium.launch(**launch_kwargs)
         except Exception as exc:
             msg = str(exc)
             if "Executable doesn't exist" in msg or "playwright install" in msg:
@@ -250,19 +348,50 @@ async def probe_with_browser(
         context = await browser.new_context(ignore_https_errors=False)
         page = await context.new_page()
         await page.add_init_script(_READONLY_WALLET_INIT_SCRIPT)
+        if not allow_side_effects:
+            page.on("popup", lambda p: _spawn_guard_task(p.close(), f"popup:{getattr(p, 'url', '')}"))
+            page.on("dialog", lambda d: _spawn_guard_task(d.dismiss(), f"dialog:{getattr(d, 'type', '')}"))
+            page.on(
+                "download",
+                lambda dl: _spawn_guard_task(dl.cancel(), f"download:{getattr(dl, 'suggested_filename', '')}"),
+            )
+            await page.add_init_script(_READONLY_SIDE_EFFECT_GUARD_SCRIPT)
 
         async def _handle_route(route: Any) -> None:
-            req_url = route.request.url
+            req = route.request
+            req_url = req.url
             try:
                 validate_public_host(req_url, allow_loopback_ports=allow_loopback_ports)
             except SSRFBlockedError:
                 blocked_subrequests.append(req_url)
                 await route.abort()
                 return
+
+            if not allow_side_effects and req.is_navigation_request():
+                try:
+                    is_top_level = req.frame == page.main_frame
+                except Exception:
+                    is_top_level = True
+                if is_top_level:
+                    req_origin = _origin(req_url)
+                    if not initial_nav_done and getattr(req, "redirected_from", None) is not None:
+                        allowed_origin[0] = req_origin
+                    elif req_origin != allowed_origin[0]:
+                        blocked_subrequests.append(req_url)
+                        blocked_side_effects.append(f"navigation:{req_url}")
+                        # HTTP 204 prevents Chromium from replacing the current DOM with chrome-error://
+                        await route.fulfill(status=204, body=b"")
+                        return
+
             await route.continue_()
 
         await page.route("**/*", _handle_route)
         response = await page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+        initial_nav_done = True
+        if page.url and page.url != "about:blank":
+            landed_origin = _origin(page.url)
+            if landed_origin:
+                allowed_origin[0] = landed_origin
 
         parsed_page_url = urllib.parse.urlsplit(page.url or "")
         if parsed_page_url.scheme:
@@ -273,10 +402,20 @@ async def probe_with_browser(
         if trigger_wallet_prompt:
             await _trigger_wallet_hooks(page)
 
+        if bg_tasks:
+            await asyncio.gather(*list(bg_tasks), return_exceptions=True)
+        open_pages_count = len(context.pages)
+
         html = await page.content()
         raw_calls = await page.evaluate(
             "() => Array.isArray(window.__vantageRpcCalls) ? window.__vantageRpcCalls : []"
         )
+        raw_side_effects = await page.evaluate(
+            "() => Array.isArray(window.__vantageBlockedSideEffects) ? window.__vantageBlockedSideEffects : []"
+        )
+        for entry in raw_side_effects:
+            if isinstance(entry, str) and entry:
+                blocked_side_effects.append(entry)
         rpc_calls: List[Dict[str, Any]] = [c for c in raw_calls if isinstance(c, dict)]
         status_code = int(response.status) if response is not None else 0
     finally:
@@ -296,6 +435,8 @@ async def probe_with_browser(
         "drainer_signals": drainer_signals,
         "rpc_calls": rpc_calls,
         "blocked_subrequests": blocked_subrequests,
+        "blocked_side_effects": blocked_side_effects,
+        "open_pages_count": open_pages_count,
         "probe_backend": "playwright_chromium",
     }
 
@@ -307,6 +448,8 @@ def probe_with_browser_sync(
     *,
     allow_loopback_ports: tuple[int, ...] = (),
     trigger_wallet_prompt: bool = False,
+    allow_side_effects: bool = False,
+    proxy_server: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Synchronous wrapper around probe_with_browser safe inside or outside an event loop."""
     coro = probe_with_browser(
@@ -315,6 +458,8 @@ def probe_with_browser_sync(
         settle_ms=settle_ms,
         allow_loopback_ports=allow_loopback_ports,
         trigger_wallet_prompt=trigger_wallet_prompt,
+        allow_side_effects=allow_side_effects,
+        proxy_server=proxy_server,
     )
     try:
         asyncio.get_running_loop()

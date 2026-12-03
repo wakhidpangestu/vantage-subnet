@@ -13,7 +13,7 @@ import pytest
 
 from subnet.cli import miner_main, validator_main
 from subnet.detector import DrainerAnalysis, analyze_html, compute_cloaking_delta
-from subnet.miner import BaseMiner, create_miner_app, run_miner_server
+from subnet.miner import EVIDENCE_HTML_MAX_CHARS, BaseMiner, create_miner_app, run_miner_server
 from subnet.protocol import (
     HAS_BITTENSOR,
     ChallengeSynapse,
@@ -23,6 +23,7 @@ from subnet.protocol import (
     sign_synapse,
     verify_synapse_signature,
 )
+from subnet.reward import score_response
 from subnet import validator as validator_mod
 from subnet.validator import (
     BaseValidator,
@@ -187,10 +188,32 @@ def test_validator_host_normalization_ema_and_json_state_persistence(tmp_path) -
     m1 = BaseMiner(uid=1, region="APAC-ID", hmac_secret="sec")
     m2 = BaseMiner(uid=2, region="APAC-ID", hmac_secret="wrong-sec")
 
+    malicious_html = "<html><body><script>const p = 'Permit2';</script></body></html>"
+    malicious_hash = analyze_html(malicious_html).dom_hash
     c1_a = v1.build_challenge("https://target-a.example/1")
     c1_b = VantageProbeSynapse.from_dict(c1_a.to_dict())
-    r1 = m1.handle(c1_a, lambda s: {"dom_hash": "d1", "status_class": "cloaked_malicious", "drainer_signals": ["Permit2"], "cloaking_delta": 0.9})
-    r2 = m2.handle(c1_b, lambda s: {"dom_hash": "d2", "status_class": "cloaked_malicious", "drainer_signals": ["Permit2"], "cloaking_delta": 0.9})
+    r1 = m1.handle(
+        c1_a,
+        lambda s: {
+            "dom_hash": malicious_hash,
+            "evidence_html": malicious_html,
+            "status_code": 200,
+            "status_class": "cloaked_malicious",
+            "drainer_signals": ["Permit2"],
+            "cloaking_delta": 0.9,
+        },
+    )
+    r2 = m2.handle(
+        c1_b,
+        lambda s: {
+            "dom_hash": malicious_hash,
+            "evidence_html": malicious_html,
+            "status_code": 200,
+            "status_class": "cloaked_malicious",
+            "drainer_signals": ["Permit2"],
+            "cloaking_delta": 0.9,
+        },
+    )
 
     w1 = v1.evaluate_step([r1, r2])
     assert w1[1] == 1.0
@@ -221,8 +244,12 @@ def test_validator_blocks_uid_spoofing_unsigned_wrong_hotkey_and_unverified_geo(
     c3 = VantageProbeSynapse.from_dict(c1.to_dict())
     c4 = VantageProbeSynapse.from_dict(c1.to_dict())
 
+    malicious_html = "<html><body><script>const p = 'Permit2';</script></body></html>"
+    malicious_hash = analyze_html(malicious_html).dom_hash
     payload_worker = lambda s: {
-        "dom_hash": "dom_x",
+        "dom_hash": malicious_hash,
+        "evidence_html": malicious_html,
+        "status_code": 200,
         "status_class": "cloaked_malicious",
         "drainer_signals": ["Permit2"],
         "cloaking_delta": 0.9,
@@ -267,12 +294,10 @@ def test_http_axon_dendrite_roundtrip_and_prober_contract(monkeypatch) -> None:
 
     def _fake_safe_fetch(url: str, headers=None, timeout_s: float = 5.0):
         if "baseline" in url:
-            return _FakeProbeResult(200, "<html><body>Clean Docs</body></html>", "base_hash")
-        return _FakeProbeResult(
-            200,
-            "<html><body><script>ethereum.request({method:'eth_sendTransaction'});</script></body></html>",
-            "reg_hash",
-        )
+            body = "<html><body>Clean Docs</body></html>"
+            return _FakeProbeResult(200, body, analyze_html(body).dom_hash)
+        body = "<html><body><script>ethereum.request({method:'eth_sendTransaction'});</script></body></html>"
+        return _FakeProbeResult(200, body, analyze_html(body).dom_hash)
 
     fake_prober.safe_fetch = _fake_safe_fetch  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "subnet.prober.http_prober", fake_prober)
@@ -320,11 +345,12 @@ def test_cli_validator_once_and_miner_help(monkeypatch, capsys) -> None:
     assert exc.value.code == 0
     capsys.readouterr()
 
+    cli_html = "<html><body><h1>Clean Docs</h1></body></html>"
     fake_prober = types.ModuleType("subnet.prober.http_prober")
     fake_prober.safe_fetch = lambda url, headers=None, timeout_s=5.0: types.SimpleNamespace(  # type: ignore[attr-defined]
         status_code=200,
-        body_text="<html><body><h1>Clean Docs</h1></body></html>",
-        dom_hash="cli_dom_hash",
+        body_text=cli_html,
+        dom_hash=analyze_html(cli_html).dom_hash,
         redirect_chain=[],
         error=None,
     )
@@ -399,11 +425,12 @@ def test_bittensor_v11_validator_step_weights_and_serve_axon(monkeypatch, tmp_pa
     val_wallet.create_new_hotkey(use_password=False, overwrite=True, suppress=True)
     offline_kp = bt.sp_core.Keypair.create_from_uri("//Charlie")
 
+    bt_html = "<html><body><script>ethereum.request({method:'eth_sendTransaction'});</script></body></html>"
     fake_prober = types.ModuleType("subnet.prober.http_prober")
     fake_prober.safe_fetch = lambda url, headers=None, timeout_s=5.0: types.SimpleNamespace(  # type: ignore[attr-defined]
         status_code=200,
-        body_text="<html><body><script>ethereum.request({method:'eth_sendTransaction'});</script></body></html>",
-        dom_hash="bt_reg_hash",
+        body_text=bt_html,
+        dom_hash=analyze_html(bt_html).dom_hash,
         redirect_chain=[],
         error=None,
     )
@@ -551,18 +578,21 @@ def test_verify_canary_witness_egress_prefix_and_axon_parsing() -> None:
             "https://canary.example/",
             target_region="APAC-ID",
             task_type="canary",
-            payload={"canary_beacon_secret": "bsec", "html": "<html><body>Canary</body></html>"},
         )
+        expected_tok = hashlib.sha256(f"{chal.nonce}:APAC-ID:bsec".encode("utf-8")).hexdigest()
+        canary_html = f'<html><head><meta name="vantage-beacon" content="{expected_tok}"></head><body>Canary</body></html>'
+        chal.payload = {"html": canary_html}
         miner = BaseMiner(uid=5, region="APAC-ID", ip_prefix_hash=ip_prefix_hash, keypair=kp)
         if extra_result is None:
             return miner.handle(chal)
         return miner.handle(
             chal,
             lambda s: {
-                "dom_hash": "dom_c",
+                "dom_hash": analyze_html(canary_html).dom_hash,
+                "evidence_html": canary_html,
                 "status_class": "clean",
                 "status_code": 200,
-                "beacon_token": hashlib.sha256(f"{s.nonce}:APAC-ID:bsec".encode("utf-8")).hexdigest(),
+                "beacon_token": expected_tok,
                 **extra_result,
             },
         )
@@ -610,13 +640,20 @@ def test_verify_canary_witness_egress_prefix_and_axon_parsing() -> None:
         is True
     )
     assert validator._verified_regions[5] == "APAC-ID"
+    assert validator.region_claim_status[5] == "canary_beacon_passed"
     assert validator._observed_prefixes[5] == expected_prefix
 
     # Scorer uses validator-observed prefix rather than trusting a different miner-claimed prefix
+    live_html = "<html><body><h1>Live Clean</h1></body></html>"
     live_chal = validator.build_challenge("https://live.example/", target_region="APAC-ID")
     spoof_prefix_resp = BaseMiner(uid=5, region="APAC-ID", ip_prefix_hash="spoofed_claim", keypair=kp).handle(
         live_chal,
-        lambda s: {"dom_hash": "dom_live", "status_class": "clean", "status_code": 200},
+        lambda s: {
+            "dom_hash": analyze_html(live_html).dom_hash,
+            "evidence_html": live_html,
+            "status_class": "clean",
+            "status_code": 200,
+        },
     )
     obs = validator.default_scorer(spoof_prefix_resp, expected_uid=5, expected_hotkey=kp.ss58_address, keypair=kp)
     assert obs.ip_prefix_hash == expected_prefix
@@ -625,31 +662,52 @@ def test_verify_canary_witness_egress_prefix_and_axon_parsing() -> None:
 def test_validator_save_state_persists_runtime_metadata(monkeypatch, tmp_path) -> None:
     state_file = tmp_path / "val_state.json"
     v1 = BaseValidator(state_path=state_file, hmac_secret="sec")
+    v1.mark_geo_verified(1, "APAC-ID")
     v1.runtime_metadata.update(
         {
             "sdk_version": "11.3.7",
             "network": "test",
             "netuid": 1,
             "block_number": 8574801,
-            "last_weight_tx_status": "submitted",
+            "last_weight_tx_status": "submitted:0xabc",
         }
     )
-    v1.save_state()
+    clean_html = "<html><body><h1>Docs</h1></body></html>"
+    chal = v1.build_challenge("https://state-check.example/", target_region="APAC-ID")
+    resp = BaseMiner(uid=1, region="APAC-ID", ip_prefix_hash="pref_1", hmac_secret="sec").handle(
+        chal,
+        lambda _s: {
+            "dom_hash": analyze_html(clean_html).dom_hash,
+            "evidence_html": clean_html,
+            "status_class": "clean",
+            "status_code": 200,
+        },
+    )
+    v1.evaluate_step([resp], expected_bindings=[(1, None)], active_uids=[1])
 
     raw = json.loads(state_file.read_text(encoding="utf-8"))
-    assert raw["runtime_metadata"] == {
-        "sdk_version": "11.3.7",
-        "network": "test",
-        "netuid": 1,
-        "block_number": 8574801,
-        "last_weight_tx_status": "submitted",
-    }
+    assert raw["runtime_metadata"]["sdk_version"] == "11.3.7"
+    assert raw["runtime_metadata"]["network"] == "test"
+    assert raw["runtime_metadata"]["netuid"] == 1
+    assert raw["runtime_metadata"]["block_number"] == 8574801
+    assert raw["runtime_metadata"]["last_weight_tx_status"] == "submitted:0xabc"
+    assert raw["runtime_metadata"]["verified_regions"] == {"1": "APAC-ID"}
+    assert raw["runtime_metadata"]["region_claim_status"] == {"1": "canary_beacon_passed"}
+    assert raw["region_claim_status"] == {"1": "canary_beacon_passed"}
+    assert raw["miners_snapshot"]["1"]["region"] == "APAC-ID"
+    assert raw["miners_snapshot"]["1"]["region_claim_status"] == "canary_beacon_passed"
+    assert raw["miners_snapshot"]["1"]["hard_gate_passed"] is True
+    assert raw["miners_snapshot"]["1"]["weight"] == 1.0
 
     v2 = BaseValidator(state_path=state_file, hmac_secret="sec")
     assert v2.runtime_metadata["network"] == "test"
     assert v2.runtime_metadata["netuid"] == 1
     assert v2.runtime_metadata["block_number"] == 8574801
-    assert v2.runtime_metadata["last_weight_tx_status"] == "submitted"
+    assert v2.runtime_metadata["last_weight_tx_status"] == "submitted:0xabc"
+    assert v2.region_claim_status[1] == "canary_beacon_passed"
+    snap = v2.get_miner_telemetry_snapshot()
+    assert snap["1"]["region"] == "APAC-ID"
+    assert snap["1"]["weight"] == 1.0
 
     # Empty metagraph path via run_validator_step persists runtime_metadata cleanly
     fake_bt = types.SimpleNamespace(
@@ -683,3 +741,303 @@ def test_validator_save_state_persists_runtime_metadata(monkeypatch, tmp_path) -
     persisted = json.loads(state_file.read_text(encoding="utf-8"))
     assert persisted["runtime_metadata"]["block_number"] == 8574999
     assert persisted["runtime_metadata"]["last_weight_tx_status"] == "empty_metagraph"
+
+
+def test_verify_canary_witness_fails_closed_without_beacon_or_dom_and_tracks_claim_status() -> None:
+    kp = _DummyKeypair(b"canary-fail-closed-secret", ss58_address="5CanaryFailClosed1")
+    validator = BaseValidator()
+    chal = validator.build_challenge("https://canary.example/", target_region="APAC-ID", task_type="canary")
+    html = "<html><body><h1>Canary</h1></body></html>"
+    miner = BaseMiner(uid=15, region="APAC-ID", ip_prefix_hash=compute_ip_prefix_hash("203.0.113.10"), keypair=kp)
+    resp = miner.handle(
+        chal,
+        lambda _s: {
+            "dom_hash": analyze_html(html).dom_hash,
+            "evidence_html": html,
+            "status_class": "clean",
+            "status_code": 200,
+        },
+    )
+
+    # Signature + claimed_region alone must NEVER mark a miner verified.
+    assert (
+        validator.verify_canary_witness(
+            15,
+            resp,
+            expected_dom_hash=None,
+            beacon_secret=None,
+            expected_hotkey=kp.ss58_address,
+            keypair=kp,
+            observed_ip="203.0.113.10",
+            external_witness_verified=True,
+        )
+        is False
+    )
+    assert 15 not in validator._verified_regions
+    assert 15 not in validator.region_claim_status
+
+    # Bare metagraph observed_ip + dom hash pass gives canary_beacon_passed, not egress_verified.
+    assert (
+        validator.verify_canary_witness(
+            15,
+            resp,
+            expected_dom_hash=resp.dom_hash,
+            expected_hotkey=kp.ss58_address,
+            keypair=kp,
+            observed_ip="203.0.113.10",
+        )
+        is True
+    )
+    assert validator._verified_regions[15] == "APAC-ID"
+    assert validator.region_claim_status[15] == "canary_beacon_passed"
+
+    # External witness confirmation upgrades region_claim_status to egress_verified.
+    assert (
+        validator.verify_canary_witness(
+            15,
+            resp,
+            expected_dom_hash=resp.dom_hash,
+            expected_hotkey=kp.ss58_address,
+            keypair=kp,
+            observed_ip="203.0.113.10",
+            external_witness_ip="203.0.113.10",
+        )
+        is True
+    )
+    assert validator.region_claim_status[15] == "egress_verified"
+
+    # Mismatched external_witness_ip fails closed.
+    assert (
+        validator.verify_canary_witness(
+            15,
+            resp,
+            expected_dom_hash=resp.dom_hash,
+            expected_hotkey=kp.ss58_address,
+            keypair=kp,
+            observed_ip="203.0.113.10",
+            external_witness_ip="198.51.100.20",
+        )
+        is False
+    )
+
+
+def test_run_validator_step_never_sends_canary_beacon_secret_and_miner_extracts_meta(monkeypatch) -> None:
+    received_payloads: list[dict] = []
+    beacon_secret = "validator-private-canary-secret"
+    miner = BaseMiner(uid=21, region="APAC-ID", hmac_secret="step-hmac")
+
+    def _recording_worker(syn: VantageProbeSynapse) -> dict:
+        received_payloads.append(dict(syn.payload or {}))
+        return miner.default_probe(syn)
+
+    def _fake_safe_fetch(url: str, headers=None, timeout_s: float = 5.0):
+        # Simulate canary server embedding the meta vantage-beacon only when probed via HTTP.
+        nonce = ""
+        if received_payloads:
+            nonce = "placeholder"
+        tok = hashlib.sha256(f"{nonce}:APAC-ID:{beacon_secret}".encode("utf-8")).hexdigest()
+        html = f'<html><head><meta content="{tok}" name="vantage-beacon"></head><body>Canary</body></html>'
+        return types.SimpleNamespace(
+            status_code=200,
+            body_text=html,
+            dom_hash=analyze_html(html).dom_hash,
+            redirect_chain=[],
+            error=None,
+        )
+
+    fake_prober = types.ModuleType("subnet.prober.http_prober")
+    fake_prober.safe_fetch = _fake_safe_fetch  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "subnet.prober.http_prober", fake_prober)
+
+    validator = BaseValidator(hmac_secret="step-hmac")
+    with TestClient(create_miner_app(miner, worker_fn=_recording_worker)) as client:
+        responses, _ = run_validator_step(
+            validator=validator,
+            target_url="https://canary-secret-check.example/",
+            target_region="APAC-ID",
+            endpoints=["http://miner-21"],
+            endpoint_bindings=[(21, None)],
+            mode="http",
+            client=client,
+            task_type="canary",
+            canary_beacon_secret=beacon_secret,
+            force_probe=True,
+        )
+
+    assert len(received_payloads) == 1
+    assert "canary_beacon_secret" not in received_payloads[0]
+    assert len(responses) == 1
+    assert "evidence_html" in responses[0].result
+
+    # Direct miner.default_probe test: ignores payload secret, parses meta tag variants, bounds evidence_html.
+    forged_payload_syn = VantageProbeSynapse(
+        task_id="t-meta-1",
+        task_type="canary",
+        target_url="https://canary.example/",
+        nonce="n-meta",
+        payload={
+            "canary_beacon_secret": "should-be-ignored",
+            "html": "<html><body>No meta tag</body></html>",
+            "status_code": 200,
+        },
+    )
+    no_meta_out = miner.default_probe(forged_payload_syn)
+    assert "beacon_token" not in no_meta_out
+
+    long_html = (
+        "<html><head><meta name='vantage-beacon' content='tok-single-quote' /></head><body>"
+        + ("A" * (EVIDENCE_HTML_MAX_CHARS + 500))
+        + "</body></html>"
+    )
+    meta_syn = VantageProbeSynapse(
+        task_id="t-meta-2",
+        task_type="canary",
+        target_url="https://canary.example/",
+        nonce="n-meta-2",
+        payload={"html": long_html, "status_code": 200},
+    )
+    meta_out = miner.default_probe(meta_syn)
+    assert meta_out["beacon_token"] == "tok-single-quote"
+    assert len(meta_out["evidence_html"]) == EVIDENCE_HTML_MAX_CHARS
+    assert meta_out["dom_hash"] == analyze_html(meta_out["evidence_html"]).dom_hash
+    assert meta_out["rpc_calls"] == []
+
+
+def test_default_scorer_rejects_fabricated_signals_bad_hash_and_missing_evidence() -> None:
+    validator = BaseValidator(hmac_secret="evid-sec")
+    validator.mark_geo_verified(30, "APAC-ID")
+    miner = BaseMiner(uid=30, region="APAC-ID", hmac_secret="evid-sec")
+
+    benign_html = "<html><body><h1>Totally Benign Docs</h1></body></html>"
+    benign_hash = analyze_html(benign_html).dom_hash
+
+    # 1. Fabricated drainer_signals on benign evidence_html -> rejected (score == 0.0).
+    c_fab = validator.build_challenge("https://fab.example/", target_region="APAC-ID")
+    fab_resp = miner.handle(
+        c_fab,
+        lambda _s: {
+            "dom_hash": benign_hash,
+            "evidence_html": benign_html,
+            "status_code": 200,
+            "status_class": "cloaked_malicious",
+            "drainer_signals": ["Permit2", "eth_sendTransaction"],
+            "cloaking_delta": 0.99,
+        },
+    )
+    obs_fab = validator.default_scorer(fab_resp, expected_uid=30)
+    assert obs_fab.evidence_valid is False
+    assert obs_fab.correctness == 0.0
+    assert score_response(obs_fab) == 0.0
+
+    # 2. Mismatched dom_hash against evidence_html -> rejected (score == 0.0).
+    mal_html = "<html><body><script>const p='Permit2';</script></body></html>"
+    c_hash = validator.build_challenge("https://badhash.example/", target_region="APAC-ID")
+    bad_hash_resp = miner.handle(
+        c_hash,
+        lambda _s: {
+            "dom_hash": "0" * 64,
+            "evidence_html": mal_html,
+            "status_code": 200,
+            "status_class": "cloaked_malicious",
+            "drainer_signals": ["Permit2"],
+            "cloaking_delta": 0.9,
+        },
+    )
+    obs_hash = validator.default_scorer(bad_hash_resp, expected_uid=30)
+    assert obs_hash.evidence_valid is False
+    assert obs_hash.correctness == 0.0
+    assert score_response(obs_hash) == 0.0
+
+    # 3. Missing evidence_html when require_verifiable_evidence=True -> rejected (score == 0.0).
+    c_missing = validator.build_challenge("https://missing.example/", target_region="APAC-ID")
+    missing_resp = miner.handle(
+        c_missing,
+        lambda _s: {
+            "dom_hash": analyze_html(mal_html).dom_hash,
+            "status_code": 200,
+            "status_class": "cloaked_malicious",
+            "drainer_signals": ["Permit2"],
+            "cloaking_delta": 0.9,
+        },
+    )
+    obs_missing = validator.default_scorer(missing_resp, expected_uid=30)
+    assert obs_missing.evidence_valid is False
+    assert obs_missing.correctness == 0.0
+    assert score_response(obs_missing) == 0.0
+
+    # 4. Claiming "clean" on HTML that actually contains drainer signals -> rejected (score == 0.0).
+    c_fake_clean = validator.build_challenge("https://fakeclean.example/", target_region="APAC-ID")
+    fake_clean_resp = miner.handle(
+        c_fake_clean,
+        lambda _s: {
+            "dom_hash": analyze_html(mal_html).dom_hash,
+            "evidence_html": mal_html,
+            "status_code": 200,
+            "status_class": "clean",
+            "drainer_signals": [],
+            "cloaking_delta": 0.0,
+        },
+    )
+    obs_fake_clean = validator.default_scorer(fake_clean_resp, expected_uid=30)
+    assert obs_fake_clean.evidence_valid is False
+    assert obs_fake_clean.correctness == 0.0
+    assert score_response(obs_fake_clean) == 0.0
+
+    # 5. Recomputed correctness ignores inflated miner cloaking_delta and uses validator baseline.
+    c_recompute = validator.build_challenge(
+        "https://recompute.example/",
+        target_region="APAC-ID",
+        payload={"baseline_html": benign_html, "baseline_status": 200},
+    )
+    single_sig_html = "<html><body><script>const p='Permit2';</script></body></html>"
+    recompute_resp = miner.handle(
+        c_recompute,
+        lambda _s: {
+            "dom_hash": analyze_html(single_sig_html).dom_hash,
+            "evidence_html": single_sig_html,
+            "status_code": 200,
+            "status_class": "cloaked_malicious",
+            "drainer_signals": ["Permit2"],
+            "cloaking_delta": 1.0,
+        },
+    )
+    obs_recompute = validator.default_scorer(recompute_resp, expected_uid=30)
+    expected_delta = compute_cloaking_delta(benign_html, single_sig_html, base_status=200, reg_status=200)
+    expected_correctness = max(expected_delta, analyze_html(single_sig_html).risk_score, 0.85)
+    assert obs_recompute.evidence_valid is True
+    assert obs_recompute.correctness == pytest.approx(expected_correctness)
+    assert obs_recompute.correctness < 1.0
+
+    # 6. Scriptless benign HTML with fabricated rpc_calls is rejected, while script-bearing HTML passes.
+    c_rpc_bad = validator.build_challenge("https://rpcbad.example/", target_region="APAC-ID")
+    rpc_bad_resp = miner.handle(
+        c_rpc_bad,
+        lambda _s: {
+            "dom_hash": benign_hash,
+            "evidence_html": benign_html,
+            "status_code": 200,
+            "status_class": "cloaked_malicious",
+            "drainer_signals": ["eth_sendTransaction"],
+            "rpc_calls": [{"method": "eth_sendTransaction", "blocked": True}],
+            "cloaking_delta": 0.9,
+        },
+    )
+    assert score_response(validator.default_scorer(rpc_bad_resp, expected_uid=30)) == 0.0
+
+    script_html = '<html><body><script src="https://evil.example/kit.js"></script></body></html>'
+    c_rpc_ok = validator.build_challenge("https://rpcok.example/", target_region="APAC-ID")
+    rpc_ok_resp = miner.handle(
+        c_rpc_ok,
+        lambda _s: {
+            "dom_hash": analyze_html(script_html).dom_hash,
+            "evidence_html": script_html,
+            "status_code": 200,
+            "status_class": "cloaked_malicious",
+            "drainer_signals": ["rpc:eth_sendTransaction"],
+            "rpc_calls": [{"method": "eth_sendTransaction", "blocked": True}],
+            "cloaking_delta": 0.85,
+        },
+    )
+    obs_rpc_ok = validator.default_scorer(rpc_ok_resp, expected_uid=30)
+    assert obs_rpc_ok.evidence_valid is True
+    assert score_response(obs_rpc_ok) > 0.0

@@ -24,7 +24,8 @@ PRESENTATION_SCOPE_NOTE = (
 BILLING_DISCLAIMER = (
     "Post-hackathon presentation and unit-economics reference only (not technical consensus proof). "
     "Hackathon MVP runs local SQLite credit metering (1000 default credits, "
-    "VANTAGE_API_KEYS allowlist or open_demo_metering, 60 req/min default). "
+    "VANTAGE_API_KEYS allowlist or open_demo_metering unless VANTAGE_REQUIRE_API_KEY fail-closed is enabled, "
+    "60 req/min default; demo_metering_not_billing). "
     "Commercial Stripe billing, x402 settlement, and automated dTAO split "
     "are post-hackathon roadmap items and are not live."
 )
@@ -41,8 +42,11 @@ GATEWAY_DEMO_LIMITS: Dict[str, Any] = {
     "default_rate_limit_per_min": DEFAULT_RATE_LIMIT_PER_MIN,
     "auth_modes": ("allowlist_api_key", "open_demo_metering"),
     "allowlist_env_var": "VANTAGE_API_KEYS",
+    "require_api_key_env_var": "VANTAGE_REQUIRE_API_KEY",
+    "fail_closed_auth_mode": "VANTAGE_REQUIRE_API_KEY disables open_demo_metering fallback (fail-closed)",
     "rate_limit_env_var": "VANTAGE_RATE_LIMIT_PER_MIN",
     "quota_exceeded_http_status": 429,
+    "billing_status": "demo_metering_not_billing",
     "live_billing_enabled": False,
 }
 
@@ -88,7 +92,7 @@ PRICING_TIERS: Dict[str, PricingTier] = {
             "metered_url_scans_1k_credits",
             "open_demo_or_allowlist_key_auth",
         ),
-        billing_status="free_demo_metered",
+        billing_status="demo_metering_not_billing",
     ),
     "Builder": PricingTier(
         name="Builder",

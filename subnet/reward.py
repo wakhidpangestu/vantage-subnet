@@ -3,7 +3,7 @@
 from collections import Counter
 from dataclasses import dataclass, replace
 import math
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 
 VANTAGE_TIER_MULTIPLIERS: Dict[str, float] = {
@@ -16,6 +16,7 @@ LATENCY_FLOOR_MS = 800.0
 DEFAULT_MAX_LATENCY_MS = 12000.0
 GEO_GATE_THRESHOLD = 0.70
 WAF_PARTIAL_SCORE = 0.30
+UNCORROBORATED_MINORITY_CONSENSUS = 0.50
 WEIGHT_UNITS = 1_000_000
 
 
@@ -99,46 +100,83 @@ def compute_speed_score(
 
 
 def compute_sybil_factors(observations: List[MinerObservation]) -> Dict[int, float]:
-    """Penalize duplicate responses coming from the same IP prefix cluster.
+    """Penalize duplicate or equivocating responses coming from the same IP prefix cluster.
 
     Distinct /24 prefixes reaching identical consensus do not incur penalties;
-    only shared (ip_prefix_hash, dom_hash) clones inside the same /24 cluster decay by 1/k.
+    all submissions sharing an ip_prefix_hash decay by 1/k even if they vary dom_hash.
     """
-    cluster_keys: Dict[int, Optional[tuple]] = {}
+    prefix_by_uid: Dict[int, Optional[str]] = {}
     counts: Counter = Counter()
 
     for obs in observations:
         if obs.ip_prefix_hash and obs.dom_hash:
-            key = (obs.ip_prefix_hash, obs.dom_hash)
-            cluster_keys[obs.uid] = key
-            counts[key] += 1
+            prefix_by_uid[obs.uid] = obs.ip_prefix_hash
+            counts[obs.ip_prefix_hash] += 1
         else:
-            cluster_keys[obs.uid] = None
+            prefix_by_uid[obs.uid] = None
 
     factors: Dict[int, float] = {}
     for obs in observations:
-        key = cluster_keys[obs.uid]
-        factors[obs.uid] = 1.0 / counts[key] if key is not None else 1.0
+        prefix = prefix_by_uid[obs.uid]
+        factors[obs.uid] = 1.0 / counts[prefix] if prefix is not None else 1.0
     return factors
 
 
-def compute_consensus_scores(observations: List[MinerObservation]) -> Dict[int, float]:
-    """Compute cross-/24 DOM consensus within each region.
+def _region_key(region: Optional[str]) -> str:
+    return region.strip() if isinstance(region, str) and region.strip() else "__global__"
 
-    Grouping by region preserves valid regional minorities (e.g. 1 APAC miner
-    seeing a geo-cloaked drainer vs 15 US miners seeing a clean page) while
-    still counting distinct /24 prefixes per region against regional outliers.
-    """
-    region_prefixes: Dict[str, set] = {}
-    dom_prefixes: Dict[tuple, set] = {}
 
+def _collect_regional_consensus(
+    observations: List[MinerObservation],
+) -> Tuple[Dict[str, set], Dict[tuple, set], set, Dict[str, int]]:
+    """Collect unambiguous per-(region, prefix) DOM votes and detect prefix equivocation."""
+    prefix_doms: Dict[tuple, set] = {}
     for obs in observations:
         if not passes_hard_gate(obs) or obs.status_class != "ok" or not obs.dom_hash:
             continue
-        region_key = obs.region.strip() if isinstance(obs.region, str) and obs.region.strip() else "__global__"
+        region_key = _region_key(obs.region)
         prefix_key = obs.ip_prefix_hash or f"uid:{obs.uid}"
+        prefix_doms.setdefault((region_key, prefix_key), set()).add(obs.dom_hash)
+
+    region_prefixes: Dict[str, set] = {}
+    dom_prefixes: Dict[tuple, set] = {}
+    conflicted: set = set()
+    conflicted_counts: Dict[str, int] = {}
+
+    for (region_key, prefix_key), dom_set in prefix_doms.items():
+        if len(dom_set) > 1:
+            conflicted.add((region_key, prefix_key))
+            conflicted_counts[region_key] = conflicted_counts.get(region_key, 0) + 1
+            continue
+        only_dom = next(iter(dom_set))
         region_prefixes.setdefault(region_key, set()).add(prefix_key)
-        dom_prefixes.setdefault((region_key, obs.dom_hash), set()).add(prefix_key)
+        dom_prefixes.setdefault((region_key, only_dom), set()).add(prefix_key)
+
+    return region_prefixes, dom_prefixes, conflicted, conflicted_counts
+
+
+def summarize_regional_consensus(observations: List[MinerObservation]) -> Dict[str, Dict[str, Any]]:
+    """Summarize distinct non-conflicted prefixes, corroboration, and equivocations per region."""
+    region_prefixes, _, _, conflicted_counts = _collect_regional_consensus(observations)
+    summary: Dict[str, Dict[str, Any]] = {}
+    for region_key in dict.fromkeys([*region_prefixes.keys(), *conflicted_counts.keys()]):
+        distinct_prefixes = len(region_prefixes.get(region_key, ()))
+        summary[region_key] = {
+            "distinct_prefixes": distinct_prefixes,
+            "corroborated": distinct_prefixes >= 2,
+            "conflicted_prefixes": conflicted_counts.get(region_key, 0),
+        }
+    return summary
+
+
+def compute_consensus_scores(observations: List[MinerObservation]) -> Dict[int, float]:
+    """Compute cross-/24 DOM consensus within each region with equivocation rejection.
+
+    Single non-conflicted prefix in a region receives UNCORROBORATED_MINORITY_CONSENSUS (0.50);
+    corroborated regions (>= 2 distinct non-conflicted /24 prefixes) score agreed / total_prefixes.
+    Equivocating prefixes submitting multiple DOM hashes in a challenge receive 0.0.
+    """
+    region_prefixes, dom_prefixes, conflicted, _ = _collect_regional_consensus(observations)
 
     scores: Dict[int, float] = {}
     for obs in observations:
@@ -151,10 +189,17 @@ def compute_consensus_scores(observations: List[MinerObservation]) -> Dict[int, 
         if obs.status_class != "ok":
             scores[obs.uid] = 0.0
             continue
-        region_key = obs.region.strip() if isinstance(obs.region, str) and obs.region.strip() else "__global__"
+        region_key = _region_key(obs.region)
+        prefix_key = obs.ip_prefix_hash or f"uid:{obs.uid}"
+        if (region_key, prefix_key) in conflicted:
+            scores[obs.uid] = 0.0
+            continue
         total_prefixes = len(region_prefixes.get(region_key, ()))
         if total_prefixes == 0:
             scores[obs.uid] = 0.0
+            continue
+        if total_prefixes == 1:
+            scores[obs.uid] = UNCORROBORATED_MINORITY_CONSENSUS
             continue
         agreed = len(dom_prefixes.get((region_key, obs.dom_hash), ()))
         scores[obs.uid] = _finite01(agreed / total_prefixes)

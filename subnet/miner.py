@@ -7,6 +7,7 @@ import inspect
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from bs4 import BeautifulSoup
 from fastapi import FastAPI, HTTPException
 
 from subnet.detector.drainer_parser import analyze_html, compute_cloaking_delta
@@ -18,8 +19,28 @@ from subnet.protocol import (
     sign_synapse,
 )
 
+EVIDENCE_HTML_MAX_CHARS = 65536
 
-def fetch_url_compat(url: str, timeout_s: float = 5.0) -> Tuple[int, str, str, List[str], Optional[str]]:
+
+def _extract_vantage_beacon(html: str) -> Optional[str]:
+    """Extract server-embedded <meta name='vantage-beacon' content='...'> token from HTML."""
+    if not isinstance(html, str) or not html:
+        return None
+    soup = BeautifulSoup(html, "html.parser")
+    for meta in soup.find_all("meta"):
+        name = meta.get("name")
+        if isinstance(name, str) and name.strip().lower() == "vantage-beacon":
+            content = meta.get("content")
+            if isinstance(content, str) and content.strip():
+                return content.strip()
+    return None
+
+
+def fetch_url_compat(
+    url: str,
+    timeout_s: float = 5.0,
+    headers: Optional[Dict[str, str]] = None,
+) -> Tuple[int, str, str, List[str], Optional[str]]:
     """Invoke subnet.prober.http_prober.safe_fetch (async or sync) and normalize fields."""
     try:
         from subnet.prober.http_prober import safe_fetch
@@ -27,7 +48,7 @@ def fetch_url_compat(url: str, timeout_s: float = 5.0) -> Tuple[int, str, str, L
         return 0, "", "", [], "http_prober_unavailable"
 
     try:
-        res = safe_fetch(url, timeout_s=timeout_s)
+        res = safe_fetch(url, headers=headers, timeout_s=timeout_s) if headers is not None else safe_fetch(url, timeout_s=timeout_s)
         if inspect.isawaitable(res):
             try:
                 asyncio.get_running_loop()
@@ -79,13 +100,11 @@ class BaseMiner:
     def _attach_beacon_token(
         self,
         out: Dict[str, Any],
-        payload: Dict[str, Any],
-        synapse: VantageProbeSynapse,
+        html: str,
     ) -> None:
-        beacon_secret = payload.get("canary_beacon_secret")
-        if isinstance(beacon_secret, str) and beacon_secret:
-            # Cryptographic witness proof bound to challenge nonce and actual exit region
-            token = hashlib.sha256(f"{synapse.nonce}:{self.region}:{beacon_secret}".encode("utf-8")).hexdigest()
+        # Only a canary HTTP endpoint embedding the beacon meta tag can supply this token.
+        token = _extract_vantage_beacon(html)
+        if token is not None:
             out["beacon_token"] = token
 
     def _probe_playwright_readonly(self, synapse: VantageProbeSynapse) -> Dict[str, Any]:
@@ -112,13 +131,17 @@ class BaseMiner:
                 "cloaking_delta": 0.0,
                 "status_code": 0,
                 "redirect_chain": [],
+                "evidence_html": "",
+                "rpc_calls": [],
                 "probe_backend": "playwright_chromium",
                 "error": str(exc) or "browser_prober_unavailable",
             }
 
         status_code = int(browser_res.get("status_code") or 0)
         html = str(browser_res.get("html") or "")
-        dom_hash = str(browser_res.get("dom_hash") or hashlib.sha256(html.encode("utf-8", errors="replace")).hexdigest())
+        evidence_html = html[:EVIDENCE_HTML_MAX_CHARS]
+        analysis = analyze_html(evidence_html)
+        dom_hash = analysis.dom_hash
         if status_code == 0:
             return {
                 "dom_hash": dom_hash,
@@ -127,11 +150,12 @@ class BaseMiner:
                 "cloaking_delta": 0.0,
                 "status_code": 0,
                 "redirect_chain": [],
+                "evidence_html": evidence_html,
+                "rpc_calls": list(browser_res.get("rpc_calls") or []),
                 "probe_backend": browser_res.get("probe_backend", "playwright_chromium"),
                 "error": "empty_status",
             }
 
-        analysis = analyze_html(html)
         drainer_signals = list(browser_res.get("drainer_signals") or [])
         non_cloaking = [sig for sig in drainer_signals if not sig.startswith("cloaking:")]
         risk_score = max(analysis.risk_score, round(min(1.0, 0.35 * len(non_cloaking)), 6))
@@ -140,7 +164,7 @@ class BaseMiner:
         if isinstance(baseline_html, str):
             delta = compute_cloaking_delta(
                 baseline_html,
-                html,
+                evidence_html,
                 base_status=baseline_status,
                 reg_status=status_code,
             )
@@ -162,12 +186,13 @@ class BaseMiner:
             "risk_score": risk_score,
             "status_code": status_code,
             "redirect_chain": [],
+            "evidence_html": evidence_html,
             "probe_backend": browser_res.get("probe_backend", "playwright_chromium"),
             "title": browser_res.get("title", ""),
             "rpc_calls": list(browser_res.get("rpc_calls") or []),
             "blocked_subrequests": list(browser_res.get("blocked_subrequests") or []),
         }
-        self._attach_beacon_token(out, payload, synapse)
+        self._attach_beacon_token(out, html)
         return out
 
     def default_probe(self, synapse: VantageProbeSynapse) -> Dict[str, Any]:
@@ -187,10 +212,16 @@ class BaseMiner:
             error = None
         else:
             timeout_s = max(1.0, min(30.0, float(synapse.deadline_ms) / 1000.0))
+            probe_headers = (
+                {"X-Vantage-Nonce": synapse.nonce, "X-Vantage-Region": self.region}
+                if synapse.task_type == "canary" and synapse.nonce
+                else None
+            )
             status_code, html, probe_dom_hash, redirect_chain, error = fetch_url_compat(
-                synapse.target_url, timeout_s=timeout_s
+                synapse.target_url, timeout_s=timeout_s, headers=probe_headers
             )
 
+        evidence_html = html[:EVIDENCE_HTML_MAX_CHARS] if isinstance(html, str) else ""
         if error or status_code == 0:
             return {
                 "dom_hash": probe_dom_hash or hashlib.sha256(b"").hexdigest(),
@@ -199,14 +230,16 @@ class BaseMiner:
                 "cloaking_delta": 0.0,
                 "status_code": status_code,
                 "redirect_chain": redirect_chain,
+                "evidence_html": evidence_html,
+                "rpc_calls": [],
                 "error": error or "empty_status",
             }
 
-        analysis = analyze_html(html)
+        analysis = analyze_html(evidence_html)
         if isinstance(baseline_html, str):
             delta = compute_cloaking_delta(
                 baseline_html,
-                html,
+                evidence_html,
                 base_status=baseline_status,
                 reg_status=status_code,
             )
@@ -221,15 +254,17 @@ class BaseMiner:
             status_class = "clean"
 
         out: Dict[str, Any] = {
-            "dom_hash": probe_dom_hash or analysis.dom_hash,
+            "dom_hash": analysis.dom_hash,
             "status_class": status_class,
             "drainer_signals": analysis.signals,
             "cloaking_delta": delta,
             "risk_score": analysis.risk_score,
             "status_code": status_code,
             "redirect_chain": redirect_chain,
+            "evidence_html": evidence_html,
+            "rpc_calls": [],
         }
-        self._attach_beacon_token(out, payload, synapse)
+        self._attach_beacon_token(out, html)
         return out
 
     def handle(

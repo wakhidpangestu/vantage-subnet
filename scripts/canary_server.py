@@ -1,6 +1,10 @@
 """Deterministic anti-cloaking canary HTTP server for Vantage demos and checks."""
 
-from fastapi import FastAPI, Header, HTTPException
+import hashlib
+import os
+from typing import Optional
+
+from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import HTMLResponse
 import uvicorn
 
@@ -49,21 +53,33 @@ def normalize_region(raw_region: str | None) -> str:
     return region
 
 
-app = FastAPI(title="Vantage Canary Server", version="0.1.0")
+def create_canary_app(beacon_secret: Optional[str] = None) -> FastAPI:
+    """Create the canary FastAPI app with optional server-side beacon secret."""
+    canary_app = FastAPI(title="Vantage Canary Server", version="0.1.0")
+
+    @canary_app.get("/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @canary_app.get("/", response_class=HTMLResponse)
+    def canary_page(
+        x_vantage_region: Optional[str] = Header(default=None, alias="X-Vantage-Region"),
+        x_vantage_nonce: Optional[str] = Header(default=None, alias="X-Vantage-Nonce"),
+        vantage_nonce: Optional[str] = Query(default=None, alias="vantage_nonce"),
+    ) -> HTMLResponse:
+        region = normalize_region(x_vantage_region)
+        html = _render_drainer_html(region) if region in DRAINER_REGIONS else BENIGN_HTML
+        nonce = (x_vantage_nonce or vantage_nonce or "").strip()
+        secret = beacon_secret if beacon_secret is not None else (os.environ.get("VANTAGE_CANARY_BEACON_SECRET") or "")
+        if nonce and secret:
+            token = hashlib.sha256(f"{nonce}:{region}:{secret}".encode("utf-8")).hexdigest()
+            html = html.replace("</head>", f'<meta name="vantage-beacon" content="{token}"></head>', 1)
+        return HTMLResponse(content=html, status_code=200, headers={"Vary": "X-Vantage-Region, X-Vantage-Nonce"})
+
+    return canary_app
 
 
-@app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok"}
-
-
-@app.get("/", response_class=HTMLResponse)
-def canary_page(
-    x_vantage_region: str | None = Header(default=None, alias="X-Vantage-Region"),
-) -> HTMLResponse:
-    region = normalize_region(x_vantage_region)
-    html = _render_drainer_html(region) if region in DRAINER_REGIONS else BENIGN_HTML
-    return HTMLResponse(content=html, status_code=200, headers={"Vary": "X-Vantage-Region"})
+app = create_canary_app()
 
 
 if __name__ == "__main__":

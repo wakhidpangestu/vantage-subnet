@@ -1,8 +1,10 @@
 import type {
+  ApiMode,
   FeedPayload,
   MinerTelemetryRow,
   RegionCoverageStat,
   ScanVerdict,
+  TelemetryExecutionMode,
   TelemetryPayload,
   ThreatFeedItem,
   VantagePreset,
@@ -462,11 +464,19 @@ function mapRegionStats(
 ): RegionCoverageStat[] {
   return rawStats.map((entry) => {
     const r = (entry ?? {}) as Record<string, unknown>;
-    const region = String(r.region ?? "APAC-ID");
+    const region = String(r.region ?? "unobserved");
     const regionMiners = miners.filter((m) => m.region === region);
     const activeFromMiners = regionMiners.filter((m) => m.hardGatePassed).length;
-    const distinctFromMiners = new Set(regionMiners.map((m) => m.ipPrefixHash)).size;
-    const medianFromMiners = computeMedian(regionMiners.map((m) => m.latencyMs));
+    const distinctFromMiners = new Set(
+      regionMiners
+        .map((m) => m.ipPrefixHash)
+        .filter((prefix) => prefix !== "unobserved" && prefix.length > 0)
+    ).size;
+    const medianFromMiners = computeMedian(
+      regionMiners
+        .map((m) => m.latencyMs)
+        .filter((val): val is number => val !== null && Number.isFinite(val))
+    );
 
     return {
       region,
@@ -480,6 +490,65 @@ function mapRegionStats(
   });
 }
 
+function resolveExecutionContract(data: Record<string, unknown>): {
+  executionMode: TelemetryExecutionMode;
+  mode: ApiMode;
+  onchainConfirmed: boolean;
+} {
+  const rawMode = String(data.execution_mode ?? data.executionMode ?? "").trim();
+  const rawOnchain = Boolean(data.onchain_confirmed ?? data.onchainConfirmed ?? false);
+
+  if (rawMode === "onchain_verified") {
+    return {
+      executionMode: "onchain_verified",
+      mode: "subnet",
+      onchainConfirmed: true,
+    };
+  }
+  if (rawMode === "persisted_local_validator") {
+    return {
+      executionMode: "persisted_local_validator",
+      mode: "canary",
+      onchainConfirmed: false,
+    };
+  }
+  if (rawMode === "validator_state") {
+    return rawOnchain
+      ? { executionMode: "onchain_verified", mode: "subnet", onchainConfirmed: true }
+      : { executionMode: "persisted_local_validator", mode: "canary", onchainConfirmed: false };
+  }
+  if (rawMode === "synthetic_cohort") {
+    return {
+      executionMode: "synthetic_cohort",
+      mode: "demo",
+      onchainConfirmed: false,
+    };
+  }
+  if (rawMode === "offline_demo") {
+    return {
+      executionMode: "offline_demo",
+      mode: "demo",
+      onchainConfirmed: false,
+    };
+  }
+  if (data.is_simulated === false) {
+    return rawOnchain
+      ? { executionMode: "onchain_verified", mode: "subnet", onchainConfirmed: true }
+      : { executionMode: "persisted_local_validator", mode: "canary", onchainConfirmed: false };
+  }
+  return {
+    executionMode: "synthetic_cohort",
+    mode: "demo",
+    onchainConfirmed: false,
+  };
+}
+
+function parseFiniteNumber(value: unknown): number | null {
+  if (value === undefined || value === null || value === "") return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
 export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
   const fallback: TelemetryPayload = {
     netuid: 42,
@@ -489,6 +558,9 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
     miners: DEMO_MINERS,
     regions: DEMO_REGIONS,
     mode: "demo",
+    executionMode: "offline_demo",
+    onchainConfirmed: false,
+    simulatedScanCount: 0,
   };
 
   try {
@@ -505,19 +577,72 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
       throw new Error(`HTTP ${res.status}`);
     }
 
-    const data = await res.json();
+    const data = (await res.json()) as Record<string, unknown>;
     if (!data || !Array.isArray(data.miners)) {
       throw new Error("Unexpected telemetry payload");
     }
 
-    const miners: MinerTelemetryRow[] = data.miners.map((m: Record<string, unknown>, idx: number) => {
-      const demoMatch = DEMO_MINERS[idx % DEMO_MINERS.length];
-      const weight = Number(m.yumaWeight ?? m.weight ?? demoMatch.yumaWeight);
-      const sybilFactor = Number(m.sybilFactor ?? m.sybil_factor ?? 1.0);
-      const tierMult = Number(m.tierMultiplier ?? m.tier_multiplier ?? demoMatch.tierMultiplier);
-      const canaryPassed = m.canaryPassed !== undefined ? Boolean(m.canaryPassed) : Boolean(m.canary_passed ?? weight > 0);
-      const hardGatePassed = m.hardGatePassed !== undefined ? Boolean(m.hardGatePassed) : Boolean(m.hard_gate_passed ?? weight > 0);
-      const asnTier = (m.asnTier ?? m.asn_tier ?? demoMatch.asnTier) as MinerTelemetryRow["asnTier"];
+    const { executionMode, mode, onchainConfirmed } = resolveExecutionContract(data);
+    const isSyntheticCohort = executionMode === "synthetic_cohort";
+
+    const miners: MinerTelemetryRow[] = data.miners.map((rawMiner: unknown, idx: number) => {
+      const m = (rawMiner ?? {}) as Record<string, unknown>;
+      const demoMatch = isSyntheticCohort ? DEMO_MINERS[idx % DEMO_MINERS.length] : null;
+
+      const parsedWeight = parseFiniteNumber(m.yumaWeight ?? m.weight);
+      const weight = parsedWeight ?? (demoMatch ? demoMatch.yumaWeight : 0);
+
+      const parsedSybil = parseFiniteNumber(m.sybilFactor ?? m.sybil_factor);
+      const sybilFactor = parsedSybil ?? (demoMatch ? demoMatch.sybilFactor : 1.0);
+
+      const parsedTierMult = parseFiniteNumber(m.tierMultiplier ?? m.tier_multiplier);
+      const tierMult = parsedTierMult ?? (demoMatch ? demoMatch.tierMultiplier : 0);
+
+      const rawRegion = typeof m.region === "string" ? m.region.trim() : "";
+      const region =
+        rawRegion.length > 0 && rawRegion.toUpperCase() !== "UNKNOWN"
+          ? rawRegion
+          : demoMatch
+          ? demoMatch.region
+          : "unobserved";
+
+      const rawAsnTier = String(m.asnTier ?? m.asn_tier ?? "").trim().toLowerCase();
+      const asnTier: MinerTelemetryRow["asnTier"] =
+        rawAsnTier === "residential" || rawAsnTier === "mobile" || rawAsnTier === "datacenter"
+          ? rawAsnTier
+          : demoMatch
+          ? demoMatch.asnTier
+          : "unobserved";
+
+      const rawPrefix = m.ipPrefixHash ?? m.ip_prefix_hash;
+      const ipPrefixHash =
+        typeof rawPrefix === "string" && rawPrefix.trim().length > 0
+          ? rawPrefix.trim()
+          : demoMatch
+          ? demoMatch.ipPrefixHash
+          : "unobserved";
+
+      const canaryPassed =
+        m.canaryPassed !== undefined
+          ? Boolean(m.canaryPassed)
+          : m.canary_passed !== undefined
+          ? Boolean(m.canary_passed)
+          : weight > 0;
+
+      const hardGatePassed =
+        m.hardGatePassed !== undefined
+          ? Boolean(m.hardGatePassed)
+          : m.hard_gate_passed !== undefined
+          ? Boolean(m.hard_gate_passed)
+          : weight > 0;
+
+      const latencyMs =
+        parseFiniteNumber(m.latencyMs ?? m.latency_ms) ?? (demoMatch ? demoMatch.latencyMs : null);
+      const correctness =
+        parseFiniteNumber(m.correctness) ?? (demoMatch ? demoMatch.correctness : null);
+      const geoScore =
+        parseFiniteNumber(m.geoScore ?? m.geo_score) ?? (demoMatch ? demoMatch.geoScore : null);
+
       const reason =
         typeof m.hardGateReason === "string"
           ? m.hardGateReason
@@ -527,37 +652,41 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
           ? "Failed rotating canary"
           : sybilFactor < 1.0
           ? "Shared /24 cluster"
+          : asnTier === "unobserved"
+          ? "Metadata unobserved"
           : tierMult < 1.0
           ? `${tierMult.toFixed(2)}x ${asnTier} tier`
           : "All 4 gates passed";
 
+      const uidVal = parseFiniteNumber(m.uid) ?? (demoMatch ? demoMatch.uid : idx);
+
       return {
-        uid: Number(m.uid ?? demoMatch.uid),
-        label: String(m.label ?? `miner_${m.uid ?? idx}_${String(m.region ?? "node").toLowerCase()}`),
-        region: String(m.region ?? demoMatch.region),
+        uid: uidVal,
+        label: String(m.label ?? `miner_${uidVal}`),
+        region,
         asnTier,
         tierMultiplier: tierMult,
-        ipPrefixHash: String(m.ipPrefixHash ?? m.ip_prefix_hash ?? `pref_${m.uid ?? idx}`),
+        ipPrefixHash,
         hardGatePassed,
         hardGateReason: reason,
         canaryPassed,
         sybilFactor,
-        latencyMs: Number(m.latencyMs ?? m.latency_ms ?? demoMatch.latencyMs),
-        correctness: Number(m.correctness ?? demoMatch.correctness),
-        geoScore: Number(m.geoScore ?? m.geo_score ?? demoMatch.geoScore),
+        latencyMs,
+        correctness,
+        geoScore,
         yumaWeight: weight,
-        statusClass: (m.statusClass ?? m.status_class ?? (weight > 0 ? "ok" : "canary_slashed")) as MinerTelemetryRow["statusClass"],
+        statusClass: (m.statusClass ??
+          m.status_class ??
+          (weight > 0 ? "ok" : "canary_slashed")) as MinerTelemetryRow["statusClass"],
       };
     });
 
-    const isLiveSubnet =
-      data.execution_mode === "validator_state" || data.is_simulated === false;
-    const regions =
-      data.is_simulated === false &&
-      Array.isArray(data.region_stats) &&
-      data.region_stats.length > 0
-        ? mapRegionStats(data.region_stats, miners)
-        : fallback.regions;
+    const hasRegionStats = Array.isArray(data.region_stats) && data.region_stats.length > 0;
+    const regions: RegionCoverageStat[] = hasRegionStats
+      ? mapRegionStats(data.region_stats as unknown[], miners)
+      : isSyntheticCohort
+      ? fallback.regions
+      : [];
 
     return {
       netuid: Number(data.netuid ?? fallback.netuid),
@@ -570,7 +699,10 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
       ),
       miners,
       regions,
-      mode: isLiveSubnet ? "subnet" : "demo",
+      mode,
+      executionMode,
+      onchainConfirmed,
+      simulatedScanCount: parseFiniteNumber(data.simulated_scan_count ?? data.simulatedScanCount) ?? 0,
     };
   } catch {
     return fallback;

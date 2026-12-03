@@ -35,10 +35,14 @@ def test_pricing_tier_specs_and_billing_disclaimers() -> None:
     assert "stripe/x402" in doc_first_line
 
     assert tuple(PRICING_TIERS.keys()) == ("Open Feed", "Builder", "Growth", "Enterprise")
-    assert PRICING_TIERS["Open Feed"].billing_status == "free_demo_metered"
+    assert PRICING_TIERS["Open Feed"].billing_status == "demo_metering_not_billing"
     for paid_tier in ("Builder", "Growth", "Enterprise"):
         assert PRICING_TIERS[paid_tier].billing_status == "post_hackathon_roadmap_not_live"
 
+    assert GATEWAY_DEMO_LIMITS["billing_status"] == "demo_metering_not_billing"
+    assert GATEWAY_DEMO_LIMITS["require_api_key_env_var"] == "VANTAGE_REQUIRE_API_KEY"
+    assert "VANTAGE_REQUIRE_API_KEY" in GATEWAY_DEMO_LIMITS["fail_closed_auth_mode"]
+    assert "fail-closed" in GATEWAY_DEMO_LIMITS["fail_closed_auth_mode"]
     assert GATEWAY_DEMO_LIMITS["live_billing_enabled"] is False
     assert SETTLEMENT_ROADMAP["stripe_subscriptions"] == "post_hackathon_roadmap_not_live"
     assert SETTLEMENT_ROADMAP["x402_payg_settlement"] == "post_hackathon_roadmap_not_live"
@@ -59,6 +63,7 @@ def test_pricing_tier_specs_and_billing_disclaimers() -> None:
     assert telemetry["settlement_roadmap"] == SETTLEMENT_ROADMAP
     assert telemetry["gateway_demo_limits"] == GATEWAY_DEMO_LIMITS
     assert telemetry["tiers"]["Open Feed"]["monthly_scan_quota"] == DEFAULT_API_CREDITS
+    assert telemetry["tiers"]["Open Feed"]["billing_status"] == "demo_metering_not_billing"
 
 
 def test_server_and_reward_constant_consistency(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -126,6 +131,7 @@ def test_pricing_calculations_and_quota_caps() -> None:
     assert open_within["overage_scans"] == 0
     assert open_within["cogs_usd_range"] == (0.35, 0.65)
     assert open_within["effective_revenue_per_1k_scans_usd"] == 0.0
+    assert open_within["billing_status"] == "demo_metering_not_billing"
     assert open_within["live_billing_enabled"] is False
 
     open_over = estimate_scan_economics("Open Feed", 1250)

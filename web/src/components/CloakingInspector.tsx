@@ -30,15 +30,35 @@ interface CloakingInspectorProps {
 type VerdictWithProbeSource = ScanVerdict & {
   probe_source?: string;
   probeSource?: string;
+  probe_backend?: string;
+  probeBackend?: string;
   baseline: ScanVerdict["baseline"] & {
     probe_source?: string;
     probeSource?: string;
+    probe_backend?: string;
+    probeBackend?: string;
   };
   regional: ScanVerdict["regional"] & {
     probe_source?: string;
     probeSource?: string;
+    probe_backend?: string;
+    probeBackend?: string;
   };
 };
+
+function formatNullableMs(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return "--";
+  }
+  return `${Math.round(value)}ms`;
+}
+
+function formatNullableScore(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return "--";
+  }
+  return value.toFixed(2);
+}
 
 function resolveProbeRuntime(verdict: ScanVerdict): {
   label: string;
@@ -49,10 +69,16 @@ function resolveProbeRuntime(verdict: ScanVerdict): {
   const rawSource = String(
     payload.probe_source ??
       payload.probeSource ??
+      payload.probe_backend ??
+      payload.probeBackend ??
       payload.regional?.probe_source ??
       payload.regional?.probeSource ??
+      payload.regional?.probe_backend ??
+      payload.regional?.probeBackend ??
       payload.baseline?.probe_source ??
       payload.baseline?.probeSource ??
+      payload.baseline?.probe_backend ??
+      payload.baseline?.probeBackend ??
       ""
   ).trim();
 
@@ -77,6 +103,8 @@ function VantageCard({
   isThreatDetected: boolean;
 }) {
   const showAlert = isThreatSide && isThreatDetected;
+
+  const selectors = snapshot.selectors ?? [];
 
   return (
     <div
@@ -129,7 +157,7 @@ function VantageCard({
           <div className="rounded-xl border border-[#111113]/8 bg-[#FAF7F2] px-3 py-2">
             <div className="text-[11px] font-medium text-[#111113]/55">HTTP / RTT</div>
             <div className="mt-0.5 font-mono text-[13px] font-semibold text-[#111113]">
-              {snapshot.httpStatus} / {snapshot.latencyMs}ms
+              {snapshot.httpStatus ?? "--"} / {formatNullableMs(snapshot.latencyMs)}
             </div>
           </div>
           <div className="rounded-xl border border-[#111113]/8 bg-[#FAF7F2] px-3 py-2">
@@ -167,18 +195,18 @@ function VantageCard({
             Decoded EVM Drainer Selectors
           </span>
           <span className="font-mono text-[11px] font-semibold text-[#111113]/70">
-            {snapshot.selectors.length} detected
+            {selectors.length} detected
           </span>
         </div>
 
-        {snapshot.selectors.length === 0 ? (
+        {selectors.length === 0 ? (
           <div className="mt-2.5 flex items-center gap-2 rounded-xl border border-[#111113]/10 bg-[#FAF7F2] px-3.5 py-2.5 text-[13px] text-[#111113]/70">
             <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-700" />
             <span>Zero suspicious approval or Permit2 selectors found.</span>
           </div>
         ) : (
           <ul className="mt-2.5 space-y-2">
-            {snapshot.selectors.map((sel) => (
+            {selectors.map((sel) => (
               <li
                 key={sel.selector}
                 className="rounded-xl border border-[#F97316]/35 bg-white px-3.5 py-2.5"
@@ -403,8 +431,8 @@ export function CloakingInspector({ onModeDetected }: CloakingInspectorProps) {
               </div>
               <div className="mt-0.5 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11.5px] text-[#111113]/75">
                 <span>Target: {verdict.targetUrl}</span>
-                <span>Slash-24 Consensus: {verdict.consensusSlash24Count} distinct ASNs</span>
-                <span>Nonce: {verdict.challengeNonce}</span>
+                <span>Slash-24 Consensus: {verdict.consensusSlash24Count ?? "--"} distinct ASNs</span>
+                <span>Nonce: {verdict.challengeNonce || "--"}</span>
               </div>
             </div>
           </div>
@@ -412,7 +440,7 @@ export function CloakingInspector({ onModeDetected }: CloakingInspectorProps) {
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="rounded-full bg-[#111113] px-3.5 py-1.5 font-mono text-[12px] font-semibold text-[#FAF7F2]">
               Cloaking Delta:{" "}
-              <span className="text-[#FF8A3D]">{verdict.cloakingDelta.toFixed(2)}</span>
+              <span className="text-[#FF8A3D]">{formatNullableScore(verdict.cloakingDelta)}</span>
             </div>
             <div className="inline-flex items-center gap-1.5 rounded-full border border-[#111113]/15 bg-white px-3 py-1.5 font-mono text-[11.5px] font-medium text-[#111113]">
               <Fingerprint className="h-3.5 w-3.5 text-[#F97316]" />

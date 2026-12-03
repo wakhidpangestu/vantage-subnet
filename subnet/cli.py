@@ -83,12 +83,16 @@ def _parse_miners(raw_miners: List[str]) -> List[str]:
     return endpoints
 
 
-def validator_main(argv: Optional[List[str]] = None) -> int:
-    """Entrypoint for vantage-validator CLI."""
+def build_validator_parser() -> argparse.ArgumentParser:
+    """Build argument parser for vantage-validator CLI."""
     parser = argparse.ArgumentParser(prog="vantage-validator", description="Run a Vantage Validator node.")
     parser.add_argument("--target-url", required=True, help="Target URL to probe.")
     parser.add_argument("--target-region", default="APAC-ID")
-    parser.add_argument("--probe-tier", choices=["tier1_fast", "tier2_browser"], default="tier2_browser")
+    parser.add_argument(
+        "--probe-tier",
+        choices=("tier1_fast", "tier2_browser", "playwright_readonly"),
+        default="tier2_browser",
+    )
     parser.add_argument("--miners", nargs="+", default=["http://127.0.0.1:8091"], help="HTTP miner URLs.")
     parser.add_argument("--state-path", default=None, help="Optional JSON path for cooldown and EMA persistence.")
     parser.add_argument("--cooldown", type=float, default=600.0)
@@ -103,7 +107,12 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--network", default="test")
     parser.add_argument("--once", action="store_true", help="Run a single validation step and exit.")
     parser.add_argument("--interval", type=float, default=30.0, help="Loop interval in seconds.")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def validator_main(argv: Optional[List[str]] = None) -> int:
+    """Entrypoint for vantage-validator CLI."""
+    args = build_validator_parser().parse_args(argv)
 
     wallet = None
     subtensor = None

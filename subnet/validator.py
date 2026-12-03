@@ -9,6 +9,7 @@ import ipaddress
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
@@ -18,7 +19,9 @@ import uuid
 import httpx
 
 from subnet import reward as reward_mod
+from subnet.detector.drainer_parser import analyze_html, compute_cloaking_delta
 from subnet.miner import fetch_url_compat
+from subnet.prober.browser_prober import MUTATING_RPC_METHODS
 from subnet.protocol import (
     HAS_BITTENSOR,
     VantageProbeSynapse,
@@ -30,6 +33,46 @@ from subnet.reward import MinerObservation
 
 VALID_STATUS_CLASSES = frozenset({"clean", "cloaked_malicious", "waf_blocked"})
 VALID_CLEAN_HTTP_STATUS = frozenset({200, 301, 302, 304})
+_EXECUTABLE_HTML_RE = re.compile(r"<script\b|\bon[a-z]+\s*=", re.IGNORECASE)
+_EVIDENCE_BASELINE_MAX_CHARS = 65536
+
+
+def _safe_http_status(result_map: Dict[str, Any]) -> int:
+    raw = result_map.get("status_code", 0)
+    if isinstance(raw, bool) or raw is None:
+        return 0
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _extract_validated_rpc_signals(
+    evidence_html: str,
+    result_map: Dict[str, Any],
+    script_count: int,
+) -> Tuple[bool, List[str]]:
+    """Validate rpc_calls structure and extract mutating RPC signals when HTML has script surface."""
+    raw_rpc = result_map.get("rpc_calls")
+    if raw_rpc is None:
+        return True, []
+    if not isinstance(raw_rpc, list):
+        return False, []
+    has_exec_surface = script_count > 0 or bool(_EXECUTABLE_HTML_RE.search(evidence_html))
+    signals: List[str] = []
+    for call in raw_rpc:
+        if not isinstance(call, dict):
+            return False, []
+        method = call.get("method")
+        if not isinstance(method, str) or not method.strip():
+            return False, []
+        clean_method = method.strip()
+        if clean_method in MUTATING_RPC_METHODS or clean_method.startswith("eth_signTypedData"):
+            if not has_exec_surface:
+                return False, []
+            if clean_method not in signals:
+                signals.append(clean_method)
+    return True, signals
 
 
 def normalize_target_host(target_url: str) -> str:
@@ -180,6 +223,7 @@ class BaseValidator:
         allow_unverified_geo: bool = False,
         verified_regions: Optional[Dict[int, str]] = None,
         ema_alpha: float = 0.20,
+        require_verifiable_evidence: bool = True,
     ) -> None:
         self.task_type = task_type
         self.domain_cooldown_s = domain_cooldown_s
@@ -189,8 +233,11 @@ class BaseValidator:
         # Shared HMAC allowed only for local/demo mode when explicitly configured and not in strict keypair mode
         self.allow_hmac = (hmac_secret is not None) if allow_hmac is None else allow_hmac
         self.allow_unverified_geo = allow_unverified_geo
+        self.require_verifiable_evidence = require_verifiable_evidence
         self._verified_regions: Dict[int, str] = dict(verified_regions or {})
+        self.region_claim_status: Dict[int, str] = {}
         self._observed_prefixes: Dict[int, str] = {}
+        self._miner_telemetry: Dict[int, Dict[str, Any]] = {}
         self._last_probed: Dict[str, float] = {}
         self._issued_challenges: Dict[str, Dict[str, Any]] = {}
         self.ema_alpha = ema_alpha
@@ -204,10 +251,19 @@ class BaseValidator:
             "last_weight_tx_status": None,
         }
         self._load_state()
+        for uid in self._verified_regions:
+            self.region_claim_status.setdefault(uid, "canary_beacon_passed")
 
-    def mark_geo_verified(self, uid: int, region: str) -> None:
+    def mark_geo_verified(
+        self,
+        uid: int,
+        region: str,
+        claim_status: str = "canary_beacon_passed",
+    ) -> None:
         """Record that miner UID passed a validator canary/witness check for region."""
-        self._verified_regions[int(uid)] = region.strip()
+        uid_int = int(uid)
+        self._verified_regions[uid_int] = region.strip()
+        self.region_claim_status[uid_int] = claim_status
         self._save_state()
 
     def verify_canary_witness(
@@ -220,25 +276,45 @@ class BaseValidator:
         expected_hotkey: Optional[str] = None,
         keypair: Any = None,
         observed_ip: Optional[str] = None,
+        external_witness_ip: Optional[str] = None,
+        external_witness_verified: bool = False,
     ) -> bool:
         """Verify miner completed a validator canary probe for its claimed region and mark geo verified."""
+        has_beacon = isinstance(beacon_secret, str) and bool(beacon_secret)
+        has_dom = isinstance(expected_dom_hash, str) and bool(expected_dom_hash)
+        # Fail closed: signature + claimed_region alone must never mark a miner verified.
+        if not has_beacon and not has_dom:
+            return False
+
         if not self.verify_response(resp, expected_uid=uid, expected_hotkey=expected_hotkey, keypair=keypair):
             return False
         claimed = (resp.claimed_region or "").strip()
         if not claimed or resp.status_class not in VALID_STATUS_CLASSES:
             return False
-        if expected_dom_hash is not None and resp.dom_hash != expected_dom_hash:
+        if expected_dom_hash is not None and (not has_dom or resp.dom_hash != expected_dom_hash):
             return False
         if beacon_secret is not None:
+            if not has_beacon:
+                return False
             token = (resp.result or {}).get("beacon_token")
             expected_tok = hashlib.sha256(f"{resp.nonce}:{claimed}:{beacon_secret}".encode("utf-8")).hexdigest()
             if not isinstance(token, str) or not hmac.compare_digest(token, expected_tok):
                 return False
 
-        if observed_ip is not None:
+        ext_addr = None
+        if external_witness_ip is not None:
             try:
-                obs_addr = ipaddress.ip_address(observed_ip.strip())
+                ext_addr = ipaddress.ip_address(external_witness_ip.strip())
             except ValueError:
+                return False
+
+        if observed_ip is not None or ext_addr is not None:
+            raw_obs = observed_ip.strip() if observed_ip is not None else str(ext_addr)
+            try:
+                obs_addr = ipaddress.ip_address(raw_obs)
+            except ValueError:
+                return False
+            if ext_addr is not None and obs_addr != ext_addr:
                 return False
             result_map = resp.result or {}
             for ip_key in ("public_ip", "egress_ip", "observed_ip"):
@@ -255,8 +331,51 @@ class BaseValidator:
                 return False
             self._observed_prefixes[int(uid)] = validator_observed_prefix
 
-        self.mark_geo_verified(uid, claimed)
+        # Bare metagraph axon IP only proves beacon reachability, not independent egress verification.
+        egress_ok = bool(external_witness_verified) or (ext_addr is not None)
+        claim_status = "egress_verified" if egress_ok else "canary_beacon_passed"
+        self.mark_geo_verified(uid, claimed, claim_status=claim_status)
         return True
+
+    def get_miner_telemetry_snapshot(self) -> Dict[str, Dict[str, Any]]:
+        """Return structured per-miner telemetry keyed by UID string for API consumption."""
+        all_uids = sorted(
+            set(self.ema_scores)
+            | set(self.weights)
+            | set(self._verified_regions)
+            | set(self._miner_telemetry)
+        )
+        snapshot: Dict[str, Dict[str, Any]] = {}
+        for uid in all_uids:
+            base = dict(self._miner_telemetry.get(uid, {}))
+            region = base.get("region") or self._verified_regions.get(uid) or "unobserved"
+            claim_status = self.region_claim_status.get(
+                uid,
+                base.get("region_claim_status")
+                or ("canary_beacon_passed" if uid in self._verified_regions else "unobserved"),
+            )
+            asn_tier = base.get("asn_tier") or "unobserved"
+            tier_mult = base.get("tier_multiplier")
+            if tier_mult is None and asn_tier in reward_mod.VANTAGE_TIER_MULTIPLIERS:
+                tier_mult = reward_mod.VANTAGE_TIER_MULTIPLIERS[asn_tier]
+            snapshot[str(uid)] = {
+                "uid": int(uid),
+                "region": region,
+                "region_claim_status": claim_status,
+                "asn_tier": asn_tier,
+                "tier_multiplier": tier_mult,
+                "ip_prefix_hash": self._observed_prefixes.get(uid) or base.get("ip_prefix_hash"),
+                "sybil_factor": base.get("sybil_factor"),
+                "hard_gate_passed": base.get("hard_gate_passed"),
+                "canary_passed": base.get("canary_passed", uid in self._verified_regions),
+                "latency_ms": base.get("latency_ms"),
+                "correctness": base.get("correctness"),
+                "geo_score": base.get("geo_score"),
+                "status_class": base.get("status_class", "unobserved"),
+                "ema": round(float(self.ema_scores.get(uid, 0.0)), 6),
+                "weight": round(float(self.weights.get(uid, 0.0)), 6),
+            }
+        return snapshot
 
     def _load_state(self) -> None:
         if self.state_path is None or not self.state_path.exists():
@@ -270,28 +389,53 @@ class BaseValidator:
         saved_regions = {int(k): str(v) for k, v in raw.get("verified_regions", {}).items()}
         for uid, reg in saved_regions.items():
             self._verified_regions.setdefault(uid, reg)
+        saved_meta = raw.get("runtime_metadata")
+        meta_claim_status = saved_meta.get("region_claim_status", {}) if isinstance(saved_meta, dict) else {}
+        raw_claim_status = raw.get("region_claim_status") or meta_claim_status or {}
+        if isinstance(raw_claim_status, dict):
+            for k, v in raw_claim_status.items():
+                self.region_claim_status.setdefault(int(k), str(v))
         saved_prefixes = {int(k): str(v) for k, v in raw.get("observed_prefixes", {}).items()}
         for uid, pref in saved_prefixes.items():
             self._observed_prefixes.setdefault(uid, pref)
-        saved_meta = raw.get("runtime_metadata")
+        raw_snapshot = raw.get("miners_snapshot")
+        if isinstance(raw_snapshot, dict):
+            for k, entry in raw_snapshot.items():
+                if isinstance(entry, dict):
+                    self._miner_telemetry.setdefault(int(k), dict(entry))
         if isinstance(saved_meta, dict):
             self.runtime_metadata.update(saved_meta)
 
     def save_state(self) -> None:
-        """Persist validator cooldown, EMA, weights, geo, and runtime metadata atomically."""
+        """Persist validator cooldown, EMA, weights, geo, telemetry snapshot, and runtime metadata atomically."""
         self._save_state()
 
     def _save_state(self) -> None:
         if self.state_path is None:
             return
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
+        miners_snapshot = self.get_miner_telemetry_snapshot()
+        asn_tiers = {
+            uid_key: str(entry["asn_tier"])
+            for uid_key, entry in miners_snapshot.items()
+            if entry.get("asn_tier") and entry["asn_tier"] != "unobserved"
+        }
+        verified_regions_str = {str(k): v for k, v in self._verified_regions.items()}
+        claim_status_str = {str(k): v for k, v in self.region_claim_status.items()}
+        runtime_meta = dict(self.runtime_metadata)
+        runtime_meta["verified_regions"] = verified_regions_str
+        runtime_meta["region_claim_status"] = claim_status_str
+        runtime_meta.setdefault("last_weight_tx_status", None)
         payload = {
             "last_probed": self._last_probed,
             "ema_scores": {str(k): v for k, v in self.ema_scores.items()},
             "weights": {str(k): v for k, v in self.weights.items()},
-            "verified_regions": {str(k): v for k, v in self._verified_regions.items()},
+            "verified_regions": verified_regions_str,
+            "region_claim_status": claim_status_str,
             "observed_prefixes": {str(k): v for k, v in self._observed_prefixes.items()},
-            "runtime_metadata": dict(self.runtime_metadata),
+            "asn_tiers": asn_tiers,
+            "miners_snapshot": miners_snapshot,
+            "runtime_metadata": runtime_meta,
         }
         fd, tmp_name = tempfile.mkstemp(
             dir=str(self.state_path.parent),
@@ -332,7 +476,7 @@ class BaseValidator:
         deadline_ms = 5000 if probe_tier == "tier1_fast" else 12000
         eff_type = task_type or self.task_type
         task_id = str(uuid.uuid4())
-        self._issued_challenges[task_id] = {
+        challenge_record: Dict[str, Any] = {
             "target_url": target_url,
             "target_region": target_region,
             "probe_tier": probe_tier,
@@ -340,6 +484,10 @@ class BaseValidator:
             "task_type": eff_type,
             "nonce": nonce,
         }
+        if isinstance(payload, dict) and isinstance(payload.get("baseline_html"), str):
+            challenge_record["baseline_html"] = payload["baseline_html"][:_EVIDENCE_BASELINE_MAX_CHARS]
+            challenge_record["baseline_status"] = _safe_http_status({"status_code": payload.get("baseline_status", 200)}) or 200
+        self._issued_challenges[task_id] = challenge_record
         return VantageProbeSynapse(
             task_id=task_id,
             task_type=eff_type,
@@ -428,32 +576,38 @@ class BaseValidator:
         bound_uid = expected_uid if expected_uid is not None else int(resp.miner_uid if resp.miner_uid is not None else -1)
         effective_prefix = self._observed_prefixes.get(bound_uid) or resp.ip_prefix_hash
         auth_deadline = self._challenge_constraints_match(resp)
-        evidence_valid = (
-            bound_uid >= 0
-            and auth_deadline is not None
-            and resp.status_class in VALID_STATUS_CLASSES
-            and self.verify_response(
+        latency_val = float(observed_latency_ms) if observed_latency_ms is not None else float(resp.latency_ms or 0.0)
+
+        def _fail_obs(max_lat: float, region_name: str) -> MinerObservation:
+            return MinerObservation(
+                uid=bound_uid,
+                correctness=0.0,
+                geo_score=0.0,
+                latency_ms=latency_val,
+                evidence_valid=False,
+                asn_tier=resp.asn_tier,
+                ip_prefix_hash=effective_prefix,
+                dom_hash=resp.dom_hash,
+                status_class="ok",
+                max_latency_ms=max_lat,
+                region=region_name,
+            )
+
+        if (
+            bound_uid < 0
+            or auth_deadline is None
+            or resp.status_class not in VALID_STATUS_CLASSES
+            or not self.verify_response(
                 resp,
                 expected_uid=expected_uid,
                 expected_hotkey=expected_hotkey,
                 keypair=keypair,
                 allow_hmac=allow_hmac,
             )
-        )
-
-        if not evidence_valid:
-            return MinerObservation(
-                uid=bound_uid,
-                correctness=0.0,
-                geo_score=0.0,
-                latency_ms=float(observed_latency_ms if observed_latency_ms is not None else (resp.latency_ms or 0.0)),
-                evidence_valid=False,
-                asn_tier=resp.asn_tier,
-                ip_prefix_hash=effective_prefix,
-                dom_hash=resp.dom_hash,
-                status_class="ok",
-                max_latency_ms=float(auth_deadline if auth_deadline is not None else resp.deadline_ms),
-                region=(resp.claimed_region or resp.target_region),
+        ):
+            return _fail_obs(
+                float(auth_deadline if auth_deadline is not None else resp.deadline_ms),
+                resp.claimed_region or resp.target_region,
             )
 
         claimed = (resp.claimed_region or "").strip()
@@ -465,27 +619,91 @@ class BaseValidator:
         else:
             geo_score = 0.50
 
-        status_class = "waf_blocked" if resp.status_class == "waf_blocked" else "ok"
-        correctness = 0.0
-        if resp.status_class == "cloaked_malicious" and resp.drainer_signals:
-            correctness = max(0.0, min(1.0, max(float(resp.cloaking_delta), 0.85)))
-        elif resp.status_class == "clean" and not resp.drainer_signals:
-            http_status = int((resp.result or {}).get("status_code", 0) or 0)
-            if http_status in VALID_CLEAN_HTTP_STATUS:
-                correctness = 0.80 if float(resp.cloaking_delta) == 0.0 else max(0.0, min(1.0, float(resp.cloaking_delta)))
+        if resp.status_class == "waf_blocked":
+            return MinerObservation(
+                uid=bound_uid,
+                correctness=0.0,
+                geo_score=geo_score,
+                latency_ms=latency_val,
+                evidence_valid=True,
+                asn_tier=resp.asn_tier,
+                ip_prefix_hash=effective_prefix,
+                dom_hash=resp.dom_hash,
+                status_class="waf_blocked",
+                max_latency_ms=float(auth_deadline),
+                region=claimed or target,
+            )
 
-        latency_val = float(observed_latency_ms) if observed_latency_ms is not None else float(resp.latency_ms or 0.0)
-        evidence_ok = (status_class == "waf_blocked") or (correctness > 0.0)
+        result_map = resp.result if isinstance(resp.result, dict) else {}
+        evidence_html = result_map.get("evidence_html")
+        has_evidence_html = isinstance(evidence_html, str) and bool(evidence_html.strip())
+        if self.require_verifiable_evidence and not has_evidence_html:
+            return _fail_obs(float(auth_deadline), claimed or target)
+
+        if has_evidence_html:
+            assert isinstance(evidence_html, str)
+            analysis = analyze_html(evidence_html)
+            sha256_html = hashlib.sha256(evidence_html.encode("utf-8", errors="replace")).hexdigest()
+            if not resp.dom_hash or resp.dom_hash not in (analysis.dom_hash, sha256_html):
+                return _fail_obs(float(auth_deadline), claimed or target)
+
+            rpc_ok, rpc_signals = _extract_validated_rpc_signals(
+                evidence_html, result_map, analysis.script_count
+            )
+            if not rpc_ok:
+                return _fail_obs(float(auth_deadline), claimed or target)
+
+            combined_signals = list(analysis.signals)
+            for sig in rpc_signals:
+                if sig not in combined_signals:
+                    combined_signals.append(sig)
+
+            http_status = _safe_http_status(result_map)
+            issued = self._issued_challenges.get(resp.task_id) or {}
+            baseline_html = issued.get("baseline_html")
+            baseline_status = int(issued.get("baseline_status", 200))
+            val_delta = (
+                compute_cloaking_delta(
+                    baseline_html,
+                    evidence_html,
+                    base_status=baseline_status,
+                    reg_status=http_status or 200,
+                )
+                if isinstance(baseline_html, str)
+                else 0.0
+            )
+
+            if resp.status_class == "cloaked_malicious":
+                if not combined_signals:
+                    return _fail_obs(float(auth_deadline), claimed or target)
+                rpc_risk = round(min(1.0, 0.35 * len(rpc_signals)), 6)
+                val_risk = max(analysis.risk_score, rpc_risk)
+                correctness = max(0.0, min(1.0, max(val_delta, val_risk, 0.85)))
+            else:
+                if combined_signals or resp.drainer_signals or http_status not in VALID_CLEAN_HTTP_STATUS:
+                    return _fail_obs(float(auth_deadline), claimed or target)
+                correctness = 0.80 if val_delta == 0.0 else max(0.0, min(1.0, 0.80 - val_delta))
+        else:
+            correctness = 0.0
+            if resp.status_class == "cloaked_malicious" and resp.drainer_signals:
+                correctness = max(0.0, min(1.0, max(float(resp.cloaking_delta), 0.85)))
+            elif resp.status_class == "clean" and not resp.drainer_signals:
+                http_status = _safe_http_status(result_map)
+                if http_status in VALID_CLEAN_HTTP_STATUS:
+                    correctness = 0.80 if float(resp.cloaking_delta) == 0.0 else max(0.0, min(1.0, float(resp.cloaking_delta)))
+            if correctness <= 0.0:
+                return _fail_obs(float(auth_deadline), claimed or target)
+
         return MinerObservation(
             uid=bound_uid,
             correctness=correctness,
             geo_score=geo_score,
             latency_ms=latency_val,
-            evidence_valid=evidence_ok,
+            evidence_valid=True,
             asn_tier=resp.asn_tier,
             ip_prefix_hash=effective_prefix,
             dom_hash=resp.dom_hash,
-            status_class=status_class,
+            status_class="ok",
             max_latency_ms=float(auth_deadline),
             region=claimed or target,
         )
@@ -521,7 +739,38 @@ class BaseValidator:
             observations = [fn(resp) for resp in responses]
 
         responded_uids = {obs.uid for obs in observations if obs.uid >= 0}
+        sybil_factors = reward_mod.compute_sybil_factors(observations)
         step_ema = _compute_ema_scores(observations, previous_ema=self.ema_scores, alpha=self.ema_alpha)
+
+        for obs in observations:
+            if obs.uid < 0:
+                continue
+            uid_int = int(obs.uid)
+            hard_gate_ok = reward_mod.passes_hard_gate(obs)
+            canary_ok = bool(obs.canary_passed and (uid_int in self._verified_regions or self.allow_unverified_geo))
+            tier_mult = (
+                reward_mod.VANTAGE_TIER_MULTIPLIERS.get(obs.asn_tier, 0.0)
+                if isinstance(obs.asn_tier, str)
+                else 0.0
+            )
+            self._miner_telemetry[uid_int] = {
+                "uid": uid_int,
+                "region": obs.region or self._verified_regions.get(uid_int) or "unobserved",
+                "region_claim_status": self.region_claim_status.get(
+                    uid_int,
+                    "canary_beacon_passed" if uid_int in self._verified_regions else "unobserved",
+                ),
+                "asn_tier": obs.asn_tier,
+                "tier_multiplier": tier_mult,
+                "ip_prefix_hash": self._observed_prefixes.get(uid_int) or obs.ip_prefix_hash,
+                "sybil_factor": round(float(sybil_factors.get(uid_int, 1.0)), 4),
+                "hard_gate_passed": hard_gate_ok,
+                "canary_passed": canary_ok,
+                "latency_ms": float(obs.latency_ms),
+                "correctness": float(obs.correctness),
+                "geo_score": float(obs.geo_score),
+                "status_class": obs.status_class if hard_gate_ok else "canary_slashed",
+            }
 
         if active_uids is not None:
             active_set = set(int(u) for u in active_uids)
@@ -529,11 +778,17 @@ class BaseValidator:
             for stale_uid in [u for u in list(self.ema_scores.keys()) if u not in active_set]:
                 self.ema_scores.pop(stale_uid, None)
                 self._verified_regions.pop(stale_uid, None)
+                self.region_claim_status.pop(stale_uid, None)
                 self._observed_prefixes.pop(stale_uid, None)
+                self._miner_telemetry.pop(stale_uid, None)
             # Decay missed active UIDs and ensure offline UIDs receive 0.0 weight for this epoch
             for missed_uid in active_set - responded_uids:
                 prior = self.ema_scores.get(missed_uid, 0.0)
                 self.ema_scores[missed_uid] = (1.0 - self.ema_alpha) * prior
+                entry = dict(self._miner_telemetry.get(missed_uid, {"uid": missed_uid}))
+                entry["hard_gate_passed"] = False
+                entry["status_class"] = "canary_slashed"
+                self._miner_telemetry[missed_uid] = entry
         self.ema_scores.update(step_ema)
 
         # Normalize strictly over eligible responded UIDs in this batch (offline miners earn 0.0)
@@ -617,8 +872,7 @@ def run_validator_step(
     if not base_err and base_status > 0 and base_body:
         payload["baseline_html"] = base_body
         payload["baseline_status"] = base_status
-    if canary_beacon_secret:
-        payload["canary_beacon_secret"] = canary_beacon_secret
+    # Keep canary_beacon_secret strictly validator-side; never include it in miner payloads.
 
     challenge = validator.build_challenge(
         target_url=target_url,

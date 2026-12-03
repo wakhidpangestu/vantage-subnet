@@ -10,9 +10,11 @@ from simulator.yuma_sim import (
     run_multi_epoch_simulation,
     to_observations,
 )
+from subnet.detector.drainer_parser import analyze_html
 from subnet.miner import BaseMiner
 from subnet.protocol import VantageProbeSynapse
 from subnet.reward import (
+    UNCORROBORATED_MINORITY_CONSENSUS,
     MinerObservation,
     _clamp01,
     _finite01,
@@ -23,6 +25,7 @@ from subnet.reward import (
     normalize_weights,
     passes_hard_gate,
     score_response,
+    summarize_regional_consensus,
 )
 from subnet.validator import BaseValidator
 
@@ -116,7 +119,8 @@ def test_ema_multi_epoch_persistence_and_canary_reset() -> None:
     # Epoch 3: canary failure hard-resets UID 2 EMA and weight to 0.0.
     assert weights_history[2] == {1: 1.0, 2: 0.0}
     # Epoch 4: recovery starts from 0.0 prior (0.20 * raw), so UID 1 retains strong lead.
-    assert math.isclose(final_ema[2], 0.20 * final_ema[1], rel_tol=1e-6)
+    raw_recovered = score_response(to_observations([epoch4[1]])[0])
+    assert math.isclose(final_ema[2], 0.20 * raw_recovered, rel_tol=1e-6)
     assert weights_history[3][1] > weights_history[3][2]
 
     # Corrupted prior NaN fails closed to 0.0 prior.
@@ -125,7 +129,15 @@ def test_ema_multi_epoch_persistence_and_canary_reset() -> None:
         previous_ema={1: float("nan")},
         alpha=0.20,
     )
-    raw = score_response(MinerObservation(uid=1, correctness=0.90, ip_prefix_hash="p1", dom_hash="d1"))
+    raw = score_response(
+        MinerObservation(
+            uid=1,
+            correctness=0.90,
+            consensus_score=UNCORROBORATED_MINORITY_CONSENSUS,
+            ip_prefix_hash="p1",
+            dom_hash="d1",
+        )
+    )
     assert math.isclose(ema_after_nan[1], 0.20 * raw, rel_tol=1e-6)
 
 
@@ -175,12 +187,48 @@ def test_consensus_one_apac_minority_valid_vs_fifteen_us_clean_baseline() -> Non
     ]
 
     consensus = compute_consensus_scores(observations)
-    assert consensus[1] == 1.0
+    assert consensus[1] == UNCORROBORATED_MINORITY_CONSENSUS
+    assert 0.0 < consensus[1] < 1.0
     assert all(consensus[m.uid] == 1.0 for m in us_miners)
+
+    summary_uncorroborated = summarize_regional_consensus(observations)
+    assert summary_uncorroborated["APAC"] == {
+        "distinct_prefixes": 1,
+        "corroborated": False,
+        "conflicted_prefixes": 0,
+    }
+    assert summary_uncorroborated["US"] == {
+        "distinct_prefixes": 15,
+        "corroborated": True,
+        "conflicted_prefixes": 0,
+    }
 
     weights = run_epoch_simulation(all_miners)
     assert sum(weights.values()) == 1.0
     assert weights[1] > weights[10] > 0.0
+
+    # Adding a 2nd distinct APAC /24 agreeing on the drainer DOM corroborates both to 1.0.
+    second_apac = MinerObservation(
+        uid=2,
+        correctness=0.95,
+        geo_score=0.95,
+        discovery_novelty=0.90,
+        latency_ms=1320.0,
+        asn_tier="residential",
+        ip_prefix_hash="apac_prefix_2",
+        dom_hash="cloaked_drainer_dom",
+        region="APAC",
+    )
+    corroborated_obs = [*observations, second_apac]
+    corroborated_consensus = compute_consensus_scores(corroborated_obs)
+    assert corroborated_consensus[1] == 1.0
+    assert corroborated_consensus[2] == 1.0
+    assert all(corroborated_consensus[m.uid] == 1.0 for m in us_miners)
+    assert summarize_regional_consensus(corroborated_obs)["APAC"] == {
+        "distinct_prefixes": 2,
+        "corroborated": True,
+        "conflicted_prefixes": 0,
+    }
 
 
 def test_consensus_penalizes_same_region_outlier_and_dedups_sybil_prefixes() -> None:
@@ -227,8 +275,18 @@ def test_sybil_factors_exact_decay_and_prefix_dom_exemptions() -> None:
             )
             for i in range(4)
         ],
-        # Same /24 but distinct DOM is not penalized as a clone.
+        # Same /24 with a conflicting DOM does NOT evade the prefix Sybil penalty (5 total).
         MinerObservation(uid=10, correctness=0.9, ip_prefix_hash="sybil_24", dom_hash="dom_b"),
+        # Pure 4-clone same-DOM cluster decays by 1/4 = 0.25.
+        *[
+            MinerObservation(
+                uid=20 + i,
+                correctness=0.9,
+                ip_prefix_hash="pure_sybil_24",
+                dom_hash="dom_c",
+            )
+            for i in range(4)
+        ],
         # Distinct /24 with identical DOM is not penalized.
         MinerObservation(uid=11, correctness=0.9, ip_prefix_hash="honest_24", dom_hash="dom_a"),
         # Missing prefix or DOM hash gets neutral 1.0 sybil factor.
@@ -236,9 +294,10 @@ def test_sybil_factors_exact_decay_and_prefix_dom_exemptions() -> None:
         MinerObservation(uid=13, correctness=0.9, ip_prefix_hash="honest_24_b", dom_hash=None),
     ]
     factors = compute_sybil_factors(obs)
-    for uid in range(1, 5):
+    for uid in (1, 2, 3, 4, 10):
+        assert math.isclose(factors[uid], 0.20, rel_tol=1e-9)
+    for uid in range(20, 24):
         assert math.isclose(factors[uid], 0.25, rel_tol=1e-9)
-    assert factors[10] == 1.0
     assert factors[11] == 1.0
     assert factors[12] == 1.0
     assert factors[13] == 1.0
@@ -267,6 +326,15 @@ def test_validator_minority_consensus_rejects_error_unverified_and_failed_gate()
         )
         return miner.handle(VantageProbeSynapse.from_dict(ch.to_dict()), lambda _syn: result)
 
+    drainer_html = "<html><body><script>const permit = 'Permit2';</script></body></html>"
+    drainer_dom_hash = analyze_html(drainer_html).dom_hash
+    clean_html = "<html><body><h1>Clean Portal</h1></body></html>"
+    clean_dom_hash = analyze_html(clean_html).dom_hash
+    hijack_html = "<html><body><script>const p = 'Permit2';</script><p>Hijack</p></body></html>"
+    hijack_dom_hash = analyze_html(hijack_html).dom_hash
+    low_conf_html = "<html><body><p>Benign unverified text</p></body></html>"
+    low_conf_dom_hash = analyze_html(low_conf_html).dom_hash
+
     # 1 valid verified APAC minority + 15 verified US clean peers.
     validator.mark_geo_verified(1, "APAC")
     valid_apac = _respond(
@@ -274,7 +342,8 @@ def test_validator_minority_consensus_rejects_error_unverified_and_failed_gate()
         1,
         "APAC",
         {
-            "dom_hash": "drainer_dom",
+            "dom_hash": drainer_dom_hash,
+            "evidence_html": drainer_html,
             "status_class": "cloaked_malicious",
             "drainer_signals": ["Permit2"],
             "cloaking_delta": 0.92,
@@ -291,7 +360,8 @@ def test_validator_minority_consensus_rejects_error_unverified_and_failed_gate()
                 uid,
                 "US",
                 {
-                    "dom_hash": "clean_dom",
+                    "dom_hash": clean_dom_hash,
+                    "evidence_html": clean_html,
                     "status_class": "clean",
                     "drainer_signals": [],
                     "cloaking_delta": 0.0,
@@ -307,7 +377,8 @@ def test_validator_minority_consensus_rejects_error_unverified_and_failed_gate()
         2,
         "APAC",
         {
-            "dom_hash": "hijack_dom",
+            "dom_hash": hijack_dom_hash,
+            "evidence_html": hijack_html,
             "status_class": "error",
             "drainer_signals": [],
             "cloaking_delta": 0.0,
@@ -320,7 +391,8 @@ def test_validator_minority_consensus_rejects_error_unverified_and_failed_gate()
         3,
         "APAC",
         {
-            "dom_hash": "hijack_dom",
+            "dom_hash": hijack_dom_hash,
+            "evidence_html": hijack_html,
             "status_class": "cloaked_malicious",
             "drainer_signals": ["Permit2"],
             "cloaking_delta": 0.99,
@@ -333,7 +405,8 @@ def test_validator_minority_consensus_rejects_error_unverified_and_failed_gate()
         4,
         "APAC",
         {
-            "dom_hash": "hijack_dom",
+            "dom_hash": hijack_dom_hash,
+            "evidence_html": hijack_html,
             "status_class": "cloaked_malicious",
             "drainer_signals": ["Permit2"],
             "cloaking_delta": 0.99,
@@ -349,7 +422,8 @@ def test_validator_minority_consensus_rejects_error_unverified_and_failed_gate()
         5,
         "APAC",
         {
-            "dom_hash": "low_conf_dom",
+            "dom_hash": low_conf_dom_hash,
+            "evidence_html": low_conf_html,
             "status_class": "cloaked_malicious",
             "drainer_signals": [],
             "cloaking_delta": 0.95,
@@ -360,11 +434,11 @@ def test_validator_minority_consensus_rejects_error_unverified_and_failed_gate()
     assert low_conf_obs.correctness == 0.0
     assert score_response(low_conf_obs) < score_response(validator.default_scorer(valid_apac))
 
-    # Verify APAC consensus stays 1.0 when error/unverified/tampered peers are present.
+    # Verify APAC consensus stays at 0.50 uncorroborated when error/unverified/tampered peers are present.
     batch = [valid_apac, error_apac, unverified_apac, tampered_apac, *us_clean]
     obs_list = [validator.default_scorer(resp) for resp in batch]
     consensus = compute_consensus_scores(obs_list)
-    assert consensus[1] == 1.0
+    assert consensus[1] == UNCORROBORATED_MINORITY_CONSENSUS
     assert consensus[2] == 0.0
     assert consensus[3] == 0.0
     assert consensus[4] == 0.0
@@ -380,7 +454,7 @@ def test_validator_minority_consensus_rejects_error_unverified_and_failed_gate()
     ]
     obs_with_noise = [validator.default_scorer(valid_apac), *gate_noise]
     noisy_consensus = compute_consensus_scores(obs_with_noise)
-    assert noisy_consensus[1] == 1.0
+    assert noisy_consensus[1] == UNCORROBORATED_MINORITY_CONSENSUS
     assert all(noisy_consensus[u] == 0.0 for u in (100, 101, 102, 103))
 
     weights = validator.evaluate_step(batch)
@@ -437,10 +511,18 @@ def test_nan_inf_scoring_fields_and_tier_bounds() -> None:
 
 
 def test_ema_alpha_020_hard_gate_decay_recovery_and_validator_pruning() -> None:
-    # Epoch 1: new UID initializes EMA at raw score.
+    # Epoch 1: new UID initializes EMA at raw score (single prefix receives 0.50 uncorroborated consensus).
     obs_ok = MinerObservation(uid=1, correctness=0.90, ip_prefix_hash="p1", dom_hash="d1")
     ema1 = compute_epoch_ema([obs_ok], alpha=0.20)
-    raw_ok = score_response(obs_ok)
+    raw_ok = score_response(
+        MinerObservation(
+            uid=1,
+            correctness=0.90,
+            consensus_score=UNCORROBORATED_MINORITY_CONSENSUS,
+            ip_prefix_hash="p1",
+            dom_hash="d1",
+        )
+    )
     assert math.isclose(ema1[1], raw_ok, rel_tol=1e-9)
 
     # Epoch 2: non-canary hard-gate failure (timeout) decays EMA by (1 - alpha) = 0.80.
@@ -464,18 +546,23 @@ def test_ema_alpha_020_hard_gate_decay_recovery_and_validator_pruning() -> None:
     validator = BaseValidator(hmac_secret=secret, ema_alpha=0.20)
     for uid in (1, 2, 3):
         validator.mark_geo_verified(uid, "APAC")
+    clean_html_1 = "<html><body><h1>Site 1</h1></body></html>"
+    clean_hash_1 = analyze_html(clean_html_1).dom_hash
+    clean_html_2 = "<html><body><h1>Site 2</h1></body></html>"
+    clean_hash_2 = analyze_html(clean_html_2).dom_hash
+
     ch1 = validator.build_challenge(target_url="https://example.com", target_region="APAC")
     r1 = BaseMiner(uid=1, region="APAC", ip_prefix_hash="p1", hmac_secret=secret).handle(
         VantageProbeSynapse.from_dict(ch1.to_dict()),
-        lambda _s: {"dom_hash": "d1", "status_class": "clean", "status_code": 200},
+        lambda _s: {"dom_hash": clean_hash_1, "evidence_html": clean_html_1, "status_class": "clean", "status_code": 200},
     )
     r2 = BaseMiner(uid=2, region="APAC", ip_prefix_hash="p2", hmac_secret=secret).handle(
         VantageProbeSynapse.from_dict(ch1.to_dict()),
-        lambda _s: {"dom_hash": "d1", "status_class": "clean", "status_code": 200},
+        lambda _s: {"dom_hash": clean_hash_1, "evidence_html": clean_html_1, "status_class": "clean", "status_code": 200},
     )
     r3 = BaseMiner(uid=3, region="APAC", ip_prefix_hash="p3", hmac_secret=secret).handle(
         VantageProbeSynapse.from_dict(ch1.to_dict()),
-        lambda _s: {"dom_hash": "d1", "status_class": "clean", "status_code": 200},
+        lambda _s: {"dom_hash": clean_hash_1, "evidence_html": clean_html_1, "status_class": "clean", "status_code": 200},
     )
     w1 = validator.evaluate_step([r1, r2, r3], active_uids=[1, 2, 3])
     assert sum(w1.values()) == 1.0
@@ -485,7 +572,7 @@ def test_ema_alpha_020_hard_gate_decay_recovery_and_validator_pruning() -> None:
     ch2 = validator.build_challenge(target_url="https://example.org", target_region="APAC")
     r1_b = BaseMiner(uid=1, region="APAC", ip_prefix_hash="p1", hmac_secret=secret).handle(
         VantageProbeSynapse.from_dict(ch2.to_dict()),
-        lambda _s: {"dom_hash": "d2", "status_class": "clean", "status_code": 200},
+        lambda _s: {"dom_hash": clean_hash_2, "evidence_html": clean_html_2, "status_class": "clean", "status_code": 200},
     )
     w2 = validator.evaluate_step([r1_b], active_uids=[1, 2])
     assert w2 == {1: 1.0, 2: 0.0}
@@ -518,10 +605,20 @@ def test_deterministic_reproducibility_report_and_sha256_weight_digest() -> None
         # Sybil cluster (UIDs 6, 7, 8) receives exact 1/3 decay despite distinct labels.
         for uid in (6, 7, 8):
             assert epoch["sybil_factors"][uid] == round(1.0 / 3.0, 6)
-        # APAC minority preserves 1.0 consensus; US dedups Sybil /24 to 5/6 vs 1/6 outlier.
-        assert epoch["consensus_scores"][3] == 1.0
+        # Lone APAC scout receives 0.50 uncorroborated consensus; US corroborates Sybil /24 to 5/6 vs 1/6 outlier.
+        assert epoch["consensus_scores"][3] == UNCORROBORATED_MINORITY_CONSENSUS
         assert epoch["consensus_scores"][1] == round(5.0 / 6.0, 6)
         assert epoch["consensus_scores"][9] == round(1.0 / 6.0, 6)
+        assert epoch["regional_consensus"]["APAC"] == {
+            "distinct_prefixes": 1,
+            "corroborated": False,
+            "conflicted_prefixes": 0,
+        }
+        assert epoch["regional_consensus"]["US"] == {
+            "distinct_prefixes": 6,
+            "corroborated": True,
+            "conflicted_prefixes": 0,
+        }
 
 
 def test_anti_sybil_prefix_collision_ignores_distinct_miner_labels() -> None:
@@ -592,3 +689,79 @@ def test_anti_sybil_prefix_collision_ignores_distinct_miner_labels() -> None:
     clone_weights = [weights[c.uid] for c in clones_different_labels]
     assert len(set(clone_weights)) == 1
     assert weights[1] > clone_weights[0] > 0.0
+
+
+def test_same_prefix_conflicting_doms_equivocation_rejected() -> None:
+    equiv_a = MinerObservation(
+        uid=1,
+        correctness=0.95,
+        geo_score=0.95,
+        ip_prefix_hash="equiv_24",
+        dom_hash="dom_x",
+        region="APAC",
+    )
+    equiv_b = MinerObservation(
+        uid=2,
+        correctness=0.95,
+        geo_score=0.95,
+        ip_prefix_hash="equiv_24",
+        dom_hash="dom_y",
+        region="APAC",
+    )
+    honest_1 = MinerObservation(
+        uid=10,
+        correctness=0.95,
+        geo_score=0.95,
+        ip_prefix_hash="honest_24_a",
+        dom_hash="truth_dom",
+        region="APAC",
+    )
+    honest_2 = MinerObservation(
+        uid=11,
+        correctness=0.95,
+        geo_score=0.95,
+        ip_prefix_hash="honest_24_b",
+        dom_hash="truth_dom",
+        region="APAC",
+    )
+
+    # Single honest prefix + equivocating prefix: equivocating gets 0.0, honest keeps 0.50 uncorroborated.
+    single_honest_obs = [equiv_a, equiv_b, honest_1]
+    single_consensus = compute_consensus_scores(single_honest_obs)
+    assert single_consensus[1] == 0.0
+    assert single_consensus[2] == 0.0
+    assert single_consensus[10] == UNCORROBORATED_MINORITY_CONSENSUS
+
+    # Two distinct honest prefixes + equivocating prefix: honest pair scores 1.0 (2/2), unaffected by equivocation.
+    corroborated_obs = [equiv_a, equiv_b, honest_1, honest_2]
+    corroborated_consensus = compute_consensus_scores(corroborated_obs)
+    assert corroborated_consensus[1] == 0.0
+    assert corroborated_consensus[2] == 0.0
+    assert corroborated_consensus[10] == 1.0
+    assert corroborated_consensus[11] == 1.0
+
+    # Changing dom_hash does not evade Sybil prefix penalty (1/2 = 0.50 each).
+    sybil = compute_sybil_factors(corroborated_obs)
+    assert sybil[1] == 0.5
+    assert sybil[2] == 0.5
+    assert sybil[10] == 1.0
+    assert sybil[11] == 1.0
+
+    # Summary reports conflicted prefix separately and excludes it from distinct_prefixes.
+    assert summarize_regional_consensus(corroborated_obs) == {
+        "APAC": {
+            "distinct_prefixes": 2,
+            "corroborated": True,
+            "conflicted_prefixes": 1,
+        }
+    }
+    # Region with only an equivocating prefix reports 0 distinct non-conflicted prefixes.
+    only_equiv = [equiv_a, equiv_b]
+    assert compute_consensus_scores(only_equiv) == {1: 0.0, 2: 0.0}
+    assert summarize_regional_consensus(only_equiv) == {
+        "APAC": {
+            "distinct_prefixes": 0,
+            "corroborated": False,
+            "conflicted_prefixes": 1,
+        }
+    }

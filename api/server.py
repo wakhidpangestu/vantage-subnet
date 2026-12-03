@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import deque
+from collections import OrderedDict, deque
 import hashlib
 import hmac
 import importlib
@@ -57,6 +57,7 @@ CLOAKING_KEYWORDS = (
 BLOCKED_HOSTS = frozenset({"169.254.169.254", "metadata.google.internal"})
 REGION_RE = re.compile(r"^[A-Z0-9-]{2,24}$")
 DEFAULT_API_CREDITS = 1000
+MAX_RATE_BUCKETS = 4096
 DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "vantage.db"
 
 _TELEMETRY_COHORT: List[Tuple[str, MinerObservation]] = [
@@ -132,6 +133,39 @@ def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _normalize_miners_snapshot(raw: Any) -> Dict[str, Dict[str, Any]]:
+    """Normalize persisted miners_snapshot (dict or list) into a UID-keyed mapping."""
+    out: Dict[str, Dict[str, Any]] = {}
+    if isinstance(raw, dict):
+        for k, v in raw.items():
+            if isinstance(v, dict):
+                out[str(k)] = v
+    elif isinstance(raw, list):
+        for item in raw:
+            if isinstance(item, dict) and item.get("uid") is not None:
+                out[str(item["uid"])] = item
+    return out
+
+
+def _is_onchain_verified(runtime_metadata: Dict[str, Any]) -> bool:
+    """Return True only when runtime_metadata proves an on-chain submitted weight tx."""
+    if not isinstance(runtime_metadata, dict):
+        return False
+    network = runtime_metadata.get("network")
+    netuid = runtime_metadata.get("netuid")
+    block_number = runtime_metadata.get("block_number")
+    tx_status = runtime_metadata.get("last_weight_tx_status")
+    if not isinstance(network, str) or not network.strip():
+        return False
+    if not isinstance(netuid, int) or isinstance(netuid, bool) or netuid < 0:
+        return False
+    if not isinstance(block_number, int) or isinstance(block_number, bool) or block_number < 0:
+        return False
+    if not isinstance(tx_status, str) or not tx_status.startswith("submitted:"):
+        return False
+    return bool(tx_status[len("submitted:") :].strip())
+
+
 def _load_validator_state() -> Optional[Dict[str, Any]]:
     """Load persisted validator state from VANTAGE_VALIDATOR_STATE_PATH if valid."""
     raw_path = os.getenv("VANTAGE_VALIDATOR_STATE_PATH", "").strip()
@@ -178,15 +212,41 @@ def _load_validator_state() -> Optional[Dict[str, Any]]:
     raw_runtime = state.get("runtime_metadata", {})
     runtime_metadata = raw_runtime if isinstance(raw_runtime, dict) else {}
     raw_regions = state.get("verified_regions", {})
+    verified_regions = (
+        {str(k): str(v) for k, v in raw_regions.items() if v is not None}
+        if isinstance(raw_regions, dict)
+        else {}
+    )
     raw_tiers = state.get("asn_tiers") or runtime_metadata.get("asn_tiers") or {}
-    raw_miners = state.get("miners", {})
+    asn_tiers = (
+        {str(k): str(v) for k, v in raw_tiers.items() if v is not None}
+        if isinstance(raw_tiers, dict)
+        else {}
+    )
+    raw_claim_status = state.get("region_claim_status", {})
+    region_claim_status = (
+        {str(k): str(v) for k, v in raw_claim_status.items() if v is not None}
+        if isinstance(raw_claim_status, dict)
+        else {}
+    )
+    raw_prefixes = state.get("observed_prefixes", {})
+    observed_prefixes = (
+        {str(k): str(v) for k, v in raw_prefixes.items() if v is not None}
+        if isinstance(raw_prefixes, dict)
+        else {}
+    )
+    miners_snapshot = _normalize_miners_snapshot(state.get("miners_snapshot"))
+    if not miners_snapshot:
+        miners_snapshot = _normalize_miners_snapshot(state.get("miners"))
     return {
         "weights": weights,
         "ema_scores": ema_scores,
         "runtime_metadata": runtime_metadata,
-        "verified_regions": raw_regions if isinstance(raw_regions, dict) else {},
-        "asn_tiers": raw_tiers if isinstance(raw_tiers, dict) else {},
-        "miners": raw_miners if isinstance(raw_miners, dict) else {},
+        "verified_regions": verified_regions,
+        "asn_tiers": asn_tiers,
+        "region_claim_status": region_claim_status,
+        "observed_prefixes": observed_prefixes,
+        "miners_snapshot": miners_snapshot,
     }
 
 
@@ -238,8 +298,15 @@ def _normalize_region(region: str) -> str:
 
 def _validate_api_key(x_api_key: Optional[str]) -> Tuple[str, str, str]:
     """Return (api_key_hash, masked_label, auth_mode) from X-API-Key header."""
+    require_key = os.getenv("VANTAGE_REQUIRE_API_KEY", "").strip().lower() in {"1", "true"}
     raw_allowlist = os.getenv("VANTAGE_API_KEYS", "").strip()
     allowed_keys = [k.strip() for k in raw_allowlist.split(",") if k.strip()] if raw_allowlist else []
+
+    if require_key and not allowed_keys:
+        raise HTTPException(
+            status_code=503,
+            detail="API key authentication required but VANTAGE_API_KEYS is not configured",
+        )
 
     if allowed_keys:
         if x_api_key is None:
@@ -625,6 +692,7 @@ def _charge_credit(
     return {
         "key_label": key_label,
         "auth_mode": auth_mode,
+        "billing_status": "demo_metering_not_billing",
         "credits_charged": 1,
         "credits_used": credits_used,
         "credits_remaining": max(0, credits_limit - credits_used),
@@ -701,7 +769,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         allow_headers=["*"],
     )
     application.state.db_path = resolved_db
-    rate_buckets: Dict[str, Deque[float]] = {}
+    rate_buckets: OrderedDict[str, Deque[float]] = OrderedDict()
+    application.state.rate_buckets = rate_buckets
 
     def _enforce_rate_limit(bucket_key: str) -> None:
         raw_limit = os.getenv("VANTAGE_RATE_LIMIT_PER_MIN", "60").strip()
@@ -713,12 +782,30 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             return
         now_ts = time.monotonic()
         cutoff = now_ts - 60.0
-        bucket = rate_buckets.setdefault(bucket_key, deque())
-        while bucket and bucket[0] <= cutoff:
-            bucket.popleft()
-        if len(bucket) >= limit_per_min:
-            raise HTTPException(status_code=429, detail="Rate limit exceeded")
-        bucket.append(now_ts)
+        bucket = rate_buckets.get(bucket_key)
+        if bucket is not None:
+            while bucket and bucket[0] <= cutoff:
+                bucket.popleft()
+            rate_buckets.move_to_end(bucket_key)
+            if len(bucket) >= limit_per_min:
+                raise HTTPException(status_code=429, detail="Rate limit exceeded")
+            bucket.append(now_ts)
+            return
+
+        max_buckets = max(1, int(MAX_RATE_BUCKETS))
+        if len(rate_buckets) >= max_buckets:
+            stale_keys = []
+            for k, dq in rate_buckets.items():
+                while dq and dq[0] <= cutoff:
+                    dq.popleft()
+                if not dq:
+                    stale_keys.append(k)
+            for k in stale_keys:
+                del rate_buckets[k]
+            while len(rate_buckets) >= max_buckets:
+                rate_buckets.popitem(last=False)
+
+        rate_buckets[bucket_key] = deque([now_ts])
 
     @application.get("/health")
     def health() -> Dict[str, object]:
@@ -945,50 +1032,99 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         if val_state is not None:
             weights_out = val_state["weights"]
             ema_out = val_state["ema_scores"]
-            execution_mode = "validator_state"
-            is_simulated = False
             validator_runtime = val_state["runtime_metadata"]
+            onchain_confirmed = _is_onchain_verified(validator_runtime)
+            execution_mode = "onchain_verified" if onchain_confirmed else "persisted_local_validator"
+            is_simulated = False
             all_uids = sorted(
-                set(weights_out) | set(ema_out),
+                set(weights_out) | set(ema_out) | set(val_state["miners_snapshot"]),
                 key=lambda k: (0, int(k)) if k.lstrip("-").isdigit() else (1, k),
             )
             for uid_key in all_uids:
                 uid_val: Any = int(uid_key) if uid_key.lstrip("-").isdigit() else uid_key
-                w = round(weights_out.get(uid_key, 0.0), 6)
-                ema_val = round(ema_out.get(uid_key, 0.0), 6)
-                raw_meta = val_state["miners"].get(uid_key)
-                meta = raw_meta if isinstance(raw_meta, dict) else {}
+                w = round(weights_out[uid_key], 6) if uid_key in weights_out else None
+                ema_val = round(ema_out[uid_key], 6) if uid_key in ema_out else None
+                meta = val_state["miners_snapshot"].get(uid_key, {})
                 region = str(
-                    meta.get("region") or val_state["verified_regions"].get(uid_key) or "UNKNOWN"
+                    meta.get("region")
+                    or val_state["verified_regions"].get(uid_key)
+                    or "unobserved"
                 )
                 asn_tier = str(
-                    meta.get("asn_tier") or val_state["asn_tiers"].get(uid_key) or "unknown"
+                    meta.get("asn_tier")
+                    or val_state["asn_tiers"].get(uid_key)
+                    or "unobserved"
                 )
-                mult = VANTAGE_TIER_MULTIPLIERS.get(asn_tier, 0.0)
-                if asn_tier in ("residential", "mobile"):
-                    tier_1_weights.append(w)
-                elif asn_tier == "datacenter":
-                    tier_025_weights.append(w)
+                raw_mult = meta.get("tier_multiplier")
+                if raw_mult is not None and not isinstance(raw_mult, bool):
+                    mult: Optional[float] = float(raw_mult)
+                elif asn_tier in VANTAGE_TIER_MULTIPLIERS:
+                    mult = VANTAGE_TIER_MULTIPLIERS[asn_tier]
+                else:
+                    mult = None
+
+                if w is not None:
+                    if asn_tier in ("residential", "mobile"):
+                        tier_1_weights.append(w)
+                    elif asn_tier == "datacenter":
+                        tier_025_weights.append(w)
+
+                ip_prefix = meta.get("ip_prefix_hash") or val_state["observed_prefixes"].get(uid_key)
+                claim_status = (
+                    meta.get("region_claim_status")
+                    or val_state["region_claim_status"].get(uid_key)
+                    or ("verified" if uid_key in val_state["verified_regions"] else "unobserved")
+                )
+                raw_sybil = meta.get("sybil_factor")
+                sybil_factor = (
+                    round(float(raw_sybil), 4)
+                    if raw_sybil is not None and not isinstance(raw_sybil, bool)
+                    else None
+                )
+                raw_hard_gate = meta.get("hard_gate_passed")
+                hard_gate_passed = bool(raw_hard_gate) if raw_hard_gate is not None else None
+                raw_canary = meta.get("canary_passed")
+                canary_passed = (
+                    bool(raw_canary)
+                    if raw_canary is not None
+                    else (True if uid_key in val_state["verified_regions"] else None)
+                )
+                raw_latency = meta.get("latency_ms")
+                latency_ms = (
+                    float(raw_latency)
+                    if raw_latency is not None and not isinstance(raw_latency, bool)
+                    else None
+                )
+                raw_correctness = meta.get("correctness")
+                correctness = (
+                    float(raw_correctness)
+                    if raw_correctness is not None and not isinstance(raw_correctness, bool)
+                    else None
+                )
+                raw_geo = meta.get("geo_score")
+                geo_score = (
+                    float(raw_geo)
+                    if raw_geo is not None and not isinstance(raw_geo, bool)
+                    else None
+                )
+                raw_status = meta.get("status_class")
+                status_class = str(raw_status) if raw_status is not None else "unobserved"
+
                 miners.append(
                     {
                         "uid": uid_val,
                         "region": region,
+                        "region_claim_status": str(claim_status),
                         "asn_tier": asn_tier,
                         "tier_multiplier": mult,
-                        "ip_prefix_hash": str(meta.get("ip_prefix_hash") or f"uid_{uid_key}"),
-                        "sybil_factor": round(
-                            float(meta.get("sybil_factor", 1.0 if w > 0.0 else 0.0)), 4
-                        ),
-                        "hard_gate_passed": bool(meta.get("hard_gate_passed", w > 0.0)),
-                        "canary_passed": bool(meta.get("canary_passed", w > 0.0)),
-                        "latency_ms": float(meta.get("latency_ms", 0.0)),
-                        "correctness": float(meta.get("correctness", ema_val)),
-                        "geo_score": float(
-                            meta.get("geo_score", 1.0 if region != "UNKNOWN" else 0.0)
-                        ),
-                        "status_class": str(
-                            meta.get("status_class") or ("ok" if w > 0.0 else "canary_slashed")
-                        ),
+                        "ip_prefix_hash": str(ip_prefix) if ip_prefix is not None else None,
+                        "sybil_factor": sybil_factor,
+                        "hard_gate_passed": hard_gate_passed,
+                        "canary_passed": canary_passed,
+                        "latency_ms": latency_ms,
+                        "correctness": correctness,
+                        "geo_score": geo_score,
+                        "status_class": status_class,
                         "ema": ema_val,
                         "weight": w,
                     }
@@ -1003,6 +1139,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             weights_out = {str(uid): w for uid, w in weights_by_uid.items()}
             ema_out = {str(uid): e for uid, e in ema_by_uid.items()}
             execution_mode = "synthetic_cohort"
+            onchain_confirmed = False
             is_simulated = True
 
             for region, obs in _TELEMETRY_COHORT:
@@ -1016,6 +1153,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     {
                         "uid": obs.uid,
                         "region": region,
+                        "region_claim_status": "verified",
                         "asn_tier": obs.asn_tier,
                         "tier_multiplier": mult,
                         "ip_prefix_hash": obs.ip_prefix_hash or f"pref_{obs.uid}",
@@ -1085,7 +1223,9 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             "simulated_scan_count": int(sim_row["simulated_scan_count"]) if sim_row else 0,
             "total_api_credits_used": int(credits_row["total_credits"]) if credits_row else 0,
             "execution_mode": execution_mode,
+            "onchain_confirmed": onchain_confirmed,
             "is_simulated": is_simulated,
+            "billing_status": "demo_metering_not_billing",
         }
         if validator_runtime is not None:
             payload["validator_runtime"] = validator_runtime

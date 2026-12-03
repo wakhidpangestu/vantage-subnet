@@ -14,6 +14,7 @@ from subnet.reward import (
     compute_epoch_weights,
     compute_sybil_factors,
     normalize_weights,
+    summarize_regional_consensus,
 )
 
 
@@ -240,6 +241,7 @@ def generate_reproducibility_report(
         cohort = _build_seeded_epoch_cohort(rng)
         observations = to_observations(cohort)
         consensus_scores = compute_consensus_scores(observations)
+        regional_consensus = summarize_regional_consensus(observations)
         sybil_factors = compute_sybil_factors(observations)
         ema = compute_epoch_ema(observations, previous_ema=ema, alpha=alpha)
         weights = normalize_weights(ema)
@@ -279,6 +281,7 @@ def generate_reproducibility_report(
                     "mobile": mob_share,
                     "datacenter": dc_share,
                 },
+                "regional_consensus": regional_consensus,
                 "sybil_cluster_share": sybil_cluster_share,
                 "epoch_weight_digest": epoch_weight_digest,
             }
@@ -299,6 +302,7 @@ def generate_reproducibility_report(
                 "consensus_scores": {str(uid): s for uid, s in ep["consensus_scores"].items()},
                 "sybil_factors": {str(uid): f for uid, f in ep["sybil_factors"].items()},
                 "tier_shares": ep["tier_shares"],
+                "regional_consensus": ep["regional_consensus"],
                 "sybil_cluster_share": ep["sybil_cluster_share"],
                 "epoch_weight_digest": ep["epoch_weight_digest"],
             }

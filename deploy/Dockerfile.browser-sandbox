@@ -1,0 +1,52 @@
+# Hardened non-root Playwright Chromium worker container for Vantage Miner.
+#
+# Why OS/container isolation is required:
+#   Playwright page.route() only inspects app-layer HTTP/HTTPS requests. Chromium can
+#   still open direct OS sockets, DNS lookups, or WebRTC UDP flows outside page.route().
+#   Run this container with seccomp, dropped capabilities, read-only rootfs, and
+#   egress firewall rules (or a dedicated egress proxy via proxy_server).
+#
+# Recommended runtime flags:
+#   docker run --rm --read-only \
+#     --tmpfs /tmp:rw,noexec,nosuid,size=256m \
+#     --cap-drop=ALL \
+#     --security-opt=no-new-privileges:true \
+#     --security-opt=seccomp=default \
+#     vantage-browser-sandbox
+#
+# Egress firewall example (apply in an isolated netns / host iptables before starting):
+#   # Drop cloud metadata, loopback, and RFC1918 private networks
+#   iptables -A OUTPUT -d 169.254.169.254/32 -j DROP
+#   iptables -A OUTPUT -d 169.254.0.0/16 -j DROP
+#   iptables -A OUTPUT -d 10.0.0.0/8 -j DROP
+#   iptables -A OUTPUT -d 172.16.0.0/12 -j DROP
+#   iptables -A OUTPUT -d 192.168.0.0/16 -j DROP
+#   iptables -A OUTPUT -d 100.64.0.0/10 -j DROP
+#   ip6tables -A OUTPUT -d fc00::/7 -j DROP
+#   ip6tables -A OUTPUT -d fe80::/10 -j DROP
+#   # Block non-DNS UDP to prevent WebRTC UDP leaks (or route via egress proxy only)
+#   iptables -A OUTPUT -p udp ! --dport 53 -j DROP
+#   ip6tables -A OUTPUT -p udp ! --dport 53 -j DROP
+
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers
+
+WORKDIR /app
+
+RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin vantage
+
+COPY pyproject.toml README.md ./
+COPY subnet ./subnet
+
+RUN pip install --no-cache-dir ".[browser]" \
+    && playwright install --with-deps chromium \
+    && chown -R vantage:vantage /app /opt/pw-browsers
+
+USER vantage
+
+EXPOSE 8091
+
+ENTRYPOINT ["vantage-miner", "--host", "0.0.0.0", "--port", "8091"]

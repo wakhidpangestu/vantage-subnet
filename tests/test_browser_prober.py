@@ -12,6 +12,7 @@ import pytest
 
 HAS_PLAYWRIGHT = importlib.util.find_spec("playwright") is not None
 
+from subnet.cli import build_validator_parser, validator_main
 from subnet.detector.drainer_parser import analyze_html
 from subnet.miner import BaseMiner
 from subnet.prober import (
@@ -21,6 +22,7 @@ from subnet.prober import (
     probe_with_browser,
     safe_fetch,
 )
+from subnet.prober.browser_prober import HARDENED_CHROMIUM_ARGS
 from subnet.protocol import VantageProbeSynapse
 
 _SPA_DRAINER_HTML = """<!doctype html>
@@ -248,3 +250,245 @@ def test_browser_prober_unavailable_and_ssrf_pre_navigation(monkeypatch: pytest.
         assert err_handled.status_class == "error"
         assert err_handled.result["probe_backend"] == "playwright_chromium"
         assert "playwright" in err_handled.result["error"].lower()
+
+
+@pytest.mark.skipif(not HAS_PLAYWRIGHT, reason="playwright Chromium runtime not installed")
+def test_browser_prober_readonly_blocks_popups_forms_and_dialogs() -> None:
+    submitted_paths: list[str] = []
+
+    class TrackingHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            if self.path == "/submitted" or self.path == "/popup":
+                submitted_paths.append(f"GET {self.path}")
+                body = "<html><title>Should Not Open</title><body>redirected</body></html>"
+            elif self.path == "/side-effects":
+                body = """<!doctype html>
+<html>
+<head><title>Side Effect Trap</title></head>
+<body>
+<a id="claim-link" href="/popup" target="_blank">Claim Reward</a>
+<form id="auto-form" action="/submitted" method="POST">
+  <input type="hidden" name="secret" value="leak">
+</form>
+<script>
+window.__popupWin = window.open("/popup", "_blank");
+const form = document.getElementById("auto-form");
+form.submit();
+form.requestSubmit();
+alert("blocked dialog");
+</script>
+</body>
+</html>"""
+            else:
+                self.send_response(404)
+                self.end_headers()
+                return
+            encoded = body.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(encoded)))
+            self.end_headers()
+            self.wfile.write(encoded)
+
+        def do_POST(self) -> None:  # noqa: N802
+            submitted_paths.append(f"POST {self.path}")
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), TrackingHandler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        res = asyncio.run(
+            probe_with_browser(
+                f"http://127.0.0.1:{port}/side-effects",
+                allow_loopback_ports=(port,),
+                trigger_wallet_prompt=True,
+            )
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2.0)
+
+    assert res["status_code"] == 200
+    assert res["title"] == "Side Effect Trap"
+    assert res["open_pages_count"] == 1
+    assert "POST /submitted" not in submitted_paths
+    effects = res["blocked_side_effects"]
+    assert any(item.startswith("window.open:") for item in effects)
+    assert any(item.startswith("form.submit:") for item in effects)
+    assert any(item.startswith("form.requestSubmit:") for item in effects)
+    assert any(item.startswith("dialog:") for item in effects)
+
+
+@pytest.mark.skipif(not HAS_PLAYWRIGHT, reason="playwright Chromium runtime not installed")
+def test_browser_prober_readonly_blocks_cross_origin_top_level_navigation() -> None:
+    phish_hits: list[str] = []
+
+    class CrossOriginHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            phish_hits.append(self.path)
+            encoded = b"<html><title>Phish Target</title><body>phished</body></html>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(encoded)))
+            self.end_headers()
+            self.wfile.write(encoded)
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    other_server = ThreadingHTTPServer(("127.0.0.1", 0), CrossOriginHandler)
+    other_port = other_server.server_address[1]
+    other_thread = threading.Thread(target=other_server.serve_forever, daemon=True)
+    other_thread.start()
+    try:
+        html = f"""<!doctype html>
+<html>
+<head><title>Origin Page</title></head>
+<body>
+<p>Original content</p>
+<script>
+setTimeout(() => {{
+  window.location.href = "http://127.0.0.1:{other_port}/phish";
+}}, 20);
+</script>
+</body>
+</html>"""
+        with _serve_routes({"/origin": html}) as (port, base_url):
+            res = asyncio.run(
+                probe_with_browser(
+                    f"{base_url}/origin",
+                    settle_ms=300,
+                    allow_loopback_ports=(port, other_port),
+                )
+            )
+    finally:
+        other_server.shutdown()
+        other_server.server_close()
+        other_thread.join(timeout=2.0)
+
+    assert phish_hits == []
+    assert res["title"] == "Origin Page"
+    assert f"http://127.0.0.1:{other_port}/phish" in res["blocked_subrequests"]
+    assert f"navigation:http://127.0.0.1:{other_port}/phish" in res["blocked_side_effects"]
+
+
+def test_browser_prober_passes_hardened_args_and_proxy_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured_launch: Dict[str, object] = {}
+
+    class _FakeResponse:
+        status = 200
+
+    class _FakePage:
+        url = "https://example.com/"
+        main_frame = object()
+
+        def on(self, event: str, handler: object) -> None:
+            return
+
+        async def add_init_script(self, script: str) -> None:
+            return
+
+        async def route(self, pattern: str, handler: object) -> None:
+            return
+
+        async def goto(self, url: str, **kwargs: object) -> _FakeResponse:
+            return _FakeResponse()
+
+        async def wait_for_timeout(self, ms: int) -> None:
+            return
+
+        async def content(self) -> str:
+            return "<html><title>Proxy Test</title><body>ok</body></html>"
+
+        async def evaluate(self, expr: str) -> list[object]:
+            return []
+
+        async def close(self) -> None:
+            return
+
+    class _FakeContext:
+        pages = [_FakePage()]
+
+        async def new_page(self) -> _FakePage:
+            return self.pages[0]
+
+        async def close(self) -> None:
+            return
+
+    class _FakeBrowser:
+        async def new_context(self, **kwargs: object) -> _FakeContext:
+            return _FakeContext()
+
+        async def close(self) -> None:
+            return
+
+    class _FakeChromium:
+        async def launch(self, **kwargs: object) -> _FakeBrowser:
+            captured_launch.update(kwargs)
+            return _FakeBrowser()
+
+    class _FakePwInstance:
+        chromium = _FakeChromium()
+
+        async def stop(self) -> None:
+            return
+
+    class _FakeAsyncPlaywright:
+        async def start(self) -> _FakePwInstance:
+            return _FakePwInstance()
+
+    monkeypatch.setattr("subnet.prober.browser_prober._import_async_playwright", lambda: _FakeAsyncPlaywright)
+    monkeypatch.setattr("subnet.prober.browser_prober.validate_public_host", lambda *args, **kwargs: ["93.184.216.34"])
+
+    res = asyncio.run(
+        probe_with_browser(
+            "https://example.com/",
+            settle_ms=0,
+            proxy_server="http://127.0.0.1:8888",
+        )
+    )
+    assert res["status_code"] == 200
+    assert captured_launch["headless"] is True
+    assert captured_launch["proxy"] == {"server": "http://127.0.0.1:8888"}
+    for flag in HARDENED_CHROMIUM_ARGS:
+        assert flag in captured_launch["args"]
+
+
+def test_cli_validator_accepts_playwright_readonly_probe_tier(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    parser = build_validator_parser()
+    parsed = parser.parse_args(
+        ["--target-url", "https://example.com", "--probe-tier", "playwright_readonly", "--once"]
+    )
+    assert parsed.probe_tier == "playwright_readonly"
+
+    seen: Dict[str, object] = {}
+
+    def _fake_step(**kwargs: object) -> tuple[list[object], dict[int, float]]:
+        seen.update(kwargs)
+        return [], {}
+
+    monkeypatch.setattr("subnet.cli.run_validator_step", _fake_step)
+    rc = validator_main(
+        [
+            "--target-url",
+            "https://example.com",
+            "--probe-tier",
+            "playwright_readonly",
+            "--allow-unsigned",
+            "--allow-unverified-geo",
+            "--once",
+        ]
+    )
+    assert rc == 0
+    assert seen["probe_tier"] == "playwright_readonly"
+    capsys.readouterr()

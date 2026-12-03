@@ -95,6 +95,7 @@ def test_scan_strips_sensitive_params_diffs_and_meters_credits(tmp_path: Path) -
     assert data1["cached"] is False
     assert data1["metering"]["credits_used"] == 1
     assert data1["metering"]["credits_remaining"] == 999
+    assert data1["metering"]["billing_status"] == "demo_metering_not_billing"
 
     # Second scan hits SQLite cache and increments credit metering
     res2 = client.post(
@@ -160,7 +161,9 @@ def test_feed_and_telemetry_endpoints(tmp_path: Path, monkeypatch: pytest.Monkey
     assert tel_sim_only["region_stats"] == []
     assert tel_sim_only["simulated_scan_count"] == 2
     assert tel_sim_only["execution_mode"] == "synthetic_cohort"
+    assert tel_sim_only["onchain_confirmed"] is False
     assert tel_sim_only["is_simulated"] is True
+    assert tel_sim_only["billing_status"] == "demo_metering_not_billing"
 
     feed_sim_res = client.get("/v1/feed?include_simulated=true")
     assert feed_sim_res.status_code == 200
@@ -205,7 +208,9 @@ def test_feed_and_telemetry_endpoints(tmp_path: Path, monkeypatch: pytest.Monkey
     assert tel["region_stats"][0]["cloaked_count"] == 1
     assert tel["simulated_scan_count"] == 2
     assert tel["execution_mode"] == "synthetic_cohort"
+    assert tel["onchain_confirmed"] is False
     assert tel["is_simulated"] is True
+    assert tel["billing_status"] == "demo_metering_not_billing"
 
     # Exhaust credit limit in SQLite and verify 429 enforcement
     conn = sqlite3.connect(str(db_path))
@@ -356,7 +361,9 @@ def test_telemetry_validator_state_and_fallback(tmp_path: Path, monkeypatch: pyt
     monkeypatch.delenv("VANTAGE_VALIDATOR_STATE_PATH", raising=False)
     default_tel = client.get("/v1/telemetry").json()
     assert default_tel["execution_mode"] == "synthetic_cohort"
+    assert default_tel["onchain_confirmed"] is False
     assert default_tel["is_simulated"] is True
+    assert default_tel["billing_status"] == "demo_metering_not_billing"
     assert len(default_tel["miners"]) == 4
 
     # Missing, invalid JSON, or empty weights/ema_scores safely fall back to synthetic_cohort
@@ -373,36 +380,180 @@ def test_telemetry_validator_state_and_fallback(tmp_path: Path, monkeypatch: pyt
     state_file.write_text(json.dumps({"weights": {"1": 1.0}, "ema_scores": {}}), encoding="utf-8")
     assert client.get("/v1/telemetry").json()["execution_mode"] == "synthetic_cohort"
 
-    # Valid persisted validator state switches to validator_state and is_simulated=False
-    runtime_meta = {
+    # Valid persisted state without confirmed on-chain tx -> persisted_local_validator
+    # Absent miner fields stay None/"unobserved" instead of synthetic cohort demo values
+    local_meta = {
         "netuid": 42,
         "network": "test",
         "epoch": 77,
         "hotkey": "5ValidatorTestHotkey",
+        "last_weight_tx_status": "submitted:",
     }
-    state_payload = {
-        "weights": {"11": 0.75, "22": 0.25},
-        "ema_scores": {"11": 0.91, "22": 0.44},
+    local_payload = {
+        "weights": {"11": 0.75, "22": 0.25, "33": 0.0},
+        "ema_scores": {"11": 0.91, "22": 0.44, "33": 0.0},
         "verified_regions": {"11": "APAC-ID", "22": "LATAM-BR"},
         "asn_tiers": {"11": "residential", "22": "datacenter"},
-        "runtime_metadata": runtime_meta,
+        "runtime_metadata": local_meta,
     }
-    state_file.write_text(json.dumps(state_payload), encoding="utf-8")
+    state_file.write_text(json.dumps(local_payload), encoding="utf-8")
 
-    live_res = client.get("/v1/telemetry")
-    assert live_res.status_code == 200
-    live_tel = live_res.json()
-    assert live_tel["execution_mode"] == "validator_state"
-    assert live_tel["is_simulated"] is False
-    assert live_tel["validator_runtime"] == runtime_meta
-    assert live_tel["weights"] == {"11": 0.75, "22": 0.25}
-    assert live_tel["ema"] == {"11": 0.91, "22": 0.44}
-    assert [m["uid"] for m in live_tel["miners"]] == [11, 22]
-    assert live_tel["miners"][0]["region"] == "APAC-ID"
-    assert live_tel["miners"][0]["asn_tier"] == "residential"
-    assert live_tel["miners"][0]["weight"] == 0.75
-    assert live_tel["miners"][0]["ema"] == 0.91
-    assert live_tel["miners"][1]["region"] == "LATAM-BR"
-    assert live_tel["miners"][1]["asn_tier"] == "datacenter"
-    assert live_tel["tier_comparison"]["1.0x"]["total_weight"] == 0.75
-    assert live_tel["tier_comparison"]["0.25x"]["total_weight"] == 0.25
+    local_res = client.get("/v1/telemetry")
+    assert local_res.status_code == 200
+    local_tel = local_res.json()
+    assert local_tel["execution_mode"] == "persisted_local_validator"
+    assert local_tel["onchain_confirmed"] is False
+    assert local_tel["is_simulated"] is False
+    assert local_tel["billing_status"] == "demo_metering_not_billing"
+    assert local_tel["validator_runtime"] == local_meta
+    assert local_tel["weights"] == {"11": 0.75, "22": 0.25, "33": 0.0}
+    assert local_tel["ema"] == {"11": 0.91, "22": 0.44, "33": 0.0}
+    assert [m["uid"] for m in local_tel["miners"]] == [11, 22, 33]
+    assert local_tel["miners"][0]["region"] == "APAC-ID"
+    assert local_tel["miners"][0]["asn_tier"] == "residential"
+    assert local_tel["miners"][0]["latency_ms"] is None
+    assert local_tel["miners"][0]["correctness"] is None
+    assert local_tel["miners"][0]["geo_score"] is None
+    assert local_tel["miners"][1]["region"] == "LATAM-BR"
+    assert local_tel["miners"][1]["asn_tier"] == "datacenter"
+    unobserved_miner = local_tel["miners"][2]
+    assert unobserved_miner["region"] == "unobserved"
+    assert unobserved_miner["region_claim_status"] == "unobserved"
+    assert unobserved_miner["asn_tier"] == "unobserved"
+    assert unobserved_miner["tier_multiplier"] is None
+    assert unobserved_miner["latency_ms"] is None
+    assert unobserved_miner["correctness"] is None
+    assert unobserved_miner["geo_score"] is None
+    assert unobserved_miner["sybil_factor"] is None
+    assert unobserved_miner["hard_gate_passed"] is None
+    assert unobserved_miner["canary_passed"] is None
+    assert unobserved_miner["ip_prefix_hash"] is None
+    assert unobserved_miner["status_class"] == "unobserved"
+    assert local_tel["tier_comparison"]["1.0x"]["total_weight"] == 0.75
+    assert local_tel["tier_comparison"]["0.25x"]["total_weight"] == 0.25
+
+    # Non-int block_number or bare "submitted" remains persisted_local_validator
+    local_payload["runtime_metadata"] = {
+        "netuid": 42,
+        "network": "test",
+        "block_number": "12345",
+        "last_weight_tx_status": "submitted:0xabc123",
+    }
+    state_file.write_text(json.dumps(local_payload), encoding="utf-8")
+    assert client.get("/v1/telemetry").json()["execution_mode"] == "persisted_local_validator"
+
+    # Full on-chain metadata + submitted:<tx_hash> upgrades to onchain_verified
+    onchain_meta = {
+        "netuid": 42,
+        "network": "test",
+        "block_number": 987654,
+        "last_weight_tx_status": "submitted:0xdeadbeef123456",
+    }
+    onchain_payload = {
+        "weights": {"11": 0.75, "22": 0.25},
+        "ema_scores": {"11": 0.91, "22": 0.44},
+        "verified_regions": {"11": "APAC-ID"},
+        "region_claim_status": {"22": "unverified"},
+        "asn_tiers": {"11": "residential", "22": "datacenter"},
+        "miners_snapshot": {
+            "11": {
+                "region": "APAC-ID",
+                "asn_tier": "residential",
+                "latency_ms": 412.5,
+                "correctness": 0.97,
+                "geo_score": 1.0,
+                "sybil_factor": 1.0,
+                "hard_gate_passed": True,
+                "canary_passed": True,
+                "status_class": "ok",
+            }
+        },
+        "runtime_metadata": onchain_meta,
+    }
+    state_file.write_text(json.dumps(onchain_payload), encoding="utf-8")
+    chain_tel = client.get("/v1/telemetry").json()
+    assert chain_tel["execution_mode"] == "onchain_verified"
+    assert chain_tel["onchain_confirmed"] is True
+    assert chain_tel["is_simulated"] is False
+    assert chain_tel["billing_status"] == "demo_metering_not_billing"
+    assert chain_tel["miners"][0]["latency_ms"] == 412.5
+    assert chain_tel["miners"][0]["correctness"] == 0.97
+    assert chain_tel["miners"][0]["geo_score"] == 1.0
+    assert chain_tel["miners"][1]["region"] == "unobserved"
+    assert chain_tel["miners"][1]["region_claim_status"] == "unverified"
+    assert chain_tel["miners"][1]["latency_ms"] is None
+    assert chain_tel["miners"][1]["correctness"] is None
+    assert chain_tel["miners"][1]["geo_score"] is None
+
+
+def test_require_api_key_fail_closed_and_rate_bucket_bound(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import time
+    from collections import deque
+    import api.server as server_mod
+
+    assert server_mod.MAX_RATE_BUCKETS == 4096
+
+    # VANTAGE_REQUIRE_API_KEY=1 without VANTAGE_API_KEYS must fail closed with 503
+    monkeypatch.setenv("VANTAGE_REQUIRE_API_KEY", "1")
+    monkeypatch.delenv("VANTAGE_API_KEYS", raising=False)
+    client, _ = _make_client(tmp_path)
+
+    no_cfg = client.post("/v1/scan", json={"url": "https://docs.example.org/"})
+    assert no_cfg.status_code == 503
+    with_hdr = client.post(
+        "/v1/scan",
+        json={"url": "https://docs.example.org/"},
+        headers={"X-API-Key": "any_key"},
+    )
+    assert with_hdr.status_code == 503
+
+    # VANTAGE_REQUIRE_API_KEY=true with allowlist rejects missing/wrong with 401
+    monkeypatch.setenv("VANTAGE_REQUIRE_API_KEY", "true")
+    monkeypatch.setenv("VANTAGE_API_KEYS", "strict_key_alpha")
+    assert client.post("/v1/scan", json={"url": "https://docs.example.org/"}).status_code == 401
+    assert (
+        client.post(
+            "/v1/scan",
+            json={"url": "https://docs.example.org/"},
+            headers={"X-API-Key": "wrong_key"},
+        ).status_code
+        == 401
+    )
+    ok_strict = client.post(
+        "/v1/scan",
+        json={"url": "https://docs.example.org/"},
+        headers={"X-API-Key": "strict_key_alpha"},
+    )
+    assert ok_strict.status_code == 200
+    assert ok_strict.json()["metering"]["auth_mode"] == "allowlist_api_key"
+    assert ok_strict.json()["metering"]["billing_status"] == "demo_metering_not_billing"
+
+    # Rate-limit bucket bound: expired buckets pruned first and active buckets capped at MAX_RATE_BUCKETS
+    monkeypatch.delenv("VANTAGE_REQUIRE_API_KEY", raising=False)
+    monkeypatch.delenv("VANTAGE_API_KEYS", raising=False)
+    monkeypatch.setenv("VANTAGE_RATE_LIMIT_PER_MIN", "5")
+    monkeypatch.setattr(server_mod, "MAX_RATE_BUCKETS", 4)
+    bounded_client, _ = _make_client(tmp_path / "bounded")
+
+    stale_ts = time.monotonic() - 120.0
+    for i in range(4):
+        bounded_client.app.state.rate_buckets[f"stale_{i}"] = deque([stale_ts])
+
+    fresh = bounded_client.post(
+        "/v1/scan",
+        json={"url": "https://docs.example.org/"},
+        headers={"X-API-Key": "fresh_key"},
+    )
+    assert fresh.status_code == 200
+    assert len(bounded_client.app.state.rate_buckets) == 1
+
+    for i in range(10):
+        res = bounded_client.post(
+            "/v1/scan",
+            json={"url": "https://docs.example.org/"},
+            headers={"X-API-Key": f"flood_key_{i}"},
+        )
+        assert res.status_code == 200
+        assert len(bounded_client.app.state.rate_buckets) <= 4

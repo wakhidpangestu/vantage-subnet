@@ -1,14 +1,15 @@
-"""Local multi-vantage canary and HTTP multi-miner E2E smoke tests."""
+"""Local simulated multi-vantage canary and HTTP multi-miner E2E smoke tests."""
 
 import asyncio
 import hashlib
 from typing import Dict
 
+from bs4 import BeautifulSoup
 from fastapi.testclient import TestClient
 import httpx
 import pytest
 
-from scripts.canary_server import app as canary_app
+from scripts.canary_server import app as canary_app, create_canary_app
 from scripts.export_audit_bundle import build_audit_bundle
 from subnet.detector.drainer_parser import analyze_html
 from subnet.miner import BaseMiner, create_miner_app
@@ -41,6 +42,15 @@ class _MultiEndpointTransport(httpx.BaseTransport):
         return httpx.Response(status_code=res.status_code, headers=res.headers, content=res.content)
 
 
+def _extract_vantage_beacon(html: str) -> str | None:
+    soup = BeautifulSoup(html, "html.parser")
+    tag = soup.find("meta", attrs={"name": "vantage-beacon"})
+    if tag is None:
+        return None
+    content = tag.get("content")
+    return content.strip() if isinstance(content, str) and content.strip() else None
+
+
 def _make_canary_worker(
     miner: BaseMiner,
     canary_transport: httpx.AsyncBaseTransport,
@@ -48,10 +58,13 @@ def _make_canary_worker(
     force_status_class: str | None = None,
 ):
     def _worker(synapse: VantageProbeSynapse) -> Dict[str, object]:
+        headers = {"X-Vantage-Region": miner.region}
+        if synapse.nonce:
+            headers["X-Vantage-Nonce"] = synapse.nonce
         probe = asyncio.run(
             safe_fetch(
                 synapse.target_url,
-                headers={"X-Vantage-Region": miner.region},
+                headers=headers,
                 transport=canary_transport,
                 allow_loopback_ports=(CANARY_PORT,),
             )
@@ -59,13 +72,13 @@ def _make_canary_worker(
         if force_status_class == "error":
             return {
                 "dom_hash": probe.body_sha256,
+                "evidence_html": probe.text,
                 "status_class": "error",
                 "drainer_signals": [],
                 "cloaking_delta": 0.0,
                 "status_code": 500,
                 "redirect_chain": [],
             }
-        # Copy payload so default_probe runs real HTML analysis and beacon token derivation.
         probe_syn = VantageProbeSynapse(
             task_id=synapse.task_id,
             task_type=synapse.task_type,
@@ -85,7 +98,8 @@ def _make_canary_worker(
     return _worker
 
 
-def test_canary_server_geo_cloaking_and_loopback_opt_in() -> None:
+def test_local_simulated_multi_vantage_canary_geo_cloaking_and_loopback_opt_in() -> None:
+    """Verify local simulated multi-vantage canary header differentiation, beacon meta tag, and loopback opt-in."""
     canary_transport = httpx.ASGITransport(app=canary_app)
 
     # Loopback target must remain blocked unless allow_loopback_ports explicitly opts in.
@@ -112,6 +126,7 @@ def test_canary_server_geo_cloaking_and_loopback_opt_in() -> None:
     assert us_probe.status_code == 200
     assert apac_probe.status_code == 200
     assert us_probe.body_sha256 != apac_probe.body_sha256
+    assert _extract_vantage_beacon(apac_probe.text) is None
 
     us_analysis = analyze_html(us_probe.text)
     apac_analysis = analyze_html(apac_probe.text)
@@ -120,17 +135,31 @@ def test_canary_server_geo_cloaking_and_loopback_opt_in() -> None:
     for signal in ("Permit2", "setApprovalForAll(0xa22cb465)", "eth_signTypedData_v4"):
         assert signal in apac_analysis.signals
 
-
-def test_local_canary_multi_miner_http_e2e_roundtrip() -> None:
-    canary_transport = httpx.ASGITransport(app=canary_app)
-    expected_apac_probe = asyncio.run(
+    beacon_transport = httpx.ASGITransport(app=create_canary_app(beacon_secret=BEACON_SECRET))
+    expected_tok = hashlib.sha256(f"nonce-123:APAC-ID:{BEACON_SECRET}".encode("utf-8")).hexdigest()
+    header_probe = asyncio.run(
         safe_fetch(
             CANARY_URL,
-            headers={"X-Vantage-Region": "APAC-ID"},
-            transport=canary_transport,
+            headers={"X-Vantage-Region": "APAC-ID", "X-Vantage-Nonce": "nonce-123"},
+            transport=beacon_transport,
             allow_loopback_ports=(CANARY_PORT,),
         )
     )
+    query_probe = asyncio.run(
+        safe_fetch(
+            f"{CANARY_URL}?vantage_nonce=nonce-123",
+            headers={"X-Vantage-Region": "APAC-ID"},
+            transport=beacon_transport,
+            allow_loopback_ports=(CANARY_PORT,),
+        )
+    )
+    assert _extract_vantage_beacon(header_probe.text) == expected_tok
+    assert _extract_vantage_beacon(query_probe.text) == expected_tok
+
+
+def test_local_simulated_multi_vantage_canary_http_e2e_roundtrip() -> None:
+    """Local simulated multi-vantage canary HTTP E2E roundtrip using in-process ASGI transports."""
+    canary_transport = httpx.ASGITransport(app=create_canary_app(beacon_secret=BEACON_SECRET))
 
     miner_apac = BaseMiner(
         uid=1,
@@ -173,10 +202,19 @@ def test_local_canary_multi_miner_http_e2e_roundtrip() -> None:
         target_url=CANARY_URL,
         target_region="APAC-ID",
         probe_tier="tier2_browser",
-        payload={"canary_beacon_secret": BEACON_SECRET},
     )
     assert challenge.probe_tier == "tier2_browser"
     assert challenge.deadline_ms == 12000
+    assert "canary_beacon_secret" not in (challenge.payload or {})
+
+    expected_apac_probe = asyncio.run(
+        safe_fetch(
+            CANARY_URL,
+            headers={"X-Vantage-Region": "APAC-ID", "X-Vantage-Nonce": challenge.nonce},
+            transport=canary_transport,
+            allow_loopback_ports=(CANARY_PORT,),
+        )
+    )
 
     with httpx.Client(transport=_MultiEndpointTransport(clients)) as router_client:
         responses, latencies = query_http_miners(
@@ -192,11 +230,14 @@ def test_local_canary_multi_miner_http_e2e_roundtrip() -> None:
     for uid, resp in by_uid.items():
         assert resp.deadline_ms == 12000
         assert resp.probe_tier == "tier2_browser"
+        assert "canary_beacon_secret" not in (resp.payload or {})
         assert validator.verify_response(resp, expected_uid=uid) is True
 
     expected_tok = hashlib.sha256(f"{challenge.nonce}:APAC-ID:{BEACON_SECRET}".encode("utf-8")).hexdigest()
     assert by_uid[1].status_class == "cloaked_malicious"
     assert by_uid[1].result["beacon_token"] == expected_tok
+    assert by_uid[1].result["evidence_html"] == expected_apac_probe.text
+    assert by_uid[1].dom_hash == expected_apac_probe.body_sha256
     assert by_uid[2].status_class == "clean"
     assert by_uid[3].status_class == "error"
 
@@ -252,15 +293,8 @@ def test_local_canary_multi_miner_http_e2e_roundtrip() -> None:
 
 
 def test_challenge_binding_and_verified_residential_beats_datacenter() -> None:
-    canary_transport = httpx.ASGITransport(app=canary_app)
-    expected_apac_probe = asyncio.run(
-        safe_fetch(
-            CANARY_URL,
-            headers={"X-Vantage-Region": "APAC-ID"},
-            transport=canary_transport,
-            allow_loopback_ports=(CANARY_PORT,),
-        )
-    )
+    """Verify challenge binding and local simulated multi-vantage canary weighting without secret leakage."""
+    canary_transport = httpx.ASGITransport(app=create_canary_app(beacon_secret=BEACON_SECRET))
 
     validator = BaseValidator(task_type="canary", domain_cooldown_s=600.0, hmac_secret=HMAC_SECRET)
 
@@ -319,18 +353,20 @@ def test_challenge_binding_and_verified_residential_beats_datacenter() -> None:
             mode="http",
             client=router_client,
             task_type="canary",
-            canary_expected_dom_hash=expected_apac_probe.body_sha256,
             canary_beacon_secret=BEACON_SECRET,
         )
 
     assert len(responses) == 2
+    assert all("canary_beacon_secret" not in (resp.payload or {}) for resp in responses)
     assert sum(int(round(w * WEIGHT_UNITS)) for w in weights.values()) == WEIGHT_UNITS
     assert sum(weights.values()) == pytest.approx(1.0, abs=1e-9)
     assert weights[10] > weights[20] > 0.0
 
 
 def test_export_audit_bundle_reproducible_checks() -> None:
+    """Verify local reproducible audit bundle keeps remote multi-region and testnet flags false."""
     bundle = build_audit_bundle()
+    assert bundle["verification_scope"] == "local_reproducible_only"
     assert bundle["overall_passed"] is True
     assert bundle["live_testnet_verified"] is False
     assert bundle["multi_region_independent"] is False

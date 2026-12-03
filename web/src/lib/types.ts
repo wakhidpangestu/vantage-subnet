@@ -1,5 +1,11 @@
 export type ApiMode = "subnet" | "canary" | "demo";
 
+export type TelemetryExecutionMode =
+  | "onchain_verified"
+  | "persisted_local_validator"
+  | "synthetic_cohort"
+  | "offline_demo";
+
 export type VantageRegion = "APAC-ID" | "APAC-SG" | "LATAM-BR" | "EU-DE";
 
 export interface VantagePreset {
@@ -53,16 +59,16 @@ export interface MinerTelemetryRow {
   uid: number;
   label: string;
   region: string;
-  asnTier: "residential" | "mobile" | "datacenter";
+  asnTier: "residential" | "mobile" | "datacenter" | "unobserved";
   tierMultiplier: number;
   ipPrefixHash: string;
   hardGatePassed: boolean;
   hardGateReason: string;
   canaryPassed: boolean;
   sybilFactor: number;
-  latencyMs: number;
-  correctness: number;
-  geoScore: number;
+  latencyMs: number | null;
+  correctness: number | null;
+  geoScore: number | null;
   yumaWeight: number;
   statusClass: "ok" | "waf_blocked" | "canary_slashed";
 }
@@ -83,6 +89,9 @@ export interface TelemetryPayload {
   miners: MinerTelemetryRow[];
   regions: RegionCoverageStat[];
   mode: ApiMode;
+  executionMode?: TelemetryExecutionMode;
+  onchainConfirmed?: boolean;
+  simulatedScanCount?: number;
 }
 
 export interface ThreatFeedItem {
