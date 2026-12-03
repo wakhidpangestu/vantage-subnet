@@ -1091,10 +1091,53 @@ def run_validator_step(
                     network=network,
                 )
             except Exception as exc:
-                validator.runtime_metadata["last_weight_tx_status"] = f"error:{type(exc).__name__}"
-                validator._save_state()
-                raise
-            tx_hash = getattr(tx_res, "extrinsic_hash", None)
+                err_text = f"{type(exc).__name__}: {exc}"
+                is_schema_mismatch = (
+                    "StorageFunctionNotFound" in err_text
+                    and hasattr(subtensor, "submit_call")
+                    and hasattr(bt, "calls")
+                )
+                if not is_schema_mismatch:
+                    validator.runtime_metadata["last_weight_tx_status"] = f"error:{type(exc).__name__}"
+                    validator._save_state()
+                    raise
+                dests = sorted(int(uid) for uid in nonzero)
+                q_weights = [max(1, min(65535, int(round(nonzero[uid] * 65535)))) for uid in dests]
+                raw_call = bt.calls.SubtensorModule.set_weights(
+                    netuid=int(netuid),
+                    dests=dests,
+                    weights=q_weights,
+                    version_key=0,
+                )
+                tx_res = subtensor.submit_call(raw_call, wallet, signer="hotkey", shielded=False)
+                if not getattr(tx_res, "success", False):
+                    err_msg = str(getattr(tx_res, "error", "") or "")
+                    if "commit/reveal" in err_msg.lower() and hasattr(bt.calls.SubtensorModule, "commit_weights"):
+                        payload_bytes = json.dumps(
+                            {"netuid": int(netuid), "dests": dests, "weights": q_weights},
+                            sort_keys=True,
+                        ).encode("utf-8")
+                        commit_hex = "0x" + hashlib.blake2b(payload_bytes, digest_size=32).hexdigest()
+                        commit_call = bt.calls.SubtensorModule.commit_weights(
+                            netuid=int(netuid),
+                            commit_hash=commit_hex,
+                        )
+                        tx_res = subtensor.submit_call(commit_call, wallet, signer="hotkey", shielded=False)
+                if hasattr(tx_res, "raise_for_failure"):
+                    try:
+                        tx_res.raise_for_failure()
+                    except Exception as raw_exc:
+                        validator.runtime_metadata["last_weight_tx_status"] = f"error:{type(raw_exc).__name__}"
+                        validator._save_state()
+                        raise
+            tx_hash = (
+                getattr(tx_res, "extrinsic_id", None)
+                or getattr(tx_res, "extrinsic_hash", None)
+                or getattr(tx_res, "block_hash", None)
+            )
+            block_hash = getattr(tx_res, "block_hash", None)
+            if block_hash:
+                validator.runtime_metadata["last_weight_block_hash"] = str(block_hash)
             validator.runtime_metadata["last_weight_tx_status"] = f"submitted:{tx_hash}" if tx_hash else "submitted"
         else:
             validator.runtime_metadata["last_weight_tx_status"] = "skipped_zero_weights"

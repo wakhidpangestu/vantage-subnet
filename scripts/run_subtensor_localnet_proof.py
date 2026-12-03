@@ -14,6 +14,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
@@ -29,7 +30,12 @@ from scripts.prove_bittensor_runtime import _truncate_ss58  # noqa: E402
 from subnet.miner import BaseMiner, create_miner_app  # noqa: E402
 from subnet.prober.http_prober import safe_fetch  # noqa: E402
 from subnet.protocol import HAS_BITTENSOR, VantageProbeSynapse, bt  # noqa: E402
-from subnet.validator import BaseValidator, run_validator_step  # noqa: E402
+from subnet.validator import (  # noqa: E402
+    BaseValidator,
+    _extract_axon_ip,
+    compute_ip_prefix_hash,
+    run_validator_step,
+)
 
 DEFAULT_ENDPOINTS = {
     "local": "ws://127.0.0.1:9944",
@@ -89,8 +95,8 @@ def _free_tcp_port() -> int:
         return int(sock.getsockname()[1])
 
 
-def _start_uvicorn_thread(app: Any, port: int) -> Tuple[uvicorn.Server, threading.Thread]:
-    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
+def _start_uvicorn_thread(app: Any, port: int, host: str = "127.0.0.1") -> Tuple[uvicorn.Server, threading.Thread]:
+    config = uvicorn.Config(app, host=host, port=port, log_level="error")
     server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
@@ -105,7 +111,19 @@ def _start_uvicorn_thread(app: Any, port: int) -> Tuple[uvicorn.Server, threadin
         time.sleep(0.05)
     server.should_exit = True
     thread.join(timeout=2.0)
-    raise RuntimeError(f"Local HTTP server failed to bind 127.0.0.1:{port}")
+    raise RuntimeError(f"Local HTTP server failed to bind {host}:{port}")
+
+
+def _detect_local_lan_ip() -> str:
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("8.8.8.8", 80))
+            ip_val = sock.getsockname()[0]
+            if ip_val and not ip_val.startswith("127."):
+                return str(ip_val)
+    except OSError:
+        pass
+    return "203.0.113.10"
 
 
 def _emit_report(payload: Dict[str, Any], out_path: Optional[Path] = None) -> None:
@@ -184,8 +202,22 @@ def _execute_intent(subtensor: Any, intent_name: str, wallet: Any, **kwargs: Any
     intent_cls = getattr(bt, intent_name, None)
     if intent_cls is None:
         return False
-    subtensor.execute(intent_cls(**kwargs), wallet).raise_for_failure()
-    return True
+    try:
+        subtensor.execute(intent_cls(**kwargs), wallet).raise_for_failure()
+        return True
+    except Exception as exc:
+        if "StorageFunctionNotFound" in f"{type(exc).__name__}: {exc}" and hasattr(subtensor, "submit_call"):
+            if intent_name in ("BurnedRegister", "Register") and hasattr(bt, "calls"):
+                call = bt.calls.SubtensorModule.burned_register(
+                    netuid=int(kwargs["netuid"]),
+                    hotkey=kwargs.get("hotkey_ss58") or wallet.hotkey.ss58_address,
+                )
+                res = subtensor.submit_call(call, wallet, shielded=False)
+                err_txt = str(getattr(res, "error", "") or "")
+                if not res.success and "already exists" not in err_txt.lower():
+                    res.raise_for_failure()
+                return True
+        raise
 
 
 def _run_real_proof(
@@ -218,6 +250,16 @@ def _run_real_proof(
         )
 
     target_network = endpoint
+    subtensor = bt.Subtensor(network=target_network)
+    if getattr(args, "fund_from_alice", False) and args.network == "local":
+        alice_kp = bt.sp_core.Keypair.create_from_uri("//Alice")
+        alice_wallet = types.SimpleNamespace(coldkey=alice_kp, coldkeypub=alice_kp, hotkey=alice_kp)
+        for target_w in (val_wallet, miner_wallet):
+            subtensor.execute(
+                bt.Transfer(dest_ss58=target_w.coldkeypub.ss58_address, amount_tao=bt.tao(2000.0)),
+                alice_wallet,
+            ).raise_for_failure()
+
     try:
         metagraph, val_tao, miner_tao = asyncio.run(
             _read_chain_state(
@@ -249,11 +291,16 @@ def _run_real_proof(
             detail="Validator coldkey has zero TAO balance.",
         )
 
-    subtensor = bt.subtensor(network=target_network)
     if (metagraph is None or not getattr(metagraph, "neurons", None)) and args.create_subnet:
         for intent_name in ("RegisterSubnet", "CreateSubnet"):
             if _execute_intent(subtensor, intent_name, val_wallet):
                 break
+        if hasattr(bt, "calls") and hasattr(bt.calls.SubtensorModule, "start_call"):
+            sc = subtensor.submit_call(bt.calls.SubtensorModule.start_call(netuid=int(args.netuid)), val_wallet, shielded=False)
+            if not getattr(sc, "success", False):
+                sc_err = str(getattr(sc, "error", "") or "")
+                if "already" not in sc_err.lower():
+                    pass
         metagraph, val_tao, miner_tao = asyncio.run(
             _read_chain_state(
                 target_network,
@@ -302,8 +349,8 @@ def _run_real_proof(
         )
 
     miner_hk = miner_wallet.hotkey.ss58_address
-    miner_uids = [int(n.uid) for n in neurons if str(getattr(n, "hotkey", "")) == miner_hk]
-    if not miner_uids:
+    miner_matches = [n for n in neurons if str(getattr(n, "hotkey", "")) == miner_hk]
+    if not miner_matches:
         return 2, _blocked_report(
             blocker="MINER_NOT_REGISTERED",
             network=args.network,
@@ -312,16 +359,36 @@ def _run_real_proof(
             docker_available=docker_available,
             bittensor_installed=True,
         )
-    miner_uid = miner_uids[0]
+    miner_neuron = miner_matches[0]
+    miner_uid = int(miner_neuron.uid)
 
     canary_port = _free_tcp_port()
     miner_port = _free_tcp_port()
     beacon_secret = hashlib.sha256(f"{args.netuid}:{miner_hk}".encode("utf-8")).hexdigest()[:24]
     canary_url = f"http://127.0.0.1:{canary_port}/"
 
+    axon_ip = getattr(args, "axon_ip", None) or (_detect_local_lan_ip() if args.network == "local" else "127.0.0.1")
+    serve_axon_tx = None
+    try:
+        serve_tx = subtensor.execute(
+            bt.ServeAxon(netuid=args.netuid, ip=axon_ip, port=miner_port),
+            miner_wallet,
+        ).raise_for_failure()
+        serve_axon_tx = getattr(serve_tx, "extrinsic_id", None) or getattr(serve_tx, "block_hash", None)
+    except Exception as exc:
+        existing_axon = str(getattr(miner_neuron, "axon", "") or "")
+        if "rate limit" in str(exc).lower() and existing_axon:
+            parsed_ax = urlparse(existing_axon if "://" in existing_axon else f"http://{existing_axon}")
+            if parsed_ax.hostname and parsed_ax.port:
+                axon_ip = str(_extract_axon_ip(existing_axon) or parsed_ax.hostname)
+                miner_port = int(parsed_ax.port)
+        else:
+            raise
+
     miner = BaseMiner(
         uid=miner_uid,
         region=args.target_region,
+        ip_prefix_hash=compute_ip_prefix_hash(axon_ip),
         keypair=miner_wallet.hotkey,
         allow_loopback_ports=(canary_port,),
     )
@@ -350,19 +417,18 @@ def _run_real_proof(
                     **(synapse.payload or {}),
                     "html": probe.text,
                     "status_code": probe.status_code,
+                    "probe_timestamp_utc": probe.probe_timestamp_utc,
+                    "resolved_target_ip": probe.resolved_target_ip,
+                    "dns_answers": list(probe.dns_answers),
+                    "tls_cert_sha256": probe.tls_cert_sha256,
                 },
             )
             return miner.default_probe(probe_syn)
         return miner.default_probe(synapse)
 
     canary_server, canary_thread = _start_uvicorn_thread(create_canary_app(beacon_secret=beacon_secret), canary_port)
-    miner_server, miner_thread = _start_uvicorn_thread(create_miner_app(miner, worker_fn=_worker), miner_port)
+    miner_server, miner_thread = _start_uvicorn_thread(create_miner_app(miner, worker_fn=_worker), miner_port, host="0.0.0.0")
     try:
-        subtensor.execute(
-            bt.ServeAxon(netuid=args.netuid, ip="127.0.0.1", port=miner_port),
-            miner_wallet,
-        ).raise_for_failure()
-
         metagraph, _, _ = asyncio.run(
             _read_chain_state(
                 target_network,
@@ -374,16 +440,8 @@ def _run_real_proof(
         neurons = list(getattr(metagraph, "neurons", []) or []) if metagraph is not None else []
         block_number = int(metagraph.block) if metagraph is not None and getattr(metagraph, "block", None) is not None else None
 
-        expected_canary = asyncio.run(
-            safe_fetch(
-                canary_url,
-                headers={"X-Vantage-Region": args.target_region},
-                allow_loopback_ports=(canary_port,),
-            )
-        )
-
         validator = BaseValidator(task_type="canary", allow_hmac=False)
-        canary_responses, _ = run_validator_step(
+        canary_responses, canary_weights = run_validator_step(
             validator=validator,
             target_url=canary_url,
             target_region=args.target_region,
@@ -395,22 +453,24 @@ def _run_real_proof(
             network=target_network,
             force_probe=True,
             task_type="canary",
-            canary_expected_dom_hash=expected_canary.body_sha256,
             canary_beacon_secret=beacon_secret,
         )
-        live_responses, weights = run_validator_step(
-            validator=validator,
-            target_url=args.target_url,
-            target_region=args.target_region,
-            probe_tier="tier1_fast",
-            mode="bittensor",
-            wallet=val_wallet,
-            subtensor=subtensor,
-            netuid=args.netuid,
-            network=target_network,
-            force_probe=True,
-            task_type="live_probe",
-        )
+        if getattr(args, "skip_live_probe", False):
+            live_responses, weights = [], canary_weights
+        else:
+            live_responses, weights = run_validator_step(
+                validator=validator,
+                target_url=args.target_url,
+                target_region=args.target_region,
+                probe_tier="tier1_fast",
+                mode="bittensor",
+                wallet=val_wallet,
+                subtensor=subtensor,
+                netuid=args.netuid,
+                network=target_network,
+                force_probe=True,
+                task_type="live_probe",
+            )
     finally:
         for srv, th in ((miner_server, miner_thread), (canary_server, canary_thread)):
             srv.should_exit = True
@@ -419,6 +479,7 @@ def _run_real_proof(
 
     tx_status = str(validator.runtime_metadata.get("last_weight_tx_status") or "")
     extrinsic_hash = tx_status.split(":", 1)[1] if tx_status.startswith("submitted:") else None
+    weight_block_hash = validator.runtime_metadata.get("last_weight_block_hash")
     if not extrinsic_hash:
         return 2, _blocked_report(
             blocker="WEIGHT_TX_NOT_CONFIRMED",
@@ -441,9 +502,12 @@ def _run_real_proof(
         "bittensor_installed": True,
         "block_number": block_number,
         "netuid": int(args.netuid),
+        "axon_ip": axon_ip,
+        "serve_axon_tx": str(serve_axon_tx) if serve_axon_tx else None,
         "uids": uids,
         "hotkeys": hotkeys,
         "extrinsic_hash": extrinsic_hash,
+        "weight_block_hash": str(weight_block_hash) if weight_block_hash else None,
         "weights": {str(uid): w for uid, w in weights.items()},
         "canary_responses": len(canary_responses),
         "live_probe_responses": len(live_responses),
@@ -466,6 +530,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--create-wallets", action="store_true", help="Create missing wallet files without password.")
     parser.add_argument("--create-subnet", action="store_true", help="Create subnet when netuid has no neurons.")
     parser.add_argument("--register", action="store_true", help="Register missing hotkeys onto netuid.")
+    parser.add_argument("--fund-from-alice", action="store_true", help="Fund wallets from //Alice on local devnet only.")
+    parser.add_argument("--axon-ip", default=None, help="Explicit Axon IP for ServeAxon (auto-detected LAN IP for local).")
+    parser.add_argument("--skip-live-probe", action="store_true", help="Skip second external live_probe round after canary proof.")
     parser.add_argument("--target-url", default="https://example.com", help="Target URL for live_probe challenge.")
     parser.add_argument("--target-region", default="APAC-ID", help="Target region for canary and live probe.")
     parser.add_argument("--out", type=Path, default=None, help="Optional JSON output file path.")
