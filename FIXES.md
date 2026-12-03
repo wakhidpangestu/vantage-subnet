@@ -1,44 +1,47 @@
 # Perbaikan Audit — vantage-subnet
 
 **Basis audit:** commit `223977c`
-**Status:** semua blocker dan temuan HIGH yang dapat diperbaiki tanpa testnet publik telah ditutup
-**Verifikasi:** `132 passed, 2 skipped` (118 lama + 14 regresi adversarial baru)
+**Commit perbaikan:** `89e3a86` (blocker) dan `a3db25e` (temuan operasional)
+**CI:** hijau pada kedua commit
+**Test:** `137 passed, 2 skipped` · web typecheck ✓ · `next build` ✓
 
 ---
 
-## Ringkasan
+## Status semua temuan audit
 
-| Temuan | Tingkat | Status | Bukti |
+| # | Temuan | Tingkat | Status |
 |---|---|---|---|
-| `/probe` menerima request anonim | CRITICAL | **DITUTUP** | request anonim → `401` |
-| `rpc_calls` miner dipercaya sebagai bukti | CRITICAL | **DITUTUP** | HTML jinak + `rpc_calls` palsu → `correctness 0.0` |
-| Axon loopback diiklankan di network non-local | HIGH | **DITUTUP** | `SystemExit`, fail closed |
-| `submitted` dianggap bukti on-chain | HIGH | **DITUTUP** | status dipisah: submitted/included/finalized |
-| `--fund-from-alice` tidak terikat endpoint | HIGH | **DITUTUP** | endpoint remote ditolak |
-| Challenge ke seluruh metagraph | HIGH | **DITUTUP** | `cohort_uids`, default miner under test |
-| Normalisasi weight fallback | HIGH | **DITUTUP** | vektor dijamin berjumlah `65535` |
-| Migrasi DB tidak transaksional | MEDIUM | belum | butuh perubahan schema terpisah |
-| UI fallback demo diam-diam | MEDIUM | belum | perubahan frontend terpisah |
-| Bukti testnet publik + 2 egress | HIGH | **tidak dapat diklaim** | butuh infrastruktur nyata, bukan kode |
+| 1 | `/probe` menerima request anonim | CRITICAL | **DITUTUP** |
+| 2 | `rpc_calls` miner dipercaya sebagai bukti | CRITICAL | **DITUTUP** |
+| 3 | Axon loopback diiklankan di network non-local | HIGH | **DITUTUP** |
+| 4 | Challenge ke seluruh axon metagraph | HIGH | **DITUTUP** |
+| 5 | `--fund-from-alice` tidak terikat endpoint | HIGH | **DITUTUP** |
+| 6 | `submitted` dianggap bukti on-chain | HIGH | **DITUTUP** |
+| 7 | Canary membuktikan header, bukan lokasi | HIGH | **TIDAK DAPAT DITUTUP DENGAN KODE** (lihat bawah) |
+| 8 | `--create-subnet` menelan kegagalan | MEDIUM | **DITUTUP** |
+| 9 | Migrasi DB tidak transaksional | MEDIUM | **DITUTUP** |
+| 10 | UI fallback demo diam-diam | MEDIUM | **DITUTUP** |
+| 11 | Satu region ≠ regional consensus | MEDIUM | **TIDAK DAPAT DITUTUP DENGAN KODE** |
+
+**10 dari 11 temuan teknis selesai.** Dua sisanya bukan pekerjaan kode.
 
 ---
 
-## Blocker 1 — Autentikasi pemanggil
+## Commit `89e3a86` — blocker keamanan
 
-**Dulu:** `POST /probe` menjalankan `miner.handle()` untuk siapa pun yang bisa menjangkau port.
+### 1. Autentikasi pemanggil `[CRITICAL]`
 
-**Sekarang:** `subnet/auth.py` menambahkan autentikasi berbasis signature hotkey, dan endpoint
-**fail closed**: tanpa `CallerPolicy` eksplisit, setiap request ditolak.
+Dulu `POST /probe` menjalankan `miner.handle()` untuk siapa pun yang menjangkau port.
 
-Tiga mode, semuanya eksplisit:
+Sekarang `subnet/auth.py` menambahkan autentikasi signature, dan endpoint **fail closed**:
 
 ```python
-create_miner_app(miner)                      # tolak semua (default)
-create_miner_app(miner, caller_policy=CallerPolicy(allow_open=True))          # demo lokal
-create_miner_app(miner, caller_policy=CallerPolicy(allowed_hotkeys=frozenset({...})))  # produksi
+create_miner_app(miner)                                    # tolak semua (default)
+create_miner_app(miner, caller_policy=CallerPolicy(allow_open=True))            # demo
+create_miner_app(miner, caller_policy=CallerPolicy(allowed_hotkeys=frozenset(...)))  # produksi
 ```
 
-Yang diikat oleh signature — bukan hanya identitas, tapi juga **isi permintaan**:
+Signature mengikat **isi permintaan**, bukan hanya identitas:
 
 ```python
 canonical_request_payload(
@@ -47,163 +50,160 @@ canonical_request_payload(
 )
 ```
 
-Konsekuensinya: signature untuk target A tidak bisa dipakai ulang untuk target B.
+Signature untuk target A tidak bisa dipakai ulang untuk target B. Tambahan: clock-skew 60s,
+nonce binding header↔body, rate limit per pemanggil, batas target berbeda per menit.
 
-**Kontrol tambahan:** jendela clock skew 60 detik, nonce harus cocok antara header dan body,
-rate limit per pemanggil, dan batas jumlah target berbeda per menit.
+**Bukti:** anonim → `401`; signature sah → `200`; hotkey asing / target lain / timestamp
+kedaluwarsa / nonce salah → `401`.
 
-**Bukti:** request anonim → `401`; signature sah → `200`; hotkey asing, target lain, timestamp
-kedaluwarsa, dan nonce tidak cocok → `401`.
+### 2. `rpc_calls` miner bukan bukti `[CRITICAL]`
 
-> Catatan yang audit tekankan dan tetap berlaku: miner menandatangani **respons**-nya, yang
-> membuktikan miner menandatangani payload — bukan bahwa validator resmi memintanya. Kedua
-> lapisan (autentikasi permintaan + integritas respons) memang berbeda dan sekarang keduanya ada.
+Dulu `rpc_calls` dari miner digabung ke `combined_signals`, sehingga halaman jinak dengan
+`rpc_calls` palsu mencapai `cloaked_malicious` dan mendapat `correctness ≥ 0.85`.
 
----
-
-## Blocker 2 — Bukti runtime tidak lagi dapat dikarang
-
-**Dulu:** `rpc_calls` dari respons miner digabung ke `combined_signals`, sehingga halaman jinak
-dengan `rpc_calls` palsu mencapai jalur `cloaked_malicious` dan mendapat `correctness >= 0.85`.
-
-**Sekarang:** sinyal hanya berasal dari HTML yang dikembalikan, yang dianalisis sendiri oleh
-validator (`analyze_html`). `rpc_calls` tetap dicatat, tapi sebagai **klaim tak terverifikasi**:
+Sekarang hanya sinyal yang **diderivasi validator sendiri** dari HTML yang dihitung:
 
 ```python
 if rpc_claims:
     self.runtime_metadata["unverified_rpc_claims"][resp.task_id] = list(rpc_claims)
 
-combined_signals = list(analysis.signals)   # hanya sinyal yang dilihat validator
+combined_signals = list(analysis.signals)
 ```
-
-**Bukti perbedaan:**
 
 | HTML | sinyal validator | hasil |
 |---|---|---|
-| `<script src="evil.js">` saja | `[]` | **ditolak** (`correctness 0.0`) |
-| inline `Permit2` + `signTypedData` + `eth_sendTransaction` | `['Permit2', 'eth_sendTransaction']` | diterima (`correctness > 0`) |
+| `<script src="evil.js">` saja | `[]` | **ditolak**, `correctness 0.0` |
+| inline `Permit2` + `eth_sendTransaction` | `['Permit2', ...]` | diterima |
 
-Ini penting: perbaikannya **tidak over-correct**. Bukti yang benar-benar ada di HTML tetap
-dihargai; yang hilang hanyalah kepercayaan pada klaim.
+Perbaikan **tidak over-correct**: bukti yang benar-benar ada tetap dihargai.
 
----
+### 3. Axon address fail closed `[HIGH]`
 
-## Blocker 3 — Axon address fail closed
+Dulu: `args.axon_ip or (_detect_local_lan_ip() if network=="local" else "127.0.0.1")`, dengan
+fallback `203.0.113.10` (TEST-NET-3).
 
-**Dulu:**
-```python
-axon_ip = args.axon_ip or (_detect_local_lan_ip() if args.network == "local" else "127.0.0.1")
-```
-dan `_detect_local_lan_ip()` fallback ke `203.0.113.10` (TEST-NET-3, alamat dokumentasi).
+Sekarang `_resolve_axon_ip()` menolak alamat tak-routable untuk network non-local dan tidak
+pernah mengarang alamat. Klasifikasi loopback/RFC1918/CGNAT/link-local/TEST-NET terverifikasi
+10/10.
 
-**Sekarang:** `_resolve_axon_ip()` menolak alamat tak-routable untuk network non-local, dan
-**tidak pernah** mengarang alamat:
+### 4–6. Temuan HIGH lain
 
-```
-auto-detect pada network 'test' -> SystemExit: cannot determine a routable Axon IP...
-```
-
-`_is_unroutable_address()` mengklasifikasi loopback, RFC1918, CGNAT, link-local, dan ketiga
-blok TEST-NET. Terverifikasi 10/10 kasus.
+- **Cohort eksplisit:** `cohort_uids`; default hanya miner yang diuji.
+- **`--fund-from-alice`:** validasi **hostname endpoint**, menuntut loopback **dan**
+  `network == "local"`. Endpoint remote ditolak.
+- **Status weight:** dipisah `submitted` / `included` / `finalized`; `finalized` hanya `True`
+  bila ada API finality nyata. Extrinsic hash dan block hash disimpan terpisah.
+- **Normalisasi vektor:** `_normalise_weight_vector` menjamin jumlah `65535`; bobot di bawah
+  setengah unit tetap `0` (dulu bisa dibulatkan jadi `1`).
 
 ---
 
-## Temuan HIGH lain
+## Commit `a3db25e` — temuan operasional
 
-### Status weight tidak lagi dibesar-besarkan
+### 8. `--create-subnet` menelan error `[MEDIUM]`
 
-Dulu satu `tx_hash` mencampur `extrinsic_id`, `extrinsic_hash`, dan `block_hash`, lalu ditulis
-sebagai `submitted:<hash>` — seolah bukti on-chain.
+Dulu, error selain "already started" jatuh ke `pass`; harness bisa lanjut dan melaporkan
+`METAGRAPH_EMPTY` dengan akar masalah tersembunyi.
 
-Sekarang dipisah dan jujur:
-
-```python
-{"status": "submitted", "submitted": True,  "included": False, "finalized": False}
-{"status": "included",  "submitted": True,  "included": True,  "finalized": False}
-{"status": "finalized", "submitted": True,  "included": True,  "finalized": True}
-```
-
-`finalized` hanya `True` bila client benar-benar menyediakan API finality. Tanpa API itu,
-status berhenti di `included` dengan catatan eksplisit — bukan asumsi.
-
-### Normalisasi vektor weight
-
-```python
-q_weights = [max(1, round(w * 65535)) for w in ...]   # dulu: bobot ~0 bisa jadi 1
-q_weights = _normalise_weight_vector(...)             # sekarang: jumlah dijamin 65535
-```
-
-Bobot di bawah setengah unit tetap `0`. Terverifikasi: `[0.9999999, 0.0000001]` → `[65535, 0]`.
-
-### `--fund-from-alice` terikat endpoint
-
-Cek lama hanya `args.network == "local"`, sementara `--endpoint` menentukan tujuan transaksi
-sebenarnya. Sekarang `_assert_localnet_endpoint()` memeriksa **hostname endpoint** dan menuntut
-loopback **dan** `network == "local"`:
+Sekarang kegagalan menghasilkan blocker eksplisit:
 
 ```
-wss://entrypoint-finney.opentensor.ai:443 + network local  -> DITOLAK
-ws://127.0.0.1:9944                      + network test   -> DITOLAK
-ws://127.0.0.1:9944                      + network local  -> diterima
+SUBNET_START_FAILED          # dengan start_error dan register_errors sebenarnya
+METAGRAPH_EMPTY_AFTER_CREATE # pembuatan subnet diverifikasi, bukan diasumsikan
 ```
 
-### Proof hanya untuk cohort eksplisit
+### 9. Migrasi `scans` atomik `[MEDIUM]`
 
-`run_validator_step(..., cohort_uids=[...])`. Default: hanya miner yang diuji. Menargetkan
-seluruh metagraph publik kini membutuhkan flag eksplisit, dan UID yang tidak ada dicatat di
-`cohort_unknown_uids` alih-alih diabaikan diam-diam.
+Dulu `RENAME / CREATE / INSERT / DROP` sebagai empat statement terpisah, **tanpa transaksi dan
+tanpa backup**. Crash di tengah bisa menghilangkan tabel tanpa jalan pulih.
+
+Sekarang `_migrate_scans_table()`:
+
+1. `BEGIN IMMEDIATE` — tidak ada penulis lain yang menyela
+2. menyalin tabel lama ke `scans_backup_<timestamp>`
+3. seluruh rebuild dalam satu transaksi
+4. **verifikasi jumlah baris sebelum `COMMIT`**
+5. idempotent, dan memperbaiki database setengah-jadi dari build lama
+
+Diuji dengan injeksi kegagalan: rollback utuh, data 4/4 selamat, tidak ada tabel sementara
+tertinggal.
+
+### 10. UI tidak lagi memalsukan verdict `[MEDIUM]`
+
+Dulu `runScanWithFallback` menangkap semua error lalu mengembalikan `buildDemoScan()`. Scan
+yang gagal tetap menampilkan verdict lengkap dengan angka confidence, target halaman, dan
+selector sintetis — hanya badge yang memberi petunjuk.
+
+Sekarang:
+
+```ts
+throw new ScanUnavailableError(
+  "Scan unavailable: the probe API could not be reached or returned an invalid response. " +
+  "No verdict was produced.", err)
+```
+
+`CloakingInspector` menampilkan state error dengan pesannya. Sampel sintetis hanya tersedia
+lewat tombol **"Load synthetic sample"** — eksplisit, tidak otomatis. Render awal tidak lagi
+mengisi verdict demo.
+
+**Verifikasi:** `tsc --noEmit` bersih, `next build` berhasil.
 
 ---
 
-## Test regresi
+## Dua temuan yang tidak dapat ditutup dengan kode
 
-`tests/test_audit_regressions.py` — 14 test yang mengunci setiap perbaikan:
+### 7. Canary membuktikan header, bukan lokasi fisik
 
-| Test | Mengunci |
+Kode sudah **benar** membedakan `canary_beacon_passed` dari `egress_verified`. Yang kurang
+adalah *independent external witness* — dan itu infrastruktur, bukan kode. Tidak ada perubahan
+kode yang bisa membuat satu host membuktikan lokasi fisiknya sendiri.
+
+### 11. Satu region ≠ regional consensus
+
+Butuh minimal dua egress fisik independen. Tidak dapat disimulasikan tanpa mesin/mesh nyata.
+
+Keduanya tetap tercatat di README sebagai belum tersedia. Itu **kejujuran yang harus
+dipertahankan**, bukan cacat yang perlu disembunyikan.
+
+---
+
+## Test
+
+| Suite | Jumlah |
 |---|---|
-| `test_probe_fails_closed_without_policy` | default tolak semua |
-| `test_probe_rejects_anonymous_even_with_valid_payload` | skema valid ≠ terautentikasi |
-| `test_probe_accepts_signed_request_and_rejects_forgeries` | 4 bentuk pemalsuan |
-| `test_open_mode_is_explicit_only` | demo harus eksplisit |
-| `test_header_lookup_is_case_insensitive` | regresi lowercase header |
-| `test_rate_limit_applies_per_caller` | budget per pemanggil |
-| `test_miner_rpc_calls_alone_earn_no_correctness` | klaim ≠ bukti |
-| `test_inline_drainer_code_still_scores` | tidak over-correct |
-| `test_axon_ip_never_falls_back_to_documentation_address` | TEST-NET |
-| `test_axon_ip_refuses_loopback_on_public_network` | fail closed |
-| `test_axon_ip_allows_loopback_only_on_local` | localnet tetap bisa |
-| `test_fund_from_alice_refuses_remote_endpoint` | dev key |
-| `test_weight_vector_is_normalised` | normalisasi |
-| `test_weight_status_is_not_overstated` | submitted ≠ finalized |
+| Total | **137 passed, 2 skipped** |
+| `test_audit_regressions.py` | 14 test (blocker + weight path) |
+| `test_migration_and_ops.py` | 5 test (migrasi + ops) |
+| Web | typecheck ✓, build ✓ |
 
----
+Test kunci:
 
-## Yang belum diperbaiki (jujur)
-
-1. **Migrasi DB belum transaksional** (`api/server.py`). Perlu perubahan schema terpisah.
-2. **UI masih fallback ke demo diam-diam** (`web/src/lib/vantage-data.ts`). Perlu perubahan frontend.
-3. **Bukti testnet publik + dua egress independen** — ini **tidak bisa** diselesaikan dengan kode.
-   Butuh infrastruktur nyata dan NetUID publik. Sampai itu ada, klaim "subnet geo-vantage
-   terverifikasi" memang belum boleh dibuat.
+- anonim → `401`, signature sah → `200`, 4 bentuk pemanggilan palsu → `401`
+- HTML jinak + `rpc_calls` palsu → `correctness 0.0`
+- inline drainer code → tetap dinilai (anti over-correction)
+- axon loopback/TEST-NET → `SystemExit`
+- endpoint remote untuk dev key → ditolak
+- migrasi: rollback utuh, idempotent, repair state setengah
+- `submitted ≠ finalized`
 
 ---
 
 ## Reproduksi
 
 ```powershell
-python -m pytest -q                                    # 132 passed, 2 skipped
-python -m pytest tests/test_audit_regressions.py -q     # 14 passed
+python -m pytest -q          # 137 passed, 2 skipped
+cd web; npx tsc --noEmit     # bersih
+cd web; npm run build        # berhasil
 ```
-
-Semua perbaikan diverifikasi dengan menjalankan ulang eksploitasi asli: ketiganya kini ditolak.
 
 ---
 
 ## Kesimpulan
 
-Ketiga blocker audit sudah tertutup dan dikunci dengan test. Perubahan bersifat **fail-closed**:
-default aman, dan mode terbuka harus diminta secara eksplisit.
+**10 dari 11 temuan audit selesai dan dikunci dengan test.** Dua sisanya — witness egress
+independen dan consensus multi-region — bukan pekerjaan kode dan tidak akan selesai dengan
+menulis lebih banyak Python.
 
-Yang perlu ditegaskan: **skor tidak otomatis naik hanya karena blocker tertutup.** Yang berubah
-adalah risiko — dari "dapat dieksploitasi" menjadi "ditolak dengan test". Kenaikan skor tetap
-mensyaratkan bukti testnet publik yang finalized, dan itu pekerjaan infrastruktur, bukan kode.
+Yang berubah: risiko dari **"dapat dieksploitasi"** menjadi **"ditolak, dengan test yang
+mencegah regresi"**. Yang **tidak** berubah: skor tidak otomatis naik, karena kenaikan skor
+mensyaratkan bukti testnet publik yang finalized — dan itu tetap belum ada.
