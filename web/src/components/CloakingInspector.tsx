@@ -12,6 +12,7 @@ import {
   Server,
   ShieldAlert,
   ShieldCheck,
+  Terminal,
 } from "lucide-react";
 import type { ApiMode, ScanVerdict, VantageRegion, VantageSideSnapshot } from "@/lib/types";
 import {
@@ -24,6 +25,46 @@ import {
 
 interface CloakingInspectorProps {
   onModeDetected?: (mode: ApiMode) => void;
+}
+
+type VerdictWithProbeSource = ScanVerdict & {
+  probe_source?: string;
+  probeSource?: string;
+  baseline: ScanVerdict["baseline"] & {
+    probe_source?: string;
+    probeSource?: string;
+  };
+  regional: ScanVerdict["regional"] & {
+    probe_source?: string;
+    probeSource?: string;
+  };
+};
+
+function resolveProbeRuntime(verdict: ScanVerdict): {
+  label: string;
+  isPlaywright: boolean;
+  source: string;
+} {
+  const payload = verdict as VerdictWithProbeSource;
+  const rawSource = String(
+    payload.probe_source ??
+      payload.probeSource ??
+      payload.regional?.probe_source ??
+      payload.regional?.probeSource ??
+      payload.baseline?.probe_source ??
+      payload.baseline?.probeSource ??
+      ""
+  ).trim();
+
+  const isPlaywright = rawSource.toLowerCase().includes("playwright");
+
+  return {
+    label: isPlaywright
+      ? "Playwright Chromium (Read-Only EIP-6963)"
+      : "Static HTML + Anti-SSRF Prober",
+    isPlaywright,
+    source: rawSource,
+  };
 }
 
 function VantageCard({
@@ -191,6 +232,7 @@ export function CloakingInspector({ onModeDetected }: CloakingInspectorProps) {
   }
 
   const isThreat = verdict.verdict === "CLOAKED_DRAINER";
+  const probeRuntime = resolveProbeRuntime(verdict);
 
   return (
     <section id="inspector" className="scroll-mt-20 py-8 sm:py-10">
@@ -206,28 +248,51 @@ export function CloakingInspector({ onModeDetected }: CloakingInspectorProps) {
             </h2>
           </div>
 
-          <div className="flex items-center gap-2 rounded-full border border-[#111113]/12 bg-[#FAF7F2] px-3.5 py-1.5 text-[12px]">
-            <Radio
-              className={`h-3.5 w-3.5 ${
-                verdict.mode === "subnet"
-                  ? "text-emerald-600"
-                  : verdict.mode === "canary"
-                  ? "text-sky-600"
-                  : "text-[#F97316]"
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11.5px] font-medium ${
+                probeRuntime.isPlaywright
+                  ? "border-[#F97316]/40 bg-[#FFF8F1] text-[#111113]"
+                  : "border-[#111113]/12 bg-[#FAF7F2] text-[#111113]/85"
               }`}
-            />
-            <span className="font-semibold text-[#111113]">
-              {verdict.mode === "subnet"
-                ? "Live Subnet Miners"
-                : verdict.mode === "canary"
-                ? "Single-Host Canary Probe"
-                : "Simulated Fallback"}
-            </span>
-            <span className="hidden font-mono text-[11px] text-[#111113]/55 sm:inline">
-              {verdict.mode === "subnet"
-                ? `(${API_BASE_URL})`
-                : `(${API_BASE_URL} | Single-host fetch or synthetic fallback; not yet distributed geo-egress)`}
-            </span>
+              title={probeRuntime.source ? `probe_source: ${probeRuntime.source}` : "Active probe runtime"}
+            >
+              <Terminal
+                className={`h-3.5 w-3.5 ${
+                  probeRuntime.isPlaywright ? "text-[#F97316]" : "text-[#111113]/65"
+                }`}
+              />
+              <span className="font-mono text-[10.5px] font-semibold tracking-wider text-[#111113]/55 uppercase">
+                Prober
+              </span>
+              <span className="font-mono text-[11.5px] font-semibold text-[#111113]">
+                {probeRuntime.label}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 rounded-full border border-[#111113]/12 bg-[#FAF7F2] px-3.5 py-1.5 text-[12px]">
+              <Radio
+                className={`h-3.5 w-3.5 ${
+                  verdict.mode === "subnet"
+                    ? "text-emerald-600"
+                    : verdict.mode === "canary"
+                    ? "text-sky-600"
+                    : "text-[#F97316]"
+                }`}
+              />
+              <span className="font-semibold text-[#111113]">
+                {verdict.mode === "subnet"
+                  ? "Live Subnet Miners"
+                  : verdict.mode === "canary"
+                  ? "Single-Host Canary Probe"
+                  : "Simulated Fallback"}
+              </span>
+              <span className="hidden font-mono text-[11px] text-[#111113]/55 sm:inline">
+                {verdict.mode === "subnet"
+                  ? `(${API_BASE_URL})`
+                  : `(${API_BASE_URL} | Single-host fetch or synthetic fallback; not yet distributed geo-egress)`}
+              </span>
+            </div>
           </div>
         </div>
 

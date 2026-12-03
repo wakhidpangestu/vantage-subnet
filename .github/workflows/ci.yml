@@ -19,22 +19,34 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install dependencies
+      - name: Install locked dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pytest fastapi httpx uvicorn pydantic beautifulsoup4
+          pip install -r requirements.lock
+          pip check
 
       - name: Compile check
         run: python -m compileall -q .
 
       - name: Run pytest
-        run: pytest -v
+        run: |
+          set -o pipefail
+          mkdir -p artifacts
+          pytest -v --junitxml=artifacts/pytest-results.xml | tee artifacts/pytest.log
 
-      - name: Run canary local demo
-        run: python scripts/run_local_demo.py
+      - name: Run canary local demo and incentive simulation
+        run: |
+          set -o pipefail
+          mkdir -p artifacts
+          python scripts/run_local_demo.py | tee artifacts/local-demo.log
+          python scripts/run_local_sim.py | tee artifacts/local-sim.log
 
-      - name: Run local incentive simulation
-        run: python scripts/run_local_sim.py
+      - name: Upload Python test artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-test-artifacts
+          path: artifacts/
 
   web:
     runs-on: ubuntu-latest
@@ -58,7 +70,22 @@ jobs:
           cache-dependency-path: web/pnpm-lock.yaml
 
       - name: Install, typecheck, and build web
-        run: pnpm install --frozen-lockfile && pnpm exec tsc --noEmit && pnpm build
+        run: |
+          set -o pipefail
+          mkdir -p artifacts
+          pnpm install --frozen-lockfile
+          pnpm exec tsc --noEmit 2>&1 | tee artifacts/tsc.log
+          pnpm build 2>&1 | tee artifacts/next-build.log
+          test -d .next
+          test -f .next/BUILD_ID
+          find .next -maxdepth 2 | sort > artifacts/next-summary.txt
+
+      - name: Upload Web build artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-build-artifacts
+          path: web/artifacts/
 
   foundry:
     runs-on: ubuntu-latest
@@ -74,5 +101,14 @@ jobs:
 
       - name: Build and test Solidity contracts
         run: |
+          set -o pipefail
           if [ ! -d lib/forge-std ]; then forge install foundry-rs/forge-std --no-commit; fi
-          forge build && forge test -vv
+          forge build
+          forge test -vv --gas-report 2>&1 | tee forge-test.log
+
+      - name: Upload Foundry contract artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: foundry-contract-artifacts
+          path: contracts/forge-test.log

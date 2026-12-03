@@ -33,6 +33,11 @@ web/dist/
 contracts/out/
 contracts/cache/
 contracts/lib/
+contracts/forge-test.log
+
+# CI Artifacts
+artifacts/
+web/artifacts/
 
 # OS & Editor
 .DS_Store

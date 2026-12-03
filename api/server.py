@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import importlib
 import json
+import math
 import os
 import re
 import sqlite3
@@ -129,6 +130,64 @@ def get_health_status(netuid: int = 0, mode: str = "vantage") -> Dict[str, objec
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _load_validator_state() -> Optional[Dict[str, Any]]:
+    """Load persisted validator state from VANTAGE_VALIDATOR_STATE_PATH if valid."""
+    raw_path = os.getenv("VANTAGE_VALIDATOR_STATE_PATH", "").strip()
+    if not raw_path:
+        return None
+    state_path = Path(raw_path)
+    if not state_path.is_file():
+        return None
+    try:
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return None
+    if not isinstance(state, dict):
+        return None
+
+    raw_weights = state.get("weights")
+    raw_ema = state.get("ema_scores")
+    if not isinstance(raw_weights, dict) or not raw_weights:
+        return None
+    if not isinstance(raw_ema, dict) or not raw_ema:
+        return None
+
+    try:
+        weights: Dict[str, float] = {}
+        for k, v in raw_weights.items():
+            if isinstance(v, bool):
+                return None
+            num = float(v)
+            if not math.isfinite(num):
+                return None
+            weights[str(k)] = num
+
+        ema_scores: Dict[str, float] = {}
+        for k, v in raw_ema.items():
+            if isinstance(v, bool):
+                return None
+            num = float(v)
+            if not math.isfinite(num):
+                return None
+            ema_scores[str(k)] = num
+    except (ValueError, TypeError):
+        return None
+
+    raw_runtime = state.get("runtime_metadata", {})
+    runtime_metadata = raw_runtime if isinstance(raw_runtime, dict) else {}
+    raw_regions = state.get("verified_regions", {})
+    raw_tiers = state.get("asn_tiers") or runtime_metadata.get("asn_tiers") or {}
+    raw_miners = state.get("miners", {})
+    return {
+        "weights": weights,
+        "ema_scores": ema_scores,
+        "runtime_metadata": runtime_metadata,
+        "verified_regions": raw_regions if isinstance(raw_regions, dict) else {},
+        "asn_tiers": raw_tiers if isinstance(raw_tiers, dict) else {},
+        "miners": raw_miners if isinstance(raw_miners, dict) else {},
+    }
 
 
 def _sha256_hex(text: str) -> str:
@@ -849,6 +908,11 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 "probe_source": r["probe_source"],
                 "is_simulated": bool(r["is_simulated"]),
                 "execution_mode": r["execution_mode"],
+                "feed_provenance": (
+                    "validator_consensus"
+                    if r["execution_mode"] == "validator_consensus"
+                    else "single_host_canary"
+                ),
                 "scan_count": int(r["scan_count"]),
                 "first_seen_at": r["first_seen_at"],
                 "last_seen_at": r["last_seen_at"],
@@ -856,51 +920,116 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             for r in rows
         ]
         response_is_simulated = (len(items) == 0) or all(item["is_simulated"] for item in items)
+        response_provenance = (
+            "validator_consensus"
+            if items and all(item["feed_provenance"] == "validator_consensus" for item in items)
+            else "single_host_canary"
+        )
         return {
             "count": len(items),
             "items": items,
             "is_simulated": response_is_simulated,
             "include_simulated": include_simulated,
             "execution_mode": "sqlite_gateway",
+            "feed_provenance": response_provenance,
         }
 
     @application.get("/v1/telemetry")
     def telemetry() -> Dict[str, Any]:
-        observations = [obs for _, obs in _TELEMETRY_COHORT]
-        weights = compute_epoch_weights(observations)
-        sybil = compute_sybil_factors(observations)
-        ema_scores = {
-            obs.uid: round(score_response(obs, sybil[obs.uid]), 6) for obs in observations
-        }
-
-        miners = []
+        val_state = _load_validator_state()
+        miners: List[Dict[str, Any]] = []
         tier_1_weights: List[float] = []
         tier_025_weights: List[float] = []
-        for region, obs in _TELEMETRY_COHORT:
-            mult = VANTAGE_TIER_MULTIPLIERS.get(obs.asn_tier, 0.25)
-            w = weights[obs.uid]
-            if mult >= 1.0:
-                tier_1_weights.append(w)
-            else:
-                tier_025_weights.append(w)
-            miners.append(
-                {
-                    "uid": obs.uid,
-                    "region": region,
-                    "asn_tier": obs.asn_tier,
-                    "tier_multiplier": mult,
-                    "ip_prefix_hash": obs.ip_prefix_hash or f"pref_{obs.uid}",
-                    "sybil_factor": round(float(sybil[obs.uid]), 4),
-                    "hard_gate_passed": w > 0.0,
-                    "canary_passed": bool(obs.canary_passed),
-                    "latency_ms": float(obs.latency_ms),
-                    "correctness": float(obs.correctness),
-                    "geo_score": float(obs.geo_score),
-                    "status_class": obs.status_class if w > 0.0 else "canary_slashed",
-                    "ema": ema_scores[obs.uid],
-                    "weight": w,
-                }
+        validator_runtime: Optional[Dict[str, Any]] = None
+
+        if val_state is not None:
+            weights_out = val_state["weights"]
+            ema_out = val_state["ema_scores"]
+            execution_mode = "validator_state"
+            is_simulated = False
+            validator_runtime = val_state["runtime_metadata"]
+            all_uids = sorted(
+                set(weights_out) | set(ema_out),
+                key=lambda k: (0, int(k)) if k.lstrip("-").isdigit() else (1, k),
             )
+            for uid_key in all_uids:
+                uid_val: Any = int(uid_key) if uid_key.lstrip("-").isdigit() else uid_key
+                w = round(weights_out.get(uid_key, 0.0), 6)
+                ema_val = round(ema_out.get(uid_key, 0.0), 6)
+                raw_meta = val_state["miners"].get(uid_key)
+                meta = raw_meta if isinstance(raw_meta, dict) else {}
+                region = str(
+                    meta.get("region") or val_state["verified_regions"].get(uid_key) or "UNKNOWN"
+                )
+                asn_tier = str(
+                    meta.get("asn_tier") or val_state["asn_tiers"].get(uid_key) or "unknown"
+                )
+                mult = VANTAGE_TIER_MULTIPLIERS.get(asn_tier, 0.0)
+                if asn_tier in ("residential", "mobile"):
+                    tier_1_weights.append(w)
+                elif asn_tier == "datacenter":
+                    tier_025_weights.append(w)
+                miners.append(
+                    {
+                        "uid": uid_val,
+                        "region": region,
+                        "asn_tier": asn_tier,
+                        "tier_multiplier": mult,
+                        "ip_prefix_hash": str(meta.get("ip_prefix_hash") or f"uid_{uid_key}"),
+                        "sybil_factor": round(
+                            float(meta.get("sybil_factor", 1.0 if w > 0.0 else 0.0)), 4
+                        ),
+                        "hard_gate_passed": bool(meta.get("hard_gate_passed", w > 0.0)),
+                        "canary_passed": bool(meta.get("canary_passed", w > 0.0)),
+                        "latency_ms": float(meta.get("latency_ms", 0.0)),
+                        "correctness": float(meta.get("correctness", ema_val)),
+                        "geo_score": float(
+                            meta.get("geo_score", 1.0 if region != "UNKNOWN" else 0.0)
+                        ),
+                        "status_class": str(
+                            meta.get("status_class") or ("ok" if w > 0.0 else "canary_slashed")
+                        ),
+                        "ema": ema_val,
+                        "weight": w,
+                    }
+                )
+        else:
+            observations = [obs for _, obs in _TELEMETRY_COHORT]
+            weights_by_uid = compute_epoch_weights(observations)
+            sybil = compute_sybil_factors(observations)
+            ema_by_uid = {
+                obs.uid: round(score_response(obs, sybil[obs.uid]), 6) for obs in observations
+            }
+            weights_out = {str(uid): w for uid, w in weights_by_uid.items()}
+            ema_out = {str(uid): e for uid, e in ema_by_uid.items()}
+            execution_mode = "synthetic_cohort"
+            is_simulated = True
+
+            for region, obs in _TELEMETRY_COHORT:
+                mult = VANTAGE_TIER_MULTIPLIERS.get(obs.asn_tier, 0.25)
+                w = weights_by_uid[obs.uid]
+                if mult >= 1.0:
+                    tier_1_weights.append(w)
+                else:
+                    tier_025_weights.append(w)
+                miners.append(
+                    {
+                        "uid": obs.uid,
+                        "region": region,
+                        "asn_tier": obs.asn_tier,
+                        "tier_multiplier": mult,
+                        "ip_prefix_hash": obs.ip_prefix_hash or f"pref_{obs.uid}",
+                        "sybil_factor": round(float(sybil[obs.uid]), 4),
+                        "hard_gate_passed": w > 0.0,
+                        "canary_passed": bool(obs.canary_passed),
+                        "latency_ms": float(obs.latency_ms),
+                        "correctness": float(obs.correctness),
+                        "geo_score": float(obs.geo_score),
+                        "status_class": obs.status_class if w > 0.0 else "canary_slashed",
+                        "ema": ema_by_uid[obs.uid],
+                        "weight": w,
+                    }
+                )
 
         with get_conn() as conn:
             reg_rows = conn.execute(
@@ -911,10 +1040,14 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                        SUM(is_cloaked) AS cloaked_count,
                        ROUND(AVG(cloaking_delta), 4) AS avg_cloaking_delta
                 FROM scans
+                WHERE is_simulated = 0
                 GROUP BY target_region
                 ORDER BY total_scans DESC
                 """
             ).fetchall()
+            sim_row = conn.execute(
+                "SELECT COUNT(*) AS simulated_scan_count FROM scans WHERE is_simulated = 1"
+            ).fetchone()
             credits_row = conn.execute(
                 "SELECT COALESCE(SUM(credits_used), 0) AS total_credits FROM api_metering"
             ).fetchone()
@@ -931,9 +1064,9 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             for r in reg_rows
         ]
 
-        return {
-            "weights": {str(uid): w for uid, w in weights.items()},
-            "ema": {str(uid): e for uid, e in ema_scores.items()},
+        payload: Dict[str, Any] = {
+            "weights": weights_out,
+            "ema": ema_out,
             "tier_multipliers": dict(VANTAGE_TIER_MULTIPLIERS),
             "tier_comparison": {
                 "1.0x": {
@@ -949,10 +1082,14 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             },
             "miners": miners,
             "region_stats": region_stats,
+            "simulated_scan_count": int(sim_row["simulated_scan_count"]) if sim_row else 0,
             "total_api_credits_used": int(credits_row["total_credits"]) if credits_row else 0,
-            "execution_mode": "synthetic_cohort",
-            "is_simulated": True,
+            "execution_mode": execution_mode,
+            "is_simulated": is_simulated,
         }
+        if validator_runtime is not None:
+            payload["validator_runtime"] = validator_runtime
+        return payload
 
     return application
 

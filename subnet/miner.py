@@ -64,6 +64,7 @@ class BaseMiner:
         hmac_secret: Optional[bytes | str] = None,
         keypair: Any = None,
         hotkey: Optional[str] = None,
+        allow_loopback_ports: Tuple[int, ...] = (),
     ) -> None:
         self.uid = uid
         self.region = region
@@ -73,9 +74,107 @@ class BaseMiner:
         self.hmac_secret = hmac_secret
         self.keypair = keypair
         self.hotkey = hotkey or getattr(keypair, "ss58_address", None)
+        self.allow_loopback_ports = tuple(allow_loopback_ports)
+
+    def _attach_beacon_token(
+        self,
+        out: Dict[str, Any],
+        payload: Dict[str, Any],
+        synapse: VantageProbeSynapse,
+    ) -> None:
+        beacon_secret = payload.get("canary_beacon_secret")
+        if isinstance(beacon_secret, str) and beacon_secret:
+            # Cryptographic witness proof bound to challenge nonce and actual exit region
+            token = hashlib.sha256(f"{synapse.nonce}:{self.region}:{beacon_secret}".encode("utf-8")).hexdigest()
+            out["beacon_token"] = token
+
+    def _probe_playwright_readonly(self, synapse: VantageProbeSynapse) -> Dict[str, Any]:
+        payload = synapse.payload or {}
+        baseline_html = payload.get("baseline_html")
+        baseline_status = int(payload.get("baseline_status", 200))
+        timeout_s = max(1.0, min(30.0, float(synapse.deadline_ms) / 1000.0))
+        trigger_wallet_prompt = bool(payload.get("trigger_wallet_prompt", False))
+
+        try:
+            from subnet.prober.browser_prober import probe_with_browser_sync
+
+            browser_res = probe_with_browser_sync(
+                synapse.target_url,
+                timeout_s=timeout_s,
+                allow_loopback_ports=self.allow_loopback_ports,
+                trigger_wallet_prompt=trigger_wallet_prompt,
+            )
+        except Exception as exc:
+            return {
+                "dom_hash": hashlib.sha256(b"").hexdigest(),
+                "status_class": "error",
+                "drainer_signals": [],
+                "cloaking_delta": 0.0,
+                "status_code": 0,
+                "redirect_chain": [],
+                "probe_backend": "playwright_chromium",
+                "error": str(exc) or "browser_prober_unavailable",
+            }
+
+        status_code = int(browser_res.get("status_code") or 0)
+        html = str(browser_res.get("html") or "")
+        dom_hash = str(browser_res.get("dom_hash") or hashlib.sha256(html.encode("utf-8", errors="replace")).hexdigest())
+        if status_code == 0:
+            return {
+                "dom_hash": dom_hash,
+                "status_class": "error",
+                "drainer_signals": [],
+                "cloaking_delta": 0.0,
+                "status_code": 0,
+                "redirect_chain": [],
+                "probe_backend": browser_res.get("probe_backend", "playwright_chromium"),
+                "error": "empty_status",
+            }
+
+        analysis = analyze_html(html)
+        drainer_signals = list(browser_res.get("drainer_signals") or [])
+        non_cloaking = [sig for sig in drainer_signals if not sig.startswith("cloaking:")]
+        risk_score = max(analysis.risk_score, round(min(1.0, 0.35 * len(non_cloaking)), 6))
+        is_malicious = analysis.is_malicious or bool(non_cloaking) or risk_score >= 0.40
+
+        if isinstance(baseline_html, str):
+            delta = compute_cloaking_delta(
+                baseline_html,
+                html,
+                base_status=baseline_status,
+                reg_status=status_code,
+            )
+        else:
+            delta = risk_score if is_malicious else 0.0
+
+        if is_malicious or delta >= 0.5:
+            status_class = "cloaked_malicious"
+        elif status_code in (403, 429, 503):
+            status_class = "waf_blocked"
+        else:
+            status_class = "clean"
+
+        out: Dict[str, Any] = {
+            "dom_hash": dom_hash,
+            "status_class": status_class,
+            "drainer_signals": drainer_signals,
+            "cloaking_delta": delta,
+            "risk_score": risk_score,
+            "status_code": status_code,
+            "redirect_chain": [],
+            "probe_backend": browser_res.get("probe_backend", "playwright_chromium"),
+            "title": browser_res.get("title", ""),
+            "rpc_calls": list(browser_res.get("rpc_calls") or []),
+            "blocked_subrequests": list(browser_res.get("blocked_subrequests") or []),
+        }
+        self._attach_beacon_token(out, payload, synapse)
+        return out
 
     def default_probe(self, synapse: VantageProbeSynapse) -> Dict[str, Any]:
-        """Execute HTML/HTTP probe using payload fixture or subnet.prober.http_prober."""
+        """Execute HTML/HTTP probe using payload fixture, Playwright runtime, or http_prober."""
+        if synapse.probe_tier == "playwright_readonly":
+            return self._probe_playwright_readonly(synapse)
+
         payload = synapse.payload or {}
         baseline_html = payload.get("baseline_html")
         baseline_status = int(payload.get("baseline_status", 200))
@@ -130,11 +229,7 @@ class BaseMiner:
             "status_code": status_code,
             "redirect_chain": redirect_chain,
         }
-        beacon_secret = payload.get("canary_beacon_secret")
-        if isinstance(beacon_secret, str) and beacon_secret:
-            # Cryptographic witness proof bound to challenge nonce and actual exit region
-            token = hashlib.sha256(f"{synapse.nonce}:{self.region}:{beacon_secret}".encode("utf-8")).hexdigest()
-            out["beacon_token"] = token
+        self._attach_beacon_token(out, payload, synapse)
         return out
 
     def handle(

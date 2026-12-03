@@ -5,12 +5,14 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 import pytest
 
+import api.pricing as pricing_module
 from api.pricing import (
     BILLING_DISCLAIMER,
     DEFAULT_DEMO_CREDITS,
     DEFAULT_RATE_LIMIT_PER_MIN,
     GATEWAY_DEMO_LIMITS,
     MVP_BENCHMARK_METRICS,
+    PRESENTATION_SCOPE_NOTE,
     PRICING_TIERS,
     REVENUE_SPLIT,
     SETTLEMENT_ROADMAP,
@@ -21,10 +23,17 @@ from api.pricing import (
     get_pricing_tier,
 )
 from api.server import DEFAULT_API_CREDITS, create_app
-from subnet.reward import VANTAGE_TIER_MULTIPLIERS
+from subnet.reward import DEFAULT_MAX_LATENCY_MS, VANTAGE_TIER_MULTIPLIERS
 
 
 def test_pricing_tier_specs_and_billing_disclaimers() -> None:
+    doc_first_line = (pricing_module.__doc__ or "").splitlines()[0].lower()
+    assert "post-hackathon" in doc_first_line
+    assert "presentation" in doc_first_line
+    assert "unit-economics" in doc_first_line
+    assert "not consensus proof" in doc_first_line
+    assert "stripe/x402" in doc_first_line
+
     assert tuple(PRICING_TIERS.keys()) == ("Open Feed", "Builder", "Growth", "Enterprise")
     assert PRICING_TIERS["Open Feed"].billing_status == "free_demo_metered"
     for paid_tier in ("Builder", "Growth", "Enterprise"):
@@ -36,11 +45,16 @@ def test_pricing_tier_specs_and_billing_disclaimers() -> None:
     assert SETTLEMENT_ROADMAP["onchain_revenue_split"] == "post_hackathon_roadmap_not_live"
 
     disclaimer_lower = BILLING_DISCLAIMER.lower()
+    assert "not technical consensus proof" in disclaimer_lower
     assert "stripe" in disclaimer_lower
     assert "x402" in disclaimer_lower
     assert "not live" in disclaimer_lower
 
     telemetry = get_pricing_telemetry()
+    assert telemetry["module_scope"] == "post_hackathon_presentation_unit_economics_reference"
+    assert telemetry["technical_consensus_proof"] is False
+    assert telemetry["live_billing_enabled"] is False
+    assert telemetry["presentation_scope_note"] == PRESENTATION_SCOPE_NOTE
     assert telemetry["billing_disclaimer"] == BILLING_DISCLAIMER
     assert telemetry["settlement_roadmap"] == SETTLEMENT_ROADMAP
     assert telemetry["gateway_demo_limits"] == GATEWAY_DEMO_LIMITS
@@ -53,6 +67,7 @@ def test_server_and_reward_constant_consistency(tmp_path: Path, monkeypatch: pyt
     assert PRICING_TIERS["Open Feed"].monthly_scan_quota == DEFAULT_API_CREDITS
     assert GATEWAY_DEMO_LIMITS["default_api_credits"] == DEFAULT_API_CREDITS
     assert GATEWAY_DEMO_LIMITS["default_rate_limit_per_min"] == DEFAULT_RATE_LIMIT_PER_MIN == 60
+    assert MVP_BENCHMARK_METRICS["tier2_probe_timeout_ms"] == int(DEFAULT_MAX_LATENCY_MS) == 12000
     assert MVP_BENCHMARK_METRICS["asn_multipliers"] == VANTAGE_TIER_MULTIPLIERS
     assert MVP_BENCHMARK_METRICS["asn_multipliers"] == {
         "residential": 1.0,

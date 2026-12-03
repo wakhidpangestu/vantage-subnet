@@ -403,6 +403,11 @@ export async function runScanWithFallback(
     const regSelectors = Array.isArray(regSide.selectors)
       ? regSide.selectors
       : mapSignalsToSelectors(regSide.drainer_signals ?? data.drainer_signals);
+    const rawProbeSource = data.probe_source ?? data.probeSource;
+    const probeSource =
+      typeof rawProbeSource === "string" && rawProbeSource.trim().length > 0
+        ? rawProbeSource.trim()
+        : undefined;
 
     return {
       ...fallback,
@@ -412,6 +417,7 @@ export async function runScanWithFallback(
       confidence: Number(data.risk_score ?? data.confidence ?? fallback.confidence),
       evidenceHash: String(data.evidence_hash ?? data.evidenceHash ?? fallback.evidenceHash),
       registryTxHash: String(data.registry_tx_hash ?? ""),
+      ...(probeSource !== undefined ? { probeSource } : {}),
       baseline: {
         ...fallback.baseline,
         region: String(baseSide.region ?? fallback.baseline.region),
@@ -438,6 +444,40 @@ export async function runScanWithFallback(
   } catch {
     return buildDemoScan(targetUrl, region);
   }
+}
+
+function computeMedian(values: number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) {
+    return Math.round(sorted[mid]);
+  }
+  return Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+}
+
+function mapRegionStats(
+  rawStats: unknown[],
+  miners: MinerTelemetryRow[]
+): RegionCoverageStat[] {
+  return rawStats.map((entry) => {
+    const r = (entry ?? {}) as Record<string, unknown>;
+    const region = String(r.region ?? "APAC-ID");
+    const regionMiners = miners.filter((m) => m.region === region);
+    const activeFromMiners = regionMiners.filter((m) => m.hardGatePassed).length;
+    const distinctFromMiners = new Set(regionMiners.map((m) => m.ipPrefixHash)).size;
+    const medianFromMiners = computeMedian(regionMiners.map((m) => m.latencyMs));
+
+    return {
+      region,
+      activeMiners: Number(r.activeMiners ?? r.active_miners ?? activeFromMiners),
+      distinctSlash24: Number(r.distinctSlash24 ?? r.distinct_slash24 ?? distinctFromMiners),
+      medianLatencyMs: Number(r.medianLatencyMs ?? r.median_latency_ms ?? medianFromMiners),
+      drainersCaught24h: Number(
+        r.drainersCaught24h ?? r.drainers_caught_24h ?? r.cloaked_count ?? r.cloakedCount ?? 0
+      ),
+    };
+  });
 }
 
 export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
@@ -481,6 +521,8 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
       const reason =
         typeof m.hardGateReason === "string"
           ? m.hardGateReason
+          : typeof m.hard_gate_reason === "string"
+          ? m.hard_gate_reason
           : !canaryPassed
           ? "Failed rotating canary"
           : sybilFactor < 1.0
@@ -508,10 +550,27 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
       };
     });
 
+    const isLiveSubnet =
+      data.execution_mode === "validator_state" || data.is_simulated === false;
+    const regions =
+      data.is_simulated === false &&
+      Array.isArray(data.region_stats) &&
+      data.region_stats.length > 0
+        ? mapRegionStats(data.region_stats, miners)
+        : fallback.regions;
+
     return {
-      ...fallback,
+      netuid: Number(data.netuid ?? fallback.netuid),
+      epoch: Number(data.epoch ?? fallback.epoch),
+      globalCooldownSec: Number(
+        data.globalCooldownSec ?? data.global_cooldown_sec ?? fallback.globalCooldownSec
+      ),
+      canaryRatioPct: Number(
+        data.canaryRatioPct ?? data.canary_ratio_pct ?? fallback.canaryRatioPct
+      ),
       miners,
-      mode: data.is_simulated === false ? "subnet" : "demo",
+      regions,
+      mode: isLiveSubnet ? "subnet" : "demo",
     };
   } catch {
     return fallback;

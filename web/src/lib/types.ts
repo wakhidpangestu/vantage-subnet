@@ -42,6 +42,7 @@ export interface ScanVerdict {
   evidenceHash: string;
   challengeNonce: string;
   registryTxHash: string;
+  probeSource?: string;
   baseline: VantageSideSnapshot;
   regional: VantageSideSnapshot;
   mode: ApiMode;
@@ -67,7 +68,7 @@ export interface MinerTelemetryRow {
 }
 
 export interface RegionCoverageStat {
-  region: VantageRegion;
+  region: string;
   activeMiners: number;
   distinctSlash24: number;
   medianLatencyMs: number;

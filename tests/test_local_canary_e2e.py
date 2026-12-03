@@ -9,6 +9,7 @@ import httpx
 import pytest
 
 from scripts.canary_server import app as canary_app
+from scripts.export_audit_bundle import build_audit_bundle
 from subnet.detector.drainer_parser import analyze_html
 from subnet.miner import BaseMiner, create_miner_app
 from subnet.protocol import VantageProbeSynapse, compute_evidence_hash, sign_synapse
@@ -326,3 +327,14 @@ def test_challenge_binding_and_verified_residential_beats_datacenter() -> None:
     assert sum(int(round(w * WEIGHT_UNITS)) for w in weights.values()) == WEIGHT_UNITS
     assert sum(weights.values()) == pytest.approx(1.0, abs=1e-9)
     assert weights[10] > weights[20] > 0.0
+
+
+def test_export_audit_bundle_reproducible_checks() -> None:
+    bundle = build_audit_bundle()
+    assert bundle["overall_passed"] is True
+    assert bundle["live_testnet_verified"] is False
+    assert bundle["multi_region_independent"] is False
+    assert bundle["checks"]["canary_geo_cloaking"]["passed"] is True
+    assert bundle["checks"]["yuma_incentive_weights"]["weight_units_sum"] == WEIGHT_UNITS
+    assert bundle["checks"]["anti_ssrf_guardrails"]["passed"] is True
+    assert bundle["checks"]["drainer_signatures"]["drainer_pattern_count"] >= 6

@@ -5,8 +5,10 @@ import pytest
 
 from simulator.yuma_sim import (
     SimulatedMiner,
+    generate_reproducibility_report,
     run_epoch_simulation,
     run_multi_epoch_simulation,
+    to_observations,
 )
 from subnet.miner import BaseMiner
 from subnet.protocol import VantageProbeSynapse
@@ -490,3 +492,103 @@ def test_ema_alpha_020_hard_gate_decay_recovery_and_validator_pruning() -> None:
     assert math.isclose(validator.ema_scores[2], 0.80 * prior_uid2, rel_tol=1e-9)
     assert 3 not in validator.ema_scores
     assert 3 not in validator._verified_regions
+
+
+def test_deterministic_reproducibility_report_and_sha256_weight_digest() -> None:
+    report_a = generate_reproducibility_report(seed=42)
+    report_b = generate_reproducibility_report(seed=42)
+    report_other = generate_reproducibility_report(seed=99)
+
+    assert report_a == report_b
+    assert len(report_a["weight_digest"]) == 64
+    assert len(report_a["report_digest"]) == 64
+    assert int(report_a["weight_digest"], 16) >= 0
+    assert int(report_a["report_digest"], 16) >= 0
+
+    assert report_a["weight_digest"] != report_other["weight_digest"]
+    assert report_a["report_digest"] != report_other["report_digest"]
+    assert report_a["num_epochs"] == 4
+    assert len(report_a["epochs"]) == 4
+
+    for epoch in report_a["epochs"]:
+        assert sum(epoch["weights"].values()) == 1.0
+        assert len(epoch["epoch_weight_digest"]) == 64
+        # Residential share must dominate datacenter share despite low datacenter latency.
+        assert epoch["tier_shares"]["residential"] > epoch["tier_shares"]["datacenter"] > 0.0
+        # Sybil cluster (UIDs 6, 7, 8) receives exact 1/3 decay despite distinct labels.
+        for uid in (6, 7, 8):
+            assert epoch["sybil_factors"][uid] == round(1.0 / 3.0, 6)
+        # APAC minority preserves 1.0 consensus; US dedups Sybil /24 to 5/6 vs 1/6 outlier.
+        assert epoch["consensus_scores"][3] == 1.0
+        assert epoch["consensus_scores"][1] == round(5.0 / 6.0, 6)
+        assert epoch["consensus_scores"][9] == round(1.0 / 6.0, 6)
+
+
+def test_anti_sybil_prefix_collision_ignores_distinct_miner_labels() -> None:
+    honest = SimulatedMiner(
+        uid=1,
+        label="honest_distinct_peer",
+        correctness=0.95,
+        geo_score=0.95,
+        discovery_novelty=0.80,
+        latency_ms=1300.0,
+        asn_tier="residential",
+        ip_prefix_hash="distinct_slash24_prefix",
+        dom_hash="target_dom_v1",
+        region="US",
+    )
+    clones_different_labels = [
+        SimulatedMiner(
+            uid=10 + idx,
+            label=claimed_label,
+            correctness=0.95,
+            geo_score=0.95,
+            discovery_novelty=0.80,
+            latency_ms=1300.0,
+            asn_tier="residential",
+            ip_prefix_hash="collided_slash24_prefix",
+            dom_hash="target_dom_v1",
+            region="US",
+        )
+        for idx, claimed_label in enumerate(
+            [
+                "tokyo_home_fiber",
+                "osaka_isp_node",
+                "seoul_residential_gw",
+                "singapore_edge_probe",
+            ]
+        )
+    ]
+    outlier = SimulatedMiner(
+        uid=20,
+        label="distinct_outlier_peer",
+        correctness=0.95,
+        geo_score=0.95,
+        discovery_novelty=0.80,
+        latency_ms=1300.0,
+        asn_tier="residential",
+        ip_prefix_hash="outlier_slash24_prefix",
+        dom_hash="outlier_dom_v1",
+        region="US",
+    )
+
+    cohort = [honest, *clones_different_labels, outlier]
+    observations = to_observations(cohort)
+
+    sybil_factors = compute_sybil_factors(observations)
+    assert sybil_factors[1] == 1.0
+    assert sybil_factors[20] == 1.0
+    for clone in clones_different_labels:
+        assert math.isclose(sybil_factors[clone.uid], 0.25, rel_tol=1e-9)
+
+    # All 4 differently labeled clones collapse into 1 /24 prefix vote for consensus (2/3, not 5/6).
+    consensus = compute_consensus_scores(observations)
+    assert math.isclose(consensus[1], 2.0 / 3.0, rel_tol=1e-9)
+    assert math.isclose(consensus[10], 2.0 / 3.0, rel_tol=1e-9)
+    assert math.isclose(consensus[20], 1.0 / 3.0, rel_tol=1e-9)
+
+    weights = run_epoch_simulation(cohort)
+    assert sum(weights.values()) == 1.0
+    clone_weights = [weights[c.uid] for c in clones_different_labels]
+    assert len(set(clone_weights)) == 1
+    assert weights[1] > clone_weights[0] > 0.0

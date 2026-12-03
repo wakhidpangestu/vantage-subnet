@@ -1,5 +1,6 @@
 """Tests for drainer parser, protocol signing, validator persistence, HTTP Axon/Dendrite, and CLI."""
 
+import asyncio
 import hashlib
 import hmac
 import json
@@ -22,7 +23,16 @@ from subnet.protocol import (
     sign_synapse,
     verify_synapse_signature,
 )
-from subnet.validator import BaseValidator, normalize_target_host, query_http_miners, run_validator_step
+from subnet import validator as validator_mod
+from subnet.validator import (
+    BaseValidator,
+    _extract_axon_ip,
+    _fetch_metagraph_compat,
+    compute_ip_prefix_hash,
+    normalize_target_host,
+    query_http_miners,
+    run_validator_step,
+)
 
 
 class _DummyKeypair:
@@ -466,3 +476,210 @@ def test_bittensor_v11_validator_step_weights_and_serve_axon(monkeypatch, tmp_pa
     assert weights == {7: 1.0, 8: 0.0}
     assert sum(weights.values()) == pytest.approx(1.0)
     assert weight_calls == [{"netuid": 1, "weights": {7: 1.0, 8: 0.0}, "wallet": val_wallet, "network": "test"}]
+
+
+def test_fetch_metagraph_compat_sync_async_and_v11_fallback(monkeypatch) -> None:
+    fake_mg = types.SimpleNamespace(block=8574800, neurons=[])
+    opened_networks: list[str] = []
+
+    class _FakeAsyncClient:
+        pass
+
+    class _FakeSubtensor:
+        def __init__(self, network: str = "finney") -> None:
+            self.network = network
+
+        def at(self):
+            return object()
+
+        async def __aenter__(self):
+            opened_networks.append(self.network)
+            return _FakeAsyncClient()
+
+        async def __aexit__(self, *_exc) -> None:
+            return None
+
+    async def _real_like_fetch(view, netuid: int):
+        if isinstance(view, _FakeSubtensor):
+            snap = view.at()
+            return await snap  # Raises TypeError, matching SyncSnapshot in bittensor v11
+        assert isinstance(view, _FakeAsyncClient)
+        assert netuid == 1
+        return fake_mg
+
+    fake_bt = types.SimpleNamespace(
+        __version__="11.3.7",
+        Subtensor=_FakeSubtensor,
+        metagraph=types.SimpleNamespace(fetch=_real_like_fetch),
+    )
+    monkeypatch.setattr(validator_mod, "bt", fake_bt)
+
+    # 1. v11 async Subtensor fallback when sync Subtensor fails await view.at()
+    assert _fetch_metagraph_compat(_FakeSubtensor(network="test"), 1, network="test") is fake_mg
+    assert opened_networks == ["test"]
+
+    # 2. Direct sync monkeypatched metagraph.fetch
+    monkeypatch.setattr(fake_bt.metagraph, "fetch", lambda sub, nid: fake_mg)
+    assert _fetch_metagraph_compat(object(), 1, network="test") is fake_mg
+
+    # 3. Direct async monkeypatched metagraph.fetch, including inside a running event loop
+    async def _async_mock_fetch(sub, nid: int):
+        return fake_mg
+
+    monkeypatch.setattr(fake_bt.metagraph, "fetch", _async_mock_fetch)
+    assert _fetch_metagraph_compat(object(), 1, network="test") is fake_mg
+
+    async def _call_inside_loop():
+        return _fetch_metagraph_compat(object(), 1, network="test")
+
+    assert asyncio.run(_call_inside_loop()) is fake_mg
+
+
+def test_verify_canary_witness_egress_prefix_and_axon_parsing() -> None:
+    assert _extract_axon_ip("203.0.113.42:8091") == "203.0.113.42"
+    assert _extract_axon_ip("[2001:db8:1:2::10]:8091") == "2001:db8:1:2::10"
+    assert _extract_axon_ip("test-miner") is None
+    assert compute_ip_prefix_hash("203.0.113.42") == compute_ip_prefix_hash("203.0.113.99")
+    assert compute_ip_prefix_hash("2001:db8:1:2::10") == compute_ip_prefix_hash("2001:db8:1:2::99")
+
+    expected_prefix = compute_ip_prefix_hash("203.0.113.42")
+    kp = _DummyKeypair(b"egress-secret", ss58_address="5EgressHotkey1")
+    validator = BaseValidator()
+
+    def _make_canary(ip_prefix_hash: str, extra_result=None):
+        chal = validator.build_challenge(
+            "https://canary.example/",
+            target_region="APAC-ID",
+            task_type="canary",
+            payload={"canary_beacon_secret": "bsec", "html": "<html><body>Canary</body></html>"},
+        )
+        miner = BaseMiner(uid=5, region="APAC-ID", ip_prefix_hash=ip_prefix_hash, keypair=kp)
+        if extra_result is None:
+            return miner.handle(chal)
+        return miner.handle(
+            chal,
+            lambda s: {
+                "dom_hash": "dom_c",
+                "status_class": "clean",
+                "status_code": 200,
+                "beacon_token": hashlib.sha256(f"{s.nonce}:APAC-ID:bsec".encode("utf-8")).hexdigest(),
+                **extra_result,
+            },
+        )
+
+    # Forged miner-claimed ip_prefix_hash must be rejected when observed_ip is known
+    forged_resp = _make_canary("forged_prefix_claim")
+    assert (
+        validator.verify_canary_witness(
+            5,
+            forged_resp,
+            beacon_secret="bsec",
+            expected_hotkey=kp.ss58_address,
+            keypair=kp,
+            observed_ip="203.0.113.42",
+        )
+        is False
+    )
+    assert 5 not in validator._verified_regions
+
+    # Mismatched public_ip in result payload must also be rejected
+    bad_ip_resp = _make_canary(expected_prefix, extra_result={"public_ip": "198.51.100.7"})
+    assert (
+        validator.verify_canary_witness(
+            5,
+            bad_ip_resp,
+            beacon_secret="bsec",
+            expected_hotkey=kp.ss58_address,
+            keypair=kp,
+            observed_ip="203.0.113.42",
+        )
+        is False
+    )
+
+    # Matching observed_ip and /24 prefix passes and records validator-observed prefix
+    good_resp = _make_canary(expected_prefix, extra_result={"public_ip": "203.0.113.42"})
+    assert (
+        validator.verify_canary_witness(
+            5,
+            good_resp,
+            beacon_secret="bsec",
+            expected_hotkey=kp.ss58_address,
+            keypair=kp,
+            observed_ip="203.0.113.42",
+        )
+        is True
+    )
+    assert validator._verified_regions[5] == "APAC-ID"
+    assert validator._observed_prefixes[5] == expected_prefix
+
+    # Scorer uses validator-observed prefix rather than trusting a different miner-claimed prefix
+    live_chal = validator.build_challenge("https://live.example/", target_region="APAC-ID")
+    spoof_prefix_resp = BaseMiner(uid=5, region="APAC-ID", ip_prefix_hash="spoofed_claim", keypair=kp).handle(
+        live_chal,
+        lambda s: {"dom_hash": "dom_live", "status_class": "clean", "status_code": 200},
+    )
+    obs = validator.default_scorer(spoof_prefix_resp, expected_uid=5, expected_hotkey=kp.ss58_address, keypair=kp)
+    assert obs.ip_prefix_hash == expected_prefix
+
+
+def test_validator_save_state_persists_runtime_metadata(monkeypatch, tmp_path) -> None:
+    state_file = tmp_path / "val_state.json"
+    v1 = BaseValidator(state_path=state_file, hmac_secret="sec")
+    v1.runtime_metadata.update(
+        {
+            "sdk_version": "11.3.7",
+            "network": "test",
+            "netuid": 1,
+            "block_number": 8574801,
+            "last_weight_tx_status": "submitted",
+        }
+    )
+    v1.save_state()
+
+    raw = json.loads(state_file.read_text(encoding="utf-8"))
+    assert raw["runtime_metadata"] == {
+        "sdk_version": "11.3.7",
+        "network": "test",
+        "netuid": 1,
+        "block_number": 8574801,
+        "last_weight_tx_status": "submitted",
+    }
+
+    v2 = BaseValidator(state_path=state_file, hmac_secret="sec")
+    assert v2.runtime_metadata["network"] == "test"
+    assert v2.runtime_metadata["netuid"] == 1
+    assert v2.runtime_metadata["block_number"] == 8574801
+    assert v2.runtime_metadata["last_weight_tx_status"] == "submitted"
+
+    # Empty metagraph path via run_validator_step persists runtime_metadata cleanly
+    fake_bt = types.SimpleNamespace(
+        __version__="11.3.7",
+        Subtensor=object,
+        metagraph=types.SimpleNamespace(
+            fetch=lambda sub, nid: types.SimpleNamespace(block=8574999, neurons=[])
+        ),
+        set_weights=lambda *a, **kw: None,
+    )
+    monkeypatch.setattr(validator_mod, "HAS_BITTENSOR", True)
+    monkeypatch.setattr(validator_mod, "bt", fake_bt)
+    monkeypatch.setattr(
+        validator_mod,
+        "fetch_url_compat",
+        lambda url, timeout_s=5.0: (200, "<html></html>", "h", [], None),
+    )
+
+    resps, weights = run_validator_step(
+        validator=v2,
+        target_url="https://meta-check.example/",
+        mode="bittensor",
+        wallet=object(),
+        subtensor=object(),
+        netuid=1,
+        network="test",
+        force_probe=True,
+    )
+    assert resps == []
+    assert weights == {}
+    persisted = json.loads(state_file.read_text(encoding="utf-8"))
+    assert persisted["runtime_metadata"]["block_number"] == 8574999
+    assert persisted["runtime_metadata"]["last_weight_tx_status"] == "empty_metagraph"

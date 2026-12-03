@@ -1,5 +1,6 @@
 """FastAPI Threat & Telemetry Gateway tests using TestClient."""
 
+import json
 import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
@@ -133,6 +134,8 @@ def test_feed_and_telemetry_endpoints(tmp_path: Path, monkeypatch: pytest.Monkey
     feed_empty = client.get("/v1/feed").json()
     assert feed_empty["count"] == 0
     assert feed_empty["items"] == []
+    assert feed_empty["include_simulated"] is False
+    assert feed_empty["feed_provenance"] == "single_host_canary"
 
     client.post(
         "/v1/scan",
@@ -151,6 +154,13 @@ def test_feed_and_telemetry_endpoints(tmp_path: Path, monkeypatch: pytest.Monkey
     assert feed_default["count"] == 0
     assert feed_default["items"] == []
     assert feed_default["include_simulated"] is False
+    assert feed_default["feed_provenance"] == "single_host_canary"
+
+    tel_sim_only = client.get("/v1/telemetry").json()
+    assert tel_sim_only["region_stats"] == []
+    assert tel_sim_only["simulated_scan_count"] == 2
+    assert tel_sim_only["execution_mode"] == "synthetic_cohort"
+    assert tel_sim_only["is_simulated"] is True
 
     feed_sim_res = client.get("/v1/feed?include_simulated=true")
     assert feed_sim_res.status_code == 200
@@ -158,6 +168,7 @@ def test_feed_and_telemetry_endpoints(tmp_path: Path, monkeypatch: pytest.Monkey
     assert feed_sim["count"] == 1
     assert feed_sim["items"][0]["domain"] == "canary-cloak.example"
     assert feed_sim["items"][0]["is_simulated"] is True
+    assert feed_sim["items"][0]["feed_provenance"] == "single_host_canary"
     assert "wallet=" not in feed_sim["items"][0]["sanitized_url"]
 
     _mock_safe_fetch(monkeypatch, cloaked=True)
@@ -175,7 +186,9 @@ def test_feed_and_telemetry_endpoints(tmp_path: Path, monkeypatch: pytest.Monkey
     assert feed_live["count"] == 1
     assert feed_live["items"][0]["domain"] == "live-cloaked.example"
     assert feed_live["items"][0]["is_simulated"] is False
+    assert feed_live["items"][0]["feed_provenance"] == "single_host_canary"
     assert feed_live["is_simulated"] is False
+    assert feed_live["feed_provenance"] == "single_host_canary"
 
     tel_res = client.get("/v1/telemetry")
     assert tel_res.status_code == 200
@@ -186,8 +199,13 @@ def test_feed_and_telemetry_endpoints(tmp_path: Path, monkeypatch: pytest.Monkey
     assert abs(sum(tel["weights"].values()) - 1.0) < 1e-4
     assert len(tel["ema"]) == 4
     assert tel["total_api_credits_used"] == 3
+    assert len(tel["region_stats"]) == 1
     assert tel["region_stats"][0]["region"] == "APAC-ID"
-    assert tel["region_stats"][0]["cloaked_count"] == 2
+    assert tel["region_stats"][0]["total_scans"] == 1
+    assert tel["region_stats"][0]["cloaked_count"] == 1
+    assert tel["simulated_scan_count"] == 2
+    assert tel["execution_mode"] == "synthetic_cohort"
+    assert tel["is_simulated"] is True
 
     # Exhaust credit limit in SQLite and verify 429 enforcement
     conn = sqlite3.connect(str(db_path))
@@ -329,3 +347,62 @@ def test_rate_limit_per_min_enforces_429(tmp_path: Path, monkeypatch: pytest.Mon
         headers={"X-API-Key": "rate_limit_key_b"},
     )
     assert other_key_res.status_code == 200
+
+
+def test_telemetry_validator_state_and_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, _ = _make_client(tmp_path)
+
+    # Default without VANTAGE_VALIDATOR_STATE_PATH returns synthetic_cohort
+    monkeypatch.delenv("VANTAGE_VALIDATOR_STATE_PATH", raising=False)
+    default_tel = client.get("/v1/telemetry").json()
+    assert default_tel["execution_mode"] == "synthetic_cohort"
+    assert default_tel["is_simulated"] is True
+    assert len(default_tel["miners"]) == 4
+
+    # Missing, invalid JSON, or empty weights/ema_scores safely fall back to synthetic_cohort
+    state_file = tmp_path / "validator_state.json"
+    monkeypatch.setenv("VANTAGE_VALIDATOR_STATE_PATH", str(state_file))
+    assert client.get("/v1/telemetry").json()["execution_mode"] == "synthetic_cohort"
+
+    state_file.write_text("{not-valid-json", encoding="utf-8")
+    assert client.get("/v1/telemetry").json()["execution_mode"] == "synthetic_cohort"
+
+    state_file.write_text(json.dumps({"weights": {}, "ema_scores": {"1": 0.9}}), encoding="utf-8")
+    assert client.get("/v1/telemetry").json()["execution_mode"] == "synthetic_cohort"
+
+    state_file.write_text(json.dumps({"weights": {"1": 1.0}, "ema_scores": {}}), encoding="utf-8")
+    assert client.get("/v1/telemetry").json()["execution_mode"] == "synthetic_cohort"
+
+    # Valid persisted validator state switches to validator_state and is_simulated=False
+    runtime_meta = {
+        "netuid": 42,
+        "network": "test",
+        "epoch": 77,
+        "hotkey": "5ValidatorTestHotkey",
+    }
+    state_payload = {
+        "weights": {"11": 0.75, "22": 0.25},
+        "ema_scores": {"11": 0.91, "22": 0.44},
+        "verified_regions": {"11": "APAC-ID", "22": "LATAM-BR"},
+        "asn_tiers": {"11": "residential", "22": "datacenter"},
+        "runtime_metadata": runtime_meta,
+    }
+    state_file.write_text(json.dumps(state_payload), encoding="utf-8")
+
+    live_res = client.get("/v1/telemetry")
+    assert live_res.status_code == 200
+    live_tel = live_res.json()
+    assert live_tel["execution_mode"] == "validator_state"
+    assert live_tel["is_simulated"] is False
+    assert live_tel["validator_runtime"] == runtime_meta
+    assert live_tel["weights"] == {"11": 0.75, "22": 0.25}
+    assert live_tel["ema"] == {"11": 0.91, "22": 0.44}
+    assert [m["uid"] for m in live_tel["miners"]] == [11, 22]
+    assert live_tel["miners"][0]["region"] == "APAC-ID"
+    assert live_tel["miners"][0]["asn_tier"] == "residential"
+    assert live_tel["miners"][0]["weight"] == 0.75
+    assert live_tel["miners"][0]["ema"] == 0.91
+    assert live_tel["miners"][1]["region"] == "LATAM-BR"
+    assert live_tel["miners"][1]["asn_tier"] == "datacenter"
+    assert live_tel["tier_comparison"]["1.0x"]["total_weight"] == 0.75
+    assert live_tel["tier_comparison"]["0.25x"]["total_weight"] == 0.25

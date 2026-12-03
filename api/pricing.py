@@ -1,23 +1,28 @@
-"""Pricing tiers, demo gateway limits, revenue split, and unit economics for Vantage API.
+"""Post-hackathon presentation and unit-economics reference for Vantage API (not consensus proof or live Stripe/x402 billing).
 
-Billing disclaimer: Hackathon MVP metering in api/server.py only enforces local
-SQLite credit caps (DEFAULT_API_CREDITS = 1000, 1 credit per POST /v1/scan) and
-in-memory rate limits (VANTAGE_RATE_LIMIT_PER_MIN = 60 default). Paid tiers,
-commercial Stripe billing, x402 settlement, and automated on-chain revenue
-distribution are post-hackathon roadmap items and are NOT live.
+Hackathon MVP metering in api/server.py only enforces local SQLite credit caps
+(DEFAULT_API_CREDITS = 1000, 1 credit per POST /v1/scan) and in-memory rate limits
+(VANTAGE_RATE_LIMIT_PER_MIN = 60 default). Paid tiers, commercial Stripe billing,
+x402 settlement, and automated on-chain revenue split are roadmap-only and NOT live.
 """
 
 from dataclasses import asdict, dataclass
 import math
 from typing import Any, Dict, Optional, Tuple
 
-from subnet.reward import VANTAGE_TIER_MULTIPLIERS
+from subnet.reward import DEFAULT_MAX_LATENCY_MS, VANTAGE_TIER_MULTIPLIERS
 
 
 DEFAULT_DEMO_CREDITS = 1000
 DEFAULT_RATE_LIMIT_PER_MIN = 60
 
+PRESENTATION_SCOPE_NOTE = (
+    "Post-hackathon presentation and unit-economics reference module; "
+    "not technical consensus proof and not live Stripe/x402 billing."
+)
+
 BILLING_DISCLAIMER = (
+    "Post-hackathon presentation and unit-economics reference only (not technical consensus proof). "
     "Hackathon MVP runs local SQLite credit metering (1000 default credits, "
     "VANTAGE_API_KEYS allowlist or open_demo_metering, 60 req/min default). "
     "Commercial Stripe billing, x402 settlement, and automated dTAO split "
@@ -139,7 +144,7 @@ MVP_BENCHMARK_METRICS: Dict[str, Any] = {
     "positioning": "async_threat_discovery",
     "cached_verdict_sla_ms": 250,
     "tier1_probe_timeout_ms": 5000,
-    "tier2_probe_timeout_ms": 12000,
+    "tier2_probe_timeout_ms": int(DEFAULT_MAX_LATENCY_MS),
     "domain_cooldown_s": 600,
     "nodes_per_multi_region_scan": 5,
     "payg_batch_usd_range": (0.0025, 0.005),
@@ -211,8 +216,12 @@ def estimate_scan_economics(tier_name: str, monthly_scans: int) -> Dict[str, Any
 
 
 def get_pricing_telemetry() -> Dict[str, Any]:
-    """Return serializable pricing, gateway limits, revenue split, and benchmark telemetry."""
+    """Return serializable presentation pricing, gateway limits, and unit-economics metadata."""
     return {
+        "module_scope": "post_hackathon_presentation_unit_economics_reference",
+        "technical_consensus_proof": False,
+        "live_billing_enabled": False,
+        "presentation_scope_note": PRESENTATION_SCOPE_NOTE,
         "billing_disclaimer": BILLING_DISCLAIMER,
         "settlement_roadmap": dict(SETTLEMENT_ROADMAP),
         "gateway_demo_limits": dict(GATEWAY_DEMO_LIMITS),

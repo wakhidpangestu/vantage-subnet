@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Activity, RefreshCw, ShieldOff, Sparkles } from "lucide-react";
+import { Activity, AlertTriangle, CheckCircle2, Radio, RefreshCw, ShieldOff, Sparkles } from "lucide-react";
 import type { ApiMode, FeedPayload, TelemetryPayload } from "@/lib/types";
 import { fetchFeedWithFallback, fetchTelemetryWithFallback } from "@/lib/vantage-data";
 
@@ -44,7 +44,9 @@ export function TelemetryBoard({ onModeDetected }: TelemetryBoardProps) {
             Regional Vantage Telemetry &amp; Yuma Consensus
           </span>
           <h2 className="mt-1 font-serif text-3xl tracking-tight text-[#111113] sm:text-4xl">
-            Live Cohort Coverage &amp; Incentive Weights
+            {telemetry?.mode === "subnet"
+              ? "Live Cohort Coverage & Incentive Weights"
+              : "Cohort Coverage & Incentive Weights"}
           </h2>
         </div>
 
@@ -75,8 +77,48 @@ export function TelemetryBoard({ onModeDetected }: TelemetryBoardProps) {
         </div>
       </div>
 
+      {/* Telemetry honesty callout */}
+      {telemetry?.mode === "demo" && (
+        <div
+          role="status"
+          className="mt-5 flex flex-wrap items-center gap-2.5 rounded-2xl border border-amber-500/40 bg-amber-50/90 px-4 py-3 text-[13px] text-amber-950"
+        >
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 px-2.5 py-0.5 font-mono text-[11px] font-bold tracking-wide text-amber-950 uppercase">
+            <AlertTriangle className="h-3.5 w-3.5 text-amber-700" />
+            Non-Live
+          </span>
+          <span className="font-medium">
+            Synthetic Cohort (Non-Live Telemetry): waiting for persisted validator state or live subnet feed
+          </span>
+        </div>
+      )}
+
+      {telemetry?.mode === "subnet" && (
+        <div
+          role="status"
+          className="mt-5 flex flex-wrap items-center gap-2.5 rounded-2xl border border-emerald-700/25 bg-emerald-50/75 px-4 py-3 text-[13px] text-emerald-950"
+        >
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
+          <span className="font-mono text-[12px] font-semibold">
+            Validator State (Persisted Weights)
+          </span>
+        </div>
+      )}
+
+      {telemetry?.mode === "canary" && (
+        <div
+          role="status"
+          className="mt-5 flex flex-wrap items-center gap-2.5 rounded-2xl border border-sky-700/25 bg-sky-50/75 px-4 py-3 text-[13px] text-sky-950"
+        >
+          <Radio className="h-4 w-4 shrink-0 text-sky-700" />
+          <span className="font-mono text-[12px] font-semibold">
+            Canary Gateway Telemetry
+          </span>
+        </div>
+      )}
+
       {/* Regional coverage cards */}
-      <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {(telemetry?.regions ?? []).map((reg) => (
           <div
             key={reg.region}

@@ -1,7 +1,11 @@
 """Validator core for Bittensor v11 / HTTP probing, challenge binding, canary verification, and EMA pruning."""
 
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import hmac
+import inspect
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -45,6 +49,100 @@ def normalize_target_host(target_url: str) -> str:
         return host.encode("idna").decode("ascii").rstrip(".").lower()
     except UnicodeError as exc:
         raise ValueError(f"Invalid IDNA host in target_url: {target_url!r}") from exc
+
+
+def compute_ip_prefix_hash(ip_addr: str) -> str:
+    """Compute truncated SHA-256 hash of a /24 (IPv4) or /64 (IPv6) egress prefix."""
+    addr = ipaddress.ip_address(ip_addr.strip())
+    prefix_len = 24 if addr.version == 4 else 64
+    network = ipaddress.ip_network(f"{addr}/{prefix_len}", strict=False)
+    return hashlib.sha256(str(network).encode("utf-8")).hexdigest()[:16]
+
+
+def _extract_axon_host(axon: Any) -> Optional[str]:
+    """Extract host/IP from a Bittensor axon string ('ip:port', '[ipv6]:port', or host)."""
+    if not isinstance(axon, str):
+        return None
+    raw = axon.strip()
+    if not raw or any(ch.isspace() for ch in raw):
+        return None
+    try:
+        return str(ipaddress.ip_address(raw))
+    except ValueError:
+        pass
+    parsed = urlparse(raw if "://" in raw else f"http://{raw}")
+    return parsed.hostname or None
+
+
+def _extract_axon_ip(axon: Any) -> Optional[str]:
+    """Extract normalized IPv4/IPv6 address from axon string, or None for non-IP hostnames."""
+    host = _extract_axon_host(axon)
+    if not host:
+        return None
+    try:
+        return str(ipaddress.ip_address(host))
+    except ValueError:
+        return None
+
+
+def _format_axon_endpoint(axon: str) -> str:
+    """Format an axon string into an HTTP URL."""
+    raw = axon.strip()
+    if raw.startswith("http://") or raw.startswith("https://"):
+        return raw
+    try:
+        addr = ipaddress.ip_address(raw)
+        if addr.version == 6:
+            return f"http://[{addr}]"
+    except ValueError:
+        pass
+    return f"http://{raw}"
+
+
+def _run_coro_sync(coro_fn: Callable[[], Any]) -> Any:
+    """Run an async callable from sync code, safely bridging a running event loop if present."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro_fn())
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, coro_fn()).result()
+
+
+def _fetch_metagraph_compat(subtensor: Any, netuid: int, network: str = "test") -> Any:
+    """Fetch Bittensor metagraph supporting both sync/async test mocks and v11 async Subtensor."""
+    if bt is None:
+        raise RuntimeError("bittensor v11+ is not installed")
+
+    eff_network = getattr(subtensor, "network", None) or network
+    fetch_fn = bt.metagraph.fetch
+    subtensor_cls = getattr(bt, "Subtensor", None)
+
+    async def _fetch_with_async_client() -> Any:
+        async with bt.Subtensor(network=eff_network) as client:
+            return await bt.metagraph.fetch(client, netuid)
+
+    # Avoid opening a blocking SyncClient loop when using the real v11 async bt.metagraph.fetch.
+    is_real_async_fetch = (
+        inspect.iscoroutinefunction(fetch_fn)
+        and getattr(fetch_fn, "__module__", "").startswith("bittensor")
+    )
+    if is_real_async_fetch and (
+        subtensor is None or (subtensor_cls is not None and isinstance(subtensor, subtensor_cls))
+    ):
+        return _run_coro_sync(_fetch_with_async_client)
+
+    res = fetch_fn(subtensor, netuid)
+    if not inspect.isawaitable(res):
+        return res
+
+    async def _await_or_reconnect() -> Any:
+        try:
+            return await res
+        except TypeError:
+            return await _fetch_with_async_client()
+
+    return _run_coro_sync(_await_or_reconnect)
 
 
 def _compute_ema_scores(
@@ -92,11 +190,19 @@ class BaseValidator:
         self.allow_hmac = (hmac_secret is not None) if allow_hmac is None else allow_hmac
         self.allow_unverified_geo = allow_unverified_geo
         self._verified_regions: Dict[int, str] = dict(verified_regions or {})
+        self._observed_prefixes: Dict[int, str] = {}
         self._last_probed: Dict[str, float] = {}
         self._issued_challenges: Dict[str, Dict[str, Any]] = {}
         self.ema_alpha = ema_alpha
         self.ema_scores: Dict[int, float] = {}
         self.weights: Dict[int, float] = {}
+        self.runtime_metadata: Dict[str, Any] = {
+            "sdk_version": getattr(bt, "__version__", None) if bt is not None else None,
+            "network": None,
+            "netuid": None,
+            "block_number": None,
+            "last_weight_tx_status": None,
+        }
         self._load_state()
 
     def mark_geo_verified(self, uid: int, region: str) -> None:
@@ -113,6 +219,7 @@ class BaseValidator:
         beacon_secret: Optional[str] = None,
         expected_hotkey: Optional[str] = None,
         keypair: Any = None,
+        observed_ip: Optional[str] = None,
     ) -> bool:
         """Verify miner completed a validator canary probe for its claimed region and mark geo verified."""
         if not self.verify_response(resp, expected_uid=uid, expected_hotkey=expected_hotkey, keypair=keypair):
@@ -127,6 +234,26 @@ class BaseValidator:
             expected_tok = hashlib.sha256(f"{resp.nonce}:{claimed}:{beacon_secret}".encode("utf-8")).hexdigest()
             if not isinstance(token, str) or not hmac.compare_digest(token, expected_tok):
                 return False
+
+        if observed_ip is not None:
+            try:
+                obs_addr = ipaddress.ip_address(observed_ip.strip())
+            except ValueError:
+                return False
+            result_map = resp.result or {}
+            for ip_key in ("public_ip", "egress_ip", "observed_ip"):
+                claimed_ip = result_map.get(ip_key)
+                if isinstance(claimed_ip, str) and claimed_ip.strip():
+                    try:
+                        if ipaddress.ip_address(claimed_ip.strip()) != obs_addr:
+                            return False
+                    except ValueError:
+                        return False
+            validator_observed_prefix = compute_ip_prefix_hash(str(obs_addr))
+            claimed_prefix = (resp.ip_prefix_hash or "").strip()
+            if claimed_prefix and not hmac.compare_digest(claimed_prefix, validator_observed_prefix):
+                return False
+            self._observed_prefixes[int(uid)] = validator_observed_prefix
 
         self.mark_geo_verified(uid, claimed)
         return True
@@ -143,6 +270,16 @@ class BaseValidator:
         saved_regions = {int(k): str(v) for k, v in raw.get("verified_regions", {}).items()}
         for uid, reg in saved_regions.items():
             self._verified_regions.setdefault(uid, reg)
+        saved_prefixes = {int(k): str(v) for k, v in raw.get("observed_prefixes", {}).items()}
+        for uid, pref in saved_prefixes.items():
+            self._observed_prefixes.setdefault(uid, pref)
+        saved_meta = raw.get("runtime_metadata")
+        if isinstance(saved_meta, dict):
+            self.runtime_metadata.update(saved_meta)
+
+    def save_state(self) -> None:
+        """Persist validator cooldown, EMA, weights, geo, and runtime metadata atomically."""
+        self._save_state()
 
     def _save_state(self) -> None:
         if self.state_path is None:
@@ -153,6 +290,8 @@ class BaseValidator:
             "ema_scores": {str(k): v for k, v in self.ema_scores.items()},
             "weights": {str(k): v for k, v in self.weights.items()},
             "verified_regions": {str(k): v for k, v in self._verified_regions.items()},
+            "observed_prefixes": {str(k): v for k, v in self._observed_prefixes.items()},
+            "runtime_metadata": dict(self.runtime_metadata),
         }
         fd, tmp_name = tempfile.mkstemp(
             dir=str(self.state_path.parent),
@@ -287,6 +426,7 @@ class BaseValidator:
     ) -> MinerObservation:
         """Convert a verified miner VantageProbeSynapse into a MinerObservation (fail-closed on errors)."""
         bound_uid = expected_uid if expected_uid is not None else int(resp.miner_uid if resp.miner_uid is not None else -1)
+        effective_prefix = self._observed_prefixes.get(bound_uid) or resp.ip_prefix_hash
         auth_deadline = self._challenge_constraints_match(resp)
         evidence_valid = (
             bound_uid >= 0
@@ -309,7 +449,7 @@ class BaseValidator:
                 latency_ms=float(observed_latency_ms if observed_latency_ms is not None else (resp.latency_ms or 0.0)),
                 evidence_valid=False,
                 asn_tier=resp.asn_tier,
-                ip_prefix_hash=resp.ip_prefix_hash,
+                ip_prefix_hash=effective_prefix,
                 dom_hash=resp.dom_hash,
                 status_class="ok",
                 max_latency_ms=float(auth_deadline if auth_deadline is not None else resp.deadline_ms),
@@ -343,7 +483,7 @@ class BaseValidator:
             latency_ms=latency_val,
             evidence_valid=evidence_ok,
             asn_tier=resp.asn_tier,
-            ip_prefix_hash=resp.ip_prefix_hash,
+            ip_prefix_hash=effective_prefix,
             dom_hash=resp.dom_hash,
             status_class=status_class,
             max_latency_ms=float(auth_deadline),
@@ -389,6 +529,7 @@ class BaseValidator:
             for stale_uid in [u for u in list(self.ema_scores.keys()) if u not in active_set]:
                 self.ema_scores.pop(stale_uid, None)
                 self._verified_regions.pop(stale_uid, None)
+                self._observed_prefixes.pop(stale_uid, None)
             # Decay missed active UIDs and ensure offline UIDs receive 0.0 weight for this epoch
             for missed_uid in active_set - responded_uids:
                 prior = self.ema_scores.get(missed_uid, 0.0)
@@ -494,15 +635,30 @@ def run_validator_step(
         if wallet is None or subtensor is None:
             raise ValueError("wallet and subtensor are required for bittensor mode")
 
-        metagraph = bt.metagraph.fetch(subtensor, netuid)
+        metagraph = _fetch_metagraph_compat(subtensor, netuid, network=network)
+        block_raw = getattr(metagraph, "block", None) if metagraph is not None else None
+        validator.runtime_metadata.update(
+            {
+                "sdk_version": getattr(bt, "__version__", None),
+                "network": network,
+                "netuid": int(netuid),
+                "block_number": int(block_raw) if block_raw is not None else None,
+            }
+        )
         if metagraph is None or not getattr(metagraph, "neurons", None):
+            validator.runtime_metadata["last_weight_tx_status"] = "empty_metagraph"
+            validator._save_state()
             return [], {}
 
         active_uids = [int(n.uid) for n in metagraph.neurons]
-        served = [n for n in metagraph.neurons if getattr(n, "axon", None)]
-        bt_endpoints = [f"http://{n.axon}" for n in served]
+        served = [n for n in metagraph.neurons if _extract_axon_host(getattr(n, "axon", None))]
+        bt_endpoints = [_format_axon_endpoint(str(n.axon)) for n in served]
         bt_uids = [int(n.uid) for n in served]
         bt_hotkeys = {int(n.uid): str(n.hotkey) for n in served}
+        bt_observed_ips = {int(n.uid): _extract_axon_ip(n.axon) for n in served}
+        for uid, obs_ip in bt_observed_ips.items():
+            if obs_ip is not None:
+                validator._observed_prefixes[uid] = compute_ip_prefix_hash(obs_ip)
 
         responses, obs_latencies = query_http_miners(
             challenge,
@@ -519,6 +675,7 @@ def run_validator_step(
                     expected_dom_hash=canary_expected_dom_hash,
                     beacon_secret=canary_beacon_secret,
                     expected_hotkey=hk,
+                    observed_ip=bt_observed_ips.get(uid),
                 )
 
         weights = validator.evaluate_step(
@@ -530,12 +687,22 @@ def run_validator_step(
         )
         nonzero = {uid: w for uid, w in weights.items() if w > 0.0}
         if nonzero:
-            bt.set_weights(
-                netuid,
-                weights,
-                wallet=wallet,
-                network=network,
-            )
+            try:
+                tx_res = bt.set_weights(
+                    netuid,
+                    weights,
+                    wallet=wallet,
+                    network=network,
+                )
+            except Exception as exc:
+                validator.runtime_metadata["last_weight_tx_status"] = f"error:{type(exc).__name__}"
+                validator._save_state()
+                raise
+            tx_hash = getattr(tx_res, "extrinsic_hash", None)
+            validator.runtime_metadata["last_weight_tx_status"] = f"submitted:{tx_hash}" if tx_hash else "submitted"
+        else:
+            validator.runtime_metadata["last_weight_tx_status"] = "skipped_zero_weights"
+        validator._save_state()
         return responses, weights
 
     target_endpoints = list(endpoints or [])
