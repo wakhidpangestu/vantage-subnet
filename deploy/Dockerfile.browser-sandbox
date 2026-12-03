@@ -6,7 +6,15 @@
 #   Run this container with seccomp, dropped capabilities, read-only rootfs, and
 #   egress firewall rules (or a dedicated egress proxy via proxy_server).
 #
-# Recommended runtime flags:
+# Network isolation is ENFORCED by deploy/sandbox-entrypoint.sh, not merely recommended:
+# the container starts as root, installs iptables egress rules that drop cloud metadata,
+# RFC1918, link-local, loopback and non-DNS UDP, verifies the rules by reading them back,
+# then drops privileges to the unprivileged user before executing the miner.
+# If the rules cannot be installed and VANTAGE_REQUIRE_BROWSER_SANDBOX=1, the container
+# refuses to start rather than running with unverified isolation.
+#
+# Recommended additional runtime flags:
+
 #   docker run --rm --read-only \
 #     --tmpfs /tmp:rw,noexec,nosuid,size=256m \
 #     --cap-drop=ALL \
@@ -41,12 +49,25 @@ RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin vantage
 COPY pyproject.toml README.md ./
 COPY subnet ./subnet
 
+# iptables is required to actually enforce egress isolation, and gosu lets the root
+# entrypoint drop privileges to `vantage` before running the miner.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends iptables gosu \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN pip install --no-cache-dir ".[browser]" \
     && playwright install --with-deps chromium \
     && chown -R vantage:vantage /app /opt/pw-browsers
 
-USER vantage
+COPY deploy/sandbox-entrypoint.sh /usr/local/bin/sandbox-entrypoint.sh
+RUN chmod 0755 /usr/local/bin/sandbox-entrypoint.sh
+
+# The entrypoint needs root only to programme iptables. It verifies the rules, writes the
+# sandbox marker, then execs the miner as the unprivileged `vantage` user via gosu.
+USER root
 
 EXPOSE 8091
 
-ENTRYPOINT ["vantage-miner", "--host", "0.0.0.0", "--port", "8091"]
+ENTRYPOINT ["/usr/local/bin/sandbox-entrypoint.sh", \
+            "gosu", "vantage", \
+            "vantage-miner", "--host", "0.0.0.0", "--port", "8091"]

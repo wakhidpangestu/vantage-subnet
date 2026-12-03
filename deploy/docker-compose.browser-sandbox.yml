@@ -1,5 +1,11 @@
 # Hardened browser sandbox runtime for Vantage Miner.
-# NET_ADMIN is added strictly for container startup egress firewall rules.
+#
+# NET_ADMIN is required because the image entrypoint INSTALLS the egress firewall; it is not
+# merely declared. The entrypoint verifies the rules and only then sets VANTAGE_SANDBOX_VERIFIED,
+# which the application requires when VANTAGE_REQUIRE_BROWSER_SANDBOX=1.
+#
+# VANTAGE_SANDBOX_ACTIVE is deliberately NOT set here: the container derives it from the verified
+# marker, so a misconfiguration cannot assert isolation that does not exist.
 services:
   vantage-browser-sandbox:
     build:
@@ -15,7 +21,6 @@ services:
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=256m
     environment:
-      - VANTAGE_SANDBOX_ACTIVE=1
       - VANTAGE_REQUIRE_BROWSER_SANDBOX=1
     ports:
       - "8091:8091"

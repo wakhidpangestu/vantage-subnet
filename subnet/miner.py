@@ -16,6 +16,7 @@ from subnet.auth import (
     CallerGuard,
     CallerPolicy,
     header_value,
+    payload_digest,
 )
 from subnet.detector.drainer_parser import analyze_html, compute_cloaking_delta
 from subnet.protocol import (
@@ -421,6 +422,7 @@ def create_miner_app(
             "probe_tier": synapse.probe_tier,
             "nonce": synapse.nonce,
             "deadline_ms": synapse.deadline_ms,
+            "payload_digest": payload_digest(synapse.payload),
         }
         ok, reason = guard.authenticate(headers=dict(request.headers), envelope=envelope)
         if not ok:
@@ -449,20 +451,58 @@ def run_miner_server(
     subtensor: Any = None,
     netuid: int = 1,
     external_ip: Optional[str] = None,
+    caller_policy: Optional[CallerPolicy] = None,
+    allow_open: bool = False,
 ) -> None:
-    """Serve miner HTTP API and announce axon on Bittensor v11 Subtensor when configured."""
+    """Serve miner HTTP API and announce axon on Bittensor v11 Subtensor when configured.
+
+    ``caller_policy`` must be supplied for any non-local deployment. ``allow_open`` is the
+    explicit escape hatch for a local demo; without either, the probe endpoint rejects every
+    request, which is the safe default but will block a real validator that is not signing.
+    """
     use_bt = mode == "bittensor" or (mode == "auto" and HAS_BITTENSOR and wallet is not None and subtensor is not None)
     if use_bt:
         if not HAS_BITTENSOR or bt is None:
             raise RuntimeError("bittensor v11+ is not installed; use mode='http'")
         if wallet is None or subtensor is None:
             raise ValueError("wallet and subtensor are required for bittensor mode")
+        advertised_ip = external_ip or host
+        # A loopback or private address on a real network is not reachable by validators, so
+        # advertising it produces a metagraph entry nobody can serve. Refuse rather than lie.
+        if _is_unroutable_axon_ip(advertised_ip):
+            raise ValueError(
+                f"refusing to advertise non-routable Axon IP {advertised_ip!r} on network "
+                f"mode={mode!r}; pass --external-ip with a publicly reachable address")
         subtensor.execute(
-            bt.ServeAxon(netuid=netuid, ip=external_ip or host, port=port),
+            bt.ServeAxon(netuid=netuid, ip=advertised_ip, port=port),
             wallet,
         ).raise_for_failure()
 
     import uvicorn
 
-    app = create_miner_app(miner, worker_fn=worker_fn)
+    if caller_policy is None:
+        caller_policy = CallerPolicy(allow_open=allow_open)
+    app = create_miner_app(miner, worker_fn=worker_fn, caller_policy=caller_policy)
     uvicorn.run(app, host=host, port=port)
+
+
+def _is_unroutable_axon_ip(ip_value: str) -> bool:
+    """True for loopback, RFC1918, link-local, CGNAT and documentation addresses."""
+    ip = (ip_value or "").strip()
+    if not ip:
+        return True
+    non_routable_prefixes = (
+        "127.", "0.", "10.", "192.168.", "169.254.", "255.",
+        "203.0.113.", "198.51.100.", "192.0.2.",   # TEST-NET 1/2/3
+        "100.64.", "100.65.", "100.66.", "100.67.", "100.68.", "100.69.",
+    )
+    if ip.startswith(non_routable_prefixes):
+        return True
+    if ip.startswith("172."):
+        try:
+            second = int(ip.split(".")[1])
+        except (IndexError, ValueError):
+            return True
+        if 16 <= second <= 31:
+            return True
+    return False

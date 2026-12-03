@@ -22,6 +22,7 @@ from subnet import reward as reward_mod
 from subnet.detector.drainer_parser import analyze_html, compute_cloaking_delta
 from subnet.miner import fetch_url_compat
 from subnet.prober.browser_prober import MUTATING_RPC_METHODS
+from subnet.auth import sign_request
 from subnet.protocol import (
     HAS_BITTENSOR,
     VantageProbeSynapse,
@@ -1028,20 +1029,59 @@ class BaseValidator:
         return self.weights
 
 
+def _validator_signer_keypair(wallet: Any) -> Any:
+    """Return the wallet hotkey keypair used to sign probe requests, or None.
+
+    Returning None is not fatal: a local demo miner may run with ``allow_open``. But a miner
+    with a production ``CallerPolicy`` rejects unsigned requests, so this must be wired for the
+    authenticated path to work at all.
+    """
+    if wallet is None:
+        return None
+    hotkey = getattr(wallet, "hotkey", None)
+    if hotkey is not None and hasattr(hotkey, "sign") and hasattr(hotkey, "ss58_address"):
+        return hotkey
+    return None
+
+
 def query_http_miners(
     synapse: VantageProbeSynapse,
     endpoints: Sequence[str],
     timeout_s: Optional[float] = None,
     client: Optional[httpx.Client] = None,
     endpoint_uids: Optional[Sequence[int]] = None,
+    signer_keypair: Any = None,
 ) -> Tuple[List[VantageProbeSynapse], List[Optional[float]]]:
-    """Dispatch challenge to HTTP miner endpoints and measure validator-side latencies."""
+    """Dispatch challenge to HTTP miner endpoints and measure validator-side latencies.
+
+    ``signer_keypair`` is the validator hotkey used to authenticate the request. A miner that
+    runs with a production ``CallerPolicy`` rejects unsigned requests, so without this the core
+    canary/probe path cannot work at all.
+    """
     if endpoint_uids is not None and len(endpoint_uids) != len(endpoints):
         raise ValueError("endpoint_uids length must match endpoints length")
 
     eff_timeout = timeout_s if timeout_s is not None else max(2.0, synapse.deadline_ms / 1000.0 + 1.0)
     responses: List[VantageProbeSynapse] = []
     latencies_ms: List[Optional[float]] = []
+
+    def _auth_headers() -> Dict[str, str]:
+        if signer_keypair is None:
+            return {}
+        try:
+            return sign_request(
+                keypair=signer_keypair,
+                task_id=synapse.task_id,
+                task_type=synapse.task_type,
+                target_url=synapse.target_url,
+                target_region=synapse.target_region,
+                probe_tier=synapse.probe_tier,
+                nonce=synapse.nonce,
+                deadline_ms=synapse.deadline_ms,
+                payload=synapse.payload,
+            )
+        except Exception:
+            return {}
 
     def _send(http_client: httpx.Client) -> None:
         for idx, endpoint in enumerate(endpoints):
@@ -1050,7 +1090,8 @@ def query_http_miners(
                 raise ValueError(f"Invalid miner endpoint URL: {endpoint!r}")
             start = time.perf_counter()
             try:
-                resp = http_client.post(f"{clean_url}/probe", json=synapse.to_dict())
+                resp = http_client.post(f"{clean_url}/probe", json=synapse.to_dict(),
+                                        headers=_auth_headers())
                 resp.raise_for_status()
                 parsed = VantageProbeSynapse.from_dict(resp.json())
             except Exception:
@@ -1165,6 +1206,7 @@ def run_validator_step(
             bt_endpoints,
             endpoint_uids=bt_uids,
             client=client,
+            signer_keypair=_validator_signer_keypair(wallet),
         )
         bindings = [(int(r.miner_uid), bt_hotkeys.get(int(r.miner_uid))) for r in responses if r.miner_uid is not None]
         if (task_type or validator.task_type) == "canary":
@@ -1270,6 +1312,7 @@ def run_validator_step(
         target_endpoints,
         endpoint_uids=req_uids,
         client=client,
+        signer_keypair=_validator_signer_keypair(wallet),
     )
     if endpoint_bindings is not None:
         hk_map = dict(endpoint_bindings)

@@ -369,6 +369,9 @@ export function CloakingInspector({ onModeDetected }: CloakingInspectorProps) {
   ).trim();
   const isSyntheticDemo =
     verdict.mode === "demo" || verdictDisclaimer.startsWith("SYNTHETIC_DEMO");
+  // A canary/single-host result compares two requests from the same machine. It cannot prove
+  // regional cloaking, so the headline must not claim cross-region confirmation.
+  const isSingleHost = verdict.mode === "canary";
 
   return (
     <section id="inspector" className="scroll-mt-20 py-8 sm:py-10">
@@ -535,8 +538,14 @@ export function CloakingInspector({ onModeDetected }: CloakingInspectorProps) {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[14px] font-bold tracking-tight text-[#111113]">
                   {isThreat
-                    ? `Cloaking Confirmed: ${verdict.regional.region} Residential Sees Permit2 Drainer`
-                    : "Consistent Surface: No Regional Geo-Cloaking Detected"}
+                    ? isSingleHost
+                      // A single-host probe cannot confirm cross-region cloaking: the same host
+                      // sent both requests. Say what was actually observed.
+                      ? `Drainer Signals Observed (Single-Host Probe): ${verdict.regional.region}`
+                      : `Cloaking Confirmed: ${verdict.regional.region} Residential Sees Permit2 Drainer`
+                    : isSingleHost
+                      ? "Consistent Surface: No Drainer Signals (Single-Host Probe)"
+                      : "Consistent Surface: No Regional Geo-Cloaking Detected"}
                 </span>
                 {isSyntheticDemo && (
                   <span className="inline-flex items-center gap-1 rounded-full border border-amber-700/35 bg-amber-100 px-2.5 py-0.5 font-mono text-[10.5px] font-bold tracking-wide text-amber-950 uppercase">
@@ -544,10 +553,19 @@ export function CloakingInspector({ onModeDetected }: CloakingInspectorProps) {
                     SYNTHETIC DEMO (NOT A LIVE SECURITY AUDIT)
                   </span>
                 )}
+                {isSingleHost && !isSyntheticDemo && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-sky-700/35 bg-sky-100 px-2.5 py-0.5 font-mono text-[10.5px] font-bold tracking-wide text-sky-950 uppercase">
+                    SINGLE-HOST PROBE (NOT MULTI-REGION)
+                  </span>
+                )}
               </div>
               <div className="mt-0.5 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11.5px] text-[#111113]/75">
                 <span>Target: {verdict.targetUrl}</span>
-                <span>Slash-24 Consensus: {verdict.consensusSlash24Count ?? "--"} distinct ASNs</span>
+                {/* The field counts distinct /24 prefixes, not ASNs. Saying "ASNs" overstated it. */}
+                <span>
+                  Distinct /24 prefixes: {verdict.consensusSlash24Count ?? "--"}
+                  {isSingleHost ? " (single host, not independent egress)" : ""}
+                </span>
                 <span>Nonce: {verdict.challengeNonce || "--"}</span>
               </div>
             </div>

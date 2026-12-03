@@ -73,11 +73,16 @@ def canonical_request_payload(
     deadline_ms: int,
     caller_hotkey: str,
     timestamp_ms: int,
+    payload_digest: str = "",
 ) -> bytes:
     """Canonical bytes a validator signs to authorise one probe request.
 
     Every field that influences what the miner will fetch is bound here, so a signature cannot be
     replayed against a different target.
+
+    ``payload_digest`` binds the request ``payload`` dictionary. That matters because the miner
+    uses ``payload`` to choose probe behaviour (including fixture HTML paths); without it a caller
+    could keep a valid signature while swapping the payload to change what the miner does.
     """
     body = {
         "task_id": task_id,
@@ -89,9 +94,20 @@ def canonical_request_payload(
         "deadline_ms": int(deadline_ms),
         "caller_hotkey": caller_hotkey,
         "timestamp_ms": int(timestamp_ms),
+        "payload_digest": payload_digest,
     }
     return json.dumps(body, sort_keys=True, separators=(",", ":"),
                       ensure_ascii=True).encode("utf-8")
+
+
+def payload_digest(payload: Any) -> str:
+    """Stable digest of a request payload, so a signature covers the whole request."""
+    try:
+        canonical = json.dumps(payload or {}, sort_keys=True, separators=(",", ":"),
+                               ensure_ascii=True, default=str)
+    except (TypeError, ValueError):
+        canonical = json.dumps({}, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32]
 
 
 @dataclass
@@ -132,15 +148,38 @@ class CallerGuard:
     def __init__(self, policy: CallerPolicy) -> None:
         self.policy = policy
         self._buckets: Dict[str, _Bucket] = {}
+        # Consumed nonces, keyed by (hotkey, nonce) with the time they were seen. Without this a
+        # signed request could be replayed for as long as the timestamp window allowed.
+        self._seen_nonces: Dict[Tuple[str, str], int] = {}
 
     # ------------------------------------------------------------------ auth
+    def _consume_nonce(self, hotkey: str, nonce: str) -> bool:
+        """Atomically mark a nonce as used. False if it was already consumed."""
+        now_ms = int(time.time() * 1000)
+        # Opportunistic cleanup: nonces older than the replay window can never pass the
+        # timestamp check again, so keeping them is pointless memory growth.
+        if len(self._seen_nonces) > 4096:
+            cutoff = now_ms - (MAX_CLOCK_SKEW_MS * 2)
+            self._seen_nonces = {k: v for k, v in self._seen_nonces.items() if v >= cutoff}
+
+        key = (hotkey, nonce)
+        if key in self._seen_nonces:
+            return False
+        self._seen_nonces[key] = now_ms
+        return True
+
     def authenticate(
         self,
         *,
         headers: Dict[str, str],
         envelope: Dict[str, Any],
+        consume_nonce: bool = True,
     ) -> Tuple[bool, str]:
-        """Verify the caller identity from signed headers. Never raises."""
+        """Verify the caller identity from signed headers. Never raises.
+
+        ``consume_nonce`` defaults to True: a successful authentication burns the nonce so the
+        exact request cannot be replayed. Health/validation probes may pass False.
+        """
         # Open mode is an explicit operator decision for a local demo: no credentials needed.
         # This must be checked first, otherwise a demo app would demand headers it never asks
         # the caller to send.
@@ -182,10 +221,15 @@ class CallerGuard:
             deadline_ms=int(envelope.get("deadline_ms", 0) or 0),
             caller_hotkey=hotkey,
             timestamp_ms=ts,
+            payload_digest=str(envelope.get("payload_digest", "") or ""),
         )
 
         if not _verify_signature(hotkey, payload, signature):
             return False, "invalid signature"
+
+        # Reject a replay of an already-consumed request.
+        if consume_nonce and not self._consume_nonce(hotkey, nonce):
+            return False, "nonce already used (replay)"
 
         return True, "ok"
 
@@ -256,16 +300,22 @@ def sign_request(
     nonce: str,
     deadline_ms: int,
     timestamp_ms: Optional[int] = None,
+    payload: Optional[Any] = None,
 ) -> Dict[str, str]:
-    """Build the authentication headers a validator attaches to a probe request."""
+    """Build the authentication headers a validator attaches to a probe request.
+
+    ``payload`` must be the same dict that is placed in the request body; its digest is bound
+    into the signature so the payload cannot be swapped after signing.
+    """
     ts = int(timestamp_ms if timestamp_ms is not None else time.time() * 1000)
     hotkey = str(getattr(keypair, "ss58_address", ""))
-    payload = canonical_request_payload(
+    payload_bytes = canonical_request_payload(
         task_id=task_id, task_type=task_type, target_url=target_url,
         target_region=target_region, probe_tier=probe_tier, nonce=nonce,
         deadline_ms=deadline_ms, caller_hotkey=hotkey, timestamp_ms=ts,
+        payload_digest=payload_digest(payload),
     )
-    raw = keypair.sign(payload)
+    raw = keypair.sign(payload_bytes)
     sig = raw.hex() if isinstance(raw, (bytes, bytearray)) else str(raw)
     return {
         HDR_HOTKEY: hotkey,

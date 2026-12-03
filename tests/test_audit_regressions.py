@@ -28,6 +28,7 @@ from subnet.auth import (
     CallerPolicy,
     canonical_request_payload,
     header_value,
+    payload_digest,
 )
 from subnet.detector.drainer_parser import analyze_html
 from subnet.miner import BaseMiner, create_miner_app
@@ -81,14 +82,17 @@ def _envelope(task_id: str = "t-1", nonce: str = "n-1") -> dict:
 
 
 def _headers_for(kp, env: dict, *, target_override: str | None = None,
-                 ts: int | None = None, nonce_override: str | None = None) -> dict:
+                 ts: int | None = None, nonce_override: str | None = None,
+                 payload_override: dict | None = None) -> dict:
     when = ts if ts is not None else int(time.time() * 1000)
+    signed_payload = env["payload"] if payload_override is None else payload_override
     payload = canonical_request_payload(
         task_id=env["task_id"], task_type=env["task_type"],
         target_url=target_override or env["target_url"],
         target_region=env["target_region"], probe_tier=env["probe_tier"],
         nonce=env["nonce"], deadline_ms=env["deadline_ms"],
         caller_hotkey=kp.ss58_address, timestamp_ms=when,
+        payload_digest=payload_digest(signed_payload),
     )
     raw = kp.sign(payload)
     return {

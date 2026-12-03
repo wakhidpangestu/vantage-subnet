@@ -662,10 +662,20 @@ def _run_real_proof(
             with suppress(Exception):
                 th.join(timeout=2.0)
 
+    # The validator stores a structured inclusion record plus separate hashes. Reading a
+    # `submitted:<hash>` string here was a schema mismatch: a successful transaction produced
+    # "included"/"finalized" and this harness then reported WEIGHT_TX_NOT_CONFIRMED. Worse, it
+    # accepted "submitted" as proof, which is not finality.
+    inclusion = validator.runtime_metadata.get("last_weight_inclusion") or {}
     tx_status = str(validator.runtime_metadata.get("last_weight_tx_status") or "")
-    extrinsic_hash = tx_status.split(":", 1)[1] if tx_status.startswith("submitted:") else None
+    extrinsic_hash = validator.runtime_metadata.get("last_weight_extrinsic_hash")
     weight_block_hash = validator.runtime_metadata.get("last_weight_block_hash")
-    if not extrinsic_hash:
+
+    submitted = bool(inclusion.get("submitted")) or tx_status in ("submitted", "included", "finalized")
+    included = bool(inclusion.get("included")) or tx_status in ("included", "finalized")
+    finalized = bool(inclusion.get("finalized")) or tx_status == "finalized"
+
+    if not submitted or not extrinsic_hash:
         return 2, _blocked_report(
             blocker="WEIGHT_TX_NOT_CONFIRMED",
             network=args.network,
@@ -674,6 +684,30 @@ def _run_real_proof(
             docker_available=docker_available,
             bittensor_installed=True,
             detail=f"last_weight_tx_status={tx_status or 'none'}",
+            extra={
+                "weight_submitted": submitted,
+                "weight_included": included,
+                "weight_finalized": finalized,
+                "extrinsic_hash": str(extrinsic_hash) if extrinsic_hash else None,
+            },
+        )
+
+    if not included:
+        # Submitted but never observed in a block: not proof. Say so instead of claiming success.
+        return 2, _blocked_report(
+            blocker="WEIGHT_TX_NOT_INCLUDED",
+            network=args.network,
+            endpoint=endpoint,
+            netuid=args.netuid,
+            docker_available=docker_available,
+            bittensor_installed=True,
+            detail="weight transaction was submitted but no block inclusion was observed",
+            extra={
+                "weight_submitted": submitted,
+                "weight_included": False,
+                "weight_finalized": False,
+                "extrinsic_hash": str(extrinsic_hash),
+            },
         )
 
     uids = [int(n.uid) for n in neurons]
@@ -691,8 +725,12 @@ def _run_real_proof(
         "serve_axon_tx": str(serve_axon_tx) if serve_axon_tx else None,
         "uids": uids,
         "hotkeys": hotkeys,
-        "extrinsic_hash": extrinsic_hash,
+        "extrinsic_hash": str(extrinsic_hash),
         "weight_block_hash": str(weight_block_hash) if weight_block_hash else None,
+        # Report exactly what was proven: `finalized` is only true when the chain said so.
+        "weight_submitted": submitted,
+        "weight_included": included,
+        "weight_finalized": finalized,
         "weights": {str(uid): w for uid, w in weights.items()},
         "canary_responses": len(canary_responses),
         "live_probe_responses": len(live_responses),

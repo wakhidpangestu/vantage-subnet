@@ -447,11 +447,22 @@ def test_telemetry_validator_state_and_fallback(tmp_path: Path, monkeypatch: pyt
     assert client.get("/v1/telemetry").json()["execution_mode"] == "persisted_local_validator"
 
     # Full on-chain metadata + submitted:<tx_hash> upgrades to onchain_verified
+    # On-chain means the chain included the extrinsic. A bare "submitted:<hash>" string is not
+    # evidence of inclusion, so the fixture carries the structured record the validator writes.
     onchain_meta = {
         "netuid": 42,
         "network": "test",
         "block_number": 987654,
-        "last_weight_tx_status": "submitted:0xdeadbeef123456",
+        "last_weight_tx_status": "included",
+        "last_weight_extrinsic_hash": "0xdeadbeef123456",
+        "last_weight_block_hash": "0xfeedface654321",
+        "last_weight_inclusion": {
+            "status": "included",
+            "submitted": True,
+            "included": True,
+            "finalized": False,
+            "detail": "block hash present",
+        },
     }
     onchain_payload = {
         "weights": {"11": 0.75, "22": 0.25},
@@ -489,6 +500,29 @@ def test_telemetry_validator_state_and_fallback(tmp_path: Path, monkeypatch: pyt
     assert chain_tel["miners"][1]["latency_ms"] is None
     assert chain_tel["miners"][1]["correctness"] is None
     assert chain_tel["miners"][1]["geo_score"] is None
+
+    # Submitted-only metadata must NOT be reported as on-chain verified. This is the distinction
+    # the audit required: submitted != included != finalized.
+    submitted_only = dict(onchain_payload)
+    submitted_only["runtime_metadata"] = {
+        "netuid": 42,
+        "network": "test",
+        "block_number": 987654,
+        "last_weight_tx_status": "submitted",
+        "last_weight_extrinsic_hash": "0xdeadbeef123456",
+        "last_weight_inclusion": {
+            "status": "submitted",
+            "submitted": True,
+            "included": False,
+            "finalized": False,
+            "detail": "no block hash returned",
+        },
+    }
+    state_file.write_text(json.dumps(submitted_only), encoding="utf-8")
+    submitted_tel = client.get("/v1/telemetry").json()
+    assert submitted_tel["execution_mode"] == "persisted_local_validator", (
+        "a submitted-but-not-included weight tx must not be reported as on-chain verified")
+    assert submitted_tel["onchain_confirmed"] is False
 
 
 def test_require_api_key_fail_closed_and_rate_bucket_bound(

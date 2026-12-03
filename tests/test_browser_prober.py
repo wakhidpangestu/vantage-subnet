@@ -472,11 +472,11 @@ def test_browser_prober_sandbox_enforcement_fails_closed_and_succeeds_when_activ
 ) -> None:
     monkeypatch.delenv("VANTAGE_SANDBOX_ACTIVE", raising=False)
     monkeypatch.setenv("VANTAGE_REQUIRE_BROWSER_SANDBOX", "1")
-    with pytest.raises(BrowserProberUnavailableError, match="browser sandbox container enforcement required"):
+    with pytest.raises(BrowserProberUnavailableError, match="network isolation was not verified"):
         asyncio.run(probe_with_browser("https://example.com/", settle_ms=0))
 
     monkeypatch.delenv("VANTAGE_REQUIRE_BROWSER_SANDBOX", raising=False)
-    with pytest.raises(BrowserProberUnavailableError, match="browser sandbox container enforcement required"):
+    with pytest.raises(BrowserProberUnavailableError, match="network isolation was not verified"):
         asyncio.run(probe_with_browser("https://example.com/", settle_ms=0, require_sandbox_env=True))
 
     class _FakeResponse:
@@ -541,7 +541,16 @@ def test_browser_prober_sandbox_enforcement_fails_closed_and_succeeds_when_activ
             return _FakePwInstance()
 
     monkeypatch.setenv("VANTAGE_REQUIRE_BROWSER_SANDBOX", "1")
+    # Setting the "active" flag alone must NOT be enough any more: that was the audit finding.
     monkeypatch.setenv("VANTAGE_SANDBOX_ACTIVE", "1")
+    monkeypatch.delenv("VANTAGE_SANDBOX_VERIFIED", raising=False)
+    with pytest.raises(BrowserProberUnavailableError, match="network isolation was not verified"):
+        asyncio.run(
+            probe_with_browser("https://example.com/", settle_ms=0, require_sandbox_env=True)
+        )
+
+    # Only when the entrypoint has verified the firewall does the sandbox count as enforced.
+    monkeypatch.setenv("VANTAGE_SANDBOX_VERIFIED", "1")
     monkeypatch.setattr("subnet.prober.browser_prober._import_async_playwright", lambda: _FakeAsyncPlaywright)
     monkeypatch.setattr("subnet.prober.browser_prober.validate_public_host", lambda *args, **kwargs: ["93.184.216.34"])
 

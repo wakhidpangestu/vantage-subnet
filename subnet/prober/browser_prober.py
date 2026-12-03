@@ -23,6 +23,22 @@ READONLY_WALLET_ADDRESS = "0x000000000000000000000000000000000000dEaD"
 DEFAULT_BROWSER_TIMEOUT_S = 10.0
 DEFAULT_SETTLE_MS = 350
 
+# HTTP methods a read-only observation may use. Anything else is a side effect and is aborted at
+# the network layer, because page JavaScript can issue fetch/XHR with arbitrary methods.
+_READONLY_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+# Written by deploy/sandbox-entrypoint.sh only after it verified the egress firewall.
+_SANDBOX_MARKER_PATH = "/tmp/.vantage-sandbox-active"
+
+
+def _sandbox_marker_present() -> bool:
+    """True only when the entrypoint proved firewall rules were installed."""
+    try:
+        with open(_SANDBOX_MARKER_PATH, "r", encoding="utf-8") as handle:
+            return handle.read().strip() == "1"
+    except OSError:
+        return False
+
 HARDENED_CHROMIUM_ARGS = (
     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
     "--disable-background-networking",
@@ -310,11 +326,19 @@ async def probe_with_browser(
     if settle_ms < 0:
         raise ValueError("settle_ms must be >= 0")
 
+    # The env var alone proves nothing: compose could set it while no firewall exists. Require
+    # the verification marker written by deploy/sandbox-entrypoint.sh AFTER it confirmed the
+    # iptables rules by reading them back.
     sandbox_active = os.getenv("VANTAGE_SANDBOX_ACTIVE") == "1"
+    sandbox_verified = os.getenv("VANTAGE_SANDBOX_VERIFIED") == "1" or _sandbox_marker_present()
     sandbox_required = require_sandbox_env or os.getenv("VANTAGE_REQUIRE_BROWSER_SANDBOX") == "1"
-    if sandbox_required and not sandbox_active:
-        raise BrowserProberUnavailableError("browser sandbox container enforcement required")
-    sandbox_mode = "container_enforced" if sandbox_active else "app_layer_only"
+
+    if sandbox_required and not (sandbox_active and sandbox_verified):
+        raise BrowserProberUnavailableError(
+            "browser sandbox enforcement required, but network isolation was not verified. "
+            "VANTAGE_SANDBOX_ACTIVE alone is not proof; the container entrypoint must have "
+            "installed and verified the egress firewall (VANTAGE_SANDBOX_VERIFIED / marker file).")
+    sandbox_mode = "container_enforced" if (sandbox_active and sandbox_verified) else "app_layer_only"
 
     dns_answers = list(validate_public_host(url, allow_loopback_ports=allow_loopback_ports))
     resolved_target_ip = dns_answers[0] if dns_answers else ""
@@ -370,6 +394,18 @@ async def probe_with_browser(
         async def _handle_route(route: Any) -> None:
             req = route.request
             req_url = req.url
+
+            # Read-only probing must be enforced at the network layer, not only by UI guards.
+            # Page JavaScript can still issue fetch/XHR with any method, so a same-origin POST
+            # from hostile script would otherwise reach the target even though the prober never
+            # asked for it. Only GET/HEAD are observations; everything else is a side effect.
+            req_method = (getattr(req, "method", "GET") or "GET").upper()
+            if req_method not in _READONLY_METHODS:
+                blocked_subrequests.append(req_url)
+                blocked_side_effects.append(f"method:{req_method}:{req_url}")
+                await route.abort()
+                return
+
             try:
                 validate_public_host(req_url, allow_loopback_ports=allow_loopback_ports)
             except SSRFBlockedError:

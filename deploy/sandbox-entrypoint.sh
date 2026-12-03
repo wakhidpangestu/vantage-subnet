@@ -1,0 +1,64 @@
+#!/bin/sh
+# Vantage browser sandbox entrypoint.
+#
+# Applies the egress firewall the Dockerfile only *recommended* in comments, verifies that the
+# rules are actually in place, and only then marks the sandbox as active.
+#
+# The audit's point: `VANTAGE_SANDBOX_ACTIVE=1` was set by compose and trusted by the app, which
+# proved nothing about network isolation. This script makes the marker mean something: it is
+# exported only after the rules are installed AND verified by reading them back.
+set -eu
+
+MARKER_FILE="${VANTAGE_SANDBOX_MARKER:-/tmp/.vantage-sandbox-active}"
+
+log() { echo "[sandbox] $*" >&2; }
+
+if [ "$(id -u)" = "0" ] && command -v iptables >/dev/null 2>&1; then
+    log "applying egress firewall rules"
+
+    # Block cloud metadata and every private/link-local range.
+    iptables -A OUTPUT -d 169.254.169.254/32 -j DROP 2>/dev/null || true
+    iptables -A OUTPUT -d 169.254.0.0/16   -j DROP 2>/dev/null || true
+    iptables -A OUTPUT -d 10.0.0.0/8       -j DROP 2>/dev/null || true
+    iptables -A OUTPUT -d 172.16.0.0/12    -j DROP 2>/dev/null || true
+    iptables -A OUTPUT -d 192.168.0.0/16   -j DROP 2>/dev/null || true
+    iptables -A OUTPUT -d 100.64.0.0/10    -j DROP 2>/dev/null || true
+    iptables -A OUTPUT -d 127.0.0.0/8      -j DROP 2>/dev/null || true
+
+    # Block UDP except DNS, so WebRTC cannot leak around page.route().
+    iptables -A OUTPUT -p udp ! --dport 53 -j DROP 2>/dev/null || true
+    # Allow established DNS replies back in.
+    iptables -A INPUT -p udp --sport 53 -j ACCEPT 2>/dev/null || true
+
+    log "verifying rules were actually installed"
+    RULES="$(iptables -S OUTPUT 2>/dev/null || true)"
+
+    missing=""
+    for needle in "169.254.169.254" "10.0.0.0/8" "172.16.0.0/12" "192.168.0.0/16" "127.0.0.0/8"; do
+        case "$RULES" in
+            *"$needle"*) ;;
+            *) missing="$missing $needle" ;;
+        esac
+    done
+
+    if [ -n "$missing" ]; then
+        log "ERROR: firewall verification FAILED, missing rules:$missing"
+        log "refusing to start with unverified network isolation"
+        exit 1
+    fi
+
+    log "egress firewall verified"
+    echo "1" > "$MARKER_FILE"
+    export VANTAGE_SANDBOX_ACTIVE=1
+    export VANTAGE_SANDBOX_VERIFIED=1
+else
+    log "no iptables/root: network isolation NOT verified"
+    if [ "${VANTAGE_REQUIRE_BROWSER_SANDBOX:-0}" = "1" ]; then
+        log "ERROR: VANTAGE_REQUIRE_BROWSER_SANDBOX=1 but firewall cannot be applied"
+        exit 1
+    fi
+    export VANTAGE_SANDBOX_ACTIVE=0
+    export VANTAGE_SANDBOX_VERIFIED=0
+fi
+
+exec "$@"

@@ -148,22 +148,41 @@ def _normalize_miners_snapshot(raw: Any) -> Dict[str, Dict[str, Any]]:
 
 
 def _is_onchain_verified(runtime_metadata: Dict[str, Any]) -> bool:
-    """Return True only when runtime_metadata proves an on-chain submitted weight tx."""
+    """Return True only when the weight transaction is genuinely on chain.
+
+    The old check looked for the string prefix ``submitted:`` and treated it as on-chain proof.
+    That overstates reality twice: the shape changed to a structured record, and "submitted" is
+    not "included" or "finalized". Telemetry must not call a transaction verified until the chain
+    has at least included it.
+    """
     if not isinstance(runtime_metadata, dict):
         return False
     network = runtime_metadata.get("network")
     netuid = runtime_metadata.get("netuid")
     block_number = runtime_metadata.get("block_number")
-    tx_status = runtime_metadata.get("last_weight_tx_status")
     if not isinstance(network, str) or not network.strip():
         return False
     if not isinstance(netuid, int) or isinstance(netuid, bool) or netuid < 0:
         return False
     if not isinstance(block_number, int) or isinstance(block_number, bool) or block_number < 0:
         return False
-    if not isinstance(tx_status, str) or not tx_status.startswith("submitted:"):
+
+    inclusion = runtime_metadata.get("last_weight_inclusion")
+    if isinstance(inclusion, dict):
+        # Structured form: require inclusion, not mere submission.
+        return bool(inclusion.get("included")) or bool(inclusion.get("finalized"))
+
+    # Backwards compatibility for older persisted state. Accept the plain status values that
+    # genuinely mean included/finalized, and the legacy "submitted:<hash>" string only when a
+    # block hash was also recorded (which is the only thing that evidences inclusion).
+    status = runtime_metadata.get("last_weight_tx_status")
+    if not isinstance(status, str):
         return False
-    return bool(tx_status[len("submitted:") :].strip())
+    if status in ("included", "finalized"):
+        return True
+    if status.startswith("submitted:"):
+        return bool(runtime_metadata.get("last_weight_block_hash"))
+    return False
 
 
 def _load_validator_state() -> Optional[Dict[str, Any]]:
