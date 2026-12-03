@@ -114,16 +114,144 @@ def _start_uvicorn_thread(app: Any, port: int, host: str = "127.0.0.1") -> Tuple
     raise RuntimeError(f"Local HTTP server failed to bind {host}:{port}")
 
 
-def _detect_local_lan_ip() -> str:
+def _detect_local_lan_ip() -> Optional[str]:
+    """Return this host's LAN address, or None when it cannot be determined.
+
+    It must never invent an address. The previous fallback returned ``203.0.113.10``, a TEST-NET-3
+    documentation address that is not routable and does not belong to the host. Advertising it as
+    an Axon made the metagraph point at a phantom machine, so a validator could never reach the
+    miner while the harness still reported success.
+    """
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             sock.connect(("8.8.8.8", 80))
             ip_val = sock.getsockname()[0]
-            if ip_val and not ip_val.startswith("127."):
+            if ip_val and not ip_val.startswith("127.") and not _is_unroutable_address(ip_val):
                 return str(ip_val)
     except OSError:
         pass
-    return "203.0.113.10"
+    return None
+
+
+# Ranges that can never be a reachable Axon address.
+_NON_ROUTABLE_PREFIXES = (
+    "127.", "0.", "10.", "192.168.", "169.254.", "255.",
+    "203.0.113.", "198.51.100.", "192.0.2.",   # TEST-NET-1/2/3 (documentation only)
+    "100.64.", "100.65.", "100.66.", "100.67.", "100.68.", "100.69.",  # CGNAT
+)
+
+
+def _is_unroutable_address(ip_value: str) -> bool:
+    """True for loopback, link-local, RFC1918, CGNAT and documentation addresses."""
+    ip = (ip_value or "").strip()
+    if not ip:
+        return True
+    if ip.startswith(_NON_ROUTABLE_PREFIXES):
+        return True
+    # RFC1918 172.16.0.0/12
+    if ip.startswith("172."):
+        try:
+            second = int(ip.split(".")[1])
+        except (IndexError, ValueError):
+            return True
+        if 16 <= second <= 31:
+            return True
+    return False
+
+
+# Hostnames that identify a locally-controlled chain. Anything else must not receive dev funds.
+_LOCALNET_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "0.0.0.0"})
+
+
+def _assert_localnet_endpoint(endpoint: str, *, network: str) -> None:
+    """Refuse to send dev-key funds unless the endpoint is provably a local chain.
+
+    ``--network local`` only records an intent. The transaction follows ``--endpoint``, so the
+    endpoint is the thing that must be checked. A remote or unrecognised endpoint means the
+    ``--fund-from-alice`` flag is pointing dev money at someone else's chain.
+    """
+    candidate = (endpoint or "").strip()
+    if not candidate:
+        raise SystemExit(
+            "--fund-from-alice requires an explicit local endpoint; none was resolved")
+
+    host = ""
+    if "://" in candidate:
+        parsed = urlparse(candidate)
+        host = (parsed.hostname or "").strip().lower()
+    else:
+        # Bare host:port form
+        host = candidate.split("/")[0].split(":")[0].strip().lower()
+
+    # Both conditions are required: a loopback endpoint AND a local network declaration.
+    # A loopback endpoint on `--network test` still points a dev key at a chain we did not
+    # declare as ours, so it is refused rather than assumed safe.
+    if host in _LOCALNET_HOSTS and network == "local":
+        return
+
+    if network != "local":
+        raise SystemExit(
+            f"--fund-from-alice refused: network is {network!r} but the flag funds with the "
+            f"well-known //Alice dev key. Dev funding is only allowed on --network local "
+            f"against a local endpoint (got endpoint {endpoint!r}).")
+
+    raise SystemExit(
+        f"--fund-from-alice refused: endpoint {endpoint!r} does not resolve to loopback "
+        f"(host={host!r}). Pass a local endpoint such as ws://127.0.0.1:9944, or fund the "
+        "wallets yourself. Sending the well-known //Alice dev key to an arbitrary endpoint is "
+        "never acceptable.")
+
+
+def _resolve_axon_ip(args, *, miner_port: int) -> str:
+    """Choose the Axon address to advertise, or fail closed.
+
+    A loopback or documentation address is only acceptable for a private localnet. On any other
+    network it produces a metagraph entry no validator can reach, so it must be an error rather
+    than a silent fallback.
+    """
+    explicit = getattr(args, "axon_ip", None)
+    network = getattr(args, "network", "local")
+
+    if explicit:
+        if _is_unroutable_address(explicit) and network != "local":
+            raise SystemExit(
+                f"refusing to advertise non-routable Axon IP {explicit!r} on network "
+                f"{network!r}; pass a publicly reachable --axon-ip or use --network local")
+        return str(explicit)
+
+    if network == "local":
+        detected = _detect_local_lan_ip()
+        if detected:
+            return detected
+        # A private localnet may legitimately be loopback-only.
+        return "127.0.0.1"
+
+    detected = _detect_local_lan_ip()
+    if detected:
+        return detected
+
+    raise SystemExit(
+        "cannot determine a routable Axon IP for this host on network "
+        f"{network!r}. Pass --axon-ip explicitly. Refusing to fall back to loopback or a "
+        "documentation address: the metagraph would advertise an address no validator can "
+        "reach, and the proof harness would report a false success.")
+
+
+def _cohort_uids(args, miner_uid: int) -> List[int]:
+    """Return the UIDs a proof run is allowed to challenge.
+
+    A proof harness on a public metagraph must never send challenges to operators who did not
+    opt in. Default is the miner under test only; ``--cohort-uids`` widens it explicitly.
+    """
+    raw = getattr(args, "cohort_uids", None)
+    if raw:
+        if isinstance(raw, (list, tuple)):
+            values = [int(v) for v in raw]
+        else:
+            values = [int(part) for part in str(raw).replace(",", " ").split() if part.strip()]
+        if values:
+            return values
+    return [int(miner_uid)]
 
 
 def _emit_report(payload: Dict[str, Any], out_path: Optional[Path] = None) -> None:
@@ -251,7 +379,12 @@ def _run_real_proof(
 
     target_network = endpoint
     subtensor = bt.Subtensor(network=target_network)
-    if getattr(args, "fund_from_alice", False) and args.network == "local":
+    if getattr(args, "fund_from_alice", False):
+        # Funding with the well-known dev key `//Alice` is only safe against a localnet we
+        # control. Checking the --network flag alone was not enough: --endpoint overrides where
+        # the connection actually goes, so the flag could say "local" while the transaction went
+        # to an arbitrary chain. Validate the endpoint itself before touching a dev key.
+        _assert_localnet_endpoint(endpoint, network=args.network)
         alice_kp = bt.sp_core.Keypair.create_from_uri("//Alice")
         alice_wallet = types.SimpleNamespace(coldkey=alice_kp, coldkeypub=alice_kp, hotkey=alice_kp)
         for target_w in (val_wallet, miner_wallet):
@@ -367,7 +500,7 @@ def _run_real_proof(
     beacon_secret = hashlib.sha256(f"{args.netuid}:{miner_hk}".encode("utf-8")).hexdigest()[:24]
     canary_url = f"http://127.0.0.1:{canary_port}/"
 
-    axon_ip = getattr(args, "axon_ip", None) or (_detect_local_lan_ip() if args.network == "local" else "127.0.0.1")
+    axon_ip = _resolve_axon_ip(args, miner_port=miner_port)
     serve_axon_tx = None
     try:
         serve_tx = subtensor.execute(
@@ -454,6 +587,7 @@ def _run_real_proof(
             force_probe=True,
             task_type="canary",
             canary_beacon_secret=beacon_secret,
+            cohort_uids=_cohort_uids(args, miner_uid),
         )
         if getattr(args, "skip_live_probe", False):
             live_responses, weights = [], canary_weights

@@ -9,8 +9,14 @@ import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from bs4 import BeautifulSoup
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 
+from subnet.auth import (
+    HDR_HOTKEY,
+    CallerGuard,
+    CallerPolicy,
+    header_value,
+)
 from subnet.detector.drainer_parser import analyze_html, compute_cloaking_delta
 from subnet.protocol import (
     HAS_BITTENSOR,
@@ -367,9 +373,23 @@ class BaseMiner:
 def create_miner_app(
     miner: BaseMiner,
     worker_fn: Optional[Callable[[VantageProbeSynapse], Dict[str, Any]]] = None,
+    *,
+    caller_policy: Optional[CallerPolicy] = None,
+    caller_guard: Optional[CallerGuard] = None,
 ) -> FastAPI:
-    """Create a FastAPI HTTP endpoint for serving Bittensor v11 or local demo probes."""
+    """Create a FastAPI HTTP endpoint for serving Bittensor v11 or local demo probes.
+
+    The endpoint **fails closed**: without an explicit caller policy the probe route refuses
+    every request. That is deliberate. The previous behaviour executed ``miner.handle()`` for
+    any client that could reach the port, which let an anonymous party fetch URLs of its
+    choosing through this miner.
+
+    For local demos, pass ``CallerPolicy(allow_open=True)``. For a real deployment, pass an
+    allowlist of validator hotkeys (``CallerPolicy(allowed_hotkeys=...)``) and attach the
+    headers produced by :func:`subnet.auth.sign_request`.
+    """
     app = FastAPI(title="Vantage Geo-Miner", version="0.1.0")
+    guard = caller_guard or CallerGuard(caller_policy or CallerPolicy())
 
     @app.get("/health")
     def health() -> Dict[str, Any]:
@@ -380,15 +400,39 @@ def create_miner_app(
             "asn": miner.asn,
             "asn_tier": miner.asn_tier,
             "hotkey": miner.hotkey,
+            "auth_required": not guard.policy.allow_open,
         }
 
     @app.post("/probe")
     @app.post("/VantageProbeSynapse")
-    def probe(body: Dict[str, Any]) -> Dict[str, Any]:
+    def probe(body: Dict[str, Any], request: Request) -> Dict[str, Any]:
         try:
             synapse = VantageProbeSynapse.from_dict(body)
         except (TypeError, ValueError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        # Authentication happens BEFORE any fetching. The challenge envelope is the signed
+        # payload, so a signature cannot be replayed against a different target.
+        envelope = {
+            "task_id": synapse.task_id,
+            "task_type": synapse.task_type,
+            "target_url": synapse.target_url,
+            "target_region": synapse.target_region,
+            "probe_tier": synapse.probe_tier,
+            "nonce": synapse.nonce,
+            "deadline_ms": synapse.deadline_ms,
+        }
+        ok, reason = guard.authenticate(headers=dict(request.headers), envelope=envelope)
+        if not ok:
+            raise HTTPException(status_code=401, detail=f"unauthorised: {reason}")
+
+        allowed, budget_reason = guard.check_budget(
+            hotkey=header_value(request.headers, HDR_HOTKEY),
+            target_url=synapse.target_url,
+        )
+        if not allowed:
+            raise HTTPException(status_code=429, detail=f"budget exceeded: {budget_reason}")
+
         handled = miner.handle(synapse, worker_fn=worker_fn)
         return handled.to_dict()
 

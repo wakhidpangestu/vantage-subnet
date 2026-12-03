@@ -37,6 +37,81 @@ _EXECUTABLE_HTML_RE = re.compile(r"<script\b|\bon[a-z]+\s*=", re.IGNORECASE)
 _EVIDENCE_BASELINE_MAX_CHARS = 65536
 
 
+def _normalise_weight_vector(weights: list[float], *, scale: int = 65535) -> list[int]:
+    """Convert float weights to a normalised u16 vector.
+
+    A weight must never be promoted from ~0 to a non-zero value just because rounding clamps it
+    to 1: that silently grants stake. Weights that are below half a unit are left as 0, the rest
+    are scaled so the vector sums to `scale`.
+    """
+    cleaned = [max(0.0, float(w)) for w in weights]
+    total = sum(cleaned)
+    if total <= 0.0:
+        return [0 for _ in cleaned]
+    raw = [w / total * scale for w in cleaned]
+    floors = [int(value) for value in raw]
+    remainder = scale - sum(floors)
+    # Distribute the rounding remainder to the largest fractional parts.
+    order = sorted(range(len(raw)), key=lambda i: (raw[i] - floors[i]), reverse=True)
+    for idx in order[:max(0, remainder)]:
+        floors[idx] += 1
+    return [min(scale, max(0, value)) for value in floors]
+
+
+def _resolve_inclusion_status(
+    *,
+    subtensor: Any,
+    tx_res: Any,
+    block_hash: Optional[str],
+    wait_seconds: float = 0.0,
+) -> Dict[str, Any]:
+    """Report whether a weight extrinsic was merely submitted, included, or finalised.
+
+    `submitted` from the client means the call was accepted for broadcast. It is not proof that
+    the chain included or finalised it. Callers must be able to tell those apart.
+    """
+    result: Dict[str, Any] = {
+        "status": "submitted",
+        "submitted": True,
+        "included": False,
+        "finalized": False,
+        "detail": "",
+    }
+    if getattr(tx_res, "success", None) is False:
+        result.update(status="failed", submitted=False,
+                      detail=str(getattr(tx_res, "error", "") or ""))
+        return result
+
+    if not block_hash:
+        result["detail"] = "no block hash returned; inclusion unknown"
+        return result
+
+    result["included"] = True
+    result["status"] = "included"
+    result["detail"] = "block hash present"
+
+    # If the client exposes a finality check, use it; never assume finality.
+    checker = None
+    for name in ("is_finalized", "is_finalized_block", "block_is_finalized"):
+        candidate = getattr(subtensor, name, None)
+        if callable(candidate):
+            checker = candidate
+            break
+    if checker is None:
+        result["detail"] = "included; no finality API available on this client"
+        return result
+
+    try:
+        finalized = bool(checker(block_hash))
+    except Exception:
+        return result
+    if finalized:
+        result["finalized"] = True
+        result["status"] = "finalized"
+        result["detail"] = "finalised on chain"
+    return result
+
+
 def _safe_http_status(result_map: Dict[str, Any]) -> int:
     raw = result_map.get("status_code", 0)
     if isinstance(raw, bool) or raw is None:
@@ -768,16 +843,25 @@ class BaseValidator:
             if not resp.dom_hash or resp.dom_hash not in (analysis.dom_hash, sha256_html):
                 return _fail_obs(float(auth_deadline), claimed or target)
 
-            rpc_ok, rpc_signals = _extract_validated_rpc_signals(
+            rpc_ok, rpc_claims = _extract_validated_rpc_signals(
                 evidence_html, result_map, analysis.script_count
             )
             if not rpc_ok:
                 return _fail_obs(float(auth_deadline), claimed or target)
 
+            # IMPORTANT: `rpc_calls` comes from the miner's own response. A valid miner
+            # signature proves the miner signed the claim, NOT that a browser ever made those
+            # calls. Treat them as unverified CLAIMS, never as evidence.
+            #
+            # The audit showed a benign page plus a forged `rpc_calls` list was enough to reach
+            # the `cloaked_malicious` path and collect correctness >= 0.85. That paid weight for
+            # an unobservable fact. Only signals the validator itself derives from the returned
+            # HTML (`analysis.signals`) count as evidence.
+            if rpc_claims:
+                self.runtime_metadata.setdefault("unverified_rpc_claims", {})
+                self.runtime_metadata["unverified_rpc_claims"][resp.task_id] = list(rpc_claims)
+
             combined_signals = list(analysis.signals)
-            for sig in rpc_signals:
-                if sig not in combined_signals:
-                    combined_signals.append(sig)
 
             http_status = _safe_http_status(result_map)
             issued = self._issued_challenges.get(resp.task_id) or {}
@@ -797,8 +881,10 @@ class BaseValidator:
             if resp.status_class == "cloaked_malicious":
                 if not combined_signals:
                     return _fail_obs(float(auth_deadline), claimed or target)
-                rpc_risk = round(min(1.0, 0.35 * len(rpc_signals)), 6)
-                val_risk = max(analysis.risk_score, rpc_risk)
+                # Risk comes only from signals the validator derived from the HTML itself.
+                # Miner-supplied rpc_calls are recorded as unverified claims above and are
+                # deliberately excluded from this score.
+                val_risk = analysis.risk_score
                 correctness = max(0.0, min(1.0, max(val_delta, val_risk, 0.85)))
             else:
                 if combined_signals or resp.drainer_signals or http_status not in VALID_CLEAN_HTTP_STATUS:
@@ -1003,6 +1089,7 @@ def run_validator_step(
     task_type: Optional[str] = None,
     canary_expected_dom_hash: Optional[str] = None,
     canary_beacon_secret: Optional[str] = None,
+    cohort_uids: Optional[Sequence[int]] = None,
 ) -> Tuple[List[VantageProbeSynapse], Dict[int, float]]:
     """Run one validation cycle over Bittensor v11 Subtensor metagraph or HTTP endpoints."""
     if not force_probe and not validator.can_probe_target(target_url):
@@ -1047,6 +1134,23 @@ def run_validator_step(
 
         active_uids = [int(n.uid) for n in metagraph.neurons]
         served = [n for n in metagraph.neurons if _extract_axon_host(getattr(n, "axon", None))]
+
+        # Restrict to an explicit cohort when one is given. A proof run on a metagraph that
+        # contains other operators must never send challenges to miners who did not agree to be
+        # part of the test.
+        if cohort_uids is not None:
+            cohort = {int(uid) for uid in cohort_uids}
+            unknown = cohort - set(active_uids)
+            if unknown:
+                validator.runtime_metadata["cohort_unknown_uids"] = sorted(unknown)
+            served = [n for n in served if int(n.uid) in cohort]
+            active_uids = [uid for uid in active_uids if uid in cohort]
+            validator.runtime_metadata["cohort_uids"] = sorted(cohort)
+            validator.runtime_metadata["cohort_size"] = len(served)
+            if not served:
+                validator.runtime_metadata["last_weight_tx_status"] = "empty_cohort"
+                validator._save_state()
+                return [], dict(validator.weights)
         bt_endpoints = [_format_axon_endpoint(str(n.axon)) for n in served]
         bt_uids = [int(n.uid) for n in served]
         bt_hotkeys = {int(n.uid): str(n.hotkey) for n in served}
@@ -1102,7 +1206,10 @@ def run_validator_step(
                     validator._save_state()
                     raise
                 dests = sorted(int(uid) for uid in nonzero)
-                q_weights = [max(1, min(65535, int(round(nonzero[uid] * 65535)))) for uid in dests]
+                # Normalise explicitly so the integer vector sums to the chain's expected total.
+                # The previous per-value `max(1, round(w*65535))` could round a vanishing weight
+                # up to 1 and leave the vector un-normalised.
+                q_weights = _normalise_weight_vector([nonzero[uid] for uid in dests])
                 raw_call = bt.calls.SubtensorModule.set_weights(
                     netuid=int(netuid),
                     dests=dests,
@@ -1130,15 +1237,27 @@ def run_validator_step(
                         validator.runtime_metadata["last_weight_tx_status"] = f"error:{type(raw_exc).__name__}"
                         validator._save_state()
                         raise
-            tx_hash = (
+            # Keep the two identifiers distinct. `submitted` means the transaction was accepted
+            # for inclusion; it does NOT mean it was included or finalised. Collapsing an
+            # extrinsic hash and a block hash into one `tx_hash` also made it impossible to tell
+            # which one a caller was looking at.
+            extrinsic_hash = (
                 getattr(tx_res, "extrinsic_id", None)
                 or getattr(tx_res, "extrinsic_hash", None)
-                or getattr(tx_res, "block_hash", None)
             )
             block_hash = getattr(tx_res, "block_hash", None)
-            if block_hash:
-                validator.runtime_metadata["last_weight_block_hash"] = str(block_hash)
-            validator.runtime_metadata["last_weight_tx_status"] = f"submitted:{tx_hash}" if tx_hash else "submitted"
+            validator.runtime_metadata["last_weight_extrinsic_hash"] = (
+                str(extrinsic_hash) if extrinsic_hash else None)
+            validator.runtime_metadata["last_weight_block_hash"] = (
+                str(block_hash) if block_hash else None)
+
+            inclusion = _resolve_inclusion_status(
+                subtensor=subtensor,
+                tx_res=tx_res,
+                block_hash=block_hash,
+            )
+            validator.runtime_metadata["last_weight_tx_status"] = inclusion["status"]
+            validator.runtime_metadata["last_weight_inclusion"] = inclusion
         else:
             validator.runtime_metadata["last_weight_tx_status"] = "skipped_zero_weights"
         validator._save_state()

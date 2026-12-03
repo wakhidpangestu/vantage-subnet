@@ -22,6 +22,7 @@ from subnet.protocol import VantageProbeSynapse, compute_evidence_hash, sign_syn
 from subnet.prober.http_prober import SSRFBlockedError, safe_fetch
 from subnet.reward import WEIGHT_UNITS
 from subnet.validator import BaseValidator, query_http_miners, run_validator_step
+from subnet.auth import CallerPolicy
 
 CANARY_URL = "http://127.0.0.1:8090/"
 CANARY_PORT = 8090
@@ -192,12 +193,13 @@ def test_local_simulated_multi_vantage_canary_http_e2e_roundtrip() -> None:
     )
 
     clients = {
-        "miner-apac": TestClient(create_miner_app(miner_apac, worker_fn=_make_canary_worker(miner_apac, canary_transport))),
-        "miner-usdc": TestClient(create_miner_app(miner_usdc, worker_fn=_make_canary_worker(miner_usdc, canary_transport))),
+        "miner-apac": TestClient(create_miner_app(miner_apac, worker_fn=_make_canary_worker(miner_apac, canary_transport), caller_policy=CallerPolicy(allow_open=True))),
+        "miner-usdc": TestClient(create_miner_app(miner_usdc, worker_fn=_make_canary_worker(miner_usdc, canary_transport), caller_policy=CallerPolicy(allow_open=True))),
         "miner-bad": TestClient(
             create_miner_app(
                 miner_bad,
                 worker_fn=_make_canary_worker(miner_bad, canary_transport, force_status_class="error"),
+                caller_policy=CallerPolicy(allow_open=True),
             )
         ),
     }
@@ -344,8 +346,8 @@ def test_challenge_binding_and_verified_residential_beats_datacenter() -> None:
     assert validator.verify_response(tampered_tier, expected_uid=10) is False
 
     clients = {
-        "miner-res": TestClient(create_miner_app(miner_res, worker_fn=_make_canary_worker(miner_res, canary_transport))),
-        "miner-dc": TestClient(create_miner_app(miner_dc, worker_fn=_make_canary_worker(miner_dc, canary_transport))),
+        "miner-res": TestClient(create_miner_app(miner_res, worker_fn=_make_canary_worker(miner_res, canary_transport), caller_policy=CallerPolicy(allow_open=True))),
+        "miner-dc": TestClient(create_miner_app(miner_dc, worker_fn=_make_canary_worker(miner_dc, canary_transport), caller_policy=CallerPolicy(allow_open=True))),
     }
     with httpx.Client(transport=_MultiEndpointTransport(clients)) as router_client:
         responses, weights = run_validator_step(

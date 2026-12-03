@@ -40,6 +40,7 @@ from subnet.validator import (
     query_http_miners,
     run_validator_step,
 )
+from subnet.auth import CallerPolicy
 
 
 class _DummyKeypair:
@@ -309,7 +310,7 @@ def test_http_axon_dendrite_roundtrip_and_prober_contract(monkeypatch) -> None:
     monkeypatch.setitem(sys.modules, "subnet.prober.http_prober", fake_prober)
 
     miner = BaseMiner(uid=42, region="APAC-ID", asn="AS7713", hmac_secret="demo-key")
-    app = create_miner_app(miner)
+    app = create_miner_app(miner, caller_policy=CallerPolicy(allow_open=True))
 
     validator = BaseValidator(hmac_secret="demo-key")
     validator.mark_geo_verified(42, "APAC-ID")
@@ -363,7 +364,7 @@ def test_cli_validator_once_and_miner_help(monkeypatch, capsys) -> None:
     monkeypatch.setitem(sys.modules, "subnet.prober.http_prober", fake_prober)
 
     miner = BaseMiner(uid=9, region="APAC-ID", hmac_secret="cli-secret")
-    app = create_miner_app(miner)
+    app = create_miner_app(miner, caller_policy=CallerPolicy(allow_open=True))
     test_client = TestClient(app)
 
     monkeypatch.setattr(httpx, "Client", lambda *args, **kwargs: test_client)
@@ -491,7 +492,7 @@ def test_bittensor_v11_validator_step_weights_and_serve_axon(monkeypatch, tmp_pa
 
     validator = BaseValidator()
     validator.mark_geo_verified(7, "APAC-ID")
-    app = create_miner_app(miner)
+    app = create_miner_app(miner, caller_policy=CallerPolicy(allow_open=True))
     with TestClient(app) as client:
         responses, weights = run_validator_step(
             validator=validator,
@@ -856,7 +857,7 @@ def test_run_validator_step_never_sends_canary_beacon_secret_and_miner_extracts_
     monkeypatch.setitem(sys.modules, "subnet.prober.http_prober", fake_prober)
 
     validator = BaseValidator(hmac_secret="step-hmac")
-    with TestClient(create_miner_app(miner, worker_fn=_recording_worker)) as client:
+    with TestClient(create_miner_app(miner, worker_fn=_recording_worker, caller_policy=CallerPolicy(allow_open=True))) as client:
         responses, _ = run_validator_step(
             validator=validator,
             target_url="https://canary-secret-check.example/",
@@ -1045,8 +1046,35 @@ def test_default_scorer_rejects_fabricated_signals_bad_hash_and_missing_evidence
         },
     )
     obs_rpc_ok = validator.default_scorer(rpc_ok_resp, expected_uid=30)
-    assert obs_rpc_ok.evidence_valid is True
-    assert score_response(obs_rpc_ok) > 0.0
+    # A page whose only content is a *reference* to an external script proves nothing: the
+    # validator derives no signal from it (analyze_html -> signals == []). It used to be
+    # accepted because the miner's rpc_calls were promoted to signals, which let a miner forge
+    # evidence with a benign HTML body. Miner rpc_calls are now unverified claims and must NOT
+    # earn correctness.
+    assert obs_rpc_ok.evidence_valid is False, (
+        "miner-supplied rpc_calls must not substitute for validator-observed signals")
+    assert score_response(obs_rpc_ok) == 0.0
+
+    # Complementary case: when the drainer code is actually IN the returned HTML, the validator
+    # derives real signals and the cloaked_malicious path still works.
+    inline_html = (
+        '<html><body><script>const p="Permit2";'
+        'await signTypedData(p);eth_sendTransaction({});</script></body></html>'
+    )
+    c_inline = validator.build_challenge("https://inline.example/", target_region="APAC-ID")
+    inline_resp = miner.handle(
+        c_inline,
+        lambda _s: {
+            "dom_hash": analyze_html(inline_html).dom_hash,
+            "evidence_html": inline_html,
+            "status_code": 200,
+            "status_class": "cloaked_malicious",
+            "cloaking_delta": 0.9,
+        },
+    )
+    obs_inline = validator.default_scorer(inline_resp, expected_uid=30)
+    assert obs_inline.evidence_valid is True
+    assert score_response(obs_inline) > 0.0
 
 
 def test_network_witness_propagates_miner_to_snapshot_and_save_state(monkeypatch, tmp_path) -> None:

@@ -1,0 +1,275 @@
+"""Caller authentication for the miner probe endpoint.
+
+The audit found that ``POST /probe`` ran ``miner.handle()`` for anyone who could reach the port.
+A signature check is not enough on its own: the miner signs its *response*, which only proves the
+miner signed a payload — not that a legitimate validator asked for it. Two separate measures are
+needed:
+
+1. **Request authentication** — the caller must prove it holds a hotkey we accept, by signing a
+   canonical challenge envelope. Without it the request never reaches the probe.
+2. **Replay and resource control** — a signed request is still one request. Nonces are bound to
+   the envelope so a captured request cannot be replayed, and per-caller rate/target budgets stop
+   a valid caller from using the miner as a free fetcher.
+
+Design: fail closed. A miner with no configured allowlist refuses probe requests outright, unless
+the operator explicitly opts into open mode for a local demo.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import hashlib
+import hmac
+import json
+import time
+from typing import Any, Dict, Iterable, Optional, Tuple
+
+# Header names. Kept in one place so the validator client and miner server cannot drift.
+HDR_HOTKEY = "X-Vantage-Hotkey"
+HDR_SIGNATURE = "X-Vantage-Signature"
+HDR_TIMESTAMP = "X-Vantage-Timestamp"
+HDR_NONCE = "X-Vantage-Nonce"
+
+# A signed request is valid for this long. Short enough to stop replay, long enough for clock skew.
+MAX_CLOCK_SKEW_MS = 60_000
+
+
+def header_value(headers: Any, name: str) -> str:
+    """Read a header case-insensitively.
+
+    ``dict(request.headers)`` lowercases every key, while a plain dict in a test keeps the
+    caller's casing. Looking up the exact name silently fails in the first case, which would
+    turn every authenticated request into "missing credentials".
+    """
+    if headers is None:
+        return ""
+    getter = getattr(headers, "get", None)
+    if getter is not None:
+        for candidate in (name, name.lower(), name.upper()):
+            try:
+                value = getter(candidate)
+            except Exception:
+                value = None
+            if value:
+                return str(value).strip()
+    try:
+        items = headers.items()
+    except Exception:
+        return ""
+    lowered = name.lower()
+    for key, value in items:
+        if str(key).lower() == lowered and value:
+            return str(value).strip()
+    return ""
+
+
+def canonical_request_payload(
+    *,
+    task_id: str,
+    task_type: str,
+    target_url: str,
+    target_region: str,
+    probe_tier: str,
+    nonce: str,
+    deadline_ms: int,
+    caller_hotkey: str,
+    timestamp_ms: int,
+) -> bytes:
+    """Canonical bytes a validator signs to authorise one probe request.
+
+    Every field that influences what the miner will fetch is bound here, so a signature cannot be
+    replayed against a different target.
+    """
+    body = {
+        "task_id": task_id,
+        "task_type": task_type,
+        "target_url": target_url,
+        "target_region": target_region,
+        "probe_tier": probe_tier,
+        "nonce": nonce,
+        "deadline_ms": int(deadline_ms),
+        "caller_hotkey": caller_hotkey,
+        "timestamp_ms": int(timestamp_ms),
+    }
+    return json.dumps(body, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=True).encode("utf-8")
+
+
+@dataclass
+class CallerPolicy:
+    """Who may call this miner, and how much.
+
+    ``allowed_hotkeys=None`` means "no identity allowlist configured". In that state the miner
+    fails closed unless ``allow_open`` is explicitly True (local demo / trusted loopback).
+    """
+
+    allowed_hotkeys: Optional[frozenset[str]] = None
+    allow_open: bool = False
+    max_requests_per_minute: int = 60
+    max_distinct_targets_per_minute: int = 40
+    # Hosts a caller may ask us to fetch even when authenticated.
+    max_url_length: int = 2048
+    min_interval_ms: int = 0
+
+    def is_identity_allowed(self, hotkey: str) -> bool:
+        if self.allow_open:
+            return True
+        if not self.allowed_hotkeys:
+            return False
+        return hotkey in self.allowed_hotkeys
+
+
+@dataclass
+class _Bucket:
+    window_started_ms: int = 0
+    requests: int = 0
+    targets: set[str] = field(default_factory=set)
+    last_seen_ms: int = 0
+
+
+class CallerGuard:
+    """Enforces authentication policy and per-caller budgets. In-memory, per-process."""
+
+    def __init__(self, policy: CallerPolicy) -> None:
+        self.policy = policy
+        self._buckets: Dict[str, _Bucket] = {}
+
+    # ------------------------------------------------------------------ auth
+    def authenticate(
+        self,
+        *,
+        headers: Dict[str, str],
+        envelope: Dict[str, Any],
+    ) -> Tuple[bool, str]:
+        """Verify the caller identity from signed headers. Never raises."""
+        # Open mode is an explicit operator decision for a local demo: no credentials needed.
+        # This must be checked first, otherwise a demo app would demand headers it never asks
+        # the caller to send.
+        if self.policy.allow_open:
+            return True, "open mode"
+
+        hotkey = header_value(headers, HDR_HOTKEY)
+        signature = header_value(headers, HDR_SIGNATURE)
+        ts_raw = header_value(headers, HDR_TIMESTAMP)
+        nonce = header_value(headers, HDR_NONCE)
+
+        if not hotkey or not signature or not ts_raw or not nonce:
+            return False, "missing caller credentials"
+
+        if not self.policy.is_identity_allowed(hotkey):
+            return False, "caller hotkey not authorised"
+
+        try:
+            ts = int(ts_raw)
+        except ValueError:
+            return False, "invalid timestamp"
+
+        now_ms = int(time.time() * 1000)
+        if abs(now_ms - ts) > MAX_CLOCK_SKEW_MS:
+            return False, "stale or future timestamp"
+
+        # The nonce in the header must be the one inside the signed body, otherwise the caller
+        # could pair a fresh header with an old signature.
+        if nonce != envelope.get("nonce"):
+            return False, "nonce mismatch"
+
+        payload = canonical_request_payload(
+            task_id=str(envelope.get("task_id", "")),
+            task_type=str(envelope.get("task_type", "")),
+            target_url=str(envelope.get("target_url", "")),
+            target_region=str(envelope.get("target_region", "")),
+            probe_tier=str(envelope.get("probe_tier", "")),
+            nonce=nonce,
+            deadline_ms=int(envelope.get("deadline_ms", 0) or 0),
+            caller_hotkey=hotkey,
+            timestamp_ms=ts,
+        )
+
+        if not _verify_signature(hotkey, payload, signature):
+            return False, "invalid signature"
+
+        return True, "ok"
+
+    # ------------------------------------------------------------------ budget
+    def check_budget(self, *, hotkey: str, target_url: str) -> Tuple[bool, str]:
+        """Per-caller rate and target-breadth limits."""
+        now_ms = int(time.time() * 1000)
+        bucket = self._buckets.setdefault(hotkey, _Bucket(window_started_ms=now_ms))
+
+        if now_ms - bucket.window_started_ms >= 60_000:
+            bucket.window_started_ms = now_ms
+            bucket.requests = 0
+            bucket.targets = set()
+
+        if bucket.requests >= self.policy.max_requests_per_minute:
+            return False, "rate limit exceeded"
+
+        if len(target_url) > self.policy.max_url_length:
+            return False, "target url too long"
+
+        target_key = _target_key(target_url)
+        if target_key and target_key not in bucket.targets:
+            if len(bucket.targets) >= self.policy.max_distinct_targets_per_minute:
+                return False, "distinct target limit exceeded"
+
+        bucket.requests += 1
+        bucket.last_seen_ms = now_ms
+        if target_key:
+            bucket.targets.add(target_key)
+        return True, "ok"
+
+
+def _target_key(url: str) -> str:
+    """Bare host+path of a target, used only for breadth counting."""
+    s = (url or "").strip().lower()
+    if "://" in s:
+        s = s.split("://", 1)[1]
+    return s.split("?", 1)[0].split("#", 1)[0]
+
+
+def _verify_signature(hotkey: str, payload: bytes, signature_hex: str) -> bool:
+    """Verify a sr25519 hotkey signature over the canonical request payload."""
+    try:
+        from subnet.protocol import BT_KEYPAIR_CLS
+    except Exception:
+        return False
+    if BT_KEYPAIR_CLS is None:
+        return False
+    try:
+        sig_bytes = bytes.fromhex(signature_hex)
+    except ValueError:
+        return False
+    try:
+        keypair = BT_KEYPAIR_CLS(ss58_address=hotkey)
+        return bool(keypair.verify(payload, sig_bytes))
+    except Exception:
+        return False
+
+
+def sign_request(
+    *,
+    keypair: Any,
+    task_id: str,
+    task_type: str,
+    target_url: str,
+    target_region: str,
+    probe_tier: str,
+    nonce: str,
+    deadline_ms: int,
+    timestamp_ms: Optional[int] = None,
+) -> Dict[str, str]:
+    """Build the authentication headers a validator attaches to a probe request."""
+    ts = int(timestamp_ms if timestamp_ms is not None else time.time() * 1000)
+    hotkey = str(getattr(keypair, "ss58_address", ""))
+    payload = canonical_request_payload(
+        task_id=task_id, task_type=task_type, target_url=target_url,
+        target_region=target_region, probe_tier=probe_tier, nonce=nonce,
+        deadline_ms=deadline_ms, caller_hotkey=hotkey, timestamp_ms=ts,
+    )
+    raw = keypair.sign(payload)
+    sig = raw.hex() if isinstance(raw, (bytes, bytearray)) else str(raw)
+    return {
+        HDR_HOTKEY: hotkey,
+        HDR_SIGNATURE: sig,
+        HDR_TIMESTAMP: str(ts),
+        HDR_NONCE: nonce,
+    }

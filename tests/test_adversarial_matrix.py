@@ -18,6 +18,7 @@ from subnet.protocol import (
 )
 from subnet.reward import passes_hard_gate, score_response
 from subnet.validator import BaseValidator, run_validator_step
+from subnet.auth import CallerPolicy
 
 
 class _Keypair:
@@ -286,7 +287,7 @@ def test_verify_canary_witness_automatically_enables_geo_gate(monkeypatch: pytes
 
     step_validator = BaseValidator(hmac_secret="step-sec")
     http_miner = BaseMiner(uid=12, region="APAC-ID", hmac_secret="step-sec")
-    with TestClient(create_miner_app(http_miner)) as client:
+    with TestClient(create_miner_app(http_miner, caller_policy=CallerPolicy(allow_open=True))) as client:
         _, canary_weights = run_validator_step(
             step_validator,
             "https://canary.example/",
