@@ -15,6 +15,9 @@
 
 :root {
   color-scheme: light;
+  --font-instrument-serif: "Instrument Serif", Georgia, serif;
+  --font-plus-jakarta: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-jetbrains-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 html {
