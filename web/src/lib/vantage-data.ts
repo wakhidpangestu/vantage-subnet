@@ -469,8 +469,32 @@ export async function runScanWithFallback(
       mode: data.is_simulated ? "demo" : data.multi_region_independent ? "subnet" : "canary",
       checkedAt: new Date().toISOString(),
     };
-  } catch {
-    return buildDemoScan(targetUrl, region);
+  } catch (err) {
+    // A failed scan is an ERROR, not a demo result. Returning a synthetic verdict here made the
+    // UI look like an inspection had completed: it showed confidence numbers, page targets and
+    // selectors that no probe ever produced. Only the badge hinted otherwise.
+    //
+    // Callers that genuinely want a simulation must ask for it explicitly via
+    // `buildDemoScan()`; that path is unchanged.
+    throw new ScanUnavailableError(
+      "Scan unavailable: the probe API could not be reached or returned an invalid response. " +
+        "No verdict was produced.",
+      err,
+    );
+  }
+}
+
+/**
+ * Raised when a live scan cannot be completed. Callers must surface this to the user rather than
+ * substituting a synthetic verdict.
+ */
+export class ScanUnavailableError extends Error {
+  readonly cause?: unknown;
+
+  constructor(message: string, cause?: unknown) {
+    super(message);
+    this.name = "ScanUnavailableError";
+    this.cause = cause;
   }
 }
 

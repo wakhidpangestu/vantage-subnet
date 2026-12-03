@@ -364,6 +364,95 @@ def _connect(db_path: Path) -> sqlite3.Connection:
     return conn
 
 
+_SCANS_V2_DDL = """
+    CREATE TABLE scans (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        domain TEXT NOT NULL,
+        sanitized_url TEXT NOT NULL,
+        target_region TEXT NOT NULL,
+        is_cloaked INTEGER NOT NULL,
+        status_class TEXT NOT NULL,
+        cloaking_delta REAL NOT NULL,
+        risk_score REAL NOT NULL,
+        drainer_signals TEXT NOT NULL,
+        us_dc_json TEXT NOT NULL,
+        regional_json TEXT NOT NULL,
+        evidence_hash TEXT NOT NULL,
+        probe_source TEXT NOT NULL,
+        is_simulated INTEGER NOT NULL DEFAULT 1,
+        execution_mode TEXT NOT NULL DEFAULT 'synthetic_simulation',
+        scan_count INTEGER NOT NULL DEFAULT 1,
+        first_seen_at TEXT NOT NULL,
+        last_seen_at TEXT NOT NULL,
+        UNIQUE(sanitized_url, target_region, execution_mode)
+    )
+"""
+
+
+def _migrate_scans_table(conn: sqlite3.Connection) -> None:
+    """Rebuild `scans` to add is_simulated/execution_mode, atomically.
+
+    The old implementation ran RENAME / CREATE / INSERT / DROP as four separate statements with
+    no enclosing transaction. If the process died between them the database was left with either a
+    half-populated table or no `scans` table at all, and there was no backup to recover from.
+
+    This version:
+      1. takes an exclusive write lock so no other writer interleaves,
+      2. copies the legacy table to a timestamped backup first,
+      3. performs the whole rebuild inside one transaction,
+      4. is idempotent, so a partial previous attempt is completed rather than compounded.
+    """
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(scans)").fetchall()}
+    if "is_simulated" in cols and "execution_mode" in cols:
+        return
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    backup_name = f"scans_backup_{stamp}"
+
+    # WAL allows one writer; BEGIN IMMEDIATE takes that lock up front so the rename/copy/drop
+    # sequence cannot be split by another connection.
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        # 1. Keep a recoverable copy. This is the safety net the old code never had.
+        conn.execute(f"CREATE TABLE {backup_name} AS SELECT * FROM scans")
+
+        # 2. Rebuild under the same transaction.
+        conn.execute("DROP TABLE IF EXISTS scans_legacy")
+        conn.execute("ALTER TABLE scans RENAME TO scans_legacy")
+        conn.execute(_SCANS_V2_DDL)
+        conn.execute(
+            """
+            INSERT INTO scans (
+                id, domain, sanitized_url, target_region, is_cloaked, status_class,
+                cloaking_delta, risk_score, drainer_signals, us_dc_json, regional_json,
+                evidence_hash, probe_source, is_simulated, execution_mode,
+                scan_count, first_seen_at, last_seen_at
+            )
+            SELECT
+                id, domain, sanitized_url, target_region, is_cloaked, status_class,
+                cloaking_delta, risk_score, drainer_signals, us_dc_json, regional_json,
+                evidence_hash, probe_source,
+                CASE WHEN probe_source LIKE 'http_prober%' THEN 0 ELSE 1 END,
+                CASE WHEN probe_source LIKE 'http_prober%'
+                     THEN 'single_host_canary' ELSE 'synthetic_simulation' END,
+                scan_count, first_seen_at, last_seen_at
+            FROM scans_legacy
+            """
+        )
+        conn.execute("DROP TABLE scans_legacy")
+
+        # 3. Sanity check before committing: the row counts must match.
+        legacy_rows = conn.execute(f"SELECT COUNT(*) FROM {backup_name}").fetchone()[0]
+        new_rows = conn.execute("SELECT COUNT(*) FROM scans").fetchone()[0]
+        if int(legacy_rows) != int(new_rows):
+            raise RuntimeError(
+                f"scan migration row-count mismatch: legacy={legacy_rows} new={new_rows}")
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+
+
 def _init_db(db_path: Path) -> None:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = _connect(db_path)
@@ -397,51 +486,7 @@ def _init_db(db_path: Path) -> None:
         )
         cols = {row["name"] for row in conn.execute("PRAGMA table_info(scans)").fetchall()}
         if "is_simulated" not in cols or "execution_mode" not in cols:
-            conn.execute("ALTER TABLE scans RENAME TO scans_legacy")
-            conn.execute(
-                """
-                CREATE TABLE scans (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    domain TEXT NOT NULL,
-                    sanitized_url TEXT NOT NULL,
-                    target_region TEXT NOT NULL,
-                    is_cloaked INTEGER NOT NULL,
-                    status_class TEXT NOT NULL,
-                    cloaking_delta REAL NOT NULL,
-                    risk_score REAL NOT NULL,
-                    drainer_signals TEXT NOT NULL,
-                    us_dc_json TEXT NOT NULL,
-                    regional_json TEXT NOT NULL,
-                    evidence_hash TEXT NOT NULL,
-                    probe_source TEXT NOT NULL,
-                    is_simulated INTEGER NOT NULL DEFAULT 1,
-                    execution_mode TEXT NOT NULL DEFAULT 'synthetic_simulation',
-                    scan_count INTEGER NOT NULL DEFAULT 1,
-                    first_seen_at TEXT NOT NULL,
-                    last_seen_at TEXT NOT NULL,
-                    UNIQUE(sanitized_url, target_region, execution_mode)
-                )
-                """
-            )
-            conn.execute(
-                """
-                INSERT INTO scans (
-                    id, domain, sanitized_url, target_region, is_cloaked, status_class,
-                    cloaking_delta, risk_score, drainer_signals, us_dc_json, regional_json,
-                    evidence_hash, probe_source, is_simulated, execution_mode,
-                    scan_count, first_seen_at, last_seen_at
-                )
-                SELECT
-                    id, domain, sanitized_url, target_region, is_cloaked, status_class,
-                    cloaking_delta, risk_score, drainer_signals, us_dc_json, regional_json,
-                    evidence_hash, probe_source,
-                    CASE WHEN probe_source LIKE 'http_prober%' THEN 0 ELSE 1 END,
-                    CASE WHEN probe_source LIKE 'http_prober%' THEN 'single_host_canary' ELSE 'synthetic_simulation' END,
-                    scan_count, first_seen_at, last_seen_at
-                FROM scans_legacy
-                """
-            )
-            conn.execute("DROP TABLE scans_legacy")
+            _migrate_scans_table(conn)
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS api_metering (

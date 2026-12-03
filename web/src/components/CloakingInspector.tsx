@@ -266,16 +266,38 @@ export function CloakingInspector({ onModeDetected }: CloakingInspectorProps) {
   const [targetUrl, setTargetUrl] = useState<string>(VANTAGE_PRESETS[0].url);
   const [region, setRegion] = useState<VantageRegion>(VANTAGE_PRESETS[0].region);
   const [isScanning, setIsScanning] = useState<boolean>(false);
-  const [verdict, setVerdict] = useState<ScanVerdict>(() =>
-    buildDemoScan(VANTAGE_PRESETS[0].url, VANTAGE_PRESETS[0].region)
-  );
+  const [scanError, setScanError] = useState<string | null>(null);
+  // Starts empty: showing a synthetic verdict before any probe runs would be the same
+  // false-success problem as falling back silently. The placeholder is only shown once the
+  // user explicitly asks for a sample.
+  const [verdict, setVerdict] = useState<ScanVerdict | null>(null);
 
   async function handleProbe(nextUrl = targetUrl, nextRegion = region) {
     setIsScanning(true);
-    const result = await runScanWithFallback(nextUrl, nextRegion);
-    setVerdict(result);
-    onModeDetected?.(result.mode);
-    setIsScanning(false);
+    setScanError(null);
+    try {
+      // A live scan never substitutes a synthetic result. If the API is unreachable the user
+      // sees an error, because a fabricated verdict is worse than an honest failure.
+      const result = await runScanWithFallback(nextUrl, nextRegion);
+      setVerdict(result);
+      onModeDetected?.(result.mode);
+    } catch (err) {
+      setVerdict(null);
+      setScanError(
+        err instanceof Error
+          ? err.message
+          : "Scan failed: no verdict was produced. Check that the probe API is running."
+      );
+    } finally {
+      setIsScanning(false);
+    }
+  }
+
+  /** Explicit opt-in to the synthetic sample. Never automatic. */
+  function loadSample() {
+    setScanError(null);
+    setVerdict(buildDemoScan(targetUrl, region));
+    onModeDetected?.("demo");
   }
 
   useEffect(() => {
@@ -287,6 +309,56 @@ export function CloakingInspector({ onModeDetected }: CloakingInspectorProps) {
     setTargetUrl(url);
     setRegion(presetRegion);
     void handleProbe(url, presetRegion);
+  }
+
+  // No verdict yet and not scanning: either the very first probe is in flight, or it failed.
+  // Render that state explicitly instead of a fabricated result.
+  if (!verdict) {
+    return (
+      <section className="flex flex-col gap-4 rounded-xl border border-white/10 bg-black/40 p-6">
+        <header className="flex items-center justify-between">
+          <h2 className="text-sm uppercase tracking-[0.2em] text-white/60">Cloaking Inspector</h2>
+          <span className="text-xs text-white/40">
+            {isScanning ? "Scanning…" : "No verdict"}
+          </span>
+        </header>
+
+        {scanError ? (
+          <div
+            role="alert"
+            className="rounded-lg border border-[#FF4D4D]/40 bg-[#FF4D4D]/10 p-4 text-sm text-[#FFB3B3]"
+          >
+            <p className="font-medium">Scan failed</p>
+            <p className="mt-1 text-white/70">{scanError}</p>
+            <p className="mt-2 text-xs text-white/40">
+              No verdict was produced. A synthetic sample is available below, labelled as a sample.
+            </p>
+          </div>
+        ) : (
+          <p className="text-sm text-white/50">
+            {isScanning ? "Probing target…" : "Run a probe to see a verdict."}
+          </p>
+        )}
+
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={() => void handleProbe()}
+            disabled={isScanning}
+            className="rounded-md border border-white/20 px-4 py-2 text-sm text-white/80 disabled:opacity-40"
+          >
+            {isScanning ? "Scanning…" : "Retry scan"}
+          </button>
+          <button
+            type="button"
+            onClick={loadSample}
+            className="rounded-md border border-[#FF8A3D]/40 px-4 py-2 text-sm text-[#FF8A3D]"
+          >
+            Load synthetic sample
+          </button>
+        </div>
+      </section>
+    );
   }
 
   const isThreat = verdict.verdict === "CLOAKED_DRAINER";

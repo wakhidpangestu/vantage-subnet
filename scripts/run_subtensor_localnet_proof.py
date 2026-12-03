@@ -271,6 +271,7 @@ def _blocked_report(
     docker_available: bool,
     bittensor_installed: bool,
     detail: Optional[str] = None,
+    extra: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     payload: Dict[str, Any] = {
         "status": "blocked",
@@ -283,6 +284,10 @@ def _blocked_report(
     }
     if detail:
         payload["detail"] = detail
+    if extra:
+        # Diagnostic context belongs in the report: a blocked run must say WHY it blocked,
+        # including the real extrinsic error, not just that it did.
+        payload.update({str(k): v for k, v in extra.items()})
     return payload
 
 
@@ -425,15 +430,40 @@ def _run_real_proof(
         )
 
     if (metagraph is None or not getattr(metagraph, "neurons", None)) and args.create_subnet:
+        registered = False
+        register_errors: list[str] = []
         for intent_name in ("RegisterSubnet", "CreateSubnet"):
-            if _execute_intent(subtensor, intent_name, val_wallet):
-                break
+            try:
+                if _execute_intent(subtensor, intent_name, val_wallet):
+                    registered = True
+                    break
+            except Exception as exc:
+                register_errors.append(f"{intent_name}: {type(exc).__name__}: {exc}")
+
+        started = False
         if hasattr(bt, "calls") and hasattr(bt.calls.SubtensorModule, "start_call"):
             sc = subtensor.submit_call(bt.calls.SubtensorModule.start_call(netuid=int(args.netuid)), val_wallet, shielded=False)
-            if not getattr(sc, "success", False):
-                sc_err = str(getattr(sc, "error", "") or "")
-                if "already" not in sc_err.lower():
-                    pass
+            sc_ok = bool(getattr(sc, "success", False))
+            sc_err = str(getattr(sc, "error", "") or "")
+            # "already started" is a success for our purposes; anything else is a real failure.
+            if sc_ok or "already" in sc_err.lower():
+                started = True
+            else:
+                return 2, _blocked_report(
+                    blocker="SUBNET_START_FAILED",
+                    network=args.network,
+                    endpoint=endpoint,
+                    netuid=args.netuid,
+                    docker_available=docker_available,
+                    bittensor_installed=True,
+                    extra={
+                        "start_error": sc_err,
+                        "register_errors": register_errors,
+                        "started": started,
+                        "registered": registered,
+                    },
+                )
+
         metagraph, val_tao, miner_tao = asyncio.run(
             _read_chain_state(
                 target_network,
@@ -442,6 +472,27 @@ def _run_real_proof(
                 miner_wallet.coldkeypub.ss58_address,
             )
         )
+
+        # Verify the subnet actually exists now. Reporting "created" without checking is how a
+        # harness reports success that the chain never delivered.
+        still_empty = metagraph is None or not getattr(metagraph, "neurons", None)
+        if still_empty:
+            return 2, _blocked_report(
+                blocker="METAGRAPH_EMPTY_AFTER_CREATE",
+                network=args.network,
+                endpoint=endpoint,
+                netuid=args.netuid,
+                docker_available=docker_available,
+                bittensor_installed=True,
+                extra={
+                    "started": started,
+                    "registered": registered,
+                    "start_error": "",
+                    "register_errors": register_errors,
+                    "hint": "subnet was created/started but no neurons are registered yet; "
+                            "register a hotkey before expecting a metagraph.",
+                },
+            )
 
     neurons = list(getattr(metagraph, "neurons", []) or []) if metagraph is not None else []
     if args.register:
