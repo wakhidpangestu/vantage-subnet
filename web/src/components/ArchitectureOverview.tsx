@@ -129,7 +129,7 @@ export function ArchitectureOverview() {
           <pre className="mt-4 overflow-x-auto rounded-2xl bg-[#111113] p-4 font-mono text-[11.5px] leading-relaxed text-[#FAF7F2]">
             <code>{`struct ThreatReport {
   bytes32 domainHash;      // keccak256(normalizedOrigin)
-  bytes32 evidenceHash;    // nonce + region + asn + domHash
+  bytes32 evidenceHash;    // sha256(sanitized_url + target_region + domHashes + signals)
   uint16  cloakingDeltaBps;// basis points (0..10_000)
   uint40  timestamp;       // block timestamp anchored
   address attester;        // authorized validator/relayer

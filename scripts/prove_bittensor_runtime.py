@@ -86,7 +86,11 @@ async def _collect_runtime_proof(args: argparse.Namespace) -> Dict[str, Any]:
         "sdk_version": str(getattr(bt, "__version__", "unknown")),
         "network": args.network,
         "netuid": int(args.netuid),
-        "block_number": int(metagraph.block) if metagraph is not None else None,
+        "block_number": (
+            int(metagraph.block)
+            if (metagraph is not None and getattr(metagraph, "block", None) is not None)
+            else None
+        ),
         "metagraph_neuron_count": len(neurons),
         "axoned_neuron_count": len(axoned),
         "sample_axoned_uids": samples,

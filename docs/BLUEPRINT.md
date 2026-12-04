@@ -1,5 +1,7 @@
 # Vantage Blueprint: Decentralized Geo-Vantage Threat & Anti-Cloaking Subnet
 
+> **ARCHIVED PLANNING DOCUMENT (Wave 1 Snapshot):** This blueprint is kept for historical reference only and is superseded by the current Wave 6 documentation: [README.md](../README.md), [docs/architecture.md](architecture.md), [docs/incentive-design.md](incentive-design.md), and [docs/proposal-checkpoint-1.md](proposal-checkpoint-1.md).
+
 **Track:** Track 1: Build a Subnet (2026 Bittensor Global Hackathon)  
 **Tagline:** *"See what scanners miss. Stop geo-cloaked drainers."*  
 **Category:** Adversarial Geo-Vantage Cybersecurity & Real-World Threat Intelligence

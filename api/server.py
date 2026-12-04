@@ -11,6 +11,7 @@ import math
 import os
 import re
 import sqlite3
+import threading
 import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -58,6 +59,13 @@ BLOCKED_HOSTS = frozenset({"169.254.169.254", "metadata.google.internal"})
 REGION_RE = re.compile(r"^[A-Z0-9-]{2,24}$")
 DEFAULT_API_CREDITS = 1000
 MAX_RATE_BUCKETS = 4096
+LIVE_SCAN_CACHE_TTL_S = 600.0
+REGION_ACCEPT_LANGUAGE: Dict[str, str] = {
+    "APAC-ID": "id-ID,id;q=0.9",
+    "APAC-SG": "en-SG,en;q=0.9",
+    "LATAM-BR": "pt-BR,pt;q=0.9",
+    "EU-DE": "de-DE,de;q=0.9",
+}
 DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "vantage.db"
 
 _TELEMETRY_COHORT: List[Tuple[str, MinerObservation]] = [
@@ -120,7 +128,40 @@ _TELEMETRY_COHORT: List[Tuple[str, MinerObservation]] = [
 ]
 
 
-def get_health_status(netuid: int = 0, mode: str = "vantage") -> Dict[str, object]:
+def _env_truthy(name: str) -> bool:
+    """Parse boolean environment flags consistently across all gateway endpoints."""
+    return os.getenv(name, "").strip().lower() in {"1", "true", "yes"}
+
+
+def _extract_nonneg_int(mapping: Optional[Dict[str, Any]], key: str) -> Optional[int]:
+    if not isinstance(mapping, dict):
+        return None
+    val = mapping.get(key)
+    if isinstance(val, int) and not isinstance(val, bool) and val >= 0:
+        return val
+    return None
+
+
+def _parse_env_nonneg_int(name: str) -> Optional[int]:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return None
+    try:
+        parsed = int(raw)
+    except ValueError:
+        return None
+    return parsed if parsed >= 0 else None
+
+
+def _get_cors_origins() -> List[str]:
+    raw = os.getenv("VANTAGE_CORS_ORIGINS", "").strip()
+    if not raw:
+        return ["*"]
+    origins = [item.strip() for item in raw.split(",") if item.strip()]
+    return origins or ["*"]
+
+
+def get_health_status(netuid: Optional[int] = 0, mode: str = "vantage") -> Dict[str, object]:
     """Return current subnet gateway health payload."""
     return {
         "status": "ok",
@@ -306,8 +347,9 @@ def sanitize_target_url(raw_url: str) -> Tuple[str, str, List[str]]:
     if not host or host in BLOCKED_HOSTS:
         raise ValueError("Invalid or blocked target host")
 
+    formatted_host = f"[{host}]" if ":" in host else host
     port_suffix = f":{parts.port}" if parts.port else ""
-    netloc = f"{host}{port_suffix}"
+    netloc = f"{formatted_host}{port_suffix}"
     path = parts.path or "/"
 
     kept_params: List[Tuple[str, str]] = []
@@ -333,7 +375,7 @@ def _normalize_region(region: str) -> str:
 
 def _validate_api_key(x_api_key: Optional[str]) -> Tuple[str, str, str]:
     """Return (api_key_hash, masked_label, auth_mode) from X-API-Key header."""
-    require_key = os.getenv("VANTAGE_REQUIRE_API_KEY", "").strip().lower() in {"1", "true"}
+    require_key = _env_truthy("VANTAGE_REQUIRE_API_KEY")
     raw_allowlist = os.getenv("VANTAGE_API_KEYS", "").strip()
     allowed_keys = [k.strip() for k in raw_allowlist.split(",") if k.strip()] if raw_allowlist else []
 
@@ -446,8 +488,16 @@ def _migrate_scans_table(conn: sqlite3.Connection) -> None:
 
     # WAL allows one writer; BEGIN IMMEDIATE takes that lock up front so the rename/copy/drop
     # sequence cannot be split by another connection.
+    if conn.in_transaction:
+        conn.commit()
     conn.execute("BEGIN IMMEDIATE")
     try:
+        # Re-check schema after acquiring write lock in case another connection migrated first.
+        cols = {row["name"] for row in conn.execute("PRAGMA table_info(scans)").fetchall()}
+        if "is_simulated" in cols and "execution_mode" in cols:
+            conn.execute("COMMIT")
+            return
+
         # 1. Keep a recoverable copy. This is the safety net the old code never had.
         conn.execute(f"CREATE TABLE {backup_name} AS SELECT * FROM scans")
 
@@ -484,7 +534,8 @@ def _migrate_scans_table(conn: sqlite3.Connection) -> None:
                 f"scan migration row-count mismatch: legacy={legacy_rows} new={new_rows}")
         conn.execute("COMMIT")
     except Exception:
-        conn.execute("ROLLBACK")
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
         raise
 
 
@@ -666,7 +717,63 @@ def _extract_witness_fields(fetch_res: Any) -> Dict[str, Any]:
 
 
 def _synthetic_disabled() -> bool:
-    return os.getenv("VANTAGE_DISABLE_SYNTHETIC_FALLBACK", "").strip().lower() in {"1", "true", "yes"}
+    return _env_truthy("VANTAGE_DISABLE_SYNTHETIC_FALLBACK")
+
+
+def _is_cache_fresh(last_seen_at: Any, ttl_s: float = LIVE_SCAN_CACHE_TTL_S) -> bool:
+    if not isinstance(last_seen_at, str) or not last_seen_at.strip():
+        return False
+    raw = last_seen_at.strip()
+    if raw.endswith("Z"):
+        raw = raw[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError:
+        return False
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    age_s = (datetime.now(timezone.utc) - parsed).total_seconds()
+    return age_s <= ttl_s
+
+
+def _normalize_network_witness(raw: Any) -> Optional[Dict[str, Any]]:
+    if not isinstance(raw, dict):
+        return None
+
+    def _opt_str(key: str) -> Optional[str]:
+        val = raw.get(key)
+        return val.strip() if isinstance(val, str) and val.strip() else None
+
+    raw_dns = raw.get("dns_answers")
+    dns_answers = (
+        [str(item).strip() for item in raw_dns if str(item).strip()]
+        if isinstance(raw_dns, (list, tuple))
+        else []
+    )
+    raw_matches = raw.get("axon_matches_egress")
+    axon_matches = raw_matches if isinstance(raw_matches, bool) else None
+    raw_signed = raw.get("egress_verified_signed")
+    egress_signed = raw_signed if isinstance(raw_signed, bool) else False
+    return {
+        "egress_verified_signed": egress_signed,
+        "egress_binding_basis": _opt_str("egress_binding_basis"),
+        "axon_matches_egress": axon_matches,
+        "axon_observed_ip": _opt_str("axon_observed_ip"),
+        "external_witness_egress_ip": _opt_str("external_witness_egress_ip"),
+        "probe_timestamp_utc": _opt_str("probe_timestamp_utc"),
+        "resolved_target_ip": _opt_str("resolved_target_ip"),
+        "dns_answers": dns_answers,
+        "tls_cert_sha256": _opt_str("tls_cert_sha256"),
+        "sandbox_mode": _opt_str("sandbox_mode"),
+    }
+
+
+def _row_feed_provenance(is_simulated: bool, execution_mode: str) -> str:
+    if is_simulated or execution_mode == "synthetic_simulation":
+        return "synthetic_simulation"
+    if execution_mode == "validator_consensus":
+        return "validator_consensus"
+    return "single_host_canary"
 
 
 async def _run_diff_probe(
@@ -691,10 +798,11 @@ async def _run_diff_probe(
     safe_fetch = getattr(prober, "safe_fetch", None) if prober is not None else None
     ssrf_err = getattr(prober, "SSRFBlockedError", ValueError) if prober is not None else ValueError
     redirect_err = getattr(prober, "TooManyRedirectsError", ValueError) if prober is not None else ValueError
-    allow_ports = (8090,) if os.getenv("VANTAGE_ALLOW_LOCAL_CANARY") == "1" else ()
+    allow_ports = (8090,) if _env_truthy("VANTAGE_ALLOW_LOCAL_CANARY") else ()
     if live_probe and not callable(safe_fetch) and strict_no_synthetic:
         raise HTTPException(status_code=503, detail="Live http_prober unavailable with synthetic fallback disabled")
     if live_probe and callable(safe_fetch):
+        reg_accept_lang = REGION_ACCEPT_LANGUAGE.get(target_region.upper(), "en-US,en;q=0.9")
         try:
             us_res = await safe_fetch(
                 sanitized_url,
@@ -703,7 +811,7 @@ async def _run_diff_probe(
             )
             reg_res = await safe_fetch(
                 sanitized_url,
-                headers={"Accept-Language": "id-ID,id;q=0.9", "X-Vantage-Region": target_region},
+                headers={"Accept-Language": reg_accept_lang, "X-Vantage-Region": target_region},
                 allow_loopback_ports=allow_ports,
             )
             base_html, base_status = us_res.text, int(us_res.status_code)
@@ -797,6 +905,16 @@ async def _run_diff_probe(
     }
 
 
+def _ensure_credit_available(conn: sqlite3.Connection, key_hash: str) -> None:
+    """Reject exhausted keys before running outbound probes without charging yet."""
+    row = conn.execute(
+        "SELECT credits_limit, credits_used FROM api_metering WHERE api_key_hash = ?",
+        (key_hash,),
+    ).fetchone()
+    if row is not None and int(row["credits_used"]) >= int(row["credits_limit"]):
+        raise HTTPException(status_code=429, detail="API credit limit exceeded")
+
+
 def _charge_credit(
     conn: sqlite3.Connection,
     key_hash: str,
@@ -804,31 +922,33 @@ def _charge_credit(
     now_iso: str,
     auth_mode: str = "open_demo_metering",
 ) -> Dict[str, Any]:
+    conn.execute(
+        """
+        INSERT OR IGNORE INTO api_metering (
+            api_key_hash, key_label, credits_limit, credits_used, last_used_at
+        )
+        VALUES (?, ?, ?, 0, ?)
+        """,
+        (key_hash, key_label, DEFAULT_API_CREDITS, now_iso),
+    )
+    cursor = conn.execute(
+        """
+        UPDATE api_metering
+        SET credits_used = credits_used + 1,
+            last_used_at = ?
+        WHERE api_key_hash = ? AND credits_used < credits_limit
+        """,
+        (now_iso, key_hash),
+    )
+    if cursor.rowcount == 0:
+        raise HTTPException(status_code=429, detail="API credit limit exceeded")
+
     row = conn.execute(
         "SELECT credits_limit, credits_used FROM api_metering WHERE api_key_hash = ?",
         (key_hash,),
     ).fetchone()
-
-    if row is None:
-        credits_limit = DEFAULT_API_CREDITS
-        credits_used = 1
-        conn.execute(
-            """
-            INSERT INTO api_metering (api_key_hash, key_label, credits_limit, credits_used, last_used_at)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            (key_hash, key_label, credits_limit, credits_used, now_iso),
-        )
-    else:
-        credits_limit = int(row["credits_limit"])
-        current_used = int(row["credits_used"])
-        if current_used >= credits_limit:
-            raise HTTPException(status_code=429, detail="API credit limit exceeded")
-        credits_used = current_used + 1
-        conn.execute(
-            "UPDATE api_metering SET credits_used = ?, last_used_at = ? WHERE api_key_hash = ?",
-            (credits_used, now_iso, key_hash),
-        )
+    credits_limit = int(row["credits_limit"]) if row is not None else DEFAULT_API_CREDITS
+    credits_used = int(row["credits_used"]) if row is not None else 1
 
     return {
         "key_label": key_label,
@@ -893,14 +1013,17 @@ def _format_scan_response(
 def create_app(db_path: str | Path | None = None) -> FastAPI:
     """Create and configure the Vantage FastAPI gateway."""
     resolved_db = Path(db_path or os.getenv("VANTAGE_DB_PATH") or DEFAULT_DB_PATH)
+    db_init_lock = threading.Lock()
     db_initialized = False
 
     @contextmanager
     def get_conn() -> Iterator[sqlite3.Connection]:
         nonlocal db_initialized
         if not db_initialized:
-            _init_db(resolved_db)
-            db_initialized = True
+            with db_init_lock:
+                if not db_initialized:
+                    _init_db(resolved_db)
+                    db_initialized = True
         conn = _connect(resolved_db)
         try:
             yield conn
@@ -910,16 +1033,59 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     application = FastAPI(title="Vantage Threat & Telemetry Gateway", version="0.1.0")
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=_get_cors_origins(),
         allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
     )
     application.state.db_path = resolved_db
     rate_buckets: OrderedDict[str, Deque[float]] = OrderedDict()
+    host_rate_buckets: OrderedDict[str, Deque[float]] = OrderedDict()
     application.state.rate_buckets = rate_buckets
+    application.state.host_rate_buckets = host_rate_buckets
 
-    def _enforce_rate_limit(bucket_key: str) -> None:
+    def _prune_and_check_bucket(
+        buckets: OrderedDict[str, Deque[float]],
+        bucket_key: str,
+        limit_per_min: int,
+        now_ts: float,
+        cutoff: float,
+    ) -> Optional[Deque[float]]:
+        bucket = buckets.get(bucket_key)
+        if bucket is not None:
+            while bucket and bucket[0] <= cutoff:
+                bucket.popleft()
+            buckets.move_to_end(bucket_key)
+            if len(bucket) >= limit_per_min:
+                raise HTTPException(status_code=429, detail="Rate limit exceeded")
+            return bucket
+
+        max_buckets = max(1, int(MAX_RATE_BUCKETS))
+        if len(buckets) >= max_buckets:
+            stale_keys = []
+            for k, dq in buckets.items():
+                while dq and dq[0] <= cutoff:
+                    dq.popleft()
+                if not dq:
+                    stale_keys.append(k)
+            for k in stale_keys:
+                del buckets[k]
+            while len(buckets) >= max_buckets:
+                buckets.popitem(last=False)
+        return None
+
+    def _record_bucket(
+        buckets: OrderedDict[str, Deque[float]],
+        bucket_key: str,
+        existing: Optional[Deque[float]],
+        now_ts: float,
+    ) -> None:
+        if existing is not None:
+            existing.append(now_ts)
+        else:
+            buckets[bucket_key] = deque([now_ts])
+
+    def _enforce_rate_limit(bucket_key: str, *, client_host: str, auth_mode: str) -> None:
         raw_limit = os.getenv("VANTAGE_RATE_LIMIT_PER_MIN", "60").strip()
         try:
             limit_per_min = int(raw_limit)
@@ -927,36 +1093,39 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             limit_per_min = 60
         if limit_per_min <= 0:
             return
+
         now_ts = time.monotonic()
         cutoff = now_ts - 60.0
-        bucket = rate_buckets.get(bucket_key)
-        if bucket is not None:
-            while bucket and bucket[0] <= cutoff:
-                bucket.popleft()
-            rate_buckets.move_to_end(bucket_key)
-            if len(bucket) >= limit_per_min:
-                raise HTTPException(status_code=429, detail="Rate limit exceeded")
-            bucket.append(now_ts)
-            return
+        key_bucket = _prune_and_check_bucket(rate_buckets, bucket_key, limit_per_min, now_ts, cutoff)
 
-        max_buckets = max(1, int(MAX_RATE_BUCKETS))
-        if len(rate_buckets) >= max_buckets:
-            stale_keys = []
-            for k, dq in rate_buckets.items():
-                while dq and dq[0] <= cutoff:
-                    dq.popleft()
-                if not dq:
-                    stale_keys.append(k)
-            for k in stale_keys:
-                del rate_buckets[k]
-            while len(rate_buckets) >= max_buckets:
-                rate_buckets.popitem(last=False)
+        host_bucket: Optional[Deque[float]] = None
+        host_key = f"host:{client_host}"
+        enforce_host = auth_mode == "open_demo_metering"
+        if enforce_host:
+            raw_host_limit = os.getenv("VANTAGE_DEMO_HOST_RATE_LIMIT_PER_MIN", "").strip()
+            try:
+                host_limit = int(raw_host_limit) if raw_host_limit else limit_per_min * 3
+            except ValueError:
+                host_limit = limit_per_min * 3
+            if host_limit > 0:
+                host_bucket = _prune_and_check_bucket(
+                    host_rate_buckets, host_key, host_limit, now_ts, cutoff
+                )
+            else:
+                enforce_host = False
 
-        rate_buckets[bucket_key] = deque([now_ts])
+        _record_bucket(rate_buckets, bucket_key, key_bucket, now_ts)
+        if enforce_host:
+            _record_bucket(host_rate_buckets, host_key, host_bucket, now_ts)
 
     @application.get("/health")
     def health() -> Dict[str, object]:
-        payload = get_health_status()
+        val_state = _load_validator_state()
+        runtime = val_state["runtime_metadata"] if val_state is not None else None
+        resolved_netuid = _extract_nonneg_int(runtime, "netuid")
+        if resolved_netuid is None:
+            resolved_netuid = _parse_env_nonneg_int("VANTAGE_NETUID")
+        payload = get_health_status(netuid=resolved_netuid)
         payload["storage"] = "sqlite-wal"
         return payload
 
@@ -968,7 +1137,11 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     ) -> Dict[str, Any]:
         key_hash, key_label, auth_mode = _validate_api_key(x_api_key)
         client_host = request.client.host if request.client else "unknown"
-        _enforce_rate_limit(f"{key_hash}:{client_host}")
+        _enforce_rate_limit(
+            f"{key_hash}:{client_host}",
+            client_host=client_host,
+            auth_mode=auth_mode,
+        )
         if _synthetic_disabled() and not req.live_probe:
             raise HTTPException(
                 status_code=400,
@@ -979,13 +1152,20 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+        # Bucket open demo metering by client_host so rotating arbitrary X-API-Key headers
+        # cannot flood api_metering rows or bypass credit limits.
+        metering_key_hash = (
+            _sha256_hex(f"open-demo:{client_host}")
+            if auth_mode == "open_demo_metering"
+            else key_hash
+        )
         now_iso = _utc_now_iso()
         with get_conn() as conn:
-            metering = _charge_credit(conn, key_hash, key_label, now_iso, auth_mode=auth_mode)
+            _ensure_credit_available(conn, metering_key_hash)
             cached_row = None
             if not req.force_refresh:
                 if req.live_probe:
-                    cached_row = conn.execute(
+                    candidate = conn.execute(
                         """
                         SELECT * FROM scans
                         WHERE sanitized_url = ? AND target_region = ?
@@ -994,6 +1174,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                         """,
                         (sanitized_url, req.target_region),
                     ).fetchone()
+                    if candidate is not None and _is_cache_fresh(candidate["last_seen_at"]):
+                        cached_row = candidate
                 else:
                     cached_row = conn.execute(
                         """
@@ -1006,9 +1188,12 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     ).fetchone()
 
             if cached_row is not None:
+                metering = _charge_credit(
+                    conn, metering_key_hash, key_label, now_iso, auth_mode=auth_mode
+                )
                 conn.execute(
-                    "UPDATE scans SET scan_count = scan_count + 1, last_seen_at = ? WHERE id = ?",
-                    (now_iso, cached_row["id"]),
+                    "UPDATE scans SET scan_count = scan_count + 1 WHERE id = ?",
+                    (cached_row["id"],),
                 )
                 conn.commit()
                 return _format_scan_response(
@@ -1028,7 +1213,6 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     cached=True,
                     metering=metering,
                 )
-            conn.commit()
 
         verdict = await _run_diff_probe(
             sanitized_url,
@@ -1040,6 +1224,9 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         execution_mode = "single_host_canary" if is_live_http else "synthetic_simulation"
         is_simulated_int = 0 if is_live_http else 1
         with get_conn() as conn:
+            metering = _charge_credit(
+                conn, metering_key_hash, key_label, now_iso, auth_mode=auth_mode
+            )
             conn.execute(
                 """
                 INSERT INTO scans (
@@ -1108,6 +1295,11 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         region: Optional[str] = Query(default=None),
         include_simulated: bool = Query(default=False),
     ) -> Dict[str, Any]:
+        if include_simulated and _synthetic_disabled():
+            raise HTTPException(
+                status_code=400,
+                detail="Simulated feed items disabled when VANTAGE_DISABLE_SYNTHETIC_FALLBACK=1",
+            )
         params: List[Any] = []
         where_clause = "WHERE is_cloaked = 1"
         if not include_simulated:
@@ -1147,23 +1339,24 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 "probe_source": r["probe_source"],
                 "is_simulated": bool(r["is_simulated"]),
                 "execution_mode": r["execution_mode"],
-                "feed_provenance": (
-                    "validator_consensus"
-                    if r["execution_mode"] == "validator_consensus"
-                    else "single_host_canary"
-                ),
+                "feed_provenance": _row_feed_provenance(bool(r["is_simulated"]), str(r["execution_mode"])),
                 "scan_count": int(r["scan_count"]),
                 "first_seen_at": r["first_seen_at"],
                 "last_seen_at": r["last_seen_at"],
             }
             for r in rows
         ]
-        response_is_simulated = (len(items) == 0) or all(item["is_simulated"] for item in items)
-        response_provenance = (
-            "validator_consensus"
-            if items and all(item["feed_provenance"] == "validator_consensus" for item in items)
-            else "single_host_canary"
-        )
+        response_is_simulated = bool(items) and all(item["is_simulated"] for item in items)
+        if not items:
+            response_provenance = "single_host_canary"
+        elif all(item["feed_provenance"] == "validator_consensus" for item in items):
+            response_provenance = "validator_consensus"
+        elif all(item["feed_provenance"] == "synthetic_simulation" for item in items):
+            response_provenance = "synthetic_simulation"
+        elif all(item["feed_provenance"] == "single_host_canary" for item in items):
+            response_provenance = "single_host_canary"
+        else:
+            response_provenance = "mixed"
         return {
             "count": len(items),
             "items": items,
@@ -1176,6 +1369,11 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     @application.get("/v1/telemetry")
     def telemetry() -> Dict[str, Any]:
         val_state = _load_validator_state()
+        if val_state is None and _synthetic_disabled():
+            raise HTTPException(
+                status_code=503,
+                detail="Synthetic cohort fallback disabled; configure VANTAGE_VALIDATOR_STATE_PATH",
+            )
         miners: List[Dict[str, Any]] = []
         tier_1_weights: List[float] = []
         tier_025_weights: List[float] = []
@@ -1270,6 +1468,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 )
                 raw_status = meta.get("status_class")
                 status_class = str(raw_status) if raw_status is not None else "unobserved"
+                network_witness = _normalize_network_witness(meta.get("network_witness"))
 
                 miners.append(
                     {
@@ -1288,6 +1487,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                         "status_class": status_class,
                         "ema": ema_val,
                         "weight": w,
+                        "network_witness": network_witness,
                     }
                 )
         else:
@@ -1328,6 +1528,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                         "status_class": obs.status_class if w > 0.0 else "canary_slashed",
                         "ema": ema_by_uid[obs.uid],
                         "weight": w,
+                        "network_witness": None,
                     }
                 )
 
@@ -1365,6 +1566,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         ]
 
         payload: Dict[str, Any] = {
+            "netuid": _extract_nonneg_int(validator_runtime, "netuid"),
+            "block_number": _extract_nonneg_int(validator_runtime, "block_number"),
             "weights": weights_out,
             "ema": ema_out,
             "tier_multipliers": dict(VANTAGE_TIER_MULTIPLIERS),

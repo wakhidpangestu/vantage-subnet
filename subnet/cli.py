@@ -16,18 +16,22 @@ def _load_bt_context(
     wallet_name: Optional[str],
     wallet_hotkey: Optional[str],
     network: str,
+    wallet_path: Optional[str] = None,
 ):
     if not HAS_BITTENSOR or bt is None:
         raise RuntimeError("bittensor package is not installed")
     if not wallet_name or not wallet_hotkey:
         raise ValueError("--wallet-name and --wallet-hotkey are required for bittensor mode")
-    wallet = bt.Wallet(name=wallet_name, hotkey=wallet_hotkey)
-    subtensor = bt.subtensor(network=network)
+    wallet_kwargs = {"name": wallet_name, "hotkey": wallet_hotkey}
+    if wallet_path:
+        wallet_kwargs["path"] = str(wallet_path)
+    wallet = bt.Wallet(**wallet_kwargs)
+    subtensor = bt.Subtensor(network=network)
     return wallet, subtensor
 
 
-def miner_main(argv: Optional[List[str]] = None) -> int:
-    """Entrypoint for vantage-miner CLI."""
+def build_miner_parser() -> argparse.ArgumentParser:
+    """Build argument parser for vantage-miner CLI."""
     parser = argparse.ArgumentParser(prog="vantage-miner", description="Run a Vantage Geo-Miner node.")
     parser.add_argument("--uid", type=int, default=1)
     parser.add_argument("--region", default="APAC-ID")
@@ -42,6 +46,7 @@ def miner_main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--netuid", type=int, default=1)
     parser.add_argument("--wallet-name", default=None)
     parser.add_argument("--wallet-hotkey", default=None)
+    parser.add_argument("--wallet-path", default=None, help="Optional Bittensor wallet base directory.")
     parser.add_argument("--network", default="test")
     parser.add_argument(
         "--allow-local-canary",
@@ -55,17 +60,38 @@ def miner_main(argv: Optional[List[str]] = None) -> int:
         help="Allowlisted validator SS58 hotkey permitted to invoke /probe (repeatable).",
     )
     parser.add_argument(
+        "--min-validator-stake",
+        type=float,
+        default=0.0,
+        help="Minimum TAO stake required for dynamic metagraph validator auth in Bittensor mode.",
+    )
+    parser.add_argument(
+        "--require-validator-permit",
+        action="store_true",
+        help="Require validator_permit=True for dynamic metagraph validator auth in Bittensor mode.",
+    )
+    parser.add_argument(
         "--allow-open",
         action="store_true",
         help="Dev-only escape hatch allowing unauthenticated /probe requests on local miner demos.",
     )
-    args = parser.parse_args(argv)
+    return parser
+
+
+def miner_main(argv: Optional[List[str]] = None) -> int:
+    """Entrypoint for vantage-miner CLI."""
+    args = build_miner_parser().parse_args(argv)
 
     wallet = None
     subtensor = None
     keypair = None
     if args.mode == "bittensor" or (args.mode == "auto" and HAS_BITTENSOR and args.wallet_name):
-        wallet, subtensor = _load_bt_context(args.wallet_name, args.wallet_hotkey, args.network)
+        wallet, subtensor = _load_bt_context(
+            args.wallet_name,
+            args.wallet_hotkey,
+            args.network,
+            wallet_path=args.wallet_path,
+        )
         keypair = wallet.hotkey
 
     allow_ports = (8090,) if args.allow_local_canary else ()
@@ -96,6 +122,8 @@ def miner_main(argv: Optional[List[str]] = None) -> int:
         external_ip=args.external_ip,
         caller_policy=caller_policy,
         allow_open=args.allow_open,
+        min_validator_stake=args.min_validator_stake,
+        require_validator_permit=args.require_validator_permit,
     )
     return 0
 
@@ -110,6 +138,13 @@ def _parse_miners(raw_miners: List[str]) -> List[str]:
     return endpoints
 
 
+def _parse_cohort_uids(raw: Optional[str]) -> Optional[List[int]]:
+    if not raw:
+        return None
+    parts = [part.strip() for part in str(raw).replace(",", " ").split() if part.strip()]
+    return [int(part) for part in parts] if parts else None
+
+
 def build_validator_parser() -> argparse.ArgumentParser:
     """Build argument parser for vantage-validator CLI."""
     parser = argparse.ArgumentParser(prog="vantage-validator", description="Run a Vantage Validator node.")
@@ -119,6 +154,22 @@ def build_validator_parser() -> argparse.ArgumentParser:
         "--probe-tier",
         choices=("tier1_fast", "tier2_browser", "playwright_readonly"),
         default="tier2_browser",
+    )
+    parser.add_argument(
+        "--task-type",
+        choices=("live_probe", "canary"),
+        default="live_probe",
+        help="Challenge task type to dispatch.",
+    )
+    parser.add_argument(
+        "--canary-beacon-secret",
+        default=os.environ.get("VANTAGE_CANARY_BEACON_SECRET"),
+        help="Validator-side canary beacon secret (never sent to miners).",
+    )
+    parser.add_argument(
+        "--cohort-uids",
+        default=None,
+        help="Optional comma- or space-separated miner UIDs to restrict Bittensor probing.",
     )
     parser.add_argument("--miners", nargs="+", default=["http://127.0.0.1:8091"], help="HTTP miner URLs.")
     parser.add_argument("--state-path", default=None, help="Optional JSON path for cooldown and EMA persistence.")
@@ -131,6 +182,7 @@ def build_validator_parser() -> argparse.ArgumentParser:
     parser.add_argument("--netuid", type=int, default=1)
     parser.add_argument("--wallet-name", default=None)
     parser.add_argument("--wallet-hotkey", default=None)
+    parser.add_argument("--wallet-path", default=None, help="Optional Bittensor wallet base directory.")
     parser.add_argument("--network", default="test")
     parser.add_argument("--once", action="store_true", help="Run a single validation step and exit.")
     parser.add_argument("--interval", type=float, default=30.0, help="Loop interval in seconds.")
@@ -144,9 +196,15 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
     wallet = None
     subtensor = None
     if args.mode == "bittensor" or (args.mode == "auto" and HAS_BITTENSOR and args.wallet_name):
-        wallet, subtensor = _load_bt_context(args.wallet_name, args.wallet_hotkey, args.network)
+        wallet, subtensor = _load_bt_context(
+            args.wallet_name,
+            args.wallet_hotkey,
+            args.network,
+            wallet_path=args.wallet_path,
+        )
 
     validator = BaseValidator(
+        task_type=args.task_type,
         domain_cooldown_s=args.cooldown,
         state_path=args.state_path,
         hmac_secret=args.hmac_secret,
@@ -155,6 +213,7 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
         allow_unverified_geo=args.allow_unverified_geo,
     )
     endpoints = _parse_miners(args.miners)
+    cohort_uids = _parse_cohort_uids(args.cohort_uids)
 
     while True:
         responses, weights = run_validator_step(
@@ -169,6 +228,9 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
             netuid=args.netuid,
             network=args.network,
             force_probe=args.force,
+            task_type=args.task_type,
+            canary_beacon_secret=args.canary_beacon_secret,
+            cohort_uids=cohort_uids,
         )
         print(
             json.dumps(

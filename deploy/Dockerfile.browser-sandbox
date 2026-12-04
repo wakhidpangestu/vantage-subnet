@@ -46,7 +46,7 @@ WORKDIR /app
 
 RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin vantage
 
-COPY pyproject.toml README.md ./
+COPY pyproject.toml README.md requirements.lock ./
 COPY subnet ./subnet
 
 # iptables is required to actually enforce egress isolation, and gosu lets the root
@@ -55,12 +55,14 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends iptables gosu \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip install --no-cache-dir ".[browser]" \
+RUN pip install --no-cache-dir -r requirements.lock playwright==1.65.3 \
+    && pip install --no-cache-dir --no-deps . \
     && playwright install --with-deps chromium \
     && chown -R vantage:vantage /app /opt/pw-browsers
 
 COPY deploy/sandbox-entrypoint.sh /usr/local/bin/sandbox-entrypoint.sh
-RUN chmod 0755 /usr/local/bin/sandbox-entrypoint.sh
+RUN sed -i 's/\r$//' /usr/local/bin/sandbox-entrypoint.sh \
+    && chmod 0755 /usr/local/bin/sandbox-entrypoint.sh
 
 # The entrypoint needs root only to programme iptables. It verifies the rules, writes the
 # sandbox marker, then execs the miner as the unprivileged `vantage` user via gosu.

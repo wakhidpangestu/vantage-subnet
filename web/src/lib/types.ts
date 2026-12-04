@@ -27,11 +27,11 @@ export interface DecodedSelector {
 export interface VantageSideSnapshot {
   profile: string;
   region: string;
-  asnTier: "datacenter" | "residential" | "mobile";
-  asnLabel: string;
+  asnTier: "datacenter" | "residential" | "mobile" | "unobserved";
+  asnLabel: string | null;
   httpStatus: number;
   statusLabel: string;
-  latencyMs: number;
+  latencyMs: number | null;
   domHash: string;
   pageTitle: string;
   walletMocked: boolean;
@@ -41,6 +41,7 @@ export interface VantageSideSnapshot {
   resolvedTargetIp?: string;
   probeTimestampUtc?: string;
   tlsCertSha256?: string;
+  dnsAnswers?: string[];
 }
 
 export interface ScanVerdict {
@@ -48,11 +49,13 @@ export interface ScanVerdict {
   verdict: "CLOAKED_DRAINER" | "CLEAN_CONSISTENT" | "WAF_CHALLENGE";
   cloakingDelta: number;
   confidence: number;
-  consensusSlash24Count: number;
+  consensusSlash24Count: number | null;
   evidenceHash: string;
-  challengeNonce: string;
+  challengeNonce: string | null;
   registryTxHash: string;
   probeSource?: string;
+  executionMode?: string;
+  isSimulated?: boolean;
   verdictDisclaimer?: string;
   baseline: VantageSideSnapshot;
   regional: VantageSideSnapshot;
@@ -60,41 +63,66 @@ export interface ScanVerdict {
   checkedAt: string;
 }
 
+export interface NetworkWitness {
+  egressVerifiedSigned: boolean;
+  egressBindingBasis: string | null;
+  axonMatchesEgress: boolean | null;
+  axonObservedIp: string | null;
+  externalWitnessEgressIp: string | null;
+  probeTimestampUtc: string | null;
+  resolvedTargetIp: string | null;
+  dnsAnswers: string[];
+  tlsCertSha256: string | null;
+  sandboxMode: string | null;
+}
+
 export interface MinerTelemetryRow {
   uid: number;
   label: string;
   region: string;
   asnTier: "residential" | "mobile" | "datacenter" | "unobserved";
-  tierMultiplier: number;
+  tierMultiplier: number | null;
   ipPrefixHash: string;
-  hardGatePassed: boolean;
+  hardGatePassed: boolean | null;
   hardGateReason: string;
-  canaryPassed: boolean;
-  sybilFactor: number;
+  canaryPassed: boolean | null;
+  sybilFactor: number | null;
   latencyMs: number | null;
   correctness: number | null;
   geoScore: number | null;
   yumaWeight: number;
-  statusClass: "ok" | "waf_blocked" | "canary_slashed";
+  statusClass: "ok" | "waf_blocked" | "canary_slashed" | "unobserved";
+  networkWitness?: NetworkWitness | null;
 }
 
 export interface RegionCoverageStat {
   region: string;
   activeMiners: number;
   distinctSlash24: number;
-  medianLatencyMs: number;
-  drainersCaught24h: number;
+  medianLatencyMs: number | null;
+  cloakedObserved: number;
+}
+
+export interface ValidatorRuntimeSummary {
+  netuid: number | null;
+  blockNumber: number | null;
+  epoch: number | null;
+  network: string | null;
+  unverifiedRpcClaims: boolean;
 }
 
 export interface TelemetryPayload {
-  netuid: number;
-  epoch: number;
-  globalCooldownSec: number;
-  canaryRatioPct: number;
+  netuid: number | null;
+  epoch: number | null;
+  blockNumber: number | null;
+  globalCooldownSec: number | null;
+  canaryRatioPct: number | null;
   miners: MinerTelemetryRow[];
   regions: RegionCoverageStat[];
   mode: ApiMode;
   executionMode?: TelemetryExecutionMode;
+  chainVerificationStatus?: string;
+  validatorRuntime?: ValidatorRuntimeSummary | null;
   onchainConfirmed?: boolean;
   chainSynced?: boolean;
   simulatedScanCount?: number;
@@ -107,7 +135,8 @@ export interface ThreatFeedItem {
   cloakingDelta: number;
   primarySelector: string;
   evidenceHash: string;
-  distinctSlash24: number;
+  distinctSlash24: number | null;
+  scanCount: number | null;
   detectedAgo: string;
   anchoredOnChain: boolean;
   isSimulated?: boolean;
@@ -116,4 +145,6 @@ export interface ThreatFeedItem {
 export interface FeedPayload {
   items: ThreatFeedItem[];
   mode: ApiMode;
+  isOfflineFallback?: boolean;
+  feedProvenance?: string;
 }

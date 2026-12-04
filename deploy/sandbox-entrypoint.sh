@@ -16,6 +16,11 @@ log() { echo "[sandbox] $*" >&2; }
 if [ "$(id -u)" = "0" ] && command -v iptables >/dev/null 2>&1; then
     log "applying egress firewall rules"
 
+    # Allow established/related return traffic and Docker embedded DNS (127.0.0.11).
+    iptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || true
+    iptables -A OUTPUT -d 127.0.0.11/32 -p udp --dport 53 -j ACCEPT 2>/dev/null || true
+    iptables -A OUTPUT -d 127.0.0.11/32 -p tcp --dport 53 -j ACCEPT 2>/dev/null || true
+
     # Block cloud metadata and every private/link-local range.
     iptables -A OUTPUT -d 169.254.169.254/32 -j DROP 2>/dev/null || true
     iptables -A OUTPUT -d 169.254.0.0/16   -j DROP 2>/dev/null || true
@@ -32,6 +37,7 @@ if [ "$(id -u)" = "0" ] && command -v iptables >/dev/null 2>&1; then
 
     # Apply IPv6 egress blocks when ip6tables is available.
     if command -v ip6tables >/dev/null 2>&1; then
+        ip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || true
         ip6tables -A OUTPUT -d ::1/128    -j DROP 2>/dev/null || true
         ip6tables -A OUTPUT -d fc00::/7   -j DROP 2>/dev/null || true
         ip6tables -A OUTPUT -d fe80::/10  -j DROP 2>/dev/null || true
@@ -42,12 +48,30 @@ if [ "$(id -u)" = "0" ] && command -v iptables >/dev/null 2>&1; then
     RULES="$(iptables -S OUTPUT 2>/dev/null || true)"
 
     missing=""
-    for needle in "169.254.169.254" "10.0.0.0/8" "172.16.0.0/12" "192.168.0.0/16" "127.0.0.0/8"; do
+    for needle in "169.254.169.254" "169.254.0.0/16" "10.0.0.0/8" "172.16.0.0/12" "192.168.0.0/16" "100.64.0.0/10" "127.0.0.0/8"; do
         case "$RULES" in
             *"$needle"*) ;;
             *) missing="$missing $needle" ;;
         esac
     done
+    case "$RULES" in
+        *"-p udp"*"--dport 53"*"DROP"*) ;;
+        *) missing="$missing udp-non-dns-drop" ;;
+    esac
+
+    if command -v ip6tables >/dev/null 2>&1 && [ -e /proc/net/if_inet6 ]; then
+        RULES6="$(ip6tables -S OUTPUT 2>/dev/null || true)"
+        for needle6 in "::1/128" "fc00::/7" "fe80::/10"; do
+            case "$RULES6" in
+                *"$needle6"*) ;;
+                *) missing="$missing ipv6:$needle6" ;;
+            esac
+        done
+        case "$RULES6" in
+            *"-p udp"*"--dport 53"*"DROP"*) ;;
+            *) missing="$missing ipv6:udp-non-dns-drop" ;;
+        esac
+    fi
 
     if [ -n "$missing" ]; then
         log "ERROR: firewall verification FAILED, missing rules:$missing"

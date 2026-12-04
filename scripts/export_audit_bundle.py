@@ -206,11 +206,21 @@ def _evaluate_honesty_flags(evidence_path: Optional[Path]) -> tuple[bool, bool]:
     if evidence_path is None:
         return False, False
     data = json.loads(evidence_path.read_text(encoding="utf-8"))
-    live_testnet = bool(
-        data.get("live_testnet_verified") is True
-        and data.get("netuid") is not None
-        and data.get("extrinsic_hash")
+    if not isinstance(data, dict):
+        return False, False
+    has_netuid = data.get("netuid") is not None
+    has_extrinsic = bool(data.get("extrinsic_hash"))
+    explicit_testnet = data.get("live_testnet_verified") is True
+    harness_testnet = (
+        data.get("status") == "succeeded"
+        and data.get("network") == "test"
+        and data.get("weight_included") is True
     )
+    disqualified = (
+        data.get("network") == "local"
+        or data.get("weight_included") is False
+    )
+    live_testnet = bool(not disqualified and has_netuid and has_extrinsic and (explicit_testnet or harness_testnet))
     multi_region = bool(
         data.get("multi_region_independent") is True
         and isinstance(data.get("regions"), list)

@@ -135,6 +135,7 @@ def test_feed_and_telemetry_endpoints(tmp_path: Path, monkeypatch: pytest.Monkey
     feed_empty = client.get("/v1/feed").json()
     assert feed_empty["count"] == 0
     assert feed_empty["items"] == []
+    assert feed_empty["is_simulated"] is False
     assert feed_empty["include_simulated"] is False
     assert feed_empty["feed_provenance"] == "single_host_canary"
 
@@ -154,6 +155,7 @@ def test_feed_and_telemetry_endpoints(tmp_path: Path, monkeypatch: pytest.Monkey
     feed_default = feed_default_res.json()
     assert feed_default["count"] == 0
     assert feed_default["items"] == []
+    assert feed_default["is_simulated"] is False
     assert feed_default["include_simulated"] is False
     assert feed_default["feed_provenance"] == "single_host_canary"
 
@@ -172,7 +174,9 @@ def test_feed_and_telemetry_endpoints(tmp_path: Path, monkeypatch: pytest.Monkey
     assert feed_sim["count"] == 1
     assert feed_sim["items"][0]["domain"] == "canary-cloak.example"
     assert feed_sim["items"][0]["is_simulated"] is True
-    assert feed_sim["items"][0]["feed_provenance"] == "single_host_canary"
+    assert feed_sim["items"][0]["feed_provenance"] == "synthetic_simulation"
+    assert feed_sim["feed_provenance"] == "synthetic_simulation"
+    assert feed_sim["is_simulated"] is True
     assert "wallet=" not in feed_sim["items"][0]["sanitized_url"]
 
     _mock_safe_fetch(monkeypatch, cloaked=True)
@@ -731,3 +735,252 @@ def test_telemetry_distinguishes_submitted_only_weights_from_onchain(monkeypatch
     assert tel["chain_synced"] is False
     assert tel["onchain_confirmed"] is False
     assert tel["chain_verification_status"] == "unverified_local_metadata"
+    assert tel["netuid"] == 2
+    assert tel["block_number"] == 42
+
+
+def test_fail_closed_synthetic_disabled_on_telemetry_and_feed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("VANTAGE_VALIDATOR_STATE_PATH", raising=False)
+    client, _ = _make_client(tmp_path)
+
+    for flag_val in ("1", "true", "yes"):
+        monkeypatch.setenv("VANTAGE_DISABLE_SYNTHETIC_FALLBACK", flag_val)
+        tel_res = client.get("/v1/telemetry")
+        assert tel_res.status_code == 503
+        assert "Synthetic cohort fallback disabled" in tel_res.json()["detail"]
+
+        feed_sim_res = client.get("/v1/feed?include_simulated=true")
+        assert feed_sim_res.status_code == 400
+        assert "Simulated feed items disabled" in feed_sim_res.json()["detail"]
+
+        # Live-only feed still works with empty items and is_simulated=False
+        feed_live_res = client.get("/v1/feed")
+        assert feed_live_res.status_code == 200
+        assert feed_live_res.json()["is_simulated"] is False
+
+
+def test_telemetry_forwards_network_witness_and_top_level_netuid_block(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("VANTAGE_VALIDATOR_STATE_PATH", raising=False)
+    client, _ = _make_client(tmp_path)
+
+    # Synthetic cohort has None netuid/block_number (never hardcoded 42) and None network_witness
+    syn_tel = client.get("/v1/telemetry").json()
+    assert syn_tel["netuid"] is None
+    assert syn_tel["block_number"] is None
+    assert all(m["network_witness"] is None for m in syn_tel["miners"])
+
+    state_file = tmp_path / "witness_state.json"
+    witness_in = {
+        "egress_verified_signed": True,
+        "egress_binding_basis": "signed_egress_attestation",
+        "axon_matches_egress": True,
+        "axon_observed_ip": "198.51.100.12",
+        "external_witness_egress_ip": "198.51.100.12",
+        "probe_timestamp_utc": "2026-12-04T12:00:00+00:00",
+        "resolved_target_ip": "93.184.216.34",
+        "dns_answers": ["93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"],
+        "tls_cert_sha256": "deadbeefcafe0123",
+        "sandbox_mode": "playwright_readonly",
+    }
+    state_file.write_text(
+        json.dumps(
+            {
+                "weights": {"7": 1.0},
+                "ema_scores": {"7": 0.92},
+                "verified_regions": {"7": "APAC-ID"},
+                "miners_snapshot": {
+                    "7": {
+                        "uid": 7,
+                        "region": "APAC-ID",
+                        "asn_tier": "residential",
+                        "network_witness": witness_in,
+                    }
+                },
+                "runtime_metadata": {
+                    "network": "test",
+                    "netuid": 19,
+                    "block_number": 55123,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("VANTAGE_VALIDATOR_STATE_PATH", str(state_file))
+    tel = client.get("/v1/telemetry").json()
+    assert tel["netuid"] == 19
+    assert tel["block_number"] == 55123
+    assert tel["miners"][0]["network_witness"] == witness_in
+
+
+def test_health_derives_netuid_from_validator_or_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("VANTAGE_VALIDATOR_STATE_PATH", raising=False)
+    monkeypatch.delenv("VANTAGE_NETUID", raising=False)
+    client, _ = _make_client(tmp_path)
+
+    assert client.get("/health").json()["netuid"] is None
+
+    monkeypatch.setenv("VANTAGE_NETUID", "14")
+    assert client.get("/health").json()["netuid"] == 14
+
+    state_file = tmp_path / "health_state.json"
+    state_file.write_text(
+        json.dumps(
+            {
+                "weights": {"1": 1.0},
+                "ema_scores": {"1": 0.8},
+                "runtime_metadata": {"netuid": 27, "network": "finney"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("VANTAGE_VALIDATOR_STATE_PATH", str(state_file))
+    assert client.get("/health").json()["netuid"] == 27
+
+
+def test_open_demo_rotating_keys_rate_limited_and_single_metering_bucket(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("VANTAGE_API_KEYS", raising=False)
+    monkeypatch.setenv("VANTAGE_RATE_LIMIT_PER_MIN", "2")
+    client, db_path = _make_client(tmp_path)
+
+    # Default host limit is 3x per-key limit (= 6). Rotating random keys must hit 429 on 7th.
+    for i in range(6):
+        res = client.post(
+            "/v1/scan",
+            json={"url": "https://docs.example.org/"},
+            headers={"X-API-Key": f"rotating_key_{i}"},
+        )
+        assert res.status_code == 200
+        assert res.json()["metering"]["credits_used"] == i + 1
+
+    blocked = client.post(
+        "/v1/scan",
+        json={"url": "https://docs.example.org/"},
+        headers={"X-API-Key": "rotating_key_6"},
+    )
+    assert blocked.status_code == 429
+
+    # Confirm rotating keys did not flood api_metering rows
+    conn = sqlite3.connect(str(db_path))
+    try:
+        row_count = conn.execute("SELECT COUNT(*) FROM api_metering").fetchone()[0]
+        assert row_count == 1
+    finally:
+        conn.close()
+
+
+def test_credit_not_charged_on_ssrf_or_probe_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import types
+    import api.server as server_mod
+
+    client, db_path = _make_client(tmp_path)
+
+    ssrf_res = client.post(
+        "/v1/scan",
+        json={"url": "http://127.0.0.1:9999/admin", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert ssrf_res.status_code == 422
+
+    monkeypatch.setenv("VANTAGE_DISABLE_SYNTHETIC_FALLBACK", "1")
+    async def _fail_fetch(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    fake_prober = types.SimpleNamespace(
+        safe_fetch=_fail_fetch,
+        SSRFBlockedError=ValueError,
+        TooManyRedirectsError=ValueError,
+    )
+    monkeypatch.setattr(server_mod, "_import_optional", lambda names: fake_prober if "http_prober" in names[0] else None)
+    err_res = client.post(
+        "/v1/scan",
+        json={"url": "https://docs.example.org/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert err_res.status_code == 503
+
+    conn = sqlite3.connect(str(db_path))
+    try:
+        total = conn.execute("SELECT COALESCE(SUM(credits_used), 0) FROM api_metering").fetchone()[0]
+        assert total == 0
+    finally:
+        conn.close()
+
+
+def test_cors_origins_env_cache_ttl_accept_language_and_ipv6_sanitization(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import datetime, timedelta, timezone
+    from api.server import sanitize_target_url
+
+    # IPv6 literal bracketing
+    sanitized, domain, stripped = sanitize_target_url("http://[2001:db8::1]:8080/claim?token=secret&ok=1")
+    assert sanitized == "http://[2001:db8::1]:8080/claim?ok=1"
+    assert domain == "2001:db8::1"
+    assert stripped == ["token"]
+
+    # Configurable CORS allowlist
+    monkeypatch.setenv("VANTAGE_CORS_ORIGINS", "https://app.vantage.example,http://localhost:3000")
+    client, db_path = _make_client(tmp_path)
+    ok_cors = client.get("/health", headers={"Origin": "https://app.vantage.example"})
+    assert ok_cors.headers.get("access-control-allow-origin") == "https://app.vantage.example"
+    blocked_cors = client.get("/health", headers={"Origin": "https://evil.example"})
+    assert blocked_cors.headers.get("access-control-allow-origin") is None
+
+    # Accept-Language per target_region and 600s cache TTL
+    seen_headers: list[dict] = []
+
+    async def _capturing_fetch(url: str, headers=None, allow_loopback_ports=(), **kwargs):
+        seen_headers.append(dict(headers or {}))
+        return SimpleNamespace(
+            text="<html><head><title>Safe</title></head><body><p>OK</p></body></html>",
+            status_code=200,
+        )
+
+    monkeypatch.setattr("subnet.prober.http_prober.safe_fetch", _capturing_fetch)
+    res_br = client.post(
+        "/v1/scan",
+        json={"url": "https://docs.example.org/lang", "target_region": "LATAM-BR", "live_probe": True},
+    )
+    assert res_br.status_code == 200
+    assert res_br.json()["cached"] is False
+    assert seen_headers[-1]["Accept-Language"] == "pt-BR,pt;q=0.9"
+
+    # Immediate repeat hits cache
+    res_br_cached = client.post(
+        "/v1/scan",
+        json={"url": "https://docs.example.org/lang", "target_region": "LATAM-BR", "live_probe": True},
+    )
+    assert res_br_cached.status_code == 200
+    assert res_br_cached.json()["cached"] is True
+
+    # Age last_seen_at past 600s TTL -> must re-probe
+    stale_iso = (datetime.now(timezone.utc) - timedelta(seconds=650)).isoformat()
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute("UPDATE scans SET last_seen_at = ?", (stale_iso,))
+        conn.commit()
+    finally:
+        conn.close()
+
+    res_br_expired = client.post(
+        "/v1/scan",
+        json={"url": "https://docs.example.org/lang", "target_region": "LATAM-BR", "live_probe": True},
+    )
+    assert res_br_expired.status_code == 200
+    assert res_br_expired.json()["cached"] is False
+
+    # EU-DE Accept-Language check
+    res_de = client.post(
+        "/v1/scan",
+        json={"url": "https://docs.example.org/de", "target_region": "EU-DE", "live_probe": True},
+    )
+    assert res_de.status_code == 200
+    assert seen_headers[-1]["Accept-Language"] == "de-DE,de;q=0.9"

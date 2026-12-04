@@ -1,6 +1,26 @@
 # HackQuest Ready-to-Use Submission Answers (Vantage)
 
-Copy-paste pack for both **Checkpoint #1 (Proposal, due Dec 6, 2026)** and the **Final Submission Form (due Jan 12, 2027, 22:59 WIB)**.
+Copy-paste pack for **Checkpoint #1 Project Proposal (due Dec 6, 2026 22:59 UTC+8 / 21:59 WIB)**, **Checkpoint #2 Working Prototype (due Dec 22, 2026 22:59 UTC+8 / 21:59 WIB)**, and the **Final Submission Form (due Jan 12, 2027 22:59 UTC+8 / 21:59 WIB)**.
+
+- **Checkpoint #1 Typeform:** `https://xsxo494365r.typeform.com/to/xCL8Loac` (full standalone proposal in [docs/proposal-checkpoint-1.md](proposal-checkpoint-1.md))
+- **Checkpoint #2 Typeform:** `https://xsxo494365r.typeform.com/to/tUCKuQgw`
+- **Track 1 (Build a Subnet) Prize Pool:** `$11,000` (`$7,000` 1st + Bitstarter Incubation Slot, `$2,000` 2nd, `$1,000` 3rd, `10x $100` Community)
+
+---
+
+## Official Schedule Reference (UTC+8 and WIB / UTC+7)
+
+| Milestone | Official Window (UTC+8) | WIB (UTC+7) Cutoff |
+| :--- | :--- | :--- |
+| Phase 1 Registrations Open | Nov 26, 2026 23:00 - Nov 27, 2026 22:59 | Nov 27, 2026 21:59 WIB |
+| Phase 2 Ideation & Technical Exploration | Nov 29, 2026 23:00 - Dec 4, 2026 22:59 | Dec 4, 2026 21:59 WIB |
+| **Checkpoint #1 Project Proposal** | Nov 30, 2026 23:00 - **Dec 6, 2026 22:59** | **Dec 6, 2026 21:59 WIB** |
+| Phase 3 Core Building Sprint | Dec 6, 2026 23:00 - Dec 18, 2026 22:59 | Dec 18, 2026 21:59 WIB |
+| **Checkpoint #2 Working Prototype** | Dec 13, 2026 23:00 - **Dec 22, 2026 22:59** | **Dec 22, 2026 21:59 WIB** |
+| Holiday Break | Dec 22, 2026 23:00 - Jan 3, 2027 22:59 | Jan 3, 2027 21:59 WIB |
+| Phase 4 Testing, Iteration & Finalization | Jan 3, 2027 23:00 - Jan 11, 2027 22:59 | Jan 11, 2027 21:59 WIB |
+| **Final Submission** | Jan 10, 2027 23:00 - **Jan 12, 2027 22:59** | **Jan 12, 2027 21:59 WIB** |
+| Reward Announcement | Jan 19, 2027 22:59 | Jan 19, 2027 21:59 WIB |
 
 ---
 
@@ -14,86 +34,80 @@ Copy-paste pack for both **Checkpoint #1 (Proposal, due Dec 6, 2026)** and the *
 - **Telegram Account\*:** `[FILL: @your_telegram]`
 - **E-mail Address\*:** `[FILL: your_email]`
 - **GitHub Repository Link\*:** `https://github.com/wakhidpangestu/vantage-subnet`
-- **Project Description\* (276 / 300 chars):**
-  `Vantage is a Bittensor Track 1 subnet detecting geo-cloaked Web3 drainers missed by datacenter scanners. Miners run signed challenges in an isolated Playwright sandbox; validators re-verify evidence_html, DNS/IP/TLS witness, and regional drainer demos via Hard Gate consensus.`
+- **Project Description\* (295 / 300 chars):**
+  `Vantage is a Bittensor Track 1 subnet detecting geo-cloaked Web3 drainers missed by US datacenter scanners. Miners run signed challenges in an isolated Playwright sandbox; validators re-verify evidence_html, network/canary witnesses, and /24 consensus via Hard Gate rewards for a pre-click feed.`
 - **Project URL\*:** `[FILL AFTER DEPLOY: live web dashboard URL]`
 - **Wallet Address\*:** `[FILL: non-custodial USDC wallet address]`
-- **Anything else you'd like us to know? (Optional) (291 / 300 chars):**
-  `Track 1 focus only (extension/, Solidity contracts/, pricing.py frozen). Includes Bittensor v11.3.7 signed protocol, browser sandbox compose (VANTAGE_REQUIRE_BROWSER_SANDBOX=1), run_subtensor_localnet_proof.py, prove_bittensor_runtime.py. Blockers: funded tTAO NetUID & 2-3 geo egress hosts.`
-- **Testnet NetUID:** `[FILL AFTER LIVE TESTNET NETUID REGISTRATION, SERVEAXON & SET_WEIGHTS TX]`
-- **Demo & Pitch Video Link\*:** `[FILL AFTER VIDEO RECORDING]`
+- **Anything else you'd like us to know? (Optional) (300 / 300 chars):**
+  `Track 1 focus only (extension/, contracts/, pricing.py frozen). Wave 6 ships Bittensor v11.3.7 signed protocol, fail-closed CallerGuard auth, IPv4/IPv6 Playwright sandbox, localnet proof & CI. Phase 3/4 roadmap: funded tTAO public Testnet NetUID, 2-3 physical regional egress hosts & live Docker run.`
+- **Testnet NetUID:** `[FILL AFTER PHASE 3 LIVE TESTNET NETUID REGISTRATION, SERVEAXON & INCLUDED SET_WEIGHTS TX]`
+- **Demo & Pitch Video Link\*:** `[FILL AFTER PHASE 4 VIDEO RECORDING]`
 
 ---
 
-## Part 2: Checkpoint #1 & Wave 5 Submission Copy-Paste
+## Part 2: Checkpoint #1 Typeform Copy-Paste (7 Required Fields)
 
-### Project Overview & Tagline
-**Vantage** (*"Live subnet consensus, signed challenge proof, and regional drainer detection."*) is a **Geo-Cloaking Web3 Drainer Detection Subnet** on Bittensor Track 1. Modern Web3 wallet drainers and phishing kits use geo-cloaking, datacenter ASN blacklists, and header/referrer/browser fingerprinting to serve clean pages to US datacenter security scanners while delivering active drainer payloads (`Permit`, `Permit2`, `setApprovalForAll`, `approve`, `eth_sendTransaction`, `eth_signTypedData_v4`) to residential users in APAC, LATAM, and EU. Vantage pairs a **Signed Challenge Protocol**, **Validator-Verified Evidence** (`evidence_html`, network DNS/IP/TLS witness, and Canary beacon checks), and an **Isolated Playwright Chromium Sandbox** (`deploy/docker-compose.browser-sandbox.yml`, `VANTAGE_REQUIRE_BROWSER_SANDBOX=1`) to power a live regional drainer demo and pre-click threat feed.
+> Full long-form version with Rubric Coverage Matrix is in [docs/proposal-checkpoint-1.md](proposal-checkpoint-1.md).
 
-### Why Bittensor
-Centralized security vendors cannot economically maintain unblockable residential vantage infrastructure across hundreds of regional ISPs, as static proxy IPs are quickly fingerprinted and blacklisted. Bittensor provides natural ASN diversity across independent global miners, cryptographic hotkey accountability on every probe challenge, and Yuma consensus to verify multi-region differences without a central point of failure.
+### 1. Project Name
+`Vantage`
 
-### Technical Architecture & Implementation Status (Honesty Breakdown)
+### 2. Project Description
+**Vantage** (*"See what scanners miss. Stop geo-cloaked drainers."*) is a decentralized **Geo-Cloaking Web3 Drainer Detection Subnet** on Bittensor Track 1. Modern Web3 phishing kits and wallet drainers use geo-fencing, datacenter ASN blacklists, and browser/wallet fingerprinting to serve benign pages to US datacenter scanners while delivering active drainer payloads (`Permit`, `Permit2`, `setApprovalForAll`, `approve`, `eth_sendTransaction`, `eth_signTypedData_v4`) to residential users in APAC, LATAM, and EU. As a pre-click complement to post-connect simulators like Blockaid and Blowfish, Vantage runs signed multi-region probes and publishes validator-verified cloaking diffs and `evidence_hash` records into a cached pre-click threat feed (`GET /v1/feed`, `POST /v1/scan`).
 
-#### 1. Core Track 1 Implementation
-- **Signed Challenge Protocol (`subnet/protocol.py`, `subnet/miner.py`, `subnet/validator.py`, `subnet/cli.py`):**
-  - `VantageProbeSynapse` dataclass payload exchanged over FastAPI HTTP endpoints (`GET /health`, `POST /probe`, `POST /VantageProbeSynapse`), replacing legacy Bittensor v8 `bt.axon` / `bt.dendrite` / `bt.Synapse` RPC patterns.
-  - Bittensor v11 (`11.3.7`) chain operations use `bt.Wallet`, `bt.Subtensor`, `bt.ServeAxon` (miner endpoint announcement), `bt.metagraph.fetch` (validator neuron/axon discovery), `bt.set_weights` (on-chain weight setting), and `bt.sp_core.Keypair` signing/verification bound to canonical SHA-256 `evidence_hash` and `signer_hotkey` (`allow_hmac=False` enforced in Bittensor mode).
-  - `BaseValidator` and `run_validator_step` enforce IDNA-normalized per-domain cooldowns (`600.0s`), immutable challenge bounds (`task_id`, `nonce`, `target_url`, `target_region`, `probe_tier`, `deadline_ms`), atomic JSON state persistence, off-metagraph UID pruning, and missed-UID EMA decay.
-  - CLI entrypoints `vantage-miner` and `vantage-validator` support `--mode auto|http|bittensor` and `--probe-tier tier1_fast|tier2_browser|playwright_readonly`.
-- **Validator-Verified Evidence & Network Witness (`subnet/validator.py`, `subnet/prober/http_prober.py`, `subnet/detector/drainer_parser.py`):**
-  - `default_scorer` re-computes and re-validates `evidence_html`, DOM hash, and drainer signals on the validator rather than trusting miner claims blindly.
-  - Async read-only (`GET`/`HEAD`) `http_prober` (`httpx`) enforces DNS pre-resolution, IP pinning, manual redirect validation (max 5 hops), 2 MiB body cap, and strict anti-SSRF CIDR/hostname blocking.
-  - Network DNS/IP/TLS witness checks and secret-free server-side Canary `<meta name="vantage-beacon">` checks (`canary_beacon_passed` vs external `egress_verified`) verify regional vantage claims.
-  - Static HTML/JS parser (`beautifulsoup4`) detects EVM drainer selectors/calls and `navigator.webdriver`/GeoIP cloaking indicators, plus `compute_cloaking_delta`.
-- **Isolated Playwright Chromium Sandbox (`subnet/prober/browser_prober.py`, `deploy/Dockerfile.browser-sandbox`, `deploy/docker-compose.browser-sandbox.yml`):**
-  - Playwright headless Chromium + read-only EIP-6963 spy (`--probe-tier playwright_readonly`, `[browser]` extra) is isolated inside an OS/container egress firewall (`deploy/Dockerfile.browser-sandbox`, `deploy/docker-compose.browser-sandbox.yml`) and gated by `VANTAGE_REQUIRE_BROWSER_SANDBOX=1` for fail-closed SPA drainer probing.
-- **FastAPI Gateway & Regional Drainer Demo Inspector (`api/server.py`, `web/`):**
-  - SQLite WAL gateway (`api/server.py`) with URL sanitization, sensitive query param stripping, `X-API-Key` metering, rate limits, `POST /v1/scan`, `GET /v1/feed`, and `GET /v1/telemetry` with explicit 3-tier telemetry honesty (`onchain_verified` vs `persisted_local_validator` vs `synthetic_cohort`) and disclosure flags (`execution_mode`, `is_simulated`, `multi_region_independent`, `canary_beacon_passed` vs `egress_verified`).
-  - Next.js 15 split-screen `CloakingInspector` and `TelemetryBoard` (`web/`) demonstrating the 1 regional drainer demo.
+### 3. Selected Track
+`Track 1: Build a Subnet`
 
-#### 2. Regional Drainer Demo, Localnet Proof & Runtime Checks
-- **1 Regional Drainer Demo / Local Canary (`scripts/canary_server.py`, `scripts/run_local_demo.py`):** Deterministic FastAPI canary server on `127.0.0.1:8090` returning benign protocol docs for default / `US-DC` requests and active synthetic drainer markers with a server-side Canary `<meta name="vantage-beacon">` tag for `APAC-ID` and `LATAM-BR` (`X-Vantage-Region`), without leaking the beacon secret to miners. Setting `VANTAGE_ALLOW_LOCAL_CANARY=1` allows `api/server.py` (`live_probe=true`) to probe the local canary in `single_host_canary` mode. `"canary_beacon_passed"` proves a local challenge witness only and is explicitly distinguished from physical multi-region `"egress_verified"`.
-- **Local Subtensor Proof & Read-Only Public Testnet Check (`scripts/run_subtensor_localnet_proof.py`, `scripts/prove_bittensor_runtime.py`):**
-  - `scripts/run_subtensor_localnet_proof.py`: End-to-end local Subtensor (`localnet`) proof exercising NetUID registration, `ServeAxon`, signed challenge probing, validator evidence verification, and `set_weights` without requiring public `tTAO`. Localnet proof validates chain workflow locally and does NOT substitute for public Bittensor Testnet.
-  - `scripts/prove_bittensor_runtime.py`: Read-only Bittensor `11.3.7` public testnet block/metagraph connectivity check only (NOT a public testnet NetUID registration, `ServeAxon`, or `set_weights` proof).
-- **Offline Incentive Simulator (`scripts/run_local_sim.py`, `simulator/yuma_sim.py`):** Local epoch simulation verifying Hard Gate slashing, `/24` Sybil decay, WAF partial credit, and residential vs datacenter weight allocation.
-- **Demo Fallbacks & Local Dev Flags:** `POST /v1/scan` defaults to `synthetic_simulation` (`is_simulated: true`) when `live_probe=false`; `GET /v1/telemetry` uses 3-tier honesty (`onchain_verified` vs `persisted_local_validator` vs `synthetic_cohort` fallback from `_TELEMETRY_COHORT` with `is_simulated: true`); and local HTTP mode supports shared HMAC (`VANTAGE_HMAC_SECRET`) plus `--allow-unverified-geo` for offline testing.
+### 4. Proposed Solution
+Centralized security scanners and commercial proxy pools are trivially fingerprinted and blacklisted by modern drainer kits. Vantage uses Bittensor's decentralized residential ASN diversity and Yuma Consensus to make geo-cloaking detectable and economically verifiable:
+- **Hard Gate (`passes_hard_gate` in `subnet/reward.py`):** Fails closed (`0.0`) on invalid `evidence_valid`, `canary_passed == False`, `geo_score < 0.70`, or latency outside `[0.0, max_latency_ms]` (`5000ms` Tier-1, `12000ms` Tier-2).
+- **5-Factor Weighted Score + Vantage Tier Multiplier (`score_response`):** `(0.35 * correctness + 0.25 * geo_score + 0.20 * (0.60 * consensus_score + 0.40 * discovery_novelty) + 0.10 * evidence_quality + 0.10 * speed_score) * tier_multiplier * sybil_factor`, where `residential`/`mobile` = `1.0x`, `datacenter` = `0.25x`, and unknown tiers fail closed to `0.0`.
+- **Anti-Sybil, Equivocation & WAF Controls:** Prefix-level `/24` Sybil decay (`1/k` across all submissions sharing `ip_prefix_hash` regardless of `dom_hash`), single-prefix equivocation rejection (`0.0`), cross-`/24` regional consensus (`1.0` for `>=2` corroborated prefixes vs `0.50` lone uncorroborated minority), verified WAF partial credit (`0.30 * tier_multiplier * sybil_factor` requiring HTTP `403`/`429`/`503` + matching non-malicious `dom_hash`), `800ms` latency floor, canary EMA reset (`EMA_i(t) = 0.0`), `^1.5` sharpening over `1_000_000` units, and zero-total-safe `u16` weight quantization.
 
-#### 3. Missing for Live Public Testnet Proof (Honest External Blockers)
-1. **Funded Bittensor Testnet (`tTAO`) NetUID + Live Public Testnet Loop:** Public testnet NetUID registration, live `ServeAxon`, and an on-chain `set_weights` transaction hash on Bittensor Testnet (`scripts/run_subtensor_localnet_proof.py` targets local subtensor only; `scripts/prove_bittensor_runtime.py` is read-only on public testnet).
-2. **2-3 Physically Separate Geographic Egress Hosts:** Independent multi-region egress hosts (`"canary_beacon_passed"` on a local host is a local challenge witness only, not physical multi-region `"egress_verified"` proof).
+### 5. Technical Architecture
+- **Implemented & Tested in Wave 6:**
+  - **Fail-Closed Miner Auth (`subnet/auth.py`, `subnet/miner.py`):** `CallerGuard` enforces sr25519 validator request signatures, `payload_digest` binding, `60s` clock skew, consumed-nonce replay rejection, per-caller rate/target budgets (`429`), and dynamic metagraph validator authorization support (`--allow-open` required explicitly for local demos).
+  - **Anti-SSRF Probers & Prose-Safe Detector (`subnet/prober/`, `subnet/detector/`, `deploy/`):** Async read-only `http_prober.py` (`httpx` with DNS pre-resolution, IP pinning, SNI preservation, manual <=5 redirects, 2 MiB cap, `network_witness`), isolated `browser_prober.py` (Playwright headless Chromium + read-only EIP-1193/EIP-6963 dummy `0x000...dEaD`, `page.route` SSRF/method blocking), IPv4+IPv6 `deploy/sandbox-entrypoint.sh` firewall (`VANTAGE_REQUIRE_BROWSER_SANDBOX=1` -> `VANTAGE_SANDBOX_VERIFIED=1`), and prose-safe `drainer_parser.py` + `compute_cloaking_delta`.
+  - **Validator Re-Verification & Gateway (`subnet/validator.py`, `api/server.py`, `web/`):** Validator independently re-parses `evidence_html`, verifies signed runtime/egress witness attestations (unattested `rpc_calls` are never scored), enforces `600s` IDNA domain cooldown, and pairs with the SQLite WAL FastAPI gateway (`VANTAGE_REQUIRE_API_KEY`, `VANTAGE_DISABLE_SYNTHETIC_FALLBACK=1`, 3-tier telemetry provenance: `onchain_verified`, `persisted_local_validator`, `synthetic_cohort`) and Next.js 15 split-screen inspector (`web/`).
+- **Honest External Blockers (Scheduled for Phase 3/4):**
+  1. Funded public Bittensor Testnet (`tTAO`) NetUID registration, public routable `ServeAxon`, and included/finalized `set_weights` extrinsic hash (`scripts/run_subtensor_localnet_proof.py` covers local Subtensor; `scripts/prove_bittensor_runtime.py` is read-only public testnet connectivity).
+  2. 2-3 physically separate regional egress hosts + independent external egress witness verification (`egress_verified = true`, `multi_region_independent = true`) and live Docker container firewall runtime proof.
+- **Frozen / Excluded from Track 1 Scope:** `extension/`, `contracts/`, and `api/pricing.py`.
 
-### Incentive Mechanism & Anti-Gaming (`subnet/reward.py`)
-- **Hard Gate & Evidence Re-Computation (`passes_hard_gate`, `default_scorer`):** Validator `default_scorer` re-computes and re-validates `evidence_html`, DOM hash, and drainer signals rather than trusting miner claims blindly. Invalid `evidence_valid` or `canary_passed == False`, `geo_score < 0.70`, or latency outside `[0.0, max_latency_ms]` (`5000ms` Tier-1, `12000ms` Tier-2) scores `0.0` immediately.
-- **5-Factor Weighted Score (`score_response`):** `(0.35 * correctness + 0.25 * geo_score + 0.20 * (0.60 * consensus + 0.40 * discovery_novelty) + 0.10 * evidence_quality + 0.10 * speed_score) * tier_multiplier * sybil_factor`.
-- **Vantage Tier Multiplier:** Residential/Mobile ASNs earn `1.0x` vs `0.25x` for Datacenter/VPS nodes (unknown tiers fail closed to `0.0`), giving real residential nodes a 4x economic edge while keeping testnet VPS validation transparent.
-- **Cross-`/24` Consensus, Minority Discovery & Equivocation Defense (`compute_consensus_scores`, `compute_sybil_factors`):** Corroborated multi-prefix consensus (`>=2` distinct `/24` prefixes) earns `1.0`, a lone non-conflicted minority prefix earns `0.50` uncorroborated anomaly discovery credit, and single-prefix conflicting DOM equivocation scores `0.0`. Duplicate `(ip_prefix_hash, dom_hash)` clones sharing the same `/24` prefix decay by `1/k`.
-- **Anti-Weight-Copying & Zero-Weight Safety:** `800.0ms` latency floor, WAF partial credit (`0.30 * tier_multiplier * sybil_factor`), EMA (`alpha = 0.20`, canary failure reset to `0.0`), `^1.5` sharpening over `1_000_000` integer units, and safe `normalize_weights` returning `0.0` if all miners fail.
+### 6. Bittensor Integration Plan
+Vantage runs on **Bittensor v11 (`11.3.7`)** using FastAPI HTTP miner endpoints (`/health`, `/probe`, `/VantageProbeSynapse`) paired with `bt.Wallet`, `bt.Subtensor`, `bt.ServeAxon` (failing closed on loopback/TEST-NET IPs in non-local mode), `bt.metagraph.fetch`, `bt.set_weights` (tracking `submitted` vs `included` vs `finalized`), and `bt.sp_core.Keypair` sr25519 signatures (`allow_hmac=False` in Bittensor mode). Phase 3 registers the live Testnet NetUID, enables Commit-Reveal Weights (CRv3) anti-weight-copying hyperparameters, binds validator-side ASN lookup to externally witnessed egress IPs, and runs a 72-hour Testnet burn-in during Phase 4.
 
-### Local Verification & Quickstart Commands
+### 7. Initial Roadmap
+- **Completed (Phase 1-2, Nov 26 - Dec 4, 2026):** Wave 1-6 core subnet, fail-closed auth, anti-SSRF HTTP + Playwright sandbox probers, prose-safe drainer parser, Hard Gate reward engine, SQLite WAL gateway, Next.js inspector, local canary demo, localnet Subtensor proof harness, and CI.
+- **Checkpoint #1 (Dec 6, 2026 22:59 UTC+8 / 21:59 WIB):** Submit Proposal (`xCL8Loac`).
+- **Phase 3 Core Sprint (Dec 6 - Dec 18, 2026):** Acquire `tTAO`, register public Testnet NetUID + CRv3, deploy 2-3 physically separate regional egress hosts + external egress witness, run live Docker firewall runtime proof, and verify included `set_weights` extrinsics.
+- **Checkpoint #2 (Dec 22, 2026 22:59 UTC+8 / 21:59 WIB):** Submit Working Prototype (`tUCKuQgw`) with live Testnet NetUID and multi-region cloaking diff.
+- **Phase 4 & Final Submission (Jan 3 - Jan 12, 2027 22:59 UTC+8 / 21:59 WIB):** 72-hour Testnet burn-in, multi-validator Yuma convergence audit, 2-3 minute Demo & Pitch Video, and final submission before **21:59 WIB on Jan 12, 2027**.
+
+---
+
+## Verified Local Quickstart Commands (Wave 6)
+
 ```bash
 # Core test suite + isolated Playwright browser prober extra
 pip install -e ".[dev]"
-pip install -e .[browser]
+pip install -e ".[browser]"
 playwright install chromium
 pytest -v
 
-# Isolated Playwright Chromium sandbox (compose + fail-closed env guard)
+# Local HTTP miner + validator demo against controlled local canary (127.0.0.1:8090)
+python -m scripts.canary_server
+vantage-miner --uid 1 --region APAC-ID --port 8091 --mode http --hmac-secret demo-secret --allow-open --allow-local-canary
+vantage-validator --target-url http://127.0.0.1:8090 --miners http://127.0.0.1:8091 --mode http --hmac-secret demo-secret --allow-unverified-geo --once
+
+# Hardened Playwright Chromium container sandbox (sets VANTAGE_SANDBOX_VERIFIED=1 inside container)
 docker compose -f deploy/docker-compose.browser-sandbox.yml up --build -d
-VANTAGE_REQUIRE_BROWSER_SANDBOX=1 vantage-validator --target-url http://127.0.0.1:8090 --miners http://127.0.0.1:8091 --mode http --probe-tier playwright_readonly --hmac-secret demo-secret --allow-unverified-geo --once
 
 # Local Subtensor (localnet) proof + read-only public testnet check
 python -m scripts.run_subtensor_localnet_proof
 python -m scripts.prove_bittensor_runtime
 
-# FastAPI gateway (SQLite WAL) + Next.js web inspector
+# FastAPI gateway (SQLite WAL) + Next.js web inspector (or double-click START.bat / STOP.bat on Windows)
 uvicorn api.server:app --host 127.0.0.1 --port 8080
-cd web && npm install && npm run dev
+cd web && pnpm install && pnpm dev
 ```
-
-### Archived / Excluded from Track 1 Scope
-The following non-core components are **frozen and excluded from Track 1 consensus proof** to keep the submission focused on the live subnet, signed challenge protocol, isolated browser sandbox, and regional drainer demo:
-- `extension/` (`extension/README.md`): Unbuilt browser / MetaMask Snap placeholder.
-- `contracts/` (`contracts/src/VantageThreatRegistry.sol` + Foundry tests): Optional Solidity EVM attestation registry contract.
-- `api/pricing.py`: Informational SaaS commercial tier and revenue-split constants (`PRICING_TIERS`, `REVENUE_SPLIT`, `MVP_BENCHMARK_METRICS`); no live billing rails.

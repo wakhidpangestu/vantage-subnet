@@ -10,7 +10,15 @@ import { TelemetryBoard } from "@/components/TelemetryBoard";
 import { ArchitectureOverview } from "@/components/ArchitectureOverview";
 
 export default function HomePage() {
-  const [apiMode, setApiMode] = useState<ApiMode>("demo");
+  const [inspectorMode, setInspectorMode] = useState<ApiMode>("demo");
+  const [telemetryMode, setTelemetryMode] = useState<ApiMode>("demo");
+
+  const apiMode: ApiMode =
+    telemetryMode === "subnet" || inspectorMode === "subnet"
+      ? "subnet"
+      : telemetryMode === "canary" || inspectorMode === "canary"
+      ? "canary"
+      : "demo";
 
   return (
     <div className="relative min-h-screen">
@@ -21,7 +29,7 @@ export default function HomePage() {
         {/* Editorial Hero matching the Bittensor Global Hackathon aesthetic */}
         <section className="pt-12 pb-8 sm:pt-16 sm:pb-10">
           <p className="font-mono text-[12px] font-semibold tracking-widest text-[#F97316] uppercase">
-            2026 Bittensor Global Hackathon | Track 1: Build a Subnet
+            2026 Bittensor Global Hackathon | Track 1 Prototype: Build a Subnet
           </p>
 
           <h1 className="mt-3 max-w-4xl font-serif text-5xl leading-[1.03] tracking-tight text-[#111113] sm:text-7xl">
@@ -30,9 +38,10 @@ export default function HomePage() {
           </h1>
 
           <p className="mt-5 max-w-2xl text-[16px] leading-relaxed text-[#111113]/78 sm:text-[18px]">
-            Vantage is a decentralized geo-vantage threat hunting subnet. Independent residential
-            miners across APAC, LATAM, and EU expose Permit2 phishing kits that serve benign decoy
-            pages to US datacenter crawlers.
+            Vantage is a Track 1 prototype for a decentralized geo-vantage threat hunting subnet.
+            Designed for regional residential miners across APAC, LATAM, and EU to expose cloaked
+            phishing kits that serve benign decoy pages to US datacenter crawlers, with explicit
+            local canary, persisted validator, and on-chain telemetry provenance.
           </p>
 
           {/* Double-pill capsules matching reference graphic */}
@@ -43,8 +52,8 @@ export default function HomePage() {
           </div>
         </section>
 
-        <CloakingInspector onModeDetected={setApiMode} />
-        <TelemetryBoard onModeDetected={setApiMode} />
+        <CloakingInspector onModeDetected={setInspectorMode} />
+        <TelemetryBoard onModeDetected={setTelemetryMode} />
         <ArchitectureOverview />
       </main>
 

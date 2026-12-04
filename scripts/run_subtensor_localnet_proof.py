@@ -27,6 +27,7 @@ if str(ROOT) not in sys.path:
 
 from scripts.canary_server import create_canary_app  # noqa: E402
 from scripts.prove_bittensor_runtime import _truncate_ss58  # noqa: E402
+from subnet.auth import CallerPolicy  # noqa: E402
 from subnet.miner import BaseMiner, create_miner_app  # noqa: E402
 from subnet.prober.http_prober import safe_fetch  # noqa: E402
 from subnet.protocol import HAS_BITTENSOR, VantageProbeSynapse, bt  # noqa: E402
@@ -133,29 +134,45 @@ def _detect_local_lan_ip() -> Optional[str]:
     return None
 
 
-# Ranges that can never be a reachable Axon address.
-_NON_ROUTABLE_PREFIXES = (
-    "127.", "0.", "10.", "192.168.", "169.254.", "255.",
-    "203.0.113.", "198.51.100.", "192.0.2.",   # TEST-NET-1/2/3 (documentation only)
-    "100.64.", "100.65.", "100.66.", "100.67.", "100.68.", "100.69.",  # CGNAT
-)
-
-
 def _is_unroutable_address(ip_value: str) -> bool:
-    """True for loopback, link-local, RFC1918, CGNAT and documentation addresses."""
+    """True for loopback, link-local, RFC1918, CGNAT, multicast, reserved, documentation, or invalid IPs."""
+    import ipaddress
+
     ip = (ip_value or "").strip()
-    if not ip:
+    if not ip or "%" in ip:
         return True
-    if ip.startswith(_NON_ROUTABLE_PREFIXES):
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
         return True
-    # RFC1918 172.16.0.0/12
-    if ip.startswith("172."):
-        try:
-            second = int(ip.split(".")[1])
-        except (IndexError, ValueError):
-            return True
-        if 16 <= second <= 31:
-            return True
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        return True
+    if not addr.is_global:
+        return True
+    if (
+        addr.is_multicast
+        or addr.is_private
+        or addr.is_loopback
+        or addr.is_link_local
+        or addr.is_reserved
+        or addr.is_unspecified
+    ):
+        return True
+    blocked_v4 = (
+        ipaddress.ip_network("0.0.0.0/8"),
+        ipaddress.ip_network("10.0.0.0/8"),
+        ipaddress.ip_network("100.64.0.0/10"),
+        ipaddress.ip_network("127.0.0.0/8"),
+        ipaddress.ip_network("169.254.0.0/16"),
+        ipaddress.ip_network("172.16.0.0/12"),
+        ipaddress.ip_network("192.0.2.0/24"),
+        ipaddress.ip_network("192.168.0.0/16"),
+        ipaddress.ip_network("198.18.0.0/15"),
+        ipaddress.ip_network("198.51.100.0/24"),
+        ipaddress.ip_network("203.0.113.0/24"),
+    )
+    if isinstance(addr, ipaddress.IPv4Address) and any(addr in net for net in blocked_v4):
+        return True
     return False
 
 
@@ -563,9 +580,17 @@ def _run_real_proof(
         existing_axon = str(getattr(miner_neuron, "axon", "") or "")
         if "rate limit" in str(exc).lower() and existing_axon:
             parsed_ax = urlparse(existing_axon if "://" in existing_axon else f"http://{existing_axon}")
-            if parsed_ax.hostname and parsed_ax.port:
-                axon_ip = str(_extract_axon_ip(existing_axon) or parsed_ax.hostname)
+            existing_ip = _extract_axon_ip(existing_axon)
+            if existing_ip and parsed_ax.port:
+                if _is_unroutable_address(existing_ip) and args.network != "local":
+                    raise SystemExit(
+                        f"refusing to reuse non-routable existing Axon IP {existing_ip!r} on network "
+                        f"{args.network!r}; wait for ServeAxon rate limit or update metagraph axon"
+                    ) from exc
+                axon_ip = existing_ip
                 miner_port = int(parsed_ax.port)
+            else:
+                raise
         else:
             raise
 
@@ -611,7 +636,15 @@ def _run_real_proof(
         return miner.default_probe(synapse)
 
     canary_server, canary_thread = _start_uvicorn_thread(create_canary_app(beacon_secret=beacon_secret), canary_port)
-    miner_server, miner_thread = _start_uvicorn_thread(create_miner_app(miner, worker_fn=_worker), miner_port, host="0.0.0.0")
+    miner_server, miner_thread = _start_uvicorn_thread(
+        create_miner_app(
+            miner,
+            worker_fn=_worker,
+            caller_policy=CallerPolicy(allowed_hotkeys=frozenset({val_wallet.hotkey.ss58_address})),
+        ),
+        miner_port,
+        host="0.0.0.0",
+    )
     try:
         metagraph, _, _ = asyncio.run(
             _read_chain_state(
@@ -655,6 +688,7 @@ def _run_real_proof(
                 network=target_network,
                 force_probe=True,
                 task_type="live_probe",
+                cohort_uids=_cohort_uids(args, miner_uid),
             )
     finally:
         for srv, th in ((miner_server, miner_thread), (canary_server, canary_thread)):
@@ -755,6 +789,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--register", action="store_true", help="Register missing hotkeys onto netuid.")
     parser.add_argument("--fund-from-alice", action="store_true", help="Fund wallets from //Alice on local devnet only.")
     parser.add_argument("--axon-ip", default=None, help="Explicit Axon IP for ServeAxon (auto-detected LAN IP for local).")
+    parser.add_argument(
+        "--cohort-uids",
+        default=None,
+        help="Optional comma- or space-separated miner UIDs allowed for this proof run (defaults to miner UID only).",
+    )
     parser.add_argument("--skip-live-probe", action="store_true", help="Skip second external live_probe round after canary proof.")
     parser.add_argument("--target-url", default="https://example.com", help="Target URL for live_probe challenge.")
     parser.add_argument("--target-region", default="APAC-ID", help="Target region for canary and live probe.")

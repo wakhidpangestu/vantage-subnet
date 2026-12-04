@@ -1325,3 +1325,253 @@ def test_cryptographic_runtime_and_egress_witness_attestations() -> None:
     assert validator.region_claim_status[30] == "egress_verified"
     assert validator._miner_telemetry[30]["network_witness"]["egress_verified_signed"] is True
     assert validator._miner_telemetry[30]["network_witness"]["egress_binding_basis"] == "signed_egress_attestation"
+
+
+def test_analyze_html_skips_non_executable_script_types() -> None:
+    html = """
+    <html>
+      <head>
+        <script type="application/ld+json; charset=utf-8">
+          {"description": "Guide about Permit2 and eth_sendTransaction and 0x095ea7b3"}
+        </script>
+        <script type="application/json">{"abi": "setApprovalForAll(0xa22cb465)"}</script>
+        <script type="text/plain">navigator.webdriver</script>
+        <script type="importmap">{"imports": {"permit2": "/permit2.js"}}</script>
+        <script type="speculationrules">{"prerender": [{"source": "Permit2"}]}</script>
+      </head>
+      <body><p>Clean article</p></body>
+    </html>
+    """
+    res = analyze_html(html)
+    assert res.signals == []
+    assert res.is_malicious is False
+    assert res.script_count == 0
+
+
+def test_cli_subtensor_v11_wallet_path_and_new_flags(monkeypatch) -> None:
+    from subnet import cli as cli_mod
+
+    wallet_calls: list[dict] = []
+    subtensor_calls: list[dict] = []
+
+    class _FakeBt:
+        class Wallet:
+            def __init__(self, **kwargs):
+                wallet_calls.append(kwargs)
+                self.hotkey = types.SimpleNamespace(ss58_address="5FakeHk")
+
+        class Subtensor:
+            def __init__(self, **kwargs):
+                subtensor_calls.append(kwargs)
+
+    monkeypatch.setattr(cli_mod, "HAS_BITTENSOR", True)
+    monkeypatch.setattr(cli_mod, "bt", _FakeBt)
+
+    w, s = cli_mod._load_bt_context("wname", "hkname", "test", wallet_path="/tmp/wallets")
+    assert wallet_calls == [{"name": "wname", "hotkey": "hkname", "path": "/tmp/wallets"}]
+    assert subtensor_calls == [{"network": "test"}]
+    assert w is not None and s is not None
+
+    miner_args_seen: dict = {}
+    monkeypatch.setattr(cli_mod, "run_miner_server", lambda **kw: miner_args_seen.update(kw))
+    rc_m = miner_main(
+        [
+            "--mode",
+            "bittensor",
+            "--wallet-name",
+            "mwal",
+            "--wallet-hotkey",
+            "mhk",
+            "--wallet-path",
+            "/tmp/mwal",
+            "--min-validator-stake",
+            "250.5",
+            "--require-validator-permit",
+        ]
+    )
+    assert rc_m == 0
+    assert miner_args_seen["min_validator_stake"] == 250.5
+    assert miner_args_seen["require_validator_permit"] is True
+
+    val_args_seen: dict = {}
+    monkeypatch.setattr(cli_mod, "run_validator_step", lambda **kw: (val_args_seen.update(kw) or ([], {})))
+    rc_v = validator_main(
+        [
+            "--target-url",
+            "https://example.com/",
+            "--mode",
+            "http",
+            "--task-type",
+            "canary",
+            "--canary-beacon-secret",
+            "my-secret",
+            "--cohort-uids",
+            "4, 7",
+            "--once",
+        ]
+    )
+    assert rc_v == 0
+    assert val_args_seen["task_type"] == "canary"
+    assert val_args_seen["canary_beacon_secret"] == "my-secret"
+    assert val_args_seen["cohort_uids"] == [4, 7]
+
+
+def test_fetch_url_compat_forwards_allow_loopback_ports_safely(monkeypatch) -> None:
+    seen: list[dict] = []
+
+    def _with_loopback(url: str, headers=None, timeout_s: float = 5.0, allow_loopback_ports=()):
+        seen.append({"url": url, "allow_loopback_ports": allow_loopback_ports})
+        return types.SimpleNamespace(
+            status_code=200,
+            body_text="<html><body>ok</body></html>",
+            dom_hash="h",
+            redirect_chain=[],
+            error=None,
+        )
+
+    fake_prober = types.ModuleType("subnet.prober.http_prober")
+    fake_prober.safe_fetch = _with_loopback  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "subnet.prober.http_prober", fake_prober)
+
+    miner = BaseMiner(uid=5, region="APAC-ID", allow_loopback_ports=(8090,))
+    syn = VantageProbeSynapse(
+        task_id="t-lb",
+        task_type="canary",
+        target_url="http://127.0.0.1:8090/",
+        nonce="n-lb",
+    )
+    out = miner.default_probe(syn)
+    assert out["status_code"] == 200
+    assert seen == [{"url": "http://127.0.0.1:8090/", "allow_loopback_ports": (8090,)}]
+
+    # Mock without allow_loopback_ports parameter still works without TypeError.
+    fake_prober.safe_fetch = lambda url, headers=None, timeout_s=5.0: types.SimpleNamespace(  # type: ignore[attr-defined]
+        status_code=200,
+        body_text="<html><body>compat</body></html>",
+        dom_hash="h2",
+        redirect_chain=[],
+        error=None,
+    )
+    st, body, _, _, err = fetch_url_compat("http://127.0.0.1:8090/", allow_loopback_ports=(8090,))
+    assert st == 200 and err is None and "compat" in body
+
+
+def test_validator_strips_baseline_html_caps_maps_and_handles_commit_reveal(monkeypatch, tmp_path) -> None:
+    from subnet.validator import MAX_ISSUED_CHALLENGES, MAX_UNVERIFIED_RPC_CLAIMS
+
+    validator = BaseValidator(hmac_secret="cap-sec")
+    chal = validator.build_challenge(
+        "https://baseline-check.example/",
+        payload={"baseline_html": "<html><body>baseline</body></html>", "baseline_status": 200, "extra": 1},
+    )
+    assert "baseline_html" not in chal.payload
+    assert "baseline_status" not in chal.payload
+    assert chal.payload == {"extra": 1}
+    assert validator._issued_challenges[chal.task_id]["baseline_html"] == "<html><body>baseline</body></html>"
+
+    # Cap _issued_challenges at MAX_ISSUED_CHALLENGES.
+    for i in range(MAX_ISSUED_CHALLENGES + 25):
+        validator.build_challenge(f"https://cap-{i}.example/")
+    assert len(validator._issued_challenges) == MAX_ISSUED_CHALLENGES
+
+    # Cap runtime_metadata["unverified_rpc_claims"] at MAX_UNVERIFIED_RPC_CLAIMS.
+    validator.mark_geo_verified(1, "APAC-ID")
+    miner = BaseMiner(uid=1, region="APAC-ID", hmac_secret="cap-sec")
+    script_html = "<html><body><script>var x=1;</script></body></html>"
+    script_hash = analyze_html(script_html).dom_hash
+    for i in range(MAX_UNVERIFIED_RPC_CLAIMS + 10):
+        c = validator.build_challenge(f"https://rpc-cap-{i}.example/")
+        resp = miner.handle(
+            c,
+            lambda _s: {
+                "dom_hash": script_hash,
+                "evidence_html": script_html,
+                "status_code": 200,
+                "status_class": "cloaked_malicious",
+                "rpc_calls": [{"method": "eth_sendTransaction"}],
+            },
+        )
+        validator.default_scorer(resp, expected_uid=1)
+    assert len(validator.runtime_metadata["unverified_rpc_claims"]) == MAX_UNVERIFIED_RPC_CLAIMS
+
+    # Verify commit/reveal error records commit_reveal_required without invoking broken commit_weights.
+    commit_called = {"flag": False}
+
+    class _CommitFailTx:
+        success = False
+        error = "Commit/Reveal weights enabled on this subnet"
+
+        def raise_for_failure(self) -> None:
+            raise RuntimeError(self.error)
+
+    class _FakeSubtensor:
+        def submit_call(self, call, wallet, **kw):
+            return _CommitFailTx()
+
+    class _FakeSubtensorModule:
+        @staticmethod
+        def set_weights(**kw):
+            return ("set_weights", kw)
+
+        @staticmethod
+        def commit_weights(**kw):
+            commit_called["flag"] = True
+            return ("commit_weights", kw)
+
+    kp = _DummyKeypair(b"cr-miner", ss58_address="5CommitRevealMiner")
+    mal_html = "<html><body><script>const p='Permit2';</script></body></html>"
+    fake_prober = types.ModuleType("subnet.prober.http_prober")
+    fake_prober.safe_fetch = lambda url, headers=None, timeout_s=5.0: types.SimpleNamespace(  # type: ignore[attr-defined]
+        status_code=200,
+        body_text=mal_html,
+        dom_hash=analyze_html(mal_html).dom_hash,
+        redirect_chain=[],
+        error=None,
+    )
+    monkeypatch.setitem(sys.modules, "subnet.prober.http_prober", fake_prober)
+
+    fake_bt = types.SimpleNamespace(
+        __version__="11.3.7",
+        Subtensor=object,
+        metagraph=types.SimpleNamespace(
+            fetch=lambda sub, nid: types.SimpleNamespace(
+                block=100,
+                neurons=[types.SimpleNamespace(uid=1, hotkey=kp.ss58_address, axon="test-miner")],
+            )
+        ),
+        calls=types.SimpleNamespace(SubtensorModule=_FakeSubtensorModule),
+        set_weights=lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("StorageFunctionNotFound")),
+    )
+    monkeypatch.setattr(validator_mod, "HAS_BITTENSOR", True)
+    monkeypatch.setattr(validator_mod, "bt", fake_bt)
+
+    state_file = tmp_path / "cr_state.json"
+    v_cr = BaseValidator(state_path=state_file)
+    v_cr.mark_geo_verified(1, "APAC-ID")
+    m_cr = BaseMiner(uid=1, region="APAC-ID", keypair=kp)
+
+    # Patch verify_synapse_signature keypair verification for dummy keypair.
+    monkeypatch.setattr(
+        validator_mod,
+        "verify_synapse_signature",
+        lambda resp, **kw: verify_synapse_signature(resp, keypair=kp, expected_hotkey=kp.ss58_address, allow_hmac=False),
+    )
+
+    with TestClient(create_miner_app(m_cr, caller_policy=CallerPolicy(allow_open=True))) as client:
+        with pytest.raises(RuntimeError, match="Commit/Reveal"):
+            run_validator_step(
+                validator=v_cr,
+                target_url="https://cr-test.example/",
+                mode="bittensor",
+                wallet=types.SimpleNamespace(hotkey=kp),
+                subtensor=_FakeSubtensor(),
+                netuid=1,
+                network="test",
+                client=client,
+                force_probe=True,
+            )
+
+    assert commit_called["flag"] is False
+    assert v_cr.runtime_metadata["last_weight_tx_status"] == "commit_reveal_required"
+    assert v_cr.runtime_metadata["last_weight_inclusion"]["status"] == "commit_reveal_required"
+    assert v_cr.runtime_metadata["last_weight_inclusion"]["submitted"] is False

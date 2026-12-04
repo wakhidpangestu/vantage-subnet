@@ -422,3 +422,97 @@ def test_subtensor_localnet_proof_fails_closed_when_unreachable() -> None:
     assert isinstance(report["docker_available"], bool)
     assert "extrinsic_hash" not in report
     assert "block_number" not in report
+
+
+def test_export_audit_bundle_honesty_flags_and_runtime_block_none(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import types
+    from scripts.export_audit_bundle import _evaluate_honesty_flags
+    from scripts import prove_bittensor_runtime
+
+    # Proof harness testnet schema with inclusion is recognized.
+    ok_ev = tmp_path / "testnet_proof.json"
+    ok_ev.write_text(
+        json.dumps(
+            {
+                "status": "succeeded",
+                "network": "test",
+                "netuid": 1,
+                "weight_included": True,
+                "extrinsic_hash": "0x1234",
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert _evaluate_honesty_flags(ok_ev) == (True, False)
+
+    # Local network is rejected.
+    local_ev = tmp_path / "local_proof.json"
+    local_ev.write_text(
+        json.dumps(
+            {
+                "status": "succeeded",
+                "network": "local",
+                "netuid": 1,
+                "weight_included": True,
+                "extrinsic_hash": "0x1234",
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert _evaluate_honesty_flags(local_ev) == (False, False)
+
+    # Submitted without inclusion (weight_included=False) is rejected even if live_testnet_verified is set.
+    uninc_ev = tmp_path / "unincluded_proof.json"
+    uninc_ev.write_text(
+        json.dumps(
+            {
+                "live_testnet_verified": True,
+                "status": "succeeded",
+                "network": "test",
+                "netuid": 1,
+                "weight_included": False,
+                "extrinsic_hash": "0x1234",
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert _evaluate_honesty_flags(uninc_ev) == (False, False)
+
+    # prove_bittensor_runtime handles metagraph.block is None cleanly.
+    class _FakeSubtensor:
+        def __init__(self, network: str = "test") -> None:
+            self.network = network
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_a):
+            return None
+
+    class _FakeWallet:
+        def __init__(self, **kw) -> None:
+            self.coldkey_file = types.SimpleNamespace(exists_on_device=lambda: False)
+            self.coldkeypub_file = types.SimpleNamespace(exists_on_device=lambda: False)
+            self.hotkey_file = types.SimpleNamespace(exists_on_device=lambda: False)
+
+    async def _fake_fetch(_client, _netuid):
+        return types.SimpleNamespace(block=None, neurons=[])
+
+    fake_bt = types.SimpleNamespace(
+        __version__="11.3.7",
+        Wallet=_FakeWallet,
+        Subtensor=_FakeSubtensor,
+        metagraph=types.SimpleNamespace(fetch=_fake_fetch),
+    )
+    monkeypatch.setattr(prove_bittensor_runtime, "bt", fake_bt)
+    args = types.SimpleNamespace(
+        network="test",
+        netuid=1,
+        wallet_name="default",
+        wallet_hotkey="default",
+        wallet_path=None,
+        sample_limit=5,
+        submit_weights=False,
+    )
+    res = asyncio.run(prove_bittensor_runtime._collect_runtime_proof(args))
+    assert res["block_number"] is None

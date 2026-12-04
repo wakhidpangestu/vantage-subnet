@@ -10,6 +10,14 @@ from bs4 import BeautifulSoup
 
 PERMIT2_ADDRESS = "0x000000000022d473030f116ddee9f6b43ac78ba3"
 
+_NON_EXECUTABLE_SCRIPT_TYPES = frozenset({
+    "application/json",
+    "application/ld+json",
+    "text/plain",
+    "importmap",
+    "speculationrules",
+})
+
 # Map canonical signal names to compiled regex patterns.
 # Keep function-name patterns scoped to JS/ABI call syntax to avoid prose false positives.
 DRAINER_PATTERNS: Dict[str, Tuple[Pattern[str], ...]] = {
@@ -97,6 +105,13 @@ def _extract_dom_parts(html: str) -> Tuple[str, List[str], str, List[str], int, 
     external_scripts: List[str] = []
     script_count = 0
     for tag in soup.find_all("script"):
+        raw_type = tag.get("type")
+        if isinstance(raw_type, list):
+            raw_type = " ".join(str(item) for item in raw_type)
+        if isinstance(raw_type, str):
+            norm_type = raw_type.split(";", 1)[0].strip().lower()
+            if norm_type in _NON_EXECUTABLE_SCRIPT_TYPES:
+                continue
         script_count += 1
         src = tag.get("src")
         if isinstance(src, str) and src.strip():

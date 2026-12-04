@@ -593,3 +593,19 @@ def test_cli_validator_accepts_playwright_readonly_probe_tier(
     assert rc == 0
     assert seen["probe_tier"] == "playwright_readonly"
     capsys.readouterr()
+
+
+def test_browser_prober_dev_shm_flag_and_sandbox_marker_env(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    from subnet.prober.browser_prober import _sandbox_marker_present
+
+    assert "--disable-dev-shm-usage" in HARDENED_CHROMIUM_ARGS
+
+    marker_file = tmp_path / "custom-marker"
+    monkeypatch.setenv("VANTAGE_SANDBOX_MARKER", str(marker_file))
+    assert _sandbox_marker_present() is False
+
+    marker_file.write_text("0\n", encoding="utf-8")
+    assert _sandbox_marker_present() is False
+
+    marker_file.write_text("1\n", encoding="utf-8")
+    assert _sandbox_marker_present() is True

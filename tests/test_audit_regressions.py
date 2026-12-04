@@ -274,8 +274,11 @@ def test_fund_from_alice_refuses_remote_endpoint() -> None:
 def test_weight_vector_is_normalised() -> None:
     assert sum(_normalise_weight_vector([0.5, 0.5])) == 65535
     assert sum(_normalise_weight_vector([0.1, 0.2, 0.3, 0.4])) == 65535
-    # a vanishing weight must not be promoted to 1
+    # a vanishing weight must not be promoted to 1 (even when its fractional part beats larger weights)
     assert _normalise_weight_vector([0.9999999, 0.0000001])[1] == 0
+    sub_half = _normalise_weight_vector([0.5, 0.5, 0.000007])
+    assert sum(sub_half) == 65535
+    assert sub_half[2] == 0
     assert _normalise_weight_vector([0.0, 0.0]) == [0, 0]
 
 

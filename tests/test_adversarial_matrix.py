@@ -447,3 +447,138 @@ def test_waf_spoofing_and_oversized_or_deeply_nested_payloads_fail_closed() -> N
         result={"status_code": 200, "extra": nested},
     )
     assert validator.default_scorer(deep_resp, expected_uid=6).evidence_valid is False
+
+
+def test_canary_failure_revokes_verified_region_and_resets_ema_to_zero(monkeypatch: pytest.MonkeyPatch) -> None:
+    beacon_ok = {"valid": True}
+
+    def _canary_fetch(url: str, headers=None, timeout_s: float = 5.0):
+        req_nonce = (headers or {}).get("X-Vantage-Nonce", "")
+        meta = ""
+        if req_nonce:
+            sec = "real-secret" if beacon_ok["valid"] else "wrong-secret"
+            tok = hashlib.sha256(f"{req_nonce}:APAC-ID:{sec}".encode("utf-8")).hexdigest()
+            meta = f'<head><meta name="vantage-beacon" content="{tok}"></head>'
+        return types.SimpleNamespace(
+            status_code=200,
+            body_text=f"<html>{meta}<body><script>const p='Permit2';</script></body></html>",
+            dom_hash="dom",
+            redirect_chain=[],
+            error=None,
+        )
+
+    fake_prober = types.ModuleType("subnet.prober.http_prober")
+    fake_prober.safe_fetch = _canary_fetch  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "subnet.prober.http_prober", fake_prober)
+
+    validator = BaseValidator(hmac_secret="canary-reset-sec")
+    miner = BaseMiner(uid=14, region="APAC-ID", hmac_secret="canary-reset-sec")
+    with TestClient(create_miner_app(miner, caller_policy=CallerPolicy(allow_open=True))) as client:
+        _, w1 = run_validator_step(
+            validator,
+            "https://canary-reset.example/",
+            target_region="APAC-ID",
+            endpoints=["http://miner-14"],
+            endpoint_bindings=[(14, None)],
+            mode="http",
+            client=client,
+            task_type="canary",
+            canary_beacon_secret="real-secret",
+            force_probe=True,
+        )
+        assert validator._verified_regions[14] == "APAC-ID"
+        assert validator.ema_scores[14] > 0.0
+        assert w1 == {14: 1.0}
+
+        # Step 2: canary fails -> region revoked AND EMA reset to 0.0 (not gradual decay).
+        beacon_ok["valid"] = False
+        _, w2 = run_validator_step(
+            validator,
+            "https://canary-reset.example/",
+            target_region="APAC-ID",
+            endpoints=["http://miner-14"],
+            endpoint_bindings=[(14, None)],
+            mode="http",
+            client=client,
+            task_type="canary",
+            canary_beacon_secret="real-secret",
+            force_probe=True,
+        )
+        assert 14 not in validator._verified_regions
+        assert validator.region_claim_status[14] == "canary_failed"
+        assert validator.ema_scores[14] == 0.0
+        assert w2 == {14: 0.0}
+
+
+def test_require_verifiable_evidence_false_clean_branch_penalizes_cloaking_delta() -> None:
+    validator = BaseValidator(hmac_secret="sec", require_verifiable_evidence=False)
+    validator.mark_geo_verified(1, "APAC-ID")
+
+    chal = validator.build_challenge("https://clean-delta.example/", target_region="APAC-ID")
+    miner = BaseMiner(uid=1, region="APAC-ID", hmac_secret="sec")
+    resp = miner.handle(
+        chal,
+        lambda _s: {
+            "dom_hash": "a" * 64,
+            "status_class": "clean",
+            "status_code": 200,
+            "drainer_signals": [],
+            "cloaking_delta": 0.60,
+        },
+    )
+    obs = validator.default_scorer(resp, expected_uid=1)
+    assert obs.evidence_valid is True
+    assert obs.correctness == pytest.approx(0.20)
+
+    chal2 = validator.build_challenge("https://clean-delta2.example/", target_region="APAC-ID")
+    resp2 = miner.handle(
+        chal2,
+        lambda _s: {
+            "dom_hash": "b" * 64,
+            "status_class": "clean",
+            "status_code": 200,
+            "drainer_signals": [],
+            "cloaking_delta": 0.90,
+        },
+    )
+    obs2 = validator.default_scorer(resp2, expected_uid=1)
+    assert obs2.evidence_valid is False
+    assert obs2.correctness == 0.0
+
+
+def test_query_http_miners_streaming_body_cap_and_none_uid_binding_alignment(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+    from subnet.validator import MAX_MINER_HTTP_BODY_BYTES, query_http_miners
+
+    class _OversizedStreamTransport(httpx.BaseTransport):
+        def handle_request(self, request: httpx.Request) -> httpx.Response:
+            body = b'{"pad":"' + (b"z" * (MAX_MINER_HTTP_BODY_BYTES + 1024)) + b'"}'
+            return httpx.Response(200, content=body)
+
+    validator = BaseValidator(hmac_secret="sec")
+    chal = validator.build_challenge("https://stream-cap.example/")
+    with httpx.Client(transport=_OversizedStreamTransport()) as client:
+        resps, lats = query_http_miners(chal, ["http://oversized-miner"], client=client)
+    assert resps == [] and lats == []
+
+    # Verify HTTP run_validator_step aligns bindings 1:1 even if a response has miner_uid=None.
+    none_uid_resp = VantageProbeSynapse(
+        task_id=chal.task_id,
+        task_type=chal.task_type,
+        target_url=chal.target_url,
+        target_region=chal.target_region,
+        probe_tier=chal.probe_tier,
+        nonce=chal.nonce,
+        deadline_ms=chal.deadline_ms,
+        miner_uid=None,
+    )
+    monkeypatch.setattr("subnet.validator.query_http_miners", lambda *a, **kw: ([none_uid_resp], [10.0]))
+    monkeypatch.setattr("subnet.validator.fetch_url_compat", lambda *a, **kw: (200, "<html></html>", "h", [], None))
+    resps_aligned, _ = run_validator_step(
+        validator,
+        "https://align-check.example/",
+        endpoints=["http://miner-x"],
+        mode="http",
+        force_probe=True,
+    )
+    assert len(resps_aligned) == 1

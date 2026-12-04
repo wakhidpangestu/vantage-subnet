@@ -5,14 +5,21 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import hashlib
 import inspect
+import ipaddress
+import json
+import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from bs4 import BeautifulSoup
 from fastapi import FastAPI, HTTPException, Request
+from starlette.concurrency import run_in_threadpool
 
 from subnet.auth import (
     HDR_HOTKEY,
+    HDR_NONCE,
+    HDR_SIGNATURE,
+    HDR_TIMESTAMP,
     CallerGuard,
     CallerPolicy,
     header_value,
@@ -28,6 +35,21 @@ from subnet.protocol import (
 )
 
 EVIDENCE_HTML_MAX_CHARS = 65536
+MAX_PROBE_REQUEST_BYTES = 256 * 1024
+
+_UNROUTABLE_V4_NETS = (
+    ipaddress.ip_network("0.0.0.0/8"),
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("100.64.0.0/10"),
+    ipaddress.ip_network("127.0.0.0/8"),
+    ipaddress.ip_network("169.254.0.0/16"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.0.2.0/24"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("198.18.0.0/15"),
+    ipaddress.ip_network("198.51.100.0/24"),
+    ipaddress.ip_network("203.0.113.0/24"),
+)
 
 
 def utc_now_iso() -> str:
@@ -94,6 +116,7 @@ def fetch_url_compat(
     timeout_s: float = 5.0,
     headers: Optional[Dict[str, str]] = None,
     witness_out: Optional[Dict[str, Any]] = None,
+    allow_loopback_ports: Tuple[int, ...] = (),
 ) -> Tuple[int, str, str, List[str], Optional[str]]:
     """Invoke subnet.prober.http_prober.safe_fetch (async or sync) and normalize fields."""
     try:
@@ -104,7 +127,21 @@ def fetch_url_compat(
         return 0, "", "", [], "http_prober_unavailable"
 
     try:
-        res = safe_fetch(url, headers=headers, timeout_s=timeout_s) if headers is not None else safe_fetch(url, timeout_s=timeout_s)
+        kwargs: Dict[str, Any] = {"timeout_s": timeout_s}
+        if headers is not None:
+            kwargs["headers"] = headers
+        if allow_loopback_ports:
+            try:
+                params = inspect.signature(safe_fetch).parameters
+                accepts_loopback = (
+                    "allow_loopback_ports" in params
+                    or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+                )
+            except (TypeError, ValueError):
+                accepts_loopback = False
+            if accepts_loopback:
+                kwargs["allow_loopback_ports"] = tuple(allow_loopback_ports)
+        res = safe_fetch(url, **kwargs)
         if inspect.isawaitable(res):
             try:
                 asyncio.get_running_loop()
@@ -285,7 +322,11 @@ class BaseMiner:
             )
             witness_meta = {}
             status_code, html, probe_dom_hash, redirect_chain, error = fetch_url_compat(
-                synapse.target_url, timeout_s=timeout_s, headers=probe_headers, witness_out=witness_meta
+                synapse.target_url,
+                timeout_s=timeout_s,
+                headers=probe_headers,
+                witness_out=witness_meta,
+                allow_loopback_ports=self.allow_loopback_ports,
             )
             witness_meta = _normalize_witness_fields(witness_meta, default_sandbox_mode="http_direct")
 
@@ -406,7 +447,37 @@ def create_miner_app(
 
     @app.post("/probe")
     @app.post("/VantageProbeSynapse")
-    def probe(body: Dict[str, Any], request: Request) -> Dict[str, Any]:
+    async def probe(request: Request) -> Dict[str, Any]:
+        # Fail closed on missing auth credentials BEFORE reading or parsing any untrusted body.
+        if not guard.policy.allow_open:
+            missing_cred = any(
+                not header_value(request.headers, hdr)
+                for hdr in (HDR_HOTKEY, HDR_SIGNATURE, HDR_TIMESTAMP, HDR_NONCE)
+            )
+            if missing_cred:
+                raise HTTPException(status_code=401, detail="unauthorised: missing caller credentials")
+
+        raw_cl = header_value(request.headers, "content-length")
+        if raw_cl:
+            try:
+                if int(raw_cl) > MAX_PROBE_REQUEST_BYTES:
+                    raise HTTPException(status_code=413, detail="request body too large")
+            except ValueError:
+                raise HTTPException(status_code=400, detail="invalid content-length header")
+
+        chunks = bytearray()
+        async for chunk in request.stream():
+            chunks.extend(chunk)
+            if len(chunks) > MAX_PROBE_REQUEST_BYTES:
+                raise HTTPException(status_code=413, detail="request body too large")
+
+        try:
+            body = json.loads(bytes(chunks).decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise HTTPException(status_code=422, detail=f"invalid json body: {exc}") from exc
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=422, detail="request body must be a JSON object")
+
         try:
             synapse = VantageProbeSynapse.from_dict(body)
         except (TypeError, ValueError) as exc:
@@ -435,10 +506,95 @@ def create_miner_app(
         if not allowed:
             raise HTTPException(status_code=429, detail=f"budget exceeded: {budget_reason}")
 
-        handled = miner.handle(synapse, worker_fn=worker_fn)
+        handled = await run_in_threadpool(miner.handle, synapse, worker_fn)
         return handled.to_dict()
 
     return app
+
+
+def _extract_neuron_stake(neuron: Any) -> float:
+    raw = getattr(neuron, "stake", None)
+    if raw is None:
+        raw = getattr(neuron, "total_stake", 0.0)
+    if hasattr(raw, "tao"):
+        raw = raw.tao
+    try:
+        return float(raw or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+class MetagraphValidatorAuthorizer:
+    """TTL-cached metagraph validator allowlist for Bittensor mode (fail-closed on fetch failure)."""
+
+    def __init__(
+        self,
+        *,
+        subtensor: Any,
+        netuid: int,
+        network: str = "test",
+        min_stake: float = 0.0,
+        require_validator_permit: bool = False,
+        ttl_s: float = 60.0,
+        fetch_fn: Optional[Callable[[Any, int, str], Any]] = None,
+    ) -> None:
+        self.subtensor = subtensor
+        self.netuid = int(netuid)
+        self.network = network
+        self.min_stake = max(0.0, float(min_stake))
+        self.require_validator_permit = bool(require_validator_permit)
+        self.ttl_s = max(1.0, float(ttl_s))
+        self._fetch_fn = fetch_fn
+        self._lock = threading.Lock()
+        self._allowed_hotkeys: frozenset[str] = frozenset()
+        self._expires_at: float = 0.0
+
+    def _refresh_locked(self, now: float) -> frozenset[str]:
+        try:
+            if self._fetch_fn is not None:
+                metagraph = self._fetch_fn(self.subtensor, self.netuid, self.network)
+            else:
+                from subnet.validator import _fetch_metagraph_compat
+
+                metagraph = _fetch_metagraph_compat(self.subtensor, self.netuid, network=self.network)
+        except Exception:
+            self._allowed_hotkeys = frozenset()
+            self._expires_at = 0.0
+            return self._allowed_hotkeys
+
+        if metagraph is None:
+            self._allowed_hotkeys = frozenset()
+            self._expires_at = 0.0
+            return self._allowed_hotkeys
+
+        neurons = list(getattr(metagraph, "neurons", []) or [])
+        allowed: set[str] = set()
+        for neuron in neurons:
+            hotkey = str(getattr(neuron, "hotkey", "") or "").strip()
+            if not hotkey:
+                continue
+            if self.require_validator_permit and not bool(getattr(neuron, "validator_permit", False)):
+                continue
+            if _extract_neuron_stake(neuron) < self.min_stake:
+                continue
+            allowed.add(hotkey)
+
+        self._allowed_hotkeys = frozenset(allowed)
+        self._expires_at = now + self.ttl_s
+        return self._allowed_hotkeys
+
+    def allowed_hotkeys(self) -> frozenset[str]:
+        now = time.monotonic()
+        with self._lock:
+            if now < self._expires_at:
+                return self._allowed_hotkeys
+            return self._refresh_locked(now)
+
+    def __call__(self, hotkey: str) -> bool:
+        cleaned = (hotkey or "").strip()
+        if not cleaned:
+            return False
+        return cleaned in self.allowed_hotkeys()
 
 
 def run_miner_server(
@@ -453,6 +609,8 @@ def run_miner_server(
     external_ip: Optional[str] = None,
     caller_policy: Optional[CallerPolicy] = None,
     allow_open: bool = False,
+    min_validator_stake: float = 0.0,
+    require_validator_permit: bool = False,
 ) -> None:
     """Serve miner HTTP API and announce axon on Bittensor v11 Subtensor when configured.
 
@@ -481,28 +639,43 @@ def run_miner_server(
     import uvicorn
 
     if caller_policy is None:
-        caller_policy = CallerPolicy(allow_open=allow_open)
+        if use_bt and not allow_open:
+            authorizer = MetagraphValidatorAuthorizer(
+                subtensor=subtensor,
+                netuid=netuid,
+                network=getattr(subtensor, "network", None) or "test",
+                min_stake=min_validator_stake,
+                require_validator_permit=require_validator_permit,
+            )
+            caller_policy = CallerPolicy(identity_verifier=authorizer)
+        else:
+            caller_policy = CallerPolicy(allow_open=allow_open)
     app = create_miner_app(miner, worker_fn=worker_fn, caller_policy=caller_policy)
     uvicorn.run(app, host=host, port=port)
 
 
 def _is_unroutable_axon_ip(ip_value: str) -> bool:
-    """True for loopback, RFC1918, link-local, CGNAT and documentation addresses."""
+    """True for loopback, RFC1918, link-local, CGNAT, multicast, reserved, documentation, or invalid IPs."""
     ip = (ip_value or "").strip()
-    if not ip:
+    if not ip or "%" in ip:
         return True
-    non_routable_prefixes = (
-        "127.", "0.", "10.", "192.168.", "169.254.", "255.",
-        "203.0.113.", "198.51.100.", "192.0.2.",   # TEST-NET 1/2/3
-        "100.64.", "100.65.", "100.66.", "100.67.", "100.68.", "100.69.",
-    )
-    if ip.startswith(non_routable_prefixes):
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
         return True
-    if ip.startswith("172."):
-        try:
-            second = int(ip.split(".")[1])
-        except (IndexError, ValueError):
-            return True
-        if 16 <= second <= 31:
-            return True
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        return True
+    if not addr.is_global:
+        return True
+    if (
+        addr.is_multicast
+        or addr.is_private
+        or addr.is_loopback
+        or addr.is_link_local
+        or addr.is_reserved
+        or addr.is_unspecified
+    ):
+        return True
+    if isinstance(addr, ipaddress.IPv4Address) and any(addr in net for net in _UNROUTABLE_V4_NETS):
+        return True
     return False

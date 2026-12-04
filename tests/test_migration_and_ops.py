@@ -167,3 +167,37 @@ def test_browser_trigger_does_not_mask_start_failure() -> None:
     assert "SUBNET_START_FAILED" in src, "start failure must produce an explicit blocker"
     assert "METAGRAPH_EMPTY_AFTER_CREATE" in src, (
         "creating a subnet must be verified, not assumed")
+
+
+def test_migration_rechecks_schema_after_begin_immediate() -> None:
+    """If another connection finishes migrating before BEGIN IMMEDIATE, do not duplicate backups."""
+    db = _db("recheck.db")
+    _make_legacy(db, rows=3)
+
+    class RacingConnection(sqlite3.Connection):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self._raced = False
+
+        def execute(self, sql, *args, **kwargs):  # type: ignore[override]
+            if not self._raced and "BEGIN IMMEDIATE" in str(sql):
+                self._raced = True
+                # Simulate another connection migrating before we acquire the write lock.
+                _init_db(db)
+            return super().execute(sql, *args, **kwargs)
+
+    conn = sqlite3.connect(db, factory=RacingConnection)
+    conn.row_factory = sqlite3.Row
+    conn.isolation_level = None
+    try:
+        _migrate_scans_table(conn)
+        assert conn.execute("SELECT COUNT(*) FROM scans").fetchone()[0] == 3
+        backups = [
+            r[0]
+            for r in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'scans_backup_%'"
+            )
+        ]
+        assert len(backups) == 1, "second migrator should exit cleanly after re-checking PRAGMA table_info"
+    finally:
+        conn.close()

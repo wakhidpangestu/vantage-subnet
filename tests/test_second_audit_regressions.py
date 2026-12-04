@@ -276,3 +276,241 @@ def test_run_miner_server_refuses_loopback_axon() -> None:
     finally:
         miner_mod.bt = original_bt
         miner_mod.HAS_BITTENSOR = original_has
+
+
+# ---------------------------------------------------------------- Audit Round 3 targeted tests
+def test_axon_ip_rejects_extended_unroutable_ranges() -> None:
+    for bad in (
+        "::1",
+        "fc00::1",
+        "fd12:3456::1",
+        "fe80::1",
+        "2001:db8::1",
+        "::ffff:8.8.8.8",
+        "::ffff:127.0.0.1",
+        "100.64.0.1",
+        "100.127.255.254",
+        "198.18.0.1",
+        "192.0.2.5",
+        "224.0.0.1",
+        "ff0e::1",
+        "not-an-ip",
+        "example.com",
+    ):
+        assert _is_unroutable_axon_ip(bad) is True, f"{bad} must be rejected"
+    assert _is_unroutable_axon_ip("2606:4700:4700::1111") is False
+
+
+def test_probe_rejects_missing_auth_before_body_and_enforces_size_cap(stub_verification) -> None:
+    import asyncio
+    from subnet.miner import MAX_PROBE_REQUEST_BYTES
+
+    kp = StubKeypair("5SyncWorkerVal")
+    policy = CallerPolicy(allowed_hotkeys=frozenset({kp.ss58_address}))
+
+    def _async_using_worker(syn: VantageProbeSynapse) -> dict:
+        async def _inner() -> str:
+            return "<html><body><p>ok</p></body></html>"
+
+        html = asyncio.run(_inner())
+        return {
+            "dom_hash": "a" * 64,
+            "evidence_html": html,
+            "status_class": "clean",
+            "status_code": 200,
+        }
+
+    client = TestClient(create_miner_app(BaseMiner(uid=1), worker_fn=_async_using_worker, caller_policy=policy))
+
+    # Missing auth headers must fail with 401 BEFORE JSON or schema validation (even on empty/garbage body).
+    r_empty = client.post("/probe", json={})
+    assert r_empty.status_code == 401
+    r_garbage = client.post("/probe", content=b"<<<not json>>>", headers={"Content-Type": "application/json"})
+    assert r_garbage.status_code == 401
+
+    # Oversized body must fail with 413 on open miner or authenticated request.
+    open_client = TestClient(create_miner_app(BaseMiner(uid=1), caller_policy=CallerPolicy(allow_open=True)))
+    huge_body = b'{"pad":"' + (b"x" * (MAX_PROBE_REQUEST_BYTES + 128)) + b'"}'
+    r_huge = open_client.post("/probe", content=huge_body, headers={"Content-Type": "application/json"})
+    assert r_huge.status_code == 413
+
+    # Signed request invoking a sync worker that calls asyncio.run() succeeds via run_in_threadpool.
+    syn = _synapse(nonce="threadpool-1")
+    with httpx.Client(transport=FakeTransport(client), timeout=10.0) as http_client:
+        resps, _ = query_http_miners(syn, ["http://miner.local"], client=http_client, signer_keypair=kp)
+    assert len(resps) == 1
+    assert resps[0].status_class == "clean"
+
+
+def test_caller_guard_bucket_cap_min_interval_bad_deadline_and_identity_verifier(stub_verification) -> None:
+    from subnet.auth import MAX_CALLER_BUCKETS, sign_request
+
+    kp = StubKeypair("5DynamicValidator")
+    seen_queries: list[str] = []
+
+    def _verifier(hk: str) -> bool:
+        seen_queries.append(hk)
+        return hk == kp.ss58_address
+
+    policy = CallerPolicy(identity_verifier=_verifier, min_interval_ms=5000)
+    guard = CallerGuard(policy)
+
+    # Non-integer deadline_ms must never raise ValueError in authenticate().
+    headers = sign_request(
+        keypair=kp,
+        task_id="t1",
+        task_type="canary",
+        target_url="https://example.com/",
+        target_region="APAC-ID",
+        probe_tier="tier1_fast",
+        nonce="n-bad-dl",
+        deadline_ms=5000,
+    )
+    ok, reason = guard.authenticate(
+        headers=headers,
+        envelope={
+            "task_id": "t1",
+            "task_type": "canary",
+            "target_url": "https://example.com/",
+            "target_region": "APAC-ID",
+            "probe_tier": "tier1_fast",
+            "nonce": "n-bad-dl",
+            "deadline_ms": "not-an-int",
+        },
+    )
+    assert ok is False
+    assert "deadline" in reason
+    assert kp.ss58_address in seen_queries
+
+    # min_interval_ms rejects immediate second request from same hotkey.
+    first_ok, _ = guard.check_budget(hotkey="5CallerA", target_url="https://a.example/")
+    second_ok, second_reason = guard.check_budget(hotkey="5CallerA", target_url="https://a.example/")
+    assert first_ok is True
+    assert second_ok is False
+    assert "interval" in second_reason
+
+    # Bucket cap holds at MAX_CALLER_BUCKETS.
+    cap_guard = CallerGuard(CallerPolicy(allow_open=True))
+    for i in range(MAX_CALLER_BUCKETS + 50):
+        cap_guard.check_budget(hotkey=f"5Caller{i}", target_url="https://a.example/")
+    assert len(cap_guard._buckets) == MAX_CALLER_BUCKETS
+
+    # Failing identity_verifier fails closed.
+    failing_policy = CallerPolicy(identity_verifier=lambda _hk: (_ for _ in ()).throw(RuntimeError("boom")))
+    assert failing_policy.is_identity_allowed("5Anyone") is False
+
+
+def test_metagraph_validator_authorizer_ttl_filters_and_fail_closed(monkeypatch) -> None:
+    import types
+    import subnet.miner as miner_mod
+    from subnet.miner import MetagraphValidatorAuthorizer
+
+    calls = {"n": 0}
+    should_fail = {"flag": False}
+
+    def _fake_fetch(subtensor, netuid, network):
+        calls["n"] += 1
+        if should_fail["flag"]:
+            raise RuntimeError("rpc down")
+        return types.SimpleNamespace(
+            neurons=[
+                types.SimpleNamespace(hotkey="5ValPermitHigh", validator_permit=True, stake=1500.0),
+                types.SimpleNamespace(hotkey="5ValNoPermitHigh", validator_permit=False, stake=2000.0),
+                types.SimpleNamespace(hotkey="5ValPermitLow", validator_permit=True, stake=10.0),
+            ]
+        )
+
+    auth = MetagraphValidatorAuthorizer(
+        subtensor=object(),
+        netuid=1,
+        min_stake=100.0,
+        require_validator_permit=True,
+        ttl_s=60.0,
+        fetch_fn=_fake_fetch,
+    )
+    assert auth("5ValPermitHigh") is True
+    assert auth("5ValNoPermitHigh") is False
+    assert auth("5ValPermitLow") is False
+    assert calls["n"] == 1  # Cached within TTL
+
+    # Expire cache and simulate RPC outage -> fails closed.
+    auth._expires_at = 0.0
+    should_fail["flag"] = True
+    assert auth("5ValPermitHigh") is False
+
+    # Verify run_miner_server wires MetagraphValidatorAuthorizer in bittensor mode when policy omitted.
+    captured: dict = {}
+
+    class _FakeSubtensor:
+        network = "test"
+
+        def execute(self, intent, wallet):
+            return types.SimpleNamespace(raise_for_failure=lambda: None)
+
+    class _FakeBt:
+        class ServeAxon:
+            def __init__(self, **kwargs):
+                pass
+
+    monkeypatch.setattr(miner_mod, "bt", _FakeBt)
+    monkeypatch.setattr(miner_mod, "HAS_BITTENSOR", True)
+    monkeypatch.setattr(
+        miner_mod,
+        "create_miner_app",
+        lambda miner, worker_fn=None, *, caller_policy=None, caller_guard=None: captured.setdefault("policy", caller_policy) or object(),
+    )
+    monkeypatch.setitem(sys.modules, "uvicorn", types.SimpleNamespace(run=lambda app, host, port: None))
+    miner_mod.run_miner_server(
+        BaseMiner(uid=1),
+        host="127.0.0.1",
+        external_ip="8.8.8.8",
+        port=8091,
+        mode="bittensor",
+        wallet=object(),
+        subtensor=_FakeSubtensor(),
+        min_validator_stake=500.0,
+        require_validator_permit=True,
+    )
+    policy = captured["policy"]
+    assert policy.allow_open is False
+    assert isinstance(policy.identity_verifier, MetagraphValidatorAuthorizer)
+    assert policy.identity_verifier.min_stake == 500.0
+    assert policy.identity_verifier.require_validator_permit is True
+
+
+def test_harness_caller_policy_live_probe_cohort_and_ip_checks() -> None:
+    from scripts.run_subtensor_localnet_proof import _is_unroutable_address, build_parser
+
+    src = (ROOT / "scripts" / "run_subtensor_localnet_proof.py").read_text(encoding="utf-8")
+    assert "caller_policy=CallerPolicy(" in src
+    assert src.count("cohort_uids=_cohort_uids(args, miner_uid)") >= 2
+
+    parsed = build_parser().parse_args(["--cohort-uids", "1,2,3"])
+    assert parsed.cohort_uids == "1,2,3"
+
+    for bad in ("::1", "fc00::1", "fe80::1", "::ffff:8.8.8.8", "100.127.0.1", "224.0.0.1", "not-an-ip"):
+        assert _is_unroutable_address(bad) is True
+    assert _is_unroutable_address("8.8.8.8") is False
+    assert _is_unroutable_address("2606:4700:4700::1111") is False
+
+
+def test_deploy_sandbox_artifacts_hardened() -> None:
+    gitattrs = (ROOT / ".gitattributes").read_text(encoding="utf-8")
+    assert "*.sh text eol=lf" in gitattrs
+
+    compose = (ROOT / "deploy" / "docker-compose.browser-sandbox.yml").read_text(encoding="utf-8")
+    for required in ("SETUID", "SETGID", 'shm_size: "512m"', "HOME=/tmp", "XDG_CONFIG_HOME=/tmp", "XDG_CACHE_HOME=/tmp", "VANTAGE_REQUIRE_BROWSER_SANDBOX=1"):
+        assert required in compose
+    assert "VANTAGE_SANDBOX_ACTIVE=1" not in compose
+
+    dockerfile = (ROOT / "deploy" / "Dockerfile.browser-sandbox").read_text(encoding="utf-8")
+    assert "requirements.lock" in dockerfile
+    assert "sed -i 's/\\r$//' /usr/local/bin/sandbox-entrypoint.sh" in dockerfile
+
+    raw_entry = (ROOT / "deploy" / "sandbox-entrypoint.sh").read_bytes()
+    assert b"\r" not in raw_entry, "sandbox-entrypoint.sh must use LF line endings"
+    entry = raw_entry.decode("utf-8")
+    assert "ESTABLISHED,RELATED" in entry
+    assert "127.0.0.11/32" in entry
+    assert "100.64.0.0/10" in entry
+    assert "ip6tables -S OUTPUT" in entry

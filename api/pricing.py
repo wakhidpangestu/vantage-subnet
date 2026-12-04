@@ -3,9 +3,11 @@
 FROZEN_TRACK1_EXCLUSION: Post-hackathon commercial economics reference only; excluded from Track 1 Bittensor consensus/technical proof.
 
 Hackathon MVP metering in api/server.py only enforces local SQLite credit caps
-(DEFAULT_API_CREDITS = 1000, 1 credit per POST /v1/scan) and in-memory rate limits
-(VANTAGE_RATE_LIMIT_PER_MIN = 60 default). Paid tiers, commercial Stripe billing,
-x402 settlement, and automated on-chain revenue split are roadmap-only and NOT live.
+(DEFAULT_API_CREDITS = 1000, 1 credit per completed POST /v1/scan or cache hit,
+bucketed per client host in open_demo_metering) and in-memory rate limits
+(VANTAGE_RATE_LIMIT_PER_MIN = 60 default, with per-host caps in open_demo_metering).
+Paid tiers, commercial Stripe billing, x402 settlement, and automated on-chain
+revenue split are roadmap-only and NOT live.
 """
 
 from dataclasses import asdict, dataclass
@@ -53,8 +55,9 @@ GATEWAY_DEMO_LIMITS: Dict[str, Any] = {
     "fail_closed_auth_mode": "VANTAGE_REQUIRE_API_KEY disables open_demo_metering fallback (fail-closed)",
     "disable_synthetic_fallback_env_var": "VANTAGE_DISABLE_SYNTHETIC_FALLBACK",
     "synthetic_fallback_policy": (
-        "VANTAGE_DISABLE_SYNTHETIC_FALLBACK=1 disables synthetic_simulation and "
-        "synthetic_cohort fallbacks fail-closed; gateway metering remains demo_metering_not_billing"
+        "VANTAGE_DISABLE_SYNTHETIC_FALLBACK=1 disables synthetic_simulation scans, "
+        "simulated feed items, and synthetic_cohort telemetry fallbacks fail-closed; "
+        "gateway metering remains demo_metering_not_billing"
     ),
     "rate_limit_env_var": "VANTAGE_RATE_LIMIT_PER_MIN",
     "quota_exceeded_http_status": 429,

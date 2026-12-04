@@ -44,6 +44,8 @@ MAX_DRAINER_SIGNALS = 32
 MAX_REDIRECT_CHAIN = 16
 MAX_RESULT_DEPTH = 8
 MAX_WITNESS_AGE_S = 300.0
+MAX_ISSUED_CHALLENGES = 512
+MAX_UNVERIFIED_RPC_CLAIMS = 512
 
 
 def _normalise_weight_vector(weights: list[float], *, scale: int = 65535) -> list[int]:
@@ -58,12 +60,21 @@ def _normalise_weight_vector(weights: list[float], *, scale: int = 65535) -> lis
     if total <= 0.0:
         return [0 for _ in cleaned]
     raw = [w / total * scale for w in cleaned]
-    floors = [int(value) for value in raw]
+    eligible = [i for i, val in enumerate(raw) if val >= 0.5]
+    if not eligible:
+        eligible = [max(range(len(raw)), key=lambda i: raw[i])]
+    eligible_set = set(eligible)
+    eff = [w if i in eligible_set else 0.0 for i, w in enumerate(cleaned)]
+    eff_total = sum(eff)
+    if eff_total <= 0.0:
+        return [0 for _ in cleaned]
+    eff_raw = [w / eff_total * scale for w in eff]
+    floors = [int(value) if i in eligible_set else 0 for i, value in enumerate(eff_raw)]
     remainder = scale - sum(floors)
-    # Distribute the rounding remainder to the largest fractional parts.
-    order = sorted(range(len(raw)), key=lambda i: (raw[i] - floors[i]), reverse=True)
-    for idx in order[:max(0, remainder)]:
-        floors[idx] += 1
+    # Distribute the rounding remainder strictly among eligible indices by largest fractional part.
+    order = sorted(eligible, key=lambda i: (eff_raw[i] - floors[i], eff_raw[i]), reverse=True)
+    for k in range(max(0, remainder)):
+        floors[order[k % len(order)]] += 1
     return [min(scale, max(0, value)) for value in floors]
 
 
@@ -938,17 +949,23 @@ class BaseValidator:
             "task_type": eff_type,
             "nonce": nonce,
         }
+        outbound_payload = dict(payload) if isinstance(payload, dict) else {}
         if isinstance(payload, dict) and isinstance(payload.get("baseline_html"), str):
             challenge_record["baseline_html"] = payload["baseline_html"][:_EVIDENCE_BASELINE_MAX_CHARS]
             challenge_record["baseline_status"] = _safe_http_status({"status_code": payload.get("baseline_status", 200)}) or 200
+        # Keep baseline_html/baseline_status strictly validator-side; never leak to miners.
+        outbound_payload.pop("baseline_html", None)
+        outbound_payload.pop("baseline_status", None)
         self._issued_challenges[task_id] = challenge_record
+        while len(self._issued_challenges) > MAX_ISSUED_CHALLENGES:
+            self._issued_challenges.pop(next(iter(self._issued_challenges)))
         return VantageProbeSynapse(
             task_id=task_id,
             task_type=eff_type,
             target_url=target_url,
             target_region=target_region,
             probe_tier=probe_tier,
-            payload=payload or {},
+            payload=outbound_payload,
             nonce=nonce,
             deadline_ms=deadline_ms,
         )
@@ -1025,6 +1042,7 @@ class BaseValidator:
         observed_latency_ms: Optional[float] = None,
         keypair: Any = None,
         allow_hmac: Optional[bool] = None,
+        canary_passed: bool = True,
     ) -> MinerObservation:
         """Convert a verified miner VantageProbeSynapse into a MinerObservation (fail-closed on errors)."""
         bound_uid = expected_uid if expected_uid is not None else int(resp.miner_uid if resp.miner_uid is not None else -1)
@@ -1039,6 +1057,7 @@ class BaseValidator:
                 geo_score=0.0,
                 latency_ms=latency_val,
                 evidence_valid=False,
+                canary_passed=canary_passed,
                 asn_tier=resp.asn_tier,
                 ip_prefix_hash=effective_prefix,
                 dom_hash=resp.dom_hash,
@@ -1100,6 +1119,7 @@ class BaseValidator:
                 geo_score=geo_score,
                 latency_ms=latency_val,
                 evidence_valid=True,
+                canary_passed=canary_passed,
                 asn_tier=resp.asn_tier,
                 ip_prefix_hash=effective_prefix,
                 dom_hash=resp.dom_hash,
@@ -1136,8 +1156,10 @@ class BaseValidator:
                 )
             )
             if unverified_rpc_claims and not runtime_attested:
-                self.runtime_metadata.setdefault("unverified_rpc_claims", {})
-                self.runtime_metadata["unverified_rpc_claims"][resp.task_id] = list(unverified_rpc_claims)
+                claims_map = self.runtime_metadata.setdefault("unverified_rpc_claims", {})
+                claims_map[resp.task_id] = list(unverified_rpc_claims)
+                while len(claims_map) > MAX_UNVERIFIED_RPC_CLAIMS:
+                    claims_map.pop(next(iter(claims_map)))
 
             rpc_signals = unverified_rpc_claims if runtime_attested else []
             combined_signals = list(analysis.signals)
@@ -1177,7 +1199,8 @@ class BaseValidator:
             elif resp.status_class == "clean" and not resp.drainer_signals:
                 http_status = _safe_http_status(result_map)
                 if http_status in VALID_CLEAN_HTTP_STATUS:
-                    correctness = 0.80 if float(resp.cloaking_delta) == 0.0 else max(0.0, min(1.0, float(resp.cloaking_delta)))
+                    delta_val = float(resp.cloaking_delta)
+                    correctness = 0.80 if delta_val == 0.0 else max(0.0, min(1.0, 0.80 - delta_val))
             if correctness <= 0.0:
                 return _fail_obs(float(auth_deadline), claimed or target)
 
@@ -1187,6 +1210,7 @@ class BaseValidator:
             geo_score=geo_score,
             latency_ms=latency_val,
             evidence_valid=True,
+            canary_passed=canary_passed,
             asn_tier=resp.asn_tier,
             ip_prefix_hash=effective_prefix,
             dom_hash=resp.dom_hash,
@@ -1203,8 +1227,10 @@ class BaseValidator:
         active_uids: Optional[Iterable[int]] = None,
         observed_latencies_ms: Optional[List[Optional[float]]] = None,
         allow_hmac: Optional[bool] = None,
+        failed_canary_uids: Optional[Iterable[int]] = None,
     ) -> Dict[int, float]:
         """Score responses, prune off-metagraph UIDs, zero offline weights, and persist state."""
+        failed_canary_set = {int(u) for u in failed_canary_uids} if failed_canary_uids is not None else set()
         if expected_bindings is not None:
             if len(expected_bindings) != len(responses):
                 raise ValueError("expected_bindings length must match responses length")
@@ -1216,14 +1242,28 @@ class BaseValidator:
                     expected_hotkey=exp_hk,
                     observed_latency_ms=obs_lat,
                     allow_hmac=allow_hmac,
+                    canary_passed=(exp_uid not in failed_canary_set),
                 )
                 if scorer_fn is None
                 else scorer_fn(resp)
                 for resp, (exp_uid, exp_hk), obs_lat in zip(responses, expected_bindings, latencies)
             ]
         else:
-            fn = scorer_fn or self.default_scorer
-            observations = [fn(resp) for resp in responses]
+            if scorer_fn is not None:
+                observations = [scorer_fn(resp) for resp in responses]
+            else:
+                observations = [
+                    self.default_scorer(
+                        resp,
+                        allow_hmac=allow_hmac,
+                        canary_passed=(
+                            (int(resp.miner_uid) not in failed_canary_set)
+                            if resp.miner_uid is not None
+                            else True
+                        ),
+                    )
+                    for resp in responses
+                ]
 
         responded_uids = {obs.uid for obs in observations if obs.uid >= 0}
         sybil_factors = reward_mod.compute_sybil_factors(observations)
@@ -1369,20 +1409,49 @@ def query_http_miners(
                 raise ValueError(f"Invalid miner endpoint URL: {endpoint!r}")
             start = time.perf_counter()
             try:
-                resp = http_client.post(f"{clean_url}/probe", json=synapse.to_dict(),
-                                        headers=_auth_headers())
-                resp.raise_for_status()
-                raw_cl = resp.headers.get("content-length") if hasattr(resp, "headers") else None
-                if raw_cl is not None:
-                    try:
-                        if int(raw_cl) > MAX_MINER_HTTP_BODY_BYTES:
+                if hasattr(http_client, "stream"):
+                    with http_client.stream(
+                        "POST",
+                        f"{clean_url}/probe",
+                        json=synapse.to_dict(),
+                        headers=_auth_headers(),
+                    ) as resp:
+                        resp.raise_for_status()
+                        raw_cl = resp.headers.get("content-length") if hasattr(resp, "headers") else None
+                        if raw_cl is not None:
+                            try:
+                                if int(raw_cl) > MAX_MINER_HTTP_BODY_BYTES:
+                                    continue
+                            except ValueError:
+                                continue
+                        buf = bytearray()
+                        oversized = False
+                        for chunk in resp.iter_bytes():
+                            buf.extend(chunk)
+                            if len(buf) > MAX_MINER_HTTP_BODY_BYTES:
+                                oversized = True
+                                break
+                        if oversized:
                             continue
-                    except ValueError:
+                        parsed = VantageProbeSynapse.from_dict(json.loads(bytes(buf).decode("utf-8")))
+                else:
+                    resp = http_client.post(
+                        f"{clean_url}/probe",
+                        json=synapse.to_dict(),
+                        headers=_auth_headers(),
+                    )
+                    resp.raise_for_status()
+                    raw_cl = resp.headers.get("content-length") if hasattr(resp, "headers") else None
+                    if raw_cl is not None:
+                        try:
+                            if int(raw_cl) > MAX_MINER_HTTP_BODY_BYTES:
+                                continue
+                        except ValueError:
+                            continue
+                    raw_content = getattr(resp, "content", None)
+                    if isinstance(raw_content, (bytes, bytearray)) and len(raw_content) > MAX_MINER_HTTP_BODY_BYTES:
                         continue
-                raw_content = getattr(resp, "content", None)
-                if isinstance(raw_content, (bytes, bytearray)) and len(raw_content) > MAX_MINER_HTTP_BODY_BYTES:
-                    continue
-                parsed = VantageProbeSynapse.from_dict(resp.json())
+                    parsed = VantageProbeSynapse.from_dict(resp.json())
             except Exception:
                 continue
             elapsed = round((time.perf_counter() - start) * 1000.0, 3)
@@ -1497,10 +1566,16 @@ def run_validator_step(
             client=client,
             signer_keypair=_validator_signer_keypair(wallet),
         )
-        bindings = [(int(r.miner_uid), bt_hotkeys.get(int(r.miner_uid))) for r in responses if r.miner_uid is not None]
+        bindings = [
+            (int(r.miner_uid), bt_hotkeys.get(int(r.miner_uid))) if r.miner_uid is not None else (-1, None)
+            for r in responses
+        ]
+        failed_canary_uids: set[int] = set()
         if (task_type or validator.task_type) == "canary":
             for resp, (uid, hk) in zip(responses, bindings):
-                validator.verify_canary_witness(
+                if uid < 0:
+                    continue
+                passed = validator.verify_canary_witness(
                     uid,
                     resp,
                     expected_dom_hash=canary_expected_dom_hash,
@@ -1508,6 +1583,10 @@ def run_validator_step(
                     expected_hotkey=hk,
                     observed_ip=bt_observed_ips.get(uid),
                 )
+                if not passed:
+                    failed_canary_uids.add(uid)
+                    validator._verified_regions.pop(uid, None)
+                    validator.region_claim_status[uid] = "canary_failed"
 
         weights = validator.evaluate_step(
             responses,
@@ -1515,6 +1594,7 @@ def run_validator_step(
             active_uids=active_uids,
             observed_latencies_ms=obs_latencies,
             allow_hmac=False,  # Strict hotkey signatures only on Bittensor chain
+            failed_canary_uids=failed_canary_uids,
         )
         nonzero = {uid: w for uid, w in weights.items() if w > 0.0}
         if nonzero:
@@ -1550,23 +1630,23 @@ def run_validator_step(
                 tx_res = subtensor.submit_call(raw_call, wallet, signer="hotkey", shielded=False)
                 if not getattr(tx_res, "success", False):
                     err_msg = str(getattr(tx_res, "error", "") or "")
-                    if "commit/reveal" in err_msg.lower() and hasattr(bt.calls.SubtensorModule, "commit_weights"):
-                        payload_bytes = json.dumps(
-                            {"netuid": int(netuid), "dests": dests, "weights": q_weights},
-                            sort_keys=True,
-                        ).encode("utf-8")
-                        commit_hex = "0x" + hashlib.blake2b(payload_bytes, digest_size=32).hexdigest()
-                        commit_call = bt.calls.SubtensorModule.commit_weights(
-                            netuid=int(netuid),
-                            commit_hash=commit_hex,
-                        )
-                        tx_res = subtensor.submit_call(commit_call, wallet, signer="hotkey", shielded=False)
+                    if "commit/reveal" in err_msg.lower():
+                        validator.runtime_metadata["last_weight_tx_status"] = "commit_reveal_required"
+                        validator.runtime_metadata["last_weight_inclusion"] = {
+                            "status": "commit_reveal_required",
+                            "submitted": False,
+                            "included": False,
+                            "finalized": False,
+                            "detail": err_msg,
+                        }
+                        validator._save_state()
                 if hasattr(tx_res, "raise_for_failure"):
                     try:
                         tx_res.raise_for_failure()
                     except Exception as raw_exc:
-                        validator.runtime_metadata["last_weight_tx_status"] = f"error:{type(raw_exc).__name__}"
-                        validator._save_state()
+                        if validator.runtime_metadata.get("last_weight_tx_status") != "commit_reveal_required":
+                            validator.runtime_metadata["last_weight_tx_status"] = f"error:{type(raw_exc).__name__}"
+                            validator._save_state()
                         raise
             # Keep the two identifiers distinct. `submitted` means the transaction was accepted
             # for inclusion; it does NOT mean it was included or finalised. Collapsing an
@@ -1605,21 +1685,34 @@ def run_validator_step(
     )
     if endpoint_bindings is not None:
         hk_map = dict(endpoint_bindings)
-        bindings = [(int(r.miner_uid), hk_map.get(int(r.miner_uid))) for r in responses if r.miner_uid is not None]
+        bindings = [
+            (int(r.miner_uid), hk_map.get(int(r.miner_uid))) if r.miner_uid is not None else (-1, None)
+            for r in responses
+        ]
         active = [b[0] for b in endpoint_bindings]
     else:
-        bindings = [(int(r.miner_uid), None) for r in responses if r.miner_uid is not None]
+        bindings = [
+            (int(r.miner_uid), None) if r.miner_uid is not None else (-1, None)
+            for r in responses
+        ]
         active = None
 
+    failed_canary_uids_http: set[int] = set()
     if (task_type or validator.task_type) == "canary":
         for resp, (uid, hk) in zip(responses, bindings):
-            validator.verify_canary_witness(
+            if uid < 0:
+                continue
+            passed = validator.verify_canary_witness(
                 uid,
                 resp,
                 expected_dom_hash=canary_expected_dom_hash,
                 beacon_secret=canary_beacon_secret,
                 expected_hotkey=hk,
             )
+            if not passed:
+                failed_canary_uids_http.add(uid)
+                validator._verified_regions.pop(uid, None)
+                validator.region_claim_status[uid] = "canary_failed"
 
     weights = (
         validator.evaluate_step(
@@ -1627,6 +1720,7 @@ def run_validator_step(
             expected_bindings=bindings if bindings else None,
             active_uids=active,
             observed_latencies_ms=obs_latencies,
+            failed_canary_uids=failed_canary_uids_http,
         )
         if responses
         else dict(validator.weights)

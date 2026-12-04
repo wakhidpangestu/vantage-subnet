@@ -1,5 +1,7 @@
 # Vantage Threat Attestation Registry (EVM)
 
+> **Frozen / Excluded from Track 1 Submission Scope:** This Solidity EVM registry is an optional post-hackathon auditability prototype and is frozen outside active Track 1 Bittensor subnet consensus proof.
+
 Optional on-chain auditability layer for the Vantage Bittensor Subnet.
 
 ## Role vs. Bittensor Subtensor

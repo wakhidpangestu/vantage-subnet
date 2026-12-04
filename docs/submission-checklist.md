@@ -1,21 +1,64 @@
-# HackQuest Submit Project Checklist (2026 Bittensor Global Hackathon)
+# HackQuest Submission Checklist (2026 Bittensor Global Hackathon)
 
-Saved from the HackQuest submission form so every deliverable and character limit is ready before **Jan 12, 2027, 22:59 WIB** (23:59 UTC+8).
+Official deadlines are in **UTC+8** (`22:59 UTC+8 = 21:59 WIB / UTC+7`).
 
-## Form Fields
+---
 
-- **Select the Project to Submit\*** : Select HackQuest project entry
-- **Which Prize Track Do You Belong To\*** : `Build a Subnet` (multi-select)
-- **Your Name\*** (max 300 chars) : Builder name
-- **Project Name\*** (max 300 chars) : `Vantage` (provisional)
-- **Telegram Account\*** (max 300 chars) : `@...`
-- **E-mail Address\*** (max 300 chars) : Contact email
-- **GitHub Repository Link\*** (max 300 chars) : Public GitHub repo URL
-- **Selected Track\*** : `Build a subnet`
-- **Project Description\*** (max 300 chars) : Concise 1-2 sentence pitch within 300 characters
-- **Project URL\*** (max 300 chars) : Live dashboard / landing page / docs URL
-- **Wallet Address\*** (max 300 chars) : Valid wallet address for on-chain USDC prize payout
-- **Anything else you'd like us to know? (Optional)** (max 300 chars) : Extra notes / disclosures
-- **Testnet NetUID** (max 300 chars) : Live Bittensor Testnet NetUID (required for Track 1)
-- **Demo & Pitch Video Link\*** (max 300 chars) : Video walkthrough + pitch link
-- **Custom Track** : `Build a Subnet`
+## Official Schedule & Submission Links
+
+| Gate / Phase | Official Window (UTC+8) | WIB (UTC+7) Deadline | Submission Link / Deliverables |
+| :--- | :--- | :--- | :--- |
+| **Phase 1: Registrations Open** | Nov 26, 2026 23:00 - Nov 27, 2026 22:59 | Nov 27, 2026 21:59 WIB | Registration open through Jan 12, 2027 22:59 UTC+8 |
+| **Phase 2: Ideation & Technical Exploration** | Nov 29, 2026 23:00 - Dec 4, 2026 22:59 | Dec 4, 2026 21:59 WIB | Architecture, incentive math, Wave 6 foundation |
+| **Checkpoint #1: Project Proposal** | Nov 30, 2026 23:00 - **Dec 6, 2026 22:59** | **Dec 6, 2026 21:59 WIB** | Typeform: `https://xsxo494365r.typeform.com/to/xCL8Loac` |
+| **Phase 3: Core Building Sprint** | Dec 6, 2026 23:00 - Dec 18, 2026 22:59 | Dec 18, 2026 21:59 WIB | Live Testnet NetUID, 2-3 physical egress hosts, Docker firewall run |
+| **Checkpoint #2: Working Prototype** | Dec 13, 2026 23:00 - **Dec 22, 2026 22:59** | **Dec 22, 2026 21:59 WIB** | Typeform: `https://xsxo494365r.typeform.com/to/tUCKuQgw` |
+| **Holiday Break** | Dec 22, 2026 23:00 - Jan 3, 2027 22:59 | Jan 3, 2027 21:59 WIB | Passive Testnet uptime monitoring |
+| **Phase 4: Testing, Iteration & Finalization** | Jan 3, 2027 23:00 - Jan 11, 2027 22:59 | Jan 11, 2027 21:59 WIB | 72-hour burn-in, Demo Video, clean-clone check |
+| **Final Submission** | Jan 10, 2027 23:00 - **Jan 12, 2027 22:59** | **Jan 12, 2027 21:59 WIB** | HackQuest Portal (target submit by 18:00 WIB) |
+| **Reward Announcement** | **Jan 19, 2027 22:59** | **Jan 19, 2027 21:59 WIB** | Track 1 Pool: `$11,000` (`$7k` 1st + Bitstarter, `$2k` 2nd, `$1k` 3rd, `10x $100`) |
+
+---
+
+## Checkpoint #1 Typeform Fields (`xCL8Loac`, Due Dec 6, 2026 21:59 WIB)
+
+Ready-to-paste content is in [docs/proposal-checkpoint-1.md](proposal-checkpoint-1.md) and [docs/submission-answers.md](submission-answers.md):
+
+- [ ] **1. Project Name:** `Vantage`
+- [ ] **2. Project Description:** Short (295 chars) + full description
+- [ ] **3. Selected Track:** `Track 1: Build a Subnet`
+- [ ] **4. Proposed Solution:** Geo-cloaked drainer blind spot, why Bittensor, Hard Gate + 5-factor + `1.0x`/`0.25x` + `/24` Sybil + equivocation + CRv3 plan
+- [ ] **5. Technical Architecture:** Verified Wave 6 modules + honest Phase 3/4 external prerequisites
+- [ ] **6. Bittensor Integration Plan:** Bittensor v11 (`11.3.7`) FastAPI + Subtensor + Testnet NetUID + CRv3 plan
+- [ ] **7. Initial Roadmap:** Official UTC+8 / WIB milestones through Jan 12, 2027
+
+---
+
+## Final Submission Form Fields (Due Jan 12, 2027 22:59 UTC+8 / 21:59 WIB)
+
+- [ ] **Select the Project to Submit\*:** Select HackQuest project entry (`Vantage`)
+- [ ] **Which Prize Track Do You Belong To\*:** `Build a Subnet`
+- [ ] **Selected Track\*:** `Build a subnet`
+- [ ] **Custom Track:** `Build a Subnet`
+- [ ] **Your Name\*** (max 300 chars): `Wakhid Pangestu`
+- [ ] **Project Name\*** (max 300 chars): `Vantage`
+- [ ] **Telegram Account\*** (max 300 chars): `@...`
+- [ ] **E-mail Address\*** (max 300 chars): Contact email
+- [ ] **GitHub Repository Link\*** (max 300 chars): `https://github.com/wakhidpangestu/vantage-subnet`
+- [ ] **Project Description\*** (max 300 chars): Concise 1-2 sentence pitch within 300 chars (295 chars ready in `submission-answers.md`)
+- [ ] **Project URL\*** (max 300 chars): Live dashboard / docs URL
+- [ ] **Wallet Address\*** (max 300 chars): Non-custodial USDC wallet address for prize payout
+- [ ] **Anything else you'd like us to know? (Optional)** (max 300 chars): Scope disclosures & verification commands (300 chars ready in `submission-answers.md`)
+- [ ] **Testnet NetUID** (max 300 chars): Live Bittensor Testnet NetUID + included `set_weights` proof (required for Track 1)
+- [ ] **Demo & Pitch Video Link\*** (max 300 chars): 2-3 minute walkthrough + pitch video link
+
+---
+
+## Track 1 Judging Rubric Reference
+
+- **Incentive Mechanism Design:** 30%
+- **Technical Execution:** 25%
+- **Market Relevance & Commercial Potential:** 15%
+- **Suitability for Bittensor:** 10%
+- **Scalability & Economic Sustainability:** 10%
+- **Go-To-Market Strategy:** 10%

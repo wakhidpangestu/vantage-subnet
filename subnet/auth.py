@@ -16,12 +16,14 @@ the operator explicitly opts into open mode for a local demo.
 """
 from __future__ import annotations
 
+from collections import OrderedDict
 from dataclasses import dataclass, field
 import hashlib
 import hmac
 import json
+import threading
 import time
-from typing import Any, Dict, Iterable, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, Optional, Tuple
 
 # Header names. Kept in one place so the validator client and miner server cannot drift.
 HDR_HOTKEY = "X-Vantage-Hotkey"
@@ -31,6 +33,7 @@ HDR_NONCE = "X-Vantage-Nonce"
 
 # A signed request is valid for this long. Short enough to stop replay, long enough for clock skew.
 MAX_CLOCK_SKEW_MS = 60_000
+MAX_CALLER_BUCKETS = 2048
 
 
 def header_value(headers: Any, name: str) -> str:
@@ -125,13 +128,19 @@ class CallerPolicy:
     # Hosts a caller may ask us to fetch even when authenticated.
     max_url_length: int = 2048
     min_interval_ms: int = 0
+    identity_verifier: Optional[Callable[[str], bool]] = None
 
     def is_identity_allowed(self, hotkey: str) -> bool:
         if self.allow_open:
             return True
-        if not self.allowed_hotkeys:
-            return False
-        return hotkey in self.allowed_hotkeys
+        if self.allowed_hotkeys and hotkey in self.allowed_hotkeys:
+            return True
+        if self.identity_verifier is not None:
+            try:
+                return bool(self.identity_verifier(hotkey))
+            except Exception:
+                return False
+        return False
 
 
 @dataclass
@@ -147,7 +156,8 @@ class CallerGuard:
 
     def __init__(self, policy: CallerPolicy) -> None:
         self.policy = policy
-        self._buckets: Dict[str, _Bucket] = {}
+        self._lock = threading.Lock()
+        self._buckets: OrderedDict[str, _Bucket] = OrderedDict()
         # Consumed nonces, keyed by (hotkey, nonce) with the time they were seen. Without this a
         # signed request could be replayed for as long as the timestamp window allowed.
         self._seen_nonces: Dict[Tuple[str, str], int] = {}
@@ -156,17 +166,18 @@ class CallerGuard:
     def _consume_nonce(self, hotkey: str, nonce: str) -> bool:
         """Atomically mark a nonce as used. False if it was already consumed."""
         now_ms = int(time.time() * 1000)
-        # Opportunistic cleanup: nonces older than the replay window can never pass the
-        # timestamp check again, so keeping them is pointless memory growth.
-        if len(self._seen_nonces) > 4096:
-            cutoff = now_ms - (MAX_CLOCK_SKEW_MS * 2)
-            self._seen_nonces = {k: v for k, v in self._seen_nonces.items() if v >= cutoff}
+        with self._lock:
+            # Opportunistic cleanup: nonces older than the replay window can never pass the
+            # timestamp check again, so keeping them is pointless memory growth.
+            if len(self._seen_nonces) > 4096:
+                cutoff = now_ms - (MAX_CLOCK_SKEW_MS * 2)
+                self._seen_nonces = {k: v for k, v in self._seen_nonces.items() if v >= cutoff}
 
-        key = (hotkey, nonce)
-        if key in self._seen_nonces:
-            return False
-        self._seen_nonces[key] = now_ms
-        return True
+            key = (hotkey, nonce)
+            if key in self._seen_nonces:
+                return False
+            self._seen_nonces[key] = now_ms
+            return True
 
     def authenticate(
         self,
@@ -211,6 +222,14 @@ class CallerGuard:
         if nonce != envelope.get("nonce"):
             return False, "nonce mismatch"
 
+        raw_deadline = envelope.get("deadline_ms", 0)
+        if isinstance(raw_deadline, bool):
+            return False, "invalid deadline_ms"
+        try:
+            deadline_ms = int(raw_deadline or 0)
+        except (TypeError, ValueError):
+            return False, "invalid deadline_ms"
+
         payload = canonical_request_payload(
             task_id=str(envelope.get("task_id", "")),
             task_type=str(envelope.get("task_type", "")),
@@ -218,7 +237,7 @@ class CallerGuard:
             target_region=str(envelope.get("target_region", "")),
             probe_tier=str(envelope.get("probe_tier", "")),
             nonce=nonce,
-            deadline_ms=int(envelope.get("deadline_ms", 0) or 0),
+            deadline_ms=deadline_ms,
             caller_hotkey=hotkey,
             timestamp_ms=ts,
             payload_digest=str(envelope.get("payload_digest", "") or ""),
@@ -235,31 +254,46 @@ class CallerGuard:
 
     # ------------------------------------------------------------------ budget
     def check_budget(self, *, hotkey: str, target_url: str) -> Tuple[bool, str]:
-        """Per-caller rate and target-breadth limits."""
+        """Per-caller rate, interval, and target-breadth limits (thread-safe, bounded)."""
         now_ms = int(time.time() * 1000)
-        bucket = self._buckets.setdefault(hotkey, _Bucket(window_started_ms=now_ms))
+        with self._lock:
+            bucket = self._buckets.get(hotkey)
+            if bucket is None:
+                while len(self._buckets) >= MAX_CALLER_BUCKETS:
+                    self._buckets.popitem(last=False)
+                bucket = _Bucket(window_started_ms=now_ms)
+                self._buckets[hotkey] = bucket
+            else:
+                self._buckets.move_to_end(hotkey)
 
-        if now_ms - bucket.window_started_ms >= 60_000:
-            bucket.window_started_ms = now_ms
-            bucket.requests = 0
-            bucket.targets = set()
+            if (
+                self.policy.min_interval_ms > 0
+                and bucket.last_seen_ms > 0
+                and (now_ms - bucket.last_seen_ms) < self.policy.min_interval_ms
+            ):
+                return False, "minimum request interval not elapsed"
 
-        if bucket.requests >= self.policy.max_requests_per_minute:
-            return False, "rate limit exceeded"
+            if now_ms - bucket.window_started_ms >= 60_000:
+                bucket.window_started_ms = now_ms
+                bucket.requests = 0
+                bucket.targets = set()
 
-        if len(target_url) > self.policy.max_url_length:
-            return False, "target url too long"
+            if bucket.requests >= self.policy.max_requests_per_minute:
+                return False, "rate limit exceeded"
 
-        target_key = _target_key(target_url)
-        if target_key and target_key not in bucket.targets:
-            if len(bucket.targets) >= self.policy.max_distinct_targets_per_minute:
-                return False, "distinct target limit exceeded"
+            if len(target_url) > self.policy.max_url_length:
+                return False, "target url too long"
 
-        bucket.requests += 1
-        bucket.last_seen_ms = now_ms
-        if target_key:
-            bucket.targets.add(target_key)
-        return True, "ok"
+            target_key = _target_key(target_url)
+            if target_key and target_key not in bucket.targets:
+                if len(bucket.targets) >= self.policy.max_distinct_targets_per_minute:
+                    return False, "distinct target limit exceeded"
+
+            bucket.requests += 1
+            bucket.last_seen_ms = now_ms
+            if target_key:
+                bucket.targets.add(target_key)
+            return True, "ok"
 
 
 def _target_key(url: str) -> str:

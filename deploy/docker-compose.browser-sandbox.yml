@@ -1,8 +1,8 @@
 # Hardened browser sandbox runtime for Vantage Miner.
 #
 # NET_ADMIN is required because the image entrypoint INSTALLS the egress firewall; it is not
-# merely declared. The entrypoint verifies the rules and only then sets VANTAGE_SANDBOX_VERIFIED,
-# which the application requires when VANTAGE_REQUIRE_BROWSER_SANDBOX=1.
+# merely declared. SETUID and SETGID are required so gosu can drop privileges from root to the
+# unprivileged `vantage` user after verifying the firewall rules.
 #
 # VANTAGE_SANDBOX_ACTIVE is deliberately NOT set here: the container derives it from the verified
 # marker, so a misconfiguration cannot assert isolation that does not exist.
@@ -12,16 +12,26 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.browser-sandbox
     read_only: true
+    shm_size: "512m"
     cap_drop:
       - ALL
     cap_add:
       - NET_ADMIN
+      - SETUID
+      - SETGID
     security_opt:
       - no-new-privileges:true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=256m
     environment:
       - VANTAGE_REQUIRE_BROWSER_SANDBOX=1
+      - HOME=/tmp
+      - XDG_CONFIG_HOME=/tmp
+      - XDG_CACHE_HOME=/tmp
+    # Pass explicit validator hotkey allowlists when running in production:
+    # command:
+    #   - "--allowed-validator-hotkey"
+    #   - "5YourValidatorHotkeyHere"
     ports:
       - "8091:8091"
     restart: unless-stopped

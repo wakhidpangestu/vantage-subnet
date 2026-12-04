@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -17,6 +17,7 @@ import {
 import type { ApiMode, ScanVerdict, VantageRegion, VantageSideSnapshot } from "@/lib/types";
 import {
   API_BASE_URL,
+  ScanUnavailableError,
   VANTAGE_PRESETS,
   VANTAGE_REGIONS,
   buildDemoScan,
@@ -27,33 +28,10 @@ interface CloakingInspectorProps {
   onModeDetected?: (mode: ApiMode) => void;
 }
 
-type VerdictWithProbeSource = ScanVerdict & {
-  probe_source?: string;
-  probeSource?: string;
-  probe_backend?: string;
-  probeBackend?: string;
-  verdictDisclaimer?: string | null;
-  verdict_disclaimer?: string | null;
-  baseline: ScanVerdict["baseline"] & {
-    probe_source?: string;
-    probeSource?: string;
-    probe_backend?: string;
-    probeBackend?: string;
-  };
-  regional: ScanVerdict["regional"] & {
-    probe_source?: string;
-    probeSource?: string;
-    probe_backend?: string;
-    probeBackend?: string;
-  };
-};
-
-type SnapshotWithWitnessMeta = VantageSideSnapshot & {
-  resolvedTargetIp?: string | null;
-  resolved_target_ip?: string | null;
-  probeTimestampUtc?: string | null;
-  probe_timestamp_utc?: string | null;
-};
+interface ScanErrorState {
+  httpStatus?: number;
+  detail: string;
+}
 
 function formatNullableMs(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) {
@@ -69,28 +47,12 @@ function formatNullableScore(value: number | null | undefined): string {
   return value.toFixed(2);
 }
 
-function resolveProbeRuntime(verdict: ScanVerdict): {
+function resolveProbeRuntime(verdict: ScanVerdict | null): {
   label: string;
   isPlaywright: boolean;
   source: string;
 } {
-  const payload = verdict as VerdictWithProbeSource;
-  const rawSource = String(
-    payload.probe_source ??
-      payload.probeSource ??
-      payload.probe_backend ??
-      payload.probeBackend ??
-      payload.regional?.probe_source ??
-      payload.regional?.probeSource ??
-      payload.regional?.probe_backend ??
-      payload.regional?.probeBackend ??
-      payload.baseline?.probe_source ??
-      payload.baseline?.probeSource ??
-      payload.baseline?.probe_backend ??
-      payload.baseline?.probeBackend ??
-      ""
-  ).trim();
-
+  const rawSource = String(verdict?.probeSource ?? "").trim();
   const isPlaywright = rawSource.toLowerCase().includes("playwright");
 
   return {
@@ -114,13 +76,11 @@ function VantageCard({
   const showAlert = isThreatSide && isThreatDetected;
 
   const selectors = snapshot.selectors ?? [];
-  const snapshotMeta = snapshot as SnapshotWithWitnessMeta;
-  const resolvedIp = String(
-    snapshotMeta.resolvedTargetIp ?? snapshotMeta.resolved_target_ip ?? ""
-  ).trim();
-  const probeUtc = String(
-    snapshotMeta.probeTimestampUtc ?? snapshotMeta.probe_timestamp_utc ?? ""
-  ).trim();
+  const resolvedIp = (snapshot.resolvedTargetIp ?? "").trim();
+  const probeUtc = (snapshot.probeTimestampUtc ?? "").trim();
+  const tlsSha = (snapshot.tlsCertSha256 ?? "").trim();
+  const dnsAnswers = snapshot.dnsAnswers ?? [];
+  const hasWitnessMeta = Boolean(resolvedIp || probeUtc || tlsSha || dnsAnswers.length > 0);
 
   return (
     <div
@@ -148,7 +108,7 @@ function VantageCard({
               {snapshot.region}
             </h3>
             <p className="mt-0.5 font-mono text-[12px] text-[#111113]/65">
-              {snapshot.asnLabel} ({snapshot.asnTier})
+              {snapshot.asnLabel ?? "--"} ({snapshot.asnTier})
             </p>
           </div>
 
@@ -173,7 +133,7 @@ function VantageCard({
           <div className="rounded-xl border border-[#111113]/8 bg-[#FAF7F2] px-3 py-2">
             <div className="text-[11px] font-medium text-[#111113]/55">HTTP / RTT</div>
             <div className="mt-0.5 font-mono text-[13px] font-semibold text-[#111113]">
-              {snapshot.httpStatus ?? "--"} / {formatNullableMs(snapshot.latencyMs)}
+              {snapshot.httpStatus || "--"} / {formatNullableMs(snapshot.latencyMs)}
             </div>
           </div>
           <div className="rounded-xl border border-[#111113]/8 bg-[#FAF7F2] px-3 py-2">
@@ -184,14 +144,27 @@ function VantageCard({
           </div>
           <div className="rounded-xl border border-[#111113]/8 bg-[#FAF7F2] px-3 py-2">
             <div className="text-[11px] font-medium text-[#111113]/55">DOM Hash</div>
-            <div className="mt-0.5 truncate font-mono text-[12px] font-semibold text-[#111113]">
+            <div
+              className="mt-0.5 truncate font-mono text-[12px] font-semibold text-[#111113]"
+              title={snapshot.domHash}
+            >
               {snapshot.domHash}
             </div>
-            {(resolvedIp || probeUtc) && (
-              <div className="mt-1 space-y-0.5 font-mono text-[10px] leading-tight text-[#111113]/60">
+            {hasWitnessMeta && (
+              <div className="mt-1 space-y-0.5 font-mono text-[10px] leading-tight text-[#111113]/65">
                 {resolvedIp && (
                   <div className="truncate" title={`Resolved Target IP: ${resolvedIp}`}>
                     IP: {resolvedIp}
+                  </div>
+                )}
+                {dnsAnswers.length > 0 && (
+                  <div className="truncate" title={`DNS Answers: ${dnsAnswers.join(", ")}`}>
+                    DNS: {dnsAnswers.join(", ")}
+                  </div>
+                )}
+                {tlsSha && (
+                  <div className="truncate" title={`TLS Cert SHA-256: ${tlsSha}`}>
+                    TLS: {tlsSha.length > 14 ? `${tlsSha.slice(0, 14)}...` : tlsSha}
                   </div>
                 )}
                 {probeUtc && (
@@ -232,13 +205,13 @@ function VantageCard({
         {selectors.length === 0 ? (
           <div className="mt-2.5 flex items-center gap-2 rounded-xl border border-[#111113]/10 bg-[#FAF7F2] px-3.5 py-2.5 text-[13px] text-[#111113]/70">
             <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-700" />
-            <span>Zero suspicious approval or Permit2 selectors found.</span>
+            <span>Zero suspicious approval or drainer selectors found.</span>
           </div>
         ) : (
           <ul className="mt-2.5 space-y-2">
-            {selectors.map((sel) => (
+            {selectors.map((sel, idx) => (
               <li
-                key={sel.selector}
+                key={`${sel.selector}-${idx}`}
                 className="rounded-xl border border-[#F97316]/35 bg-white px-3.5 py-2.5"
               >
                 <div className="flex items-center justify-between gap-2">
@@ -265,113 +238,99 @@ function VantageCard({
 export function CloakingInspector({ onModeDetected }: CloakingInspectorProps) {
   const [targetUrl, setTargetUrl] = useState<string>(VANTAGE_PRESETS[0].url);
   const [region, setRegion] = useState<VantageRegion>(VANTAGE_PRESETS[0].region);
+  const [liveProbe, setLiveProbe] = useState<boolean>(true);
   const [isScanning, setIsScanning] = useState<boolean>(false);
-  const [scanError, setScanError] = useState<string | null>(null);
-  // Starts empty: showing a synthetic verdict before any probe runs would be the same
-  // false-success problem as falling back silently. The placeholder is only shown once the
-  // user explicitly asks for a sample.
+  const [scanError, setScanError] = useState<ScanErrorState | null>(null);
   const [verdict, setVerdict] = useState<ScanVerdict | null>(null);
+  const requestSeqRef = useRef<number>(0);
 
-  async function handleProbe(nextUrl = targetUrl, nextRegion = region) {
+  async function handleProbe(
+    nextUrl = targetUrl,
+    nextRegion = region,
+    nextLiveProbe = liveProbe
+  ) {
+    const seq = ++requestSeqRef.current;
     setIsScanning(true);
     setScanError(null);
     try {
-      // A live scan never substitutes a synthetic result. If the API is unreachable the user
-      // sees an error, because a fabricated verdict is worse than an honest failure.
-      const result = await runScanWithFallback(nextUrl, nextRegion);
+      const result = await runScanWithFallback(nextUrl, nextRegion, {
+        liveProbe: nextLiveProbe,
+      });
+      if (seq !== requestSeqRef.current) return;
       setVerdict(result);
       onModeDetected?.(result.mode);
     } catch (err) {
+      if (seq !== requestSeqRef.current) return;
       setVerdict(null);
-      setScanError(
-        err instanceof Error
-          ? err.message
-          : "Scan failed: no verdict was produced. Check that the probe API is running."
-      );
+      if (err instanceof ScanUnavailableError) {
+        setScanError({
+          httpStatus: err.httpStatus,
+          detail: err.detail ?? err.message,
+        });
+      } else {
+        setScanError({
+          detail:
+            err instanceof Error
+              ? err.message
+              : "Scan failed: no verdict was produced. Check that the probe API is running.",
+        });
+      }
     } finally {
-      setIsScanning(false);
+      if (seq === requestSeqRef.current) {
+        setIsScanning(false);
+      }
     }
   }
 
-  /** Explicit opt-in to the synthetic sample. Never automatic. */
+  /** Explicit opt-in to the local synthetic sample. Never automatic. */
   function loadSample() {
+    requestSeqRef.current += 1;
+    setIsScanning(false);
     setScanError(null);
     setVerdict(buildDemoScan(targetUrl, region));
     onModeDetected?.("demo");
   }
 
   useEffect(() => {
-    void handleProbe(VANTAGE_PRESETS[0].url, VANTAGE_PRESETS[0].region);
+    void handleProbe(VANTAGE_PRESETS[0].url, VANTAGE_PRESETS[0].region, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function selectPreset(url: string, presetRegion: VantageRegion) {
     setTargetUrl(url);
     setRegion(presetRegion);
-    void handleProbe(url, presetRegion);
+    void handleProbe(url, presetRegion, liveProbe);
   }
 
-  // No verdict yet and not scanning: either the very first probe is in flight, or it failed.
-  // Render that state explicitly instead of a fabricated result.
-  if (!verdict) {
-    return (
-      <section className="flex flex-col gap-4 rounded-xl border border-white/10 bg-black/40 p-6">
-        <header className="flex items-center justify-between">
-          <h2 className="text-sm uppercase tracking-[0.2em] text-white/60">Cloaking Inspector</h2>
-          <span className="text-xs text-white/40">
-            {isScanning ? "Scanning…" : "No verdict"}
-          </span>
-        </header>
-
-        {scanError ? (
-          <div
-            role="alert"
-            className="rounded-lg border border-[#FF4D4D]/40 bg-[#FF4D4D]/10 p-4 text-sm text-[#FFB3B3]"
-          >
-            <p className="font-medium">Scan failed</p>
-            <p className="mt-1 text-white/70">{scanError}</p>
-            <p className="mt-2 text-xs text-white/40">
-              No verdict was produced. A synthetic sample is available below, labelled as a sample.
-            </p>
-          </div>
-        ) : (
-          <p className="text-sm text-white/50">
-            {isScanning ? "Probing target…" : "Run a probe to see a verdict."}
-          </p>
-        )}
-
-        <div className="flex flex-wrap gap-3">
-          <button
-            type="button"
-            onClick={() => void handleProbe()}
-            disabled={isScanning}
-            className="rounded-md border border-white/20 px-4 py-2 text-sm text-white/80 disabled:opacity-40"
-          >
-            {isScanning ? "Scanning…" : "Retry scan"}
-          </button>
-          <button
-            type="button"
-            onClick={loadSample}
-            className="rounded-md border border-[#FF8A3D]/40 px-4 py-2 text-sm text-[#FF8A3D]"
-          >
-            Load synthetic sample
-          </button>
-        </div>
-      </section>
-    );
-  }
-
-  const isThreat = verdict.verdict === "CLOAKED_DRAINER";
   const probeRuntime = resolveProbeRuntime(verdict);
-  const verdictMeta = verdict as VerdictWithProbeSource;
-  const verdictDisclaimer = String(
-    verdictMeta.verdictDisclaimer ?? verdictMeta.verdict_disclaimer ?? ""
-  ).trim();
+  const isThreat = verdict?.verdict === "CLOAKED_DRAINER";
+  const verdictDisclaimer = (verdict?.verdictDisclaimer ?? "").trim();
   const isSyntheticDemo =
-    verdict.mode === "demo" || verdictDisclaimer.startsWith("SYNTHETIC_DEMO");
-  // A canary/single-host result compares two requests from the same machine. It cannot prove
-  // regional cloaking, so the headline must not claim cross-region confirmation.
-  const isSingleHost = verdict.mode === "canary";
+    verdict !== null &&
+    (verdict.mode === "demo" ||
+      verdict.isSimulated === true ||
+      verdictDisclaimer.startsWith("SYNTHETIC_DEMO"));
+  const isSingleHost = verdict !== null && verdict.mode === "canary" && !isSyntheticDemo;
+  const primarySignalLabel =
+    verdict?.regional.selectors[0]?.selector || "DOM Divergence";
+
+  function buildVerdictHeadline(): string {
+    if (!verdict) return "";
+    if (isSyntheticDemo) {
+      return isThreat
+        ? `Simulated Sample: ${verdict.regional.region} Shows ${primarySignalLabel} Signal`
+        : "Simulated Sample: Consistent Surface (No Cloaking Signals)";
+    }
+    if (isThreat) {
+      if (isSingleHost) {
+        return `Drainer Signals Observed (Single-Host Probe): ${verdict.regional.region} (${primarySignalLabel})`;
+      }
+      return `Cloaking Confirmed: ${verdict.regional.region} Residential Sees ${primarySignalLabel}`;
+    }
+    return isSingleHost
+      ? "Consistent Surface: No Drainer Signals (Single-Host Probe)"
+      : "Consistent Surface: No Regional Geo-Cloaking Detected";
+  }
 
   return (
     <section id="inspector" className="scroll-mt-20 py-8 sm:py-10">
@@ -412,65 +371,89 @@ export function CloakingInspector({ onModeDetected }: CloakingInspectorProps) {
             <div className="flex items-center gap-2 rounded-full border border-[#111113]/12 bg-[#FAF7F2] px-3.5 py-1.5 text-[12px]">
               <Radio
                 className={`h-3.5 w-3.5 ${
-                  verdict.mode === "subnet"
+                  verdict?.mode === "subnet"
                     ? "text-emerald-600"
-                    : verdict.mode === "canary"
+                    : verdict?.mode === "canary"
                     ? "text-sky-600"
                     : "text-[#F97316]"
                 }`}
               />
               <span className="font-semibold text-[#111113]">
-                {verdict.mode === "subnet"
+                {verdict?.mode === "subnet"
                   ? "Live Subnet Miners"
-                  : verdict.mode === "canary"
+                  : verdict?.mode === "canary"
                   ? "Single-Host Canary Probe"
-                  : "Simulated Fallback"}
+                  : verdict
+                  ? "Simulated Sample"
+                  : isScanning
+                  ? "Probing..."
+                  : "Awaiting Probe"}
               </span>
               <span className="hidden font-mono text-[11px] text-[#111113]/55 sm:inline">
-                {verdict.mode === "subnet"
-                  ? `(${API_BASE_URL})`
-                  : `(${API_BASE_URL} | Single-host fetch or synthetic fallback; not yet distributed geo-egress)`}
+                ({API_BASE_URL})
               </span>
             </div>
           </div>
         </div>
 
-        {/* Presets */}
-        <div className="mt-5 flex flex-wrap items-center gap-2">
-          <span className="mr-1 text-[12px] font-semibold text-[#111113]/60">
-            Canary &amp; Presets:
-          </span>
-          {VANTAGE_PRESETS.map((preset) => {
-            const active = targetUrl === preset.url && region === preset.region;
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => selectPreset(preset.url, preset.region)}
-                className={`inline-flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-[12px] font-medium transition-all ${
-                  active
-                    ? "border-[#111113] bg-[#111113] text-[#FAF7F2]"
-                    : "border-[#111113]/15 bg-[#FAF7F2] text-[#111113] hover:border-[#F97316]"
-                }`}
-              >
-                <span>{preset.label}</span>
-                <span
-                  className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
-                    active ? "bg-[#FF8A3D] text-[#111113]" : "bg-[#111113]/8 text-[#111113]/75"
+        {/* Presets + Live HTTP Probe toggle */}
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="mr-1 text-[12px] font-semibold text-[#111113]/60">
+              Canary &amp; Presets:
+            </span>
+            {VANTAGE_PRESETS.map((preset) => {
+              const active = targetUrl === preset.url && region === preset.region;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => selectPreset(preset.url, preset.region)}
+                  className={`inline-flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-[12px] font-medium transition-all ${
+                    active
+                      ? "border-[#111113] bg-[#111113] text-[#FAF7F2]"
+                      : "border-[#111113]/15 bg-[#FAF7F2] text-[#111113] hover:border-[#F97316]"
                   }`}
                 >
-                  {preset.tag}
-                </span>
-              </button>
-            );
-          })}
+                  <span>{preset.label}</span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                      active ? "bg-[#FF8A3D] text-[#111113]" : "bg-[#111113]/8 text-[#111113]/75"
+                    }`}
+                  >
+                    {preset.tag}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-[#111113]/15 bg-[#FAF7F2] px-3 py-1.5 text-[12px] font-medium text-[#111113]">
+              <input
+                type="checkbox"
+                checked={liveProbe}
+                onChange={(e) => setLiveProbe(e.target.checked)}
+                className="h-3.5 w-3.5 accent-[#F97316]"
+              />
+              <span>Live HTTP Probe</span>
+            </label>
+            <button
+              type="button"
+              onClick={() => void handleProbe(targetUrl, region, false)}
+              disabled={isScanning}
+              className="cursor-pointer rounded-full border border-[#111113]/15 bg-white px-3 py-1.5 text-[12px] font-semibold text-[#111113]/80 transition-colors hover:border-[#F97316] hover:text-[#111113] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Run Demo Simulation
+            </button>
+          </div>
         </div>
 
         {/* URL & Region form */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            void handleProbe();
+            void handleProbe(targetUrl, region, liveProbe);
           }}
           className="mt-4 grid gap-3 md:grid-cols-[1fr_230px_auto]"
         >
@@ -508,99 +491,170 @@ export function CloakingInspector({ onModeDetected }: CloakingInspectorProps) {
             {isScanning ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                <span>Probing Cohort...</span>
+                <span>Probing Target...</span>
               </>
             ) : (
-              <span>Run Multi-Vantage Probe</span>
+              <span>Run Vantage Probe</span>
             )}
           </button>
         </form>
 
-        {/* Verdict summary banner */}
-        <div
-          className={`mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border px-4 py-3.5 sm:px-5 ${
-            isThreat
-              ? "border-[#F97316] bg-[#FF8A3D]/15"
-              : "border-emerald-700/25 bg-emerald-50/70"
-          }`}
-        >
-          <div className="flex items-center gap-3">
-            {isThreat ? (
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#111113] text-[#FF8A3D]">
-                <AlertTriangle className="h-4 w-4" />
+        {/* Warm-paper inline error alert (never unmounts controls) */}
+        {scanError && (
+          <div
+            role="alert"
+            className="mt-6 rounded-2xl border border-red-700/25 bg-[#FEF2F2] p-4 text-[#111113] sm:p-5"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-red-700 text-white">
+                  <AlertTriangle className="h-4 w-4" />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[14px] font-bold text-[#991B1B]">
+                      Probe Failed (No Verdict Produced)
+                    </span>
+                    {scanError.httpStatus !== undefined && (
+                      <span className="rounded-full border border-red-700/25 bg-white px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#991B1B]">
+                        HTTP {scanError.httpStatus}
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 font-mono text-[12.5px] leading-relaxed text-[#111113]/85">
+                    {scanError.detail}
+                  </p>
+                  <p className="mt-1.5 text-[12px] text-[#57534E]">
+                    Failed probes never fabricate a live verdict. Adjust the URL, toggle Live HTTP
+                    Probe, or explicitly load a labelled synthetic sample below.
+                  </p>
+                </div>
               </div>
-            ) : (
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-white">
-                <ShieldCheck className="h-4 w-4" />
-              </div>
-            )}
-            <div>
+
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[14px] font-bold tracking-tight text-[#111113]">
-                  {isThreat
-                    ? isSingleHost
-                      // A single-host probe cannot confirm cross-region cloaking: the same host
-                      // sent both requests. Say what was actually observed.
-                      ? `Drainer Signals Observed (Single-Host Probe): ${verdict.regional.region}`
-                      : `Cloaking Confirmed: ${verdict.regional.region} Residential Sees Permit2 Drainer`
-                    : isSingleHost
-                      ? "Consistent Surface: No Drainer Signals (Single-Host Probe)"
-                      : "Consistent Surface: No Regional Geo-Cloaking Detected"}
-                </span>
-                {isSyntheticDemo && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-700/35 bg-amber-100 px-2.5 py-0.5 font-mono text-[10.5px] font-bold tracking-wide text-amber-950 uppercase">
-                    <AlertTriangle className="h-3 w-3 text-amber-800" />
-                    SYNTHETIC DEMO (NOT A LIVE SECURITY AUDIT)
-                  </span>
-                )}
-                {isSingleHost && !isSyntheticDemo && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-sky-700/35 bg-sky-100 px-2.5 py-0.5 font-mono text-[10.5px] font-bold tracking-wide text-sky-950 uppercase">
-                    SINGLE-HOST PROBE (NOT MULTI-REGION)
-                  </span>
-                )}
+                <button
+                  type="button"
+                  onClick={() => void handleProbe(targetUrl, region, liveProbe)}
+                  disabled={isScanning}
+                  className="cursor-pointer rounded-full border border-[#111113]/20 bg-white px-3.5 py-1.5 text-[12px] font-semibold text-[#111113] transition-colors hover:border-[#F97316] disabled:opacity-50"
+                >
+                  Retry Probe
+                </button>
+                <button
+                  type="button"
+                  onClick={loadSample}
+                  className="cursor-pointer rounded-full bg-[#111113] px-3.5 py-1.5 text-[12px] font-semibold text-[#FAF7F2] transition-colors hover:bg-[#F97316] hover:text-[#111113]"
+                >
+                  Load Synthetic Sample
+                </button>
               </div>
-              <div className="mt-0.5 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11.5px] text-[#111113]/75">
-                <span>Target: {verdict.targetUrl}</span>
-                {/* The field counts distinct /24 prefixes, not ASNs. Saying "ASNs" overstated it. */}
+            </div>
+          </div>
+        )}
+
+        {/* Loading state before first verdict arrives */}
+        {!verdict && !scanError && (
+          <div className="mt-6 flex items-center gap-3 rounded-2xl border border-dashed border-[#111113]/15 bg-[#FAF7F2] px-5 py-6 text-[13px] text-[#111113]/75">
+            {isScanning ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin text-[#F97316]" />
                 <span>
-                  Distinct /24 prefixes: {verdict.consensusSlash24Count ?? "--"}
-                  {isSingleHost ? " (single host, not independent egress)" : ""}
+                  Running {liveProbe ? "live HTTP probe" : "demo simulation"} against{" "}
+                  <span className="font-mono font-semibold text-[#111113]">{targetUrl}</span>...
                 </span>
-                <span>Nonce: {verdict.challengeNonce || "--"}</span>
+              </>
+            ) : (
+              <span>Select a preset or submit a URL above to run a Vantage probe.</span>
+            )}
+          </div>
+        )}
+
+        {/* Verdict summary banner + split-screen comparison */}
+        {verdict && (
+          <>
+            <div
+              className={`mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border px-4 py-3.5 sm:px-5 ${
+                isThreat
+                  ? "border-[#F97316] bg-[#FF8A3D]/15"
+                  : "border-emerald-700/25 bg-emerald-50/70"
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                {isThreat ? (
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#111113] text-[#FF8A3D]">
+                    <AlertTriangle className="h-4 w-4" />
+                  </div>
+                ) : (
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-white">
+                    <ShieldCheck className="h-4 w-4" />
+                  </div>
+                )}
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[14px] font-bold tracking-tight text-[#111113]">
+                      {buildVerdictHeadline()}
+                    </span>
+                    {isSyntheticDemo && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-amber-700/35 bg-amber-100 px-2.5 py-0.5 font-mono text-[10.5px] font-bold tracking-wide text-amber-950 uppercase">
+                        <AlertTriangle className="h-3 w-3 text-amber-800" />
+                        SYNTHETIC DEMO (NOT A LIVE SECURITY AUDIT)
+                      </span>
+                    )}
+                    {isSingleHost && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-sky-700/35 bg-sky-100 px-2.5 py-0.5 font-mono text-[10.5px] font-bold tracking-wide text-sky-950 uppercase">
+                        SINGLE-HOST PROBE (NOT MULTI-REGION)
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11.5px] text-[#111113]/75">
+                    <span>Target: {verdict.targetUrl}</span>
+                    <span>
+                      Distinct /24 prefixes: {verdict.consensusSlash24Count ?? "--"}
+                      {isSingleHost ? " (single host, not independent egress)" : ""}
+                    </span>
+                    <span>Nonce: {verdict.challengeNonce ?? "--"}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="rounded-full bg-[#111113] px-3.5 py-1.5 font-mono text-[12px] font-semibold text-[#FAF7F2]">
+                  Cloaking Delta:{" "}
+                  <span className="text-[#FF8A3D]">
+                    {formatNullableScore(verdict.cloakingDelta)}
+                  </span>
+                </div>
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-[#111113]/15 bg-white px-3 py-1.5 font-mono text-[11.5px] font-medium text-[#111113]">
+                  <Fingerprint className="h-3.5 w-3.5 text-[#F97316]" />
+                  <span>
+                    Evidence: {verdict.evidenceHash}{" "}
+                    <span className="text-[#111113]/55">
+                      (
+                      {verdict.registryTxHash
+                        ? `EVM ${verdict.registryTxHash}`
+                        : "Off-chain digest (optional EVM anchor)"}
+                      )
+                    </span>
+                  </span>
+                </div>
               </div>
             </div>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="rounded-full bg-[#111113] px-3.5 py-1.5 font-mono text-[12px] font-semibold text-[#FAF7F2]">
-              Cloaking Delta:{" "}
-              <span className="text-[#FF8A3D]">{formatNullableScore(verdict.cloakingDelta)}</span>
+            {/* Split-screen comparison */}
+            <div className="mt-5 grid gap-5 lg:grid-cols-2">
+              <VantageCard
+                snapshot={verdict.baseline}
+                isThreatSide={false}
+                isThreatDetected={isThreat}
+              />
+              <VantageCard
+                snapshot={verdict.regional}
+                isThreatSide={true}
+                isThreatDetected={isThreat}
+              />
             </div>
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-[#111113]/15 bg-white px-3 py-1.5 font-mono text-[11.5px] font-medium text-[#111113]">
-              <Fingerprint className="h-3.5 w-3.5 text-[#F97316]" />
-              <span>
-                Evidence: {verdict.evidenceHash}{" "}
-                <span className="text-[#111113]/55">
-                  ({verdict.registryTxHash ? `EVM ${verdict.registryTxHash}` : "Off-chain digest (optional EVM anchor)"})
-                </span>
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Split-screen comparison */}
-        <div className="mt-5 grid gap-5 lg:grid-cols-2">
-          <VantageCard
-            snapshot={verdict.baseline}
-            isThreatSide={false}
-            isThreatDetected={isThreat}
-          />
-          <VantageCard
-            snapshot={verdict.regional}
-            isThreatSide={true}
-            isThreatDetected={isThreat}
-          />
-        </div>
+          </>
+        )}
       </div>
     </section>
   );

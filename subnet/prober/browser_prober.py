@@ -33,8 +33,9 @@ _SANDBOX_MARKER_PATH = "/tmp/.vantage-sandbox-active"
 
 def _sandbox_marker_present() -> bool:
     """True only when the entrypoint proved firewall rules were installed."""
+    marker_path = os.getenv("VANTAGE_SANDBOX_MARKER") or _SANDBOX_MARKER_PATH
     try:
-        with open(_SANDBOX_MARKER_PATH, "r", encoding="utf-8") as handle:
+        with open(marker_path, "r", encoding="utf-8") as handle:
             return handle.read().strip() == "1"
     except OSError:
         return False
@@ -44,6 +45,7 @@ HARDENED_CHROMIUM_ARGS = (
     "--disable-background-networking",
     "--disable-sync",
     "--no-first-run",
+    "--disable-dev-shm-usage",
 )
 
 MONITORED_RPC_METHODS = frozenset({
