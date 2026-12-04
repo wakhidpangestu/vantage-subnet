@@ -213,6 +213,13 @@ _READONLY_SIDE_EFFECT_GUARD_SCRIPT = """
     },
     true
   );
+
+  if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+    navigator.sendBeacon = function(url) {
+      record("navigator.sendBeacon", url || "");
+      return false;
+    };
+  }
 })();
 """
 

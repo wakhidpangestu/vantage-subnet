@@ -699,3 +699,35 @@ def test_disable_synthetic_fallback_and_verdict_disclaimers(
     assert cached_parsed.status_code == 200
     assert cached_parsed.json()["cached"] is True
     assert cached_parsed.json()["verdict_disclaimer"] == "HEURISTIC_SINGLE_HOST_SIGNAL_NOT_CONSENSUS"
+
+
+def test_telemetry_distinguishes_submitted_only_weights_from_onchain(monkeypatch, tmp_path: Path) -> None:
+    state_file = tmp_path / "val_submitted_state.json"
+    state_file.write_text(
+        json.dumps(
+            {
+                "weights": {"1": 1.0},
+                "ema_scores": {"1": 0.9},
+                "verified_regions": {"1": "APAC-ID"},
+                "region_claim_status": {"1": "canary_beacon_passed"},
+                "miners_snapshot": {
+                    "1": {"uid": 1, "region": "APAC-ID", "asn_tier": "residential", "tier_multiplier": 1.0}
+                },
+                "runtime_metadata": {
+                    "network": "local",
+                    "netuid": 2,
+                    "block_number": 42,
+                    "last_weight_tx_status": "submitted",
+                    "last_weight_inclusion": {"submitted": True, "included": False, "finalized": False},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("VANTAGE_VALIDATOR_STATE_PATH", str(state_file))
+    client = TestClient(create_app(db_path=tmp_path / "sub_api.db"))
+    tel = client.get("/v1/telemetry").json()
+    assert tel["execution_mode"] == "persisted_local_validator"
+    assert tel["chain_synced"] is False
+    assert tel["onchain_confirmed"] is False
+    assert tel["chain_verification_status"] == "unverified_local_metadata"

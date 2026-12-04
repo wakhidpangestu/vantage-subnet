@@ -387,3 +387,63 @@ def test_fabricated_drainer_signals_on_benign_html_fails_closed() -> None:
     weights = validator.evaluate_step([forged_resp], expected_bindings=[(5, None)])
     assert weights[5] == 0.0
     assert validator.ema_scores[5] == 0.0
+
+
+def test_waf_spoofing_and_oversized_or_deeply_nested_payloads_fail_closed() -> None:
+    from subnet.validator import MAX_EVIDENCE_HTML_CHARS
+
+    validator = BaseValidator(hmac_secret="sec")
+    validator.mark_geo_verified(6, "APAC-ID")
+
+    clean_200_html = "<html><body><p>Normal 200 OK</p></body></html>"
+    clean_hash = hashlib.sha256(clean_200_html.encode("utf-8")).hexdigest()
+    spoof_200_waf = _signed_response(
+        validator,
+        uid=6,
+        status_class="waf_blocked",
+        drainer_signals=[],
+        cloaking_delta=0.0,
+        result={"status_code": 200, "evidence_html": clean_200_html, "dom_hash": clean_hash},
+    )
+    obs_200 = validator.default_scorer(spoof_200_waf, expected_uid=6)
+    assert obs_200.evidence_valid is False
+    assert obs_200.correctness == 0.0
+    assert score_response(obs_200) == 0.0
+
+    waf_html = "<html><head><title>403 Forbidden</title></head><body>Blocked by WAF.</body></html>"
+    waf_hash = hashlib.sha256(waf_html.encode("utf-8")).hexdigest()
+    real_waf = _signed_response(
+        validator,
+        uid=6,
+        status_class="waf_blocked",
+        drainer_signals=[],
+        cloaking_delta=0.0,
+        result={"status_code": 403, "evidence_html": waf_html, "dom_hash": waf_hash},
+    )
+    obs_waf = validator.default_scorer(real_waf, expected_uid=6)
+    assert obs_waf.evidence_valid is True
+    assert obs_waf.status_class == "waf_blocked"
+
+    huge_html = "<html><body><script>const p='Permit2';</script>" + ("a" * (MAX_EVIDENCE_HTML_CHARS + 100)) + "</body></html>"
+    huge_hash = hashlib.sha256(huge_html.encode("utf-8")).hexdigest()
+    huge_resp = _signed_response(
+        validator,
+        uid=6,
+        status_class="cloaked_malicious",
+        drainer_signals=["Permit2"],
+        result={"status_code": 200, "evidence_html": huge_html, "dom_hash": huge_hash},
+    )
+    assert validator.default_scorer(huge_resp, expected_uid=6).evidence_valid is False
+
+    nested: dict = {"leaf": 1}
+    for _ in range(12):
+        nested = {"child": nested}
+    deep_resp = _signed_response(
+        validator,
+        uid=6,
+        status_class="clean",
+        drainer_signals=[],
+        cloaking_delta=0.0,
+        result={"status_code": 200, "extra": nested},
+    )
+    assert validator.default_scorer(deep_resp, expected_uid=6).evidence_valid is False

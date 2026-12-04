@@ -34,8 +34,16 @@ from subnet.reward import MinerObservation
 
 VALID_STATUS_CLASSES = frozenset({"clean", "cloaked_malicious", "waf_blocked"})
 VALID_CLEAN_HTTP_STATUS = frozenset({200, 301, 302, 304})
+VALID_WAF_HTTP_STATUS = frozenset({403, 429, 503})
 _EXECUTABLE_HTML_RE = re.compile(r"<script\b|\bon[a-z]+\s*=", re.IGNORECASE)
 _EVIDENCE_BASELINE_MAX_CHARS = 65536
+MAX_MINER_HTTP_BODY_BYTES = 512 * 1024
+MAX_EVIDENCE_HTML_CHARS = 65536
+MAX_RPC_CALLS = 64
+MAX_DRAINER_SIGNALS = 32
+MAX_REDIRECT_CHAIN = 16
+MAX_RESULT_DEPTH = 8
+MAX_WITNESS_AGE_S = 300.0
 
 
 def _normalise_weight_vector(weights: list[float], *, scale: int = 65535) -> list[int]:
@@ -123,6 +131,210 @@ def _safe_http_status(result_map: Dict[str, Any]) -> int:
         return 0
 
 
+def _exceeds_depth(obj: Any, max_depth: int = MAX_RESULT_DEPTH, depth: int = 0) -> bool:
+    if depth > max_depth:
+        return True
+    if isinstance(obj, dict):
+        return any(_exceeds_depth(v, max_depth=max_depth, depth=depth + 1) for v in obj.values())
+    if isinstance(obj, (list, tuple)):
+        return any(_exceeds_depth(v, max_depth=max_depth, depth=depth + 1) for v in obj)
+    return False
+
+
+def _result_payload_within_bounds(resp: VantageProbeSynapse, result_map: Dict[str, Any]) -> bool:
+    """Enforce bounded incoming payload structure before expensive parsing."""
+    if _exceeds_depth(result_map):
+        return False
+    evidence_html = result_map.get("evidence_html")
+    if evidence_html is not None:
+        if not isinstance(evidence_html, str) or len(evidence_html) > MAX_EVIDENCE_HTML_CHARS:
+            return False
+    raw_signals = resp.drainer_signals
+    if not isinstance(raw_signals, list) or len(raw_signals) > MAX_DRAINER_SIGNALS:
+        return False
+    raw_rpc = result_map.get("rpc_calls")
+    if raw_rpc is not None and (not isinstance(raw_rpc, list) or len(raw_rpc) > MAX_RPC_CALLS):
+        return False
+    raw_redirects = result_map.get("redirect_chain")
+    if raw_redirects is not None and (not isinstance(raw_redirects, list) or len(raw_redirects) > MAX_REDIRECT_CHAIN):
+        return False
+    return True
+
+
+def _canonical_witness_bytes(payload: Dict[str, Any]) -> bytes:
+    return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def sign_egress_witness(
+    *,
+    uid: int,
+    hotkey: str,
+    nonce: str,
+    egress_ip: str,
+    observed_at_ts: Optional[float] = None,
+    witness_secret: Optional[bytes | str] = None,
+    witness_keypair: Any = None,
+) -> Dict[str, Any]:
+    """Create a cryptographic attestation from an independent regional egress witness."""
+    norm_ip = str(ipaddress.ip_address(egress_ip.strip()))
+    ts = float(time.time() if observed_at_ts is None else observed_at_ts)
+    body = {
+        "uid": int(uid),
+        "hotkey": (hotkey or "").strip(),
+        "nonce": (nonce or "").strip(),
+        "egress_ip": norm_ip,
+        "observed_at_ts": ts,
+    }
+    msg = _canonical_witness_bytes(body)
+    if witness_keypair is not None:
+        raw_sig = witness_keypair.sign(msg)
+        sig_hex = raw_sig.hex() if isinstance(raw_sig, (bytes, bytearray)) else str(raw_sig)
+        return {**body, "sig_scheme": "keypair", "signature": sig_hex}
+    if witness_secret is None:
+        raise ValueError("witness_secret or witness_keypair is required")
+    sec_bytes = witness_secret.encode("utf-8") if isinstance(witness_secret, str) else bytes(witness_secret)
+    sig_hex = hmac.new(sec_bytes, msg, hashlib.sha256).hexdigest()
+    return {**body, "sig_scheme": "hmac", "signature": sig_hex}
+
+
+def verify_egress_witness(
+    attestation: Any,
+    *,
+    uid: int,
+    expected_hotkey: Optional[str],
+    nonce: str,
+    witness_secret: Optional[bytes | str] = None,
+    witness_keypair: Any = None,
+    max_age_s: float = MAX_WITNESS_AGE_S,
+) -> Optional[str]:
+    """Verify cryptographic witness attestation; return normalized egress IP or None."""
+    if not isinstance(attestation, dict):
+        return None
+    if witness_secret is None and witness_keypair is None:
+        return None
+    try:
+        att_uid = int(attestation.get("uid"))
+        att_ip = str(ipaddress.ip_address(str(attestation.get("egress_ip", "")).strip()))
+        att_ts = float(attestation.get("observed_at_ts"))
+    except (TypeError, ValueError):
+        return None
+    if att_uid != int(uid):
+        return None
+    att_nonce = str(attestation.get("nonce") or "").strip()
+    if not nonce or att_nonce != nonce.strip():
+        return None
+    att_hotkey = str(attestation.get("hotkey") or "").strip()
+    if expected_hotkey and att_hotkey != expected_hotkey.strip():
+        return None
+    now_ts = time.time()
+    if abs(now_ts - att_ts) > max_age_s:
+        return None
+
+    sig_val = attestation.get("signature")
+    if not isinstance(sig_val, str) or not sig_val:
+        return None
+    scheme = attestation.get("sig_scheme")
+    msg = _canonical_witness_bytes(
+        {
+            "uid": att_uid,
+            "hotkey": att_hotkey,
+            "nonce": att_nonce,
+            "egress_ip": att_ip,
+            "observed_at_ts": att_ts,
+        }
+    )
+    if scheme == "keypair" and witness_keypair is not None:
+        try:
+            sig_bytes = bytes.fromhex(sig_val)
+            if bool(witness_keypair.verify(msg, sig_bytes)):
+                return att_ip
+        except Exception:
+            return None
+    elif scheme == "hmac" and witness_secret is not None:
+        sec_bytes = witness_secret.encode("utf-8") if isinstance(witness_secret, str) else bytes(witness_secret)
+        expected_sig = hmac.new(sec_bytes, msg, hashlib.sha256).hexdigest()
+        if hmac.compare_digest(sig_val, expected_sig):
+            return att_ip
+    return None
+
+
+def sign_runtime_witness(
+    *,
+    task_id: str,
+    nonce: str,
+    uid: int,
+    dom_hash: str,
+    rpc_calls: List[Dict[str, Any]],
+    witness_secret: Optional[bytes | str] = None,
+    witness_keypair: Any = None,
+) -> Dict[str, Any]:
+    """Sign trusted sandbox runtime RPC instrumentation output bound to a probe challenge."""
+    body = {
+        "task_id": str(task_id),
+        "nonce": str(nonce),
+        "uid": int(uid),
+        "dom_hash": str(dom_hash),
+        "rpc_calls": list(rpc_calls),
+    }
+    msg = _canonical_witness_bytes(body)
+    if witness_keypair is not None:
+        raw_sig = witness_keypair.sign(msg)
+        sig_hex = raw_sig.hex() if isinstance(raw_sig, (bytes, bytearray)) else str(raw_sig)
+        return {**body, "sig_scheme": "keypair", "signature": sig_hex}
+    if witness_secret is None:
+        raise ValueError("witness_secret or witness_keypair is required")
+    sec_bytes = witness_secret.encode("utf-8") if isinstance(witness_secret, str) else bytes(witness_secret)
+    sig_hex = hmac.new(sec_bytes, msg, hashlib.sha256).hexdigest()
+    return {**body, "sig_scheme": "hmac", "signature": sig_hex}
+
+
+def verify_runtime_witness(
+    resp: VantageProbeSynapse,
+    result_map: Dict[str, Any],
+    *,
+    witness_secret: Optional[bytes | str] = None,
+    witness_keypair: Any = None,
+) -> bool:
+    """Verify cryptographic runtime RPC witness binding task_id, nonce, uid, dom_hash, and rpc_calls."""
+    if witness_secret is None and witness_keypair is None:
+        return False
+    att = result_map.get("runtime_witness_attestation")
+    if not isinstance(att, dict):
+        return False
+    raw_rpc = result_map.get("rpc_calls")
+    if not isinstance(raw_rpc, list):
+        return False
+    if att.get("task_id") != resp.task_id or att.get("nonce") != resp.nonce:
+        return False
+    if att.get("uid") != resp.miner_uid or att.get("dom_hash") != resp.dom_hash:
+        return False
+    if att.get("rpc_calls") != raw_rpc:
+        return False
+    sig_val = att.get("signature")
+    if not isinstance(sig_val, str) or not sig_val:
+        return False
+    msg = _canonical_witness_bytes(
+        {
+            "task_id": str(resp.task_id),
+            "nonce": str(resp.nonce),
+            "uid": int(resp.miner_uid) if resp.miner_uid is not None else -1,
+            "dom_hash": str(resp.dom_hash),
+            "rpc_calls": list(raw_rpc),
+        }
+    )
+    scheme = att.get("sig_scheme")
+    if scheme == "keypair" and witness_keypair is not None:
+        try:
+            return bool(witness_keypair.verify(msg, bytes.fromhex(sig_val)))
+        except Exception:
+            return False
+    if scheme == "hmac" and witness_secret is not None:
+        sec_bytes = witness_secret.encode("utf-8") if isinstance(witness_secret, str) else bytes(witness_secret)
+        expected_sig = hmac.new(sec_bytes, msg, hashlib.sha256).hexdigest()
+        return hmac.compare_digest(sig_val, expected_sig)
+    return False
+
+
 def _extract_validated_rpc_signals(
     evidence_html: str,
     result_map: Dict[str, Any],
@@ -193,6 +405,7 @@ def _build_network_witness(
     prior: Optional[Dict[str, Any]] = None,
     axon_observed_ip: Optional[str] = None,
     external_witness_egress_ip: Optional[str] = None,
+    egress_verified_signed: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Merge miner probe network fields with validator axon and external egress IPs."""
     prev = dict(prior) if isinstance(prior, dict) else {}
@@ -224,6 +437,17 @@ def _build_network_witness(
     axon_matches_egress: Optional[bool] = (
         (eff_axon_ip == eff_ext_ip) if (eff_axon_ip is not None and eff_ext_ip is not None) else None
     )
+    signed_flag = (
+        egress_verified_signed
+        if egress_verified_signed is not None
+        else (prev.get("egress_verified_signed") if isinstance(prev.get("egress_verified_signed"), bool) else False)
+    )
+    if signed_flag:
+        binding_basis = "signed_egress_attestation"
+    elif eff_ext_ip is not None:
+        binding_basis = "validator_external_witness_ip"
+    else:
+        binding_basis = "canary_beacon_or_axon_only"
 
     return {
         "probe_timestamp_utc": _pick_str("probe_timestamp_utc"),
@@ -234,6 +458,8 @@ def _build_network_witness(
         "axon_observed_ip": eff_axon_ip,
         "external_witness_egress_ip": eff_ext_ip,
         "axon_matches_egress": axon_matches_egress,
+        "egress_verified_signed": bool(signed_flag),
+        "egress_binding_basis": binding_basis,
     }
 
 
@@ -359,6 +585,8 @@ class BaseValidator:
         verified_regions: Optional[Dict[int, str]] = None,
         ema_alpha: float = 0.20,
         require_verifiable_evidence: bool = True,
+        witness_secret: Optional[bytes | str] = None,
+        witness_keypair: Any = None,
     ) -> None:
         self.task_type = task_type
         self.domain_cooldown_s = domain_cooldown_s
@@ -369,6 +597,8 @@ class BaseValidator:
         self.allow_hmac = (hmac_secret is not None) if allow_hmac is None else allow_hmac
         self.allow_unverified_geo = allow_unverified_geo
         self.require_verifiable_evidence = require_verifiable_evidence
+        self.witness_secret = witness_secret
+        self.witness_keypair = witness_keypair
         self._verified_regions: Dict[int, str] = dict(verified_regions or {})
         self.region_claim_status: Dict[int, str] = {}
         self._observed_prefixes: Dict[int, str] = {}
@@ -416,11 +646,15 @@ class BaseValidator:
         axon_ip: Optional[str] = None,
         external_witness_ip: Optional[str] = None,
         external_witness_verified: bool = False,
+        external_witness_attestation: Optional[Dict[str, Any]] = None,
+        witness_secret: Optional[bytes | str] = None,
+        witness_keypair: Any = None,
     ) -> bool:
         """Verify canary witness and record axon vs external probe-time egress audit trail.
 
-        external_witness_ip proves probe-time egress IP independently of metagraph axon_ip/observed_ip.
-        region_claim_status='egress_verified' is strictly gated on external_witness_verified or external_witness_ip.
+        external_witness_ip or a cryptographically verified external_witness_attestation proves
+        probe-time egress IP independently of metagraph axon_ip/observed_ip. A bare boolean flag
+        alone cannot grant egress_verified.
         """
         has_beacon = isinstance(beacon_secret, str) and bool(beacon_secret)
         has_dom = isinstance(expected_dom_hash, str) and bool(expected_dom_hash)
@@ -453,6 +687,26 @@ class BaseValidator:
             except ValueError:
                 return False
 
+        egress_signed_ok = False
+        eff_witness_secret = witness_secret if witness_secret is not None else self.witness_secret
+        eff_witness_keypair = witness_keypair if witness_keypair is not None else self.witness_keypair
+        if external_witness_attestation is not None:
+            attested_ip = verify_egress_witness(
+                external_witness_attestation,
+                uid=uid_int,
+                expected_hotkey=expected_hotkey or resp.signer_hotkey,
+                nonce=resp.nonce,
+                witness_secret=eff_witness_secret,
+                witness_keypair=eff_witness_keypair,
+            )
+            if attested_ip is None:
+                return False
+            att_addr = ipaddress.ip_address(attested_ip)
+            if ext_addr is not None and att_addr != ext_addr:
+                return False
+            ext_addr = att_addr
+            egress_signed_ok = True
+
         raw_axon = axon_ip if axon_ip is not None else observed_ip
         axon_addr = None
         if raw_axon is not None:
@@ -475,6 +729,7 @@ class BaseValidator:
                     prior=self._network_witnesses.get(uid_int),
                     axon_observed_ip=str(obs_addr),
                     external_witness_egress_ip=str(ext_addr),
+                    egress_verified_signed=False,
                 )
                 self._network_witnesses[uid_int] = mismatch_witness
                 entry = dict(self._miner_telemetry.get(uid_int, {"uid": uid_int}))
@@ -498,8 +753,9 @@ class BaseValidator:
         if axon_addr is not None:
             self._axon_observed_ips[uid_int] = str(axon_addr)
 
-        # Bare metagraph axon IP only proves beacon reachability, not independent egress verification.
-        egress_ok = bool(external_witness_verified) or (ext_addr is not None)
+        # Bare metagraph axon IP only proves beacon reachability; egress_verified requires
+        # validator-supplied external_witness_ip or a cryptographically signed attestation.
+        egress_ok = egress_signed_ok or (ext_addr is not None)
         claim_status = "egress_verified" if egress_ok else "canary_beacon_passed"
 
         witness = _build_network_witness(
@@ -507,6 +763,7 @@ class BaseValidator:
             prior=self._network_witnesses.get(uid_int),
             axon_observed_ip=str(axon_addr) if axon_addr is not None else self._axon_observed_ips.get(uid_int),
             external_witness_egress_ip=str(ext_addr) if ext_addr is not None else None,
+            egress_verified_signed=egress_signed_ok,
         )
         self._network_witnesses[uid_int] = witness
         entry = dict(self._miner_telemetry.get(uid_int, {"uid": uid_int}))
@@ -816,7 +1073,27 @@ class BaseValidator:
         else:
             geo_score = 0.50
 
+        result_map = resp.result if isinstance(resp.result, dict) else {}
+        if not _result_payload_within_bounds(resp, result_map):
+            return _fail_obs(float(auth_deadline), claimed or target)
+
+        evidence_html = result_map.get("evidence_html")
+        has_evidence_html = isinstance(evidence_html, str) and bool(evidence_html.strip())
+
         if resp.status_class == "waf_blocked":
+            http_status = _safe_http_status(result_map)
+            if http_status not in VALID_WAF_HTTP_STATUS:
+                return _fail_obs(float(auth_deadline), claimed or target)
+            if self.require_verifiable_evidence and not has_evidence_html:
+                return _fail_obs(float(auth_deadline), claimed or target)
+            if has_evidence_html:
+                assert isinstance(evidence_html, str)
+                waf_analysis = analyze_html(evidence_html)
+                sha256_waf = hashlib.sha256(evidence_html.encode("utf-8", errors="replace")).hexdigest()
+                if not resp.dom_hash or resp.dom_hash not in (waf_analysis.dom_hash, sha256_waf):
+                    return _fail_obs(float(auth_deadline), claimed or target)
+                if waf_analysis.is_malicious:
+                    return _fail_obs(float(auth_deadline), claimed or target)
             return MinerObservation(
                 uid=bound_uid,
                 correctness=0.0,
@@ -831,9 +1108,6 @@ class BaseValidator:
                 region=claimed or target,
             )
 
-        result_map = resp.result if isinstance(resp.result, dict) else {}
-        evidence_html = result_map.get("evidence_html")
-        has_evidence_html = isinstance(evidence_html, str) and bool(evidence_html.strip())
         if self.require_verifiable_evidence and not has_evidence_html:
             return _fail_obs(float(auth_deadline), claimed or target)
 
@@ -844,25 +1118,32 @@ class BaseValidator:
             if not resp.dom_hash or resp.dom_hash not in (analysis.dom_hash, sha256_html):
                 return _fail_obs(float(auth_deadline), claimed or target)
 
-            rpc_ok, rpc_claims = _extract_validated_rpc_signals(
+            rpc_ok, unverified_rpc_claims = _extract_validated_rpc_signals(
                 evidence_html, result_map, analysis.script_count
             )
             if not rpc_ok:
                 return _fail_obs(float(auth_deadline), claimed or target)
 
-            # IMPORTANT: `rpc_calls` comes from the miner's own response. A valid miner
-            # signature proves the miner signed the claim, NOT that a browser ever made those
-            # calls. Treat them as unverified CLAIMS, never as evidence.
-            #
-            # The audit showed a benign page plus a forged `rpc_calls` list was enough to reach
-            # the `cloaked_malicious` path and collect correctness >= 0.85. That paid weight for
-            # an unobservable fact. Only signals the validator itself derives from the returned
-            # HTML (`analysis.signals`) count as evidence.
-            if rpc_claims:
+            # Treat unattested rpc_calls as untrusted claims recorded in metadata; only score
+            # RPC signals when a cryptographic runtime witness verifies against validator key/secret.
+            runtime_attested = bool(
+                unverified_rpc_claims
+                and verify_runtime_witness(
+                    resp,
+                    result_map,
+                    witness_secret=self.witness_secret,
+                    witness_keypair=self.witness_keypair,
+                )
+            )
+            if unverified_rpc_claims and not runtime_attested:
                 self.runtime_metadata.setdefault("unverified_rpc_claims", {})
-                self.runtime_metadata["unverified_rpc_claims"][resp.task_id] = list(rpc_claims)
+                self.runtime_metadata["unverified_rpc_claims"][resp.task_id] = list(unverified_rpc_claims)
 
+            rpc_signals = unverified_rpc_claims if runtime_attested else []
             combined_signals = list(analysis.signals)
+            for sig in rpc_signals:
+                if sig not in combined_signals:
+                    combined_signals.append(sig)
 
             http_status = _safe_http_status(result_map)
             issued = self._issued_challenges.get(resp.task_id) or {}
@@ -882,10 +1163,8 @@ class BaseValidator:
             if resp.status_class == "cloaked_malicious":
                 if not combined_signals:
                     return _fail_obs(float(auth_deadline), claimed or target)
-                # Risk comes only from signals the validator derived from the HTML itself.
-                # Miner-supplied rpc_calls are recorded as unverified claims above and are
-                # deliberately excluded from this score.
-                val_risk = analysis.risk_score
+                rpc_risk = round(min(1.0, 0.35 * len(rpc_signals)), 6)
+                val_risk = max(analysis.risk_score, rpc_risk)
                 correctness = max(0.0, min(1.0, max(val_delta, val_risk, 0.85)))
             else:
                 if combined_signals or resp.drainer_signals or http_status not in VALID_CLEAN_HTTP_STATUS:
@@ -1093,6 +1372,16 @@ def query_http_miners(
                 resp = http_client.post(f"{clean_url}/probe", json=synapse.to_dict(),
                                         headers=_auth_headers())
                 resp.raise_for_status()
+                raw_cl = resp.headers.get("content-length") if hasattr(resp, "headers") else None
+                if raw_cl is not None:
+                    try:
+                        if int(raw_cl) > MAX_MINER_HTTP_BODY_BYTES:
+                            continue
+                    except ValueError:
+                        continue
+                raw_content = getattr(resp, "content", None)
+                if isinstance(raw_content, (bytes, bytearray)) and len(raw_content) > MAX_MINER_HTTP_BODY_BYTES:
+                    continue
                 parsed = VantageProbeSynapse.from_dict(resp.json())
             except Exception:
                 continue

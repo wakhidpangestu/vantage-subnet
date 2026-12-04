@@ -2,6 +2,7 @@ export type ApiMode = "subnet" | "canary" | "demo";
 
 export type TelemetryExecutionMode =
   | "onchain_verified"
+  | "local_validator_weight_submitted"
   | "persisted_local_validator"
   | "synthetic_cohort"
   | "offline_demo";

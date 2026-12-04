@@ -6,6 +6,7 @@ import os
 import time
 from typing import List, Optional
 
+from subnet.auth import CallerPolicy
 from subnet.miner import BaseMiner, run_miner_server
 from subnet.protocol import HAS_BITTENSOR, bt
 from subnet.validator import BaseValidator, run_validator_step
@@ -42,6 +43,22 @@ def miner_main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--wallet-name", default=None)
     parser.add_argument("--wallet-hotkey", default=None)
     parser.add_argument("--network", default="test")
+    parser.add_argument(
+        "--allow-local-canary",
+        action="store_true",
+        help="Explicit opt-in allowing probes to loopback port 8090 for local canary demos only.",
+    )
+    parser.add_argument(
+        "--allowed-validator-hotkey",
+        action="append",
+        default=[],
+        help="Allowlisted validator SS58 hotkey permitted to invoke /probe (repeatable).",
+    )
+    parser.add_argument(
+        "--allow-open",
+        action="store_true",
+        help="Dev-only escape hatch allowing unauthenticated /probe requests on local miner demos.",
+    )
     args = parser.parse_args(argv)
 
     wallet = None
@@ -51,6 +68,13 @@ def miner_main(argv: Optional[List[str]] = None) -> int:
         wallet, subtensor = _load_bt_context(args.wallet_name, args.wallet_hotkey, args.network)
         keypair = wallet.hotkey
 
+    allow_ports = (8090,) if args.allow_local_canary else ()
+    caller_policy = None
+    if args.allowed_validator_hotkey:
+        caller_policy = CallerPolicy(allowed_hotkeys=frozenset(args.allowed_validator_hotkey))
+    elif args.allow_open:
+        caller_policy = CallerPolicy(allow_open=True)
+
     miner = BaseMiner(
         uid=args.uid,
         region=args.region,
@@ -59,6 +83,7 @@ def miner_main(argv: Optional[List[str]] = None) -> int:
         ip_prefix_hash=args.ip_prefix_hash,
         hmac_secret=args.hmac_secret,
         keypair=keypair,
+        allow_loopback_ports=allow_ports,
     )
     run_miner_server(
         miner=miner,
@@ -69,6 +94,8 @@ def miner_main(argv: Optional[List[str]] = None) -> int:
         subtensor=subtensor,
         netuid=args.netuid,
         external_ip=args.external_ip,
+        caller_policy=caller_policy,
+        allow_open=args.allow_open,
     )
     return 0
 

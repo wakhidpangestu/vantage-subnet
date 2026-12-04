@@ -2,12 +2,12 @@
 
 The audit found that ``POST /probe`` ran ``miner.handle()`` for anyone who could reach the port.
 A signature check is not enough on its own: the miner signs its *response*, which only proves the
-miner signed a payload — not that a legitimate validator asked for it. Two separate measures are
+miner signed a payload - not that a legitimate validator asked for it. Two separate measures are
 needed:
 
-1. **Request authentication** — the caller must prove it holds a hotkey we accept, by signing a
+1. **Request authentication** - the caller must prove it holds a hotkey we accept, by signing a
    canonical challenge envelope. Without it the request never reaches the probe.
-2. **Replay and resource control** — a signed request is still one request. Nonces are bound to
+2. **Replay and resource control** - a signed request is still one request. Nonces are bound to
    the envelope so a captured request cannot be replayed, and per-caller rate/target budgets stop
    a valid caller from using the miner as a free fetcher.
 

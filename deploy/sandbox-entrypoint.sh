@@ -30,6 +30,14 @@ if [ "$(id -u)" = "0" ] && command -v iptables >/dev/null 2>&1; then
     # Allow established DNS replies back in.
     iptables -A INPUT -p udp --sport 53 -j ACCEPT 2>/dev/null || true
 
+    # Apply IPv6 egress blocks when ip6tables is available.
+    if command -v ip6tables >/dev/null 2>&1; then
+        ip6tables -A OUTPUT -d ::1/128    -j DROP 2>/dev/null || true
+        ip6tables -A OUTPUT -d fc00::/7   -j DROP 2>/dev/null || true
+        ip6tables -A OUTPUT -d fe80::/10  -j DROP 2>/dev/null || true
+        ip6tables -A OUTPUT -p udp ! --dport 53 -j DROP 2>/dev/null || true
+    fi
+
     log "verifying rules were actually installed"
     RULES="$(iptables -S OUTPUT 2>/dev/null || true)"
 

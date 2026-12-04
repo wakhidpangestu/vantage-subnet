@@ -28,7 +28,7 @@
 | 10 | UI fallback demo diam-diam | diperbaiki | tetap benar |
 | 11 | Satu region ≠ consensus | tidak dapat ditutup | tetap (infrastruktur) |
 
-### Audit kedua (`6a7070e`) — yang dikerjakan sekarang
+### Audit kedua (`6a7070e`) - yang dikerjakan sekarang
 
 | # | Temuan | Tingkat | Status |
 |---|---|---|---|
@@ -40,14 +40,14 @@
 | P1-6 | Auth hanya allowlist statis | P1 | **DIDOKUMENTASIKAN**, belum chain-check |
 | P1-7 | RPC runtime dibuang, external JS tak dibaca | P1 | **DIDOKUMENTASIKAN** (model bukti) |
 | P1-8 | `canary_beacon_passed` ≠ lokasi | P1 | **DIDOKUMENTASIKAN** |
-| P1-9 | Scan bisa terbuka default | P1 | **tetap** — lihat catatan |
+| P1-9 | Scan bisa terbuka default | P1 | **tetap** - lihat catatan |
 | P1-10 | Dua fetch ≠ multi-region | P1 | **DITUTUP di UI** (label) |
 | P1-11 | CLI bisa iklankan loopback | P1 | **DITUTUP** |
 | P2 | Klaim UI berlebih | P2 | **sebagian** |
 
 ---
 
-## P0-1 — Jalur auth end-to-end (regresi saya sendiri)
+## P0-1 - Jalur auth end-to-end (regresi saya sendiri)
 
 **Yang saya rusak:** saya membuat miner *fail closed*, tetapi tidak pernah menyambungkan validator
 untuk mengirim kredensial. `run_miner_server()` membuat app tanpa policy (jadi menolak semua),
@@ -74,7 +74,7 @@ sementara `query_http_miners()` mengirim POST biasa tanpa header. **Jalur canary
 
 ---
 
-## P0-2 — Skema status transaksi
+## P0-2 - Skema status transaksi
 
 **Masalah:** validator menulis `last_weight_tx_status` bernilai `submitted`/`included`/`finalized`
 plus hash terpisah, tetapi harness masih mencari string `submitted:<hash>`. Akibatnya transaksi
@@ -89,7 +89,7 @@ sebagai bukti, padahal submitted ≠ finalized.
 
 ---
 
-## P0-3 — Isolasi sandbox (SEBAGIAN)
+## P0-3 - Isolasi sandbox (SEBAGIAN)
 
 **Masalah:** compose memberi `NET_ADMIN` dan menyetel `VANTAGE_SANDBOX_ACTIVE=1`; aplikasi
 mempercayai env var itu sebagai bukti isolasi. Dockerfile hanya menulis aturan firewall di
@@ -109,7 +109,7 @@ nyata. Yang ada: kode enforcement + verifikasi, dan test unit bahwa env var saja
 
 ---
 
-## P0-4 — Blokir method mutatif
+## P0-4 - Blokir method mutatif
 
 Route handler sekarang membatalkan setiap request yang method-nya bukan `GET`/`HEAD`/`OPTIONS`
 **sebelum** validasi URL, sehingga JavaScript halaman tidak bisa memakai `fetch`/XHR untuk POST ke
@@ -117,7 +117,7 @@ target. Ini penegakan di lapisan jaringan, bukan sekadar guard UI.
 
 ---
 
-## P1-5 — Replay dan binding payload
+## P1-5 - Replay dan binding payload
 
 - `CallerGuard` menyimpan nonce yang sudah dipakai (`_seen_nonces`) dengan TTL; replay ditolak.
 - `payload_digest()` dimasukkan ke canonical payload yang ditandatangani, jadi payload tidak bisa
@@ -125,14 +125,14 @@ target. Ini penegakan di lapisan jaringan, bukan sekadar guard UI.
 
 ---
 
-## Yang masih terbuka — dan saya tidak mengklaimnya
+## Yang masih terbuka - dan saya tidak mengklaimnya
 
-1. **P1-6 — otorisasi validator dinamis.** Allowlist masih statis; belum ada verifikasi status
+1. **P1-6 - otorisasi validator dinamis.** Allowlist masih statis; belum ada verifikasi status
    validator di metagraph. Ini butuh koneksi chain, bukan sekadar kode.
-2. **P1-7 — model bukti runtime.** RPC runtime dari browser masih diperlakukan sebagai klaim, dan
+2. **P1-7 - model bukti runtime.** RPC runtime dari browser masih diperlakukan sebagai klaim, dan
    parser statis belum membaca isi external JS. Keputusan model bukti belum final.
-3. **P1-9 — scan default terbuka.** `VANTAGE_API_KEYS` belum wajib; rate limit masih in-process.
-4. **P0-3 — bukti container nyata.** Skrip firewall belum dijalankan di Docker.
+3. **P1-9 - scan default terbuka.** `VANTAGE_API_KEYS` belum wajib; rate limit masih in-process.
+4. **P0-3 - bukti container nyata.** Skrip firewall belum dijalankan di Docker.
 5. **Dua prasyarat infrastruktur:** witness egress independen dan consensus multi-region. Tidak
    dapat diselesaikan dengan kode.
 

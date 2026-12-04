@@ -229,7 +229,18 @@ def test_validator_host_normalization_ema_and_json_state_persistence(tmp_path) -
 
     # Second step with lower score must move EMA smoothly rather than resetting
     c2 = v1.build_challenge("https://target-b.example/2")
-    r1_step2 = m1.handle(c2, lambda s: {"dom_hash": "d3", "status_class": "waf_blocked", "cloaking_delta": 0.0})
+    waf_html = "<html><body><h1>403 Forbidden</h1><p>WAF challenge</p></body></html>"
+    waf_hash = analyze_html(waf_html).dom_hash
+    r1_step2 = m1.handle(
+        c2,
+        lambda s: {
+            "dom_hash": waf_hash,
+            "evidence_html": waf_html,
+            "status_code": 403,
+            "status_class": "waf_blocked",
+            "cloaking_delta": 0.0,
+        },
+    )
     v1.evaluate_step([r1_step2])
     assert 0.0 < v1.ema_scores[1] < first_ema
 
@@ -465,6 +476,7 @@ def test_bittensor_v11_validator_step_weights_and_serve_axon(monkeypatch, tmp_pa
         wallet=miner_wallet,
         subtensor=fake_subtensor,
         netuid=1,
+        external_ip="8.8.8.8",
     )
     assert len(executed) == 1
     assert isinstance(executed[0][0], bt.ServeAxon)
@@ -1200,6 +1212,8 @@ def test_network_witness_propagates_miner_to_snapshot_and_save_state(monkeypatch
         "axon_observed_ip": "203.0.113.55",
         "external_witness_egress_ip": "203.0.113.55",
         "axon_matches_egress": True,
+        "egress_verified_signed": False,
+        "egress_binding_basis": "validator_external_witness_ip",
     }
     assert validator._miner_telemetry[18]["network_witness"] == expected_nw
     assert validator.get_miner_telemetry_snapshot()["18"]["network_witness"] == expected_nw
@@ -1226,3 +1240,88 @@ def test_network_witness_propagates_miner_to_snapshot_and_save_state(monkeypatch
     assert mismatch_nw["axon_observed_ip"] == "203.0.113.55"
     assert mismatch_nw["external_witness_egress_ip"] == "198.51.100.77"
     assert mismatch_nw["axon_matches_egress"] is False
+
+
+def test_cryptographic_runtime_and_egress_witness_attestations() -> None:
+    """Signed runtime RPC witness and signed egress witness are verified cryptographically."""
+    from subnet.validator import sign_egress_witness, sign_runtime_witness
+
+    validator = BaseValidator(hmac_secret="evid-sec", witness_secret="runtime-witness-sec")
+    validator.mark_geo_verified(30, "APAC-ID")
+    miner = BaseMiner(
+        uid=30,
+        region="APAC-ID",
+        ip_prefix_hash=compute_ip_prefix_hash("203.0.113.30"),
+        hmac_secret="evid-sec",
+    )
+
+    benign_script = "<html><body><script>window.__app = true;</script><p>App</p></body></html>"
+    script_hash = hashlib.sha256(benign_script.encode("utf-8")).hexdigest()
+    rpc_list = [{"method": "eth_sendTransaction", "blocked": True}]
+
+    # Unattested rpc_calls on benign HTML must never earn malicious score.
+    c_unattested = validator.build_challenge("https://rpc-unattested.example/", target_region="APAC-ID")
+    resp_unattested = miner.handle(
+        c_unattested,
+        lambda _s: {
+            "dom_hash": script_hash,
+            "evidence_html": benign_script,
+            "status_code": 200,
+            "status_class": "cloaked_malicious",
+            "rpc_calls": rpc_list,
+            "cloaking_delta": 0.90,
+        },
+    )
+    obs_unattested = validator.default_scorer(resp_unattested, expected_uid=30)
+    assert obs_unattested.evidence_valid is False
+    assert obs_unattested.correctness == 0.0
+
+    # Cryptographically signed runtime_witness_attestation verifies and scores cleanly.
+    c_attested = validator.build_challenge("https://rpc-attested.example/", target_region="APAC-ID")
+    runtime_att = sign_runtime_witness(
+        task_id=c_attested.task_id,
+        nonce=c_attested.nonce,
+        uid=30,
+        dom_hash=script_hash,
+        rpc_calls=rpc_list,
+        witness_secret="runtime-witness-sec",
+    )
+    resp_attested = miner.handle(
+        c_attested,
+        lambda _s: {
+            "dom_hash": script_hash,
+            "evidence_html": benign_script,
+            "status_code": 200,
+            "status_class": "cloaked_malicious",
+            "rpc_calls": rpc_list,
+            "runtime_witness_attestation": runtime_att,
+            "cloaking_delta": 0.90,
+        },
+    )
+    obs_attested = validator.default_scorer(resp_attested, expected_uid=30)
+    assert obs_attested.evidence_valid is True
+    assert obs_attested.correctness >= 0.85
+
+    # Cryptographic egress witness grants egress_verified_signed=True.
+    canary_resp = miner.handle(
+        validator.build_challenge("https://egress-att.example/", target_region="APAC-ID", task_type="canary"),
+        lambda _s: {"dom_hash": script_hash, "evidence_html": benign_script, "status_code": 200, "status_class": "clean"},
+    )
+    egress_att = sign_egress_witness(
+        uid=30,
+        hotkey="5WitnessMiner30",
+        nonce=canary_resp.nonce,
+        egress_ip="203.0.113.30",
+        witness_secret="runtime-witness-sec",
+    )
+    assert validator.verify_canary_witness(
+        30,
+        canary_resp,
+        expected_dom_hash=script_hash,
+        expected_hotkey=None,
+        observed_ip="203.0.113.30",
+        external_witness_attestation=egress_att,
+    ) is True
+    assert validator.region_claim_status[30] == "egress_verified"
+    assert validator._miner_telemetry[30]["network_witness"]["egress_verified_signed"] is True
+    assert validator._miner_telemetry[30]["network_witness"]["egress_binding_basis"] == "signed_egress_attestation"

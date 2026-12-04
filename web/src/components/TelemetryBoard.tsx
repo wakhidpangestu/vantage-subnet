@@ -145,7 +145,7 @@ export function TelemetryBoard({ onModeDetected }: TelemetryBoardProps) {
         </div>
       )}
 
-      {telemetry && executionMode === "persisted_local_validator" && (
+      {telemetry && (executionMode === "persisted_local_validator" || executionMode === "local_validator_weight_submitted") && (
         <div
           role="status"
           className="mt-5 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-sky-700/25 bg-sky-50/75 px-4 py-3 text-[13px] text-sky-950"
@@ -156,11 +156,13 @@ export function TelemetryBoard({ onModeDetected }: TelemetryBoardProps) {
               Local Validator
             </span>
             <span className="font-mono text-[12px] font-semibold">
-              Off-Chain Local Validator State (Not Synced to Bittensor Chain)
+              {executionMode === "local_validator_weight_submitted"
+                ? "Local Validator Weight Submitted (Not Yet Included or Finalized on Chain)"
+                : "Off-Chain Local Validator State (Not Synced to Bittensor Chain)"}
             </span>
           </div>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-700/30 bg-white/85 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-sky-900">
-            Chain Synced: NO (Off-Chain)
+            Chain Synced: NO ({executionMode === "local_validator_weight_submitted" ? "Submitted Only" : "Off-Chain"})
           </span>
         </div>
       )}

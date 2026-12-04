@@ -185,6 +185,22 @@ def _is_onchain_verified(runtime_metadata: Dict[str, Any]) -> bool:
     return False
 
 
+def _has_local_weight_tx_metadata(runtime_metadata: Dict[str, Any]) -> bool:
+    """Return True when state records a submitted weight tx not yet included/finalized on chain."""
+    if not isinstance(runtime_metadata, dict):
+        return False
+    inclusion = runtime_metadata.get("last_weight_inclusion")
+    if isinstance(inclusion, dict) and inclusion.get("submitted") and not (
+        inclusion.get("included") or inclusion.get("finalized")
+    ):
+        return True
+    status = runtime_metadata.get("last_weight_tx_status")
+    if isinstance(status, str):
+        if status == "submitted" or status.startswith("submitted:"):
+            return True
+    return False
+
+
 def _load_validator_state() -> Optional[Dict[str, Any]]:
     """Load persisted validator state from VANTAGE_VALIDATOR_STATE_PATH if valid."""
     raw_path = os.getenv("VANTAGE_VALIDATOR_STATE_PATH", "").strip()
@@ -1170,7 +1186,16 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             ema_out = val_state["ema_scores"]
             validator_runtime = val_state["runtime_metadata"]
             onchain_confirmed = _is_onchain_verified(validator_runtime)
-            execution_mode = "onchain_verified" if onchain_confirmed else "persisted_local_validator"
+            local_tx_submitted = _has_local_weight_tx_metadata(validator_runtime)
+            if onchain_confirmed:
+                execution_mode = "onchain_verified"
+                chain_verification_status = "rpc_verified"
+            elif local_tx_submitted:
+                execution_mode = "persisted_local_validator"
+                chain_verification_status = "unverified_local_metadata"
+            else:
+                execution_mode = "persisted_local_validator"
+                chain_verification_status = "offchain_local_state"
             is_simulated = False
             all_uids = sorted(
                 set(weights_out) | set(ema_out) | set(val_state["miners_snapshot"]),
@@ -1275,6 +1300,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             weights_out = {str(uid): w for uid, w in weights_by_uid.items()}
             ema_out = {str(uid): e for uid, e in ema_by_uid.items()}
             execution_mode = "synthetic_cohort"
+            chain_verification_status = "synthetic_non_live"
             onchain_confirmed = False
             is_simulated = True
 
@@ -1361,6 +1387,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             "execution_mode": execution_mode,
             "onchain_confirmed": onchain_confirmed,
             "chain_synced": execution_mode == "onchain_verified",
+            "chain_verification_status": chain_verification_status,
             "is_simulated": is_simulated,
             "billing_status": "demo_metering_not_billing",
         }
