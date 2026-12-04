@@ -49,10 +49,10 @@ RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin vantage
 COPY pyproject.toml README.md requirements.lock ./
 COPY subnet ./subnet
 
-# iptables is required to actually enforce egress isolation, and gosu lets the root
-# entrypoint drop privileges to `vantage` before running the miner.
+# iptables is required to actually enforce egress isolation, gosu drops privileges to
+# `vantage`, and libatomic1 is needed by Playwright's bundled Node driver on Debian slim.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends iptables gosu \
+    && apt-get install -y --no-install-recommends iptables gosu libatomic1 \
     && rm -rf /var/lib/apt/lists/*
 
 RUN pip install --no-cache-dir -r requirements.lock playwright==1.65.3 \

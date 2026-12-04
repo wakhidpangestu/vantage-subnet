@@ -16,10 +16,12 @@ log() { echo "[sandbox] $*" >&2; }
 if [ "$(id -u)" = "0" ] && command -v iptables >/dev/null 2>&1; then
     log "applying egress firewall rules"
 
-    # Allow established/related return traffic and Docker embedded DNS (127.0.0.11).
+    # Allow established/related return traffic, DNS queries, and Docker embedded DNS (127.0.0.11 post-DNAT).
     iptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || true
-    iptables -A OUTPUT -d 127.0.0.11/32 -p udp --dport 53 -j ACCEPT 2>/dev/null || true
-    iptables -A OUTPUT -d 127.0.0.11/32 -p tcp --dport 53 -j ACCEPT 2>/dev/null || true
+    iptables -A OUTPUT -d 127.0.0.11/32 -j ACCEPT 2>/dev/null || true
+    iptables -A OUTPUT -s 127.0.0.11/32 -j ACCEPT 2>/dev/null || true
+    iptables -A OUTPUT -p udp --dport 53 -j ACCEPT 2>/dev/null || true
+    iptables -A OUTPUT -p tcp --dport 53 -j ACCEPT 2>/dev/null || true
 
     # Block cloud metadata and every private/link-local range.
     iptables -A OUTPUT -d 169.254.169.254/32 -j DROP 2>/dev/null || true

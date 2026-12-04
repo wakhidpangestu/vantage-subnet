@@ -200,7 +200,11 @@ async def safe_fetch(
     base_headers = {k: v for k, v in (headers or {}).items() if k.lower() != "host"}
     base_headers.setdefault("User-Agent", "VantageProber/0.1")
 
-    ssl_ctx = ssl.create_default_context()
+    try:
+        import certifi
+        ssl_ctx = ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        ssl_ctx = ssl.create_default_context()
     start = time.perf_counter()
     current_url = url
     redirect_chain: list[str] = []
