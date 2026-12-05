@@ -1,6 +1,6 @@
 @echo off
 REM Vantage - stop all Rust, Python, and Next.js cluster processes started from this repository.
-REM Matches processes strictly within this repository path so unrelated apps are untouched.
+REM Matches processes strictly within this repository path or exact cluster cmd /k launch strings.
 
 setlocal EnableExtensions
 set "REPO_DIR=%~dp0"
@@ -14,6 +14,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$repoEsc = [Regex]::Escape($repo); " ^
   "$webEsc = [Regex]::Escape((Join-Path $repo 'web')); " ^
   "$procs = Get-CimInstance Win32_Process; " ^
+  "$byPid = @{}; foreach ($p in $procs) { $byPid[[int]$p.ProcessId] = $p }; " ^
   "$seedIds = New-Object System.Collections.Generic.HashSet[int]; " ^
   "foreach ($p in $procs) { " ^
   "  $cmd = $p.CommandLine; " ^
@@ -40,19 +41,40 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "    ($cmd -ilike '*Vantage Web*') " ^
   "  ); " ^
   "  $isWeb = $inWeb -and ($cmd -ilike '*next*' -or $cmd -ilike '*pnpm*dev*' -or $cmd -ilike '*npm*run*dev*'); " ^
-  "  if ($isRust -or $isCluster -or $isWeb) { [void]$seedIds.Add([int]$p.ProcessId) } " ^
+  "  $isLaunchCmd = ($name -ieq 'cmd.exe') -and $cmd -and ( " ^
+  "    ($cmd -ilike '*vantage.exe*cluster*') -or " ^
+  "    ($cmd -ilike '*run_local_cluster.py*') -or " ^
+  "    ($cmd -ilike '*pnpm*--dir*web*dev*') -or " ^
+  "    ($cmd -ilike '*npm*--prefix*web*run*dev*') " ^
+  "  ); " ^
+  "  if ($isRust -or $isCluster -or $isWeb -or $isLaunchCmd) { [void]$seedIds.Add([int]$p.ProcessId) } " ^
   "}; " ^
+  "$extraParents = New-Object System.Collections.Generic.List[int]; " ^
+  "foreach ($procId in $seedIds) { " ^
+  "  $cur = $byPid[$procId]; " ^
+  "  if ($cur -and $cur.ParentProcessId) { " ^
+  "    $parent = $byPid[[int]$cur.ParentProcessId]; " ^
+  "    if ($parent -and ($parent.Name -ieq 'cmd.exe') -and $parent.CommandLine -and ( " ^
+  "      ($parent.CommandLine -ilike '*vantage.exe*cluster*') -or " ^
+  "      ($parent.CommandLine -ilike '*run_local_cluster.py*') -or " ^
+  "      ($parent.CommandLine -ilike '*pnpm*--dir*web*dev*') -or " ^
+  "      ($parent.CommandLine -ilike '*npm*--prefix*web*run*dev*') " ^
+  "    )) { $extraParents.Add([int]$parent.ProcessId) } " ^
+  "  } " ^
+  "}; " ^
+  "foreach ($ep in $extraParents) { [void]$seedIds.Add($ep) }; " ^
   "if ($seedIds.Count -eq 0) { Write-Host '  No matching Vantage processes are running.'; exit 0 }; " ^
   "foreach ($procId in $seedIds) { " ^
+  "  if (-not (Get-Process -Id $procId -ErrorAction SilentlyContinue)) { continue }; " ^
   "  try { " ^
   "    & taskkill /PID $procId /T /F 2>&1 | Out-Null; " ^
-  "    Write-Host ('  Stopped process tree: PID ' + $procId) " ^
+  "    if ($LASTEXITCODE -eq 0) { Write-Host ('  Stopped process tree: PID ' + $procId) } " ^
   "  } catch { } " ^
   "}"
 
 echo.
 echo Verifying cluster ports are free...
-timeout /t 2 /nobreak >nul
+powershell -NoProfile -Command "Start-Sleep -Seconds 2"
 
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$ports = 8090,8091,8092,8093,8094,8095,8080,3000; " ^
@@ -66,4 +88,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
 
 echo.
 echo Done.
-timeout /t 2 /nobreak >nul
+exit /b 0

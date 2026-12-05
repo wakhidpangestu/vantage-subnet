@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import shutil
 import sqlite3
+import subprocess
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
@@ -524,6 +526,81 @@ def test_post_v1_rpc_blocks_flagged_origin_and_passes_safe_tx(
     }
 
 
+def test_post_v1_rpc_target_region_and_clean_path_scoping_f01(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clean_html = "<html><head><title>Clean</title></head><body><p>Safe baseline</p></body></html>"
+    cloaked_html = (
+        "<html><head><title>Permit2</title></head><body>"
+        "<script>const p='Permit2'; const s='0x30f28b7a'; eth_sendTransaction({});</script>"
+        "</body></html>"
+    )
+
+    async def _fetch(url: str, headers=None, allow_loopback_ports=(), **kwargs):
+        if "/permit2-kit" in url and (headers or {}).get("X-Vantage-Region") != "US-DC":
+            return SimpleNamespace(text=cloaked_html, status_code=200)
+        return SimpleNamespace(text=clean_html, status_code=200)
+
+    monkeypatch.setenv("VANTAGE_ALLOW_LOCAL_CANARY", "1")
+    monkeypatch.setenv("VANTAGE_ALLOW_LOOPBACK_PORTS", "8090")
+    monkeypatch.setattr("subnet.prober.http_prober.safe_fetch", _fetch)
+    client, _ = _make_client(tmp_path)
+
+    scan_kit = client.post(
+        "/v1/scan",
+        json={"url": "http://127.0.0.1:8090/permit2-kit", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert scan_kit.status_code == 200
+    assert scan_kit.json()["is_cloaked"] is True
+
+    scan_clean = client.post(
+        "/v1/scan",
+        json={"url": "http://127.0.0.1:8090/clean", "target_region": "APAC-SG", "live_probe": True},
+    )
+    assert scan_clean.status_code == 200
+    assert scan_clean.json()["is_cloaked"] is False
+
+    rpc_clean = client.post(
+        "/v1/rpc",
+        json={
+            "origin": "http://127.0.0.1:8090/clean",
+            "target_region": "APAC-SG",
+            "method": "eth_sendTransaction",
+            "params": [{"to": "0x1111111111111111111111111111111111111111", "data": "0x"}],
+        },
+    )
+    assert rpc_clean.status_code == 200
+    assert rpc_clean.json() == {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "allowed": True,
+        "blocked": False,
+        "verdict": "SAFE_PASS",
+        "reasons": [],
+    }
+
+    chk_clean_cross = client.get(
+        "/v1/check",
+        params={"url": "http://127.0.0.1:8090/clean", "region": "APAC-ID"},
+    )
+    assert chk_clean_cross.status_code == 200
+    assert chk_clean_cross.json()["blocked"] is False
+    assert chk_clean_cross.json()["verdict"] == "SAFE_PASS"
+
+    rpc_kit = client.post(
+        "/v1/rpc",
+        json={
+            "origin": "http://127.0.0.1:8090/permit2-kit",
+            "target_region": "APAC-ID",
+            "method": "eth_sendTransaction",
+            "params": [{"to": "0x1111111111111111111111111111111111111111", "data": "0x"}],
+        },
+    )
+    assert rpc_kit.status_code == 200
+    assert rpc_kit.json()["blocked"] is True
+    assert rpc_kit.json()["error"]["code"] == -32000
+
+
 def test_post_v1_simulate_and_economics_and_telemetry_fields(tmp_path: Path) -> None:
     client, _ = _make_client(tmp_path)
 
@@ -668,6 +745,9 @@ def test_extension_mv3_manifest_and_assets_valid() -> None:
     assert scripts[0]["world"] == "MAIN" and scripts[0]["js"] == ["inpage.js"]
     assert scripts[1]["world"] == "ISOLATED" and scripts[1]["js"] == ["content.js"]
     assert "icons" not in manifest
+    assert "<all_urls>" not in manifest.get("host_permissions", [])
+    assert "http://127.0.0.1/*" in manifest.get("host_permissions", [])
+    assert "http://localhost/*" in manifest.get("host_permissions", [])
 
     for rel in ("background.js", "content.js", "inpage.js", "popup.html", "popup.css", "popup.js", "README.md"):
         assert (ext_dir / rel).is_file(), f"Missing extension file: {rel}"
@@ -675,6 +755,72 @@ def test_extension_mv3_manifest_and_assets_valid() -> None:
     for js_file in ("background.js", "content.js", "inpage.js", "popup.js"):
         src = (ext_dir / js_file).read_text(encoding="utf-8")
         assert "innerHTML" not in src
+
+    node_exe = shutil.which("node")
+    if node_exe:
+        for js_file in ("background.js", "content.js", "inpage.js", "popup.js"):
+            subprocess.run([node_exe, "--check", str(ext_dir / js_file)], check=True)
+
+        # Smoke test frozen provider, Object.defineProperty injection, EIP-6963, and sandboxed origin
+        smoke_js = r"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+
+function makeEventTargetWindow(initialEth, originVal, hrefVal) {
+  const listeners = new Map();
+  const dispatched = [];
+  const win = {
+    location: { origin: originVal, href: hrefVal },
+    addEventListener(type, fn, capture) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push({ fn, capture: Boolean(capture) });
+    },
+    dispatchEvent(ev) {
+      dispatched.push(ev);
+      const list = (listeners.get(ev.type) || []).slice().sort((a, b) => Number(b.capture) - Number(a.capture));
+      let stopped = false;
+      ev.stopImmediatePropagation = () => { stopped = true; };
+      for (const item of list) {
+        if (stopped) break;
+        item.fn(ev);
+      }
+      return true;
+    },
+    postMessage() {},
+    setInterval() { return 1; },
+    clearInterval() {},
+    Date,
+    Event: class Event { constructor(type) { this.type = type; } },
+    CustomEvent: class CustomEvent { constructor(type, init) { this.type = type; this.detail = init && init.detail; } }
+  };
+  if (initialEth) win.ethereum = initialEth;
+  return { win, dispatched };
+}
+
+const inpageCode = fs.readFileSync(process.argv[1], "utf8");
+const frozenProv = Object.freeze({
+  isMetaMask: true,
+  request: async () => "0x1"
+});
+const { win, dispatched } = makeEventTargetWindow(frozenProv, "null", "https://dapp.example/app");
+win.window = win;
+vm.runInNewContext(inpageCode, win);
+
+assert.strictEqual(typeof win.ethereum.request, "function");
+assert.notStrictEqual(win.ethereum.request, frozenProv.request);
+assert.ok(dispatched.some((e) => e.type === "eip6963:requestProvider"));
+
+let receivedDetail = null;
+win.addEventListener("eip6963:announceProvider", (ev) => { receivedDetail = ev.detail; });
+const frozen6963 = Object.freeze({ request: async () => "0x2" });
+win.dispatchEvent(new win.CustomEvent("eip6963:announceProvider", {
+  detail: Object.freeze({ info: { name: "TestWallet" }, provider: frozen6963 })
+}));
+assert.ok(receivedDetail && receivedDetail.provider);
+assert.notStrictEqual(receivedDetail.provider.request, frozen6963.request);
+"""
+        subprocess.run([node_exe, "-e", smoke_js, str(ext_dir / "inpage.js")], check=True)
 
 
 def test_zero_em_dashes_across_wave7_files() -> None:

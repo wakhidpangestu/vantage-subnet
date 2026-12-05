@@ -568,11 +568,14 @@ class RpcGuardRequest(BaseModel):
     method: str = Field(..., min_length=1, max_length=128)
     params: Any = Field(default_factory=list)
     origin: Optional[str] = Field(default=None, max_length=2048)
-    region: str = Field(default="APAC-ID", min_length=2, max_length=24)
+    region: Optional[str] = Field(default=None, min_length=2, max_length=24)
+    target_region: Optional[str] = Field(default=None, min_length=2, max_length=24)
 
-    @field_validator("region")
+    @field_validator("region", "target_region")
     @classmethod
-    def _check_region(cls, v: str) -> str:
+    def _check_region(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
         return _normalize_region(v)
 
 
@@ -972,14 +975,19 @@ def _parse_miner_endpoints() -> List[str]:
     return [item.strip().rstrip("/") for item in raw.split(",") if item.strip()]
 
 
-def _is_loopback_endpoint(endpoint: str) -> bool:
-    host = (urlsplit(endpoint.strip()).hostname or "").strip().lower()
-    if not host or host == "localhost":
+def _is_loopback_host(host: str) -> bool:
+    norm = host.strip().lower().strip("[]")
+    if not norm or norm == "localhost":
         return True
     try:
-        return ipaddress.ip_address(host).is_loopback
+        return ipaddress.ip_address(norm).is_loopback
     except ValueError:
         return False
+
+
+def _is_loopback_endpoint(endpoint: str) -> bool:
+    host = (urlsplit(endpoint.strip()).hostname or "").strip().lower()
+    return _is_loopback_host(host)
 
 
 def _resolve_miner_prefix(
@@ -1839,12 +1847,12 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             row = conn.execute(
                 """
                 SELECT * FROM scans
-                WHERE sanitized_url = ? AND is_simulated = 0 AND is_cloaked = 1
+                WHERE sanitized_url = ? AND is_simulated = 0
                 ORDER BY last_seen_at DESC, id DESC LIMIT 1
                 """,
                 (sanitized_url,),
             ).fetchone()
-        if row is None:
+        if row is None and not _is_loopback_host(domain):
             row = conn.execute(
                 """
                 SELECT * FROM scans
@@ -2543,11 +2551,12 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     def check_url(
         request: Request,
         url: str = Query(..., min_length=1, max_length=2048),
-        region: str = Query(default="APAC-ID", min_length=2, max_length=24),
+        region: Optional[str] = Query(default=None, min_length=2, max_length=24),
+        target_region: Optional[str] = Query(default=None, min_length=2, max_length=24),
     ) -> Dict[str, Any]:
         _enforce_read_rate_limit(request)
         try:
-            norm_region = _normalize_region(region)
+            norm_region = _normalize_region(target_region or region or "APAC-ID")
             sanitize_target_url(url)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -2559,12 +2568,13 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         _enforce_read_rate_limit(request)
         reasons: List[str] = []
         registry_commitment: Optional[Dict[str, Any]] = None
+        effective_region = req.target_region or req.region or "APAC-ID"
 
         origin_str = (req.origin or "").strip()
         if origin_str and origin_str.lower().startswith(("http://", "https://")):
             try:
                 with get_conn() as conn:
-                    origin_check = _lookup_preclick_verdict(conn, origin_str, req.region)
+                    origin_check = _lookup_preclick_verdict(conn, origin_str, effective_region)
                 if origin_check["blocked"]:
                     if origin_check["verdict"] == "BLOCKED_CLOAKED_DRAINER":
                         reasons.append(f"Origin flagged as cloaked drainer ({origin_check['domain']})")
@@ -2605,11 +2615,26 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     @application.post("/v1/simulate")
     def simulate_incentives(req: SimulateRequest, request: Request) -> Dict[str, Any]:
         _enforce_read_rate_limit(request)
+        if not math.isfinite(req.alpha):
+            raise HTTPException(status_code=422, detail="alpha must be finite")
         seen_uids: set[int] = set()
         observations: List[MinerObservation] = []
         for row in req.miners:
             if row.uid in seen_uids:
                 raise HTTPException(status_code=422, detail=f"Duplicate miner uid: {row.uid}")
+            if not all(
+                math.isfinite(v)
+                for v in (
+                    row.correctness,
+                    row.geo_score,
+                    row.consensus_score,
+                    row.discovery_novelty,
+                    row.evidence_quality,
+                    row.latency_ms,
+                    row.max_latency_ms,
+                )
+            ):
+                raise HTTPException(status_code=422, detail="Miner metric must be finite")
             seen_uids.add(row.uid)
             observations.append(
                 MinerObservation(
@@ -2636,7 +2661,10 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             prev_ema = {}
             for k, v in req.previous_ema.items():
                 try:
-                    prev_ema[int(k)] = float(v)
+                    val = float(v)
+                    if not math.isfinite(val):
+                        raise ValueError("non-finite")
+                    prev_ema[int(k)] = val
                 except (TypeError, ValueError) as exc:
                     raise HTTPException(status_code=422, detail=f"Invalid previous_ema key/value: {k}") from exc
 

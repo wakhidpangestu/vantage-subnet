@@ -347,7 +347,9 @@ pub async fn safe_fetch(
     }
 
     let start = Instant::now();
-    let timeout = Duration::from_secs_f64(timeout_s);
+    let timeout = Duration::try_from_secs_f64(timeout_s).map_err(|_| {
+        VantageError::Validation("timeout_s must be a valid finite duration".to_string())
+    })?;
     let mut current_url = url.to_string();
     let mut redirect_chain: Vec<String> = Vec::new();
 

@@ -1,12 +1,14 @@
 use std::collections::BTreeSet;
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::{Arc, RwLock};
 
 use chrono::Utc;
 use reqwest::Client;
 use serde_json::{json, Value};
 use tokio::net::TcpListener;
 
+use vantage_core::prober::safe_fetch;
 use vantage_core::protocol::{
     canonical_request_payload, hmac_sha256_hex, payload_digest, VantageProbeSynapse, HDR_HOTKEY,
     HDR_NONCE, HDR_SIGNATURE, HDR_TIMESTAMP,
@@ -17,7 +19,7 @@ use vantage_services::egress_witness::{
 };
 use vantage_services::gateway::{gateway_router, init_db, GatewayConfig};
 use vantage_services::miner::{miner_router, MinerConfig};
-use vantage_services::validator::{query_http_miners_async, BaseValidator};
+use vantage_services::validator::{query_http_miners_async, BaseValidator, SharedValidatorState};
 
 fn temp_dir_path(prefix: &str) -> PathBuf {
     let p = std::env::temp_dir().join(format!("{prefix}_{}", uuid::Uuid::new_v4()));
@@ -1091,4 +1093,365 @@ async fn test_gateway_rpc_blocks_punycode_origin() {
         .contains("punycode homograph"));
     handle.abort();
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_gateway_rpc_target_region_and_clean_path_scoping_f01() {
+    let dir = temp_dir_path("vantage_f01_scoping");
+    let db_path = dir.join("f01.db");
+
+    let (canary_port, canary_handle) =
+        spawn_test_server(canary_router(Some("bsec-f01".to_string()))).await;
+    let m_cfg = MinerConfig {
+        uid: 1,
+        region: "APAC-ID".to_string(),
+        asn: "AS7713".to_string(),
+        asn_tier: "residential".to_string(),
+        ip_prefix_hash: "p_id".to_string(),
+        hmac_secret: Some(b"hmac-f01".to_vec()),
+        allow_loopback_ports: vec![canary_port],
+        allow_open: true,
+        ..Default::default()
+    };
+    let (mp, mh) = spawn_test_server(miner_router(m_cfg)).await;
+
+    let gw_cfg = GatewayConfig {
+        db_path: db_path.clone(),
+        validator_state_path: None,
+        shared_validator_state: None,
+        miner_endpoints: vec![format!("http://127.0.0.1:{mp}")],
+        hmac_secret: Some(b"hmac-f01".to_vec()),
+        netuid: Some(1),
+        allow_local_canary: true,
+        allow_loopback_ports: vec![canary_port],
+        disable_synthetic_fallback: true,
+        require_api_key: false,
+        api_keys: Vec::new(),
+        rate_limit_per_min: 60,
+        read_rate_limit_per_min: 180,
+        cors_origins: Vec::new(),
+    };
+    let (gw_port, gw_handle) = spawn_test_server(gateway_router(gw_cfg)).await;
+    let client = Client::new();
+    let base = format!("http://127.0.0.1:{gw_port}");
+    let canary_base = format!("http://127.0.0.1:{canary_port}");
+
+    // 1. Scan cloaked /permit2-kit in APAC-ID
+    let scan_kit: Value = client
+        .post(format!("{base}/v1/scan"))
+        .json(&json!({
+            "url": format!("{canary_base}/permit2-kit"),
+            "target_region": "APAC-ID",
+            "live_probe": true
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(scan_kit["is_cloaked"], true);
+
+    // 2. Scan clean /clean in APAC-SG
+    let scan_clean: Value = client
+        .post(format!("{base}/v1/scan"))
+        .json(&json!({
+            "url": format!("{canary_base}/clean"),
+            "target_region": "APAC-SG",
+            "live_probe": true
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(scan_clean["is_cloaked"], false);
+
+    // 3. POST /v1/rpc with target_region="APAC-SG" and clean origin must return SAFE_PASS (not -32000)
+    let rpc_clean: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "origin": format!("{canary_base}/clean"),
+            "target_region": "APAC-SG",
+            "method": "eth_sendTransaction",
+            "params": [{"to": "0x1111111111111111111111111111111111111111", "data": "0x"}]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(rpc_clean["allowed"], true);
+    assert_eq!(rpc_clean["blocked"], false);
+    assert_eq!(rpc_clean["verdict"], "SAFE_PASS");
+
+    // 4. Cross-region /v1/check on exact clean path must remain SAFE_PASS
+    let chk_clean_other_region: Value = client
+        .get(format!(
+            "{base}/v1/check?url={canary_base}/clean&region=APAC-ID"
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(chk_clean_other_region["blocked"], false);
+    assert_eq!(chk_clean_other_region["verdict"], "SAFE_PASS");
+
+    // 5. POST /v1/rpc against cloaked /permit2-kit with target_region="APAC-ID" is blocked (-32000)
+    let rpc_kit: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "origin": format!("{canary_base}/permit2-kit"),
+            "target_region": "APAC-ID",
+            "method": "eth_sendTransaction",
+            "params": [{"to": "0x1111111111111111111111111111111111111111", "data": "0x"}]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(rpc_kit["allowed"], false);
+    assert_eq!(rpc_kit["blocked"], true);
+    assert_eq!(rpc_kit["error"]["code"], -32000);
+
+    gw_handle.abort();
+    mh.abort();
+    canary_handle.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_single_region_scan_does_not_clobber_multi_region_cluster_telemetry_f02() {
+    let dir = temp_dir_path("vantage_f02_cluster");
+    let db_path = dir.join("f02.db");
+    let state_path = dir.join("validator_state.json");
+    init_db(&db_path).unwrap();
+
+    let beacon_secret = "bsec-f02";
+    let hmac_secret = "hmac-f02";
+    let (canary_port, canary_handle) =
+        spawn_test_server(canary_router(Some(beacon_secret.to_string()))).await;
+
+    let specs = [
+        (1_i64, "APAC-ID", "AS7713", "residential", "pref_id_1", "/"),
+        (
+            2_i64,
+            "LATAM-BR",
+            "AS28573",
+            "mobile",
+            "pref_br_2",
+            "/permit2-kit",
+        ),
+        (
+            3_i64,
+            "APAC-SG",
+            "AS9506",
+            "residential",
+            "pref_sybil_sg",
+            "/clean",
+        ),
+        (
+            4_i64,
+            "EU-DE",
+            "AS24940",
+            "datacenter",
+            "pref_eu_4",
+            "/seaport-kit",
+        ),
+        (
+            5_i64,
+            "APAC-SG",
+            "AS9506",
+            "residential",
+            "pref_sybil_sg",
+            "/clean",
+        ),
+    ];
+
+    let mut miner_handles = Vec::new();
+    let mut miner_eps = Vec::new();
+    for (uid, reg, asn, tier, pref, _) in specs {
+        let m_cfg = MinerConfig {
+            uid,
+            region: reg.to_string(),
+            asn: asn.to_string(),
+            asn_tier: tier.to_string(),
+            ip_prefix_hash: pref.to_string(),
+            hmac_secret: Some(hmac_secret.as_bytes().to_vec()),
+            allow_loopback_ports: vec![canary_port],
+            allow_open: true,
+            ..Default::default()
+        };
+        let (mp, mh) = spawn_test_server(miner_router(m_cfg)).await;
+        miner_handles.push(mh);
+        miner_eps.push(format!("http://127.0.0.1:{mp}"));
+    }
+
+    let shared_state: SharedValidatorState = Arc::new(RwLock::new(None));
+    let mut val = BaseValidator::new(
+        "live_probe",
+        5.0,
+        Some(state_path.clone()),
+        Some(hmac_secret.as_bytes().to_vec()),
+        false,
+    );
+    val.shared_state = Some(shared_state.clone());
+
+    let canary_base = format!("http://127.0.0.1:{canary_port}");
+    let mut failed_canary = BTreeSet::new();
+    for ((uid, reg, _, _, _, _), ep) in specs.iter().zip(miner_eps.iter()) {
+        let can_syn = val.build_challenge(
+            &format!("{canary_base}/"),
+            reg,
+            "tier1_fast",
+            Some("canary"),
+            None,
+            None,
+        );
+        let resps =
+            query_http_miners_async(&can_syn, std::slice::from_ref(ep), Some(&[*uid]), Some(5.0))
+                .await;
+        assert_eq!(resps.len(), 1);
+        if !val.verify_canary_witness(*uid, &resps[0].1, beacon_secret) {
+            failed_canary.insert(*uid);
+        }
+    }
+    assert!(failed_canary.is_empty());
+
+    let mut batch_resps = Vec::new();
+    let mut batch_bindings = Vec::new();
+    let mut batch_lats = Vec::new();
+    for ((uid, reg, _, _, _, route), ep) in specs.iter().zip(miner_eps.iter()) {
+        let target_url = format!("{canary_base}{route}");
+        let live_syn = val.build_challenge(
+            &target_url,
+            reg,
+            "tier1_fast",
+            Some("live_probe"),
+            Some(
+                "<html><head><title>Benign</title></head><body><p>Docs</p></body></html>"
+                    .to_string(),
+            ),
+            Some(200),
+        );
+        let resps = query_http_miners_async(
+            &live_syn,
+            std::slice::from_ref(ep),
+            Some(&[*uid]),
+            Some(5.0),
+        )
+        .await;
+        assert_eq!(resps.len(), 1);
+        batch_resps.push(resps[0].1.clone());
+        batch_bindings.push(*uid);
+        batch_lats.push(resps[0].2);
+    }
+    let uids: Vec<i64> = specs.iter().map(|s| s.0).collect();
+    val.evaluate_step(
+        &batch_resps,
+        Some(&batch_bindings),
+        Some(&uids),
+        Some(&batch_lats),
+        &failed_canary,
+    );
+
+    let gw_cfg = GatewayConfig {
+        db_path: db_path.clone(),
+        validator_state_path: Some(state_path.clone()),
+        shared_validator_state: Some(shared_state.clone()),
+        miner_endpoints: miner_eps,
+        hmac_secret: Some(hmac_secret.as_bytes().to_vec()),
+        netuid: Some(1),
+        allow_local_canary: true,
+        allow_loopback_ports: vec![canary_port],
+        disable_synthetic_fallback: true,
+        require_api_key: false,
+        api_keys: Vec::new(),
+        rate_limit_per_min: 60,
+        read_rate_limit_per_min: 180,
+        cors_origins: Vec::new(),
+    };
+    let (gw_port, gw_handle) = spawn_test_server(gateway_router(gw_cfg)).await;
+    let client = Client::new();
+    let base = format!("http://127.0.0.1:{gw_port}");
+
+    let tel_before: Value = client
+        .get(format!("{base}/v1/telemetry"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let miners_before = tel_before["miners"].as_array().unwrap();
+    assert_eq!(miners_before.len(), 5);
+    assert!(miners_before.iter().all(|m| m["hard_gate_passed"] == true));
+    let epoch_before = tel_before["epoch"].as_i64().unwrap();
+
+    // Run single-region POST /v1/scan (APAC-SG)
+    let scan_res: Value = client
+        .post(format!("{base}/v1/scan"))
+        .json(&json!({
+            "url": format!("{canary_base}/clean"),
+            "target_region": "APAC-SG",
+            "live_probe": true
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(scan_res["execution_mode"], "validator_consensus");
+    assert_eq!(scan_res["is_cloaked"], false);
+
+    // Telemetry must still have all 5 miners passing hard gates and identical epoch/weights
+    let tel_after: Value = client
+        .get(format!("{base}/v1/telemetry"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(tel_after["epoch"].as_i64().unwrap(), epoch_before);
+    let miners_after = tel_after["miners"].as_array().unwrap();
+    assert_eq!(miners_after.len(), 5);
+    for m in miners_after {
+        assert_eq!(
+            m["hard_gate_passed"], true,
+            "miner {} hard gate clobbered",
+            m["uid"]
+        );
+        assert_eq!(
+            m["geo_score"], 1.0,
+            "miner {} geo_score clobbered",
+            m["uid"]
+        );
+    }
+    assert_eq!(tel_after["weights"], tel_before["weights"]);
+
+    gw_handle.abort();
+    for mh in miner_handles {
+        mh.abort();
+    }
+    canary_handle.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_prober_rejects_huge_and_nonfinite_timeout_without_panic_f10() {
+    for bad_timeout in [f64::NAN, f64::INFINITY, -1.0, 0.0, f64::MAX] {
+        let res = safe_fetch("https://example.com/", None, bad_timeout, 1, &[]).await;
+        assert!(
+            res.is_err(),
+            "expected validation error for timeout {bad_timeout}"
+        );
+    }
 }

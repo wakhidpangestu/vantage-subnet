@@ -513,13 +513,7 @@ fn is_cache_fresh(last_seen_at: &str) -> bool {
     age_s <= LIVE_SCAN_CACHE_TTL_S
 }
 
-fn is_loopback_endpoint(ep: &str) -> bool {
-    let Ok(u) = Url::parse(ep.trim()) else {
-        return false;
-    };
-    let Some(host) = u.host_str() else {
-        return true;
-    };
+fn is_loopback_host(host: &str) -> bool {
     let lower = host.trim().to_lowercase();
     if lower.is_empty() || lower == "localhost" {
         return true;
@@ -529,6 +523,16 @@ fn is_loopback_endpoint(ep: &str) -> bool {
         .trim_end_matches(']')
         .parse::<IpAddr>()
         .is_ok_and(|ip| ip.is_loopback())
+}
+
+fn is_loopback_endpoint(ep: &str) -> bool {
+    let Ok(u) = Url::parse(ep.trim()) else {
+        return false;
+    };
+    let Some(host) = u.host_str() else {
+        return true;
+    };
+    is_loopback_host(host)
 }
 
 fn is_waf_status(code: i64) -> bool {
@@ -646,15 +650,47 @@ async fn run_consensus_probe(
     let base_html = us_res.text();
     let base_status = i64::from(us_res.status_code);
 
-    let mut validator = BaseValidator::new(
-        "live_probe",
-        600.0,
-        cfg.validator_state_path.clone(),
-        cfg.hmac_secret.clone(),
-        true,
-    );
-    validator.shared_state = cfg.shared_validator_state.clone();
+    // Hydrate read-only cluster metadata (verified regions, observed prefixes, axon IPs)
+    // without attaching state_path or shared_state so single-region /v1/scan queries never
+    // overwrite multi-region cluster telemetry or miner hard-gate statuses.
+    let mut validator =
+        BaseValidator::new("live_probe", 600.0, None, cfg.hmac_secret.clone(), true);
     validator.require_signature = cfg.hmac_secret.is_some();
+    if let Some(vs) = load_validator_state_from(cfg) {
+        if let Some(vr) = vs.get("verified_regions").and_then(Value::as_object) {
+            for (k, v) in vr {
+                if let (Ok(uid), Some(s)) = (k.parse::<i64>(), v.as_str()) {
+                    validator.verified_regions.insert(uid, s.to_string());
+                }
+            }
+        }
+        if let Some(cs) = vs.get("region_claim_status").and_then(Value::as_object) {
+            for (k, v) in cs {
+                if let (Ok(uid), Some(s)) = (k.parse::<i64>(), v.as_str()) {
+                    validator.region_claim_status.insert(uid, s.to_string());
+                }
+            }
+        }
+        if let Some(op) = vs.get("observed_prefixes").and_then(Value::as_object) {
+            for (k, v) in op {
+                if let (Ok(uid), Some(s)) = (k.parse::<i64>(), v.as_str()) {
+                    validator.observed_prefixes.insert(uid, s.to_string());
+                }
+            }
+        }
+        if let Some(snap) = vs.get("miners_snapshot").and_then(Value::as_object) {
+            for (k, v) in snap {
+                if let (Ok(uid), Some(ip)) = (
+                    k.parse::<i64>(),
+                    v.get("network_witness")
+                        .and_then(|nw| nw.get("axon_observed_ip"))
+                        .and_then(Value::as_str),
+                ) {
+                    validator.axon_observed_ips.insert(uid, ip.to_string());
+                }
+            }
+        }
+    }
 
     let challenge = validator.build_challenge(
         sanitized_url,
@@ -686,8 +722,6 @@ async fn run_consensus_probe(
 
     let base_analysis = analyze_html(&base_html);
     let mut verified_items = Vec::new();
-    let mut verified_responses = Vec::new();
-    let mut verified_latencies = Vec::new();
 
     for (idx, resp, obs_lat) in results {
         if !validator.verify_response(&resp, None) {
@@ -772,8 +806,6 @@ async fn run_consensus_probe(
             .or(resp.latency_ms)
             .unwrap_or(obs_lat);
 
-        verified_responses.push(resp.clone());
-        verified_latencies.push(obs_lat);
         verified_items.push(VerifiedItem {
             uid: resp.miner_uid,
             claimed_region: resp
@@ -950,15 +982,6 @@ async fn run_consensus_probe(
             }
         }
     }
-
-    let empty_failed = BTreeSet::new();
-    validator.evaluate_step(
-        &verified_responses,
-        None,
-        None,
-        Some(&verified_latencies),
-        &empty_failed,
-    );
 
     let evidence_hash = compute_gateway_evidence_hash(
         sanitized_url,
@@ -1708,7 +1731,7 @@ fn lookup_preclick_verdict_sync(
     let (sanitized_url, domain, _) = sanitize_target_url(raw_url).map_err(|e| e.to_string())?;
     let punycode_homograph = has_punycode_label(&domain);
 
-    let queries = [
+    let mut queries = vec![
         (
             "SELECT is_cloaked, cloaking_delta, risk_score, drainer_signals, evidence_hash, execution_mode, target_region
              FROM scans
@@ -1719,18 +1742,20 @@ fn lookup_preclick_verdict_sync(
         (
             "SELECT is_cloaked, cloaking_delta, risk_score, drainer_signals, evidence_hash, execution_mode, target_region
              FROM scans
-             WHERE sanitized_url = ?1 AND is_simulated = 0 AND is_cloaked = 1
+             WHERE sanitized_url = ?1 AND is_simulated = 0
              ORDER BY last_seen_at DESC, id DESC LIMIT 1",
             vec![sanitized_url.clone()],
         ),
-        (
+    ];
+    if !is_loopback_host(&domain) {
+        queries.push((
             "SELECT is_cloaked, cloaking_delta, risk_score, drainer_signals, evidence_hash, execution_mode, target_region
              FROM scans
              WHERE domain = ?1 AND is_simulated = 0 AND is_cloaked = 1
              ORDER BY last_seen_at DESC, id DESC LIMIT 1",
             vec![domain.clone()],
-        ),
-    ];
+        ));
+    }
 
     let mut found = None;
     for (sql, args) in &queries {
@@ -1837,8 +1862,10 @@ fn lookup_preclick_verdict_sync(
 #[derive(Debug, Deserialize)]
 struct CheckQuery {
     url: String,
-    #[serde(default = "default_region_id")]
-    region: String,
+    #[serde(default)]
+    region: Option<String>,
+    #[serde(default)]
+    target_region: Option<String>,
 }
 
 async fn check_url(
@@ -1851,8 +1878,13 @@ async fn check_url(
         &format!("read:{}", client_ip_str(Some(peer_addr))),
         state.cfg.read_rate_limit_per_min,
     )?;
+    let raw_region = q
+        .target_region
+        .as_deref()
+        .or(q.region.as_deref())
+        .unwrap_or("APAC-ID");
     let norm_region =
-        normalize_region(&q.region).map_err(|e| api_err(StatusCode::UNPROCESSABLE_ENTITY, e))?;
+        normalize_region(raw_region).map_err(|e| api_err(StatusCode::UNPROCESSABLE_ENTITY, e))?;
     sanitize_target_url(&q.url)
         .map_err(|e| api_err(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
 
@@ -1879,8 +1911,10 @@ struct RpcGuardRequest {
     params: Value,
     #[serde(default)]
     origin: Option<String>,
-    #[serde(default = "default_region_id")]
-    region: String,
+    #[serde(default)]
+    region: Option<String>,
+    #[serde(default)]
+    target_region: Option<String>,
 }
 
 fn default_rpc_id() -> Value {
@@ -2049,8 +2083,13 @@ async fn rpc_guard(
             "Invalid RPC method",
         ));
     }
+    let raw_region = req
+        .target_region
+        .as_deref()
+        .or(req.region.as_deref())
+        .unwrap_or("APAC-ID");
     let norm_region =
-        normalize_region(&req.region).map_err(|e| api_err(StatusCode::UNPROCESSABLE_ENTITY, e))?;
+        normalize_region(raw_region).map_err(|e| api_err(StatusCode::UNPROCESSABLE_ENTITY, e))?;
 
     let mut reasons = Vec::new();
     let mut registry_commitment = Value::Null;
@@ -2779,7 +2818,14 @@ async fn simulate_incentives(Json(req): Json<SimulateRequest>) -> Result<Json<Va
                 format!("Duplicate miner uid: {}", row.uid),
             ));
         }
-        if !(0.0..=1.0).contains(&row.correctness)
+        if !row.correctness.is_finite()
+            || !row.geo_score.is_finite()
+            || !row.consensus_score.is_finite()
+            || !row.discovery_novelty.is_finite()
+            || !row.evidence_quality.is_finite()
+            || !row.latency_ms.is_finite()
+            || !row.max_latency_ms.is_finite()
+            || !(0.0..=1.0).contains(&row.correctness)
             || !(0.0..=1.0).contains(&row.geo_score)
             || !(0.0..=1.0).contains(&row.consensus_score)
             || !(0.0..=1.0).contains(&row.discovery_novelty)
