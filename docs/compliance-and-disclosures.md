@@ -1,37 +1,37 @@
 # Vantage Compliance, Privacy, SSRF & Licensing Disclosures
 
-This document records the compliance posture, security guardrails, telemetry disclosure standards, and open-source licensing boundaries verified in the Vantage codebase (`vantage-subnet` v0.1.0, Wave 7). It complements [SECURITY.md](../SECURITY.md) for hackathon judges, integrators, and node operators.
+This document records the compliance posture, security guardrails, telemetry disclosure standards, and open-source licensing boundaries verified across Vantage's Option A hybrid runtime (`vantage-rs` Rust workspace + Python Bittensor v11 CRv3 / Playwright bridge). It complements [SECURITY.md](../SECURITY.md) for hackathon judges, integrators, and node operators.
 
 ## 1. Data Minimization & Privacy Controls
 
-Vantage enforces strict input sanitization and credential minimization at the FastAPI gateway boundary (`api/server.py`) and across subnet telemetry:
+Vantage enforces strict input sanitization and credential minimization at both the Rust (`vantage-services`) and Python (`api/server.py`) gateway boundaries and across subnet telemetry:
 
 - **Sensitive Query-String & Credential Stripping (`sanitize_target_url`):**
-  Before caching, logging, hashing, or dispatching any probe, `api/server.py` (and `subnet/validator.py` SQLite feed sync) parses target URLs, normalizes IDNA punycode hostnames, strips default `:80`/`:443` ports, removes fragments (`#...`), rejects embedded credentials (`user:pass@host`) with HTTP `422`, and strips case-insensitive query parameters listed in `SENSITIVE_QUERY_PARAMS`:
+  Before caching, logging, hashing, or dispatching any probe, `vantage-core`/`vantage-services` and `api/server.py` (plus `subnet/validator.py` SQLite feed sync) parse target URLs, normalize IDNA punycode hostnames, strip default `:80`/`:443` ports, remove fragments (`#...`), reject embedded credentials (`user:pass@host`) with HTTP `422`, and strip case-insensitive query parameters listed in `SENSITIVE_QUERY_PARAMS`:
   `token`, `auth`, `session`, `email`, `wallet`, `access_token`, `auth_token`, `session_id`.
 - **Fail-Closed API Key Auth & No Raw Key Persistence (`_validate_api_key` & `api_metering`):**
-  Incoming `X-API-Key` headers are validated for control characters and length (max 128 chars), compared in constant time (`hmac.compare_digest`) when `VANTAGE_API_KEYS` is configured, and hashed immediately via `_sha256_hex()`. Setting **`VANTAGE_REQUIRE_API_KEY=1`** disables `open_demo_metering` fail-closed (HTTP `503` if `VANTAGE_API_KEYS` is unset; HTTP `401` on missing/invalid keys). SQLite `api_metering` stores only `api_key_hash` and a truncated `key_label`, never raw API keys. `GET /v1/check` performs zero-credit pre-click lookups without charging `api_metering`.
+  Incoming `X-API-Key` headers are validated for control characters and length (max 128 chars), compared in constant time (`subtle::ConstantTimeEq` in Rust, `hmac.compare_digest` in Python) when `VANTAGE_API_KEYS` is configured, and hashed immediately via SHA-256. Setting **`VANTAGE_REQUIRE_API_KEY=1`** disables `open_demo_metering` fail-closed (HTTP `503` if `VANTAGE_API_KEYS` is unset; HTTP `401` on missing/invalid keys). SQLite WAL `api_metering` (`rusqlite` `BEGIN IMMEDIATE` in Rust) stores only `api_key_hash` and a truncated `key_label`, never raw API keys. `GET /v1/check` performs zero-credit pre-click lookups without charging `api_metering`.
 - **Rate Limiting & Abuse Prevention:**
   The gateway enforces sliding-window rate limits for writes (`VANTAGE_RATE_LIMIT_PER_MIN`, default `60` req/min), demo hosts (`VANTAGE_DEMO_HOST_RATE_LIMIT_PER_MIN`), and reads (`VANTAGE_READ_RATE_LIMIT_PER_MIN`, default `180` req/min), alongside SQLite credit metering (`DEFAULT_API_CREDITS = 1000`, HTTP `429` on exhaustion). `BaseValidator` (`subnet/validator.py`) additionally enforces a `600.0`-second per-domain global cooldown (`domain_cooldown_s`) across normalized IDNA hosts.
 - **Node & On-Chain Anonymization:**
-  Telemetry outputs expose `ip_prefix_hash`, region codes, and `asn_tier` categories rather than raw residential miner IP addresses. `contracts/src/VantageThreatRegistry.sol` anchors only `domainHash`, `evidenceHash`, `cloakingDeltaBps`, `timestamp`, `attester`, `revoked`, and `targetRegion` (zero PII and zero raw HTML on-chain). Note that `api/server.py` retains a bounded 220-character `dom_snippet` in off-chain scan diff responses, and uses configurable CORS (`VANTAGE_CORS_ORIGINS`, defaulting to `*` with `allow_credentials=False` for local demos) that should be restricted in production.
+  Telemetry outputs expose `ip_prefix_hash`, region codes, and `asn_tier` categories rather than raw residential miner IP addresses. `contracts/src/VantageThreatRegistry.sol` anchors only `domainHash`, `evidenceHash`, `cloakingDeltaBps`, `timestamp`, `attester`, `revoked`, and `targetRegion` (computed deterministically via `tiny-keccak` in Rust and Keccak-256 in Python, with zero PII and zero raw HTML on-chain). Off-chain scan diff responses retain a bounded 220-character `dom_snippet`, and CORS (`VANTAGE_CORS_ORIGINS`, defaulting to `*` with `allow_credentials=False` for local demos) should be restricted in production.
 
 ## 2. SSRF & Responsible Canary Probing Guardrails
 
-Live HTTP inspection in `subnet/prober/http_prober.py` is passive, read-only (`GET` only), and hardened against Server-Side Request Forgery (SSRF) and DNS rebinding:
+Live HTTP inspection in both Rust (`vantage-services` via `reqwest`+`rustls`) and Python (`subnet/prober/http_prober.py` via `httpx`) is passive, read-only (`GET`/`HEAD` only), and hardened against Server-Side Request Forgery (SSRF) and DNS rebinding:
 
 - **Scheme, Host & Credential Validation:**
-  Only `http` and `https` schemes (`ALLOWED_SCHEMES`) are permitted. Control characters, embedded credentials, empty hosts, `localhost`, and `.localhost`, `.local`, `.internal` suffixes (`_BLOCKED_SUFFIXES`) are rejected with `SSRFBlockedError`. `api/server.py` also blocks cloud metadata hosts (`169.254.169.254`, `metadata.google.internal`) before probe dispatch.
+  Only `http` and `https` schemes (`ALLOWED_SCHEMES`) are permitted. Control characters, embedded credentials, empty hosts, `localhost`, and `.localhost`, `.local`, `.internal` suffixes (`_BLOCKED_SUFFIXES`) are rejected with `SSRFBlockedError` / HTTP `422`. Cloud metadata hosts (`169.254.169.254`, `metadata.google.internal`) are blocked before probe dispatch.
 - **Pre-Resolution IP Filtering & DNS Rebinding Defense:**
-  `validate_public_host()` resolves all `A`/`AAAA` records via `socket.getaddrinfo()` before any socket connection and rejects the entire target if any returned address fails `_check_ip()` (covering RFC1918, loopback, link-local, metadata, CGNAT, unspecified `0.0.0.0/8`, IPv6 ULA, IPv6 zone IDs `%`, and IPv4-mapped IPv6 `::ffff:0:0/96`).
+  DNS pre-resolution validates all `A`/`AAAA` records before any socket connection and rejects the entire target if any returned address falls into RFC1918, loopback, link-local, metadata, CGNAT, unspecified `0.0.0.0/8`, IPv6 ULA, IPv6 zone IDs (`%`), or IPv4-mapped IPv6 (`::ffff:0:0/96`).
 - **IP Pinning & Manual Redirect Re-Validation:**
-  `safe_fetch()` pins the validated IP (`_pin_url`) while preserving `Host` and TLS `sni_hostname`, disables ambient proxy env vars (`trust_env=False`), validates manual redirects up to `5` hops, and enforces `5.0s` timeout and `2 MiB` body cap.
+  Both probers pin the validated IP (`reqwest::ClientBuilder::resolve` / `_pin_url`) while preserving `Host` and TLS `sni_hostname`, disable ambient proxy env vars (`no_proxy` / `trust_env=False`), validate manual redirects up to `5` hops, and enforce `5.0s` timeout and `2 MiB` body cap.
 - **Scoped Loopback Opt-In & Canary Nomenclature:**
-  Loopback access is blocked by default (`allow_loopback_ports=()`). Local testing against `scripts/canary_server.py` requires explicit opt-in via `VANTAGE_ALLOW_LOCAL_CANARY=1` (port `8090`, plus optional `VANTAGE_ALLOW_LOOPBACK_PORTS`). Unlisted loopback ports continue to fail closed with `SSRFBlockedError` (HTTP `422`). `canary_beacon_passed` proves challenge-fetch integrity only, NOT physical residential geolocation unless backed by independent external egress verification (`egress_verified`) via `scripts/egress_witness_server.py` and distinct-prefix corroboration.
+  Loopback access is blocked by default (`allow_loopback_ports=()`). Local testing against `scripts/canary_server.py` requires explicit opt-in via `VANTAGE_ALLOW_LOCAL_CANARY=1` (port `8090`, plus optional `VANTAGE_ALLOW_LOOPBACK_PORTS`). Unlisted loopback ports fail closed with HTTP `422`. `canary_beacon_passed` proves challenge-fetch integrity only, NOT physical residential geolocation unless backed by independent external egress verification (`egress_verified`) via `scripts/egress_witness_server.py` and distinct-prefix corroboration.
 - **Static & Read-Only Browser Drainer Analysis:**
-  `subnet/detector/drainer_parser.py` inspects executable `<script>`, `on*`, `javascript:`, and `[data-vantage-canary="drainer-sim"]` surfaces statically without executing scripts or performing live wallet signing, and classifies plain Web3 doc pages safely.
+  `vantage-core` and `subnet/detector/drainer_parser.py` inspect executable `<script>`, `on*`, `javascript:`, and `[data-vantage-canary="drainer-sim"]` surfaces statically without executing scripts or performing live wallet signing, and classify plain Web3 doc pages safely.
 
-### 2.1 Isolated Playwright Chromium Sandbox Controls (`subnet/prober/browser_prober.py`)
+### 2.1 Isolated Playwright Chromium Profile B Sandbox (`subnet/prober/browser_prober.py`)
 
 - **Read-Only EIP-1193 / EIP-6963 & Solana Sentinel (`0x000...dEaD`):**
   Injects a read-only mock EVM provider (`0x000000000000000000000000000000000000dEaD`) and read-only Solana provider stub (`window.phantom.solana`, `window.solflare`) with **zero private keys**. All mutating EVM and Solana RPCs are logged and aborted in-page.
@@ -39,8 +39,8 @@ Live HTTP inspection in `subnet/prober/http_prober.py` is passive, read-only (`G
   Non-`GET`/`HEAD`/`OPTIONS` HTTP methods, `navigator.sendBeacon`, popups, dialogs, downloads, form submissions, and unexpected cross-origin navigations are aborted; `--force-webrtc-ip-handling-policy=disable_non_proxied_udp` disables non-proxied UDP leaks.
 - **SSRF Subresource Interception & IPv4+IPv6 Container Egress Firewall:**
   `page.route` validates every navigation and subresource via `validate_public_host`. `deploy/sandbox-entrypoint.sh` installs IPv4 `iptables` and IPv6 `ip6tables` `OUTPUT` drops, verifies with `iptables -S OUTPUT`, sets `VANTAGE_SANDBOX_VERIFIED=1`, and drops to UID `10001` via `gosu vantage`.
-- **5-Job Zero-Skip CI (`python`, `bittensor-v11`, `browser-prober`, `web`, `foundry`):**
-  Dedicated `bittensor-v11` (`0` skips enforced) and `browser-prober` (`0` skips enforced) CI jobs verify Bittensor `11.3.7` and Playwright Chromium live on every push.
+- **6-Job Zero-Skip CI Architecture (`rust`, `python`, `bittensor-v11`, `browser-prober`, `web`, `foundry`):**
+  The 6-job CI pipeline pairs `rust` (`cargo test --workspace`) with `python`, `bittensor-v11` (`0` skips enforced), `browser-prober` (`0` skips enforced), `web`, and `foundry` (Wave B merges `w8-rust-engine` into `main` to activate the `rust` CI job and finalize measured `vantage bench` output).
 
 ## 3. Synthetic/Simulation vs. Live Telemetry Disclosure Standards
 
@@ -49,19 +49,19 @@ Every API payload and UI surface carries explicit provenance flags:
 | Endpoint / Surface | Mode / Execution Path | `execution_mode` Flag | `is_simulated` / Chain Status | `multi_region_independent` / `geo_verified` | Provenance Meaning |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `POST /v1/scan` (`live_probe=false`) | Deterministic Simulation (`400` if `VANTAGE_DISABLE_SYNTHETIC_FALLBACK=1`) | `synthetic_simulation` | `is_simulated: true` | `false` / `false` | Local simulation with `verdict_disclaimer: "SYNTHETIC_DEMO_VERDICT_NOT_SECURITY_AUDIT"`. |
-| `POST /v1/scan` (`live_probe=true`, no miners) | Single-Host Live Probe | `single_host_canary` | `is_simulated: false` | `false` / `false` | Single-host `http_prober` fetch with `verdict_disclaimer: "HEURISTIC_SINGLE_HOST_SIGNAL_NOT_CONSENSUS"`. |
+| `POST /v1/scan` (`live_probe=true`, no miners) | Single-Host Live Probe | `single_host_canary` | `is_simulated: false` | `false` / `false` | Single-host HTTP fetch with `verdict_disclaimer: "HEURISTIC_SINGLE_HOST_SIGNAL_NOT_CONSENSUS"`. |
 | `POST /v1/scan` (`live_probe=true` + `VANTAGE_MINER_ENDPOINTS`) | Validator Consensus Bridge | `validator_consensus` | `is_simulated: false` | `true` only when `>=2` `/24` prefixes on non-loopback endpoints / `egress_verified` | Live `BaseValidator` + `asn_verifier` consensus with `challenge_nonce`, `consensus_slash24_count`, `registry_commitment`, and `verdict_disclaimer: "VALIDATOR_CONSENSUS_SIGNAL"`. |
 | `GET /v1/feed` | Live-Only by Default | `sqlite_gateway` | `feed_provenance` (`validator_consensus`, `single_host_canary`, `synthetic_simulation`, `mixed`) | N/A | Filters `is_simulated = 0` unless `include_simulated=true` is passed; WAF `403`/`429`/`503` and clean scans are excluded. |
 | `GET /v1/telemetry` | Validator State or Cohort Fallback | `onchain_verified`, `persisted_local_validator`, or `synthetic_cohort` | `rpc_verified` (`chain_synced: true`), `unverified_local_metadata` / `offchain_local_state` (`chain_synced: false`), or `synthetic_non_live` | N/A | Distinguishes confirmed included/finalized on-chain weights from local-only validator state and synthetic fallback. |
 
 ### 3.1 External Operational Prerequisites (Remaining Phase 3 Tasks)
 
-1. **Funded Bittensor `tTAO` Public Testnet NetUID + CRv3 Registration:** Running `scripts/testnet_ops.py` with funded `tTAO` to register a live public Testnet NetUID, configure CRv3, and confirm included/finalized `set_weights` extrinsics.
+1. **Funded Bittensor `tTAO` Public Testnet NetUID + CRv3 Registration:** Running `scripts/testnet_ops.py` with funded `tTAO` to register a live public Testnet NetUID, configure CRv3 (`bittensor-drand`), and confirm included/finalized `set_weights` extrinsics.
 2. **2-3 Physically Separate Multi-Region Egress Hosts:** Deploying regional miners and `scripts/egress_witness_server.py` on physical hosts across distinct ASNs (`multi_region_independent = true`, `geo_verified = true`).
 3. **Live Docker Sandbox Runtime Execution:** Capturing live Docker daemon `iptables -S OUTPUT` / `ip6tables -S OUTPUT` logs from `deploy/docker-compose.browser-sandbox.yml`.
 
 ## 4. Open-Source License & Scope Boundary
 
-- **MIT License:** Repository root `LICENSE` (`MIT`), `pyproject.toml`, and `contracts/src/VantageThreatRegistry.sol` (`SPDX-License-Identifier: MIT`); `web/package.json` is `"private": true` governed by the root MIT `LICENSE`.
-- **Track 1 Consensus vs Consumer Wedge Boundary:** Bittensor Subtensor (`bt.metagraph.fetch` + `bt.set_weights`) is the sole source of truth for miner/validator consensus, Yuma weights, and TAO/alpha emissions. `extension/` (Chrome MV3 Pre-Click Guard), `contracts/src/VantageThreatRegistry.sol` (optional EVM audit trail), and `api/pricing.py` (Model A reference constants with `live_billing_enabled: false`) serve the pre-click consumer wedge and business modeling without altering Subtensor consensus.
+- **MIT License:** Repository root `LICENSE` (`MIT`), `pyproject.toml`, `rust/Cargo.toml`, and `contracts/src/VantageThreatRegistry.sol` (`SPDX-License-Identifier: MIT`); `web/package.json` is `"private": true` governed by the root MIT `LICENSE`.
+- **Track 1 Consensus vs Consumer Wedge Boundary:** Bittensor Subtensor (`bt.metagraph.fetch` + `bt.set_weights` + CRv3 `bittensor-drand`) is the sole source of truth for miner/validator consensus, Yuma weights, and TAO/alpha emissions. The Rust `vantage-rs` engine executes the hot-path gateway, probing, WAL storage, and Yuma math; `extension/` (Chrome MV3 Pre-Click Guard), `contracts/src/VantageThreatRegistry.sol` (optional EVM audit trail), and `api/pricing.py` (Model A reference constants with `live_billing_enabled: false`) serve the pre-click consumer wedge and business modeling without altering Subtensor consensus.
 - **Advisory Disclaimer ("AS IS"):** Threat scores, cloaking deltas, and commitment hashes are heuristic signals provided "AS IS" without warranty.
