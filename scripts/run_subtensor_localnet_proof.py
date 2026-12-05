@@ -135,45 +135,10 @@ def _detect_local_lan_ip() -> Optional[str]:
 
 
 def _is_unroutable_address(ip_value: str) -> bool:
-    """True for loopback, link-local, RFC1918, CGNAT, multicast, reserved, documentation, or invalid IPs."""
-    import ipaddress
+    """Delegate to subnet.miner._is_unroutable_axon_ip (single source of truth)."""
+    from subnet.miner import _is_unroutable_axon_ip
 
-    ip = (ip_value or "").strip()
-    if not ip or "%" in ip:
-        return True
-    try:
-        addr = ipaddress.ip_address(ip)
-    except ValueError:
-        return True
-    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
-        return True
-    if not addr.is_global:
-        return True
-    if (
-        addr.is_multicast
-        or addr.is_private
-        or addr.is_loopback
-        or addr.is_link_local
-        or addr.is_reserved
-        or addr.is_unspecified
-    ):
-        return True
-    blocked_v4 = (
-        ipaddress.ip_network("0.0.0.0/8"),
-        ipaddress.ip_network("10.0.0.0/8"),
-        ipaddress.ip_network("100.64.0.0/10"),
-        ipaddress.ip_network("127.0.0.0/8"),
-        ipaddress.ip_network("169.254.0.0/16"),
-        ipaddress.ip_network("172.16.0.0/12"),
-        ipaddress.ip_network("192.0.2.0/24"),
-        ipaddress.ip_network("192.168.0.0/16"),
-        ipaddress.ip_network("198.18.0.0/15"),
-        ipaddress.ip_network("198.51.100.0/24"),
-        ipaddress.ip_network("203.0.113.0/24"),
-    )
-    if isinstance(addr, ipaddress.IPv4Address) and any(addr in net for net in blocked_v4):
-        return True
-    return False
+    return _is_unroutable_axon_ip(ip_value)
 
 
 # Hostnames that identify a locally-controlled chain. Anything else must not receive dev funds.

@@ -131,15 +131,24 @@ class WitnessRequest(BaseModel):
 
 
 def _extract_observed_peer_ip(request: Request, *, trust_x_forwarded_for: bool) -> tuple[str, bool]:
-    """Extract and normalize observed TCP peer IP; read X-Forwarded-For ONLY when trusted."""
+    """Extract and normalize observed TCP peer IP; read rightmost public XFF hop ONLY when trusted."""
     if trust_x_forwarded_for:
         raw_xff = request.headers.get("x-forwarded-for", "").strip()
         if raw_xff:
-            first_hop = raw_xff.split(",", 1)[0].strip()
-            try:
-                return str(ipaddress.ip_address(first_hop)), True
-            except ValueError as exc:
-                raise HTTPException(status_code=400, detail="Invalid IP in X-Forwarded-For header") from exc
+            hops = [part.strip() for part in raw_xff.split(",") if part.strip()]
+            parsed_hops = []
+            for hop in hops:
+                try:
+                    parsed_hops.append(ipaddress.ip_address(hop))
+                except ValueError as exc:
+                    raise HTTPException(status_code=400, detail="Invalid IP in X-Forwarded-For header") from exc
+            if parsed_hops:
+                # Pick the rightmost globally routable hop appended by the trusted proxy chain so
+                # an attacker cannot spoof a residential IP by prepending a leftmost XFF value.
+                for addr in reversed(parsed_hops):
+                    if addr.is_global and not addr.is_private and not addr.is_loopback:
+                        return str(addr), True
+                return str(parsed_hops[-1]), True
 
     peer_host = request.client.host if request.client is not None else ""
     if peer_host == "testclient":
@@ -298,12 +307,12 @@ def build_parser() -> argparse.ArgumentParser:
         description="Run the Vantage regional egress witness microservice.",
     )
     parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8095)
+    parser.add_argument("--port", type=int, default=8096)
     parser.add_argument("--region", default=os.getenv("VANTAGE_WITNESS_REGION", "GLOBAL"))
     parser.add_argument(
         "--trust-x-forwarded-for",
         action="store_true",
-        help="Trust first hop in X-Forwarded-For only when deployed behind a verified reverse proxy.",
+        help="Trust rightmost public hop in X-Forwarded-For only when deployed behind a verified reverse proxy.",
     )
     parser.add_argument("--asn-db-path", default=os.getenv("VANTAGE_ASN_DB_PATH"))
     return parser

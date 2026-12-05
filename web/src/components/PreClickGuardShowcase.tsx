@@ -118,12 +118,12 @@ const GUARD_PRESETS: GuardPreset[] = [
     originUrl: "http://127.0.0.1:8090/clean",
     region: "APAC-SG",
     method: "eth_sendTransaction",
-    selectorLabel: "0x3593564c (UniversalRouter Swap)",
+    selectorLabel: "0x04e45aaf (SwapRouter exactInputSingle)",
     params: [
       {
         from: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
-        to: "0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD",
-        data: "0x3593564c0000000000000000000000000000000000000000000000000000000000000020",
+        to: "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
+        data: "0x04e45aaf0000000000000000000000000000000000000000000000000000000000000020",
         value: "0x0",
       },
     ],

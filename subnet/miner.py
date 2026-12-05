@@ -310,10 +310,10 @@ class BaseMiner:
         has_witness_cred = (
             self.runtime_witness_secret is not None or self.runtime_witness_keypair is not None
         )
-        if out["rpc_calls"] and has_witness_cred and (
-            witness_meta.get("sandbox_mode") == "container_enforced"
-            or self.runtime_witness_secret is not None
-            or self.runtime_witness_keypair is not None
+        if (
+            out["rpc_calls"]
+            and has_witness_cred
+            and witness_meta.get("sandbox_mode") == "container_enforced"
         ):
             from subnet.validator import sign_runtime_witness
 

@@ -19,11 +19,10 @@ from __future__ import annotations
 from collections import OrderedDict
 from dataclasses import dataclass, field
 import hashlib
-import hmac
 import json
 import threading
 import time
-from typing import Any, Callable, Dict, Iterable, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple
 
 # Header names. Kept in one place so the validator client and miner server cannot drift.
 HDR_HOTKEY = "X-Vantage-Hotkey"
@@ -34,6 +33,7 @@ HDR_NONCE = "X-Vantage-Nonce"
 # A signed request is valid for this long. Short enough to stop replay, long enough for clock skew.
 MAX_CLOCK_SKEW_MS = 60_000
 MAX_CALLER_BUCKETS = 2048
+MAX_SEEN_NONCES = 8192
 
 
 def header_value(headers: Any, name: str) -> str:
@@ -160,18 +160,21 @@ class CallerGuard:
         self._buckets: OrderedDict[str, _Bucket] = OrderedDict()
         # Consumed nonces, keyed by (hotkey, nonce) with the time they were seen. Without this a
         # signed request could be replayed for as long as the timestamp window allowed.
-        self._seen_nonces: Dict[Tuple[str, str], int] = {}
+        self._seen_nonces: OrderedDict[Tuple[str, str], int] = OrderedDict()
 
     # ------------------------------------------------------------------ auth
     def _consume_nonce(self, hotkey: str, nonce: str) -> bool:
         """Atomically mark a nonce as used. False if it was already consumed."""
         now_ms = int(time.time() * 1000)
+        cutoff = now_ms - (MAX_CLOCK_SKEW_MS * 2)
         with self._lock:
-            # Opportunistic cleanup: nonces older than the replay window can never pass the
-            # timestamp check again, so keeping them is pointless memory growth.
-            if len(self._seen_nonces) > 4096:
-                cutoff = now_ms - (MAX_CLOCK_SKEW_MS * 2)
-                self._seen_nonces = {k: v for k, v in self._seen_nonces.items() if v >= cutoff}
+            # Evict expired entries from the front in O(1) amortized time and enforce a hard cap.
+            while self._seen_nonces:
+                oldest_key, oldest_ts = next(iter(self._seen_nonces.items()))
+                if oldest_ts < cutoff or len(self._seen_nonces) >= MAX_SEEN_NONCES:
+                    self._seen_nonces.pop(oldest_key, None)
+                else:
+                    break
 
             key = (hotkey, nonce)
             if key in self._seen_nonces:

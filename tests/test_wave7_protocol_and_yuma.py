@@ -605,6 +605,30 @@ def test_miner_attaches_runtime_witness_from_env_and_keypair(
     resp2 = miner_kp.handle(chal2)
     assert verify_runtime_witness(resp2, resp2.result, witness_keypair=kp_rw) is True
 
+    # Must NOT sign runtime witness when sandbox_mode is not container_enforced.
+    monkeypatch.setattr(
+        "subnet.prober.browser_prober.probe_with_browser_sync",
+        lambda url, **kw: {
+            "status_code": 200,
+            "html": spa_shell,
+            "title": "SPA",
+            "probe_backend": "playwright_chromium",
+            "sandbox_mode": "app_layer_only",
+            "rpc_calls": [{"method": "eth_sendTransaction", "params": [{}], "blocked": True}],
+            "drainer_signals": ["eth_sendTransaction"],
+            "blocked_subrequests": [],
+        },
+    )
+    chal3 = VantageProbeSynapse(
+        task_id="rt-3",
+        task_type="live_probe",
+        target_url="https://spa.example/",
+        probe_tier="playwright_readonly",
+        nonce="n-rt-3",
+    )
+    resp3 = miner_env.handle(chal3)
+    assert "runtime_witness_attestation" not in resp3.result
+
 
 def test_validator_scores_attested_rpc_and_rejects_tampered_runtime_witness(
     monkeypatch: pytest.MonkeyPatch,
@@ -810,6 +834,20 @@ def test_egress_witness_server_replay_allowlist_and_xff_trust_boundary() -> None
     assert pdata["trusted_proxy_used"] is True
     assert pdata["effective_asn_tier"] == "datacenter"
     assert pdata["asn_verification_source"] == "ip_cidr_override"
+
+    # Attacker prepending a spoofed leftmost residential IP cannot override proxy-appended AWS IP
+    spoof_req = sign_witness_request(uid=22, hotkey="5ProxyMiner", nonce="wit-n4", secret="caller-hmac-sec")
+    spoof_req["claimed_asn"] = "AS7713"
+    spoof_req["claimed_tier"] = "residential"
+    spoof_resp = proxy_client.post(
+        "/witness",
+        json=spoof_req,
+        headers={"X-Forwarded-For": "118.99.88.77, 54.160.10.20, 10.0.0.1"},
+    )
+    assert spoof_resp.status_code == 200
+    sdata = spoof_resp.json()
+    assert sdata["egress_ip"] == "54.160.10.20"
+    assert sdata["effective_asn_tier"] == "datacenter"
 
 
 # ---------------------------------------------------------------------------

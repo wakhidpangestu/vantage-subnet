@@ -109,8 +109,15 @@
     if (msg.source !== INPAGE_SOURCE || msg.type !== "VANTAGE_RPC_CHECK") {
       return;
     }
+    const safePayload = Object.assign({}, msg.payload || {}, {
+      origin: window.location.origin
+    });
+    const postTargetOrigin =
+      window.location.origin && window.location.origin !== "null"
+        ? window.location.origin
+        : "*";
     chrome.runtime.sendMessage(
-      { type: "VANTAGE_RPC_GUARD", payload: msg.payload },
+      { type: "VANTAGE_RPC_GUARD", payload: safePayload },
       function (resp) {
         const result =
           !chrome.runtime.lastError && resp && resp.ok && resp.data
@@ -129,7 +136,7 @@
             requestId: msg.requestId,
             result: result
           },
-          "*"
+          postTargetOrigin
         );
       }
     );

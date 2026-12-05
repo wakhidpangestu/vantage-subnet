@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-import json
 from pathlib import Path
 import socket
 import sqlite3
 import threading
 import time
 from types import SimpleNamespace
-from typing import Dict, Iterator, List
+from typing import Iterator
 
 from fastapi.testclient import TestClient
 import pytest

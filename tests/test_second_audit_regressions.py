@@ -13,10 +13,8 @@ P1-11 the production CLI could advertise a loopback Axon address
 """
 from __future__ import annotations
 
-import os
 from pathlib import Path
 import sys
-import time
 
 import httpx
 import pytest
@@ -26,17 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from api.server import _is_onchain_verified  # noqa: E402
-from subnet.auth import (
-    HDR_HOTKEY,
-    HDR_NONCE,
-    HDR_SIGNATURE,
-    HDR_TIMESTAMP,
-    CallerGuard,
-    CallerPolicy,
-    canonical_request_payload,
-    header_value,
-    payload_digest,
-)  # noqa: E402
+from subnet.auth import CallerGuard, CallerPolicy  # noqa: E402
 from subnet.miner import BaseMiner, _is_unroutable_axon_ip, create_miner_app  # noqa: E402
 from subnet.protocol import VantageProbeSynapse  # noqa: E402
 from subnet.validator import query_http_miners  # noqa: E402

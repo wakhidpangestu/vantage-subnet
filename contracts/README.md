@@ -36,13 +36,7 @@ The `registry_commitment` field returned by `POST /v1/scan`, `GET /v1/check`, an
 
 ## Usage (Foundry)
 
-If `lib/forge-std` is not installed yet:
-
-```bash
-forge install foundry-rs/forge-std --no-commit
-```
-
-Build and run tests:
+The contract and Foundry test suite are zero-dependency and self-contained (no `forge-std` install required):
 
 ```bash
 forge build

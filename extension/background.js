@@ -4,6 +4,7 @@ const DEFAULT_SETTINGS = {
 };
 
 const CACHE_TTL_MS = 60_000;
+const MAX_CACHE_ENTRIES = 500;
 const verdictCache = new Map();
 const tabState = new Map();
 
@@ -66,6 +67,12 @@ async function checkUrlVerdict(url, forceRefresh) {
     throw new Error(`Gateway check returned HTTP ${resp.status}`);
   }
   const data = await resp.json();
+  if (verdictCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = verdictCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      verdictCache.delete(oldestKey);
+    }
+  }
   verdictCache.set(cacheKey, { ts: now, data });
   return data;
 }
@@ -120,6 +127,19 @@ async function triggerLiveScan(url, liveProbe) {
   return scanData;
 }
 
+function badgeStatusForCheck(data) {
+  if (!data) {
+    return "";
+  }
+  if (data.blocked === true) {
+    return "RISK";
+  }
+  if (data.verdict === "SAFE_PASS" || data.cached === true) {
+    return "SAFE";
+  }
+  return "";
+}
+
 chrome.tabs.onRemoved.addListener((tabId) => {
   tabState.delete(tabId);
 });
@@ -132,7 +152,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .then((data) => {
         if (typeof tabId === "number" && tabId >= 0) {
           recordTabUpdate(tabId, { url: message.url, check: data });
-          setBadge(tabId, data.blocked ? "RISK" : "SAFE");
+          setBadge(tabId, badgeStatusForCheck(data));
         }
         sendResponse({ ok: true, data });
       })
@@ -159,7 +179,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           const checkData = await checkUrlVerdict(message.url, false);
           if (typeof targetTabId === "number" && targetTabId >= 0) {
             recordTabUpdate(targetTabId, { url: message.url, check: checkData });
-            setBadge(targetTabId, checkData.blocked ? "RISK" : "SAFE");
+            setBadge(targetTabId, badgeStatusForCheck(checkData));
             state = tabState.get(targetTabId) || state;
           } else {
             state = Object.assign({}, state, { url: message.url, check: checkData });

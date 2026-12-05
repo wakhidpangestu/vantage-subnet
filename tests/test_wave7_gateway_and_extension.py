@@ -574,6 +574,8 @@ def test_read_rate_limit_and_sqlite_indexes(
     assert client.get("/v1/check", params={"url": "https://docs.example.org"}).status_code == 200
     blocked = client.get("/v1/check", params={"url": "https://docs.example.org"})
     assert blocked.status_code == 429
+    assert client.post("/v1/rpc", json={"method": "eth_call", "params": []}).status_code == 429
+    assert client.get("/v1/economics").status_code == 429
 
     conn = sqlite3.connect(str(db_path))
     try:

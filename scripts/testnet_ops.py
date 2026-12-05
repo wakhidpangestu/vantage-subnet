@@ -9,17 +9,17 @@ import inspect
 import json
 import os
 from pathlib import Path
-import shutil
-import socket
-import subprocess
 import sys
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from scripts.run_subtensor_localnet_proof import (  # noqa: E402
+    check_docker_available,
+    check_endpoint_reachable,
+)
 from subnet.protocol import HAS_BITTENSOR, bt  # noqa: E402
 from subnet.validator import _fetch_metagraph_compat  # noqa: E402
 
@@ -35,45 +35,6 @@ def resolve_endpoint(network: str, endpoint: Optional[str] = None) -> str:
     if endpoint and endpoint.strip():
         return endpoint.strip()
     return DEFAULT_ENDPOINTS.get(network, network)
-
-
-def check_endpoint_reachable(endpoint: str, timeout_s: float = 1.5) -> bool:
-    """Perform a non-fabricating TCP reachability check against the RPC endpoint."""
-    raw = (endpoint or "").strip()
-    if not raw:
-        return False
-    parsed = urlparse(raw if "://" in raw else f"ws://{raw}")
-    host = parsed.hostname
-    if not host:
-        return False
-    try:
-        port = parsed.port
-    except ValueError:
-        return False
-    if port is None:
-        port = 443 if parsed.scheme == "wss" else 9944
-    try:
-        with socket.create_connection((host, port), timeout=timeout_s):
-            return True
-    except OSError:
-        return False
-
-
-def check_docker_available(timeout_s: float = 2.0) -> bool:
-    """Return True when docker CLI and daemon are available."""
-    if shutil.which("docker") is None:
-        return False
-    try:
-        proc = subprocess.run(
-            ["docker", "info"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=timeout_s,
-            check=False,
-        )
-        return proc.returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        return False
 
 
 def _emit_json(payload: Dict[str, Any], out_path: Optional[Path] = None) -> None:

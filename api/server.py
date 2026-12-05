@@ -20,7 +20,7 @@ from contextlib import contextmanager
 from dataclasses import replace as dc_replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Deque, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Deque, Dict, Iterator, List, Optional, Tuple
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request
@@ -35,7 +35,6 @@ from subnet.reward import (
     VANTAGE_TIER_MULTIPLIERS,
     MinerObservation,
     compute_consensus_scores,
-    compute_epoch_ema,
     compute_epoch_weights,
     compute_sybil_factors,
     passes_hard_gate,
@@ -106,17 +105,6 @@ RPC_CALLDATA_METHODS = frozenset({"eth_sendtransaction", "eth_signtransaction"})
 RPC_TYPED_DATA_METHODS = frozenset(
     {"eth_signtypeddata", "eth_signtypeddata_v1", "eth_signtypeddata_v3", "eth_signtypeddata_v4"}
 )
-RPC_GUARDED_METHODS = frozenset(
-    {
-        "eth_sendtransaction",
-        "eth_signtransaction",
-        "eth_sendrawtransaction",
-        "eth_sign",
-        "personal_sign",
-        "eth_requestaccounts",
-        "wallet_requestpermissions",
-    }
-) | RPC_TYPED_DATA_METHODS
 PERMIT_PRIMARY_TYPES = frozenset(
     {
         "permit",
@@ -1180,7 +1168,7 @@ async def _run_consensus_probe(
 
         item_signals = list(reg_analysis.signals)
         for sig in (resp.drainer_signals or []):
-            if sig not in item_signals and (m_cloaked or not sig):
+            if sig and sig not in item_signals and m_cloaked:
                 item_signals.append(sig)
 
         dom_hash = str(resp.dom_hash or reg_analysis.dom_hash)
@@ -1732,6 +1720,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         allow_headers=["*"],
     )
     application.state.db_path = resolved_db
+    rate_lock = threading.Lock()
     rate_buckets: OrderedDict[str, Deque[float]] = OrderedDict()
     host_rate_buckets: OrderedDict[str, Deque[float]] = OrderedDict()
     read_rate_buckets: OrderedDict[str, Deque[float]] = OrderedDict()
@@ -1791,27 +1780,28 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
         now_ts = time.monotonic()
         cutoff = now_ts - 60.0
-        key_bucket = _prune_and_check_bucket(rate_buckets, bucket_key, limit_per_min, now_ts, cutoff)
+        with rate_lock:
+            key_bucket = _prune_and_check_bucket(rate_buckets, bucket_key, limit_per_min, now_ts, cutoff)
 
-        host_bucket: Optional[Deque[float]] = None
-        host_key = f"host:{client_host}"
-        enforce_host = auth_mode == "open_demo_metering"
-        if enforce_host:
-            raw_host_limit = os.getenv("VANTAGE_DEMO_HOST_RATE_LIMIT_PER_MIN", "").strip()
-            try:
-                host_limit = int(raw_host_limit) if raw_host_limit else limit_per_min * 3
-            except ValueError:
-                host_limit = limit_per_min * 3
-            if host_limit > 0:
-                host_bucket = _prune_and_check_bucket(
-                    host_rate_buckets, host_key, host_limit, now_ts, cutoff
-                )
-            else:
-                enforce_host = False
+            host_bucket: Optional[Deque[float]] = None
+            host_key = f"host:{client_host}"
+            enforce_host = auth_mode == "open_demo_metering"
+            if enforce_host:
+                raw_host_limit = os.getenv("VANTAGE_DEMO_HOST_RATE_LIMIT_PER_MIN", "").strip()
+                try:
+                    host_limit = int(raw_host_limit) if raw_host_limit else limit_per_min * 3
+                except ValueError:
+                    host_limit = limit_per_min * 3
+                if host_limit > 0:
+                    host_bucket = _prune_and_check_bucket(
+                        host_rate_buckets, host_key, host_limit, now_ts, cutoff
+                    )
+                else:
+                    enforce_host = False
 
-        _record_bucket(rate_buckets, bucket_key, key_bucket, now_ts)
-        if enforce_host:
-            _record_bucket(host_rate_buckets, host_key, host_bucket, now_ts)
+            _record_bucket(rate_buckets, bucket_key, key_bucket, now_ts)
+            if enforce_host:
+                _record_bucket(host_rate_buckets, host_key, host_bucket, now_ts)
 
     def _enforce_read_rate_limit(request: Request) -> None:
         raw_limit = os.getenv("VANTAGE_READ_RATE_LIMIT_PER_MIN", str(DEFAULT_READ_RATE_LIMIT_PER_MIN)).strip()
@@ -1825,8 +1815,9 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         now_ts = time.monotonic()
         cutoff = now_ts - 60.0
         bucket_key = f"read:{client_host}"
-        existing = _prune_and_check_bucket(read_rate_buckets, bucket_key, limit_per_min, now_ts, cutoff)
-        _record_bucket(read_rate_buckets, bucket_key, existing, now_ts)
+        with rate_lock:
+            existing = _prune_and_check_bucket(read_rate_buckets, bucket_key, limit_per_min, now_ts, cutoff)
+            _record_bucket(read_rate_buckets, bucket_key, existing, now_ts)
 
     def _lookup_preclick_verdict(
         conn: sqlite3.Connection,
@@ -2564,7 +2555,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             return _lookup_preclick_verdict(conn, url, norm_region)
 
     @application.post("/v1/rpc")
-    def rpc_guard(req: RpcGuardRequest) -> Dict[str, Any]:
+    def rpc_guard(req: RpcGuardRequest, request: Request) -> Dict[str, Any]:
+        _enforce_read_rate_limit(request)
         reasons: List[str] = []
         registry_commitment: Optional[Dict[str, Any]] = None
 
@@ -2611,7 +2603,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         }
 
     @application.post("/v1/simulate")
-    def simulate_incentives(req: SimulateRequest) -> Dict[str, Any]:
+    def simulate_incentives(req: SimulateRequest, request: Request) -> Dict[str, Any]:
+        _enforce_read_rate_limit(request)
         seen_uids: set[int] = set()
         observations: List[MinerObservation] = []
         for row in req.miners:
@@ -2687,7 +2680,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         }
 
     @application.get("/v1/economics")
-    def economics() -> Dict[str, Any]:
+    def economics(request: Request) -> Dict[str, Any]:
+        _enforce_read_rate_limit(request)
         return get_pricing_telemetry()
 
     return application
