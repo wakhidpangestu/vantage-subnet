@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Cpu,
   Download,
   Lock,
   Radio,
@@ -25,7 +26,12 @@ import type {
   TelemetryPayload,
   VantageRegion,
 } from "@/lib/types";
-import { fetchFeedWithFallback, fetchTelemetryWithFallback } from "@/lib/vantage-data";
+import {
+  fetchFeedWithFallback,
+  fetchTelemetryWithFallback,
+  formatLatencyMs,
+  resolveEngineRuntime,
+} from "@/lib/vantage-data";
 
 const FEED_REGION_FILTERS: readonly ("ALL" | VantageRegion)[] = [
   "ALL",
@@ -53,13 +59,6 @@ function resolveExecutionMode(
   }
   if (raw === "offline_demo") return "offline_demo";
   return "synthetic_cohort";
-}
-
-function formatNullableMs(value: number | null | undefined): string {
-  if (value === null || value === undefined || !Number.isFinite(value)) {
-    return "--";
-  }
-  return `${Math.round(value)}ms`;
 }
 
 function formatNullableFixed(
@@ -188,6 +187,7 @@ export function TelemetryBoard({
   }
 
   const executionMode = resolveExecutionMode(telemetry);
+  const engineRuntime = resolveEngineRuntime(telemetry?.engine);
   const isNonLive =
     executionMode === "synthetic_cohort" ||
     executionMode === "offline_demo" ||
@@ -219,6 +219,26 @@ export function TelemetryBoard({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          {telemetry && (
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[11.5px] font-semibold ${
+                engineRuntime.isRust
+                  ? "border-[#F97316]/45 bg-[#111113] text-[#FAF7F2]"
+                  : "border-[#111113]/15 bg-white/80 text-[#111113]/85"
+              }`}
+              title={`engine: ${engineRuntime.rawEngine}`}
+            >
+              <Cpu
+                className={`h-3.5 w-3.5 ${
+                  engineRuntime.isRust ? "text-[#FF8A3D]" : "text-[#111113]/65"
+                }`}
+              />
+              <span className={engineRuntime.isRust ? "text-[#FF8A3D]" : "text-[#111113]"}>
+                {engineRuntime.label}
+              </span>
+            </span>
+          )}
+
           {telemetry && executionMode !== "strict_disabled" && (
             <div className="flex flex-wrap items-center gap-2 font-mono text-[12px] text-[#111113]/75">
               <span className="rounded-full border border-[#111113]/15 bg-white/80 px-3 py-1">
@@ -433,7 +453,7 @@ export function TelemetryBoard({
                 <div>
                   <div className="text-[#111113]/55">Median RTT</div>
                   <div className="font-mono text-[15px] font-semibold text-[#111113]">
-                    {formatNullableMs(reg.medianLatencyMs)}
+                    {formatLatencyMs(reg.medianLatencyMs)}
                   </div>
                 </div>
               </div>
@@ -645,7 +665,7 @@ export function TelemetryBoard({
                         </td>
 
                         <td className="px-4 py-3.5 font-mono text-[12px] text-[#111113]/75">
-                          {formatNullableMs(row.latencyMs)}
+                          {formatLatencyMs(row.latencyMs)}
                         </td>
 
                         <td className="px-4 py-3.5 font-mono text-[12px] text-[#111113]/75">

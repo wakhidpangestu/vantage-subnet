@@ -1,11 +1,11 @@
 import React from "react";
-import { Blocks, Cpu, Layers, Scale, ShieldCheck } from "lucide-react";
+import { Blocks, Cpu, Layers, Scale, ShieldCheck, Zap } from "lucide-react";
 
 const PROFILES = [
   {
     code: "Profile A",
     title: "Validator Datacenter Baseline",
-    desc: "Validator baseline fetches the target URL from a datacenter egress via http_prober.py (DNS pre-resolution, IP pinning, manual redirect validation, and zero wallet hooks) to capture the benign decoy surface.",
+    desc: "Validator baseline fetches the target URL from a datacenter egress via vantage-rs or http_prober.py (DNS pre-resolution, IP pinning, manual redirect validation, and zero wallet hooks) to capture the benign decoy surface.",
   },
   {
     code: "Profile B",
@@ -57,6 +57,61 @@ export function ArchitectureOverview() {
               </p>
             </div>
           ))}
+        </div>
+      </div>
+
+      {/* Option A Hybrid Rust-First Runtime */}
+      <div className="mt-6 rounded-3xl border border-[#111113]/12 bg-white/85 p-6 shadow-[0_8px_28px_rgba(17,17,19,0.04)] sm:p-8">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Zap className="h-4 w-4 text-[#F97316]" />
+            <h3 className="text-[16px] font-bold tracking-tight text-[#111113]">
+              Option A Hybrid Rust-First Runtime
+            </h3>
+          </div>
+          <span className="rounded-full bg-[#111113] px-3 py-1 font-mono text-[11px] font-semibold text-[#FF8A3D]">
+            vantage-rs (Tokio / Axum) + Python CRv3 &amp; Playwright Bridge
+          </span>
+        </div>
+
+        <div className="mt-5 grid gap-4 md:grid-cols-2">
+          <div className="rounded-2xl border border-[#111113]/10 bg-[#FAF7F2] p-4">
+            <span className="inline-block rounded-full bg-[#111113] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#FF8A3D]">
+              Hot Path: vantage-rs
+            </span>
+            <h4 className="mt-2.5 text-[15px] font-semibold text-[#111113]">
+              Rust / Tokio / Axum Gateway (:8080)
+            </h4>
+            <p className="mt-1.5 text-[13.5px] leading-relaxed text-[#111113]/75">
+              Serves <code className="font-mono text-[12px]">/v1/scan</code>,{" "}
+              <code className="font-mono text-[12px]">/v1/telemetry</code>,{" "}
+              <code className="font-mono text-[12px]">/v1/feed</code>,{" "}
+              <code className="font-mono text-[12px]">/v1/simulate</code>,{" "}
+              <code className="font-mono text-[12px]">/v1/rpc</code>, and{" "}
+              <code className="font-mono text-[12px]">/v1/check</code> with{" "}
+              <code className="font-mono text-[12px]">engine: &quot;vantage-rs&quot;</code>,
+              lock-free async HTTP probing, SSRF IP pinning, DOM diffing, EVM selector decoding,
+              and sub-millisecond Yuma incentive scoring.
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-[#111113]/10 bg-[#FAF7F2] p-4">
+            <span className="inline-block rounded-full border border-[#111113]/20 bg-white px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#111113]">
+              Thin Python Bridge
+            </span>
+            <h4 className="mt-2.5 text-[15px] font-semibold text-[#111113]">
+              Bittensor v11 CRv3 &amp; Playwright Browser Sandbox
+            </h4>
+            <p className="mt-1.5 text-[13.5px] leading-relaxed text-[#111113]/75">
+              Keeps Bittensor v11 subtensor/metagraph RPC, Commit-Reveal v3 (CRv3) weight
+              submissions, and <code className="font-mono text-[12px]">BaseValidator</code> state
+              persistence decoupled from the hot path, while running isolated Playwright Chromium
+              sandboxes (<code className="font-mono text-[12px]">browser_prober.py</code>) and
+              preserving <code className="font-mono text-[12px]">api/server.py</code> (
+              <code className="font-mono text-[12px]">python-fastapi</code>) as a compatible
+              fallback gateway.
+            </p>
+          </div>
         </div>
       </div>
 
