@@ -10,7 +10,7 @@ Vantage is a Bittensor Track 1 subnet for asynchronous geo-vantage threat discov
 2. **Thin Python Bittensor v11 CRv3 & Playwright Browser Sandbox Bridge (`subnet/`, `api/`, `simulator/`, `deploy/`, `scripts/`):**
    - Owns Bittensor v11 (`11.3.7`) chain transport (`bt.Wallet`, `bt.Subtensor`, `bt.ServeAxon`, `bt.metagraph.fetch`, `bt.set_weights`, Commit-Reveal v3 via `bittensor-drand`, sr25519 `CallerGuard`), validator-side ASN/CIDR enforcement (`subnet/asn_verifier.py`), multi-validator Yuma CRv3 simulation (`simulator/yuma_sim.py`), and the isolated Playwright Chromium Profile B EIP-6963/EIP-1193 browser sandbox (`subnet/prober/browser_prober.py` + `deploy/`).
 3. **Consumer Pre-Click Wedge, Registry & Dashboard (`extension/`, `contracts/`, `web/`):**
-   - Chrome MV3 Pre-Click Guard (`extension/`), optional `VantageThreatRegistry.sol` EVM audit trail (`contracts/`), and Next.js 15 / React 19 split-screen inspector (`web/`).
+   - Chrome MV3 Pre-Click Guard (`extension/`), optional `VantageThreatRegistry.sol` EVM audit trail (`contracts/`), and 3-route Next.js 15 / React 19 App Router UI (`/` overview, `/workbench` 4-tab live security workspace, `/architecture` interactive pipeline & FAQ) backed by `/api/gateway/[...path]` (`web/`).
 
 ---
 
@@ -20,7 +20,7 @@ Vantage is a Bittensor Track 1 subnet for asynchronous geo-vantage threat discov
 | :--- | :--- | :--- |
 | **`rust/crates/vantage-core`** | Pure domain logic, scoring & commitment hashing | Hard Gate (`passes_hard_gate`), 5-factor `score_response`, `1.0x`/`0.25x` tier multipliers, `/24` Sybil `1/k` decay, equivocation rejection (`0.0`), EMA (`alpha = 0.20`), `^1.5` sharpening, `u16` quantization (`sum == 65535`), prose-safe drainer parser, URL sanitizer, and `tiny-keccak` (`Keccak::v256`) commitment hashing matching `VantageThreatRegistry.sol`. |
 | **`rust/crates/vantage-services`** | Async firewall, prober, auth & WAL persistence | `tokio` + `axum` endpoints (`/health`, `/v1/scan`, sub-ms local/in-process `/v1/check` & `/v1/rpc`, `/v1/simulate`, `/v1/economics`, `/v1/feed`, `/v1/telemetry`), parallel miner challenge dispatch, anti-SSRF `reqwest`+`rustls` HTTP prober with DNS pre-resolution and IP pinning, `subtle` constant-time HMAC & API-key verification, and `rusqlite` (`bundled`) WAL persistence using `BEGIN IMMEDIATE`. |
-| **`rust/crates/vantage-cli`** (`vantage` / `vantage.exe`) | Single-binary operator & dev entrypoint | `vantage cluster` launches canary, regional miners, validator consensus loop, and API gateway cleanly; `vantage bench` measures hot-path drainer parsing (`56.37 us` avg), Keccak registry IDs (`3.57 us` avg), and 4-epoch Yuma (`206.89 us` avg); verified with `41/41` Cargo tests + `5/5` Python-Rust parity tests. |
+| **`rust/crates/vantage-cli`** (`vantage` / `vantage.exe`) | Single-binary operator & dev entrypoint | `vantage cluster` launches canary, regional miners, validator consensus loop, and API gateway cleanly; `vantage bench` measures hot-path drainer parsing (`56.37 us` avg), Keccak registry IDs (`3.57 us` avg), and 4-epoch Yuma (`206.89 us` avg); verified with `45/45` Cargo tests (27 core + 18 services) + `5/5` Python-Rust parity tests. |
 
 ### Rust-to-Python Boundary Contract
 
@@ -59,7 +59,7 @@ Vantage is a Bittensor Track 1 subnet for asynchronous geo-vantage threat discov
   - Exposes `validator_consensus` mode (`VANTAGE_MINER_ENDPOINTS`), zero-credit local/in-process `GET /v1/check` (cached verdict + punycode homograph detection, sub-ms local Rust/Axum hot path), `POST /v1/rpc` (blocking Permit2/Seaport/max-approve/eth_sign/flagged origins with JSON-RPC `-32000`), `POST /v1/simulate` (`u16_sum == 65535`), `GET /v1/economics` (reconciled Model A metrics, `live_billing_enabled: false`), `GET /v1/feed`, and `GET /v1/telemetry`.
   - `extension/` provides an unpackable Chrome MV3 Pre-Click Guard (`inpage.js` MAIN world + `content.js` ISOLATED world + `background.js` + `popup.html`).
   - `VantageThreatRegistry.sol` (with self-contained Foundry tests in `contracts/test/VantageThreatRegistry.t.sol`) anchors deterministic Keccak-256 commitments (`domainHash`, `evidenceHash`, `cloakingDeltaBps`, `targetRegion`) matching Rust `tiny-keccak` (`vantage-core`) and Python (`api/registry_bridge.py`) for O(1) `isDomainFlagged` EVM consumer verification, while Subtensor remains the sole source of truth for subnet consensus.
-  - `web/` delivers the Next.js 15 / React 19 UI (`CloakingInspector`, `TelemetryBoard`, `YumaSimulatorPanel`, `PreClickGuardShowcase`, `ArchitectureOverview`).
+  - `web/` delivers the 3-route Next.js 15 / React 19 App Router UI: `/` (tight overview, expanded Hero workbench with dual-series Quorum Activity chart, geometric pillar emblems, plain-English 4-step `How It Works` flow, 3-role guide, and Blockaid/Blowfish/ScamSniffer matrix), `/workbench` (4-tab live workspace synced via `?tab=`: Cloaking Diff Inspector, Dotted 3D Signal Globe + Telemetry + Threat Feed, Yuma CRv3 Simulator, and Pre-Click RPC Guard + CircuitFlash radar), and `/architecture` (interactive 5-stage `PipelineGraph`, Option A stack, wrapped 4-tuple `VantageThreatRegistry.sol`, Model A Unit Economics, live-vs-Phase3 matrix, and 8-question FAQ), backed by the traversal-hardened `/api/gateway/[...path]` proxy.
 
 ### Local Cluster, Egress Witness & Testnet Ops Harnesses (`vantage-cli`, `scripts/`)
 

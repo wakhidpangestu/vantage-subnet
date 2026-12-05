@@ -40,7 +40,7 @@ Live HTTP inspection in both Rust (`vantage-services` via `reqwest`+`rustls`) an
 - **SSRF Subresource Interception & IPv4+IPv6 Container Egress Firewall:**
   `page.route` validates every navigation and subresource via `validate_public_host`. `deploy/sandbox-entrypoint.sh` installs IPv4 `iptables` and IPv6 `ip6tables` `OUTPUT` drops, verifies with `iptables -S OUTPUT`, sets `VANTAGE_SANDBOX_VERIFIED=1`, and drops to UID `10001` via `gosu vantage`.
 - **6-Job Zero-Skip CI Pipeline (`rust`, `python`, `bittensor-v11`, `browser-prober`, `web`, `foundry`):**
-  The 6-job CI pipeline pairs `rust` (`cargo fmt --check`, `cargo clippy -- -D warnings`, `41/41` `cargo test --workspace`, `vantage bench`, and `5/5` `tests/test_rust_parity.py` with `0` skips) with `python`, `bittensor-v11` (`0` skips enforced), `browser-prober` (`0` skips enforced), `web`, and `foundry`.
+  The 6-job CI pipeline pairs `rust` (`cargo fmt --check`, `cargo clippy -- -D warnings`, `45/45` `cargo test --workspace` [27 core + 18 services], `vantage bench`, and `5/5` `tests/test_rust_parity.py` with `0` skips) with `python` (`235` Python tests verified on Windows), `bittensor-v11` (`0` skips enforced), `browser-prober` (`0` skips enforced), `web`, and `foundry`.
 
 ## 3. Synthetic/Simulation vs. Live Telemetry Disclosure Standards
 

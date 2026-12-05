@@ -12,7 +12,7 @@ Modern Web3 drainers and phishing kits use **geo-cloaking**, **datacenter ASN bl
 Because async multi-region browser discovery takes 5 to 12 seconds and cannot block every user click synchronously, Vantage uses the **right runtime for each boundary** under **Option A: Hybrid Rust-First Runtime** (`vantage-rs` / `vantage.exe` + thin Python Bittensor v11 CRv3 & Playwright bridge):
 - **Hot Path in Native Rust (`rust/crates/vantage-core`, `vantage-services`, `vantage-cli`):** Powered by `tokio`, `axum`, `reqwest`+`rustls`, `rusqlite` (`bundled`), `tiny-keccak`, and `subtle`. The single-binary `vantage` cluster executes sub-millisecond local/in-process `/v1/check` and `/v1/rpc` pre-click wallet firewalling (`vantage.exe bench` release measured: `drainer_analyze_html` `56.37 us` / `17,738.99 ops/s`, `registry_compute_report_id` `3.57 us` / `280,331.91 ops/s`, 4-epoch Yuma simulation `206.89 us` / `4,833.45 ops/s`), parallel anti-SSRF miner probing with DNS pinning, `subtle` constant-time HMAC verification, `rusqlite` WAL `BEGIN IMMEDIATE` persistence, `tiny-keccak` Keccak-256 parity with `VantageThreatRegistry.sol`, drainer parsing, ASN/CIDR enforcement, and Hard Gate + `/24` Sybil scoring.
 - **Chain & Browser Edge in Thin Python (`subnet/`, `deploy/`):** Preserves first-party SDK fidelity for `bittensor==11.3.7` (`bt.Wallet`, `bt.Subtensor`, `bt.ServeAxon`, `bt.metagraph.fetch`, `bt.set_weights`, Commit-Reveal v3 via `bittensor-drand`, sr25519 `CallerGuard`), validator-side ASN/CIDR overrides (`subnet/asn_verifier.py`), and the isolated Playwright Chromium EIP-6963/EIP-1193 browser sandbox (`deploy/docker-compose.browser-sandbox.yml`, `deploy/sandbox-entrypoint.sh`).
-- **Pre-Click Consumer Wedge, MV3 Guard & Optional EVM Registry (`api/`, `extension/`, `contracts/`, `web/`):** Differential verdicts populate a cached threat feed (`GET /v1/feed`), zero-credit local/in-process pre-click lookup (`GET /v1/check`), EIP-1193 RPC guard (`POST /v1/rpc` blocking with `-32000`), interactive Next.js 15 dashboard (`web/`), Chrome MV3 extension (`extension/`), and optional `VantageThreatRegistry.sol` (`contracts/`).
+- **Pre-Click Consumer Wedge, MV3 Guard & Optional EVM Registry (`api/`, `extension/`, `contracts/`, `web/`):** Differential verdicts populate a cached threat feed (`GET /v1/feed`), zero-credit local/in-process pre-click lookup (`GET /v1/check`), EIP-1193 RPC guard (`POST /v1/rpc` blocking with `-32000`), 3-route Next.js 15 App Router UI (`/` overview, `/workbench` 4-tab live security workspace, `/architecture` pipeline & FAQ) backed by a traversal-hardened `/api/gateway/[...path]` proxy, Chrome MV3 extension (`extension/`), and optional `VantageThreatRegistry.sol` (`contracts/`).
 
 ## Hybrid Architecture & Implementation Status
 
@@ -26,7 +26,7 @@ Because async multi-region browser discovery takes 5 to 12 seconds and cannot bl
   - Anti-SSRF `reqwest`+`rustls` prober with IDNA punycode normalization, DNS pre-resolution, IP pinning, manual redirect validation, and 2 MiB body cap.
   - `subtle` constant-time HMAC / API-key verification and `rusqlite` (`bundled`) WAL persistence using `BEGIN IMMEDIATE` transactions.
 - **`rust/crates/vantage-cli` (`vantage` / `vantage.exe`):**
-  - Single-binary CLI orchestrator supporting `vantage cluster` (canary + regional miners + validator consensus + API gateway) and `vantage bench` (verified 2,000-iteration release timings: `56.37 us` drainer parse, `3.57 us` Keccak report ID, `206.89 us` 4-epoch Yuma CRv3; `41/41` Cargo tests + `5/5` Python-Rust parity tests).
+  - Single-binary CLI orchestrator supporting `vantage cluster` (canary + regional miners + validator consensus + API gateway) and `vantage bench` (verified 2,000-iteration release timings: `56.37 us` drainer parse, `3.57 us` Keccak report ID, `206.89 us` 4-epoch Yuma CRv3; `45/45` Cargo tests [27 core + 18 services] + `5/5` Python-Rust parity tests).
 
 ### 2. Thin Python Bittensor v11 CRv3 & Playwright Sandbox Bridge
 
@@ -45,10 +45,10 @@ Because async multi-region browser discovery takes 5 to 12 seconds and cannot bl
 
 - **Reference Gateway, MV3 Guard & EVM Registry (`api/`, `extension/`, `contracts/`):**
   - `api/server.py` (parity contract with Rust `vantage-services`), `api/pricing.py` (reconciled Model A `$2,250 MRR` BEP at `80%` gross margin, `live_billing_enabled: false`), `api/registry_bridge.py`, Chrome MV3 extension (`extension/`: `manifest.json`, `inpage.js`, `content.js`, `background.js`, `popup.html`), and Foundry-tested `contracts/src/VantageThreatRegistry.sol`.
-- **Next.js 15 / React 19 Inspector (`web/`):**
-  - Interactive dashboard featuring `CloakingInspector`, `TelemetryBoard`, `YumaSimulatorPanel`, `PreClickGuardShowcase`, and `ArchitectureOverview`.
+- **Next.js 15 / React 19 3-Route App Router UI (`web/`):**
+  - `/` (tight overview, expanded Hero workbench with dual-series Quorum Activity chart, geometric pillar emblems, plain-English 4-step `How It Works` flow, 3-role guide, and Blockaid/Blowfish/ScamSniffer matrix), `/workbench` (4-tab live security workspace synced via `?tab=`: Cloaking Diff Inspector, Dotted 3D Signal Globe + Telemetry + Threat Feed, Yuma CRv3 Simulator, and Pre-Click RPC Guard + CircuitFlash radar), and `/architecture` (interactive 5-stage `PipelineGraph`, Option A stack, wrapped 4-tuple `VantageThreatRegistry.sol`, Model A Unit Economics, live-vs-Phase3 matrix, and 8-question FAQ), backed by the traversal-hardened `/api/gateway/[...path]` proxy.
 - **6-Job Zero-Skip CI Pipeline (`.github/workflows/ci.yml`):**
-  - Active 6-job zero-skip pipeline: `rust` (`cargo fmt --check`, `cargo clippy -- -D warnings`, `41/41` `cargo test --workspace`, `vantage bench`, and `5/5` `tests/test_rust_parity.py` with `0` skips), `python` (`pytest` + demo/sim/audit export + zero em-dash check), `bittensor-v11` (`bittensor==11.3.7`, `0` skips), `browser-prober` (Playwright Chromium, `0` skips), `web` (`tsc --noEmit` + `next build`), and `foundry` (`forge build && forge test`).
+  - Active 6-job zero-skip pipeline: `rust` (`cargo fmt --check`, `cargo clippy -- -D warnings`, `45/45` `cargo test --workspace` [27 core + 18 services], `vantage bench`, and `5/5` `tests/test_rust_parity.py` with `0` skips), `python` (`235` Python tests verified on Windows + `pytest` + demo/sim/audit export + zero em-dash check), `bittensor-v11` (`bittensor==11.3.7`, `0` skips), `browser-prober` (Playwright Chromium, `0` skips), `web` (`tsc --noEmit` + `next build`), and `foundry` (`forge build && forge test`).
 
 ### 4. Remaining External Operational Prerequisites (Honest Phase 3/4 Blockers)
 
@@ -94,7 +94,7 @@ pnpm --dir web install --frozen-lockfile
 pnpm --dir web dev
 ```
 
-**Windows One-Click Launch:** Double-click `START.bat` to launch the local subnet cluster (`rust\target\release\vantage.exe cluster --no-web` by default, or `START.bat --python` for legacy Python; canary `:8090`, 5 regional miners `:8091..8095`, validator state loop, API gateway `:8080`, and Next.js `:3000`) and automatically install missing `web/node_modules`, then run `STOP.bat` to stop all processes cleanly (`\"%~dp0\"` cmd backslash-quote bug fixed via `/D "%~dp0"`). Cross-platform Python launcher: `python scripts/run_local_cluster.py` (or `--no-web`).
+**Windows One-Click Launch:** Double-click the one-click Windows cluster launcher `START.bat` to launch the local subnet cluster (`rust\target\release\vantage.exe cluster --no-web` by default, or `START.bat --python` for legacy Python; canary `:8090`, 5 regional miners `:8091..8095`, validator state loop, API gateway `:8080`, and Next.js `:3000`) and automatically install missing `web/node_modules`, then run `STOP.bat` to stop all processes cleanly. Cross-platform Python launcher: `python scripts/run_local_cluster.py` (or `--no-web`).
 
 ### 4. Isolated Playwright Chromium Sandbox (Docker) & Testnet Ops
 
@@ -117,7 +117,7 @@ Bittensor-Hackathon/
 ├── subnet/              # Thin Python Bittensor v11 CRv3 bridge, ASN verifier, CallerGuard, probers, detector
 ├── simulator/           # Multi-validator Yuma + CRv3 consensus & adversarial Hard Gate simulator
 ├── api/                 # FastAPI reference gateway & Model A economics contract (SQLite WAL)
-├── web/                 # Next.js 15 Inspector, TelemetryBoard, YumaSimulatorPanel & PreClickGuardShowcase
+├── web/                 # Next.js 15 App Router UI (/, /workbench, /architecture) + /api/gateway/[...path] proxy
 ├── extension/           # Chrome MV3 Pre-Click Guard (MAIN/ISOLATED content scripts, background SW, popup)
 ├── contracts/           # Optional VantageThreatRegistry.sol + self-contained Foundry tests
 ├── deploy/              # Hardened Playwright Chromium Docker sandbox (IPv4+IPv6 iptables/ip6tables + gosu)

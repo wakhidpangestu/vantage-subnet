@@ -8,7 +8,7 @@
 
 ## Slide 1: Title & Thesis
 - **Hook:** Vantage is a Bittensor Track 1 subnet pairing decentralized residential geo-vantage consensus with a single-binary Rust pre-click firewall to stop geo-cloaked Web3 wallet drainers before a signing prompt ever appears.
-- **Proof 1 - Hybrid Rust-First Runtime & Sub-ms Firewall:** Single-binary `vantage` cluster executes sub-millisecond local/in-process `/v1/check` and `/v1/rpc` pre-click blocking (paired with Chrome MV3 guard & EIP-1193 `-32000` rejection), backed by thin Python Bittensor v11 (`11.3.7`) & isolated Playwright Chromium bridge verified via `41/41` Cargo tests, `5/5` Python-Rust parity tests, and a 6-job zero-skip CI pipeline.
+- **Proof 1 - Hybrid Rust-First Runtime & Sub-ms Firewall:** Single-binary `vantage` cluster executes sub-millisecond local/in-process `/v1/check` and `/v1/rpc` pre-click blocking (paired with Chrome MV3 guard & EIP-1193 `-32000` rejection), backed by thin Python Bittensor v11 (`11.3.7`) & isolated Playwright Chromium bridge verified via `45/45` Cargo tests (27 core + 18 services), `5/5` Python-Rust parity tests, `235` Python tests verified on Windows, and a 6-job zero-skip CI pipeline.
 - **Proof 2 - Adversarial Yuma CRv3 Incentive Math (30% Rubric Core):** Enforces a fail-closed Hard Gate (`0.0`), automated cloud ASN/CIDR downgrade (`1.0x` residential/mobile vs `0.25x` datacenter via `asn_verifier`), prefix-level `/24` Sybil `1/k` decay regardless of `dom_hash`, equivocation rejection (`0.0`), `800ms` latency floor, normalized `u16` weights, and Commit-Reveal v3 (`CRv3`) weight-copying resistance.
 - **Proof 3 - Pre-Click Commercial Wedge with Transparent Scope:** Complements Blockaid/Blowfish with reconciled Model A economics (`$0.35-$0.65` COGS per 1k scans, `80%-85%` gross margin, `$2,250 MRR` BEP, `live_billing_enabled: false`), transparently scheduling funded `tTAO` Testnet NetUID/CRv3 registration, 2-3 physical regional egress hosts, and live Docker firewall logs for Phase 3 (Dec 7-18, 2026 UTC+8).
 
@@ -67,11 +67,10 @@
 ## Slide 8: Live Telemetry, Single-Binary Launch & Demo Flow
 - **Single-Binary `vantage` Launch (`vantage cluster` / `START.bat` / `scripts/run_local_cluster.py`):**
   - One command launches the canary server (`:8090`: `/`, `/permit2-kit`, `/seaport-kit`, `/clean`), 5 regional miners (`APAC-ID`, `LATAM-BR`, `APAC-SG` Sybil pair, `EU-DE` `AS24940`), validator loop, gateway `:8080`, and Next.js 15 `:3000`.
-- **Live Inspector Panels (`web/`):**
-  1. `CloakingInspector`: Side-by-side US-DC clean baseline vs regional drainer payload + `registry_commitment`.
-  2. `TelemetryBoard`: Live `tier_comparison` (`1.0x` vs `0.25x`), `/24` Sybil decay, and 3-tier chain verification honesty.
-  3. `YumaSimulatorPanel`: Interactive `POST /v1/simulate` (`u16_sum == 65535`) & Model A breakdown.
-  4. `PreClickGuardShowcase`: Live `/v1/check` & `/v1/rpc` `-32000` blocking demo.
+- **3-Route Next.js 15 App Router UI (`web/` via `/api/gateway/[...path]`):**
+  1. `/`: Tight overview, expanded Hero workbench with dual-series Quorum Activity chart, geometric pillar emblems, plain-English 4-step `How It Works` flow, 3-role guide, and Blockaid/Blowfish/ScamSniffer matrix.
+  2. `/workbench` (4-tab live security workspace synced via `?tab=`): Cloaking Diff Inspector, Dotted 3D Signal Globe + Telemetry + Threat Feed, Yuma CRv3 Simulator (`u16_sum == 65535`), and Pre-Click RPC Guard + CircuitFlash radar (`-32000` blocking demo).
+  3. `/architecture`: Interactive 5-stage `PipelineGraph`, Option A stack, wrapped 4-tuple `VantageThreatRegistry.sol`, Model A Unit Economics, live-vs-Phase3 matrix, and 8-question Plain-English & Judge FAQ.
 
 ---
 
@@ -88,7 +87,7 @@
 ---
 
 ## Slide 10: Verification & Bitstarter Ask
-- **6-Job Zero-Skip CI Pipeline:** `.github/workflows/ci.yml` enforces a 6-job zero-skip pipeline (`rust` with `41/41` Cargo tests, `vantage bench` measured `56.37 us` / `3.57 us` / `206.89 us`, and `5/5` parity tests + `python` + `bittensor-v11` + `browser-prober` + `web` + `foundry`).
+- **6-Job Zero-Skip CI Pipeline:** `.github/workflows/ci.yml` enforces a 6-job zero-skip pipeline (`rust` with `45/45` Cargo tests [27 core + 18 services], `vantage bench` measured `56.37 us` / `3.57 us` / `206.89 us`, and `5/5` parity tests + `python` with `235` Python tests verified on Windows + `bittensor-v11` + `browser-prober` + `web` + `foundry`).
 - **Transparent Phase 3 External Prerequisites (3 Remaining Items):**
   1. Funded `tTAO` public Testnet NetUID + live CRv3 + `ServeAxon`/`set_weights` inclusion proof.
   2. 2-3 physically separate regional egress hosts running `scripts/egress_witness_server.py`.
