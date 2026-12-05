@@ -14,6 +14,7 @@ interface VantageNavProps {
 }
 
 const NAV_LINKS = [
+  { href: "#how-it-works", label: "How It Works" },
   { href: "#inspector", label: "Inspector" },
   { href: "#telemetry", label: "Telemetry" },
   { href: "#simulator", label: "Simulator" },

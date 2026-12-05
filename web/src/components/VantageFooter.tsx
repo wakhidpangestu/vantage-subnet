@@ -62,6 +62,11 @@ export function VantageFooter({ engineLabel }: VantageFooterProps) {
                 <div className="text-[13px] font-semibold text-foreground">Modules</div>
                 <ul className="mt-3 space-y-2 text-[13px] text-muted-foreground">
                   <li>
+                    <a href="#how-it-works" className="no-underline transition-colors hover:text-foreground">
+                      How It Works
+                    </a>
+                  </li>
+                  <li>
                     <a href="#inspector" className="no-underline transition-colors hover:text-foreground">
                       Cloaking Diff Inspector
                     </a>
