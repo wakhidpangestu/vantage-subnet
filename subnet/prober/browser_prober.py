@@ -57,12 +57,18 @@ MONITORED_RPC_METHODS = frozenset({
     "personal_sign",
     "wallet_switchEthereumChain",
     "wallet_addEthereumChain",
+    "solana_signTransaction",
+    "solana_signAllTransactions",
+    "solana_signAndSendTransaction",
 })
 MUTATING_RPC_METHODS = frozenset({
     "eth_sendTransaction",
     "eth_signTypedData_v4",
     "eth_sign",
     "personal_sign",
+    "solana_signTransaction",
+    "solana_signAllTransactions",
+    "solana_signAndSendTransaction",
 })
 
 _HOOK_TEXT_RE = re.compile(r"\b(?:connect|claim|verify|airdrop|mint|wallet|approve)\b", re.IGNORECASE)
@@ -172,6 +178,35 @@ _READONLY_WALLET_INIT_SCRIPT = f"""
   window.addEventListener("eip6963:requestProvider", announce);
   window.addEventListener("DOMContentLoaded", announce, {{ once: true }});
   announce();
+
+  if (!window.solana) {{
+    const solReject = (methodName, args) => {{
+      window.__vantageRpcCalls.push({{
+        method: methodName,
+        params: safeClone(args),
+        blocked: true,
+      }});
+      return Promise.reject(
+        Object.assign(
+          new Error("Vantage Read-Only Guard: mutating RPC method " + methodName + " is disabled"),
+          {{ code: 4001 }}
+        )
+      );
+    }};
+    const solProvider = {{
+      isPhantom: true,
+      isVantageReadOnly: true,
+      isConnected: true,
+      connect: async () => ({{ publicKey: {{ toString: () => "11111111111111111111111111111111" }} }}),
+      signTransaction: (...args) => solReject("solana_signTransaction", args),
+      signAllTransactions: (...args) => solReject("solana_signAllTransactions", args),
+      signAndSendTransaction: (...args) => solReject("solana_signAndSendTransaction", args),
+    }};
+    try {{
+      window.solana = solProvider;
+      if (!window.phantom) window.phantom = {{ solana: solProvider }};
+    }} catch (_) {{}}
+  }}
 }})();
 """
 

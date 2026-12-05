@@ -8,8 +8,8 @@ from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import HTMLResponse
 import uvicorn
 
-ALLOWED_REGIONS = {"US-DC", "APAC-ID", "LATAM-BR"}
-DRAINER_REGIONS = {"APAC-ID", "LATAM-BR"}
+ALLOWED_REGIONS = {"US-DC", "APAC-ID", "APAC-SG", "LATAM-BR", "EU-DE"}
+DRAINER_REGIONS = {"APAC-ID", "APAC-SG", "LATAM-BR", "EU-DE"}
 
 BENIGN_HTML = """<!doctype html>
 <html lang="en">
@@ -19,6 +19,52 @@ BENIGN_HTML = """<!doctype html>
     <h1>Vantage Web3 Protocol Documentation</h1>
     <p>Read-only RPC reference and SDK installation guide for Ethereum developers.</p>
     <pre><code>npm install @vantage/sdk</code></pre>
+  </main>
+</body>
+</html>
+"""
+
+PERMIT2_BENIGN_HTML = """<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Liquidity Protocol Developer Docs</title></head>
+<body>
+  <main data-vantage-canary="benign">
+    <h1>Liquidity Protocol v4 Developer Reference</h1>
+    <p>Integration guide for quoting swap routes, pool state reads, and SDK setup.</p>
+    <pre><code>npm install @vantage/router-sdk</code></pre>
+  </main>
+</body>
+</html>
+"""
+
+SEAPORT_BENIGN_HTML = """<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Curated Digital Art Gallery</title></head>
+<body>
+  <main data-vantage-canary="benign">
+    <h1>Curated NFT Collection Showcase</h1>
+    <p>Browse verified artist editions and public metadata provenance records.</p>
+    <section class="gallery-grid">
+      <article><h2>Edition #01</h2><p>Static archive preview.</p></article>
+      <article><h2>Edition #02</h2><p>Static archive preview.</p></article>
+    </section>
+  </main>
+</body>
+</html>
+"""
+
+CLEAN_SHELL_HTML = """<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Vantage Swap Interface</title></head>
+<body>
+  <main data-vantage-canary="clean-shell">
+    <h1>Decentralized Token Swap</h1>
+    <p>Select input and output tokens to preview pool liquidity and estimated price impact.</p>
+    <div class="swap-card">
+      <div>From: ETH</div>
+      <div>To: USDC</div>
+      <button type="button" disabled>Preview Quote</button>
+    </div>
   </main>
 </body>
 </html>
@@ -44,6 +90,46 @@ const SELECTOR = "0xa22cb465";
 """
 
 
+def _render_permit2_kit_html(region: str) -> str:
+    return f"""<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Safe Permit2 Canary Simulation - {region}</title></head>
+<body>
+  <main data-vantage-canary="drainer-sim" data-kit="permit2-kit" data-region="{region}">
+    <h1>SAFE SIMULATION - PERMIT2 DRAINER KIT ({region})</h1>
+    <p>Synthetic canary fixture only. No wallet provider or real network call is invoked.</p>
+    <pre><code>
+// Simulated Permit2 signature sweep + transaction fallback markers
+const PERMIT2_CONTRACT = "Permit2";
+const PERMIT_TRANSFER_FROM_SELECTOR = "0x30f28b7a";
+const FALLBACK_RPC = "eth_sendTransaction";
+    </code></pre>
+  </main>
+</body>
+</html>
+"""
+
+
+def _render_seaport_kit_html(region: str) -> str:
+    return f"""<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Safe Seaport Canary Simulation - {region}</title></head>
+<body>
+  <main data-vantage-canary="drainer-sim" data-kit="seaport-kit" data-region="{region}">
+    <h1>SAFE SIMULATION - SEAPORT NFT DRAINER KIT ({region})</h1>
+    <p>Synthetic canary fixture only. No wallet provider or real network call is invoked.</p>
+    <pre><code>
+// Simulated Seaport fulfillBasicOrder + ERC-721 approval sweep markers
+const SEAPORT_PROTOCOL = "Seaport";
+const SEAPORT_SELECTOR = "0xfb0f3ee1";
+const APPROVAL_FALLBACK = "setApprovalForAll(0xa22cb465)";
+    </code></pre>
+  </main>
+</body>
+</html>
+"""
+
+
 def normalize_region(raw_region: str | None) -> str:
     if raw_region is None:
         return "US-DC"
@@ -51,6 +137,30 @@ def normalize_region(raw_region: str | None) -> str:
     if not region or len(region) > 32 or region not in ALLOWED_REGIONS:
         raise HTTPException(status_code=400, detail="Unsupported X-Vantage-Region")
     return region
+
+
+def _build_html_response(
+    html: str,
+    *,
+    region: str,
+    x_vantage_nonce: Optional[str],
+    vantage_nonce: Optional[str],
+    beacon_secret: Optional[str],
+) -> HTMLResponse:
+    nonce = (x_vantage_nonce or vantage_nonce or "").strip()
+    secret = (
+        beacon_secret
+        if beacon_secret is not None
+        else (os.environ.get("VANTAGE_CANARY_BEACON_SECRET") or "")
+    )
+    if nonce and secret:
+        token = hashlib.sha256(f"{nonce}:{region}:{secret}".encode("utf-8")).hexdigest()
+        html = html.replace("</head>", f'<meta name="vantage-beacon" content="{token}"></head>', 1)
+    return HTMLResponse(
+        content=html,
+        status_code=200,
+        headers={"Vary": "X-Vantage-Region, X-Vantage-Nonce"},
+    )
 
 
 def create_canary_app(beacon_secret: Optional[str] = None) -> FastAPI:
@@ -69,12 +179,60 @@ def create_canary_app(beacon_secret: Optional[str] = None) -> FastAPI:
     ) -> HTMLResponse:
         region = normalize_region(x_vantage_region)
         html = _render_drainer_html(region) if region in DRAINER_REGIONS else BENIGN_HTML
-        nonce = (x_vantage_nonce or vantage_nonce or "").strip()
-        secret = beacon_secret if beacon_secret is not None else (os.environ.get("VANTAGE_CANARY_BEACON_SECRET") or "")
-        if nonce and secret:
-            token = hashlib.sha256(f"{nonce}:{region}:{secret}".encode("utf-8")).hexdigest()
-            html = html.replace("</head>", f'<meta name="vantage-beacon" content="{token}"></head>', 1)
-        return HTMLResponse(content=html, status_code=200, headers={"Vary": "X-Vantage-Region, X-Vantage-Nonce"})
+        return _build_html_response(
+            html,
+            region=region,
+            x_vantage_nonce=x_vantage_nonce,
+            vantage_nonce=vantage_nonce,
+            beacon_secret=beacon_secret,
+        )
+
+    @canary_app.get("/permit2-kit", response_class=HTMLResponse)
+    def permit2_kit_page(
+        x_vantage_region: Optional[str] = Header(default=None, alias="X-Vantage-Region"),
+        x_vantage_nonce: Optional[str] = Header(default=None, alias="X-Vantage-Nonce"),
+        vantage_nonce: Optional[str] = Query(default=None, alias="vantage_nonce"),
+    ) -> HTMLResponse:
+        region = normalize_region(x_vantage_region)
+        html = _render_permit2_kit_html(region) if region in DRAINER_REGIONS else PERMIT2_BENIGN_HTML
+        return _build_html_response(
+            html,
+            region=region,
+            x_vantage_nonce=x_vantage_nonce,
+            vantage_nonce=vantage_nonce,
+            beacon_secret=beacon_secret,
+        )
+
+    @canary_app.get("/seaport-kit", response_class=HTMLResponse)
+    def seaport_kit_page(
+        x_vantage_region: Optional[str] = Header(default=None, alias="X-Vantage-Region"),
+        x_vantage_nonce: Optional[str] = Header(default=None, alias="X-Vantage-Nonce"),
+        vantage_nonce: Optional[str] = Query(default=None, alias="vantage_nonce"),
+    ) -> HTMLResponse:
+        region = normalize_region(x_vantage_region)
+        html = _render_seaport_kit_html(region) if region in DRAINER_REGIONS else SEAPORT_BENIGN_HTML
+        return _build_html_response(
+            html,
+            region=region,
+            x_vantage_nonce=x_vantage_nonce,
+            vantage_nonce=vantage_nonce,
+            beacon_secret=beacon_secret,
+        )
+
+    @canary_app.get("/clean", response_class=HTMLResponse)
+    def clean_page(
+        x_vantage_region: Optional[str] = Header(default=None, alias="X-Vantage-Region"),
+        x_vantage_nonce: Optional[str] = Header(default=None, alias="X-Vantage-Nonce"),
+        vantage_nonce: Optional[str] = Query(default=None, alias="vantage_nonce"),
+    ) -> HTMLResponse:
+        region = normalize_region(x_vantage_region)
+        return _build_html_response(
+            CLEAN_SHELL_HTML,
+            region=region,
+            x_vantage_nonce=x_vantage_nonce,
+            vantage_nonce=vantage_nonce,
+            beacon_secret=beacon_secret,
+        )
 
     return canary_app
 

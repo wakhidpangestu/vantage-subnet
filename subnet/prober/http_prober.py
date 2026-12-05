@@ -110,7 +110,18 @@ def _parse_http_url_raw(
     except ValueError as exc:
         raise SSRFBlockedError(f"Invalid port in URL: {url!r}") from exc
 
-    host = raw_host.rstrip(".").lower()
+    stripped_host = raw_host.rstrip(".")
+    if not stripped_host:
+        raise SSRFBlockedError("URL has no hostname")
+    try:
+        ipaddress.ip_address(stripped_host)
+        host = stripped_host.lower()
+    except ValueError:
+        try:
+            host = stripped_host.encode("idna").decode("ascii").lower()
+        except UnicodeError as exc:
+            raise SSRFBlockedError(f"Invalid IDNA hostname in URL: {raw_host!r}") from exc
+
     if _is_loopback_allowed(host, port, allow_loopback_ports):
         return parsed, host, port
     if not host or host == "localhost" or host.endswith(_BLOCKED_SUFFIXES):
@@ -151,9 +162,14 @@ def validate_public_host(url: str, *, allow_loopback_ports: tuple[int, ...] = ()
     return ips
 
 
+def _is_default_port(scheme: str, port: int | None) -> bool:
+    return (scheme == "http" and port == 80) or (scheme == "https" and port == 443)
+
+
 def _pin_url(parsed: urllib.parse.SplitResult, ip_str: str) -> str:
     pinned_host = f"[{ip_str}]" if ":" in ip_str else ip_str
-    netloc = f"{pinned_host}:{parsed.port}" if parsed.port is not None else pinned_host
+    use_port = parsed.port is not None and not _is_default_port(parsed.scheme, parsed.port)
+    netloc = f"{pinned_host}:{parsed.port}" if use_port else pinned_host
     return urllib.parse.urlunsplit((parsed.scheme, netloc, parsed.path or "/", parsed.query, ""))
 
 
@@ -223,7 +239,7 @@ async def safe_fetch(
             pinned_url = _pin_url(parsed, pinned_ip)
 
             host_header = f"[{host}]" if ":" in host else host
-            if parsed.port is not None:
+            if parsed.port is not None and not _is_default_port(parsed.scheme, parsed.port):
                 host_header = f"{host_header}:{parsed.port}"
             req_headers = {**base_headers, "Host": host_header}
             extensions = {"sni_hostname": host} if parsed.scheme == "https" else {}
