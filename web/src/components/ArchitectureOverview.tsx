@@ -103,7 +103,7 @@ export function ArchitectureOverview() {
               <code className="font-mono text-[12px] text-foreground">geo_score &gt;= 0.70</code>,
               or latency bounds receive 0.000000 immediately.
             </p>
-            <pre className="mt-4 max-w-full overflow-x-auto border border-border bg-muted/40 p-4 font-mono text-[12px] leading-relaxed text-foreground">
+            <pre className="mt-4 max-w-full whitespace-pre-wrap break-words border border-border bg-muted/40 p-4 font-mono text-[12px] leading-relaxed text-foreground">
               <code>{`S_i = (
   0.35 * correctness
 + 0.25 * geo_score
@@ -123,7 +123,7 @@ export function ArchitectureOverview() {
               Corroborated /24 detections commit deterministic report IDs and expose the exact
               4-tuple read interface for wallets and relayers.
             </p>
-            <pre className="mt-4 max-w-full overflow-x-auto border border-border bg-muted/40 p-4 font-mono text-[12px] leading-relaxed text-foreground">
+            <pre className="mt-4 max-w-full whitespace-pre-wrap break-words border border-border bg-muted/40 p-4 font-mono text-[12px] leading-relaxed text-foreground">
               <code>{`struct ThreatReport {
   bytes32 domainHash;       // keccak256(normalizedOrigin)
   bytes32 evidenceHash;     // sha256(sanitized_url + region + domHashes)
