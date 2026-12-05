@@ -32,7 +32,10 @@ import { CutButton } from "@/components/rbp/CutButton";
 interface CloakingInspectorProps {
   onModeDetected?: (mode: ApiMode) => void;
   externalTarget?: ExternalProbeTarget | null;
+  initialUrl?: string | null;
+  initialRegion?: VantageRegion | null;
   onScanCompleted?: () => void;
+  embedded?: boolean;
 }
 
 function SnapshotPane({
@@ -145,13 +148,24 @@ function SnapshotPane({
 export function CloakingInspector({
   onModeDetected,
   externalTarget,
+  initialUrl,
+  initialRegion,
   onScanCompleted,
+  embedded = false,
 }: CloakingInspectorProps) {
-  const [urlInput, setUrlInput] = useState(VANTAGE_PRESETS[0].url);
-  const [region, setRegion] = useState<VantageRegion>(VANTAGE_PRESETS[0].region);
-  const [activePresetId, setActivePresetId] = useState<string>(VANTAGE_PRESETS[0].id);
+  const seedUrl = initialUrl?.trim() || VANTAGE_PRESETS[0].url;
+  const seedRegion = initialRegion || VANTAGE_PRESETS[0].region;
+  const matchedSeed = VANTAGE_PRESETS.find(
+    (p) => p.url === seedUrl && p.region === seedRegion,
+  );
+
+  const [urlInput, setUrlInput] = useState(seedUrl);
+  const [region, setRegion] = useState<VantageRegion>(seedRegion);
+  const [activePresetId, setActivePresetId] = useState<string>(
+    matchedSeed ? matchedSeed.id : initialUrl ? "custom" : VANTAGE_PRESETS[0].id,
+  );
   const [verdict, setVerdict] = useState<ScanVerdict>(() =>
-    buildDemoScan(VANTAGE_PRESETS[0].url, VANTAGE_PRESETS[0].region),
+    buildDemoScan(seedUrl, seedRegion),
   );
   const [loading, setLoading] = useState(false);
   const [errorState, setErrorState] = useState<{ status: number | null; detail: string } | null>(
@@ -159,6 +173,8 @@ export function CloakingInspector({
   );
   const [copied, setCopied] = useState(false);
   const seqRef = useRef(0);
+  const lastHandledNonceRef = useRef<number | null>(null);
+  const initialSeedRef = useRef({ url: seedUrl, region: seedRegion });
 
   const executeScan = useCallback(
     async (targetUrl: string, targetRegion: VantageRegion) => {
@@ -193,14 +209,17 @@ export function CloakingInspector({
     [onModeDetected, onScanCompleted],
   );
 
-  // Initial probe on mount
+  // Initial probe on mount (runs once with initialUrl/initialRegion or default preset)
   useEffect(() => {
-    void executeScan(VANTAGE_PRESETS[0].url, VANTAGE_PRESETS[0].region);
-  }, [executeScan]);
+    if (externalTarget) return;
+    void executeScan(initialSeedRef.current.url, initialSeedRef.current.region);
+  }, [executeScan, externalTarget]);
 
-  // External trigger from Hero quick bar or Telemetry threat feed
+  // External trigger from Telemetry threat feed or URL param updates
   useEffect(() => {
     if (!externalTarget) return;
+    if (lastHandledNonceRef.current === externalTarget.nonce) return;
+    lastHandledNonceRef.current = externalTarget.nonce;
     setUrlInput(externalTarget.url);
     setRegion(externalTarget.region);
     const matched = VANTAGE_PRESETS.find(
@@ -253,15 +272,24 @@ export function CloakingInspector({
     verdict.evidenceHash;
 
   return (
-    <section id="inspector" className="scroll-mt-24 pb-24 sm:pb-32">
+    <section
+      id="inspector"
+      className={embedded ? "scroll-mt-24 pb-10 sm:pb-12" : "scroll-mt-24 pb-24 sm:pb-32"}
+    >
       <div className="mx-auto max-w-[1440px] px-5 sm:px-8 lg:px-10">
         {/* Section Header */}
-        <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
+        <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-end">
           <div className="max-w-2xl">
-            <div className="text-[14px] font-medium text-signal-text">Live Cloaking Inspector</div>
-            <h2 className="mt-2 text-[30px] leading-[1.12] font-normal tracking-[-0.015em] text-foreground sm:text-[42px]">
+            <div className="text-[13px] font-medium text-signal-text">Live Cloaking Inspector</div>
+            <h2
+              className={
+                embedded
+                  ? "mt-1 text-[22px] leading-[1.12] font-normal tracking-[-0.03em] text-foreground/75 sm:text-[26px]"
+                  : "mt-2 text-[30px] leading-[1.08] font-normal tracking-[-0.03em] text-foreground/75 sm:text-[42px]"
+              }
+            >
               Catch what changes between{" "}
-              <span className="font-semibold">datacenter and residential</span> views
+              <span className="font-semibold text-foreground">datacenter and residential</span> views
             </h2>
           </div>
 
@@ -276,7 +304,7 @@ export function CloakingInspector({
         </div>
 
         {/* Preset Tabs + Query Bar */}
-        <div className="mt-8 border border-border bg-background p-4 sm:p-5">
+        <div className={`${embedded ? "mt-5" : "mt-8"} border border-border bg-background p-4 sm:p-5`}>
           <div className="flex flex-wrap items-center gap-2">
             {VANTAGE_PRESETS.map((preset) => {
               const active = activePresetId === preset.id;
@@ -331,7 +359,7 @@ export function CloakingInspector({
             <CutButton type="submit" variant="solid" size="md" disabled={loading}>
               <RefreshCw
                 className={`size-4 ${loading ? "spin-slow" : ""}`}
-                strokeWidth={1.5}
+                strokeWidth={1.6}
                 aria-hidden="true"
               />
               <span>{loading ? "Probing..." : "Run Vantage Probe"}</span>
@@ -345,7 +373,7 @@ export function CloakingInspector({
             >
               <AlertTriangle
                 className="mt-0.5 size-4 shrink-0 text-status-fail-text"
-                strokeWidth={1.5}
+                strokeWidth={1.6}
                 aria-hidden="true"
               />
               <div className="min-w-0">
@@ -374,13 +402,13 @@ export function CloakingInspector({
                 {isCloaked ? (
                   <ShieldAlert
                     className="size-4 shrink-0 text-status-fail-text"
-                    strokeWidth={1.5}
+                    strokeWidth={1.6}
                     aria-hidden="true"
                   />
                 ) : (
                   <ShieldCheck
                     className="size-4 shrink-0 text-status-pass-text"
-                    strokeWidth={1.5}
+                    strokeWidth={1.6}
                     aria-hidden="true"
                   />
                 )}
@@ -456,7 +484,7 @@ export function CloakingInspector({
                   </>
                 ) : (
                   <>
-                    <Copy className="size-3.5" strokeWidth={1.5} aria-hidden="true" />
+                    <Copy className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
                     <span>Copy Evidence</span>
                   </>
                 )}

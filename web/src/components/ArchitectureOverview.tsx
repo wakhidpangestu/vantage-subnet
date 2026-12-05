@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { CheckCircle2, ChevronDown, ChevronUp, Clock, ShieldCheck } from "lucide-react";
 import {
   type EconomicsSummary,
@@ -101,9 +102,10 @@ const DISCLOSURES = [
   },
 ];
 
-export function ArchitectureOverview() {
+export function ArchitectureOverview({ embedded = false }: { embedded?: boolean }) {
   const [economics, setEconomics] = useState<EconomicsSummary>(FALLBACK_ECONOMICS);
   const [openFaqId, setOpenFaqId] = useState<string | null>(DISCLOSURES[0].id);
+  const reduced = Boolean(useReducedMotion());
 
   useEffect(() => {
     const controller = new AbortController();
@@ -114,25 +116,30 @@ export function ArchitectureOverview() {
   }, []);
 
   return (
-    <section id="architecture" className="scroll-mt-24 pb-24 sm:pb-32">
+    <section
+      id="architecture"
+      className={embedded ? "scroll-mt-24 pb-14 sm:pb-16" : "scroll-mt-24 pb-24 sm:pb-32"}
+    >
       <div className="mx-auto max-w-[1440px] px-5 sm:px-8 lg:px-10">
-        <div className="max-w-2xl">
-          <div className="text-[14px] font-medium text-signal-text">
-            Architecture, Contract &amp; Economics
+        {!embedded && (
+          <div className="mb-10 max-w-2xl">
+            <div className="text-[14px] font-medium text-signal-text">
+              Architecture, Contract &amp; Economics
+            </div>
+            <h2 className="mt-2 text-[30px] leading-[1.12] font-normal tracking-[-0.015em] text-foreground sm:text-[42px]">
+              Hybrid Rust-first runtime built for{" "}
+              <span className="font-semibold">verifiable security</span>
+            </h2>
           </div>
-          <h2 className="mt-2 text-[30px] leading-[1.12] font-normal tracking-[-0.015em] text-foreground sm:text-[42px]">
-            Hybrid Rust-first runtime built for{" "}
-            <span className="font-semibold">verifiable security</span>
-          </h2>
-        </div>
+        )}
 
         {/* Interactive Option A Hybrid Pipeline Graph */}
-        <div className="mt-10">
+        <div id="pipeline" className="scroll-mt-24">
           <PipelineGraph />
         </div>
 
         {/* 3 BevelCard Runtime Columns */}
-        <div className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-3">
+        <div id="runtime" className="mt-8 scroll-mt-24 grid grid-cols-1 gap-5 md:grid-cols-3">
           {RUNTIME_LAYERS.map((layer) => (
             <BevelCard key={layer.title} bevel={34} innerClassName="p-6">
               <div className="font-mono text-[12px] font-medium text-signal-text">{layer.tag}</div>
@@ -146,9 +153,15 @@ export function ArchitectureOverview() {
           ))}
         </div>
 
-        {/* Incentive Math + Exact Solidity Registry Contract */}
-        <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <div className="min-w-0 border border-border bg-background p-5 sm:p-6">
+        {/* Incentive Math + Exact Solidity Registry Contract (opposing left/right entrance) */}
+        <div id="math-registry" className="mt-8 scroll-mt-24 grid grid-cols-1 gap-6 overflow-hidden lg:grid-cols-2">
+          <motion.div
+            initial={reduced ? false : { x: -20 }}
+            whileInView={{ x: 0 }}
+            viewport={{ once: true, amount: "some" }}
+            transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+            className="min-w-0 border border-border bg-background p-5 sm:p-6"
+          >
             <h3 className="text-[16px] font-semibold tracking-tight text-foreground">
               Hard Gate and 5-Factor Yuma Formula
             </h3>
@@ -167,9 +180,15 @@ export function ArchitectureOverview() {
 ) * tier_multiplier    // 1.0x Residential | 0.25x Datacenter
   * sybil_factor       // 1/k inside shared /24 cluster`}</code>
             </pre>
-          </div>
+          </motion.div>
 
-          <div className="min-w-0 border border-border bg-background p-5 sm:p-6">
+          <motion.div
+            initial={reduced ? false : { x: 20 }}
+            whileInView={{ x: 0 }}
+            viewport={{ once: true, amount: "some" }}
+            transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+            className="min-w-0 border border-border bg-background p-5 sm:p-6"
+          >
             <h3 className="text-[16px] font-semibold tracking-tight text-foreground">
               VantageThreatRegistry.sol On-Chain Interface
             </h3>
@@ -192,11 +211,11 @@ function isDomainFlagged(bytes32 domainHash)
   view
   returns (bool flagged, bytes32 latestReportId, uint16 cloakingDeltaBps, uint40 timestamp);`}</code>
             </pre>
-          </div>
+          </motion.div>
         </div>
 
-        {/* Model A Economics Hairline Cells */}
-        <div className="relative mt-8 border border-border bg-background">
+        {/* Model A Economics Hairline Cells (numeric scale-pop) */}
+        <div id="economics" className="relative mt-8 scroll-mt-24 border border-border bg-background">
           <CornerPlus className="top-0 left-0 -translate-x-1/2 -translate-y-1/2" />
           <CornerPlus className="top-0 right-0 translate-x-1/2 -translate-y-1/2" />
           <CornerPlus className="bottom-0 left-0 -translate-x-1/2 translate-y-1/2" />
@@ -212,7 +231,13 @@ function isDomainFlagged(bytes32 domainHash)
           </div>
 
           <div className="grid grid-cols-1 divide-y divide-border sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
-            <div className="min-w-0 p-5">
+            <motion.div
+              initial={reduced ? false : { scale: 0.96 }}
+              whileInView={{ scale: 1 }}
+              viewport={{ once: true, amount: "some" }}
+              transition={{ duration: 0.32, delay: 0.0, ease: [0.22, 1, 0.36, 1] }}
+              className="min-w-0 p-5"
+            >
               <div className="text-[12px] text-muted-foreground">Fixed Gateway Ops</div>
               <div className="mt-1 font-mono text-[24px] font-semibold text-foreground tabular-nums">
                 ${economics.fixedOpsUsdMo.toLocaleString()}/mo
@@ -220,8 +245,14 @@ function isDomainFlagged(bytes32 domainHash)
               <div className="mt-1 text-[12px] text-muted-foreground">
                 Paid first before surplus split
               </div>
-            </div>
-            <div className="min-w-0 p-5">
+            </motion.div>
+            <motion.div
+              initial={reduced ? false : { scale: 0.96 }}
+              whileInView={{ scale: 1 }}
+              viewport={{ once: true, amount: "some" }}
+              transition={{ duration: 0.32, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
+              className="min-w-0 p-5"
+            >
               <div className="text-[12px] text-muted-foreground">Model A Break-Even MRR</div>
               <div className="mt-1 font-mono text-[24px] font-semibold text-foreground tabular-nums">
                 ${economics.netSurplusBepMrrUsd.toLocaleString()}/mo
@@ -229,8 +260,14 @@ function isDomainFlagged(bytes32 domainHash)
               <div className="mt-1 font-mono text-[12px] text-muted-foreground tabular-nums">
                 {economics.bepScansMo.toLocaleString()} scans/mo
               </div>
-            </div>
-            <div className="min-w-0 p-5">
+            </motion.div>
+            <motion.div
+              initial={reduced ? false : { scale: 0.96 }}
+              whileInView={{ scale: 1 }}
+              viewport={{ once: true, amount: "some" }}
+              transition={{ duration: 0.32, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
+              className="min-w-0 p-5"
+            >
               <div className="text-[12px] text-muted-foreground">Net Surplus Split</div>
               <div className="mt-1 font-mono text-[20px] font-semibold text-signal-text tabular-nums">
                 {Math.round(economics.revenueSplit.buybackLockDtaoAlpha * 100)}/
@@ -240,8 +277,14 @@ function isDomainFlagged(bytes32 domainHash)
               <div className="mt-1 text-[12px] text-muted-foreground">
                 dTAO lock / active bonus / treasury
               </div>
-            </div>
-            <div className="min-w-0 p-5">
+            </motion.div>
+            <motion.div
+              initial={reduced ? false : { scale: 0.96 }}
+              whileInView={{ scale: 1 }}
+              viewport={{ once: true, amount: "some" }}
+              transition={{ duration: 0.32, delay: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              className="min-w-0 p-5"
+            >
               <div className="text-[12px] text-muted-foreground">Local Demo Metering</div>
               <div className="mt-1 font-mono text-[24px] font-semibold text-foreground tabular-nums">
                 {economics.defaultApiCredits.toLocaleString()} credits
@@ -249,15 +292,15 @@ function isDomainFlagged(bytes32 domainHash)
               <div className="mt-1 font-mono text-[12px] text-muted-foreground tabular-nums">
                 {economics.rateLimitPerMin} req/min default
               </div>
-            </div>
+            </motion.div>
           </div>
         </div>
 
-        {/* Security & Validator Integrity Verification Block */}
-        <div className="mt-12">
+        {/* Security & Validator Integrity Verification Block (opposing split reveal) */}
+        <div id="security" className="mt-12 scroll-mt-24">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <ShieldCheck className="size-4 text-signal-text" strokeWidth={1.5} aria-hidden="true" />
+              <ShieldCheck className="size-4 text-signal-text" strokeWidth={1.6} aria-hidden="true" />
               <h3 className="text-[18px] font-semibold tracking-tight text-foreground">
                 Security &amp; Validator Integrity Verification
               </h3>
@@ -267,14 +310,20 @@ function isDomainFlagged(bytes32 domainHash)
             </span>
           </div>
 
-          <div className="relative border border-border bg-background">
+          <div className="relative overflow-hidden border border-border bg-background">
             <CornerPlus className="top-0 left-0 -translate-x-1/2 -translate-y-1/2" />
             <CornerPlus className="top-0 right-0 translate-x-1/2 -translate-y-1/2" />
             <CornerPlus className="bottom-0 left-0 -translate-x-1/2 translate-y-1/2" />
             <CornerPlus className="right-0 bottom-0 translate-x-1/2 translate-y-1/2" />
 
             <div className="grid grid-cols-1 divide-y divide-border lg:grid-cols-2 lg:divide-x lg:divide-y-0">
-              <div className="min-w-0 p-6 sm:p-7">
+              <motion.div
+                initial={reduced ? false : { x: -20 }}
+                whileInView={{ x: 0 }}
+                viewport={{ once: true, amount: "some" }}
+                transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+                className="min-w-0 p-6 sm:p-7"
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3.5">
                   <span className="text-[15px] font-semibold text-foreground">
                     Verified Live in Code &amp; 6/6 CI Today
@@ -288,16 +337,22 @@ function isDomainFlagged(bytes32 domainHash)
                     <li key={item} className="flex items-start gap-2.5">
                       <CheckCircle2
                         className="mt-0.5 size-4 shrink-0 text-status-pass-text"
-                        strokeWidth={1.5}
+                        strokeWidth={1.6}
                         aria-hidden="true"
                       />
                       <span>{item}</span>
                     </li>
                   ))}
                 </ul>
-              </div>
+              </motion.div>
 
-              <div className="min-w-0 p-6 sm:p-7">
+              <motion.div
+                initial={reduced ? false : { x: 20 }}
+                whileInView={{ x: 0 }}
+                viewport={{ once: true, amount: "some" }}
+                transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+                className="min-w-0 p-6 sm:p-7"
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3.5">
                   <span className="text-[15px] font-semibold text-foreground">
                     Honest Production Readiness: Phase 3 Remaining
@@ -311,24 +366,24 @@ function isDomainFlagged(bytes32 domainHash)
                     <li key={item} className="flex items-start gap-2.5">
                       <Clock
                         className="mt-0.5 size-4 shrink-0 text-status-warn-text"
-                        strokeWidth={1.5}
+                        strokeWidth={1.6}
                         aria-hidden="true"
                       />
                       <span>{item}</span>
                     </li>
                   ))}
                 </ul>
-              </div>
+              </motion.div>
             </div>
           </div>
         </div>
 
-        {/* Technical Scope & Judge FAQ Accordion */}
-        <div className="mt-12 grid grid-cols-1 gap-8 lg:grid-cols-12">
+        {/* Technical Scope & Judge FAQ Accordion with smooth height/opacity transitions */}
+        <div id="faq" className="mt-12 scroll-mt-24 grid grid-cols-1 gap-8 lg:grid-cols-12">
           <div className="min-w-0 lg:col-span-4">
-            <h3 className="text-[24px] leading-[1.2] font-normal tracking-tight text-foreground">
+            <h3 className="text-[24px] leading-[1.15] font-normal tracking-[-0.03em] text-foreground/75">
               Plain-English &amp;{" "}
-              <span className="font-semibold">Judge FAQ</span>
+              <span className="font-semibold text-foreground">Judge FAQ</span>
             </h3>
             <p className="mt-3 text-[14px] leading-[1.65] text-muted-foreground">
               Clear answers on Track 1 subnet design, everyday workflows, validator anti-cheat
@@ -350,19 +405,27 @@ function isDomainFlagged(bytes32 domainHash)
                   >
                     <span>{item.question}</span>
                     {isOpen ? (
-                      <ChevronUp className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
+                      <ChevronUp className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.6} aria-hidden="true" />
                     ) : (
-                      <ChevronDown className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
+                      <ChevronDown className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.6} aria-hidden="true" />
                     )}
                   </button>
-                  {isOpen && (
-                    <div
-                      id={`disclosure-${item.id}`}
-                      className="pb-5 text-[14px] leading-[1.65] text-muted-foreground"
-                    >
-                      {item.answer}
-                    </div>
-                  )}
+                  <AnimatePresence initial={false}>
+                    {isOpen && (
+                      <motion.div
+                        id={`disclosure-${item.id}`}
+                        initial={reduced ? false : { height: 0, opacity: 0 }}
+                        animate={{ height: "auto", opacity: 1 }}
+                        exit={reduced ? undefined : { height: 0, opacity: 0 }}
+                        transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                        className="overflow-hidden"
+                      >
+                        <div className="pb-5 text-[14px] leading-[1.65] text-muted-foreground">
+                          {item.answer}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
               );
             })}

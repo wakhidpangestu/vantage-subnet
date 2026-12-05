@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { useReducedMotion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import { Pause, Play } from "lucide-react";
 
 interface PipelineStage {
@@ -131,12 +131,12 @@ export function PipelineGraph() {
         >
           {autoPlay ? (
             <>
-              <Pause className="size-3 text-signal" strokeWidth={1.5} aria-hidden="true" />
+              <Pause className="size-3 text-signal" strokeWidth={1.6} aria-hidden="true" />
               <span>Auto-step</span>
             </>
           ) : (
             <>
-              <Play className="size-3 text-signal" strokeWidth={1.5} aria-hidden="true" />
+              <Play className="size-3 text-signal" strokeWidth={1.6} aria-hidden="true" />
               <span>Paused</span>
             </>
           )}
@@ -207,12 +207,20 @@ export function PipelineGraph() {
               const isActive = idx === activeIndex;
               const isVisited = idx < activeIndex;
               return (
-                <button
+                <motion.button
                   key={stage.id}
                   type="button"
                   data-testid={`pipeline-stage-${stage.step}`}
                   aria-pressed={isActive}
                   onClick={() => handleSelectStage(idx)}
+                  initial={reduced ? false : { y: 10 }}
+                  whileInView={{ y: 0 }}
+                  viewport={{ once: true, amount: "some" }}
+                  transition={{
+                    duration: 0.34,
+                    delay: idx * 0.08,
+                    ease: [0.22, 1, 0.36, 1],
+                  }}
                   className={`flex min-w-0 flex-col justify-between border p-3.5 text-left transition-colors duration-150 ${
                     isActive
                       ? "border-signal bg-background ring-1 ring-signal"
@@ -246,7 +254,7 @@ export function PipelineGraph() {
                       {stage.summary}
                     </div>
                   </div>
-                </button>
+                </motion.button>
               );
             })}
           </div>

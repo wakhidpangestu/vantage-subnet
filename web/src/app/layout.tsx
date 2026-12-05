@@ -38,7 +38,7 @@ export default function RootLayout({
       <body className="min-h-screen bg-background font-sans text-foreground antialiased">
         <a
           href="#main-content"
-          className="fixed top-3 left-3 z-[60] -translate-y-[200%] bg-foreground px-3 py-2 text-[13px] font-medium text-background focus:translate-y-0"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:bg-foreground focus:px-3 focus:py-2 focus:text-[13px] focus:font-medium focus:text-background"
         >
           Skip to content
         </a>

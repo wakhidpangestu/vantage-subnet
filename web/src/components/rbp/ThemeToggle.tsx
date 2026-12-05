@@ -31,8 +31,8 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
       title="Toggle light and dark theme"
       className={`inline-flex size-[38px] shrink-0 items-center justify-center border border-border bg-background text-foreground transition-colors duration-200 hover:bg-muted ${className}`.trim()}
     >
-      <Moon className="size-[17px] dark:hidden" strokeWidth={1.5} aria-hidden="true" />
-      <Sun className="hidden size-[17px] dark:block" strokeWidth={1.5} aria-hidden="true" />
+      <Moon className="size-[17px] dark:hidden" strokeWidth={1.6} aria-hidden="true" />
+      <Sun className="hidden size-[17px] dark:block" strokeWidth={1.6} aria-hidden="true" />
     </button>
   );
 }

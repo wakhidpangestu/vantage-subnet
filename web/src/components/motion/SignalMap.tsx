@@ -18,11 +18,6 @@ interface SignalNodeMeta {
   labelAlign: "top-left" | "top-right" | "bottom-right" | "bottom-left";
 }
 
-const LON_MIN = -175;
-const LON_MAX = 180;
-const LAT_MIN = -56;
-const LAT_MAX = 74;
-
 const NODES: SignalNodeMeta[] = [
   {
     id: "US-DC",
@@ -71,7 +66,7 @@ const NODES: SignalNodeMeta[] = [
   },
 ];
 
-// Simplified equirectangular continent polygons [lon, lat] for crisp dot-matrix cartography.
+// Simplified continent polygons [lon, lat] for crisp spherical dot-matrix cartography.
 const LAND_POLYGONS: [number, number][][] = [
   // North & Central America
   [
@@ -134,6 +129,14 @@ const LAND_POLYGONS: [number, number][][] = [
   [[167, -46], [174, -41], [178, -37], [173, -35], [170, -42]],
 ];
 
+const DEG2RAD = Math.PI / 180;
+
+interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
 function pointInPolygon(lon: number, lat: number, poly: [number, number][]): boolean {
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -146,10 +149,84 @@ function pointInPolygon(lon: number, lat: number, poly: [number, number][]): boo
   return inside;
 }
 
-function projectLonLat(lon: number, lat: number): { nx: number; ny: number } {
+function lonLatToVec3(lonDeg: number, latDeg: number): Vec3 {
+  const lat = latDeg * DEG2RAD;
+  const lon = lonDeg * DEG2RAD;
+  const cosLat = Math.cos(lat);
   return {
-    nx: (lon - LON_MIN) / (LON_MAX - LON_MIN),
-    ny: (LAT_MAX - lat) / (LAT_MAX - LAT_MIN),
+    x: cosLat * Math.sin(lon),
+    y: Math.sin(lat),
+    z: cosLat * Math.cos(lon),
+  };
+}
+
+function slerpVec3(a: Vec3, b: Vec3, t: number): Vec3 {
+  const dot = Math.max(-1, Math.min(1, a.x * b.x + a.y * b.y + a.z * b.z));
+  const omega = Math.acos(dot);
+  if (omega < 1e-4) {
+    const x = a.x + (b.x - a.x) * t;
+    const y = a.y + (b.y - a.y) * t;
+    const z = a.z + (b.z - a.z) * t;
+    const len = Math.hypot(x, y, z) || 1;
+    return { x: x / len, y: y / len, z: z / len };
+  }
+  const sinOmega = Math.sin(omega);
+  const wA = Math.sin((1 - t) * omega) / sinOmega;
+  const wB = Math.sin(t * omega) / sinOmega;
+  return {
+    x: wA * a.x + wB * b.x,
+    y: wA * a.y + wB * b.y,
+    z: wA * a.z + wB * b.z,
+  };
+}
+
+function rotateAndProject(
+  v: Vec3,
+  radius: number,
+  cx: number,
+  cy: number,
+  rotLonRad: number,
+  rotLatRad: number,
+): { x: number; y: number; z: number } {
+  // 1. Rotate around Y by -rotLonRad
+  const cosLon = Math.cos(rotLonRad);
+  const sinLon = Math.sin(rotLonRad);
+  const x1 = v.x * cosLon - v.z * sinLon;
+  const z1 = v.x * sinLon + v.z * cosLon;
+  const y1 = v.y;
+
+  // 2. Rotate around X by rotLatRad
+  const cosLat = Math.cos(rotLatRad);
+  const sinLat = Math.sin(rotLatRad);
+  const y2 = y1 * cosLat - z1 * sinLat;
+  const z2 = y1 * sinLat + z1 * cosLat;
+
+  return {
+    x: cx + x1 * radius,
+    y: cy - y2 * radius,
+    z: z2,
+  };
+}
+
+function normalizeDeg(deg: number): number {
+  let d = deg % 360;
+  if (d > 180) d -= 360;
+  if (d < -180) d += 360;
+  return d;
+}
+
+function shortestAngleDiff(fromDeg: number, toDeg: number): number {
+  return normalizeDeg(toDeg - fromDeg);
+}
+
+function clamp(val: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, val));
+}
+
+function focusCoordsForNode(meta: SignalNodeMeta): { lon: number; lat: number } {
+  return {
+    lon: meta.lon,
+    lat: clamp(meta.lat * 0.6, -24, 34),
   };
 }
 
@@ -172,27 +249,33 @@ export function SignalMap({
 
   const [selectedNode, setSelectedNode] = useState<SignalNodeId>("APAC-ID");
   const [hoveredNode, setHoveredNode] = useState<SignalNodeId | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
 
   const focusedNode = hoveredNode ?? selectedNode;
 
-  // Precompute normalized dot coordinates once
-  const landDots = useMemo(() => {
-    const dots: { nx: number; ny: number }[] = [];
-    const cols = 108;
-    const rows = 44;
-    for (let r = 0; r < rows; r += 1) {
-      const lat = LAT_MAX - ((r + 0.5) / rows) * (LAT_MAX - LAT_MIN);
-      for (let c = 0; c < cols; c += 1) {
-        const lon = LON_MIN + ((c + 0.5) / cols) * (LON_MAX - LON_MIN);
+  // Precompute evenly distributed 3D spherical unit vectors for world landmasses
+  const landDotVectors = useMemo(() => {
+    const vectors: Vec3[] = [];
+    const latStep = 3.4;
+    for (let lat = -54; lat <= 74; lat += latStep) {
+      const cosLat = Math.max(0.28, Math.cos(lat * DEG2RAD));
+      const lonStep = 3.4 / cosLat;
+      for (let lon = -180; lon < 180; lon += lonStep) {
         if (LAND_POLYGONS.some((poly) => pointInPolygon(lon, lat, poly))) {
-          dots.push({
-            nx: (c + 0.5) / cols,
-            ny: (r + 0.5) / rows,
-          });
+          vectors.push(lonLatToVec3(lon, lat));
         }
       }
     }
-    return dots;
+    return vectors;
+  }, []);
+
+  // Precompute 3D unit vectors for the 5 vantage hubs
+  const nodeVectors = useMemo(() => {
+    const map = new Map<SignalNodeId, { vec: Vec3; meta: SignalNodeMeta }>();
+    for (const meta of NODES) {
+      map.set(meta.id, { vec: lonLatToVec3(meta.lon, meta.lat), meta });
+    }
+    return map;
   }, []);
 
   // Compute live stats per node from telemetry & feed props
@@ -200,7 +283,10 @@ export function SignalMap({
     const miners = telemetry?.miners ?? [];
     const regions = telemetry?.regions ?? [];
     const feedItems = feed?.items ?? [];
-    const totalYuma = miners.reduce((sum, m) => sum + (Number.isFinite(m.yumaWeight) ? m.yumaWeight : 0), 0);
+    const totalYuma = miners.reduce(
+      (sum, m) => sum + (Number.isFinite(m.yumaWeight) ? m.yumaWeight : 0),
+      0,
+    );
 
     const map: Record<
       SignalNodeId,
@@ -254,12 +340,44 @@ export function SignalMap({
     return map;
   }, [telemetry, feed]);
 
-  // Keep refs to latest dynamic props for the rAF canvas loop
+  // Camera & interaction state kept in ref for 60fps rAF loop
+  const initialFocus = focusCoordsForNode(NODES[1]);
+  const cameraRef = useRef({
+    lon: initialFocus.lon,
+    lat: initialFocus.lat,
+    targetLon: initialFocus.lon as number | null,
+    targetLat: initialFocus.lat as number | null,
+    velLon: 0,
+    velLat: 0,
+    dragging: false,
+    dragMoved: false,
+    lastX: 0,
+    lastY: 0,
+    lastDragTime: 0,
+  });
+
+  // Store last projected 2D node positions for accurate spherical hit-testing
+  const projectedNodesRef = useRef<
+    Map<SignalNodeId, { x: number; y: number; z: number; meta: SignalNodeMeta }>
+  >(new Map());
+
   const stateRef = useRef({
     focusedNode,
+    selectedNode,
     nodeMetrics,
   });
-  stateRef.current = { focusedNode, nodeMetrics };
+  stateRef.current = { focusedNode, selectedNode, nodeMetrics };
+
+  // Trigger smooth focus rotation when selectedNode changes
+  useEffect(() => {
+    const meta = NODES.find((n) => n.id === selectedNode);
+    if (!meta) return;
+    const focus = focusCoordsForNode(meta);
+    cameraRef.current.targetLon = focus.lon;
+    cameraRef.current.targetLat = focus.lat;
+    cameraRef.current.velLon = 0;
+    cameraRef.current.velLat = 0;
+  }, [selectedNode]);
 
   useEffect(() => {
     const wrap = wrapRef.current;
@@ -274,6 +392,7 @@ export function SignalMap({
     let dpr = 1;
     let visible = false;
     let raf = 0;
+    let lastNow = performance.now();
 
     function readColors() {
       const s = getComputedStyle(document.documentElement);
@@ -286,162 +405,340 @@ export function SignalMap({
         border: s.getPropertyValue("--border").trim() || (isDark ? "#262626" : "#e5e5e5"),
         signal: s.getPropertyValue("--signal").trim() || (isDark ? "#3b82f6" : "#2f80ff"),
         fail: s.getPropertyValue("--status-fail").trim() || (isDark ? "#ef4444" : "#dc2626"),
-        dotColor: isDark ? "#2e2e2e" : "#d4d4d4",
-        gridColor: isDark ? "rgba(255,255,255,0.045)" : "rgba(10,10,10,0.045)",
+        frontDot: isDark ? "#737373" : "#525252",
+        backDot: isDark ? "#262626" : "#d4d4d4",
+        graticule: isDark ? "rgba(255,255,255,0.06)" : "rgba(10,10,10,0.06)",
+        rim: isDark ? "rgba(59,130,246,0.28)" : "rgba(47,128,255,0.28)",
+        sphereFill: isDark ? "rgba(23,23,23,0.45)" : "rgba(245,245,245,0.55)",
       };
     }
 
-    function toCanvasXY(nx: number, ny: number, padX: number, padY: number, mapW: number, mapH: number) {
-      return {
-        x: padX + nx * mapW,
-        y: padY + ny * mapH,
-      };
+    function stepCamera(dtSec: number, nowMs: number) {
+      const cam = cameraRef.current;
+      if (prefersReduced) {
+        if (cam.targetLon !== null && cam.targetLat !== null) {
+          cam.lon = cam.targetLon;
+          cam.lat = cam.targetLat;
+          cam.targetLon = null;
+          cam.targetLat = null;
+        }
+        return;
+      }
+
+      if (cam.dragging) return;
+
+      if (cam.targetLon !== null && cam.targetLat !== null) {
+        const dLon = shortestAngleDiff(cam.lon, cam.targetLon);
+        const dLat = cam.targetLat - cam.lat;
+        const ease = Math.min(1, dtSec * 5.2);
+        cam.lon = normalizeDeg(cam.lon + dLon * ease);
+        cam.lat = clamp(cam.lat + dLat * ease, -42, 45);
+        if (Math.abs(dLon) < 0.12 && Math.abs(dLat) < 0.12) {
+          cam.lon = cam.targetLon;
+          cam.lat = cam.targetLat;
+          cam.targetLon = null;
+          cam.targetLat = null;
+        }
+        return;
+      }
+
+      // Apply inertia from recent drag
+      if (Math.abs(cam.velLon) > 0.01 || Math.abs(cam.velLat) > 0.01) {
+        cam.lon = normalizeDeg(cam.lon + cam.velLon * dtSec * 60);
+        cam.lat = clamp(cam.lat + cam.velLat * dtSec * 60, -45, 45);
+        const damp = Math.pow(0.92, dtSec * 60);
+        cam.velLon *= damp;
+        cam.velLat *= damp;
+        return;
+      }
+
+      // Gentle idle auto-rotation when not hovering a hub
+      if (!stateRef.current.focusedNode || nowMs - cam.lastDragTime > 2200) {
+        cam.lon = normalizeDeg(cam.lon + dtSec * 4.5);
+      }
     }
 
     function drawFrame(timeSec: number) {
       if (!ctx || width === 0 || height === 0) return;
       const palette = readColors();
       const { focusedNode: activeId, nodeMetrics: metrics } = stateRef.current;
+      const cam = cameraRef.current;
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
 
-      const padX = Math.max(16, Math.round(width * 0.035));
-      const padY = Math.max(18, Math.round(height * 0.09));
-      const mapW = Math.max(100, width - padX * 2);
-      const mapH = Math.max(80, height - padY * 2);
+      const cx = width * 0.5;
+      const cy = height * 0.52;
+      const pad = width < 520 ? 32 : 44;
+      const R = Math.max(66, Math.min(width * 0.39, height * 0.5 - pad));
 
-      // 1. Hairline lat/lon architectural reference grid
-      ctx.strokeStyle = palette.gridColor;
+      const rotLonRad = cam.lon * DEG2RAD;
+      const rotLatRad = cam.lat * DEG2RAD;
+
+      // 1. Subtle architectural background crosshair & sphere disk
+      ctx.save();
+      ctx.strokeStyle = palette.graticule;
       ctx.lineWidth = 1;
-      for (let i = 0; i <= 6; i += 1) {
-        const gx = Math.round(padX + (i / 6) * mapW) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(0, Math.round(cy) + 0.5);
+      ctx.lineTo(width, Math.round(cy) + 0.5);
+      ctx.moveTo(Math.round(cx) + 0.5, 0);
+      ctx.lineTo(Math.round(cx) + 0.5, height);
+      ctx.stroke();
+
+      const sphereGrad = ctx.createRadialGradient(
+        cx - R * 0.25,
+        cy - R * 0.25,
+        R * 0.1,
+        cx,
+        cy,
+        R,
+      );
+      sphereGrad.addColorStop(0, palette.sphereFill);
+      sphereGrad.addColorStop(1, palette.bg);
+
+      ctx.fillStyle = sphereGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // 2. Subtle front-hemisphere spherical graticule (parallels & meridians)
+      ctx.save();
+      ctx.strokeStyle = palette.graticule;
+      ctx.lineWidth = 1;
+
+      for (const latDeg of [-30, 0, 30, 60]) {
         ctx.beginPath();
-        ctx.moveTo(gx, padY);
-        ctx.lineTo(gx, padY + mapH);
-        ctx.stroke();
-      }
-      for (let j = 0; j <= 4; j += 1) {
-        const gy = Math.round(padY + (j / 4) * mapH) + 0.5;
-        ctx.beginPath();
-        ctx.moveTo(padX, gy);
-        ctx.lineTo(padX + mapW, gy);
+        let drawing = false;
+        for (let lonDeg = -180; lonDeg <= 180; lonDeg += 6) {
+          const p = rotateAndProject(lonLatToVec3(lonDeg, latDeg), R, cx, cy, rotLonRad, rotLatRad);
+          if (p.z > 0) {
+            if (!drawing) {
+              ctx.moveTo(p.x, p.y);
+              drawing = true;
+            } else {
+              ctx.lineTo(p.x, p.y);
+            }
+          } else {
+            drawing = false;
+          }
+        }
         ctx.stroke();
       }
 
-      // 2. Equirectangular world dot matrix
-      const dotRadius = width < 520 ? 1.15 : 1.55;
-      ctx.fillStyle = palette.dotColor;
-      for (const dot of landDots) {
-        const pt = toCanvasXY(dot.nx, dot.ny, padX, padY, mapW, mapH);
+      for (let lonDeg = -150; lonDeg <= 180; lonDeg += 30) {
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, dotRadius, 0, Math.PI * 2);
-        ctx.fill();
+        let drawing = false;
+        for (let latDeg = -84; latDeg <= 84; latDeg += 6) {
+          const p = rotateAndProject(lonLatToVec3(lonDeg, latDeg), R, cx, cy, rotLonRad, rotLatRad);
+          if (p.z > 0) {
+            if (!drawing) {
+              ctx.moveTo(p.x, p.y);
+              drawing = true;
+            } else {
+              ctx.lineTo(p.x, p.y);
+            }
+          } else {
+            drawing = false;
+          }
+        }
+        ctx.stroke();
       }
+      ctx.restore();
 
-      // Project 5 hub nodes
-      const nodePositions = new Map<SignalNodeId, { x: number; y: number; meta: SignalNodeMeta }>();
+      // 3. Back-hemisphere dimmed landmass dots (volumetric 3D depth)
+      const baseDotR = width < 520 ? 1.15 : 1.45;
+      ctx.save();
+      ctx.fillStyle = palette.backDot;
+      for (const vec of landDotVectors) {
+        const p = rotateAndProject(vec, R, cx, cy, rotLonRad, rotLatRad);
+        if (p.z < 0) {
+          ctx.globalAlpha = 0.08 + 0.14 * (1 + p.z);
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, baseDotR * 0.78, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+
+      // 4. Front-hemisphere crisp landmass dots with Lambertian depth fade
+      ctx.save();
+      ctx.fillStyle = palette.frontDot;
+      for (const vec of landDotVectors) {
+        const p = rotateAndProject(vec, R, cx, cy, rotLonRad, rotLatRad);
+        if (p.z >= 0) {
+          ctx.globalAlpha = 0.28 + 0.72 * p.z;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, baseDotR * (0.78 + 0.34 * p.z), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+
+      // 5. Atmospheric rim stroke
+      ctx.save();
+      ctx.strokeStyle = palette.rim;
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = palette.border;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R + 6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // 6. Project 5 hub nodes onto 3D sphere
+      const projectedMap = new Map<
+        SignalNodeId,
+        { x: number; y: number; z: number; meta: SignalNodeMeta; vec: Vec3 }
+      >();
       for (const meta of NODES) {
-        const { nx, ny } = projectLonLat(meta.lon, meta.lat);
-        const pt = toCanvasXY(nx, ny, padX, padY, mapW, mapH);
-        nodePositions.set(meta.id, { ...pt, meta });
+        const entry = nodeVectors.get(meta.id)!;
+        const p = rotateAndProject(entry.vec, R, cx, cy, rotLonRad, rotLatRad);
+        projectedMap.set(meta.id, { ...p, meta, vec: entry.vec });
       }
+      projectedNodesRef.current = projectedMap;
 
-      const origin = nodePositions.get("US-DC")!;
+      const originEntry = projectedMap.get("US-DC")!;
 
-      // 3. Quadratic Bezier Signal Arcs from US-DC to 4 regional hubs
+      // 7. Elevated 3D Great-Circle Parabolic Signal Arcs from US-DC to 4 regional hubs
       const regionalIds: VantageRegion[] = ["APAC-ID", "APAC-SG", "LATAM-BR", "EU-DE"];
+      const ARC_STEPS = 38;
+
       regionalIds.forEach((regId, idx) => {
-        const target = nodePositions.get(regId)!;
-        const isFocused = activeId === regId || activeId === "US-DC";
+        const targetEntry = projectedMap.get(regId)!;
         const isPrimaryFocus = activeId === regId;
+        const isFocused = isPrimaryFocus || activeId === "US-DC";
 
-        const mx = (origin.x + target.x) * 0.5;
-        const dist = Math.hypot(target.x - origin.x, target.y - origin.y);
-        const arcLift = Math.min(mapH * 0.34, dist * 0.24 + 14);
-        const my = Math.min(origin.y, target.y) - arcLift;
+        const dot = Math.max(-1, Math.min(1, originEntry.vec.x * targetEntry.vec.x + originEntry.vec.y * targetEntry.vec.y + originEntry.vec.z * targetEntry.vec.z));
+        const omega = Math.acos(dot);
+        const peakLift = 0.11 + (omega / Math.PI) * 0.11;
 
-        // Arc track
+        const pts: { x: number; y: number; z: number }[] = [];
+        for (let i = 0; i <= ARC_STEPS; i += 1) {
+          const u = i / ARC_STEPS;
+          const v = slerpVec3(originEntry.vec, targetEntry.vec, u);
+          const alt = 1 + peakLift * Math.sin(Math.PI * u);
+          const p = rotateAndProject(v, R * alt, cx, cy, rotLonRad, rotLatRad);
+          pts.push(p);
+        }
+
+        // Draw arc segments with front/back hemisphere depth fade
         ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(origin.x, origin.y);
-        ctx.quadraticCurveTo(mx, my, target.x, target.y);
         ctx.strokeStyle = palette.signal;
-        ctx.globalAlpha = isPrimaryFocus ? 0.92 : isFocused ? 0.42 : 0.22;
-        ctx.lineWidth = isPrimaryFocus ? 1.8 : 1.15;
-        ctx.stroke();
+        ctx.lineCap = "round";
+        for (let i = 0; i < ARC_STEPS; i += 1) {
+          const a = pts[i];
+          const b = pts[i + 1];
+          const midZ = (a.z + b.z) * 0.5;
+          if (midZ < -0.18) continue;
+          const zFade = midZ >= 0 ? 1 : Math.max(0.15, (midZ + 0.18) / 0.18);
+          const baseAlpha = isPrimaryFocus ? 0.92 : isFocused ? 0.45 : 0.26;
+          ctx.globalAlpha = baseAlpha * zFade;
+          ctx.lineWidth = isPrimaryFocus ? 2 : 1.2;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+        }
 
-        // Traveling signal packet along quadratic curve
-        const t = prefersReduced ? 0.58 : (timeSec * 0.34 + idx * 0.23) % 1;
-        const inv = 1 - t;
-        const px = inv * inv * origin.x + 2 * inv * t * mx + t * t * target.x;
-        const py = inv * inv * origin.y + 2 * inv * t * my + t * t * target.y;
+        // Traveling luminous data packet along great-circle arc
+        const t = prefersReduced ? 0.55 : (timeSec * 0.34 + idx * 0.23) % 1;
+        const packetVec = slerpVec3(originEntry.vec, targetEntry.vec, t);
+        const packetAlt = 1 + peakLift * Math.sin(Math.PI * t);
+        const pkt = rotateAndProject(packetVec, R * packetAlt, cx, cy, rotLonRad, rotLatRad);
 
-        // Crisp glowing signal core
-        ctx.globalAlpha = isPrimaryFocus ? 0.28 : 0.16;
-        ctx.fillStyle = palette.signal;
-        ctx.beginPath();
-        ctx.arc(px, py, isPrimaryFocus ? 6.5 : 4.5, 0, Math.PI * 2);
-        ctx.fill();
+        if (pkt.z > -0.12) {
+          const pktFade = pkt.z >= 0 ? 1 : Math.max(0.2, (pkt.z + 0.12) / 0.12);
+          ctx.fillStyle = palette.signal;
+          ctx.globalAlpha = (isPrimaryFocus ? 0.32 : 0.18) * pktFade;
+          ctx.beginPath();
+          ctx.arc(pkt.x, pkt.y, isPrimaryFocus ? 7 : 4.8, 0, Math.PI * 2);
+          ctx.fill();
 
-        ctx.globalAlpha = isPrimaryFocus ? 1 : 0.8;
-        ctx.beginPath();
-        ctx.arc(px, py, isPrimaryFocus ? 2.8 : 2.1, 0, Math.PI * 2);
-        ctx.fill();
+          ctx.globalAlpha = (isPrimaryFocus ? 1 : 0.85) * pktFade;
+          ctx.beginPath();
+          ctx.arc(pkt.x, pkt.y, isPrimaryFocus ? 3 : 2.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.restore();
       });
 
-      // 4. Pinpoint beacons + threat rings + labels
+      // 8. Pinpoint beacons, threat pulse rings, and crisp labels (back-to-front sorted)
       const fontFamily = getComputedStyle(canvas!).fontFamily || "monospace";
       ctx.font = `600 ${width < 520 ? 10 : 11}px ${fontFamily}`;
 
-      for (const meta of NODES) {
-        const pos = nodePositions.get(meta.id)!;
+      const sortedNodes = Array.from(projectedMap.values()).sort((a, b) => a.z - b.z);
+      for (const pos of sortedNodes) {
+        const { meta } = pos;
+        const isFront = pos.z > -0.08;
         const metric = metrics[meta.id];
         const hasThreat = meta.id !== "US-DC" && metric.cloakedThreats > 0;
         const isSelected = activeId === meta.id;
-        const beaconColor = meta.id === "US-DC" ? palette.fg : hasThreat ? palette.fail : palette.signal;
+        const beaconColor =
+          meta.id === "US-DC" ? palette.fg : hasThreat ? palette.fail : palette.signal;
 
-        // Animated pulse ring for active threats or focused node
+        if (!isFront) {
+          // Dimmed far-side beacon marker without label clutter
+          ctx.save();
+          ctx.globalAlpha = 0.2;
+          ctx.fillStyle = beaconColor;
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+          continue;
+        }
+
+        const horizonFade = pos.z >= 0.08 ? 1 : Math.max(0.45, (pos.z + 0.08) / 0.16);
+
+        // Pulsing ring for active threats or focused hub
         if (hasThreat || isSelected) {
-          const phase = prefersReduced ? 0.45 : (timeSec * 0.75 + meta.lon * 0.01) % 1;
-          const ringR = 5 + phase * (isSelected ? 13 : 10);
+          const phase = prefersReduced ? 0.45 : (timeSec * 0.78 + meta.lon * 0.01) % 1;
+          const ringR = 5 + phase * (isSelected ? 14 : 10);
           ctx.save();
           ctx.beginPath();
           ctx.arc(pos.x, pos.y, ringR, 0, Math.PI * 2);
           ctx.strokeStyle = isSelected ? palette.signal : beaconColor;
-          ctx.globalAlpha = Math.max(0, (1 - phase) * 0.55);
-          ctx.lineWidth = 1.25;
+          ctx.globalAlpha = Math.max(0, (1 - phase) * 0.62 * horizonFade);
+          ctx.lineWidth = 1.3;
           ctx.stroke();
           ctx.restore();
         }
 
-        // Precision outer reticle ring on selected node
+        // Precision outer reticle ring on selected hub
         if (isSelected) {
           ctx.save();
           ctx.strokeStyle = palette.signal;
-          ctx.lineWidth = 1.25;
+          ctx.globalAlpha = horizonFade;
+          ctx.lineWidth = 1.3;
           ctx.beginPath();
-          ctx.arc(pos.x, pos.y, 7.5, 0, Math.PI * 2);
+          ctx.arc(pos.x, pos.y, 7.8, 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
         }
 
-        // Core node diamond/dot
+        // Core node dot
         ctx.save();
+        ctx.globalAlpha = horizonFade;
         ctx.fillStyle = palette.bg;
         ctx.beginPath();
-        ctx.arc(pos.x, pos.y, 4.5, 0, Math.PI * 2);
+        ctx.arc(pos.x, pos.y, 4.8, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.fillStyle = beaconColor;
         ctx.beginPath();
-        ctx.arc(pos.x, pos.y, 3, 0, Math.PI * 2);
+        ctx.arc(pos.x, pos.y, 3.2, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
 
-        // Non-overlapping node labels with crisp background halo
+        // Non-overlapping node label with background halo
         ctx.save();
+        ctx.globalAlpha = horizonFade;
         let ox = 9;
         let oy = -8;
         ctx.textAlign = "left";
@@ -490,12 +787,16 @@ export function SignalMap({
     function frame(now: number) {
       raf = 0;
       if (!visible || document.hidden) return;
+      const dtSec = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
+      lastNow = now;
+      stepCamera(dtSec, now);
       drawFrame(now / 1000);
       raf = requestAnimationFrame(frame);
     }
 
     function start() {
       if (prefersReduced || raf || !visible || document.hidden) return;
+      lastNow = performance.now();
       raf = requestAnimationFrame(frame);
     }
 
@@ -540,33 +841,77 @@ export function SignalMap({
       themeObserver.disconnect();
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [landDots, reduced]);
+  }, [landDotVectors, nodeVectors, reduced]);
 
-  // Redraw immediately when selected/hovered node or metrics change under reduced motion
   function pickNearestNode(clientX: number, clientY: number): SignalNodeId | null {
     const wrap = wrapRef.current;
     if (!wrap) return null;
     const rect = wrap.getBoundingClientRect();
-    const padX = Math.max(16, Math.round(rect.width * 0.035));
-    const padY = Math.max(18, Math.round(rect.height * 0.09));
-    const mapW = Math.max(100, rect.width - padX * 2);
-    const mapH = Math.max(80, rect.height - padY * 2);
     const x = clientX - rect.left;
     const y = clientY - rect.top;
 
     let best: SignalNodeId | null = null;
-    let bestDist = 28;
-    for (const meta of NODES) {
-      const { nx, ny } = projectLonLat(meta.lon, meta.lat);
-      const px = padX + nx * mapW;
-      const py = padY + ny * mapH;
-      const d = Math.hypot(x - px, y - py);
+    let bestDist = 30;
+    for (const entry of projectedNodesRef.current.values()) {
+      if (entry.z < -0.05) continue;
+      const d = Math.hypot(x - entry.x, y - entry.y);
       if (d < bestDist) {
         bestDist = d;
-        best = meta.id;
+        best = entry.meta.id;
       }
     }
     return best;
+  }
+
+  function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    const cam = cameraRef.current;
+    cam.dragging = true;
+    cam.dragMoved = false;
+    cam.lastX = e.clientX;
+    cam.lastY = e.clientY;
+    cam.targetLon = null;
+    cam.targetLat = null;
+    cam.velLon = 0;
+    cam.velLat = 0;
+    setIsDragging(true);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+
+  function handlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    const cam = cameraRef.current;
+    if (cam.dragging) {
+      const dx = e.clientX - cam.lastX;
+      const dy = e.clientY - cam.lastY;
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
+        cam.dragMoved = true;
+      }
+      cam.lastX = e.clientX;
+      cam.lastY = e.clientY;
+      const dLon = -dx * 0.35;
+      const dLat = dy * 0.32;
+      cam.lon = normalizeDeg(cam.lon + dLon);
+      cam.lat = clamp(cam.lat + dLat, -45, 45);
+      cam.velLon = dLon * 0.65;
+      cam.velLat = dLat * 0.65;
+      cam.lastDragTime = performance.now();
+      return;
+    }
+    setHoveredNode(pickNearestNode(e.clientX, e.clientY));
+  }
+
+  function handlePointerUp(e: React.PointerEvent<HTMLDivElement>) {
+    const cam = cameraRef.current;
+    if (!cam.dragging) return;
+    cam.dragging = false;
+    cam.lastDragTime = performance.now();
+    setIsDragging(false);
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    if (!cam.dragMoved) {
+      const hit = pickNearestNode(e.clientX, e.clientY);
+      if (hit) setSelectedNode(hit);
+    }
   }
 
   const activeMeta = NODES.find((n) => n.id === focusedNode) ?? NODES[1];
@@ -580,9 +925,9 @@ export function SignalMap({
       {/* Top Interactive Node Switcher & Live Arc Status */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
         <div className="flex min-w-0 items-center gap-2">
-          <Radio className="size-4 shrink-0 text-signal" strokeWidth={1.5} aria-hidden="true" />
+          <Radio className="size-4 shrink-0 text-signal" strokeWidth={1.6} aria-hidden="true" />
           <span className="truncate text-[13px] font-semibold text-foreground">
-            Geo-Vantage Signal Map
+            Geo-Vantage 3D Signal Globe
           </span>
           <span className="hidden font-mono text-[11px] text-muted-foreground sm:inline">
             US-DC baseline to 4 residential hubs
@@ -625,17 +970,27 @@ export function SignalMap({
         </div>
       </div>
 
-      {/* Dot-Matrix World Canvas */}
+      {/* Interactive 3D Dotted Globe Canvas */}
       <div
         ref={wrapRef}
-        onMouseMove={(e) => setHoveredNode(pickNearestNode(e.clientX, e.clientY))}
-        onMouseLeave={() => setHoveredNode(null)}
-        onClick={(e) => {
-          const hit = pickNearestNode(e.clientX, e.clientY);
-          if (hit) setSelectedNode(hit);
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onPointerLeave={() => {
+          setHoveredNode(null);
+          if (cameraRef.current.dragging) {
+            cameraRef.current.dragging = false;
+            setIsDragging(false);
+          }
         }}
-        className="relative h-[220px] w-full cursor-crosshair overflow-hidden bg-background sm:h-[300px] lg:h-[340px]"
+        className={`relative h-[290px] w-full touch-none select-none overflow-hidden bg-background sm:h-[360px] lg:h-[400px] ${
+          isDragging ? "cursor-grabbing" : hoveredNode ? "cursor-pointer" : "cursor-grab"
+        }`}
       >
+        <div className="pointer-events-none absolute top-3 left-4 z-10 border border-border bg-background/85 px-2.5 py-1 font-mono text-[10.5px] text-muted-foreground">
+          Drag to orbit / Click hub to focus
+        </div>
         <canvas ref={canvasRef} className="block h-full w-full font-mono" />
       </div>
 
@@ -691,7 +1046,7 @@ export function SignalMap({
               }}
               className="inline-flex items-center gap-1.5 border border-border bg-background px-2.5 py-1.5 font-mono text-[11px] font-medium text-foreground transition-colors duration-150 hover:border-signal hover:text-signal-text"
             >
-              <Filter className="size-3 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+              <Filter className="size-3 shrink-0" strokeWidth={1.6} aria-hidden="true" />
               <span>
                 {activeRegionFilter === activeMeta.id
                   ? "Show All Feed"
