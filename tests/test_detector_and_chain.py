@@ -554,7 +554,7 @@ def test_fetch_metagraph_compat_sync_async_and_v11_fallback(monkeypatch) -> None
         return fake_mg
 
     fake_bt = types.SimpleNamespace(
-        __version__="11.3.7",
+        __version__="11.3.8",
         Subtensor=_FakeSubtensor,
         metagraph=types.SimpleNamespace(fetch=_real_like_fetch),
     )
@@ -684,7 +684,7 @@ def test_validator_save_state_persists_runtime_metadata(monkeypatch, tmp_path) -
     v1.mark_geo_verified(1, "APAC-ID")
     v1.runtime_metadata.update(
         {
-            "sdk_version": "11.3.7",
+            "sdk_version": "11.3.8",
             "network": "test",
             "netuid": 1,
             "block_number": 8574801,
@@ -705,7 +705,7 @@ def test_validator_save_state_persists_runtime_metadata(monkeypatch, tmp_path) -
     v1.evaluate_step([resp], expected_bindings=[(1, None)], active_uids=[1])
 
     raw = json.loads(state_file.read_text(encoding="utf-8"))
-    assert raw["runtime_metadata"]["sdk_version"] == "11.3.7"
+    assert raw["runtime_metadata"]["sdk_version"] == "11.3.8"
     assert raw["runtime_metadata"]["network"] == "test"
     assert raw["runtime_metadata"]["netuid"] == 1
     assert raw["runtime_metadata"]["block_number"] == 8574801
@@ -730,7 +730,7 @@ def test_validator_save_state_persists_runtime_metadata(monkeypatch, tmp_path) -
 
     # Empty metagraph path via run_validator_step persists runtime_metadata cleanly
     fake_bt = types.SimpleNamespace(
-        __version__="11.3.7",
+        __version__="11.3.8",
         Subtensor=object,
         metagraph=types.SimpleNamespace(
             fetch=lambda sub, nid: types.SimpleNamespace(block=8574999, neurons=[])
@@ -1531,7 +1531,7 @@ def test_validator_strips_baseline_html_caps_maps_and_handles_commit_reveal(monk
     monkeypatch.setitem(sys.modules, "subnet.prober.http_prober", fake_prober)
 
     fake_bt = types.SimpleNamespace(
-        __version__="11.3.7",
+        __version__="11.3.8",
         Subtensor=object,
         metagraph=types.SimpleNamespace(
             fetch=lambda sub, nid: types.SimpleNamespace(

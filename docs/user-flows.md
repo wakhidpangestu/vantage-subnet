@@ -50,7 +50,7 @@ This document separates the **Option A Hybrid Local Cluster & Sandbox Flow** (Ru
 
 ## 4. Judge Demo Dashboard Flow (`web/`) & 2.5-Minute Video Storyboard
 
-> **Quick Launch:** Run `vantage cluster` (Rust single-binary cluster), `START.bat` (Windows), or `python scripts/run_local_cluster.py` (cross-platform) + `pnpm --dir web dev` to start the canary (`:8090`), 5 regional miners (`:8091..8095`), validator loop, gateway (`:8080`), and 3-route Next.js 15 App Router UI (`:3000`: `/`, `/workbench`, `/architecture`). Run `STOP.bat` or `Ctrl+C` to stop cleanly.
+> **Quick Launch:** Run `vantage cluster` (Rust single-binary cluster), `START.bat` (Windows), or `python scripts/run_local_cluster.py` (cross-platform) + `pnpm --dir web dev` to start the canary (`:8090`), 5 regional miners (`:8091..8095`), validator loop, gateway (`:8080`), and 3-route Next.js 16 App Router UI (`:3000`: `/`, `/workbench`, `/architecture`). Run `STOP.bat` or `Ctrl+C` to stop cleanly.
 
 1. **0:00 - 0:30 Problem & Overview (`/`):** Show a geo-cloaked target (`/permit2-kit` or `/seaport-kit`) returning benign docs from the Validator US-DC Baseline (Profile A), anchored by the `/` Hero workbench (dual-series Quorum Activity chart), 4-step `How It Works` flow, and Blockaid/Blowfish/ScamSniffer matrix.
 2. **0:30 - 1:10 Regional Differential Inspection (`/workbench?tab=inspector`):** Trigger live `validator_consensus` scans across `/`, `/permit2-kit`, `/seaport-kit`, and `/clean`, showing `cloaking_delta`, `evidence_hash`, `consensus_slash24_count`, `tiny-keccak` `registry_commitment`, and explicit mode badges.

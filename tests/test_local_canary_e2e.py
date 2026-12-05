@@ -499,7 +499,7 @@ def test_export_audit_bundle_honesty_flags_and_runtime_block_none(tmp_path: Path
         return types.SimpleNamespace(block=None, neurons=[])
 
     fake_bt = types.SimpleNamespace(
-        __version__="11.3.7",
+        __version__="11.3.8",
         Wallet=_FakeWallet,
         Subtensor=_FakeSubtensor,
         metagraph=types.SimpleNamespace(fetch=_fake_fetch),

@@ -953,7 +953,7 @@ def test_testnet_ops_mocked_bittensor_create_wallets_register_crv3_and_export_pr
             )
 
     fake_bt = types.SimpleNamespace(
-        __version__="11.3.7",
+        __version__="11.3.8",
         Wallet=_FakeWallet,
         Subtensor=_FakeSubtensor,
         reads=types.SimpleNamespace(balance=lambda _c, _addr: 5.0),

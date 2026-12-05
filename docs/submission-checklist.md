@@ -30,7 +30,7 @@ Ready-to-paste content is in [docs/proposal-checkpoint-1.md](proposal-checkpoint
 - [ ] **3. Selected Track:** `Track 1: Build a Subnet`
 - [ ] **4. Proposed Solution:** Geo-cloaked drainer blind spot, why Bittensor, Hard Gate + 5-factor + `1.0x`/`0.25x` + `/24` Sybil + equivocation + ASN verifier + CRv3 (`bittensor-drand`)
 - [ ] **5. Technical Architecture:** Option A Rust-first hybrid runtime (`vantage` binary: `vantage-core`, `vantage-services`, `vantage-cli`) + thin Python Bittensor v11 / Playwright EIP-6963 bridge + honest Phase 3 external prerequisites
-- [ ] **6. Bittensor Integration Plan:** Bittensor v11 (`11.3.7`) + Subtensor + `testnet_ops.py` + CRv3 plan
+- [ ] **6. Bittensor Integration Plan:** Bittensor v11 (`11.3.8`) + Subtensor + `testnet_ops.py` + CRv3 plan
 - [ ] **7. Initial Roadmap:** Official UTC+8 / WIB milestones through Jan 12, 2027
 
 ---

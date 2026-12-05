@@ -1,6 +1,6 @@
 # Vantage Web Dashboard
 
-Next.js 15 + React 19 + Tailwind CSS v4 frontend for Vantage (Bittensor Track 1 prototype: Geo-Vantage Cloaking Inspector, Yuma Telemetry & Miner Leaderboard, Interactive Incentive Simulator, Pre-Click Wallet RPC Guard, and Protocol Architecture).
+Next.js 16 + React 19 + Tailwind CSS v4 frontend for Vantage (Bittensor Track 1 prototype: Geo-Vantage Cloaking Inspector, Yuma Telemetry & Miner Leaderboard, Interactive Incentive Simulator, Pre-Click Wallet RPC Guard, and Protocol Architecture).
 
 ## Prerequisites
 

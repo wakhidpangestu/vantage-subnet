@@ -41,7 +41,7 @@ const VERIFIED_LIVE_ITEMS = [
 ];
 
 const PHASE3_REMAINING_ITEMS = [
-  "Live Bittensor Testnet NetUID registration (tTAO) + live CRv3 set_weights block inclusion (currently running in local cluster mode; Python bittensor==11.3.7 bridge passes CI).",
+  "Live Bittensor Testnet NetUID registration (tTAO) + live CRv3 set_weights block inclusion (currently running in local cluster mode; Python bittensor==11.3.8 bridge passes CI).",
   "2-3 physically separate regional VPS/residential egress hosts (egress_verified = true).",
   "Live Linux Docker daemon running iptables/ip6tables Playwright browser sandbox.",
   "Public EVM testnet deployment (VantageThreatRegistry.sol on Base Sepolia) & production API key lock (VANTAGE_REQUIRE_API_KEY=1).",

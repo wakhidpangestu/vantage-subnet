@@ -63,7 +63,7 @@ Fitur di bawah ini dipindahkan secara eksplisit ke **Post-Hackathon / Phase 2 Op
 | **Static Drainer Parser** | `beautifulsoup4`, `subnet/detector/` (`drainer_parser`) | Deteksi HTML/JS statis, sinyal `Permit`/`Permit2`/`setApprovalForAll`, dan Cloaking Delta |
 | **Canary & Simulator** | `scripts/canary_server.py`, `simulator/yuma_sim.py`, `pytest` | Canary trap terkontrol & verifikasi anti-Sybil/anti-spoofing deterministik |
 | **API Gateway** | `fastapi`, `uvicorn`, `pydantic`, SQLite WAL (`api/server.py`) | `POST /v1/scan`, `GET /v1/feed`, `X-API-Key` metering (`429`), sanitasi query param, anti-SSRF |
-| **Web Dashboard** | Next.js 15, React 19, Tailwind CSS (`web/`) | Dashboard inspeksi hasil probe, cloaking diff, dan bobot miner |
+| **Web Dashboard** | Next.js 16, React 19, Tailwind CSS (`web/`) | Dashboard inspeksi hasil probe, cloaking diff, dan bobot miner |
 | **On-Chain Registry** | Solidity (`contracts/src/VantageThreatRegistry.sol`) | Pencatatan `domainHash`, `evidenceHash`, `cloakingDeltaBps`, `targetRegion`, dan status `revoked` (tanpa PII) |
 
 ### Post-Hackathon / Phase 2 Optional

@@ -6,9 +6,9 @@ interface VantageMarkProps {
 }
 
 /**
- * Isometric Hex-Prism Vantage Aperture.
- * Outer chamfered hexagonal frame + dual converging prism wings (Datacenter Baseline +
- * Regional Residential Quorum) converging on an Electric Cobalt faceted diamond apex.
+ * Swept Chevron V Mark inspired by the 2026 Bittensor Hackathon radial V-blade pattern.
+ * Bold tapering chevron arms meet at a ~60deg rounded-chamfer vertex with bevel-sliced
+ * outer blade tips and a crisp Electric Cobalt inner vantage wedge.
  */
 export function VantageMark({ size = 28, className = "" }: VantageMarkProps) {
   return (
@@ -22,35 +22,14 @@ export function VantageMark({ size = 28, className = "" }: VantageMarkProps) {
       focusable="false"
       className={`shrink-0 select-none ${className}`.trim()}
     >
-      {/* Outer precision chamfered hexagonal frame */}
+      {/* Primary upright swept V chevron blade with bevel-sliced tips and rounded-chamfer vertex */}
       <path
-        d="M16 2.25L27.9 9.12V22.88L16 29.75L4.1 22.88V9.12L16 2.25Z"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinejoin="miter"
-      />
-      {/* Subtle isometric vertex facets */}
-      <path
-        d="M16 2.5V6.8M4.3 9.25L7.6 11.15M27.7 9.25L24.4 11.15"
-        stroke="currentColor"
-        strokeOpacity="0.35"
-        strokeWidth="1.15"
-        strokeLinecap="square"
-      />
-      {/* Left converging prism wing (Datacenter Baseline) */}
-      <path
-        d="M8.2 9.8H12.4L15.2 17.6L12.4 20.4L8.2 9.8Z"
+        d="M3.1 7.0C2.65 5.95 3.15 5.25 4.25 5.0L9.15 3.95C9.85 3.8 10.35 4.15 10.65 4.85L16.0 17.55L21.35 4.85C21.65 4.15 22.15 3.8 22.85 3.95L27.75 5.0C28.85 5.25 29.35 5.95 28.9 7.0C26.45 13.15 22.65 20.45 18.1 26.85C17.2 28.1 14.8 28.1 13.9 26.85C9.35 20.45 5.55 13.15 3.1 7.0Z"
         fill="currentColor"
       />
-      {/* Right converging prism wing (Regional Residential Quorum) */}
+      {/* Crisp Electric Cobalt inner vantage wedge nested cleanly above the V-crotch */}
       <path
-        d="M23.8 9.8H19.6L16.8 17.6L19.6 20.4L23.8 9.8Z"
-        fill="currentColor"
-        fillOpacity="0.82"
-      />
-      {/* Centered Electric Cobalt faceted diamond node at convergence apex */}
-      <path
-        d="M16 19.2L19.3 22.5L16 25.8L12.7 22.5L16 19.2Z"
+        d="M12.95 5.15H15.15L16.0 7.55L16.85 5.15H19.05L16.0 12.65L12.95 5.15Z"
         fill="var(--signal)"
       />
     </svg>
@@ -65,7 +44,7 @@ interface VantageLogoProps {
 }
 
 /**
- * Full Vantage Web3 brand lockup: Isometric Hex-Prism mark + Geist wordmark.
+ * Full Vantage Web3 brand lockup: Swept Chevron V mark + Geist wordmark.
  */
 export function VantageLogo({
   size = 28,
