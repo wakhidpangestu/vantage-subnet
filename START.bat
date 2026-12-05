@@ -1,25 +1,35 @@
 @echo off
 REM Vantage - one-click start for Windows
-REM Starts the local canary server, API gateway, and web UI, then opens the browser.
+REM Starts the local subnet cluster (canary, 5 regional miners, validator state, API gateway)
+REM and the Next.js web UI, then opens the dashboard in the default browser.
 
 setlocal
 cd /d "%~dp0"
 
 echo ============================================================
-echo   VANTAGE - starting
+echo   VANTAGE - Local Subnet Cluster Startup
 echo ============================================================
 echo.
 
-REM --- dependency check -------------------------------------------------
-where python >nul 2>nul
-if errorlevel 1 (
-    echo [X] Python tidak ditemukan di PATH. Install Python 3.11+ dulu.
+REM --- Python discovery (prefer local .venv) -------------------------------
+set "PYTHON_EXE="
+if exist "%~dp0.venv\Scripts\python.exe" (
+    set "PYTHON_EXE=%~dp0.venv\Scripts\python.exe"
+) else (
+    for /f "delims=" %%I in ('where python 2^>nul') do (
+        if not defined PYTHON_EXE set "PYTHON_EXE=%%I"
+    )
+)
+if not defined PYTHON_EXE (
+    echo [X] Python not found in .venv or PATH. Install Python 3.11+ first.
     pause
     exit /b 1
 )
+echo [ok] Using Python: "%PYTHON_EXE%"
+
 where node >nul 2>nul
 if errorlevel 1 (
-    echo [X] Node.js tidak ditemukan di PATH. Install Node.js 18+ dulu.
+    echo [X] Node.js not found in PATH. Install Node.js 20+ first.
     pause
     exit /b 1
 )
@@ -31,7 +41,7 @@ if not errorlevel 1 (
 )
 
 if not exist "web\node_modules" (
-    echo [..] web\node_modules belum ada, menjalankan %PKG_MGR% install...
+    echo [..] web\node_modules not found, running %PKG_MGR% install...
     pushd "%~dp0web"
     if /i "%PKG_MGR%"=="pnpm" (
         call pnpm install --frozen-lockfile
@@ -41,98 +51,73 @@ if not exist "web\node_modules" (
     popd
 )
 
-REM --- 1/3: local canary server (port 8090) -----------------------------
-python -c "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8090/health',timeout=3).status==200 else 1)" >nul 2>nul
+REM --- 1/2: Backend Subnet Cluster (Canary + 5 Miners + Validator + API) ----
+"%PYTHON_EXE%" -c "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health',timeout=3).status==200 else 1)" >nul 2>nul
 if not errorlevel 1 (
-    echo [!] Canary server sudah berjalan di port 8090 - memakai yang sudah ada.
-    goto start_api
-)
-
-echo [1/3] Menjalankan Canary server di http://127.0.0.1:8090
-start "Vantage Canary" cmd /k "cd /d \"%~dp0\" && python scripts\canary_server.py"
-
-echo [..] Menunggu Canary server siap...
-set /a tries=0
-:wait_canary
-timeout /t 1 /nobreak >nul
-set /a tries+=1
-python -c "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8090/health',timeout=3).status==200 else 1)" >nul 2>nul
-if not errorlevel 1 goto canary_ok
-if %tries% GEQ 15 (
-    echo [!] Canary server belum merespons - melanjutkan startup API.
-    goto start_api
-)
-goto wait_canary
-:canary_ok
-echo [ok] Canary server siap.
-
-:start_api
-REM --- 2/3: API gateway (port 8080) -------------------------------------
-python -c "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health',timeout=3).status==200 else 1)" >nul 2>nul
-if not errorlevel 1 (
-    echo [!] API sudah berjalan di port 8080 - memakai yang sudah ada.
+    echo [!] API gateway already running on port 8080 - reusing existing cluster.
     goto start_web
 )
 
-echo [2/3] Menjalankan API gateway di http://127.0.0.1:8080
-start "Vantage API" cmd /k "cd /d \"%~dp0\" && set VANTAGE_ALLOW_LOCAL_CANARY=1 && python -m uvicorn api.server:app --host 127.0.0.1 --port 8080"
+echo [1/2] Starting local subnet cluster (Canary :8090, Miners :8091-8095, API :8080)...
+start "Vantage Cluster" cmd /k "cd /d \"%~dp0\" && \"%PYTHON_EXE%\" scripts\run_local_cluster.py --no-web"
 
-echo [..] Menunggu API siap...
+echo [..] Waiting for API gateway and validator state to become ready...
 set /a tries=0
 :wait_api
 timeout /t 2 /nobreak >nul
 set /a tries+=1
-python -c "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health',timeout=3).status==200 else 1)" >nul 2>nul
+"%PYTHON_EXE%" -c "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health',timeout=3).status==200 else 1)" >nul 2>nul
 if not errorlevel 1 goto api_ok
-if %tries% GEQ 15 (
-    echo [X] API tidak merespons setelah 30 detik.
-    echo     Cek jendela "Vantage API" untuk pesan error.
+if %tries% GEQ 30 (
+    echo [X] API gateway did not respond within 60 seconds.
+    echo     Check the "Vantage Cluster" window for error details.
     pause
     exit /b 1
 )
 goto wait_api
 :api_ok
-echo [ok] API siap.
+echo [ok] Local subnet cluster and API gateway are ready.
 
 :start_web
-REM --- 3/3: Web UI (port 3000) ------------------------------------------
-python -c "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:3000/',timeout=3).status==200 else 1)" >nul 2>nul
+REM --- 2/2: Web UI (port 3000) ----------------------------------------------
+"%PYTHON_EXE%" -c "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:3000/',timeout=3).status==200 else 1)" >nul 2>nul
 if not errorlevel 1 (
-    echo [!] Web UI sudah berjalan di port 3000 - memakai yang sudah ada.
+    echo [!] Web UI already running on port 3000 - reusing existing server.
     goto open_browser
 )
 
-echo [3/3] Menjalankan web UI di http://localhost:3000 (%PKG_MGR%)
+echo [2/2] Starting Next.js web UI at http://localhost:3000 (%PKG_MGR%)...
 if /i "%PKG_MGR%"=="pnpm" (
     start "Vantage Web" cmd /k "cd /d \"%~dp0web\" && pnpm dev"
 ) else (
     start "Vantage Web" cmd /k "cd /d \"%~dp0web\" && npm run dev"
 )
 
-echo [..] Menunggu web UI siap...
+echo [..] Waiting for Next.js web UI to become ready...
 set /a tries=0
 :wait_web
 timeout /t 2 /nobreak >nul
 set /a tries+=1
-python -c "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:3000/',timeout=3).status==200 else 1)" >nul 2>nul
+"%PYTHON_EXE%" -c "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:3000/',timeout=3).status==200 else 1)" >nul 2>nul
 if not errorlevel 1 goto web_ok
 if %tries% GEQ 30 (
-    echo [!] Web UI belum merespons setelah 60 detik - tetap membuka browser.
+    echo [!] Web UI did not respond within 60 seconds - opening browser anyway.
     goto open_browser
 )
 goto wait_web
 :web_ok
-echo [ok] Web UI siap.
+echo [ok] Web UI is ready.
 
 :open_browser
 echo.
 echo ============================================================
 echo   Canary : http://127.0.0.1:8090/health
+echo   Miners : http://127.0.0.1:8091..8095/health
 echo   API    : http://127.0.0.1:8080/health
-echo   UI     : http://localhost:3000
+echo   Web UI : http://localhost:3000
 echo ============================================================
 start "" http://localhost:3000
 echo.
-echo Selesai. Jalankan STOP.bat atau tutup jendela Vantage untuk mematikan.
+echo Done. Run STOP.bat or close the Vantage windows to shut down the cluster.
 echo.
 pause

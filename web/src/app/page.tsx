@@ -1,17 +1,33 @@
 "use client";
 
-import React, { useState } from "react";
-import type { ApiMode } from "@/lib/types";
+import React, { useCallback, useState } from "react";
+import type { ApiMode, ExternalProbeTarget, VantageRegion } from "@/lib/types";
 import { EditorialBackdrop } from "@/components/EditorialBackdrop";
 import { TopNav } from "@/components/TopNav";
 import { DoublePill } from "@/components/DoublePill";
 import { CloakingInspector } from "@/components/CloakingInspector";
 import { TelemetryBoard } from "@/components/TelemetryBoard";
+import { YumaSimulatorPanel } from "@/components/YumaSimulatorPanel";
+import { PreClickGuardShowcase } from "@/components/PreClickGuardShowcase";
 import { ArchitectureOverview } from "@/components/ArchitectureOverview";
 
 export default function HomePage() {
   const [inspectorMode, setInspectorMode] = useState<ApiMode>("demo");
   const [telemetryMode, setTelemetryMode] = useState<ApiMode>("demo");
+  const [refreshTrigger, setRefreshTrigger] = useState<number>(0);
+  const [externalTarget, setExternalTarget] = useState<ExternalProbeTarget | null>(null);
+
+  const handleScanCompleted = useCallback(() => {
+    setRefreshTrigger((prev) => prev + 1);
+  }, []);
+
+  const handleInspectThreat = useCallback((url: string, region: VantageRegion) => {
+    setExternalTarget((prev) => ({
+      url,
+      region,
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
+  }, []);
 
   const apiMode: ApiMode =
     telemetryMode === "subnet" || inspectorMode === "subnet"
@@ -26,8 +42,8 @@ export default function HomePage() {
       <TopNav apiMode={apiMode} />
 
       <main className="mx-auto max-w-6xl px-5 pb-20 sm:px-8">
-        {/* Editorial Hero matching the Bittensor Global Hackathon aesthetic */}
-        <section className="pt-12 pb-8 sm:pt-16 sm:pb-10">
+        {/* Editorial Hero */}
+        <section className="pt-10 pb-8 sm:pt-16 sm:pb-10">
           <p className="font-mono text-[12px] font-semibold tracking-widest text-[#F97316] uppercase">
             2026 Bittensor Global Hackathon | Track 1 Prototype: Build a Subnet
           </p>
@@ -38,13 +54,12 @@ export default function HomePage() {
           </h1>
 
           <p className="mt-5 max-w-2xl text-[16px] leading-relaxed text-[#111113]/78 sm:text-[18px]">
-            Vantage is a Track 1 prototype for a decentralized geo-vantage threat hunting subnet.
-            Designed for regional residential miners across APAC, LATAM, and EU to expose cloaked
-            phishing kits that serve benign decoy pages to US datacenter crawlers, with explicit
-            local canary, persisted validator, and on-chain telemetry provenance.
+            Vantage coordinates regional residential miners across APAC, LATAM, and EU to expose
+            cloaked Web3 phishing kits that serve benign decoy pages to datacenter crawlers,
+            pairing /24 Sybil-resistant Yuma consensus with pre-click wallet RPC protection.
           </p>
 
-          {/* Double-pill capsules matching reference graphic */}
+          {/* Signature Apricot + Obsidian DoublePill pairs */}
           <div className="mt-7 flex flex-wrap items-center gap-3.5">
             <DoublePill label="Tagline:" value="Geo-Vantage Threat Discovery" />
             <DoublePill label="Vantage Tiers:" value="1.0x Residential | 0.25x DC" mono />
@@ -52,8 +67,22 @@ export default function HomePage() {
           </div>
         </section>
 
-        <CloakingInspector onModeDetected={setInspectorMode} />
-        <TelemetryBoard onModeDetected={setTelemetryMode} />
+        <CloakingInspector
+          onModeDetected={setInspectorMode}
+          externalTarget={externalTarget}
+          onScanCompleted={handleScanCompleted}
+        />
+
+        <TelemetryBoard
+          onModeDetected={setTelemetryMode}
+          refreshTrigger={refreshTrigger}
+          onInspectThreat={handleInspectThreat}
+        />
+
+        <YumaSimulatorPanel />
+
+        <PreClickGuardShowcase />
+
         <ArchitectureOverview />
       </main>
 

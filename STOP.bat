@@ -1,45 +1,63 @@
 @echo off
-REM Vantage - stop everything started by START.bat
-REM Matches this repository directory dynamically so unrelated Next.js apps are untouched.
+REM Vantage - stop all cluster and web processes started from this repository.
+REM Matches processes strictly within this repository path so unrelated apps are untouched.
 
 setlocal
 set "REPO_DIR=%~dp0"
 if "%REPO_DIR:~-1%"=="\" set "REPO_DIR=%REPO_DIR:~0,-1%"
 
-echo Menghentikan Vantage di "%REPO_DIR%"...
+echo Stopping Vantage processes in "%REPO_DIR%"...
 echo.
 
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$repo = [System.IO.Path]::GetFullPath($env:REPO_DIR).TrimEnd('\'); " ^
   "$repoEsc = [Regex]::Escape($repo); " ^
   "$webEsc = [Regex]::Escape((Join-Path $repo 'web')); " ^
-  "$targets = Get-CimInstance Win32_Process | Where-Object { " ^
-  "  $cmd = $_.CommandLine; " ^
-  "  if (-not $cmd) { return $false }; " ^
-  "  $inRepo = ($cmd -imatch $repoEsc); " ^
+  "$procs = Get-CimInstance Win32_Process; " ^
+  "$seedIds = New-Object System.Collections.Generic.HashSet[int]; " ^
+  "foreach ($p in $procs) { " ^
+  "  $cmd = $p.CommandLine; " ^
+  "  $exe = $p.ExecutablePath; " ^
+  "  if (-not $cmd) { continue }; " ^
+  "  $inRepo = ($cmd -imatch $repoEsc) -or ($exe -and ($exe -imatch $repoEsc)); " ^
   "  $inWeb = ($cmd -imatch $webEsc); " ^
-  "  ($cmd -ilike '*canary_server.py*') -or " ^
-  "  ($cmd -ilike '*uvicorn api.server:app*') -or " ^
-  "  ($inWeb -and ($cmd -ilike '*next*' -or $cmd -ilike '*pnpm*dev*' -or $cmd -ilike '*npm*run*dev*')) -or " ^
-  "  ($inRepo -and ($cmd -ilike '*Vantage Canary*' -or $cmd -ilike '*Vantage API*' -or $cmd -ilike '*Vantage Web*')) " ^
+  "  $isCluster = $inRepo -and ( " ^
+  "    ($cmd -ilike '*run_local_cluster.py*') -or " ^
+  "    ($cmd -ilike '*canary_server*') -or " ^
+  "    ($cmd -ilike '*miner_main*') -or " ^
+  "    ($cmd -ilike '*vantage-miner*') -or " ^
+  "    ($cmd -ilike '*subnet.cli*') -or " ^
+  "    ($cmd -ilike '*uvicorn*api.server:app*') -or " ^
+  "    ($cmd -ilike '*Vantage Cluster*') -or " ^
+  "    ($cmd -ilike '*Vantage Canary*') -or " ^
+  "    ($cmd -ilike '*Vantage API*') -or " ^
+  "    ($cmd -ilike '*Vantage Web*') " ^
+  "  ); " ^
+  "  $isWeb = $inWeb -and ($cmd -ilike '*next*' -or $cmd -ilike '*pnpm*dev*' -or $cmd -ilike '*npm*run*dev*'); " ^
+  "  if ($isCluster -or $isWeb) { [void]$seedIds.Add([int]$p.ProcessId) } " ^
   "}; " ^
-  "if (-not $targets) { Write-Host '  Tidak ada proses Vantage yang berjalan.'; exit 0 } " ^
-  "foreach ($p in $targets) { " ^
+  "if ($seedIds.Count -eq 0) { Write-Host '  No matching Vantage processes are running.'; exit 0 }; " ^
+  "foreach ($procId in $seedIds) { " ^
   "  try { " ^
-  "    & taskkill /PID $p.ProcessId /T /F 2>&1 | Out-Null; " ^
-  "    Write-Host ('  dihentikan (pohon proses): PID ' + $p.ProcessId) " ^
+  "    & taskkill /PID $procId /T /F 2>&1 | Out-Null; " ^
+  "    Write-Host ('  Stopped process tree: PID ' + $procId) " ^
   "  } catch { } " ^
   "}"
 
 echo.
-echo Memverifikasi port sudah bebas...
+echo Verifying cluster ports are free...
 timeout /t 3 /nobreak >nul
 
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$busy = Get-NetTCPConnection -LocalPort 8090,8080,3000 -State Listen -ErrorAction SilentlyContinue; " ^
-  "if ($busy) { Write-Host '  [!] Masih ada yang memegang port:'; $busy | ForEach-Object { Write-Host ('      port ' + $_.LocalPort + ' -> PID ' + $_.OwningProcess) } } " ^
-  "else { Write-Host '  [ok] Port 8090, 8080, dan 3000 bebas.' }"
+  "$ports = 8090,8091,8092,8093,8094,8095,8080,3000; " ^
+  "$busy = Get-NetTCPConnection -LocalPort $ports -State Listen -ErrorAction SilentlyContinue; " ^
+  "if ($busy) { " ^
+  "  Write-Host '  [!] Still listening on cluster ports:'; " ^
+  "  $busy | ForEach-Object { Write-Host ('      port ' + $_.LocalPort + ' -> PID ' + $_.OwningProcess) } " ^
+  "} else { " ^
+  "  Write-Host '  [ok] Ports 8090-8095, 8080, and 3000 are free.' " ^
+  "}"
 
 echo.
-echo Selesai.
-timeout /t 3 /nobreak >nul
+echo Done.
+timeout /t 2 /nobreak >nul

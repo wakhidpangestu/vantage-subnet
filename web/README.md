@@ -1,37 +1,51 @@
 # Vantage Web Dashboard
 
-Next.js 15 + React 19 + Tailwind CSS v4 frontend for the Vantage Track 1 prototype (Geo-Vantage Cloaking Inspector, Yuma Telemetry & Miner Leaderboard, and Cloaked Threat Feed).
+Next.js 15 + React 19 + Tailwind CSS v4 frontend for Vantage (Bittensor Track 1 prototype: Geo-Vantage Cloaking Inspector, Yuma Telemetry & Miner Leaderboard, Interactive Incentive Simulator, Pre-Click Wallet RPC Guard, and Protocol Architecture).
 
 ## Prerequisites
 
 - Node.js 20+
 - `pnpm`
-- Vantage FastAPI gateway running locally (default `http://127.0.0.1:8080`) or reachable at `NEXT_PUBLIC_API_URL`
+- Vantage local cluster (`python scripts/run_local_cluster.py`) or FastAPI gateway running at `NEXT_PUBLIC_API_URL` (default `http://127.0.0.1:8080`)
 
 ## Environment Variables
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
-| `NEXT_PUBLIC_API_URL` | `http://127.0.0.1:8080` | Base URL for `POST /v1/scan`, `GET /v1/telemetry`, and `GET /v1/feed` |
+| `NEXT_PUBLIC_API_URL` | `http://127.0.0.1:8080` | Base URL for `/v1/scan`, `/v1/telemetry`, `/v1/feed`, `/v1/simulate`, `/v1/rpc`, and `/v1/check` |
 
 ## Setup & Commands
 
 ```bash
 cd web
-pnpm install
+pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Additional commands:
+Verification & production build commands:
 
 ```bash
-pnpm typecheck   # Run TypeScript check (tsc --noEmit)
-pnpm build       # Build production Next.js bundle
-pnpm start       # Serve production build
+pnpm exec tsc --noEmit   # Strict TypeScript verification
+pnpm build               # Production Next.js build (offline-safe fonts, zero network calls)
+pnpm start               # Serve production bundle
 ```
 
-## Runtime Provenance Modes
+## Full Local Cluster Quickstart
 
-- **Inspector (`POST /v1/scan`)**: Defaults to `live_probe: true` with an explicit **Live HTTP Probe** toggle and a **Run Demo Simulation** action. Failed or blocked probes surface the exact HTTP status and gateway `detail` without fabricating a live verdict; an explicit **Load Synthetic Sample** button is available for offline demos.
-- **Telemetry (`GET /v1/telemetry`)**: Distinguishes `onchain_verified`, `persisted_local_validator` (both off-chain state and submitted-not-included weight extrinsics), `synthetic_cohort`, and `offline_demo` (when the API is unreachable).
-- **Threat Feed (`GET /v1/feed`)**: Displays live SQLite gateway detections with relative timestamps and scan counts (or distinct `/24` proofs when provided by consensus).
+From the repository root:
+
+- **Cross-platform Python supervisor:** `python scripts/run_local_cluster.py` (starts the local canary server on `:8090`, 5 regional miners on `:8091..8095`, initial + periodic `BaseValidator` state persistence, FastAPI gateway on `:8080`, and Next.js on `:3000`).
+- **Windows one-click scripts:** `START.bat` to launch the backend cluster and web UI; `STOP.bat` to cleanly stop all repository-scoped processes and verify ports `8090, 8091-8095, 8080, 3000`.
+
+## Application Surfaces & Provenance Honesty
+
+1. **Cloaking Inspector (`#inspector`, `POST /v1/scan`)**:
+   - Includes 4 out-of-the-box local canary presets (`Local Canary Trap`, `Permit2 Drainer Kit`, `Seaport NFT Kit`, and `Verified Clean Baseline`) plus bare-domain normalization (`app.uniswap.org` -> `https://app.uniswap.org`).
+   - Displays split-screen US Datacenter vs. Regional Residential observations, RTT latency, `Cached (<1ms)` vs `Fresh Probe` status, sanitized query params, copyable `evidenceHash`, and `VantageThreatRegistry` commitments.
+2. **Telemetry & Threat Feed (`#telemetry`, `GET /v1/telemetry` & `GET /v1/feed`)**:
+   - Distinguishes `onchain_verified`, `validator_consensus`, `persisted_local_validator`, `strict_disabled` (fail-closed HTTP `503` when `VANTAGE_DISABLE_SYNTHETIC_FALLBACK=1` without persisted state, never substituting fake miners), `synthetic_cohort`, and `offline_demo`.
+   - Provides expandable per-miner `NetworkWitness` provenance drawers, region-filtered threat cards, one-click **Inspect in Diff**, and **Export JSON Feed** download.
+3. **Yuma Incentive Simulator (`#simulator`, `POST /v1/simulate`)**:
+   - 5 instant adversarial scenarios plus live controls for `/24` Sybil clones (`1/k` decay), rotating canary slashes (`0.000000`), `1.0x` vs `0.25x` ASN tiers, `403` WAF partial credit (`0.30x`), `800ms` latency floor, `1,000,000` unit / `65,535` `u16` normalization, and CRv3 vs Naive Weight-Copier comparison.
+4. **Pre-Click Wallet RPC Guard (`#guard`, `POST /v1/rpc` & `GET /v1/check`)**:
+   - Tests EIP-1193 signing payloads (`Permit2`, `Seaport`, `ERC20.approve(maxUint256)`, `Safe Swap`), displays JSON-RPC `-32000` pre-sign blocks, previews `isDomainFlagged`, and documents `extension/` unpacked setup.

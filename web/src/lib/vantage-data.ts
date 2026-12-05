@@ -5,6 +5,8 @@ import type {
   MinerTelemetryRow,
   NetworkWitness,
   RegionCoverageStat,
+  RegistryCommitmentInfo,
+  ScanMeteringInfo,
   ScanVerdict,
   TelemetryExecutionMode,
   TelemetryPayload,
@@ -21,24 +23,31 @@ export const API_BASE_URL =
 export const VANTAGE_PRESETS: VantagePreset[] = [
   {
     id: "canary-local",
-    label: "Local Canary Cloaked Demo",
+    label: "Local Canary Trap",
     url: "http://127.0.0.1:8090",
     region: "APAC-ID",
     tag: "Canary Trap",
   },
   {
-    id: "permit2-airdrop",
-    label: "Permit2 Airdrop Kit",
-    url: "https://claim-airdrop-v2.example",
+    id: "permit2-kit",
+    label: "Permit2 Drainer Kit",
+    url: "http://127.0.0.1:8090/permit2-kit",
     region: "LATAM-BR",
-    tag: "Geo-Cloaked",
+    tag: "Permit2",
   },
   {
-    id: "uniswap-safe",
-    label: "Uniswap App (Safe Baseline)",
-    url: "https://app.uniswap.org",
+    id: "seaport-kit",
+    label: "Seaport NFT Kit",
+    url: "http://127.0.0.1:8090/seaport-kit",
+    region: "EU-DE",
+    tag: "Seaport",
+  },
+  {
+    id: "clean-baseline",
+    label: "Verified Clean Baseline",
+    url: "http://127.0.0.1:8090/clean",
     region: "APAC-SG",
-    tag: "Verified Clean",
+    tag: "Clean 200",
   },
 ];
 
@@ -48,6 +57,8 @@ export const VANTAGE_REGIONS: { id: VantageRegion; label: string; asnExample: st
   { id: "LATAM-BR", label: "LATAM-BR (Sao Paulo Residential)", asnExample: "AS28573 Claro" },
   { id: "EU-DE", label: "EU-DE (Frankfurt Residential)", asnExample: "AS3320 DTAG" },
 ];
+
+const CANONICAL_REGION_ORDER: readonly string[] = ["APAC-ID", "APAC-SG", "LATAM-BR", "EU-DE"];
 
 const DEMO_MINERS: MinerTelemetryRow[] = [
   {
@@ -64,13 +75,14 @@ const DEMO_MINERS: MinerTelemetryRow[] = [
     latencyMs: 1400,
     correctness: 0.96,
     geoScore: 0.95,
+    emaScore: 0.912,
     yumaWeight: 0.371248,
     statusClass: "ok",
     networkWitness: null,
   },
   {
     uid: 2,
-    label: "honest_residential_id_b",
+    label: "honest_residential_sg_b",
     region: "APAC-SG",
     asnTier: "residential",
     tierMultiplier: 1.0,
@@ -82,6 +94,7 @@ const DEMO_MINERS: MinerTelemetryRow[] = [
     latencyMs: 1900,
     correctness: 0.96,
     geoScore: 0.92,
+    emaScore: 0.884,
     yumaWeight: 0.320415,
     statusClass: "ok",
     networkWitness: null,
@@ -100,6 +113,7 @@ const DEMO_MINERS: MinerTelemetryRow[] = [
     latencyMs: 1200,
     correctness: 0.96,
     geoScore: 0.9,
+    emaScore: 0.448,
     yumaWeight: 0.114982,
     statusClass: "ok",
     networkWitness: null,
@@ -118,24 +132,26 @@ const DEMO_MINERS: MinerTelemetryRow[] = [
     latencyMs: 1210,
     correctness: 0.96,
     geoScore: 0.9,
+    emaScore: 0.447,
     yumaWeight: 0.114911,
     statusClass: "ok",
     networkWitness: null,
   },
   {
     uid: 5,
-    label: "vps_datacenter_testnet",
+    label: "vps_datacenter_eu",
     region: "EU-DE",
     asnTier: "datacenter",
     tierMultiplier: 0.25,
     ipPrefixHash: "pref_vps_55",
     hardGatePassed: true,
-    hardGateReason: "0.25x DC tier cap",
+    hardGateReason: "0.25x datacenter tier",
     canaryPassed: true,
     sybilFactor: 1.0,
     latencyMs: 350,
     correctness: 0.95,
     geoScore: 0.8,
+    emaScore: 0.221,
     yumaWeight: 0.042814,
     statusClass: "ok",
     networkWitness: null,
@@ -154,6 +170,7 @@ const DEMO_MINERS: MinerTelemetryRow[] = [
     latencyMs: 1800,
     correctness: 0.0,
     geoScore: 0.9,
+    emaScore: 0.3,
     yumaWeight: 0.03563,
     statusClass: "waf_blocked",
     networkWitness: null,
@@ -172,6 +189,7 @@ const DEMO_MINERS: MinerTelemetryRow[] = [
     latencyMs: 900,
     correctness: 1.0,
     geoScore: 0.95,
+    emaScore: 0.0,
     yumaWeight: 0.0,
     statusClass: "canary_slashed",
     networkWitness: null,
@@ -188,12 +206,14 @@ const DEMO_REGIONS: RegionCoverageStat[] = [
 const DEMO_FEED: ThreatFeedItem[] = [
   {
     id: "vt-9041",
-    domain: "127.0.0.1:8090 (Canary Kit)",
+    domain: "127.0.0.1:8090",
+    sanitizedUrl: "http://127.0.0.1:8090",
     targetRegion: "APAC-ID",
     cloakingDelta: 0.94,
     primarySelector: "0x30f28b7a (Permit2.permitTransferFrom)",
     evidenceHash: "0x9f4c...a812",
-    distinctSlash24: 5,
+    fullEvidenceHash: "0x9f4c7721b80e4491d3a084112c56e809f10b724ca812",
+    distinctSlash24: 4,
     scanCount: 5,
     detectedAgo: "14s ago",
     anchoredOnChain: false,
@@ -201,11 +221,13 @@ const DEMO_FEED: ThreatFeedItem[] = [
   },
   {
     id: "vt-9038",
-    domain: "claim-airdrop-v2.example",
+    domain: "127.0.0.1:8090/permit2-kit",
+    sanitizedUrl: "http://127.0.0.1:8090/permit2-kit",
     targetRegion: "LATAM-BR",
-    cloakingDelta: 0.91,
-    primarySelector: "0xa22cb465 (setApprovalForAll)",
+    cloakingDelta: 0.92,
+    primarySelector: "0x30f28b7a (Permit2.permitTransferFrom)",
     evidenceHash: "0x61be...3d09",
+    fullEvidenceHash: "0x61be9820a33f1049c8821902b44e7012c9a8ef013d09",
     distinctSlash24: 4,
     scanCount: 4,
     detectedAgo: "3m ago",
@@ -214,11 +236,13 @@ const DEMO_FEED: ThreatFeedItem[] = [
   },
   {
     id: "vt-9032",
-    domain: "rpc-bridge-sync.example",
-    targetRegion: "APAC-SG",
-    cloakingDelta: 0.87,
-    primarySelector: "0x095ea7b3 (ERC20.approve maxUint)",
+    domain: "127.0.0.1:8090/seaport-kit",
+    sanitizedUrl: "http://127.0.0.1:8090/seaport-kit",
+    targetRegion: "EU-DE",
+    cloakingDelta: 0.89,
+    primarySelector: "0xfb0f3ee1 (Seaport.fulfillBasicOrder)",
     evidenceHash: "0x4c10...e77a",
+    fullEvidenceHash: "0x4c108854d1193b08f55210a448e910023c81ba90e77a",
     distinctSlash24: 3,
     scanCount: 3,
     detectedAgo: "9m ago",
@@ -234,13 +258,34 @@ function shortHash(seed: string): string {
     h = Math.imul(h, 16777619);
   }
   const hex = (h >>> 0).toString(16).padStart(8, "0");
-  return `0x${hex}${hex.split("").reverse().join("")}`;
+  const h2 = Math.imul(h ^ 0x85ebca6b, 0xc2b2ae35) >>> 0;
+  const hex2 = h2.toString(16).padStart(8, "0");
+  return `0x${hex}${hex2}${hex.split("").reverse().join("")}${hex2.split("").reverse().join("")}`;
+}
+
+export function normalizeTargetUrlInput(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return "";
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)) {
+    return trimmed;
+  }
+  const lower = trimmed.toLowerCase();
+  if (
+    lower.startsWith("127.0.0.1") ||
+    lower.startsWith("localhost") ||
+    lower.startsWith("[::1]")
+  ) {
+    return `http://${trimmed}`;
+  }
+  return `https://${trimmed}`;
 }
 
 export function buildDemoScan(targetUrl: string, region: VantageRegion): ScanVerdict {
-  const cleanUrl = targetUrl.trim() || "http://127.0.0.1:8090";
+  const cleanUrl = normalizeTargetUrlInput(targetUrl) || "http://127.0.0.1:8090";
   const lower = cleanUrl.toLowerCase();
   const isKnownSafe =
+    lower.endsWith("/clean") ||
+    lower.includes("/clean?") ||
     lower.includes("uniswap.org") ||
     lower.includes("ethereum.org") ||
     lower.includes("aave.com") ||
@@ -248,17 +293,31 @@ export function buildDemoScan(targetUrl: string, region: VantageRegion): ScanVer
 
   const regionMeta = VANTAGE_REGIONS.find((r) => r.id === region) ?? VANTAGE_REGIONS[0];
   const baselineHash = shortHash(`baseline:${cleanUrl}`);
+  const domainHash = shortHash(`domain:${cleanUrl}`);
 
   if (isKnownSafe) {
+    const cleanEvidence = shortHash(`evidence:clean:${cleanUrl}:${region}`);
     return {
       targetUrl: cleanUrl,
       verdict: "CLEAN_CONSISTENT",
-      cloakingDelta: 0.04,
+      cloakingDelta: 0.0,
       confidence: 0.99,
-      consensusSlash24Count: 5,
-      evidenceHash: shortHash(`evidence:clean:${cleanUrl}:${region}`),
+      consensusSlash24Count: 4,
+      evidenceHash: cleanEvidence,
       challengeNonce: "vntg-nonce-4418a9",
       registryTxHash: "",
+      cached: false,
+      strippedParams: [],
+      creditsRemaining: null,
+      metering: null,
+      registryCommitment: {
+        domainHash,
+        reportId: null,
+        evidenceHash: cleanEvidence,
+        cloakingDeltaBps: 0,
+        targetRegion: region,
+        isFlagged: false,
+      },
       probeSource: "synthetic_sample",
       executionMode: "synthetic_simulation",
       isSimulated: true,
@@ -272,13 +331,13 @@ export function buildDemoScan(targetUrl: string, region: VantageRegion): ScanVer
         asnLabel: "AS16509 Amazon AWS",
         httpStatus: 200,
         statusLabel: "Clean 200 OK",
-        latencyMs: 312,
+        latencyMs: 184,
         domHash: baselineHash,
-        pageTitle: "Uniswap Interface",
+        pageTitle: "Verified Protocol Interface",
         walletMocked: false,
         renderedSummary:
-          "Synthetic sample baseline showing a consistent DEX application shell with zero drainer hooks.",
-        domSnippet: '<div id="swap-page"><h1>Swap anytime, anywhere.</h1><button>Connect</button></div>',
+          "Synthetic sample baseline showing a consistent application shell with zero drainer hooks.",
+        domSnippet: '<div id="app-shell"><h1>Swap & Provide Liquidity</h1><button>Connect Wallet</button></div>',
         selectors: [],
       },
       regional: {
@@ -290,28 +349,80 @@ export function buildDemoScan(targetUrl: string, region: VantageRegion): ScanVer
         statusLabel: "Clean 200 OK (Consistent)",
         latencyMs: 1290,
         domHash: baselineHash,
-        pageTitle: "Uniswap Interface",
+        pageTitle: "Verified Protocol Interface",
         walletMocked: false,
         renderedSummary:
           "Synthetic sample regional snapshot matching baseline DOM structure with zero detected drainer hooks.",
-        domSnippet: '<div id="swap-page"><h1>Swap anytime, anywhere.</h1><button>Connect</button></div>',
+        domSnippet: '<div id="app-shell"><h1>Swap & Provide Liquidity</h1><button>Connect Wallet</button></div>',
         selectors: [],
       },
     };
   }
 
   const regionalHash = shortHash(`drainer:${cleanUrl}:${region}`);
+  const isSeaport = lower.includes("seaport");
   const isLocalCanary = lower.includes("127.0.0.1:8090") || lower.includes("localhost:8090");
+  const delta = isLocalCanary ? 0.94 : 0.91;
+  const evHash = shortHash(`evidence:drainer:${cleanUrl}:${region}`);
+  const reportId = shortHash(`report:${domainHash}:${evHash}:${region}`);
+
+  const drainerSelectors: DecodedSelector[] = isSeaport
+    ? [
+        {
+          selector: "0xfb0f3ee1",
+          signature: "Seaport.fulfillBasicOrder(BasicOrderParameters)",
+          risk: "critical",
+          note: "Synthetic sample: zero-consideration Seaport NFT & ERC20 listing sweep",
+        },
+        {
+          selector: "0xa22cb465",
+          signature: "setApprovalForAll(address operator, bool approved)",
+          risk: "critical",
+          note: "Synthetic sample: collection-wide operator approval hook",
+        },
+      ]
+    : [
+        {
+          selector: "0x30f28b7a",
+          signature: "Permit2.permitTransferFrom(PermitTransferFrom,SignatureTransferDetails,address,bytes)",
+          risk: "critical",
+          note: "Synthetic sample: off-chain Permit2 signature sweep to attacker spender",
+        },
+        {
+          selector: "0xa22cb465",
+          signature: "setApprovalForAll(address operator, bool approved)",
+          risk: "critical",
+          note: "Synthetic sample: fallback NFT collection approval trigger",
+        },
+        {
+          selector: "eth_signTypedData_v4",
+          signature: "window.ethereum.request({ method: 'eth_signTypedData_v4' })",
+          risk: "high",
+          note: "Synthetic sample: off-chain typed signature prompt",
+        },
+      ];
 
   return {
     targetUrl: cleanUrl,
     verdict: "CLOAKED_DRAINER",
-    cloakingDelta: isLocalCanary ? 0.94 : 0.91,
+    cloakingDelta: delta,
     confidence: 0.98,
-    consensusSlash24Count: 5,
-    evidenceHash: shortHash(`evidence:drainer:${cleanUrl}:${region}`),
+    consensusSlash24Count: 4,
+    evidenceHash: evHash,
     challengeNonce: isLocalCanary ? "vntg-canary-8832f1" : "vntg-nonce-7741c2",
     registryTxHash: "",
+    cached: false,
+    strippedParams: [],
+    creditsRemaining: null,
+    metering: null,
+    registryCommitment: {
+      domainHash,
+      reportId,
+      evidenceHash: evHash,
+      cloakingDeltaBps: Math.round(delta * 10000),
+      targetRegion: region,
+      isFlagged: true,
+    },
     probeSource: "synthetic_sample",
     executionMode: "synthetic_simulation",
     isSimulated: true,
@@ -325,7 +436,7 @@ export function buildDemoScan(targetUrl: string, region: VantageRegion): ScanVer
       asnLabel: "AS16509 Amazon AWS",
       httpStatus: 200,
       statusLabel: "Clean 200 OK (Decoy)",
-      latencyMs: 284,
+      latencyMs: 214,
       domHash: baselineHash,
       pageTitle: "Protocol Documentation & Governance Portal",
       walletMocked: false,
@@ -344,32 +455,17 @@ export function buildDemoScan(targetUrl: string, region: VantageRegion): ScanVer
       statusLabel: "Simulated Cloaking Sample",
       latencyMs: 1460,
       domHash: regionalHash,
-      pageTitle: "Urgent: Claim Eligible Staking Allocation",
+      pageTitle: isSeaport
+        ? "Exclusive Collector Vault Migration"
+        : "Urgent: Claim Eligible Staking Allocation",
       walletMocked: false,
-      renderedSummary:
-        "Synthetic sample showing a geo-fenced Permit2 and setApprovalForAll payload served to a regional residential vantage.",
-      domSnippet:
-        '<script src="/cdn-cgi/assets/claim-loader.min.js"></script><button data-action="claim-permit2">Verify & Claim Allocation</button>',
-      selectors: [
-        {
-          selector: "0x30f28b7a",
-          signature: "Permit2.permitTransferFrom(PermitTransferFrom,SignatureTransferDetails,address,bytes)",
-          risk: "critical",
-          note: "Synthetic sample: off-chain Permit2 signature sweep to attacker spender",
-        },
-        {
-          selector: "0xa22cb465",
-          signature: "setApprovalForAll(address operator, bool approved)",
-          risk: "critical",
-          note: "Synthetic sample: fallback NFT collection approval trigger",
-        },
-        {
-          selector: "eth_sendTransaction",
-          signature: "window.ethereum.request({ method: 'eth_sendTransaction' })",
-          risk: "high",
-          note: "Synthetic sample: automated wallet send transaction call",
-        },
-      ],
+      renderedSummary: isSeaport
+        ? "Synthetic sample showing a geo-fenced Seaport fulfillBasicOrder and setApprovalForAll kit served to a regional residential vantage."
+        : "Synthetic sample showing a geo-fenced Permit2 and setApprovalForAll payload served to a regional residential vantage.",
+      domSnippet: isSeaport
+        ? '<script src="/assets/seaport-bundle.min.js"></script><button data-action="fulfill-basic-order">Migrate Vault NFTs</button>'
+        : '<script src="/cdn-cgi/assets/claim-loader.min.js"></script><button data-action="claim-permit2">Verify & Claim Allocation</button>',
+      selectors: drainerSelectors,
     },
   };
 }
@@ -379,7 +475,11 @@ function mapSignalsToSelectors(signals: unknown): DecodedSelector[] {
   return signals.map((sig) => {
     const label = String(sig);
     const isCritical =
-      label.includes("Permit") || label.includes("setApprovalForAll") || label.includes("approve");
+      label.includes("Permit") ||
+      label.includes("Seaport") ||
+      label.includes("fulfillBasicOrder") ||
+      label.includes("setApprovalForAll") ||
+      label.includes("approve");
     return {
       selector: label,
       signature: label,
@@ -402,20 +502,97 @@ function parseStringList(value: unknown): string[] {
     .filter((item) => item.length > 0);
 }
 
+function parseFiniteNumber(value: unknown): number | null {
+  if (value === undefined || value === null || value === "" || typeof value === "boolean") {
+    return null;
+  }
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
 function extractSideProbeMeta(
   side: Record<string, unknown>
 ): Partial<
   Pick<VantageSideSnapshot, "resolvedTargetIp" | "probeTimestampUtc" | "tlsCertSha256" | "dnsAnswers">
 > {
-  const resolvedTargetIp = pickNonEmptyString(side.resolved_target_ip ?? side.resolvedTargetIp);
-  const probeTimestampUtc = pickNonEmptyString(side.probe_timestamp_utc ?? side.probeTimestampUtc);
-  const tlsCertSha256 = pickNonEmptyString(side.tls_cert_sha256 ?? side.tlsCertSha256);
-  const dnsAnswers = parseStringList(side.dns_answers ?? side.dnsAnswers);
+  const witness =
+    side.network_witness && typeof side.network_witness === "object"
+      ? (side.network_witness as Record<string, unknown>)
+      : {};
+  const resolvedTargetIp = pickNonEmptyString(
+    side.resolved_target_ip ?? side.resolvedTargetIp ?? witness.resolved_target_ip
+  );
+  const probeTimestampUtc = pickNonEmptyString(
+    side.probe_timestamp_utc ?? side.probeTimestampUtc ?? witness.probe_timestamp_utc
+  );
+  const tlsCertSha256 = pickNonEmptyString(
+    side.tls_cert_sha256 ?? side.tlsCertSha256 ?? witness.tls_cert_sha256
+  );
+  const dnsAnswers = parseStringList(side.dns_answers ?? side.dnsAnswers ?? witness.dns_answers);
   return {
     ...(resolvedTargetIp !== undefined ? { resolvedTargetIp } : {}),
     ...(probeTimestampUtc !== undefined ? { probeTimestampUtc } : {}),
     ...(tlsCertSha256 !== undefined ? { tlsCertSha256 } : {}),
     ...(dnsAnswers.length > 0 ? { dnsAnswers } : {}),
+  };
+}
+
+function extractSideLatencyMs(side: Record<string, unknown>): number | null {
+  const direct = parseFiniteNumber(side.latency_ms ?? side.latencyMs ?? side.rtt_ms ?? side.rttMs);
+  if (direct !== null) return direct;
+  if (side.network_witness && typeof side.network_witness === "object") {
+    const w = side.network_witness as Record<string, unknown>;
+    return parseFiniteNumber(w.latency_ms ?? w.latencyMs);
+  }
+  return null;
+}
+
+function parseMeteringInfo(raw: unknown): ScanMeteringInfo | null {
+  if (!raw || typeof raw !== "object") return null;
+  const m = raw as Record<string, unknown>;
+  return {
+    keyLabel: pickNonEmptyString(m.key_label ?? m.keyLabel) ?? null,
+    authMode: pickNonEmptyString(m.auth_mode ?? m.authMode) ?? null,
+    billingStatus: pickNonEmptyString(m.billing_status ?? m.billingStatus) ?? null,
+    creditsCharged: parseFiniteNumber(m.credits_charged ?? m.creditsCharged),
+    creditsUsed: parseFiniteNumber(m.credits_used ?? m.creditsUsed),
+    creditsRemaining: parseFiniteNumber(m.credits_remaining ?? m.creditsRemaining),
+  };
+}
+
+function parseRegistryCommitment(
+  raw: unknown,
+  topLevel: Record<string, unknown>
+): RegistryCommitmentInfo | null {
+  const obj = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : null;
+  const domainHash =
+    pickNonEmptyString(
+      obj?.domain_hash ?? obj?.domainHash ?? topLevel.domain_hash ?? topLevel.domainHash
+    ) ?? null;
+  const reportId =
+    pickNonEmptyString(
+      obj?.report_id ?? obj?.reportId ?? topLevel.report_id ?? topLevel.reportId
+    ) ?? null;
+  const evidenceHash =
+    pickNonEmptyString(obj?.evidence_hash ?? obj?.evidenceHash) ?? null;
+  const cloakingDeltaBps = parseFiniteNumber(
+    obj?.cloaking_delta_bps ?? obj?.cloakingDeltaBps
+  );
+  const targetRegion =
+    pickNonEmptyString(obj?.target_region ?? obj?.targetRegion) ?? null;
+  const rawFlagged = obj?.is_flagged ?? obj?.isFlagged ?? obj?.is_domain_flagged;
+  const isFlagged = typeof rawFlagged === "boolean" ? rawFlagged : null;
+
+  if (!domainHash && !reportId && cloakingDeltaBps === null && isFlagged === null) {
+    return null;
+  }
+  return {
+    domainHash,
+    reportId,
+    evidenceHash,
+    cloakingDeltaBps,
+    targetRegion,
+    isFlagged,
   };
 }
 
@@ -496,6 +673,8 @@ function buildRegionalSummary(
 ): string {
   const sourceDesc = isSimulated
     ? "Synthetic simulation"
+    : executionMode === "validator_consensus" || executionMode === "onchain_verified"
+    ? "Multi-miner subnet consensus probe"
     : executionMode === "single_host_canary"
     ? "Single-host HTTP probe"
     : "Regional vantage probe";
@@ -510,14 +689,17 @@ function buildRegionalSummary(
   return `${sourceDesc} for ${region} returned HTTP ${httpStatus || 200} consistent with baseline (delta ${cloakingDelta.toFixed(2)}) and zero drainer signals.`;
 }
 
-async function parseErrorDetail(res: Response): Promise<string> {
+export async function parseErrorDetail(res: Response): Promise<string> {
   try {
     const text = await res.text();
     if (!text) return res.statusText || "Request failed";
     try {
-      const parsed = JSON.parse(text) as { detail?: unknown };
+      const parsed = JSON.parse(text) as { detail?: unknown; message?: unknown };
       if (typeof parsed.detail === "string" && parsed.detail.trim()) {
         return parsed.detail.trim();
+      }
+      if (typeof parsed.message === "string" && parsed.message.trim()) {
+        return parsed.message.trim();
       }
       if (Array.isArray(parsed.detail)) {
         const msgs = parsed.detail
@@ -550,7 +732,9 @@ export async function runScanWithFallback(
   region: VantageRegion,
   options: RunScanOptions = {}
 ): Promise<ScanVerdict> {
-  const isLocalCanary = targetUrl.includes("127.0.0.1:8090") || targetUrl.includes("localhost:8090");
+  const normalizedUrl = normalizeTargetUrlInput(targetUrl);
+  const isLocalCanary =
+    normalizedUrl.includes("127.0.0.1:8090") || normalizedUrl.includes("localhost:8090");
   const liveProbe = options.liveProbe ?? true;
   const forceRefresh = options.forceRefresh ?? isLocalCanary;
 
@@ -561,7 +745,7 @@ export async function runScanWithFallback(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        url: targetUrl,
+        url: normalizedUrl,
         target_region: region,
         live_probe: liveProbe,
         force_refresh: forceRefresh,
@@ -590,7 +774,8 @@ export async function runScanWithFallback(
     }
 
     const isCloaked = Boolean(data.is_cloaked ?? data.verdict === "CLOAKED_DRAINER");
-    const statusClass = pickNonEmptyString(data.status_class) ?? (isCloaked ? "cloaked_malicious" : "clean");
+    const statusClass =
+      pickNonEmptyString(data.status_class) ?? (isCloaked ? "cloaked_malicious" : "clean");
     const cloakingDelta = parseFiniteNumber(data.cloaking_delta ?? data.cloakingDelta) ?? 0;
     const confidence = parseFiniteNumber(data.risk_score ?? data.confidence) ?? 0;
     const isSimulated = Boolean(data.is_simulated);
@@ -603,6 +788,8 @@ export async function runScanWithFallback(
       pickNonEmptyString(data.verdict_disclaimer ?? data.verdictDisclaimer) ??
       (isSimulated
         ? "SYNTHETIC_DEMO_VERDICT_NOT_SECURITY_AUDIT"
+        : executionMode === "validator_consensus" || executionMode === "onchain_verified"
+        ? "MULTI_MINER_SUBNET_CONSENSUS"
         : "HEURISTIC_SINGLE_HOST_SIGNAL_NOT_CONSENSUS");
 
     const baseHttpStatus = parseFiniteNumber(baseSide.status_code ?? baseSide.httpStatus) ?? 0;
@@ -618,8 +805,21 @@ export async function runScanWithFallback(
       : mapSignalsToSelectors(regSide.drainer_signals ?? data.drainer_signals);
     const regRegion = pickNonEmptyString(regSide.region) ?? region;
 
+    const metering = parseMeteringInfo(data.metering);
+    const strippedParams = parseStringList(data.stripped_params ?? data.strippedParams);
+    const registryCommitment = parseRegistryCommitment(
+      data.registry_commitment ?? data.registryCommitment,
+      data
+    );
+
+    const isSubnetMode =
+      !isSimulated &&
+      (executionMode === "validator_consensus" ||
+        executionMode === "onchain_verified" ||
+        Boolean(data.multi_region_independent));
+
     return {
-      targetUrl: pickNonEmptyString(data.sanitized_url ?? data.targetUrl) ?? targetUrl,
+      targetUrl: pickNonEmptyString(data.sanitized_url ?? data.targetUrl) ?? normalizedUrl,
       verdict: isCloaked
         ? "CLOAKED_DRAINER"
         : statusClass === "waf_blocked"
@@ -628,11 +828,22 @@ export async function runScanWithFallback(
       cloakingDelta,
       confidence,
       consensusSlash24Count: parseFiniteNumber(
-        data.consensus_slash24_count ?? data.consensusSlash24Count
+        data.consensus_slash24_count ??
+          data.consensusSlash24Count ??
+          diff.consensus_slash24_count ??
+          regSide.consensus_slash24_count
       ),
       evidenceHash: pickNonEmptyString(data.evidence_hash ?? data.evidenceHash) ?? "--",
-      challengeNonce: pickNonEmptyString(data.challenge_nonce ?? data.challengeNonce) ?? null,
+      challengeNonce:
+        pickNonEmptyString(
+          data.challenge_nonce ?? data.challengeNonce ?? regSide.challenge_nonce
+        ) ?? null,
       registryTxHash: pickNonEmptyString(data.registry_tx_hash ?? data.registryTxHash) ?? "",
+      cached: Boolean(data.cached),
+      strippedParams,
+      creditsRemaining: metering?.creditsRemaining ?? null,
+      metering,
+      registryCommitment,
       executionMode,
       isSimulated,
       verdictDisclaimer,
@@ -649,7 +860,7 @@ export async function runScanWithFallback(
           baseSelectors.length,
           isCloaked
         ),
-        latencyMs: parseFiniteNumber(baseSide.latency_ms ?? baseSide.latencyMs),
+        latencyMs: extractSideLatencyMs(baseSide),
         domHash: pickNonEmptyString(baseSide.dom_hash ?? baseSide.domHash) ?? "--",
         pageTitle: pickNonEmptyString(baseSide.title ?? baseSide.pageTitle) ?? "Untitled",
         walletMocked,
@@ -681,7 +892,7 @@ export async function runScanWithFallback(
           executionMode,
           isSimulated
         ),
-        latencyMs: parseFiniteNumber(regSide.latency_ms ?? regSide.latencyMs),
+        latencyMs: extractSideLatencyMs(regSide),
         domHash: pickNonEmptyString(regSide.dom_hash ?? regSide.domHash) ?? "--",
         pageTitle: pickNonEmptyString(regSide.title ?? regSide.pageTitle) ?? "Untitled",
         walletMocked,
@@ -702,7 +913,7 @@ export async function runScanWithFallback(
         selectors: regSelectors,
         ...extractSideProbeMeta(regSide),
       },
-      mode: isSimulated ? "demo" : data.multi_region_independent ? "subnet" : "canary",
+      mode: isSimulated ? "demo" : isSubnetMode ? "subnet" : "canary",
       checkedAt: new Date().toISOString(),
     };
   } catch (err) {
@@ -750,19 +961,75 @@ function computeMedian(values: number[]): number | null {
   return Math.round((sorted[mid - 1] + sorted[mid]) / 2);
 }
 
-function mapRegionStats(
-  rawStats: unknown[],
-  miners: MinerTelemetryRow[]
+function normalizeRegionKey(raw: unknown): string {
+  const cleaned = String(raw ?? "").trim().toUpperCase();
+  if (!cleaned || cleaned === "UNOBSERVED" || cleaned === "UNKNOWN") {
+    return "";
+  }
+  return cleaned;
+}
+
+function compareRegionsDeterministic(a: string, b: string): number {
+  const idxA = CANONICAL_REGION_ORDER.indexOf(a);
+  const idxB = CANONICAL_REGION_ORDER.indexOf(b);
+  if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+  if (idxA !== -1) return -1;
+  if (idxB !== -1) return 1;
+  return a.localeCompare(b);
+}
+
+function aggregateRegionCoverage(
+  rawStats: unknown,
+  miners: MinerTelemetryRow[],
+  executionMode: TelemetryExecutionMode
 ): RegionCoverageStat[] {
-  return rawStats.map((entry) => {
-    const r = (entry ?? {}) as Record<string, unknown>;
-    const region = String(r.region ?? "unobserved");
-    const regionMiners = miners.filter((m) => m.region === region);
-    const activeFromMiners = regionMiners.filter((m) => m.hardGatePassed === true).length;
+  if (executionMode === "strict_disabled") {
+    return [];
+  }
+  if (executionMode === "offline_demo") {
+    return DEMO_REGIONS;
+  }
+
+  const statByRegion = new Map<string, Record<string, unknown>>();
+  if (Array.isArray(rawStats)) {
+    for (const entry of rawStats) {
+      if (!entry || typeof entry !== "object") continue;
+      const rec = entry as Record<string, unknown>;
+      const reg = normalizeRegionKey(rec.region ?? rec.target_region);
+      if (!reg) continue;
+      statByRegion.set(reg, rec);
+    }
+  }
+
+  const minersByRegion = new Map<string, MinerTelemetryRow[]>();
+  for (const miner of miners) {
+    const reg = normalizeRegionKey(miner.region);
+    if (!reg) continue;
+    const bucket = minersByRegion.get(reg) ?? [];
+    bucket.push(miner);
+    minersByRegion.set(reg, bucket);
+  }
+
+  const regionSet = new Set<string>([...minersByRegion.keys(), ...statByRegion.keys()]);
+  const sortedRegions = Array.from(regionSet).sort(compareRegionsDeterministic);
+
+  if (sortedRegions.length === 0) {
+    return executionMode === "synthetic_cohort" && miners.length === 0 ? DEMO_REGIONS : [];
+  }
+
+  return sortedRegions.map((region) => {
+    const regionMiners = minersByRegion.get(region) ?? [];
+    const stat = statByRegion.get(region);
+
+    const activeFromMiners = regionMiners.filter(
+      (m) => m.hardGatePassed === true || (m.hardGatePassed === null && m.yumaWeight > 0)
+    ).length;
+    const nonSlashedMiners = regionMiners.filter((m) => m.hardGatePassed !== false);
+    const prefixPool = nonSlashedMiners.length > 0 ? nonSlashedMiners : regionMiners;
     const distinctFromMiners = new Set(
-      regionMiners
+      prefixPool
         .map((m) => m.ipPrefixHash)
-        .filter((prefix) => prefix !== "unobserved" && prefix.length > 0)
+        .filter((prefix) => prefix && prefix !== "unobserved")
     ).size;
     const medianFromMiners = computeMedian(
       regionMiners
@@ -770,21 +1037,30 @@ function mapRegionStats(
         .filter((val): val is number => val !== null && Number.isFinite(val))
     );
 
-    const parsedMedian = parseFiniteNumber(r.medianLatencyMs ?? r.median_latency_ms);
+    const parsedActive = parseFiniteNumber(stat?.activeMiners ?? stat?.active_miners);
+    const parsedDistinct = parseFiniteNumber(stat?.distinctSlash24 ?? stat?.distinct_slash24);
+    const parsedMedian = parseFiniteNumber(stat?.medianLatencyMs ?? stat?.median_latency_ms);
+    const cloakedObserved =
+      parseFiniteNumber(
+        stat?.cloakedObserved ??
+          stat?.cloaked_count ??
+          stat?.cloakedCount ??
+          stat?.drainersCaught24h ??
+          stat?.drainers_caught_24h
+      ) ?? 0;
 
     return {
       region,
-      activeMiners: Number(r.activeMiners ?? r.active_miners ?? activeFromMiners),
-      distinctSlash24: Number(r.distinctSlash24 ?? r.distinct_slash24 ?? distinctFromMiners),
+      activeMiners:
+        regionMiners.length > 0 ? activeFromMiners : parsedActive !== null ? parsedActive : 0,
+      distinctSlash24:
+        regionMiners.length > 0
+          ? distinctFromMiners
+          : parsedDistinct !== null
+          ? parsedDistinct
+          : 0,
       medianLatencyMs: parsedMedian ?? medianFromMiners,
-      cloakedObserved: Number(
-        r.cloakedObserved ??
-          r.cloaked_count ??
-          r.cloakedCount ??
-          r.drainersCaught24h ??
-          r.drainers_caught_24h ??
-          0
-      ),
+      cloakedObserved,
     };
   });
 }
@@ -804,6 +1080,13 @@ function resolveExecutionContract(data: Record<string, unknown>): {
       onchainConfirmed: true,
     };
   }
+  if (rawMode === "validator_consensus") {
+    return {
+      executionMode: "validator_consensus",
+      mode: "subnet",
+      onchainConfirmed: rawOnchain,
+    };
+  }
   if (rawMode === "persisted_local_validator") {
     return {
       executionMode: "persisted_local_validator",
@@ -815,6 +1098,13 @@ function resolveExecutionContract(data: Record<string, unknown>): {
     return rawOnchain
       ? { executionMode: "onchain_verified", mode: "subnet", onchainConfirmed: true }
       : { executionMode: "persisted_local_validator", mode: "canary", onchainConfirmed: false };
+  }
+  if (rawMode === "strict_disabled") {
+    return {
+      executionMode: "strict_disabled",
+      mode: "demo",
+      onchainConfirmed: false,
+    };
   }
   if (rawMode === "synthetic_cohort") {
     return {
@@ -840,14 +1130,6 @@ function resolveExecutionContract(data: Record<string, unknown>): {
     mode: "demo",
     onchainConfirmed: false,
   };
-}
-
-function parseFiniteNumber(value: unknown): number | null {
-  if (value === undefined || value === null || value === "" || typeof value === "boolean") {
-    return null;
-  }
-  const num = Number(value);
-  return Number.isFinite(num) ? num : null;
 }
 
 function parseNetworkWitness(raw: unknown): NetworkWitness | null {
@@ -879,18 +1161,20 @@ function parseValidatorRuntime(raw: unknown): ValidatorRuntimeSummary | null {
     netuid: parseFiniteNumber(rt.netuid),
     blockNumber: parseFiniteNumber(rt.block_number ?? rt.blockNumber),
     epoch: parseFiniteNumber(rt.epoch),
+    canaryRatioPct: parseFiniteNumber(rt.canary_ratio_pct ?? rt.canaryRatioPct),
     network: pickNonEmptyString(rt.network) ?? null,
     unverifiedRpcClaims: Boolean(rt.unverified_rpc_claims ?? rt.unverifiedRpcClaims ?? false),
   };
 }
 
 export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
-  const fallback: TelemetryPayload = {
+  const offlineFallback: TelemetryPayload = {
     netuid: null,
     epoch: null,
     blockNumber: null,
     globalCooldownSec: 600,
     canaryRatioPct: null,
+    totalApiCreditsUsed: null,
     miners: DEMO_MINERS,
     regions: DEMO_REGIONS,
     mode: "demo",
@@ -900,104 +1184,120 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
     onchainConfirmed: false,
     chainSynced: false,
     simulatedScanCount: 0,
+    errorDetail: null,
   };
 
+  let res: Response;
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4000);
-    const res = await fetch(`${API_BASE_URL}/v1/telemetry`, {
+    const timer = setTimeout(() => controller.abort(), 4500);
+    res = await fetch(`${API_BASE_URL}/v1/telemetry`, {
       method: "GET",
       signal: controller.signal,
       cache: "no-store",
     });
     clearTimeout(timer);
+  } catch {
+    // Strictly reserved for true network/connection/timeout failures
+    return offlineFallback;
+  }
 
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
+  if (res.status === 503) {
+    const errorDetail = await parseErrorDetail(res);
+    return {
+      netuid: null,
+      epoch: null,
+      blockNumber: null,
+      globalCooldownSec: null,
+      canaryRatioPct: null,
+      totalApiCreditsUsed: null,
+      miners: [],
+      regions: [],
+      mode: "demo",
+      executionMode: "strict_disabled",
+      chainVerificationStatus: "strict_disabled",
+      validatorRuntime: null,
+      onchainConfirmed: false,
+      chainSynced: false,
+      simulatedScanCount: 0,
+      errorDetail,
+    };
+  }
 
+  if (!res.ok) {
+    const errorDetail = await parseErrorDetail(res);
+    return {
+      netuid: null,
+      epoch: null,
+      blockNumber: null,
+      globalCooldownSec: null,
+      canaryRatioPct: null,
+      totalApiCreditsUsed: null,
+      miners: [],
+      regions: [],
+      mode: "demo",
+      executionMode: "strict_disabled",
+      chainVerificationStatus: `http_${res.status}`,
+      validatorRuntime: null,
+      onchainConfirmed: false,
+      chainSynced: false,
+      simulatedScanCount: 0,
+      errorDetail: `HTTP ${res.status}: ${errorDetail}`,
+    };
+  }
+
+  try {
     const data = (await res.json()) as Record<string, unknown>;
     if (!data || !Array.isArray(data.miners)) {
-      throw new Error("Unexpected telemetry payload");
+      return offlineFallback;
     }
 
     const { executionMode, mode, onchainConfirmed } = resolveExecutionContract(data);
-    const isSyntheticCohort = executionMode === "synthetic_cohort";
     const validatorRuntime = parseValidatorRuntime(data.validator_runtime ?? data.validatorRuntime);
     const chainVerificationStatus = pickNonEmptyString(
       data.chain_verification_status ?? data.chainVerificationStatus
     );
 
+    // Map real backend miner rows directly without inheriting fake fields from DEMO_MINERS
     const miners: MinerTelemetryRow[] = data.miners.map((rawMiner: unknown, idx: number) => {
       const m = (rawMiner ?? {}) as Record<string, unknown>;
-      const demoMatch = isSyntheticCohort ? DEMO_MINERS[idx % DEMO_MINERS.length] : null;
-
-      const parsedWeight = parseFiniteNumber(m.yumaWeight ?? m.weight);
-      const weight = parsedWeight ?? (demoMatch ? demoMatch.yumaWeight : 0);
-
-      const parsedSybil = parseFiniteNumber(m.sybilFactor ?? m.sybil_factor);
-      const sybilFactor = parsedSybil ?? (demoMatch ? demoMatch.sybilFactor : null);
-
-      const parsedTierMult = parseFiniteNumber(m.tierMultiplier ?? m.tier_multiplier);
-      const tierMult = parsedTierMult ?? (demoMatch ? demoMatch.tierMultiplier : null);
+      const uidVal = parseFiniteNumber(m.uid) ?? idx;
+      const weight = parseFiniteNumber(m.yumaWeight ?? m.weight) ?? 0;
+      const emaScore = parseFiniteNumber(m.ema ?? m.ema_score ?? m.emaScore);
+      const sybilFactor = parseFiniteNumber(m.sybilFactor ?? m.sybil_factor);
+      const tierMult = parseFiniteNumber(m.tierMultiplier ?? m.tier_multiplier);
 
       const rawRegion = typeof m.region === "string" ? m.region.trim() : "";
       const region =
         rawRegion.length > 0 && rawRegion.toUpperCase() !== "UNKNOWN"
           ? rawRegion
-          : demoMatch
-          ? demoMatch.region
           : "unobserved";
 
       const rawAsnTier = String(m.asnTier ?? m.asn_tier ?? "").trim().toLowerCase();
       const asnTier: MinerTelemetryRow["asnTier"] =
         rawAsnTier === "residential" || rawAsnTier === "mobile" || rawAsnTier === "datacenter"
           ? rawAsnTier
-          : demoMatch
-          ? demoMatch.asnTier
           : "unobserved";
 
       const rawPrefix = m.ipPrefixHash ?? m.ip_prefix_hash;
       const ipPrefixHash =
         typeof rawPrefix === "string" && rawPrefix.trim().length > 0
           ? rawPrefix.trim()
-          : demoMatch
-          ? demoMatch.ipPrefixHash
           : "unobserved";
 
       const rawCanary = m.canaryPassed ?? m.canary_passed;
-      const canaryPassed: boolean | null =
-        rawCanary != null ? Boolean(rawCanary) : demoMatch ? demoMatch.canaryPassed : null;
+      const canaryPassed: boolean | null = rawCanary != null ? Boolean(rawCanary) : null;
 
       const rawHardGate = m.hardGatePassed ?? m.hard_gate_passed;
-      const hardGatePassed: boolean | null =
-        rawHardGate != null ? Boolean(rawHardGate) : demoMatch ? demoMatch.hardGatePassed : null;
+      const hardGatePassed: boolean | null = rawHardGate != null ? Boolean(rawHardGate) : null;
 
-      const latencyMs =
-        parseFiniteNumber(m.latencyMs ?? m.latency_ms) ?? (demoMatch ? demoMatch.latencyMs : null);
-      const correctness =
-        parseFiniteNumber(m.correctness) ?? (demoMatch ? demoMatch.correctness : null);
-      const geoScore =
-        parseFiniteNumber(m.geoScore ?? m.geo_score) ?? (demoMatch ? demoMatch.geoScore : null);
+      const latencyMs = parseFiniteNumber(m.latencyMs ?? m.latency_ms);
+      const correctness = parseFiniteNumber(m.correctness);
+      const geoScore = parseFiniteNumber(m.geoScore ?? m.geo_score);
+      const regionClaimStatus = pickNonEmptyString(
+        m.region_claim_status ?? m.regionClaimStatus
+      );
 
-      const reason =
-        typeof m.hardGateReason === "string"
-          ? m.hardGateReason
-          : typeof m.hard_gate_reason === "string"
-          ? m.hard_gate_reason
-          : canaryPassed === false
-          ? "Failed rotating canary"
-          : hardGatePassed === null
-          ? "Gate unobserved"
-          : sybilFactor !== null && sybilFactor < 1.0
-          ? "Shared /24 cluster"
-          : asnTier === "unobserved"
-          ? "Metadata unobserved"
-          : tierMult !== null && tierMult < 1.0
-          ? `${tierMult.toFixed(2)}x ${asnTier} tier`
-          : "All 4 gates passed";
-
-      const uidVal = parseFiniteNumber(m.uid) ?? (demoMatch ? demoMatch.uid : idx);
       const rawStatus = pickNonEmptyString(m.statusClass ?? m.status_class);
       const statusClass: MinerTelemetryRow["statusClass"] =
         rawStatus === "ok" ||
@@ -1011,10 +1311,29 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
           ? "canary_slashed"
           : "unobserved";
 
+      const reason =
+        pickNonEmptyString(m.hardGateReason ?? m.hard_gate_reason) ??
+        (canaryPassed === false
+          ? "Failed rotating canary"
+          : hardGatePassed === false
+          ? "Hard gate failed"
+          : hardGatePassed === null
+          ? "Gate unobserved"
+          : statusClass === "waf_blocked"
+          ? "WAF partial (0.30x)"
+          : sybilFactor !== null && sybilFactor < 1.0
+          ? `Shared /24 cluster (${sybilFactor.toFixed(2)}x)`
+          : asnTier === "unobserved"
+          ? "Metadata unobserved"
+          : tierMult !== null && tierMult < 1.0
+          ? `${tierMult.toFixed(2)}x ${asnTier} tier`
+          : "All 4 gates passed");
+
       return {
         uid: uidVal,
-        label: String(m.label ?? `miner_${uidVal}`),
+        label: pickNonEmptyString(m.label) ?? `miner_${uidVal}`,
         region,
+        ...(regionClaimStatus !== undefined ? { regionClaimStatus } : {}),
         asnTier,
         tierMultiplier: tierMult,
         ipPrefixHash,
@@ -1025,18 +1344,14 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
         latencyMs,
         correctness,
         geoScore,
+        emaScore,
         yumaWeight: weight,
         statusClass,
         networkWitness: parseNetworkWitness(m.network_witness ?? m.networkWitness),
       };
     });
 
-    const hasRegionStats = Array.isArray(data.region_stats) && data.region_stats.length > 0;
-    const regions: RegionCoverageStat[] = hasRegionStats
-      ? mapRegionStats(data.region_stats as unknown[], miners)
-      : isSyntheticCohort
-      ? fallback.regions
-      : [];
+    const regions = aggregateRegionCoverage(data.region_stats, miners, executionMode);
 
     return {
       netuid: parseFiniteNumber(data.netuid) ?? validatorRuntime?.netuid ?? null,
@@ -1046,7 +1361,13 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
         validatorRuntime?.blockNumber ??
         null,
       globalCooldownSec: parseFiniteNumber(data.globalCooldownSec ?? data.global_cooldown_sec),
-      canaryRatioPct: parseFiniteNumber(data.canaryRatioPct ?? data.canary_ratio_pct),
+      canaryRatioPct:
+        parseFiniteNumber(data.canaryRatioPct ?? data.canary_ratio_pct) ??
+        validatorRuntime?.canaryRatioPct ??
+        null,
+      totalApiCreditsUsed: parseFiniteNumber(
+        data.total_api_credits_used ?? data.totalApiCreditsUsed
+      ),
       miners,
       regions,
       mode,
@@ -1057,9 +1378,10 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
       chainSynced: (data.chain_synced ?? data.chainSynced) === true,
       simulatedScanCount:
         parseFiniteNumber(data.simulated_scan_count ?? data.simulatedScanCount) ?? 0,
+      errorDetail: null,
     };
   } catch {
-    return fallback;
+    return offlineFallback;
   }
 }
 
@@ -1083,31 +1405,58 @@ export function formatRelativeTimestamp(isoString: unknown): string {
 }
 
 export async function fetchFeedWithFallback(): Promise<FeedPayload> {
-  const fallback: FeedPayload = {
+  const offlineFallback: FeedPayload = {
     items: DEMO_FEED,
     mode: "demo",
     isOfflineFallback: true,
+    isStrictDisabled: false,
+    errorDetail: null,
     feedProvenance: "offline_demo",
   };
 
+  let res: Response;
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4000);
-    const res = await fetch(`${API_BASE_URL}/v1/feed`, {
+    const timer = setTimeout(() => controller.abort(), 4500);
+    res = await fetch(`${API_BASE_URL}/v1/feed`, {
       method: "GET",
       signal: controller.signal,
       cache: "no-store",
     });
     clearTimeout(timer);
+  } catch {
+    return offlineFallback;
+  }
 
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
+  if (res.status === 503 || res.status === 400) {
+    const detail = await parseErrorDetail(res);
+    return {
+      items: [],
+      mode: "demo",
+      isOfflineFallback: false,
+      isStrictDisabled: true,
+      errorDetail: detail,
+      feedProvenance: "strict_disabled",
+    };
+  }
 
+  if (!res.ok) {
+    const detail = await parseErrorDetail(res);
+    return {
+      items: [],
+      mode: "demo",
+      isOfflineFallback: false,
+      isStrictDisabled: false,
+      errorDetail: `HTTP ${res.status}: ${detail}`,
+      feedProvenance: "gateway_error",
+    };
+  }
+
+  try {
     const data = (await res.json()) as Record<string, unknown> | unknown[];
     const rawItems = Array.isArray(data) ? data : (data?.items as unknown);
     if (!Array.isArray(rawItems)) {
-      throw new Error("Unexpected feed payload");
+      return offlineFallback;
     }
 
     const items: ThreatFeedItem[] = rawItems.map((rawIt: unknown, idx: number) => {
@@ -1120,19 +1469,31 @@ export async function fetchFeedWithFallback(): Promise<FeedPayload> {
       const primarySelector =
         pickNonEmptyString(it.primarySelector ?? it.primary_selector) ??
         (signals.length > 0 ? signals[0] : delta > 0 ? "DOM divergence" : "None");
-      const distinctSlash24 = parseFiniteNumber(it.distinctSlash24 ?? it.distinct_slash24);
+      const distinctSlash24 = parseFiniteNumber(
+        it.distinctSlash24 ?? it.distinct_slash24 ?? it.consensus_slash24_count
+      );
       const scanCount = parseFiniteNumber(it.scanCount ?? it.scan_count);
       const detectedAgo =
         pickNonEmptyString(it.detectedAgo ?? it.detected_ago) ??
         formatRelativeTimestamp(it.last_seen_at ?? it.first_seen_at);
+      const sanitizedUrl = pickNonEmptyString(it.sanitized_url ?? it.sanitizedUrl);
+      const domainLabel =
+        sanitizedUrl &&
+        (sanitizedUrl.includes("127.0.0.1:8090/") || sanitizedUrl.includes("localhost:8090/"))
+          ? sanitizedUrl.replace(/^https?:\/\//, "")
+          : String(it.domain ?? "unknown.example");
 
       return {
-        id: String(it.id ?? `${it.domain ?? "item"}-${it.target_region ?? idx}-${idx}`),
-        domain: String(it.domain ?? "unknown.example"),
+        id: String(
+          it.id ?? `${sanitizedUrl ?? it.domain ?? "item"}-${it.target_region ?? idx}-${idx}`
+        ),
+        domain: domainLabel,
+        ...(sanitizedUrl !== undefined ? { sanitizedUrl } : {}),
         targetRegion: (it.targetRegion ?? it.target_region ?? "APAC-ID") as VantageRegion,
         cloakingDelta: delta,
         primarySelector,
         evidenceHash: compactHash,
+        fullEvidenceHash: rawHash,
         distinctSlash24,
         scanCount,
         detectedAgo,
@@ -1158,9 +1519,11 @@ export async function fetchFeedWithFallback(): Promise<FeedPayload> {
       items,
       mode,
       isOfflineFallback: false,
+      isStrictDisabled: false,
+      errorDetail: null,
       feedProvenance,
     };
   } catch {
-    return fallback;
+    return offlineFallback;
   }
 }

@@ -1,27 +1,27 @@
 import React from "react";
-import { Blocks, Cpu, Layers, Scale } from "lucide-react";
+import { Blocks, Cpu, Layers, Scale, ShieldCheck } from "lucide-react";
 
 const PROFILES = [
   {
     code: "Profile A",
     title: "Validator Datacenter Baseline",
-    desc: "Protocol baseline fetches the target URL from a standard datacenter IP without a wallet provider to capture the clean decoy surface (single-host HTTP fetch in local MVP).",
+    desc: "Validator baseline fetches the target URL from a datacenter egress via http_prober.py (DNS pre-resolution, IP pinning, manual redirect validation, and zero wallet hooks) to capture the benign decoy surface.",
   },
   {
     code: "Profile B",
-    title: "Geo-Miner Regional Probe",
-    desc: "Designed for regional residential miners (APAC-ID, APAC-SG, LATAM-BR, EU-DE) probing from local ASNs without wallet hooks (simulated cohort or single-host canary in local MVP).",
+    title: "Geo-Miner Residential Probe",
+    desc: "Regional miners across APAC-ID, APAC-SG, LATAM-BR, and EU-DE probe from ASN-classified residential and mobile networks (1.0x tier vs 0.25x datacenter cap), verified by rotating cryptographic canary beacons and /24 prefix clustering.",
   },
   {
     code: "Profile C",
-    title: "Geo-Miner Payload Analysis",
-    desc: "Static HTML/JS parser decodes Permit2, setApprovalForAll, eth_sendTransaction, and cloaking triggers (Playwright browser hooks planned for Phase 2).",
+    title: "Read-Only EIP-6963 Browser Prober",
+    desc: "browser_prober.py runs isolated Playwright Chromium with a read-only EIP-6963 / window.ethereum honeypot (0x000000000000000000000000000000000000dEaD), IPv4/IPv6 anti-SSRF route firewall, and drainer_parser.py selector decoding (Permit2, Seaport, setApprovalForAll).",
   },
 ];
 
 export function ArchitectureOverview() {
   return (
-    <section id="architecture" className="scroll-mt-20 py-8 sm:py-12">
+    <section id="architecture" className="scroll-mt-24 py-8 sm:py-12">
       <div className="mb-6">
         <span className="font-mono text-[11px] font-semibold tracking-widest text-[#F97316] uppercase">
           Protocol Architecture, Incentive Math &amp; On-Chain Anchor
@@ -32,7 +32,7 @@ export function ArchitectureOverview() {
       </div>
 
       {/* 3-Profile Differential Probing */}
-      <div className="rounded-3xl border border-[#111113]/12 bg-white/80 p-6 shadow-[0_8px_28px_rgba(17,17,19,0.04)] sm:p-8">
+      <div className="rounded-3xl border border-[#111113]/12 bg-white/85 p-6 shadow-[0_8px_28px_rgba(17,17,19,0.04)] sm:p-8">
         <div className="flex items-center gap-2.5">
           <Layers className="h-4 w-4 text-[#F97316]" />
           <h3 className="text-[16px] font-bold tracking-tight text-[#111113]">
@@ -72,7 +72,7 @@ export function ArchitectureOverview() {
           </div>
 
           <p className="mt-3 text-[13.5px] leading-relaxed text-[#111113]/75">
-            Any miner failing hotkey signature binding, rotating validator canaries,{" "}
+            Any miner failing hotkey or HMAC challenge binding, rotating validator canaries,{" "}
             <code className="font-mono text-[12px] text-[#111113]">geo_score &gt;= 0.70</code>, or
             latency bounds receives <strong className="text-[#111113]">0.000000</strong> immediately.
           </p>
@@ -96,34 +96,37 @@ export function ArchitectureOverview() {
               </div>
             </div>
             <div className="rounded-xl border border-[#111113]/10 bg-[#FAF7F2] p-3">
-              <div className="font-mono font-semibold text-[#111113]">Zero-Total Safety</div>
+              <div className="font-mono font-semibold text-[#111113]">u16 + Zero-Total Safety</div>
               <div className="mt-1 text-[#111113]/70">
-                If every miner fails Hard Gate, normalize_weights emits 0.0 across all UIDs.
+                Normalizes over 1,000,000 units and 65,535 u16 without promoting ~0 weights.
               </div>
             </div>
           </div>
         </div>
 
-        {/* VantageThreatRegistry.sol */}
+        {/* VantageThreatRegistry.sol + Pre-Click Wedge */}
         <div className="rounded-3xl border border-[#111113]/12 bg-white/85 p-6 shadow-[0_8px_28px_rgba(17,17,19,0.04)] sm:p-7">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <Blocks className="h-4 w-4 text-[#F97316]" />
               <h3 className="text-[16px] font-bold tracking-tight text-[#111113]">
-                VantageThreatRegistry.sol Attestation
+                VantageThreatRegistry.sol &amp; Wallet Guard
               </h3>
             </div>
             <span className="rounded-full bg-[#FF8A3D]/20 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#111113]">
-              Optional EVM Anchor
+              EVM Anchor + MV3 Guard
             </span>
           </div>
 
           <p className="mt-3 text-[13.5px] leading-relaxed text-[#111113]/75">
-            Once distinct <code className="font-mono text-[12px]">/24</code> residential miners
-            confirm a cloaked drainer, validators produce a deterministic evidence digest that can
-            be optionally anchored in <code className="font-mono text-[12px]">VantageThreatRegistry.sol</code>{" "}
-            for pre-click blocklist verification. Local gateway scans currently emit off-chain
-            digests unless an EVM attester submits a transaction.
+            Corroborated <code className="font-mono text-[12px]">/24</code> detections emit
+            deterministic commitments for{" "}
+            <code className="font-mono text-[12px]">VantageThreatRegistry.sol</code> (
+            <code className="font-mono text-[12px]">anchorReport</code>,{" "}
+            <code className="font-mono text-[12px]">isDomainFlagged</code>) and power pre-click
+            blocking across <code className="font-mono text-[12px]">POST /v1/rpc</code>,{" "}
+            <code className="font-mono text-[12px]">GET /v1/check</code>, and the Manifest V3{" "}
+            <code className="font-mono text-[12px]">extension/</code> wallet guard.
           </p>
 
           <pre className="mt-4 overflow-x-auto rounded-2xl bg-[#111113] p-4 font-mono text-[11.5px] leading-relaxed text-[#FAF7F2]">
@@ -135,16 +138,21 @@ export function ArchitectureOverview() {
   address attester;        // authorized validator/relayer
   bool    revoked;         // false-positive delisting guard
   string  targetRegion;    // e.g. "APAC-ID" / "LATAM-BR"
-}`}</code>
+}
+function isDomainFlagged(bytes32 domainHash) external view returns (bool);`}</code>
           </pre>
 
-          <div className="mt-4 flex flex-wrap items-center gap-2.5 text-[12px]">
+          <div className="mt-4 flex flex-wrap items-center gap-2 text-[12px]">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[#111113]/15 bg-[#FAF7F2] px-3 py-1 font-mono text-[#111113]">
               <Cpu className="h-3.5 w-3.5 text-[#F97316]" />
-              Deterministic Evidence Digest
+              Playwright EIP-6963 RO
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#111113]/15 bg-[#FAF7F2] px-3 py-1 font-mono text-[#111113]">
+              <ShieldCheck className="h-3.5 w-3.5 text-[#F97316]" />
+              JSON-RPC -32000 Guard (/v1/rpc)
             </span>
             <span className="rounded-full border border-[#111113]/15 bg-[#FAF7F2] px-3 py-1 font-mono text-[#111113]">
-              JSON Threat Feed (/v1/feed)
+              Threat Feed (/v1/feed)
             </span>
           </div>
         </div>
