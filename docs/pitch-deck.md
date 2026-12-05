@@ -8,7 +8,7 @@
 
 ## Slide 1: Title & Thesis
 - **Hook:** Vantage is a Bittensor Track 1 subnet pairing decentralized residential geo-vantage consensus with a single-binary Rust pre-click firewall to stop geo-cloaked Web3 wallet drainers before a signing prompt ever appears.
-- **Proof 1 - Hybrid Rust-First Runtime & Sub-ms Firewall:** Single-binary `vantage` cluster executes sub-millisecond local/in-process `/v1/check` and `/v1/rpc` pre-click blocking (paired with Chrome MV3 guard & EIP-1193 `-32000` rejection), backed by thin Python Bittensor v11 (`11.3.7`) & isolated Playwright Chromium bridge verified via cross-language parity and a 6-job zero-skip CI pipeline target.
+- **Proof 1 - Hybrid Rust-First Runtime & Sub-ms Firewall:** Single-binary `vantage` cluster executes sub-millisecond local/in-process `/v1/check` and `/v1/rpc` pre-click blocking (paired with Chrome MV3 guard & EIP-1193 `-32000` rejection), backed by thin Python Bittensor v11 (`11.3.7`) & isolated Playwright Chromium bridge verified via `41/41` Cargo tests, `5/5` Python-Rust parity tests, and a 6-job zero-skip CI pipeline.
 - **Proof 2 - Adversarial Yuma CRv3 Incentive Math (30% Rubric Core):** Enforces a fail-closed Hard Gate (`0.0`), automated cloud ASN/CIDR downgrade (`1.0x` residential/mobile vs `0.25x` datacenter via `asn_verifier`), prefix-level `/24` Sybil `1/k` decay regardless of `dom_hash`, equivocation rejection (`0.0`), `800ms` latency floor, normalized `u16` weights, and Commit-Reveal v3 (`CRv3`) weight-copying resistance.
 - **Proof 3 - Pre-Click Commercial Wedge with Transparent Scope:** Complements Blockaid/Blowfish with reconciled Model A economics (`$0.35-$0.65` COGS per 1k scans, `80%-85%` gross margin, `$2,250 MRR` BEP, `live_billing_enabled: false`), transparently scheduling funded `tTAO` Testnet NetUID/CRv3 registration, 2-3 physical regional egress hosts, and live Docker firewall logs for Phase 3 (Dec 7-18, 2026 UTC+8).
 
@@ -27,7 +27,7 @@
   - Preserves first-party SDK fidelity for `bittensor==11.3.7` (`bt.ServeAxon`, `bt.metagraph.fetch`, `bt.set_weights`, sr25519 `CallerGuard`, Commit-Reveal v3 via `bittensor-drand`) and isolated Playwright Chromium EIP-6963 sandboxing.
   - Async multi-region discovery runs in 5 to 12 seconds off the user click path, comparing a US-DC baseline against regional DOM and runtime RPC witnesses.
 - **Layer 2: Sub-ms Rust Pre-Click Wallet Firewall (`vantage` Binary):**
-  - Native Rust (`tokio`, `axum`, `reqwest`+`rustls`, `rusqlite` `bundled` WAL `BEGIN IMMEDIATE`, `tiny-keccak`, `subtle`) executes sub-millisecond local/in-process `/v1/check` and `/v1/rpc` firewall inspection (`[measured in CI/bench]` finalized post-merge in Wave B).
+  - Native Rust (`tokio`, `axum`, `reqwest`+`rustls`, `rusqlite` `bundled` WAL `BEGIN IMMEDIATE`, `tiny-keccak`, `subtle`) executes sub-millisecond local/in-process `/v1/check` and `/v1/rpc` firewall inspection (`vantage.exe bench` release measured: `56.37 us` / `17,738.99 ops/s` drainer parse, `3.57 us` / `280,331.91 ops/s` Keccak report ID, `206.89 us` / `4,833.45 ops/s` 4-epoch Yuma).
   - Blocks punycode homographs (`xn--`), cached cloaked origins, `Permit2`, `Seaport`, `uint256.max` approvals, and blind `eth_sign` with JSON-RPC `-32000` via the Chrome MV3 Extension (`extension/`).
 
 ---
@@ -81,14 +81,14 @@
   - **Demand:** Free `Open Feed` (`GET /v1/feed`, `GET /v1/check`) + MV3 wedge -> 3-5 wallet/RPC design partners -> `Builder` (`$199/mo`), `Growth` (`$999/mo`), `Enterprise` (`$3,500+/mo`) post-Mainnet.
 - **Official Schedule (`UTC+8` / `WIB`):**
   - **Checkpoint #1 (Dec 6, 2026 23:59 UTC+8 / 22:59 WIB):** Proposal (`xCL8Loac`).
-  - **Phase 3 (Dec 7 - Dec 18, 2026 23:59 UTC+8):** Merge Wave B Rust engine (`vantage bench` + 6-job CI), funded `tTAO` Testnet NetUID + CRv3, 2-3 physical egress hosts running `egress_witness_server.py`, and live Docker sandbox logs.
+  - **Phase 3 (Dec 7 - Dec 18, 2026 23:59 UTC+8):** Funded `tTAO` Testnet NetUID + CRv3, 2-3 physical egress hosts running `egress_witness_server.py`, and live Docker sandbox logs.
   - **Checkpoint #2 (Dec 22, 2026 23:59 UTC+8 / 22:59 WIB):** Working Prototype (`tUCKuQgw`).
   - **Phase 4 & Final (Jan 2 - Jan 12, 2027 23:59 UTC+8 / 22:59 WIB):** 72h Testnet burn-in, demo video, final submission (Announcement: **Jan 19, 2027 UTC+8**).
 
 ---
 
 ## Slide 10: Verification & Bitstarter Ask
-- **6-Job Zero-Skip CI Architecture:** `.github/workflows/ci.yml` defines a 6-job zero-skip pipeline (`rust` + `python` + `bittensor-v11` + `browser-prober` + `web` + `foundry`); Wave B merges `w8-rust-engine` into `main` to run the full 6/6 suite and inject measured `vantage bench` numbers and post-merge CI badges.
+- **6-Job Zero-Skip CI Pipeline:** `.github/workflows/ci.yml` enforces a 6-job zero-skip pipeline (`rust` with `41/41` Cargo tests, `vantage bench` measured `56.37 us` / `3.57 us` / `206.89 us`, and `5/5` parity tests + `python` + `bittensor-v11` + `browser-prober` + `web` + `foundry`).
 - **Transparent Phase 3 External Prerequisites (3 Remaining Items):**
   1. Funded `tTAO` public Testnet NetUID + live CRv3 + `ServeAxon`/`set_weights` inclusion proof.
   2. 2-3 physically separate regional egress hosts running `scripts/egress_witness_server.py`.

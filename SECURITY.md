@@ -30,9 +30,9 @@ Vantage is strictly a defensive threat intelligence prototype for detecting geo-
 - **Residential IP Anonymization:** Store and publish only salted `ip_prefix_hash`, region buckets, and `asn_tier` categories rather than raw residential miner IPs.
 - **Minimal Evidence Retention & On-Chain Hygiene:** `GET /v1/feed` and `contracts/src/VantageThreatRegistry.sol` expose/store hashes (`domainHash`, `evidenceHash`), `cloakingDeltaBps`, `targetRegion`, and `revoked` status only, never PII or full raw HTML.
 
-## 4. 6-Job Zero-Skip CI Architecture & Scope Boundary
+## 4. 6-Job Zero-Skip CI Pipeline & Scope Boundary
 
-- `.github/workflows/ci.yml` targets 6 strict zero-skip jobs: `rust` (`cargo test --workspace`), `python` (`pytest` + demo/sim/audit export + zero em-dash check), `bittensor-v11` (`bittensor==11.3.7`, `0` skips), `browser-prober` (Playwright Chromium, `0` skips), `web` (`tsc --noEmit` + `next build`), and `foundry` (`forge build && forge test`). Wave B merges `w8-rust-engine` into `main` to execute the full 6-job pipeline and finalize measured `vantage bench` output.
+- `.github/workflows/ci.yml` enforces 6 strict zero-skip jobs: `rust` (`cargo fmt --check`, `cargo clippy -- -D warnings`, `41/41` `cargo test --workspace`, `vantage bench`, and `5/5` `tests/test_rust_parity.py` with `0` skips), `python` (`pytest` + demo/sim/audit export + zero em-dash check), `bittensor-v11` (`bittensor==11.3.7`, `0` skips), `browser-prober` (Playwright Chromium, `0` skips), `web` (`tsc --noEmit` + `next build`), and `foundry` (`forge build && forge test`).
 - **Subtensor Consensus Boundary:** Bittensor Subtensor (`bt.metagraph.fetch`, `bt.set_weights`, CRv3 `bittensor-drand`) remains the sole source of truth for miner/validator consensus and weight setting; the Rust `vantage-rs` engine handles the high-throughput hot path (`vantage cluster`, `/v1/check`, `/v1/rpc`, parallel probing, Yuma math), while `extension/`, `contracts/src/VantageThreatRegistry.sol`, and `api/pricing.py` (`live_billing_enabled: false`) serve pre-click wallet defense, optional EVM auditability, and modeled unit economics.
 
 ## 5. Legal Disclaimer & Responsible Disclosure

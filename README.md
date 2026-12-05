@@ -10,7 +10,7 @@ Vantage is a Bittensor Track 1 subnet pairing decentralized residential geo-vant
 Modern Web3 drainers and phishing kits use **geo-cloaking**, **datacenter ASN blacklists**, and **header/referrer/browser fingerprinting**. They serve benign pages to US datacenter scanners while delivering active drainer payloads (`Permit`, `Permit2`, `setApprovalForAll`, `approve`, `Seaport`, `UniversalRouter`, `increaseAllowance`, `multicall`, `eth_sendTransaction`, `eth_signTypedData_v4`, `eth_sign`, Solana `signAllTransactions`) to residential users in APAC, LATAM, and EU.
 
 Because async multi-region browser discovery takes 5 to 12 seconds and cannot block every user click synchronously, Vantage uses the **right runtime for each boundary** under **Option A: Hybrid Rust-First Runtime** (`vantage-rs` / `vantage.exe` + thin Python Bittensor v11 CRv3 & Playwright bridge):
-- **Hot Path in Native Rust (`rust/crates/vantage-core`, `vantage-services`, `vantage-cli`):** Powered by `tokio`, `axum`, `reqwest`+`rustls`, `rusqlite` (`bundled`), `tiny-keccak`, and `subtle`. The single-binary `vantage` cluster executes sub-millisecond local/in-process `/v1/check` and `/v1/rpc` pre-click wallet firewalling (`[measured in CI/bench]` finalized post-merge in Wave B), parallel anti-SSRF miner probing with DNS pinning, `subtle` constant-time HMAC verification, `rusqlite` WAL `BEGIN IMMEDIATE` persistence, `tiny-keccak` Keccak-256 parity with `VantageThreatRegistry.sol`, drainer parsing, ASN/CIDR enforcement, and Hard Gate + `/24` Sybil scoring.
+- **Hot Path in Native Rust (`rust/crates/vantage-core`, `vantage-services`, `vantage-cli`):** Powered by `tokio`, `axum`, `reqwest`+`rustls`, `rusqlite` (`bundled`), `tiny-keccak`, and `subtle`. The single-binary `vantage` cluster executes sub-millisecond local/in-process `/v1/check` and `/v1/rpc` pre-click wallet firewalling (`vantage.exe bench` release measured: `drainer_analyze_html` `56.37 us` / `17,738.99 ops/s`, `registry_compute_report_id` `3.57 us` / `280,331.91 ops/s`, 4-epoch Yuma simulation `206.89 us` / `4,833.45 ops/s`), parallel anti-SSRF miner probing with DNS pinning, `subtle` constant-time HMAC verification, `rusqlite` WAL `BEGIN IMMEDIATE` persistence, `tiny-keccak` Keccak-256 parity with `VantageThreatRegistry.sol`, drainer parsing, ASN/CIDR enforcement, and Hard Gate + `/24` Sybil scoring.
 - **Chain & Browser Edge in Thin Python (`subnet/`, `deploy/`):** Preserves first-party SDK fidelity for `bittensor==11.3.7` (`bt.Wallet`, `bt.Subtensor`, `bt.ServeAxon`, `bt.metagraph.fetch`, `bt.set_weights`, Commit-Reveal v3 via `bittensor-drand`, sr25519 `CallerGuard`), validator-side ASN/CIDR overrides (`subnet/asn_verifier.py`), and the isolated Playwright Chromium EIP-6963/EIP-1193 browser sandbox (`deploy/docker-compose.browser-sandbox.yml`, `deploy/sandbox-entrypoint.sh`).
 - **Pre-Click Consumer Wedge, MV3 Guard & Optional EVM Registry (`api/`, `extension/`, `contracts/`, `web/`):** Differential verdicts populate a cached threat feed (`GET /v1/feed`), zero-credit local/in-process pre-click lookup (`GET /v1/check`), EIP-1193 RPC guard (`POST /v1/rpc` blocking with `-32000`), interactive Next.js 15 dashboard (`web/`), Chrome MV3 extension (`extension/`), and optional `VantageThreatRegistry.sol` (`contracts/`).
 
@@ -26,7 +26,7 @@ Because async multi-region browser discovery takes 5 to 12 seconds and cannot bl
   - Anti-SSRF `reqwest`+`rustls` prober with IDNA punycode normalization, DNS pre-resolution, IP pinning, manual redirect validation, and 2 MiB body cap.
   - `subtle` constant-time HMAC / API-key verification and `rusqlite` (`bundled`) WAL persistence using `BEGIN IMMEDIATE` transactions.
 - **`rust/crates/vantage-cli` (`vantage` / `vantage.exe`):**
-  - Single-binary CLI orchestrator supporting `vantage cluster` (canary + regional miners + validator consensus + API gateway) and `vantage bench` (`[measured in CI/bench]`).
+  - Single-binary CLI orchestrator supporting `vantage cluster` (canary + regional miners + validator consensus + API gateway) and `vantage bench` (verified 2,000-iteration release timings: `56.37 us` drainer parse, `3.57 us` Keccak report ID, `206.89 us` 4-epoch Yuma CRv3; `41/41` Cargo tests + `5/5` Python-Rust parity tests).
 
 ### 2. Thin Python Bittensor v11 CRv3 & Playwright Sandbox Bridge
 
@@ -41,14 +41,14 @@ Because async multi-region browser discovery takes 5 to 12 seconds and cannot bl
   - Headless Chromium injects a read-only EIP-1193 / EIP-6963 sentinel (`0x000...dEaD`, zero keys) and Solana stub (`window.phantom.solana`, `window.solflare`), logging and aborting mutating RPCs while aborting non-`GET`/`HEAD`/`OPTIONS` HTTP methods and `navigator.sendBeacon` via `page.route`.
   - Container isolation via `deploy/sandbox-entrypoint.sh` applies IPv4 `iptables` and IPv6 `ip6tables` egress drops, verifies rules via `iptables -S OUTPUT`, exports `VANTAGE_SANDBOX_VERIFIED=1`, and drops privileges to UID `10001` via `gosu vantage`.
 
-### 3. Pre-Click Consumer Wedge, Registry, Web UI & 6-Job CI Target
+### 3. Pre-Click Consumer Wedge, Registry, Web UI & 6-Job Zero-Skip CI
 
 - **Reference Gateway, MV3 Guard & EVM Registry (`api/`, `extension/`, `contracts/`):**
   - `api/server.py` (parity contract with Rust `vantage-services`), `api/pricing.py` (reconciled Model A `$2,250 MRR` BEP at `80%` gross margin, `live_billing_enabled: false`), `api/registry_bridge.py`, Chrome MV3 extension (`extension/`: `manifest.json`, `inpage.js`, `content.js`, `background.js`, `popup.html`), and Foundry-tested `contracts/src/VantageThreatRegistry.sol`.
 - **Next.js 15 / React 19 Inspector (`web/`):**
   - Interactive dashboard featuring `CloakingInspector`, `TelemetryBoard`, `YumaSimulatorPanel`, `PreClickGuardShowcase`, and `ArchitectureOverview`.
-- **6-Job Zero-Skip CI Architecture (`.github/workflows/ci.yml`):**
-  - Designed around 6 strict zero-skip jobs: `rust` (`cargo test --workspace` + clippy/fmt + `[measured in CI/bench]`), `python` (`pytest` + demo/sim/audit export + zero em-dash check), `bittensor-v11` (`bittensor==11.3.7`, `0` skips), `browser-prober` (Playwright Chromium, `0` skips), `web` (`tsc --noEmit` + `next build`), and `foundry` (`forge build && forge test`). Wave B merges `w8-rust-engine` into `main` to run the full 6-job pipeline and finalize measured `vantage bench` & post-merge CI badges.
+- **6-Job Zero-Skip CI Pipeline (`.github/workflows/ci.yml`):**
+  - Active 6-job zero-skip pipeline: `rust` (`cargo fmt --check`, `cargo clippy -- -D warnings`, `41/41` `cargo test --workspace`, `vantage bench`, and `5/5` `tests/test_rust_parity.py` with `0` skips), `python` (`pytest` + demo/sim/audit export + zero em-dash check), `bittensor-v11` (`bittensor==11.3.7`, `0` skips), `browser-prober` (Playwright Chromium, `0` skips), `web` (`tsc --noEmit` + `next build`), and `foundry` (`forge build && forge test`).
 
 ### 4. Remaining External Operational Prerequisites (Honest Phase 3/4 Blockers)
 
@@ -70,7 +70,8 @@ cargo run --manifest-path rust/Cargo.toml -p vantage-cli -- cluster
 # Or once installed/built in release mode:
 vantage cluster
 
-# Run deterministic Rust hot-path benchmark ([measured in CI/bench])
+# Run deterministic Rust hot-path benchmark (2,000 iterations)
+# Measured Windows release: 56.37 us drainer parse, 3.57 us Keccak report ID, 206.89 us 4-epoch Yuma
 vantage bench
 ```
 
@@ -93,7 +94,7 @@ pnpm --dir web install --frozen-lockfile
 pnpm --dir web dev
 ```
 
-**Windows One-Click Launch:** Double-click `START.bat` to launch the local subnet cluster (canary `:8090`, 5 regional miners `:8091..8095`, validator state loop, API gateway `:8080`, and Next.js `:3000`), and run `STOP.bat` to stop all processes cleanly. Cross-platform Python launcher: `python scripts/run_local_cluster.py` (or `--no-web`).
+**Windows One-Click Launch:** Double-click `START.bat` to launch the local subnet cluster (`rust\target\release\vantage.exe cluster --no-web` by default, or `START.bat --python` for legacy Python; canary `:8090`, 5 regional miners `:8091..8095`, validator state loop, API gateway `:8080`, and Next.js `:3000`) and automatically install missing `web/node_modules`, then run `STOP.bat` to stop all processes cleanly (`\"%~dp0\"` cmd backslash-quote bug fixed via `/D "%~dp0"`). Cross-platform Python launcher: `python scripts/run_local_cluster.py` (or `--no-web`).
 
 ### 4. Isolated Playwright Chromium Sandbox (Docker) & Testnet Ops
 
@@ -123,7 +124,7 @@ Bittensor-Hackathon/
 ├── scripts/             # run_local_cluster, canary_server, egress_witness_server, testnet_ops, audit/proof scripts
 ├── tests/               # Core, prober, API gateway, audit regression, protocol & E2E cluster tests
 ├── docs/                # Checkpoint #1 & #2 proposals, pitch deck, architecture, incentive, economics, GTM, roadmap
-├── .github/workflows/   # 6-job zero-skip CI target (rust, python, bittensor-v11, browser-prober, web, foundry)
+├── .github/workflows/   # 6-job zero-skip CI pipeline (rust, python, bittensor-v11, browser-prober, web, foundry)
 ├── START.bat / STOP.bat # Windows cluster launchers
 ├── SECURITY.md          # Defensive probing AUP, Rust/Python anti-SSRF rules & advisory disclaimer
 └── FIXES.md             # Audit remediation, Option A hybrid ledger & remaining external blockers

@@ -12,7 +12,7 @@ Official deadlines are in **UTC+8** (`00:00 UTC+8 = 23:00 WIB prev day`, `23:59 
 | **Phase 1: Registrations Open** | Nov 27, 2026 00:00 - Nov 27, 2026 23:59 | Nov 27, 2026 22:59 WIB | Track 1 registration completed |
 | **Phase 2: Ideation & Technical Exploration** | Nov 30, 2026 00:00 - Dec 4, 2026 23:59 | Dec 4, 2026 22:59 WIB | Architecture, incentive math, Bittensor v11 + Option A Rust-first design |
 | **Checkpoint #1: Project Proposal** | Nov 30, 2026 - **Dec 6, 2026 23:59** | **Dec 6, 2026 22:59 WIB** | Typeform: `https://xsxo494365r.typeform.com/to/xCL8Loac` |
-| **Phase 3: Core Building Sprint** | Dec 7, 2026 00:00 - Dec 18, 2026 23:59 | Dec 18, 2026 22:59 WIB | Wave B merge & 6-job CI, live Testnet NetUID + CRv3, 2-3 physical egress hosts, Docker firewall run, `vantage bench` |
+| **Phase 3: Core Building Sprint** | Dec 7, 2026 00:00 - Dec 18, 2026 23:59 | Dec 18, 2026 22:59 WIB | Live Testnet NetUID + CRv3, 2-3 physical egress hosts, Docker firewall run |
 | **Checkpoint #2: Working Prototype** | Dec 13, 2026 - **Dec 22, 2026 23:59** | **Dec 22, 2026 22:59 WIB** | Typeform: `https://xsxo494365r.typeform.com/to/tUCKuQgw` |
 | **Holiday Break** | Dec 23, 2026 - Jan 1, 2027 | Jan 1, 2027 22:59 WIB | Passive Testnet uptime monitoring |
 | **Phase 4: Testing, Iteration & Finalization** | Jan 2, 2027 - Jan 11, 2027 | Jan 11, 2027 22:59 WIB | 72-hour burn-in, Demo Video, clean-clone check (`cargo test --workspace` + `pytest -v`) |
@@ -39,7 +39,7 @@ Ready-to-paste content is in [docs/proposal-checkpoint-1.md](proposal-checkpoint
 
 Comprehensive prototype dossier is ready in [docs/proposal-checkpoint-2.md](proposal-checkpoint-2.md) and [docs/pitch-deck.md](pitch-deck.md):
 
-- [ ] Working local cluster verified (`vantage cluster` / `scripts/run_local_cluster.py`, `validator_consensus`, 5 regional miners, `/permit2-kit`, `/seaport-kit`, `/clean`, `vantage bench`)
+- [x] Working local cluster & Rust benchmark verified (`vantage.exe cluster` / `START.bat` / `scripts/run_local_cluster.py`, `validator_consensus`, 5 regional miners, `/permit2-kit`, `/seaport-kit`, `/clean`, `vantage.exe bench`: `56.37 us` / `3.57 us` / `206.89 us`)
 - [ ] Live Bittensor Testnet NetUID + CRv3 (`bittensor-drand`) + included `set_weights` proof (`scripts/testnet_ops.py`)
 - [ ] 2-3 physical multi-region egress hosts running `scripts/egress_witness_server.py`
 - [ ] Live Docker browser sandbox firewall runtime log (`deploy/sandbox-entrypoint.sh`)

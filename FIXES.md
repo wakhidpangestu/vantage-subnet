@@ -1,6 +1,6 @@
 # Status Perbaikan Audit & Integrasi (Option A Hybrid Rust-First Ledger)
 
-**Basis audit pertama:** `223977c` ([AUDIT_223977c.md](AUDIT_223977c.md)) | **Audit kedua:** `6a7070e` | **Hardening Wave 6:** `056051a`+ | **Wave 7:** `18ea972` | **Wave 8 Target:** Option A Hybrid Rust-First Runtime (`vantage-rs` / `vantage.exe` + Thin Python Bittensor v11 CRv3 & Playwright Bridge)
+**Basis audit pertama:** `223977c` ([AUDIT_223977c.md](AUDIT_223977c.md)) | **Audit kedua:** `6a7070e` | **Hardening Wave 6:** `056051a`+ | **Wave 7:** `18ea972` | **Wave 8 Terintegrasi (`main`):** Option A Hybrid Rust-First Runtime (`vantage-rs` / `vantage.exe` + Thin Python Bittensor v11 CRv3 & Playwright Bridge)
 
 > **Peringatan jujur:** Semua temuan audit kode (`223977c` dan `6a7070e`) telah ditutup dan dikunci dengan regression tests (`tests/test_audit_regressions.py`, `tests/test_second_audit_regressions.py`) serta suite protokol & E2E (`tests/test_wave7_protocol_and_yuma.py`, `tests/test_wave7_gateway_and_extension.py`, `tests/test_wave7_e2e_cluster.py`) dan diperkuat oleh workspace Rust `vantage-core` / `vantage-services` / `vantage-cli`. Tiga prasyarat infrastruktur eksternal tetap dicatat secara terbuka di bagian bawah tanpa klaim berlebihan.
 
@@ -42,8 +42,8 @@
 | W7-1 | Spoofing `asn_tier` datacenter | Wave 7 | **DITUTUP** (`subnet/asn_verifier.py` override ASN/CIDR cloud & `VANTAGE_ASN_DB_PATH` ke `datacenter` `0.25x`) |
 | W7-2 | Weight-copying validator & CRv3 | Wave 7 | **DITUTUP DI KODE/SIM** (`simulator/yuma_sim.py` + `scripts/testnet_ops.py configure-crv3` + `bittensor-drand`) |
 | W7-3 | Pre-click wedge, WAF 403/429 & Model A | Wave 7 | **DITUTUP** (`GET /v1/check`, `POST /v1/rpc`, MV3 `extension/`, `VantageThreatRegistry.sol`, `Model A $2,250 BEP`, WAF tidak masuk `/v1/feed`) |
-| W7-4 | Zero-skip CI & SQLite validator sync | Wave 7-8 | **DITUTUP (5-job `main`) / TARGET 6-JOB WAVE B** (`python`, `bittensor-v11`, `browser-prober`, `web`, `foundry` aktif; job `rust` ditambahkan pada merge Wave B `w8-rust-engine` + `BEGIN IMMEDIATE` WAL sync) |
-| W8-A | Option A Hybrid Rust-First Runtime | Wave 8 | **ARSITEKTUR DIKONSOLIDASIKAN** (`rust/crates/vantage-core`, `vantage-services`, `vantage-cli` single binary `vantage.exe` via `tokio`/`axum`/`reqwest`+`rustls`/`rusqlite`/`tiny-keccak`/`subtle` + thin Python Bittensor v11 CRv3 / Playwright bridge; angka benchmark `vantage bench` ditandai `[measured in CI/bench]` hingga merge Wave B) |
+| W7-4 | Zero-skip CI & SQLite validator sync | Wave 7-8 | **DITUTUP (6-JOB ZERO-SKIP CI AKTIF)** (`python`, `bittensor-v11`, `browser-prober`, `web`, `foundry`, dan `rust` aktif di `.github/workflows/ci.yml` dengan `41/41` cargo test + `5/5` `tests/test_rust_parity.py` `0` skipped + `BEGIN IMMEDIATE` WAL sync) |
+| W8-A | Option A Hybrid Rust-First Runtime & `START.bat` Fix | Wave 8 | **DITUTUP & TERINTEGRASI** (`rust/crates/vantage-core`, `vantage-services`, `vantage-cli` single binary `vantage.exe` via `tokio`/`axum`/`reqwest`+`rustls`/`rusqlite`/`tiny-keccak`/`subtle` + thin Python Bittensor v11 CRv3 / Playwright bridge; `vantage.exe bench` terukur: `56.37 us` / `17,738.99 ops/s` `drainer_analyze_html`, `3.57 us` / `280,331.91 ops/s` `registry_compute_report_id`, `206.89 us` / `4,833.45 ops/s` 4-epoch Yuma CRv3; bug `START.bat` `\"%~dp0\"` C-style cmd backslash-quote & missing `web/node_modules` diperbaiki via `/D "%~dp0"` + auto-install) |
 
 ---
 
