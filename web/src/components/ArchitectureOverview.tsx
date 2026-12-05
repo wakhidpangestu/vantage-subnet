@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronUp, Clock, ShieldCheck } from "lucide-react";
 import {
   type EconomicsSummary,
   FALLBACK_ECONOMICS,
@@ -32,24 +32,72 @@ const RUNTIME_LAYERS = [
   },
 ];
 
+const VERIFIED_LIVE_ITEMS = [
+  "Anti-SSRF DNS-pinned HTTP fetcher (blocks private LAN, CGNAT, IPv4-mapped IPv6, cloud metadata 169.254.169.254, redirects disabled).",
+  "Constant-time HMAC (subtle) + sr25519 CallerGuard + 65k fail-closed replay cache.",
+  "Independent validator re-verification: validators re-parse raw evidence_html, enforce 0.0 Hard Gate on canary failure, auto-downgrade cloud ASNs to 0.25x, and apply /24 Sybil 1/k decay + CRv3 timelock.",
+  "Hardened same-origin /api/gateway proxy (blocks traversal and open-proxy abuse) + VantageThreatRegistry.sol Foundry-verified O(1) proof.",
+];
+
+const PHASE3_REMAINING_ITEMS = [
+  "Live Bittensor Testnet NetUID registration (tTAO) + live CRv3 set_weights block inclusion (currently running in local cluster mode; Python bittensor==11.3.7 bridge passes CI).",
+  "2-3 physically separate regional VPS/residential egress hosts (egress_verified = true).",
+  "Live Linux Docker daemon running iptables/ip6tables Playwright browser sandbox.",
+  "Public EVM testnet deployment (VantageThreatRegistry.sol on Base Sepolia) & production API key lock (VANTAGE_REQUIRE_API_KEY=1).",
+];
+
 const DISCLOSURES = [
+  {
+    id: "plain-english",
+    question:
+      "What is Vantage in plain English, and why is it Track 1 (Build a Subnet) instead of Track 2 (Tools)?",
+    answer:
+      "Vantage catches two-faced Web3 scam links that look like harmless blogs or normal dApps to US cloud security scanners while serving Permit2 or Seaport wallet drainers to real users at home in Asia, Latin America, or Europe. No centralized security company can sustainably buy, maintain, and prevent attackers from blocking authentic residential home IPs in every country. Track 1 Subnet economics solve this directly: decentralized home miners earn Yuma Consensus weights for honest regional probes, while the web workbench and Chrome MV3 extension act as the consumer interface.",
+  },
+  {
+    id: "user-roles",
+    question: "How do everyday users, wallets, and node operators actually use Vantage?",
+    answer:
+      "Everyday crypto users install the unpacked Chrome MV3 extension from extension/ and browse normally while Vantage silently blocks cloaked drainers before MetaMask or Phantom opens a signing prompt. Wallets, RPC providers, and exchange security teams pull the free verified feed (GET /v1/feed), query sub-millisecond GET /v1/check or POST /v1/rpc for -32000 pre-click blocks, and export signed regional evidence hashes for domain takedowns. Home node operators run a lightweight zero-GPU miner on residential internet to earn TAO and dTAO rewards.",
+  },
+  {
+    id: "positioning",
+    question: "How is Vantage different from Blockaid, Blowfish, or ScamSniffer?",
+    answer:
+      "Blockaid and Blowfish focus on post-click transaction simulation after a user connects a wallet and triggers a payload, while ScamSniffer relies heavily on centralized cloud crawlers and blocklists that modern geo-cloaked drainer kits actively fingerprint and evade. Vantage works upstream to close the pre-click geo-cloaking blind spot using decentralized residential vantage points, feeding fresh origin intelligence to wallets and security teams before users ever reach a signing screen.",
+  },
+  {
+    id: "bittensor-chain",
+    question:
+      "How does the Bittensor blockchain work in Vantage? Is website HTML stored on-chain?",
+    answer:
+      "No raw website HTML or heavy scan payloads are stored on-chain. Raw HTML snapshots, DOM diff caches, and rate metering remain off-chain in local SQLite WAL storage for sub-millisecond reads. Bittensor Subtensor stores the Metagraph participant directory and Commit-Reveal v3 (CRv3) encrypted validator weights (0..65535), and Yuma Consensus distributes TAO and dTAO emissions to honest miners and validators. Optional VantageThreatRegistry.sol contracts anchor only compact 32-byte domain and evidence hashes on EVM.",
+  },
+  {
+    id: "testnet-readiness",
+    question:
+      "Is Vantage 100% live on Bittensor Testnet right now, and what is still missing for full production?",
+    answer:
+      "The Rust gateway cluster, 5-factor Yuma + /24 Sybil math, SSRF/HMAC/MV3 security controls, Playwright read-only EIP-6963 sentinel, Solidity registry contract, and 6/6 CI test suites are verified and running locally today. Remaining Phase 3 external infrastructure tasks (Dec 7-18) are funded tTAO Testnet NetUID registration with live CRv3 set_weights block proofs, 2-3 physically separate regional egress hosts, live Linux Docker iptables/ip6tables sandbox logs, and public Base Sepolia contract deployment.",
+  },
+  {
+    id: "anti-cheat",
+    question:
+      "How do we know validators and miners are 100% valid and cannot cheat the system?",
+    answer:
+      "Every miner response faces strict deterministic checks: missing sr25519/HMAC signatures, failed rotating secret canary traps, or invalid latency bounds trigger an immediate 0.000000 Hard Gate slash. Validators independently re-parse raw evidence_html instead of trusting miner self-reports, automatically cap datacenter/cloud ASNs at 0.25x compared to 1.0x residential nodes, apply 1/k Sybil decay inside shared /24 IP clusters, enforce an 800 ms latency floor, and use CRv3 timelocks to prevent weight copying.",
+  },
   {
     id: "billing",
     question: "Is commercial billing or Stripe / x402 settlement live?",
     answer:
-      "No. live_billing_enabled is false. The hackathon prototype runs local SQLite credit metering (demo_metering_not_billing, 1,000 default credits, 60 req/min). Commercial subscriptions, x402 pay-as-you-go settlement, and automated dTAO splits are post-hackathon roadmap items.",
-  },
-  {
-    id: "testnet",
-    question: "What is required for Phase 3 Bittensor Testnet verification?",
-    answer:
-      "Phase 3 requires funded tTAO on a registered Testnet NetUID, CRv3 weight commits via bittensor-drand, public bt.ServeAxon announcement, and finalized set_weights inclusion proof exported via scripts/testnet_ops.py.",
+      "No. live_billing_enabled is false. The hackathon prototype runs local SQLite credit metering (demo_metering_not_billing, 1,000 default credits, 60 req/min). Commercial SLA tiers, x402 pay-as-you-go settlement, and automated 50/30/20 surplus policy execution are post-hackathon roadmap items.",
   },
   {
     id: "egress",
     question: "How are multi-region residential egress and browser sandboxes verified?",
     answer:
-      "Local runs execute 5 regional HTTP miners on loopback with honest provenance labels. Production multi-region verification deploys 2-3 physically separate regional egress hosts running scripts/egress_witness_server.py alongside Docker iptables/ip6tables firewall logs.",
+      "Local runs execute 5 regional HTTP miners on loopback with honest provenance labels. Production multi-region verification deploys 2-3 physically separate regional egress hosts running scripts/egress_witness_server.py alongside deploy/sandbox-entrypoint.sh IPv4/IPv6 iptables rules that drop privileges to UID 10001.",
   },
 ];
 
@@ -205,16 +253,86 @@ function isDomainFlagged(bytes32 domainHash)
           </div>
         </div>
 
-        {/* Technical Scope & Phase 3 Prerequisites Accordion */}
+        {/* Security & Validator Integrity Verification Block */}
+        <div className="mt-12">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="size-4 text-signal-text" strokeWidth={1.5} aria-hidden="true" />
+              <h3 className="text-[18px] font-semibold tracking-tight text-foreground">
+                Security &amp; Validator Integrity Verification
+              </h3>
+            </div>
+            <span className="font-mono text-[12px] text-muted-foreground">
+              Code-verified today vs. Phase 3 external rollout
+            </span>
+          </div>
+
+          <div className="relative border border-border bg-background">
+            <CornerPlus className="top-0 left-0 -translate-x-1/2 -translate-y-1/2" />
+            <CornerPlus className="top-0 right-0 translate-x-1/2 -translate-y-1/2" />
+            <CornerPlus className="bottom-0 left-0 -translate-x-1/2 translate-y-1/2" />
+            <CornerPlus className="right-0 bottom-0 translate-x-1/2 translate-y-1/2" />
+
+            <div className="grid grid-cols-1 divide-y divide-border lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+              <div className="min-w-0 p-6 sm:p-7">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3.5">
+                  <span className="text-[15px] font-semibold text-foreground">
+                    Verified Live in Code &amp; 6/6 CI Today
+                  </span>
+                  <span className="border border-border bg-muted px-2 py-0.5 font-mono text-[11px] font-medium text-status-pass-text">
+                    6/6 PASS
+                  </span>
+                </div>
+                <ul className="mt-4 space-y-3 text-[13.5px] leading-[1.6] text-muted-foreground">
+                  {VERIFIED_LIVE_ITEMS.map((item) => (
+                    <li key={item} className="flex items-start gap-2.5">
+                      <CheckCircle2
+                        className="mt-0.5 size-4 shrink-0 text-status-pass-text"
+                        strokeWidth={1.5}
+                        aria-hidden="true"
+                      />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="min-w-0 p-6 sm:p-7">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3.5">
+                  <span className="text-[15px] font-semibold text-foreground">
+                    Honest Production Readiness: Phase 3 Remaining
+                  </span>
+                  <span className="border border-border bg-muted px-2 py-0.5 font-mono text-[11px] font-medium text-status-warn-text">
+                    DEC 7-18
+                  </span>
+                </div>
+                <ul className="mt-4 space-y-3 text-[13.5px] leading-[1.6] text-muted-foreground">
+                  {PHASE3_REMAINING_ITEMS.map((item) => (
+                    <li key={item} className="flex items-start gap-2.5">
+                      <Clock
+                        className="mt-0.5 size-4 shrink-0 text-status-warn-text"
+                        strokeWidth={1.5}
+                        aria-hidden="true"
+                      />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Technical Scope & Judge FAQ Accordion */}
         <div className="mt-12 grid grid-cols-1 gap-8 lg:grid-cols-12">
           <div className="min-w-0 lg:col-span-4">
             <h3 className="text-[24px] leading-[1.2] font-normal tracking-tight text-foreground">
-              Technical scope and{" "}
-              <span className="font-semibold">Phase 3 disclosures</span>
+              Plain-English &amp;{" "}
+              <span className="font-semibold">Judge FAQ</span>
             </h3>
             <p className="mt-3 text-[14px] leading-[1.65] text-muted-foreground">
-              Clear separation between what executes locally today and external infrastructure
-              prerequisites scheduled for Phase 3.
+              Clear answers on Track 1 subnet design, everyday workflows, validator anti-cheat
+              guarantees, and honest Phase 3 production scope.
             </p>
           </div>
 

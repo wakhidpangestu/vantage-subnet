@@ -6,6 +6,7 @@ import { useHealth, useLiveData } from "@/lib/use-live-data";
 import { resolveEngineRuntime } from "@/lib/vantage-data";
 import { VantageNav } from "@/components/VantageNav";
 import { VantageHero } from "@/components/VantageHero";
+import { HowItWorksSection } from "@/components/HowItWorksSection";
 import { CloakingInspector } from "@/components/CloakingInspector";
 import { TelemetryBoard } from "@/components/TelemetryBoard";
 import { YumaSimulatorPanel } from "@/components/YumaSimulatorPanel";
@@ -45,6 +46,8 @@ export default function HomePage() {
           health={health}
           onQuickScan={handleInspectThreat}
         />
+
+        <HowItWorksSection />
 
         <CloakingInspector
           externalTarget={externalTarget}
