@@ -33,6 +33,7 @@ use vantage_core::reward::{
 };
 use vantage_core::VantageError;
 
+use crate::miner::EVIDENCE_HTML_MAX_CHARS;
 use crate::validator::{
     compute_gateway_evidence_hash, query_http_miners_async, BaseValidator, SharedValidatorState,
 };
@@ -721,6 +722,7 @@ async fn run_consensus_probe(
     }
 
     let base_analysis = analyze_html(&base_html);
+    let base_prefix: String = base_html.chars().take(EVIDENCE_HTML_MAX_CHARS).collect();
     let mut verified_items = Vec::new();
 
     for (idx, resp, obs_lat) in results {
@@ -743,8 +745,18 @@ async fn run_consensus_probe(
             .and_then(Value::as_i64)
             .unwrap_or(200);
         let reg_analysis = analyze_html(&reg_html);
-        let delta = if !reg_html.is_empty() {
-            compute_cloaking_delta(&base_html, &reg_html, base_status, reg_status)
+        let result_body_sha256 = result_map
+            .get("body_sha256")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let miner_dom_hash = resp.dom_hash.as_deref().unwrap_or("");
+        let same_full_body = base_status == reg_status
+            && !us_res.body_sha256.is_empty()
+            && (result_body_sha256 == us_res.body_sha256 || miner_dom_hash == us_res.body_sha256);
+        let delta = if same_full_body {
+            0.0
+        } else if !reg_html.is_empty() {
+            compute_cloaking_delta(&base_prefix, &reg_html, base_status, reg_status)
         } else {
             resp.cloaking_delta
         };
@@ -758,8 +770,11 @@ async fn run_consensus_probe(
             };
             (false, 0.0, sc.to_string(), reg_analysis.risk_score)
         } else {
-            let genuine_div =
-                delta >= CLOAKING_DELTA_THRESHOLD && reg_status < 400 && base_status < 400;
+            let has_signals = !reg_analysis.signals.is_empty();
+            let genuine_div = has_signals
+                && delta >= CLOAKING_DELTA_THRESHOLD
+                && reg_status < 400
+                && base_status < 400;
             let cloaked = reg_malicious || genuine_div;
             let d = if !cloaked && base_status >= 400 {
                 0.0
@@ -1131,7 +1146,16 @@ async fn run_diff_probe(
 
     let base_analysis = analyze_html(&base_html);
     let reg_analysis = analyze_html(&reg_html);
-    let mut cloaking_delta = compute_cloaking_delta(&base_html, &reg_html, base_status, reg_status);
+    let same_full_body = base_status == reg_status
+        && us_res_opt
+            .as_ref()
+            .zip(reg_res_opt.as_ref())
+            .is_some_and(|(u, r)| !u.body_sha256.is_empty() && u.body_sha256 == r.body_sha256);
+    let mut cloaking_delta = if same_full_body {
+        0.0
+    } else {
+        compute_cloaking_delta(&base_html, &reg_html, base_status, reg_status)
+    };
     let signals = reg_analysis.signals.clone();
     let reg_malicious = reg_analysis.is_malicious;
 
@@ -1146,8 +1170,10 @@ async fn run_diff_probe(
             },
         )
     } else {
-        let genuine_div =
-            cloaking_delta >= CLOAKING_DELTA_THRESHOLD && reg_status < 400 && base_status < 400;
+        let genuine_div = !reg_analysis.signals.is_empty()
+            && cloaking_delta >= CLOAKING_DELTA_THRESHOLD
+            && reg_status < 400
+            && base_status < 400;
         let cloaked = reg_malicious || genuine_div;
         if !cloaked && base_status >= 400 {
             cloaking_delta = 0.0;

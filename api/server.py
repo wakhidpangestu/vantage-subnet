@@ -31,6 +31,7 @@ from starlette.concurrency import run_in_threadpool
 from api.pricing import get_pricing_telemetry
 from api.registry_bridge import build_registry_commitment
 from subnet.detector.drainer_parser import analyze_html, compute_cloaking_delta
+from subnet.miner import EVIDENCE_HTML_MAX_CHARS
 from subnet.reward import (
     VANTAGE_TIER_MULTIPLIERS,
     MinerObservation,
@@ -1136,6 +1137,8 @@ async def _run_consensus_probe(
     verified_latencies: List[Optional[float]] = []
 
     base_analysis = analyze_html(base_html)
+    base_prefix = base_html[:EVIDENCE_HTML_MAX_CHARS]
+    us_body_sha256 = str(getattr(us_res, "body_sha256", "") or "")
     for resp, obs_lat, ep in zip(responses, obs_latencies, paired_endpoints):
         if not validator.verify_response(
             resp,
@@ -1156,11 +1159,19 @@ async def _run_consensus_probe(
         raw_status = result_map.get("status_code", 200)
         reg_status = int(raw_status) if not isinstance(raw_status, bool) and raw_status is not None else 200
         reg_analysis = analyze_html(reg_html)
-        delta = (
-            float(compute_cloaking_delta(base_html, reg_html, base_status=base_status, reg_status=reg_status))
-            if reg_html
-            else float(resp.cloaking_delta or 0.0)
+        result_body_sha256 = str(result_map.get("body_sha256") or "")
+        miner_dom_hash = str(resp.dom_hash or "")
+        same_full_body = (
+            base_status == reg_status
+            and bool(us_body_sha256)
+            and (result_body_sha256 == us_body_sha256 or miner_dom_hash == us_body_sha256)
         )
+        if same_full_body:
+            delta = 0.0
+        elif reg_html:
+            delta = float(compute_cloaking_delta(base_prefix, reg_html, base_status=base_status, reg_status=reg_status))
+        else:
+            delta = float(resp.cloaking_delta or 0.0)
         reg_malicious = bool(reg_analysis.is_malicious)
         if reg_status >= 400 and not reg_malicious:
             m_cloaked = False
@@ -1168,7 +1179,8 @@ async def _run_consensus_probe(
             m_status_class = "waf_blocked" if reg_status in WAF_STATUS_CODES else "clean"
             m_risk = float(reg_analysis.risk_score)
         else:
-            genuine_div = delta >= CLOAKING_DELTA_THRESHOLD and reg_status < 400 and base_status < 400
+            has_signals = bool(reg_analysis.signals)
+            genuine_div = has_signals and delta >= CLOAKING_DELTA_THRESHOLD and reg_status < 400 and base_status < 400
             m_cloaked = bool(reg_malicious or genuine_div)
             m_delta = 0.0 if (not m_cloaked and base_status >= 400) else delta
             m_status_class = "cloaked_malicious" if m_cloaked else "clean"
@@ -1443,7 +1455,18 @@ async def _run_diff_probe(
     if has_parser:
         base_analysis = analyze_fn(base_html)
         reg_analysis = analyze_fn(reg_html)
-        cloaking_delta = float(delta_fn(base_html, reg_html, base_status=base_status, reg_status=reg_status))
+        us_body_sha256 = str(getattr(us_res, "body_sha256", "") or "")
+        reg_body_sha256 = str(getattr(reg_res, "body_sha256", "") or "")
+        same_full_body = (
+            base_status == reg_status
+            and bool(us_body_sha256)
+            and us_body_sha256 == reg_body_sha256
+        )
+        cloaking_delta = (
+            0.0
+            if same_full_body
+            else float(delta_fn(base_html, reg_html, base_status=base_status, reg_status=reg_status))
+        )
         signals = list(reg_analysis.signals)
         reg_malicious = bool(reg_analysis.is_malicious)
         if reg_status >= 400 and not reg_malicious:
@@ -1454,7 +1477,10 @@ async def _run_diff_probe(
             status_class = "waf_blocked" if reg_status in WAF_STATUS_CODES else "clean"
         else:
             genuine_divergence = (
-                cloaking_delta >= CLOAKING_DELTA_THRESHOLD and reg_status < 400 and base_status < 400
+                bool(reg_analysis.signals)
+                and cloaking_delta >= CLOAKING_DELTA_THRESHOLD
+                and reg_status < 400
+                and base_status < 400
             )
             is_cloaked = bool(reg_malicious or genuine_divergence)
             if not is_cloaked and base_status >= 400:

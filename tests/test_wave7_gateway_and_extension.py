@@ -823,6 +823,109 @@ assert.notStrictEqual(receivedDetail.provider.request, frozen6963.request);
         subprocess.run([node_exe, "-e", smoke_js, str(ext_dir / "inpage.js")], check=True)
 
 
+def test_large_clean_html_identical_no_truncation_false_positive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import hashlib
+    from subnet.miner import EVIDENCE_HTML_MAX_CHARS
+
+    filler = "<p>Official documentation section for clean web3 protocol reference.</p>" * 1500
+    large_clean_html = (
+        f"<!doctype html><html><head><title>Large Clean Site</title></head><body><h1>Docs</h1>{filler}</body></html>"
+    )
+    assert len(large_clean_html) > EVIDENCE_HTML_MAX_CHARS
+    assert len(large_clean_html) > 40_000
+    full_sha256 = hashlib.sha256(large_clean_html.encode("utf-8")).hexdigest()
+
+    async def _us_dc_fetch(url: str, headers=None, allow_loopback_ports=(), **kwargs):
+        return SimpleNamespace(
+            text=large_clean_html,
+            status_code=200,
+            body_sha256=full_sha256,
+            latency_ms=18.0,
+            probe_timestamp_utc="2026-12-05T00:00:00Z",
+            resolved_target_ip="93.184.216.34",
+            dns_answers=("93.184.216.34",),
+        )
+
+    monkeypatch.setattr("subnet.prober.http_prober.safe_fetch", _us_dc_fetch)
+
+    def _truncated_clean_worker(_synapse):
+        from subnet.detector.drainer_parser import analyze_html
+
+        evidence_html = large_clean_html[:EVIDENCE_HTML_MAX_CHARS]
+        analysis = analyze_html(evidence_html)
+        return {
+            "dom_hash": analysis.dom_hash,
+            "body_sha256": full_sha256,
+            "status_class": "clean",
+            "drainer_signals": [],
+            "cloaking_delta": 0.0,
+            "status_code": 200,
+            "evidence_html": evidence_html,
+            "probe_timestamp_utc": "2026-12-05T00:00:00Z",
+            "resolved_target_ip": "93.184.216.34",
+            "dns_answers": ["93.184.216.34"],
+        }
+
+    secret = "wave7-large-html-sec"
+    miner1 = BaseMiner(uid=21, region="APAC-ID", asn_tier="residential", ip_prefix_hash="pref_lg_a", hmac_secret=secret)
+    miner2 = BaseMiner(uid=22, region="APAC-ID", asn_tier="residential", ip_prefix_hash="pref_lg_b", hmac_secret=secret)
+    mc1 = TestClient(create_miner_app(miner1, worker_fn=_truncated_clean_worker, caller_policy=CallerPolicy(allow_open=True)))
+    mc2 = TestClient(create_miner_app(miner2, worker_fn=_truncated_clean_worker, caller_policy=CallerPolicy(allow_open=True)))
+    _install_miner_router(monkeypatch, {"http://198.51.100.21:8091": mc1, "http://203.0.113.22:8092": mc2})
+
+    monkeypatch.setenv("VANTAGE_MINER_ENDPOINTS", "http://198.51.100.21:8091,http://203.0.113.22:8092")
+    monkeypatch.setenv("VANTAGE_HMAC_SECRET", secret)
+
+    client, _ = _make_client(tmp_path, name="large_clean.db")
+    res = client.post(
+        "/v1/scan",
+        json={"url": "https://large-clean.example/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["execution_mode"] == "validator_consensus"
+    assert body["cloaking_delta"] == 0.0
+    assert body["is_cloaked"] is False
+    assert body["status_class"] == "clean"
+    assert client.get("/v1/feed").json()["count"] == 0
+
+    # Also verify legacy miner response without body_sha256 field (relies on prefix truncation symmetry)
+    def _legacy_truncated_worker(_synapse):
+        from subnet.detector.drainer_parser import analyze_html
+
+        evidence_html = large_clean_html[:EVIDENCE_HTML_MAX_CHARS]
+        analysis = analyze_html(evidence_html)
+        return {
+            "dom_hash": analysis.dom_hash,
+            "status_class": "clean",
+            "drainer_signals": [],
+            "cloaking_delta": 0.0,
+            "status_code": 200,
+            "evidence_html": evidence_html,
+            "probe_timestamp_utc": "2026-12-05T00:00:00Z",
+            "resolved_target_ip": "93.184.216.34",
+            "dns_answers": ["93.184.216.34"],
+        }
+
+    mc1_leg = TestClient(create_miner_app(miner1, worker_fn=_legacy_truncated_worker, caller_policy=CallerPolicy(allow_open=True)))
+    mc2_leg = TestClient(create_miner_app(miner2, worker_fn=_legacy_truncated_worker, caller_policy=CallerPolicy(allow_open=True)))
+    _install_miner_router(monkeypatch, {"http://198.51.100.21:8091": mc1_leg, "http://203.0.113.22:8092": mc2_leg})
+
+    res_leg = client.post(
+        "/v1/scan",
+        json={"url": "https://large-clean-legacy.example/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert res_leg.status_code == 200
+    body_leg = res_leg.json()
+    assert body_leg["execution_mode"] == "validator_consensus"
+    assert body_leg["cloaking_delta"] == 0.0
+    assert body_leg["is_cloaked"] is False
+    assert body_leg["status_class"] == "clean"
+    assert client.get("/v1/feed").json()["count"] == 0
+
+
 def test_zero_em_dashes_across_wave7_files() -> None:
     owned_files = [
         "api/server.py",

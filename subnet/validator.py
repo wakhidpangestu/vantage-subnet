@@ -1294,7 +1294,7 @@ class BaseValidator:
             baseline_status = int(issued.get("baseline_status", 200))
             val_delta = (
                 compute_cloaking_delta(
-                    baseline_html,
+                    baseline_html[:MAX_EVIDENCE_HTML_CHARS],
                     evidence_html,
                     base_status=baseline_status,
                     reg_status=http_status or 200,
@@ -1402,7 +1402,7 @@ class BaseValidator:
                 cloaking_delta = (
                     float(
                         compute_cloaking_delta(
-                            baseline_html,
+                            baseline_html[:MAX_EVIDENCE_HTML_CHARS],
                             evidence_html,
                             base_status=baseline_status,
                             reg_status=reg_status,

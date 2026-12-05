@@ -747,12 +747,16 @@ impl BaseValidator {
                 .unwrap_or(0);
             let issued = self.issued_challenges.get(&resp.task_id);
             let val_delta = match issued.and_then(|i| i.baseline_html.as_deref()) {
-                Some(base_html) => compute_cloaking_delta(
-                    base_html,
-                    evidence_html,
-                    issued.map_or(200, |i| i.baseline_status),
-                    if http_status > 0 { http_status } else { 200 },
-                ),
+                Some(base_html) => {
+                    let base_prefix: String =
+                        base_html.chars().take(MAX_EVIDENCE_HTML_CHARS).collect();
+                    compute_cloaking_delta(
+                        &base_prefix,
+                        evidence_html,
+                        issued.map_or(200, |i| i.baseline_status),
+                        if http_status > 0 { http_status } else { 200 },
+                    )
+                }
                 None => 0.0,
             };
 
@@ -1213,7 +1217,8 @@ impl BaseValidator {
 
             let cloaking_delta = match baseline_html {
                 Some(bh) if !evidence_html.is_empty() => {
-                    compute_cloaking_delta(bh, evidence_html, baseline_status, reg_status)
+                    let base_prefix: String = bh.chars().take(MAX_EVIDENCE_HTML_CHARS).collect();
+                    compute_cloaking_delta(&base_prefix, evidence_html, baseline_status, reg_status)
                 }
                 _ => resp.cloaking_delta,
             };

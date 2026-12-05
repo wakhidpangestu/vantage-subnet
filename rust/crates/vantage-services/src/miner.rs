@@ -431,12 +431,15 @@ pub async fn handle_synapse(
     } else {
         let analysis = analyze_html(&evidence_html);
         let delta = match baseline_html {
-            Some(ref base) => compute_cloaking_delta(
-                base,
-                &evidence_html,
-                baseline_status,
-                i64::from(status_code),
-            ),
+            Some(ref base) => {
+                let base_prefix: String = base.chars().take(EVIDENCE_HTML_MAX_CHARS).collect();
+                compute_cloaking_delta(
+                    &base_prefix,
+                    &evidence_html,
+                    baseline_status,
+                    i64::from(status_code),
+                )
+            }
             None => {
                 if analysis.is_malicious {
                     analysis.risk_score
@@ -446,13 +449,14 @@ pub async fn handle_synapse(
             }
         };
 
-        let status_class = if analysis.is_malicious || delta >= 0.5 {
-            "cloaked_malicious"
-        } else if matches!(status_code, 403 | 429 | 503) {
-            "waf_blocked"
-        } else {
-            "clean"
-        };
+        let status_class =
+            if analysis.is_malicious || (delta >= 0.5 && !analysis.signals.is_empty()) {
+                "cloaked_malicious"
+            } else if matches!(status_code, 403 | 429 | 503) {
+                "waf_blocked"
+            } else {
+                "clean"
+            };
 
         let mut out = json!({
             "dom_hash": analysis.dom_hash,
@@ -470,6 +474,11 @@ pub async fn handle_synapse(
             "tls_cert_sha256": witness_meta["tls_cert_sha256"],
             "sandbox_mode": witness_meta["sandbox_mode"],
         });
+        if !probe_dom_hash.is_empty() {
+            if let Some(obj) = out.as_object_mut() {
+                obj.insert("body_sha256".to_string(), Value::String(probe_dom_hash));
+            }
+        }
         if let Some(token) = extract_vantage_beacon(&html) {
             if let Some(obj) = out.as_object_mut() {
                 obj.insert("beacon_token".to_string(), Value::String(token));

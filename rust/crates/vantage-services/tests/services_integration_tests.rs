@@ -1455,3 +1455,141 @@ async fn test_prober_rejects_huge_and_nonfinite_timeout_without_panic_f10() {
         );
     }
 }
+
+#[tokio::test]
+async fn test_large_clean_html_identical_no_truncation_false_positive() {
+    use axum::{http::HeaderMap, http::StatusCode, routing::get, Router};
+
+    let filler =
+        "<p>Official documentation section for clean web3 protocol reference.</p>".repeat(1500);
+    let large_clean_html = format!(
+        "<!doctype html><html><head><title>Large Clean Portal</title></head><body><h1>Docs</h1>{filler}</body></html>"
+    );
+    assert!(large_clean_html.len() > 80_000);
+    let shared_html = Arc::new(large_clean_html);
+    let localized_html = Arc::new(format!(
+        "<!doctype html><html><head><title>Portal Dokumentasi Resmi</title></head><body><h1>Dokumentasi</h1>{}</body></html>",
+        "<p>Bagian dokumentasi resmi berbahasa Indonesia untuk referensi protokol bersih.</p>".repeat(1500)
+    ));
+
+    let html_for_route = shared_html.clone();
+    let loc_for_route = localized_html.clone();
+    let site_app = Router::new()
+        .route(
+            "/large-clean",
+            get(move || {
+                let body = html_for_route.clone();
+                async move { (StatusCode::OK, (*body).clone()) }
+            }),
+        )
+        .route(
+            "/localized-clean",
+            get(move |headers: HeaderMap| {
+                let en = shared_html.clone();
+                let id = loc_for_route.clone();
+                async move {
+                    let lang = headers
+                        .get("accept-language")
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or("");
+                    if lang.contains("id-ID") {
+                        (StatusCode::OK, (*id).clone())
+                    } else {
+                        (StatusCode::OK, (*en).clone())
+                    }
+                }
+            }),
+        );
+    let (site_port, site_handle) = spawn_test_server(site_app).await;
+
+    let dir = temp_dir_path("vantage_large_clean");
+    let mut miner_handles = Vec::new();
+    let mut miner_eps = Vec::new();
+    for (uid, reg, pref) in [(1_i64, "APAC-ID", "p_lg_1"), (2_i64, "APAC-ID", "p_lg_2")] {
+        let m_cfg = MinerConfig {
+            uid,
+            region: reg.to_string(),
+            asn: "AS7713".to_string(),
+            asn_tier: "residential".to_string(),
+            ip_prefix_hash: pref.to_string(),
+            hmac_secret: Some(b"hmac-large".to_vec()),
+            allow_loopback_ports: vec![site_port],
+            allow_open: true,
+            ..Default::default()
+        };
+        let (mp, mh) = spawn_test_server(miner_router(m_cfg)).await;
+        miner_handles.push(mh);
+        miner_eps.push(format!("http://127.0.0.1:{mp}"));
+    }
+
+    let gw_cfg = GatewayConfig {
+        db_path: dir.join("large_clean.db"),
+        validator_state_path: None,
+        shared_validator_state: None,
+        miner_endpoints: miner_eps,
+        hmac_secret: Some(b"hmac-large".to_vec()),
+        netuid: Some(1),
+        allow_local_canary: true,
+        allow_loopback_ports: vec![site_port],
+        disable_synthetic_fallback: true,
+        require_api_key: false,
+        api_keys: Vec::new(),
+        rate_limit_per_min: 60,
+        read_rate_limit_per_min: 180,
+        cors_origins: Vec::new(),
+    };
+    let (gw_port, gw_handle) = spawn_test_server(gateway_router(gw_cfg)).await;
+    let client = Client::new();
+    let base = format!("http://127.0.0.1:{gw_port}");
+
+    let scan: Value = client
+        .post(format!("{base}/v1/scan"))
+        .json(&json!({
+            "url": format!("http://127.0.0.1:{site_port}/large-clean"),
+            "target_region": "APAC-ID",
+            "live_probe": true
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(scan["execution_mode"], "validator_consensus");
+    assert_eq!(scan["cloaking_delta"], 0.0);
+    assert_eq!(scan["is_cloaked"], false);
+    assert_eq!(scan["status_class"], "clean");
+
+    let scan_loc: Value = client
+        .post(format!("{base}/v1/scan"))
+        .json(&json!({
+            "url": format!("http://127.0.0.1:{site_port}/localized-clean"),
+            "target_region": "APAC-ID",
+            "live_probe": true
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(scan_loc["is_cloaked"], false);
+    assert_eq!(scan_loc["status_class"], "clean");
+
+    let feed: Value = client
+        .get(format!("{base}/v1/feed"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(feed["count"], 0);
+
+    gw_handle.abort();
+    for mh in miner_handles {
+        mh.abort();
+    }
+    site_handle.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}

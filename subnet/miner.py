@@ -277,7 +277,7 @@ class BaseMiner:
 
         if isinstance(baseline_html, str):
             delta = compute_cloaking_delta(
-                baseline_html,
+                baseline_html[:EVIDENCE_HTML_MAX_CHARS],
                 evidence_html,
                 base_status=baseline_status,
                 reg_status=status_code,
@@ -285,7 +285,7 @@ class BaseMiner:
         else:
             delta = risk_score if is_malicious else 0.0
 
-        if is_malicious or delta >= 0.5:
+        if is_malicious or (delta >= 0.5 and (analysis.signals or drainer_signals)):
             status_class = "cloaked_malicious"
         elif status_code in (403, 429, 503):
             status_class = "waf_blocked"
@@ -388,7 +388,7 @@ class BaseMiner:
         analysis = analyze_html(evidence_html)
         if isinstance(baseline_html, str):
             delta = compute_cloaking_delta(
-                baseline_html,
+                baseline_html[:EVIDENCE_HTML_MAX_CHARS],
                 evidence_html,
                 base_status=baseline_status,
                 reg_status=status_code,
@@ -396,7 +396,7 @@ class BaseMiner:
         else:
             delta = analysis.risk_score if analysis.is_malicious else 0.0
 
-        if analysis.is_malicious or delta >= 0.5:
+        if analysis.is_malicious or (delta >= 0.5 and analysis.signals):
             status_class = "cloaked_malicious"
         elif status_code in (403, 429, 503):
             status_class = "waf_blocked"
@@ -415,6 +415,8 @@ class BaseMiner:
             "rpc_calls": [],
             **witness_meta,
         }
+        if probe_dom_hash:
+            out["body_sha256"] = probe_dom_hash
         self._attach_beacon_token(out, html)
         return out
 
