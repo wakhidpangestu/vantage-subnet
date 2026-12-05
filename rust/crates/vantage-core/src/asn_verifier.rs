@@ -1,0 +1,468 @@
+//! Validator-side IP/CIDR and ASN tier verifier for Vantage Geo-Miners.
+
+use std::collections::HashMap;
+use std::fs;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::path::Path;
+use std::sync::{Mutex, OnceLock};
+use std::time::UNIX_EPOCH;
+
+use ipnet::IpNet;
+use regex::Regex;
+use serde_json::Value;
+
+pub const VALID_ASN_TIERS: [&str; 3] = ["residential", "mobile", "datacenter"];
+
+/// Deterministic cloud/datacenter ASNs across major hosting and CDN providers.
+pub fn datacenter_provider_for_asn(norm_asn: &str) -> Option<&'static str> {
+    match norm_asn {
+        "AS16509" | "AS14618" => Some("aws"),
+        "AS15169" | "AS396982" => Some("gcp"),
+        "AS8075" => Some("azure"),
+        "AS13335" => Some("cloudflare"),
+        "AS14061" => Some("digitalocean"),
+        "AS24940" => Some("hetzner"),
+        "AS16276" => Some("ovh"),
+        "AS20473" => Some("vultr"),
+        "AS63949" => Some("linode"),
+        "AS31898" => Some("oracle"),
+        _ => None,
+    }
+}
+
+const RAW_DATACENTER_CIDRS: &[(&str, &str)] = &[
+    // AWS (AS16509 / AS14618)
+    ("3.80.0.0/12", "aws"),
+    ("3.208.0.0/12", "aws"),
+    ("13.52.0.0/14", "aws"),
+    ("18.204.0.0/14", "aws"),
+    ("35.160.0.0/13", "aws"),
+    ("52.0.0.0/11", "aws"),
+    ("54.144.0.0/12", "aws"),
+    ("54.160.0.0/11", "aws"),
+    ("54.224.0.0/12", "aws"),
+    ("2600:1f18::/33", "aws"),
+    // GCP (AS15169 / AS396982)
+    ("8.8.4.0/24", "gcp"),
+    ("8.8.8.0/24", "gcp"),
+    ("34.64.0.0/10", "gcp"),
+    ("35.184.0.0/13", "gcp"),
+    ("35.192.0.0/12", "gcp"),
+    ("35.208.0.0/12", "gcp"),
+    ("35.224.0.0/12", "gcp"),
+    ("35.240.0.0/13", "gcp"),
+    ("2600:1900::/28", "gcp"),
+    // Azure (AS8075)
+    ("20.36.0.0/14", "azure"),
+    ("20.40.0.0/13", "azure"),
+    ("20.48.0.0/12", "azure"),
+    ("20.64.0.0/10", "azure"),
+    ("40.64.0.0/10", "azure"),
+    ("52.160.0.0/11", "azure"),
+    ("2603:1000::/24", "azure"),
+    // Cloudflare (AS13335)
+    ("1.0.0.0/24", "cloudflare"),
+    ("1.1.1.0/24", "cloudflare"),
+    ("104.16.0.0/12", "cloudflare"),
+    ("162.158.0.0/15", "cloudflare"),
+    ("172.64.0.0/13", "cloudflare"),
+    ("2606:4700::/32", "cloudflare"),
+    // DigitalOcean (AS14061)
+    ("134.209.0.0/16", "digitalocean"),
+    ("138.68.0.0/16", "digitalocean"),
+    ("142.93.0.0/16", "digitalocean"),
+    ("159.65.0.0/16", "digitalocean"),
+    ("159.89.0.0/16", "digitalocean"),
+    ("165.22.0.0/16", "digitalocean"),
+    ("167.71.0.0/16", "digitalocean"),
+    ("167.99.0.0/16", "digitalocean"),
+    // Hetzner (AS24940)
+    ("5.9.0.0/16", "hetzner"),
+    ("65.21.0.0/16", "hetzner"),
+    ("88.99.0.0/16", "hetzner"),
+    ("95.216.0.0/16", "hetzner"),
+    ("116.202.0.0/16", "hetzner"),
+    ("135.181.0.0/16", "hetzner"),
+    ("138.201.0.0/16", "hetzner"),
+    ("168.119.0.0/16", "hetzner"),
+    ("2a01:4f8::/32", "hetzner"),
+    // OVH (AS16276)
+    ("51.38.0.0/16", "ovh"),
+    ("51.68.0.0/16", "ovh"),
+    ("51.75.0.0/16", "ovh"),
+    ("51.77.0.0/16", "ovh"),
+    ("51.79.0.0/16", "ovh"),
+    ("51.83.0.0/16", "ovh"),
+    ("51.89.0.0/16", "ovh"),
+    ("54.36.0.0/16", "ovh"),
+    ("145.239.0.0/16", "ovh"),
+    // Vultr (AS20473)
+    ("45.32.0.0/16", "vultr"),
+    ("45.63.0.0/16", "vultr"),
+    ("45.76.0.0/16", "vultr"),
+    ("45.77.0.0/16", "vultr"),
+    ("66.42.0.0/16", "vultr"),
+    ("108.61.0.0/16", "vultr"),
+    ("149.28.0.0/16", "vultr"),
+    ("207.148.0.0/16", "vultr"),
+    // Linode / Akamai Cloud (AS63949)
+    ("45.33.0.0/17", "linode"),
+    ("45.56.64.0/18", "linode"),
+    ("45.79.0.0/16", "linode"),
+    ("50.116.0.0/18", "linode"),
+    ("139.162.0.0/16", "linode"),
+    ("172.104.0.0/15", "linode"),
+    ("172.232.0.0/13", "linode"),
+    // Oracle Cloud (AS31898)
+    ("129.146.0.0/16", "oracle"),
+    ("129.153.0.0/16", "oracle"),
+    ("130.61.0.0/16", "oracle"),
+    ("132.145.0.0/16", "oracle"),
+    ("140.238.0.0/16", "oracle"),
+    ("150.136.0.0/16", "oracle"),
+    ("152.67.0.0/16", "oracle"),
+];
+
+fn datacenter_cidrs() -> &'static Vec<(IpNet, &'static str)> {
+    static CIDRS: OnceLock<Vec<(IpNet, &'static str)>> = OnceLock::new();
+    CIDRS.get_or_init(|| {
+        RAW_DATACENTER_CIDRS
+            .iter()
+            .map(|(cidr, prov)| (cidr.parse::<IpNet>().expect("valid built-in CIDR"), *prov))
+            .collect()
+    })
+}
+
+fn asn_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?i)^(?:AS)?(\d+)\b").expect("valid ASN regex"))
+}
+
+/// Normalize an ASN string such as '16509' or 'as16509 Amazon' to 'AS16509'.
+pub fn normalize_asn(raw_asn: Option<&str>) -> Option<String> {
+    let cleaned = raw_asn?.trim();
+    if cleaned.is_empty() {
+        return None;
+    }
+    let caps = asn_regex().captures(cleaned)?;
+    let num: u64 = caps.get(1)?.as_str().parse().ok()?;
+    Some(format!("AS{num}"))
+}
+
+fn is_global_v4(ip: Ipv4Addr) -> bool {
+    let o = ip.octets();
+    if ip.is_loopback()
+        || ip.is_private()
+        || ip.is_link_local()
+        || ip.is_multicast()
+        || ip.is_broadcast()
+        || ip.is_unspecified()
+        || ip.is_documentation()
+    {
+        return false;
+    }
+    // 0.0.0.0/8 ("this network")
+    if o[0] == 0 {
+        return false;
+    }
+    // 100.64.0.0/10 (CGNAT)
+    if o[0] == 100 && (o[1] & 0b1100_0000) == 64 {
+        return false;
+    }
+    // 192.0.0.0/24 (IETF protocol assignments)
+    if o[0] == 192 && o[1] == 0 && o[2] == 0 {
+        return false;
+    }
+    // 198.18.0.0/15 (benchmarking)
+    if o[0] == 198 && (o[1] == 18 || o[1] == 19) {
+        return false;
+    }
+    // 240.0.0.0/4 (reserved)
+    if o[0] >= 240 {
+        return false;
+    }
+    true
+}
+
+fn is_global_v6(ip: Ipv6Addr) -> bool {
+    if ip.is_loopback() || ip.is_multicast() || ip.is_unspecified() {
+        return false;
+    }
+    let segs = ip.segments();
+    // Deprecated IPv4-compatible ::/96 (includes ::/128 and ::1/128)
+    if segs[0] == 0 && segs[1] == 0 && segs[2] == 0 && segs[3] == 0 && segs[4] == 0 && segs[5] == 0
+    {
+        return false;
+    }
+    // IPv4-mapped ::ffff:0:0/96
+    if segs[0] == 0
+        && segs[1] == 0
+        && segs[2] == 0
+        && segs[3] == 0
+        && segs[4] == 0
+        && segs[5] == 0xffff
+    {
+        return false;
+    }
+    // NAT64 well-known 64:ff9b::/96
+    if segs[0] == 0x0064
+        && segs[1] == 0xff9b
+        && segs[2] == 0
+        && segs[3] == 0
+        && segs[4] == 0
+        && segs[5] == 0
+    {
+        return false;
+    }
+    // NAT64 local-use 64:ff9b:1::/48
+    if segs[0] == 0x0064 && segs[1] == 0xff9b && segs[2] == 0x0001 {
+        return false;
+    }
+    // Discard-only 100::/64
+    if segs[0] == 0x0100 && segs[1] == 0 && segs[2] == 0 && segs[3] == 0 {
+        return false;
+    }
+    // Unique local (fc00::/7)
+    if (segs[0] & 0xfe00) == 0xfc00 {
+        return false;
+    }
+    // Link-local unicast (fe80::/10)
+    if (segs[0] & 0xffc0) == 0xfe80 {
+        return false;
+    }
+    // Documentation (2001:db8::/32)
+    if segs[0] == 0x2001 && segs[1] == 0x0db8 {
+        return false;
+    }
+    true
+}
+
+/// Return a parsed IP address only when it is globally routable (non-loopback, non-private).
+pub fn parse_public_ip(raw_ip: Option<&str>) -> Option<IpAddr> {
+    let cleaned = raw_ip?.trim();
+    if cleaned.is_empty() || cleaned.contains('%') {
+        return None;
+    }
+    let parsed: IpAddr = cleaned.parse().ok()?;
+    let addr = match parsed {
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                IpAddr::V4(v4)
+            } else {
+                IpAddr::V6(v6)
+            }
+        }
+        v4 @ IpAddr::V4(_) => v4,
+    };
+    let global = match addr {
+        IpAddr::V4(v4) => is_global_v4(v4),
+        IpAddr::V6(v6) => is_global_v6(v6),
+    };
+    if global {
+        Some(addr)
+    } else {
+        None
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+struct CachedAsnDb {
+    mtime_ns: u128,
+    asn_overrides: HashMap<String, String>,
+    cidr_overrides: Vec<(IpNet, String)>,
+}
+
+fn db_cache() -> &'static Mutex<HashMap<String, CachedAsnDb>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, CachedAsnDb>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn ingest_override_entries(
+    map: &serde_json::Map<String, Value>,
+    asn_overrides: &mut HashMap<String, String>,
+    cidr_overrides: &mut Vec<(IpNet, String)>,
+) {
+    for (raw_key, raw_tier_val) in map {
+        let Some(raw_tier) = raw_tier_val.as_str() else {
+            continue;
+        };
+        let tier = raw_tier.trim().to_lowercase();
+        if !VALID_ASN_TIERS.contains(&tier.as_str()) {
+            continue;
+        }
+        let key = raw_key.trim();
+        if key.is_empty() {
+            continue;
+        }
+        if key.contains('/') || key.contains('.') || key.contains(':') {
+            if let Ok(net) = parse_ip_or_cidr(key) {
+                cidr_overrides.push((net, tier));
+                continue;
+            }
+        }
+        if let Some(norm_asn) = normalize_asn(Some(key)) {
+            asn_overrides.insert(norm_asn, tier);
+        }
+    }
+}
+
+fn parse_ip_or_cidr(key: &str) -> std::result::Result<IpNet, ()> {
+    if let Ok(net) = key.parse::<IpNet>() {
+        return Ok(net.trunc());
+    }
+    if let Ok(ip) = key.parse::<IpAddr>() {
+        return Ok(IpNet::from(ip));
+    }
+    Err(())
+}
+
+fn load_asn_override_db(
+    asn_db_path: Option<&str>,
+) -> (HashMap<String, String>, Vec<(IpNet, String)>) {
+    let env_path = std::env::var("VANTAGE_ASN_DB_PATH").ok();
+    let raw_path = match asn_db_path {
+        Some(p) => p,
+        None => match env_path.as_deref() {
+            Some(p) => p,
+            None => return (HashMap::new(), Vec::new()),
+        },
+    };
+    let path_str = raw_path.trim();
+    if path_str.is_empty() {
+        return (HashMap::new(), Vec::new());
+    }
+    let path = Path::new(path_str);
+    if !path.is_file() {
+        return (HashMap::new(), Vec::new());
+    }
+    let resolved = path
+        .canonicalize()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| path_str.to_string());
+    let Ok(meta) = fs::metadata(path) else {
+        return (HashMap::new(), Vec::new());
+    };
+    let mtime_ns = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+
+    {
+        let cache = db_cache()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(cached) = cache.get(&resolved) {
+            if cached.mtime_ns == mtime_ns {
+                return (cached.asn_overrides.clone(), cached.cidr_overrides.clone());
+            }
+        }
+    }
+
+    let Ok(text) = fs::read_to_string(path) else {
+        return (HashMap::new(), Vec::new());
+    };
+    let Ok(Value::Object(payload)) = serde_json::from_str::<Value>(&text) else {
+        return (HashMap::new(), Vec::new());
+    };
+
+    let mut asn_overrides = HashMap::new();
+    let mut cidr_overrides = Vec::new();
+    ingest_override_entries(&payload, &mut asn_overrides, &mut cidr_overrides);
+    for section in ["asns", "cidrs", "ips", "overrides"] {
+        if let Some(Value::Object(sub)) = payload.get(section) {
+            ingest_override_entries(sub, &mut asn_overrides, &mut cidr_overrides);
+        }
+    }
+    cidr_overrides.sort_by_key(|a| std::cmp::Reverse(a.0.prefix_len()));
+
+    let mut cache = db_cache()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    cache.insert(
+        resolved,
+        CachedAsnDb {
+            mtime_ns,
+            asn_overrides: asn_overrides.clone(),
+            cidr_overrides: cidr_overrides.clone(),
+        },
+    );
+    (asn_overrides, cidr_overrides)
+}
+
+fn match_cidr_tier(addr: IpAddr, networks: &[(IpNet, String)]) -> Option<&str> {
+    for (net, tier) in networks {
+        if net.contains(&addr) {
+            return Some(tier.as_str());
+        }
+    }
+    None
+}
+
+/// Return true when `observed_ip` is a public IP inside a known cloud/datacenter CIDR.
+pub fn is_datacenter_ip(observed_ip: Option<&str>) -> bool {
+    let Some(pub_ip) = parse_public_ip(observed_ip) else {
+        return false;
+    };
+    datacenter_cidrs()
+        .iter()
+        .any(|(net, _)| net.contains(&pub_ip))
+}
+
+/// Classify a miner's effective ASN tier and return `(effective_asn_tier, verification_source)`.
+pub fn classify_miner_asn_tier(
+    observed_ip: Option<&str>,
+    claimed_asn: Option<&str>,
+    claimed_tier: &str,
+    asn_db_path: Option<&str>,
+) -> (String, String) {
+    let pub_ip = parse_public_ip(observed_ip);
+    let norm_asn = normalize_asn(claimed_asn);
+    let (asn_overrides, cidr_overrides) = load_asn_override_db(asn_db_path);
+
+    let db_ip_tier = pub_ip.and_then(|ip| match_cidr_tier(ip, &cidr_overrides));
+    let db_asn_tier = norm_asn
+        .as_deref()
+        .and_then(|asn| asn_overrides.get(asn).map(String::as_str));
+
+    if db_ip_tier == Some("datacenter") || db_asn_tier == Some("datacenter") {
+        return ("datacenter".to_string(), "asn_db_override".to_string());
+    }
+
+    if let Some(ip_tier) = db_ip_tier {
+        if let Some(ref asn) = norm_asn {
+            if datacenter_provider_for_asn(asn).is_some() && db_asn_tier.is_none() {
+                return (
+                    "datacenter".to_string(),
+                    "datacenter_asn_override".to_string(),
+                );
+            }
+        }
+        return (ip_tier.to_string(), "asn_db_override".to_string());
+    }
+
+    if let Some(ip) = pub_ip {
+        if datacenter_cidrs().iter().any(|(net, _)| net.contains(&ip)) {
+            return ("datacenter".to_string(), "ip_cidr_override".to_string());
+        }
+    }
+
+    if let Some(asn_tier) = db_asn_tier {
+        return (asn_tier.to_string(), "asn_db_override".to_string());
+    }
+
+    if let Some(ref asn) = norm_asn {
+        if datacenter_provider_for_asn(asn).is_some() {
+            return (
+                "datacenter".to_string(),
+                "datacenter_asn_override".to_string(),
+            );
+        }
+    }
+
+    (
+        claimed_tier.to_string(),
+        "miner_claimed_unverified".to_string(),
+    )
+}

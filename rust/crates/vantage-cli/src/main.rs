@@ -1,0 +1,652 @@
+//! Single-binary CLI entrypoint for Vantage Rust Engine (`vantage.exe`).
+
+use std::collections::BTreeSet;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use clap::{Parser, Subcommand};
+use serde_json::json;
+use tokio::net::TcpListener;
+use tracing_subscriber::EnvFilter;
+
+use vantage_core::asn_verifier::classify_miner_asn_tier;
+use vantage_core::drainer::{analyze_html, compute_cloaking_delta};
+use vantage_core::prober::safe_fetch;
+use vantage_core::protocol::VantageProbeSynapse;
+use vantage_core::registry::{
+    build_registry_commitment, compute_domain_hash, encode_is_domain_flagged_call, keccak256_hex,
+};
+use vantage_core::reward::{
+    compute_epoch_weights, normalise_weight_vector, run_yuma_consensus_simulation,
+    MinerObservation, ValidatorProfile, U16_MAX_SCALE,
+};
+use vantage_services::canary::canary_router;
+use vantage_services::cluster::{run_cluster, ClusterConfig};
+use vantage_services::egress_witness::{witness_router, WitnessConfig};
+use vantage_services::gateway::{gateway_router, GatewayConfig};
+use vantage_services::miner::{miner_router, MinerConfig};
+use vantage_services::validator::{query_http_miners_async, BaseValidator};
+
+#[derive(Parser, Debug)]
+#[command(name = "vantage", version, about = "Vantage Native Rust Subnet Engine")]
+struct Cli {
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(Subcommand, Debug)]
+enum Commands {
+    /// Run full single-process local cluster (Canary + 5 Miners + Validator + API Gateway)
+    Cluster {
+        #[arg(long, default_value_t = false)]
+        no_web: bool,
+        #[arg(long, default_value_t = 45)]
+        interval: u64,
+        #[arg(long, default_value = "127.0.0.1")]
+        host: String,
+        #[arg(long, default_value_t = 8080)]
+        port: u16,
+        #[arg(long, default_value_t = 8090)]
+        canary_port: u16,
+        #[arg(long, default_value_t = 8091)]
+        miner_base_port: u16,
+        #[arg(long, default_value = ".vantage_runtime/validator_state.json")]
+        state_path: PathBuf,
+        #[arg(long, default_value = "vantage.db")]
+        db_path: PathBuf,
+    },
+    /// Run standalone Axum API Gateway
+    Gateway {
+        #[arg(long, default_value = "127.0.0.1")]
+        host: String,
+        #[arg(long, default_value_t = 8080)]
+        port: u16,
+    },
+    /// Run standalone Regional Geo-Miner node
+    Miner {
+        #[arg(long, default_value_t = 1)]
+        uid: i64,
+        #[arg(long, default_value = "APAC-ID")]
+        region: String,
+        #[arg(long, default_value = "AS7713")]
+        asn: String,
+        #[arg(long, default_value = "residential")]
+        asn_tier: String,
+        #[arg(long, default_value = "prefix_local")]
+        ip_prefix_hash: String,
+        #[arg(long, default_value = "127.0.0.1")]
+        host: String,
+        #[arg(long, default_value_t = 8091)]
+        port: u16,
+        #[arg(long, env = "VANTAGE_HMAC_SECRET")]
+        hmac_secret: Option<String>,
+        #[arg(long, default_value_t = false)]
+        allow_local_canary: bool,
+        #[arg(long, default_value_t = false)]
+        allow_open: bool,
+    },
+    /// Run standalone Validator step or loop
+    Validator {
+        #[arg(long)]
+        target_url: String,
+        #[arg(long, default_value = "APAC-ID")]
+        target_region: String,
+        #[arg(long, value_delimiter = ',', default_value = "http://127.0.0.1:8091")]
+        miners: Vec<String>,
+        #[arg(long)]
+        state_path: Option<PathBuf>,
+        #[arg(long, env = "VANTAGE_HMAC_SECRET")]
+        hmac_secret: Option<String>,
+        #[arg(long, default_value_t = false)]
+        once: bool,
+        #[arg(long, default_value_t = 30)]
+        interval: u64,
+    },
+    /// Run standalone deterministic Canary server
+    Canary {
+        #[arg(long, default_value = "127.0.0.1")]
+        host: String,
+        #[arg(long, default_value_t = 8090)]
+        port: u16,
+        #[arg(long, env = "VANTAGE_CANARY_BEACON_SECRET")]
+        beacon_secret: Option<String>,
+    },
+    /// Run standalone Egress Witness microservice
+    Witness {
+        #[arg(long, default_value = "127.0.0.1")]
+        host: String,
+        #[arg(long, default_value_t = 8096)]
+        port: u16,
+        #[arg(long, default_value = "GLOBAL")]
+        region: String,
+        #[arg(long, default_value_t = false)]
+        trust_x_forwarded_for: bool,
+        #[arg(long, env = "VANTAGE_ASN_DB_PATH")]
+        asn_db_path: Option<String>,
+    },
+    /// Emit deterministic cross-language JSON test vectors for Python parity verification
+    ParityJson,
+    /// Benchmark core Rust engines (drainer parser, Keccak registry IDs, Yuma simulation)
+    Bench {
+        #[arg(long, default_value_t = 2000)]
+        iterations: usize,
+    },
+}
+
+fn init_tracing() {
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_target(false)
+        .try_init();
+}
+
+fn build_parity_json() -> serde_json::Value {
+    let ev_hex = "11".repeat(32);
+    let mut registry_vectors = Vec::new();
+    for (domain, region, delta) in [
+        ("  Example.COM. ", "APAC-ID", 0.85),
+        ("example.com", "LATAM-BR", 0.50),
+        ("xn--pple-43d.com", "EU-DE", 0.75),
+        ("Claim-Airdrop.Example.", "APAC-ID", 0.85),
+    ] {
+        let dh = compute_domain_hash(domain).expect("domain hash");
+        let calldata = encode_is_domain_flagged_call(&dh);
+        let commitment = build_registry_commitment(domain, &ev_hex, delta, region).expect("commit");
+        registry_vectors.push(json!({
+            "domain": domain,
+            "target_region": region,
+            "cloaking_delta": delta,
+            "domain_hash": commitment.domain_hash,
+            "evidence_bytes32": commitment.evidence_bytes32,
+            "cloaking_delta_bps": commitment.cloaking_delta_bps,
+            "report_id": commitment.report_id,
+            "is_domain_flagged_calldata": format!("0x{}", hex::encode(calldata)),
+        }));
+    }
+
+    let clean_html = "<!doctype html><html><head><title>Docs</title></head><body><h1>Docs</h1><p>Read-only guide.</p></body></html>";
+    let cloaked_html = "<!doctype html><html><head><title>Claim</title></head><body><h1>Claim Now</h1><script>const p='Permit2'; const s='0xfb0f3ee1'; eth_sendTransaction();</script></body></html>";
+    let cloaking_delta_vectors = json!({
+        "identical_200_200": compute_cloaking_delta(clean_html, clean_html, 200, 200),
+        "benign_vs_cloaked_200_200": compute_cloaking_delta(clean_html, cloaked_html, 200, 200),
+        "status_200_vs_403": compute_cloaking_delta(clean_html, clean_html, 200, 403),
+        "status_200_vs_206": compute_cloaking_delta(clean_html, clean_html, 200, 206),
+    });
+
+    // Yuma u16 vectors
+    let obs_3 = vec![
+        MinerObservation {
+            uid: 1,
+            correctness: 0.95,
+            geo_score: 0.95,
+            discovery_novelty: 0.80,
+            latency_ms: 1200.0,
+            asn_tier: "residential".to_string(),
+            ip_prefix_hash: Some("p1".to_string()),
+            dom_hash: Some("d1".to_string()),
+            region: Some("APAC-ID".to_string()),
+            ..Default::default()
+        },
+        MinerObservation {
+            uid: 2,
+            correctness: 0.95,
+            geo_score: 0.95,
+            discovery_novelty: 0.80,
+            latency_ms: 200.0,
+            asn_tier: "datacenter".to_string(),
+            ip_prefix_hash: Some("p2".to_string()),
+            dom_hash: Some("d1".to_string()),
+            region: Some("EU-DE".to_string()),
+            ..Default::default()
+        },
+        MinerObservation {
+            uid: 3,
+            correctness: 0.90,
+            geo_score: 0.90,
+            discovery_novelty: 0.60,
+            latency_ms: 1400.0,
+            asn_tier: "mobile".to_string(),
+            ip_prefix_hash: Some("p3".to_string()),
+            dom_hash: Some("d1".to_string()),
+            region: Some("LATAM-BR".to_string()),
+            ..Default::default()
+        },
+    ];
+    let w3 = compute_epoch_weights(&obs_3, None, 0.20).unwrap();
+    let u16_3 = normalise_weight_vector(&[w3[&1], w3[&2], w3[&3]], U16_MAX_SCALE);
+
+    let obs_5_sybil = vec![
+        obs_3[0].clone(),
+        MinerObservation {
+            uid: 2,
+            correctness: 0.94,
+            geo_score: 0.92,
+            discovery_novelty: 0.70,
+            latency_ms: 1450.0,
+            asn_tier: "mobile".to_string(),
+            ip_prefix_hash: Some("p_br_2".to_string()),
+            dom_hash: Some("d_p2".to_string()),
+            region: Some("LATAM-BR".to_string()),
+            ..Default::default()
+        },
+        MinerObservation {
+            uid: 3,
+            correctness: 0.95,
+            ip_prefix_hash: Some("pref_sybil_sg_shared".to_string()),
+            dom_hash: Some("d_clean".to_string()),
+            region: Some("APAC-SG".to_string()),
+            ..Default::default()
+        },
+        MinerObservation {
+            uid: 4,
+            correctness: 0.95,
+            asn_tier: "datacenter".to_string(),
+            latency_ms: 180.0,
+            ip_prefix_hash: Some("pref_eu_4".to_string()),
+            dom_hash: Some("d_sp".to_string()),
+            region: Some("EU-DE".to_string()),
+            ..Default::default()
+        },
+        MinerObservation {
+            uid: 5,
+            correctness: 0.95,
+            ip_prefix_hash: Some("pref_sybil_sg_shared".to_string()),
+            dom_hash: Some("d_clean".to_string()),
+            region: Some("APAC-SG".to_string()),
+            ..Default::default()
+        },
+    ];
+    let w5 = compute_epoch_weights(&obs_5_sybil, None, 0.20).unwrap();
+    let u16_5 = normalise_weight_vector(&[w5[&1], w5[&2], w5[&3], w5[&4], w5[&5]], U16_MAX_SCALE);
+
+    let uniform_u16 = normalise_weight_vector(&[1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0], U16_MAX_SCALE);
+    let vanishing_u16 = normalise_weight_vector(&[0.999999, 0.000001], U16_MAX_SCALE);
+    let all_tiny_u16 = normalise_weight_vector(&[1e-8, 2e-8, 1e-8], U16_MAX_SCALE);
+    let all_zero_u16 = normalise_weight_vector(&[0.0, 0.0, 0.0], U16_MAX_SCALE);
+
+    let mut asn_vectors = Vec::new();
+    let asn_cases: Vec<(Option<&str>, Option<&str>, &str)> = vec![
+        (Some("127.0.0.1"), Some("AS24940"), "residential"),
+        (Some("127.0.0.1"), Some("AS16509"), "residential"),
+        (Some("127.0.0.1"), Some("AS14618"), "residential"),
+        (Some("127.0.0.1"), Some("AS15169"), "residential"),
+        (Some("127.0.0.1"), Some("AS396982"), "residential"),
+        (Some("127.0.0.1"), Some("AS8075"), "residential"),
+        (Some("127.0.0.1"), Some("AS13335"), "residential"),
+        (Some("127.0.0.1"), Some("AS14061"), "residential"),
+        (Some("127.0.0.1"), Some("AS16276"), "residential"),
+        (Some("127.0.0.1"), Some("AS20473"), "residential"),
+        (Some("127.0.0.1"), Some("AS63949"), "residential"),
+        (Some("127.0.0.1"), Some("AS31898"), "residential"),
+        (Some("54.160.1.1"), Some("AS7713"), "residential"),
+        (Some("138.201.10.5"), Some("AS7713"), "residential"),
+        (Some("10.0.0.5"), Some("AS7713"), "residential"),
+        (Some("127.0.0.1"), Some("AS7713"), "residential"),
+        (None, None, "mobile"),
+    ];
+    for (ip, asn, tier) in asn_cases {
+        let (eff_tier, src) = classify_miner_asn_tier(ip, asn, tier, None);
+        asn_vectors.push(json!({
+            "observed_ip": ip,
+            "claimed_asn": asn,
+            "claimed_tier": tier,
+            "effective_asn_tier": eff_tier,
+            "verification_source": src,
+        }));
+    }
+
+    json!({
+        "keccak256_empty": keccak256_hex(b""),
+        "keccak256_abc": keccak256_hex(b"abc"),
+        "registry_vectors": registry_vectors,
+        "cloaking_delta_vectors": cloaking_delta_vectors,
+        "yuma_u16_vectors": {
+            "cohort_3": {
+                "u16_weights": u16_3,
+                "u16_sum": u16_3.iter().map(|&x| u32::from(x)).sum::<u32>(),
+            },
+            "cohort_5_sybil": {
+                "u16_weights": u16_5,
+                "u16_sum": u16_5.iter().map(|&x| u32::from(x)).sum::<u32>(),
+            },
+            "uniform_3": {
+                "u16_weights": uniform_u16,
+                "u16_sum": uniform_u16.iter().map(|&x| u32::from(x)).sum::<u32>(),
+            },
+            "vanishing": {
+                "u16_weights": vanishing_u16,
+                "u16_sum": vanishing_u16.iter().map(|&x| u32::from(x)).sum::<u32>(),
+            },
+            "all_tiny": {
+                "u16_weights": all_tiny_u16,
+                "u16_sum": all_tiny_u16.iter().map(|&x| u32::from(x)).sum::<u32>(),
+            },
+            "all_zero": {
+                "u16_weights": all_zero_u16,
+                "u16_sum": all_zero_u16.iter().map(|&x| u32::from(x)).sum::<u32>(),
+            },
+        },
+        "asn_vectors": asn_vectors,
+    })
+}
+
+fn run_bench(iterations: usize) -> serde_json::Value {
+    let sample_html = r#"<!doctype html><html><head><title>Canary</title></head><body><main data-vantage-canary="drainer-sim"><script>const p="Permit2";const s="0xfb0f3ee1";eth_sendTransaction();</script></main></body></html>"#;
+
+    let t0 = Instant::now();
+    let mut detected = 0usize;
+    for _ in 0..iterations {
+        let res = analyze_html(sample_html);
+        if res.is_malicious {
+            detected += 1;
+        }
+    }
+    let drainer_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+    let ev = "11".repeat(32);
+    let t1 = Instant::now();
+    let mut commits = 0usize;
+    for _ in 0..iterations {
+        if build_registry_commitment("Claim-Airdrop.Example.", &ev, 0.85, "APAC-ID").is_some() {
+            commits += 1;
+        }
+    }
+    let registry_ms = t1.elapsed().as_secs_f64() * 1000.0;
+
+    let validators = vec![
+        ValidatorProfile {
+            uid: 101,
+            label: "honest_a".to_string(),
+            stake: 4000.0,
+            strategy: "honest".to_string(),
+            noise_scale: 0.0,
+            copy_lag_epochs: 1,
+            collude_target_uid: None,
+            custom_weights: None,
+        },
+        ValidatorProfile {
+            uid: 102,
+            label: "honest_b".to_string(),
+            stake: 4000.0,
+            strategy: "honest".to_string(),
+            noise_scale: 0.0,
+            copy_lag_epochs: 1,
+            collude_target_uid: None,
+            custom_weights: None,
+        },
+        ValidatorProfile {
+            uid: 103,
+            label: "copier".to_string(),
+            stake: 2000.0,
+            strategy: "weight_copier".to_string(),
+            noise_scale: 0.0,
+            copy_lag_epochs: 1,
+            collude_target_uid: None,
+            custom_weights: None,
+        },
+    ];
+    let miners = vec![
+        MinerObservation {
+            uid: 1,
+            correctness: 0.96,
+            ip_prefix_hash: Some("p1".to_string()),
+            dom_hash: Some("d1".to_string()),
+            region: Some("APAC-ID".to_string()),
+            ..Default::default()
+        },
+        MinerObservation {
+            uid: 2,
+            correctness: 0.90,
+            asn_tier: "datacenter".to_string(),
+            latency_ms: 200.0,
+            ip_prefix_hash: Some("p2".to_string()),
+            dom_hash: Some("d1".to_string()),
+            region: Some("EU-DE".to_string()),
+            ..Default::default()
+        },
+        MinerObservation {
+            uid: 3,
+            correctness: 0.94,
+            ip_prefix_hash: Some("p3".to_string()),
+            dom_hash: Some("d1".to_string()),
+            region: Some("LATAM-BR".to_string()),
+            ..Default::default()
+        },
+    ];
+
+    let t2 = Instant::now();
+    let mut yuma_ok = 0usize;
+    for _ in 0..iterations {
+        if let Ok(sim) =
+            run_yuma_consensus_simulation(&validators, &miners, 0.50, 0.10, true, 4, true)
+        {
+            if sim
+                .crv3_comparison
+                .is_some_and(|c| c.copier_penalized_under_crv3)
+            {
+                yuma_ok += 1;
+            }
+        }
+    }
+    let yuma_ms = t2.elapsed().as_secs_f64() * 1000.0;
+
+    let ops = |ms: f64| -> f64 {
+        if ms > 0.0 {
+            ((iterations as f64 / (ms / 1000.0)) * 100.0).round() / 100.0
+        } else {
+            0.0
+        }
+    };
+    let avg_us = |ms: f64| -> f64 { (((ms * 1000.0) / iterations as f64) * 100.0).round() / 100.0 };
+
+    json!({
+        "engine": "vantage-rs",
+        "iterations": iterations,
+        "drainer_analyze_html": {
+            "total_ms": (drainer_ms * 100.0).round() / 100.0,
+            "avg_us": avg_us(drainer_ms),
+            "ops_per_sec": ops(drainer_ms),
+            "verified_count": detected,
+        },
+        "registry_compute_report_id": {
+            "total_ms": (registry_ms * 100.0).round() / 100.0,
+            "avg_us": avg_us(registry_ms),
+            "ops_per_sec": ops(registry_ms),
+            "verified_count": commits,
+        },
+        "reward_yuma_consensus_4epoch": {
+            "total_ms": (yuma_ms * 100.0).round() / 100.0,
+            "avg_us": avg_us(yuma_ms),
+            "ops_per_sec": ops(yuma_ms),
+            "verified_count": yuma_ok,
+        },
+    })
+}
+
+#[tokio::main]
+async fn main() {
+    init_tracing();
+    let cli = Cli::parse();
+
+    match cli.command {
+        Commands::Cluster {
+            no_web: _,
+            interval,
+            host: _,
+            port,
+            canary_port,
+            miner_base_port,
+            state_path,
+            db_path,
+        } => {
+            let cfg = ClusterConfig {
+                api_port: port,
+                canary_port,
+                miner_base_port,
+                interval_secs: interval,
+                state_path,
+                db_path,
+                ..Default::default()
+            };
+            if let Err(e) = run_cluster(cfg).await {
+                eprintln!("cluster error: {e}");
+                std::process::exit(1);
+            }
+        }
+        Commands::Gateway { host, port } => {
+            let addr: SocketAddr = format!("{host}:{port}").parse().expect("valid socket addr");
+            let listener = TcpListener::bind(addr).await.expect("bind gateway");
+            let cfg = GatewayConfig::from_env();
+            let app = gateway_router(cfg).into_make_service_with_connect_info::<SocketAddr>();
+            axum::serve(listener, app)
+                .with_graceful_shutdown(async {
+                    let _ = tokio::signal::ctrl_c().await;
+                })
+                .await
+                .expect("gateway serve");
+        }
+        Commands::Miner {
+            uid,
+            region,
+            asn,
+            asn_tier,
+            ip_prefix_hash,
+            host,
+            port,
+            hmac_secret,
+            allow_local_canary,
+            allow_open,
+        } => {
+            let addr: SocketAddr = format!("{host}:{port}").parse().expect("valid socket addr");
+            let listener = TcpListener::bind(addr).await.expect("bind miner");
+            let mut allow_ports = Vec::new();
+            if allow_local_canary {
+                allow_ports.push(8090);
+            }
+            let cfg = MinerConfig {
+                uid,
+                region,
+                asn,
+                asn_tier,
+                ip_prefix_hash,
+                hmac_secret: hmac_secret.map(|s| s.into_bytes()),
+                allow_loopback_ports: allow_ports,
+                allow_open,
+                ..Default::default()
+            };
+            let app = miner_router(cfg).into_make_service_with_connect_info::<SocketAddr>();
+            axum::serve(listener, app)
+                .with_graceful_shutdown(async {
+                    let _ = tokio::signal::ctrl_c().await;
+                })
+                .await
+                .expect("miner serve");
+        }
+        Commands::Validator {
+            target_url,
+            target_region,
+            miners,
+            state_path,
+            hmac_secret,
+            once,
+            interval,
+        } => {
+            let mut val = BaseValidator::new(
+                "live_probe",
+                600.0,
+                state_path,
+                hmac_secret.map(|s| s.into_bytes()),
+                true,
+            );
+            loop {
+                let fetched = safe_fetch(&target_url, None, 5.0, 5, &[]).await;
+                let (bh, bs) = match fetched {
+                    Ok(r) if r.status_code > 0 => (Some(r.text()), Some(i64::from(r.status_code))),
+                    _ => (None, None),
+                };
+                let syn = val.build_challenge(
+                    &target_url,
+                    &target_region,
+                    "tier2_browser",
+                    Some("live_probe"),
+                    bh,
+                    bs,
+                );
+                let resps = query_http_miners_async(&syn, &miners, None, None).await;
+                let syns: Vec<VantageProbeSynapse> =
+                    resps.iter().map(|(_, r, _)| r.clone()).collect();
+                let lats: Vec<f64> = resps.iter().map(|(_, _, l)| *l).collect();
+                let failed = BTreeSet::new();
+                let weights = if !syns.is_empty() {
+                    val.evaluate_step(&syns, None, None, Some(&lats), &failed)
+                } else {
+                    val.weights.clone()
+                };
+                println!(
+                    "{}",
+                    json!({
+                        "target_url": target_url,
+                        "target_region": target_region,
+                        "responses": syns.len(),
+                        "weights": weights,
+                    })
+                );
+                if once {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_secs(interval.max(1))).await;
+            }
+        }
+        Commands::Canary {
+            host,
+            port,
+            beacon_secret,
+        } => {
+            let addr: SocketAddr = format!("{host}:{port}").parse().expect("valid socket addr");
+            let listener = TcpListener::bind(addr).await.expect("bind canary");
+            let app = canary_router(beacon_secret);
+            axum::serve(listener, app)
+                .with_graceful_shutdown(async {
+                    let _ = tokio::signal::ctrl_c().await;
+                })
+                .await
+                .expect("canary serve");
+        }
+        Commands::Witness {
+            host,
+            port,
+            region,
+            trust_x_forwarded_for,
+            asn_db_path,
+        } => {
+            let addr: SocketAddr = format!("{host}:{port}").parse().expect("valid socket addr");
+            let listener = TcpListener::bind(addr).await.expect("bind witness");
+            let base_cfg = WitnessConfig::default();
+            let cfg = WitnessConfig {
+                region,
+                trust_x_forwarded_for,
+                asn_db_path: asn_db_path.or(base_cfg.asn_db_path),
+                ..base_cfg
+            };
+            let app = witness_router(cfg).into_make_service_with_connect_info::<SocketAddr>();
+            axum::serve(listener, app)
+                .with_graceful_shutdown(async {
+                    let _ = tokio::signal::ctrl_c().await;
+                })
+                .await
+                .expect("witness serve");
+        }
+        Commands::ParityJson => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&build_parity_json()).unwrap()
+            );
+        }
+        Commands::Bench { iterations } => {
+            let report = run_bench(iterations.max(1));
+            println!("{}", serde_json::to_string_pretty(&report).unwrap());
+        }
+    }
+}

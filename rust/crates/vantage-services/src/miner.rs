@@ -1,0 +1,600 @@
+//! Regional Geo-Miner HTTP service implementing `/health` and `/probe`
+//! with fail-closed caller authentication, replay cache, SSRF-safe probing,
+//! beacon extraction, and signed `VantageProbeSynapse` responses.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use axum::body::Bytes;
+use axum::extract::{DefaultBodyLimit, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use chrono::Utc;
+use reqwest::Url;
+use scraper::{Html, Selector};
+use serde_json::{json, Value};
+
+use vantage_core::drainer::{analyze_html, compute_cloaking_delta};
+use vantage_core::prober::{safe_fetch, DEFAULT_MAX_REDIRECTS};
+use vantage_core::protocol::{
+    canonical_request_payload, compute_evidence_hash, constant_time_eq_str, hmac_sha256_hex,
+    payload_digest, sha256_hex, sign_synapse, ReplayCache, VantageProbeSynapse, HDR_HOTKEY,
+    HDR_NONCE, HDR_SIGNATURE, HDR_TIMESTAMP, MAX_CLOCK_SKEW_MS,
+};
+
+pub const EVIDENCE_HTML_MAX_CHARS: usize = 65536;
+pub const MAX_PROBE_REQUEST_BYTES: usize = 256 * 1024;
+pub const MAX_CALLER_BUCKETS: usize = 2048;
+
+#[derive(Debug, Clone)]
+pub struct MinerConfig {
+    pub uid: i64,
+    pub region: String,
+    pub asn: String,
+    pub asn_tier: String,
+    pub ip_prefix_hash: String,
+    pub hmac_secret: Option<Vec<u8>>,
+    pub hotkey: Option<String>,
+    pub allow_loopback_ports: Vec<u16>,
+    pub allow_open: bool,
+    pub allowed_hotkeys: Option<BTreeSet<String>>,
+    pub caller_hmac_secret: Option<Vec<u8>>,
+    pub max_requests_per_minute: usize,
+    pub max_distinct_targets_per_minute: usize,
+    pub max_url_length: usize,
+}
+
+impl Default for MinerConfig {
+    fn default() -> Self {
+        Self {
+            uid: 1,
+            region: "APAC-ID".to_string(),
+            asn: "AS7713".to_string(),
+            asn_tier: "residential".to_string(),
+            ip_prefix_hash: "prefix_default".to_string(),
+            hmac_secret: None,
+            hotkey: None,
+            allow_loopback_ports: Vec::new(),
+            allow_open: false,
+            allowed_hotkeys: None,
+            caller_hmac_secret: None,
+            max_requests_per_minute: 60,
+            max_distinct_targets_per_minute: 40,
+            max_url_length: 2048,
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct CallerBucket {
+    window_started_ms: i64,
+    requests: usize,
+    targets: BTreeSet<String>,
+}
+
+#[derive(Clone)]
+pub struct MinerState {
+    pub cfg: Arc<MinerConfig>,
+    pub replay_cache: ReplayCache,
+    buckets: Arc<Mutex<HashMap<String, CallerBucket>>>,
+}
+
+impl MinerState {
+    pub fn new(cfg: MinerConfig) -> Self {
+        Self {
+            cfg: Arc::new(cfg),
+            replay_cache: ReplayCache::with_defaults(),
+            buckets: Arc::new(Mutex::new(HashMap::new())),
+        }
+    }
+}
+
+fn header_value(headers: &HeaderMap, name: &str) -> String {
+    headers
+        .get(name)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default()
+}
+
+fn target_key(url: &str) -> String {
+    let mut s = url.trim().to_lowercase();
+    if let Some((_, rest)) = s.split_once("://") {
+        s = rest.to_string();
+    }
+    let no_frag = s.split('#').next().unwrap_or("");
+    no_frag.split('?').next().unwrap_or("").to_string()
+}
+
+/// Extract server-embedded `<meta name="vantage-beacon" content="...">` token from HTML.
+pub fn extract_vantage_beacon(html: &str) -> Option<String> {
+    if html.is_empty() {
+        return None;
+    }
+    let doc = Html::parse_document(html);
+    let sel = Selector::parse("meta").ok()?;
+    for meta in doc.select(&sel) {
+        if let Some(name) = meta.value().attr("name") {
+            if name.trim().eq_ignore_ascii_case("vantage-beacon") {
+                if let Some(content) = meta.value().attr("content") {
+                    let trimmed = content.trim();
+                    if !trimmed.is_empty() {
+                        return Some(trimmed.to_string());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn check_caller_auth(
+    state: &MinerState,
+    headers: &HeaderMap,
+    synapse: &VantageProbeSynapse,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    if state.cfg.allow_open {
+        return Ok(());
+    }
+
+    let hotkey = header_value(headers, HDR_HOTKEY);
+    let signature = header_value(headers, HDR_SIGNATURE);
+    let ts_raw = header_value(headers, HDR_TIMESTAMP);
+    let nonce = header_value(headers, HDR_NONCE);
+
+    if hotkey.is_empty() || signature.is_empty() || ts_raw.is_empty() || nonce.is_empty() {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"detail": "unauthorised: missing caller credentials"})),
+        ));
+    }
+
+    let allowed = state
+        .cfg
+        .allowed_hotkeys
+        .as_ref()
+        .is_some_and(|set| set.contains(&hotkey));
+    if !allowed {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"detail": "unauthorised: caller hotkey not authorised"})),
+        ));
+    }
+
+    let ts: i64 = ts_raw.parse().map_err(|_| {
+        (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"detail": "unauthorised: invalid timestamp"})),
+        )
+    })?;
+    let now_ms = Utc::now().timestamp_millis();
+    if now_ms.abs_diff(ts) > MAX_CLOCK_SKEW_MS as u64 {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"detail": "unauthorised: stale or future timestamp"})),
+        ));
+    }
+
+    if nonce != synapse.nonce {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"detail": "unauthorised: nonce mismatch"})),
+        ));
+    }
+
+    let Some(ref secret) = state.cfg.caller_hmac_secret else {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"detail": "unauthorised: caller verifier not configured"})),
+        ));
+    };
+
+    let p_digest = payload_digest(&synapse.payload);
+    let msg = canonical_request_payload(
+        &synapse.task_id,
+        &synapse.task_type,
+        &synapse.target_url,
+        &synapse.target_region,
+        &synapse.probe_tier,
+        &nonce,
+        synapse.deadline_ms,
+        &hotkey,
+        ts,
+        &p_digest,
+    );
+    let Ok(expected_sig) = hmac_sha256_hex(secret, &msg) else {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"detail": "unauthorised: invalid signature"})),
+        ));
+    };
+    if !constant_time_eq_str(&expected_sig, &signature) {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"detail": "unauthorised: invalid signature"})),
+        ));
+    }
+
+    // Check & consume replay nonce AFTER signature verification succeeds.
+    if !state
+        .replay_cache
+        .check_and_consume(&hotkey, &nonce, now_ms)
+    {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"detail": "unauthorised: nonce already used (replay)"})),
+        ));
+    }
+
+    Ok(())
+}
+
+fn check_caller_budget(
+    state: &MinerState,
+    hotkey: &str,
+    target_url: &str,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    if state.cfg.allow_open {
+        return Ok(());
+    }
+    let now_ms = Utc::now().timestamp_millis();
+    let mut guard = state
+        .buckets
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if !guard.contains_key(hotkey) && guard.len() >= MAX_CALLER_BUCKETS {
+        if let Some(oldest_k) = guard
+            .iter()
+            .min_by_key(|(_, b)| b.window_started_ms)
+            .map(|(k, _)| k.clone())
+        {
+            guard.remove(&oldest_k);
+        }
+    }
+    let bucket = guard
+        .entry(hotkey.to_string())
+        .or_insert_with(|| CallerBucket {
+            window_started_ms: now_ms,
+            requests: 0,
+            targets: BTreeSet::new(),
+        });
+    if now_ms - bucket.window_started_ms >= 60_000 {
+        bucket.window_started_ms = now_ms;
+        bucket.requests = 0;
+        bucket.targets.clear();
+    }
+    if bucket.requests >= state.cfg.max_requests_per_minute {
+        return Err((
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(json!({"detail": "budget exceeded: rate limit exceeded"})),
+        ));
+    }
+    if target_url.len() > state.cfg.max_url_length {
+        return Err((
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(json!({"detail": "budget exceeded: target url too long"})),
+        ));
+    }
+    let tk = target_key(target_url);
+    if !tk.is_empty()
+        && !bucket.targets.contains(&tk)
+        && bucket.targets.len() >= state.cfg.max_distinct_targets_per_minute
+    {
+        return Err((
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(json!({"detail": "budget exceeded: distinct target limit exceeded"})),
+        ));
+    }
+    bucket.requests += 1;
+    if !tk.is_empty() {
+        bucket.targets.insert(tk);
+    }
+    Ok(())
+}
+
+/// Execute a probe for the given `VantageProbeSynapse` and sign the miner response.
+pub async fn handle_synapse(
+    cfg: &MinerConfig,
+    mut synapse: VantageProbeSynapse,
+) -> VantageProbeSynapse {
+    let start = Instant::now();
+    let payload_obj = synapse.payload.as_object();
+    let baseline_html = payload_obj
+        .and_then(|m| m.get("baseline_html"))
+        .and_then(Value::as_str)
+        .map(ToString::to_string);
+    let baseline_status = payload_obj
+        .and_then(|m| m.get("baseline_status"))
+        .and_then(Value::as_i64)
+        .unwrap_or(200);
+
+    let (status_code, html, probe_dom_hash, redirect_chain, error_msg, witness_meta) = if let Some(
+        fixture_html,
+    ) =
+        payload_obj
+            .and_then(|m| m.get("html"))
+            .and_then(Value::as_str)
+    {
+        let sc = payload_obj
+            .and_then(|m| m.get("status_code"))
+            .and_then(Value::as_i64)
+            .unwrap_or(200) as u16;
+        let meta = json!({
+            "probe_timestamp_utc": Utc::now().format("%Y-%m-%dT%H:%M:%S%.6fZ").to_string(),
+            "resolved_target_ip": Value::Null,
+            "dns_answers": [],
+            "tls_cert_sha256": Value::Null,
+            "sandbox_mode": "fixture",
+        });
+        (
+            sc,
+            fixture_html.to_string(),
+            String::new(),
+            Vec::new(),
+            None,
+            meta,
+        )
+    } else {
+        let timeout_s = (synapse.deadline_ms as f64 / 1000.0).clamp(1.0, 30.0);
+        let is_local_canary = if let Ok(parsed) = Url::parse(&synapse.target_url) {
+            let port = parsed.port_or_known_default().unwrap_or(0);
+            let host = parsed.host_str().unwrap_or("").to_lowercase();
+            !cfg.allow_loopback_ports.is_empty()
+                && (host == "127.0.0.1" || host == "localhost")
+                && cfg.allow_loopback_ports.contains(&port)
+        } else {
+            false
+        };
+
+        let mut hdrs = BTreeMap::new();
+        let send_headers =
+            (synapse.task_type == "canary" && !synapse.nonce.is_empty()) || is_local_canary;
+        if send_headers {
+            hdrs.insert("X-Vantage-Region".to_string(), cfg.region.clone());
+            if !synapse.nonce.is_empty() {
+                hdrs.insert("X-Vantage-Nonce".to_string(), synapse.nonce.clone());
+            }
+        }
+        let hdr_ref = if send_headers { Some(&hdrs) } else { None };
+        match safe_fetch(
+            &synapse.target_url,
+            hdr_ref,
+            timeout_s,
+            DEFAULT_MAX_REDIRECTS,
+            &cfg.allow_loopback_ports,
+        )
+        .await
+        {
+            Ok(res) => {
+                let body_text = res.text();
+                let meta = json!({
+                    "probe_timestamp_utc": res.probe_timestamp_utc,
+                    "resolved_target_ip": res.resolved_target_ip,
+                    "dns_answers": res.dns_answers,
+                    "tls_cert_sha256": Value::Null,
+                    "sandbox_mode": "http_direct",
+                });
+                (
+                    res.status_code,
+                    body_text,
+                    res.body_sha256,
+                    res.redirect_chain,
+                    None,
+                    meta,
+                )
+            }
+            Err(err) => {
+                let meta = json!({
+                    "probe_timestamp_utc": Utc::now().format("%Y-%m-%dT%H:%M:%S%.6fZ").to_string(),
+                    "resolved_target_ip": Value::Null,
+                    "dns_answers": [],
+                    "tls_cert_sha256": Value::Null,
+                    "sandbox_mode": "http_direct",
+                });
+                (
+                    0u16,
+                    String::new(),
+                    String::new(),
+                    Vec::new(),
+                    Some(err.to_string()),
+                    meta,
+                )
+            }
+        }
+    };
+
+    let evidence_html: String = html.chars().take(EVIDENCE_HTML_MAX_CHARS).collect();
+    let output = if error_msg.is_some() || status_code == 0 {
+        let fallback_hash = if probe_dom_hash.is_empty() {
+            sha256_hex(b"")
+        } else {
+            probe_dom_hash
+        };
+        json!({
+            "dom_hash": fallback_hash,
+            "status_class": "error",
+            "drainer_signals": [],
+            "cloaking_delta": 0.0,
+            "status_code": status_code,
+            "redirect_chain": redirect_chain,
+            "evidence_html": evidence_html,
+            "rpc_calls": [],
+            "error": error_msg.unwrap_or_else(|| "empty_status".to_string()),
+            "probe_timestamp_utc": witness_meta["probe_timestamp_utc"],
+            "resolved_target_ip": witness_meta["resolved_target_ip"],
+            "dns_answers": witness_meta["dns_answers"],
+            "tls_cert_sha256": witness_meta["tls_cert_sha256"],
+            "sandbox_mode": witness_meta["sandbox_mode"],
+        })
+    } else {
+        let analysis = analyze_html(&evidence_html);
+        let delta = match baseline_html {
+            Some(ref base) => compute_cloaking_delta(
+                base,
+                &evidence_html,
+                baseline_status,
+                i64::from(status_code),
+            ),
+            None => {
+                if analysis.is_malicious {
+                    analysis.risk_score
+                } else {
+                    0.0
+                }
+            }
+        };
+
+        let status_class = if analysis.is_malicious || delta >= 0.5 {
+            "cloaked_malicious"
+        } else if matches!(status_code, 403 | 429 | 503) {
+            "waf_blocked"
+        } else {
+            "clean"
+        };
+
+        let mut out = json!({
+            "dom_hash": analysis.dom_hash,
+            "status_class": status_class,
+            "drainer_signals": analysis.signals,
+            "cloaking_delta": delta,
+            "risk_score": analysis.risk_score,
+            "status_code": status_code,
+            "redirect_chain": redirect_chain,
+            "evidence_html": evidence_html,
+            "rpc_calls": [],
+            "probe_timestamp_utc": witness_meta["probe_timestamp_utc"],
+            "resolved_target_ip": witness_meta["resolved_target_ip"],
+            "dns_answers": witness_meta["dns_answers"],
+            "tls_cert_sha256": witness_meta["tls_cert_sha256"],
+            "sandbox_mode": witness_meta["sandbox_mode"],
+        });
+        if let Some(token) = extract_vantage_beacon(&html) {
+            if let Some(obj) = out.as_object_mut() {
+                obj.insert("beacon_token".to_string(), Value::String(token));
+            }
+        }
+        out
+    };
+
+    let elapsed_ms = ((start.elapsed().as_secs_f64() * 1000.0) * 1000.0).round() / 1000.0;
+    let dom_hash = output
+        .get("dom_hash")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+
+    synapse.miner_uid = Some(cfg.uid);
+    synapse.claimed_region = Some(cfg.region.clone());
+    synapse.asn = Some(cfg.asn.clone());
+    synapse.asn_tier = cfg.asn_tier.clone();
+    synapse.ip_prefix_hash = Some(cfg.ip_prefix_hash.clone());
+    synapse.dom_hash = Some(if dom_hash.is_empty() {
+        sha256_hex(b"")
+    } else {
+        dom_hash
+    });
+    synapse.status_class = output
+        .get("status_class")
+        .and_then(Value::as_str)
+        .unwrap_or("clean")
+        .to_string();
+    synapse.drainer_signals = output
+        .get("drainer_signals")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(ToString::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    synapse.cloaking_delta = output
+        .get("cloaking_delta")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
+    synapse.result = output;
+    if let Some(ref hk) = cfg.hotkey {
+        synapse.signer_hotkey = Some(hk.clone());
+    }
+    synapse.evidence_hash = Some(compute_evidence_hash(&synapse));
+    synapse.latency_ms = Some(elapsed_ms);
+
+    if let Some(ref sec) = cfg.hmac_secret {
+        let _ = sign_synapse(&mut synapse, sec);
+    }
+
+    synapse
+}
+
+async fn miner_health(State(state): State<MinerState>) -> Json<Value> {
+    Json(json!({
+        "status": "ok",
+        "uid": state.cfg.uid,
+        "region": state.cfg.region,
+        "asn": state.cfg.asn,
+        "asn_tier": state.cfg.asn_tier,
+        "hotkey": state.cfg.hotkey,
+        "auth_required": !state.cfg.allow_open,
+    }))
+}
+
+async fn miner_probe(
+    State(state): State<MinerState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<VantageProbeSynapse>, (StatusCode, Json<Value>)> {
+    if !state.cfg.allow_open {
+        let missing = [HDR_HOTKEY, HDR_SIGNATURE, HDR_TIMESTAMP, HDR_NONCE]
+            .iter()
+            .any(|h| header_value(&headers, h).is_empty());
+        if missing {
+            return Err((
+                StatusCode::UNAUTHORIZED,
+                Json(json!({"detail": "unauthorised: missing caller credentials"})),
+            ));
+        }
+    }
+
+    if body.len() > MAX_PROBE_REQUEST_BYTES {
+        return Err((
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Json(json!({"detail": "request body too large"})),
+        ));
+    }
+
+    let synapse: VantageProbeSynapse = serde_json::from_slice(&body).map_err(|e| {
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({"detail": format!("invalid json body: {e}")})),
+        )
+    })?;
+    synapse.validate_required().map_err(|e| {
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({"detail": e.to_string()})),
+        )
+    })?;
+
+    check_caller_auth(&state, &headers, &synapse)?;
+    check_caller_budget(
+        &state,
+        &header_value(&headers, HDR_HOTKEY),
+        &synapse.target_url,
+    )?;
+
+    let handled = handle_synapse(&state.cfg, synapse).await;
+    Ok(Json(handled))
+}
+
+/// Build the Axum router for a Vantage Geo-Miner node.
+pub fn miner_router(cfg: MinerConfig) -> Router {
+    let state = MinerState::new(cfg);
+    Router::new()
+        .route("/health", get(miner_health))
+        .route("/probe", post(miner_probe))
+        .route("/VantageProbeSynapse", post(miner_probe))
+        .layer(DefaultBodyLimit::max(MAX_PROBE_REQUEST_BYTES))
+        .with_state(state)
+}
