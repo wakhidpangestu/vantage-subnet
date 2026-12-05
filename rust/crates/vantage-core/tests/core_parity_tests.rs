@@ -1,0 +1,654 @@
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+use vantage_core::asn_verifier::{classify_miner_asn_tier, is_datacenter_ip, normalize_asn};
+use vantage_core::drainer::{analyze_html, compute_cloaking_delta};
+use vantage_core::pricing::{
+    get_pricing_telemetry, MODEL_A_BEP_SCANS_MO, MODEL_A_NET_SURPLUS_BEP_MRR_USD,
+    OPERATING_BUFFER_MRR_USD,
+};
+use vantage_core::prober::{
+    check_public_ip, has_punycode_label, sanitize_target_url, validate_public_host,
+};
+use vantage_core::protocol::{
+    canonical_evidence_payload, compute_evidence_hash, sign_synapse, verify_synapse_signature,
+    ReplayCache, VantageProbeSynapse,
+};
+use vantage_core::registry::{
+    build_registry_commitment, compute_domain_hash, compute_report_id,
+    decode_is_domain_flagged_result, encode_anchor_report_call, encode_is_domain_flagged_call,
+    keccak256_hex,
+};
+use vantage_core::reward::{
+    compute_consensus_scores, compute_epoch_weights, compute_speed_score, compute_sybil_factors,
+    normalise_weight_vector, passes_hard_gate, run_yuma_consensus_simulation, score_response,
+    MinerObservation, ValidatorProfile,
+};
+
+#[test]
+fn test_keccak256_empty_vector() {
+    assert_eq!(
+        keccak256_hex(b""),
+        "c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"
+    );
+    assert_eq!(
+        keccak256_hex(b"abc"),
+        "4e03657aea45a94fc7d47ba826c8d667c0d1e6e33a64a036ec44f58fa12d6c45"
+    );
+}
+
+#[test]
+fn test_registry_claim_airdrop_and_anchor_calldata() {
+    let ev_hex = "11".repeat(32);
+    let c = build_registry_commitment("Claim-Airdrop.Example.", &ev_hex, 0.85, "APAC-ID")
+        .expect("commitment");
+    assert_eq!(
+        c.domain_hash,
+        "0x9f4db44b0b37f1918e35c6c14c72344c190df4cf4d5c191d6cc96694bec83235"
+    );
+    assert_eq!(
+        c.evidence_bytes32,
+        "0x1111111111111111111111111111111111111111111111111111111111111111"
+    );
+    assert_eq!(c.cloaking_delta_bps, 8500);
+    assert_eq!(
+        c.report_id,
+        "0x6c61bad7f641d4156a9ca418cb43ca9cc3bc10f0ad1c84a7bb5f51ba1273840a"
+    );
+
+    let dh = compute_domain_hash("Claim-Airdrop.Example.").expect("dh");
+    let ev = [0x11_u8; 32];
+    let call = encode_anchor_report_call(&dh, &ev, 8500, "APAC-ID").expect("anchor call");
+    assert_eq!(call.len(), 4 + 32 * 6);
+    assert_eq!(call[4 + 32 * 3 + 31], 0x80);
+
+    // Zero evidence must be rejected
+    assert!(build_registry_commitment("example.com", &"00".repeat(32), 0.5, "APAC-ID").is_none());
+    // Region > 24 bytes rejected
+    assert!(build_registry_commitment("example.com", &ev_hex, 0.5, &"A".repeat(25)).is_none());
+
+    // Valid isDomainFlagged decode vs non-canonical padding
+    let valid_hex = format!(
+        "0x{:064x}{}{:064x}{:064x}",
+        1u64,
+        "22".repeat(32),
+        8500u64,
+        1700000000u64
+    );
+    let decoded = decode_is_domain_flagged_result(&valid_hex).expect("decode");
+    assert!(decoded.flagged);
+    assert_eq!(decoded.cloaking_delta_bps, 8500);
+    assert_eq!(decoded.timestamp, 1700000000);
+
+    let bad_bool = format!(
+        "0x{:064x}{}{:064x}{:064x}",
+        2u64,
+        "22".repeat(32),
+        8500u64,
+        1700000000u64
+    );
+    assert!(decode_is_domain_flagged_result(&bad_bool).is_err());
+}
+
+#[test]
+fn test_registry_domain_hash_report_id_and_calldata() {
+    let dh = compute_domain_hash("Example.COM.").expect("domain hash");
+    assert_eq!(
+        hex::encode(dh),
+        "02438d3405cadd648e08dbff51bdbeb415913e642189100dc4a012064c870883"
+    );
+
+    let ev = [0xaa_u8; 32];
+    let rid = compute_report_id(&dh, &ev, "APAC-ID").expect("report id");
+    assert_eq!(
+        hex::encode(rid),
+        "ced620af174e20763723bab32e2504c37ce2415b722bfb47260d87c24dee756c"
+    );
+
+    let calldata = encode_is_domain_flagged_call(&dh);
+    assert_eq!(
+        hex::encode(calldata),
+        "91b644e702438d3405cadd648e08dbff51bdbeb415913e642189100dc4a012064c870883"
+    );
+
+    let commitment = build_registry_commitment("example.com", &"a".repeat(64), 0.85, "APAC-ID")
+        .expect("commitment");
+    assert_eq!(commitment.cloaking_delta_bps, 8500);
+    assert_eq!(
+        commitment.report_id,
+        "0xced620af174e20763723bab32e2504c37ce2415b722bfb47260d87c24dee756c"
+    );
+}
+
+#[test]
+fn test_protocol_canonical_hash_and_hmac_parity() {
+    let mut syn = VantageProbeSynapse::new("t1", "live_probe", "https://example.com");
+    syn.target_region = "APAC-ID".to_string();
+    syn.probe_tier = "tier2_browser".to_string();
+    syn.nonce = "n1".to_string();
+    syn.deadline_ms = 12000;
+    syn.miner_uid = Some(1);
+    syn.claimed_region = Some("APAC-ID".to_string());
+    syn.asn = Some("AS7713".to_string());
+    syn.asn_tier = "residential".to_string();
+    syn.ip_prefix_hash = Some("pref1".to_string());
+    syn.status_class = "clean".to_string();
+    syn.dom_hash = Some("d1".to_string());
+
+    let canon = String::from_utf8(canonical_evidence_payload(&syn)).expect("utf8");
+    assert_eq!(
+        canon,
+        r#"{"asn":"AS7713","asn_tier":"residential","claimed_region":"APAC-ID","cloaking_delta":0.0,"deadline_ms":12000,"dom_hash":"d1","drainer_signals":[],"ip_prefix_hash":"pref1","miner_uid":1,"nonce":"n1","probe_tier":"tier2_browser","result":{},"status_class":"clean","target_region":"APAC-ID","target_url":"https://example.com","task_id":"t1","task_type":"live_probe"}"#
+    );
+
+    let ev_hash = compute_evidence_hash(&syn);
+    assert_eq!(
+        ev_hash,
+        "f4a19f0506e589169a4f9a37fcf1bf6fbdf67eb7d211e71bcf5761fcc0dfe2b9"
+    );
+    syn.evidence_hash = Some(ev_hash);
+
+    let sig = sign_synapse(&mut syn, b"test-secret").expect("sign");
+    assert_eq!(
+        sig,
+        "1dae91f10200f83b8016dc96a4dba08667171563752c5da44123b207fa435d27"
+    );
+
+    assert!(verify_synapse_signature(
+        &syn,
+        Some(b"test-secret"),
+        None,
+        true
+    ));
+    assert!(!verify_synapse_signature(
+        &syn,
+        Some(b"wrong-secret"),
+        None,
+        true
+    ));
+    assert!(!verify_synapse_signature(
+        &syn,
+        Some(b"test-secret"),
+        None,
+        false
+    ));
+    assert!(!verify_synapse_signature(
+        &syn,
+        Some(b"test-secret"),
+        Some("5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY"),
+        true
+    ));
+}
+
+#[test]
+fn test_replay_cache_ttl_and_eviction() {
+    let cache = ReplayCache::new(1000, 3);
+    assert!(cache.check_and_consume("hk1", "n1", 10_000));
+    assert!(!cache.check_and_consume("hk1", "n1", 10_500));
+    assert!(cache.check_and_consume("hk1", "n1", 11_001));
+    assert!(cache.check_and_consume("hk2", "n2", 11_002));
+    assert!(cache.check_and_consume("hk3", "n3", 11_003));
+    // Cache is now full (3 active entries within TTL): fail-closed on new nonces until expired
+    assert!(!cache.check_and_consume("hk4", "n4", 11_004));
+    assert!(cache.check_and_consume("hk4", "n4", 12_500));
+    assert!(cache.len() <= 3);
+}
+
+#[test]
+fn test_asn_verifier_known_asns_cidrs_and_override_file() {
+    assert_eq!(
+        normalize_asn(Some("as16509 Amazon")),
+        Some("AS16509".to_string())
+    );
+    assert_eq!(normalize_asn(Some("24940")), Some("AS24940".to_string()));
+    assert!(is_datacenter_ip(Some("138.201.10.5"))); // Hetzner
+    assert!(!is_datacenter_ip(Some("127.0.0.1")));
+
+    let (tier_dc, src_dc) =
+        classify_miner_asn_tier(Some("127.0.0.1"), Some("AS24940"), "residential", None);
+    assert_eq!(tier_dc, "datacenter");
+    assert_eq!(src_dc, "datacenter_asn_override");
+
+    let (tier_cidr, src_cidr) =
+        classify_miner_asn_tier(Some("54.160.1.1"), Some("AS7713"), "residential", None);
+    assert_eq!(tier_cidr, "datacenter");
+    assert_eq!(src_cidr, "ip_cidr_override");
+
+    let (tier_res, src_res) =
+        classify_miner_asn_tier(Some("127.0.0.1"), Some("AS7713"), "residential", None);
+    assert_eq!(tier_res, "residential");
+    assert_eq!(src_res, "miner_claimed_unverified");
+
+    let tmp_path =
+        std::env::temp_dir().join(format!("vantage_asn_test_{}.json", uuid::Uuid::new_v4()));
+    std::fs::write(&tmp_path, r#"{"asns": {"AS7713": "datacenter"}}"#).expect("write");
+    let path_str = tmp_path.to_string_lossy().into_owned();
+    let (tier_ov, src_ov) =
+        classify_miner_asn_tier(None, Some("AS7713"), "residential", Some(&path_str));
+    let _ = std::fs::remove_file(&tmp_path);
+    assert_eq!(tier_ov, "datacenter");
+    assert_eq!(src_ov, "asn_db_override");
+}
+
+#[test]
+fn test_drainer_ignores_benign_prose_and_json_scripts() {
+    let benign = r#"<!doctype html>
+    <html><head><title>Docs</title></head>
+    <body>
+      <h1>Permit2 and Seaport security guide</h1>
+      <p>Learn about approve(0x095ea7b3), setApprovalForAll(0xa22cb465), eth_sendTransaction, and navigator.webdriver.</p>
+      <script type="application/ld+json">{"note":"0x000000000022d473030f116ddee9f6b43ac78ba3"}</script>
+      <script type="importmap">{"imports":{"permit2":"https://cdn.example/p2.js"}}</script>
+    </body></html>"#;
+    let res = analyze_html(benign);
+    assert!(!res.is_malicious);
+    assert!(res.signals.is_empty());
+    assert_eq!(res.classification_basis, "benign_or_prose_only");
+    assert_eq!(res.script_count, 0);
+}
+
+#[test]
+fn test_drainer_detects_all_major_surfaces_and_canary() {
+    let html = r#"<!doctype html>
+    <html><head><title>Claim</title></head>
+    <body>
+      <main data-vantage-canary="drainer-sim">
+        const a = "Permit2"; const s = "0xfb0f3ee1";
+      </main>
+      <button onclick="ethereum.request({method:'eth_signTypedData_v4'})">Claim</button>
+      <a href="javascript:window.solana.signAllTransactions()">Solana</a>
+      <script>
+        if (navigator.webdriver) { console.log('bot'); }
+        fetch('https://ipapi.co/json');
+        const sel = ["0x095ea7b3", "0xa22cb465", "0xd505accf", "0x30f28b7a", "0x3593564c", "0x39509351", "0xac9650d8"];
+        const x = "personal_sign 0x1234567890";
+        eval(atob("YWxlcnQoMSk="));
+      </script>
+    </body></html>"#;
+    let res = analyze_html(html);
+    assert!(res.is_malicious);
+    for expected in [
+        "Permit2",
+        "approve(0x095ea7b3)",
+        "setApprovalForAll(0xa22cb465)",
+        "permit(0xd505accf)",
+        "Seaport(0xfb0f3ee1)",
+        "UniversalRouter(0x3593564c)",
+        "increaseAllowance(0x39509351)",
+        "multicall(0xac9650d8)",
+        "eth_signTypedData_v4",
+        "eth_sign_phishing",
+        "solana_drainer",
+        "cloaking:webdriver",
+        "cloaking:geo",
+        "obfuscation:eval_hex",
+    ] {
+        assert!(
+            res.signals.contains(&expected.to_string()),
+            "missing signal {expected}, got {:?}",
+            res.signals
+        );
+    }
+    assert!(res.risk_score >= 0.99);
+}
+
+#[test]
+fn test_cloaking_delta_identical_vs_cloaked() {
+    let clean = "<html><head><title>Docs</title></head><body><h1>Protocol Docs</h1><p>Safe text.</p></body></html>";
+    let drainer = "<html><head><title>AirDrop</title></head><body><h1>Claim Now</h1><script>const p='Permit2';eth_sendTransaction();</script></body></html>";
+    assert_eq!(compute_cloaking_delta(clean, clean, 200, 200), 0.0);
+    let delta = compute_cloaking_delta(clean, drainer, 200, 200);
+    assert!(delta > 0.50, "expected high delta, got {delta}");
+}
+
+#[test]
+fn test_prober_url_sanitization_idna_and_ssrf_blocking() {
+    let (sanitized, domain, stripped) =
+        sanitize_target_url("https://MÜLLER.example:443/claim?token=secret&ref=1#frag")
+            .expect("sanitize");
+    assert_eq!(domain, "xn--mller-kva.example");
+    assert!(has_punycode_label(&domain));
+    assert_eq!(sanitized, "https://xn--mller-kva.example/claim?ref=1");
+    assert_eq!(stripped, vec!["token".to_string()]);
+
+    for blocked_ip in [
+        IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)),
+        IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)),
+        IpAddr::V4(Ipv4Addr::new(169, 254, 169, 254)),
+        IpAddr::V4(Ipv4Addr::new(100, 64, 0, 5)),
+        IpAddr::V4(Ipv4Addr::new(172, 16, 1, 1)),
+        IpAddr::V4(Ipv4Addr::new(192, 168, 1, 1)),
+        IpAddr::V6(Ipv6Addr::LOCALHOST),
+        IpAddr::V6("fc00::1".parse().unwrap()),
+        IpAddr::V6("fe80::1".parse().unwrap()),
+        IpAddr::V6("::ffff:127.0.0.1".parse().unwrap()),
+    ] {
+        assert!(
+            check_public_ip(blocked_ip).is_err(),
+            "expected SSRF block for {blocked_ip}"
+        );
+    }
+    assert!(check_public_ip(IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1))).is_ok());
+}
+
+#[tokio::test]
+async fn test_prober_loopback_allowlist_and_blocking() {
+    assert!(validate_public_host("http://127.0.0.1:8090/", &[])
+        .await
+        .is_err());
+    let allowed = validate_public_host("http://127.0.0.1:8090/", &[8090])
+        .await
+        .expect("allowed loopback");
+    assert_eq!(allowed, vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]);
+    assert!(validate_public_host("http://127.0.0.1:8080/", &[8090])
+        .await
+        .is_err());
+}
+
+#[test]
+fn test_reward_hard_gate_speed_floor_sybil_and_tiers() {
+    assert_eq!(compute_speed_score(100.0, 800.0, 12000.0), 1.0);
+    assert_eq!(compute_speed_score(800.0, 800.0, 12000.0), 1.0);
+    assert!(compute_speed_score(1500.0, 800.0, 12000.0) < 1.0);
+
+    let res = MinerObservation {
+        uid: 1,
+        correctness: 0.95,
+        geo_score: 0.95,
+        consensus_score: 1.0,
+        discovery_novelty: 0.80,
+        evidence_quality: 1.0,
+        latency_ms: 1300.0,
+        asn_tier: "residential".to_string(),
+        ip_prefix_hash: Some("p1".to_string()),
+        dom_hash: Some("d1".to_string()),
+        region: Some("APAC-ID".to_string()),
+        ..Default::default()
+    };
+    let dc = MinerObservation {
+        uid: 2,
+        latency_ms: 150.0,
+        asn_tier: "datacenter".to_string(),
+        ip_prefix_hash: Some("p2".to_string()),
+        ..res.clone()
+    };
+    let syb1 = MinerObservation {
+        uid: 3,
+        ip_prefix_hash: Some("shared".to_string()),
+        ..res.clone()
+    };
+    let syb2 = MinerObservation {
+        uid: 4,
+        ip_prefix_hash: Some("shared".to_string()),
+        ..res.clone()
+    };
+    let failed_geo = MinerObservation {
+        uid: 5,
+        geo_score: 0.65,
+        ip_prefix_hash: Some("p5".to_string()),
+        ..res.clone()
+    };
+
+    assert!(passes_hard_gate(&res));
+    assert!(!passes_hard_gate(&failed_geo));
+
+    let obs = vec![
+        res.clone(),
+        dc.clone(),
+        syb1.clone(),
+        syb2.clone(),
+        failed_geo.clone(),
+    ];
+    let sf = compute_sybil_factors(&obs);
+    assert_eq!(sf[&1], 1.0);
+    assert_eq!(sf[&3], 0.5);
+    assert_eq!(sf[&4], 0.5);
+
+    let s_res = score_response(&res, sf[&1]);
+    let s_dc = score_response(&dc, sf[&2]);
+    assert!(s_res > s_dc * 3.5);
+    assert_eq!(score_response(&failed_geo, 1.0), 0.0);
+
+    let weights = compute_epoch_weights(&obs, None, 0.20).expect("weights");
+    assert!(weights[&1] > weights[&3]);
+    assert!(weights[&1] > weights[&2]);
+    assert_eq!(weights[&5], 0.0);
+
+    let ordered: Vec<f64> = vec![
+        weights[&1],
+        weights[&2],
+        weights[&3],
+        weights[&4],
+        weights[&5],
+    ];
+    let u16_vec = normalise_weight_vector(&ordered, 65535);
+    assert_eq!(u16_vec.iter().map(|&x| x as u32).sum::<u32>(), 65535);
+    assert_eq!(u16_vec[4], 0);
+}
+
+#[test]
+fn test_consensus_equivocation_rejected() {
+    let m1 = MinerObservation {
+        uid: 1,
+        correctness: 0.9,
+        ip_prefix_hash: Some("p_same".to_string()),
+        dom_hash: Some("dom_a".to_string()),
+        region: Some("APAC-SG".to_string()),
+        ..Default::default()
+    };
+    let m2 = MinerObservation {
+        uid: 2,
+        correctness: 0.9,
+        ip_prefix_hash: Some("p_same".to_string()),
+        dom_hash: Some("dom_b".to_string()),
+        region: Some("APAC-SG".to_string()),
+        ..Default::default()
+    };
+    let scores = compute_consensus_scores(&[m1, m2]);
+    assert_eq!(scores[&1], 0.0);
+    assert_eq!(scores[&2], 0.0);
+}
+
+#[test]
+fn test_yuma_consensus_crv3_penalizes_weight_copier() {
+    let validators = vec![
+        ValidatorProfile {
+            uid: 101,
+            label: "honest_a".to_string(),
+            stake: 4000.0,
+            strategy: "honest".to_string(),
+            noise_scale: 0.0,
+            copy_lag_epochs: 1,
+            collude_target_uid: None,
+            custom_weights: None,
+        },
+        ValidatorProfile {
+            uid: 102,
+            label: "honest_b".to_string(),
+            stake: 4000.0,
+            strategy: "honest".to_string(),
+            noise_scale: 0.0,
+            copy_lag_epochs: 1,
+            collude_target_uid: None,
+            custom_weights: None,
+        },
+        ValidatorProfile {
+            uid: 103,
+            label: "copier".to_string(),
+            stake: 2000.0,
+            strategy: "weight_copier".to_string(),
+            noise_scale: 0.0,
+            copy_lag_epochs: 1,
+            collude_target_uid: None,
+            custom_weights: None,
+        },
+    ];
+    let miners = vec![
+        MinerObservation {
+            uid: 1,
+            correctness: 0.96,
+            discovery_novelty: 0.85,
+            latency_ms: 1200.0,
+            ip_prefix_hash: Some("p1".to_string()),
+            dom_hash: Some("d1".to_string()),
+            region: Some("APAC-ID".to_string()),
+            ..Default::default()
+        },
+        MinerObservation {
+            uid: 2,
+            correctness: 0.88,
+            discovery_novelty: 0.50,
+            latency_ms: 1500.0,
+            ip_prefix_hash: Some("p2".to_string()),
+            dom_hash: Some("d1".to_string()),
+            region: Some("APAC-ID".to_string()),
+            ..Default::default()
+        },
+        MinerObservation {
+            uid: 3,
+            correctness: 0.92,
+            discovery_novelty: 0.70,
+            latency_ms: 250.0,
+            asn_tier: "datacenter".to_string(),
+            ip_prefix_hash: Some("p3".to_string()),
+            dom_hash: Some("d1".to_string()),
+            region: Some("APAC-ID".to_string()),
+            ..Default::default()
+        },
+    ];
+    let sim = run_yuma_consensus_simulation(&validators, &miners, 0.50, 0.10, true, 4, true)
+        .expect("yuma sim");
+    let crv3 = sim.crv3_comparison.expect("crv3 comparison");
+    assert!(crv3.copier_penalized_under_crv3);
+    assert!(crv3.copier_dividend_reduction[&103] > 0.0);
+}
+
+#[test]
+fn test_pricing_model_a_reconciled() {
+    assert_eq!(MODEL_A_NET_SURPLUS_BEP_MRR_USD, 2250);
+    assert_eq!(MODEL_A_BEP_SCANS_MO, 750_000);
+    assert_eq!(OPERATING_BUFFER_MRR_USD, 3200);
+    let telemetry = get_pricing_telemetry();
+    assert_eq!(telemetry["model_a"]["net_surplus_bep_mrr_usd"], 2250);
+    assert_eq!(telemetry["model_a"]["bep_scans_mo"], 750_000);
+    assert_eq!(
+        telemetry["mvp_benchmark_metrics"]["operating_buffer_mrr_usd"],
+        3200
+    );
+}
+
+#[test]
+fn test_normalise_weight_vector_edge_cases() {
+    assert_eq!(
+        normalise_weight_vector(&[0.0, 0.0, 0.0], 65535),
+        vec![0, 0, 0]
+    );
+    let single = normalise_weight_vector(&[1.0], 65535);
+    assert_eq!(single, vec![65535]);
+    let tiny = normalise_weight_vector(&[0.99999, 0.000001], 65535);
+    assert_eq!(tiny, vec![65535, 0]);
+}
+
+#[test]
+fn test_u16_sum_exact_for_skewed_weights() {
+    let w = vec![0.123456, 0.234567, 0.345678, 0.296299];
+    let q = normalise_weight_vector(&w, 65535);
+    assert_eq!(q.iter().map(|&x| x as u32).sum::<u32>(), 65535);
+}
+
+#[test]
+fn test_unknown_asn_tier_fails_closed() {
+    let obs = MinerObservation {
+        uid: 99,
+        correctness: 1.0,
+        asn_tier: "satellite_magic".to_string(),
+        ..Default::default()
+    };
+    assert_eq!(score_response(&obs, 1.0), 0.0);
+}
+
+#[test]
+fn test_waf_blocked_partial_score() {
+    let obs = MinerObservation {
+        uid: 10,
+        correctness: 0.0,
+        status_class: "waf_blocked".to_string(),
+        asn_tier: "residential".to_string(),
+        ..Default::default()
+    };
+    assert!((score_response(&obs, 1.0) - 0.30).abs() < 1e-6);
+}
+
+#[test]
+fn test_drainer_empty_html() {
+    let res = analyze_html("   ");
+    assert!(!res.is_malicious);
+    assert_eq!(res.risk_score, 0.0);
+    assert!(!res.dom_hash.is_empty());
+}
+
+#[test]
+fn test_protocol_validate_required() {
+    let mut syn = VantageProbeSynapse::new("", "live_probe", "https://example.com");
+    assert!(syn.validate_required().is_err());
+    syn.task_id = "t1".to_string();
+    assert!(syn.validate_required().is_ok());
+}
+
+#[test]
+fn test_prober_sanitize_strips_default_ports_and_sensitive_params() {
+    let (u, host, stripped) =
+        sanitize_target_url("http://Example.com:80/path?auth=1&wallet=abc&keep=ok")
+            .expect("sanitize");
+    assert_eq!(u, "http://example.com/path?keep=ok");
+    assert_eq!(host, "example.com");
+    assert_eq!(stripped, vec!["auth".to_string(), "wallet".to_string()]);
+}
+
+#[test]
+fn test_asn_ipv6_datacenter_cidr() {
+    assert!(is_datacenter_ip(Some("2606:4700:4700::1111"))); // Cloudflare
+    assert!(is_datacenter_ip(Some("2a01:4f8:c17:b8f::2"))); // Hetzner
+    assert!(!is_datacenter_ip(Some("::1")));
+}
+
+#[test]
+fn test_prober_blocks_nat64_and_deprecated_ipv6() {
+    for ip_str in [
+        "::",
+        "::1",
+        "64:ff9b::1.2.3.4",
+        "64:ff9b:1::1",
+        "100::1",
+        "2001:db8::1",
+    ] {
+        let ip: IpAddr = ip_str.parse().unwrap();
+        assert!(check_public_ip(ip).is_err(), "expected block for {ip_str}");
+    }
+}
+
+#[test]
+fn test_prober_rejects_control_chars_and_userinfo() {
+    assert!(sanitize_target_url("https://user:pass@example.com/").is_err());
+    assert!(sanitize_target_url("https://example.com/\x07bad").is_err());
+    assert!(sanitize_target_url("ftp://example.com/").is_err());
+}
+
+#[test]
+fn test_drainer_event_handler_and_javascript_uri() {
+    let html = r#"<html><body>
+        <a href="javascript:approve(address spender)">Click</a>
+        <img src="x" onerror="eth_sendTransaction()">
+    </body></html>"#;
+    let res = analyze_html(html);
+    assert!(res.is_malicious);
+    assert!(res.signals.contains(&"eth_sendTransaction".to_string()));
+}
+
+#[test]
+fn test_delta_to_bps_round_ties_even() {
+    use vantage_core::registry::delta_to_bps;
+    assert_eq!(delta_to_bps(0.85), 8500);
+    assert_eq!(delta_to_bps(f64::NAN), 0);
+    assert_eq!(delta_to_bps(1.5), 10000);
+    assert_eq!(delta_to_bps(-0.2), 0);
+}

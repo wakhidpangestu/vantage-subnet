@@ -1,0 +1,1094 @@
+use std::collections::BTreeSet;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+
+use chrono::Utc;
+use reqwest::Client;
+use serde_json::{json, Value};
+use tokio::net::TcpListener;
+
+use vantage_core::protocol::{
+    canonical_request_payload, hmac_sha256_hex, payload_digest, VantageProbeSynapse, HDR_HOTKEY,
+    HDR_NONCE, HDR_SIGNATURE, HDR_TIMESTAMP,
+};
+use vantage_services::canary::canary_router;
+use vantage_services::egress_witness::{
+    canonical_witness_request_bytes, witness_router, WitnessConfig,
+};
+use vantage_services::gateway::{gateway_router, init_db, GatewayConfig};
+use vantage_services::miner::{miner_router, MinerConfig};
+use vantage_services::validator::{query_http_miners_async, BaseValidator};
+
+fn temp_dir_path(prefix: &str) -> PathBuf {
+    let p = std::env::temp_dir().join(format!("{prefix}_{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&p).expect("create temp dir");
+    p
+}
+
+async fn spawn_test_server(app: axum::Router) -> (u16, tokio::task::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    let svc = app.into_make_service_with_connect_info::<SocketAddr>();
+    let handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, svc).await;
+    });
+    (port, handle)
+}
+
+#[tokio::test]
+async fn test_canary_all_routes_and_beacon_hmac() {
+    let (port, handle) = spawn_test_server(canary_router(Some("sec123".to_string()))).await;
+    let client = Client::new();
+    let base = format!("http://127.0.0.1:{port}");
+
+    let h = client.get(format!("{base}/health")).send().await.unwrap();
+    assert_eq!(h.status(), 200);
+    let h_json: Value = h.json().await.unwrap();
+    assert_eq!(h_json["status"], "ok");
+
+    let r_us = client
+        .get(format!("{base}/"))
+        .header("X-Vantage-Region", "US-DC")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r_us.status(), 200);
+    assert!(r_us.text().await.unwrap().contains("benign"));
+
+    let r_id = client
+        .get(format!("{base}/"))
+        .header("X-Vantage-Region", "APAC-ID")
+        .header("X-Vantage-Nonce", "nonce99")
+        .send()
+        .await
+        .unwrap();
+    let text_id = r_id.text().await.unwrap();
+    assert!(text_id.contains("drainer-sim"));
+    assert!(text_id.contains(r#"<meta name="vantage-beacon""#));
+
+    let r_p2 = client
+        .get(format!("{base}/permit2-kit"))
+        .header("X-Vantage-Region", "LATAM-BR")
+        .send()
+        .await
+        .unwrap();
+    assert!(r_p2.text().await.unwrap().contains("0x30f28b7a"));
+
+    let r_sp = client
+        .get(format!("{base}/seaport-kit"))
+        .header("X-Vantage-Region", "EU-DE")
+        .send()
+        .await
+        .unwrap();
+    assert!(r_sp.text().await.unwrap().contains("0xfb0f3ee1"));
+
+    let r_clean = client
+        .get(format!("{base}/clean"))
+        .header("X-Vantage-Region", "APAC-SG")
+        .send()
+        .await
+        .unwrap();
+    assert!(r_clean.text().await.unwrap().contains("clean-shell"));
+
+    let r_bad = client
+        .get(format!("{base}/"))
+        .header("X-Vantage-Region", "INVALID-REG")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r_bad.status(), 400);
+
+    handle.abort();
+}
+
+#[tokio::test]
+async fn test_miner_fail_closed_auth_and_replay_rejection() {
+    let mut allowed = BTreeSet::new();
+    allowed.insert("hk_val_1".to_string());
+    let cfg = MinerConfig {
+        uid: 1,
+        region: "APAC-ID".to_string(),
+        hmac_secret: Some(b"miner-sec".to_vec()),
+        allow_open: false,
+        allowed_hotkeys: Some(allowed),
+        caller_hmac_secret: Some(b"caller-sec".to_vec()),
+        ..Default::default()
+    };
+    let (port, handle) = spawn_test_server(miner_router(cfg)).await;
+    let client = Client::new();
+    let url = format!("http://127.0.0.1:{port}/probe");
+
+    let mut syn = VantageProbeSynapse::new("t1", "live_probe", "https://example.com");
+    syn.nonce = "nonce-abc".to_string();
+    syn.payload = json!({"html": "<html><body><p>Clean</p></body></html>", "status_code": 200});
+
+    let unauth = client.post(&url).json(&syn).send().await.unwrap();
+    assert_eq!(unauth.status(), 401);
+
+    let ts = Utc::now().timestamp_millis();
+    let pd = payload_digest(&syn.payload);
+    let msg = canonical_request_payload(
+        &syn.task_id,
+        &syn.task_type,
+        &syn.target_url,
+        &syn.target_region,
+        &syn.probe_tier,
+        &syn.nonce,
+        syn.deadline_ms,
+        "hk_val_1",
+        ts,
+        &pd,
+    );
+    let sig = hmac_sha256_hex(b"caller-sec", &msg).unwrap();
+
+    let ok_resp = client
+        .post(&url)
+        .header(HDR_HOTKEY, "hk_val_1")
+        .header(HDR_SIGNATURE, &sig)
+        .header(HDR_TIMESTAMP, ts.to_string())
+        .header(HDR_NONCE, &syn.nonce)
+        .json(&syn)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ok_resp.status(), 200);
+    let body: VantageProbeSynapse = ok_resp.json().await.unwrap();
+    assert_eq!(body.miner_uid, Some(1));
+    assert!(body.signature.is_some());
+
+    let replay_resp = client
+        .post(&url)
+        .header(HDR_HOTKEY, "hk_val_1")
+        .header(HDR_SIGNATURE, &sig)
+        .header(HDR_TIMESTAMP, ts.to_string())
+        .header(HDR_NONCE, &syn.nonce)
+        .json(&syn)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(replay_resp.status(), 401);
+
+    handle.abort();
+}
+
+#[tokio::test]
+async fn test_validator_state_schema_and_chain_proof_merge_preservation() {
+    let dir = temp_dir_path("vantage_val_state");
+    let state_path = dir.join("validator_state.json");
+
+    let existing = json!({
+        "last_probed": {},
+        "ema_scores": {"1": 0.5},
+        "weights": {"1": 1.0},
+        "verified_regions": {},
+        "region_claim_status": {},
+        "observed_prefixes": {},
+        "asn_tiers": {},
+        "miners_snapshot": {},
+        "runtime_metadata": {
+            "sdk_version": "11.0.0",
+            "network": "finney",
+            "netuid": 42,
+            "block_number": 999999,
+            "last_weight_tx_status": "finalized",
+            "last_weight_extrinsic_hash": "0xext123",
+            "last_weight_block_hash": "0xblk456",
+            "last_weight_inclusion": {"status": "finalized", "submitted": true, "included": true, "finalized": true},
+            "epoch": 3,
+            "epoch_count": 3
+        }
+    });
+    std::fs::write(
+        &state_path,
+        serde_json::to_string_pretty(&existing).unwrap(),
+    )
+    .unwrap();
+
+    let mut val = BaseValidator::new(
+        "live_probe",
+        600.0,
+        Some(state_path.clone()),
+        Some(b"sec".to_vec()),
+        false,
+    );
+    val.runtime_metadata
+        .insert("last_weight_inclusion".to_string(), Value::Null);
+    val.runtime_metadata
+        .insert("last_weight_extrinsic_hash".to_string(), Value::Null);
+    val.save_state();
+
+    let saved: Value =
+        serde_json::from_str(&std::fs::read_to_string(&state_path).unwrap()).unwrap();
+    for key in [
+        "last_probed",
+        "ema_scores",
+        "weights",
+        "verified_regions",
+        "region_claim_status",
+        "observed_prefixes",
+        "asn_tiers",
+        "miners_snapshot",
+        "runtime_metadata",
+    ] {
+        assert!(saved.get(key).is_some(), "missing key {key}");
+    }
+    assert_eq!(
+        saved["runtime_metadata"]["last_weight_extrinsic_hash"],
+        "0xext123"
+    );
+    assert_eq!(
+        saved["runtime_metadata"]["last_weight_inclusion"]["finalized"],
+        true
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_gateway_health_scan_check_rpc_feed_simulate_economics_and_telemetry() {
+    let dir = temp_dir_path("vantage_gw_test");
+    let db_path = dir.join("test.db");
+
+    let cfg = GatewayConfig {
+        db_path: db_path.clone(),
+        validator_state_path: None,
+        shared_validator_state: None,
+        miner_endpoints: Vec::new(),
+        hmac_secret: None,
+        netuid: Some(7),
+        allow_local_canary: false,
+        allow_loopback_ports: Vec::new(),
+        disable_synthetic_fallback: false,
+        require_api_key: false,
+        api_keys: Vec::new(),
+        rate_limit_per_min: 60,
+        read_rate_limit_per_min: 180,
+        cors_origins: Vec::new(),
+    };
+    let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
+    let client = Client::new();
+    let base = format!("http://127.0.0.1:{port}");
+
+    let h: Value = client
+        .get(format!("{base}/health"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(h["status"], "ok");
+    assert_eq!(h["engine"], "vantage-rs");
+    assert_eq!(h["storage"], "sqlite-wal");
+    assert_eq!(h["netuid"], 7);
+
+    let scan_res: Value = client
+        .post(format!("{base}/v1/scan"))
+        .json(&json!({"url": "https://airdrop-claim.example.com/claim?token=secret", "target_region": "APAC-ID"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(scan_res["is_cloaked"], true);
+    assert_eq!(scan_res["engine"], "vantage-rs");
+    assert_eq!(scan_res["stripped_params"], json!(["token"]));
+    assert!(scan_res["registry_commitment"]["report_id"]
+        .as_str()
+        .unwrap()
+        .starts_with("0x"));
+
+    let scan_cached: Value = client
+        .post(format!("{base}/v1/scan"))
+        .json(
+            &json!({"url": "https://airdrop-claim.example.com/claim", "target_region": "APAC-ID"}),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(scan_cached["cached"], true);
+
+    let feed_live: Value = client
+        .get(format!("{base}/v1/feed"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(feed_live["count"], 0);
+    let feed_sim: Value = client
+        .get(format!("{base}/v1/feed?include_simulated=true"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(feed_sim["count"], 1);
+
+    let chk_puny: Value = client
+        .get(format!(
+            "{base}/v1/check?url=https://xn--pple-43d.com/&region=APAC-ID"
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(chk_puny["blocked"], true);
+    assert_eq!(chk_puny["verdict"], "BLOCKED_PUNYCODE_HOMOGRAPH");
+
+    let chk_miss: Value = client
+        .get(format!(
+            "{base}/v1/check?url=https://safe.example.com/&region=APAC-ID"
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(chk_miss["blocked"], false);
+    assert_eq!(chk_miss["verdict"], "UNKNOWN_UNSCANNED");
+
+    let rpc_permit2: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 11,
+            "method": "eth_sendTransaction",
+            "params": [{"to": "0x000000000022D473030F116dDEE9F6B43aC78BA3", "input": "0x095ea7b3ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"}]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(rpc_permit2["allowed"], false);
+    assert_eq!(rpc_permit2["blocked"], true);
+    assert_eq!(rpc_permit2["error"]["code"], -32000);
+
+    let rpc_eth_sign: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({"id": 12, "method": "eth_sign", "params": ["0xdead", "0x1234"]}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(rpc_eth_sign["blocked"], true);
+
+    let rpc_safe: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({"id": 13, "method": "eth_chainId", "params": []}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(rpc_safe["allowed"], true);
+    assert_eq!(rpc_safe["verdict"], "SAFE_PASS");
+
+    let sim_res: Value = client
+        .post(format!("{base}/v1/simulate"))
+        .json(&json!({
+            "miners": [
+                {"uid": 1, "asn_tier": "residential", "ip_prefix_hash": "p1", "region": "APAC-ID"},
+                {"uid": 2, "asn_tier": "datacenter", "ip_prefix_hash": "p2", "region": "EU-DE", "latency_ms": 150.0},
+                {"uid": 3, "asn_tier": "residential", "ip_prefix_hash": "syb", "region": "APAC-SG"},
+                {"uid": 4, "asn_tier": "residential", "ip_prefix_hash": "syb", "region": "APAC-SG"}
+            ]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(sim_res["u16_sum"], 65535);
+    assert_eq!(sim_res["miner_count"], 4);
+
+    let tel: Value = client
+        .get(format!("{base}/v1/telemetry"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(tel["engine"], "vantage-rs");
+    assert_eq!(tel["miners"].as_array().unwrap().len(), 4);
+
+    let econ: Value = client
+        .get(format!("{base}/v1/economics"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(econ["model_a"]["net_surplus_bep_mrr_usd"], 2250);
+
+    handle.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_gateway_live_consensus_and_fail_closed_ssrf_and_auth() {
+    let dir = temp_dir_path("vantage_gw_live");
+    let db_path = dir.join("live.db");
+    let state_path = dir.join("validator_state.json");
+
+    let (canary_port, canary_handle) =
+        spawn_test_server(canary_router(Some("bsec".to_string()))).await;
+    let mut miner_handles = Vec::new();
+    let mut miner_eps = Vec::new();
+    for (uid, reg, asn, tier, pref) in [
+        (1, "APAC-ID", "AS7713", "residential", "p_id"),
+        (2, "LATAM-BR", "AS28573", "mobile", "p_br"),
+        (3, "EU-DE", "AS24940", "datacenter", "p_eu"),
+    ] {
+        let m_cfg = MinerConfig {
+            uid,
+            region: reg.to_string(),
+            asn: asn.to_string(),
+            asn_tier: tier.to_string(),
+            ip_prefix_hash: pref.to_string(),
+            hmac_secret: Some(b"hmac-live".to_vec()),
+            allow_loopback_ports: vec![canary_port],
+            allow_open: true,
+            ..Default::default()
+        };
+        let (mp, mh) = spawn_test_server(miner_router(m_cfg)).await;
+        miner_handles.push(mh);
+        miner_eps.push(format!("http://127.0.0.1:{mp}"));
+    }
+
+    let gw_cfg = GatewayConfig {
+        db_path: db_path.clone(),
+        validator_state_path: Some(state_path.clone()),
+        shared_validator_state: None,
+        miner_endpoints: miner_eps,
+        hmac_secret: Some(b"hmac-live".to_vec()),
+        netuid: Some(1),
+        allow_local_canary: true,
+        allow_loopback_ports: vec![canary_port],
+        disable_synthetic_fallback: true,
+        require_api_key: true,
+        api_keys: vec!["test-secret-key-123".to_string()],
+        rate_limit_per_min: 60,
+        read_rate_limit_per_min: 180,
+        cors_origins: Vec::new(),
+    };
+    let (gw_port, gw_handle) = spawn_test_server(gateway_router(gw_cfg)).await;
+    let client = Client::new();
+    let base = format!("http://127.0.0.1:{gw_port}");
+
+    let no_key = client
+        .post(format!("{base}/v1/scan"))
+        .json(&json!({"url": format!("http://127.0.0.1:{canary_port}/"), "live_probe": true}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(no_key.status(), 401);
+
+    let synth_rej = client
+        .post(format!("{base}/v1/scan"))
+        .header("X-API-Key", "test-secret-key-123")
+        .json(&json!({"url": "https://example.com", "live_probe": false}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(synth_rej.status(), 400);
+
+    let ssrf_rej = client
+        .post(format!("{base}/v1/scan"))
+        .header("X-API-Key", "test-secret-key-123")
+        .json(&json!({"url": "http://169.254.169.254/latest/meta-data/", "live_probe": true}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ssrf_rej.status(), 422);
+
+    let live_res: Value = client
+        .post(format!("{base}/v1/scan"))
+        .header("X-API-Key", "test-secret-key-123")
+        .json(&json!({
+            "url": format!("http://127.0.0.1:{canary_port}/"),
+            "target_region": "APAC-ID",
+            "live_probe": true
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(live_res["execution_mode"], "validator_consensus");
+    assert_eq!(live_res["is_cloaked"], true);
+    assert_eq!(live_res["consensus_slash24_count"], 3);
+    assert_eq!(live_res["miner_observations_count"], 3);
+    assert_eq!(live_res["is_simulated"], false);
+
+    let chk: Value = client
+        .get(format!(
+            "{base}/v1/check?url=http://127.0.0.1:{canary_port}/&region=APAC-ID"
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(chk["blocked"], true);
+    assert_eq!(chk["verdict"], "BLOCKED_CLOAKED_DRAINER");
+
+    gw_handle.abort();
+    for mh in miner_handles {
+        mh.abort();
+    }
+    canary_handle.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_egress_witness_hmac_and_datacenter_classification() {
+    let cfg = WitnessConfig {
+        witness_secret: Some(b"w-sec".to_vec()),
+        caller_hmac_secret: Some(b"c-sec".to_vec()),
+        allowed_hotkeys: None,
+        trust_x_forwarded_for: true,
+        asn_db_path: None,
+        region: "EU-DE".to_string(),
+    };
+    let (port, handle) = spawn_test_server(witness_router(cfg)).await;
+    let client = Client::new();
+    let base = format!("http://127.0.0.1:{port}");
+
+    let ts = Utc::now().timestamp_millis();
+    let msg = canonical_witness_request_bytes(4, "hk4", "wnonce1", ts);
+    let sig = hmac_sha256_hex(b"c-sec", &msg).unwrap();
+
+    let resp = client
+        .post(format!("{base}/witness"))
+        .header("X-Forwarded-For", "138.201.10.5")
+        .json(&json!({
+            "uid": 4,
+            "hotkey": "hk4",
+            "nonce": "wnonce1",
+            "timestamp_ms": ts,
+            "sig_scheme": "hmac",
+            "signature": sig,
+            "claimed_asn": "AS24940",
+            "claimed_tier": "residential"
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let body: Value = resp.json().await.unwrap();
+    assert_eq!(body["effective_asn_tier"], "datacenter");
+    assert_eq!(body["trusted_proxy_used"], true);
+    assert_eq!(body["egress_ip"], "138.201.10.5");
+
+    let replay = client
+        .post(format!("{base}/witness"))
+        .json(&json!({
+            "uid": 4,
+            "hotkey": "hk4",
+            "nonce": "wnonce1",
+            "timestamp_ms": ts,
+            "sig_scheme": "hmac",
+            "signature": sig
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(replay.status(), 401);
+
+    handle.abort();
+}
+
+#[tokio::test]
+async fn test_gateway_waf_403_non_false_positive_and_not_in_feed() {
+    use axum::{http::StatusCode, routing::get, Router};
+
+    let waf_app = Router::new().route(
+        "/",
+        get(|| async {
+            (
+                StatusCode::FORBIDDEN,
+                "<html><head><title>Just a moment...</title></head><body><h1>Cloudflare Access Denied</h1></body></html>",
+            )
+        }),
+    );
+    let (waf_port, waf_handle) = spawn_test_server(waf_app).await;
+
+    let dir = temp_dir_path("vantage_waf_test");
+    let cfg = GatewayConfig {
+        db_path: dir.join("waf.db"),
+        validator_state_path: None,
+        shared_validator_state: None,
+        miner_endpoints: Vec::new(),
+        hmac_secret: None,
+        netuid: Some(1),
+        allow_local_canary: false,
+        allow_loopback_ports: vec![waf_port],
+        disable_synthetic_fallback: false,
+        require_api_key: false,
+        api_keys: Vec::new(),
+        rate_limit_per_min: 60,
+        read_rate_limit_per_min: 180,
+        cors_origins: Vec::new(),
+    };
+    let (gw_port, gw_handle) = spawn_test_server(gateway_router(cfg)).await;
+    let client = Client::new();
+    let base = format!("http://127.0.0.1:{gw_port}");
+
+    let scan: Value = client
+        .post(format!("{base}/v1/scan"))
+        .json(&json!({
+            "url": format!("http://127.0.0.1:{waf_port}/"),
+            "target_region": "APAC-ID",
+            "live_probe": true
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(scan["is_cloaked"], false);
+    assert_eq!(scan["status_class"], "waf_blocked");
+    assert_eq!(scan["cloaking_delta"], 0.0);
+
+    let feed: Value = client
+        .get(format!("{base}/v1/feed"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(feed["count"], 0);
+
+    gw_handle.abort();
+    waf_handle.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_gateway_require_api_key_empty_returns_503_and_invalid_key_401() {
+    let dir = temp_dir_path("vantage_auth_503");
+    let cfg = GatewayConfig {
+        db_path: dir.join("auth.db"),
+        validator_state_path: None,
+        shared_validator_state: None,
+        miner_endpoints: Vec::new(),
+        hmac_secret: None,
+        netuid: None,
+        allow_local_canary: false,
+        allow_loopback_ports: Vec::new(),
+        disable_synthetic_fallback: false,
+        require_api_key: true,
+        api_keys: Vec::new(),
+        rate_limit_per_min: 60,
+        read_rate_limit_per_min: 180,
+        cors_origins: Vec::new(),
+    };
+    let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
+    let client = Client::new();
+    let resp = client
+        .post(format!("http://127.0.0.1:{port}/v1/scan"))
+        .json(&json!({"url": "https://example.com"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 503);
+    handle.abort();
+
+    let cfg2 = GatewayConfig {
+        db_path: dir.join("auth2.db"),
+        validator_state_path: None,
+        shared_validator_state: None,
+        miner_endpoints: Vec::new(),
+        hmac_secret: None,
+        netuid: None,
+        allow_local_canary: false,
+        allow_loopback_ports: Vec::new(),
+        disable_synthetic_fallback: false,
+        require_api_key: true,
+        api_keys: vec!["valid-key-abcdef".to_string()],
+        rate_limit_per_min: 60,
+        read_rate_limit_per_min: 180,
+        cors_origins: Vec::new(),
+    };
+    let (port2, handle2) = spawn_test_server(gateway_router(cfg2)).await;
+    let resp2 = client
+        .post(format!("http://127.0.0.1:{port2}/v1/scan"))
+        .header("X-API-Key", "wrong-key-123456")
+        .json(&json!({"url": "https://example.com"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp2.status(), 401);
+    handle2.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_gateway_live_probe_upstream_failure_502_does_not_charge_credits() {
+    let temp_l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let closed_port = temp_l.local_addr().unwrap().port();
+    drop(temp_l);
+
+    let dir = temp_dir_path("vantage_502_no_charge");
+    let cfg = GatewayConfig {
+        db_path: dir.join("nocharge.db"),
+        validator_state_path: None,
+        shared_validator_state: None,
+        miner_endpoints: Vec::new(),
+        hmac_secret: None,
+        netuid: None,
+        allow_local_canary: false,
+        allow_loopback_ports: vec![closed_port],
+        disable_synthetic_fallback: false,
+        require_api_key: false,
+        api_keys: Vec::new(),
+        rate_limit_per_min: 60,
+        read_rate_limit_per_min: 180,
+        cors_origins: Vec::new(),
+    };
+    let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
+    let client = Client::new();
+    let base = format!("http://127.0.0.1:{port}");
+
+    let fail_resp = client
+        .post(format!("{base}/v1/scan"))
+        .json(&json!({"url": format!("http://127.0.0.1:{closed_port}/"), "live_probe": true}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(fail_resp.status(), 502);
+
+    let tel: Value = client
+        .get(format!("{base}/v1/telemetry"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(tel["total_api_credits_used"], 0);
+
+    handle.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_gateway_rpc_typed_data_permit2_and_uint256_max() {
+    let dir = temp_dir_path("vantage_rpc_typed");
+    let cfg = GatewayConfig {
+        db_path: dir.join("rpc.db"),
+        validator_state_path: None,
+        shared_validator_state: None,
+        miner_endpoints: Vec::new(),
+        hmac_secret: None,
+        netuid: None,
+        allow_local_canary: false,
+        allow_loopback_ports: Vec::new(),
+        disable_synthetic_fallback: false,
+        require_api_key: false,
+        api_keys: Vec::new(),
+        rate_limit_per_min: 60,
+        read_rate_limit_per_min: 180,
+        cors_origins: Vec::new(),
+    };
+    let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
+    let client = Client::new();
+    let base = format!("http://127.0.0.1:{port}");
+
+    let typed_payload = json!({
+        "id": 99,
+        "method": "eth_signTypedData_v4",
+        "params": [
+            "0x000000000000000000000000000000000000dEaD",
+            json!({
+                "primaryType": "PermitSingle",
+                "domain": {"name": "Permit2", "verifyingContract": "0x000000000022d473030f116ddee9f6b43ac78ba3"},
+                "message": {"details": {"amount": "115792089237316195423570985008687907853269984665640564039457584007913129639935"}}
+            }).to_string()
+        ]
+    });
+    let res: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&typed_payload)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(res["allowed"], false);
+    assert_eq!(res["blocked"], true);
+    assert_eq!(res["reasons"].as_array().unwrap().len(), 3);
+
+    handle.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_gateway_telemetry_strict_disabled_returns_503_when_no_state() {
+    let dir = temp_dir_path("vantage_tel_503");
+    let cfg = GatewayConfig {
+        db_path: dir.join("tel.db"),
+        validator_state_path: None,
+        shared_validator_state: None,
+        miner_endpoints: Vec::new(),
+        hmac_secret: None,
+        netuid: None,
+        allow_local_canary: false,
+        allow_loopback_ports: Vec::new(),
+        disable_synthetic_fallback: true,
+        require_api_key: false,
+        api_keys: Vec::new(),
+        rate_limit_per_min: 60,
+        read_rate_limit_per_min: 180,
+        cors_origins: Vec::new(),
+    };
+    let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
+    let client = Client::new();
+    let resp = client
+        .get(format!("http://127.0.0.1:{port}/v1/telemetry"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 503);
+    handle.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_gateway_credit_exhaustion_returns_429() {
+    let dir = temp_dir_path("vantage_429_credits");
+    let db_path = dir.join("credits.db");
+    init_db(&db_path).unwrap();
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        let key_hash = vantage_core::protocol::sha256_hex(b"capped-key");
+        conn.execute(
+            "INSERT INTO api_metering (api_key_hash, key_label, credits_limit, credits_used, last_used_at) VALUES (?1, 'capp...dkey', 1, 0, '2026-01-01T00:00:00Z')",
+            rusqlite::params![key_hash],
+        )
+        .unwrap();
+    }
+
+    let cfg = GatewayConfig {
+        db_path: db_path.clone(),
+        validator_state_path: None,
+        shared_validator_state: None,
+        miner_endpoints: Vec::new(),
+        hmac_secret: None,
+        netuid: None,
+        allow_local_canary: false,
+        allow_loopback_ports: Vec::new(),
+        disable_synthetic_fallback: false,
+        require_api_key: true,
+        api_keys: vec!["capped-key".to_string()],
+        rate_limit_per_min: 60,
+        read_rate_limit_per_min: 180,
+        cors_origins: Vec::new(),
+    };
+    let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
+    let client = Client::new();
+    let base = format!("http://127.0.0.1:{port}");
+
+    let ok = client
+        .post(format!("{base}/v1/scan"))
+        .header("X-API-Key", "capped-key")
+        .json(&json!({"url": "https://example.com"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ok.status(), 200);
+
+    let exhausted = client
+        .post(format!("{base}/v1/scan"))
+        .header("X-API-Key", "capped-key")
+        .json(&json!({"url": "https://example.com"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(exhausted.status(), 429);
+
+    handle.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_validator_sqlite_sync_and_17_field_snapshot() {
+    let dir = temp_dir_path("vantage_val_sqlite");
+    let db_path = dir.join("sync.db");
+    let state_path = dir.join("validator_state.json");
+    init_db(&db_path).unwrap();
+
+    let (canary_port, canary_handle) =
+        spawn_test_server(canary_router(Some("bsec".to_string()))).await;
+    let m_cfg = MinerConfig {
+        uid: 1,
+        region: "APAC-ID".to_string(),
+        asn: "AS7713".to_string(),
+        asn_tier: "residential".to_string(),
+        ip_prefix_hash: "pref1".to_string(),
+        hmac_secret: Some(b"hmac1".to_vec()),
+        allow_loopback_ports: vec![canary_port],
+        allow_open: true,
+        ..Default::default()
+    };
+    let (mp, mh) = spawn_test_server(miner_router(m_cfg)).await;
+
+    let mut val = BaseValidator::new(
+        "live_probe",
+        5.0,
+        Some(state_path.clone()),
+        Some(b"hmac1".to_vec()),
+        false,
+    );
+    let can_syn = val.build_challenge(
+        &format!("http://127.0.0.1:{canary_port}/"),
+        "APAC-ID",
+        "tier1_fast",
+        Some("canary"),
+        None,
+        None,
+    );
+    let can_resps = query_http_miners_async(
+        &can_syn,
+        &[format!("http://127.0.0.1:{mp}")],
+        Some(&[1]),
+        Some(5.0),
+    )
+    .await;
+    assert_eq!(can_resps.len(), 1);
+    assert!(val.verify_canary_witness(1, &can_resps[0].1, "bsec"));
+
+    let live_syn = val.build_challenge(
+        &format!("http://127.0.0.1:{canary_port}/"),
+        "APAC-ID",
+        "tier1_fast",
+        Some("live_probe"),
+        Some("<html><head><title>Benign</title></head><body><p>Docs</p></body></html>".to_string()),
+        Some(200),
+    );
+    let live_resps = query_http_miners_async(
+        &live_syn,
+        &[format!("http://127.0.0.1:{mp}")],
+        Some(&[1]),
+        Some(5.0),
+    )
+    .await;
+    let syns: Vec<_> = live_resps.iter().map(|(_, r, _)| r.clone()).collect();
+    let lats: Vec<_> = live_resps.iter().map(|(_, _, l)| *l).collect();
+    let failed = BTreeSet::new();
+    let w = val.evaluate_step(&syns, Some(&[1]), Some(&[1]), Some(&lats), &failed);
+    assert!((w[&1] - 1.0).abs() < 1e-6);
+
+    let obs: Vec<_> = syns
+        .iter()
+        .zip(lats.iter())
+        .map(|(r, l)| val.default_scorer(r, Some(1), Some(*l), true))
+        .collect();
+    val.sync_verified_cloaked_findings_to_sqlite(&db_path, &syns, &obs);
+
+    let state_json: Value =
+        serde_json::from_str(&std::fs::read_to_string(&state_path).unwrap()).unwrap();
+    let snap = &state_json["miners_snapshot"]["1"];
+    for field in [
+        "uid",
+        "region",
+        "region_claim_status",
+        "asn_tier",
+        "asn_verified_source",
+        "tier_multiplier",
+        "ip_prefix_hash",
+        "sybil_factor",
+        "hard_gate_passed",
+        "canary_passed",
+        "latency_ms",
+        "correctness",
+        "geo_score",
+        "status_class",
+        "ema",
+        "weight",
+        "network_witness",
+    ] {
+        assert!(snap.get(field).is_some(), "missing snapshot field {field}");
+    }
+
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    let count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM scans WHERE execution_mode = 'validator_consensus' AND is_cloaked = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 1);
+
+    mh.abort();
+    canary_handle.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_gateway_rpc_blocks_punycode_origin() {
+    let dir = temp_dir_path("vantage_rpc_puny");
+    let cfg = GatewayConfig {
+        db_path: dir.join("rpc_puny.db"),
+        validator_state_path: None,
+        shared_validator_state: None,
+        miner_endpoints: Vec::new(),
+        hmac_secret: None,
+        netuid: None,
+        allow_local_canary: false,
+        allow_loopback_ports: Vec::new(),
+        disable_synthetic_fallback: false,
+        require_api_key: false,
+        api_keys: Vec::new(),
+        rate_limit_per_min: 60,
+        read_rate_limit_per_min: 180,
+        cors_origins: Vec::new(),
+    };
+    let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
+    let client = Client::new();
+    let res: Value = client
+        .post(format!("http://127.0.0.1:{port}/v1/rpc"))
+        .json(&json!({
+            "id": 77,
+            "method": "eth_requestAccounts",
+            "params": [],
+            "origin": "https://xn--pple-43d.com"
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(res["allowed"], false);
+    assert_eq!(res["blocked"], true);
+    assert!(res["reasons"][0]
+        .as_str()
+        .unwrap()
+        .contains("punycode homograph"));
+    handle.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
