@@ -10,7 +10,8 @@ import {
   evaluateGuard,
 } from "@/lib/guard";
 import { VANTAGE_REGIONS, formatLatencyMs } from "@/lib/vantage-data";
-import { AsciiIcon } from "@/components/rbp/AsciiIcon";
+import { VantageLogo } from "@/components/brand/VantageLogo";
+import { CircuitFlash } from "@/components/motion/CircuitFlash";
 import { BevelCard } from "@/components/rbp/BevelCard";
 import { CutButton } from "@/components/rbp/CutButton";
 
@@ -237,18 +238,27 @@ export function PreClickGuardShowcase() {
           {/* Right Column: Highlighted Cobalt BevelCard for Chrome MV3 Extension */}
           <div className="min-w-0 lg:col-span-5">
             <BevelCard highlight bevel={34} innerClassName="flex flex-col justify-between p-6 sm:p-7">
-              <div>
-                <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <div className="font-mono text-[12px] font-medium text-signal-text">
-                      Chrome / Brave MV3
-                    </div>
-                    <h3 className="mt-1 text-[20px] font-semibold tracking-tight text-foreground">
-                      Unpacked Wallet Guard Extension
-                    </h3>
-                  </div>
-                  <AsciiIcon name="shield" size={72} />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <VantageLogo size={22} badge="MV3" />
+                  <span className="font-mono text-[11px] font-medium text-signal-text">
+                    Chrome / Brave Extension
+                  </span>
                 </div>
+
+                <h3 className="mt-4 text-[20px] font-semibold tracking-tight text-foreground">
+                  Unpacked Wallet Guard Extension
+                </h3>
+
+                {/* Live Dot-Matrix Radar Header synced to RPC Guard verdict */}
+                <CircuitFlash
+                  className="mt-4"
+                  verdictMode={result ? (result.blocked ? "blocked" : "safe") : "idle"}
+                  targetLabel={originUrl}
+                  region={result?.check.targetRegion ?? region}
+                  deltaBps={result?.check.cloakingDeltaBps ?? (result?.blocked ? 9400 : 0)}
+                  method={method}
+                />
 
                 <p className="mt-4 text-[14px] leading-[1.65] text-muted-foreground">
                   Wraps EIP-1193 and EIP-6963 wallet providers in the browser before signing
@@ -284,15 +294,24 @@ export function PreClickGuardShowcase() {
 
               {/* Compact Extension Intercept Schematic */}
               <div className="mt-6 border border-border bg-muted/30 p-4 font-mono text-[12px]">
-                <div className="flex items-center justify-between text-status-fail-text">
-                  <span className="font-semibold">VANTAGE INTERCEPT</span>
-                  <span>code -32000</span>
+                <div
+                  className={`flex items-center justify-between ${
+                    result && !result.blocked ? "text-status-pass-text" : "text-status-fail-text"
+                  }`}
+                >
+                  <span className="font-semibold">
+                    {result && !result.blocked ? "VANTAGE CLEAR" : "VANTAGE INTERCEPT"}
+                  </span>
+                  <span>{result && !result.blocked ? "SAFE_PASS" : "code -32000"}</span>
                 </div>
-                <div className="mt-2 text-foreground">
-                  eth_signTypedData_v4 blocked on flagged origin
+                <div className="mt-2 truncate text-foreground">
+                  {result && !result.blocked
+                    ? `${method} cleared on verified baseline`
+                    : `${method} blocked on flagged origin`}
                 </div>
-                <div className="mt-1 text-[11px] text-muted-foreground">
-                  Permit2.permitTransferFrom matched residential quorum evidence
+                <div className="mt-1 truncate text-[11px] text-muted-foreground">
+                  {result?.check.reason ||
+                    "Permit2.permitTransferFrom matched residential quorum evidence"}
                 </div>
               </div>
             </BevelCard>

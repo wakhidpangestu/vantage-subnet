@@ -1,4 +1,4 @@
-import { API_BASE_URL } from "./vantage-data";
+import { getGatewayUrl } from "./vantage-data";
 
 export interface LiveSimulation {
   engine: string | null;
@@ -96,7 +96,7 @@ export async function postSimulate(
   orderedUids: number[],
   signal: AbortSignal,
 ): Promise<LiveSimulation | null> {
-  const res = await fetch(`${API_BASE_URL}/v1/simulate`, {
+  const res = await fetch(getGatewayUrl("/v1/simulate"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),

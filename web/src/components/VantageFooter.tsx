@@ -1,10 +1,10 @@
 "use client";
 
 import React from "react";
+import { VantageLogo } from "@/components/brand/VantageLogo";
+import { AsciiWaves } from "@/components/motion/AsciiWaves";
 import { CornerPlus } from "@/components/rbp/CornerPlus";
 import { CutButton } from "@/components/rbp/CutButton";
-import { HeroWaves } from "@/components/rbp/HeroWaves";
-import { VantageLogoMark } from "@/components/VantageNav";
 
 interface VantageFooterProps {
   engineLabel: string;
@@ -14,8 +14,8 @@ export function VantageFooter({ engineLabel }: VantageFooterProps) {
   return (
     <footer className="pb-12">
       {/* Compact Final CTA */}
-      <div className="relative overflow-hidden border-t border-border py-20 sm:py-24">
-        <HeroWaves strength={0.75} interactive={false} />
+      <div className="relative isolate overflow-hidden border-t border-border py-20 sm:py-24">
+        <AsciiWaves strength={0.75} interactive={false} />
         <div className="mx-auto max-w-3xl px-5 text-center sm:px-8">
           <h2 className="text-[30px] leading-[1.12] font-normal tracking-[-0.015em] text-foreground sm:text-[42px]">
             Inspect cloaked origins{" "}
@@ -47,10 +47,7 @@ export function VantageFooter({ engineLabel }: VantageFooterProps) {
             style={{ "--cut": "15.5px" } as React.CSSProperties}
           >
             <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border px-6 py-5 sm:px-8">
-              <div className="flex items-center gap-2.5 text-[15px] font-semibold tracking-tight text-foreground">
-                <VantageLogoMark />
-                <span>Vantage</span>
-              </div>
+              <VantageLogo size={26} />
               <div className="font-mono text-[12px] text-muted-foreground">
                 2026 Bittensor Global Hackathon / Track 1 Geo-Vantage Security Subnet
               </div>

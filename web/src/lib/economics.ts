@@ -1,4 +1,4 @@
-import { API_BASE_URL } from "./vantage-data";
+import { getGatewayUrl } from "./vantage-data";
 
 export interface EconomicsSummary {
   liveBillingEnabled: boolean;
@@ -46,7 +46,7 @@ function num(value: unknown, fallback: number): number {
 
 export async function fetchEconomicsWithFallback(signal?: AbortSignal): Promise<EconomicsSummary> {
   try {
-    const res = await fetch(`${API_BASE_URL}/v1/economics`, { signal, cache: "no-store" });
+    const res = await fetch(getGatewayUrl("/v1/economics"), { signal, cache: "no-store" });
     if (!res.ok) return FALLBACK_ECONOMICS;
     const raw = (await res.json()) as Record<string, unknown>;
     const modelA = (raw.model_a ?? {}) as Record<string, unknown>;

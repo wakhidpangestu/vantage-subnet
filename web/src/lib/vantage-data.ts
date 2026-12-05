@@ -20,6 +20,26 @@ import type {
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") || "http://127.0.0.1:8080";
 
+/**
+ * Resolves the gateway endpoint URL. Uses direct API_BASE_URL on :3000 or when NEXT_PUBLIC_API_URL
+ * is explicitly configured, and routes via same-origin /api/gateway on alternate preview ports
+ * (e.g. :3006) so strict gateway CORS policies never block live requests.
+ */
+export function getGatewayUrl(path: string): string {
+  const normalized = path.startsWith("/") ? path : `/${path}`;
+  if (process.env.NEXT_PUBLIC_API_URL) {
+    return `${API_BASE_URL}${normalized}`;
+  }
+  if (
+    typeof window !== "undefined" &&
+    window.location.origin !== "http://127.0.0.1:3000" &&
+    window.location.origin !== "http://localhost:3000"
+  ) {
+    return `/api/gateway${normalized}`;
+  }
+  return `${API_BASE_URL}${normalized}`;
+}
+
 export const VANTAGE_PRESETS: VantagePreset[] = [
   {
     id: "canary-local",
@@ -771,7 +791,7 @@ export async function runScanWithFallback(
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 12000);
-    const res = await fetch(`${API_BASE_URL}/v1/scan`, {
+    const res = await fetch(getGatewayUrl("/v1/scan"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1221,7 +1241,7 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 4500);
-    res = await fetch(`${API_BASE_URL}/v1/telemetry`, {
+    res = await fetch(getGatewayUrl("/v1/telemetry"), {
       method: "GET",
       signal: controller.signal,
       cache: "no-store",
@@ -1459,7 +1479,7 @@ export async function fetchFeedWithFallback(): Promise<FeedPayload> {
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 4500);
-    res = await fetch(`${API_BASE_URL}/v1/feed`, {
+    res = await fetch(getGatewayUrl("/v1/feed"), {
       method: "GET",
       signal: controller.signal,
       cache: "no-store",

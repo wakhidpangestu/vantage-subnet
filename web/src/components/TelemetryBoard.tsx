@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import type { FeedPayload, TelemetryPayload, VantageRegion } from "@/lib/types";
 import { formatLatencyMs, resolveEngineRuntime } from "@/lib/vantage-data";
+import { SignalMap } from "@/components/motion/SignalMap";
 import { CornerPlus } from "@/components/rbp/CornerPlus";
 import { CutButton } from "@/components/rbp/CutButton";
 
@@ -173,6 +174,20 @@ export function TelemetryBoard({
             </div>
           </div>
         )}
+
+        {/* Geo-Vantage Signal Map Frame */}
+        <div className="relative mt-10 border border-border bg-background">
+          <CornerPlus className="top-0 left-0 -translate-x-1/2 -translate-y-1/2" />
+          <CornerPlus className="top-0 right-0 translate-x-1/2 -translate-y-1/2" />
+          <CornerPlus className="bottom-0 left-0 -translate-x-1/2 translate-y-1/2" />
+          <CornerPlus className="right-0 bottom-0 translate-x-1/2 translate-y-1/2" />
+          <SignalMap
+            telemetry={telemetry}
+            feed={feed}
+            activeRegionFilter={regionFilter}
+            onFilterRegion={setRegionFilter}
+          />
+        </div>
 
         {/* Live Miner Quorum Table */}
         <div className="mt-10 border border-border bg-background">
@@ -340,7 +355,7 @@ export function TelemetryBoard({
         </div>
 
         {/* Verified Cloaked Threat Feed */}
-        <div className="mt-10 border border-border bg-background p-5 sm:p-6">
+        <div id="threat-feed" className="mt-10 scroll-mt-24 border border-border bg-background p-5 sm:p-6">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div className="min-w-0">
               <h3 className="text-[18px] font-semibold tracking-tight text-foreground">

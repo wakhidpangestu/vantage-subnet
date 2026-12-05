@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Menu, X } from "lucide-react";
 import type { HealthReadout } from "@/lib/use-live-data";
+import { VantageLogo, VantageMark } from "@/components/brand/VantageLogo";
 import { CutButton } from "@/components/rbp/CutButton";
 import { ThemeToggle } from "@/components/rbp/ThemeToggle";
 
@@ -21,24 +22,7 @@ const NAV_LINKS = [
 ];
 
 export function VantageLogoMark() {
-  return (
-    <span
-      className="clip-cut inline-flex size-7 shrink-0 items-center justify-center bg-foreground text-background"
-      style={{ "--cut": "5px" } as React.CSSProperties}
-      aria-hidden="true"
-    >
-      <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-        <path
-          d="M2.5 3.5L7 11L11.5 3.5"
-          stroke="currentColor"
-          strokeWidth="1.75"
-          strokeLinecap="square"
-          strokeLinejoin="miter"
-        />
-        <rect x="6" y="2.5" width="2" height="2" fill="var(--signal)" />
-      </svg>
-    </span>
-  );
+  return <VantageMark size={26} className="text-foreground" />;
 }
 
 export function VantageNav({ health, engineLabel }: VantageNavProps) {
@@ -77,10 +61,9 @@ export function VantageNav({ health, engineLabel }: VantageNavProps) {
         <div className="flex min-w-0 items-center gap-7">
           <a
             href="#top"
-            className="inline-flex items-center gap-2.5 text-[15px] font-semibold tracking-tight text-foreground no-underline"
+            className="inline-flex items-center no-underline"
           >
-            <VantageLogoMark />
-            <span>Vantage</span>
+            <VantageLogo size={26} />
           </a>
 
           <nav aria-label="Primary" className="hidden items-center gap-1 md:flex">
