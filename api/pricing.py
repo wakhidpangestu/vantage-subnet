@@ -175,13 +175,31 @@ MVP_BENCHMARK_METRICS: Dict[str, Any] = {
     "blended_revenue_per_1k_scans_usd_range": (2.50, 4.00),
     "gross_margin_range": (0.80, 0.85),
     "mainnet_fixed_ops_usd_mo": 1800,
+    # Legacy keys kept for backward compatibility. They describe the conservative operating
+    # buffer, NOT the Model A break-even point (see the model_a_* keys below).
     "mainnet_bep_mrr_usd": 3200,
     "mainnet_bep_scans_mo": 1_100_000,
+    # Model A (Net Operating Surplus, docs/economics.md): COGS and fixed ops are paid before the
+    # 50/30/20 protocol split, which applies only to the net surplus.
+    "model_a_net_surplus_bep_mrr_usd": 2250,
+    "model_a_bep_scans_mo": 750_000,
+    "operating_buffer_mrr_usd": 3200,
+    "operating_buffer_scans_mo": 1_100_000,
+    "operating_buffer_net_surplus_usd": 760,
     "hackathon_mvp_burn_usd_range": (55, 85),
     "asn_multipliers": dict(VANTAGE_TIER_MULTIPLIERS),
 }
 
 assert abs(sum(REVENUE_SPLIT.values()) - 1.0) < 1e-9
+# Model A self-consistency: fixed ops / 80% gross margin = $2,250 MRR break-even, and the $3,200
+# operating buffer leaves $760 of net surplus after fixed ops at that same margin.
+assert round(MVP_BENCHMARK_METRICS["mainnet_fixed_ops_usd_mo"] / MVP_BENCHMARK_METRICS["gross_margin_range"][0]) == (
+    MVP_BENCHMARK_METRICS["model_a_net_surplus_bep_mrr_usd"]
+)
+assert round(
+    MVP_BENCHMARK_METRICS["operating_buffer_mrr_usd"] * MVP_BENCHMARK_METRICS["gross_margin_range"][0]
+    - MVP_BENCHMARK_METRICS["mainnet_fixed_ops_usd_mo"]
+) == MVP_BENCHMARK_METRICS["operating_buffer_net_surplus_usd"]
 
 
 def get_pricing_tier(tier_name: str) -> PricingTier:
@@ -206,7 +224,12 @@ def allocate_revenue_split(net_revenue_usd: float) -> Dict[str, float]:
 
 
 def estimate_scan_economics(tier_name: str, monthly_scans: int) -> Dict[str, Any]:
-    """Estimate quota compliance, COGS range, and target split for a tier and scan count."""
+    """Estimate quota compliance, COGS range, and target split for a tier and scan count.
+
+    ``target_revenue_split_usd`` is the legacy gross split kept for backward compatibility.
+    Under Model A the protocol split applies only to ``net_operating_surplus_usd``, which is
+    revenue minus the COGS midpoint minus this tier's allocation of fixed gateway ops.
+    """
     if isinstance(monthly_scans, bool) or not isinstance(monthly_scans, int) or monthly_scans < 0:
         raise ValueError("monthly_scans must be a non-negative integer")
     tier = get_pricing_tier(tier_name)
@@ -223,6 +246,16 @@ def estimate_scan_economics(tier_name: str, monthly_scans: int) -> Dict[str, Any
         else 0.0
     )
 
+    cogs_midpoint_usd = round((cogs_usd_range[0] + cogs_usd_range[1]) / 2.0, 4)
+    fixed_ops_total = float(MVP_BENCHMARK_METRICS["mainnet_fixed_ops_usd_mo"])
+    bep_mrr = float(MVP_BENCHMARK_METRICS["model_a_net_surplus_bep_mrr_usd"])
+    # Fixed ops are shared across the break-even MRR, so a tier carries the share of fixed ops its
+    # revenue represents, capped at the full monthly fixed cost.
+    fixed_ops_allocation_usd = round(fixed_ops_total * min(1.0, float(tier.monthly_price_usd) / bep_mrr), 4)
+    net_operating_surplus_usd = round(
+        float(tier.monthly_price_usd) - cogs_midpoint_usd - fixed_ops_allocation_usd, 4
+    )
+
     return {
         "tier": tier.name,
         "monthly_price_usd": tier.monthly_price_usd,
@@ -233,6 +266,12 @@ def estimate_scan_economics(tier_name: str, monthly_scans: int) -> Dict[str, Any
         "cogs_usd_range": cogs_usd_range,
         "effective_revenue_per_1k_scans_usd": effective_rev_per_1k,
         "target_revenue_split_usd": allocate_revenue_split(tier.monthly_price_usd),
+        "economics_model": "model_a_net_operating_surplus",
+        "cogs_midpoint_usd": cogs_midpoint_usd,
+        "fixed_ops_allocation_usd": fixed_ops_allocation_usd,
+        "net_operating_surplus_usd": net_operating_surplus_usd,
+        # The split only applies to a non-negative net surplus; a loss yields a zero split.
+        "target_net_surplus_split_usd": allocate_revenue_split(max(0.0, net_operating_surplus_usd)),
         "billing_status": tier.billing_status,
         "live_billing_enabled": False,
     }
@@ -252,4 +291,19 @@ def get_pricing_telemetry() -> Dict[str, Any]:
         "tiers": {key: asdict(tier) for key, tier in PRICING_TIERS.items()},
         "revenue_split": dict(REVENUE_SPLIT),
         "mvp_benchmark_metrics": dict(MVP_BENCHMARK_METRICS),
+        "model_a": {
+            "name": "net_operating_surplus",
+            "description": (
+                "COGS and fixed gateway ops are paid first; the 50/30/20 protocol split applies "
+                "only to net operating surplus. Roadmap policy, not live billing."
+            ),
+            "fixed_ops_usd_mo": MVP_BENCHMARK_METRICS["mainnet_fixed_ops_usd_mo"],
+            "net_surplus_bep_mrr_usd": MVP_BENCHMARK_METRICS["model_a_net_surplus_bep_mrr_usd"],
+            "bep_scans_mo": MVP_BENCHMARK_METRICS["model_a_bep_scans_mo"],
+            "operating_buffer_mrr_usd": MVP_BENCHMARK_METRICS["operating_buffer_mrr_usd"],
+            "operating_buffer_net_surplus_usd": MVP_BENCHMARK_METRICS["operating_buffer_net_surplus_usd"],
+            "target_net_surplus_split_at_buffer_usd": allocate_revenue_split(
+                MVP_BENCHMARK_METRICS["operating_buffer_net_surplus_usd"]
+            ),
+        },
     }

@@ -186,3 +186,46 @@ def test_pricing_trust_boundary_validation() -> None:
         PricingTier("BadSla", 10, "$10", 10, 1, 101.0, ())
     with pytest.raises(ValueError):
         PricingTier("BadStatus", 10, "$10", 10, 1, 99.0, (), billing_status="   ")
+
+
+def test_model_a_net_operating_surplus_reconciliation() -> None:
+    assert MVP_BENCHMARK_METRICS["mainnet_fixed_ops_usd_mo"] == 1800
+    assert MVP_BENCHMARK_METRICS["model_a_net_surplus_bep_mrr_usd"] == 2250
+    assert MVP_BENCHMARK_METRICS["model_a_bep_scans_mo"] == 750_000
+    assert MVP_BENCHMARK_METRICS["operating_buffer_mrr_usd"] == 3200
+    assert MVP_BENCHMARK_METRICS["operating_buffer_scans_mo"] == 1_100_000
+    assert MVP_BENCHMARK_METRICS["operating_buffer_net_surplus_usd"] == 760
+
+    telemetry = get_pricing_telemetry()
+    model_a = telemetry["model_a"]
+    assert model_a["name"] == "net_operating_surplus"
+    assert model_a["fixed_ops_usd_mo"] == 1800
+    assert model_a["net_surplus_bep_mrr_usd"] == 2250
+    assert model_a["bep_scans_mo"] == 750_000
+    assert model_a["operating_buffer_mrr_usd"] == 3200
+    assert model_a["operating_buffer_net_surplus_usd"] == 760
+    assert model_a["target_net_surplus_split_at_buffer_usd"] == allocate_revenue_split(760.0)
+
+    builder_econ = estimate_scan_economics("Builder", 100_000)
+    assert builder_econ["economics_model"] == "model_a_net_operating_surplus"
+    assert builder_econ["cogs_midpoint_usd"] == 50.0
+    assert builder_econ["fixed_ops_allocation_usd"] == round(1800.0 * (199.0 / 2250.0), 4)
+    expected_builder_surplus = round(199.0 - 50.0 - builder_econ["fixed_ops_allocation_usd"], 4)
+    assert builder_econ["net_operating_surplus_usd"] == expected_builder_surplus
+    assert builder_econ["target_net_surplus_split_usd"] == allocate_revenue_split(
+        max(0.0, expected_builder_surplus)
+    )
+
+    open_econ = estimate_scan_economics("Open Feed", 1000)
+    assert open_econ["net_operating_surplus_usd"] < 0.0
+    assert open_econ["target_net_surplus_split_usd"] == allocate_revenue_split(0.0)
+
+    enterprise_econ = estimate_scan_economics("Enterprise", 2_000_000)
+    assert enterprise_econ["fixed_ops_allocation_usd"] == 1800.0
+    assert enterprise_econ["cogs_midpoint_usd"] == 1000.0
+    assert enterprise_econ["net_operating_surplus_usd"] == 700.0
+    assert enterprise_econ["target_net_surplus_split_usd"] == {
+        "buyback_lock_dtao_alpha": 350.0,
+        "active_pool_bonus": 210.0,
+        "protocol_treasury": 140.0,
+    }

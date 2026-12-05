@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vantage Guard</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <main class="shell">
+    <header class="header">
+      <div class="brand">
+        <span class="dot"></span>
+        <h1>Vantage Guard</h1>
+      </div>
+      <span id="status-pill" class="pill pill-neutral">UNSCANNED</span>
+    </header>
+
+    <section class="card">
+      <div class="label">Active Tab</div>
+      <div id="tab-url" class="url">Checking current page...</div>
+      <div class="metrics">
+        <div class="metric">
+          <span class="metric-label">Risk Score</span>
+          <strong id="risk-score">0.00</strong>
+        </div>
+        <div class="metric">
+          <span class="metric-label">Cloaking Delta</span>
+          <strong id="cloaking-delta">0.00</strong>
+        </div>
+        <div class="metric">
+          <span class="metric-label">Mode</span>
+          <strong id="exec-mode">cache_miss</strong>
+        </div>
+      </div>
+      <div id="signals-wrap" class="signals"></div>
+    </section>
+
+    <section class="card">
+      <div class="label">Pre-Sign Selector Alerts</div>
+      <ul id="alerts-list" class="alerts">
+        <li class="muted">No blocked RPC calls on this tab.</li>
+      </ul>
+    </section>
+
+    <section class="card controls">
+      <div class="field">
+        <label for="region-select">Vantage Region</label>
+        <select id="region-select">
+          <option value="APAC-ID">APAC-ID</option>
+          <option value="APAC-SG">APAC-SG</option>
+          <option value="LATAM-BR">LATAM-BR</option>
+          <option value="EU-DE">EU-DE</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="gateway-url">Gateway URL</label>
+        <input id="gateway-url" type="url" placeholder="http://127.0.0.1:8080" />
+      </div>
+      <div class="actions">
+        <button id="scan-btn" type="button" class="btn-primary">Live Scan</button>
+        <button id="save-btn" type="button" class="btn-secondary">Save Settings</button>
+      </div>
+      <p id="feedback" class="feedback"></p>
+    </section>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>
