@@ -280,6 +280,36 @@ export function normalizeTargetUrlInput(rawUrl: string): string {
   return `https://${trimmed}`;
 }
 
+export function formatLatencyMs(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value) || value < 0) {
+    return "--";
+  }
+  if (value < 0.01) {
+    return "< 1 ms";
+  }
+  if (value < 1) {
+    return `${value.toFixed(2)} ms`;
+  }
+  if (value < 10) {
+    return `${Number(value.toFixed(2))} ms`;
+  }
+  return `${Math.round(value)} ms`;
+}
+
+export function resolveEngineRuntime(engine?: string | null): {
+  label: string;
+  isRust: boolean;
+  rawEngine: string;
+} {
+  const raw = typeof engine === "string" ? engine.trim() : "";
+  const isRust = raw === "vantage-rs" || raw.toLowerCase().startsWith("vantage-rs");
+  return {
+    label: isRust ? "Rust Axum Engine" : "Python Gateway",
+    isRust,
+    rawEngine: raw || "python-fastapi",
+  };
+}
+
 export function buildDemoScan(targetUrl: string, region: VantageRegion): ScanVerdict {
   const cleanUrl = normalizeTargetUrlInput(targetUrl) || "http://127.0.0.1:8090";
   const lower = cleanUrl.toLowerCase();
@@ -783,6 +813,7 @@ export async function runScanWithFallback(
       pickNonEmptyString(data.execution_mode ?? data.executionMode) ??
       (isSimulated ? "synthetic_simulation" : "single_host_canary");
     const probeSource = pickNonEmptyString(data.probe_source ?? data.probeSource);
+    const engine = pickNonEmptyString(data.engine);
     const walletMocked = Boolean(probeSource && probeSource.toLowerCase().includes("playwright"));
     const verdictDisclaimer =
       pickNonEmptyString(data.verdict_disclaimer ?? data.verdictDisclaimer) ??
@@ -847,6 +878,7 @@ export async function runScanWithFallback(
       executionMode,
       isSimulated,
       verdictDisclaimer,
+      ...(engine !== undefined ? { engine } : {}),
       ...(probeSource !== undefined ? { probeSource } : {}),
       baseline: {
         profile: "Profile A: Validator Baseline",
@@ -955,10 +987,8 @@ function computeMedian(values: number[]): number | null {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
-  if (sorted.length % 2 === 1) {
-    return Math.round(sorted[mid]);
-  }
-  return Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+  const raw = sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  return Math.round(raw * 100) / 100;
 }
 
 function normalizeRegionKey(raw: unknown): string {
@@ -1253,6 +1283,7 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
     }
 
     const { executionMode, mode, onchainConfirmed } = resolveExecutionContract(data);
+    const engine = pickNonEmptyString(data.engine);
     const validatorRuntime = parseValidatorRuntime(data.validator_runtime ?? data.validatorRuntime);
     const chainVerificationStatus = pickNonEmptyString(
       data.chain_verification_status ?? data.chainVerificationStatus
@@ -1372,6 +1403,7 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
       regions,
       mode,
       executionMode,
+      ...(engine !== undefined ? { engine } : {}),
       chainVerificationStatus,
       validatorRuntime,
       onchainConfirmed,

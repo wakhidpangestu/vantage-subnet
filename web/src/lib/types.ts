@@ -80,6 +80,7 @@ export interface ScanVerdict {
   registryCommitment?: RegistryCommitmentInfo | null;
   probeSource?: string;
   executionMode?: string;
+  engine?: string;
   isSimulated?: boolean;
   verdictDisclaimer?: string;
   baseline: VantageSideSnapshot;
@@ -87,6 +88,8 @@ export interface ScanVerdict {
   mode: ApiMode;
   checkedAt: string;
 }
+
+export type ScanResponse = ScanVerdict;
 
 export interface NetworkWitness {
   egressVerifiedSigned: boolean;
@@ -150,6 +153,7 @@ export interface TelemetryPayload {
   regions: RegionCoverageStat[];
   mode: ApiMode;
   executionMode?: TelemetryExecutionMode;
+  engine?: string;
   chainVerificationStatus?: string;
   validatorRuntime?: ValidatorRuntimeSummary | null;
   onchainConfirmed?: boolean;
@@ -157,6 +161,8 @@ export interface TelemetryPayload {
   simulatedScanCount?: number;
   errorDetail?: string | null;
 }
+
+export type TelemetryResponse = TelemetryPayload;
 
 export interface ThreatFeedItem {
   id: string;

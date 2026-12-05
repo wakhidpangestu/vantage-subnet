@@ -7,6 +7,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Cpu,
   Fingerprint,
   Globe2,
   Loader2,
@@ -31,7 +32,9 @@ import {
   VANTAGE_PRESETS,
   VANTAGE_REGIONS,
   buildDemoScan,
+  formatLatencyMs,
   normalizeTargetUrlInput,
+  resolveEngineRuntime,
   runScanWithFallback,
 } from "@/lib/vantage-data";
 
@@ -44,13 +47,6 @@ interface CloakingInspectorProps {
 interface ScanErrorState {
   httpStatus?: number;
   detail: string;
-}
-
-function formatNullableMs(value: number | null | undefined): string {
-  if (value === null || value === undefined || !Number.isFinite(value)) {
-    return "--";
-  }
-  return `${Math.round(value)}ms`;
 }
 
 function formatNullableScore(value: number | null | undefined): string {
@@ -153,7 +149,7 @@ function VantageCard({
           <div className="rounded-xl border border-[#111113]/8 bg-[#FAF7F2] px-3 py-2">
             <div className="text-[11px] font-medium text-[#111113]/55">HTTP / RTT</div>
             <div className="mt-0.5 font-mono text-[13px] font-semibold text-[#111113]">
-              {snapshot.httpStatus || "--"} / {formatNullableMs(snapshot.latencyMs)}
+              {snapshot.httpStatus || "--"} / {formatLatencyMs(snapshot.latencyMs)}
             </div>
           </div>
           <div className="rounded-xl border border-[#111113]/8 bg-[#FAF7F2] px-3 py-2">
@@ -368,6 +364,7 @@ export function CloakingInspector({
   }
 
   const probeRuntime = resolveProbeRuntime(verdict);
+  const engineRuntime = resolveEngineRuntime(verdict?.engine);
   const isThreat = verdict?.verdict === "CLOAKED_DRAINER";
   const verdictDisclaimer = (verdict?.verdictDisclaimer ?? "").trim();
   const isSyntheticDemo =
@@ -418,6 +415,35 @@ export function CloakingInspector({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <div
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11.5px] font-medium ${
+                engineRuntime.isRust
+                  ? "border-[#F97316]/45 bg-[#111113] text-[#FAF7F2]"
+                  : "border-[#111113]/12 bg-[#FAF7F2] text-[#111113]/85"
+              }`}
+              title={`engine: ${engineRuntime.rawEngine}`}
+            >
+              <Cpu
+                className={`h-3.5 w-3.5 ${
+                  engineRuntime.isRust ? "text-[#FF8A3D]" : "text-[#111113]/65"
+                }`}
+              />
+              <span
+                className={`font-mono text-[10.5px] font-semibold tracking-wider uppercase ${
+                  engineRuntime.isRust ? "text-[#FAF7F2]/65" : "text-[#111113]/55"
+                }`}
+              >
+                Engine
+              </span>
+              <span
+                className={`font-mono text-[11.5px] font-semibold ${
+                  engineRuntime.isRust ? "text-[#FF8A3D]" : "text-[#111113]"
+                }`}
+              >
+                {engineRuntime.label}
+              </span>
+            </div>
+
             <div
               className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11.5px] font-medium ${
                 probeRuntime.isPlaywright
