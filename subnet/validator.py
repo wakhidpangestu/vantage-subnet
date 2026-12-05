@@ -2,6 +2,7 @@
 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 import hashlib
 import hmac
 import inspect
@@ -19,6 +20,7 @@ import uuid
 import httpx
 
 from subnet import reward as reward_mod
+from subnet.asn_verifier import classify_miner_asn_tier
 from subnet.detector.drainer_parser import analyze_html, compute_cloaking_delta
 from subnet.miner import fetch_url_compat
 from subnet.prober.browser_prober import MUTATING_RPC_METHODS
@@ -598,6 +600,7 @@ class BaseValidator:
         require_verifiable_evidence: bool = True,
         witness_secret: Optional[bytes | str] = None,
         witness_keypair: Any = None,
+        asn_db_path: Optional[str | Path] = None,
     ) -> None:
         self.task_type = task_type
         self.domain_cooldown_s = domain_cooldown_s
@@ -610,6 +613,7 @@ class BaseValidator:
         self.require_verifiable_evidence = require_verifiable_evidence
         self.witness_secret = witness_secret
         self.witness_keypair = witness_keypair
+        self.asn_db_path = str(asn_db_path) if asn_db_path is not None else None
         self._verified_regions: Dict[int, str] = dict(verified_regions or {})
         self.region_claim_status: Dict[int, str] = {}
         self._observed_prefixes: Dict[int, str] = {}
@@ -618,6 +622,7 @@ class BaseValidator:
         self._miner_telemetry: Dict[int, Dict[str, Any]] = {}
         self._last_probed: Dict[str, float] = {}
         self._issued_challenges: Dict[str, Dict[str, Any]] = {}
+        self._counted_challenge_ids: Dict[str, str] = {}
         self.ema_alpha = ema_alpha
         self.ema_scores: Dict[int, float] = {}
         self.weights: Dict[int, float] = {}
@@ -627,10 +632,54 @@ class BaseValidator:
             "netuid": None,
             "block_number": None,
             "last_weight_tx_status": None,
+            "epoch": 0,
+            "epoch_count": 0,
+            "canary_challenges_total": 0,
+            "total_challenges_total": 0,
+            "canary_ratio_pct": 0.0,
         }
         self._load_state()
         for uid in self._verified_regions:
             self.region_claim_status.setdefault(uid, "canary_beacon_passed")
+
+    def _resolve_miner_observed_ip(self, uid_int: int) -> Optional[str]:
+        """Resolve observed miner IP from external witness IP or metagraph axon IP."""
+        if uid_int < 0:
+            return None
+        nw = self._network_witnesses.get(uid_int)
+        if not isinstance(nw, dict):
+            nw = self._miner_telemetry.get(uid_int, {}).get("network_witness")
+        ext_ip = _normalize_ip_str(nw.get("external_witness_egress_ip")) if isinstance(nw, dict) else None
+        axon_ip = _normalize_ip_str(self._axon_observed_ips.get(uid_int))
+        if axon_ip is None and isinstance(nw, dict):
+            axon_ip = _normalize_ip_str(nw.get("axon_observed_ip"))
+        for candidate in (ext_ip, axon_ip):
+            if candidate is not None:
+                try:
+                    if ipaddress.ip_address(candidate).is_global:
+                        return candidate
+                except ValueError:
+                    pass
+        return ext_ip or axon_ip
+
+    def _record_challenge_counter(self, task_id: str, task_type: str) -> None:
+        """Increment total and canary challenge counters once per distinct challenge ID."""
+        tid = (task_id or "").strip()
+        if tid and tid in self._counted_challenge_ids:
+            return
+        if tid:
+            self._counted_challenge_ids[tid] = str(task_type or "")
+            while len(self._counted_challenge_ids) > MAX_ISSUED_CHALLENGES * 2:
+                self._counted_challenge_ids.pop(next(iter(self._counted_challenge_ids)))
+        total = int(self.runtime_metadata.get("total_challenges_total") or 0) + 1
+        canary = int(self.runtime_metadata.get("canary_challenges_total") or 0)
+        if str(task_type or "").strip() == "canary":
+            canary += 1
+        self.runtime_metadata["total_challenges_total"] = total
+        self.runtime_metadata["canary_challenges_total"] = canary
+        self.runtime_metadata["canary_ratio_pct"] = (
+            round((canary / total) * 100.0, 1) if total > 0 else 0.0
+        )
 
     def mark_geo_verified(
         self,
@@ -777,9 +826,17 @@ class BaseValidator:
             egress_verified_signed=egress_signed_ok,
         )
         self._network_witnesses[uid_int] = witness
+        eff_tier, asn_source = classify_miner_asn_tier(
+            self._resolve_miner_observed_ip(uid_int),
+            resp.asn,
+            resp.asn_tier,
+            asn_db_path=self.asn_db_path,
+        )
         entry = dict(self._miner_telemetry.get(uid_int, {"uid": uid_int}))
         entry["region"] = claimed
         entry["region_claim_status"] = claim_status
+        entry["asn_tier"] = eff_tier
+        entry["asn_verified_source"] = asn_source
         entry["network_witness"] = witness
         self._miner_telemetry[uid_int] = entry
 
@@ -820,6 +877,7 @@ class BaseValidator:
                 "region": region,
                 "region_claim_status": claim_status,
                 "asn_tier": asn_tier,
+                "asn_verified_source": base.get("asn_verified_source", "unobserved"),
                 "tier_multiplier": tier_mult,
                 "ip_prefix_hash": self._observed_prefixes.get(uid) or base.get("ip_prefix_hash"),
                 "sybil_factor": base.get("sybil_factor"),
@@ -870,6 +928,16 @@ class BaseValidator:
                             self._axon_observed_ips.setdefault(uid_int, axon_ip)
         if isinstance(saved_meta, dict):
             self.runtime_metadata.update(saved_meta)
+        epoch_cnt = int(self.runtime_metadata.get("epoch_count") or self.runtime_metadata.get("epoch") or 0)
+        canary_tot = int(self.runtime_metadata.get("canary_challenges_total") or 0)
+        total_tot = int(self.runtime_metadata.get("total_challenges_total") or 0)
+        self.runtime_metadata["epoch_count"] = max(0, epoch_cnt)
+        self.runtime_metadata["epoch"] = max(0, epoch_cnt)
+        self.runtime_metadata["canary_challenges_total"] = max(0, canary_tot)
+        self.runtime_metadata["total_challenges_total"] = max(0, total_tot)
+        self.runtime_metadata["canary_ratio_pct"] = (
+            round((max(0, canary_tot) / max(0, total_tot)) * 100.0, 1) if total_tot > 0 else 0.0
+        )
 
     def save_state(self) -> None:
         """Persist validator cooldown, EMA, weights, geo, telemetry snapshot, and runtime metadata atomically."""
@@ -888,6 +956,16 @@ class BaseValidator:
         verified_regions_str = {str(k): v for k, v in self._verified_regions.items()}
         claim_status_str = {str(k): v for k, v in self.region_claim_status.items()}
         runtime_meta = dict(self.runtime_metadata)
+        epoch_cnt = max(0, int(runtime_meta.get("epoch_count") or runtime_meta.get("epoch") or 0))
+        canary_tot = max(0, int(runtime_meta.get("canary_challenges_total") or 0))
+        total_tot = max(0, int(runtime_meta.get("total_challenges_total") or 0))
+        runtime_meta["epoch_count"] = epoch_cnt
+        runtime_meta["epoch"] = epoch_cnt
+        runtime_meta["canary_challenges_total"] = canary_tot
+        runtime_meta["total_challenges_total"] = total_tot
+        runtime_meta["canary_ratio_pct"] = (
+            round((canary_tot / total_tot) * 100.0, 1) if total_tot > 0 else 0.0
+        )
         runtime_meta["verified_regions"] = verified_regions_str
         runtime_meta["region_claim_status"] = claim_status_str
         runtime_meta.setdefault("last_weight_tx_status", None)
@@ -959,6 +1037,7 @@ class BaseValidator:
         self._issued_challenges[task_id] = challenge_record
         while len(self._issued_challenges) > MAX_ISSUED_CHALLENGES:
             self._issued_challenges.pop(next(iter(self._issued_challenges)))
+        self._record_challenge_counter(task_id, eff_type)
         return VantageProbeSynapse(
             task_id=task_id,
             task_type=eff_type,
@@ -1047,6 +1126,12 @@ class BaseValidator:
         """Convert a verified miner VantageProbeSynapse into a MinerObservation (fail-closed on errors)."""
         bound_uid = expected_uid if expected_uid is not None else int(resp.miner_uid if resp.miner_uid is not None else -1)
         effective_prefix = self._observed_prefixes.get(bound_uid) or resp.ip_prefix_hash
+        effective_asn_tier, _ = classify_miner_asn_tier(
+            self._resolve_miner_observed_ip(bound_uid),
+            resp.asn,
+            resp.asn_tier,
+            asn_db_path=self.asn_db_path,
+        )
         auth_deadline = self._challenge_constraints_match(resp)
         latency_val = float(observed_latency_ms) if observed_latency_ms is not None else float(resp.latency_ms or 0.0)
 
@@ -1058,7 +1143,7 @@ class BaseValidator:
                 latency_ms=latency_val,
                 evidence_valid=False,
                 canary_passed=canary_passed,
-                asn_tier=resp.asn_tier,
+                asn_tier=effective_asn_tier,
                 ip_prefix_hash=effective_prefix,
                 dom_hash=resp.dom_hash,
                 status_class="ok",
@@ -1120,7 +1205,7 @@ class BaseValidator:
                 latency_ms=latency_val,
                 evidence_valid=True,
                 canary_passed=canary_passed,
-                asn_tier=resp.asn_tier,
+                asn_tier=effective_asn_tier,
                 ip_prefix_hash=effective_prefix,
                 dom_hash=resp.dom_hash,
                 status_class="waf_blocked",
@@ -1211,7 +1296,7 @@ class BaseValidator:
             latency_ms=latency_val,
             evidence_valid=True,
             canary_passed=canary_passed,
-            asn_tier=resp.asn_tier,
+            asn_tier=effective_asn_tier,
             ip_prefix_hash=effective_prefix,
             dom_hash=resp.dom_hash,
             status_class="ok",
@@ -1265,6 +1350,30 @@ class BaseValidator:
                     for resp in responses
                 ]
 
+        self.runtime_metadata["epoch_count"] = int(self.runtime_metadata.get("epoch_count") or 0) + 1
+        self.runtime_metadata["epoch"] = self.runtime_metadata["epoch_count"]
+        for resp in responses:
+            self._record_challenge_counter(resp.task_id, resp.task_type)
+
+        asn_sources_by_uid: Dict[int, str] = {}
+        normalized_observations: List[MinerObservation] = []
+        for resp, obs in zip(responses, observations):
+            if obs.uid < 0:
+                normalized_observations.append(obs)
+                continue
+            uid_int = int(obs.uid)
+            eff_tier, asn_source = classify_miner_asn_tier(
+                self._resolve_miner_observed_ip(uid_int),
+                resp.asn,
+                obs.asn_tier if scorer_fn is not None else resp.asn_tier,
+                asn_db_path=self.asn_db_path,
+            )
+            asn_sources_by_uid[uid_int] = asn_source
+            if eff_tier != obs.asn_tier:
+                obs = replace(obs, asn_tier=eff_tier)
+            normalized_observations.append(obs)
+        observations = normalized_observations
+
         responded_uids = {obs.uid for obs in observations if obs.uid >= 0}
         sybil_factors = reward_mod.compute_sybil_factors(observations)
         step_ema = _compute_ema_scores(observations, previous_ema=self.ema_scores, alpha=self.ema_alpha)
@@ -1300,6 +1409,7 @@ class BaseValidator:
                     "canary_beacon_passed" if uid_int in self._verified_regions else "unobserved",
                 ),
                 "asn_tier": obs.asn_tier,
+                "asn_verified_source": asn_sources_by_uid.get(uid_int, "miner_claimed_unverified"),
                 "tier_multiplier": tier_mult,
                 "ip_prefix_hash": self._observed_prefixes.get(uid_int) or obs.ip_prefix_hash,
                 "sybil_factor": round(float(sybil_factors.get(uid_int, 1.0)), 4),

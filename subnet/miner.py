@@ -7,6 +7,7 @@ import hashlib
 import inspect
 import ipaddress
 import json
+import os
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -183,6 +184,8 @@ class BaseMiner:
         keypair: Any = None,
         hotkey: Optional[str] = None,
         allow_loopback_ports: Tuple[int, ...] = (),
+        runtime_witness_secret: Optional[bytes | str] = None,
+        runtime_witness_keypair: Any = None,
     ) -> None:
         self.uid = uid
         self.region = region
@@ -193,6 +196,13 @@ class BaseMiner:
         self.keypair = keypair
         self.hotkey = hotkey or getattr(keypair, "ss58_address", None)
         self.allow_loopback_ports = tuple(allow_loopback_ports)
+        env_rw_secret = os.getenv("VANTAGE_RUNTIME_WITNESS_SECRET")
+        self.runtime_witness_secret: Optional[bytes | str] = (
+            runtime_witness_secret
+            if runtime_witness_secret is not None
+            else (env_rw_secret if env_rw_secret else None)
+        )
+        self.runtime_witness_keypair = runtime_witness_keypair
 
     def _attach_beacon_token(
         self,
@@ -258,7 +268,9 @@ class BaseMiner:
             }
 
         drainer_signals = list(browser_res.get("drainer_signals") or [])
-        non_cloaking = [sig for sig in drainer_signals if not sig.startswith("cloaking:")]
+        non_cloaking = [
+            sig for sig in drainer_signals if not sig.startswith(("cloaking:", "obfuscation:"))
+        ]
         risk_score = max(analysis.risk_score, round(min(1.0, 0.35 * len(non_cloaking)), 6))
         is_malicious = analysis.is_malicious or bool(non_cloaking) or risk_score >= 0.40
 
@@ -294,6 +306,25 @@ class BaseMiner:
             "blocked_subrequests": list(browser_res.get("blocked_subrequests") or []),
             **witness_meta,
         }
+        has_witness_cred = (
+            self.runtime_witness_secret is not None or self.runtime_witness_keypair is not None
+        )
+        if out["rpc_calls"] and has_witness_cred and (
+            witness_meta.get("sandbox_mode") == "container_enforced"
+            or self.runtime_witness_secret is not None
+            or self.runtime_witness_keypair is not None
+        ):
+            from subnet.validator import sign_runtime_witness
+
+            out["runtime_witness_attestation"] = sign_runtime_witness(
+                task_id=synapse.task_id,
+                nonce=synapse.nonce,
+                uid=self.uid,
+                dom_hash=dom_hash,
+                rpc_calls=list(out["rpc_calls"]),
+                witness_secret=self.runtime_witness_secret,
+                witness_keypair=self.runtime_witness_keypair,
+            )
         self._attach_beacon_token(out, html)
         return out
 

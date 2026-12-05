@@ -24,6 +24,8 @@ DRAINER_PATTERNS: Dict[str, Tuple[Pattern[str], ...]] = {
     "Permit2": (
         re.compile(r"\bpermit2\b", re.IGNORECASE),
         re.compile(r"\bPermit(?:Single|Batch|TransferFrom)\b"),
+        re.compile(r"0x30f28b7a", re.IGNORECASE),
+        re.compile(r"0x2b67b570", re.IGNORECASE),
         re.compile(re.escape(PERMIT2_ADDRESS), re.IGNORECASE),
     ),
     "approve(0x095ea7b3)": (
@@ -40,15 +42,62 @@ DRAINER_PATTERNS: Dict[str, Tuple[Pattern[str], ...]] = {
         re.compile(r"\.permit\s*\("),
         re.compile(r"\bpermit\s*\(\s*address\s*,\s*address\b", re.IGNORECASE),
     ),
+    "Seaport(0xfb0f3ee1)": (
+        re.compile(r"0xfb0f3ee1", re.IGNORECASE),
+        re.compile(r"0xb3a34c4c", re.IGNORECASE),
+        re.compile(r"\bfulfillBasicOrder\b"),
+        re.compile(r"\bfulfillOrder\b"),
+        re.compile(r"\bOrderComponents\b"),
+        re.compile(r"\bConduitController\b"),
+    ),
+    "UniversalRouter(0x3593564c)": (
+        re.compile(r"0x3593564c", re.IGNORECASE),
+        re.compile(r"\bPERMIT2_PERMIT_BATCH\b"),
+        re.compile(r"\bPERMIT2_TRANSFER_FROM(?:_BATCH)?\b"),
+    ),
+    "increaseAllowance(0x39509351)": (
+        re.compile(r"0x39509351", re.IGNORECASE),
+        re.compile(r"\.increaseAllowance\s*\("),
+        re.compile(r"\bincreaseAllowance\s*\(\s*address\b", re.IGNORECASE),
+    ),
+    "multicall(0xac9650d8)": (
+        re.compile(r"0xac9650d8", re.IGNORECASE),
+        re.compile(r"0x5ae401dc", re.IGNORECASE),
+    ),
     "eth_sendTransaction": (
         re.compile(r"\beth_sendTransaction\b"),
     ),
     "eth_signTypedData_v4": (
         re.compile(r"\beth_signTypedData_v4\b"),
     ),
+    "eth_sign_phishing": (
+        re.compile(
+            r"\b(?:eth_sign|personal_sign)\b[\s\S]{0,600}?"
+            r"(?:0x[0-9a-fA-F]{8,}|wants you to sign in with your Ethereum account|\bSIWE\b|\bNonce:\s*[A-Za-z0-9]+)",
+            re.IGNORECASE,
+        ),
+        re.compile(
+            r"(?:0x[0-9a-fA-F]{8,}|wants you to sign in with your Ethereum account|\bSIWE\b|\bNonce:\s*[A-Za-z0-9]+)"
+            r"[\s\S]{0,600}?\b(?:eth_sign|personal_sign)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    "solana_drainer": (
+        re.compile(
+            r"(?:\bphantom\.solana\b|\bwindow\.solana\b|\bsolana\.)[\s\S]{0,800}?"
+            r"\b(?:signAllTransactions|signAndSendTransaction)\b"
+        ),
+        re.compile(
+            r"\b(?:signAllTransactions|signAndSendTransaction)\b[\s\S]{0,800}?"
+            r"(?:\bphantom\.solana\b|\bwindow\.solana\b|\bsolana\.)"
+        ),
+    ),
 }
 
-SELECTOR_PATTERN = re.compile(r"\b0x(?:095ea7b3|a22cb465|d505accf|30f28b7a|2b67b570)\b", re.IGNORECASE)
+SELECTOR_PATTERN = re.compile(
+    r"\b0x(?:095ea7b3|a22cb465|d505accf|30f28b7a|2b67b570|fb0f3ee1|b3a34c4c|3593564c|39509351|ac9650d8|5ae401dc)\b",
+    re.IGNORECASE,
+)
 
 CLOAKING_PATTERNS: Dict[str, Tuple[Pattern[str], ...]] = {
     "cloaking:webdriver": (
@@ -62,6 +111,16 @@ CLOAKING_PATTERNS: Dict[str, Tuple[Pattern[str], ...]] = {
         re.compile(r"\bcf-ipcountry\b", re.IGNORECASE),
         re.compile(r"\b(?:geoip|ipapi\.co|ipinfo\.io|country_code|is_datacenter)\b", re.IGNORECASE),
     ),
+    "obfuscation:eval_hex": (
+        re.compile(
+            r"(?:\beval\s*\(|\bnew\s+Function\s*\()[\s\S]{0,400}?"
+            r"(?:(?:\\x[0-9a-fA-F]{2}){2,}|\batob\s*\(|String\.fromCharCode\s*\()"
+        ),
+        re.compile(
+            r"(?:(?:\\x[0-9a-fA-F]{2}){3,}|\batob\s*\([^)]{4,}\))[\s\S]{0,400}?"
+            r"(?:\beval\s*\(|\bnew\s+Function\s*\()"
+        ),
+    ),
 }
 
 _SIGNAL_WEIGHTS: Dict[str, float] = {
@@ -69,10 +128,17 @@ _SIGNAL_WEIGHTS: Dict[str, float] = {
     "approve(0x095ea7b3)": 0.35,
     "setApprovalForAll(0xa22cb465)": 0.35,
     "permit(0xd505accf)": 0.35,
+    "Seaport(0xfb0f3ee1)": 0.35,
+    "UniversalRouter(0x3593564c)": 0.35,
+    "increaseAllowance(0x39509351)": 0.30,
+    "multicall(0xac9650d8)": 0.25,
     "eth_sendTransaction": 0.30,
     "eth_signTypedData_v4": 0.30,
+    "eth_sign_phishing": 0.30,
+    "solana_drainer": 0.35,
     "cloaking:webdriver": 0.20,
     "cloaking:geo": 0.20,
+    "obfuscation:eval_hex": 0.20,
 }
 
 
@@ -185,7 +251,7 @@ def analyze_html(html: str) -> DrainerAnalysis:
 
     raw_score = sum(_SIGNAL_WEIGHTS.get(sig, 0.15) for sig in signals)
     risk_score = round(min(1.0, max(0.0, raw_score)), 6)
-    has_drainer = any(not s.startswith("cloaking:") for s in signals)
+    has_drainer = any(not s.startswith(("cloaking:", "obfuscation:")) for s in signals)
     is_malicious = has_drainer or risk_score >= 0.40
     classification_basis = "executable_js_or_canary" if (signals or selectors) else "benign_or_prose_only"
 
@@ -241,7 +307,7 @@ def compute_cloaking_delta(
     base_signals: Set[str] = set(analyze_html(base_html).signals)
     reg_signals: Set[str] = set(analyze_html(reg_html).signals)
     new_signals = reg_signals - base_signals
-    new_drainers = [s for s in new_signals if not s.startswith("cloaking:")]
+    new_drainers = [s for s in new_signals if not s.startswith(("cloaking:", "obfuscation:"))]
 
     signal_boost = 0.0
     if new_drainers:

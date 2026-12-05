@@ -2,14 +2,16 @@
 
 import argparse
 import json
+import math
 import os
+from pathlib import Path
 import time
-from typing import List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from subnet.auth import CallerPolicy
 from subnet.miner import BaseMiner, run_miner_server
 from subnet.protocol import HAS_BITTENSOR, bt
-from subnet.validator import BaseValidator, run_validator_step
+from subnet.validator import BaseValidator, normalize_target_host, run_validator_step
 
 
 def _load_bt_context(
@@ -145,11 +147,110 @@ def _parse_cohort_uids(raw: Optional[str]) -> Optional[List[int]]:
     return [int(part) for part in parts] if parts else None
 
 
+def _parse_regions(raw_regions: Optional[str], default_region: str) -> List[str]:
+    if not raw_regions:
+        cleaned_default = (default_region or "APAC-ID").strip()
+        return [cleaned_default] if cleaned_default else ["APAC-ID"]
+    out: List[str] = []
+    for part in str(raw_regions).split(","):
+        cleaned = part.strip()
+        if cleaned and cleaned not in out:
+            out.append(cleaned)
+    return out or [(default_region or "APAC-ID").strip() or "APAC-ID"]
+
+
+def _load_targets_file(targets_file: str | Path) -> List[str]:
+    path = Path(targets_file)
+    content = path.read_text(encoding="utf-8").strip()
+    if not content:
+        return []
+    urls: List[str] = []
+    if content.startswith("[") or content.startswith("{"):
+        parsed = json.loads(content)
+        if isinstance(parsed, dict):
+            raw_items = parsed.get("targets") or parsed.get("urls") or []
+        elif isinstance(parsed, list):
+            raw_items = parsed
+        else:
+            raise ValueError("targets JSON file must contain a list or object with 'targets'/'urls'")
+        if not isinstance(raw_items, list):
+            raise ValueError("targets JSON entry must be a list of URL strings")
+        for item in raw_items:
+            if isinstance(item, str) and item.strip():
+                val = item.strip()
+                if val not in urls:
+                    urls.append(val)
+        return urls
+
+    for line in content.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped not in urls:
+            urls.append(stripped)
+    return urls
+
+
+def _resolve_targets(target_url: Optional[str], targets_file: Optional[str]) -> List[str]:
+    urls: List[str] = []
+    if isinstance(target_url, str) and target_url.strip():
+        urls.append(target_url.strip())
+    if targets_file:
+        for item in _load_targets_file(targets_file):
+            if item not in urls:
+                urls.append(item)
+    return urls
+
+
+class _ValidatorArgumentParser(argparse.ArgumentParser):
+    """ArgumentParser enforcing mutually-optional --target-url / --targets-file and --canary-ratio bounds."""
+
+    def parse_args(  # type: ignore[override]
+        self,
+        args: Optional[List[str]] = None,
+        namespace: Optional[argparse.Namespace] = None,
+    ) -> argparse.Namespace:
+        parsed = super().parse_args(args=args, namespace=namespace)
+        has_url = isinstance(getattr(parsed, "target_url", None), str) and bool(parsed.target_url.strip())
+        has_file = isinstance(getattr(parsed, "targets_file", None), str) and bool(parsed.targets_file.strip())
+        if not has_url and not has_file:
+            self.error("one of --target-url or --targets-file is required")
+        raw_ratio = getattr(parsed, "canary_ratio", None)
+        if raw_ratio is not None:
+            if not math.isfinite(float(raw_ratio)) or float(raw_ratio) < 0.0 or float(raw_ratio) > 1.0:
+                self.error("--canary-ratio must be a finite float in [0.0, 1.0]")
+        return parsed
+
+
 def build_validator_parser() -> argparse.ArgumentParser:
     """Build argument parser for vantage-validator CLI."""
-    parser = argparse.ArgumentParser(prog="vantage-validator", description="Run a Vantage Validator node.")
-    parser.add_argument("--target-url", required=True, help="Target URL to probe.")
+    parser = _ValidatorArgumentParser(
+        prog="vantage-validator",
+        description="Run a Vantage Validator node.",
+    )
+    parser.add_argument("--target-url", default=None, help="Target URL to probe.")
+    parser.add_argument(
+        "--targets-file",
+        default=None,
+        help="Path to newline-delimited or JSON list of target URLs to rotate across.",
+    )
     parser.add_argument("--target-region", default="APAC-ID")
+    parser.add_argument(
+        "--regions",
+        default=None,
+        help="Optional comma-separated region codes to rotate across (e.g. APAC-ID,APAC-SG,LATAM-BR,EU-DE).",
+    )
+    parser.add_argument(
+        "--canary-url",
+        default=None,
+        help="Optional canary URL to periodically challenge miners against.",
+    )
+    parser.add_argument(
+        "--canary-ratio",
+        type=float,
+        default=None,
+        help="Fraction of challenges in [0.0, 1.0] dispatched as canary probes (default 0.25 when --canary-url is set).",
+    )
     parser.add_argument(
         "--probe-tier",
         choices=("tier1_fast", "tier2_browser", "playwright_readonly"),
@@ -191,7 +292,23 @@ def build_validator_parser() -> argparse.ArgumentParser:
 
 def validator_main(argv: Optional[List[str]] = None) -> int:
     """Entrypoint for vantage-validator CLI."""
-    args = build_validator_parser().parse_args(argv)
+    parser = build_validator_parser()
+    args = parser.parse_args(argv)
+
+    try:
+        targets = _resolve_targets(args.target_url, args.targets_file)
+    except (OSError, ValueError, TypeError) as exc:
+        parser.error(f"invalid --targets-file: {exc}")
+    if not targets:
+        parser.error("no valid target URLs found in --target-url / --targets-file")
+
+    regions = _parse_regions(args.regions, args.target_region)
+    canary_url = args.canary_url.strip() if isinstance(args.canary_url, str) and args.canary_url.strip() else None
+    canary_ratio = (
+        (0.25 if args.canary_ratio is None else float(args.canary_ratio))
+        if canary_url is not None
+        else 0.0
+    )
 
     wallet = None
     subtensor = None
@@ -215,11 +332,58 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
     endpoints = _parse_miners(args.miners)
     cohort_uids = _parse_cohort_uids(args.cohort_uids)
 
+    schedule_pairs: List[Tuple[str, str]] = [
+        (url, reg) for reg in regions for url in targets
+    ]
+    pair_idx = 0
+    canary_idx = 0
+    canary_acc = 0.0
+    last_pair_probed: Dict[Tuple[str, str], float] = {}
+
     while True:
+        if args.once:
+            step_url, step_region = schedule_pairs[0]
+            step_task_type = args.task_type
+            step_force = bool(args.force)
+        else:
+            dispatch_canary = False
+            if canary_url is not None and canary_ratio > 0.0:
+                if canary_ratio >= 1.0:
+                    dispatch_canary = True
+                else:
+                    canary_acc = round(canary_acc + canary_ratio, 9)
+                    if canary_acc >= 1.0 - 1e-9:
+                        dispatch_canary = True
+                        canary_acc = max(0.0, round(canary_acc - 1.0, 9))
+
+            if dispatch_canary and canary_url is not None:
+                step_url = canary_url
+                step_region = regions[canary_idx % len(regions)]
+                canary_idx += 1
+                step_task_type = "canary"
+                step_force = True
+            else:
+                step_url, step_region = schedule_pairs[pair_idx % len(schedule_pairs)]
+                pair_idx += 1
+                step_task_type = args.task_type
+                if args.force:
+                    step_force = True
+                elif len(regions) > 1:
+                    now_ts = time.time()
+                    host_key = (normalize_target_host(step_url), step_region)
+                    prev_ts = last_pair_probed.get(host_key)
+                    if prev_ts is None or (now_ts - prev_ts) >= args.cooldown:
+                        last_pair_probed[host_key] = now_ts
+                        step_force = True
+                    else:
+                        step_force = False
+                else:
+                    step_force = False
+
         responses, weights = run_validator_step(
             validator=validator,
-            target_url=args.target_url,
-            target_region=args.target_region,
+            target_url=step_url,
+            target_region=step_region,
             probe_tier=args.probe_tier,
             endpoints=endpoints,
             mode=args.mode,
@@ -227,14 +391,17 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
             subtensor=subtensor,
             netuid=args.netuid,
             network=args.network,
-            force_probe=args.force,
-            task_type=args.task_type,
+            force_probe=step_force,
+            task_type=step_task_type,
             canary_beacon_secret=args.canary_beacon_secret,
             cohort_uids=cohort_uids,
         )
         print(
             json.dumps(
                 {
+                    "target_url": step_url,
+                    "target_region": step_region,
+                    "task_type": step_task_type,
                     "responses": len(responses),
                     "weights": {str(k): v for k, v in weights.items()},
                     "ema_scores": {str(k): round(v, 6) for k, v in validator.ema_scores.items()},
