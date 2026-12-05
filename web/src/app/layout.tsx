@@ -1,21 +1,25 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import React from "react";
+import { GeistSans } from "geist/font/sans";
+import { GeistMono } from "geist/font/mono";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Vantage | Geo-Vantage Threat & Anti-Cloaking Intelligence",
+  title: "Vantage | Verify what dApps serve from every vantage point",
   description:
-    "See what scanners miss. Stop geo-cloaked drainers. Bittensor Track 1 prototype for multi-vantage Web3 phishing and Permit2 drainer verification.",
+    "Vantage is a Bittensor Track 1 subnet workbench that compares what datacenter validators and regional residential miners receive from the same dApp, then blocks cloaked wallet drainers before users sign.",
 };
 
-const OFFLINE_SAFE_FONT_VARS = {
-  "--font-instrument-serif":
-    '"Instrument Serif", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, Cambria, "Times New Roman", Times, serif',
-  "--font-plus-jakarta":
-    '"Plus Jakarta Sans", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
-  "--font-jetbrains-mono":
-    '"JetBrains Mono", "Cascadia Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace',
-} as React.CSSProperties;
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#0a0a0a" },
+  ],
+};
+
+const THEME_BOOT_SCRIPT = `(function(){try{var d=localStorage.getItem("vantage-theme")==="dark";var r=document.documentElement;r.classList.toggle("dark",d);r.style.colorScheme=d?"dark":"light";}catch(e){}})();`;
 
 export default function RootLayout({
   children,
@@ -23,8 +27,21 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" style={OFFLINE_SAFE_FONT_VARS}>
-      <body className="min-h-screen bg-[#FAF7F2] font-sans text-[#111113] antialiased">
+    <html
+      lang="en"
+      className={`${GeistSans.variable} ${GeistMono.variable}`}
+      suppressHydrationWarning
+    >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+      </head>
+      <body className="min-h-screen bg-background font-sans text-foreground antialiased">
+        <a
+          href="#main-content"
+          className="fixed top-3 left-3 z-[60] -translate-y-[200%] bg-foreground px-3 py-2 text-[13px] font-medium text-background focus:translate-y-0"
+        >
+          Skip to content
+        </a>
         {children}
       </body>
     </html>
