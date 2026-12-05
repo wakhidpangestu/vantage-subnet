@@ -8,7 +8,7 @@
 
 ## Slide 1: Title & Thesis
 - **Hook:** Vantage is a Bittensor Track 1 subnet pairing decentralized residential geo-vantage consensus with a single-binary Rust pre-click firewall to stop geo-cloaked Web3 wallet drainers before a signing prompt ever appears.
-- **Proof 1 - Hybrid Rust-First Runtime & Sub-ms Firewall:** Single-binary `vantage` cluster executes sub-millisecond local/in-process `/v1/check` and `/v1/rpc` pre-click blocking (paired with Chrome MV3 guard & EIP-1193 `-32000` rejection), backed by thin Python Bittensor v11 (`11.3.8`) & isolated Playwright Chromium bridge verified via `45/45` Cargo tests (27 core + 18 services), `5/5` Python-Rust parity tests, `235` Python tests verified on Windows, and a 6-job zero-skip CI pipeline.
+- **Proof 1 - Hybrid Rust-First Runtime & Sub-ms Firewall:** Single-binary `vantage` cluster executes sub-millisecond local/in-process `/v1/check` and `/v1/rpc` pre-click blocking (paired with Chrome MV3 guard & EIP-1193 `-32000` rejection), backed by thin Python Bittensor v11 (`11.3.8`) & isolated Playwright (`1.65.3`) Chromium bridge verified via `300` automated tests (`45` Rust Cargo [27 core + 18 services], `237` Pytest [232 Python + `5` Rust-Python parity], `18` Foundry) across a 6-job CI matrix (0 skipped enforced on `rust`/parity, `bittensor-v11`, `browser-prober`, and `foundry`).
 - **Proof 2 - Adversarial Yuma CRv3 Incentive Math (30% Rubric Core):** Enforces a fail-closed Hard Gate (`0.0`), automated cloud ASN/CIDR downgrade (`1.0x` residential/mobile vs `0.25x` datacenter via `asn_verifier`), prefix-level `/24` Sybil `1/k` decay regardless of `dom_hash`, equivocation rejection (`0.0`), `800ms` latency floor, normalized `u16` weights, and Commit-Reveal v3 (`CRv3`) weight-copying resistance.
 - **Proof 3 - Pre-Click Commercial Wedge with Transparent Scope:** Complements Blockaid/Blowfish with reconciled Model A economics (`$0.35-$0.65` COGS per 1k scans, `80%-85%` gross margin, `$2,250 MRR` BEP, `live_billing_enabled: false`), transparently scheduling funded `tTAO` Testnet NetUID/CRv3 registration, 2-3 physical regional egress hosts, and live Docker firewall logs for Phase 3 (Dec 7-18, 2026 UTC+8).
 
@@ -27,7 +27,7 @@
   - Preserves first-party SDK fidelity for `bittensor==11.3.8` (`bt.ServeAxon`, `bt.metagraph.fetch`, `bt.set_weights`, sr25519 `CallerGuard`, Commit-Reveal v3 via `bittensor-drand`) and isolated Playwright Chromium EIP-6963 sandboxing.
   - Async multi-region discovery runs in 5 to 12 seconds off the user click path, comparing a US-DC baseline against regional DOM and runtime RPC witnesses.
 - **Layer 2: Sub-ms Rust Pre-Click Wallet Firewall (`vantage` Binary):**
-  - Native Rust (`tokio`, `axum`, `reqwest`+`rustls`, `rusqlite` `bundled` WAL `BEGIN IMMEDIATE`, `tiny-keccak`, `subtle`) executes sub-millisecond local/in-process `/v1/check` and `/v1/rpc` firewall inspection (`vantage.exe bench` release measured: `56.37 us` / `17,738.99 ops/s` drainer parse, `3.57 us` / `280,331.91 ops/s` Keccak report ID, `206.89 us` / `4,833.45 ops/s` 4-epoch Yuma).
+  - Native Rust (`tokio 1.54.1`, `axum 0.8.9`, `reqwest 0.12.28`+`rustls`, `rusqlite 0.43.0` `bundled` WAL `BEGIN IMMEDIATE`, `tiny-keccak 2.0.2`, `subtle 2.6.1`) executes sub-millisecond local/in-process `/v1/check` and `/v1/rpc` firewall inspection (Linux CI release `vantage bench`, 2,000 iters, commit `3069bbb`: `30.68 us` / `32,592.25 ops/s` drainer parse, `2.37 us` / `421,775.42 ops/s` Keccak report ID, `95.86 us` / `10,431.64 ops/s` 4-epoch Yuma).
   - Blocks punycode homographs (`xn--`), cached cloaked origins, `Permit2`, `Seaport`, `uint256.max` approvals, and blind `eth_sign` with JSON-RPC `-32000` via the Chrome MV3 Extension (`extension/`).
 
 ---
@@ -59,7 +59,7 @@
 - **Model A Break-Even Reconciliation (`/v1/economics`):**
   - Fixed gateway & baseline cluster ops (`$1,800/mo`) and variable COGS are paid first (`live_billing_enabled: false` in Hackathon MVP).
   - **Model A BEP:** **`$2,250 MRR`** (**`750,000` scans/mo** at `$3.00/1k` vs `$11,250 MRR` under alternative Model B if ops relied solely on a 20% treasury slice).
-  - **Conservative Target (`$3,200 MRR`):** Covers `$1,800/mo` ops + **`$760/mo` net surplus** allocated `50%` Buyback & Lock dTAO Alpha / `30%` Active Pool Bonus / `20%` Treasury.
+  - **Operating Buffer (`$3,200 MRR`, `operating_buffer_mrr_usd`):** Covers `$1,800/mo` itemized ops + **`$760/mo` net surplus** allocated `50%` Buyback & Lock dTAO Alpha / `30%` Active Pool Bonus / `20%` Treasury. (6-week hackathon MVP burn: `$55 - $85`.)
 - **Residential Miner ROI:** Zero-GPU single-binary node (`$5 - $15/mo`) earns `4x` per unit score over VPS (`0.25x`).
 
 ---
@@ -87,7 +87,7 @@
 ---
 
 ## Slide 10: Verification & Bitstarter Ask
-- **6-Job Zero-Skip CI Pipeline:** `.github/workflows/ci.yml` enforces a 6-job zero-skip pipeline (`rust` with `45/45` Cargo tests [27 core + 18 services], `vantage bench` measured `56.37 us` / `3.57 us` / `206.89 us`, and `5/5` parity tests + `python` with `235` Python tests verified on Windows + `bittensor-v11` + `browser-prober` + `web` + `foundry`).
+- **6-Job CI Matrix (`300` Total Automated Tests):** `.github/workflows/ci.yml` enforces a 6-job CI matrix (0 skipped enforced on dedicated `rust`/parity, `bittensor-v11`, `browser-prober`, and `foundry` jobs): `rust` (`45/45` Cargo tests [27 core + 18 services], Linux CI `vantage bench` `30.68 us` / `2.37 us` / `95.86 us`, and `5/5` parity tests), `python` (`224` core Python tests with `8` optional-extra tests routed to dedicated zero-skip jobs), `bittensor-v11` (`31` passed), `browser-prober` (`11` passed), `web` (`tsc --noEmit` + `next build`), and `foundry` (`18/18`).
 - **Transparent Phase 3 External Prerequisites (3 Remaining Items):**
   1. Funded `tTAO` public Testnet NetUID + live CRv3 + `ServeAxon`/`set_weights` inclusion proof.
   2. 2-3 physically separate regional egress hosts running `scripts/egress_witness_server.py`.

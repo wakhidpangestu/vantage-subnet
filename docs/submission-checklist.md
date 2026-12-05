@@ -21,17 +21,17 @@ Official deadlines are in **UTC+8** (`00:00 UTC+8 = 23:00 WIB prev day`, `23:59 
 
 ---
 
-## Checkpoint #1 Typeform Fields (`xCL8Loac`, Due Dec 6, 2026 23:59 UTC+8 / 22:59 WIB)
+## Checkpoint #1 Typeform Questions (`xCL8Loac`, Due Dec 6, 2026 23:59 UTC+8 / 22:59 WIB)
 
-Ready-to-paste content is in [docs/proposal-checkpoint-1.md](proposal-checkpoint-1.md) and [docs/submission-answers.md](submission-answers.md):
+Ready-to-paste content is in [docs/proposal-checkpoint-1.md](proposal-checkpoint-1.md) (Q7 PDF at [docs/Vantage_Checkpoint_1_Proposal.pdf](Vantage_Checkpoint_1_Proposal.pdf)) and [docs/submission-answers.md](submission-answers.md):
 
-- [ ] **1. Project Name:** `Vantage`
-- [ ] **2. Project Description:** Short (288 chars) + full description
-- [ ] **3. Selected Track:** `Track 1: Build a Subnet`
-- [ ] **4. Proposed Solution:** Geo-cloaked drainer blind spot, why Bittensor, Hard Gate + 5-factor + `1.0x`/`0.25x` + `/24` Sybil + equivocation + ASN verifier + CRv3 (`bittensor-drand`)
-- [ ] **5. Technical Architecture:** Option A Rust-first hybrid runtime (`vantage` binary: `vantage-core`, `vantage-services`, `vantage-cli`) + thin Python Bittensor v11 / Playwright EIP-6963 bridge + honest Phase 3 external prerequisites
-- [ ] **6. Bittensor Integration Plan:** Bittensor v11 (`11.3.8`) + Subtensor + `testnet_ops.py` + CRv3 plan
-- [ ] **7. Initial Roadmap:** Official UTC+8 / WIB milestones through Jan 12, 2027
+- [ ] **1. Your Name:** `Wakhid Pangestu`
+- [ ] **2. Project Name:** `Vantage`
+- [ ] **3. Your Telegram Account:** `@...`
+- [ ] **4. Your E-mail Address:** Contact email
+- [ ] **5. Project Description:** Short (288 chars) + full description
+- [ ] **6. Selected Track:** `Track 1: Build a Subnet`
+- [ ] **7. Doc Link:** `docs/Vantage_Checkpoint_1_Proposal.pdf` (proposed solution, technical architecture, Bittensor v11.3.8 integration plan, and initial roadmap)
 
 ---
 
@@ -39,7 +39,7 @@ Ready-to-paste content is in [docs/proposal-checkpoint-1.md](proposal-checkpoint
 
 Comprehensive prototype dossier is ready in [docs/proposal-checkpoint-2.md](proposal-checkpoint-2.md) and [docs/pitch-deck.md](pitch-deck.md):
 
-- [x] Working local cluster & Rust benchmark verified (`vantage.exe cluster` / `START.bat` / `scripts/run_local_cluster.py`, `validator_consensus`, 5 regional miners, `/permit2-kit`, `/seaport-kit`, `/clean`, `vantage.exe bench`: `56.37 us` / `3.57 us` / `206.89 us`)
+- [x] Working local cluster & Rust benchmark verified (`vantage.exe cluster` / `START.bat` / `scripts/run_local_cluster.py`, `validator_consensus`, 5 regional miners, `/permit2-kit`, `/seaport-kit`, `/clean`, Linux CI `vantage bench`: `30.68 us` / `2.37 us` / `95.86 us`; local Windows baseline `51.58 us` / `3.65 us` / `204.85 us`)
 - [ ] Live Bittensor Testnet NetUID + CRv3 (`bittensor-drand`) + included `set_weights` proof (`scripts/testnet_ops.py`)
 - [ ] 2-3 physical multi-region egress hosts running `scripts/egress_witness_server.py`
 - [ ] Live Docker browser sandbox firewall runtime log (`deploy/sandbox-entrypoint.sh`)

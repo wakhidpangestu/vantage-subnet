@@ -39,47 +39,58 @@ Copy-paste pack for **Checkpoint #1 Project Proposal (due Dec 6, 2026 23:59 UTC+
   `Vantage is a Bittensor Track 1 subnet catching geo-cloaked Web3 drainers missed by US scanners. A single-binary Rust runtime powers sub-ms /v1/check & /v1/rpc pre-click firewalling, backed by thin Python Bittensor v11 CRv3 consensus, Hard Gate /24 rewards, and isolated Playwright probes.`
 - **Project URL\*:** `[FILL AFTER DEPLOY: live web dashboard URL]`
 - **Wallet Address\*:** `[FILL: non-custodial USDC wallet address]`
-- **Anything else you'd like us to know? (Optional) (297 / 300 chars):**
-  `Option A ships a Hybrid Rust-first single-binary cluster (sub-ms /v1/check & /v1/rpc firewall), thin Bittensor v11.3.8 CRv3 & Playwright bridge, ASN verifier, MV3 guard, Solidity registry, and 6-job zero-skip CI. Phase 3/4: funded tTAO Testnet NetUID, 2-3 physical egress hosts & live Docker logs.`
+- **Anything else you'd like us to know? (Optional) (291 / 300 chars):**
+  `Option A ships a Hybrid Rust-first single-binary cluster (sub-ms /v1/check & /v1/rpc firewall), thin Bittensor v11.3.8 CRv3 & Playwright bridge, ASN verifier, MV3 guard, Solidity registry, and 300-test 6-job CI. Phase 3/4: funded tTAO Testnet NetUID, 2-3 physical egress hosts & Docker logs.`
 - **Testnet NetUID:** `[FILL AFTER PHASE 3 LIVE TESTNET NETUID REGISTRATION, SERVEAXON & INCLUDED SET_WEIGHTS TX]`
 - **Demo & Pitch Video Link\*:** `[FILL AFTER PHASE 4 VIDEO RECORDING]`
 
 ---
 
-## Part 2: Checkpoint #1 Typeform Copy-Paste (7 Required Fields)
+## Part 2: Checkpoint #1 Typeform Copy-Paste (7 Questions on `xCL8Loac`)
 
-> Full long-form version with Rubric Coverage Matrix is in [docs/proposal-checkpoint-1.md](proposal-checkpoint-1.md).
+> The Checkpoint #1 Typeform (`xCL8Loac`) asks 7 questions: `1. Your Name`, `2. Project Name`, `3. Your Telegram Account`, `4. Your E-mail Address`, `5. Project Description`, `6. Selected Track`, and `7. Doc Link (proposed solution, technical architecture, Bittensor integration plan, and initial roadmap)`. Question 7 links to `docs/Vantage_Checkpoint_1_Proposal.pdf` (with [docs/proposal-checkpoint-1.md](proposal-checkpoint-1.md) as its synced Markdown mirror). Below are both the Q1-Q6 form entries and the Q7 dossier sections for quick reference.
 
-### 1. Project Name
+### 1. Your Name
+`Wakhid Pangestu`
+
+### 2. Project Name
 `Vantage`
 
-### 2. Project Description
+### 3. Your Telegram Account
+`[FILL: @your_telegram]`
+
+### 4. Your E-mail Address
+`[FILL: your_email]`
+
+### 5. Project Description
 Vantage is a Bittensor Track 1 subnet pairing decentralized residential geo-vantage consensus with a single-binary Rust pre-click firewall to stop geo-cloaked Web3 wallet drainers before a signing prompt ever appears. Modern Web3 phishing kits and wallet drainers use geo-fencing, datacenter ASN blacklists, and browser/wallet fingerprinting to serve benign pages to US datacenter scanners while delivering active drainer payloads (`Permit`, `Permit2`, `setApprovalForAll`, `approve`, `Seaport`, `UniversalRouter`, `eth_sendTransaction`, `eth_signTypedData_v4`, Solana `signAllTransactions`) to residential users in APAC, LATAM, and EU. As a pre-click complement to post-connect simulators like Blockaid and Blowfish, Vantage combines a native Rust hot path (`vantage` single-binary cluster for sub-millisecond local/in-process `/v1/check` and `/v1/rpc` firewalling) with a thin Python Bittensor v11 (`11.3.8`) CRv3 and Playwright Chromium EIP-6963 discovery bridge (5-12s async regional verification) plus Chrome MV3 guard (`extension/`).
 
-### 3. Selected Track
+### 6. Selected Track
 `Track 1: Build a Subnet`
 
-### 4. Proposed Solution
+### 7. Doc Link Summary (Proposed Solution, Architecture, Bittensor Integration & Roadmap)
+
+#### Proposed Solution
 Centralized security scanners and commercial proxy pools are trivially fingerprinted and blacklisted by modern drainer kits. Vantage uses Bittensor's decentralized residential ASN diversity and Yuma Consensus to make geo-cloaking detectable and economically verifiable:
 - **Hard Gate (`passes_hard_gate` in `vantage-core` & `subnet/reward.py`):** Fails closed (`0.0`) on invalid `evidence_valid`, `canary_passed == False`, `geo_score < 0.70`, or latency outside `[0.0, max_latency_ms]` (`5000ms` Tier-1, `12000ms` Tier-2).
 - **5-Factor Weighted Score + ASN Verifier (`score_response`, `subnet/asn_verifier.py`):** `(0.35 * correctness + 0.25 * geo_score + 0.20 * (0.60 * consensus_score + 0.40 * discovery_novelty) + 0.10 * evidence_quality + 0.10 * speed_score) * tier_multiplier * sybil_factor`, where `residential`/`mobile` = `1.0x`, `datacenter` = `0.25x`, unknown tiers fail closed to `0.0`, and `asn_verifier` automatically overrides cloud/datacenter ASNs (`DATACENTER_ASNS`) or CIDRs (`DATACENTER_CIDRS`) to `datacenter` even if a miner self-reports `residential`.
 - **Anti-Sybil, Equivocation, WAF & Yuma CRv3 Controls:** Prefix-level `/24` Sybil decay (`1/k` across all submissions sharing `ip_prefix_hash` regardless of `dom_hash`), single-prefix equivocation rejection (`0.0`), cross-`/24` regional consensus (`1.0` for `>=2` corroborated prefixes vs `0.50` lone uncorroborated minority), verified WAF partial credit (`0.30 * tier_multiplier * sybil_factor` requiring HTTP `403`/`429`/`503` + matching non-malicious `dom_hash`), `800ms` latency floor, canary EMA reset (`EMA_i(t) = 0.0`), `^1.5` sharpening over `1_000_000` units, normalized `u16` weight quantization (`sum == 65535`), and multi-validator Yuma + Commit-Reveal v3 (`CRv3` / `bittensor-drand`) weight-copying resistance (`simulator/yuma_sim.py`).
-- **Reconciled Model A Wedge (`live_billing_enabled: false`):** Async discovery plus sub-millisecond local/in-process `/v1/check` and `/v1/rpc` cache hits yield `$0.35-$0.65` COGS per 1k scans, `80%-85%` gross margin, and `$2,250 MRR` BEP under Model A (`docs/economics.md`).
+- **Reconciled Model A Wedge (`live_billing_enabled: false`):** Async discovery plus sub-millisecond local/in-process `/v1/check` and `/v1/rpc` cache hits yield `$0.35-$0.65` COGS per 1k scans, `80%-85%` gross margin, `$1,800/mo` itemized fixed ops, `$2,250 MRR` (`750,000` scans/mo) BEP, `$3,200` `operating_buffer_mrr_usd` (`$760/mo` net surplus), and `$55-$85` 6-week hackathon burn (`docs/economics.md`).
 
-### 5. Technical Architecture
+#### Technical Architecture
 - **Right Runtime for Each Boundary (Option A Hybrid Rust-First Runtime):**
-  - **Hot Path in Native Rust (`rust/crates/vantage-core`, `vantage-services`, `vantage-cli`):** Single-binary `vantage` cluster (`vantage.exe` on Windows); `tokio` + `axum` pre-click wallet firewall delivering sub-millisecond local/in-process `/v1/check` and `/v1/rpc` inspection (`vantage.exe bench` release measured: `56.37 us` / `17,738.99 ops/s` `drainer_analyze_html`, `3.57 us` / `280,331.91 ops/s` `registry_compute_report_id`, `206.89 us` / `4,833.45 ops/s` 4-epoch Yuma), `/v1/scan`, `/v1/feed`; anti-SSRF `reqwest`+`rustls` HTTP prober with IDNA normalization, DNS pre-resolution, IP pinning, and manual redirect checks; `subtle` constant-time HMAC/API-key verification; `rusqlite` (`bundled`) WAL `BEGIN IMMEDIATE` persistence; `tiny-keccak` Keccak-256 commitment hashing matching `VantageThreatRegistry.sol`; drainer parsing; ASN/CIDR enforcement; and Hard Gate + `/24` Sybil scoring.
-  - **Chain & Browser Edge in Thin Python (`subnet/`, `deploy/`):** Preserves first-party SDK fidelity for `bittensor==11.3.8` (`bt.ServeAxon`, `bt.metagraph.fetch`, `bt.set_weights`, sr25519 `CallerGuard` with `payload_digest` + replay nonce defense + dynamic metagraph auth, Commit-Reveal v3 via `bittensor-drand`), `subnet/asn_verifier.py`, and isolated Playwright Chromium EIP-6963 / EIP-1193 sandboxing (`0x000...dEaD` + Solana stub, `page.route` SSRF/method blocking, IPv4+IPv6 `deploy/sandbox-entrypoint.sh` firewall dropping to UID `10001`).
-  - **Consumer Wedge & 6-Job CI Pipeline (`extension/`, `contracts/`, `web/`, `.github/workflows/ci.yml`):** Chrome MV3 Pre-Click Guard (`extension/`), Foundry-tested `VantageThreatRegistry.sol`, 3-route Next.js 16 App Router UI (`/` overview with Quorum Activity chart & 4-step flow, `/workbench` 4-tab live security workspace, `/architecture` 5-stage `PipelineGraph` & 8-question FAQ) backed by `/api/gateway/[...path]`, `scripts/egress_witness_server.py`, `scripts/testnet_ops.py`, and the 6-job zero-skip CI pipeline (`rust` with `45/45` Cargo tests [27 core + 18 services] + `5/5` `tests/test_rust_parity.py`, `python` with `235` Python tests verified on Windows, `bittensor-v11`, `browser-prober`, `web`, `foundry`).
+  - **Hot Path in Native Rust (`rust/crates/vantage-core`, `vantage-services`, `vantage-cli`):** Single-binary `vantage` cluster (`vantage.exe` on Windows); `tokio 1.54.1` + `axum 0.8.9` pre-click wallet firewall delivering sub-millisecond local/in-process `/v1/check` and `/v1/rpc` inspection (GitHub Actions Linux CI release `vantage bench`, 2,000 iters, commit `3069bbb` / run `47533770650`: **`30.68 us`** / `32,592.25 ops/s` `drainer_analyze_html`, **`2.37 us`** / `421,775.42 ops/s` `registry_compute_report_id`, **`95.86 us`** / `10,431.64 ops/s` 4-epoch Yuma; local Windows release baseline `51.58 us` / `3.65 us` / `204.85 us`), `/v1/scan`, `/v1/feed`; anti-SSRF `reqwest 0.12.28`+`rustls` HTTP prober with IDNA normalization, DNS pre-resolution, IP pinning, and manual redirect checks; `subtle 2.6.1` constant-time HMAC/API-key verification; `rusqlite 0.43.0` (`bundled`) WAL `BEGIN IMMEDIATE` persistence; `tiny-keccak 2.0.2` Keccak-256 commitment hashing matching `VantageThreatRegistry.sol`; drainer parsing; ASN/CIDR enforcement; and Hard Gate + `/24` Sybil scoring.
+  - **Chain & Browser Edge in Thin Python (`subnet/`, `deploy/`):** Preserves first-party SDK fidelity for `bittensor==11.3.8` (`bt.ServeAxon`, `bt.metagraph.fetch`, `bt.set_weights`, sr25519 `CallerGuard` with `payload_digest` + replay nonce defense + dynamic metagraph auth, Commit-Reveal v3 via `bittensor-drand`), `subnet/asn_verifier.py`, and isolated `playwright 1.65.3` Chromium EIP-6963 / EIP-1193 sandboxing (`0x000...dEaD` + Solana stub, `page.route` SSRF/method blocking, IPv4+IPv6 `deploy/sandbox-entrypoint.sh` firewall dropping to UID `10001`).
+  - **Consumer Wedge & 6-Job CI Pipeline (`extension/`, `contracts/`, `web/`, `.github/workflows/ci.yml`):** Chrome MV3 Pre-Click Guard (`extension/`), Foundry-tested `VantageThreatRegistry.sol` (`18/18`), 3-route `Next.js 16.5.0` App Router UI (`/` overview with Quorum Activity chart & 4-step flow, `/workbench` 4-tab live security workspace, `/architecture` 5-stage `PipelineGraph` & 8-question FAQ) backed by `/api/gateway/[...path]`, `scripts/egress_witness_server.py`, `scripts/testnet_ops.py`, and the **6-job CI matrix (`300` total automated tests)**: `rust` (`45` Cargo + `5` parity, 0 skipped enforced), `python` (`224` core Python tests with `8` optional-extra tests routed to dedicated zero-skip jobs), `bittensor-v11` (`31` passed, 0 skipped enforced), `browser-prober` (`11` passed, 0 skipped enforced), `foundry` (`18` passed, 0 skipped), and `web` (`pnpm --frozen-lockfile`, `tsc --noEmit`, `next build`).
 - **Honest External Blockers (Scheduled for Phase 3, Dec 7-18, 2026 UTC+8):**
   1. Funded public Bittensor Testnet (`tTAO`) NetUID registration, live CRv3, public routable `ServeAxon`, and included/finalized `set_weights` extrinsic hash (`scripts/testnet_ops.py` & `scripts/run_subtensor_localnet_proof.py` ready).
   2. 2-3 physically separate regional egress hosts running `scripts/egress_witness_server.py` (`egress_verified = true`, `multi_region_independent = true`).
   3. Live Docker daemon `iptables`/`ip6tables` sandbox logs (`deploy/docker-compose.browser-sandbox.yml` and `deploy/sandbox-entrypoint.sh`).
 
-### 6. Bittensor Integration Plan
+#### Bittensor Integration Plan
 Vantage pairs its Rust-first hot path (`vantage` binary) with a thin **Bittensor v11 (`11.3.8`)** SDK bridge: `VantageProbeSynapse` over authenticated HTTP (`/health`, `/probe`, `/VantageProbeSynapse`), `bt.Wallet`, `bt.Subtensor`, `bt.ServeAxon` (failing closed on loopback/TEST-NET IPs in non-local mode), `bt.metagraph.fetch`, `bt.set_weights` (tracking `submitted` vs `included` vs `finalized`), and `bt.sp_core.Keypair` sr25519 signatures (`allow_hmac=False` in Bittensor mode). Phase 3 runs `scripts/testnet_ops.py` with `tTAO` to register the live Testnet NetUID, enable Commit-Reveal v3 (`CRv3` / `bittensor-drand`), deploy 2-3 physical regional egress hosts, and run a 72-hour Testnet burn-in during Phase 4.
 
-### 7. Initial Roadmap
+#### Initial Roadmap
 - **Completed (Phase 1-2, Nov 27 - Dec 4, 2026 UTC+8):** Core subnet protocol, fail-closed auth, ASN verifier, modern drainer signatures, anti-SSRF HTTP + Playwright EIP-6963 sandbox probers, Yuma + CRv3 simulator, consensus gateway + `/v1/check` + `/v1/rpc` + `/v1/simulate`, Chrome MV3 Pre-Click Guard, Solidity registry, 3-route Next.js 16 App Router UI (`/` overview, `/workbench` 4-tab live workspace, `/architecture` interactive architecture & FAQ), and Option A Rust-first hybrid architecture.
 - **Checkpoint #1 (Dec 6, 2026 23:59 UTC+8 / 22:59 WIB):** Submit Proposal (`xCL8Loac`).
 - **Phase 3 Core Sprint (Dec 7, 2026 00:00 - Dec 18, 2026 23:59 UTC+8 / Dec 6 23:00 - Dec 18 22:59 WIB):** Acquire `tTAO`, register public Testnet NetUID + CRv3, deploy 2-3 physically separate regional egress hosts + `egress_witness_server.py`, run live Docker `iptables`/`ip6tables` sandbox proof, and verify included `set_weights` extrinsics.

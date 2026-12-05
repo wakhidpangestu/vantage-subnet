@@ -10,7 +10,7 @@ Vantage is a Bittensor Track 1 subnet pairing decentralized residential geo-vant
 Modern Web3 drainers and phishing kits use **geo-cloaking**, **datacenter ASN blacklists**, and **header/referrer/browser fingerprinting**. They serve benign pages to US datacenter scanners while delivering active drainer payloads (`Permit`, `Permit2`, `setApprovalForAll`, `approve`, `Seaport`, `UniversalRouter`, `increaseAllowance`, `multicall`, `eth_sendTransaction`, `eth_signTypedData_v4`, `eth_sign`, Solana `signAllTransactions`) to residential users in APAC, LATAM, and EU.
 
 Because async multi-region browser discovery takes 5 to 12 seconds and cannot block every user click synchronously, Vantage uses the **right runtime for each boundary** under **Option A: Hybrid Rust-First Runtime** (`vantage-rs` / `vantage.exe` + thin Python Bittensor v11 CRv3 & Playwright bridge):
-- **Hot Path in Native Rust (`rust/crates/vantage-core`, `vantage-services`, `vantage-cli`):** Powered by `tokio`, `axum`, `reqwest`+`rustls`, `rusqlite` (`bundled`), `tiny-keccak`, and `subtle`. The single-binary `vantage` cluster executes sub-millisecond local/in-process `/v1/check` and `/v1/rpc` pre-click wallet firewalling (`vantage.exe bench` release measured: `drainer_analyze_html` `56.37 us` / `17,738.99 ops/s`, `registry_compute_report_id` `3.57 us` / `280,331.91 ops/s`, 4-epoch Yuma simulation `206.89 us` / `4,833.45 ops/s`), parallel anti-SSRF miner probing with DNS pinning, `subtle` constant-time HMAC verification, `rusqlite` WAL `BEGIN IMMEDIATE` persistence, `tiny-keccak` Keccak-256 parity with `VantageThreatRegistry.sol`, drainer parsing, ASN/CIDR enforcement, and Hard Gate + `/24` Sybil scoring.
+- **Hot Path in Native Rust (`rust/crates/vantage-core`, `vantage-services`, `vantage-cli`):** Powered by `tokio 1.54.1`, `axum 0.8.9`, `reqwest 0.12.28`+`rustls`, `rusqlite 0.43.0` (`bundled`), `tiny-keccak 2.0.2`, and `subtle 2.6.1`. The single-binary `vantage` cluster executes sub-millisecond local/in-process `/v1/check` and `/v1/rpc` pre-click wallet firewalling (GitHub Actions Linux CI release `vantage bench`, 2,000 iters, commit `3069bbb` / run `47533770650`: `drainer_analyze_html` `30.68 us` / `32,592.25 ops/s`, `registry_compute_report_id` `2.37 us` / `421,775.42 ops/s`, `reward_yuma_consensus_4epoch` `95.86 us` / `10,431.64 ops/s`; local Windows release baseline `51.58 us` / `3.65 us` / `204.85 us`), parallel anti-SSRF miner probing with DNS pinning, `subtle` constant-time HMAC verification, `rusqlite` WAL `BEGIN IMMEDIATE` persistence, `tiny-keccak` Keccak-256 parity with `VantageThreatRegistry.sol`, drainer parsing, ASN/CIDR enforcement, and Hard Gate + `/24` Sybil scoring.
 - **Chain & Browser Edge in Thin Python (`subnet/`, `deploy/`):** Preserves first-party SDK fidelity for `bittensor==11.3.8` (`bt.Wallet`, `bt.Subtensor`, `bt.ServeAxon`, `bt.metagraph.fetch`, `bt.set_weights`, Commit-Reveal v3 via `bittensor-drand`, sr25519 `CallerGuard`), validator-side ASN/CIDR overrides (`subnet/asn_verifier.py`), and the isolated Playwright Chromium EIP-6963/EIP-1193 browser sandbox (`deploy/docker-compose.browser-sandbox.yml`, `deploy/sandbox-entrypoint.sh`).
 - **Pre-Click Consumer Wedge, MV3 Guard & Optional EVM Registry (`api/`, `extension/`, `contracts/`, `web/`):** Differential verdicts populate a cached threat feed (`GET /v1/feed`), zero-credit local/in-process pre-click lookup (`GET /v1/check`), EIP-1193 RPC guard (`POST /v1/rpc` blocking with `-32000`), 3-route Next.js 16 App Router UI (`/` overview, `/workbench` 4-tab live security workspace, `/architecture` pipeline & FAQ) backed by a traversal-hardened `/api/gateway/[...path]` proxy, Chrome MV3 extension (`extension/`), and optional `VantageThreatRegistry.sol` (`contracts/`).
 
@@ -26,13 +26,13 @@ Because async multi-region browser discovery takes 5 to 12 seconds and cannot bl
   - Anti-SSRF `reqwest`+`rustls` prober with IDNA punycode normalization, DNS pre-resolution, IP pinning, manual redirect validation, and 2 MiB body cap.
   - `subtle` constant-time HMAC / API-key verification and `rusqlite` (`bundled`) WAL persistence using `BEGIN IMMEDIATE` transactions.
 - **`rust/crates/vantage-cli` (`vantage` / `vantage.exe`):**
-  - Single-binary CLI orchestrator supporting `vantage cluster` (canary + regional miners + validator consensus + API gateway) and `vantage bench` (verified 2,000-iteration release timings: `56.37 us` drainer parse, `3.57 us` Keccak report ID, `206.89 us` 4-epoch Yuma CRv3; `45/45` Cargo tests [27 core + 18 services] + `5/5` Python-Rust parity tests).
+  - Single-binary CLI orchestrator supporting `vantage cluster` (canary + regional miners + validator consensus + API gateway) and `vantage bench` (verified 2,000-iteration Linux CI release timings: `30.68 us` drainer parse, `2.37 us` Keccak report ID, `95.86 us` 4-epoch Yuma CRv3; `45/45` Cargo tests [27 core + 18 services] + `5/5` Python-Rust parity tests).
 
 ### 2. Thin Python Bittensor v11 CRv3 & Playwright Sandbox Bridge
 
 - **Fail-Closed Auth, Protocol & Bittensor v11 Transport (`subnet/auth.py`, `subnet/protocol.py`, `subnet/miner.py`, `subnet/validator.py`, `subnet/cli.py`):**
   - `CallerGuard` + `CallerPolicy` enforce fail-closed sr25519 validator request authentication on `POST /probe` and `POST /VantageProbeSynapse` (`payload_digest` binding, `60s` clock skew, consumed-nonce replay defense, per-caller rate/target budgets returning `429`, and dynamic metagraph validator verifier support; `--allow-open` required explicitly for local HTTP demos).
-  - `VantageProbeSynapse` integrates with Bittensor v11 (`bittensor>=11.0.0,<12.0.0`, tested on `11.3.8`) using `bt.Wallet`, `bt.Subtensor`, `bt.ServeAxon` (failing closed on loopback/TEST-NET IPs in non-local modes), `bt.metagraph.fetch`, and `bt.set_weights` with Commit-Reveal v3 (`CRv3` / `bittensor-drand`), explicitly tracking `submitted`, `included`, and `finalized` status.
+  - `VantageProbeSynapse` integrates with Bittensor v11 (`bittensor>=11.3.8,<12.0.0`, tested on `11.3.8`) using `bt.Wallet`, `bt.Subtensor`, `bt.ServeAxon` (failing closed on loopback/TEST-NET IPs in non-local modes), `bt.metagraph.fetch`, and `bt.set_weights` with Commit-Reveal v3 (`CRv3` / `bittensor-drand`), explicitly tracking `submitted`, `included`, and `finalized` status.
   - `BaseValidator` enforces IDNA-normalized per-domain cooldowns (`600.0s`), immutable challenge bounds, atomic JSON state persistence, optional `VANTAGE_DB_PATH` SQLite `scans` sync via `BEGIN IMMEDIATE`, off-metagraph UID pruning, missed-UID EMA decay, and normalized `u16` weight quantization.
 - **ASN Verifier, Witness Attestations & Simulator (`subnet/asn_verifier.py`, `simulator/yuma_sim.py`):**
   - `subnet/asn_verifier.py` enforces validator-side datacenter ASN (`DATACENTER_ASNS`: AWS, GCP, Azure, Cloudflare, DigitalOcean, Hetzner, OVH, Vultr, Linode, Oracle) and CIDR (`DATACENTER_CIDRS`) overrides plus pluggable `VANTAGE_ASN_DB_PATH` JSON rules (`0.25x` even if a miner claims `residential`).
@@ -41,14 +41,14 @@ Because async multi-region browser discovery takes 5 to 12 seconds and cannot bl
   - Headless Chromium injects a read-only EIP-1193 / EIP-6963 sentinel (`0x000...dEaD`, zero keys) and Solana stub (`window.phantom.solana`, `window.solflare`), logging and aborting mutating RPCs while aborting non-`GET`/`HEAD`/`OPTIONS` HTTP methods and `navigator.sendBeacon` via `page.route`.
   - Container isolation via `deploy/sandbox-entrypoint.sh` applies IPv4 `iptables` and IPv6 `ip6tables` egress drops, verifies rules via `iptables -S OUTPUT`, exports `VANTAGE_SANDBOX_VERIFIED=1`, and drops privileges to UID `10001` via `gosu vantage`.
 
-### 3. Pre-Click Consumer Wedge, Registry, Web UI & 6-Job Zero-Skip CI
+### 3. Pre-Click Consumer Wedge, Registry, Web UI & 6-Job CI Matrix (`300` Tests)
 
 - **Reference Gateway, MV3 Guard & EVM Registry (`api/`, `extension/`, `contracts/`):**
   - `api/server.py` (parity contract with Rust `vantage-services`), `api/pricing.py` (reconciled Model A `$2,250 MRR` BEP at `80%` gross margin, `live_billing_enabled: false`), `api/registry_bridge.py`, Chrome MV3 extension (`extension/`: `manifest.json`, `inpage.js`, `content.js`, `background.js`, `popup.html`), and Foundry-tested `contracts/src/VantageThreatRegistry.sol`.
 - **Next.js 16 / React 19 3-Route App Router UI (`web/`):**
   - `/` (tight overview, expanded Hero workbench with dual-series Quorum Activity chart, geometric pillar emblems, plain-English 4-step `How It Works` flow, 3-role guide, and Blockaid/Blowfish/ScamSniffer matrix), `/workbench` (4-tab live security workspace synced via `?tab=`: Cloaking Diff Inspector, Dotted 3D Signal Globe + Telemetry + Threat Feed, Yuma CRv3 Simulator, and Pre-Click RPC Guard + CircuitFlash radar), and `/architecture` (interactive 5-stage `PipelineGraph`, Option A stack, wrapped 4-tuple `VantageThreatRegistry.sol`, Model A Unit Economics, live-vs-Phase3 matrix, and 8-question FAQ), backed by the traversal-hardened `/api/gateway/[...path]` proxy.
-- **6-Job Zero-Skip CI Pipeline (`.github/workflows/ci.yml`):**
-  - Active 6-job zero-skip pipeline: `rust` (`cargo fmt --check`, `cargo clippy -- -D warnings`, `45/45` `cargo test --workspace` [27 core + 18 services], `vantage bench`, and `5/5` `tests/test_rust_parity.py` with `0` skips), `python` (`235` Python tests verified on Windows + `pytest` + demo/sim/audit export + zero em-dash check), `bittensor-v11` (`bittensor==11.3.8`, `0` skips), `browser-prober` (Playwright Chromium, `0` skips), `web` (`tsc --noEmit` + `next build`), and `foundry` (`forge build && forge test`).
+- **6-Job GitHub Actions CI Matrix (`.github/workflows/ci.yml`, `300` total automated tests):**
+  - 6-job CI matrix (0 skipped enforced on dedicated `rust`/parity, `bittensor-v11`, `browser-prober`, and `foundry` jobs): `rust` (`cargo fmt --check`, `cargo clippy -- -D warnings`, `45/45` `cargo test --workspace` [27 core + 18 services], `vantage bench`, and `5/5` `tests/test_rust_parity.py` with `0` skips), `python` (`224` core Python tests with `8` optional-extra tests routed to the dedicated zero-skip jobs + demo/sim/audit export + zero em-dash check), `bittensor-v11` (`31` passed on `bittensor==11.3.8`, `0` skips enforced), `browser-prober` (`11` passed on Playwright `1.65.3` Chromium, `0` skips enforced), `web` (`pnpm --frozen-lockfile`, `tsc --noEmit` + `next build`), and `foundry` (`18` passed on `forge build && forge test`, `0` skips).
 
 ### 4. Remaining External Operational Prerequisites (Honest Phase 3/4 Blockers)
 
@@ -71,7 +71,8 @@ cargo run --manifest-path rust/Cargo.toml -p vantage-cli -- cluster
 vantage cluster
 
 # Run deterministic Rust hot-path benchmark (2,000 iterations)
-# Measured Windows release: 56.37 us drainer parse, 3.57 us Keccak report ID, 206.89 us 4-epoch Yuma
+# Linux CI release (commit 3069bbb): 30.68 us drainer parse, 2.37 us Keccak report ID, 95.86 us 4-epoch Yuma
+# Local Windows release baseline: 51.58 us drainer parse, 3.65 us Keccak report ID, 204.85 us 4-epoch Yuma
 vantage bench
 ```
 
@@ -124,7 +125,7 @@ Bittensor-Hackathon/
 ├── scripts/             # run_local_cluster, canary_server, egress_witness_server, testnet_ops, audit/proof scripts
 ├── tests/               # Core, prober, API gateway, audit regression, protocol & E2E cluster tests
 ├── docs/                # Checkpoint #1 & #2 proposals, pitch deck, architecture, incentive, economics, GTM, roadmap
-├── .github/workflows/   # 6-job zero-skip CI pipeline (rust, python, bittensor-v11, browser-prober, web, foundry)
+├── .github/workflows/   # 6-job CI matrix (300 tests: rust, python, bittensor-v11, browser-prober, web, foundry)
 ├── START.bat / STOP.bat # Windows cluster launchers
 ├── SECURITY.md          # Defensive probing AUP, Rust/Python anti-SSRF rules & advisory disclaimer
 └── FIXES.md             # Audit remediation, Option A hybrid ledger & remaining external blockers
@@ -132,7 +133,7 @@ Bittensor-Hackathon/
 
 ## Documentation
 
-- [Checkpoint #1 Project Proposal](docs/proposal-checkpoint-1.md) : 7-field proposal (`xCL8Loac`, due Dec 6, 2026 23:59 UTC+8 / 22:59 WIB)
+- [Checkpoint #1 Project Proposal](docs/proposal-checkpoint-1.md) : Q7 Doc Link proposal (`xCL8Loac`, due Dec 6, 2026 23:59 UTC+8 / 22:59 WIB) & [PDF Edition](docs/Vantage_Checkpoint_1_Proposal.pdf)
 - [Checkpoint #2 Working Prototype Dossier](docs/proposal-checkpoint-2.md) : Comprehensive Track 1 prototype dossier (`tUCKuQgw`, due Dec 22, 2026 23:59 UTC+8 / 22:59 WIB)
 - [Track 1 + Bitstarter Pitch Deck](docs/pitch-deck.md) : 10-slide presentation deck
 - [Architecture](docs/architecture.md) : Option A Rust-first hybrid runtime, crate topology, Playwright EIP-6963 sandbox & Bittensor v11 CRv3 bridge

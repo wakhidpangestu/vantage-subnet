@@ -2,7 +2,7 @@
 # Generated and verified with pip check on Python 3.12.3 (Ubuntu 24.04).
 #
 # Optional extras omitted from lightweight CI:
-# - bittensor>=11.0.0,<12.0.0 (for on-chain subnet/axon mode: pip install -e ".[subnet]")
+# - bittensor>=11.3.8,<12.0.0 (for on-chain subnet/axon mode: pip install -e ".[subnet]")
 # - playwright==1.65.3 (headless browser probing; installed with Chromium in the browser-prober CI job)
 
 annotated-doc==0.0.7

@@ -39,8 +39,8 @@ Live HTTP inspection in both Rust (`vantage-services` via `reqwest`+`rustls`) an
   Non-`GET`/`HEAD`/`OPTIONS` HTTP methods, `navigator.sendBeacon`, popups, dialogs, downloads, form submissions, and unexpected cross-origin navigations are aborted; `--force-webrtc-ip-handling-policy=disable_non_proxied_udp` disables non-proxied UDP leaks.
 - **SSRF Subresource Interception & IPv4+IPv6 Container Egress Firewall:**
   `page.route` validates every navigation and subresource via `validate_public_host`. `deploy/sandbox-entrypoint.sh` installs IPv4 `iptables` and IPv6 `ip6tables` `OUTPUT` drops, verifies with `iptables -S OUTPUT`, sets `VANTAGE_SANDBOX_VERIFIED=1`, and drops to UID `10001` via `gosu vantage`.
-- **6-Job Zero-Skip CI Pipeline (`rust`, `python`, `bittensor-v11`, `browser-prober`, `web`, `foundry`):**
-  The 6-job CI pipeline pairs `rust` (`cargo fmt --check`, `cargo clippy -- -D warnings`, `45/45` `cargo test --workspace` [27 core + 18 services], `vantage bench`, and `5/5` `tests/test_rust_parity.py` with `0` skips) with `python` (`235` Python tests verified on Windows), `bittensor-v11` (`0` skips enforced), `browser-prober` (`0` skips enforced), `web`, and `foundry`.
+- **6-Job CI Matrix (`300` Tests: `rust`, `python`, `bittensor-v11`, `browser-prober`, `web`, `foundry`):**
+  The 6-job CI pipeline pairs `rust` (`cargo fmt --check`, `cargo clippy -- -D warnings`, `45/45` `cargo test --workspace` [27 core + 18 services], `vantage bench` [`30.68 us` / `2.37 us` / `95.86 us` on Linux CI], and `5/5` `tests/test_rust_parity.py` with `0` skips) with `python` (`224` core Python tests with `8` optional-extra tests routed to dedicated zero-skip jobs), `bittensor-v11` (`31` passed, `0` skips enforced), `browser-prober` (`11` passed, `0` skips enforced), `web` (`tsc --noEmit` + `next build`), and `foundry` (`18` passed, `0` skips).
 
 ## 3. Synthetic/Simulation vs. Live Telemetry Disclosure Standards
 
