@@ -76,6 +76,30 @@
     banner.appendChild(closeBtn);
   }
 
+  function resolveSafeOrigin() {
+    try {
+      const rawOrigin = window.location && typeof window.location.origin === "string"
+        ? window.location.origin
+        : "";
+      if (
+        rawOrigin &&
+        rawOrigin !== "null" &&
+        (rawOrigin.startsWith("http://") || rawOrigin.startsWith("https://"))
+      ) {
+        return rawOrigin;
+      }
+      const href = window.location && typeof window.location.href === "string"
+        ? window.location.href
+        : "";
+      if (href && (href.startsWith("http://") || href.startsWith("https://"))) {
+        return href;
+      }
+    } catch (_err) {
+      // Ignore restricted origin access
+    }
+    return null;
+  }
+
   function runPreClickCheck() {
     const href = window.location.href;
     if (!href || (!href.startsWith("http://") && !href.startsWith("https://"))) {
@@ -102,15 +126,21 @@
   }
 
   window.addEventListener("message", function (event) {
-    if (event.source !== window || !event.data) {
+    if (!event || event.source !== window || !event.data || typeof event.data !== "object") {
       return;
     }
     const msg = event.data;
-    if (msg.source !== INPAGE_SOURCE || msg.type !== "VANTAGE_RPC_CHECK") {
+    if (
+      msg.source !== INPAGE_SOURCE ||
+      msg.type !== "VANTAGE_RPC_CHECK" ||
+      typeof msg.requestId !== "string" ||
+      !msg.requestId
+    ) {
       return;
     }
-    const safePayload = Object.assign({}, msg.payload || {}, {
-      origin: window.location.origin
+    const payloadObj = msg.payload && typeof msg.payload === "object" ? msg.payload : {};
+    const safePayload = Object.assign({}, payloadObj, {
+      origin: resolveSafeOrigin()
     });
     const postTargetOrigin =
       window.location.origin && window.location.origin !== "null"

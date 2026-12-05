@@ -228,7 +228,7 @@ def test_full_merged_wave7_cluster_e2e(tmp_path: Path, monkeypatch: pytest.Monke
                 ("/", "APAC-ID", True),
                 ("/permit2-kit", "LATAM-BR", True),
                 ("/seaport-kit", "EU-DE", True),
-                ("/clean", "APAC-ID", False),
+                ("/clean", "APAC-SG", False),
             ):
                 scan_res = client.post(
                     "/v1/scan",
@@ -325,6 +325,21 @@ def test_full_merged_wave7_cluster_e2e(tmp_path: Path, monkeypatch: pytest.Monke
             assert rpc_clean["blocked"] is False
             assert rpc_clean["allowed"] is True
             assert rpc_clean["verdict"] == "SAFE_PASS"
+
+            # Clean canary path with target_region="APAC-SG" must return SAFE_PASS even when /permit2-kit is cloaked
+            rpc_canary_clean = client.post(
+                "/v1/rpc",
+                json={
+                    "id": 103,
+                    "method": "eth_sendTransaction",
+                    "params": [{"to": "0x1111111111111111111111111111111111111111", "data": "0x"}],
+                    "origin": f"{canary_base}/clean",
+                    "target_region": "APAC-SG",
+                },
+            ).json()
+            assert rpc_canary_clean["blocked"] is False
+            assert rpc_canary_clean["allowed"] is True
+            assert rpc_canary_clean["verdict"] == "SAFE_PASS"
 
             # Verify POST /v1/simulate returns u16 weights summing to 65535
             sim = client.post(
