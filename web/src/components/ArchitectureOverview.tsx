@@ -133,7 +133,10 @@ export function ArchitectureOverview() {
   bool    revoked;          // false-positive delisting guard
   string  targetRegion;     // e.g. "APAC-ID" / "LATAM-BR"
 }
-function isDomainFlagged(bytes32 domainHash) external view returns (bool flagged, bytes32 latestReportId, uint16 cloakingDeltaBps, uint40 timestamp);`}</code>
+function isDomainFlagged(bytes32 domainHash)
+  external
+  view
+  returns (bool flagged, bytes32 latestReportId, uint16 cloakingDeltaBps, uint40 timestamp);`}</code>
             </pre>
           </div>
         </div>

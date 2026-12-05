@@ -1289,11 +1289,20 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
       data.chain_verification_status ?? data.chainVerificationStatus
     );
 
+    const topWeightsMap =
+      data.weights && typeof data.weights === "object" && !Array.isArray(data.weights)
+        ? (data.weights as Record<string, unknown>)
+        : null;
+
     // Map real backend miner rows directly without inheriting fake fields from DEMO_MINERS
     const miners: MinerTelemetryRow[] = data.miners.map((rawMiner: unknown, idx: number) => {
       const m = (rawMiner ?? {}) as Record<string, unknown>;
       const uidVal = parseFiniteNumber(m.uid) ?? idx;
-      const weight = parseFiniteNumber(m.yumaWeight ?? m.weight) ?? 0;
+      const topWeight = topWeightsMap ? topWeightsMap[String(uidVal)] : undefined;
+      const weight =
+        parseFiniteNumber(
+          m.yumaWeight ?? m.yuma_weight ?? m.weight ?? m.normalized_weight ?? topWeight
+        ) ?? 0;
       const emaScore = parseFiniteNumber(m.ema ?? m.ema_score ?? m.emaScore);
       const sybilFactor = parseFiniteNumber(m.sybilFactor ?? m.sybil_factor);
       const tierMult = parseFiniteNumber(m.tierMultiplier ?? m.tier_multiplier);
