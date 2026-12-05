@@ -1,0 +1,23 @@
+<svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .v-frame { stroke: #0a0a0a; }
+    .v-wing-l { fill: #0a0a0a; }
+    .v-wing-r { fill: #0a0a0a; fill-opacity: 0.82; }
+    .v-apex { fill: #2f80ff; }
+    @media (prefers-color-scheme: dark) {
+      .v-frame { stroke: #fafafa; }
+      .v-wing-l { fill: #fafafa; }
+      .v-wing-r { fill: #fafafa; fill-opacity: 0.82; }
+      .v-apex { fill: #3b82f6; }
+    }
+  </style>
+  <path
+    class="v-frame"
+    d="M16 2.25L27.9 9.12V22.88L16 29.75L4.1 22.88V9.12L16 2.25Z"
+    stroke-width="2"
+    stroke-linejoin="miter"
+  />
+  <path class="v-wing-l" d="M8.2 9.8H12.4L15.2 17.6L12.4 20.4L8.2 9.8Z" />
+  <path class="v-wing-r" d="M23.8 9.8H19.6L16.8 17.6L19.6 20.4L23.8 9.8Z" />
+  <path class="v-apex" d="M16 19.2L19.3 22.5L16 25.8L12.7 22.5L16 19.2Z" />
+</svg>

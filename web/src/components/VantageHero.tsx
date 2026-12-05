@@ -14,11 +14,12 @@ import {
 import type { FeedPayload, TelemetryPayload, VantageRegion } from "@/lib/types";
 import type { HealthReadout } from "@/lib/use-live-data";
 import { VANTAGE_PRESETS, resolveEngineRuntime } from "@/lib/vantage-data";
+import { VantageMark } from "@/components/brand/VantageLogo";
+import { AsciiWaves } from "@/components/motion/AsciiWaves";
 import { AsciiIcon } from "@/components/rbp/AsciiIcon";
 import { BevelCard } from "@/components/rbp/BevelCard";
 import { CornerPlus } from "@/components/rbp/CornerPlus";
 import { CutButton } from "@/components/rbp/CutButton";
-import { HeroWaves } from "@/components/rbp/HeroWaves";
 
 interface VantageHeroProps {
   telemetry: TelemetryPayload | null;
@@ -102,8 +103,8 @@ export function VantageHero({ telemetry, feed, health, onQuickScan }: VantageHer
   }
 
   return (
-    <section id="top" className="relative overflow-hidden pt-[112px] pb-24 sm:pt-[136px] sm:pb-32">
-      <HeroWaves strength={0.95} />
+    <section id="top" className="relative isolate overflow-hidden pt-[112px] pb-24 sm:pt-[136px] sm:pb-32">
+      <AsciiWaves strength={0.95} />
 
       <div className="mx-auto max-w-[1440px] px-5 sm:px-8 lg:px-10">
         {/* Editorial Hero Copy */}
@@ -137,15 +138,18 @@ export function VantageHero({ telemetry, feed, health, onQuickScan }: VantageHer
         <div className="mx-auto mt-12 max-w-[1100px] border border-border bg-background shadow-[0_24px_48px_-16px_rgba(0,0,0,0.08)] dark:shadow-[0_24px_48px_-16px_rgba(0,0,0,0.45)]">
           {/* Hairline Console Title Bar */}
           <div className="flex items-center justify-between gap-3 border-b border-border bg-muted/40 px-4 py-2.5">
-            <div className="flex items-center gap-1.5" aria-hidden="true">
-              <span className="size-2.5 border border-border bg-background" />
-              <span className="size-2.5 border border-border bg-background" />
-              <span className="size-2.5 border border-signal bg-signal/20" />
+            <div className="flex min-w-0 items-center gap-2.5">
+              <VantageMark size={18} className="text-foreground" />
+              <div className="flex items-center gap-1.5" aria-hidden="true">
+                <span className="size-2 border border-border bg-background" />
+                <span className="size-2 border border-border bg-background" />
+                <span className="size-2 border border-signal bg-signal/25" />
+              </div>
             </div>
-            <span className="font-mono text-[12px] text-muted-foreground">
+            <span className="truncate font-mono text-[12px] text-muted-foreground">
               vantage-workbench / {activeTab}
             </span>
-            <span className="font-mono text-[12px] text-foreground tabular-nums">
+            <span className="shrink-0 font-mono text-[12px] text-foreground tabular-nums">
               {runtime.rawEngine}
             </span>
           </div>

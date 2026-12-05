@@ -1,5 +1,5 @@
 import type { VantageRegion } from "./types";
-import { API_BASE_URL, normalizeTargetUrlInput } from "./vantage-data";
+import { getGatewayUrl, normalizeTargetUrlInput } from "./vantage-data";
 
 export interface GuardPreset {
   id: string;
@@ -263,7 +263,7 @@ export async function evaluateGuard(
   const checkQuery = new URLSearchParams({ url: origin, target_region: region, region });
 
   const [rpcRes, checkRes] = await Promise.allSettled([
-    fetch(`${API_BASE_URL}/v1/rpc`, {
+    fetch(getGatewayUrl("/v1/rpc"), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -273,7 +273,7 @@ export async function evaluateGuard(
       body: JSON.stringify(rpcRequest),
       signal: controller.signal,
     }),
-    fetch(`${API_BASE_URL}/v1/check?${checkQuery.toString()}`, {
+    fetch(getGatewayUrl(`/v1/check?${checkQuery.toString()}`), {
       method: "GET",
       signal: controller.signal,
     }),
@@ -339,7 +339,7 @@ export async function evaluateGuard(
   try {
     const scanController = new AbortController();
     const scanTimer = setTimeout(() => scanController.abort(), 5000);
-    const scanRes = await fetch(`${API_BASE_URL}/v1/scan`, {
+    const scanRes = await fetch(getGatewayUrl("/v1/scan"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ url: origin, target_region: region, live_probe: true }),

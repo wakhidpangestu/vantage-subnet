@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FeedPayload, TelemetryPayload } from "./types";
-import { API_BASE_URL, fetchFeedWithFallback, fetchTelemetryWithFallback } from "./vantage-data";
+import { fetchFeedWithFallback, fetchTelemetryWithFallback, getGatewayUrl } from "./vantage-data";
 
 export interface LiveData {
   telemetry: TelemetryPayload | null;
@@ -55,7 +55,7 @@ export function useHealth(intervalMs = 30000): HealthReadout | null | undefined 
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 3500);
       try {
-        const res = await fetch(`${API_BASE_URL}/health`, { signal: controller.signal, cache: "no-store" });
+        const res = await fetch(getGatewayUrl("/health"), { signal: controller.signal, cache: "no-store" });
         if (!res.ok) throw new Error(`health ${res.status}`);
         const data = (await res.json()) as Record<string, unknown>;
         if (cancelled) return;

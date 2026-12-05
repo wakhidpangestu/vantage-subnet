@@ -7,6 +7,7 @@ import {
   FALLBACK_ECONOMICS,
   fetchEconomicsWithFallback,
 } from "@/lib/economics";
+import { PipelineGraph } from "@/components/motion/PipelineGraph";
 import { BevelCard } from "@/components/rbp/BevelCard";
 import { CornerPlus } from "@/components/rbp/CornerPlus";
 
@@ -77,8 +78,13 @@ export function ArchitectureOverview() {
           </h2>
         </div>
 
+        {/* Interactive Option A Hybrid Pipeline Graph */}
+        <div className="mt-10">
+          <PipelineGraph />
+        </div>
+
         {/* 3 BevelCard Runtime Columns */}
-        <div className="mt-10 grid grid-cols-1 gap-5 md:grid-cols-3">
+        <div className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-3">
           {RUNTIME_LAYERS.map((layer) => (
             <BevelCard key={layer.title} bevel={34} innerClassName="p-6">
               <div className="font-mono text-[12px] font-medium text-signal-text">{layer.tag}</div>
