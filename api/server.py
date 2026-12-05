@@ -3,32 +3,49 @@
 from __future__ import annotations
 
 from collections import OrderedDict, deque
+import copy
 import hashlib
 import hmac
 import importlib
+import ipaddress
 import json
 import math
 import os
 import re
 import sqlite3
+import stat as stat_mod
 import threading
 import time
 from contextlib import contextmanager
+from dataclasses import replace as dc_replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Deque, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Callable, Deque, Dict, Iterator, List, Optional, Tuple
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from starlette.concurrency import run_in_threadpool
 
+from api.pricing import get_pricing_telemetry
+from api.registry_bridge import build_registry_commitment
+from subnet.detector.drainer_parser import analyze_html, compute_cloaking_delta
 from subnet.reward import (
     VANTAGE_TIER_MULTIPLIERS,
     MinerObservation,
+    compute_consensus_scores,
+    compute_epoch_ema,
     compute_epoch_weights,
     compute_sybil_factors,
+    passes_hard_gate,
     score_response,
+)
+from subnet.validator import (
+    BaseValidator,
+    _normalise_weight_vector,
+    compute_ip_prefix_hash,
+    query_http_miners,
 )
 
 SENSITIVE_QUERY_PARAMS = frozenset(
@@ -67,6 +84,49 @@ REGION_ACCEPT_LANGUAGE: Dict[str, str] = {
     "EU-DE": "de-DE,de;q=0.9",
 }
 DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "vantage.db"
+DEFAULT_READ_RATE_LIMIT_PER_MIN = 180
+WAF_STATUS_CODES = frozenset({403, 429, 503})
+CLOAKING_DELTA_THRESHOLD = 0.45
+# A recently written state file is never served from cache: coarse filesystem timestamps could
+# otherwise hide two writes that land inside one clock tick.
+STATE_CACHE_MIN_AGE_NS = 2_000_000_000
+MAX_SIMULATE_MINERS = 64
+UINT256_MAX_HEX = "f" * 64
+UINT256_MAX_DEC = str(2**256 - 1)
+PERMIT2_ADDRESS = "0x000000000022d473030f116ddee9f6b43ac78ba3"
+DANGEROUS_SELECTORS: Dict[str, str] = {
+    "0x095ea7b3": "ERC20 approve",
+    "0xa22cb465": "setApprovalForAll",
+    "0xd505accf": "ERC20 permit",
+    "0x30f28b7a": "Permit2 permitTransferFrom",
+    "0xfb0f3ee1": "Seaport fulfillBasicOrder",
+    "0x3593564c": "UniversalRouter execute",
+}
+RPC_CALLDATA_METHODS = frozenset({"eth_sendtransaction", "eth_signtransaction"})
+RPC_TYPED_DATA_METHODS = frozenset(
+    {"eth_signtypeddata", "eth_signtypeddata_v1", "eth_signtypeddata_v3", "eth_signtypeddata_v4"}
+)
+RPC_GUARDED_METHODS = frozenset(
+    {
+        "eth_sendtransaction",
+        "eth_signtransaction",
+        "eth_sendrawtransaction",
+        "eth_sign",
+        "personal_sign",
+        "eth_requestaccounts",
+        "wallet_requestpermissions",
+    }
+) | RPC_TYPED_DATA_METHODS
+PERMIT_PRIMARY_TYPES = frozenset(
+    {
+        "permit",
+        "permitsingle",
+        "permitbatch",
+        "permittransferfrom",
+        "permitbatchtransferfrom",
+        "permitwitnesstransferfrom",
+    }
+)
 
 _TELEMETRY_COHORT: List[Tuple[str, MinerObservation]] = [
     (
@@ -242,14 +302,55 @@ def _has_local_weight_tx_metadata(runtime_metadata: Dict[str, Any]) -> bool:
     return False
 
 
+_STATE_CACHE_LOCK = threading.Lock()
+_STATE_CACHE: "OrderedDict[Tuple[str, int, int], Optional[Dict[str, Any]]]" = OrderedDict()
+_STATE_CACHE_MAX_ENTRIES = 8
+_VALIDATOR_STATE_LOCK = threading.Lock()
+
+
+def _invalidate_validator_state_cache() -> None:
+    with _STATE_CACHE_LOCK:
+        _STATE_CACHE.clear()
+
+
 def _load_validator_state() -> Optional[Dict[str, Any]]:
-    """Load persisted validator state from VANTAGE_VALIDATOR_STATE_PATH if valid."""
+    """Load persisted validator state from VANTAGE_VALIDATOR_STATE_PATH if valid.
+
+    The parsed result is cached in memory keyed by ``(path, st_mtime_ns, st_size)`` so that
+    ``/v1/telemetry`` and ``/health`` do not re-parse the JSON on every request unless the file
+    changed. Files modified within the last two seconds are always re-read.
+    """
     raw_path = os.getenv("VANTAGE_VALIDATOR_STATE_PATH", "").strip()
     if not raw_path:
         return None
     state_path = Path(raw_path)
-    if not state_path.is_file():
+    try:
+        st = state_path.stat()
+    except OSError:
         return None
+    if not stat_mod.S_ISREG(st.st_mode):
+        return None
+
+    key = (str(state_path), int(st.st_mtime_ns), int(st.st_size))
+    cacheable = (time.time_ns() - int(st.st_mtime_ns)) > STATE_CACHE_MIN_AGE_NS
+    if cacheable:
+        with _STATE_CACHE_LOCK:
+            if key in _STATE_CACHE:
+                _STATE_CACHE.move_to_end(key)
+                return _STATE_CACHE[key]
+
+    parsed = _parse_validator_state(state_path)
+    if cacheable:
+        with _STATE_CACHE_LOCK:
+            _STATE_CACHE[key] = parsed
+            _STATE_CACHE.move_to_end(key)
+            while len(_STATE_CACHE) > _STATE_CACHE_MAX_ENTRIES:
+                _STATE_CACHE.popitem(last=False)
+    return parsed
+
+
+def _parse_validator_state(state_path: Path) -> Optional[Dict[str, Any]]:
+    """Parse and validate one persisted validator state file (uncached)."""
     try:
         state = json.loads(state_path.read_text(encoding="utf-8"))
     except (OSError, ValueError, TypeError):
@@ -344,11 +445,22 @@ def sanitize_target_url(raw_url: str) -> Tuple[str, str, List[str]]:
         raise ValueError("Embedded URL credentials are not allowed")
 
     host = (parts.hostname or "").lower()
+    if not host:
+        raise ValueError("Invalid or blocked target host")
+    # Normalise Unicode hostnames to ASCII punycode so homograph lookalikes cannot dodge cache
+    # lookups and so the stored domain is always the on-the-wire form.
+    try:
+        host = host.rstrip(".").encode("idna").decode("ascii").lower()
+    except UnicodeError as exc:
+        raise ValueError("Invalid internationalized hostname") from exc
     if not host or host in BLOCKED_HOSTS:
         raise ValueError("Invalid or blocked target host")
 
     formatted_host = f"[{host}]" if ":" in host else host
-    port_suffix = f":{parts.port}" if parts.port else ""
+    port = parts.port
+    if (scheme == "http" and port == 80) or (scheme == "https" and port == 443):
+        port = None
+    port_suffix = f":{port}" if port else ""
     netloc = f"{formatted_host}{port_suffix}"
     path = parts.path or "/"
 
@@ -364,6 +476,11 @@ def sanitize_target_url(raw_url: str) -> Tuple[str, str, List[str]]:
     query = urlencode(kept_params, doseq=True)
     sanitized = urlunsplit((scheme, netloc, path, query, ""))
     return sanitized, host, stripped_params
+
+
+def _has_punycode_label(host: str) -> bool:
+    """True when any DNS label is punycode (``xn--``), the signature of an IDN lookalike."""
+    return any(label.startswith("xn--") for label in host.split("."))
 
 
 def _normalize_region(region: str) -> str:
@@ -432,6 +549,51 @@ class ScanRequest(BaseModel):
     @classmethod
     def _check_region(cls, v: str) -> str:
         return _normalize_region(v)
+
+
+class RpcGuardRequest(BaseModel):
+    """Input payload for POST /v1/rpc (EIP-1193 JSON-RPC Pre-Sign Guard)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: Any = 1
+    method: str = Field(..., min_length=1, max_length=128)
+    params: Any = Field(default_factory=list)
+    origin: Optional[str] = Field(default=None, max_length=2048)
+    region: str = Field(default="APAC-ID", min_length=2, max_length=24)
+
+    @field_validator("region")
+    @classmethod
+    def _check_region(cls, v: str) -> str:
+        return _normalize_region(v)
+
+
+class SimulateMinerInput(BaseModel):
+    """Single miner scenario row for POST /v1/simulate."""
+
+    uid: int
+    correctness: float = Field(default=0.95, ge=0.0, le=1.0)
+    geo_score: float = Field(default=1.0, ge=0.0, le=1.0)
+    consensus_score: float = Field(default=1.0, ge=0.0, le=1.0)
+    discovery_novelty: float = Field(default=0.5, ge=0.0, le=1.0)
+    evidence_quality: float = Field(default=1.0, ge=0.0, le=1.0)
+    latency_ms: float = Field(default=1200.0, ge=0.0)
+    evidence_valid: bool = True
+    canary_passed: bool = True
+    asn_tier: str = "residential"
+    ip_prefix_hash: Optional[str] = None
+    dom_hash: Optional[str] = "dom_ref"
+    status_class: str = "ok"
+    max_latency_ms: float = Field(default=12000.0, gt=0.0)
+    region: Optional[str] = "APAC-ID"
+
+
+class SimulateRequest(BaseModel):
+    """Cohort simulation payload for POST /v1/simulate."""
+
+    miners: List[SimulateMinerInput] = Field(..., min_length=1, max_length=MAX_SIMULATE_MINERS)
+    previous_ema: Optional[Dict[str, float]] = None
+    alpha: float = Field(default=0.20, ge=0.0, le=1.0)
 
 
 def _connect(db_path: Path) -> sqlite3.Connection:
@@ -574,6 +736,18 @@ def _init_db(db_path: Path) -> None:
         if "is_simulated" not in cols or "execution_mode" not in cols:
             _migrate_scans_table(conn)
         conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_scans_feed "
+            "ON scans(is_simulated, is_cloaked, last_seen_at DESC, id DESC)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_scans_lookup "
+            "ON scans(sanitized_url, target_region, is_simulated, last_seen_at DESC)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_scans_domain "
+            "ON scans(domain, is_simulated, is_cloaked, last_seen_at DESC)"
+        )
+        conn.execute(
             """
             CREATE TABLE IF NOT EXISTS api_metering (
                 api_key_hash TEXT PRIMARY KEY,
@@ -713,6 +887,13 @@ def _extract_witness_fields(fetch_res: Any) -> Dict[str, Any]:
     tls_val = getattr(fetch_res, "tls_cert_sha256", None)
     if isinstance(tls_val, str) and tls_val.strip():
         fields["tls_cert_sha256"] = tls_val.strip()
+    latency_val = getattr(fetch_res, "latency_ms", None)
+    if (
+        isinstance(latency_val, (int, float))
+        and not isinstance(latency_val, bool)
+        and math.isfinite(float(latency_val))
+    ):
+        fields["latency_ms"] = round(float(latency_val), 2)
     return fields
 
 
@@ -776,6 +957,360 @@ def _row_feed_provenance(is_simulated: bool, execution_mode: str) -> str:
     return "single_host_canary"
 
 
+def _parse_miner_endpoints() -> List[str]:
+    raw = os.getenv("VANTAGE_MINER_ENDPOINTS", "").strip()
+    if not raw:
+        return []
+    return [item.strip().rstrip("/") for item in raw.split(",") if item.strip()]
+
+
+def _is_loopback_endpoint(endpoint: str) -> bool:
+    host = (urlsplit(endpoint.strip()).hostname or "").strip().lower()
+    if not host or host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _resolve_miner_prefix(
+    validator: BaseValidator,
+    resp: Any,
+    endpoint: Optional[str] = None,
+) -> Optional[str]:
+    uid = getattr(resp, "miner_uid", None)
+    if uid is not None and int(uid) in validator._observed_prefixes:
+        return validator._observed_prefixes[int(uid)]
+    raw_prefix = (getattr(resp, "ip_prefix_hash", None) or "").strip()
+    if raw_prefix and raw_prefix != "prefix_default":
+        return raw_prefix
+    if endpoint:
+        host = (urlsplit(endpoint.strip()).hostname or "").strip()
+        if host:
+            try:
+                return compute_ip_prefix_hash(host)
+            except ValueError:
+                pass
+    return raw_prefix or None
+
+
+def _load_validator_for_consensus(hmac_secret: Optional[str]) -> Tuple[BaseValidator, Optional[Path]]:
+    """Build a BaseValidator seeded from VANTAGE_VALIDATOR_STATE_PATH if present and valid."""
+    raw_path = os.getenv("VANTAGE_VALIDATOR_STATE_PATH", "").strip()
+    state_path = Path(raw_path) if raw_path else None
+    val = BaseValidator(
+        task_type="live_probe",
+        state_path=None,
+        hmac_secret=hmac_secret,
+        require_signature=bool(hmac_secret),
+        allow_hmac=bool(hmac_secret),
+        allow_unverified_geo=True,
+    )
+    if state_path is not None and state_path.is_file():
+        try:
+            state_val = BaseValidator(
+                task_type="live_probe",
+                state_path=state_path,
+                hmac_secret=hmac_secret,
+                require_signature=bool(hmac_secret),
+                allow_hmac=bool(hmac_secret),
+                allow_unverified_geo=True,
+            )
+            val._verified_regions = dict(state_val._verified_regions)
+            val.region_claim_status = dict(state_val.region_claim_status)
+            val._observed_prefixes = dict(state_val._observed_prefixes)
+            val._axon_observed_ips = dict(state_val._axon_observed_ips)
+            val._network_witnesses = dict(state_val._network_witnesses)
+            val._miner_telemetry = dict(state_val._miner_telemetry)
+            val.ema_scores = dict(state_val.ema_scores)
+            val.weights = dict(state_val.weights)
+            val.runtime_metadata = dict(state_val.runtime_metadata)
+        except (OSError, ValueError, TypeError):
+            pass
+    return val, state_path
+
+
+def _persist_validator_consensus_state(
+    state_path: Path,
+    challenge: Any,
+    challenge_record: Dict[str, Any],
+    responses: List[Any],
+    obs_latencies: List[Optional[float]],
+    hmac_secret: Optional[str],
+) -> None:
+    """Atomically evaluate and save validator consensus state under a lock."""
+    with _VALIDATOR_STATE_LOCK:
+        try:
+            val = BaseValidator(
+                task_type="live_probe",
+                state_path=state_path,
+                hmac_secret=hmac_secret,
+                require_signature=bool(hmac_secret),
+                allow_hmac=bool(hmac_secret),
+                allow_unverified_geo=True,
+            )
+            val._issued_challenges[challenge.task_id] = dict(challenge_record)
+            prev_epoch = _extract_nonneg_int(val.runtime_metadata, "epoch_count") or 0
+            val.runtime_metadata["epoch_count"] = prev_epoch + 1
+            val.evaluate_step(
+                responses,
+                observed_latencies_ms=obs_latencies,
+                allow_hmac=bool(hmac_secret),
+            )
+            _invalidate_validator_state_cache()
+        except (OSError, ValueError, TypeError):
+            return
+
+
+async def _run_consensus_probe(
+    sanitized_url: str,
+    domain: str,
+    target_region: str,
+    miner_endpoints: List[str],
+    *,
+    safe_fetch: Any,
+    ssrf_err: Any,
+    redirect_err: Any,
+    allow_ports: Tuple[int, ...],
+    strict_no_synthetic: bool,
+) -> Tuple[Optional[Dict[str, Any]], Any]:
+    """Dispatch a signed VantageProbeSynapse across configured miners and aggregate consensus.
+
+    Returns ``(verdict_or_none, us_res)``. If zero verified miners pass validator checks,
+    returns ``(None, us_res)`` so the caller can fall back cleanly to single_host_canary.
+    """
+    try:
+        us_res = await safe_fetch(
+            sanitized_url,
+            headers={"Accept-Language": "en-US,en;q=0.9", "X-Vantage-Region": "US-DC"},
+            allow_loopback_ports=allow_ports,
+        )
+    except (ssrf_err, redirect_err) as exc:
+        raise HTTPException(status_code=422, detail=f"Probe blocked by security policy: {exc}") from exc
+    except Exception as exc:
+        if strict_no_synthetic:
+            raise HTTPException(status_code=503, detail=f"Live probe failed: {exc}") from exc
+        raise HTTPException(status_code=502, detail=f"Live probe failed upstream: {exc}") from exc
+
+    base_html, base_status = us_res.text, int(us_res.status_code)
+    hmac_secret = os.getenv("VANTAGE_HMAC_SECRET", "").strip() or None
+    validator, state_path = _load_validator_for_consensus(hmac_secret)
+    challenge = validator.build_challenge(
+        target_url=sanitized_url,
+        target_region=target_region,
+        probe_tier="tier2_browser",
+        task_type="live_probe",
+        payload={"baseline_html": base_html, "baseline_status": base_status},
+    )
+    challenge_record = dict(validator._issued_challenges[challenge.task_id])
+
+    responses, obs_latencies = await run_in_threadpool(
+        query_http_miners,
+        challenge,
+        miner_endpoints,
+    )
+    paired_endpoints: List[Optional[str]] = (
+        list(miner_endpoints)
+        if len(responses) == len(miner_endpoints)
+        else [None] * len(responses)
+    )
+
+    verified_items: List[Dict[str, Any]] = []
+    verified_responses: List[Any] = []
+    verified_latencies: List[Optional[float]] = []
+
+    base_analysis = analyze_html(base_html)
+    for resp, obs_lat, ep in zip(responses, obs_latencies, paired_endpoints):
+        if not validator.verify_response(
+            resp,
+            require_signature=bool(hmac_secret),
+            allow_hmac=bool(hmac_secret),
+        ):
+            continue
+        obs = validator.default_scorer(
+            resp,
+            observed_latency_ms=obs_lat,
+            allow_hmac=bool(hmac_secret),
+        )
+        if not obs.evidence_valid:
+            continue
+
+        result_map = resp.result if isinstance(resp.result, dict) else {}
+        reg_html = str(result_map.get("evidence_html") or "")
+        raw_status = result_map.get("status_code", 200)
+        reg_status = int(raw_status) if not isinstance(raw_status, bool) and raw_status is not None else 200
+        reg_analysis = analyze_html(reg_html)
+        delta = (
+            float(compute_cloaking_delta(base_html, reg_html, base_status=base_status, reg_status=reg_status))
+            if reg_html
+            else float(resp.cloaking_delta or 0.0)
+        )
+        reg_malicious = bool(reg_analysis.is_malicious)
+        if reg_status >= 400 and not reg_malicious:
+            m_cloaked = False
+            m_delta = 0.0
+            m_status_class = "waf_blocked" if reg_status in WAF_STATUS_CODES else "clean"
+            m_risk = float(reg_analysis.risk_score)
+        else:
+            genuine_div = delta >= CLOAKING_DELTA_THRESHOLD and reg_status < 400 and base_status < 400
+            m_cloaked = bool(reg_malicious or genuine_div)
+            m_delta = 0.0 if (not m_cloaked and base_status >= 400) else delta
+            m_status_class = "cloaked_malicious" if m_cloaked else "clean"
+            m_risk = max(float(reg_analysis.risk_score), round(m_delta, 4)) if m_cloaked else float(reg_analysis.risk_score)
+
+        item_signals = list(reg_analysis.signals)
+        for sig in (resp.drainer_signals or []):
+            if sig not in item_signals and (m_cloaked or not sig):
+                item_signals.append(sig)
+
+        dom_hash = str(resp.dom_hash or reg_analysis.dom_hash)
+        prefix = _resolve_miner_prefix(validator, resp, ep)
+        verified_responses.append(resp)
+        verified_latencies.append(obs_lat)
+        verified_items.append(
+            {
+                "resp": resp,
+                "obs_lat": obs_lat,
+                "endpoint": ep,
+                "prefix": prefix,
+                "reg_html": reg_html,
+                "reg_status": reg_status,
+                "reg_analysis": reg_analysis,
+                "dom_hash": dom_hash,
+                "is_cloaked": m_cloaked,
+                "status_class": m_status_class,
+                "delta": m_delta,
+                "risk": m_risk,
+                "signals": item_signals,
+                "result_map": result_map,
+            }
+        )
+
+    if not verified_items:
+        return None, us_res
+
+    groups: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    for item in verified_items:
+        key = (item["status_class"], item["dom_hash"])
+        bucket = groups.setdefault(key, {"items": [], "prefixes": set()})
+        bucket["items"].append(item)
+        if item["prefix"]:
+            bucket["prefixes"].add(item["prefix"])
+
+    winning_key, winning_bucket = max(
+        groups.items(),
+        key=lambda kv: (
+            len(kv[1]["prefixes"]),
+            len(kv[1]["items"]),
+            1 if kv[0][0] == "cloaked_malicious" else 0,
+        ),
+    )
+    winning_status_class = winning_key[0]
+    winning_items = winning_bucket["items"]
+    consensus_slash24_count = len(winning_bucket["prefixes"])
+
+    checked_endpoints = [
+        item["endpoint"] for item in verified_items if item["endpoint"] is not None
+    ] or miner_endpoints
+    all_loopback_axons = all(_is_loopback_endpoint(ep) for ep in checked_endpoints)
+    multi_region_independent = bool(consensus_slash24_count >= 2 and not all_loopback_axons)
+    geo_verified = any(
+        validator.region_claim_status.get(int(item["resp"].miner_uid)) == "egress_verified"
+        for item in verified_items
+        if item["resp"].miner_uid is not None
+    )
+
+    is_cloaked = winning_status_class == "cloaked_malicious"
+    cloaking_delta = round(sum(it["delta"] for it in winning_items) / len(winning_items), 4)
+    risk_score = round(min(1.0, max(it["risk"] for it in winning_items)), 4)
+    agg_signals: List[str] = []
+    for it in winning_items:
+        for sig in it["signals"]:
+            if sig not in agg_signals:
+                agg_signals.append(sig)
+
+    rep = winning_items[0]
+    rep_res = rep["result_map"]
+    rep_lat = rep_res.get("latency_ms")
+    if rep_lat is None:
+        rep_lat = getattr(rep["resp"], "latency_ms", None) or rep["obs_lat"]
+
+    if base_analysis.is_malicious:
+        base_status_class = "cloaked_malicious"
+    elif base_status in WAF_STATUS_CODES:
+        base_status_class = "waf_blocked"
+    else:
+        base_status_class = "clean"
+
+    base_title = base_analysis.title or f"{domain} - Overview"
+    reg_title = rep["reg_analysis"].title or base_title
+
+    baseline_us_dc = {
+        "region": "US-DC",
+        "asn_tier": "datacenter",
+        "status_code": base_status,
+        "status_class": base_status_class,
+        "title": base_title,
+        "dom_hash": base_analysis.dom_hash,
+        "dom_snippet": base_html[:220],
+        "drainer_signals": list(base_analysis.signals),
+        **_extract_witness_fields(us_res),
+    }
+    regional_vantage: Dict[str, Any] = {
+        "region": target_region,
+        "asn_tier": str(getattr(rep["resp"], "asn_tier", "residential") or "residential"),
+        "status_code": rep["reg_status"],
+        "status_class": winning_status_class,
+        "title": reg_title,
+        "dom_hash": rep["dom_hash"],
+        "dom_snippet": rep["reg_html"][:220],
+        "drainer_signals": agg_signals,
+    }
+    for witness_key in ("probe_timestamp_utc", "resolved_target_ip", "dns_answers", "tls_cert_sha256"):
+        if witness_key in rep_res and rep_res[witness_key]:
+            regional_vantage[witness_key] = rep_res[witness_key]
+    if isinstance(rep_lat, (int, float)) and not isinstance(rep_lat, bool) and math.isfinite(float(rep_lat)):
+        regional_vantage["latency_ms"] = round(float(rep_lat), 2)
+
+    if state_path is not None:
+        _persist_validator_consensus_state(
+            state_path,
+            challenge,
+            challenge_record,
+            verified_responses,
+            verified_latencies,
+            hmac_secret,
+        )
+
+    return (
+        {
+            "is_cloaked": is_cloaked,
+            "status_class": winning_status_class,
+            "cloaking_delta": cloaking_delta,
+            "risk_score": risk_score,
+            "drainer_signals": agg_signals,
+            "baseline_us_dc": baseline_us_dc,
+            "regional_vantage": regional_vantage,
+            "evidence_hash": _evidence_hash(
+                sanitized_url,
+                target_region,
+                base_analysis.dom_hash,
+                rep["dom_hash"],
+                agg_signals,
+            ),
+            "probe_source": "validator_consensus+http_prober",
+            "execution_mode": "validator_consensus",
+            "challenge_nonce": challenge.nonce,
+            "consensus_slash24_count": consensus_slash24_count,
+            "miner_observations_count": len(verified_items),
+            "multi_region_independent": multi_region_independent,
+            "geo_verified": geo_verified,
+        },
+        us_res,
+    )
+
+
 async def _run_diff_probe(
     sanitized_url: str,
     domain: str,
@@ -789,7 +1324,13 @@ async def _run_diff_probe(
     if strict_no_synthetic and not live_probe:
         raise HTTPException(status_code=400, detail="Synthetic simulation disabled; set live_probe=true")
 
-    base_html, reg_html = ("", "") if strict_no_synthetic else _synthetic_html_pair(sanitized_url, domain, target_region)
+    # A live probe must never be pre-seeded with synthetic HTML: if the upstream fetch fails the
+    # request has to fail, not silently turn into a fabricated verdict.
+    base_html, reg_html = (
+        ("", "")
+        if (strict_no_synthetic or live_probe)
+        else _synthetic_html_pair(sanitized_url, domain, target_region)
+    )
     base_status, reg_status = 200, 200
     probe_source = "deterministic_fallback"
     us_res: Any = None
@@ -799,12 +1340,32 @@ async def _run_diff_probe(
     ssrf_err = getattr(prober, "SSRFBlockedError", ValueError) if prober is not None else ValueError
     redirect_err = getattr(prober, "TooManyRedirectsError", ValueError) if prober is not None else ValueError
     allow_ports = (8090,) if _env_truthy("VANTAGE_ALLOW_LOCAL_CANARY") else ()
-    if live_probe and not callable(safe_fetch) and strict_no_synthetic:
-        raise HTTPException(status_code=503, detail="Live http_prober unavailable with synthetic fallback disabled")
+    if live_probe and not callable(safe_fetch):
+        raise HTTPException(
+            status_code=503,
+            detail="Live http_prober unavailable; refusing to downgrade live_probe to synthetic simulation",
+        )
+    pre_fetched_us: Any = None
+    miner_endpoints = _parse_miner_endpoints() if live_probe else []
+    if live_probe and callable(safe_fetch) and miner_endpoints:
+        consensus_verdict, pre_fetched_us = await _run_consensus_probe(
+            sanitized_url,
+            domain,
+            target_region,
+            miner_endpoints,
+            safe_fetch=safe_fetch,
+            ssrf_err=ssrf_err,
+            redirect_err=redirect_err,
+            allow_ports=allow_ports,
+            strict_no_synthetic=strict_no_synthetic,
+        )
+        if consensus_verdict is not None:
+            return consensus_verdict
+
     if live_probe and callable(safe_fetch):
         reg_accept_lang = REGION_ACCEPT_LANGUAGE.get(target_region.upper(), "en-US,en;q=0.9")
         try:
-            us_res = await safe_fetch(
+            us_res = pre_fetched_us or await safe_fetch(
                 sanitized_url,
                 headers={"Accept-Language": "en-US,en;q=0.9", "X-Vantage-Region": "US-DC"},
                 allow_loopback_ports=allow_ports,
@@ -822,12 +1383,14 @@ async def _run_diff_probe(
         except Exception as exc:
             if strict_no_synthetic:
                 raise HTTPException(status_code=503, detail=f"Live probe failed: {exc}") from exc
-            if allow_ports:
-                # Local canary unavailable in single-host live check -> mark explicit fallback
-                probe_source = "deterministic_fallback"
+            # Fail closed: an upstream network, DNS, or TLS error is a bad gateway. It is never
+            # charged and never persisted, and it never becomes a synthetic verdict.
+            raise HTTPException(status_code=502, detail=f"Live probe failed upstream: {exc}") from exc
 
     if strict_no_synthetic and probe_source != "http_prober":
         raise HTTPException(status_code=503, detail="Live probe unavailable with synthetic fallback disabled")
+    if live_probe and probe_source != "http_prober":
+        raise HTTPException(status_code=502, detail="Live probe produced no upstream response")
 
     analyze_fn = getattr(parser, "analyze_html", None) if parser is not None else None
     delta_fn = getattr(parser, "compute_cloaking_delta", None) if parser is not None else None
@@ -840,9 +1403,29 @@ async def _run_diff_probe(
         reg_analysis = analyze_fn(reg_html)
         cloaking_delta = float(delta_fn(base_html, reg_html, base_status=base_status, reg_status=reg_status))
         signals = list(reg_analysis.signals)
-        is_cloaked = bool(reg_analysis.is_malicious or cloaking_delta >= 0.45)
+        reg_malicious = bool(reg_analysis.is_malicious)
+        if reg_status >= 400 and not reg_malicious:
+            # An HTTP error or WAF block page is not evidence of cloaking. A 403/429/503 is
+            # classified waf_blocked and must never reach the cloaked feed.
+            is_cloaked = False
+            cloaking_delta = 0.0
+            status_class = "waf_blocked" if reg_status in WAF_STATUS_CODES else "clean"
+        else:
+            genuine_divergence = (
+                cloaking_delta >= CLOAKING_DELTA_THRESHOLD and reg_status < 400 and base_status < 400
+            )
+            is_cloaked = bool(reg_malicious or genuine_divergence)
+            if not is_cloaked and base_status >= 400:
+                # The US-DC baseline was itself blocked, so the delta is not meaningful.
+                cloaking_delta = 0.0
+            status_class = "cloaked_malicious" if is_cloaked else "clean"
         risk_score = max(float(reg_analysis.risk_score), round(cloaking_delta, 4)) if is_cloaked else float(reg_analysis.risk_score)
-        base_status_class = "cloaked_malicious" if base_analysis.is_malicious else "clean"
+        if base_analysis.is_malicious:
+            base_status_class = "cloaked_malicious"
+        elif base_status in WAF_STATUS_CODES:
+            base_status_class = "waf_blocked"
+        else:
+            base_status_class = "clean"
         base_title = base_analysis.title or f"{domain} - Overview"
         reg_title = reg_analysis.title or base_title
         us_dom_hash = base_analysis.dom_hash
@@ -850,12 +1433,19 @@ async def _run_diff_probe(
         base_signals = list(base_analysis.signals)
         out_probe_source = "http_prober+drainer_parser" if probe_source == "http_prober" else "drainer_parser+fallback"
     else:
-        differs = (base_html != reg_html) or ((base_status >= 400) != (reg_status >= 400))
+        # Without the parser only a genuine 2xx/3xx content divergence counts as cloaking.
+        differs = base_status < 400 and reg_status < 400 and base_html != reg_html
         cloaking_delta = 0.5 if differs else 0.0
         signals = []
         is_cloaked = differs
         risk_score = cloaking_delta
-        base_status_class = "clean"
+        if is_cloaked:
+            status_class = "cloaked_malicious"
+        elif reg_status in WAF_STATUS_CODES:
+            status_class = "waf_blocked"
+        else:
+            status_class = "clean"
+        base_status_class = "waf_blocked" if base_status in WAF_STATUS_CODES else "clean"
         base_title = f"{domain} - Overview"
         reg_title = base_title
         us_dom_hash = _sha256_hex(base_html)
@@ -863,7 +1453,6 @@ async def _run_diff_probe(
         base_signals = []
         out_probe_source = "http_prober"
 
-    status_class = "cloaked_malicious" if is_cloaked else "clean"
     baseline_us_dc = {
         "region": "US-DC",
         "asn_tier": "datacenter",
@@ -905,6 +1494,28 @@ async def _run_diff_probe(
     }
 
 
+@contextmanager
+def _immediate_txn(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    """Run a write block inside an explicit ``BEGIN IMMEDIATE`` transaction.
+
+    A deferred transaction that starts as a read snapshot and is later upgraded to a write can
+    fail with SQLITE_BUSY under WAL when another writer commits in between. Taking the write
+    lock up front removes that failure mode and keeps the credit charge and the scan upsert
+    atomic. Any exception rolls the whole block back.
+    """
+    if conn.in_transaction:
+        conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield conn
+    except BaseException:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+    else:
+        conn.execute("COMMIT")
+
+
 def _ensure_credit_available(conn: sqlite3.Connection, key_hash: str) -> None:
     """Reject exhausted keys before running outbound probes without charging yet."""
     row = conn.execute(
@@ -921,6 +1532,19 @@ def _charge_credit(
     key_label: str,
     now_iso: str,
     auth_mode: str = "open_demo_metering",
+) -> Dict[str, Any]:
+    if conn.in_transaction:
+        return _charge_credit_locked(conn, key_hash, key_label, now_iso, auth_mode)
+    with _immediate_txn(conn):
+        return _charge_credit_locked(conn, key_hash, key_label, now_iso, auth_mode)
+
+
+def _charge_credit_locked(
+    conn: sqlite3.Connection,
+    key_hash: str,
+    key_label: str,
+    now_iso: str,
+    auth_mode: str,
 ) -> Dict[str, Any]:
     conn.execute(
         """
@@ -976,15 +1600,29 @@ def _format_scan_response(
     probe_source: str,
     cached: bool,
     metering: Dict[str, Any],
+    *,
+    execution_mode: Optional[str] = None,
+    multi_region_independent: bool = False,
+    geo_verified: bool = False,
+    challenge_nonce: Optional[str] = None,
+    consensus_slash24_count: int = 0,
+    miner_observations_count: Optional[int] = None,
 ) -> Dict[str, Any]:
-    is_live_http = probe_source.startswith("http_prober")
-    execution_mode = "single_host_canary" if is_live_http else "synthetic_simulation"
-    verdict_disclaimer = (
-        "HEURISTIC_SINGLE_HOST_SIGNAL_NOT_CONSENSUS"
-        if is_live_http
-        else "SYNTHETIC_DEMO_VERDICT_NOT_SECURITY_AUDIT"
+    is_live_http = (
+        execution_mode in ("single_host_canary", "validator_consensus")
+        if execution_mode is not None
+        else (probe_source.startswith("http_prober") or probe_source.startswith("validator_consensus"))
     )
-    return {
+    eff_mode = execution_mode or ("single_host_canary" if is_live_http else "synthetic_simulation")
+    is_simulated = eff_mode == "synthetic_simulation"
+    if eff_mode == "validator_consensus":
+        verdict_disclaimer = "VALIDATOR_CONSENSUS_SIGNAL"
+    elif not is_simulated:
+        verdict_disclaimer = "HEURISTIC_SINGLE_HOST_SIGNAL_NOT_CONSENSUS"
+    else:
+        verdict_disclaimer = "SYNTHETIC_DEMO_VERDICT_NOT_SECURITY_AUDIT"
+
+    out: Dict[str, Any] = {
         "domain": domain,
         "sanitized_url": sanitized_url,
         "stripped_params": stripped_params,
@@ -1000,14 +1638,23 @@ def _format_scan_response(
         },
         "evidence_hash": evidence_hash,
         "probe_source": probe_source,
-        "execution_mode": execution_mode,
+        "execution_mode": eff_mode,
         "verdict_disclaimer": verdict_disclaimer,
-        "is_simulated": not is_live_http,
-        "multi_region_independent": False,
-        "geo_verified": False,
+        "is_simulated": is_simulated,
+        "multi_region_independent": bool(multi_region_independent),
+        "geo_verified": bool(geo_verified),
+        "punycode_homograph": _has_punycode_label(domain),
+        "challenge_nonce": challenge_nonce,
+        "consensus_slash24_count": int(consensus_slash24_count),
+        "registry_commitment": build_registry_commitment(
+            domain, evidence_hash, float(cloaking_delta), target_region
+        ),
         "cached": cached,
         "metering": metering,
     }
+    if miner_observations_count is not None:
+        out["miner_observations_count"] = int(miner_observations_count)
+    return out
 
 
 def create_app(db_path: str | Path | None = None) -> FastAPI:
@@ -1041,8 +1688,10 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     application.state.db_path = resolved_db
     rate_buckets: OrderedDict[str, Deque[float]] = OrderedDict()
     host_rate_buckets: OrderedDict[str, Deque[float]] = OrderedDict()
+    read_rate_buckets: OrderedDict[str, Deque[float]] = OrderedDict()
     application.state.rate_buckets = rate_buckets
     application.state.host_rate_buckets = host_rate_buckets
+    application.state.read_rate_buckets = read_rate_buckets
 
     def _prune_and_check_bucket(
         buckets: OrderedDict[str, Deque[float]],
@@ -1118,6 +1767,200 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         if enforce_host:
             _record_bucket(host_rate_buckets, host_key, host_bucket, now_ts)
 
+    def _enforce_read_rate_limit(request: Request) -> None:
+        raw_limit = os.getenv("VANTAGE_READ_RATE_LIMIT_PER_MIN", str(DEFAULT_READ_RATE_LIMIT_PER_MIN)).strip()
+        try:
+            limit_per_min = int(raw_limit)
+        except ValueError:
+            limit_per_min = DEFAULT_READ_RATE_LIMIT_PER_MIN
+        if limit_per_min <= 0:
+            return
+        client_host = request.client.host if request.client else "unknown"
+        now_ts = time.monotonic()
+        cutoff = now_ts - 60.0
+        bucket_key = f"read:{client_host}"
+        existing = _prune_and_check_bucket(read_rate_buckets, bucket_key, limit_per_min, now_ts, cutoff)
+        _record_bucket(read_rate_buckets, bucket_key, existing, now_ts)
+
+    def _lookup_preclick_verdict(
+        conn: sqlite3.Connection,
+        raw_url: str,
+        norm_region: str,
+    ) -> Dict[str, Any]:
+        sanitized_url, domain, _ = sanitize_target_url(raw_url)
+        punycode_homograph = _has_punycode_label(domain)
+
+        row = conn.execute(
+            """
+            SELECT * FROM scans
+            WHERE sanitized_url = ? AND target_region = ? AND is_simulated = 0
+            ORDER BY last_seen_at DESC, id DESC LIMIT 1
+            """,
+            (sanitized_url, norm_region),
+        ).fetchone()
+        if row is None:
+            row = conn.execute(
+                """
+                SELECT * FROM scans
+                WHERE sanitized_url = ? AND is_simulated = 0 AND is_cloaked = 1
+                ORDER BY last_seen_at DESC, id DESC LIMIT 1
+                """,
+                (sanitized_url,),
+            ).fetchone()
+        if row is None:
+            row = conn.execute(
+                """
+                SELECT * FROM scans
+                WHERE domain = ? AND is_simulated = 0 AND is_cloaked = 1
+                ORDER BY last_seen_at DESC, id DESC LIMIT 1
+                """,
+                (domain,),
+            ).fetchone()
+
+        if row is not None:
+            is_cloaked = bool(row["is_cloaked"])
+            cloaking_delta = float(row["cloaking_delta"])
+            risk_score = float(row["risk_score"])
+            signals = json.loads(row["drainer_signals"])
+            evidence_hash = row["evidence_hash"]
+            execution_mode = row["execution_mode"]
+            commitment = build_registry_commitment(
+                domain, evidence_hash, cloaking_delta, row["target_region"]
+            )
+            if is_cloaked:
+                verdict = "BLOCKED_CLOAKED_DRAINER"
+                blocked = True
+            elif punycode_homograph:
+                verdict = "BLOCKED_PUNYCODE_HOMOGRAPH"
+                blocked = True
+                risk_score = max(risk_score, 0.75)
+                if "punycode_homograph" not in signals:
+                    signals = [*signals, "punycode_homograph"]
+            else:
+                verdict = "SAFE_PASS"
+                blocked = False
+            return {
+                "blocked": blocked,
+                "verdict": verdict,
+                "domain": domain,
+                "sanitized_url": sanitized_url,
+                "target_region": norm_region,
+                "risk_score": risk_score,
+                "cloaking_delta": cloaking_delta,
+                "drainer_signals": signals,
+                "evidence_hash": evidence_hash,
+                "registry_commitment": commitment,
+                "punycode_homograph": punycode_homograph,
+                "execution_mode": execution_mode,
+                "cached": True,
+            }
+
+        if punycode_homograph:
+            return {
+                "blocked": True,
+                "verdict": "BLOCKED_PUNYCODE_HOMOGRAPH",
+                "domain": domain,
+                "sanitized_url": sanitized_url,
+                "target_region": norm_region,
+                "risk_score": 0.75,
+                "cloaking_delta": 0.0,
+                "drainer_signals": ["punycode_homograph"],
+                "evidence_hash": None,
+                "registry_commitment": None,
+                "punycode_homograph": True,
+                "execution_mode": "punycode_heuristic",
+                "cached": False,
+            }
+
+        return {
+            "blocked": False,
+            "verdict": "UNKNOWN_UNSCANNED",
+            "domain": domain,
+            "sanitized_url": sanitized_url,
+            "target_region": norm_region,
+            "risk_score": 0.0,
+            "cloaking_delta": 0.0,
+            "drainer_signals": [],
+            "evidence_hash": None,
+            "registry_commitment": None,
+            "punycode_homograph": False,
+            "execution_mode": "cache_miss",
+            "cached": False,
+        }
+
+    def _walk_for_uint256_max(value: Any, depth: int = 0) -> bool:
+        if depth > 16:
+            return False
+        if isinstance(value, bool):
+            return False
+        if isinstance(value, int):
+            return value == (2**256 - 1)
+        if isinstance(value, str):
+            norm = value.strip().lower()
+            raw_hex = norm[2:] if norm.startswith("0x") else norm
+            return norm == UINT256_MAX_DEC or (len(raw_hex) >= 64 and UINT256_MAX_HEX in raw_hex)
+        if isinstance(value, dict):
+            return any(_walk_for_uint256_max(v, depth + 1) for v in value.values())
+        if isinstance(value, list):
+            return any(_walk_for_uint256_max(v, depth + 1) for v in value)
+        return False
+
+    def _inspect_rpc_payload(method: str, params: Any) -> List[str]:
+        reasons: List[str] = []
+        method_lower = method.strip().lower()
+        params_list = (
+            params if isinstance(params, list) else ([params] if isinstance(params, dict) else [])
+        )
+
+        def _add_reason(msg: str) -> None:
+            if msg not in reasons:
+                reasons.append(msg)
+
+        if method_lower == "eth_sign":
+            _add_reason("Blind raw message signing (eth_sign) is high-risk")
+
+        if method_lower in RPC_CALLDATA_METHODS:
+            for item in params_list:
+                if not isinstance(item, dict):
+                    continue
+                to_addr = str(item.get("to") or "").strip().lower()
+                if to_addr == PERMIT2_ADDRESS:
+                    _add_reason("Transaction targets Permit2 contract")
+                raw_data = str(item.get("data") or item.get("input") or "").strip().lower()
+                if raw_data.startswith("0x") and len(raw_data) >= 10:
+                    selector = raw_data[:10]
+                    if selector in DANGEROUS_SELECTORS:
+                        _add_reason(f"Dangerous selector {selector} ({DANGEROUS_SELECTORS[selector]})")
+                    if UINT256_MAX_HEX in raw_data[10:]:
+                        _add_reason("Unlimited uint256 approval detected in calldata")
+
+        if method_lower in RPC_TYPED_DATA_METHODS:
+            for item in params_list:
+                typed = item
+                if isinstance(item, str):
+                    stripped = item.strip()
+                    if stripped.startswith("{"):
+                        try:
+                            typed = json.loads(stripped)
+                        except ValueError:
+                            typed = None
+                if not isinstance(typed, dict):
+                    continue
+                primary_raw = str(typed.get("primaryType") or "").strip()
+                primary_lower = primary_raw.lower()
+                if primary_lower in PERMIT_PRIMARY_TYPES or "permit" in primary_lower:
+                    _add_reason(f"Permit typed-data signature ({primary_raw})")
+                domain_obj = typed.get("domain")
+                if isinstance(domain_obj, dict):
+                    verifying = str(domain_obj.get("verifyingContract") or "").strip().lower()
+                    domain_name = str(domain_obj.get("name") or "").strip().lower()
+                    if verifying == PERMIT2_ADDRESS or "permit2" in domain_name:
+                        _add_reason("Permit2 typed-data signature target detected")
+                if _walk_for_uint256_max(typed.get("message")):
+                    _add_reason("Unlimited uint256 approval in typed data")
+
+        return reasons
+
     @application.get("/health")
     def health() -> Dict[str, object]:
         val_state = _load_validator_state()
@@ -1188,14 +2031,20 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     ).fetchone()
 
             if cached_row is not None:
-                metering = _charge_credit(
-                    conn, metering_key_hash, key_label, now_iso, auth_mode=auth_mode
+                with _immediate_txn(conn):
+                    metering = _charge_credit(
+                        conn, metering_key_hash, key_label, now_iso, auth_mode=auth_mode
+                    )
+                    conn.execute(
+                        "UPDATE scans SET scan_count = scan_count + 1 WHERE id = ?",
+                        (cached_row["id"],),
+                    )
+                cached_reg_vantage = json.loads(cached_row["regional_json"])
+                consensus_meta = (
+                    cached_reg_vantage.pop("_consensus", {})
+                    if isinstance(cached_reg_vantage, dict)
+                    else {}
                 )
-                conn.execute(
-                    "UPDATE scans SET scan_count = scan_count + 1 WHERE id = ?",
-                    (cached_row["id"],),
-                )
-                conn.commit()
                 return _format_scan_response(
                     domain=cached_row["domain"],
                     sanitized_url=cached_row["sanitized_url"],
@@ -1207,11 +2056,17 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     risk_score=float(cached_row["risk_score"]),
                     drainer_signals=json.loads(cached_row["drainer_signals"]),
                     baseline_us_dc=json.loads(cached_row["us_dc_json"]),
-                    regional_vantage=json.loads(cached_row["regional_json"]),
+                    regional_vantage=cached_reg_vantage,
                     evidence_hash=cached_row["evidence_hash"],
                     probe_source=cached_row["probe_source"],
                     cached=True,
                     metering=metering,
+                    execution_mode=cached_row["execution_mode"],
+                    multi_region_independent=bool(consensus_meta.get("multi_region_independent", False)),
+                    geo_verified=bool(consensus_meta.get("geo_verified", False)),
+                    challenge_nonce=consensus_meta.get("challenge_nonce"),
+                    consensus_slash24_count=int(consensus_meta.get("consensus_slash24_count", 0)),
+                    miner_observations_count=consensus_meta.get("miner_observations_count"),
                 )
 
         verdict = await _run_diff_probe(
@@ -1220,56 +2075,74 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             req.target_region,
             live_probe=req.live_probe,
         )
-        is_live_http = str(verdict["probe_source"]).startswith("http_prober")
-        execution_mode = "single_host_canary" if is_live_http else "synthetic_simulation"
-        is_simulated_int = 0 if is_live_http else 1
+        probe_source_str = str(verdict["probe_source"])
+        if verdict.get("execution_mode") == "validator_consensus":
+            execution_mode = "validator_consensus"
+            is_simulated_int = 0
+        elif probe_source_str.startswith("http_prober"):
+            execution_mode = "single_host_canary"
+            is_simulated_int = 0
+        else:
+            execution_mode = "synthetic_simulation"
+            is_simulated_int = 1
+
+        reg_vantage_db = copy.deepcopy(verdict["regional_vantage"])
+        if execution_mode == "validator_consensus":
+            reg_vantage_db["_consensus"] = {
+                "challenge_nonce": verdict.get("challenge_nonce"),
+                "consensus_slash24_count": int(verdict.get("consensus_slash24_count", 0)),
+                "miner_observations_count": verdict.get("miner_observations_count"),
+                "multi_region_independent": bool(verdict.get("multi_region_independent", False)),
+                "geo_verified": bool(verdict.get("geo_verified", False)),
+            }
+
         with get_conn() as conn:
-            metering = _charge_credit(
-                conn, metering_key_hash, key_label, now_iso, auth_mode=auth_mode
-            )
-            conn.execute(
-                """
-                INSERT INTO scans (
-                    domain, sanitized_url, target_region, is_cloaked, status_class,
-                    cloaking_delta, risk_score, drainer_signals, us_dc_json, regional_json,
-                    evidence_hash, probe_source, is_simulated, execution_mode,
-                    scan_count, first_seen_at, last_seen_at
+            with _immediate_txn(conn):
+                metering = _charge_credit(
+                    conn, metering_key_hash, key_label, now_iso, auth_mode=auth_mode
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
-                ON CONFLICT(sanitized_url, target_region, execution_mode) DO UPDATE SET
-                    is_cloaked = excluded.is_cloaked,
-                    status_class = excluded.status_class,
-                    cloaking_delta = excluded.cloaking_delta,
-                    risk_score = excluded.risk_score,
-                    drainer_signals = excluded.drainer_signals,
-                    us_dc_json = excluded.us_dc_json,
-                    regional_json = excluded.regional_json,
-                    evidence_hash = excluded.evidence_hash,
-                    probe_source = excluded.probe_source,
-                    is_simulated = excluded.is_simulated,
-                    scan_count = scans.scan_count + 1,
-                    last_seen_at = excluded.last_seen_at
-                """,
-                (
-                    domain,
-                    sanitized_url,
-                    req.target_region,
-                    int(bool(verdict["is_cloaked"])),
-                    verdict["status_class"],
-                    float(verdict["cloaking_delta"]),
-                    float(verdict["risk_score"]),
-                    json.dumps(verdict["drainer_signals"]),
-                    json.dumps(verdict["baseline_us_dc"]),
-                    json.dumps(verdict["regional_vantage"]),
-                    verdict["evidence_hash"],
-                    verdict["probe_source"],
-                    is_simulated_int,
-                    execution_mode,
-                    now_iso,
-                    now_iso,
-                ),
-            )
-            conn.commit()
+                conn.execute(
+                    """
+                    INSERT INTO scans (
+                        domain, sanitized_url, target_region, is_cloaked, status_class,
+                        cloaking_delta, risk_score, drainer_signals, us_dc_json, regional_json,
+                        evidence_hash, probe_source, is_simulated, execution_mode,
+                        scan_count, first_seen_at, last_seen_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+                    ON CONFLICT(sanitized_url, target_region, execution_mode) DO UPDATE SET
+                        is_cloaked = excluded.is_cloaked,
+                        status_class = excluded.status_class,
+                        cloaking_delta = excluded.cloaking_delta,
+                        risk_score = excluded.risk_score,
+                        drainer_signals = excluded.drainer_signals,
+                        us_dc_json = excluded.us_dc_json,
+                        regional_json = excluded.regional_json,
+                        evidence_hash = excluded.evidence_hash,
+                        probe_source = excluded.probe_source,
+                        is_simulated = excluded.is_simulated,
+                        scan_count = scans.scan_count + 1,
+                        last_seen_at = excluded.last_seen_at
+                    """,
+                    (
+                        domain,
+                        sanitized_url,
+                        req.target_region,
+                        int(bool(verdict["is_cloaked"])),
+                        verdict["status_class"],
+                        float(verdict["cloaking_delta"]),
+                        float(verdict["risk_score"]),
+                        json.dumps(verdict["drainer_signals"]),
+                        json.dumps(verdict["baseline_us_dc"]),
+                        json.dumps(reg_vantage_db),
+                        verdict["evidence_hash"],
+                        verdict["probe_source"],
+                        is_simulated_int,
+                        execution_mode,
+                        now_iso,
+                        now_iso,
+                    ),
+                )
 
         return _format_scan_response(
             domain=domain,
@@ -1287,14 +2160,22 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             probe_source=verdict["probe_source"],
             cached=False,
             metering=metering,
+            execution_mode=execution_mode,
+            multi_region_independent=bool(verdict.get("multi_region_independent", False)),
+            geo_verified=bool(verdict.get("geo_verified", False)),
+            challenge_nonce=verdict.get("challenge_nonce"),
+            consensus_slash24_count=int(verdict.get("consensus_slash24_count", 0)),
+            miner_observations_count=verdict.get("miner_observations_count"),
         )
 
     @application.get("/v1/feed")
     def threat_feed(
+        request: Request,
         limit: int = Query(default=50, ge=1, le=200),
         region: Optional[str] = Query(default=None),
         include_simulated: bool = Query(default=False),
     ) -> Dict[str, Any]:
+        _enforce_read_rate_limit(request)
         if include_simulated and _synthetic_disabled():
             raise HTTPException(
                 status_code=400,
@@ -1367,7 +2248,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         }
 
     @application.get("/v1/telemetry")
-    def telemetry() -> Dict[str, Any]:
+    def telemetry(request: Request) -> Dict[str, Any]:
+        _enforce_read_rate_limit(request)
         val_state = _load_validator_state()
         if val_state is None and _synthetic_disabled():
             raise HTTPException(
@@ -1565,9 +2447,31 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             for r in reg_rows
         ]
 
+        if val_state is not None:
+            epoch_val: Optional[int] = _extract_nonneg_int(validator_runtime, "epoch_count")
+            if epoch_val is None:
+                epoch_val = _extract_nonneg_int(validator_runtime, "epoch")
+            raw_canary_ratio = (
+                validator_runtime.get("canary_ratio_pct")
+                if isinstance(validator_runtime, dict)
+                else None
+            )
+            canary_ratio_pct: Optional[float] = (
+                float(raw_canary_ratio)
+                if isinstance(raw_canary_ratio, (int, float))
+                and not isinstance(raw_canary_ratio, bool)
+                and math.isfinite(float(raw_canary_ratio))
+                else None
+            )
+        else:
+            epoch_val = 1
+            canary_ratio_pct = 25.0
+
         payload: Dict[str, Any] = {
             "netuid": _extract_nonneg_int(validator_runtime, "netuid"),
             "block_number": _extract_nonneg_int(validator_runtime, "block_number"),
+            "epoch": epoch_val,
+            "canary_ratio_pct": canary_ratio_pct,
             "weights": weights_out,
             "ema": ema_out,
             "tier_multipliers": dict(VANTAGE_TIER_MULTIPLIERS),
@@ -1597,6 +2501,148 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         if validator_runtime is not None:
             payload["validator_runtime"] = validator_runtime
         return payload
+
+    @application.get("/v1/check")
+    def check_url(
+        request: Request,
+        url: str = Query(..., min_length=1, max_length=2048),
+        region: str = Query(default="APAC-ID", min_length=2, max_length=24),
+    ) -> Dict[str, Any]:
+        _enforce_read_rate_limit(request)
+        try:
+            norm_region = _normalize_region(region)
+            sanitize_target_url(url)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        with get_conn() as conn:
+            return _lookup_preclick_verdict(conn, url, norm_region)
+
+    @application.post("/v1/rpc")
+    def rpc_guard(req: RpcGuardRequest) -> Dict[str, Any]:
+        reasons: List[str] = []
+        registry_commitment: Optional[Dict[str, Any]] = None
+
+        origin_str = (req.origin or "").strip()
+        if origin_str and origin_str.lower().startswith(("http://", "https://")):
+            try:
+                with get_conn() as conn:
+                    origin_check = _lookup_preclick_verdict(conn, origin_str, req.region)
+                if origin_check["blocked"]:
+                    if origin_check["verdict"] == "BLOCKED_CLOAKED_DRAINER":
+                        reasons.append(f"Origin flagged as cloaked drainer ({origin_check['domain']})")
+                    elif origin_check["punycode_homograph"]:
+                        reasons.append(f"Origin uses punycode homograph ({origin_check['domain']})")
+                    registry_commitment = origin_check["registry_commitment"]
+            except ValueError:
+                reasons.append("Malformed HTTP origin URL")
+
+        for payload_reason in _inspect_rpc_payload(req.method, req.params):
+            if payload_reason not in reasons:
+                reasons.append(payload_reason)
+
+        if reasons:
+            return {
+                "jsonrpc": "2.0",
+                "id": req.id,
+                "allowed": False,
+                "blocked": True,
+                "verdict": "BLOCKED",
+                "error": {
+                    "code": -32000,
+                    "message": f"Vantage Pre-Click Guard: {'; '.join(reasons)}",
+                },
+                "reasons": reasons,
+                "registry_commitment": registry_commitment,
+            }
+
+        return {
+            "jsonrpc": "2.0",
+            "id": req.id,
+            "allowed": True,
+            "blocked": False,
+            "verdict": "SAFE_PASS",
+            "reasons": [],
+        }
+
+    @application.post("/v1/simulate")
+    def simulate_incentives(req: SimulateRequest) -> Dict[str, Any]:
+        seen_uids: set[int] = set()
+        observations: List[MinerObservation] = []
+        for row in req.miners:
+            if row.uid in seen_uids:
+                raise HTTPException(status_code=422, detail=f"Duplicate miner uid: {row.uid}")
+            seen_uids.add(row.uid)
+            observations.append(
+                MinerObservation(
+                    uid=row.uid,
+                    correctness=row.correctness,
+                    geo_score=row.geo_score,
+                    consensus_score=row.consensus_score,
+                    discovery_novelty=row.discovery_novelty,
+                    evidence_quality=row.evidence_quality,
+                    latency_ms=row.latency_ms,
+                    evidence_valid=row.evidence_valid,
+                    canary_passed=row.canary_passed,
+                    asn_tier=row.asn_tier,
+                    ip_prefix_hash=row.ip_prefix_hash,
+                    dom_hash=row.dom_hash,
+                    status_class=row.status_class,
+                    max_latency_ms=row.max_latency_ms,
+                    region=row.region,
+                )
+            )
+
+        prev_ema: Optional[Dict[int, float]] = None
+        if req.previous_ema is not None:
+            prev_ema = {}
+            for k, v in req.previous_ema.items():
+                try:
+                    prev_ema[int(k)] = float(v)
+                except (TypeError, ValueError) as exc:
+                    raise HTTPException(status_code=422, detail=f"Invalid previous_ema key/value: {k}") from exc
+
+        sybil_factors = compute_sybil_factors(observations)
+        consensus_scores = compute_consensus_scores(observations)
+        raw_scores: Dict[int, float] = {
+            obs.uid: score_response(
+                dc_replace(obs, consensus_score=consensus_scores[obs.uid]),
+                sybil_factor=sybil_factors[obs.uid],
+            )
+            for obs in observations
+        }
+        weights = compute_epoch_weights(observations, previous_ema=prev_ema, alpha=req.alpha)
+        ordered_uids = [obs.uid for obs in observations]
+        u16_list = _normalise_weight_vector([weights.get(uid, 0.0) for uid in ordered_uids])
+        u16_weights = {str(uid): q for uid, q in zip(ordered_uids, u16_list)}
+
+        return {
+            "miner_count": len(observations),
+            "raw_scores": {str(uid): round(raw_scores[uid], 6) for uid in ordered_uids},
+            "sybil_factors": {str(uid): round(sybil_factors[uid], 6) for uid in ordered_uids},
+            "consensus_scores": {str(uid): round(consensus_scores[uid], 6) for uid in ordered_uids},
+            "normalized_weights": {str(uid): round(weights.get(uid, 0.0), 6) for uid in ordered_uids},
+            "u16_weights": u16_weights,
+            "u16_sum": sum(u16_list),
+            "miners": [
+                {
+                    "uid": obs.uid,
+                    "asn_tier": obs.asn_tier,
+                    "region": obs.region,
+                    "ip_prefix_hash": obs.ip_prefix_hash,
+                    "hard_gate_passed": passes_hard_gate(obs),
+                    "raw_score": round(raw_scores[obs.uid], 6),
+                    "sybil_factor": round(sybil_factors[obs.uid], 6),
+                    "consensus_score": round(consensus_scores[obs.uid], 6),
+                    "normalized_weight": round(weights.get(obs.uid, 0.0), 6),
+                    "u16_weight": u16_weights[str(obs.uid)],
+                }
+                for obs in observations
+            ],
+        }
+
+    @application.get("/v1/economics")
+    def economics() -> Dict[str, Any]:
+        return get_pricing_telemetry()
 
     return application
 

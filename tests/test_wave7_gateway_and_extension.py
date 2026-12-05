@@ -1,0 +1,699 @@
+"""Wave 7 tests: consensus bridge, WAF/live-probe fixes, pre-click & RPC guard, simulator, registry bridge, and MV3 extension."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import sqlite3
+from types import SimpleNamespace
+
+from fastapi.testclient import TestClient
+import httpx
+import pytest
+
+from api.registry_bridge import (
+    abi_encode_bytes32_bytes32_string,
+    build_registry_commitment,
+    compute_domain_hash,
+    compute_report_id,
+    decode_is_domain_flagged_result,
+    encode_is_domain_flagged_call,
+    function_selector,
+    keccak256,
+    keccak256_hex,
+    query_onchain_registry,
+)
+from api.server import create_app, sanitize_target_url
+from subnet.auth import CallerPolicy
+from subnet.miner import BaseMiner, create_miner_app
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _make_client(tmp_path: Path, name: str = "wave7.db") -> tuple[TestClient, Path]:
+    db_path = tmp_path / name
+    app = create_app(db_path=db_path)
+    return TestClient(app), db_path
+
+
+def _install_miner_router(monkeypatch: pytest.MonkeyPatch, routes: dict[str, TestClient]) -> None:
+    """Route query_http_miners calls directly to in-process FastAPI miner apps."""
+    import api.server as server_mod
+    from subnet.validator import query_http_miners as real_query
+
+    def _routed_query(synapse, endpoints, **kwargs):
+        class _MultiTransport(httpx.BaseTransport):
+            def handle_request(self, request: httpx.Request) -> httpx.Response:
+                netloc = request.url.netloc.decode("ascii") if isinstance(request.url.netloc, bytes) else str(request.url.netloc)
+                base = f"{request.url.scheme}://{netloc}"
+                tc = routes.get(base)
+                if tc is None:
+                    raise httpx.ConnectError("unknown test miner endpoint", request=request)
+                resp = tc.request(
+                    request.method,
+                    request.url.path,
+                    headers=dict(request.headers),
+                    content=request.read(),
+                )
+                return httpx.Response(resp.status_code, headers=dict(resp.headers), content=resp.content)
+
+        with httpx.Client(transport=_MultiTransport(), timeout=10.0) as http_client:
+            return real_query(synapse, endpoints, client=http_client, **kwargs)
+
+    monkeypatch.setattr(server_mod, "query_http_miners", _routed_query)
+
+
+def _cloaked_worker(html: str, status_code: int = 200):
+    def _worker(_synapse):
+        from subnet.detector.drainer_parser import analyze_html
+
+        analysis = analyze_html(html)
+        return {
+            "dom_hash": analysis.dom_hash,
+            "status_class": "cloaked_malicious" if analysis.is_malicious else "clean",
+            "drainer_signals": analysis.signals,
+            "cloaking_delta": 0.9 if analysis.is_malicious else 0.0,
+            "status_code": status_code,
+            "evidence_html": html,
+            "probe_timestamp_utc": "2026-12-05T00:00:00Z",
+            "resolved_target_ip": "93.184.216.34",
+            "dns_answers": ["93.184.216.34"],
+        }
+
+    return _worker
+
+
+def test_validator_consensus_bridge_real_miners_and_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clean_html = "<html><head><title>Portal</title></head><body><h1>Docs</h1><p>Safe portal.</p></body></html>"
+    cloaked_html = (
+        "<html><head><title>Airdrop</title></head><body>"
+        "<script>const p='Permit2'; window.ethereum.request({method:'eth_sendTransaction'});</script>"
+        "</body></html>"
+    )
+
+    async def _us_dc_fetch(url: str, headers=None, allow_loopback_ports=(), **kwargs):
+        return SimpleNamespace(
+            text=clean_html,
+            status_code=200,
+            latency_ms=41.25,
+            probe_timestamp_utc="2026-12-05T00:00:00Z",
+            resolved_target_ip="93.184.216.34",
+            dns_answers=("93.184.216.34",),
+            tls_cert_sha256="certdeadbeef",
+        )
+
+    monkeypatch.setattr("subnet.prober.http_prober.safe_fetch", _us_dc_fetch)
+
+    secret = "wave7-hmac-secret"
+    miner1 = BaseMiner(uid=1, region="APAC-ID", asn_tier="residential", ip_prefix_hash="pref_id_a", hmac_secret=secret)
+    miner2 = BaseMiner(uid=2, region="APAC-ID", asn_tier="residential", ip_prefix_hash="pref_id_b", hmac_secret=secret)
+    mc1 = TestClient(create_miner_app(miner1, worker_fn=_cloaked_worker(cloaked_html), caller_policy=CallerPolicy(allow_open=True)))
+    mc2 = TestClient(create_miner_app(miner2, worker_fn=_cloaked_worker(cloaked_html), caller_policy=CallerPolicy(allow_open=True)))
+    _install_miner_router(monkeypatch, {"http://198.51.100.10:8091": mc1, "http://203.0.113.20:8092": mc2})
+
+    state_file = tmp_path / "val_state.json"
+    monkeypatch.setenv("VANTAGE_MINER_ENDPOINTS", "http://198.51.100.10:8091,http://203.0.113.20:8092")
+    monkeypatch.setenv("VANTAGE_HMAC_SECRET", secret)
+    monkeypatch.setenv("VANTAGE_VALIDATOR_STATE_PATH", str(state_file))
+
+    client, db_path = _make_client(tmp_path)
+    res = client.post(
+        "/v1/scan",
+        json={"url": "https://airdrop-consensus.example/claim", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["execution_mode"] == "validator_consensus"
+    assert body["is_simulated"] is False
+    assert body["is_cloaked"] is True
+    assert body["status_class"] == "cloaked_malicious"
+    assert body["consensus_slash24_count"] == 2
+    assert body["miner_observations_count"] == 2
+    assert isinstance(body["challenge_nonce"], str) and len(body["challenge_nonce"]) == 16
+    assert body["multi_region_independent"] is True
+    assert body["geo_verified"] is False
+    assert body["diff"]["baseline_us_dc"]["latency_ms"] == 41.25
+    assert body["registry_commitment"]["cloaking_delta_bps"] > 0
+    assert "_consensus" not in body["diff"]["regional_vantage"]
+
+    assert state_file.exists()
+    persisted = json.loads(state_file.read_text(encoding="utf-8"))
+    assert persisted["runtime_metadata"]["epoch_count"] == 1
+    assert set(persisted["weights"].keys()) == {"1", "2"}
+
+    # Cache hit preserves validator_consensus metadata
+    cached = client.post(
+        "/v1/scan",
+        json={"url": "https://airdrop-consensus.example/claim", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert cached.status_code == 200
+    cbody = cached.json()
+    assert cbody["cached"] is True
+    assert cbody["execution_mode"] == "validator_consensus"
+    assert cbody["consensus_slash24_count"] == 2
+    assert cbody["challenge_nonce"] == body["challenge_nonce"]
+    assert cbody["multi_region_independent"] is True
+
+    # Feed shows validator_consensus provenance
+    feed = client.get("/v1/feed").json()
+    assert feed["count"] == 1
+    assert feed["feed_provenance"] == "validator_consensus"
+
+    conn = sqlite3.connect(str(db_path))
+    try:
+        row = conn.execute("SELECT is_simulated, execution_mode FROM scans LIMIT 1").fetchone()
+        assert row == (0, "validator_consensus")
+    finally:
+        conn.close()
+
+
+def test_validator_consensus_loopback_axons_and_egress_verified_truthfulness(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clean_html = "<html><head><title>Safe</title></head><body><p>Clean</p></body></html>"
+
+    async def _us_dc_fetch(url: str, headers=None, allow_loopback_ports=(), **kwargs):
+        return SimpleNamespace(text=clean_html, status_code=200, latency_ms=12.0)
+
+    monkeypatch.setattr("subnet.prober.http_prober.safe_fetch", _us_dc_fetch)
+
+    miner1 = BaseMiner(uid=10, region="APAC-ID", asn_tier="residential", ip_prefix_hash="pref_loop_1")
+    miner2 = BaseMiner(uid=11, region="APAC-ID", asn_tier="residential", ip_prefix_hash="pref_loop_2")
+    mc1 = TestClient(create_miner_app(miner1, worker_fn=_cloaked_worker(clean_html), caller_policy=CallerPolicy(allow_open=True)))
+    mc2 = TestClient(create_miner_app(miner2, worker_fn=_cloaked_worker(clean_html), caller_policy=CallerPolicy(allow_open=True)))
+    _install_miner_router(monkeypatch, {"http://127.0.0.1:8091": mc1, "http://127.0.0.1:8092": mc2})
+
+    state_file = tmp_path / "egress_state.json"
+    state_file.write_text(
+        json.dumps(
+            {
+                "weights": {"10": 0.5, "11": 0.5},
+                "ema_scores": {"10": 0.8, "11": 0.8},
+                "verified_regions": {"10": "APAC-ID", "11": "APAC-ID"},
+                "region_claim_status": {"10": "egress_verified", "11": "canary_beacon_passed"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("VANTAGE_MINER_ENDPOINTS", "http://127.0.0.1:8091,http://127.0.0.1:8092")
+    monkeypatch.setenv("VANTAGE_VALIDATOR_STATE_PATH", str(state_file))
+
+    client, _ = _make_client(tmp_path)
+    res = client.post(
+        "/v1/scan",
+        json={"url": "https://docs.example.org/clean", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["execution_mode"] == "validator_consensus"
+    assert body["consensus_slash24_count"] == 2
+    assert body["multi_region_independent"] is False  # loopback endpoints cannot claim multi-region independence
+    assert body["geo_verified"] is True  # UID 10 has egress_verified in state
+
+
+def test_validator_consensus_forged_signature_falls_back_to_single_host_canary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clean_html = "<html><head><title>Safe</title></head><body><p>OK</p></body></html>"
+
+    async def _safe_fetch(url: str, headers=None, allow_loopback_ports=(), **kwargs):
+        return SimpleNamespace(text=clean_html, status_code=200)
+
+    monkeypatch.setattr("subnet.prober.http_prober.safe_fetch", _safe_fetch)
+
+    bad_miner = BaseMiner(uid=9, region="APAC-ID", hmac_secret="wrong-secret")
+    mc = TestClient(create_miner_app(bad_miner, worker_fn=_cloaked_worker(clean_html), caller_policy=CallerPolicy(allow_open=True)))
+    _install_miner_router(monkeypatch, {"http://198.51.100.99:8091": mc})
+
+    monkeypatch.setenv("VANTAGE_MINER_ENDPOINTS", "http://198.51.100.99:8091")
+    monkeypatch.setenv("VANTAGE_HMAC_SECRET", "expected-secret")
+
+    client, _ = _make_client(tmp_path)
+    res = client.post(
+        "/v1/scan",
+        json={"url": "https://docs.example.org/fallback", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["execution_mode"] == "single_host_canary"
+    assert body["consensus_slash24_count"] == 0
+
+
+@pytest.mark.parametrize("waf_code", [403, 429, 503])
+def test_waf_blocked_responses_not_classified_as_cloaked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, waf_code: int
+) -> None:
+    clean_html = "<html><head><title>App</title></head><body><p>Welcome</p></body></html>"
+    waf_html = "<html><head><title>Just a moment...</title></head><body><p>Cloudflare rate limit</p></body></html>"
+
+    async def _waf_fetch(url: str, headers=None, allow_loopback_ports=(), **kwargs):
+        region = (headers or {}).get("X-Vantage-Region", "")
+        if region == "US-DC":
+            return SimpleNamespace(text=clean_html, status_code=200)
+        return SimpleNamespace(text=waf_html, status_code=waf_code)
+
+    monkeypatch.setattr("subnet.prober.http_prober.safe_fetch", _waf_fetch)
+    client, _ = _make_client(tmp_path)
+
+    res = client.post(
+        "/v1/scan",
+        json={"url": f"https://waf-{waf_code}.example/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["is_cloaked"] is False
+    assert body["status_class"] == "waf_blocked"
+    assert body["cloaking_delta"] == 0.0
+    assert body["diff"]["regional_vantage"]["status_class"] == "waf_blocked"
+    assert client.get("/v1/feed").json()["count"] == 0
+
+
+def test_http_404_clean_and_403_with_drainer_still_cloaked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clean_html = "<html><head><title>Home</title></head><body><p>Docs</p></body></html>"
+    not_found_html = "<html><head><title>404 Not Found</title></head><body><p>Missing</p></body></html>"
+    drainer_403 = (
+        "<html><head><title>Access</title></head><body>"
+        "<script>const p='Permit2'; eth_sendTransaction({});</script></body></html>"
+    )
+
+    mode = {"html": not_found_html, "code": 404}
+
+    async def _fetch(url: str, headers=None, allow_loopback_ports=(), **kwargs):
+        if (headers or {}).get("X-Vantage-Region") == "US-DC":
+            return SimpleNamespace(text=clean_html, status_code=200)
+        return SimpleNamespace(text=mode["html"], status_code=mode["code"])
+
+    monkeypatch.setattr("subnet.prober.http_prober.safe_fetch", _fetch)
+    client, _ = _make_client(tmp_path)
+
+    r404 = client.post("/v1/scan", json={"url": "https://missing.example/", "live_probe": True})
+    assert r404.status_code == 200
+    assert r404.json()["is_cloaked"] is False
+    assert r404.json()["status_class"] == "clean"
+
+    mode["html"] = drainer_403
+    mode["code"] = 403
+    r403 = client.post("/v1/scan", json={"url": "https://tricky-drainer.example/", "live_probe": True})
+    assert r403.status_code == 200
+    assert r403.json()["is_cloaked"] is True
+    assert r403.json()["status_class"] == "cloaked_malicious"
+
+
+def test_live_probe_network_error_fails_502_without_synthetic_or_credit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("VANTAGE_DISABLE_SYNTHETIC_FALLBACK", raising=False)
+
+    async def _connect_fail(*args, **kwargs):
+        raise httpx.ConnectError("connection refused")
+
+    monkeypatch.setattr("subnet.prober.http_prober.safe_fetch", _connect_fail)
+    client, db_path = _make_client(tmp_path)
+
+    res = client.post(
+        "/v1/scan",
+        json={"url": "https://airdrop-unreachable.example/claim", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert res.status_code == 502
+
+    conn = sqlite3.connect(str(db_path))
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM scans").fetchone()[0] == 0
+        assert conn.execute("SELECT COALESCE(SUM(credits_used), 0) FROM api_metering").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+def test_idna_punycode_and_port_normalization(tmp_path: Path) -> None:
+    sanitized, host, stripped = sanitize_target_url("HTTPS://Bücher.example:443/claim?token=abc&ref=1")
+    assert sanitized == "https://xn--bcher-kva.example/claim?ref=1"
+    assert host == "xn--bcher-kva.example"
+    assert stripped == ["token"]
+
+    sanitized_http, host_http, _ = sanitize_target_url("http://Docs.Example.org.:80")
+    assert sanitized_http == "http://docs.example.org/"
+    assert host_http == "docs.example.org"
+
+    with pytest.raises(ValueError):
+        sanitize_target_url("https://\u200b.example/")
+
+    client, _ = _make_client(tmp_path)
+    res_idn = client.post("/v1/scan", json={"url": "https://Bücher.example/claim"})
+    assert res_idn.status_code == 200
+    assert res_idn.json()["punycode_homograph"] is True
+    assert res_idn.json()["domain"] == "xn--bcher-kva.example"
+
+    res_ascii = client.post("/v1/scan", json={"url": "https://docs.example.org/"})
+    assert res_ascii.status_code == 200
+    assert res_ascii.json()["punycode_homograph"] is False
+
+
+def test_get_v1_check_zero_credit_and_punycode_heuristic(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, db_path = _make_client(tmp_path)
+
+    # Simulated scan must NOT trigger /v1/check
+    client.post("/v1/scan", json={"url": "https://evil-sim.example/claim", "target_region": "APAC-ID"})
+    miss = client.get("/v1/check", params={"url": "https://evil-sim.example/claim", "region": "APAC-ID"})
+    assert miss.status_code == 200
+    assert miss.json()["blocked"] is False
+    assert miss.json()["verdict"] == "UNKNOWN_UNSCANNED"
+    assert miss.json()["cached"] is False
+
+    # Punycode homograph heuristic blocks immediately without credit
+    puny = client.get("/v1/check", params={"url": "https://xn--pple-43d.com/login", "region": "APAC-ID"})
+    assert puny.status_code == 200
+    assert puny.json()["blocked"] is True
+    assert puny.json()["punycode_homograph"] is True
+    assert puny.json()["verdict"] == "BLOCKED_PUNYCODE_HOMOGRAPH"
+
+    # Live cloaked scan populates /v1/check without charging /v1/check calls
+    clean_html = "<html><body><p>Docs</p></body></html>"
+    cloaked_html = "<html><body><script>const p='Permit2'; eth_sendTransaction({});</script></body></html>"
+
+    async def _fetch(url: str, headers=None, allow_loopback_ports=(), **kwargs):
+        body = clean_html if (headers or {}).get("X-Vantage-Region") == "US-DC" else cloaked_html
+        return SimpleNamespace(text=body, status_code=200)
+
+    monkeypatch.setattr("subnet.prober.http_prober.safe_fetch", _fetch)
+    client.post(
+        "/v1/scan",
+        json={"url": "https://drainer-live.example/claim", "target_region": "APAC-ID", "live_probe": True},
+        headers={"X-API-Key": "check_test_key"},
+    )
+
+    conn = sqlite3.connect(str(db_path))
+    try:
+        before_credits = conn.execute("SELECT COALESCE(SUM(credits_used), 0) FROM api_metering").fetchone()[0]
+    finally:
+        conn.close()
+
+    hit = client.get("/v1/check", params={"url": "https://drainer-live.example/other-path", "region": "APAC-ID"})
+    assert hit.status_code == 200
+    hbody = hit.json()
+    assert hbody["blocked"] is True
+    assert hbody["verdict"] == "BLOCKED_CLOAKED_DRAINER"
+    assert hbody["cached"] is True
+    assert hbody["registry_commitment"] is not None
+    assert "Permit2" in hbody["drainer_signals"]
+
+    conn = sqlite3.connect(str(db_path))
+    try:
+        after_credits = conn.execute("SELECT COALESCE(SUM(credits_used), 0) FROM api_metering").fetchone()[0]
+    finally:
+        conn.close()
+    assert after_credits == before_credits
+
+
+@pytest.mark.parametrize(
+    "selector",
+    ["0x095ea7b3", "0xa22cb465", "0xd505accf", "0x30f28b7a", "0xfb0f3ee1", "0x3593564c"],
+)
+def test_post_v1_rpc_blocks_dangerous_selectors(tmp_path: Path, selector: str) -> None:
+    client, _ = _make_client(tmp_path)
+    res = client.post(
+        "/v1/rpc",
+        json={
+            "id": 42,
+            "method": "eth_sendTransaction",
+            "params": [{"to": "0x1111111111111111111111111111111111111111", "data": selector + ("0" * 64)}],
+            "origin": "https://app.example.org",
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["id"] == 42
+    assert body["allowed"] is False
+    assert body["blocked"] is True
+    assert body["error"]["code"] == -32000
+    assert selector in body["error"]["message"]
+
+
+def test_post_v1_rpc_blocks_unlimited_uint256_eth_sign_and_permit2_typed_data(tmp_path: Path) -> None:
+    client, _ = _make_client(tmp_path)
+
+    # Unlimited uint256 max in calldata
+    max_res = client.post(
+        "/v1/rpc",
+        json={
+            "id": 1,
+            "method": "eth_sendTransaction",
+            "params": [{"to": "0x1111111111111111111111111111111111111111", "data": "0xdeadbeef" + ("f" * 64)}],
+        },
+    )
+    assert max_res.json()["blocked"] is True
+
+    # Blind eth_sign
+    sign_res = client.post(
+        "/v1/rpc",
+        json={"id": 2, "method": "eth_sign", "params": ["0xabc", "0x" + ("11" * 32)]},
+    )
+    assert sign_res.json()["blocked"] is True
+
+    # Permit2 typed data with string JSON and uint256 max
+    typed_data = json.dumps(
+        {
+            "types": {"PermitSingle": []},
+            "primaryType": "PermitSingle",
+            "domain": {"name": "Permit2", "verifyingContract": "0x000000000022d473030f116ddee9f6b43ac78ba3"},
+            "message": {"details": {"amount": str(2**256 - 1)}},
+        }
+    )
+    permit_res = client.post(
+        "/v1/rpc",
+        json={"id": 3, "method": "eth_signTypedData_v4", "params": ["0xabc", typed_data]},
+    )
+    pbody = permit_res.json()
+    assert pbody["blocked"] is True
+    assert len(pbody["reasons"]) >= 2
+
+
+def test_post_v1_rpc_blocks_flagged_origin_and_passes_safe_tx(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clean_html = "<html><body><p>OK</p></body></html>"
+    cloaked_html = "<html><body><script>const p='Permit2'; eth_sendTransaction({});</script></body></html>"
+
+    async def _fetch(url: str, headers=None, allow_loopback_ports=(), **kwargs):
+        body = clean_html if (headers or {}).get("X-Vantage-Region") == "US-DC" else cloaked_html
+        return SimpleNamespace(text=body, status_code=200)
+
+    monkeypatch.setattr("subnet.prober.http_prober.safe_fetch", _fetch)
+    client, _ = _make_client(tmp_path)
+
+    client.post(
+        "/v1/scan",
+        json={"url": "https://cloaked-dapp.example/", "target_region": "APAC-ID", "live_probe": True},
+    )
+
+    blocked_origin = client.post(
+        "/v1/rpc",
+        json={
+            "id": 7,
+            "method": "eth_sendTransaction",
+            "params": [{"to": "0x1111111111111111111111111111111111111111", "data": "0x"}],
+            "origin": "https://cloaked-dapp.example",
+        },
+    )
+    bbody = blocked_origin.json()
+    assert bbody["blocked"] is True
+    assert bbody["registry_commitment"] is not None
+
+    safe_tx = client.post(
+        "/v1/rpc",
+        json={
+            "id": 8,
+            "method": "eth_sendTransaction",
+            "params": [{"to": "0x1111111111111111111111111111111111111111", "data": "0xa9059cbb" + ("0" * 64)}],
+            "origin": "https://safe-dex.example",
+        },
+    )
+    sbody = safe_tx.json()
+    assert sbody == {
+        "jsonrpc": "2.0",
+        "id": 8,
+        "allowed": True,
+        "blocked": False,
+        "verdict": "SAFE_PASS",
+        "reasons": [],
+    }
+
+
+def test_post_v1_simulate_and_economics_and_telemetry_fields(tmp_path: Path) -> None:
+    client, _ = _make_client(tmp_path)
+
+    sim_res = client.post(
+        "/v1/simulate",
+        json={
+            "miners": [
+                {"uid": 1, "asn_tier": "residential", "ip_prefix_hash": "p1", "region": "APAC-ID"},
+                {"uid": 2, "asn_tier": "residential", "ip_prefix_hash": "p2", "region": "APAC-ID"},
+                {"uid": 3, "asn_tier": "datacenter", "ip_prefix_hash": "p_sybil", "region": "APAC-ID"},
+                {"uid": 4, "asn_tier": "datacenter", "ip_prefix_hash": "p_sybil", "region": "APAC-ID"},
+                {"uid": 5, "asn_tier": "residential", "ip_prefix_hash": "p5", "canary_passed": False, "region": "APAC-ID"},
+            ]
+        },
+    )
+    assert sim_res.status_code == 200
+    sim = sim_res.json()
+    assert sim["u16_sum"] == 65535
+    assert sim["sybil_factors"]["3"] == 0.5
+    assert sim["sybil_factors"]["4"] == 0.5
+    assert sim["sybil_factors"]["1"] == 1.0
+    assert sim["normalized_weights"]["5"] == 0.0
+    assert sim["u16_weights"]["5"] == 0
+    assert sim["consensus_scores"]["1"] == 1.0
+
+    dup = client.post("/v1/simulate", json={"miners": [{"uid": 1}, {"uid": 1}]})
+    assert dup.status_code == 422
+
+    econ_res = client.get("/v1/economics")
+    assert econ_res.status_code == 200
+    econ = econ_res.json()
+    assert econ["live_billing_enabled"] is False
+    assert econ["model_a"]["net_surplus_bep_mrr_usd"] == 2250
+
+    tel = client.get("/v1/telemetry").json()
+    assert tel["epoch"] == 1
+    assert tel["canary_ratio_pct"] == 25.0
+
+
+def test_read_rate_limit_and_sqlite_indexes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("VANTAGE_READ_RATE_LIMIT_PER_MIN", "3")
+    client, db_path = _make_client(tmp_path)
+
+    assert client.get("/v1/feed").status_code == 200
+    assert client.get("/v1/telemetry").status_code == 200
+    assert client.get("/v1/check", params={"url": "https://docs.example.org"}).status_code == 200
+    blocked = client.get("/v1/check", params={"url": "https://docs.example.org"})
+    assert blocked.status_code == 429
+
+    conn = sqlite3.connect(str(db_path))
+    try:
+        idx_names = {
+            r[0]
+            for r in conn.execute("SELECT name FROM sqlite_master WHERE type='index'").fetchall()
+        }
+        assert "idx_scans_feed" in idx_names
+        assert "idx_scans_lookup" in idx_names
+    finally:
+        conn.close()
+
+
+def test_registry_bridge_keccak256_abi_and_eth_call_parity() -> None:
+    # Ethereum Keccak-256 test vectors (NOT NIST SHA3-256)
+    assert keccak256_hex(b"") == "c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"
+    assert keccak256_hex(b"abc") == "4e03657aea45a94fc7d47ba826c8d667c0d1e6e33a64a036ec44f58fa12d6c45"
+
+    dh = compute_domain_hash("Claim-Airdrop.Example.")
+    assert dh == keccak256(b"claim-airdrop.example")
+
+    ev = b"\x11" * 32
+    rid = compute_report_id(dh, ev, "APAC-ID")
+    expected_abi = (
+        dh
+        + ev
+        + (0x60).to_bytes(32, "big")
+        + (7).to_bytes(32, "big")
+        + b"APAC-ID".ljust(32, b"\x00")
+    )
+    assert abi_encode_bytes32_bytes32_string(dh, ev, "APAC-ID") == expected_abi
+    assert rid == keccak256(expected_abi)
+
+    calldata = encode_is_domain_flagged_call(dh)
+    assert calldata[:4] == function_selector("isDomainFlagged(bytes32)")
+    assert calldata[4:] == dh
+
+    commitment = build_registry_commitment("claim-airdrop.example", ev.hex(), 0.85, "APAC-ID")
+    assert commitment == {
+        "domain_hash": "0x" + dh.hex(),
+        "evidence_bytes32": "0x" + ev.hex(),
+        "cloaking_delta_bps": 8500,
+        "report_id": "0x" + rid.hex(),
+    }
+
+    encoded_ret = (
+        "0x"
+        + (1).to_bytes(32, "big").hex()
+        + rid.hex()
+        + (8500).to_bytes(32, "big").hex()
+        + (1_735_000_000).to_bytes(32, "big").hex()
+    )
+    decoded = decode_is_domain_flagged_result(encoded_ret)
+    assert decoded == {
+        "flagged": True,
+        "latest_report_id": "0x" + rid.hex(),
+        "cloaking_delta_bps": 8500,
+        "timestamp": 1_735_000_000,
+    }
+
+    def _mock_rpc(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        assert body["method"] == "eth_call"
+        return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": encoded_ret})
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_rpc)) as mock_client:
+        onchain = query_onchain_registry(
+            "claim-airdrop.example",
+            rpc_url="https://rpc.example",
+            contract_address="0x" + ("22" * 20),
+            client=mock_client,
+        )
+    assert onchain["flagged"] is True
+    assert onchain["cloaking_delta_bps"] == 8500
+    assert onchain["domain_hash"] == "0x" + dh.hex()
+
+
+def test_extension_mv3_manifest_and_assets_valid() -> None:
+    ext_dir = ROOT / "extension"
+    manifest = json.loads((ext_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["manifest_version"] == 3
+    assert manifest["name"] == "Vantage Guard"
+    assert "storage" in manifest["permissions"]
+    assert "activeTab" in manifest["permissions"]
+    assert manifest["background"]["service_worker"] == "background.js"
+    assert manifest["action"]["default_popup"] == "popup.html"
+
+    scripts = manifest["content_scripts"]
+    assert len(scripts) == 2
+    assert scripts[0]["world"] == "MAIN" and scripts[0]["js"] == ["inpage.js"]
+    assert scripts[1]["world"] == "ISOLATED" and scripts[1]["js"] == ["content.js"]
+    assert "icons" not in manifest
+
+    for rel in ("background.js", "content.js", "inpage.js", "popup.html", "popup.css", "popup.js", "README.md"):
+        assert (ext_dir / rel).is_file(), f"Missing extension file: {rel}"
+
+    for js_file in ("background.js", "content.js", "inpage.js", "popup.js"):
+        src = (ext_dir / js_file).read_text(encoding="utf-8")
+        assert "innerHTML" not in src
+
+
+def test_zero_em_dashes_across_wave7_files() -> None:
+    owned_files = [
+        "api/server.py",
+        "api/pricing.py",
+        "api/registry_bridge.py",
+        "extension/manifest.json",
+        "extension/background.js",
+        "extension/content.js",
+        "extension/inpage.js",
+        "extension/popup.html",
+        "extension/popup.css",
+        "extension/popup.js",
+        "extension/README.md",
+        "contracts/src/VantageThreatRegistry.sol",
+        "contracts/test/VantageThreatRegistry.t.sol",
+        "contracts/README.md",
+        "tests/test_pricing_economics.py",
+        "tests/test_wave7_gateway_and_extension.py",
+    ]
+    for rel in owned_files:
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert "\u2014" not in text, f"Found em-dash in {rel}"
