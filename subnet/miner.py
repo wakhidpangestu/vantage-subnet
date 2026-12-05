@@ -11,6 +11,7 @@ import os
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
+from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
 from fastapi import FastAPI, HTTPException, Request
@@ -346,11 +347,19 @@ class BaseMiner:
             witness_meta = _normalize_witness_fields(payload, default_sandbox_mode="fixture")
         else:
             timeout_s = max(1.0, min(30.0, float(synapse.deadline_ms) / 1000.0))
-            probe_headers = (
-                {"X-Vantage-Nonce": synapse.nonce, "X-Vantage-Region": self.region}
-                if synapse.task_type == "canary" and synapse.nonce
-                else None
+            parsed_target = urlsplit(synapse.target_url)
+            target_port = parsed_target.port or (443 if parsed_target.scheme == "https" else 80)
+            is_local_canary = (
+                bool(self.allow_loopback_ports)
+                and (parsed_target.hostname or "").lower() in ("127.0.0.1", "localhost")
+                and target_port in self.allow_loopback_ports
             )
+            if (synapse.task_type == "canary" and synapse.nonce) or is_local_canary:
+                probe_headers: Optional[Dict[str, str]] = {"X-Vantage-Region": self.region}
+                if synapse.nonce:
+                    probe_headers["X-Vantage-Nonce"] = synapse.nonce
+            else:
+                probe_headers = None
             witness_meta = {}
             status_code, html, probe_dom_hash, redirect_chain, error = fetch_url_compat(
                 synapse.target_url,

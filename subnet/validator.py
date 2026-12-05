@@ -3,6 +3,7 @@
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from datetime import datetime, timezone
 import hashlib
 import hmac
 import inspect
@@ -11,10 +12,11 @@ import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 import tempfile
 import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse, urlsplit, urlunsplit
 import uuid
 
 import httpx
@@ -48,6 +50,40 @@ MAX_RESULT_DEPTH = 8
 MAX_WITNESS_AGE_S = 300.0
 MAX_ISSUED_CHALLENGES = 512
 MAX_UNVERIFIED_RPC_CLAIMS = 512
+
+
+_SENSITIVE_FEED_QUERY_PARAMS = frozenset(
+    {
+        "token",
+        "auth",
+        "session",
+        "email",
+        "wallet",
+        "access_token",
+        "auth_token",
+        "session_id",
+    }
+)
+
+
+def _sanitize_url_for_feed(raw_url: str) -> Tuple[str, str]:
+    """Normalize target URL (IDNA host, default port strip, sensitive query strip)."""
+    parts = urlsplit(raw_url.strip())
+    scheme = (parts.scheme or "http").lower()
+    host = (parts.hostname or "").rstrip(".").encode("idna").decode("ascii").lower()
+    formatted_host = f"[{host}]" if ":" in host else host
+    port = parts.port
+    if (scheme == "http" and port == 80) or (scheme == "https" and port == 443):
+        port = None
+    netloc = f"{formatted_host}:{port}" if port else formatted_host
+    path = parts.path or "/"
+    kept_params = [
+        (k, v)
+        for k, v in parse_qsl(parts.query, keep_blank_values=True)
+        if k.lower() not in _SENSITIVE_FEED_QUERY_PARAMS
+    ]
+    sanitized = urlunsplit((scheme, netloc, path, urlencode(kept_params, doseq=True), ""))
+    return sanitized, host
 
 
 def _normalise_weight_vector(weights: list[float], *, scale: int = 65535) -> list[int]:
@@ -1304,6 +1340,248 @@ class BaseValidator:
             region=claimed or target,
         )
 
+    def _sync_verified_cloaked_findings_to_sqlite(
+        self,
+        responses: Sequence[VantageProbeSynapse],
+        observations: Sequence[MinerObservation],
+    ) -> None:
+        """Persist verified cloaked findings into VANTAGE_DB_PATH when its scans table exists."""
+        raw_db_path = os.getenv("VANTAGE_DB_PATH", "").strip()
+        if not raw_db_path:
+            return
+        db_path = Path(raw_db_path)
+        if not db_path.is_file():
+            return
+
+        candidates: List[Tuple[VantageProbeSynapse, MinerObservation]] = []
+        for resp, obs in zip(responses, observations):
+            if obs.uid < 0 or not obs.evidence_valid or not obs.canary_passed:
+                continue
+            if not reward_mod.passes_hard_gate(obs):
+                continue
+            if (resp.task_type or "").strip() == "canary":
+                continue
+            if resp.status_class != "cloaked_malicious":
+                continue
+            candidates.append((resp, obs))
+        if not candidates:
+            return
+
+        now_iso = datetime.now(timezone.utc).isoformat()
+        rows_to_upsert: List[Tuple[Any, ...]] = []
+        for resp, obs in candidates:
+            try:
+                sanitized_url, domain = _sanitize_url_for_feed(resp.target_url)
+                if not domain:
+                    continue
+                target_region = (obs.region or resp.claimed_region or resp.target_region or "APAC-ID").strip().upper()
+                result_map = resp.result if isinstance(resp.result, dict) else {}
+                evidence_html = str(result_map.get("evidence_html") or "")
+                reg_status = _safe_http_status(result_map) or 200
+                reg_analysis = analyze_html(evidence_html) if evidence_html else None
+
+                issued = self._issued_challenges.get(resp.task_id) or {}
+                baseline_html = issued.get("baseline_html")
+                baseline_status = _safe_http_status({"status_code": issued.get("baseline_status", 200)}) or 200
+                base_analysis = analyze_html(baseline_html) if isinstance(baseline_html, str) and baseline_html else None
+
+                us_dom_hash = (
+                    base_analysis.dom_hash
+                    if base_analysis is not None
+                    else hashlib.sha256(f"US-DC:{domain}".encode("utf-8")).hexdigest()
+                )
+                reg_dom_hash = str(resp.dom_hash or (reg_analysis.dom_hash if reg_analysis is not None else ""))
+
+                signals: List[str] = list(reg_analysis.signals) if reg_analysis is not None else []
+                for sig in (resp.drainer_signals or []):
+                    if sig and sig not in signals:
+                        signals.append(sig)
+                if not signals:
+                    continue
+
+                cloaking_delta = (
+                    float(
+                        compute_cloaking_delta(
+                            baseline_html,
+                            evidence_html,
+                            base_status=baseline_status,
+                            reg_status=reg_status,
+                        )
+                    )
+                    if isinstance(baseline_html, str) and evidence_html
+                    else float(resp.cloaking_delta or 0.0)
+                )
+                risk_score = round(
+                    min(
+                        1.0,
+                        max(
+                            float(reg_analysis.risk_score if reg_analysis is not None else 0.0),
+                            cloaking_delta,
+                            float(obs.correctness),
+                        ),
+                    ),
+                    4,
+                )
+                ev_payload = json.dumps(
+                    {
+                        "sanitized_url": sanitized_url,
+                        "target_region": target_region,
+                        "us_dom_hash": us_dom_hash,
+                        "regional_dom_hash": reg_dom_hash,
+                        "signals": signals,
+                    },
+                    sort_keys=True,
+                    separators=(",", ":"),
+                )
+                evidence_hash = hashlib.sha256(ev_payload.encode("utf-8")).hexdigest()
+                base_title = (base_analysis.title if base_analysis and base_analysis.title else f"{domain} - Overview")
+                reg_title = (reg_analysis.title if reg_analysis and reg_analysis.title else base_title)
+                us_dc_json = json.dumps(
+                    {
+                        "region": "US-DC",
+                        "asn_tier": "datacenter",
+                        "status_code": baseline_status,
+                        "status_class": (
+                            "cloaked_malicious"
+                            if (base_analysis is not None and base_analysis.is_malicious)
+                            else "clean"
+                        ),
+                        "title": base_title,
+                        "dom_hash": us_dom_hash,
+                        "dom_snippet": (baseline_html[:220] if isinstance(baseline_html, str) else ""),
+                        "drainer_signals": list(base_analysis.signals) if base_analysis is not None else [],
+                    }
+                )
+                regional_json = json.dumps(
+                    {
+                        "region": target_region,
+                        "asn_tier": obs.asn_tier,
+                        "status_code": reg_status,
+                        "status_class": "cloaked_malicious",
+                        "title": reg_title,
+                        "dom_hash": reg_dom_hash,
+                        "dom_snippet": evidence_html[:220],
+                        "drainer_signals": signals,
+                        "_consensus": {
+                            "challenge_nonce": resp.nonce,
+                            "consensus_slash24_count": len(
+                                {
+                                    (o.ip_prefix_hash or f"uid:{o.uid}")
+                                    for o in observations
+                                    if o.evidence_valid and o.canary_passed and reward_mod.passes_hard_gate(o)
+                                }
+                            ),
+                            "miner_observations_count": sum(
+                                1
+                                for o in observations
+                                if o.evidence_valid and o.canary_passed and reward_mod.passes_hard_gate(o)
+                            ),
+                            "multi_region_independent": False,
+                            "geo_verified": self.region_claim_status.get(int(obs.uid)) == "egress_verified",
+                        },
+                    }
+                )
+                rows_to_upsert.append(
+                    (
+                        domain,
+                        sanitized_url,
+                        target_region,
+                        1,
+                        "cloaked_malicious",
+                        round(cloaking_delta, 4),
+                        risk_score,
+                        json.dumps(signals),
+                        us_dc_json,
+                        regional_json,
+                        evidence_hash,
+                        "validator_consensus+http_prober",
+                        0,
+                        "validator_consensus",
+                        now_iso,
+                        now_iso,
+                    )
+                )
+            except Exception:
+                continue
+
+        if not rows_to_upsert:
+            return
+
+        conn: Optional[sqlite3.Connection] = None
+        try:
+            conn = sqlite3.connect(str(db_path), timeout=5.0, check_same_thread=False)
+            conn.execute("PRAGMA busy_timeout=5000;")
+            has_scans = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='scans'"
+            ).fetchone()
+            if not has_scans:
+                return
+            cols = {row[1] for row in conn.execute("PRAGMA table_info(scans)").fetchall()}
+            required_cols = {
+                "domain",
+                "sanitized_url",
+                "target_region",
+                "is_cloaked",
+                "status_class",
+                "cloaking_delta",
+                "risk_score",
+                "drainer_signals",
+                "us_dc_json",
+                "regional_json",
+                "evidence_hash",
+                "probe_source",
+                "is_simulated",
+                "execution_mode",
+                "scan_count",
+                "first_seen_at",
+                "last_seen_at",
+            }
+            if not required_cols.issubset(cols):
+                return
+
+            if conn.in_transaction:
+                conn.commit()
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                for row_vals in rows_to_upsert:
+                    conn.execute(
+                        """
+                        INSERT INTO scans (
+                            domain, sanitized_url, target_region, is_cloaked, status_class,
+                            cloaking_delta, risk_score, drainer_signals, us_dc_json, regional_json,
+                            evidence_hash, probe_source, is_simulated, execution_mode,
+                            scan_count, first_seen_at, last_seen_at
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+                        ON CONFLICT(sanitized_url, target_region, execution_mode) DO UPDATE SET
+                            is_cloaked = excluded.is_cloaked,
+                            status_class = excluded.status_class,
+                            cloaking_delta = excluded.cloaking_delta,
+                            risk_score = excluded.risk_score,
+                            drainer_signals = excluded.drainer_signals,
+                            us_dc_json = excluded.us_dc_json,
+                            regional_json = excluded.regional_json,
+                            evidence_hash = excluded.evidence_hash,
+                            probe_source = excluded.probe_source,
+                            is_simulated = excluded.is_simulated,
+                            scan_count = scans.scan_count + 1,
+                            last_seen_at = excluded.last_seen_at
+                        """,
+                        row_vals,
+                    )
+                conn.execute("COMMIT")
+            except Exception:
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
+        except Exception:
+            return
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+
     def evaluate_step(
         self,
         responses: List[VantageProbeSynapse],
@@ -1313,6 +1591,7 @@ class BaseValidator:
         observed_latencies_ms: Optional[List[Optional[float]]] = None,
         allow_hmac: Optional[bool] = None,
         failed_canary_uids: Optional[Iterable[int]] = None,
+        sync_sqlite: bool = True,
     ) -> Dict[int, float]:
         """Score responses, prune off-metagraph UIDs, zero offline weights, and persist state."""
         failed_canary_set = {int(u) for u in failed_canary_uids} if failed_canary_uids is not None else set()
@@ -1455,6 +1734,8 @@ class BaseValidator:
                 eligible_scores[missed_uid] = 0.0
         self.weights = reward_mod.normalize_weights(eligible_scores)
         self._save_state()
+        if sync_sqlite:
+            self._sync_verified_cloaked_findings_to_sqlite(responses, observations)
         return self.weights
 
 

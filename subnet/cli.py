@@ -96,7 +96,20 @@ def miner_main(argv: Optional[List[str]] = None) -> int:
         )
         keypair = wallet.hotkey
 
-    allow_ports = (8090,) if args.allow_local_canary else ()
+    ports: List[int] = [8090] if args.allow_local_canary else []
+    raw_extra_ports = os.environ.get("VANTAGE_ALLOW_LOOPBACK_PORTS", "").strip()
+    if args.allow_local_canary and raw_extra_ports:
+        for part in raw_extra_ports.split(","):
+            part = part.strip()
+            if not part:
+                continue
+            try:
+                p = int(part)
+                if 1 <= p <= 65535 and p not in ports:
+                    ports.append(p)
+            except ValueError:
+                pass
+    allow_ports = tuple(ports)
     caller_policy = None
     if args.allowed_validator_hotkey:
         caller_policy = CallerPolicy(allowed_hotkeys=frozenset(args.allowed_validator_hotkey))

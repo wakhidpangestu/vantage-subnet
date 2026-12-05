@@ -356,6 +356,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     env["VANTAGE_HMAC_SECRET"] = hmac_secret
     env["VANTAGE_CANARY_BEACON_SECRET"] = beacon_secret
     env["VANTAGE_ALLOW_LOCAL_CANARY"] = "1"
+    if int(args.canary_port) != 8090:
+        existing_ports = [p.strip() for p in env.get("VANTAGE_ALLOW_LOOPBACK_PORTS", "").split(",") if p.strip()]
+        if str(args.canary_port) not in existing_ports:
+            existing_ports.append(str(args.canary_port))
+        env["VANTAGE_ALLOW_LOOPBACK_PORTS"] = ",".join(existing_ports)
+    env.setdefault("VANTAGE_DB_PATH", str(REPO_ROOT / "vantage.db"))
     env["VANTAGE_VALIDATOR_STATE_PATH"] = str(state_path)
     env["VANTAGE_MINER_ENDPOINTS"] = ",".join(miner_endpoints)
     env["VANTAGE_NETUID"] = str(netuid)

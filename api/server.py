@@ -193,6 +193,26 @@ def _env_truthy(name: str) -> bool:
     return os.getenv(name, "").strip().lower() in {"1", "true", "yes"}
 
 
+def _allowed_loopback_ports() -> Tuple[int, ...]:
+    """Return explicitly enabled local canary loopback ports."""
+    ports: List[int] = []
+    if _env_truthy("VANTAGE_ALLOW_LOCAL_CANARY"):
+        ports.append(8090)
+    raw_extra = os.getenv("VANTAGE_ALLOW_LOOPBACK_PORTS", "").strip()
+    if raw_extra:
+        for part in raw_extra.split(","):
+            part = part.strip()
+            if not part:
+                continue
+            try:
+                port_num = int(part)
+                if 1 <= port_num <= 65535 and port_num not in ports:
+                    ports.append(port_num)
+            except ValueError:
+                pass
+    return tuple(ports)
+
+
 def _extract_nonneg_int(mapping: Optional[Dict[str, Any]], key: str) -> Optional[int]:
     if not isinstance(mapping, dict):
         return None
@@ -1051,12 +1071,11 @@ def _persist_validator_consensus_state(
                 allow_unverified_geo=True,
             )
             val._issued_challenges[challenge.task_id] = dict(challenge_record)
-            prev_epoch = _extract_nonneg_int(val.runtime_metadata, "epoch_count") or 0
-            val.runtime_metadata["epoch_count"] = prev_epoch + 1
             val.evaluate_step(
                 responses,
                 observed_latencies_ms=obs_latencies,
                 allow_hmac=bool(hmac_secret),
+                sync_sqlite=False,
             )
             _invalidate_validator_state_cache()
         except (OSError, ValueError, TypeError):
@@ -1174,6 +1193,7 @@ async def _run_consensus_probe(
                 "obs_lat": obs_lat,
                 "endpoint": ep,
                 "prefix": prefix,
+                "asn_tier": obs.asn_tier,
                 "reg_html": reg_html,
                 "reg_status": reg_status,
                 "reg_analysis": reg_analysis,
@@ -1190,25 +1210,52 @@ async def _run_consensus_probe(
     if not verified_items:
         return None, us_res
 
-    groups: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    class_groups: Dict[str, Dict[str, Any]] = {}
     for item in verified_items:
-        key = (item["status_class"], item["dom_hash"])
-        bucket = groups.setdefault(key, {"items": [], "prefixes": set()})
-        bucket["items"].append(item)
+        cls_bucket = class_groups.setdefault(item["status_class"], {"items": [], "prefixes": set()})
+        cls_bucket["items"].append(item)
         if item["prefix"]:
-            bucket["prefixes"].add(item["prefix"])
+            cls_bucket["prefixes"].add(item["prefix"])
 
-    winning_key, winning_bucket = max(
-        groups.items(),
+    winning_status_class, winning_class_bucket = max(
+        class_groups.items(),
         key=lambda kv: (
             len(kv[1]["prefixes"]),
             len(kv[1]["items"]),
-            1 if kv[0][0] == "cloaked_malicious" else 0,
+            1 if kv[0] == "cloaked_malicious" else 0,
         ),
     )
-    winning_status_class = winning_key[0]
-    winning_items = winning_bucket["items"]
-    consensus_slash24_count = len(winning_bucket["prefixes"])
+    winning_items = winning_class_bucket["items"]
+    consensus_slash24_count = len(winning_class_bucket["prefixes"])
+
+    dom_groups: Dict[str, Dict[str, Any]] = {}
+    for item in winning_items:
+        dbucket = dom_groups.setdefault(item["dom_hash"], {"items": [], "prefixes": set()})
+        dbucket["items"].append(item)
+        if item["prefix"]:
+            dbucket["prefixes"].add(item["prefix"])
+
+    target_region_norm = target_region.strip().upper()
+    winning_dom_items = max(
+        dom_groups.values(),
+        key=lambda b: (
+            1
+            if any(
+                str(getattr(it["resp"], "claimed_region", "") or "").strip().upper() == target_region_norm
+                for it in b["items"]
+            )
+            else 0,
+            len(b["prefixes"]),
+            len(b["items"]),
+        ),
+    )["items"]
+    rep = max(
+        winning_dom_items,
+        key=lambda it: (
+            1 if str(getattr(it["resp"], "claimed_region", "") or "").strip().upper() == target_region_norm else 0,
+            1 if it["asn_tier"] in ("residential", "mobile") else 0,
+        ),
+    )
 
     checked_endpoints = [
         item["endpoint"] for item in verified_items if item["endpoint"] is not None
@@ -1230,7 +1277,6 @@ async def _run_consensus_probe(
             if sig not in agg_signals:
                 agg_signals.append(sig)
 
-    rep = winning_items[0]
     rep_res = rep["result_map"]
     rep_lat = rep_res.get("latency_ms")
     if rep_lat is None:
@@ -1259,7 +1305,7 @@ async def _run_consensus_probe(
     }
     regional_vantage: Dict[str, Any] = {
         "region": target_region,
-        "asn_tier": str(getattr(rep["resp"], "asn_tier", "residential") or "residential"),
+        "asn_tier": str(rep.get("asn_tier") or getattr(rep["resp"], "asn_tier", "residential") or "residential"),
         "status_code": rep["reg_status"],
         "status_class": winning_status_class,
         "title": reg_title,
@@ -1339,7 +1385,7 @@ async def _run_diff_probe(
     safe_fetch = getattr(prober, "safe_fetch", None) if prober is not None else None
     ssrf_err = getattr(prober, "SSRFBlockedError", ValueError) if prober is not None else ValueError
     redirect_err = getattr(prober, "TooManyRedirectsError", ValueError) if prober is not None else ValueError
-    allow_ports = (8090,) if _env_truthy("VANTAGE_ALLOW_LOCAL_CANARY") else ()
+    allow_ports = _allowed_loopback_ports()
     if live_probe and not callable(safe_fetch):
         raise HTTPException(
             status_code=503,

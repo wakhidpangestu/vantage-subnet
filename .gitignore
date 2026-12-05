@@ -18,6 +18,7 @@ build/
 # Bittensor wallets & local state
 wallets/
 ~/.bittensor/
+.vantage_runtime/
 *.db
 *.db-wal
 *.db-shm

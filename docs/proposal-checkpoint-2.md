@@ -1,0 +1,71 @@
+# Vantage - Checkpoint #2 Working Prototype Dossier (Track 1: Build a Subnet)
+
+**Hackathon:** 2026 Bittensor Global Hackathon (Nov 27, 2026 00:00 UTC+8 - Jan 12, 2027 23:59 UTC+8 | Nov 26 23:00 - Jan 12 22:59 WIB)  
+**Checkpoint #2 Submission Window:** Dec 13, 2026 - **Dec 22, 2026 23:59 UTC+8 (22:59 WIB)**  
+**Official Typeform URL:** `https://xsxo494365r.typeform.com/to/tUCKuQgw`  
+**Selected Track:** Track 1 - Build a Subnet ($11,000 Prize Pool: $7,000 1st + Bitstarter Incubation Slot, $2,000 2nd, $1,000 3rd, 10x $100 Community)  
+**Repository:** `https://github.com/wakhidpangestu/vantage-subnet`
+
+---
+
+## 1. Executive Prototype Summary
+
+**Vantage** (*"See what scanners miss. Stop geo-cloaked drainers."*) is a working Bittensor Track 1 subnet prototype plus pre-click wallet defense stack that detects geo-cloaked Web3 drainers missed by centralized US datacenter scanners.
+
+Unlike post-connect transaction simulators (Blockaid, Blowfish) that only inspect calldata after a victim connects a wallet, Vantage executes asynchronous multi-region differential probing via a Bittensor v11 subnet and surfaces verified cloaking diffs through a sub-250ms SQLite WAL API gateway (`POST /v1/scan`, `GET /v1/check`, `POST /v1/rpc`, `GET /v1/feed`, `GET /v1/telemetry`), a Chrome MV3 Pre-Click Guard extension (`extension/`), an optional Solidity commitment registry (`contracts/src/VantageThreatRegistry.sol`), and a Next.js 15 live inspector (`web/`).
+
+---
+
+## 2. Working Prototype Inventory (Shipped & Verified on `main`)
+
+### 2.1 Subnet Protocol, ASN Verification & Bittensor v11 Transport (`subnet/`)
+- **Fail-Closed Auth (`subnet/auth.py`, `subnet/miner.py`):** `CallerGuard` + `CallerPolicy` enforce sr25519 validator hotkey signatures, canonical `payload_digest` binding, `60s` clock skew bounds, consumed-nonce replay defense, per-caller rate/target budgets (`429`), and dynamic metagraph validator verifier support (`--allow-open` required explicitly for local HTTP demos).
+- **Validator-Side ASN & CIDR Verifier (`subnet/asn_verifier.py`):** Enforces `DATACENTER_ASNS` (AWS, GCP, Azure, Cloudflare, DigitalOcean, Hetzner, OVH, Vultr, Linode, Oracle), `DATACENTER_CIDRS`, and pluggable `VANTAGE_ASN_DB_PATH` overrides so datacenter nodes claiming `residential`/`mobile` are downgraded to `datacenter` (`0.25x`).
+- **SSRF-Hardened Probers & Modern Drainer Detector (`subnet/prober/`, `subnet/detector/`):**
+  - `http_prober.py`: Async `GET`/`HEAD` `httpx` fetcher with IDNA punycode normalization, default port stripping, DNS pre-resolution, IP pinning (`Host` + TLS `sni_hostname`), manual `<=5` redirect validation, `2 MiB` body cap, and `network_witness` capture.
+  - `browser_prober.py` + `deploy/`: Ephemeral Playwright Chromium (`playwright_readonly`) with read-only EIP-1193/EIP-6963 sentinel (`0x000...dEaD`) and Solana wallet stub (`window.phantom.solana`, `window.solflare`), `page.route` blocking non-`GET`/`HEAD`/`OPTIONS` and `sendBeacon`, paired with IPv4+IPv6 `deploy/sandbox-entrypoint.sh` firewall (`VANTAGE_REQUIRE_BROWSER_SANDBOX=1` -> `VANTAGE_SANDBOX_VERIFIED=1`).
+  - `drainer_parser.py`: Prose-safe detection of `Permit2`, `approve(0x095ea7b3)`, `setApprovalForAll(0xa22cb465)`, `permit(0xd505accf)`, `Seaport(0xfb0f3ee1)`, `UniversalRouter(0x3593564c)`, `increaseAllowance(0x39509351)`, `multicall(0xac9650d8)`, `eth_sendTransaction`, `eth_signTypedData_v4`, `eth_sign_phishing`, `solana_drainer`, `obfuscation:eval_hex`, and `navigator.webdriver`/GeoIP cloaking markers.
+- **Validator Core & SQLite Feed Sync (`subnet/validator.py`, `subnet/cli.py`):** Independent `evidence_html` re-parsing, WAF `403`/`429`/`503` + `dom_hash` verification, cryptographic `runtime_witness` and `egress_witness` verification, `epoch_count` & `canary_ratio_pct` runtime telemetry, optional `VANTAGE_DB_PATH` SQLite feed sync via `BEGIN IMMEDIATE`, normalized `u16` weight quantization, and rotating `--targets-file`/`--regions`/`--canary-ratio` validator CLI.
+
+### 2.2 Incentive Engine & Multi-Validator Yuma CRv3 (`subnet/reward.py`, `simulator/yuma_sim.py`)
+- **Hard Gate + 5-Factor Scoring (`subnet/reward.py`):** Fails closed (`0.0`) on invalid evidence, failed canary, `geo_score < 0.70`, or out-of-bounds latency (`5000ms` Tier-1 / `12000ms` Tier-2); applies `1.0x` residential/mobile vs `0.25x` datacenter multipliers, `800ms` latency floor, prefix-level `/24` Sybil `1/k` decay regardless of `dom_hash`, prefix equivocation rejection (`0.0`), cross-`/24` consensus (`1.0` vs `0.50`), `0.30` WAF partial credit, EMA (`alpha = 0.20`, canary reset `0.0`), and `^1.5` sharpening.
+- **Yuma Consensus + Commit-Reveal v3 (`simulator/yuma_sim.py`):** Simulates stake-weighted median clipping of colluding minority validators and proves `CRv3` weight-copying resistance (`compare_crv3_weight_copying`, `generate_reproducibility_report`).
+
+### 2.3 Validator-Consensus Gateway, Pre-Click MV3 Guard, EVM Registry & Dashboard (`api/`, `extension/`, `contracts/`, `web/`)
+- **FastAPI Gateway (`api/server.py`, `api/pricing.py`, `api/registry_bridge.py`):**
+  - `POST /v1/scan` (`validator_consensus` mode via `VANTAGE_MINER_ENDPOINTS`, returning `consensus_slash24_count`, `multi_region_independent`, `challenge_nonce`, and `registry_commitment`).
+  - `GET /v1/check` (zero-credit cached verdict + punycode homograph check).
+  - `POST /v1/rpc` (EIP-1193 pre-sign guard returning JSON-RPC `-32000` on `Permit2`, `Seaport`, `uint256.max` approvals, blind `eth_sign`, and flagged origins).
+  - `POST /v1/simulate` (live `subnet.reward` + `u16` weight vector summing to `65535`).
+  - `GET /v1/economics` (reconciled Model A: `$2,250 MRR` BEP at `80%` gross margin vs `$11,250` under Model B; `live_billing_enabled: false`).
+  - `GET /v1/feed` & `GET /v1/telemetry` (3-tier provenance: `onchain_verified`, `persisted_local_validator`, `synthetic_cohort`).
+- **Chrome MV3 Extension (`extension/`):** `manifest.json` (`MAIN` world `inpage.js` EIP-1193/EIP-6963 hook + `ISOLATED` world `content.js` + `background.js` calling `/v1/check` & `/v1/rpc` + `popup.html`).
+- **Solidity Registry (`contracts/src/VantageThreatRegistry.sol`):** Anchors deterministic Keccak-256 commitments (`anchorReport`, `revokeReport`, `isDomainFlagged`, two-step ownership) matching `api/registry_bridge.py`, verified by self-contained Foundry tests. Subtensor remains the sole consensus source of truth.
+- **Next.js 15 Dashboard (`web/`):** `CloakingInspector` (4 canary presets), `TelemetryBoard`, `YumaSimulatorPanel`, `PreClickGuardShowcase`, and `ArchitectureOverview`.
+
+### 2.4 Local 5-Miner Cluster, Witness Microservice & Testnet Ops (`scripts/`)
+- `scripts/run_local_cluster.py` (+ `START.bat` / `STOP.bat`): Boots `canary_server.py` (`:8090` with `/`, `/permit2-kit`, `/seaport-kit`, `/clean`), 5 regional miners (`:8091..8095` across `APAC-ID`, `LATAM-BR`, `APAC-SG` Sybil pair, `EU-DE` `AS24940`), validator loop, FastAPI `:8080`, and Next.js `:3000`.
+- `scripts/egress_witness_server.py`: Replay-protected sr25519/HMAC egress IP attestation service (`POST /witness`).
+- `scripts/testnet_ops.py`: Fail-closed Testnet CLI (`check-env`, `create-wallets`, `check-balances`, `register-subnet`, `configure-crv3`, `export-testnet-proof`).
+
+---
+
+## 3. Track 1 Rubric Alignment
+
+| Criterion | Weight | Prototype Evidence |
+| :--- | :---: | :--- |
+| **Incentive Mechanism Design** | **30%** | `subnet/reward.py`, `subnet/asn_verifier.py`, `simulator/yuma_sim.py`, `/v1/simulate` (`u16_sum == 65535`), Hard Gate + `/24` Sybil + equivocation + Yuma CRv3 tests |
+| **Technical Execution** | **25%** | 5-job zero-skip CI (`python`, `bittensor-v11`, `browser-prober`, `web`, `foundry`), `test_wave7_e2e_cluster.py`, `run_local_cluster.py`, MV3 `extension/`, `VantageThreatRegistry.sol` |
+| **Market Relevance** | **15%** | Pre-click blind-spot closure via `<250ms` `GET /v1/check`, `POST /v1/rpc`, Chrome MV3 guard, and `GET /v1/feed` |
+| **Suitability for Bittensor** | **10%** | Organic residential ASN diversity + cryptographic multi-party `/24` corroboration impossible to sustain with centralized datacenter crawlers |
+| **Scalability & Economics** | **10%** | Reconciled Model A (`$2,250 MRR` BEP at `80%` margin) in `docs/economics.md` & `/v1/economics` + `600s` domain cooldown deduplication |
+| **Go-To-Market Strategy** | **10%** | Free `Open Feed` + MV3 wedge -> wallet/RPC design partners -> SLA tiers & Testnet -> Bitstarter / Mainnet (`docs/gtm-pitch.md`) |
+
+---
+
+## 4. Honest Phase 3/4 External Deployment Checklist
+
+Before Checkpoint #2 (`Dec 22, 2026 23:59 UTC+8 / 22:59 WIB`) and Final Submission (`Jan 12, 2027 23:59 UTC+8 / 22:59 WIB`), three external infrastructure deployments remain in Phase 3:
+1. **Funded Bittensor Testnet (`tTAO`) NetUID + CRv3:** Register live NetUID, configure CRv3, run `ServeAxon`, and export included/finalized `set_weights` proofs via `scripts/testnet_ops.py`.
+2. **2-3 Physical Multi-Region Egress Hosts:** Run `scripts/egress_witness_server.py` and miners on physically separate hosts so `egress_verified = true` and `multi_region_independent = true`.
+3. **Live Docker Sandbox Execution:** Run `deploy/docker-compose.browser-sandbox.yml` on a live Docker host and archive `iptables -S OUTPUT` / `ip6tables -S OUTPUT` verification logs.

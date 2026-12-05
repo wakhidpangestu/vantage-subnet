@@ -1,10 +1,46 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Test} from "forge-std/Test.sol";
 import {VantageThreatRegistry} from "../src/VantageThreatRegistry.sol";
 
-contract VantageThreatRegistryTest is Test {
+interface Vm {
+    function warp(uint256 newTimestamp) external;
+    function prank(address msgSender) external;
+    function startPrank(address msgSender) external;
+    function stopPrank() external;
+    function expectRevert(bytes4 revertData) external;
+    function expectEmit(bool checkTopic1, bool checkTopic2, bool checkTopic3, bool checkData) external;
+}
+
+abstract contract TestBase {
+    Vm internal constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
+
+    function assertTrue(bool condition) internal pure {
+        require(condition, "assertTrue failed");
+    }
+
+    function assertFalse(bool condition) internal pure {
+        require(!condition, "assertFalse failed");
+    }
+
+    function assertEq(uint256 a, uint256 b) internal pure {
+        require(a == b, "assertEq(uint256) failed");
+    }
+
+    function assertEq(address a, address b) internal pure {
+        require(a == b, "assertEq(address) failed");
+    }
+
+    function assertEq(bytes32 a, bytes32 b) internal pure {
+        require(a == b, "assertEq(bytes32) failed");
+    }
+
+    function assertEq(string memory a, string memory b) internal pure {
+        require(keccak256(bytes(a)) == keccak256(bytes(b)), "assertEq(string) failed");
+    }
+}
+
+contract VantageThreatRegistryTest is TestBase {
     VantageThreatRegistry private registry;
 
     address private owner = address(this);

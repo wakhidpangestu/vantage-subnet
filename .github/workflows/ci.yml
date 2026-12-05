@@ -19,14 +19,41 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install locked dependencies
+      - name: Install locked dependencies and package
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.lock
+          pip install -e . --no-deps
           pip check
 
       - name: Compile check
         run: python -m compileall -q .
+
+      - name: Assert zero em-dashes across tracked files
+        run: |
+          python -c '
+          import subprocess, sys
+          from pathlib import Path
+          files = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
+          hits = []
+          for rel in files:
+              p = Path(rel)
+              if not p.is_file():
+                  continue
+              try:
+                  data = p.read_bytes()
+                  text = data.decode("utf-8")
+              except UnicodeDecodeError:
+                  continue
+              cnt = text.count("\u2014")
+              if cnt:
+                  hits.append((rel, cnt))
+          if hits:
+              for rel, cnt in hits:
+                  print(f"ERROR: {rel} contains {cnt} em-dash(es)")
+              sys.exit(1)
+          print(f"Verified 0 em-dashes across {len(files)} tracked files.")
+          '
 
       - name: Run pytest
         run: |
@@ -34,18 +61,67 @@ jobs:
           mkdir -p artifacts
           pytest -v --junitxml=artifacts/pytest-results.xml | tee artifacts/pytest.log
 
-      - name: Run canary local demo and incentive simulation
+      - name: Run canary local demo, incentive simulation, and audit bundle export
         run: |
           set -o pipefail
           mkdir -p artifacts
           python scripts/run_local_demo.py | tee artifacts/local-demo.log
           python scripts/run_local_sim.py | tee artifacts/local-sim.log
+          python scripts/export_audit_bundle.py | tee artifacts/audit-bundle.json
 
       - name: Upload Python test artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: python-test-artifacts
+          path: artifacts/
+
+  bittensor-v11:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: .
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install locked dependencies, bittensor v11, and package
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.lock
+          pip install bittensor==11.3.7
+          pip install -e . --no-deps
+
+      - name: Run bittensor v11 and Wave 7 protocol tests
+        run: |
+          set -o pipefail
+          mkdir -p artifacts
+          pytest -v -rs tests/test_detector_and_chain.py -k bittensor --junitxml=artifacts/bt-chain-pytest.xml 2>&1 | tee artifacts/bt-chain-pytest.log
+          pytest -v -rs tests/test_wave7_protocol_and_yuma.py --junitxml=artifacts/wave7-protocol-pytest.xml 2>&1 | tee artifacts/wave7-protocol-pytest.log
+
+      - name: Enforce zero skipped bittensor-v11 tests
+        run: |
+          python -c '
+          import xml.etree.ElementTree as ET
+          for xml_path in ("artifacts/bt-chain-pytest.xml", "artifacts/wave7-protocol-pytest.xml"):
+              root = ET.parse(xml_path).getroot()
+              suites = list(root.iter("testsuite"))
+              tests = sum(int(s.attrib.get("tests", 0)) for s in suites)
+              skipped = sum(int(s.attrib.get("skipped", 0)) for s in suites)
+              assert tests > 0, f"No tests ran in {xml_path}: {tests}"
+              assert skipped == 0, f"Skipped tests in {xml_path}: {skipped}"
+              print(f"{xml_path}: {tests} ran, {skipped} skipped")
+          '
+
+      - name: Upload bittensor-v11 test artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bittensor-v11-test-artifacts
           path: artifacts/
 
   browser-prober:
@@ -78,6 +154,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.lock playwright==1.65.3
+          pip install -e . --no-deps
           pip check
 
       - name: Install Playwright Chromium
@@ -102,9 +179,6 @@ jobs:
 
   web:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: web
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -124,13 +198,13 @@ jobs:
       - name: Install, typecheck, and build web
         run: |
           set -o pipefail
-          mkdir -p artifacts
-          pnpm install --frozen-lockfile
-          pnpm exec tsc --noEmit 2>&1 | tee artifacts/tsc.log
-          pnpm build 2>&1 | tee artifacts/next-build.log
-          test -d .next
-          test -f .next/BUILD_ID
-          find .next -maxdepth 2 | sort > artifacts/next-summary.txt
+          mkdir -p web/artifacts
+          pnpm --dir web install --frozen-lockfile
+          pnpm --dir web exec tsc --noEmit 2>&1 | tee web/artifacts/tsc.log
+          pnpm --dir web build 2>&1 | tee web/artifacts/next-build.log
+          test -d web/.next
+          test -f web/.next/BUILD_ID
+          find web/.next -maxdepth 2 | sort > web/artifacts/next-summary.txt
 
       - name: Upload Web build artifacts
         if: always()
@@ -154,7 +228,6 @@ jobs:
       - name: Build and test Solidity contracts
         run: |
           set -o pipefail
-          if [ ! -d lib/forge-std ]; then forge install foundry-rs/forge-std --no-commit; fi
           forge build
           forge test -vv --gas-report 2>&1 | tee forge-test.log
 
