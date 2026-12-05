@@ -1,4 +1,5 @@
 import React from "react";
+import Link from "next/link";
 
 export type CutButtonVariant = "solid" | "outline" | "signal";
 export type CutButtonSize = "sm" | "md";
@@ -72,6 +73,13 @@ export function CutButton({
   const classes = `${shell} ${className}`.trim();
 
   if (href && !disabled) {
+    if (href.startsWith("/")) {
+      return (
+        <Link href={href} style={style} className={classes} onClick={onClick} {...aria}>
+          {content}
+        </Link>
+      );
+    }
     return (
       <a href={href} style={style} className={classes} onClick={onClick} {...aria}>
         {content}

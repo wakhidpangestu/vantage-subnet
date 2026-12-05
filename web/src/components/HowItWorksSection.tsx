@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { useReducedMotion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   ArrowRight,
   Building2,
@@ -26,7 +26,7 @@ interface RoleFlow {
   icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
   steps: { number: string; title: string; detail: string }[];
   actionLabel: string;
-  targetId: string;
+  targetHref: string;
 }
 
 const FOUR_STEPS = [
@@ -82,7 +82,7 @@ const ROLE_FLOWS: RoleFlow[] = [
       },
     ],
     actionLabel: "Inspect Pre-Click Guard",
-    targetId: "guard",
+    targetHref: "/workbench?tab=guard",
   },
   {
     id: "wallet",
@@ -111,7 +111,7 @@ const ROLE_FLOWS: RoleFlow[] = [
       },
     ],
     actionLabel: "Open Cloaking Inspector",
-    targetId: "inspector",
+    targetHref: "/workbench?tab=inspector",
   },
   {
     id: "miner",
@@ -140,7 +140,7 @@ const ROLE_FLOWS: RoleFlow[] = [
       },
     ],
     actionLabel: "View Live Telemetry",
-    targetId: "telemetry",
+    targetHref: "/workbench?tab=telemetry",
   },
 ];
 
@@ -170,39 +170,32 @@ const POSITIONING_ROWS = [
 
 export function HowItWorksSection() {
   const [activeRole, setActiveRole] = useState<RoleId>("user");
-  const reduced = useReducedMotion();
+  const reduced = Boolean(useReducedMotion());
 
   const currentRole = ROLE_FLOWS.find((role) => role.id === activeRole) ?? ROLE_FLOWS[0];
 
-  function scrollToSection(sectionId: string) {
-    const target = document.getElementById(sectionId);
-    if (target) {
-      target.scrollIntoView({ behavior: reduced ? "auto" : "smooth" });
-    }
-  }
-
   return (
-    <section id="how-it-works" className="scroll-mt-24 pb-24 sm:pb-32">
+    <section id="how-it-works" className="scroll-mt-24 pb-12 sm:pb-14">
       <div className="mx-auto max-w-[1440px] px-5 sm:px-8 lg:px-10">
         {/* Section Header */}
         <div className="max-w-2xl">
           <div className="text-[14px] font-medium text-signal-text">
             Plain-English Overview
           </div>
-          <h2 className="mt-2 text-[30px] leading-[1.12] font-normal tracking-[-0.015em] text-foreground sm:text-[42px]">
+          <h2 className="mt-2 text-[28px] leading-[1.08] font-normal tracking-[-0.03em] text-foreground/75 sm:text-[38px]">
             How Vantage stops two-faced scams in{" "}
-            <span className="font-semibold">four steps</span>
+            <span className="font-semibold text-foreground">four steps</span>
           </h2>
-          <p className="mt-3 text-[15px] leading-[1.65] text-muted-foreground">
+          <p className="mt-2.5 text-[15px] leading-[1.65] text-muted-foreground">
             No subnet jargon needed. See why traditional scanners miss geo-cloaked wallet drainers,
             how everyday home nodes catch them, and where you fit in.
           </p>
         </div>
 
-        {/* Part 1: The Two-Faced Scam Problem */}
-        <div className="mt-10">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-[18px] font-semibold tracking-tight text-foreground">
+        {/* Part 1: The Two-Faced Scam Problem (opposing horizontal split convergence) */}
+        <div className="mt-6">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-[17px] font-semibold tracking-tight text-foreground">
               1. The Two-Faced Scam Problem
             </h3>
             <span className="font-mono text-[12px] text-muted-foreground">
@@ -210,46 +203,57 @@ export function HowItWorksSection() {
             </span>
           </div>
 
-          <div className="relative border border-border bg-background">
+          <div className="relative overflow-hidden border border-border bg-background">
             <CornerPlus className="top-0 left-0 -translate-x-1/2 -translate-y-1/2" />
             <CornerPlus className="top-0 right-0 translate-x-1/2 -translate-y-1/2" />
             <CornerPlus className="bottom-0 left-0 -translate-x-1/2 translate-y-1/2" />
             <CornerPlus className="right-0 bottom-0 translate-x-1/2 translate-y-1/2" />
 
             <div className="grid grid-cols-1 divide-y divide-border lg:grid-cols-2 lg:divide-x lg:divide-y-0">
-              {/* Left Card: US Cloud Scanner View */}
-              <div className="min-w-0 p-6 sm:p-8">
+              {/* Left Card: US Cloud Scanner View (enters from x: -24) */}
+              <motion.div
+                initial={reduced ? false : { x: -24 }}
+                whileInView={{ x: 0 }}
+                viewport={{ once: true, amount: "some" }}
+                transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+                className="min-w-0 p-5 sm:p-6"
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-2 font-mono text-[12px] text-muted-foreground">
-                    <Globe className="size-3.5 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
+                    <Globe className="size-3.5 text-muted-foreground" strokeWidth={1.6} aria-hidden="true" />
                     US Cloud Scanner View
                   </span>
                   <span className="inline-flex items-center gap-1.5 border border-border bg-muted px-2.5 py-0.5 font-mono text-[11px] font-medium text-status-pass-text">
-                    <ShieldCheck className="size-3.5" strokeWidth={1.5} aria-hidden="true" />
+                    <ShieldCheck className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
                     HTTP 200 / Clean decoy
                   </span>
                 </div>
 
-                <h4 className="mt-4 text-[22px] font-semibold tracking-tight text-foreground">
+                <h4 className="mt-3 text-[20px] font-semibold tracking-tight text-foreground">
                   &ldquo;Looks completely safe&rdquo;
                 </h4>
-                <p className="mt-2.5 text-[14px] leading-[1.65] text-muted-foreground">
+                <p className="mt-2 text-[14px] leading-[1.6] text-muted-foreground">
                   Modern wallet drainers check every visitor&apos;s IP address and datacenter ASN.
                   When a centralized security scanner or cloud crawler visits from AWS or GCP, the
-                  site serves a harmless blog, docs page, or normal token interface so blocklists
-                  mark it safe.
+                  site serves a harmless blog or docs page so blocklists mark it safe.
                 </p>
 
-                <div className="mt-5 border border-border bg-muted/40 px-3.5 py-2.5 font-mono text-[12px] text-muted-foreground">
+                <div className="mt-4 border border-border bg-muted/40 px-3.5 py-2 font-mono text-[12px] text-muted-foreground">
                   Visitor: US Datacenter ASN -&gt; Serves benign static HTML
                 </div>
-              </div>
+              </motion.div>
 
-              {/* Right Card: Home User View */}
-              <div className="relative min-w-0 bg-signal-tint/25 p-6 sm:p-8 dark:bg-signal-tint/20">
+              {/* Right Card: Home User View (enters from x: +24) */}
+              <motion.div
+                initial={reduced ? false : { x: 24 }}
+                whileInView={{ x: 0 }}
+                viewport={{ once: true, amount: "some" }}
+                transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+                className="relative min-w-0 bg-signal-tint/25 p-5 sm:p-6 dark:bg-signal-tint/20"
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-2 font-mono text-[12px] text-signal-text">
-                    <ShieldAlert className="size-3.5 text-signal-text" strokeWidth={1.5} aria-hidden="true" />
+                    <ShieldAlert className="size-3.5 text-signal-text" strokeWidth={1.6} aria-hidden="true" />
                     Home User View: Jakarta, Sao Paulo, Berlin
                   </span>
                   <span className="inline-flex items-center gap-1.5 border border-signal bg-background px-2.5 py-0.5 font-mono text-[11px] font-medium text-status-fail-text">
@@ -257,10 +261,10 @@ export function HowItWorksSection() {
                   </span>
                 </div>
 
-                <h4 className="mt-4 text-[22px] font-semibold tracking-tight text-foreground">
+                <h4 className="mt-3 text-[20px] font-semibold tracking-tight text-foreground">
                   &ldquo;Wallet drainer activates&rdquo;
                 </h4>
-                <p className="mt-2.5 text-[14px] leading-[1.65] text-foreground/85">
+                <p className="mt-2 text-[14px] leading-[1.6] text-foreground/85">
                   When a real user opens the exact same link from home or mobile internet with
                   MetaMask or Phantom installed, hidden JavaScript swaps in malicious{" "}
                   <code className="font-mono text-[12.5px] text-foreground">Permit2</code> or{" "}
@@ -268,18 +272,18 @@ export function HowItWorksSection() {
                   approvals designed to empty the wallet on a single signature.
                 </p>
 
-                <div className="mt-5 border border-signal/40 bg-background px-3.5 py-2.5 font-mono text-[12px] text-signal-text">
+                <div className="mt-4 border border-signal/40 bg-background px-3.5 py-2 font-mono text-[12px] text-signal-text">
                   Visitor: Residential ISP + Wallet -&gt; Injects Permit2 / Seaport drain
                 </div>
-              </div>
+              </motion.div>
             </div>
           </div>
         </div>
 
-        {/* Part 2: How Vantage Protects You in 4 Simple Steps */}
-        <div className="mt-12">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-[18px] font-semibold tracking-tight text-foreground">
+        {/* Part 2: How Vantage Protects You in 4 Simple Steps (animated Cobalt progress sweep) */}
+        <div className="mt-7">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-[17px] font-semibold tracking-tight text-foreground">
               2. How Vantage Protects You in 4 Simple Steps
             </h3>
             <span className="font-mono text-[12px] text-muted-foreground">
@@ -293,11 +297,29 @@ export function HowItWorksSection() {
             <CornerPlus className="bottom-0 left-0 -translate-x-1/2 translate-y-1/2" />
             <CornerPlus className="right-0 bottom-0 translate-x-1/2 translate-y-1/2" />
 
+            {/* Sweeping Electric Cobalt top progress line */}
+            <motion.div
+              aria-hidden="true"
+              className="h-[2px] w-full origin-left bg-signal"
+              initial={reduced ? false : { scaleX: 0 }}
+              whileInView={{ scaleX: 1 }}
+              viewport={{ once: true, amount: "some" }}
+              transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
+            />
+
             <div className="grid grid-cols-1 divide-y divide-border sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
               {FOUR_STEPS.map((item, idx) => (
-                <div
+                <motion.div
                   key={item.step}
-                  className={`min-w-0 p-6 ${
+                  initial={reduced ? false : { y: 12 }}
+                  whileInView={{ y: 0 }}
+                  viewport={{ once: true, amount: "some" }}
+                  transition={{
+                    duration: 0.32,
+                    delay: idx * 0.08,
+                    ease: [0.22, 1, 0.36, 1],
+                  }}
+                  className={`min-w-0 p-5 ${
                     idx < 2 ? "sm:border-b sm:border-border lg:border-b-0" : ""
                   } ${idx % 2 === 0 ? "sm:border-r sm:border-border lg:border-r-0" : ""}`}
                 >
@@ -307,22 +329,22 @@ export function HowItWorksSection() {
                     </span>
                     <span className="h-px flex-1 bg-border" aria-hidden="true" />
                   </div>
-                  <h4 className="mt-3 text-[16px] font-semibold tracking-tight text-foreground">
+                  <h4 className="mt-2.5 text-[15.5px] font-semibold tracking-tight text-foreground">
                     {item.step} · {item.title}
                   </h4>
-                  <p className="mt-2.5 text-[13.5px] leading-[1.65] text-muted-foreground">
+                  <p className="mt-2 text-[13.5px] leading-[1.6] text-muted-foreground">
                     {item.description}
                   </p>
-                </div>
+                </motion.div>
               ))}
             </div>
           </div>
         </div>
 
-        {/* Part 3: Interactive 3-Role User Flow Switcher */}
-        <div className="mt-12">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-[18px] font-semibold tracking-tight text-foreground">
+        {/* Part 3: Interactive 3-Role User Flow Switcher (layoutId pill + crossfade) */}
+        <div className="mt-7">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-[17px] font-semibold tracking-tight text-foreground">
               3. Choose Your Role
             </h3>
             <span className="font-mono text-[12px] text-muted-foreground">
@@ -330,11 +352,11 @@ export function HowItWorksSection() {
             </span>
           </div>
 
-          <BevelCard bevel={28} innerClassName="p-6 sm:p-7">
+          <BevelCard bevel={28} innerClassName="p-5 sm:p-6">
             <div
               role="tablist"
               aria-label="Choose your Vantage role"
-              className="flex flex-wrap gap-2 border-b border-border pb-5"
+              className="flex flex-wrap gap-2 border-b border-border pb-4"
             >
               {ROLE_FLOWS.map((role) => {
                 const Icon = role.icon;
@@ -348,70 +370,85 @@ export function HowItWorksSection() {
                     aria-selected={selected}
                     aria-controls={`role-panel-${role.id}`}
                     onClick={() => setActiveRole(role.id)}
-                    className={`inline-flex items-center gap-2 border px-3.5 py-2 text-[13px] font-medium transition-colors duration-150 ${
+                    className={`relative inline-flex items-center gap-2 border px-3.5 py-2 text-[13px] font-medium transition-colors duration-150 ${
                       selected
-                        ? "border-signal bg-signal-fill text-white"
+                        ? "border-signal text-white"
                         : "border-border bg-background text-foreground/80 hover:bg-muted hover:text-foreground"
                     }`}
                   >
-                    <Icon className="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-                    <span>{role.label}</span>
+                    {selected && (
+                      <motion.span
+                        layoutId="role-active-pill"
+                        aria-hidden="true"
+                        transition={{ type: "spring", stiffness: 360, damping: 32 }}
+                        className="absolute inset-0 bg-signal-fill"
+                      />
+                    )}
+                    <Icon className="relative z-10 size-4 shrink-0" strokeWidth={1.6} aria-hidden="true" />
+                    <span className="relative z-10">{role.label}</span>
                   </button>
                 );
               })}
             </div>
 
-            <div
-              id={`role-panel-${currentRole.id}`}
-              role="tabpanel"
-              aria-labelledby={`role-tab-${currentRole.id}`}
-              className="mt-6"
-            >
-              <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-                <div className="min-w-0">
-                  <div className="font-mono text-[12px] text-signal-text">
-                    {currentRole.label}
-                  </div>
-                  <p className="mt-1 text-[14.5px] leading-[1.6] text-muted-foreground">
-                    {currentRole.summary}
-                  </p>
-                </div>
-
-                <CutButton
-                  variant="outline"
-                  size="sm"
-                  onClick={() => scrollToSection(currentRole.targetId)}
-                  className="shrink-0 self-start sm:self-center"
-                >
-                  <span>{currentRole.actionLabel}</span>
-                  <ArrowRight className="size-3.5" strokeWidth={1.5} aria-hidden="true" />
-                </CutButton>
-              </div>
-
-              <div className="mt-5 grid grid-cols-1 gap-px border border-border bg-border md:grid-cols-3">
-                {currentRole.steps.map((step) => (
-                  <div key={step.number} className="min-w-0 bg-background p-5">
-                    <div className="flex items-center gap-2 font-mono text-[12px] text-signal-text">
-                      <CheckCircle2 className="size-3.5 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-                      <span>Step {step.number}</span>
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={currentRole.id}
+                id={`role-panel-${currentRole.id}`}
+                role="tabpanel"
+                aria-labelledby={`role-tab-${currentRole.id}`}
+                initial={reduced ? false : { opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={reduced ? undefined : { opacity: 0, y: -6 }}
+                transition={{ duration: 0.2 }}
+                className="mt-5"
+              >
+                <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                  <div className="min-w-0">
+                    <div className="font-mono text-[12px] text-signal-text">
+                      {currentRole.label}
                     </div>
-                    <div className="mt-2 text-[15px] font-semibold tracking-tight text-foreground">
-                      {step.title}
-                    </div>
-                    <p className="mt-1.5 text-[13.5px] leading-[1.6] text-muted-foreground">
-                      {step.detail}
+                    <p className="mt-1 text-[14.5px] leading-[1.6] text-muted-foreground">
+                      {currentRole.summary}
                     </p>
                   </div>
-                ))}
-              </div>
-            </div>
+
+                  <CutButton
+                    href={currentRole.targetHref}
+                    variant="outline"
+                    size="sm"
+                    className="shrink-0 self-start sm:self-center"
+                  >
+                    <span>{currentRole.actionLabel}</span>
+                    <ArrowRight className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+                  </CutButton>
+                </div>
+
+                <div className="mt-4 grid grid-cols-1 gap-px border border-border bg-border md:grid-cols-3">
+                  {currentRole.steps.map((step) => (
+                    <div key={step.number} className="min-w-0 bg-background p-4 sm:p-5">
+                      <div className="flex items-center gap-2 font-mono text-[12px] text-signal-text">
+                        <CheckCircle2 className="size-3.5 shrink-0" strokeWidth={1.6} aria-hidden="true" />
+                        <span>Step {step.number}</span>
+                      </div>
+                      <div className="mt-2 text-[15px] font-semibold tracking-tight text-foreground">
+                        {step.title}
+                      </div>
+                      <p className="mt-1 text-[13.5px] leading-[1.55] text-muted-foreground">
+                        {step.detail}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </motion.div>
+            </AnimatePresence>
           </BevelCard>
         </div>
 
-        {/* Part 4: Clean Positioning Matrix */}
-        <div className="mt-12">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-[18px] font-semibold tracking-tight text-foreground">
+        {/* Part 4: Clean Positioning Matrix with staggered row reveals */}
+        <div className="mt-7">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-[17px] font-semibold tracking-tight text-foreground">
               4. How Vantage Complements Existing Web3 Security
             </h3>
             <span className="font-mono text-[12px] text-muted-foreground">
@@ -423,20 +460,28 @@ export function HowItWorksSection() {
             <table className="w-full min-w-0 text-left text-[13.5px]">
               <thead>
                 <tr className="border-b border-border bg-muted/40 font-mono text-[12px] text-muted-foreground">
-                  <th className="px-4 py-3 font-medium sm:px-5 sm:py-3.5">Security Layer</th>
-                  <th className="hidden px-5 py-3.5 font-medium sm:table-cell">Stage</th>
-                  <th className="px-4 py-3 font-medium sm:px-5 sm:py-3.5">
+                  <th className="px-4 py-3 font-medium sm:px-5">Security Layer</th>
+                  <th className="hidden px-5 py-3 font-medium sm:table-cell">Stage</th>
+                  <th className="px-4 py-3 font-medium sm:px-5">
                     What It Does &amp; How They Fit Together
                   </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {POSITIONING_ROWS.map((row) => (
-                  <tr
+                {POSITIONING_ROWS.map((row, idx) => (
+                  <motion.tr
                     key={row.layer}
+                    initial={reduced ? false : { x: -10 }}
+                    whileInView={{ x: 0 }}
+                    viewport={{ once: true, amount: "some" }}
+                    transition={{
+                      duration: 0.3,
+                      delay: idx * 0.06,
+                      ease: [0.22, 1, 0.36, 1],
+                    }}
                     className={row.highlight ? "bg-signal-tint/20 dark:bg-signal-tint/15" : "bg-background"}
                   >
-                    <td className="px-4 py-3.5 align-top font-semibold text-foreground sm:px-5 sm:py-4 sm:whitespace-nowrap">
+                    <td className="px-4 py-3 align-top font-semibold text-foreground sm:px-5 sm:py-3.5 sm:whitespace-nowrap">
                       <span className={row.highlight ? "text-signal-text" : "text-foreground"}>
                         {row.layer}
                       </span>
@@ -444,13 +489,13 @@ export function HowItWorksSection() {
                         {row.role}
                       </div>
                     </td>
-                    <td className="hidden px-5 py-4 align-top font-mono text-[12px] text-muted-foreground sm:table-cell sm:whitespace-nowrap">
+                    <td className="hidden px-5 py-3.5 align-top font-mono text-[12px] text-muted-foreground sm:table-cell sm:whitespace-nowrap">
                       {row.role}
                     </td>
-                    <td className="px-4 py-3.5 align-top leading-[1.6] text-muted-foreground sm:px-5 sm:py-4">
+                    <td className="px-4 py-3 align-top leading-[1.55] text-muted-foreground sm:px-5 sm:py-3.5">
                       {row.detail}
                     </td>
-                  </tr>
+                  </motion.tr>
                 ))}
               </tbody>
             </table>

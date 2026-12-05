@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
 import { SlidersHorizontal } from "lucide-react";
 import {
   SIMULATOR_PRESETS,
@@ -11,7 +12,7 @@ import {
 import { type LiveSimulation, postSimulate } from "@/lib/simulate";
 import { BevelCard } from "@/components/rbp/BevelCard";
 
-export function YumaSimulatorPanel() {
+export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean }) {
   const [presetId, setPresetId] = useState(SIMULATOR_PRESETS[0].id);
   const [sybilClones, setSybilClones] = useState(SIMULATOR_PRESETS[0].sybilClones);
   const [subjectTier, setSubjectTier] = useState<SimAsnTier>(SIMULATOR_PRESETS[0].subjectTier);
@@ -22,6 +23,7 @@ export function YumaSimulatorPanel() {
 
   const [liveSim, setLiveSim] = useState<LiveSimulation | null>(null);
   const [simLoading, setSimLoading] = useState(false);
+  const reduced = Boolean(useReducedMotion());
 
   const cohort = useMemo(
     () =>
@@ -122,23 +124,32 @@ export function YumaSimulatorPanel() {
     : "Local Math Mirror";
 
   return (
-    <section id="simulator" className="scroll-mt-24 pb-24 sm:pb-32">
+    <section
+      id="simulator"
+      className={embedded ? "scroll-mt-24 pb-10 sm:pb-12" : "scroll-mt-24 pb-24 sm:pb-32"}
+    >
       <div className="mx-auto max-w-[1440px] px-5 sm:px-8 lg:px-10">
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start">
+        <div className="grid grid-cols-1 gap-7 lg:grid-cols-12 lg:items-start">
           {/* Left Column: Controls & Scenarios */}
           <div className="min-w-0 lg:col-span-5">
-            <div className="text-[14px] font-medium text-signal-text">
+            <div className="text-[13px] font-medium text-signal-text">
               Adversarial Incentive Simulator
             </div>
-            <h2 className="mt-2 text-[30px] leading-[1.12] font-normal tracking-[-0.015em] text-foreground sm:text-[42px]">
-              Stress-test <span className="font-semibold">Yuma + CRv3</span> weight math live
+            <h2
+              className={
+                embedded
+                  ? "mt-1 text-[22px] leading-[1.12] font-normal tracking-[-0.03em] text-foreground/75 sm:text-[26px]"
+                  : "mt-2 text-[30px] leading-[1.08] font-normal tracking-[-0.03em] text-foreground/75 sm:text-[42px]"
+              }
+            >
+              Stress-test <span className="font-semibold text-foreground">Yuma + CRv3</span> weight math live
             </h2>
-            <p className="mt-3 text-[15px] leading-[1.65] text-muted-foreground">
+            <p className={`${embedded ? "mt-2 text-[14px]" : "mt-3 text-[15px]"} leading-[1.6] text-muted-foreground`}>
               {activePreset.summary}
             </p>
 
             {/* 4 Scenario Presets */}
-            <div className="mt-6 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div className={`${embedded ? "mt-4" : "mt-6"} grid grid-cols-1 gap-2 sm:grid-cols-2`}>
               {SIMULATOR_PRESETS.map((preset) => {
                 const active = presetId === preset.id;
                 return (
@@ -169,7 +180,7 @@ export function YumaSimulatorPanel() {
             {/* Interactive Controls */}
             <div className="mt-6 space-y-4 border border-border bg-background p-4 sm:p-5">
               <div className="flex items-center gap-2 text-[13px] font-semibold text-foreground">
-                <SlidersHorizontal className="size-4 text-signal" strokeWidth={1.5} aria-hidden="true" />
+                <SlidersHorizontal className="size-4 text-signal" strokeWidth={1.6} aria-hidden="true" />
                 <span>Adversary Parameters (Subject UID #5+)</span>
               </div>
 
@@ -324,10 +335,16 @@ export function YumaSimulatorPanel() {
                         </div>
                       </div>
 
-                      <div className="mt-1.5 h-3 w-full bg-muted">
-                        <div
-                          className={`h-full ${barColor} transition-[transform,opacity] duration-200`}
-                          style={{ width: `${pct}%` }}
+                      <div className="mt-1.5 h-3 w-full overflow-hidden bg-muted">
+                        <motion.div
+                          className={`h-full ${barColor}`}
+                          initial={reduced ? false : { width: 0 }}
+                          animate={{ width: `${pct}%` }}
+                          transition={
+                            reduced
+                              ? { duration: 0 }
+                              : { type: "spring", stiffness: 260, damping: 28 }
+                          }
                         />
                       </div>
 

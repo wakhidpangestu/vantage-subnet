@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
 import {
   AlertTriangle,
   ChevronDown,
@@ -21,6 +22,7 @@ interface TelemetryBoardProps {
   refreshing: boolean;
   onReload: () => Promise<void>;
   onInspectThreat?: (url: string, region: VantageRegion) => void;
+  embedded?: boolean;
 }
 
 const FILTER_REGIONS: ("All" | VantageRegion)[] = [
@@ -55,9 +57,11 @@ export function TelemetryBoard({
   refreshing,
   onReload,
   onInspectThreat,
+  embedded = false,
 }: TelemetryBoardProps) {
   const [regionFilter, setRegionFilter] = useState<"All" | VantageRegion>("All");
   const [expandedUid, setExpandedUid] = useState<number | null>(null);
+  const reduced = Boolean(useReducedMotion());
 
   const runtime = resolveEngineRuntime(telemetry?.engine);
   const miners = telemetry?.miners ?? [];
@@ -90,22 +94,31 @@ export function TelemetryBoard({
   }
 
   return (
-    <section id="telemetry" className="scroll-mt-24 pb-24 sm:pb-32">
+    <section
+      id="telemetry"
+      className={embedded ? "scroll-mt-24 pb-10 sm:pb-12" : "scroll-mt-24 pb-24 sm:pb-32"}
+    >
       <div className="mx-auto max-w-[1440px] px-5 sm:px-8 lg:px-10">
         {/* RBP Stats-Inspired 2-Column Header + 3 Hairline Invariant Cells */}
-        <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-start">
+        <div className={`grid grid-cols-1 ${embedded ? "gap-6" : "gap-10"} lg:grid-cols-12 lg:items-start`}>
           <div className="min-w-0 lg:col-span-5">
-            <div className="text-[14px] font-medium text-signal-text">Subnet Telemetry</div>
-            <h2 className="mt-2 text-[30px] leading-[1.12] font-normal tracking-[-0.015em] text-foreground sm:text-[42px]">
+            <div className="text-[13px] font-medium text-signal-text">Subnet Telemetry</div>
+            <h2
+              className={
+                embedded
+                  ? "mt-1 text-[22px] leading-[1.12] font-normal tracking-[-0.03em] text-foreground/75 sm:text-[26px]"
+                  : "mt-2 text-[30px] leading-[1.08] font-normal tracking-[-0.03em] text-foreground/75 sm:text-[42px]"
+              }
+            >
               Real quorum signals across{" "}
-              <span className="font-semibold">regional vantage miners</span>
+              <span className="font-semibold text-foreground">regional vantage miners</span>
             </h2>
-            <p className="mt-4 text-[15px] leading-[1.65] text-muted-foreground">
+            <p className={`${embedded ? "mt-2.5 text-[14px]" : "mt-4 text-[15px]"} leading-[1.6] text-muted-foreground`}>
               Inspect live hard-gate checks, /24 Sybil decay factors, datacenter tier overrides,
               and per-miner NetworkWitness attestations directly from GET /v1/telemetry.
             </p>
 
-            <div className="mt-6 flex flex-wrap items-center gap-3">
+            <div className={`${embedded ? "mt-4" : "mt-6"} flex flex-wrap items-center gap-3`}>
               <CutButton
                 variant="outline"
                 size="sm"
@@ -114,7 +127,7 @@ export function TelemetryBoard({
               >
                 <RefreshCw
                   className={`size-3.5 ${refreshing ? "spin-slow" : ""}`}
-                  strokeWidth={1.5}
+                  strokeWidth={1.6}
                   aria-hidden="true"
                 />
                 <span>{refreshing ? "Refreshing..." : "Refresh Telemetry"}</span>
@@ -135,14 +148,16 @@ export function TelemetryBoard({
               {INVARIANTS.map((item) => (
                 <div
                   key={item.title}
-                  className="grid grid-cols-1 gap-2 p-5 sm:grid-cols-[120px_minmax(0,1fr)] sm:items-baseline sm:p-6"
+                  className={`grid grid-cols-1 gap-2 sm:grid-cols-[110px_minmax(0,1fr)] sm:items-baseline ${
+                    embedded ? "p-4" : "p-5 sm:p-6"
+                  }`}
                 >
-                  <div className="font-mono text-[28px] leading-none font-normal tracking-tight text-foreground tabular-nums">
+                  <div className="font-mono text-[24px] leading-none font-normal tracking-tight text-foreground tabular-nums sm:text-[26px]">
                     {item.value}
                   </div>
                   <div className="min-w-0">
-                    <div className="text-[15px] font-semibold text-foreground">{item.title}</div>
-                    <p className="mt-1 text-[13px] leading-[1.6] text-muted-foreground">
+                    <div className="text-[14px] font-semibold text-foreground">{item.title}</div>
+                    <p className="mt-0.5 text-[13px] leading-[1.55] text-muted-foreground">
                       {item.detail}
                     </p>
                   </div>
@@ -160,7 +175,7 @@ export function TelemetryBoard({
           >
             <AlertTriangle
               className="mt-0.5 size-4 shrink-0 text-status-fail-text"
-              strokeWidth={1.5}
+              strokeWidth={1.6}
               aria-hidden="true"
             />
             <div className="min-w-0">
@@ -175,8 +190,14 @@ export function TelemetryBoard({
           </div>
         )}
 
-        {/* Geo-Vantage Signal Map Frame */}
-        <div className="relative mt-10 border border-border bg-background">
+        {/* Geo-Vantage 3D Signal Globe Frame with scale-in reveal */}
+        <motion.div
+          initial={reduced ? false : { scale: 0.975 }}
+          whileInView={{ scale: 1 }}
+          viewport={{ once: true, amount: "some" }}
+          transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+          className={`relative ${embedded ? "mt-6" : "mt-10"} border border-border bg-background`}
+        >
           <CornerPlus className="top-0 left-0 -translate-x-1/2 -translate-y-1/2" />
           <CornerPlus className="top-0 right-0 translate-x-1/2 -translate-y-1/2" />
           <CornerPlus className="bottom-0 left-0 -translate-x-1/2 translate-y-1/2" />
@@ -187,10 +208,10 @@ export function TelemetryBoard({
             activeRegionFilter={regionFilter}
             onFilterRegion={setRegionFilter}
           />
-        </div>
+        </motion.div>
 
         {/* Live Miner Quorum Table */}
-        <div className="mt-10 border border-border bg-background">
+        <div className={`${embedded ? "mt-6" : "mt-10"} border border-border bg-background`}>
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
             <div>
               <h3 className="text-[16px] font-semibold tracking-tight text-foreground">
@@ -289,9 +310,9 @@ export function TelemetryBoard({
                           >
                             <span>Witness</span>
                             {isOpen ? (
-                              <ChevronUp className="size-3.5" strokeWidth={1.5} aria-hidden="true" />
+                              <ChevronUp className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
                             ) : (
-                              <ChevronDown className="size-3.5" strokeWidth={1.5} aria-hidden="true" />
+                              <ChevronDown className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
                             )}
                           </button>
                         </td>
@@ -355,7 +376,10 @@ export function TelemetryBoard({
         </div>
 
         {/* Verified Cloaked Threat Feed */}
-        <div id="threat-feed" className="mt-10 scroll-mt-24 border border-border bg-background p-5 sm:p-6">
+        <div
+          id="threat-feed"
+          className={`${embedded ? "mt-6" : "mt-10"} scroll-mt-24 border border-border bg-background p-5 sm:p-6`}
+        >
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div className="min-w-0">
               <h3 className="text-[18px] font-semibold tracking-tight text-foreground">
@@ -387,7 +411,7 @@ export function TelemetryBoard({
               })}
 
               <CutButton variant="outline" size="sm" onClick={handleExportJson}>
-                <Download className="size-3.5" strokeWidth={1.5} aria-hidden="true" />
+                <Download className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
                 <span>Export JSON Feed</span>
               </CutButton>
             </div>
@@ -424,12 +448,14 @@ export function TelemetryBoard({
                           item.sanitizedUrl || `http://${item.domain}`,
                           item.targetRegion,
                         );
-                        document.getElementById("inspector")?.scrollIntoView({ behavior: "smooth" });
+                        if (!embedded) {
+                          document.getElementById("inspector")?.scrollIntoView({ behavior: "smooth" });
+                        }
                       }}
                       className="inline-flex shrink-0 items-center gap-1 font-medium text-foreground transition-colors hover:text-signal-text"
                     >
                       <span>Inspect</span>
-                      <ExternalLink className="size-3" strokeWidth={1.5} aria-hidden="true" />
+                      <ExternalLink className="size-3" strokeWidth={1.6} aria-hidden="true" />
                     </button>
                   )}
                 </div>

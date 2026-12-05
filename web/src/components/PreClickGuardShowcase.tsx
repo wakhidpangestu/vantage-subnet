@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
 import { RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
 import type { VantageRegion } from "@/lib/types";
 import {
@@ -15,7 +16,7 @@ import { CircuitFlash } from "@/components/motion/CircuitFlash";
 import { BevelCard } from "@/components/rbp/BevelCard";
 import { CutButton } from "@/components/rbp/CutButton";
 
-export function PreClickGuardShowcase() {
+export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean }) {
   const [presetId, setPresetId] = useState(GUARD_PRESETS[0].id);
   const [originUrl, setOriginUrl] = useState(GUARD_PRESETS[0].originUrl);
   const [region, setRegion] = useState<VantageRegion>(GUARD_PRESETS[0].region);
@@ -23,6 +24,7 @@ export function PreClickGuardShowcase() {
   const [params, setParams] = useState<unknown[]>(GUARD_PRESETS[0].params);
   const [result, setResult] = useState<GuardEvaluationResult | null>(null);
   const [loading, setLoading] = useState(false);
+  const reduced = Boolean(useReducedMotion());
 
   const runCheck = useCallback(
     async (
@@ -68,24 +70,33 @@ export function PreClickGuardShowcase() {
   }
 
   return (
-    <section id="guard" className="scroll-mt-24 pb-24 sm:pb-32">
+    <section
+      id="guard"
+      className={embedded ? "scroll-mt-24 pb-10 sm:pb-12" : "scroll-mt-24 pb-24 sm:pb-32"}
+    >
       <div className="mx-auto max-w-[1440px] px-5 sm:px-8 lg:px-10">
         <div className="max-w-2xl">
-          <div className="text-[14px] font-medium text-signal-text">
+          <div className="text-[13px] font-medium text-signal-text">
             Pre-Click Wallet RPC Guard
           </div>
-          <h2 className="mt-2 text-[30px] leading-[1.12] font-normal tracking-[-0.015em] text-foreground sm:text-[42px]">
+          <h2
+            className={
+              embedded
+                ? "mt-1 text-[22px] leading-[1.12] font-normal tracking-[-0.03em] text-foreground/75 sm:text-[26px]"
+                : "mt-2 text-[30px] leading-[1.08] font-normal tracking-[-0.03em] text-foreground/75 sm:text-[42px]"
+            }
+          >
             Intercept cloaked signatures{" "}
-            <span className="font-semibold">before the wallet prompt</span>
+            <span className="font-semibold text-foreground">before the wallet prompt</span>
           </h2>
-          <p className="mt-3 text-[15px] leading-[1.65] text-muted-foreground">
+          <p className={`${embedded ? "mt-2 text-[14px]" : "mt-3 text-[15px]"} leading-[1.6] text-muted-foreground`}>
             Test POST /v1/rpc and GET /v1/check with real Permit2, Seaport, ERC-20 approval, and
             verified clean payloads. Dangerous signing calls on flagged origins return deterministic
             JSON-RPC -32000 blocks.
           </p>
         </div>
 
-        <div className="mt-10 grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className={`${embedded ? "mt-6" : "mt-10"} grid grid-cols-1 gap-6 lg:grid-cols-12`}>
           {/* Left Column: Interactive RPC Tester */}
           <div className="min-w-0 border border-border bg-background p-5 sm:p-6 lg:col-span-7">
             <div className="flex flex-wrap gap-2">
@@ -172,7 +183,7 @@ export function PreClickGuardShowcase() {
                 <CutButton type="submit" variant="solid" size="md" disabled={loading}>
                   <RefreshCw
                     className={`size-4 ${loading ? "spin-slow" : ""}`}
-                    strokeWidth={1.5}
+                    strokeWidth={1.6}
                     aria-hidden="true"
                   />
                   <span>{loading ? "Checking..." : "Evaluate Pre-Click Guard"}</span>
@@ -194,13 +205,13 @@ export function PreClickGuardShowcase() {
                     {result.blocked ? (
                       <ShieldAlert
                         className="size-5 shrink-0 text-status-fail-text"
-                        strokeWidth={1.5}
+                        strokeWidth={1.6}
                         aria-hidden="true"
                       />
                     ) : (
                       <ShieldCheck
                         className="size-5 shrink-0 text-status-pass-text"
-                        strokeWidth={1.5}
+                        strokeWidth={1.6}
                         aria-hidden="true"
                       />
                     )}
@@ -251,14 +262,21 @@ export function PreClickGuardShowcase() {
                 </h3>
 
                 {/* Live Dot-Matrix Radar Header synced to RPC Guard verdict */}
-                <CircuitFlash
-                  className="mt-4"
-                  verdictMode={result ? (result.blocked ? "blocked" : "safe") : "idle"}
-                  targetLabel={originUrl}
-                  region={result?.check.targetRegion ?? region}
-                  deltaBps={result?.check.cloakingDeltaBps ?? (result?.blocked ? 9400 : 0)}
-                  method={method}
-                />
+                <motion.div
+                  initial={reduced ? false : { scale: 0.97 }}
+                  whileInView={{ scale: 1 }}
+                  viewport={{ once: true, amount: "some" }}
+                  transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+                >
+                  <CircuitFlash
+                    className="mt-4"
+                    verdictMode={result ? (result.blocked ? "blocked" : "safe") : "idle"}
+                    targetLabel={originUrl}
+                    region={result?.check.targetRegion ?? region}
+                    deltaBps={result?.check.cloakingDeltaBps ?? (result?.blocked ? 9400 : 0)}
+                    method={method}
+                  />
+                </motion.div>
 
                 <p className="mt-4 text-[14px] leading-[1.65] text-muted-foreground">
                   Wraps EIP-1193 and EIP-6963 wallet providers in the browser before signing
