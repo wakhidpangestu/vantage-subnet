@@ -2,8 +2,10 @@ export type ApiMode = "subnet" | "canary" | "demo";
 
 export type TelemetryExecutionMode =
   | "onchain_verified"
+  | "validator_consensus"
   | "local_validator_weight_submitted"
   | "persisted_local_validator"
+  | "strict_disabled"
   | "synthetic_cohort"
   | "offline_demo";
 
@@ -44,6 +46,24 @@ export interface VantageSideSnapshot {
   dnsAnswers?: string[];
 }
 
+export interface ScanMeteringInfo {
+  keyLabel: string | null;
+  authMode: string | null;
+  billingStatus: string | null;
+  creditsCharged: number | null;
+  creditsUsed: number | null;
+  creditsRemaining: number | null;
+}
+
+export interface RegistryCommitmentInfo {
+  domainHash: string | null;
+  reportId: string | null;
+  evidenceHash: string | null;
+  cloakingDeltaBps: number | null;
+  targetRegion: string | null;
+  isFlagged?: boolean | null;
+}
+
 export interface ScanVerdict {
   targetUrl: string;
   verdict: "CLOAKED_DRAINER" | "CLEAN_CONSISTENT" | "WAF_CHALLENGE";
@@ -53,6 +73,11 @@ export interface ScanVerdict {
   evidenceHash: string;
   challengeNonce: string | null;
   registryTxHash: string;
+  cached?: boolean;
+  strippedParams?: string[];
+  creditsRemaining?: number | null;
+  metering?: ScanMeteringInfo | null;
+  registryCommitment?: RegistryCommitmentInfo | null;
   probeSource?: string;
   executionMode?: string;
   isSimulated?: boolean;
@@ -80,6 +105,7 @@ export interface MinerTelemetryRow {
   uid: number;
   label: string;
   region: string;
+  regionClaimStatus?: string;
   asnTier: "residential" | "mobile" | "datacenter" | "unobserved";
   tierMultiplier: number | null;
   ipPrefixHash: string;
@@ -90,6 +116,7 @@ export interface MinerTelemetryRow {
   latencyMs: number | null;
   correctness: number | null;
   geoScore: number | null;
+  emaScore?: number | null;
   yumaWeight: number;
   statusClass: "ok" | "waf_blocked" | "canary_slashed" | "unobserved";
   networkWitness?: NetworkWitness | null;
@@ -107,6 +134,7 @@ export interface ValidatorRuntimeSummary {
   netuid: number | null;
   blockNumber: number | null;
   epoch: number | null;
+  canaryRatioPct?: number | null;
   network: string | null;
   unverifiedRpcClaims: boolean;
 }
@@ -117,6 +145,7 @@ export interface TelemetryPayload {
   blockNumber: number | null;
   globalCooldownSec: number | null;
   canaryRatioPct: number | null;
+  totalApiCreditsUsed?: number | null;
   miners: MinerTelemetryRow[];
   regions: RegionCoverageStat[];
   mode: ApiMode;
@@ -126,15 +155,18 @@ export interface TelemetryPayload {
   onchainConfirmed?: boolean;
   chainSynced?: boolean;
   simulatedScanCount?: number;
+  errorDetail?: string | null;
 }
 
 export interface ThreatFeedItem {
   id: string;
   domain: string;
+  sanitizedUrl?: string;
   targetRegion: VantageRegion;
   cloakingDelta: number;
   primarySelector: string;
   evidenceHash: string;
+  fullEvidenceHash?: string;
   distinctSlash24: number | null;
   scanCount: number | null;
   detectedAgo: string;
@@ -146,5 +178,13 @@ export interface FeedPayload {
   items: ThreatFeedItem[];
   mode: ApiMode;
   isOfflineFallback?: boolean;
+  isStrictDisabled?: boolean;
+  errorDetail?: string | null;
   feedProvenance?: string;
+}
+
+export interface ExternalProbeTarget {
+  url: string;
+  region: VantageRegion;
+  nonce: number;
 }

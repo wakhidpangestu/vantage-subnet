@@ -3,7 +3,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
+  Blocks,
+  Check,
   CheckCircle2,
+  Copy,
   Fingerprint,
   Globe2,
   Loader2,
@@ -13,19 +16,29 @@ import {
   ShieldAlert,
   ShieldCheck,
   Terminal,
+  Zap,
 } from "lucide-react";
-import type { ApiMode, ScanVerdict, VantageRegion, VantageSideSnapshot } from "@/lib/types";
+import type {
+  ApiMode,
+  ExternalProbeTarget,
+  ScanVerdict,
+  VantageRegion,
+  VantageSideSnapshot,
+} from "@/lib/types";
 import {
   API_BASE_URL,
   ScanUnavailableError,
   VANTAGE_PRESETS,
   VANTAGE_REGIONS,
   buildDemoScan,
+  normalizeTargetUrlInput,
   runScanWithFallback,
 } from "@/lib/vantage-data";
 
 interface CloakingInspectorProps {
   onModeDetected?: (mode: ApiMode) => void;
+  externalTarget?: ExternalProbeTarget | null;
+  onScanCompleted?: () => void;
 }
 
 interface ScanErrorState {
@@ -45,6 +58,13 @@ function formatNullableScore(value: number | null | undefined): string {
     return "--";
   }
   return value.toFixed(2);
+}
+
+function compactHex(value: string | null | undefined, head = 10, tail = 8): string {
+  const clean = (value ?? "").trim();
+  if (!clean || clean === "--") return "--";
+  if (clean.length <= head + tail + 3) return clean;
+  return `${clean.slice(0, head)}...${clean.slice(-tail)}`;
 }
 
 function resolveProbeRuntime(verdict: ScanVerdict | null): {
@@ -235,30 +255,44 @@ function VantageCard({
   );
 }
 
-export function CloakingInspector({ onModeDetected }: CloakingInspectorProps) {
+export function CloakingInspector({
+  onModeDetected,
+  externalTarget,
+  onScanCompleted,
+}: CloakingInspectorProps) {
   const [targetUrl, setTargetUrl] = useState<string>(VANTAGE_PRESETS[0].url);
   const [region, setRegion] = useState<VantageRegion>(VANTAGE_PRESETS[0].region);
   const [liveProbe, setLiveProbe] = useState<boolean>(true);
   const [isScanning, setIsScanning] = useState<boolean>(false);
   const [scanError, setScanError] = useState<ScanErrorState | null>(null);
   const [verdict, setVerdict] = useState<ScanVerdict | null>(null);
+  const [copiedHash, setCopiedHash] = useState<boolean>(false);
   const requestSeqRef = useRef<number>(0);
+  const lastExternalNonceRef = useRef<number | null>(null);
 
   async function handleProbe(
-    nextUrl = targetUrl,
+    rawUrl = targetUrl,
     nextRegion = region,
     nextLiveProbe = liveProbe
   ) {
+    const normalizedUrl = normalizeTargetUrlInput(rawUrl);
+    if (!normalizedUrl) return;
+    setTargetUrl(normalizedUrl);
+
     const seq = ++requestSeqRef.current;
     setIsScanning(true);
     setScanError(null);
+    setCopiedHash(false);
     try {
-      const result = await runScanWithFallback(nextUrl, nextRegion, {
+      const result = await runScanWithFallback(normalizedUrl, nextRegion, {
         liveProbe: nextLiveProbe,
       });
       if (seq !== requestSeqRef.current) return;
       setVerdict(result);
       onModeDetected?.(result.mode);
+      if (!result.isSimulated && result.mode !== "demo") {
+        onScanCompleted?.();
+      }
     } catch (err) {
       if (seq !== requestSeqRef.current) return;
       setVerdict(null);
@@ -284,17 +318,48 @@ export function CloakingInspector({ onModeDetected }: CloakingInspectorProps) {
 
   /** Explicit opt-in to the local synthetic sample. Never automatic. */
   function loadSample() {
+    const normalized = normalizeTargetUrlInput(targetUrl) || VANTAGE_PRESETS[0].url;
+    setTargetUrl(normalized);
     requestSeqRef.current += 1;
     setIsScanning(false);
     setScanError(null);
-    setVerdict(buildDemoScan(targetUrl, region));
+    setCopiedHash(false);
+    setVerdict(buildDemoScan(normalized, region));
     onModeDetected?.("demo");
+  }
+
+  async function copyEvidenceHash() {
+    if (!verdict?.evidenceHash || verdict.evidenceHash === "--") return;
+    try {
+      await navigator.clipboard.writeText(verdict.evidenceHash);
+      setCopiedHash(true);
+      window.setTimeout(() => setCopiedHash(false), 2000);
+    } catch {
+      // Clipboard API unavailable in non-secure context
+    }
   }
 
   useEffect(() => {
     void handleProbe(VANTAGE_PRESETS[0].url, VANTAGE_PRESETS[0].region, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!externalTarget || externalTarget.nonce === lastExternalNonceRef.current) {
+      return;
+    }
+    lastExternalNonceRef.current = externalTarget.nonce;
+    const normalized = normalizeTargetUrlInput(externalTarget.url);
+    if (!normalized) return;
+    setTargetUrl(normalized);
+    setRegion(externalTarget.region);
+    const el = document.getElementById("inspector");
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    void handleProbe(normalized, externalTarget.region, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalTarget]);
 
   function selectPreset(url: string, presetRegion: VantageRegion) {
     setTargetUrl(url);
@@ -311,8 +376,11 @@ export function CloakingInspector({ onModeDetected }: CloakingInspectorProps) {
       verdict.isSimulated === true ||
       verdictDisclaimer.startsWith("SYNTHETIC_DEMO"));
   const isSingleHost = verdict !== null && verdict.mode === "canary" && !isSyntheticDemo;
+  const isSubnetConsensus = verdict !== null && verdict.mode === "subnet" && !isSyntheticDemo;
   const primarySignalLabel =
     verdict?.regional.selectors[0]?.selector || "DOM Divergence";
+  const strippedParams = verdict?.strippedParams ?? [];
+  const registryCommitment = verdict?.registryCommitment ?? null;
 
   function buildVerdictHeadline(): string {
     if (!verdict) return "";
@@ -322,6 +390,9 @@ export function CloakingInspector({ onModeDetected }: CloakingInspectorProps) {
         : "Simulated Sample: Consistent Surface (No Cloaking Signals)";
     }
     if (isThreat) {
+      if (isSubnetConsensus) {
+        return `Subnet Consensus Confirmed: ${verdict.regional.region} Miners Observed ${primarySignalLabel}`;
+      }
       if (isSingleHost) {
         return `Drainer Signals Observed (Single-Host Probe): ${verdict.regional.region} (${primarySignalLabel})`;
       }
@@ -333,8 +404,8 @@ export function CloakingInspector({ onModeDetected }: CloakingInspectorProps) {
   }
 
   return (
-    <section id="inspector" className="scroll-mt-20 py-8 sm:py-10">
-      <div className="rounded-3xl border border-[#111113]/12 bg-white/80 p-5 shadow-[0_14px_45px_rgba(17,17,19,0.05)] backdrop-blur-sm sm:p-8">
+    <section id="inspector" className="scroll-mt-24 py-8 sm:py-10">
+      <div className="rounded-3xl border border-[#111113]/12 bg-white/85 p-5 shadow-[0_14px_45px_rgba(17,17,19,0.05)] sm:p-8">
         {/* Section header + API mode pill */}
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -400,7 +471,7 @@ export function CloakingInspector({ onModeDetected }: CloakingInspectorProps) {
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <span className="mr-1 text-[12px] font-semibold text-[#111113]/60">
-              Canary &amp; Presets:
+              Live Canary Kits:
             </span>
             {VANTAGE_PRESETS.map((preset) => {
               const active = targetUrl === preset.url && region === preset.region;
@@ -449,7 +520,7 @@ export function CloakingInspector({ onModeDetected }: CloakingInspectorProps) {
           </div>
         </div>
 
-        {/* URL & Region form */}
+        {/* URL & Region form (type="text" with bare domain auto-normalization) */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -460,12 +531,12 @@ export function CloakingInspector({ onModeDetected }: CloakingInspectorProps) {
           <div className="relative">
             <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#111113]/45" />
             <input
-              type="url"
+              type="text"
               required
-              aria-label="Target URL to probe"
+              aria-label="Target URL or domain to probe"
               value={targetUrl}
               onChange={(e) => setTargetUrl(e.target.value)}
-              placeholder="http://127.0.0.1:8090 or https://suspicious-dapp.example"
+              placeholder="http://127.0.0.1:8090/permit2-kit or app.uniswap.org"
               className="w-full rounded-xl border border-[#111113]/18 bg-[#FAF7F2] py-3 pr-4 pl-10 font-mono text-[13px] text-[#111113] outline-none transition-colors focus:border-[#F97316] focus:bg-white"
             />
           </div>
@@ -573,71 +644,144 @@ export function CloakingInspector({ onModeDetected }: CloakingInspectorProps) {
         {verdict && (
           <>
             <div
-              className={`mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border px-4 py-3.5 sm:px-5 ${
+              className={`mt-6 flex flex-col gap-3 rounded-2xl border px-4 py-3.5 sm:px-5 ${
                 isThreat
                   ? "border-[#F97316] bg-[#FF8A3D]/15"
                   : "border-emerald-700/25 bg-emerald-50/70"
               }`}
             >
-              <div className="flex items-center gap-3">
-                {isThreat ? (
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#111113] text-[#FF8A3D]">
-                    <AlertTriangle className="h-4 w-4" />
-                  </div>
-                ) : (
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-white">
-                    <ShieldCheck className="h-4 w-4" />
-                  </div>
-                )}
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[14px] font-bold tracking-tight text-[#111113]">
-                      {buildVerdictHeadline()}
-                    </span>
-                    {isSyntheticDemo && (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-amber-700/35 bg-amber-100 px-2.5 py-0.5 font-mono text-[10.5px] font-bold tracking-wide text-amber-950 uppercase">
-                        <AlertTriangle className="h-3 w-3 text-amber-800" />
-                        SYNTHETIC DEMO (NOT A LIVE SECURITY AUDIT)
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  {isThreat ? (
+                    <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#111113] text-[#FF8A3D]">
+                      <AlertTriangle className="h-4 w-4" />
+                    </div>
+                  ) : (
+                    <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-white">
+                      <ShieldCheck className="h-4 w-4" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[14px] font-bold tracking-tight text-[#111113]">
+                        {buildVerdictHeadline()}
                       </span>
-                    )}
-                    {isSingleHost && (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-sky-700/35 bg-sky-100 px-2.5 py-0.5 font-mono text-[10.5px] font-bold tracking-wide text-sky-950 uppercase">
-                        SINGLE-HOST PROBE (NOT MULTI-REGION)
+                      {isSyntheticDemo && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-700/35 bg-amber-100 px-2.5 py-0.5 font-mono text-[10.5px] font-bold tracking-wide text-amber-950 uppercase">
+                          <AlertTriangle className="h-3 w-3 text-amber-800" />
+                          SYNTHETIC DEMO (NOT A LIVE SECURITY AUDIT)
+                        </span>
+                      )}
+                      {isSingleHost && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-sky-700/35 bg-sky-100 px-2.5 py-0.5 font-mono text-[10.5px] font-bold tracking-wide text-sky-950 uppercase">
+                          SINGLE-HOST PROBE (NOT MULTI-REGION)
+                        </span>
+                      )}
+                      {isSubnetConsensus && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-700/35 bg-emerald-100 px-2.5 py-0.5 font-mono text-[10.5px] font-bold tracking-wide text-emerald-950 uppercase">
+                          VALIDATOR CONSENSUS
+                        </span>
+                      )}
+                      {!isSyntheticDemo && (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] font-semibold ${
+                            verdict.cached
+                              ? "border-[#111113]/20 bg-white text-[#111113]"
+                              : "border-[#F97316]/35 bg-[#FFF8F1] text-[#C2410C]"
+                          }`}
+                        >
+                          <Zap className="h-3 w-3" />
+                          {verdict.cached ? "Cached (<1ms)" : "Fresh Probe"}
+                        </span>
+                      )}
+                      {strippedParams.length > 0 && (
+                        <span
+                          className="inline-flex items-center gap-1 rounded-full border border-[#111113]/20 bg-white px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-[#111113]"
+                          title={`Sanitized sensitive query params: ${strippedParams.join(", ")}`}
+                        >
+                          Stripped Params: {strippedParams.join(", ")}
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11.5px] text-[#111113]/75">
+                      <span className="max-w-full truncate">Target: {verdict.targetUrl}</span>
+                      <span>
+                        Distinct /24 prefixes: {verdict.consensusSlash24Count ?? "--"}
+                        {isSingleHost ? " (single host, not independent egress)" : ""}
                       </span>
-                    )}
+                      <span>Nonce: {verdict.challengeNonce ?? "--"}</span>
+                      {verdict.creditsRemaining !== null &&
+                        verdict.creditsRemaining !== undefined && (
+                          <span>Credits left: {verdict.creditsRemaining}</span>
+                        )}
+                    </div>
                   </div>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11.5px] text-[#111113]/75">
-                    <span>Target: {verdict.targetUrl}</span>
-                    <span>
-                      Distinct /24 prefixes: {verdict.consensusSlash24Count ?? "--"}
-                      {isSingleHost ? " (single host, not independent egress)" : ""}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="rounded-full bg-[#111113] px-3.5 py-1.5 font-mono text-[12px] font-semibold text-[#FAF7F2]">
+                    Cloaking Delta:{" "}
+                    <span className="text-[#FF8A3D]">
+                      {formatNullableScore(verdict.cloakingDelta)}
                     </span>
-                    <span>Nonce: {verdict.challengeNonce ?? "--"}</span>
+                  </div>
+
+                  <div className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[#111113]/15 bg-white px-3 py-1.5 font-mono text-[11.5px] font-medium text-[#111113]">
+                    <Fingerprint className="h-3.5 w-3.5 shrink-0 text-[#F97316]" />
+                    <span className="truncate" title={verdict.evidenceHash}>
+                      Evidence: {compactHex(verdict.evidenceHash, 10, 8)}
+                    </span>
+                    {verdict.evidenceHash && verdict.evidenceHash !== "--" && (
+                      <button
+                        type="button"
+                        onClick={() => void copyEvidenceHash()}
+                        aria-label="Copy full evidence hash"
+                        title="Copy full evidence hash"
+                        className="ml-1 inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[#111113]/15 bg-[#FAF7F2] px-2 py-0.5 text-[10.5px] font-semibold text-[#111113] transition-colors hover:border-[#F97316]"
+                      >
+                        {copiedHash ? (
+                          <>
+                            <Check className="h-3 w-3 text-emerald-700" />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3 w-3 text-[#111113]/70" />
+                            <span>Copy</span>
+                          </>
+                        )}
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2.5">
-                <div className="rounded-full bg-[#111113] px-3.5 py-1.5 font-mono text-[12px] font-semibold text-[#FAF7F2]">
-                  Cloaking Delta:{" "}
-                  <span className="text-[#FF8A3D]">
-                    {formatNullableScore(verdict.cloakingDelta)}
-                  </span>
-                </div>
-                <div className="inline-flex items-center gap-1.5 rounded-full border border-[#111113]/15 bg-white px-3 py-1.5 font-mono text-[11.5px] font-medium text-[#111113]">
-                  <Fingerprint className="h-3.5 w-3.5 text-[#F97316]" />
-                  <span>
-                    Evidence: {verdict.evidenceHash}{" "}
-                    <span className="text-[#111113]/55">
-                      (
-                      {verdict.registryTxHash
-                        ? `EVM ${verdict.registryTxHash}`
-                        : "Off-chain digest (optional EVM anchor)"}
-                      )
+              {/* Optional Registry Commitment preview */}
+              {(registryCommitment || verdict.registryTxHash) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#111113]/10 pt-2.5 font-mono text-[11px] text-[#111113]/75">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-[#111113]">
+                      <Blocks className="h-3.5 w-3.5 text-[#F97316]" />
+                      Registry Commitment:
                     </span>
+                    {registryCommitment?.domainHash && (
+                      <span title={registryCommitment.domainHash}>
+                        Domain Hash: {compactHex(registryCommitment.domainHash, 10, 8)}
+                      </span>
+                    )}
+                    {registryCommitment?.reportId && (
+                      <span title={registryCommitment.reportId}>
+                        Report ID: {compactHex(registryCommitment.reportId, 10, 8)}
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[#111113]/65">
+                    {verdict.registryTxHash
+                      ? `Anchored Tx: ${compactHex(verdict.registryTxHash, 10, 8)}`
+                      : "Deterministic off-chain digest (ready for VantageThreatRegistry.sol)"}
                   </span>
                 </div>
-              </div>
+              )}
             </div>
 
             {/* Split-screen comparison */}

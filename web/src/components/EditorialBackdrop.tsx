@@ -14,34 +14,22 @@ export function EditorialBackdrop() {
     <div
       aria-hidden="true"
       className="pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-[#FAF7F2]"
+      style={{
+        backgroundImage: [
+          "radial-gradient(640px circle at 92% 88%, rgba(253, 186, 116, 0.34) 0%, rgba(255, 155, 84, 0.14) 38%, rgba(250, 247, 242, 0) 74%)",
+          "radial-gradient(520px circle at 8% 10%, rgba(255, 253, 249, 0.85) 0%, rgba(247, 244, 238, 0) 72%)",
+        ].join(", "),
+      }}
     >
-      {/* Soft warm apricot-peach radial glow in bottom-right corner */}
-      <div
-        className="absolute -bottom-44 -right-40 h-[680px] w-[760px] rounded-full opacity-55 blur-3xl"
-        style={{
-          background:
-            "radial-gradient(circle at 60% 60%, #FF9B54 0%, #FDBA74 42%, rgba(250, 247, 242, 0) 76%)",
-        }}
-      />
-
-      {/* Subtle warm cream counter-wash in top-left */}
-      <div
-        className="absolute -top-32 -left-32 h-[420px] w-[520px] rounded-full opacity-60 blur-3xl"
-        style={{
-          background:
-            "radial-gradient(circle, #FFFDF9 0%, rgba(247, 244, 238, 0) 75%)",
-        }}
-      />
-
-      {/* Dashed radial vector wave motif */}
+      {/* Editorial hairline SVG orbital geometry with zero blur filters */}
       <svg
         className="absolute inset-0 h-full w-full opacity-55"
         viewBox="0 0 1200 800"
         preserveAspectRatio="xMidYMid slice"
         fill="none"
       >
-        {/* Soft watermark sunburst petals in bottom-right */}
-        <g opacity="0.16" fill="#B8ACA0">
+        {/* Subtle editorial compass petals in bottom-right */}
+        <g opacity="0.14" fill="#B8ACA0">
           {Array.from({ length: 12 }, (_, i) => {
             const deg = i * 30 - 15;
             return (
@@ -54,7 +42,7 @@ export function EditorialBackdrop() {
           })}
         </g>
 
-        {/* Concentric dashed wave arcs */}
+        {/* Concentric dashed orbital arcs */}
         {rings.map((radius) => (
           <circle
             key={radius}

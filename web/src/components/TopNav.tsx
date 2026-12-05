@@ -6,6 +6,14 @@ interface TopNavProps {
   apiMode: ApiMode;
 }
 
+const NAV_ITEMS = [
+  { href: "#inspector", label: "Inspector" },
+  { href: "#telemetry", label: "Telemetry" },
+  { href: "#simulator", label: "Simulator" },
+  { href: "#guard", label: "Pre-Click Guard" },
+  { href: "#architecture", label: "Architecture" },
+];
+
 export function TopNav({ apiMode }: TopNavProps) {
   const isSubnet = apiMode === "subnet";
   const isCanary = apiMode === "canary";
@@ -16,9 +24,9 @@ export function TopNav({ apiMode }: TopNavProps) {
     : "Simulated Fallback";
 
   return (
-    <header className="sticky top-0 z-30 border-b border-[#111113]/10 bg-[#FAF7F2]/88 backdrop-blur-md">
+    <header className="sticky top-0 z-30 border-b border-[#111113]/10 bg-[#FAF7F2]/92 backdrop-blur-sm">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-3.5 sm:px-8">
-        {/* Editorial trust divider bar matching the reference banner */}
+        {/* Editorial trust divider bar */}
         <div className="flex flex-wrap items-center gap-3 text-[#111113]">
           <a href="#" className="inline-flex items-center gap-2 font-semibold tracking-tight">
             <svg
@@ -46,23 +54,26 @@ export function TopNav({ apiMode }: TopNavProps) {
           </span>
 
           <span className="hidden h-4 w-px bg-[#111113]/20 sm:inline-block" aria-hidden="true" />
-          <span className="hidden text-[13px] font-semibold tracking-wide text-[#111113]/85 uppercase sm:inline-block">
+          <span className="hidden text-[13px] font-semibold tracking-wide text-[#111113]/85 uppercase lg:inline-block">
             Geo-Vantage Threat Intel
           </span>
         </div>
 
-        {/* Navigation + Live/Offline Mode Badge */}
+        {/* Desktop Navigation + Live/Offline Mode Badge */}
         <div className="flex items-center gap-5">
-          <nav className="hidden items-center gap-5 text-[13px] font-medium text-[#111113]/75 md:flex">
-            <a href="#inspector" className="transition-colors hover:text-[#111113]">
-              Inspector
-            </a>
-            <a href="#telemetry" className="transition-colors hover:text-[#111113]">
-              Yuma Telemetry
-            </a>
-            <a href="#architecture" className="transition-colors hover:text-[#111113]">
-              Math & Registry
-            </a>
+          <nav
+            aria-label="Primary sections"
+            className="hidden items-center gap-4 text-[13px] font-medium text-[#111113]/75 md:flex lg:gap-5"
+          >
+            {NAV_ITEMS.map((item) => (
+              <a
+                key={item.href}
+                href={item.href}
+                className="transition-colors hover:text-[#111113]"
+              >
+                {item.label}
+              </a>
+            ))}
           </nav>
 
           <div
@@ -83,6 +94,24 @@ export function TopNav({ apiMode }: TopNavProps) {
           </div>
         </div>
       </div>
+
+      {/* Compact horizontal scrollable pill nav bar on mobile */}
+      <nav
+        aria-label="Mobile sections"
+        className="border-t border-[#111113]/8 bg-[#F7F4EE]/90 px-5 py-2 md:hidden"
+      >
+        <div className="flex items-center gap-2 overflow-x-auto whitespace-nowrap">
+          {NAV_ITEMS.map((item) => (
+            <a
+              key={item.href}
+              href={item.href}
+              className="inline-flex shrink-0 items-center rounded-full border border-[#111113]/15 bg-white px-3 py-1 text-[12px] font-semibold text-[#111113]/85 transition-colors hover:border-[#F97316] hover:text-[#111113]"
+            >
+              {item.label}
+            </a>
+          ))}
+        </div>
+      </nav>
     </header>
   );
 }
