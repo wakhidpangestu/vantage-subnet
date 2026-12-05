@@ -2932,6 +2932,7 @@ async fn simulate_incentives(Json(req): Json<SimulateRequest>) -> Result<Json<Va
     }
 
     Ok(Json(json!({
+        "engine": "vantage-rs",
         "miner_count": observations.len(),
         "raw_scores": raw_scores_json,
         "sybil_factors": sybil_json,
