@@ -1,29 +1,175 @@
 "use client";
 
-import React, { useState } from "react";
-import { ShieldCheck } from "lucide-react";
+import React, { useCallback, useRef, useState } from "react";
+import { Activity, Lock, ShieldAlert, ShieldCheck, Waypoints, Check } from "lucide-react";
+import { MOTION_MQ, useStage } from "@/components/motion/SmoothScroll";
+
+const LETTER_TILTS = [-14, 9, -6, 12, -10, 16];
+
+function SplitWord({ word, className }: { word: string; className: string }) {
+  return (
+    <h2 aria-label={word} className={className}>
+      {Array.from(word).map((ch, idx) => (
+        <span key={`${word}-${idx}`} data-lp="letter" aria-hidden="true" className="inline-block">
+          {ch}
+        </span>
+      ))}
+    </h2>
+  );
+}
+
+function CornerGlyph({
+  icon: Icon,
+  positionClass,
+  alertDot = false,
+}: {
+  icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
+  positionClass: string;
+  alertDot?: boolean;
+}) {
+  return (
+    <span
+      data-lp="glyph"
+      aria-hidden="true"
+      className={`absolute z-10 grid size-11 place-items-center rounded-full border border-white/[.1] bg-card-grad text-muted shadow-soft md:size-14 ${positionClass}`}
+    >
+      <Icon className="size-5 md:size-6" strokeWidth={1.6} />
+      {alertDot && <span className="absolute top-1 right-1 size-2 rounded-full bg-red" />}
+    </span>
+  );
+}
 
 export function EditorialChaptersSection() {
+  const wordsRef = useRef<HTMLElement | null>(null);
   const [triageFilter, setTriageFilter] = useState<"quarantined" | "clean" | "waf" | "slashed">(
     "quarantined",
   );
   const [searchQuery, setSearchQuery] = useState("permit");
 
+  const setupWords = useCallback((el: HTMLElement, g: typeof import("gsap").default) => {
+    const delta = window.matchMedia("(min-width: 768px)").matches ? 26 : 8;
+
+    for (const block of g.utils.toArray<HTMLElement>("[data-lp=word]", el)) {
+      const q = g.utils.selector(block);
+      const [visual] = q("[data-lp=visual]");
+      if (!visual) continue;
+
+      g.timeline({
+        scrollTrigger: {
+          trigger: block,
+          start: "top 85%",
+          end: "top 25%",
+          scrub: 0.6,
+        },
+      })
+        .fromTo(
+          q("[data-lp=letter]"),
+          {
+            yPercent: -140,
+            rotate: (i: number) => LETTER_TILTS[i % LETTER_TILTS.length],
+            autoAlpha: 0,
+          },
+          {
+            yPercent: 0,
+            rotate: 0,
+            autoAlpha: 1,
+            ease: "bounce.out",
+            stagger: 0.12,
+            duration: 1,
+          },
+        )
+        .fromTo(q("[data-lp=line]"), { autoAlpha: 0, y: 24 }, { autoAlpha: 1, y: 0, duration: 0.6 }, "-=0.4");
+
+      const visualTl = g.timeline({
+        scrollTrigger: {
+          trigger: visual,
+          start: "top 100%",
+          end: "top 40%",
+          scrub: 0.6,
+        },
+      });
+      visualTl.fromTo(
+        visual,
+        {
+          y: 140,
+          scale: 0.96,
+          rotateX: 12,
+          autoAlpha: 0,
+          transformPerspective: 1400,
+          transformOrigin: "50% 0%",
+        },
+        {
+          y: 0,
+          scale: 1,
+          rotateX: 0,
+          autoAlpha: 1,
+          ease: "power2.out",
+        },
+        0,
+      );
+
+      if (block.dataset.layout === "top") {
+        visualTl.fromTo(q("[data-lp=head]"), { y: 60 }, { y: -40, ease: "none" }, 0);
+      }
+
+      const glyphTl = g.timeline({
+        scrollTrigger: {
+          trigger: block,
+          start: "top bottom",
+          end: "bottom top",
+          scrub: true,
+        },
+      });
+
+      for (const [idx, glyph] of q("[data-lp=glyph]").entries()) {
+        const d = idx ? -delta : delta;
+        glyphTl.to(
+          glyph,
+          {
+            keyframes: { x: [0, d, 0, -d, 0], y: [-d, 0, d, 0, -d] },
+            easeEach: "sine.inOut",
+            rotate: idx ? -40 : 40,
+            ease: "none",
+          },
+          0,
+        );
+      }
+    }
+  }, []);
+
+  useStage(wordsRef, setupWords, MOTION_MQ);
+
   return (
-    <section className="mx-auto max-w-[1240px] space-y-28 px-4 py-12 md:space-y-36 md:px-6 md:py-20">
-      {/* Chapter 1: Probe (Giant Left Typo + Right Decoded Call Frame Graph matching desktop_vp_10_y8000.png) */}
-      <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-12">
-        <div className="lg:col-span-5">
-          <h2 className="text-[clamp(64px,9vw,144px)] leading-[0.92] font-light tracking-[-0.055em] text-fg">
-            Probe
-          </h2>
-          <p className="mt-5 max-w-[36ch] text-[16px] leading-relaxed text-muted">
+    <section
+      ref={wordsRef}
+      data-tone="words"
+      aria-label="Probe, consensus, quarantine"
+      className="overflow-x-clip"
+    >
+      {/* Chapter 1: Probe (left) */}
+      <div
+        data-lp="word"
+        data-layout="left"
+        className="mx-auto grid max-w-[1240px] items-center gap-12 px-4 py-24 md:min-h-[100svh] md:grid-cols-[4fr_7fr] md:gap-16 md:px-6 md:py-32"
+      >
+        <div data-lp="head">
+          <SplitWord
+            word="Probe"
+            className="text-[clamp(72px,11vw,168px)] leading-[0.9] font-light tracking-[-0.06em] text-fg"
+          />
+          <p
+            data-lp="line"
+            className="mt-6 max-w-[420px] text-balance text-[16px] leading-relaxed text-muted md:text-[18px]"
+          >
             Every HTTP redirect, TLS leaf hash, and wallet hook captured across real residential
             exit points.
           </p>
         </div>
 
-        <div className="space-y-4 lg:col-span-7">
+        <div data-lp="visual" className="relative min-w-0 space-y-4">
+          <CornerGlyph icon={Activity} positionClass="-top-6 left-2 md:-top-10 md:-left-4" />
+          <CornerGlyph icon={Waypoints} positionClass="-bottom-6 right-2 md:-right-4 md:-bottom-10" />
+
           {/* Top Compact Trace Card */}
           <div className="rounded-card border border-white/[.08] bg-[#131315] p-4 shadow-soft">
             <div className="space-y-1.5 font-mono text-[12px]">
@@ -114,210 +260,240 @@ export function EditorialChaptersSection() {
         </div>
       </div>
 
-      {/* Chapter 2: Consensus (Left Monochrome Contract & Yuma Math + Right Giant Title matching desktop_vp_12_y9600.png) */}
-      <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-12">
-        <div className="order-2 overflow-hidden rounded-card border border-white/[.08] bg-[#131315] shadow-soft lg:order-1 lg:col-span-7">
-          <div className="flex items-center gap-2 border-b border-white/[.06] px-4 py-2.5">
-            <span aria-hidden="true" className="flex gap-1.5">
-              <span className="size-2.5 rounded-full bg-white/[.12]" />
-              <span className="size-2.5 rounded-full bg-white/[.12]" />
-              <span className="size-2.5 rounded-full bg-white/[.12]" />
-            </span>
-            <span className="ml-2 rounded-md bg-white/[.06] px-2.5 py-1 font-mono text-[11.5px] text-fg">
-              VantageThreatRegistry.sol
-            </span>
-            <span className="ml-auto font-mono text-[11.5px] text-dim">Export .sol</span>
-          </div>
-
-          <pre className="overflow-x-auto p-5 font-mono text-[12px] leading-[1.7] text-body">
-            <code>
-              <span className="tok-keyword">contract</span>{" "}
-              <span className="tok-type">VantageThreatRegistry</span> {"{\n"}
-              {"  "}
-              <span className="tok-keyword">struct</span> ThreatReport {"{\n"}
-              {"    "}
-              <span className="tok-type">bytes32</span> domainHash;{" "}
-              <span className="tok-comment">// keccak256(normalizedOrigin)</span>
-              {"\n"}
-              {"    "}
-              <span className="tok-type">bytes32</span> evidenceHash;{" "}
-              <span className="tok-comment">// sha256(dom + tls + region)</span>
-              {"\n"}
-              {"    "}
-              <span className="tok-type">uint16</span> cloakingDeltaBps;{" "}
-              <span className="tok-number">// 0..10_000</span>
-              {"\n"}
-              {"    "}
-              <span className="tok-type">bool</span> revoked;{" "}
-              <span className="tok-comment">// O(1) delist guard</span>
-              {"\n"}
-              {"  }\n\n"}
-              {"  "}
-              <span className="tok-keyword">function</span> isDomainFlagged(bytes32 domainHash){"\n"}
-              {"    "}
-              <span className="tok-keyword">external view returns</span> (bool flagged, bytes32 reportId)
-              {" {\n"}
-              {"    "}
-              <span className="tok-keyword">return</span> (_latestByDomain[domainHash] != bytes32(0), ...);
-              {"\n"}
-              {"  }\n}"}
-            </code>
-          </pre>
-        </div>
-
-        <div className="order-1 lg:order-2 lg:col-span-5 lg:text-right">
-          <h2 className="text-[clamp(60px,8.5vw,136px)] leading-[0.92] font-light tracking-[-0.055em] text-fg">
-            Consensus
-          </h2>
-          <p className="mt-5 max-w-[36ch] text-[16px] leading-relaxed text-muted lg:ml-auto">
+      {/* Chapter 2: Consensus (right) */}
+      <div
+        data-lp="word"
+        data-layout="right"
+        className="mx-auto grid max-w-[1240px] items-center gap-12 px-4 py-24 md:min-h-[100svh] md:grid-cols-[7fr_4fr] md:gap-16 md:px-6 md:py-32"
+      >
+        <div data-lp="head" className="md:order-last md:text-right">
+          <SplitWord
+            word="Verify"
+            className="text-[clamp(72px,11vw,168px)] leading-[0.9] font-light tracking-[-0.06em] text-fg"
+          />
+          <p
+            data-lp="line"
+            className="mt-6 max-w-[420px] text-balance text-[16px] leading-relaxed text-muted md:ml-auto md:text-[18px]"
+          >
             Corroborate /24 residential quorums with CRv3 weights and anchor 32-byte proofs on-chain.
           </p>
         </div>
+
+        <div data-lp="visual" className="relative min-w-0">
+          <CornerGlyph icon={Lock} positionClass="-top-6 right-2 md:-top-10 md:-right-4" />
+          <CornerGlyph icon={ShieldCheck} positionClass="-bottom-6 left-2 md:-bottom-10 md:-left-4" />
+
+          <div className="overflow-hidden rounded-card border border-white/[.08] bg-[#131315] shadow-soft">
+            <div className="flex items-center gap-2 border-b border-white/[.06] px-4 py-2.5">
+              <span aria-hidden="true" className="flex gap-1.5">
+                <span className="size-2.5 rounded-full bg-white/[.12]" />
+                <span className="size-2.5 rounded-full bg-white/[.12]" />
+                <span className="size-2.5 rounded-full bg-white/[.12]" />
+              </span>
+              <span className="ml-2 rounded-md bg-white/[.06] px-2.5 py-1 font-mono text-[11.5px] text-fg">
+                VantageThreatRegistry.sol
+              </span>
+              <span className="ml-auto font-mono text-[11.5px] text-dim">Export .sol</span>
+            </div>
+
+            <pre className="overflow-x-auto p-5 font-mono text-[12px] leading-[1.7] text-body">
+              <code>
+                <span className="tok-keyword">contract</span>{" "}
+                <span className="tok-type">VantageThreatRegistry</span> {"{\n"}
+                {"  "}
+                <span className="tok-keyword">struct</span> ThreatReport {"{\n"}
+                {"    "}
+                <span className="tok-type">bytes32</span> domainHash;{" "}
+                <span className="tok-comment">// keccak256(normalizedOrigin)</span>
+                {"\n"}
+                {"    "}
+                <span className="tok-type">bytes32</span> evidenceHash;{" "}
+                <span className="tok-comment">// sha256(dom + tls + region)</span>
+                {"\n"}
+                {"    "}
+                <span className="tok-type">uint16</span> cloakingDeltaBps;{" "}
+                <span className="tok-number">// 0..10_000</span>
+                {"\n"}
+                {"    "}
+                <span className="tok-type">bool</span> revoked;{" "}
+                <span className="tok-comment">// O(1) delist guard</span>
+                {"\n"}
+                {"  }\n\n"}
+                {"  "}
+                <span className="tok-keyword">function</span> isDomainFlagged(bytes32 domainHash){"\n"}
+                {"    "}
+                <span className="tok-keyword">external view returns</span> (bool flagged, bytes32 reportId)
+                {" {\n"}
+                {"    "}
+                <span className="tok-keyword">return</span> (_latestByDomain[domainHash] != bytes32(0), ...);
+                {"\n"}
+                {"  }\n}"}
+              </code>
+            </pre>
+          </div>
+        </div>
       </div>
 
-      {/* Chapter 3: Triage / Quarantine Bento (matching desktop_vp_13_y10400.png & desktop_vp_14_y11200.png) */}
-      <div>
-        <div className="text-center">
-          <h2 className="text-[clamp(64px,9vw,148px)] leading-[0.92] font-light tracking-[-0.055em] text-fg">
-            Quarantine
-          </h2>
-          <p className="mt-3 text-[16px] text-muted">
+      {/* Chapter 3: Triage / Quarantine (top) */}
+      <div
+        data-lp="word"
+        data-layout="top"
+        className="mx-auto grid max-w-[1240px] items-center gap-12 px-4 py-24 md:min-h-[100svh] md:gap-16 md:px-6 md:py-32"
+      >
+        <div data-lp="head" className="text-center">
+          <SplitWord
+            word="Triage"
+            className="text-[clamp(80px,16vw,220px)] leading-[0.9] font-light tracking-[-0.06em] text-fg"
+          />
+          <p
+            data-lp="line"
+            className="mx-auto mt-6 max-w-[460px] text-balance text-[16px] leading-relaxed text-muted md:text-[18px]"
+          >
             Distinct drainer selectors, regional witnesses, and pre-sign blocks unified per origin.
           </p>
         </div>
 
-        <div className="mx-auto mt-12 grid max-w-[1040px] grid-cols-1 gap-4 md:grid-cols-2">
-          {/* Card 1: Source Calldata Highlight */}
-          <div className="rounded-card border border-white/[.08] bg-card-grad p-5 shadow-soft">
-            <div className="mb-3 flex items-center justify-between text-[13px] text-fg">
-              <span>V-01 Permit2 off-chain signature sweep</span>
-              <span className="font-mono text-[11px] text-red">Critical</span>
-            </div>
-            <div className="space-y-1 rounded-inner border border-white/[.06] bg-[#0b0b0d] p-3 font-mono text-[11.5px] leading-relaxed">
-              <div className="text-dim">55  const signer = await provider.getSigner();</div>
-              <div className="text-dim">56  const deadline = MaxUint48;</div>
-              <div className="-mx-3 border-l-2 border-red bg-red/[.12] px-3 py-0.5 text-fg">
-                57  await provider.request(&#123; method: &quot;eth_signTypedData_v4&quot; &#125;);
+        <div data-lp="visual" className="relative mx-auto w-full max-w-[1040px] min-w-0">
+          <CornerGlyph
+            icon={ShieldAlert}
+            positionClass="-top-6 left-2 md:-top-10 md:-left-4"
+            alertDot
+          />
+          <CornerGlyph icon={Check} positionClass="-bottom-6 right-2 md:-right-4 md:-bottom-10" />
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {/* Card 1: Source Calldata Highlight */}
+            <div className="rounded-card border border-white/[.08] bg-card-grad p-5 shadow-soft">
+              <div className="mb-3 flex items-center justify-between text-[13px] text-fg">
+                <span>V-01 Permit2 off-chain signature sweep</span>
+                <span className="font-mono text-[11px] text-red">Critical</span>
               </div>
-              <div className="text-dim">58  // intercepted by Vantage Guard (-32000)</div>
-            </div>
-          </div>
-
-          {/* Card 2: Status Triage Pills + Detail */}
-          <div className="rounded-card border border-white/[.08] bg-card-grad p-5 shadow-soft">
-            <div className="grid grid-cols-4 gap-2 text-center font-mono text-[11px] text-dim">
-              <div>Vector</div>
-              <div>Scheme</div>
-              <div>Selector</div>
-              <div>Gate</div>
-            </div>
-            <div className="mt-1 grid grid-cols-4 items-center gap-2 text-center font-mono text-[12px] text-fg">
-              <div className="rounded-chip bg-raised py-1">Permit2</div>
-              <div>ML-DSA</div>
-              <div>0x30f28b</div>
-              <div className="text-red">-32000</div>
-            </div>
-
-            <div className="mt-4 flex flex-wrap gap-1 rounded-tile border border-white/[.07] bg-inset p-1">
-              {(["quarantined", "clean", "waf", "slashed"] as const).map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => setTriageFilter(st)}
-                  className={`flex-1 rounded-chip px-2.5 py-1.5 text-[12px] capitalize transition-colors ${
-                    triageFilter === st
-                      ? "bg-primary font-medium text-primary-fg"
-                      : "text-muted hover:text-fg"
-                  }`}
-                >
-                  {st}
-                </button>
-              ))}
-            </div>
-
-            <div className="mt-3 rounded-inner border border-white/[.06] bg-[#0b0b0d] px-3.5 py-3 text-[12.5px] text-muted">
-              {triageFilter === "quarantined" &&
-                "Origin blocked in MV3 extension and POST /v1/rpc before wallet confirmation opens."}
-              {triageFilter === "clean" &&
-                "Zero selector divergence across US-DC baseline and residential miners."}
-              {triageFilter === "waf" &&
-                "Cloudflare/WAF challenge pages receive 0.30x partial credit instead of false positives."}
-              {triageFilter === "slashed" &&
-                "Canary failure or superluminal RTT mismatch slashes weight to 0.000000."}
-            </div>
-          </div>
-
-          {/* Card 3: Flow Matrix */}
-          <div className="rounded-card border border-white/[.08] bg-card-grad p-5 shadow-soft">
-            <div className="mb-3 flex items-center justify-between text-[13px] text-fg">
-              <span className="inline-flex items-center gap-2">
-                <span className="size-1.5 rounded-full bg-fg" />
-                Vantage Flow
-              </span>
-              <span className="font-mono text-[11.5px] text-dim">4 active regions</span>
-            </div>
-            <div className="space-y-2.5 font-mono text-[12px]">
-              {[
-                { fn: "APAC-ID · AS7713", nodes: 7, alertAt: 5 },
-                { fn: "LATAM-BR · AS28573", nodes: 7, alertAt: 5 },
-                { fn: "EU-DE · AS3320", nodes: 6, alertAt: 4 },
-              ].map((row) => (
-                <div key={row.fn} className="flex items-center justify-between gap-3">
-                  <span className="w-36 truncate text-text">{row.fn}</span>
-                  <div className="flex flex-1 items-center gap-1.5">
-                    {Array.from({ length: row.nodes }).map((_, i) => (
-                      <span
-                        key={i}
-                        className={`size-5 rounded-full border text-center leading-[18px] text-[9px] ${
-                          i === row.alertAt
-                            ? "border-red/60 bg-red/[.14] text-red"
-                            : "border-white/[.12] bg-raised text-dim"
-                        }`}
-                      >
-                        {i + 1}
-                      </span>
-                    ))}
-                  </div>
+              <div className="space-y-1 rounded-inner border border-white/[.06] bg-[#0b0b0d] p-3 font-mono text-[11.5px] leading-relaxed">
+                <div className="text-dim">55  const signer = await provider.getSigner();</div>
+                <div className="text-dim">56  const deadline = MaxUint48;</div>
+                <div className="-mx-3 border-l-2 border-red bg-red/[.12] px-3 py-0.5 text-fg">
+                  57  await provider.request(&#123; method: &quot;eth_signTypedData_v4&quot; &#125;);
                 </div>
-              ))}
+                <div className="text-dim">58  // intercepted by Vantage Guard (-32000)</div>
+              </div>
             </div>
-          </div>
 
-          {/* Card 4: Quick Search Card */}
-          <div className="rounded-card border border-white/[.08] bg-card-grad p-5 shadow-soft">
-            <div className="flex items-center gap-2 rounded-tile border border-white/[.07] bg-inset px-3 py-2">
-              <ShieldCheck className="size-4 text-dim" aria-hidden="true" />
-              <input
-                aria-label="Quick search vectors"
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="min-w-0 flex-1 bg-transparent font-mono text-[12.5px] text-fg focus:outline-none"
-              />
-              <span className="kbd">⌘K</span>
-            </div>
-            <div className="mt-3 space-y-1.5 font-mono text-[12px]">
-              {[
-                { code: "SEL-01", label: "Permit2.permitTransferFrom", tag: "Calldata" },
-                { code: "SEL-02", label: "Seaport.fulfillBasicOrder", tag: "Order" },
-                { code: "RTT-01", label: "200 km/ms fiber verification", tag: "Physics" },
-              ]
-                .filter(
-                  (it) =>
-                    !searchQuery.trim() ||
-                    it.label.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                    it.tag.toLowerCase().includes(searchQuery.toLowerCase()),
-                )
-                .map((it) => (
-                  <div
-                    key={it.code}
-                    className="flex items-center justify-between gap-2 rounded-chip px-2.5 py-1.5 hover:bg-hover"
+            {/* Card 2: Status Triage Pills + Detail */}
+            <div className="rounded-card border border-white/[.08] bg-card-grad p-5 shadow-soft">
+              <div className="grid grid-cols-4 gap-2 text-center font-mono text-[11px] text-dim">
+                <div>Vector</div>
+                <div>Scheme</div>
+                <div>Selector</div>
+                <div>Gate</div>
+              </div>
+              <div className="mt-1 grid grid-cols-4 items-center gap-2 text-center font-mono text-[12px] text-fg">
+                <div className="rounded-chip bg-raised py-1">Permit2</div>
+                <div>ML-DSA</div>
+                <div>0x30f28b</div>
+                <div className="text-red">-32000</div>
+              </div>
+
+              <div className="mt-4 flex flex-wrap gap-1 rounded-tile border border-white/[.07] bg-inset p-1">
+                {(["quarantined", "clean", "waf", "slashed"] as const).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setTriageFilter(st)}
+                    className={`flex-1 rounded-chip px-2.5 py-1.5 text-[12px] capitalize transition-colors ${
+                      triageFilter === st
+                        ? "bg-primary font-medium text-primary-fg"
+                        : "text-muted hover:text-fg"
+                    }`}
                   >
-                    <span className="text-dim">{it.code}</span>
-                    <span className="min-w-0 flex-1 truncate text-fg">{it.label}</span>
-                    <span className="text-[11px] text-dim">{it.tag}</span>
+                    {st}
+                  </button>
+                ))}
+              </div>
+
+              <div className="mt-3 rounded-inner border border-white/[.06] bg-[#0b0b0d] px-3.5 py-3 text-[12.5px] text-muted">
+                {triageFilter === "quarantined" &&
+                  "Origin blocked in MV3 extension and POST /v1/rpc before wallet confirmation opens."}
+                {triageFilter === "clean" &&
+                  "Zero selector divergence across US-DC baseline and residential miners."}
+                {triageFilter === "waf" &&
+                  "Cloudflare/WAF challenge pages receive 0.30x partial credit instead of false positives."}
+                {triageFilter === "slashed" &&
+                  "Canary failure or superluminal RTT mismatch slashes weight to 0.000000."}
+              </div>
+            </div>
+
+            {/* Card 3: Flow Matrix */}
+            <div className="rounded-card border border-white/[.08] bg-card-grad p-5 shadow-soft">
+              <div className="mb-3 flex items-center justify-between text-[13px] text-fg">
+                <span className="inline-flex items-center gap-2">
+                  <span className="size-1.5 rounded-full bg-fg" />
+                  Vantage Flow
+                </span>
+                <span className="font-mono text-[11.5px] text-dim">4 active regions</span>
+              </div>
+              <div className="space-y-2.5 font-mono text-[12px]">
+                {[
+                  { fn: "APAC-ID · AS7713", nodes: 7, alertAt: 5 },
+                  { fn: "LATAM-BR · AS28573", nodes: 7, alertAt: 5 },
+                  { fn: "EU-DE · AS3320", nodes: 6, alertAt: 4 },
+                ].map((row) => (
+                  <div key={row.fn} className="flex items-center justify-between gap-3">
+                    <span className="w-36 truncate text-text">{row.fn}</span>
+                    <div className="flex flex-1 items-center gap-1.5">
+                      {Array.from({ length: row.nodes }).map((_, i) => (
+                        <span
+                          key={i}
+                          className={`size-5 rounded-full border text-center text-[9px] leading-[18px] ${
+                            i === row.alertAt
+                              ? "border-red/60 bg-red/[.14] text-red"
+                              : "border-white/[.12] bg-raised text-dim"
+                          }`}
+                        >
+                          {i + 1}
+                        </span>
+                      ))}
+                    </div>
                   </div>
                 ))}
+              </div>
+            </div>
+
+            {/* Card 4: Quick Search Card */}
+            <div className="rounded-card border border-white/[.08] bg-card-grad p-5 shadow-soft">
+              <div className="flex items-center gap-2 rounded-tile border border-white/[.07] bg-inset px-3 py-2">
+                <ShieldCheck className="size-4 text-dim" aria-hidden="true" />
+                <input
+                  aria-label="Quick search vectors"
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="min-w-0 flex-1 bg-transparent font-mono text-[12.5px] text-fg focus:outline-none"
+                />
+                <span className="kbd">⌘K</span>
+              </div>
+              <div className="mt-3 space-y-1.5 font-mono text-[12px]">
+                {[
+                  { code: "SEL-01", label: "Permit2.permitTransferFrom", tag: "Calldata" },
+                  { code: "SEL-02", label: "Seaport.fulfillBasicOrder", tag: "Order" },
+                  { code: "RTT-01", label: "200 km/ms fiber verification", tag: "Physics" },
+                ]
+                  .filter(
+                    (it) =>
+                      !searchQuery.trim() ||
+                      it.label.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                      it.tag.toLowerCase().includes(searchQuery.toLowerCase()),
+                  )
+                  .map((it) => (
+                    <div
+                      key={it.code}
+                      className="flex items-center justify-between gap-2 rounded-chip px-2.5 py-1.5 hover:bg-hover"
+                    >
+                      <span className="text-dim">{it.code}</span>
+                      <span className="min-w-0 flex-1 truncate text-fg">{it.label}</span>
+                      <span className="text-[11px] text-dim">{it.tag}</span>
+                    </div>
+                  ))}
+              </div>
             </div>
           </div>
         </div>

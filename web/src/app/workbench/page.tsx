@@ -13,6 +13,7 @@ import { TelemetryBoard } from "@/components/TelemetryBoard";
 import { YumaSimulatorPanel } from "@/components/YumaSimulatorPanel";
 import { PreClickGuardShowcase } from "@/components/PreClickGuardShowcase";
 import { VantageFooter } from "@/components/VantageFooter";
+import { scrollToY } from "@/components/motion/SmoothScroll";
 
 type WorkbenchTab = "inspector" | "telemetry" | "simulator" | "guard";
 
@@ -125,17 +126,17 @@ function WorkbenchShell() {
       });
       router.replace(`/workbench?${params.toString()}`, { scroll: false });
       if (typeof window !== "undefined") {
-        window.scrollTo({ top: 0, behavior: "smooth" });
+        scrollToY(0);
       }
     },
     [router],
   );
 
   return (
-    <div className="relative min-h-screen dot-grid text-fg">
+    <div className="relative min-h-screen dot-grid-veil text-fg">
       <VantageNav health={health} engineLabel={runtime.rawEngine} />
 
-      <main id="main-content" className="pb-16">
+      <main id="main-content" data-tone="workbench" className="pb-16">
         {/* LuoraSec /trace-style App Strip Bar */}
         <section className="border-b border-white/[.07] bg-[#0b0b0d]/90">
           <div className="mx-auto max-w-[1240px] px-4 py-4 md:px-6">

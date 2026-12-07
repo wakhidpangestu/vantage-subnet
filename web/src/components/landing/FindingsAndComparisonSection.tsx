@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, ShieldCheck, Sparkles } from "lucide-react";
 import type { FeedPayload, TelemetryPayload } from "@/lib/types";
+import { MOTION_MQ, Reveal, scrollToY, useStage } from "@/components/motion/SmoothScroll";
 
 interface VectorCard {
   id: string;
@@ -12,7 +13,6 @@ interface VectorCard {
   title: string;
   meta: string;
   description: string;
-  rotClass: string;
 }
 
 const VECTOR_CARDS: VectorCard[] = [
@@ -24,7 +24,6 @@ const VECTOR_CARDS: VectorCard[] = [
     meta: "0x30f28b7a · LATAM-BR",
     description:
       "Geo-fenced off-chain permitTransferFrom signatures draining ERC-20 allowances silently.",
-    rotClass: "md:-rotate-[12deg] md:translate-y-7",
   },
   {
     id: "V-02",
@@ -34,7 +33,6 @@ const VECTOR_CARDS: VectorCard[] = [
     meta: "0xfb0f3ee1 · EU-DE",
     description:
       "Hidden Seaport fulfillBasicOrder payloads served only when residential cookies and IPs match.",
-    rotClass: "md:-rotate-[6deg] md:translate-y-2",
   },
   {
     id: "V-03",
@@ -44,7 +42,6 @@ const VECTOR_CARDS: VectorCard[] = [
     meta: "0xa22cb465 · APAC-ID",
     description:
       "Collection-wide NFT and ERC-1155 operator approvals injected after fake airdrop checks.",
-    rotClass: "md:rotate-0 md:-translate-y-1",
   },
   {
     id: "V-04",
@@ -54,7 +51,6 @@ const VECTOR_CARDS: VectorCard[] = [
     meta: "AS16509 decoy · 94% delta",
     description:
       "Serves harmless documentation pages to cloud security bots while attacking home ISP users.",
-    rotClass: "md:rotate-[6deg] md:translate-y-2",
   },
   {
     id: "V-05",
@@ -64,75 +60,162 @@ const VECTOR_CARDS: VectorCard[] = [
     meta: "200 km/ms · geo_score",
     description:
       "Catches miners tunneling through centralized proxies via superluminal fiber round-trip checks.",
-    rotClass: "md:rotate-[12deg] md:translate-y-7",
   },
 ];
 
-const ROLE_CARDS = [
+interface AskSurfaceCard {
+  id: string;
+  name: string;
+  system: string;
+  line: number;
+  alerts: number;
+  lines: { n: number; t: string; alert?: number }[];
+  explain: string[];
+  checklist: string[];
+  snippet: string;
+}
+
+const ASK_SURFACE_CARDS: AskSurfaceCard[] = [
   {
-    id: "validators",
-    head: "Validators · NetUID 682",
-    code: [
-      "cargo run --release -- cluster \\",
-      "  --port 8080 --interval 20",
-      "python scripts/testnet_ops.py",
+    id: "scan-rs",
+    name: "execute_cloaking_scan()",
+    system: "Rust Gateway",
+    line: 42,
+    alerts: 2,
+    lines: [
+      { n: 39, t: "let base = fetch_pinned(url, US_DC).await?;" },
+      { n: 40, t: "let edge = fetch_pinned(url, region).await?;" },
+      { n: 41, t: "let delta = dom_diff(&base, &edge);", alert: 1 },
+      { n: 42, t: "if delta >= 0.65 && selectors.len() > 0 {", alert: 1 },
+      { n: 43, t: "  return Verdict::CloakedDrainer;" },
     ],
-    footLeft: "CRv3 weights",
-    footRight: "block 8606802",
-    title: "What validators verify automatically",
+    explain: [
+      "Compares US-DC datacenter responses against decentralized residential witnesses using pinned DNS records and TLS leaf SHA-256.",
+      "Connected to: ssrf_guard(), dom_diff(), vantage_threat_registry().",
+    ],
     checklist: [
-      "Ed25519 + NIST FIPS 204 ML-DSA-65 witness signatures",
-      "Rotating canary beacon trap with zero tolerance slash",
-      "Linear 1/k /24 Sybil division + 0.25x datacenter override",
-      "Relativistic 200 km/ms RTT light-cone bounds",
+      "Pin resolved A/AAAA records before TCP connect to block DNS rebinding",
+      "Verify TLS peer-cert SHA-256 matches across baseline and witness hops",
+      "Quarantine origin at -32000 when cloaking delta exceeds 0.65",
     ],
-    rightLabel: "Verified gates",
-    rightBadge: "NetUID 682",
-    rightSummary: "Commit-Reveal v3 reveal_round 34607588 live",
+    snippet: `// POST /v1/scan verification
+curl -X POST http://127.0.0.1:8080/v1/scan \\
+  -H "Content-Type: application/json" \\
+  -d '{"target_url":"http://127.0.0.1:8090/permit2-kit","target_region":"LATAM-BR"}'`,
   },
   {
-    id: "wallets",
-    head: "Wallets & RPC · POST /v1/rpc",
-    code: [
-      'curl -X POST localhost:8080/v1/rpc \\',
-      '  -d \'{"method":"eth_sendTransaction"}\'',
-      '// -> {"error":{"code":-32000}}',
+    id: "reward-rs",
+    name: "score_yuma_crv3()",
+    system: "Yuma Consensus",
+    line: 118,
+    alerts: 1,
+    lines: [
+      { n: 115, t: "if !canary_ok || geo_score < 0.70 {" },
+      { n: 116, t: "  return 0.0; // Hard Gate zero-out" },
+      { n: 117, t: "}" },
+      { n: 118, t: "let raw = base_score * tier_mult * (1.0 / k_24);", alert: 1 },
+      { n: 119, t: "normalize_u16_sum_65535(raw)" },
     ],
-    footLeft: "JSON-RPC gate",
-    footRight: "< 3 ms",
-    title: "What should Wallets check via /v1/check?",
+    explain: [
+      "Evaluates miner probes through deterministic Hard Gates, relativistic 200 km/ms RTT checks, and linear 1/k /24 Sybil decay.",
+      "Connected to: rtt_bounds(), canary_trap(), crv3_commit_reveal().",
+    ],
     checklist: [
-      "Pre-connection origin clearance via GET /v1/check?region=APAC-ID",
-      "Calldata decodedPermit2 / Seaport / approve selector screening",
-      "Up-to-date GET /v1/feed verified /24 quorum threat list",
-      "Deterministic 32-byte keccak256 VantageThreatRegistry commitments",
+      "Verify Ed25519 + ML-DSA-65 witness signatures before scoring",
+      "Cap datacenter/cloud ASNs at 0.25x vs 1.0x residential tier",
+      "Confirm normalized u16 weight vector sums strictly to 65535",
     ],
-    rightLabel: "Open detections",
-    rightBadge: "Block",
-    rightSummary: "V-01 Permit2 off-chain sweep -> -32000",
+    snippet: `// POST /v1/simulate Sybil /24 decay check
+curl -X POST http://127.0.0.1:8080/v1/simulate \\
+  -H "Content-Type: application/json" \\
+  -d '{"scenario":"sybil_slash24","miners":5}'`,
   },
   {
-    id: "extension",
-    head: "Chrome MV3 · EIP-6963",
-    code: [
-      "inpage.js (MAIN) -> MessageChannel",
-      "content.js (ISOLATED) -> background.js",
-      "rejects rpc (-32000) before popup",
+    id: "rpc-gate",
+    name: "enforce_preclick_rpc()",
+    system: "JSON-RPC Gate",
+    line: 74,
+    alerts: 2,
+    lines: [
+      { n: 71, t: "if is_mutating_rpc(method) {" },
+      { n: 72, t: "  let q = query_quorum(origin, calldata).await;" },
+      { n: 73, t: "  if q.blocked || fail_closed {", alert: 1 },
+      { n: 74, t: "    return json_rpc_error(-32000, \"Vantage Guard\");", alert: 1 },
+      { n: 75, t: "  }" },
     ],
-    footLeft: "Browser Shield",
-    footRight: "extension/",
-    title: "How Chrome MV3 protects every signing tab",
+    explain: [
+      "Intercepts eth_sendTransaction and eth_signTypedData_v4 inside the Chrome MV3 MessageChannel bridge or wallet RPC middleware.",
+      "Connected to: inpage_eip6963(), decode_permit2(), decode_seaport().",
+    ],
     checklist: [
-      "MessageChannel private port immunity against postMessage spoofing",
-      "Snapshot of request args eliminates async TOCTOU getter traps",
-      "Sensitive query params and hash fragments stripped before egress",
-      "Strict fail-closed -32000 fallback for mutating RPC methods",
+      "Snapshot request args immediately to prevent async TOCTOU getter traps",
+      "Strip sensitive query parameters and hash fragments before egress",
+      "Return deterministic JSON-RPC -32000 error before wallet UI opens",
     ],
-    rightLabel: "Hardened bridge",
-    rightBadge: "MV3",
-    rightSummary: "Wraps MetaMask, Rabby, and all EIP-6963 wallets",
+    snippet: `// POST /v1/rpc pre-click firewall
+curl -X POST http://127.0.0.1:8080/v1/rpc \\
+  -H "Content-Type: application/json" \\
+  -d '{"method":"eth_signTypedData_v4","origin":"http://127.0.0.1:8090/permit2-kit"}'`,
   },
+  {
+    id: "rtt-verify",
+    name: "verify_pbqc_rtt()",
+    system: "Physics Guard",
+    line: 29,
+    alerts: 1,
+    lines: [
+      { n: 26, t: "let rtt_ms = (completed_ns - init_ns) / 1_000_000.0;" },
+      { n: 27, t: "let min_fiber = (dist_km * 1.35) / 200.0;" },
+      { n: 28, t: "if rtt_ms + 45.0 < min_fiber {", alert: 1 },
+      { n: 29, t: "  geo_score = 0.0; // superluminal violation" },
+      { n: 30, t: "}" },
+    ],
+    explain: [
+      "Enforces 200 km/ms relativistic fiber speed bounds with 1.35x meander factor and 45 ms jitter tolerance across multi-anchor challenges.",
+      "Connected to: rtt_challenge_init(), rtt_challenge_complete().",
+    ],
+    checklist: [
+      "Issue fresh challenge nonce via /rtt-challenge/init per round",
+      "Reject sub-fiber round trips indicating VPN/proxy tunneling",
+      "Drop geo_score below 0.70 threshold on anchor mismatch",
+    ],
+    snippet: `// Relativistic RTT challenge verification
+// d_km * 1.35 / 200 km/ms <= observed_rtt_ms + 45ms`,
+  },
+  {
+    id: "registry-sol",
+    name: "isDomainFlagged()",
+    system: "Solidity Registry",
+    line: 88,
+    alerts: 0,
+    lines: [
+      { n: 85, t: "function isDomainFlagged(bytes32 domainHash)" },
+      { n: 86, t: "  external view returns (bool, bytes32, uint16, uint40)" },
+      { n: 87, t: "{" },
+      { n: 88, t: "  bytes32 id = _latestByDomain[domainHash];" },
+      { n: 89, t: "  return (id != bytes32(0) && !reports[id].revoked, id, ...);" },
+    ],
+    explain: [
+      "Provides O(1) gas-constant lookups for wallets and relayers to verify 32-byte domain and evidence commitments on-chain.",
+      "Connected to: commitThreatReport(), revokeReport().",
+    ],
+    checklist: [
+      "Store only compact 32-byte keccak256 domain and evidence hashes",
+      "Honor revoked flag for false-positive delisting protection",
+      "Validate 24/24 Foundry fuzz and invariant suites before deployment",
+    ],
+    snippet: `// Foundry invariant verification
+forge test --match-contract VantageThreatRegistryTest -vvv`,
+  },
+];
+
+const ASK_QUESTIONS = [
+  { q: "explain", label: "Explain" },
+  { q: "risks", label: "What to check" },
+  { q: "test", label: "Verify command" },
 ] as const;
+
+type AskQuestionKey = (typeof ASK_QUESTIONS)[number]["q"];
 
 const COMPARE_ITEMS = [
   {
@@ -231,6 +314,36 @@ const FAQ_ITEMS = [
   },
 ] as const;
 
+function wrapDist(d: number, n: number) {
+  return (((d % n) + n + n / 2) % n) - n / 2;
+}
+
+function carouselStyle(offset: number, stride: number): React.CSSProperties {
+  const abs = Math.abs(offset);
+  return {
+    transform: `translate3d(calc(-50% + ${(offset * stride).toFixed(1)}px), ${(18 * Math.min(abs, 1)).toFixed(1)}px, 0) scale(${(1 - 0.17 * Math.min(abs, 2)).toFixed(3)})`,
+    opacity: Number((abs <= 1 ? 1 - 0.3 * abs : Math.max(0, 0.7 - 0.35 * (abs - 1))).toFixed(3)),
+    zIndex: 10 - Math.round(2 * abs),
+    visibility: abs > 2.95 ? "hidden" : "visible",
+  };
+}
+
+function CompareDot({ on }: { on: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 16 16"
+      className="mt-[2px] size-4 flex-none"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.2"
+    >
+      <circle cx="8" cy="8" r="6.5" strokeOpacity={on ? 0.5 : 0.35} />
+      {on && <circle cx="8" cy="8" r="2.5" fill="currentColor" stroke="none" />}
+    </svg>
+  );
+}
+
 export function FindingsAndComparisonSection({
   telemetry,
   feed,
@@ -238,15 +351,421 @@ export function FindingsAndComparisonSection({
   telemetry: TelemetryPayload | null;
   feed: FeedPayload | null;
 }) {
+  const wheelRef = useRef<HTMLElement | null>(null);
+  const driftRef = useRef<HTMLElement | null>(null);
+  const askRef = useRef<HTMLElement | null>(null);
+  const askTrackRef = useRef<HTMLElement | null>(null);
+  const askDrawerRef = useRef<HTMLDivElement | null>(null);
+  const askCardElsRef = useRef<(HTMLButtonElement | null)[]>([]);
+  const carouselCtrlRef = useRef<{ go: (idx: number) => void; step: (d: number) => void } | null>(
+    null,
+  );
+  const cmpRef = useRef<HTMLDivElement | null>(null);
+
   const [selectedVectorIdx, setSelectedVectorIdx] = useState(0);
-  const [selectedRoleIdx, setSelectedRoleIdx] = useState(1);
-  const [cmpIdx, setCmpIdx] = useState(0);
-  const [seamPct, setSeamPct] = useState(42);
+  const [askCardIdx, setAskCardIdx] = useState(0);
+  const [askQuestion, setAskQuestion] = useState<AskQuestionKey | null>(null);
   const [faqCat, setFaqCat] = useState<"all" | "subnet" | "security" | "integration">("all");
 
-  const activeVector = VECTOR_CARDS[selectedVectorIdx];
-  const activeRole = ROLE_CARDS[selectedRoleIdx];
-  const activeCmp = COMPARE_ITEMS[cmpIdx];
+  const askOpenRef = useRef(false);
+  useEffect(() => {
+    askOpenRef.current = askQuestion !== null;
+  }, [askQuestion]);
+
+  // Listen for lp-top events from FindingsWheel scroll scrub
+  useEffect(() => {
+    const el = wheelRef.current;
+    if (!el) return;
+    const onTop = (e: Event) => {
+      const idx = (e as CustomEvent<number>).detail;
+      if (typeof idx === "number") setSelectedVectorIdx(idx);
+    };
+    el.addEventListener("lp-top", onTop);
+    return () => el.removeEventListener("lp-top", onTop);
+  }, []);
+
+  // Section 6: FindingsWheel GSAP pinned radial arc
+  const setupWheel = useCallback((el: HTMLElement, g: typeof import("gsap").default) => {
+    const q = g.utils.selector(el);
+    const wheel = q("[data-lp=wheel]")[0];
+    if (!wheel) return;
+    const count = wheel.children.length;
+    let lastIdx = -1;
+
+    g.timeline({
+      scrollTrigger: {
+        trigger: el,
+        start: "top top",
+        end: "+=180%",
+        pin: true,
+        scrub: 0.8,
+        invalidateOnRefresh: true,
+        onUpdate: () => {
+          const rot = Number(g.getProperty(wheel, "rotate"));
+          const idx = Math.min(count - 1, Math.max(0, Math.round((count - 1) / 2 - rot / 17)));
+          if (idx !== lastIdx) {
+            lastIdx = idx;
+            el.dispatchEvent(new CustomEvent("lp-top", { detail: idx }));
+          }
+        },
+      },
+    })
+      .fromTo(wheel, { rotate: 36 }, { rotate: -36, ease: "none", duration: 1 })
+      .fromTo(
+        q("[data-lp=wheel-head]"),
+        { y: 40, autoAlpha: 0.2 },
+        { y: 0, autoAlpha: 1, duration: 0.2, ease: "power2.out" },
+        0,
+      );
+  }, []);
+
+  useStage(wheelRef, setupWheel, MOTION_MQ);
+
+  // Section 7: TestDrift opposing horizontal parallax rows
+  const setupDrift = useCallback((el: HTMLElement, g: typeof import("gsap").default) => {
+    const rows = g.utils.selector(el)("[data-lp=drift]");
+    rows.forEach((row, idx) => {
+      g.fromTo(
+        row,
+        { xPercent: idx % 2 ? -30 : 0 },
+        {
+          xPercent: idx % 2 ? 0 : -30,
+          ease: "none",
+          scrollTrigger: {
+            trigger: el,
+            start: "top bottom",
+            end: "bottom top",
+            scrub: true,
+          },
+        },
+      );
+    });
+  }, []);
+
+  useStage(driftRef, setupDrift, MOTION_MQ);
+
+  // Section 8: AskStage pinned scroll trigger + lp-ask custom event
+  const setupAskStage = useCallback((el: HTMLElement, g: typeof import("gsap").default) => {
+    let opened = false;
+    const setOpen = (next: boolean) => {
+      if (next === opened) return;
+      opened = next;
+      el.toggleAttribute("data-ask-open", next);
+      el.dispatchEvent(new CustomEvent("lp-ask", { detail: next }));
+    };
+
+    g.timeline({
+      scrollTrigger: {
+        trigger: el,
+        start: "top top",
+        end: "+=120%",
+        pin: true,
+        invalidateOnRefresh: true,
+        onUpdate: (self) => {
+          if (self.direction < 0) setOpen(false);
+          else if (self.progress > 0.18) setOpen(true);
+        },
+        onLeaveBack: () => setOpen(false),
+      },
+    }).to({}, { duration: 1 });
+
+    return () => setOpen(false);
+  }, []);
+
+  useStage(askRef, setupAskStage, MOTION_MQ);
+
+  // Listen to lp-ask event to smoothly open/collapse the prompt answer drawer
+  useEffect(() => {
+    const sec = askRef.current;
+    if (!sec) return;
+    let closeTimer = 0;
+
+    const onAskToggle = (e: Event) => {
+      const shouldOpen = Boolean((e as CustomEvent<boolean>).detail);
+      window.clearTimeout(closeTimer);
+      if (shouldOpen) {
+        setAskQuestion((prev) => prev ?? "risks");
+      } else {
+        const drawer = askDrawerRef.current;
+        if (!drawer) {
+          setAskQuestion(null);
+          return;
+        }
+        const anim = drawer.animate(
+          [
+            { height: `${drawer.offsetHeight}px`, opacity: 1 },
+            { height: "0px", opacity: 0, paddingTop: "0px", paddingBottom: "0px" },
+          ],
+          { duration: 420, easing: "cubic-bezier(.4,0,.2,1)", fill: "forwards" },
+        );
+        closeTimer = window.setTimeout(() => {
+          anim.cancel();
+          setAskQuestion(null);
+        }, 420);
+      }
+    };
+
+    sec.addEventListener("lp-ask", onAskToggle);
+    return () => {
+      window.clearTimeout(closeTimer);
+      sec.removeEventListener("lp-ask", onAskToggle);
+    };
+  }, []);
+
+  // Animate drawer height smoothly whenever askQuestion opens
+  useLayoutEffect(() => {
+    const drawer = askDrawerRef.current;
+    if (!askQuestion || !drawer) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    drawer.animate(
+      [
+        { height: "0px", opacity: 0, paddingTop: "0px", paddingBottom: "0px" },
+        { height: `${drawer.offsetHeight}px`, opacity: 1 },
+      ],
+      { duration: 480, easing: "cubic-bezier(.2,.7,.2,1)" },
+    );
+  }, [askQuestion, askCardIdx]);
+
+  // 3D interactive card carousel physics (drag, click, arrow keys, 5s idle advance)
+  useEffect(() => {
+    const section = askRef.current;
+    const track = askTrackRef.current;
+    if (!section || !track) return;
+
+    const total = ASK_SURFACE_CARDS.length;
+    const reducedMq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let pos = 0;
+    let target = 0;
+    let stride = 330;
+    let rafId = 0;
+    let lastTs = 0;
+    let lastInteract = 0;
+    let inView = false;
+
+    const applyPositions = () => {
+      askCardElsRef.current.forEach((el, idx) => {
+        if (el) Object.assign(el.style, carouselStyle(wrapDist(idx - pos, total), stride));
+      });
+    };
+
+    const tick = (ts: number) => {
+      const dt = Math.min(64, ts - (lastTs || ts - 16));
+      lastTs = ts;
+      pos += (target - pos) * (1 - Math.exp(-dt / 120));
+      if (Math.abs(target - pos) < 0.001) {
+        pos = target;
+        rafId = 0;
+        lastTs = 0;
+      } else {
+        rafId = window.requestAnimationFrame(tick);
+      }
+      applyPositions();
+    };
+
+    const go = (idx: number) => {
+      target = Math.round(target + wrapDist(idx - target, total));
+      lastInteract = performance.now();
+      setAskCardIdx(((target % total) + total) % total);
+      setAskQuestion(null);
+      if (reducedMq.matches) {
+        pos = target;
+        applyPositions();
+      } else if (!rafId) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    carouselCtrlRef.current = {
+      go,
+      step: (delta: number) => go(Math.round(target) + delta),
+    };
+
+    const updateStride = () => {
+      const firstCard = askCardElsRef.current.find(Boolean);
+      const cardW = firstCard?.offsetWidth ?? 314;
+      stride = cardW * (track.clientWidth < 640 ? 0.9 : 1.05);
+      applyPositions();
+    };
+
+    const ro = new ResizeObserver(updateStride);
+    ro.observe(track);
+
+    const io = new IntersectionObserver(([entry]) => {
+      inView = entry.isIntersecting;
+    });
+    io.observe(section);
+
+    let startX = 0;
+    let startPos = 0;
+    let down = false;
+    let dragged = false;
+
+    const onDown = (e: PointerEvent) => {
+      down = true;
+      dragged = false;
+      startX = e.clientX;
+      startPos = pos;
+      if (e.pointerType === "mouse") e.preventDefault();
+    };
+
+    const onMove = (e: PointerEvent) => {
+      if (!down) return;
+      const dx = e.clientX - startX;
+      if (!dragged && Math.abs(dx) > 6) {
+        dragged = true;
+        try {
+          track.setPointerCapture(e.pointerId);
+        } catch {}
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+        lastTs = 0;
+      }
+      if (dragged) {
+        pos = target = startPos - dx / stride;
+        applyPositions();
+      }
+    };
+
+    const onUp = () => {
+      if (!down) return;
+      down = false;
+      if (!dragged) return;
+      const moved = pos - startPos;
+      if (Math.abs(moved) > 0.15 && Math.round(pos) === Math.round(startPos)) {
+        go(Math.round(startPos) + Math.sign(moved));
+      } else {
+        go(Math.round(pos));
+      }
+    };
+
+    const onClickCapture = (e: MouseEvent) => {
+      if (dragged) {
+        dragged = false;
+        e.stopPropagation();
+      }
+    };
+
+    track.addEventListener("pointerdown", onDown);
+    track.addEventListener("pointermove", onMove);
+    track.addEventListener("pointerup", onUp);
+    track.addEventListener("pointercancel", onUp);
+    track.addEventListener("click", onClickCapture, true);
+
+    const idleTimer = window.setInterval(() => {
+      if (
+        reducedMq.matches ||
+        !inView ||
+        down ||
+        document.hidden ||
+        section.matches(":hover, :focus-within") ||
+        askOpenRef.current ||
+        performance.now() - lastInteract < 4500
+      ) {
+        return;
+      }
+      go(Math.round(target) + 1);
+    }, 5000);
+
+    updateStride();
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearInterval(idleTimer);
+      ro.disconnect();
+      io.disconnect();
+      track.removeEventListener("pointerdown", onDown);
+      track.removeEventListener("pointermove", onMove);
+      track.removeEventListener("pointerup", onUp);
+      track.removeEventListener("pointercancel", onUp);
+      track.removeEventListener("click", onClickCapture, true);
+      carouselCtrlRef.current = null;
+    };
+  }, []);
+
+  // Section 9: CompareWorlds GSAP line rise + pinned scanner seam wipe
+  const setupCompare = useCallback((el: HTMLElement, g: typeof import("gsap").default) => {
+    g.fromTo(
+      el.querySelectorAll("[data-rise]"),
+      { yPercent: 105 },
+      {
+        yPercent: 0,
+        ease: "power2.out",
+        stagger: 0.12,
+        scrollTrigger: {
+          trigger: el,
+          start: "top 92%",
+          end: "top 45%",
+          scrub: 0.6,
+        },
+      },
+    );
+
+    const rows = Array.from(el.querySelectorAll<HTMLElement>("[data-cmp]"));
+    if (rows.length === 0) return;
+    const isDesktop = window.matchMedia("(min-width: 1024px)").matches;
+
+    if (rows.length > 1) {
+      g.set(rows.slice(1), { autoAlpha: 0 });
+    }
+
+    const tl = g.timeline({
+      defaults: { ease: "none" },
+      scrollTrigger: {
+        trigger: el,
+        start: "top top",
+        end: () => `+=${140 * rows.length}%`,
+        pin: true,
+        scrub: 1,
+        invalidateOnRefresh: true,
+      },
+    });
+
+    rows.forEach((row, idx) => {
+      const label = `r${idx}`;
+      tl.addLabel(label);
+
+      if (idx > 0) {
+        tl.to(rows[idx - 1], { autoAlpha: 0, y: -36, duration: 0.45, ease: "power1.in" }, label).fromTo(
+          row,
+          { autoAlpha: 0, y: 36 },
+          { autoAlpha: 1, y: 0, duration: 0.45, ease: "power1.out" },
+          `${label}+=0.35`,
+        );
+      }
+
+      const startPos = idx > 0 ? `${label}+=0.8` : label;
+      const rq = g.utils.selector(row);
+      const readEl = rq("[data-read]")[0];
+      if (readEl) {
+        tl.fromTo(
+          readEl,
+          { clipPath: isDesktop ? "inset(0% 0% 0% 100%)" : "inset(0% 0% 100% 0%)" },
+          { clipPath: "inset(0% 0% 0% 0%)", duration: 1.2 },
+          startPos,
+        )
+          .fromTo(rq("[data-raw]"), { autoAlpha: 1 }, { autoAlpha: 0.55, duration: 1.2 }, startPos)
+          .fromTo(rq("[data-them]"), { autoAlpha: 1 }, { autoAlpha: 0.4, duration: 1.2 }, startPos)
+          .fromTo(rq("[data-us]"), { autoAlpha: 0.2, y: 10 }, { autoAlpha: 1, y: 0, duration: 1.2 }, startPos);
+
+        if (isDesktop) {
+          tl.fromTo(
+            rq("[data-seam]"),
+            { x: () => readEl.offsetWidth },
+            { x: 0, duration: 1.2 },
+            startPos,
+          );
+        }
+      }
+
+      tl.to({}, { duration: 1 });
+    });
+  }, []);
+
+  useStage(cmpRef, setupCompare, `${MOTION_MQ} and (min-width: 1024px)`);
+  useStage(cmpRef, setupCompare, `${MOTION_MQ} and (max-width: 1023.98px)`);
+
+  const activeVector = VECTOR_CARDS[selectedVectorIdx] ?? VECTOR_CARDS[0];
+  const midIdx = (VECTOR_CARDS.length - 1) / 2;
 
   const livePillsRow1 = useMemo(() => {
     const base = [
@@ -279,20 +798,31 @@ export function FindingsAndComparisonSection({
     ];
   }, [telemetry]);
 
-  const visibleFaq = FAQ_ITEMS.filter((item) => faqCat === "all" || item.cat === faqCat);
+  const activeAskCard = ASK_SURFACE_CARDS[askCardIdx] ?? ASK_SURFACE_CARDS[0];
+  const askPromptLine =
+    askQuestion === "explain"
+      ? `Explain ${activeAskCard.name} on line ${activeAskCard.line}.`
+      : askQuestion === "risks"
+        ? `What should an auditor verify in ${activeAskCard.name}?`
+        : askQuestion === "test"
+          ? `Run a live check for ${activeAskCard.name}.`
+          : null;
 
-  function handleCmpPointerMove(e: React.PointerEvent<HTMLDivElement>) {
-    if (e.buttons !== 1 && e.type === "pointermove") return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const next = Math.max(18, Math.min(82, ((e.clientX - rect.left) / rect.width) * 100));
-    setSeamPct(next);
+  function handleAskSelect(q: AskQuestionKey) {
+    setAskQuestion(q);
+    const sec = askRef.current;
+    if (!sec) return;
+    const rect = sec.getBoundingClientRect();
+    if (rect.top < -2 || rect.bottom > window.innerHeight + 2) {
+      scrollToY(window.scrollY + rect.top);
+    }
   }
 
   return (
     <>
-      {/* SECTION 6: Fanned Drainer Vector Arc + Telemetry Pill Marquee (matching desktop_vp_19_y15200.png & 21) */}
-      <section id="findings" className="scroll-mt-24 overflow-hidden py-24 md:py-32">
-        <div className="mx-auto max-w-[1240px] px-4 text-center md:px-6">
+      {/* SECTION 6: FindingsWheel Rotating Radial Arc */}
+      <section ref={wheelRef} id="findings" data-tone="findings" className="lp-wheel scroll-mt-24">
+        <div data-lp="wheel-head" className="lp-wheel-head px-4 text-center">
           <p className="inline-flex items-center justify-center gap-2 text-[13px] text-text">
             <span className="size-1.5 rounded-full bg-red" />
             <span>{VECTOR_CARDS.length} cloaking vectors verified</span>
@@ -302,23 +832,28 @@ export function FindingsAndComparisonSection({
             <br />
             <span className="text-white/45">one deterministic block.</span>
           </h2>
+        </div>
 
-          {/* Fanned 5-Card Arc */}
-          <div className="mx-auto mt-14 grid max-w-[1200px] grid-cols-1 gap-3 md:flex md:items-center md:justify-center md:gap-2">
-            {VECTOR_CARDS.map((card, idx) => {
-              const selected = idx === selectedVectorIdx;
-              return (
+        <ul data-lp="wheel" className="lp-wheel-ring">
+          {VECTOR_CARDS.map((card, idx) => {
+            const selected = idx === selectedVectorIdx;
+            return (
+              <li
+                key={card.id}
+                className="lp-wheel-card"
+                style={{ "--a": `${(idx - midIdx) * 17}deg` } as React.CSSProperties}
+              >
                 <button
-                  key={card.id}
                   type="button"
                   onMouseEnter={() => setSelectedVectorIdx(idx)}
+                  onFocus={() => setSelectedVectorIdx(idx)}
                   onClick={() => setSelectedVectorIdx(idx)}
                   aria-pressed={selected}
-                  className={`flex h-[196px] w-full flex-col gap-2.5 rounded-card border bg-card-grad p-4 text-left shadow-soft transition-all duration-300 md:w-[235px] ${
+                  className={`flex h-full w-full flex-col gap-2.5 rounded-card border bg-card-grad p-4 text-left shadow-soft transition-[border-color,transform] duration-300 ${
                     selected
-                      ? "z-10 border-white/25 md:-translate-y-2"
-                      : "border-white/[.07] hover:border-white/[.15]"
-                  } ${card.rotClass}`}
+                      ? "border-white/[.22] md:-translate-y-2"
+                      : "border-border hover:border-white/[.15]"
+                  }`}
                 >
                   <span className="flex items-center gap-1.5">
                     <span className="inline-flex h-6 items-center gap-1.5 rounded-chip bg-raised px-2 text-[12px] text-text">
@@ -343,278 +878,418 @@ export function FindingsAndComparisonSection({
                   <span className="mt-auto truncate font-mono text-[12px] text-dim">
                     {card.meta}
                   </span>
+                  <span className="lp-wheel-what text-[13px] leading-relaxed text-body">
+                    {card.description}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+
+        <div className="lp-wheel-read px-4 text-center" aria-live="polite">
+          <p className="text-[12.5px] text-dim">
+            <span className="lp-wheel-hint-hover">Hover to read a vector</span>
+            <span className="lp-wheel-hint-touch">Tap a card to read it</span>
+          </p>
+          <p
+            key={activeVector.id}
+            className="lp-fadein mx-auto mt-3 max-w-[560px] text-[15px] leading-relaxed text-body"
+          >
+            <span className="font-medium text-fg">
+              {activeVector.id} {activeVector.title}.
+            </span>{" "}
+            {activeVector.description}
+          </p>
+        </div>
+      </section>
+
+      {/* SECTION 7: TestDrift Opposing Parallax Telemetry Rows */}
+      <section
+        ref={driftRef}
+        data-tone="tests"
+        aria-label="Verified gates running on Bittensor NetUID 682"
+        className="overflow-hidden py-24 md:py-32"
+      >
+        <p className="mb-8 px-4 text-center font-mono text-[13px] text-dim">
+          verified gates running on Bittensor NetUID 682
+        </p>
+
+        <div className="flex flex-col gap-3" aria-hidden="true">
+          <ul data-lp="drift" className="ml-[4vw] flex w-max gap-3">
+            {[...livePillsRow1, ...livePillsRow1, ...livePillsRow1].map((item, i) => (
+              <li
+                key={`r1-${i}`}
+                className="flex flex-none items-center gap-3 rounded-card border border-border bg-card-grad px-4 py-3 shadow-soft"
+              >
+                <span className="size-1.5 flex-none rounded-full bg-green" />
+                <span className="font-mono text-[13px] text-fg">{item}</span>
+              </li>
+            ))}
+          </ul>
+
+          <ul data-lp="drift" className="-ml-[20vw] flex w-max gap-3">
+            {[...livePillsRow2, ...livePillsRow2, ...livePillsRow2].map((item, i) => (
+              <li
+                key={`r2-${i}`}
+                className="flex flex-none items-center gap-3 rounded-card border border-border bg-card-grad px-4 py-3 shadow-soft"
+              >
+                <span className="size-1.5 flex-none rounded-full bg-white/60" />
+                <span className="font-mono text-[13px] text-fg">{item}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      {/* SECTION 8: AskStage & 3D Interactive Surface Carousel */}
+      <section
+        ref={askRef}
+        id="ask"
+        data-tone="ask"
+        className="relative flex min-h-[100svh] flex-col justify-center overflow-hidden py-16 md:py-20"
+      >
+        <div aria-hidden="true" className="lp-ask-stage">
+          <div className="lp-ask-dots" />
+          <span className="lp-ask-glyph">0x30f2</span>
+          <span className="lp-ask-glyph">-32000</span>
+          <span className="lp-ask-glyph">ML-DSA</span>
+          <span className="lp-ask-glyph">NetUID</span>
+          <span className="lp-ask-glyph">1/k</span>
+          <span className="lp-ask-glyph">200km/ms</span>
+          <div className="lp-ask-haze" />
+          <div className="lp-ask-haze lp-ask-haze-front" />
+        </div>
+
+        <div className="mx-auto mb-6 w-full max-w-[1240px] px-4 text-center md:px-6">
+          <h2 className="text-[clamp(28px,3.8vw,48px)] leading-[1.06] font-medium tracking-[-0.03em] text-fg">
+            Inspect every gate,{" "}
+            <span className="text-white/45">line by line.</span>
+          </h2>
+        </div>
+
+        <div className="relative flex flex-col justify-center">
+          <section
+            ref={askTrackRef}
+            aria-roledescription="carousel"
+            aria-label="Vantage security gates (use left and right arrow keys)"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                e.preventDefault();
+                carouselCtrlRef.current?.step(e.key === "ArrowLeft" ? -1 : 1);
+              }
+            }}
+            className="lp-ask-track relative mx-[calc(50%-50vw)] h-[21.5em] shrink-0 cursor-grab select-none rounded-card outline-none focus-visible:ring-1 focus-visible:ring-white/30 active:cursor-grabbing"
+          >
+            {ASK_SURFACE_CARDS.map((card, idx) => {
+              const selected = idx === askCardIdx;
+              return (
+                <button
+                  key={card.id}
+                  ref={(el) => {
+                    askCardElsRef.current[idx] = el;
+                  }}
+                  type="button"
+                  tabIndex={-1}
+                  aria-hidden={!selected}
+                  onClick={() => carouselCtrlRef.current?.go(idx)}
+                  style={carouselStyle(wrapDist(idx, ASK_SURFACE_CARDS.length), 330)}
+                  className={`lp-ask-card absolute top-[1em] left-1/2 w-[24em] cursor-pointer rounded-card border bg-card-grad p-[0.65em] text-left transition-[border-color,box-shadow] duration-500 md:w-[28em] ${
+                    selected
+                      ? "border-border-strong shadow-[0_40px_80px_-24px_rgba(0,0,0,.85),0_16px_32px_-16px_rgba(0,0,0,.7)]"
+                      : "border-border shadow-[0_28px_56px_-24px_rgba(0,0,0,.8)]"
+                  }`}
+                >
+                  <span className="flex items-center gap-2 px-[0.65em] pt-[0.3em] pb-[0.8em]">
+                    <span className="size-1.5 shrink-0 rounded-full bg-white/70" />
+                    <span className="min-w-0 truncate font-mono text-[1.08em] text-fg">
+                      {card.name}
+                    </span>
+                    {card.alerts > 0 && (
+                      <span className="ml-auto flex shrink-0 items-center gap-1.5 rounded-chip bg-raised px-[0.65em] text-[1em] leading-[1.8] text-text">
+                        <span className="size-1.5 rounded-full bg-red" />
+                        <span>▲ {card.alerts}</span>
+                      </span>
+                    )}
+                  </span>
+
+                  <span className="block h-[12.5em] overflow-hidden rounded-inner border border-border bg-[#0b0b0d] py-[0.65em] font-mono text-[1em] leading-[1.85]">
+                    {card.lines.map((line) => (
+                      <span
+                        key={line.n}
+                        className={`flex items-center gap-[1em] px-[1em] ${
+                          line.n === card.line ? "bg-white/[.04]" : ""
+                        }`}
+                      >
+                        <span className="w-[2em] shrink-0 text-right text-white/25">{line.n}</span>
+                        <span
+                          className={`min-w-0 flex-1 truncate whitespace-pre ${
+                            line.n === card.line ? "text-white/90" : "text-white/50"
+                          }`}
+                        >
+                          {line.t}
+                        </span>
+                        {line.alert && (
+                          <span className="shrink-0 rounded-md bg-red/[.12] px-[0.5em] font-sans text-[0.875em] leading-[1.6] text-red">
+                            ▲ {line.alert}
+                          </span>
+                        )}
+                      </span>
+                    ))}
+                  </span>
+
+                  <span className="flex items-center justify-between px-[0.65em] pt-[0.8em] pb-[0.3em] text-[1.04em] text-dim">
+                    <span>{card.system}</span>
+                    <span className="font-mono">L{card.line}</span>
+                  </span>
                 </button>
               );
             })}
-          </div>
+          </section>
 
-          <div className="mx-auto mt-12 max-w-[540px]">
-            <div className="text-[12px] text-dim">Hover or tap a card to inspect</div>
-            <p className="mt-1.5 text-[14.5px] leading-relaxed text-body">
-              <strong className="font-medium text-fg">
-                {activeVector.id} {activeVector.title}.
-              </strong>{" "}
-              <span className="text-muted">{activeVector.description}</span>
-            </p>
-          </div>
-        </div>
-
-        {/* 2-Row Verified Gate & Telemetry Pill Strip */}
-        <div className="mx-auto mt-20 max-w-[1240px] px-4 md:px-6">
-          <p className="mb-5 text-center font-mono text-[12px] text-dim">
-            verified gates running on Bittensor NetUID 682
-          </p>
-          <div className="flex flex-wrap justify-center gap-2.5">
-            {livePillsRow1.map((item) => (
-              <span
-                key={item}
-                className="inline-flex h-9 items-center gap-2 rounded-full border border-white/[.08] bg-[#141416] px-4 font-mono text-[12.5px] text-fg shadow-soft"
-              >
-                <span className="size-1.5 rounded-full bg-green" />
-                {item}
-              </span>
-            ))}
-          </div>
-          <div className="mt-2.5 flex flex-wrap justify-center gap-2.5">
-            {livePillsRow2.map((item) => (
-              <span
-                key={item}
-                className="inline-flex h-9 items-center gap-2 rounded-full border border-white/[.07] bg-[#121214] px-4 font-mono text-[12px] text-muted"
-              >
-                <span className="size-1.5 rounded-full bg-white/45" />
-                {item}
-              </span>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* SECTION 7: Operator & Integrator Focus Deck (matching desktop_vp_23_y18400.png) */}
-      <section className="relative mx-auto max-w-[1240px] px-4 py-20 md:px-6 md:py-28">
-        <div className="grid gap-4 md:grid-cols-2 md:items-end md:gap-8">
-          <h2 className="text-[clamp(30px,4vw,52px)] leading-[1.04] font-medium tracking-[-0.03em] text-fg">
-            Integrate the endpoint,
-            <br />
-            <span className="text-white/45">not a heavy SDK.</span>
-          </h2>
-          <p className="max-w-[460px] text-[14.5px] leading-relaxed text-muted md:justify-self-end">
-            Pick an integration surface and Vantage enforces pre-click security: miner scoring,
-            JSON-RPC -32000 gateway calls, or zero-config MV3 browser shields.
-          </p>
-        </div>
-
-        {/* 3 Stepped Focus Cards */}
-        <div className="mt-10 grid grid-cols-1 gap-4 lg:grid-cols-3">
-          {ROLE_CARDS.map((card, idx) => {
-            const active = idx === selectedRoleIdx;
-            return (
-              <button
-                key={card.id}
-                type="button"
-                onClick={() => setSelectedRoleIdx(idx)}
-                aria-pressed={active}
-                className={`rounded-card border bg-card-grad p-3 text-left transition-all duration-300 ${
-                  active
-                    ? "border-white/20 shadow-float lg:-translate-y-2"
-                    : "border-white/[.07] opacity-75 hover:opacity-100"
-                }`}
-              >
-                <div className="flex items-center justify-between px-2.5 pt-1 pb-2.5">
-                  <span className="inline-flex items-center gap-2 font-mono text-[12px] text-fg">
-                    <span className={`size-1.5 rounded-full ${active ? "bg-green" : "bg-white/60"}`} />
-                    {card.head}
-                  </span>
-                </div>
-                <div className="rounded-inner border border-white/[.06] bg-[#0b0b0d] p-3.5 font-mono text-[11.5px] leading-[1.8] text-body">
-                  {card.code.map((line, i) => (
-                    <div key={i} className="truncate">
-                      {line}
-                    </div>
-                  ))}
-                </div>
-                <div className="flex items-center justify-between px-2.5 pt-2.5 pb-1 font-mono text-[11px] text-dim">
-                  <span>{card.footLeft}</span>
-                  <span>{card.footRight}</span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Interactive Bottom Integration Prompt Box */}
-        <div className="mx-auto mt-6 max-w-[780px] rounded-card border border-white/[.08] bg-card-grad p-5 shadow-float sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-[19px] font-medium tracking-[-0.015em] text-fg sm:text-[22px]">
-              {activeRole.title}
-            </h3>
-            <div className="flex flex-wrap gap-1.5">
-              {ROLE_CARDS.map((role, idx) => {
-                const active = idx === selectedRoleIdx;
-                return (
-                  <button
-                    key={role.id}
-                    type="button"
-                    onClick={() => setSelectedRoleIdx(idx)}
-                    className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[12.5px] transition-colors ${
-                      active
-                        ? "bg-primary font-medium text-primary-fg"
-                        : "bg-raised text-muted hover:text-fg"
-                    }`}
-                  >
-                    {active && <Sparkles className="size-3.5" aria-hidden="true" />}
-                    <span>
-                      {role.id === "validators"
-                        ? "Validators"
-                        : role.id === "wallets"
-                          ? "Wallets & RPC"
-                          : "MV3 Guard"}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="mt-5 grid grid-cols-1 gap-5 border-t border-white/[.07] pt-4 md:grid-cols-2">
-            <div>
-              <div className="text-[12px] font-medium text-dim">Checks enforced</div>
-              <ul className="mt-2 space-y-1.5 text-[13px] text-body">
-                {activeRole.checklist.map((line) => (
-                  <li key={line} className="flex items-start gap-2">
-                    <span className="mt-[7px] size-1 shrink-0 rounded-full bg-dim" />
-                    <span>{line}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div>
-              <div className="text-[12px] font-medium text-dim">{activeRole.rightLabel}</div>
-              <div className="mt-2 flex items-center gap-2.5 rounded-tile border border-white/[.08] bg-inset p-3 text-[13px] text-fg">
-                <span className="rounded-chip border border-red/35 bg-[#2a1719] px-2 py-0.5 font-mono text-[11px] text-red">
-                  {activeRole.rightBadge}
-                </span>
-                <span className="truncate">{activeRole.rightSummary}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* SECTION 8: Glowing Scanner Seam Comparison (matching desktop_vp_25_y20000.png & 27) */}
-      <section className="mx-auto max-w-[1240px] px-4 py-20 md:px-6 md:py-28">
-        <h2 className="text-[clamp(36px,5.8vw,84px)] leading-[0.95] font-light tracking-[-0.045em] text-fg">
-          Cloud scanners see decoys.
-          <br />
-          <span className="text-white/45">Vantage sees the trap.</span>
-        </h2>
-
-        <div className="mt-10 grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
-          {/* Left Scenario Switcher */}
-          <div className="space-y-4 lg:col-span-5">
-            <div className="flex items-center gap-2 font-mono text-[12px]">
-              {COMPARE_ITEMS.map((item, idx) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setCmpIdx(idx)}
-                  className={`rounded-full border px-3 py-1 transition-colors ${
-                    idx === cmpIdx
-                      ? "border-white/25 bg-raised text-fg"
-                      : "border-white/[.07] text-dim hover:text-fg"
-                  }`}
-                >
-                  {item.id}
-                </button>
-              ))}
-              <span className="ml-2 text-dim">/ 03</span>
-            </div>
-
-            <h3 className="text-[22px] font-medium tracking-[-0.015em] text-fg lg:text-[26px]">
-              {activeCmp.title}
-            </h3>
-
-            <p className="flex items-start gap-2.5 text-[14.5px] leading-snug text-dim">
-              <span className="mt-1.5 size-2.5 shrink-0 rounded-full border border-white/25" />
-              <span>{activeCmp.oldLine}</span>
-            </p>
-            <p className="flex items-start gap-2.5 text-[15.5px] leading-snug text-fg">
-              <span className="mt-1.5 grid size-3 shrink-0 place-items-center rounded-full border border-white/45">
-                <span className="size-1.5 rounded-full bg-fg" />
-              </span>
-              <span>{activeCmp.newLine}</span>
-            </p>
-          </div>
-
-          {/* Right Interactive .lp-cmp-world Wiper */}
-          <div className="lg:col-span-7">
-            <div
-              onPointerDown={handleCmpPointerMove}
-              onPointerMove={handleCmpPointerMove}
-              className="lp-cmp-world h-[300px] cursor-ew-resize select-none"
-              title="Drag horizontally to compare decoy log vs structured Vantage verdict"
-            >
-              {/* Left Background Raw CLI Log */}
-              <div className="lp-cmp-raw absolute inset-0 p-6 sm:p-7">
-                {activeCmp.rawText}
-              </div>
-
-              {/* Right Masked Structured Verdict Card */}
-              <div
-                className="lp-cmp-read absolute inset-y-2.5 right-2.5 flex flex-col justify-center overflow-hidden p-5"
-                style={{ left: `${Math.max(24, seamPct)}%` }}
-              >
-                <div className="mb-3 flex items-center justify-between text-[13px] text-fg">
-                  <span className="inline-flex items-center gap-2">
-                    <span className="size-1.5 rounded-full bg-white" />
-                    {activeCmp.cardTag}
-                  </span>
-                  <span className="font-mono text-[11.5px] text-dim">{activeCmp.cardMeta}</span>
-                </div>
-                <div className="space-y-1.5 rounded-inner border border-white/[.07] bg-inner-grad p-3">
-                  {activeCmp.rows.map((r) => (
-                    <div
-                      key={r.name}
-                      className="flex items-center justify-between gap-2 py-1 font-mono text-[12px]"
+          {/* Interactive Prompt & Staggered Response Box */}
+          <div className="mx-auto mt-6 w-full max-w-[920px] px-4">
+            <div className="rounded-[28px] border border-border bg-card-grad p-2 shadow-float">
+              <div className="px-3 pt-4 pb-2 md:px-5">
+                <div className={askPromptLine ? "" : "min-h-[clamp(52px,8svh,96px)]"}>
+                  {askPromptLine ? (
+                    <p
+                      aria-live="polite"
+                      className="text-[clamp(17px,min(2.4vw,2.9svh),28px)] leading-[1.25] tracking-[-0.02em] text-fg"
                     >
-                      <span className="rounded-[5px] border border-green/35 bg-green/[.08] px-2 py-0.5 text-[10.5px] text-green">
-                        {r.badge}
-                      </span>
-                      <span className="min-w-0 flex-1 truncate text-fg">{r.name}</span>
-                      <span className="text-dim">{r.detail}</span>
-                    </div>
-                  ))}
+                      {askPromptLine.split(" ").map((word, wi) => (
+                        <span key={`${askCardIdx}-${askQuestion}-${wi}`}>
+                          <span
+                            className="lp-ask-in inline-block"
+                            style={{ "--i": wi } as React.CSSProperties}
+                          >
+                            {word}
+                          </span>{" "}
+                        </span>
+                      ))}
+                    </p>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleAskSelect("risks")}
+                      className="lp-ask-in block w-full cursor-pointer text-left text-[clamp(17px,min(2.4vw,2.9svh),28px)] leading-[1.25] tracking-[-0.02em] text-white/30 transition-colors hover:text-white/45"
+                    >
+                      <span aria-hidden="true" className="lp-ask-caret" />
+                      Ask about {activeAskCard.name} on line {activeAskCard.line}...
+                    </button>
+                  )}
+                </div>
+
+                {askQuestion && (
+                  <div
+                    ref={askDrawerRef}
+                    className="mt-4 overflow-hidden border-t border-white/[.07] pt-4 text-[13.5px] leading-relaxed text-body"
+                  >
+                    {askQuestion === "explain" && (
+                      <div className="space-y-2">
+                        {activeAskCard.explain.map((line, i) => (
+                          <p
+                            key={line}
+                            className="lp-ask-in"
+                            style={{ "--i": i + 2 } as React.CSSProperties}
+                          >
+                            {line}
+                          </p>
+                        ))}
+                      </div>
+                    )}
+
+                    {askQuestion === "risks" && (
+                      <ul className="space-y-1.5">
+                        {activeAskCard.checklist.map((item, i) => (
+                          <li
+                            key={item}
+                            className="lp-ask-in flex items-start gap-2"
+                            style={{ "--i": i + 2 } as React.CSSProperties}
+                          >
+                            <span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-green" />
+                            <span>{item}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
+                    {askQuestion === "test" && (
+                      <pre
+                        className="lp-ask-in overflow-x-auto rounded-inner border border-white/[.07] bg-[#0b0b0d] p-3 font-mono text-[12px] text-fg"
+                        style={{ "--i": 2 } as React.CSSProperties}
+                      >
+                        {activeAskCard.snippet}
+                      </pre>
+                    )}
+                  </div>
+                )}
+
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                  <span className="flex items-center gap-2 font-mono text-[12px] text-dim">
+                    <span
+                      className={`size-1.5 rounded-full ${
+                        activeAskCard.alerts > 0 ? "bg-red" : "bg-green"
+                      }`}
+                    />
+                    <span>
+                      {activeAskCard.system} · {activeAskCard.name}
+                    </span>
+                  </span>
+
+                  <div className="ml-auto flex flex-wrap items-center gap-1.5">
+                    {ASK_QUESTIONS.map((item) => {
+                      const active = askQuestion === item.q;
+                      return (
+                        <button
+                          key={item.q}
+                          type="button"
+                          onClick={() => handleAskSelect(active ? "risks" : item.q)}
+                          className={`flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] transition-colors ${
+                            active
+                              ? "bg-primary font-medium text-primary-fg"
+                              : "bg-raised text-muted hover:text-fg"
+                          }`}
+                        >
+                          {active && <Sparkles className="size-3.5" aria-hidden="true" />}
+                          <span>{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
-
-              {/* Glowing Vertical Scanner Beam Seam */}
-              <div
-                aria-hidden="true"
-                className="lp-cmp-seam"
-                style={{ left: `${Math.max(24, seamPct)}%` }}
-              />
             </div>
           </div>
         </div>
       </section>
 
-      {/* SECTION 9: Categorized FAQ & Disclosures (matching desktop_vp_30_y24000.png) */}
-      <section id="faq" className="mx-auto max-w-[1240px] scroll-mt-24 px-4 pb-24 md:px-6 md:pb-32">
-        <div className="grid gap-5 md:grid-cols-2 md:items-end md:gap-10">
-          <div>
-            <p className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/[.08] bg-white/[.04] px-3 py-1 text-[12px] text-muted">
-              <span className="size-1.5 rounded-full bg-white/60" />
-              <span>FAQ</span>
+      {/* SECTION 9: CompareWorlds Masked Lines + Pinned Glowing Scanner Seam Wipe */}
+      <section data-tone="compare" className="mx-auto max-w-[1240px] px-4 md:px-6">
+        <div ref={cmpRef} className="lp-cmp-stage">
+          <h2 className="text-[clamp(36px,6.2vw,84px)] leading-[0.94] font-light tracking-[-0.045em] text-fg">
+            <span className="lp-cmp-line">
+              <span data-rise="">Cloud scanners see decoys.</span>
+            </span>
+            <span className="lp-cmp-line">
+              <span data-rise="" className="text-white/40">
+                Vantage sees the trap.
+              </span>
+            </span>
+          </h2>
+
+          <div className="lp-cmp-sub mt-6 flex flex-col-reverse gap-6 md:mt-8 md:flex-row md:items-end md:justify-between">
+            <p className="flex items-center gap-3 text-[13px] text-dim">
+              <span>What cloud crawlers see</span>
+              <span
+                aria-hidden="true"
+                className="h-4 w-0.5 rounded-full bg-white shadow-[0_0_12px_2px_rgba(255,255,255,.35)]"
+              />
+              <span className="text-fg">What Vantage witnesses</span>
             </p>
-            <h2 className="max-w-[560px] text-[clamp(30px,3.4vw,46px)] leading-[1.12] font-normal tracking-[-0.025em] text-fg">
-              Answers to the questions judges ask most.
-            </h2>
+            <p className="max-w-[420px] text-[15px] leading-relaxed text-muted">
+              Vantage does not guess from static blocklists. It compares real residential DOM and
+              calldata against cloud decoys before a signature prompt opens.
+            </p>
           </div>
-          <p className="max-w-[400px] text-[15px] leading-relaxed text-muted md:justify-self-end">
-            How Vantage scores regional miners, proves probe origin physics, and enforces pre-sign
-            RPC blocks.
-          </p>
+
+          <ol className="lp-cmp-rows mt-10 space-y-6 md:mt-14 md:space-y-8">
+            {COMPARE_ITEMS.map((item, idx) => (
+              <li
+                key={item.id}
+                data-cmp=""
+                className="grid gap-5 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:items-center lg:gap-12"
+              >
+                <div className="lg:pr-2">
+                  <p className="font-mono text-[12.5px] text-dim lg:text-[13.5px]">
+                    {String(idx + 1).padStart(2, "0")} /{" "}
+                    {String(COMPARE_ITEMS.length).padStart(2, "0")}
+                  </p>
+                  <h3 className="mt-2 text-[19px] leading-snug font-medium tracking-[-0.01em] text-fg lg:text-[25px]">
+                    {item.title}
+                  </h3>
+                  <p
+                    data-them=""
+                    className="mt-4 flex gap-2.5 text-[13.5px] leading-snug text-dim lg:mt-5 lg:text-[15.5px]"
+                  >
+                    <CompareDot on={false} />
+                    <span>{item.oldLine}</span>
+                  </p>
+                  <p
+                    data-us=""
+                    className="mt-2 flex gap-2.5 text-[15px] leading-snug text-fg lg:mt-3 lg:text-[17.5px]"
+                  >
+                    <CompareDot on />
+                    <span>{item.newLine}</span>
+                  </p>
+                </div>
+
+                <div className="lp-cmp-world">
+                  <div data-raw="" className="lp-cmp-raw">
+                    {item.rawText}
+                    <svg aria-hidden="true" viewBox="0 0 240 160" className="lp-cmp-arcs" fill="none">
+                      <path d="M 10 150 Q 90 40 230 20" />
+                      <path d="M 30 155 Q 110 70 230 60" />
+                      <path d="M 50 158 Q 130 100 230 100" />
+                    </svg>
+                  </div>
+
+                  <div data-read="" className="lp-cmp-read">
+                    <div className="mb-3 flex items-center justify-between text-[13px] text-fg">
+                      <span className="inline-flex items-center gap-2">
+                        <span className="size-1.5 rounded-full bg-white" />
+                        {item.cardTag}
+                      </span>
+                      <span className="font-mono text-[11.5px] text-dim">{item.cardMeta}</span>
+                    </div>
+                    <div className="space-y-1.5 rounded-inner border border-white/[.07] bg-inner-grad p-3">
+                      {item.rows.map((r) => (
+                        <div
+                          key={r.name}
+                          className="flex items-center justify-between gap-2 py-1 font-mono text-[12px]"
+                        >
+                          <span className="rounded-[5px] border border-green/35 bg-green/[.08] px-2 py-0.5 text-[10.5px] text-green">
+                            {r.badge}
+                          </span>
+                          <span className="min-w-0 flex-1 truncate text-fg">{r.name}</span>
+                          <span className="text-dim">{r.detail}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div data-seam="" aria-hidden="true" className="lp-cmp-seam" />
+                </div>
+              </li>
+            ))}
+          </ol>
         </div>
+      </section>
+
+      {/* SECTION 10: Categorized FAQ with Smooth interpolate-size Expand/Collapse */}
+      <section
+        id="faq"
+        data-tone="faq"
+        className="lp-faq mx-auto max-w-[1240px] scroll-mt-24 px-4 py-24 md:px-6 md:py-32"
+      >
+        <Reveal>
+          <div className="grid gap-5 md:grid-cols-2 md:items-end md:gap-10">
+            <div>
+              <p className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/[.08] bg-white/[.04] px-3 py-1 text-[12px] text-muted">
+                <span className="size-1.5 rounded-full bg-white/60" />
+                <span>FAQ</span>
+              </p>
+              <h2 className="max-w-[560px] text-[clamp(30px,3.4vw,46px)] leading-[1.12] font-normal tracking-[-0.025em] text-fg">
+                Answers to the questions judges ask most.
+              </h2>
+            </div>
+            <p className="max-w-[400px] text-[15px] leading-relaxed text-muted md:justify-self-end">
+              How Vantage scores regional miners, proves probe origin physics, and enforces pre-sign
+              RPC blocks.
+            </p>
+          </div>
+        </Reveal>
 
         <div className="mt-10 grid gap-3 md:mt-14 md:grid-cols-[260px_minmax(0,1fr)] md:grid-rows-[auto_1fr] md:gap-4">
           {/* Category Filter Stack */}
@@ -643,11 +1318,12 @@ export function FindingsAndComparisonSection({
             ))}
           </fieldset>
 
-          {/* Expandable Questions */}
+          {/* Expandable Questions (CSS :has() filtering preserves smooth ::details-content) */}
           <div className="space-y-2.5 md:col-start-2 md:row-span-2 md:row-start-1">
-            {visibleFaq.map((item) => (
+            {FAQ_ITEMS.map((item) => (
               <details
                 key={item.q}
+                data-cat={item.cat}
                 className="group rounded-[16px] border border-white/[.07] bg-gradient-to-b from-[#151517] to-[#0f0f11] px-5 transition-colors hover:border-white/[.12] open:border-white/[.12] md:px-6 [&amp;_summary::-webkit-details-marker]:hidden"
               >
                 <summary className="flex min-h-[62px] cursor-pointer list-none items-center justify-between gap-6 py-3 text-[15px] text-fg md:text-[16px]">

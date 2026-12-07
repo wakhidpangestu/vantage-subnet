@@ -16,7 +16,6 @@ export default function HomePage() {
 
   return (
     <div className="relative min-h-screen text-fg">
-      <div aria-hidden="true" className="lp-backdrop" />
       <VantageNav health={health} engineLabel={runtime.rawEngine} />
 
       <main id="main-content">

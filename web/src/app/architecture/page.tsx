@@ -52,11 +52,14 @@ export default function ArchitecturePage() {
   const runtime = resolveEngineRuntime(health?.engine ?? telemetry?.engine);
 
   return (
-    <div className="relative min-h-screen bg-[#0b0b0d] text-fg">
-      <div aria-hidden="true" className="lp-backdrop" />
+    <div className="relative min-h-screen text-fg">
       <VantageNav health={health} engineLabel={runtime.rawEngine} />
 
-      <main id="main-content" className="mx-auto max-w-[1240px] px-4 py-10 md:px-6 md:py-12">
+      <main
+        id="main-content"
+        data-tone="architecture"
+        className="mx-auto max-w-[1240px] px-4 py-10 md:px-6 md:py-12"
+      >
         <div className="grid grid-cols-1 gap-10 md:grid-cols-[230px_minmax(0,1fr)] md:gap-12">
           {/* Left Sticky Docs Sidebar matching luorasec.xyz/docs */}
           <aside className="hidden md:block">

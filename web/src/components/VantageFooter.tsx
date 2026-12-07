@@ -1,8 +1,9 @@
 "use client";
 
-import React from "react";
+import React, { useCallback, useRef } from "react";
 import Link from "next/link";
 import { VantageLogo, VantageMark } from "@/components/brand/VantageLogo";
+import { MOTION_MQ, useStage } from "@/components/motion/SmoothScroll";
 
 interface VantageFooterProps {
   engineLabel: string;
@@ -25,19 +26,51 @@ export function VantageFooter({
   secondaryCtaLabel = "View on GitHub",
   secondaryCtaHref = "https://github.com/wakhidpangestu/vantage-subnet",
 }: VantageFooterProps) {
+  const finaleRef = useRef<HTMLElement | null>(null);
   const isSecondaryExternal = secondaryCtaHref.startsWith("http");
+
+  const setupFinale = useCallback((el: HTMLElement, g: typeof import("gsap").default) => {
+    const q = g.utils.selector(el);
+    g.timeline({
+      defaults: { ease: "none" },
+      scrollTrigger: {
+        trigger: el,
+        start: "top bottom",
+        end: "bottom bottom",
+        scrub: 0.5,
+      },
+    })
+      .fromTo(q("[data-lp=city]"), { yPercent: 45 }, { yPercent: 0 }, 0)
+      .fromTo(q("[data-lp=haze]"), { yPercent: 70 }, { yPercent: 5 }, 0)
+      .fromTo(q(".lp-haze-grid"), { backgroundPositionY: "0px" }, { backgroundPositionY: "-320px" }, 0)
+      .fromTo(
+        q("[data-lp=finale-body]"),
+        { y: 90, autoAlpha: 0 },
+        { y: 0, autoAlpha: 1, ease: "power2.out", duration: 0.6 },
+        0,
+      );
+  }, []);
+
+  useStage(finaleRef, setupFinale, MOTION_MQ);
 
   return (
     <div className="relative overflow-hidden">
       {showCta && (
-        <section className="relative overflow-hidden pt-20 md:pt-28">
+        <section
+          ref={finaleRef}
+          data-tone="finale"
+          className="relative overflow-hidden pt-20 md:pt-28"
+        >
           {/* Perspective Horizon Grid + Mist */}
-          <div aria-hidden="true" className="lp-haze">
+          <div aria-hidden="true" data-lp="haze" className="lp-haze bottom-0">
             <div className="lp-haze-grid" />
-            <div className="lp-haze-mist" />
+            <div data-lp-bg="" className="lp-haze-mist" />
           </div>
 
-          <div className="relative z-10 mx-auto max-w-[1240px] px-4 pt-12 pb-6 text-center md:px-6 md:pb-8">
+          <div
+            data-lp="finale-body"
+            className="relative z-10 mx-auto max-w-[1240px] px-4 pt-12 pb-6 text-center md:px-6 md:pb-8"
+          >
             {/* Flanking Horizontal Hairlines with + Markers */}
             <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-[52%] hidden md:block">
               <span className="absolute left-0 h-px w-[18%] bg-gradient-to-r from-transparent to-white/20" />
@@ -97,7 +130,11 @@ export function VantageFooter({
           </div>
 
           {/* Monolith Skyline Silhouettes Rising Below CTA Block */}
-          <div aria-hidden="true" className="pointer-events-none relative mt-2 h-[220px] w-full sm:h-[33.2vw] md:mt-6 max-h-[530px]">
+          <div
+            aria-hidden="true"
+            data-lp="city"
+            className="pointer-events-none relative mt-2 h-[220px] w-full sm:h-[33.2vw] md:mt-6 max-h-[530px]"
+          >
             <svg
               viewBox="0 230 1600 530"
               preserveAspectRatio="xMidYMax slice"

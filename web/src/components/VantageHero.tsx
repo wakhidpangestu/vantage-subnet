@@ -7,6 +7,8 @@ import type { FeedPayload, ScanVerdict, TelemetryPayload, VantageRegion } from "
 import type { HealthReadout } from "@/lib/use-live-data";
 import { ScanUnavailableError, formatLatencyMs, runScanWithFallback } from "@/lib/vantage-data";
 import { BUILT_WITH_TOOLS, POWERED_BY_CHAINS } from "@/components/brand/BrandStackIcons";
+import { VantageMark } from "@/components/brand/VantageLogo";
+import { MOTION_MQ, useStage } from "@/components/motion/SmoothScroll";
 
 interface VantageHeroProps {
   telemetry: TelemetryPayload | null;
@@ -86,8 +88,58 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
   const seqRef = useRef(0);
 
+  const heroRef = useRef<HTMLElement | null>(null);
+  const stageCardRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [wirePaths, setWirePaths] = useState<{ id: string; d: string; spec: WireSpec }[]>([]);
+  const [userInteracted, setUserInteracted] = useState(false);
+
+  const setupHeroExit = useCallback((el: HTMLElement, g: typeof import("gsap").default) => {
+    const q = g.utils.selector(el);
+    g.timeline({
+      scrollTrigger: {
+        trigger: el,
+        start: "top top",
+        end: "bottom top",
+        scrub: 0.5,
+      },
+    })
+      .fromTo(q("[data-lp=haze]"), { yPercent: 80 }, { yPercent: -8, ease: "none" }, 0)
+      .fromTo(q(".lp-haze-grid"), { backgroundPositionY: "0px" }, { backgroundPositionY: "-320px", ease: "none" }, 0)
+      .to(q("[data-lp=hero-body]"), { y: -140, autoAlpha: 0, scale: 0.96, ease: "power1.in" }, 0);
+  }, []);
+
+  useStage(heroRef, setupHeroExit, MOTION_MQ);
+
+  // Auto-cycle hero preview between Scenarios and Graph every 6500ms,
+  // paused when offscreen, hovered, focused, or reduced-motion.
+  useEffect(() => {
+    const card = stageCardRef.current;
+    if (!card || userInteracted) return;
+    const reducedMq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let inView = true;
+    const io = new IntersectionObserver(([entry]) => {
+      inView = entry.isIntersecting;
+    });
+    io.observe(card);
+
+    const timer = window.setInterval(() => {
+      if (
+        reducedMq.matches ||
+        !inView ||
+        document.hidden ||
+        card.matches(":hover, :focus-within")
+      ) {
+        return;
+      }
+      setCanvasView((prev) => (prev === "scenarios" ? "graph" : "scenarios"));
+    }, 6500);
+
+    return () => {
+      window.clearInterval(timer);
+      io.disconnect();
+    };
+  }, [userInteracted]);
 
   const runDispatch = useCallback(async (targetUrl: string, targetRegion: VantageRegion) => {
     const seq = ++seqRef.current;
@@ -199,16 +251,29 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
   const primarySelector = verdict?.regional.selectors[0]?.selector;
 
   return (
-    <section id="top" className="relative overflow-hidden">
-      <div className="relative z-10 mx-auto max-w-[1240px] px-4 pt-7 pb-10 md:px-6 md:pt-9">
+    <section
+      ref={heroRef}
+      id="top"
+      data-tone="hero"
+      className="relative overflow-hidden"
+    >
+      <div
+        data-lp="hero-body"
+        className="relative z-10 mx-auto max-w-[1240px] px-4 pt-7 pb-10 md:px-6 md:pt-9"
+      >
         {/* Top Two Credential Chips (matching LuoraSec exact pills) */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div
+          className="lh-up flex flex-wrap items-center gap-2"
+          style={{ "--d": "0.05s" } as React.CSSProperties}
+        >
           <Link
             href="/architecture#security"
             className="inline-flex h-9 items-center gap-2.5 rounded-[8px] border border-white/[.08] bg-[#131315] pr-3.5 pl-1.5 font-mono text-[13.5px] text-muted no-underline transition-colors hover:border-white/[.16]"
           >
             <span className="grid size-6 place-items-center rounded-[5px] bg-[#1e1210] text-white ring-1 ring-white/10">
-              <span className="font-mono text-[13px] font-semibold leading-none">τ</span>
+              <span className="lp-breathe inline-grid place-items-center font-mono text-[13px] font-semibold leading-none">
+                τ
+              </span>
             </span>
             <span>
               Live on <span className="text-fg">NetUID 682</span>
@@ -233,15 +298,24 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
         </div>
 
         {/* Hero Typography matching LuoraSec clamp(22px, 2.1vw, 30px) */}
-        <h1 className="mt-5 text-[clamp(22px,2.1vw,30px)] leading-tight font-medium tracking-[-0.02em] text-fg">
-          See what a dApp actually serves before you sign.
+        <h1
+          className="lh-up mt-5 flex items-center gap-3 text-[clamp(22px,2.1vw,30px)] leading-tight font-medium tracking-[-0.02em] text-fg"
+          style={{ "--d": "0.12s" } as React.CSSProperties}
+        >
+          <span>See what a dApp actually serves before you sign.</span>
         </h1>
-        <p className="mt-1 text-[clamp(16px,1.5vw,20px)] leading-tight text-dim">
+        <p
+          className="lh-up mt-1 text-[clamp(16px,1.5vw,20px)] leading-tight text-dim"
+          style={{ "--d": "0.22s" } as React.CSSProperties}
+        >
           Geo-vantage probe graphs and pre-click RPC blocks
         </p>
 
         {/* Powered by / Built with Row */}
-        <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3 font-mono text-[13px] text-dim">
+        <div
+          className="lh-up mt-5 flex flex-wrap items-center gap-x-4 gap-y-3 font-mono text-[13px] text-dim"
+          style={{ "--d": "0.32s" } as React.CSSProperties}
+        >
           <div className="flex items-center gap-3">
             <span>Powered by</span>
             <span className="flex items-center gap-2">
@@ -282,9 +356,32 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
         </div>
 
         {/* Hero Signature Interactive .dot-grid Stage Frame */}
-        <div className="mt-7 overflow-hidden rounded-[26px] border border-white/[.08] bg-[#0b0b0d] dot-grid p-4 shadow-[0_30px_80px_-20px_rgba(0,0,0,.9)] sm:p-6">
+        <div
+          ref={stageCardRef}
+          className="lh-up relative mt-7 overflow-hidden rounded-[26px] border border-white/[.08] bg-[#0b0b0d] dot-grid p-4 shadow-[0_30px_80px_-20px_rgba(0,0,0,.9)] sm:p-6"
+          style={{ "--d": "0.35s" } as React.CSSProperties}
+        >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-[radial-gradient(45%_55%_at_78%_0%,rgba(255,255,255,.07),transparent_70%)]"
+          />
+          {/* Subtle .lp-draw top SVG vector trace */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 400 2"
+            preserveAspectRatio="none"
+            className="pointer-events-none absolute inset-x-8 top-0 h-[2px] w-[calc(100%-4rem)]"
+          >
+            <path
+              d="M0 1H400"
+              pathLength={1}
+              stroke="rgba(255,255,255,0.28)"
+              strokeWidth="1.5"
+              className="lp-draw"
+            />
+          </svg>
           {/* Canvas Top Toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3.5">
               <div
                 role="tablist"
@@ -295,7 +392,10 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                   type="button"
                   role="tab"
                   aria-selected={canvasView === "graph"}
-                  onClick={() => setCanvasView("graph")}
+                  onClick={() => {
+                    setUserInteracted(true);
+                    setCanvasView("graph");
+                  }}
                   className={`h-8 rounded-full px-4 text-[13px] transition-colors ${
                     canvasView === "graph"
                       ? "bg-primary font-medium text-primary-fg"
@@ -308,7 +408,10 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                   type="button"
                   role="tab"
                   aria-selected={canvasView === "scenarios"}
-                  onClick={() => setCanvasView("scenarios")}
+                  onClick={() => {
+                    setUserInteracted(true);
+                    setCanvasView("scenarios");
+                  }}
                   className={`h-8 rounded-full px-4 text-[13px] transition-colors ${
                     canvasView === "scenarios"
                       ? "bg-primary font-medium text-primary-fg"
@@ -324,8 +427,11 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
               </span>
             </div>
 
-            <Link href={workbenchHref} className="hdr-pill sm no-underline">
-              <Waypoints className="size-3.5 text-dim" strokeWidth={1.8} aria-hidden="true" />
+            <Link href={workbenchHref} className="group hdr-pill lit no-underline">
+              <VantageMark
+                size={14}
+                className="lp-breathe text-white transition-transform duration-500 group-hover:scale-110 motion-reduce:transition-none"
+              />
               <span>Open Workbench</span>
               <ChevronRight className="size-3 text-dim" strokeWidth={2.2} aria-hidden="true" />
             </Link>
@@ -801,6 +907,12 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
             </div>
           </form>
         </div>
+      </div>
+
+      {/* Perspective Horizon Haze for HeroExit scroll parallax */}
+      <div aria-hidden="true" data-lp="haze" className="lp-haze bottom-0 z-20">
+        <div className="lp-haze-grid" />
+        <div data-lp-bg="" className="lp-haze-mist" />
       </div>
     </section>
   );

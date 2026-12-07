@@ -9,6 +9,7 @@ import {
   fetchEconomicsWithFallback,
 } from "@/lib/economics";
 import { PipelineGraph } from "@/components/motion/PipelineGraph";
+import { Reveal } from "@/components/motion/SmoothScroll";
 
 const RUNTIME_LAYERS = [
   {
@@ -114,23 +115,26 @@ export function ArchitectureOverview({ embedded = false }: { embedded?: boolean 
       </div>
 
       {/* 3 Runtime Layer Cards */}
-      <div id="runtime" className="grid scroll-mt-24 grid-cols-1 gap-4 md:grid-cols-3">
-        {RUNTIME_LAYERS.map((layer) => (
-          <div
-            key={layer.title}
-            className="min-w-0 rounded-card border border-white/[.08] bg-card-grad p-5 shadow-soft"
-          >
-            <div className="font-mono text-[12px] font-medium text-green">{layer.tag}</div>
-            <h2 className="mt-2 text-[17px] font-medium tracking-[-0.015em] text-fg">
-              {layer.title}
-            </h2>
-            <p className="mt-2.5 text-[13.5px] leading-relaxed text-muted">{layer.description}</p>
-          </div>
-        ))}
-      </div>
+      <Reveal>
+        <div id="runtime" className="grid scroll-mt-24 grid-cols-1 gap-4 md:grid-cols-3">
+          {RUNTIME_LAYERS.map((layer) => (
+            <div
+              key={layer.title}
+              className="min-w-0 rounded-card border border-white/[.08] bg-card-grad p-5 shadow-soft"
+            >
+              <div className="font-mono text-[12px] font-medium text-green">{layer.tag}</div>
+              <h2 className="mt-2 text-[17px] font-medium tracking-[-0.015em] text-fg">
+                {layer.title}
+              </h2>
+              <p className="mt-2.5 text-[13.5px] leading-relaxed text-muted">{layer.description}</p>
+            </div>
+          ))}
+        </div>
+      </Reveal>
 
       {/* Incentive Math + Solidity Registry */}
-      <div id="math-registry" className="grid scroll-mt-24 grid-cols-1 gap-6 lg:grid-cols-2">
+      <Reveal>
+        <div id="math-registry" className="grid scroll-mt-24 grid-cols-1 gap-6 lg:grid-cols-2">
         <div className="min-w-0 rounded-card border border-white/[.08] bg-card-grad p-5 shadow-soft sm:p-6">
           <h2 className="text-[17px] font-medium tracking-tight text-fg">
             Hard Gate and 5-Factor Yuma Formula
@@ -175,13 +179,15 @@ function isDomainFlagged(bytes32 domainHash)
   returns (bool flagged, bytes32 latestReportId, uint16 cloakingDeltaBps, uint40 timestamp);`}</code>
           </pre>
         </div>
-      </div>
+        </div>
+      </Reveal>
 
       {/* Model A Unit Economics */}
-      <div
-        id="economics"
-        className="scroll-mt-24 overflow-hidden rounded-card border border-white/[.08] bg-card-grad shadow-soft"
-      >
+      <Reveal>
+        <div
+          id="economics"
+          className="scroll-mt-24 overflow-hidden rounded-card border border-white/[.08] bg-card-grad shadow-soft"
+        >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[.07] px-5 py-4">
           <h2 className="text-[16px] font-medium tracking-tight text-fg">
             Model A Unit Economics Reference (GET /v1/economics)
@@ -231,10 +237,12 @@ function isDomainFlagged(bytes32 domainHash)
             </div>
           </div>
         </div>
-      </div>
+        </div>
+      </Reveal>
 
       {/* Checkpoint #2 vs Phase 4 Integrity Matrix */}
-      <div id="security" className="scroll-mt-24">
+      <Reveal>
+        <div id="security" className="scroll-mt-24">
         <div className="mb-4 flex items-center gap-2">
           <ShieldCheck className="size-4 text-green" aria-hidden="true" />
           <h2 className="text-[18px] font-medium tracking-tight text-fg">
@@ -283,10 +291,12 @@ function isDomainFlagged(bytes32 domainHash)
             </div>
           </div>
         </div>
-      </div>
+        </div>
+      </Reveal>
 
       {/* FAQ Accordion */}
-      <div id="faq" className="scroll-mt-24 space-y-3">
+      <Reveal>
+        <div id="faq" className="scroll-mt-24 space-y-3">
         <h2 className="text-[22px] font-medium tracking-[-0.02em] text-fg">
           Protocol &amp; Evaluator FAQ
         </h2>
@@ -334,7 +344,8 @@ function isDomainFlagged(bytes32 domainHash)
             );
           })}
         </div>
-      </div>
+        </div>
+      </Reveal>
     </div>
   );
 }
