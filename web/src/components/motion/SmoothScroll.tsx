@@ -369,6 +369,59 @@ export function scrollToY(y: number) {
   }
 }
 
+export async function flushMotionIfPending(): Promise<void> {
+  if (typeof window === "undefined") return;
+  userInteractedEarly = true;
+  flushIdleGate();
+  await loadMotion();
+  await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+  await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+  if (setupQueue.length > 0) {
+    drainQueueAll();
+  }
+  const { ScrollTrigger: ST } = await loadGsap();
+  ST.sort();
+  ST.refresh();
+}
+
+export async function scrollToSection(
+  id: string,
+  options?: { updateHistory?: boolean; duration?: number },
+): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+  await flushMotionIfPending();
+
+  const el = document.getElementById(id);
+  if (!el) return false;
+
+  const anchorEl = el.closest<HTMLElement>(".pin-spacer") ?? el;
+  const targetY = Math.max(
+    0,
+    Math.round(anchorEl.getBoundingClientRect().top + window.scrollY),
+  );
+
+  if (options?.updateHistory !== false) {
+    window.history.replaceState(null, "", `/#${id}`);
+  }
+
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const duration = options?.duration ?? 1.0;
+
+  if (lenisSingleton && !reduced) {
+    lenisSingleton.scrollTo(targetY, { duration });
+  } else {
+    window.scrollTo({
+      top: targetY,
+      behavior: reduced ? "auto" : "smooth",
+    });
+  }
+
+  window.dispatchEvent(
+    new CustomEvent("vantage:section-navigate", { detail: { id, targetY } }),
+  );
+  return true;
+}
+
 export function useStage(
   ref: React.RefObject<HTMLElement | null>,
   setup: (el: HTMLElement, g: GsapApi) => void | (() => void),
@@ -605,7 +658,7 @@ export function SmoothScroll({ children }: { children: React.ReactNode }) {
         if (enableLenis) {
           lenis = new Lenis({
             autoRaf: false,
-            anchors: true,
+            anchors: false,
             lerp: 0.1,
             allowNestedScroll: true,
             prevent: isScrollPrevented,
@@ -687,6 +740,28 @@ export function SmoothScroll({ children }: { children: React.ReactNode }) {
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (pathname !== "/") return;
+    let cancelled = false;
+
+    const scrollFromHash = () => {
+      const rawHash = window.location.hash.replace(/^#/, "");
+      if (!rawHash || cancelled) return;
+      if (document.getElementById(rawHash)) {
+        void scrollToSection(rawHash, { updateHistory: false });
+      }
+    };
+
+    const timer = window.setTimeout(scrollFromHash, 80);
+    window.addEventListener("hashchange", scrollFromHash);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      window.removeEventListener("hashchange", scrollFromHash);
+    };
+  }, [pathname]);
 
   return (
     <>

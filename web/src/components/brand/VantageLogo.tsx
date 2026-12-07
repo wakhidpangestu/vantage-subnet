@@ -4,13 +4,14 @@ interface VantageMarkProps {
   size?: number;
   className?: string;
   mono?: boolean;
+  dotColor?: string;
 }
 
 /**
  * Official Vantage brand emblem (03 Kinetic Vector).
  * Crisp rounded-vertex geometric V stroke paired with a Signal Orange (#FF451A) vantage node.
  */
-export function VantageMark({ size = 24, className = "", mono = false }: VantageMarkProps) {
+export function VantageMark({ size = 24, className = "", mono = false, dotColor }: VantageMarkProps) {
   return (
     <svg
       width={size}
@@ -33,7 +34,7 @@ export function VantageMark({ size = 24, className = "", mono = false }: Vantage
         cx="64.5"
         cy="18.2"
         r="6.2"
-        fill={mono ? "currentColor" : "#FF451A"}
+        fill={dotColor ?? (mono ? "currentColor" : "#FF451A")}
       />
     </svg>
   );

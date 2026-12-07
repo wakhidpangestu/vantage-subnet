@@ -398,6 +398,20 @@
     0 0 18px -6px rgba(74, 222, 128, 0.35);
 }
 
+.hdr-pill.hdr-pill-orange {
+  color: #0b0b0d;
+  background: #ff451a;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 10px 28px -6px rgba(255, 69, 26, 0.55);
+}
+
+.hdr-pill.hdr-pill-orange:hover {
+  color: #0b0b0d;
+  background: #ff5229;
+}
+
 /* === Apple iOS 26 Liquid Glass Mobile Dock === */
 .ios-liquid-glass {
   position: relative;

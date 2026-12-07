@@ -1,16 +1,19 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { BookOpen, ChevronRight, Layers, LayoutGrid } from "lucide-react";
 import type { HealthReadout } from "@/lib/use-live-data";
 import { VantageLogo, VantageMark } from "@/components/brand/VantageLogo";
+import { scrollToSection } from "@/components/motion/SmoothScroll";
 
 interface VantageNavProps {
   health?: HealthReadout | null;
   engineLabel?: string;
 }
+
+type NavActiveKey = "product" | "how" | "docs" | "launch";
 
 function GitHubGlyph({ className = "size-3.5" }: { className?: string }) {
   return (
@@ -22,31 +25,138 @@ function GitHubGlyph({ className = "size-3.5" }: { className?: string }) {
 
 export function VantageNav(_props: VantageNavProps) {
   const pathname = usePathname();
+  const [homeSection, setHomeSection] = useState<"product" | "how">("product");
+  const navLockRef = useRef<{ key: "product" | "how"; until: number; startedAt: number } | null>(null);
 
   const isHome = pathname === "/";
   const isWorkbench = pathname.startsWith("/workbench");
-  const isDocs = pathname.startsWith("/architecture") || pathname.startsWith("/docs");
+  const isDocs = pathname.startsWith("/docs") || pathname.startsWith("/architecture");
+
+  const activeKey: NavActiveKey = isWorkbench
+    ? "launch"
+    : isDocs
+      ? "docs"
+      : homeSection;
+
+  useEffect(() => {
+    if (!isHome) {
+      navLockRef.current = null;
+      return;
+    }
+
+    const initialHash = window.location.hash;
+    if (initialHash === "#how-it-works") {
+      const now = performance.now();
+      navLockRef.current = { key: "how", until: now + 1400, startedAt: now };
+      setHomeSection("how");
+    } else if (initialHash === "#product") {
+      const now = performance.now();
+      navLockRef.current = { key: "product", until: now + 1400, startedAt: now };
+      setHomeSection("product");
+    }
+
+    let rafId = 0;
+
+    const evaluateSection = () => {
+      rafId = 0;
+      const now = performance.now();
+      if (navLockRef.current && now < navLockRef.current.until) {
+        const lockedKey = navLockRef.current.key;
+        setHomeSection((prev) => (prev === lockedKey ? prev : lockedKey));
+        return;
+      }
+      navLockRef.current = null;
+
+      const howEl = document.getElementById("how-it-works");
+      if (!howEl) return;
+      const howTarget = howEl.closest<HTMLElement>(".pin-spacer") ?? howEl;
+      const rect = howTarget.getBoundingClientRect();
+      const threshold = Math.max(160, Math.round(window.innerHeight * 0.35));
+      const next: "product" | "how" = rect.top <= threshold ? "how" : "product";
+      setHomeSection((prev) => (prev === next ? prev : next));
+    };
+
+    const scheduleEval = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(evaluateSection);
+    };
+
+    const onManualInput = () => {
+      if (navLockRef.current && performance.now() - navLockRef.current.startedAt > 150) {
+        navLockRef.current = null;
+      }
+    };
+
+    const onSectionNavigate = (ev: Event) => {
+      const customEv = ev as CustomEvent<{ id?: string }>;
+      const id = customEv.detail?.id;
+      if (id === "how-it-works") {
+        const now = performance.now();
+        navLockRef.current = { key: "how", until: now + 1250, startedAt: now };
+        setHomeSection("how");
+      } else if (id === "product") {
+        const now = performance.now();
+        navLockRef.current = { key: "product", until: now + 1250, startedAt: now };
+        setHomeSection("product");
+      }
+    };
+
+    evaluateSection();
+    window.addEventListener("scroll", scheduleEval, { passive: true });
+    window.addEventListener("resize", scheduleEval, { passive: true });
+    window.addEventListener("wheel", onManualInput, { passive: true });
+    window.addEventListener("touchstart", onManualInput, { passive: true });
+    window.addEventListener("vantage:section-navigate", onSectionNavigate);
+
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener("scroll", scheduleEval);
+      window.removeEventListener("resize", scheduleEval);
+      window.removeEventListener("wheel", onManualInput);
+      window.removeEventListener("touchstart", onManualInput);
+      window.removeEventListener("vantage:section-navigate", onSectionNavigate);
+    };
+  }, [isHome]);
+
+  function handleSectionClick(
+    e: React.MouseEvent<HTMLAnchorElement>,
+    key: "product" | "how",
+    sectionId: string,
+  ) {
+    if (!isHome) return;
+    e.preventDefault();
+    const now = performance.now();
+    navLockRef.current = { key, until: now + 1250, startedAt: now };
+    setHomeSection(key);
+    void scrollToSection(sectionId);
+  }
 
   const internalItems = [
     {
       id: "product",
+      key: "product" as const,
       href: isHome ? "#product" : "/#product",
+      sectionId: "product",
       label: "Product",
-      active: isHome,
+      active: isHome && activeKey === "product",
       Icon: LayoutGrid,
     },
     {
       id: "how-it-works",
+      key: "how" as const,
       href: isHome ? "#how-it-works" : "/#how-it-works",
+      sectionId: "how-it-works",
       label: "How it works",
-      active: false,
+      active: isHome && activeKey === "how",
       Icon: Layers,
     },
     {
       id: "docs",
-      href: "/architecture",
+      key: "docs" as const,
+      href: "/docs",
+      sectionId: null,
       label: "Docs",
-      active: isDocs,
+      active: activeKey === "docs",
       Icon: BookOpen,
     },
   ] as const;
@@ -68,29 +178,38 @@ export function VantageNav(_props: VantageNavProps) {
 
           {/* Desktop centered floating glass nav pill matching LuoraSec geometry */}
           <ul className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-0.5 rounded-full border border-white/[.08] bg-gradient-to-b from-white/[.07] to-white/[.02] p-1 shadow-[inset_0_1px_0_rgba(255,255,255,.08),0_10px_30px_rgba(0,0,0,.45)] md:flex">
-            {internalItems.map((item) => (
-              <li key={item.id}>
-                <Link
-                  href={item.href}
-                  aria-current={item.active ? "page" : undefined}
-                  className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] no-underline transition-colors ${
-                    item.active
-                      ? "bg-white/[.1] text-fg shadow-[inset_0_1px_0_rgba(255,255,255,.1)]"
-                      : "text-muted hover:text-fg"
-                  }`}
-                >
-                  {item.label}
-                </Link>
-              </li>
-            ))}
+            {internalItems.map((item) => {
+              const Icon = item.Icon;
+              return (
+                <li key={item.id}>
+                  <Link
+                    href={item.href}
+                    aria-current={item.active ? "page" : undefined}
+                    onClick={
+                      item.sectionId
+                        ? (e) => handleSectionClick(e, item.key, item.sectionId)
+                        : undefined
+                    }
+                    className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] no-underline transition-colors ${
+                      item.active
+                        ? "bg-white/[0.11] text-[#FF5A33] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]"
+                        : "text-white/65 hover:text-white/90"
+                    }`}
+                  >
+                    <Icon className="size-3.5 shrink-0" strokeWidth={1.85} aria-hidden="true" />
+                    <span>{item.label}</span>
+                  </Link>
+                </li>
+              );
+            })}
             <li>
               <a
                 href="https://github.com/wakhidpangestu/vantage-subnet"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] text-muted no-underline transition-colors hover:text-fg"
+                className="flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] text-white/65 no-underline transition-colors hover:text-white/90"
               >
-                <GitHubGlyph className="size-3.5" />
+                <GitHubGlyph className="size-3.5 shrink-0" />
                 <span>GitHub</span>
               </a>
             </li>
@@ -100,15 +219,24 @@ export function VantageNav(_props: VantageNavProps) {
           <div className="hidden shrink-0 items-center gap-2 md:flex">
             <Link
               href="/workbench?tab=inspector"
-              aria-current={isWorkbench ? "page" : undefined}
-              className="group hdr-pill lit no-underline"
+              aria-current={activeKey === "launch" ? "page" : undefined}
+              className={`group hdr-pill no-underline ${
+                activeKey === "launch" ? "hdr-pill-orange font-medium" : "lit"
+              }`}
             >
               <VantageMark
                 size={15}
-                className="text-white transition-transform duration-500 group-hover:scale-110 group-hover:rotate-[12deg] motion-reduce:transition-none"
+                dotColor={activeKey === "launch" ? "#FFFFFF" : undefined}
+                className={`transition-transform duration-500 group-hover:scale-110 group-hover:rotate-[12deg] motion-reduce:transition-none ${
+                  activeKey === "launch" ? "text-[#0B0B0D]" : "text-white"
+                }`}
               />
               <span>Launch app</span>
-              <ChevronRight className="size-3 text-dim" strokeWidth={2.2} aria-hidden="true" />
+              <ChevronRight
+                className={`size-3 ${activeKey === "launch" ? "text-[#0B0B0D]/80" : "text-dim"}`}
+                strokeWidth={2.2}
+                aria-hidden="true"
+              />
             </Link>
           </div>
 
@@ -149,10 +277,15 @@ export function VantageNav(_props: VantageNavProps) {
                 key={item.id}
                 href={item.href}
                 aria-current={item.active ? "page" : undefined}
+                onClick={
+                  item.sectionId
+                    ? (e) => handleSectionClick(e, item.key, item.sectionId)
+                    : undefined
+                }
                 className={`flex h-[48px] flex-col items-center justify-center gap-1 rounded-full px-1 no-underline transition-colors ${
                   item.active
-                    ? "bg-white/[.12] text-white shadow-[inset_0_1px_0_rgba(255,255,255,.16)]"
-                    : "text-white/80 hover:text-white"
+                    ? "bg-white/[0.11] text-[#FF5A33] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]"
+                    : "text-white/65 hover:text-white/90"
                 }`}
               >
                 <Icon className="size-4 shrink-0" strokeWidth={1.85} aria-hidden="true" />
@@ -167,7 +300,7 @@ export function VantageNav(_props: VantageNavProps) {
             href="https://github.com/wakhidpangestu/vantage-subnet"
             target="_blank"
             rel="noopener noreferrer"
-            className="flex h-[48px] flex-col items-center justify-center gap-1 rounded-full px-1 text-white/80 no-underline transition-colors hover:text-white"
+            className="flex h-[48px] flex-col items-center justify-center gap-1 rounded-full px-1 text-white/65 no-underline transition-colors hover:text-white/90"
           >
             <GitHubGlyph className="size-4 shrink-0" />
             <span className="whitespace-nowrap text-[10px] font-medium leading-none tracking-[-0.01em]">
@@ -180,12 +313,18 @@ export function VantageNav(_props: VantageNavProps) {
           href="/workbench?tab=inspector"
           aria-label="Launch App"
           title="Launch App"
-          aria-current={isWorkbench ? "page" : undefined}
-          className={`ios-liquid-glass pointer-events-auto grid size-[56px] shrink-0 place-items-center rounded-full no-underline transition-transform active:scale-95 ${
-            isWorkbench ? "ring-1 ring-white/30" : ""
+          aria-current={activeKey === "launch" ? "page" : undefined}
+          className={`pointer-events-auto grid size-[56px] shrink-0 place-items-center rounded-full no-underline transition-transform active:scale-95 ${
+            activeKey === "launch"
+              ? "border border-white/25 bg-[#FF451A] shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_10px_28px_-6px_rgba(255,69,26,0.55)]"
+              : "ios-liquid-glass"
           }`}
         >
-          <VantageMark size={22} className="text-white" />
+          <VantageMark
+            size={22}
+            dotColor={activeKey === "launch" ? "#FFFFFF" : undefined}
+            className={activeKey === "launch" ? "text-[#0B0B0D]" : "text-white"}
+          />
         </Link>
       </div>
     </>
