@@ -305,6 +305,39 @@ def test_docker_sandbox_proof_parsers_and_fail_closed(monkeypatch: pytest.Monkey
     assert proof["uid_10001_verified"] is True
     assert proof["internal_egress_blocked"] is True
     assert proof["eip6963_sentinel_verified"] is True
+    assert proof["process_list"] == ["10001 vantage-miner"]
+
+    # Fallback to /proc Python reader when `ps` binary is absent in minimal image
+    def _fake_run_no_ps(cmd, *, timeout_s: float = 60.0):
+        joined = " ".join(cmd)
+        if "ps -eo" in joined:
+            return SimpleNamespace(
+                returncode=1,
+                stdout="",
+                stderr='exec: "ps": executable file not found in $PATH',
+            )
+        if "/proc/[0-9]*" in joined:
+            return SimpleNamespace(
+                returncode=0,
+                stdout="10001 vantage-miner --host 0.0.0.0 --port 8091\n",
+                stderr="",
+            )
+        return _fake_run(cmd, timeout_s=timeout_s)
+
+    monkeypatch.setattr("scripts.capture_docker_sandbox_proof._run_cmd", _fake_run_no_ps)
+    code_fb, proof_fb = capture_docker_sandbox_proof(build=False)
+    assert code_fb == 0
+    assert proof_fb["process_list"] == ["10001 vantage-miner --host 0.0.0.0 --port 8091"]
+
+    # Sentinel probe must use real navigation (page.route + page.goto), never page.set_content()
+    from scripts.capture_docker_sandbox_proof import _PLAYWRIGHT_SENTINEL_PROBE_PY
+
+    assert not any(
+        ln.lstrip().startswith("page.set_content")
+        for ln in _PLAYWRIGHT_SENTINEL_PROBE_PY.splitlines()
+    )
+    assert "page.route(" in _PLAYWRIGHT_SENTINEL_PROBE_PY
+    assert "page.goto(" in _PLAYWRIGHT_SENTINEL_PROBE_PY
 
 
 def test_checkpoint2_readiness_separates_local_vs_external(tmp_path: Path) -> None:

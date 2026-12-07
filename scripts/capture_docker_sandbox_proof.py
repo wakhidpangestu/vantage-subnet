@@ -152,6 +152,26 @@ for host, port in targets:
 print(json.dumps(out))
 """
 
+_PROC_LIST_PY = """
+import glob, os
+for p in sorted(glob.glob("/proc/[0-9]*"), key=lambda s: int(os.path.basename(s))):
+    try:
+        uid = "?"
+        with open(os.path.join(p, "status"), "r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if line.startswith("Uid:"):
+                    uid = line.split()[1]
+                    break
+        with open(os.path.join(p, "cmdline"), "rb") as fh:
+            cmd = fh.read().replace(b"\\x00", b" ").decode("utf-8", errors="replace").strip()
+        if not cmd:
+            with open(os.path.join(p, "comm"), "r", encoding="utf-8", errors="replace") as fh:
+                cmd = fh.read().strip()
+        print(f"{uid} {cmd}")
+    except OSError:
+        continue
+"""
+
 _PLAYWRIGHT_SENTINEL_PROBE_PY = """
 import json
 from playwright.sync_api import sync_playwright
@@ -162,18 +182,26 @@ from subnet.prober.browser_prober import (
     _sandbox_marker_present,
 )
 
+_SENTINEL_HTML = (
+    "<!doctype html><html><body><script>"
+    "window.__announced = false;"
+    "window.addEventListener('eip6963:announceProvider', () => { window.__announced = true; });"
+    "window.dispatchEvent(new Event('eip6963:requestProvider'));"
+    "</script></body></html>"
+)
+
 with sync_playwright() as p:
     browser = p.chromium.launch(headless=True, args=list(HARDENED_CHROMIUM_ARGS))
     context = browser.new_context()
     context.add_init_script(_READONLY_WALLET_INIT_SCRIPT)
     page = context.new_page()
-    page.set_content(
-        "<!doctype html><html><body><script>"
-        "window.__announced = false;"
-        "window.addEventListener('eip6963:announceProvider', () => { window.__announced = true; });"
-        "window.dispatchEvent(new Event('eip6963:requestProvider'));"
-        "</script></body></html>"
+    # Navigate via intercepted route rather than page.set_content() because set_content()
+    # invokes document.open() on about:blank and clears window event listeners registered by add_init_script.
+    page.route(
+        "https://vantage-sentinel.invalid/**",
+        lambda route: route.fulfill(status=200, content_type="text/html", body=_SENTINEL_HTML),
     )
+    page.goto("https://vantage-sentinel.invalid/", wait_until="domcontentloaded")
     res = page.evaluate(
         '''async () => {
             try {
@@ -295,6 +323,21 @@ def capture_docker_sandbox_proof(
         v6_proc = _run_cmd(["docker", "exec", "-u", "0", cid, "ip6tables", "-S", "OUTPUT"], timeout_s=15.0)
         uid_proc = _run_cmd(["docker", "exec", "-u", "vantage", cid, "id", "-u"], timeout_s=15.0)
         ps_uid_proc = _run_cmd(["docker", "exec", cid, "ps", "-eo", "uid,comm"], timeout_s=15.0)
+        if ps_uid_proc.returncode == 0 and ps_uid_proc.stdout.strip():
+            process_list = [ln.strip() for ln in ps_uid_proc.stdout.splitlines() if ln.strip()]
+        else:
+            proc_fallback = _run_cmd(
+                ["docker", "exec", cid, "python", "-c", _PROC_LIST_PY],
+                timeout_s=15.0,
+            )
+            if proc_fallback.returncode == 0 and proc_fallback.stdout.strip():
+                process_list = [ln.strip() for ln in proc_fallback.stdout.splitlines() if ln.strip()]
+            else:
+                process_list = [
+                    ln.strip()
+                    for ln in (ps_uid_proc.stderr or proc_fallback.stderr or "").splitlines()
+                    if ln.strip()
+                ]
         egress_proc = _run_cmd(
             ["docker", "exec", "-u", "vantage", cid, "python", "-c", _INTERNAL_EGRESS_PROBE_PY],
             timeout_s=20.0,
@@ -350,7 +393,7 @@ def capture_docker_sandbox_proof(
             "iptables_output": [ln for ln in rules_v4.splitlines() if ln.strip()],
             "ip6tables_output": [ln for ln in rules_v6.splitlines() if ln.strip()],
             "firewall_check": fw_check,
-            "process_list": [ln.strip() for ln in ps_uid_proc.stdout.splitlines() if ln.strip()],
+            "process_list": process_list,
             "internal_egress_probe": egress_raw,
             "internal_egress_blocked": egress_check["ok"],
             "eip6963_sentinel_probe": sentinel_raw,

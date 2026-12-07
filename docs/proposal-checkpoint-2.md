@@ -64,9 +64,10 @@ Unlike post-connect transaction simulators (Blockaid, Blowfish) that only inspec
 
 ---
 
-## 4. Honest Phase 3/4 External Deployment Checklist
+## 4. Phase 3/4 External Deployment Checklist (`2/4` Verified, `2/4` Remaining)
 
-Before Checkpoint #2 (`Dec 22, 2026 23:59 UTC+8 / 22:59 WIB`) and Final Submission (`Jan 12, 2027 23:59 UTC+8 / 22:59 WIB`), three external infrastructure deployments remain in Phase 3:
-1. **Funded Bittensor Testnet (`tTAO`) NetUID + CRv3:** Register live NetUID, configure CRv3 (`bittensor-drand`), run `ServeAxon`, and export included/finalized `set_weights` proofs via `scripts/testnet_ops.py`.
-2. **2-3 Physical Multi-Region Egress Hosts:** Run `scripts/egress_witness_server.py` and miners on physically separate hosts so `egress_verified = true` and `multi_region_independent = true`.
-3. **Live Docker Sandbox Execution:** Run `deploy/docker-compose.browser-sandbox.yml` on a live Docker host and archive `iptables -S OUTPUT` / `ip6tables -S OUTPUT` verification logs.
+Before Checkpoint #2 (`Dec 22, 2026 23:59 UTC+8 / 22:59 WIB`) and Final Submission (`Jan 12, 2027 23:59 UTC+8 / 22:59 WIB`), two of four external Phase 3 gates are now **VERIFIED**, and two remain open:
+1. **Gate 1 - Live Docker Sandbox Execution (`VERIFIED`):** Executed `deploy/docker-compose.browser-sandbox.yml` and `deploy/sandbox-entrypoint.sh` via `scripts/capture_docker_sandbox_proof.py` (`artifacts/phase3/docker_sandbox_proof.json`). Verified non-root `runtime_uid = 10001`, `/tmp/.vantage-sandbox-active` marker, 14 `iptables` + 6 `ip6tables` `OUTPUT` rules (`firewall_check.ok: true`), blocked internal/metadata egress (`169.254.169.254:80`, `10.0.0.1:80`, `192.168.1.1:80`), and Playwright Profile B EIP-6963 sentinel (`0x000000000000000000000000000000000000dEaD`, `eip6963_announced: true`, `rpc_calls_observed: 1`, `no_real_keys: true`).
+2. **Gate 2 - Funded Bittensor Testnet (`tTAO`) NetUID + Live CRv3 (`VERIFIED`):** Registered live subnet `NetUID 682` (`Vantage`) on `wss://test.finney.opentensor.ai:443` (`block 8606585`, extrinsic `8606585-0006`), set on-chain identity (`block 8606593`, extrinsic `8606593-0005`), started subnet with `commit_reveal_weights_enabled: true` and `yuma3_enabled: true` (`block 8606594`, extrinsic `8606594-0007`), staked `0.2 tTAO` to `dev_hotkey` UID `0` (`block 8606609`, extrinsic `8606609-0007`), and executed live CRv3 `set_weights` (`uids=[0]`, `weights=[1.0]`, `block 8606802`, extrinsic `8606802-0006`, `reveal_round: 34607588`, metagraph `last_update: [8606802]`, archived in `artifacts/phase3/testnet_proof.json`).
+3. **Gate 3 - 2-3 Physical Multi-Region Egress Hosts (`PENDING_EXTERNAL`):** Deploy `scripts/egress_witness_server.py` and regional miners on physically separate hosts and capture `scripts/verify_multi_region_egress.py` proof so `egress_verified = true` and `multi_region_independent = true`.
+4. **Gate 4 - Public Web Dashboard & Gateway URL (`PENDING_EXTERNAL`):** Deploy `web/` + gateway publicly over HTTPS and verify via `scripts/checkpoint2_readiness.py --dashboard-url https://...`.
