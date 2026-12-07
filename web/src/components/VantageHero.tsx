@@ -6,7 +6,7 @@ import { Activity, ChevronRight, Download, Play, ShieldAlert, ShieldCheck, Waypo
 import type { FeedPayload, ScanVerdict, TelemetryPayload, VantageRegion } from "@/lib/types";
 import type { HealthReadout } from "@/lib/use-live-data";
 import { ScanUnavailableError, formatLatencyMs, runScanWithFallback } from "@/lib/vantage-data";
-import { BUILT_WITH_TOOLS, POWERED_BY_CHAINS } from "@/components/brand/BrandStackIcons";
+import { BUILT_WITH_TOOLS, BittensorTauMark, POWERED_BY_CHAINS } from "@/components/brand/BrandStackIcons";
 import { VantageMark } from "@/components/brand/VantageLogo";
 import { MOTION_MQ, useStage } from "@/components/motion/SmoothScroll";
 
@@ -169,7 +169,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
   const measureWires = useCallback(() => {
     const container = stageRef.current;
     if (!container || !window.matchMedia("(min-width: 1024px)").matches) {
-      setWirePaths([]);
+      setWirePaths((prev) => (prev.length === 0 ? prev : []));
       return;
     }
     const baseRect = container.getBoundingClientRect();
@@ -279,10 +279,8 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
             href="/architecture#security"
             className="inline-flex h-9 items-center gap-2.5 rounded-[8px] border border-white/[.08] bg-[#131315] pr-3.5 pl-1.5 font-mono text-[13.5px] text-muted no-underline transition-colors hover:border-white/[.16]"
           >
-            <span className="grid size-6 place-items-center rounded-[5px] bg-[#1e1210] text-white ring-1 ring-white/10">
-              <span className="lp-breathe inline-grid place-items-center font-mono text-[13px] font-semibold leading-none">
-                τ
-              </span>
+            <span className="grid size-6 place-items-center rounded-[5px] bg-[#0a0a0c] text-white ring-1 ring-white/15">
+              <BittensorTauMark className="lp-breathe size-3.5 text-white" />
             </span>
             <span>
               Live on <span className="text-fg">NetUID 682</span>
@@ -889,12 +887,12 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
             </div>
 
             {/* Bottom Floating Action Dock matching LuoraSec mint + export capsule */}
-            <div className="mt-7 flex justify-center">
-              <div className="inline-flex items-center gap-1 rounded-full border border-white/[.08] bg-[#141416] p-1.5 shadow-float">
+            <div className="mt-6 flex justify-center">
+              <div className="inline-flex max-w-full flex-wrap items-center justify-center gap-1 rounded-full border border-white/[.08] bg-[#141416] p-1.5 shadow-float">
                 <button
                   type="submit"
                   disabled={loading}
-                  className="inline-flex h-9 items-center gap-2 rounded-full bg-mint px-4 font-medium text-[13px] text-primary-fg shadow-[0_10px_40px_-8px_rgba(134,239,172,.45)] transition-colors hover:bg-[#a7f3c4] disabled:opacity-60"
+                  className="inline-flex h-9 items-center gap-2 rounded-full bg-mint px-3.5 font-medium text-[13px] text-primary-fg shadow-[0_10px_40px_-8px_rgba(134,239,172,.45)] transition-colors hover:bg-[#a7f3c4] disabled:opacity-60 sm:px-4"
                 >
                   <Play className="size-3.5 fill-current" aria-hidden="true" />
                   <span>
@@ -905,7 +903,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                   type="button"
                   onClick={handleExportProof}
                   disabled={!verdict}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[13px] text-fg transition-colors hover:bg-white/[.06] disabled:opacity-40"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] text-fg transition-colors hover:bg-white/[.06] disabled:opacity-40 sm:px-4"
                 >
                   <span>Export proof .json</span>
                   <span aria-hidden="true" className="text-muted">

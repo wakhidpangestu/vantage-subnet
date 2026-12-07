@@ -894,7 +894,7 @@ export function FindingsAndComparisonSection({
           </p>
           <p
             key={activeVector.id}
-            className="lp-fadein mx-auto mt-3 max-w-[560px] text-[15px] leading-relaxed text-body"
+            className="mx-auto mt-3 max-w-[560px] text-[15px] leading-relaxed text-body"
           >
             <span className="font-medium text-fg">
               {activeVector.id} {activeVector.title}.
@@ -909,7 +909,7 @@ export function FindingsAndComparisonSection({
         ref={driftRef}
         data-tone="tests"
         aria-label="Verified gates running on Bittensor NetUID 682"
-        className="overflow-hidden py-24 md:py-32"
+        className="overflow-hidden py-14 md:py-20"
       >
         <p className="mb-8 px-4 text-center font-mono text-[13px] text-dim">
           verified gates running on Bittensor NetUID 682
@@ -947,7 +947,7 @@ export function FindingsAndComparisonSection({
         ref={askRef}
         id="ask"
         data-tone="ask"
-        className="relative flex min-h-[100svh] flex-col justify-center overflow-hidden py-16 md:py-20"
+        className="relative flex min-h-[100svh] flex-col justify-center overflow-hidden py-12 md:py-16"
       >
         <div aria-hidden="true" className="lp-ask-stage">
           <div className="lp-ask-dots" />
@@ -1271,7 +1271,7 @@ export function FindingsAndComparisonSection({
       <section
         id="faq"
         data-tone="faq"
-        className="lp-faq mx-auto max-w-[1240px] scroll-mt-24 px-4 py-24 md:px-6 md:py-32"
+        className="lp-faq mx-auto max-w-[1240px] scroll-mt-24 px-4 py-14 md:px-6 md:py-20"
       >
         <Reveal>
           <div className="grid gap-5 md:grid-cols-2 md:items-end md:gap-10">

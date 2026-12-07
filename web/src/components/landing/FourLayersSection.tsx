@@ -189,13 +189,13 @@ function StepWidget({ idx }: { idx: number }) {
           ].map((r) => (
             <div
               key={r.name}
-              className="flex items-center justify-between rounded-tile px-2.5 py-1.5 hover:bg-white/[.03]"
+              className="flex min-w-0 items-center justify-between gap-2 rounded-tile px-2.5 py-1.5 hover:bg-white/[.03]"
             >
-              <span className="flex items-center gap-2 text-fg">
-                <span className={`size-1.5 rounded-full ${r.ok ? "bg-green" : "bg-red"}`} />
-                {r.name}
+              <span className="flex min-w-0 items-center gap-2 text-fg">
+                <span className={`size-1.5 shrink-0 rounded-full ${r.ok ? "bg-green" : "bg-red"}`} />
+                <span className="truncate">{r.name}</span>
               </span>
-              <span className="text-[11px] text-dim">{r.tag}</span>
+              <span className="shrink-0 text-[11px] text-dim">{r.tag}</span>
             </div>
           ))}
         </div>
@@ -546,7 +546,7 @@ export function FourLayersSection() {
       </div>
 
       {/* Reduced-Motion Fallback: Stacked Reveal Cards */}
-      <div className="lp-how-static mx-auto max-w-[640px] px-4 py-20">
+      <div className="lp-how-static mx-auto max-w-[640px] px-4 py-14">
         <p className="flex items-center gap-2 text-[13px] text-text">
           <span className="size-1.5 rounded-full bg-white" />
           <span>How vantage works</span>

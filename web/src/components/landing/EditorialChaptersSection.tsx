@@ -151,7 +151,7 @@ export function EditorialChaptersSection() {
         ref={ch1Ref}
         data-lp="word"
         data-layout="left"
-        className="mx-auto grid max-w-[1240px] items-center gap-12 px-4 py-24 md:min-h-[100svh] md:grid-cols-[4fr_7fr] md:gap-16 md:px-6 md:py-32"
+        className="mx-auto grid max-w-[1240px] items-center gap-10 px-4 py-14 md:min-h-[86svh] md:grid-cols-[4fr_7fr] md:gap-14 md:px-6 md:py-20"
       >
         <div data-lp="head">
           <SplitWord
@@ -173,32 +173,32 @@ export function EditorialChaptersSection() {
 
           {/* Top Compact Trace Card */}
           <div className="rounded-card border border-white/[.08] bg-[#131315] p-4 shadow-soft">
-            <div className="space-y-1.5 font-mono text-[12px]">
-              <div className="flex items-center gap-2.5 py-1">
-                <span className="w-4 text-right text-dim">1</span>
-                <span className="rounded-[5px] border border-green/35 bg-green/[.08] px-2 py-0.5 text-[10.5px] text-green">
+            <div className="space-y-1.5 font-mono text-[11.5px] sm:text-[12px]">
+              <div className="flex min-w-0 items-center gap-2 py-1 sm:gap-2.5">
+                <span className="w-4 shrink-0 text-right text-dim">1</span>
+                <span className="shrink-0 rounded-[5px] border border-green/35 bg-green/[.08] px-2 py-0.5 text-[10.5px] text-green">
                   BASELINE
                 </span>
-                <span className="text-fg">US-DC.fetch(origin)</span>
-                <span className="truncate text-dim">HTTP 200 · clean docs decoy</span>
+                <span className="min-w-0 truncate text-fg">US-DC.fetch(origin)</span>
+                <span className="hidden truncate text-dim sm:inline">HTTP 200 · clean docs decoy</span>
                 <span className="ml-auto shrink-0 text-dim">184ms</span>
               </div>
-              <div className="flex items-center gap-2.5 py-1 pl-4">
-                <span className="w-4 text-right text-dim">2</span>
-                <span className="rounded-[5px] border border-yellow/35 bg-yellow/[.08] px-2 py-0.5 text-[10.5px] text-yellow">
+              <div className="flex min-w-0 items-center gap-2 py-1 pl-2 sm:gap-2.5 sm:pl-4">
+                <span className="w-4 shrink-0 text-right text-dim">2</span>
+                <span className="shrink-0 rounded-[5px] border border-yellow/35 bg-yellow/[.08] px-2 py-0.5 text-[10.5px] text-yellow">
                   WITNESS
                 </span>
-                <span className="text-fg">APAC-ID.sandbox(UID 10001)</span>
-                <span className="truncate text-dim">EIP-6963 0x000..dEaD</span>
+                <span className="min-w-0 truncate text-fg">APAC-ID.sandbox(UID 10001)</span>
+                <span className="hidden truncate text-dim sm:inline">EIP-6963 0x000..dEaD</span>
                 <span className="ml-auto shrink-0 text-dim">1,420ms</span>
               </div>
-              <div className="flex items-center gap-2.5 py-1 pl-4">
-                <span className="w-4 text-right text-dim">3</span>
-                <span className="rounded-[5px] border border-red/35 bg-red/[.08] px-2 py-0.5 text-[10.5px] text-red">
+              <div className="flex min-w-0 items-center gap-2 py-1 pl-2 sm:gap-2.5 sm:pl-4">
+                <span className="w-4 shrink-0 text-right text-dim">3</span>
+                <span className="shrink-0 rounded-[5px] border border-red/35 bg-red/[.08] px-2 py-0.5 text-[10.5px] text-red">
                   CALLDATA
                 </span>
-                <span className="text-fg">Permit2.permitTransferFrom</span>
-                <span className="truncate text-dim">spender 0x9f4c...</span>
+                <span className="min-w-0 truncate text-fg">Permit2.permitTransferFrom</span>
+                <span className="hidden truncate text-dim sm:inline">spender 0x9f4c...</span>
                 <span className="ml-auto shrink-0 text-red">94%</span>
               </div>
             </div>
@@ -266,7 +266,7 @@ export function EditorialChaptersSection() {
         ref={ch2Ref}
         data-lp="word"
         data-layout="right"
-        className="mx-auto grid max-w-[1240px] items-center gap-12 px-4 py-24 md:min-h-[100svh] md:grid-cols-[7fr_4fr] md:gap-16 md:px-6 md:py-32"
+        className="mx-auto grid max-w-[1240px] items-center gap-10 px-4 py-14 md:min-h-[86svh] md:grid-cols-[7fr_4fr] md:gap-14 md:px-6 md:py-20"
       >
         <div data-lp="head" className="md:order-last md:text-right">
           <SplitWord
@@ -341,7 +341,7 @@ export function EditorialChaptersSection() {
         ref={ch3Ref}
         data-lp="word"
         data-layout="top"
-        className="mx-auto grid max-w-[1240px] items-center gap-12 px-4 py-24 md:min-h-[100svh] md:gap-16 md:px-6 md:py-32"
+        className="mx-auto grid max-w-[1240px] items-center gap-10 px-4 py-14 md:min-h-[86svh] md:gap-14 md:px-6 md:py-20"
       >
         <div data-lp="head" className="text-center">
           <SplitWord
@@ -440,13 +440,13 @@ export function EditorialChaptersSection() {
                   { fn: "LATAM-BR · AS28573", nodes: 7, alertAt: 5 },
                   { fn: "EU-DE · AS3320", nodes: 6, alertAt: 4 },
                 ].map((row) => (
-                  <div key={row.fn} className="flex items-center justify-between gap-3">
-                    <span className="w-36 truncate text-text">{row.fn}</span>
-                    <div className="flex flex-1 items-center gap-1.5">
+                  <div key={row.fn} className="flex min-w-0 items-center justify-between gap-2 sm:gap-3">
+                    <span className="w-28 shrink-0 truncate text-text sm:w-36">{row.fn}</span>
+                    <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-1.5">
                       {Array.from({ length: row.nodes }).map((_, i) => (
                         <span
                           key={i}
-                          className={`size-5 rounded-full border text-center text-[9px] leading-[18px] ${
+                          className={`size-4 shrink-0 rounded-full border text-center text-[8.5px] leading-[14px] sm:size-5 sm:text-[9px] sm:leading-[18px] ${
                             i === row.alertAt
                               ? "border-red/60 bg-red/[.14] text-red"
                               : "border-white/[.12] bg-raised text-dim"
