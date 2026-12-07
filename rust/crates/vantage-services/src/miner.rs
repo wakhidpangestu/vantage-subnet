@@ -17,7 +17,7 @@ use scraper::{Html, Selector};
 use serde_json::{json, Value};
 
 use vantage_core::drainer::{analyze_html, compute_cloaking_delta};
-use vantage_core::pqc::HybridKeypair;
+use vantage_core::pqc::{parse_ed25519_hotkey, verify_ed25519_pk_hex, HybridKeypair};
 use vantage_core::prober::{safe_fetch, DEFAULT_MAX_REDIRECTS};
 use vantage_core::protocol::{
     canonical_request_payload, compute_evidence_hash, constant_time_eq_str, hmac_sha256_hex,
@@ -187,13 +187,6 @@ fn check_caller_auth(
         ));
     }
 
-    let Some(ref secret) = state.cfg.caller_hmac_secret else {
-        return Err((
-            StatusCode::UNAUTHORIZED,
-            Json(json!({"detail": "unauthorised: caller verifier not configured"})),
-        ));
-    };
-
     let p_digest = payload_digest(&synapse.payload);
     let msg = canonical_request_payload(
         &synapse.task_id,
@@ -207,17 +200,34 @@ fn check_caller_auth(
         ts,
         &p_digest,
     );
-    let Ok(expected_sig) = hmac_sha256_hex(secret, &msg) else {
-        return Err((
-            StatusCode::UNAUTHORIZED,
-            Json(json!({"detail": "unauthorised: invalid signature"})),
-        ));
-    };
-    if !constant_time_eq_str(&expected_sig, &signature) {
-        return Err((
-            StatusCode::UNAUTHORIZED,
-            Json(json!({"detail": "unauthorised: invalid signature"})),
-        ));
+
+    if let Some(pk_bytes) = parse_ed25519_hotkey(&hotkey) {
+        // Strict asymmetric Ed25519 verification; never fall back to shared HMAC for ed25519 hotkeys.
+        if !verify_ed25519_pk_hex(&hex::encode(pk_bytes), &msg, &signature) {
+            return Err((
+                StatusCode::UNAUTHORIZED,
+                Json(json!({"detail": "unauthorised: invalid signature"})),
+            ));
+        }
+    } else {
+        let Some(ref secret) = state.cfg.caller_hmac_secret else {
+            return Err((
+                StatusCode::UNAUTHORIZED,
+                Json(json!({"detail": "unauthorised: caller verifier not configured"})),
+            ));
+        };
+        let Ok(expected_sig) = hmac_sha256_hex(secret, &msg) else {
+            return Err((
+                StatusCode::UNAUTHORIZED,
+                Json(json!({"detail": "unauthorised: invalid signature"})),
+            ));
+        };
+        if !constant_time_eq_str(&expected_sig, &signature) {
+            return Err((
+                StatusCode::UNAUTHORIZED,
+                Json(json!({"detail": "unauthorised: invalid signature"})),
+            ));
+        }
     }
 
     // Check & consume replay nonce AFTER signature verification succeeds.

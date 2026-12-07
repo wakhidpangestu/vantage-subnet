@@ -30,7 +30,10 @@ use vantage_core::reward::{
     MinerObservation,
 };
 
-pub use client::{query_http_miners_async, query_http_miners_async_with_auth};
+pub use client::{
+    query_http_miners_async, query_http_miners_async_with_auth,
+    query_http_miners_async_with_keypair,
+};
 pub use sqlite_sync::compute_gateway_evidence_hash;
 pub use state::load_validator_state_from;
 

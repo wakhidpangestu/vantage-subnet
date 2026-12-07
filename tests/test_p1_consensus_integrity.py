@@ -445,3 +445,114 @@ def test_p1d_production_compose_and_startup_guard(
         monkeypatch.setenv(var, bad_val)
         with pytest.raises(RuntimeError):
             create_app(db_path=tmp_path / f"prod_bad_{var}.db")
+
+
+def test_split_scan_cache_ttl_clean_vs_cloaked_and_freshness_metadata(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sqlite3
+    import time
+    from datetime import datetime, timedelta, timezone
+
+    clean_html = "<html><head><title>Safe</title></head><body><p>OK</p></body></html>"
+    cloaked_html = (
+        "<html><head><title>Airdrop</title></head><body>"
+        "<script>const p='Permit2'; window.ethereum.request({method:'eth_sendTransaction'});</script>"
+        "</body></html>"
+    )
+
+    async def _split_fetch(url: str, headers=None, allow_loopback_ports=(), **kwargs):
+        reg = (headers or {}).get("X-Vantage-Region", "US-DC")
+        if "cloaked" in url and reg != "US-DC":
+            return SimpleNamespace(text=cloaked_html, status_code=200)
+        return SimpleNamespace(text=clean_html, status_code=200)
+
+    monkeypatch.setattr("subnet.prober.http_prober.safe_fetch", _split_fetch)
+    monkeypatch.delenv("VANTAGE_SCAN_CACHE_TTL_S", raising=False)
+    monkeypatch.delenv("VANTAGE_CLEAN_SCAN_CACHE_TTL_S", raising=False)
+
+    db_path = tmp_path / "split_ttl.db"
+    client = TestClient(create_app(db_path=db_path))
+
+    # 1. Fresh clean scan -> cached=False, cache_age_s=0, cache_ttl_s=60
+    r_clean = client.post(
+        "/v1/scan",
+        json={"url": "https://clean.example.org/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert r_clean.status_code == 200
+    b_clean = r_clean.json()
+    assert b_clean["is_cloaked"] is False
+    assert b_clean["cached"] is False
+    assert b_clean["cache_age_s"] == 0
+    assert b_clean["cache_ttl_s"] == 60
+
+    # Immediate repeat -> cached=True, cache_age_s>=0, cache_ttl_s=60
+    r_clean_hit = client.post(
+        "/v1/scan",
+        json={"url": "https://clean.example.org/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert r_clean_hit.status_code == 200
+    b_clean_hit = r_clean_hit.json()
+    assert b_clean_hit["cached"] is True
+    assert b_clean_hit["cache_age_s"] >= 0
+    assert b_clean_hit["cache_ttl_s"] == 60
+
+    # 2. Fresh cloaked scan -> cached=False, cache_age_s=0, cache_ttl_s=600
+    r_cloak = client.post(
+        "/v1/scan",
+        json={"url": "https://cloaked.example.org/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert r_cloak.status_code == 200
+    b_cloak = r_cloak.json()
+    assert b_cloak["is_cloaked"] is True
+    assert b_cloak["cached"] is False
+    assert b_cloak["cache_age_s"] == 0
+    assert b_cloak["cache_ttl_s"] == 600
+
+    # 3. Backdate last_seen_at by 90s: clean expires (60s), cloaked still hits cache (600s)
+    aged_iso = (datetime.now(timezone.utc) - timedelta(seconds=90)).isoformat()
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute("UPDATE scans SET last_seen_at = ?", (aged_iso,))
+        conn.commit()
+    finally:
+        conn.close()
+
+    r_clean_exp = client.post(
+        "/v1/scan",
+        json={"url": "https://clean.example.org/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert r_clean_exp.status_code == 200
+    b_clean_exp = r_clean_exp.json()
+    assert b_clean_exp["cached"] is False
+    assert b_clean_exp["cache_age_s"] == 0
+    assert b_clean_exp["cache_ttl_s"] == 60
+
+    r_cloak_hit = client.post(
+        "/v1/scan",
+        json={"url": "https://cloaked.example.org/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert r_cloak_hit.status_code == 200
+    b_cloak_hit = r_cloak_hit.json()
+    assert b_cloak_hit["cached"] is True
+    assert b_cloak_hit["cache_age_s"] >= 90
+    assert b_cloak_hit["cache_ttl_s"] == 600
+
+    # 4. VANTAGE_CLEAN_SCAN_CACHE_TTL_S=1 expires clean verdict after >1s
+    monkeypatch.setenv("VANTAGE_CLEAN_SCAN_CACHE_TTL_S", "1")
+    r_short1 = client.post(
+        "/v1/scan",
+        json={"url": "https://short-ttl.example.org/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert r_short1.status_code == 200
+    assert r_short1.json()["cached"] is False
+    assert r_short1.json()["cache_ttl_s"] == 1
+
+    time.sleep(1.1)
+    r_short2 = client.post(
+        "/v1/scan",
+        json={"url": "https://short-ttl.example.org/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert r_short2.status_code == 200
+    assert r_short2.json()["cached"] is False
+    assert r_short2.json()["cache_ttl_s"] == 1

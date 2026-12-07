@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 use tracing::{error, warn};
 
-use vantage_core::pqc::HybridPublicKey;
+use vantage_core::pqc::{HybridKeypair, HybridPublicKey};
 use vantage_core::pricing::get_pricing_telemetry;
 
 pub use crate::validator::MinerEndpointBinding;
@@ -29,6 +29,7 @@ use crate::validator::{load_validator_state_from, SharedValidatorState};
 pub use db::init_db;
 
 pub const LIVE_SCAN_CACHE_TTL_S: i64 = 600;
+pub const CLEAN_SCAN_CACHE_TTL_S: i64 = 60;
 pub const DEFAULT_READ_RATE_LIMIT_PER_MIN: usize = 180;
 pub const MAX_RATE_BUCKETS: usize = 4096;
 pub const MAX_SIMULATE_MINERS: usize = 64;
@@ -102,6 +103,9 @@ pub struct GatewayConfig {
     pub miner_bindings: Vec<MinerEndpointBinding>,
     pub endpoint_config_errors: Vec<String>,
     pub hmac_secret: Option<Vec<u8>>,
+    pub caller_keypair: Option<Arc<HybridKeypair>>,
+    pub scan_cache_ttl_s: i64,
+    pub clean_scan_cache_ttl_s: i64,
     pub netuid: Option<i64>,
     pub allow_local_canary: bool,
     pub allow_loopback_ports: Vec<u16>,
@@ -125,6 +129,9 @@ impl Default for GatewayConfig {
             miner_bindings: Vec::new(),
             endpoint_config_errors: Vec::new(),
             hmac_secret: None,
+            caller_keypair: None,
+            scan_cache_ttl_s: LIVE_SCAN_CACHE_TTL_S,
+            clean_scan_cache_ttl_s: CLEAN_SCAN_CACHE_TTL_S,
             netuid: None,
             allow_local_canary: false,
             allow_loopback_ports: Vec::new(),
@@ -471,6 +478,30 @@ impl GatewayConfig {
             .filter(|s| !s.is_empty())
             .map(|s| s.into_bytes());
 
+        let caller_keypair = std::env::var("VANTAGE_VALIDATOR_CALLER_SEED_HEX")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .and_then(|hex_seed| match HybridKeypair::from_seed_hex(&hex_seed) {
+                Ok(kp) => Some(Arc::new(kp)),
+                Err(e) => {
+                    warn!(error = %e, "ignoring invalid VANTAGE_VALIDATOR_CALLER_SEED_HEX");
+                    None
+                }
+            });
+
+        let scan_cache_ttl_s = std::env::var("VANTAGE_SCAN_CACHE_TTL_S")
+            .ok()
+            .and_then(|s| s.trim().parse::<i64>().ok())
+            .map(|v| v.clamp(1, 86_400))
+            .unwrap_or(LIVE_SCAN_CACHE_TTL_S);
+
+        let clean_scan_cache_ttl_s = std::env::var("VANTAGE_CLEAN_SCAN_CACHE_TTL_S")
+            .ok()
+            .and_then(|s| s.trim().parse::<i64>().ok())
+            .map(|v| v.clamp(1, 3_600))
+            .unwrap_or(CLEAN_SCAN_CACHE_TTL_S);
+
         let netuid = std::env::var("VANTAGE_NETUID")
             .ok()
             .and_then(|s| s.trim().parse::<i64>().ok())
@@ -525,6 +556,9 @@ impl GatewayConfig {
             miner_bindings,
             endpoint_config_errors,
             hmac_secret,
+            caller_keypair,
+            scan_cache_ttl_s,
+            clean_scan_cache_ttl_s,
             netuid,
             allow_local_canary,
             allow_loopback_ports,

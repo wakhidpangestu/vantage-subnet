@@ -23,7 +23,7 @@ use vantage_core::VantageError;
 
 use crate::miner::EVIDENCE_HTML_MAX_CHARS;
 use crate::validator::{
-    compute_gateway_evidence_hash, load_validator_state_from, query_http_miners_async_with_auth,
+    compute_gateway_evidence_hash, load_validator_state_from, query_http_miners_async_with_keypair,
     BaseValidator, NetworkWitness,
 };
 
@@ -172,6 +172,8 @@ pub(crate) fn format_scan_response(
     evidence_hash: &str,
     probe_source: &str,
     cached: bool,
+    cache_age_s: i64,
+    cache_ttl_s: i64,
     metering: &Value,
     execution_mode: &str,
     multi_region_independent: bool,
@@ -215,6 +217,8 @@ pub(crate) fn format_scan_response(
         "consensus_slash24_count": consensus_slash24_count,
         "registry_commitment": build_registry_commitment(domain, evidence_hash, cloaking_delta, target_region),
         "cached": cached,
+        "cache_age_s": cache_age_s.max(0),
+        "cache_ttl_s": cache_ttl_s,
         "metering": metering,
         "engine": "vantage-rs",
     });
@@ -383,11 +387,12 @@ pub(crate) async fn run_consensus_probe(
         Some(base_status),
     );
     let challenge_nonce = challenge.nonce.clone();
-    let results = query_http_miners_async_with_auth(
+    let results = query_http_miners_async_with_keypair(
         &challenge,
         &bound_endpoints,
         Some(&bound_uids),
         None,
+        cfg.caller_keypair.as_deref(),
         cfg.hmac_secret.as_deref(),
         None,
     )
@@ -1025,6 +1030,8 @@ pub(crate) async fn scan_url(
     let force_refresh = req.force_refresh;
     let live_probe = req.live_probe;
     let stripped_clone = stripped_params.clone();
+    let live_ttl_s = state.cfg.scan_cache_ttl_s.clamp(1, 86_400);
+    let clean_ttl_s = state.cfg.clean_scan_cache_ttl_s.clamp(1, 3_600);
 
     let reserve_outcome = tokio::task::spawn_blocking(move || -> Result<ReserveOutcome, ApiErr> {
         reserve_scan_or_cache_sync(
@@ -1039,6 +1046,8 @@ pub(crate) async fn scan_url(
             force_refresh,
             live_probe,
             &stripped_clone,
+            live_ttl_s,
+            clean_ttl_s,
         )
     })
     .await
@@ -1200,6 +1209,8 @@ pub(crate) async fn scan_url(
     .await
     .map_err(|e| join_err("scan_write", e))??;
 
+    let cache_ttl_s = if is_cloaked { live_ttl_s } else { clean_ttl_s };
+
     Ok(Json(format_scan_response(
         &domain,
         &sanitized_url,
@@ -1215,6 +1226,8 @@ pub(crate) async fn scan_url(
         &evidence_hash,
         &probe_source_str,
         false,
+        0,
+        cache_ttl_s,
         &metering,
         &execution_mode,
         multi_region_independent,

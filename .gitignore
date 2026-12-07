@@ -41,8 +41,13 @@ contracts/cache/
 contracts/lib/
 contracts/forge-test.log
 
-# CI Artifacts
-artifacts/
+# CI Artifacts (track verified Phase 3 proof receipts only)
+artifacts/*
+!artifacts/phase3/
+artifacts/phase3/*
+!artifacts/phase3/testnet_proof.json
+!artifacts/phase3/docker_sandbox_proof.json
+!artifacts/phase3/egress_proof.json
 web/artifacts/
 
 # Quarantine

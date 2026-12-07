@@ -88,7 +88,8 @@ BLOCKED_HOSTS = frozenset({"169.254.169.254", "metadata.google.internal"})
 REGION_RE = re.compile(r"^[A-Z0-9-]{2,24}$")
 DEFAULT_API_CREDITS = 1000
 MAX_RATE_BUCKETS = 4096
-LIVE_SCAN_CACHE_TTL_S = 600.0
+LIVE_SCAN_CACHE_TTL_S = 600
+CLEAN_SCAN_CACHE_TTL_S = 60
 REGION_ACCEPT_LANGUAGE: Dict[str, str] = {
     "APAC-ID": "id-ID,id;q=0.9",
     "APAC-SG": "en-SG,en;q=0.9",
@@ -926,20 +927,41 @@ def _synthetic_disabled() -> bool:
     return _env_truthy("VANTAGE_DISABLE_SYNTHETIC_FALLBACK")
 
 
-def _is_cache_fresh(last_seen_at: Any, ttl_s: float = LIVE_SCAN_CACHE_TTL_S) -> bool:
+def _parse_clamped_ttl(name: str, default: int, min_s: int, max_s: int) -> int:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        val = int(raw)
+    except ValueError:
+        return default
+    return max(min_s, min(max_s, val))
+
+
+def _scan_cache_ttls() -> Tuple[int, int]:
+    live_ttl_s = _parse_clamped_ttl("VANTAGE_SCAN_CACHE_TTL_S", LIVE_SCAN_CACHE_TTL_S, 1, 86400)
+    clean_ttl_s = _parse_clamped_ttl("VANTAGE_CLEAN_SCAN_CACHE_TTL_S", CLEAN_SCAN_CACHE_TTL_S, 1, 3600)
+    return live_ttl_s, clean_ttl_s
+
+
+def _cache_age_seconds(last_seen_at: Any) -> Optional[float]:
     if not isinstance(last_seen_at, str) or not last_seen_at.strip():
-        return False
+        return None
     raw = last_seen_at.strip()
     if raw.endswith("Z"):
         raw = raw[:-1] + "+00:00"
     try:
         parsed = datetime.fromisoformat(raw)
     except ValueError:
-        return False
+        return None
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone.utc)
-    age_s = (datetime.now(timezone.utc) - parsed).total_seconds()
-    return age_s <= ttl_s
+    return (datetime.now(timezone.utc) - parsed).total_seconds()
+
+
+def _is_cache_fresh(last_seen_at: Any, ttl_s: float = LIVE_SCAN_CACHE_TTL_S) -> bool:
+    age_s = _cache_age_seconds(last_seen_at)
+    return age_s is not None and age_s <= ttl_s
 
 
 def _normalize_network_witness(raw: Any) -> Optional[Dict[str, Any]]:
@@ -1993,6 +2015,8 @@ def _format_scan_response(
     cached: bool,
     metering: Dict[str, Any],
     *,
+    cache_age_s: int = 0,
+    cache_ttl_s: int = LIVE_SCAN_CACHE_TTL_S,
     execution_mode: Optional[str] = None,
     multi_region_independent: bool = False,
     geo_verified: bool = False,
@@ -2042,6 +2066,8 @@ def _format_scan_response(
             domain, evidence_hash, float(cloaking_delta), target_region
         ),
         "cached": cached,
+        "cache_age_s": max(0, int(cache_age_s)),
+        "cache_ttl_s": int(cache_ttl_s),
         "metering": metering,
     }
     if miner_observations_count is not None:
@@ -2448,6 +2474,9 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             else key_hash
         )
         now_iso = _utc_now_iso()
+        live_ttl_s, clean_ttl_s = _scan_cache_ttls()
+        cached_age_s = 0
+        cached_ttl_s = clean_ttl_s
         # Reserve 1 credit atomically before any outbound probe (eliminates TOCTOU burst bypass).
         with get_conn() as conn:
             with _immediate_txn(conn):
@@ -2466,8 +2495,13 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                             """,
                             (sanitized_url, req.target_region),
                         ).fetchone()
-                        if candidate is not None and _is_cache_fresh(candidate["last_seen_at"]):
-                            cached_row = candidate
+                        if candidate is not None:
+                            row_ttl_s = live_ttl_s if bool(candidate["is_cloaked"]) else clean_ttl_s
+                            age_f = _cache_age_seconds(candidate["last_seen_at"])
+                            if age_f is not None and age_f <= row_ttl_s:
+                                cached_row = candidate
+                                cached_age_s = max(0, int(age_f))
+                                cached_ttl_s = row_ttl_s
                     else:
                         cached_row = conn.execute(
                             """
@@ -2478,6 +2512,10 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                             """,
                             (sanitized_url, req.target_region),
                         ).fetchone()
+                        if cached_row is not None:
+                            age_f = _cache_age_seconds(cached_row["last_seen_at"])
+                            cached_age_s = max(0, int(age_f)) if age_f is not None else 0
+                            cached_ttl_s = live_ttl_s if bool(cached_row["is_cloaked"]) else clean_ttl_s
                 if cached_row is not None:
                     conn.execute(
                         "UPDATE scans SET scan_count = scan_count + 1 WHERE id = ?",
@@ -2507,6 +2545,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     probe_source=cached_row["probe_source"],
                     cached=True,
                     metering=metering,
+                    cache_age_s=cached_age_s,
+                    cache_ttl_s=cached_ttl_s,
                     execution_mode=cached_row["execution_mode"],
                     multi_region_independent=bool(consensus_meta.get("multi_region_independent", False)),
                     geo_verified=bool(consensus_meta.get("geo_verified", False)),
@@ -2608,6 +2648,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             probe_source=verdict["probe_source"],
             cached=False,
             metering=metering,
+            cache_age_s=0,
+            cache_ttl_s=live_ttl_s if bool(verdict["is_cloaked"]) else clean_ttl_s,
             execution_mode=execution_mode,
             multi_region_independent=bool(verdict.get("multi_region_independent", False)),
             geo_verified=bool(verdict.get("geo_verified", False)),

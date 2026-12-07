@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use vantage_core::pricing::DEFAULT_DEMO_CREDITS;
 
 use super::scan::format_scan_response;
-use super::{api_err, db_err, ApiErr, LIVE_SCAN_CACHE_TTL_S};
+use super::{api_err, db_err, ApiErr};
 
 pub(crate) fn open_conn(db_path: &Path) -> rusqlite::Result<Connection> {
     let conn = Connection::open(db_path)?;
@@ -75,12 +75,9 @@ pub fn init_db(db_path: &Path) -> rusqlite::Result<()> {
     Ok(())
 }
 
-pub(crate) fn is_cache_fresh(last_seen_at: &str) -> bool {
-    let Ok(parsed) = DateTime::parse_from_rfc3339(last_seen_at.trim()) else {
-        return false;
-    };
-    let age_s = (Utc::now() - parsed.with_timezone(&Utc)).num_seconds();
-    age_s <= LIVE_SCAN_CACHE_TTL_S
+pub(crate) fn cache_age_millis(last_seen_at: &str) -> Option<i64> {
+    let parsed = DateTime::parse_from_rfc3339(last_seen_at.trim()).ok()?;
+    Some((Utc::now() - parsed.with_timezone(&Utc)).num_milliseconds())
 }
 
 pub(crate) fn charge_credit_tx(
@@ -166,7 +163,11 @@ pub(crate) fn reserve_scan_or_cache_sync(
     force_refresh: bool,
     live_probe: bool,
     stripped_params: &[String],
+    live_ttl_s: i64,
+    clean_ttl_s: i64,
 ) -> Result<ReserveOutcome, ApiErr> {
+    let eff_live_ttl_s = live_ttl_s.clamp(1, 86_400);
+    let eff_clean_ttl_s = clean_ttl_s.clamp(1, 3_600);
     let _guard = write_lock
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -235,7 +236,17 @@ pub(crate) fn reserve_scan_or_cache_sync(
             r_last_seen,
         )) = row_opt
         {
-            if !live_probe || is_cache_fresh(&r_last_seen) {
+            let row_is_cloaked = r_cloaked != 0;
+            let ttl_s = if row_is_cloaked {
+                eff_live_ttl_s
+            } else {
+                eff_clean_ttl_s
+            };
+            let age_ms_opt = cache_age_millis(&r_last_seen);
+            let is_fresh = !live_probe
+                || age_ms_opt.is_some_and(|age_ms| age_ms <= ttl_s.saturating_mul(1000));
+            if is_fresh {
+                let cache_age_s = age_ms_opt.map(|ms| (ms / 1000).max(0)).unwrap_or(0);
                 let metering =
                     charge_credit_tx(&tx, metering_key_hash, key_label, now_iso, auth_mode)?;
                 tx.execute(
@@ -279,7 +290,7 @@ pub(crate) fn reserve_scan_or_cache_sync(
                     &r_san,
                     stripped_params,
                     &r_reg,
-                    r_cloaked != 0,
+                    row_is_cloaked,
                     &r_status_class,
                     r_delta,
                     r_risk,
@@ -289,6 +300,8 @@ pub(crate) fn reserve_scan_or_cache_sync(
                     &r_ev_hash,
                     &r_probe_src,
                     true,
+                    cache_age_s,
+                    ttl_s,
                     &metering,
                     &r_exec_mode,
                     multi_region_independent,

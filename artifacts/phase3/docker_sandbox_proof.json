@@ -1,0 +1,98 @@
+{
+  "status": "succeeded",
+  "blocker": null,
+  "detail": null,
+  "docker_available": true,
+  "sandbox_verified": true,
+  "compose_file": "deploy/docker-compose.browser-sandbox.yml",
+  "runtime_uid": "10001",
+  "uid_10001_verified": true,
+  "sandbox_marker_verified": true,
+  "iptables_output": [
+    "-P OUTPUT ACCEPT",
+    "-A OUTPUT -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
+    "-A OUTPUT -d 127.0.0.11/32 -p udp -m udp --dport 53 -j ACCEPT",
+    "-A OUTPUT -d 127.0.0.11/32 -p tcp -m tcp --dport 53 -j ACCEPT",
+    "-A OUTPUT -d 169.254.169.254/32 -j DROP",
+    "-A OUTPUT -d 169.254.0.0/16 -j DROP",
+    "-A OUTPUT -d 0.0.0.0/8 -j DROP",
+    "-A OUTPUT -d 10.0.0.0/8 -j DROP",
+    "-A OUTPUT -d 172.16.0.0/12 -j DROP",
+    "-A OUTPUT -d 192.168.0.0/16 -j DROP",
+    "-A OUTPUT -d 100.64.0.0/10 -j DROP",
+    "-A OUTPUT -d 127.0.0.0/8 -j DROP",
+    "-A OUTPUT -d 198.18.0.0/15 -j DROP",
+    "-A OUTPUT -d 224.0.0.0/4 -j DROP",
+    "-A OUTPUT -d 240.0.0.0/4 -j DROP",
+    "-A OUTPUT -p udp -m udp --dport 53 -j DROP",
+    "-A OUTPUT -p tcp -m tcp --dport 53 -j DROP",
+    "-A OUTPUT -p udp -m udp ! --dport 53 -j DROP"
+  ],
+  "ip6tables_output": [
+    "-P OUTPUT ACCEPT",
+    "-A OUTPUT -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
+    "-A OUTPUT -d ::/128 -j DROP",
+    "-A OUTPUT -d ::1/128 -j DROP",
+    "-A OUTPUT -d 64:ff9b::/96 -j DROP",
+    "-A OUTPUT -d 100::/64 -j DROP",
+    "-A OUTPUT -d fc00::/7 -j DROP",
+    "-A OUTPUT -d fe80::/10 -j DROP",
+    "-A OUTPUT -d ff00::/8 -j DROP",
+    "-A OUTPUT -p udp -m udp --dport 53 -j DROP",
+    "-A OUTPUT -p tcp -m tcp --dport 53 -j DROP",
+    "-A OUTPUT -p udp -m udp ! --dport 53 -j DROP"
+  ],
+  "firewall_check": {
+    "ok": true,
+    "missing_v4": [],
+    "missing_v6": []
+  },
+  "process_list": [
+    "0 /sbin/docker-init -- /usr/local/bin/sandbox-entrypoint.sh gosu vantage vantage-miner --host 0.0.0.0 --port 8091",
+    "10001 /usr/local/bin/python3.12 /usr/local/bin/vantage-miner --host 0.0.0.0 --port 8091",
+    "0 python -c",
+    "import glob, os",
+    "for p in sorted(glob.glob(\"/proc/[0-9]*\"), key=lambda s: int(os.path.basename(s))):",
+    "try:",
+    "uid = \"?\"",
+    "with open(os.path.join(p, \"status\"), \"r\", encoding=\"utf-8\", errors=\"replace\") as fh:",
+    "for line in fh:",
+    "if line.startswith(\"Uid:\"):",
+    "uid = line.split()[1]",
+    "break",
+    "with open(os.path.join(p, \"cmdline\"), \"rb\") as fh:",
+    "cmd = fh.read().replace(b\"\\x00\", b\" \").decode(\"utf-8\", errors=\"replace\").strip()",
+    "if not cmd:",
+    "with open(os.path.join(p, \"comm\"), \"r\", encoding=\"utf-8\", errors=\"replace\") as fh:",
+    "cmd = fh.read().strip()",
+    "print(f\"{uid} {cmd}\")",
+    "except OSError:",
+    "continue"
+  ],
+  "internal_egress_probe": {
+    "169.254.169.254:80": {
+      "blocked": true,
+      "error": "TimeoutError"
+    },
+    "10.0.0.1:80": {
+      "blocked": true,
+      "error": "TimeoutError"
+    },
+    "192.168.1.1:80": {
+      "blocked": true,
+      "error": "TimeoutError"
+    }
+  },
+  "internal_egress_blocked": true,
+  "eip6963_sentinel_probe": {
+    "wallet_installed": true,
+    "eip6963_announced": true,
+    "selected_address": "0x000000000000000000000000000000000000dEaD",
+    "rpc_calls_observed": 1,
+    "no_real_keys": true,
+    "expected_address_match": true,
+    "sandbox_marker_present": true
+  },
+  "eip6963_sentinel_verified": true,
+  "timestamp_utc": "2026-12-07T09:16:42.853944+00:00"
+}

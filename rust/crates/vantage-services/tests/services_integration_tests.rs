@@ -26,7 +26,10 @@ use vantage_services::egress_witness::{
 };
 use vantage_services::gateway::{gateway_router, init_db, GatewayConfig, MinerEndpointBinding};
 use vantage_services::miner::{miner_router, MinerConfig};
-use vantage_services::validator::{query_http_miners_async, BaseValidator, SharedValidatorState};
+use vantage_services::validator::{
+    query_http_miners_async, query_http_miners_async_with_keypair, BaseValidator,
+    SharedValidatorState,
+};
 
 fn temp_dir_path(prefix: &str) -> PathBuf {
     let p = std::env::temp_dir().join(format!("{prefix}_{}", uuid::Uuid::new_v4()));
@@ -2190,6 +2193,306 @@ async fn test_p1_rust_consensus_integrity_hybrid_binding_and_fail_closed() {
     gh_ok.abort();
     mh1.abort();
     mh2.abort();
+    canary_handle.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_miner_ed25519_caller_auth_and_replay_rejection() {
+    let val_kp = HybridKeypair::from_seed([0x71u8; 32]);
+    let wrong_kp = HybridKeypair::from_seed([0x72u8; 32]);
+    let miner_kp = Arc::new(HybridKeypair::from_seed([0x73u8; 32]));
+    let val_hk = val_kp.ed25519_hotkey();
+
+    let mut allowed = BTreeSet::new();
+    allowed.insert(val_hk.clone());
+
+    // Even with caller_hmac_secret: None, Ed25519 caller auth must work.
+    // Also test a second miner with caller_hmac_secret: Some(...) to prove no HMAC fallback for ed25519: hotkeys.
+    let cfg_no_hmac = MinerConfig {
+        uid: 1,
+        region: "APAC-ID".to_string(),
+        keypair: Some(miner_kp.clone()),
+        hotkey: Some(miner_kp.ed25519_hotkey()),
+        allow_open: false,
+        allowed_hotkeys: Some(allowed.clone()),
+        caller_hmac_secret: None,
+        ..Default::default()
+    };
+    let cfg_with_hmac = MinerConfig {
+        uid: 2,
+        region: "LATAM-BR".to_string(),
+        keypair: Some(miner_kp.clone()),
+        hotkey: Some(miner_kp.ed25519_hotkey()),
+        allow_open: false,
+        allowed_hotkeys: Some(allowed),
+        caller_hmac_secret: Some(b"shared-hmac-secret".to_vec()),
+        ..Default::default()
+    };
+    let (p1, h1) = spawn_test_server(miner_router(cfg_no_hmac)).await;
+    let (p2, h2) = spawn_test_server(miner_router(cfg_with_hmac)).await;
+    let ep1 = format!("http://127.0.0.1:{p1}");
+    let url1 = format!("{ep1}/probe");
+    let url2 = format!("http://127.0.0.1:{p2}/probe");
+
+    let mut syn1 = VantageProbeSynapse::new("t-ed-1", "live_probe", "https://example.com");
+    syn1.nonce = "ed-nonce-1".to_string();
+    syn1.payload = json!({"html": "<html><body><p>Clean</p></body></html>", "status_code": 200});
+
+    // 1. Valid Ed25519 keypair caller succeeds with caller_hmac_secret: None
+    let resps = query_http_miners_async_with_keypair(
+        &syn1,
+        std::slice::from_ref(&ep1),
+        Some(&[1]),
+        Some(5.0),
+        Some(&val_kp),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(resps.len(), 1);
+    assert_eq!(resps[0].1.miner_uid, Some(1));
+
+    // 2. Replayed nonce with valid keypair -> 401 (empty vec from client, 401 raw status)
+    let replay_resps = query_http_miners_async_with_keypair(
+        &syn1,
+        std::slice::from_ref(&ep1),
+        Some(&[1]),
+        Some(5.0),
+        Some(&val_kp),
+        None,
+        None,
+    )
+    .await;
+    assert!(replay_resps.is_empty());
+
+    // 3. Wrong keypair claiming val_hk -> 401
+    let mut syn2 = VantageProbeSynapse::new("t-ed-2", "live_probe", "https://example.com");
+    syn2.nonce = "ed-nonce-2".to_string();
+    syn2.payload = json!({"html": "<html><body><p>Clean</p></body></html>", "status_code": 200});
+    let wrong_resps = query_http_miners_async_with_keypair(
+        &syn2,
+        std::slice::from_ref(&ep1),
+        Some(&[1]),
+        Some(5.0),
+        Some(&wrong_kp),
+        None,
+        Some(&val_hk),
+    )
+    .await;
+    assert!(wrong_resps.is_empty());
+
+    // 4. Unallowed hotkey (wrong_kp's own hotkey) -> 401
+    let client = Client::new();
+    let ts = Utc::now().timestamp_millis();
+    let pd = payload_digest(&syn2.payload);
+    let wrong_hk = wrong_kp.ed25519_hotkey();
+    let msg_wrong_hk = canonical_request_payload(
+        &syn2.task_id,
+        &syn2.task_type,
+        &syn2.target_url,
+        &syn2.target_region,
+        &syn2.probe_tier,
+        &syn2.nonce,
+        syn2.deadline_ms,
+        &wrong_hk,
+        ts,
+        &pd,
+    );
+    let r_wrong_hk = client
+        .post(&url1)
+        .header(HDR_HOTKEY, &wrong_hk)
+        .header(HDR_SIGNATURE, wrong_kp.sign_raw_ed25519_hex(&msg_wrong_hk))
+        .header(HDR_TIMESTAMP, ts.to_string())
+        .header(HDR_NONCE, &syn2.nonce)
+        .json(&syn2)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r_wrong_hk.status(), 401);
+
+    // 5. Forged signature under allowed val_hk -> 401
+    let r_forged = client
+        .post(&url1)
+        .header(HDR_HOTKEY, &val_hk)
+        .header(HDR_SIGNATURE, "00".repeat(64))
+        .header(HDR_TIMESTAMP, ts.to_string())
+        .header(HDR_NONCE, &syn2.nonce)
+        .json(&syn2)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r_forged.status(), 401);
+
+    // 6. HMAC signature under ed25519: allowed hotkey must be rejected (no HMAC fallback)
+    let msg_val_hk = canonical_request_payload(
+        &syn2.task_id,
+        &syn2.task_type,
+        &syn2.target_url,
+        &syn2.target_region,
+        &syn2.probe_tier,
+        &syn2.nonce,
+        syn2.deadline_ms,
+        &val_hk,
+        ts,
+        &pd,
+    );
+    let hmac_sig = hmac_sha256_hex(b"shared-hmac-secret", &msg_val_hk).unwrap();
+    let r_hmac_fallback = client
+        .post(&url2)
+        .header(HDR_HOTKEY, &val_hk)
+        .header(HDR_SIGNATURE, &hmac_sig)
+        .header(HDR_TIMESTAMP, ts.to_string())
+        .header(HDR_NONCE, &syn2.nonce)
+        .json(&syn2)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r_hmac_fallback.status(), 401);
+
+    h1.abort();
+    h2.abort();
+}
+
+#[tokio::test]
+async fn test_gateway_split_scan_cache_ttl_clean_vs_cloaked() {
+    let dir = temp_dir_path("vantage_split_ttl");
+    let db_path = dir.join("ttl.db");
+    let (canary_port, canary_handle) =
+        spawn_test_server(canary_router(Some("ttl-beacon".to_string()))).await;
+
+    let cfg = GatewayConfig {
+        db_path: db_path.clone(),
+        allow_local_canary: true,
+        allow_loopback_ports: vec![canary_port],
+        disable_synthetic_fallback: true,
+        ..Default::default()
+    };
+    let (gw_port, gw_handle) = spawn_test_server(gateway_router(cfg)).await;
+    let client = Client::new();
+    let base = format!("http://127.0.0.1:{gw_port}");
+    let clean_url = format!("http://127.0.0.1:{canary_port}/clean");
+    let cloaked_url = format!("http://127.0.0.1:{canary_port}/");
+
+    // 1. Fresh clean scan -> cached=false, cache_age_s=0, cache_ttl_s=60
+    let clean_fresh: Value = client
+        .post(format!("{base}/v1/scan"))
+        .json(&json!({"url": clean_url, "target_region": "APAC-ID", "live_probe": true}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(clean_fresh["is_cloaked"], false);
+    assert_eq!(clean_fresh["cached"], false);
+    assert_eq!(clean_fresh["cache_age_s"], 0);
+    assert_eq!(clean_fresh["cache_ttl_s"], 60);
+
+    // 2. Immediate repeat -> cached=true, cache_age_s>=0, cache_ttl_s=60
+    let clean_hit: Value = client
+        .post(format!("{base}/v1/scan"))
+        .json(&json!({"url": clean_url, "target_region": "APAC-ID", "live_probe": true}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(clean_hit["cached"], true);
+    assert!(clean_hit["cache_age_s"].as_i64().unwrap() >= 0);
+    assert_eq!(clean_hit["cache_ttl_s"], 60);
+
+    // 3. Fresh cloaked scan -> cached=false, cache_age_s=0, cache_ttl_s=600
+    let cloaked_fresh: Value = client
+        .post(format!("{base}/v1/scan"))
+        .json(&json!({"url": cloaked_url, "target_region": "APAC-ID", "live_probe": true}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(cloaked_fresh["is_cloaked"], true);
+    assert_eq!(cloaked_fresh["cached"], false);
+    assert_eq!(cloaked_fresh["cache_age_s"], 0);
+    assert_eq!(cloaked_fresh["cache_ttl_s"], 600);
+
+    // 4. Backdate last_seen_at by 90s in SQLite: clean (60s TTL) expires, cloaked (600s TTL) stays cached
+    let aged_iso = (Utc::now() - chrono::Duration::seconds(90)).to_rfc3339();
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute("UPDATE scans SET last_seen_at = ?1", [&aged_iso])
+            .unwrap();
+    }
+
+    let clean_expired: Value = client
+        .post(format!("{base}/v1/scan"))
+        .json(&json!({"url": clean_url, "target_region": "APAC-ID", "live_probe": true}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(clean_expired["cached"], false);
+    assert_eq!(clean_expired["cache_age_s"], 0);
+    assert_eq!(clean_expired["cache_ttl_s"], 60);
+
+    let cloaked_still_cached: Value = client
+        .post(format!("{base}/v1/scan"))
+        .json(&json!({"url": cloaked_url, "target_region": "APAC-ID", "live_probe": true}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(cloaked_still_cached["cached"], true);
+    assert!(cloaked_still_cached["cache_age_s"].as_i64().unwrap() >= 90);
+    assert_eq!(cloaked_still_cached["cache_ttl_s"], 600);
+
+    gw_handle.abort();
+
+    // 5. Short clean_scan_cache_ttl_s=1 expires after 1.1s
+    let cfg_short = GatewayConfig {
+        db_path: dir.join("ttl_short.db"),
+        allow_local_canary: true,
+        allow_loopback_ports: vec![canary_port],
+        disable_synthetic_fallback: true,
+        clean_scan_cache_ttl_s: 1,
+        ..Default::default()
+    };
+    let (short_port, short_handle) = spawn_test_server(gateway_router(cfg_short)).await;
+    let short_base = format!("http://127.0.0.1:{short_port}");
+
+    let s1: Value = client
+        .post(format!("{short_base}/v1/scan"))
+        .json(&json!({"url": clean_url, "target_region": "APAC-ID", "live_probe": true}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(s1["cached"], false);
+    assert_eq!(s1["cache_ttl_s"], 1);
+
+    tokio::time::sleep(std::time::Duration::from_millis(1150)).await;
+
+    let s2: Value = client
+        .post(format!("{short_base}/v1/scan"))
+        .json(&json!({"url": clean_url, "target_region": "APAC-ID", "live_probe": true}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(s2["cached"], false);
+    assert_eq!(s2["cache_ttl_s"], 1);
+
+    short_handle.abort();
     canary_handle.abort();
     let _ = std::fs::remove_dir_all(&dir);
 }

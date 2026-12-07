@@ -21,7 +21,7 @@ use vantage_core::protocol::VantageProbeSynapse;
 use crate::canary::canary_router;
 use crate::gateway::{gateway_router, init_db, GatewayConfig, MinerEndpointBinding};
 use crate::miner::{miner_router, MinerConfig};
-use crate::validator::{query_http_miners_async_with_auth, BaseValidator, SharedValidatorState};
+use crate::validator::{query_http_miners_async_with_keypair, BaseValidator, SharedValidatorState};
 
 #[derive(Debug, Clone)]
 pub struct ClusterMinerSpec {
@@ -161,6 +161,7 @@ async fn run_validator_epoch(
     beacon_secret: &str,
     netuid: i64,
     db_path: &Path,
+    caller_keypair: Option<&HybridKeypair>,
 ) {
     let canary_base = format!("http://127.0.0.1:{canary_port}");
     validator
@@ -185,11 +186,12 @@ async fn run_validator_epoch(
             None,
             None,
         );
-        let resps = query_http_miners_async_with_auth(
+        let resps = query_http_miners_async_with_keypair(
             &can_syn,
             std::slice::from_ref(ep),
             Some(&[spec.uid]),
             Some(5.0),
+            caller_keypair,
             validator.hmac_secret.as_deref(),
             None,
         )
@@ -240,11 +242,12 @@ async fn run_validator_epoch(
             base_html,
             base_status,
         );
-        let resps = query_http_miners_async_with_auth(
+        let resps = query_http_miners_async_with_keypair(
             &challenge,
             std::slice::from_ref(ep),
             Some(&[spec.uid]),
             Some(5.0),
+            caller_keypair,
             validator.hmac_secret.as_deref(),
             None,
         )
@@ -384,6 +387,11 @@ pub async fn run_cluster(cfg: ClusterConfig) -> Result<(), String> {
     });
 
     // 3. Spawn 5 Regional Miners with distinct per-miner Ed25519 + ML-DSA-65 keypairs
+    // and dedicated validator caller Ed25519 auth (no open anonymous miner endpoints).
+    let validator_kp = Arc::new(HybridKeypair::generate());
+    let mut allowed_callers = BTreeSet::new();
+    allowed_callers.insert(validator_kp.ed25519_hotkey());
+
     let mut miner_bindings = Vec::with_capacity(DEFAULT_MINER_SPECS.len());
     for ((spec, _port, listener), ep) in miner_listeners.into_iter().zip(miner_endpoints.iter()) {
         let kp = Arc::new(HybridKeypair::generate());
@@ -405,7 +413,8 @@ pub async fn run_cluster(cfg: ClusterConfig) -> Result<(), String> {
             keypair: Some(kp),
             hotkey: Some(hk),
             allow_loopback_ports: vec![cfg.canary_port],
-            allow_open: true,
+            allow_open: false,
+            allowed_hotkeys: Some(allowed_callers.clone()),
             ..Default::default()
         };
         let app = miner_router(miner_cfg).into_make_service_with_connect_info::<SocketAddr>();
@@ -448,6 +457,7 @@ pub async fn run_cluster(cfg: ClusterConfig) -> Result<(), String> {
         &cfg.beacon_secret,
         cfg.netuid,
         &cfg.db_path,
+        Some(validator_kp.as_ref()),
     )
     .await;
 
@@ -460,6 +470,7 @@ pub async fn run_cluster(cfg: ClusterConfig) -> Result<(), String> {
     gw_cfg.miner_bindings = miner_bindings;
     gw_cfg.endpoint_config_errors.clear();
     gw_cfg.hmac_secret = None;
+    gw_cfg.caller_keypair = Some(validator_kp.clone());
     gw_cfg.netuid = Some(cfg.netuid);
     gw_cfg.allow_local_canary = true;
     gw_cfg.allow_loopback_ports = vec![cfg.canary_port];
@@ -484,6 +495,7 @@ pub async fn run_cluster(cfg: ClusterConfig) -> Result<(), String> {
     let beacon_secret = cfg.beacon_secret.clone();
     let netuid = cfg.netuid;
     let db_path = cfg.db_path.clone();
+    let epoch_caller_kp = validator_kp.clone();
     join_set.spawn(async move {
         let mut ticker = tokio::time::interval(Duration::from_secs(interval_secs));
         ticker.tick().await; // skip immediate tick since initial epoch already ran
@@ -498,6 +510,7 @@ pub async fn run_cluster(cfg: ClusterConfig) -> Result<(), String> {
                         &beacon_secret,
                         netuid,
                         &db_path,
+                        Some(epoch_caller_kp.as_ref()),
                     ).await;
                 }
             }
