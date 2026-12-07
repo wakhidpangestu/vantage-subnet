@@ -86,7 +86,7 @@ export const POWERED_BY_CHAINS: StackIcon[] = [
     href: "https://www.base.org",
     render: () => (
       <img
-        src="/logos/chains/base.webp"
+        src="/logos/chains/base.svg"
         alt=""
         width={24}
         height={24}
