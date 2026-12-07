@@ -306,12 +306,17 @@ def build_parser() -> argparse.ArgumentParser:
         prog="vantage-egress-witness",
         description="Run the Vantage regional egress witness microservice.",
     )
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8096)
+    parser.add_argument("--host", default=os.getenv("VANTAGE_WITNESS_HOST", "127.0.0.1"))
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=int(os.getenv("PORT") or os.getenv("VANTAGE_WITNESS_PORT") or "8096"),
+    )
     parser.add_argument("--region", default=os.getenv("VANTAGE_WITNESS_REGION", "GLOBAL"))
     parser.add_argument(
         "--trust-x-forwarded-for",
         action="store_true",
+        default=None,
         help="Trust rightmost public hop in X-Forwarded-For only when deployed behind a verified reverse proxy.",
     )
     parser.add_argument("--asn-db-path", default=os.getenv("VANTAGE_ASN_DB_PATH"))

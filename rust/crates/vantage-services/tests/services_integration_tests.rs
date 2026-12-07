@@ -581,7 +581,7 @@ async fn test_egress_witness_hmac_and_datacenter_classification() {
 
     let resp = client
         .post(format!("{base}/witness"))
-        .header("X-Forwarded-For", "138.201.10.5")
+        .header("X-Forwarded-For", "1.2.3.4, 10.0.0.5, 138.201.10.5")
         .json(&json!({
             "uid": 4,
             "hotkey": "hk4",
@@ -600,6 +600,22 @@ async fn test_egress_witness_hmac_and_datacenter_classification() {
     assert_eq!(body["effective_asn_tier"], "datacenter");
     assert_eq!(body["trusted_proxy_used"], true);
     assert_eq!(body["egress_ip"], "138.201.10.5");
+
+    let bad_xff = client
+        .post(format!("{base}/witness"))
+        .header("X-Forwarded-For", "138.201.10.5, not-an-ip")
+        .json(&json!({
+            "uid": 4,
+            "hotkey": "hk4",
+            "nonce": "wnonce-bad-xff",
+            "timestamp_ms": ts,
+            "sig_scheme": "hmac",
+            "signature": hmac_sha256_hex(b"c-sec", &canonical_witness_request_bytes(4, "hk4", "wnonce-bad-xff", ts)).unwrap(),
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_xff.status(), 400);
 
     let replay = client
         .post(format!("{base}/witness"))

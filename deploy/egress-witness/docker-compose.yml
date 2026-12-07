@@ -1,0 +1,25 @@
+# Single-region Vantage egress witness service.
+# Deploy this compose file on each physically separate regional VPS (APAC-SG, EU-DE, LATAM-BR).
+services:
+  vantage-egress-witness:
+    build:
+      context: ../..
+      dockerfile: deploy/egress-witness/Dockerfile
+    image: vantage-egress-witness:latest
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    environment:
+      - VANTAGE_WITNESS_HOST=0.0.0.0
+      - VANTAGE_WITNESS_PORT=8096
+      - VANTAGE_WITNESS_REGION=${VANTAGE_WITNESS_REGION:-APAC-SG}
+      - VANTAGE_WITNESS_SECRET=${VANTAGE_WITNESS_SECRET:?set VANTAGE_WITNESS_SECRET}
+      - VANTAGE_CALLER_HMAC_SECRET=${VANTAGE_CALLER_HMAC_SECRET:?set VANTAGE_CALLER_HMAC_SECRET}
+      - VANTAGE_TRUST_X_FORWARDED_FOR=${VANTAGE_TRUST_X_FORWARDED_FOR:-0}
+    ports:
+      - "${VANTAGE_WITNESS_PORT:-8096}:8096"
+    restart: unless-stopped

@@ -12,7 +12,7 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use vantage_core::asn_verifier::classify_miner_asn_tier;
+use vantage_core::asn_verifier::{classify_miner_asn_tier, parse_public_ip};
 use vantage_core::protocol::{
     canonical_json_bytes, constant_time_eq_str, hmac_sha256_hex, ReplayCache, MAX_CLOCK_SKEW_MS,
 };
@@ -122,14 +122,26 @@ fn extract_observed_peer_ip(
         if let Some(raw_xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
             let trimmed = raw_xff.trim();
             if !trimmed.is_empty() {
-                let first_hop = trimmed.split(',').next().unwrap_or("").trim();
-                let parsed: IpAddr = first_hop.parse().map_err(|_| {
-                    (
-                        StatusCode::BAD_REQUEST,
-                        Json(json!({"detail": "Invalid IP in X-Forwarded-For header"})),
-                    )
-                })?;
-                return Ok((parsed.to_string(), true));
+                let mut parsed_hops = Vec::new();
+                for hop in trimmed.split(',').map(str::trim).filter(|h| !h.is_empty()) {
+                    let parsed: IpAddr = hop.parse().map_err(|_| {
+                        (
+                            StatusCode::BAD_REQUEST,
+                            Json(json!({"detail": "Invalid IP in X-Forwarded-For header"})),
+                        )
+                    })?;
+                    parsed_hops.push(parsed);
+                }
+                if let Some(last) = parsed_hops.last() {
+                    // Pick the rightmost globally routable hop appended by the trusted proxy
+                    // chain so a caller cannot spoof a residential IP via a leftmost XFF value.
+                    for addr in parsed_hops.iter().rev() {
+                        if parse_public_ip(Some(&addr.to_string())).is_some() {
+                            return Ok((addr.to_string(), true));
+                        }
+                    }
+                    return Ok((last.to_string(), true));
+                }
             }
         }
     }

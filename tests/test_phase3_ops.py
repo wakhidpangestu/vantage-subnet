@@ -1,0 +1,429 @@
+"""Unit and integration tests for Phase 3 deployment, egress verification, sandbox proof, and Checkpoint #2 readiness."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import subprocess
+from types import SimpleNamespace
+from typing import Dict
+
+from fastapi.testclient import TestClient
+import httpx
+import pytest
+
+from scripts.capture_docker_sandbox_proof import (
+    capture_docker_sandbox_proof,
+    verify_eip6963_sentinel_result,
+    verify_internal_egress_blocked,
+    verify_iptables_output,
+    verify_runtime_user,
+)
+from scripts.checkpoint2_readiness import evaluate_checkpoint2_readiness
+from scripts.egress_witness_server import build_parser as build_witness_parser
+from scripts.egress_witness_server import create_witness_app
+from scripts.verify_multi_region_egress import parse_witness_specs, verify_multi_region_egress
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _route_witness_apps(apps: Dict[str, tuple[TestClient, str]]) -> httpx.Client:
+    """Create an httpx.Client routing base URLs to in-process witness TestClients with distinct XFF IPs."""
+
+    class _Transport(httpx.BaseTransport):
+        def handle_request(self, request: httpx.Request) -> httpx.Response:
+            netloc = (
+                request.url.netloc.decode("ascii")
+                if isinstance(request.url.netloc, bytes)
+                else str(request.url.netloc)
+            )
+            base = f"{request.url.scheme}://{netloc}"
+            entry = apps.get(base)
+            if entry is None:
+                raise httpx.ConnectError(f"Unknown mock witness {base}", request=request)
+            tc, xff_ip = entry
+            headers = dict(request.headers)
+            if xff_ip:
+                headers["x-forwarded-for"] = xff_ip
+            resp = tc.request(
+                request.method,
+                request.url.path,
+                headers=headers,
+                content=request.read(),
+            )
+            return httpx.Response(resp.status_code, headers=dict(resp.headers), content=resp.content)
+
+    return httpx.Client(transport=_Transport(), timeout=5.0)
+
+
+def test_parse_witness_specs_validation() -> None:
+    specs = parse_witness_specs("apac-sg=https://w1.example/, EU-DE = http://w2.example:8096")
+    assert specs == [("APAC-SG", "https://w1.example"), ("EU-DE", "http://w2.example:8096")]
+
+    for bad in ("", "APAC-SG", "=https://w1.example", "APAC-SG=ftp://bad", "APAC-SG=https://a,apac-sg=https://b"):
+        with pytest.raises(ValueError):
+            parse_witness_specs(bad)
+
+
+def test_verify_multi_region_egress_distinct_public_ips_pass() -> None:
+    w_sec = "phase3-witness-sec"
+    c_sec = "phase3-caller-sec"
+    app_sg = create_witness_app(
+        witness_secret=w_sec,
+        caller_hmac_secret=c_sec,
+        trust_x_forwarded_for=True,
+        region="APAC-SG",
+    )
+    app_de = create_witness_app(
+        witness_secret=w_sec,
+        caller_hmac_secret=c_sec,
+        trust_x_forwarded_for=True,
+        region="EU-DE",
+    )
+    client = _route_witness_apps(
+        {
+            "https://sg.witness.example": (TestClient(app_sg), "1.2.3.4, 10.0.0.2, 93.184.216.34"),
+            "https://de.witness.example": (TestClient(app_de), "138.201.10.5"),
+        }
+    )
+    try:
+        code, report = verify_multi_region_egress(
+            witnesses=[("APAC-SG", "https://sg.witness.example"), ("EU-DE", "https://de.witness.example")],
+            uid=1,
+            hotkey="5MinerHotkeyTest",
+            caller_secret=c_sec,
+            witness_secret=w_sec,
+            min_regions=2,
+            client=client,
+        )
+    finally:
+        client.close()
+
+    assert code == 0
+    assert report["status"] == "succeeded"
+    assert report["egress_verified"] is True
+    assert report["multi_region_independent"] is True
+    assert report["regions_verified"] == ["APAC-SG", "EU-DE"]
+    assert report["distinct_public_ips"] == ["138.201.10.5", "93.184.216.34"]
+    assert len(report["distinct_prefix_hashes"]) == 2
+
+
+def test_verify_multi_region_egress_fails_closed_on_duplicate_ips_loopback_and_bad_sig() -> None:
+    w_sec = "phase3-witness-sec"
+    c_sec = "phase3-caller-sec"
+    app_sg = create_witness_app(
+        witness_secret=w_sec,
+        caller_hmac_secret=c_sec,
+        trust_x_forwarded_for=True,
+        region="APAC-SG",
+    )
+    app_de = create_witness_app(
+        witness_secret=w_sec,
+        caller_hmac_secret=c_sec,
+        trust_x_forwarded_for=True,
+        region="EU-DE",
+    )
+
+    # 1. Duplicate public IP across two regions -> DUPLICATE_EGRESS_IP
+    dup_client = _route_witness_apps(
+        {
+            "https://sg.witness.example": (TestClient(app_sg), "93.184.216.34"),
+            "https://de.witness.example": (TestClient(app_de), "93.184.216.34"),
+        }
+    )
+    try:
+        code, report = verify_multi_region_egress(
+            witnesses=[("APAC-SG", "https://sg.witness.example"), ("EU-DE", "https://de.witness.example")],
+            uid=1,
+            hotkey="5MinerHotkeyTest",
+            caller_secret=c_sec,
+            witness_secret=w_sec,
+            client=dup_client,
+        )
+    finally:
+        dup_client.close()
+    assert code == 2
+    assert report["blocker"] == "DUPLICATE_EGRESS_IP"
+    assert report["egress_verified"] is False
+    assert report["multi_region_independent"] is False
+
+    # 2. Loopback or RFC1918 IP -> NON_PUBLIC_EGRESS_IP
+    loop_client = _route_witness_apps(
+        {
+            "https://sg.witness.example": (TestClient(app_sg), "127.0.0.1"),
+            "https://de.witness.example": (TestClient(app_de), "10.0.0.5"),
+        }
+    )
+    try:
+        code_loop, rep_loop = verify_multi_region_egress(
+            witnesses=[("APAC-SG", "https://sg.witness.example"), ("EU-DE", "https://de.witness.example")],
+            uid=1,
+            hotkey="5MinerHotkeyTest",
+            caller_secret=c_sec,
+            witness_secret=w_sec,
+            client=loop_client,
+        )
+    finally:
+        loop_client.close()
+    assert code_loop == 2
+    assert rep_loop["blocker"] == "WITNESS_VERIFICATION_FAILED"
+    assert rep_loop["egress_verified"] is False
+    assert all("NON_PUBLIC_EGRESS_IP" in (r["error"] or "") for r in rep_loop["results"])
+
+    # 3. Bad witness signature -> INVALID_WITNESS_SIGNATURE
+    sig_client = _route_witness_apps(
+        {
+            "https://sg.witness.example": (TestClient(app_sg), "93.184.216.34"),
+            "https://de.witness.example": (TestClient(app_de), "138.201.10.5"),
+        }
+    )
+    try:
+        code_sig, rep_sig = verify_multi_region_egress(
+            witnesses=[("APAC-SG", "https://sg.witness.example"), ("EU-DE", "https://de.witness.example")],
+            uid=1,
+            hotkey="5MinerHotkeyTest",
+            caller_secret=c_sec,
+            witness_secret="wrong-witness-secret",
+            client=sig_client,
+        )
+    finally:
+        sig_client.close()
+    assert code_sig == 2
+    assert rep_sig["blocker"] == "WITNESS_VERIFICATION_FAILED"
+    assert rep_sig["egress_verified"] is False
+    assert all(r["error"] == "INVALID_WITNESS_SIGNATURE" for r in rep_sig["results"])
+
+
+def test_egress_witness_cli_preserves_env_trust_xff(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VANTAGE_TRUST_X_FORWARDED_FOR", "1")
+    args = build_witness_parser().parse_args([])
+    assert args.trust_x_forwarded_for is None
+    app = create_witness_app(
+        witness_secret="w",
+        caller_hmac_secret="c",
+        trust_x_forwarded_for=args.trust_x_forwarded_for,
+    )
+    health = TestClient(app).get("/health").json()
+    assert health["trust_x_forwarded_for"] is True
+
+
+def test_docker_sandbox_proof_parsers_and_fail_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    valid_v4 = "\n".join(
+        [
+            "-P OUTPUT ACCEPT",
+            "-A OUTPUT -d 169.254.169.254/32 -j DROP",
+            "-A OUTPUT -d 169.254.0.0/16 -j DROP",
+            "-A OUTPUT -d 10.0.0.0/8 -j DROP",
+            "-A OUTPUT -d 172.16.0.0/12 -j DROP",
+            "-A OUTPUT -d 192.168.0.0/16 -j DROP",
+            "-A OUTPUT -d 100.64.0.0/10 -j DROP",
+            "-A OUTPUT -d 127.0.0.0/8 -j DROP",
+            "-A OUTPUT -p udp -m udp ! --dport 53 -j DROP",
+        ]
+    )
+    valid_v6 = "\n".join(
+        [
+            "-P OUTPUT ACCEPT",
+            "-A OUTPUT -d ::1/128 -j DROP",
+            "-A OUTPUT -d fc00::/7 -j DROP",
+            "-A OUTPUT -d fe80::/10 -j DROP",
+            "-A OUTPUT -p udp -m udp ! --dport 53 -j DROP",
+        ]
+    )
+    assert verify_iptables_output(valid_v4, valid_v6, require_ipv6=True)["ok"] is True
+    assert verify_iptables_output(valid_v4.replace("169.254.169.254/32", "8.8.8.8/32"))["ok"] is False
+    assert verify_runtime_user("10001\n") is True
+    assert verify_runtime_user("0\n") is False
+    assert verify_internal_egress_blocked(
+        {"169.254.169.254:80": {"blocked": True}, "10.0.0.1:80": {"blocked": True}}
+    )["ok"] is True
+    assert verify_internal_egress_blocked({"10.0.0.1:80": {"blocked": False}})["ok"] is False
+    assert verify_eip6963_sentinel_result(
+        {"wallet_installed": True, "eip6963_announced": True, "rpc_calls_observed": 1, "no_real_keys": True}
+    ) is True
+    assert verify_eip6963_sentinel_result({"wallet_installed": True, "no_real_keys": False}) is False
+
+    # Fail-closed when Docker daemon is unavailable
+    monkeypatch.setattr("scripts.capture_docker_sandbox_proof.check_docker_available", lambda: False)
+    code, blocked = capture_docker_sandbox_proof()
+    assert code == 2
+    assert blocked["status"] == "blocked"
+    assert blocked["blocker"] == "DOCKER_DAEMON_UNAVAILABLE"
+    assert blocked["sandbox_verified"] is False
+
+    # Mocked live sandbox run succeeds end-to-end
+    monkeypatch.setattr("scripts.capture_docker_sandbox_proof.check_docker_available", lambda: True)
+    monkeypatch.setattr("scripts.capture_docker_sandbox_proof.shutil.which", lambda _: "docker")
+
+    def _fake_run(cmd, *, timeout_s: float = 60.0):
+        joined = " ".join(cmd)
+        if "ps -q" in joined:
+            return SimpleNamespace(returncode=0, stdout="cid123456\n", stderr="")
+        if "/tmp/.vantage-sandbox-active" in joined:
+            return SimpleNamespace(returncode=0, stdout="1\n", stderr="")
+        if "iptables -S OUTPUT" in joined:
+            return SimpleNamespace(returncode=0, stdout=valid_v4, stderr="")
+        if "ip6tables -S OUTPUT" in joined:
+            return SimpleNamespace(returncode=0, stdout=valid_v6, stderr="")
+        if "id -u" in joined:
+            return SimpleNamespace(returncode=0, stdout="10001\n", stderr="")
+        if "ps -eo" in joined:
+            return SimpleNamespace(returncode=0, stdout="10001 vantage-miner\n", stderr="")
+        if "create_connection" in joined:
+            return SimpleNamespace(
+                returncode=0,
+                stdout=json.dumps(
+                    {
+                        "169.254.169.254:80": {"blocked": True, "error": "TimeoutError"},
+                        "10.0.0.1:80": {"blocked": True, "error": "TimeoutError"},
+                        "192.168.1.1:80": {"blocked": True, "error": "TimeoutError"},
+                    }
+                ),
+                stderr="",
+            )
+        if "sync_playwright" in joined:
+            return SimpleNamespace(
+                returncode=0,
+                stdout=json.dumps(
+                    {
+                        "wallet_installed": True,
+                        "eip6963_announced": True,
+                        "rpc_calls_observed": 1,
+                        "no_real_keys": True,
+                        "sandbox_marker_present": True,
+                    }
+                ),
+                stderr="",
+            )
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr("scripts.capture_docker_sandbox_proof._run_cmd", _fake_run)
+    code_ok, proof = capture_docker_sandbox_proof(build=False)
+    assert code_ok == 0
+    assert proof["status"] == "succeeded"
+    assert proof["sandbox_verified"] is True
+    assert proof["uid_10001_verified"] is True
+    assert proof["internal_egress_blocked"] is True
+    assert proof["eip6963_sentinel_verified"] is True
+
+
+def test_checkpoint2_readiness_separates_local_vs_external(tmp_path: Path) -> None:
+    # Default repo audit: local verified, external pending
+    code, report = evaluate_checkpoint2_readiness(repo_root=ROOT, strict_external=False)
+    assert code == 0
+    assert report["VERIFIED_LOCAL"]["status"] == "VERIFIED"
+    assert report["PHASE3_EXTERNAL"]["status"] == "PENDING_EXTERNAL"
+    assert report["PHASE3_EXTERNAL"]["verified_count"] == 0
+    assert report["ready_for_submission"] is False
+
+    code_strict, _ = evaluate_checkpoint2_readiness(repo_root=ROOT, strict_external=True)
+    assert code_strict == 2
+
+    # Valid external proofs -> 4/4 VERIFIED
+    testnet_p = tmp_path / "testnet_proof.json"
+    testnet_p.write_text(
+        json.dumps(
+            {
+                "status": "succeeded",
+                "live_testnet_verified": True,
+                "network": "test",
+                "netuid": 99,
+                "block_number": 8607000,
+                "weight_included": True,
+                "extrinsic_hash": "0xabc123",
+            }
+        ),
+        encoding="utf-8",
+    )
+    egress_p = tmp_path / "egress_proof.json"
+    egress_p.write_text(
+        json.dumps(
+            {
+                "status": "succeeded",
+                "egress_verified": True,
+                "multi_region_independent": True,
+                "regions_verified": ["APAC-SG", "EU-DE"],
+                "distinct_public_ips": ["93.184.216.34", "138.201.10.5"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    docker_p = tmp_path / "docker_sandbox_proof.json"
+    docker_p.write_text(
+        json.dumps(
+            {
+                "status": "succeeded",
+                "sandbox_verified": True,
+                "uid_10001_verified": True,
+                "runtime_uid": "10001",
+                "internal_egress_blocked": True,
+                "eip6963_sentinel_verified": True,
+                "iptables_output": [
+                    "-A OUTPUT -d 169.254.169.254/32 -j DROP",
+                    "-A OUTPUT -d 169.254.0.0/16 -j DROP",
+                    "-A OUTPUT -d 10.0.0.0/8 -j DROP",
+                    "-A OUTPUT -d 172.16.0.0/12 -j DROP",
+                    "-A OUTPUT -d 192.168.0.0/16 -j DROP",
+                    "-A OUTPUT -d 100.64.0.0/10 -j DROP",
+                    "-A OUTPUT -d 127.0.0.0/8 -j DROP",
+                    "-A OUTPUT -p udp ! --dport 53 -j DROP",
+                ],
+                "ip6tables_output": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    code_full, rep_full = evaluate_checkpoint2_readiness(
+        repo_root=ROOT,
+        testnet_proof=testnet_p,
+        egress_proof=egress_p,
+        docker_proof=docker_p,
+        dashboard_url="https://vantage.example.com",
+        probe_dashboard=False,
+        strict_external=True,
+    )
+    assert code_full == 0
+    assert rep_full["PHASE3_EXTERNAL"]["status"] == "VERIFIED"
+    assert rep_full["PHASE3_EXTERNAL"]["verified_count"] == 4
+    assert rep_full["ready_for_submission"] is True
+
+    # Tampered loopback IP in egress_proof.json must fail closed
+    egress_bad = tmp_path / "egress_bad.json"
+    egress_bad.write_text(
+        json.dumps(
+            {
+                "status": "succeeded",
+                "egress_verified": True,
+                "multi_region_independent": True,
+                "regions_verified": ["APAC-SG", "EU-DE"],
+                "distinct_public_ips": ["127.0.0.1", "138.201.10.5"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    code_bad, rep_bad = evaluate_checkpoint2_readiness(
+        repo_root=ROOT,
+        egress_proof=egress_bad,
+        strict_external=False,
+    )
+    assert code_bad == 2
+    assert rep_bad["PHASE3_EXTERNAL"]["gates"]["multi_region_egress_proof"]["status"] == "FAILED"
+
+
+def test_phase3_files_present_and_zero_em_dashes() -> None:
+    phase3_files = (
+        "deploy/egress-witness/Dockerfile",
+        "deploy/egress-witness/docker-compose.yml",
+        "deploy/egress-witness/README.md",
+        "scripts/verify_multi_region_egress.py",
+        "scripts/capture_docker_sandbox_proof.py",
+        "scripts/checkpoint2_readiness.py",
+        "scripts/egress_witness_server.py",
+        "rust/crates/vantage-services/src/egress_witness.rs",
+        "tests/test_phase3_ops.py",
+    )
+    for rel in phase3_files:
+        fp = ROOT / rel
+        assert fp.is_file(), f"Missing Phase 3 file: {rel}"
+        assert "\u2014" not in fp.read_text(encoding="utf-8"), f"Em-dash found in {rel}"
