@@ -77,7 +77,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
           },
           {
             lead: "Not an unverified claim set.",
-            text: "Checkpoint #2 delivers live NetUID 682 CRv3 weight commitments, pure-Rust vantage-rs execution, FIPS 204 ML-DSA-65 signatures, 200 km/ms RTT bounds, and 24/24 Solidity fuzz tests. Phase 4 items (MPC-TLSNotary, zkVM STARKs, x402 billing) remain explicitly separated on the roadmap.",
+            text: "Checkpoint #2 delivers live Finney NetUID 682 bootstrap CRv3 proof (neuron_count: 1), pure-Rust vantage-rs execution, FIPS 204 ML-DSA-65 + PBQC RTT verification in vantage-services, Docker UID 10001 sandbox, and 30/30 Foundry tests. Unwired primitives (TranscriptCommitment Merkle, Blinded Epoch Nullifier) and Phase 4 items (MPC-TLSNotary, zkVM STARKs, x402 billing) remain separated on the roadmap.",
           },
         ],
       },
@@ -212,9 +212,9 @@ if observed_rtt_ms + 45.0 < min_fiber_ms {
         },
       },
       {
-        heading: "Hybrid Post-Quantum Transcripts",
+        heading: "Hybrid Post-Quantum Witnessing & Core Primitives",
         paragraphs: [
-          "Every witness probe signs a 4-leaf domain-separated Transcript Merkle tree (tls_leaf_sha256, http_headers, dom_diff, context) using both Ed25519 and pure-Rust NIST FIPS 204 ML-DSA-65 (fips204 crate), alongside a Blinded Epoch Prefix Nullifier.",
+          "Egress witness attestations support hybrid Ed25519 + pure-Rust NIST FIPS 204 ML-DSA-65 (fips204 crate) signatures alongside PBQC relativistic RTT challenges in vantage-services. The 4-leaf TranscriptCommitment Merkle tree and Blinded Epoch Prefix Nullifier are implemented and unit-tested in vantage-core, scheduled for Phase 4 end-to-end runtime wire-up.",
         ],
       },
       {
@@ -288,7 +288,7 @@ if observed_rtt_ms + 45.0 < min_fiber_ms {
 function isDomainFlagged(bytes32 domainHash)
   external view
   returns (bool flagged, bytes32 latestReportId, uint16 cloakingDeltaBps, uint40 timestamp);`,
-          caption: "Validated with 24/24 Foundry fuzz and invariant suites.",
+          caption: "Validated with 30/30 Foundry unit, fuzz, and invariant tests.",
         },
       },
       {

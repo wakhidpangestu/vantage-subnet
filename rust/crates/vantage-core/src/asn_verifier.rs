@@ -26,6 +26,18 @@ pub fn datacenter_provider_for_asn(norm_asn: &str) -> Option<&'static str> {
         "AS20473" => Some("vultr"),
         "AS63949" => Some("linode"),
         "AS31898" => Some("oracle"),
+        "AS51167" => Some("contabo"),
+        "AS60781" | "AS28753" => Some("leaseweb"),
+        "AS9009" => Some("m247"),
+        "AS12876" => Some("scaleway"),
+        "AS45102" | "AS37963" => Some("alibaba"),
+        "AS36352" => Some("colocrossing"),
+        "AS36007" => Some("kamatera"),
+        "AS47583" => Some("hostinger"),
+        "AS174" => Some("cogent"),
+        "AS24961" => Some("myloc"),
+        "AS197540" => Some("netcup"),
+        "AS212238" => Some("datacamp"),
         _ => None,
     }
 }

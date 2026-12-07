@@ -17,7 +17,17 @@ DEFAULT_MAX_LATENCY_MS = 12000.0
 GEO_GATE_THRESHOLD = 0.70
 WAF_PARTIAL_SCORE = 0.30
 UNCORROBORATED_MINORITY_CONSENSUS = 0.50
+UNVERIFIED_CLAIM_MULTIPLIER = 0.50
 WEIGHT_UNITS = 1_000_000
+_UNVERIFIED_PREFIX_BUCKET = "__unverified_prefix__"
+
+
+def effective_tier_multiplier(asn_tier: str, asn_verified: bool = True) -> float:
+    """Return tier multiplier, capping unverified residential/mobile claims at 0.50x."""
+    base = VANTAGE_TIER_MULTIPLIERS.get(asn_tier, 0.0) if isinstance(asn_tier, str) else 0.0
+    if base <= 0.0:
+        return 0.0
+    return base if asn_verified else min(base, UNVERIFIED_CLAIM_MULTIPLIER)
 
 
 @dataclass
@@ -34,8 +44,10 @@ class MinerObservation:
     evidence_valid: bool = True
     canary_passed: bool = True
     asn_tier: str = "residential"  # "residential" | "mobile" | "datacenter"
+    asn_verified: bool = True
     ip_prefix_hash: Optional[str] = None
     dom_hash: Optional[str] = None
+    structural_dom_hash: Optional[str] = None
     status_class: str = "ok"  # "ok" | "waf_blocked"
     max_latency_ms: float = DEFAULT_MAX_LATENCY_MS
     region: Optional[str] = None
@@ -104,28 +116,32 @@ def compute_speed_score(
 def compute_sybil_factors(observations: List[MinerObservation]) -> Dict[int, float]:
     """Penalize duplicate or equivocating responses coming from the same IP prefix cluster.
 
-    Distinct /24 prefixes reaching identical consensus do not incur penalties;
-    all submissions sharing an ip_prefix_hash decay by 1/k even if they vary dom_hash.
+    Distinct prefixes reaching identical consensus do not incur penalties;
+    all submissions sharing an ip_prefix_hash (or missing ip_prefix_hash under
+    '__unverified_prefix__') decay by 1/k even if they vary dom_hash.
     """
-    prefix_by_uid: Dict[int, Optional[str]] = {}
+    prefix_by_uid: Dict[int, str] = {}
     counts: Counter = Counter()
 
     for obs in observations:
-        if obs.ip_prefix_hash:
-            prefix_by_uid[obs.uid] = obs.ip_prefix_hash
-            counts[obs.ip_prefix_hash] += 1
-        else:
-            prefix_by_uid[obs.uid] = None
+        raw_pref = obs.ip_prefix_hash.strip() if isinstance(obs.ip_prefix_hash, str) else ""
+        bucket = raw_pref if raw_pref else _UNVERIFIED_PREFIX_BUCKET
+        prefix_by_uid[obs.uid] = bucket
+        counts[bucket] += 1
 
-    factors: Dict[int, float] = {}
-    for obs in observations:
-        prefix = prefix_by_uid[obs.uid]
-        factors[obs.uid] = 1.0 / counts[prefix] if prefix is not None else 1.0
-    return factors
+    return {obs.uid: 1.0 / counts[prefix_by_uid[obs.uid]] for obs in observations}
 
 
 def _region_key(region: Optional[str]) -> str:
     return region.strip() if isinstance(region, str) and region.strip() else "__global__"
+
+
+def _obs_consensus_dom(obs: MinerObservation) -> Optional[str]:
+    if isinstance(obs.structural_dom_hash, str) and obs.structural_dom_hash:
+        return obs.structural_dom_hash
+    if isinstance(obs.dom_hash, str) and obs.dom_hash:
+        return obs.dom_hash
+    return None
 
 
 def _collect_regional_consensus(
@@ -134,11 +150,12 @@ def _collect_regional_consensus(
     """Collect unambiguous per-(region, prefix) DOM votes and detect prefix equivocation."""
     prefix_doms: Dict[tuple, set] = {}
     for obs in observations:
-        if not passes_hard_gate(obs) or obs.status_class != "ok" or not obs.dom_hash:
+        dom = _obs_consensus_dom(obs)
+        if not passes_hard_gate(obs) or obs.status_class != "ok" or not dom:
             continue
         region_key = _region_key(obs.region)
         prefix_key = obs.ip_prefix_hash or "__unverified__"
-        prefix_doms.setdefault((region_key, prefix_key), set()).add(obs.dom_hash)
+        prefix_doms.setdefault((region_key, prefix_key), set()).add(dom)
 
     region_prefixes: Dict[str, set] = {}
     dom_prefixes: Dict[tuple, set] = {}
@@ -185,7 +202,8 @@ def compute_consensus_scores(observations: List[MinerObservation]) -> Dict[int, 
         if not passes_hard_gate(obs):
             scores[obs.uid] = 0.0
             continue
-        if obs.status_class == "waf_blocked" or not obs.dom_hash:
+        dom = _obs_consensus_dom(obs)
+        if obs.status_class == "waf_blocked" or not dom:
             scores[obs.uid] = _finite01(obs.consensus_score)
             continue
         if obs.status_class != "ok":
@@ -203,7 +221,7 @@ def compute_consensus_scores(observations: List[MinerObservation]) -> Dict[int, 
         if total_prefixes == 1:
             scores[obs.uid] = UNCORROBORATED_MINORITY_CONSENSUS
             continue
-        agreed = len(dom_prefixes.get((region_key, obs.dom_hash), ()))
+        agreed = len(dom_prefixes.get((region_key, dom), ()))
         scores[obs.uid] = _finite01(agreed / total_prefixes)
     return scores
 
@@ -213,8 +231,8 @@ def score_response(obs: MinerObservation, sybil_factor: float = 1.0) -> float:
     if not passes_hard_gate(obs):
         return 0.0
 
-    # Fail closed on unknown ASN tiers instead of granting datacenter credit.
-    tier_mult = VANTAGE_TIER_MULTIPLIERS.get(obs.asn_tier, 0.0) if isinstance(obs.asn_tier, str) else 0.0
+    # Fail closed on unknown ASN tiers and cap unverified claims at 0.50x.
+    tier_mult = effective_tier_multiplier(obs.asn_tier, obs.asn_verified)
     if tier_mult <= 0.0:
         return 0.0
 
@@ -287,6 +305,7 @@ def compute_epoch_ema(
     sybil_factors = compute_sybil_factors(observations)
     consensus_scores = compute_consensus_scores(observations)
     prev = previous_ema or {}
+    has_prev = bool(prev)
     ema_scores: Dict[int, float] = {}
 
     for obs in observations:
@@ -295,7 +314,13 @@ def compute_epoch_ema(
             continue
         effective_obs = replace(obs, consensus_score=consensus_scores[obs.uid])
         raw = score_response(effective_obs, sybil_factor=sybil_factors[obs.uid])
-        prior = _finite01(prev[obs.uid], default=0.0) if obs.uid in prev else raw
+        if obs.uid in prev:
+            prior = _finite01(prev[obs.uid], default=0.0)
+        elif has_prev:
+            # On ongoing epochs (epoch 2+), newly arrived/rotated UIDs ramp up from 0.0.
+            prior = 0.0
+        else:
+            prior = raw
         ema_scores[obs.uid] = _finite01((alpha * raw) + ((1.0 - alpha) * prior))
 
     return ema_scores

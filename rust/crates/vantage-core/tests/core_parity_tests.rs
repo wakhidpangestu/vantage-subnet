@@ -920,3 +920,113 @@ fn test_blinded_epoch_prefix_nullifier_and_synapse_hybrid_pqc() {
         &hsig
     ));
 }
+
+#[test]
+fn test_structural_dom_hash_dynamic_invariance_and_drainer_sensitivity() {
+    let dyn_a = r#"<!doctype html><html lang="en"><head><meta name="csrf-token" content="tokA1111222233334444555566667777"><script nonce="nonce-alpha-111" src="/app.js?v=17000001&cb=111" integrity="sha384-aaa"></script></head><body data-ray-id="ray-aaa-111" data-request-id="550e8400-e29b-41d4-a716-446655440000"><!-- comment A --><div data-nonce="dn1">Hello DeFi</div></body></html>"#;
+    let dyn_b = r#"<!doctype html><html lang="en"><head><meta name="csrf-token" content="tokB9999888877776666555544443333"><script nonce="nonce-beta-222" src="/app.js?v=17000099&cb=222" integrity="sha384-bbb"></script></head><body data-ray-id="ray-bbb-222" data-request-id="6ba7b810-9dad-11d1-80b4-00c04fd430c8"><!-- comment B --><div data-nonce="dn2">Hello DeFi</div></body></html>"#;
+    let dyn_cloaked = r#"<!doctype html><html lang="en"><head><script nonce="nonce-gamma-333"></script></head><body><script>const p="Permit2"; eth_sendTransaction();</script></body></html>"#;
+
+    let a = analyze_html(dyn_a);
+    let b = analyze_html(dyn_b);
+    let c = analyze_html(dyn_cloaked);
+
+    assert_ne!(a.dom_hash, b.dom_hash);
+    assert_eq!(a.structural_dom_hash, b.structural_dom_hash);
+    assert!(!a.is_malicious);
+    assert!(c.is_malicious);
+    assert_ne!(a.structural_dom_hash, c.structural_dom_hash);
+}
+
+#[test]
+fn test_incentive_anti_gaming_asn_ipv6_slash48_sybil_and_cold_start_ema() {
+    use vantage_core::asn_verifier::classify_miner_asn_tier;
+    use vantage_core::protocol::compute_ip_prefix_hash;
+    use vantage_core::reward::{compute_epoch_ema, effective_tier_multiplier, score_response};
+
+    // 1. Expanded VPS ASNs must override residential claims to datacenter
+    for asn in [
+        "AS51167", "AS60781", "AS28753", "AS9009", "AS12876", "AS45102", "AS37963", "AS36352",
+        "AS36007", "AS47583", "AS174", "AS24961", "AS197540", "AS212238",
+    ] {
+        let (tier, src) = classify_miner_asn_tier(None, Some(asn), "residential", None);
+        assert_eq!(tier, "datacenter", "ASN {asn} must be datacenter");
+        assert_eq!(src, "datacenter_asn_override");
+    }
+
+    // 2. Unverified residential claim penalized to 0.50x vs 1.0x verified
+    let verified_obs = MinerObservation {
+        uid: 1,
+        correctness: 0.90,
+        asn_tier: "residential".to_string(),
+        asn_verified: true,
+        ..Default::default()
+    };
+    let unverified_obs = MinerObservation {
+        uid: 2,
+        correctness: 0.90,
+        asn_tier: "residential".to_string(),
+        asn_verified: false,
+        ..Default::default()
+    };
+    assert!((effective_tier_multiplier("residential", true) - 1.0).abs() < 1e-9);
+    assert!((effective_tier_multiplier("residential", false) - 0.50).abs() < 1e-9);
+    assert!(
+        (score_response(&unverified_obs, 1.0) - 0.5 * score_response(&verified_obs, 1.0)).abs()
+            < 1e-5
+    );
+
+    // 3. IPv6 /48 Sybil bucketing prevents /64 splitting
+    let h1 = compute_ip_prefix_hash("2001:db8:1234:0001::1").unwrap();
+    let h2 = compute_ip_prefix_hash("2001:db8:1234:0002::1").unwrap();
+    let h3 = compute_ip_prefix_hash("2001:db8:5678:0001::1").unwrap();
+    assert_eq!(h1, h2);
+    assert_ne!(h1, h3);
+
+    // 4. Missing ip_prefix_hash groups together into __unverified_prefix__ with 1/k decay
+    let sf = compute_sybil_factors(&[
+        MinerObservation {
+            uid: 10,
+            ip_prefix_hash: None,
+            ..Default::default()
+        },
+        MinerObservation {
+            uid: 11,
+            ip_prefix_hash: Some("".to_string()),
+            ..Default::default()
+        },
+        MinerObservation {
+            uid: 12,
+            ip_prefix_hash: Some("solo".to_string()),
+            ..Default::default()
+        },
+    ]);
+    assert!((sf[&10] - 0.5).abs() < 1e-9);
+    assert!((sf[&11] - 0.5).abs() < 1e-9);
+    assert!((sf[&12] - 1.0).abs() < 1e-9);
+
+    // 5. Cold-start EMA on epoch 2+ uses prior = 0.0 for newly rotated UIDs
+    let mut prev = std::collections::BTreeMap::new();
+    prev.insert(1, 0.85);
+    let obs = vec![
+        MinerObservation {
+            uid: 1,
+            correctness: 0.95,
+            ip_prefix_hash: Some("p1".to_string()),
+            dom_hash: Some("d1".to_string()),
+            region: Some("APAC-ID".to_string()),
+            ..Default::default()
+        },
+        MinerObservation {
+            uid: 99,
+            correctness: 0.95,
+            ip_prefix_hash: Some("p2".to_string()),
+            dom_hash: Some("d1".to_string()),
+            region: Some("APAC-ID".to_string()),
+            ..Default::default()
+        },
+    ];
+    let ema2 = compute_epoch_ema(&obs, Some(&prev), 0.20).unwrap();
+    let raw_99 = score_response(&obs[1], 1.0);
+    assert!((ema2[&99] - (0.20 * raw_99)).abs() < 1e-6);
+}

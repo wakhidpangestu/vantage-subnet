@@ -673,3 +673,116 @@ def test_python_caller_guard_ed25519_parity_and_probe_header_hygiene(
     )
     assert scan.status_code == 200
     assert scan.json()["diff"]["regional_vantage"]["asn_tier"] == "single_host_gateway"
+
+
+def test_dynamic_page_structural_dom_consensus_with_nonces_and_ray_ids(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mock_us_dc_clean(monkeypatch)
+    dyn_html_1 = (
+        '<!doctype html><html><head><meta name="csrf-token" content="tokA1111222233334444555566667777">'
+        '<script nonce="csp-nonce-111" src="/app.js?v=1700001&cb=111" integrity="sha384-aaa"></script></head>'
+        '<body data-ray-id="8a1b2c3d4e5f1111" data-request-id="550e8400-e29b-41d4-a716-446655440000">'
+        "<!-- render 1 --><div data-nonce=\"dn-1\">Dynamic Safe Portal</div></body></html>"
+    )
+    dyn_html_2 = (
+        '<!doctype html><html><head><meta name="csrf-token" content="tokB9999888877776666555544443333">'
+        '<script nonce="csp-nonce-222" src="/app.js?v=1700009&cb=222" integrity="sha384-bbb"></script></head>'
+        '<body data-ray-id="8a1b2c3d4e5f2222" data-request-id="6ba7b810-9dad-11d1-80b4-00c04fd430c8">'
+        "<!-- render 2 --><div data-nonce=\"dn-2\">Dynamic Safe Portal</div></body></html>"
+    )
+    dyn_cloaked = (
+        '<!doctype html><html><head><script nonce="csp-nonce-333"></script></head>'
+        '<body><script>const p="Permit2"; window.ethereum.request({method:"eth_sendTransaction"});</script></body></html>'
+    )
+
+    a1 = analyze_html(dyn_html_1)
+    a2 = analyze_html(dyn_html_2)
+    ac = analyze_html(dyn_cloaked)
+    assert a1.dom_hash != a2.dom_hash
+    assert a1.structural_dom_hash == a2.structural_dom_hash
+    assert a1.structural_dom_hash != ac.structural_dom_hash
+
+    kp1 = Ed25519Keypair.generate()
+    kp2 = Ed25519Keypair.generate()
+    m1 = BaseMiner(uid=1, region="APAC-ID", keypair=kp1)
+    m2 = BaseMiner(uid=2, region="APAC-ID", keypair=kp2)
+
+    def _dyn_worker(html: str):
+        ah = analyze_html(html)
+
+        def _fn(_syn):
+            return {
+                "dom_hash": ah.dom_hash,
+                "evidence_html": html,
+                "status_code": 200,
+                "status_class": "cloaked_malicious" if ah.is_malicious else "clean",
+                "drainer_signals": list(ah.signals),
+                "cloaking_delta": 0.0,
+            }
+
+        return _fn
+
+    mc1 = TestClient(create_miner_app(m1, worker_fn=_dyn_worker(dyn_html_1), caller_policy=CallerPolicy(allow_open=True)))
+    mc2 = TestClient(create_miner_app(m2, worker_fn=_dyn_worker(dyn_html_2), caller_policy=CallerPolicy(allow_open=True)))
+    _install_miner_router(
+        monkeypatch,
+        {"http://198.51.100.10:8091": mc1, "http://203.0.113.20:8092": mc2},
+    )
+    monkeypatch.delenv("VANTAGE_HMAC_SECRET", raising=False)
+    monkeypatch.setenv(
+        "VANTAGE_MINER_ENDPOINTS",
+        f"1|{kp1.hotkey}@http://198.51.100.10:8091,2|{kp2.hotkey}@http://203.0.113.20:8092",
+    )
+
+    state_path = tmp_path / "dyn_state.json"
+    state_path.write_text(
+        json.dumps(
+            {
+                "weights": {"1": 0.5, "2": 0.5},
+                "ema_scores": {"1": 0.8, "2": 0.8},
+                "verified_regions": {"1": "APAC-ID", "2": "APAC-ID"},
+                "region_claim_status": {"1": "egress_verified", "2": "egress_verified"},
+                "observed_prefixes": {
+                    "1": compute_ip_prefix_hash("1.1.1.10"),
+                    "2": compute_ip_prefix_hash("8.8.8.20"),
+                },
+                "miners_snapshot": {
+                    "1": {"uid": 1, "network_witness": {"external_witness_egress_ip": "1.1.1.10"}},
+                    "2": {"uid": 2, "network_witness": {"external_witness_egress_ip": "8.8.8.20"}},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("VANTAGE_VALIDATOR_STATE_PATH", str(state_path))
+    client = TestClient(create_app(db_path=tmp_path / "dyn_consensus.db"))
+    res = client.post(
+        "/v1/scan",
+        json={"url": "https://dynamic-portal.example/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["execution_mode"] == "validator_consensus"
+    assert body["is_cloaked"] is False
+    assert body["consensus_slash24_count"] == 2
+    assert body["multi_region_independent"] is True
+
+    # Also verify BaseValidator.compute_consensus_scores gives 100% consensus on dynamic pages
+    from subnet.protocol import VantageProbeSynapse
+    from subnet.reward import compute_consensus_scores
+    from subnet.validator import BaseValidator
+
+    val = BaseValidator(allow_unverified_geo=True)
+    val.mark_geo_verified(1, "APAC-ID")
+    val.mark_geo_verified(2, "APAC-ID")
+    val._observed_prefixes[1] = compute_ip_prefix_hash("1.1.1.10")
+    val._observed_prefixes[2] = compute_ip_prefix_hash("8.8.8.20")
+    chal = val.build_challenge("https://dynamic-portal.example/", target_region="APAC-ID")
+    r1 = m1.handle(VantageProbeSynapse.from_dict(chal.to_dict()), _dyn_worker(dyn_html_1))
+    r2 = m2.handle(VantageProbeSynapse.from_dict(chal.to_dict()), _dyn_worker(dyn_html_2))
+    obs1 = val.default_scorer(r1, expected_uid=1, expected_hotkey=kp1.hotkey)
+    obs2 = val.default_scorer(r2, expected_uid=2, expected_hotkey=kp2.hotkey)
+    scores = compute_consensus_scores([obs1, obs2])
+    assert scores[1] == 1.0
+    assert scores[2] == 1.0

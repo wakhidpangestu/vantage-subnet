@@ -202,7 +202,7 @@ curl -X POST http://127.0.0.1:8080/v1/rpc \\
     checklist: [
       "Store only compact 32-byte keccak256 domain and evidence hashes",
       "Honor revoked flag for false-positive delisting protection",
-      "Validate 24/24 Foundry fuzz and invariant suites before deployment",
+      "Validate 30/30 Foundry unit, fuzz, and invariant tests before deployment",
     ],
     snippet: `// Foundry invariant verification
 forge test --match-contract VantageThreatRegistryTest -vvv`,
@@ -243,13 +243,13 @@ const COMPARE_ITEMS = [
     id: "02",
     tab: "Pre-Click Truth",
     title: "Stop threats before a prompt opens",
-    oldLine: "Post-click simulators run only after connecting a wallet and signing.",
+    oldLine: "Centralized blocklists and datacenter scanners miss geo-cloaked origins before connect.",
     newLine:
       "Origin verification and selector firewalls reject malicious providers before UI interaction.",
     rawText: [
-      "wallet.connect() -> approve session",
-      "eth_signTypedData_v4 -> prompt opened",
-      "post-click tx simulator triggered late",
+      "GET https://airdrop.example -> US-DC clean decoy",
+      "user connects wallet from APAC-ID ISP",
+      "Permit2 payload injected after residential check",
     ].join("\n"),
     cardTag: "RPC Gate",
     cardMeta: "EIP-6963",
@@ -300,7 +300,7 @@ const FAQ_ITEMS = [
   {
     cat: "security",
     q: "What is live today in Checkpoint #2 vs what stays on the Phase 4 roadmap?",
-    a: "Verified live today: Bittensor Testnet NetUID 682 CRv3 (block 8606802, reveal_round 34607588), pure-Rust vantage-rs cluster, Hybrid PQC ML-DSA-65, 200 km/ms RTT bounds, Docker UID 10001 sandbox, Solidity 24/24 fuzz tests, and 6/6 CI. Pending external gates: physical multi-region VPS hosts (Gate 3), public Vercel HTTPS (Gate 4), and Phase 4 MPC-TLSNotary / zkVM STARK proofs.",
+    a: "Verified live today: Finney Testnet NetUID 682 CRv3 bootstrap proof (block 8606802, extrinsic 8606802-0006, neuron_count: 1), pure-Rust vantage-rs cluster, Hybrid PQC ML-DSA-65 + PBQC RTT in vantage-services, Docker UID 10001 sandbox, 30/30 Foundry tests, and 6/6 CI. Pending external gates: physical multi-region VPS hosts (Gate 3), public Vercel HTTPS (Gate 4), and Phase 4 TranscriptCommitment wire-up / MPC-TLSNotary / zkVM STARK proofs.",
   },
   {
     cat: "integration",

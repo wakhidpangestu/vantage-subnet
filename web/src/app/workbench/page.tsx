@@ -148,7 +148,7 @@ function WorkbenchShell() {
       <VantageNav health={health} engineLabel={runtime.rawEngine} />
 
       <main id="main-content" data-tone="workbench" className="pb-16">
-        {/* LuoraSec /trace-style App Strip Bar */}
+        {/* Top App Strip Bar */}
         <section className="border-b border-white/[.07] bg-[#0b0b0d]/90">
           <div className="mx-auto max-w-[1240px] px-4 py-4 md:px-6">
             <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
@@ -184,7 +184,7 @@ function WorkbenchShell() {
                 })}
               </div>
 
-              {/* Right Live Viewing Telemetry Pills matching LuoraSec top-right app bar */}
+              {/* Right Live Viewing Telemetry Pills */}
               <div className="flex shrink-0 flex-wrap items-center gap-2 font-mono text-[12px] tabular-nums whitespace-nowrap lg:min-w-[460px] lg:flex-nowrap lg:justify-end">
                 <span className="hdr-pill sm">
                   <span

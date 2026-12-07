@@ -14,13 +14,13 @@ use vantage_core::asn_verifier::classify_miner_asn_tier;
 use vantage_core::drainer::{analyze_html, compute_cloaking_delta};
 use vantage_core::pqc::{verify_hybrid, HybridKeypair, CTX_WITNESS_V1};
 use vantage_core::prober::safe_fetch;
-use vantage_core::protocol::VantageProbeSynapse;
+use vantage_core::protocol::{compute_ip_prefix_hash, VantageProbeSynapse};
 use vantage_core::registry::{
     build_registry_commitment, compute_domain_hash, encode_is_domain_flagged_call, keccak256_hex,
 };
 use vantage_core::reward::{
-    compute_epoch_weights, normalise_weight_vector, run_yuma_consensus_simulation,
-    MinerObservation, ValidatorProfile, U16_MAX_SCALE,
+    compute_epoch_ema, compute_epoch_weights, compute_sybil_factors, normalise_weight_vector,
+    run_yuma_consensus_simulation, MinerObservation, ValidatorProfile, U16_MAX_SCALE,
 };
 use vantage_services::canary::canary_router;
 use vantage_services::cluster::{run_cluster, ClusterConfig};
@@ -286,6 +286,20 @@ fn build_parity_json() -> serde_json::Value {
         (Some("127.0.0.1"), Some("AS20473"), "residential"),
         (Some("127.0.0.1"), Some("AS63949"), "residential"),
         (Some("127.0.0.1"), Some("AS31898"), "residential"),
+        (Some("127.0.0.1"), Some("AS51167"), "residential"),
+        (Some("127.0.0.1"), Some("AS60781"), "residential"),
+        (Some("127.0.0.1"), Some("AS28753"), "residential"),
+        (Some("127.0.0.1"), Some("AS9009"), "residential"),
+        (Some("127.0.0.1"), Some("AS12876"), "residential"),
+        (Some("127.0.0.1"), Some("AS45102"), "residential"),
+        (Some("127.0.0.1"), Some("AS37963"), "residential"),
+        (Some("127.0.0.1"), Some("AS36352"), "residential"),
+        (Some("127.0.0.1"), Some("AS36007"), "residential"),
+        (Some("127.0.0.1"), Some("AS47583"), "residential"),
+        (Some("127.0.0.1"), Some("AS174"), "residential"),
+        (Some("127.0.0.1"), Some("AS24961"), "residential"),
+        (Some("127.0.0.1"), Some("AS197540"), "residential"),
+        (Some("127.0.0.1"), Some("AS212238"), "residential"),
         (Some("54.160.1.1"), Some("AS7713"), "residential"),
         (Some("138.201.10.5"), Some("AS7713"), "residential"),
         (Some("10.0.0.5"), Some("AS7713"), "residential"),
@@ -306,6 +320,78 @@ fn build_parity_json() -> serde_json::Value {
     let pqc_kp = HybridKeypair::from_seed([0x11u8; 32]);
     let ed_msg = b"vantage-ed25519-cross-lang-parity-v1";
     let ed_sig_hex = pqc_kp.sign_raw_ed25519_hex(ed_msg);
+
+    let dyn_html_a = r#"<!doctype html><html lang="en"><head><meta name="csrf-token" content="tokA1111222233334444555566667777"><script nonce="nonce-alpha-111" src="/app.js?v=17000001&cb=111" integrity="sha384-aaa"></script></head><body data-ray-id="ray-aaa-111" data-request-id="550e8400-e29b-41d4-a716-446655440000"><!-- comment A --><div data-nonce="dn1">Hello DeFi</div></body></html>"#;
+    let dyn_html_b = r#"<!doctype html><html lang="en"><head><meta name="csrf-token" content="tokB9999888877776666555544443333"><script nonce="nonce-beta-222" src="/app.js?v=17000099&cb=222" integrity="sha384-bbb"></script></head><body data-ray-id="ray-bbb-222" data-request-id="6ba7b810-9dad-11d1-80b4-00c04fd430c8"><!-- comment B --><div data-nonce="dn2">Hello DeFi</div></body></html>"#;
+    let dyn_cloaked = r#"<!doctype html><html lang="en"><head><script nonce="nonce-gamma-333"></script></head><body><script>const p="Permit2"; eth_sendTransaction();</script></body></html>"#;
+
+    let analyze_html_vectors = vec![
+        ("dyn_a", analyze_html(dyn_html_a), dyn_html_a),
+        ("dyn_b", analyze_html(dyn_html_b), dyn_html_b),
+        ("dyn_cloaked", analyze_html(dyn_cloaked), dyn_cloaked),
+    ]
+    .into_iter()
+    .map(|(label, a, raw)| {
+        json!({
+            "label": label,
+            "html": raw,
+            "dom_hash": a.dom_hash,
+            "structural_dom_hash": a.structural_dom_hash,
+            "is_malicious": a.is_malicious,
+            "signals": a.signals,
+        })
+    })
+    .collect::<Vec<_>>();
+
+    let ipv6_prefix_vectors = json!({
+        "v6_a": compute_ip_prefix_hash("2001:db8:1234:0001::1"),
+        "v6_b": compute_ip_prefix_hash("2001:db8:1234:0002::1"),
+        "v6_other_48": compute_ip_prefix_hash("2001:db8:5678:0001::1"),
+    });
+
+    let missing_pref_obs = vec![
+        MinerObservation {
+            uid: 1,
+            correctness: 0.95,
+            ip_prefix_hash: None,
+            ..Default::default()
+        },
+        MinerObservation {
+            uid: 2,
+            correctness: 0.95,
+            ip_prefix_hash: Some("".to_string()),
+            ..Default::default()
+        },
+        MinerObservation {
+            uid: 3,
+            correctness: 0.95,
+            ip_prefix_hash: Some("real_24".to_string()),
+            ..Default::default()
+        },
+    ];
+    let missing_pref_sybil = compute_sybil_factors(&missing_pref_obs);
+
+    let mut prev_ema = std::collections::BTreeMap::new();
+    prev_ema.insert(1, 0.80);
+    let rotated_obs = vec![
+        MinerObservation {
+            uid: 1,
+            correctness: 0.95,
+            ip_prefix_hash: Some("p1".to_string()),
+            dom_hash: Some("d1".to_string()),
+            region: Some("APAC-ID".to_string()),
+            ..Default::default()
+        },
+        MinerObservation {
+            uid: 99,
+            correctness: 0.95,
+            ip_prefix_hash: Some("p2".to_string()),
+            dom_hash: Some("d1".to_string()),
+            region: Some("APAC-ID".to_string()),
+            ..Default::default()
+        },
+    ];
+    let cold_start_ema = compute_epoch_ema(&rotated_obs, Some(&prev_ema), 0.20).unwrap();
 
     json!({
         "keccak256_empty": keccak256_hex(b""),
@@ -345,6 +431,10 @@ fn build_parity_json() -> serde_json::Value {
             },
         },
         "asn_vectors": asn_vectors,
+        "analyze_html_vectors": analyze_html_vectors,
+        "ipv6_prefix_vectors": ipv6_prefix_vectors,
+        "sybil_missing_prefix_vectors": missing_pref_sybil,
+        "cold_start_ema_vectors": cold_start_ema,
     })
 }
 

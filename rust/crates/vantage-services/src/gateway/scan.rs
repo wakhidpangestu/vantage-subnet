@@ -415,6 +415,7 @@ pub(crate) async fn run_consensus_probe(
         reg_status: i64,
         reg_title: String,
         dom_hash: String,
+        structural_dom_hash: String,
         status_class: String,
         delta: f64,
         risk: f64,
@@ -535,6 +536,11 @@ pub(crate) async fn run_consensus_probe(
             .dom_hash
             .clone()
             .unwrap_or_else(|| reg_analysis.dom_hash.clone());
+        let structural_dom_hash = if !reg_html.trim().is_empty() {
+            reg_analysis.structural_dom_hash.clone()
+        } else {
+            dom_hash.clone()
+        };
 
         let prefix = resolve_verified_miner_prefix(&validator, binding.uid);
 
@@ -558,6 +564,7 @@ pub(crate) async fn run_consensus_probe(
             reg_status,
             reg_title: reg_analysis.title,
             dom_hash,
+            structural_dom_hash,
             status_class: m_status_class,
             delta: m_delta,
             risk: m_risk,
@@ -598,7 +605,7 @@ pub(crate) async fn run_consensus_probe(
     for &idx in &winning_idxs {
         let it = &verified_items[idx];
         let entry = dom_groups
-            .entry(it.dom_hash.clone())
+            .entry(it.structural_dom_hash.clone())
             .or_insert_with(|| (Vec::new(), BTreeSet::new()));
         entry.0.push(idx);
         if let Some(ref p) = it.prefix {

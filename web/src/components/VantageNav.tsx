@@ -178,7 +178,7 @@ export function VantageNav(_props: VantageNavProps) {
             <VantageLogo size={24} />
           </Link>
 
-          {/* Desktop centered floating glass nav pill matching LuoraSec geometry */}
+          {/* Desktop centered floating glass nav pill */}
           <ul className="hidden items-center gap-0.5 rounded-full border border-white/[.08] bg-gradient-to-b from-white/[.07] to-white/[.02] p-1 shadow-[inset_0_1px_0_rgba(255,255,255,.08),0_10px_30px_rgba(0,0,0,.45)] md:flex xl:absolute xl:left-1/2 xl:-translate-x-1/2">
             {internalItems.map((item) => {
               const Icon = item.Icon;

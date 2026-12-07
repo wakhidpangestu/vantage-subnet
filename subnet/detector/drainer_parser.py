@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 import hashlib
+import json
 import re
 from typing import Dict, List, Pattern, Set, Tuple
 
@@ -155,6 +156,7 @@ class DrainerAnalysis:
     risk_score: float = 0.0
     is_malicious: bool = False
     dom_hash: str = ""
+    structural_dom_hash: str = ""
     title: str = ""
     script_count: int = 0
     external_scripts: List[str] = field(default_factory=list)
@@ -239,17 +241,64 @@ def _extract_dom_parts(html: str) -> Tuple[str, List[str], str, List[str], int, 
     return _extract_dom_parts_inner(html, 0)
 
 
+_HTML_COMMENT_RE = re.compile(r"<!--[\s\S]*?-->")
+_VOLATILE_ATTR_RE = re.compile(
+    r"""\b(nonce|data-nonce|data-request-id|data-ray-id|integrity|[a-z0-9_-]*csrf[-_]?token)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)""",
+    re.IGNORECASE,
+)
+_META_CSRF_AFTER_RE = re.compile(
+    r"""(<meta\b[^>]*csrf[-_]?token[^>]*\bcontent\s*=\s*)(?:"[^"]*"|'[^']*'|[^\s>]+)""",
+    re.IGNORECASE,
+)
+_META_CSRF_BEFORE_RE = re.compile(
+    r"""(<meta\b[^>]*\bcontent\s*=\s*)(?:"[^"]*"|'[^']*'|[^\s>]+)([^>]*csrf[-_]?token)""",
+    re.IGNORECASE,
+)
+_DYNAMIC_QUERY_RE = re.compile(r"""([?&](?:v|t|ts|nonce|cb)=)[^&#"'\s>]+""", re.IGNORECASE)
+_UUID_TOKEN_RE = re.compile(
+    r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",
+    re.IGNORECASE,
+)
+_HEX24_TOKEN_RE = re.compile(r"(^|[^0-9a-fx])[0-9a-f]{24,}\b", re.IGNORECASE)
+_TAG_NAME_RE = re.compile(r"<(/?[A-Za-z][A-Za-z0-9:-]*)")
+
+
+def compute_structural_dom_hash(html: str, signals: List[str], is_malicious: bool) -> str:
+    """Compute a canonical structural DOM hash invariant to volatile dynamic tokens."""
+    _validate_html(html, "html")
+    s = _HTML_COMMENT_RE.sub("", html)
+    s = _VOLATILE_ATTR_RE.sub(lambda m: f'{m.group(1).lower()}=""', s)
+    s = _META_CSRF_AFTER_RE.sub(r'\1""', s)
+    s = _META_CSRF_BEFORE_RE.sub(r'\1""\2', s)
+    s = _DYNAMIC_QUERY_RE.sub(lambda m: f"{m.group(1).lower()}<TOK>", s)
+    s = _UUID_TOKEN_RE.sub("<TOK>", s)
+    s = _HEX24_TOKEN_RE.sub(r"\1<TOK>", s)
+    s = _TAG_NAME_RE.sub(lambda m: f"<{m.group(1).lower()}", s)
+    structural_text = " ".join(s.split())
+    payload = {
+        "is_malicious": bool(is_malicious),
+        "signals": sorted(str(sig) for sig in signals),
+        "structural_text": structural_text,
+    }
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
 def analyze_html(html: str) -> DrainerAnalysis:
     """Inspect executable HTML/JS surfaces and canary markers for EVM drainer indicators."""
     _validate_html(html, "html")
     dom_hash = hashlib.sha256(html.encode("utf-8", errors="replace")).hexdigest()
     if not html.strip():
-        return DrainerAnalysis(dom_hash=dom_hash)
+        return DrainerAnalysis(
+            dom_hash=dom_hash,
+            structural_dom_hash=compute_structural_dom_hash(html, [], False),
+        )
 
     _, _, title, external_scripts, script_count, code_surface = _extract_dom_parts(html)
     if not code_surface.strip():
         return DrainerAnalysis(
             dom_hash=dom_hash,
+            structural_dom_hash=compute_structural_dom_hash(html, [], False),
             title=title,
             script_count=script_count,
             external_scripts=external_scripts,
@@ -277,6 +326,8 @@ def analyze_html(html: str) -> DrainerAnalysis:
     is_malicious = has_drainer or risk_score >= 0.40
     classification_basis = "executable_js_or_canary" if (signals or selectors) else "benign_or_prose_only"
 
+    structural_dom_hash = compute_structural_dom_hash(html, signals, is_malicious)
+
     return DrainerAnalysis(
         signals=signals,
         selectors=selectors,
@@ -284,6 +335,7 @@ def analyze_html(html: str) -> DrainerAnalysis:
         risk_score=risk_score,
         is_malicious=is_malicious,
         dom_hash=dom_hash,
+        structural_dom_hash=structural_dom_hash,
         title=title,
         script_count=script_count,
         external_scripts=external_scripts,

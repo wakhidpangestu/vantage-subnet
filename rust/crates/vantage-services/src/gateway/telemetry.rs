@@ -781,6 +781,7 @@ pub(crate) async fn simulate_incentives(
             status_class: row.status_class,
             max_latency_ms: row.max_latency_ms,
             region: row.region,
+            ..Default::default()
         });
     }
 

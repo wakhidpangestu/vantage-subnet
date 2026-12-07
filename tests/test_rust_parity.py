@@ -38,11 +38,12 @@ from subnet.protocol import VantageProbeSynapse, canonical_evidence_payload  # n
 from subnet.reward import (  # noqa: E402
     MinerObservation,
     compute_consensus_scores,
+    compute_epoch_ema,
     compute_epoch_weights,
     compute_sybil_factors,
     passes_hard_gate,
 )
-from subnet.validator import _normalise_weight_vector  # noqa: E402
+from subnet.validator import _normalise_weight_vector, compute_ip_prefix_hash  # noqa: E402
 
 
 def _resolve_rust_binary() -> Path:
@@ -403,3 +404,48 @@ def test_rust_parity_ed25519_signature(rust_parity_payload: Dict[str, Any]) -> N
     py_kp = Ed25519Keypair.from_seed(b"\x22" * 32)
     py_sig = py_kp.sign(msg)
     assert verify_ed25519_pk_hex(py_kp.public_key_hex, msg, py_sig.hex()) is True
+
+
+def test_rust_parity_structural_dom_and_anti_gaming(rust_parity_payload: Dict[str, Any]) -> None:
+    html_vecs = {row["label"]: row for row in rust_parity_payload["analyze_html_vectors"]}
+    for label, row in html_vecs.items():
+        py_res = analyze_html(row["html"])
+        assert py_res.dom_hash == row["dom_hash"], label
+        assert py_res.structural_dom_hash == row["structural_dom_hash"], label
+        assert py_res.is_malicious is bool(row["is_malicious"]), label
+        assert py_res.signals == row["signals"], label
+
+    assert html_vecs["dyn_a"]["dom_hash"] != html_vecs["dyn_b"]["dom_hash"]
+    assert html_vecs["dyn_a"]["structural_dom_hash"] == html_vecs["dyn_b"]["structural_dom_hash"]
+    assert html_vecs["dyn_a"]["structural_dom_hash"] != html_vecs["dyn_cloaked"]["structural_dom_hash"]
+
+    v6 = rust_parity_payload["ipv6_prefix_vectors"]
+    assert v6["v6_a"] == compute_ip_prefix_hash("2001:db8:1234:0001::1")
+    assert v6["v6_b"] == compute_ip_prefix_hash("2001:db8:1234:0002::1")
+    assert v6["v6_a"] == v6["v6_b"]
+    assert v6["v6_other_48"] == compute_ip_prefix_hash("2001:db8:5678:0001::1")
+    assert v6["v6_a"] != v6["v6_other_48"]
+
+    py_missing_sf = compute_sybil_factors(
+        [
+            MinerObservation(uid=1, correctness=0.95, ip_prefix_hash=None),
+            MinerObservation(uid=2, correctness=0.95, ip_prefix_hash=""),
+            MinerObservation(uid=3, correctness=0.95, ip_prefix_hash="real_24"),
+        ]
+    )
+    rust_missing_sf = {int(k): float(v) for k, v in rust_parity_payload["sybil_missing_prefix_vectors"].items()}
+    assert rust_missing_sf[1] == pytest.approx(py_missing_sf[1]) == pytest.approx(0.5)
+    assert rust_missing_sf[2] == pytest.approx(py_missing_sf[2]) == pytest.approx(0.5)
+    assert rust_missing_sf[3] == pytest.approx(py_missing_sf[3]) == pytest.approx(1.0)
+
+    py_ema = compute_epoch_ema(
+        [
+            MinerObservation(uid=1, correctness=0.95, ip_prefix_hash="p1", dom_hash="d1", region="APAC-ID"),
+            MinerObservation(uid=99, correctness=0.95, ip_prefix_hash="p2", dom_hash="d1", region="APAC-ID"),
+        ],
+        previous_ema={1: 0.80},
+        alpha=0.20,
+    )
+    rust_ema = {int(k): float(v) for k, v in rust_parity_payload["cold_start_ema_vectors"].items()}
+    assert rust_ema[1] == pytest.approx(py_ema[1], abs=1e-6)
+    assert rust_ema[99] == pytest.approx(py_ema[99], abs=1e-6)

@@ -217,7 +217,7 @@ function StepWidget({ idx }: { idx: number }) {
           </div>
           <div className="rounded-inner border border-white/[.06] bg-[#0b0b0d] p-3">
             <div className="text-green">NIST FIPS 204 ML-DSA-65 + Ed25519</div>
-            <div className="mt-1 text-dim">4-leaf TranscriptMerkle(tls, http, dom, ctx)</div>
+            <div className="mt-1 text-dim">TLS cert SHA-256 + Hybrid PQC witness</div>
           </div>
         </div>
       </div>

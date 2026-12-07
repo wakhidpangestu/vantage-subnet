@@ -40,13 +40,13 @@ S_i = (
 Each numeric factor is clamped cleanly to `[0.0, 1.0]`, and the final score is bounded to `[0.0, 1.0]` rounded to 6 decimal places.
 
 ### Vantage Tier Multipliers (`VANTAGE_TIER_MULTIPLIERS`) & Validator ASN Verifier (`subnet/asn_verifier.py`)
-- `residential`: **`1.0`**
-- `mobile`: **`1.0`**
+- `residential`: **`1.0`** (when ASN/egress is verified; unverified `miner_claimed_unverified` residential/mobile claims are capped at `UNVERIFIED_CLAIM_MULTIPLIER = 0.50`)
+- `mobile`: **`1.0`** (capped at `0.50` when `miner_claimed_unverified`)
 - `datacenter`: **`0.25`**
 - Any unknown, empty, or non-string `asn_tier`: **`0.0` (fail closed)**
-- **Automated Datacenter Override (`classify_miner_asn_tier` in `subnet/asn_verifier.py`):**
-  - `BaseValidator.default_scorer` and `evaluate_step` resolve the miner's observed IP (from external egress witness or metagraph Axon) and claimed ASN against `DATACENTER_ASNS` (AWS, GCP, Azure, Cloudflare, DigitalOcean, Hetzner, OVH, Vultr, Linode, Oracle), `DATACENTER_CIDRS`, and optional `VANTAGE_ASN_DB_PATH` JSON overrides.
-  - Any datacenter IP or cloud ASN is automatically overridden to `"datacenter"` (`0.25x`) regardless of whether the miner self-reported `"residential"` or `"mobile"`.
+- **Automated Datacenter Override (`classify_miner_asn_tier` in `vantage-core` & `subnet/asn_verifier.py`):**
+  - `BaseValidator.default_scorer` and `evaluate_step` resolve the miner's observed IP (from external egress witness or metagraph Axon) and claimed ASN against `DATACENTER_ASNS` (26 major cloud/VPS/hosting ASNs across AWS, GCP, Azure, Cloudflare, DigitalOcean, Hetzner, OVH, Vultr, Linode, Oracle, Contabo, LeaseWeb, M247, Scaleway, Alibaba/Aliyun, ColoCrossing/RackNerd, Kamatera, Hostinger, Cogent, myLoc, netcup, Datacamp/CDN77), `DATACENTER_CIDRS`, and optional `VANTAGE_ASN_DB_PATH` JSON overrides.
+  - Any datacenter IP or cloud/VPS ASN is automatically overridden to `"datacenter"` (`0.25x`) regardless of whether the miner self-reported `"residential"` or `"mobile"`, and unverified claims (`miner_claimed_unverified`) are capped at `0.50x`.
 
 ### Bounded Latency Score (`compute_speed_score`)
 - Latency floor `LATENCY_FLOOR_MS = 800.0 ms`.
@@ -58,15 +58,18 @@ Each numeric factor is clamped cleanly to `[0.0, 1.0]`, and the final score is b
 
 ## 3. Anti-Sybil, Equivocation, Consensus & WAF Controls
 
-### Prefix-Level `/24` Sybil Decay (`compute_sybil_factors`)
-- All submissions sharing the same `ip_prefix_hash` decay by **`1 / k`**, where `k` is the total count of submissions from that `/24` prefix in the challenge round, **regardless of `dom_hash`**.
-- Distinct `/24` prefixes reaching the same verdict incur **zero Sybil penalty** (`sybil_factor = 1.0`).
+### Prefix-Level `/24` (IPv4) & `/48` (IPv6) Sybil Decay (`compute_sybil_factors`)
+- `compute_ip_prefix_hash` buckets IPv4 addresses by `/24` and IPv6 addresses by **`/48`** (matching `ip_to_prefix_cidr`), preventing a cheap `/48` IPv6 VPS allocation from splitting into 65,536 `/64` Sybil identities.
+- All submissions sharing the same `ip_prefix_hash` decay by **`1 / k`**, where `k` is the total count of submissions from that prefix in the challenge round, **regardless of `dom_hash`**.
+- Submissions omitting `ip_prefix_hash` (`None` or blank) share the `"__unverified_prefix__"` bucket and decay by `1 / k` so multi-UID missing-prefix evasion cannot obtain a free `1.0` factor.
+- Distinct prefixes reaching the same verdict incur **zero Sybil penalty** (`sybil_factor = 1.0`).
 
-### Cross-`/24` Regional Consensus & Equivocation Rejection (`compute_consensus_scores`)
+### Structural Dynamic DOM Consensus & Equivocation Rejection (`compute_consensus_scores`)
+- **`structural_dom_hash` Dynamic-Page Consensus (`drainer.rs` & `drainer_parser.py`):** Strips HTML comments, volatile attributes (`nonce`, `data-nonce`, `data-request-id`, `data-ray-id`, `csrf[-_]?token`, `integrity`), dynamic query params (`?v=`, `?t=`, `?ts=`, `?nonce=`, `?cb=`), and 24+ hex/UUID tokens (`<TOK>`), normalizes whitespace/tags, and hashes with sorted `drainer_signals` + `is_malicious` so honest miners seeing different per-request CSP nonces or Cloudflare Ray-IDs cluster together cleanly instead of splitting consensus.
 Within each `(region_key, prefix_key)` per challenge:
-- **Prefix Equivocation Rejection (`0.0`):** Conflicting `dom_hash` values from the same `(region, prefix)` in one challenge receive **`consensus_score = 0.0`**.
-- **Uncorroborated Minority Cap (`0.50`):** A lone non-conflicted `/24` prefix in a region is capped at `0.50`.
-- **Corroborated Multi-`/24` Consensus (up to `1.0`):** When `>= 2` distinct non-conflicted `/24` prefixes respond, each receives the fraction of distinct prefixes agreeing with its `dom_hash`.
+- **Prefix Equivocation Rejection (`0.0`):** Conflicting DOM hashes from the same `(region, prefix)` in one challenge receive **`consensus_score = 0.0`**.
+- **Uncorroborated Minority Cap (`0.50`):** A lone non-conflicted prefix in a region is capped at `0.50`.
+- **Corroborated Multi-Prefix Consensus (up to `1.0`):** When `>= 2` distinct non-conflicted prefixes respond, each receives the fraction of distinct prefixes agreeing with its `structural_dom_hash` / `dom_hash`.
 
 ### Verified WAF Partial Credit (`status_class == "waf_blocked"`)
 - Verified `waf_blocked` responses (`HTTP 403/429/503` + matching `dom_hash` on non-malicious HTML) earn `0.30 * tier_multiplier * sybil_factor`, preventing unfair slashing behind Cloudflare while preventing `403` farming.
@@ -75,7 +78,7 @@ Within each `(region_key, prefix_key)` per challenge:
 
 ## 4. Epoch Aggregation, Canary Reset, Weight Quantization & Yuma CRv3
 
-1. **Exponential Moving Average (`compute_epoch_ema`):** `EMA_i(t) = 0.20 * S_i(t) + 0.80 * EMA_i(t-1)`. Failing a canary immediately resets `EMA_i(t) = 0.0`.
+1. **Exponential Moving Average & Cold-Start Ramp-Up (`compute_epoch_ema`):** `EMA_i(t) = 0.20 * S_i(t) + 0.80 * EMA_i(t-1)`. Failing a canary immediately resets `EMA_i(t) = 0.0`. On ongoing epochs (`previous_ema` non-empty, epoch 2+), brand-new or rotated UIDs not in `previous_ema` start from **`prior = 0.0`** (`new_ema = 0.20 * raw`), making post-slash UID rotation unprofitable.
 2. **Power Sharpening & Zero-Total Safety (`normalize_weights`):** Positive EMA scores are sharpened by `score ** 1.5` and normalized over `1_000_000` integer units; if all miners fail, all weights return `0.0`.
 3. **Normalized `u16` Chain Quantization (`_normalise_weight_vector`):** Float weights map to integer `u16` (`0..65535`, summing to `65535`) via largest-remainder rounding without promoting zero-score miners to `1`.
 4. **Multi-Validator Yuma & Commit-Reveal v3 (`simulator/yuma_sim.py`):**
@@ -89,7 +92,7 @@ Within each `(region_key, prefix_key)` per challenge:
 | :--- | :--- | :--- |
 | **Forged `rpc_calls` / Fake Labels** | Validator re-parses `evidence_html` with prose-safe `drainer_parser`; unattested `rpc_calls` are never scored unless signed via `sign_runtime_witness` / `verify_runtime_witness`. | Live container runtime attestation on distributed hosts. |
 | **Canary Detection & Selective Honesty** | Rotating canary kits (`/`, `/permit2-kit`, `/seaport-kit`) embed `<meta name="vantage-beacon">` without leaking secrets; failing any canary resets `EMA_i(t) = 0.0`. | Deploy neutral public canary origins blended into B2B traffic. |
-| **Self-Reported ASN / Datacenter Spoofing** | `subnet/asn_verifier.py` automatically overrides `DATACENTER_ASNS`, `DATACENTER_CIDRS`, and `VANTAGE_ASN_DB_PATH` entries to `datacenter` (`0.25x`); `egress_verified` is kept strictly separate from `canary_beacon_passed`. | Deploy `scripts/egress_witness_server.py` on 2-3 physical hosts so `external_witness_egress_ip` is verified on live public traffic. |
-| **Commercial Proxy-Pool Arbitrage** | Prefix-level `/24` Sybil `1/k` decay, cross-`/24` consensus requirement (`>= 2` prefixes for `1.0`), and `800ms` latency floor reduce proxy-farm ROI. | Enforce `axon_matches_egress` and multi-region physical witness corroboration on Testnet. |
+| **Self-Reported ASN / Datacenter Spoofing** | `vantage-core` & `subnet/asn_verifier.py` automatically override 26 cloud/VPS ASNs (`DATACENTER_ASNS`), `DATACENTER_CIDRS`, and `VANTAGE_ASN_DB_PATH` entries to `datacenter` (`0.25x`), cap `miner_claimed_unverified` claims at `0.50x`, and keep `egress_verified` separate from `canary_beacon_passed`. | Deploy `scripts/egress_witness_server.py` on 2-3 physical hosts so `external_witness_egress_ip` is verified on live public traffic. |
+| **Commercial Residential Proxy Farms (Residual Threat)** | IPv4 `/24` + IPv6 `/48` Sybil `1/k` decay, shared `__unverified_prefix__` bucketing, cross-prefix consensus (`>= 2` prefixes), `800ms` latency floor, cold-start EMA ramp-up (`prior = 0.0` on epoch 2+), PBQC relativistic RTT bounds, and behavioral/canary variance compress proxy-farm ROI. | Commercial residential proxy pools routing through genuine home IPs remain an honest residual threat; full physical residency hardware / zkTLS attestation (`TranscriptCommitment`) is on the Phase 4 roadmap. |
 | **Validator Weight Copying** | `simulator/yuma_sim.py` models Yuma clipping + CRv3 weight-copying penalty; `scripts/testnet_ops.py configure-crv3` prepares CRv3 (`bittensor-drand`) hyperparameters. | Enable CRv3 on the live funded Bittensor Testnet NetUID. |
 | **Unauthorized `/probe` Abuse & Replay** | `CallerGuard` (`subnet/auth.py`) enforces sr25519 hotkey signatures, `payload_digest`, `60s` clock skew, nonce replay defense, and caller budgets (`429`); Rust uses `subtle::ConstantTimeEq`. | Wire live Testnet metagraph validator permits on public NetUID. |

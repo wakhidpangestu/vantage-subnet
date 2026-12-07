@@ -735,12 +735,12 @@ pub fn ip_to_prefix_cidr(ip: IpAddr) -> String {
         .unwrap_or_else(|_| ip.to_string())
 }
 
-/// Compute truncated SHA-256 hash of a `/24` (IPv4) or `/64` (IPv6) egress prefix matching Python `compute_ip_prefix_hash`.
+/// Compute truncated SHA-256 hash of a `/24` (IPv4) or `/48` (IPv6) egress prefix matching Python `compute_ip_prefix_hash`.
 pub fn compute_ip_prefix_hash(ip_str: &str) -> Option<String> {
     let ip: IpAddr = ip_str.trim().parse().ok()?;
     let prefix_len = match ip {
         IpAddr::V4(_) => 24,
-        IpAddr::V6(_) => 64,
+        IpAddr::V6(_) => 48,
     };
     let net = IpNet::new(ip, prefix_len).ok()?.trunc();
     Some(sha256_hex(net.to_string().as_bytes())[..16].to_string())

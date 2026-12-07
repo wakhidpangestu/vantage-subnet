@@ -270,7 +270,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
         data-lp="hero-body"
         className="relative z-10 mx-auto max-w-[1240px] px-4 pt-7 pb-10 md:px-6 md:pt-9"
       >
-        {/* Top Two Credential Chips (matching LuoraSec exact pills) */}
+        {/* Top Two Credential Chips */}
         <div
           className="lh-up flex flex-wrap items-center gap-2"
           style={{ "--d": "0.05s" } as React.CSSProperties}
@@ -304,7 +304,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
           </a>
         </div>
 
-        {/* Hero Typography matching LuoraSec clamp(22px, 2.1vw, 30px) */}
+        {/* Hero Typography */}
         <h1
           className="lh-up mt-5 flex items-center gap-3 text-[clamp(22px,2.1vw,30px)] leading-tight font-medium tracking-[-0.02em] text-fg"
           style={{ "--d": "0.12s" } as React.CSSProperties}
@@ -886,7 +886,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
               )}
             </div>
 
-            {/* Bottom Floating Action Dock matching LuoraSec mint + export capsule */}
+            {/* Bottom Floating Action Dock */}
             <div className="mt-6 flex justify-center">
               <div className="inline-flex max-w-full flex-wrap items-center justify-center gap-1 rounded-full border border-white/[.08] bg-[#141416] p-1.5 shadow-float">
                 <button

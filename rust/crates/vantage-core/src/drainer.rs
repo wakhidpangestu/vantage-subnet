@@ -7,7 +7,7 @@ use regex::Regex;
 use scraper::{ElementRef, Html, Node, Selector};
 use serde::{Deserialize, Serialize};
 
-use crate::protocol::{round_6, sha256_hex};
+use crate::protocol::{canonical_json_bytes, round_6, sha256_hex};
 
 pub const PERMIT2_ADDRESS: &str = "0x000000000022d473030f116ddee9f6b43ac78ba3";
 
@@ -27,6 +27,7 @@ pub struct DrainerAnalysis {
     pub risk_score: f64,
     pub is_malicious: bool,
     pub dom_hash: String,
+    pub structural_dom_hash: String,
     pub title: String,
     pub script_count: usize,
     pub external_scripts: Vec<String>,
@@ -42,6 +43,7 @@ impl Default for DrainerAnalysis {
             risk_score: 0.0,
             is_malicious: false,
             dom_hash: String::new(),
+            structural_dom_hash: String::new(),
             title: String::new(),
             script_count: 0,
             external_scripts: Vec::new(),
@@ -242,6 +244,72 @@ fn normalize_ws(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+struct StructuralRegexes {
+    comments: Regex,
+    volatile_attrs: Regex,
+    meta_csrf_after: Regex,
+    meta_csrf_before: Regex,
+    dynamic_query: Regex,
+    uuid: Regex,
+    hex24: Regex,
+    tag_name: Regex,
+}
+
+fn structural_regexes() -> &'static StructuralRegexes {
+    static RE: OnceLock<StructuralRegexes> = OnceLock::new();
+    RE.get_or_init(|| StructuralRegexes {
+        comments: compile(r"(?s)<!--.*?-->"),
+        volatile_attrs: compile(
+            r#"(?i)\b(nonce|data-nonce|data-request-id|data-ray-id|integrity|[a-z0-9_-]*csrf[-_]?token)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)"#,
+        ),
+        meta_csrf_after: compile(
+            r#"(?i)(<meta\b[^>]*csrf[-_]?token[^>]*\bcontent\s*=\s*)(?:"[^"]*"|'[^']*'|[^\s>]+)"#,
+        ),
+        meta_csrf_before: compile(
+            r#"(?i)(<meta\b[^>]*\bcontent\s*=\s*)(?:"[^"]*"|'[^']*'|[^\s>]+)([^>]*csrf[-_]?token)"#,
+        ),
+        dynamic_query: compile(r#"(?i)([?&](?:v|t|ts|nonce|cb)=)[^&#"'\s>]+"#),
+        uuid: compile(r"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"),
+        hex24: compile(r"(?i)(^|[^0-9a-fx])[0-9a-f]{24,}\b"),
+        tag_name: compile(r"<(/?[A-Za-z][A-Za-z0-9:-]*)"),
+    })
+}
+
+/// Compute a canonical structural DOM hash invariant to CSP nonces, CSRF tokens,
+/// Cloudflare Ray-IDs, HTML comments, dynamic query params, and 24+ hex/UUID tokens.
+pub fn compute_structural_dom_hash(html: &str, signals: &[String], is_malicious: bool) -> String {
+    let re = structural_regexes();
+    let no_comments = re.comments.replace_all(html, "");
+    let no_volatile = re
+        .volatile_attrs
+        .replace_all(&no_comments, |caps: &regex::Captures<'_>| {
+            format!("{}=\"\"", caps[1].to_ascii_lowercase())
+        });
+    let no_meta_a = re.meta_csrf_after.replace_all(&no_volatile, "${1}\"\"");
+    let no_meta_b = re.meta_csrf_before.replace_all(&no_meta_a, "${1}\"\"${2}");
+    let norm_query = re
+        .dynamic_query
+        .replace_all(&no_meta_b, |caps: &regex::Captures<'_>| {
+            format!("{}<TOK>", caps[1].to_ascii_lowercase())
+        });
+    let norm_uuid = re.uuid.replace_all(&norm_query, "<TOK>");
+    let norm_hex = re.hex24.replace_all(&norm_uuid, "${1}<TOK>");
+    let lower_tags = re
+        .tag_name
+        .replace_all(&norm_hex, |caps: &regex::Captures<'_>| {
+            format!("<{}", caps[1].to_ascii_lowercase())
+        });
+    let structural_text = normalize_ws(&lower_tags);
+    let mut sorted_signals = signals.to_vec();
+    sorted_signals.sort();
+    let payload = serde_json::json!({
+        "is_malicious": is_malicious,
+        "signals": sorted_signals,
+        "structural_text": structural_text,
+    });
+    sha256_hex(&canonical_json_bytes(&payload))
+}
+
 fn collect_visible_text(el: ElementRef<'_>, out: &mut Vec<String>) {
     let name = el.value().name();
     if name.eq_ignore_ascii_case("script")
@@ -414,16 +482,20 @@ fn extract_dom_parts_inner(html: &str, depth: usize) -> DomParts {
 pub fn analyze_html(html: &str) -> DrainerAnalysis {
     let dom_hash = sha256_hex(html.as_bytes());
     if html.trim().is_empty() {
+        let structural_dom_hash = compute_structural_dom_hash(html, &[], false);
         return DrainerAnalysis {
             dom_hash,
+            structural_dom_hash,
             ..Default::default()
         };
     }
 
     let parts = extract_dom_parts(html);
     if parts.code_surface.trim().is_empty() {
+        let structural_dom_hash = compute_structural_dom_hash(html, &[], false);
         return DrainerAnalysis {
             dom_hash,
+            structural_dom_hash,
             title: parts.title,
             script_count: parts.script_count,
             external_scripts: parts.external_scripts,
@@ -467,6 +539,8 @@ pub fn analyze_html(html: &str) -> DrainerAnalysis {
     }
     .to_string();
 
+    let structural_dom_hash = compute_structural_dom_hash(html, &signals, is_malicious);
+
     DrainerAnalysis {
         signals,
         selectors,
@@ -474,6 +548,7 @@ pub fn analyze_html(html: &str) -> DrainerAnalysis {
         risk_score,
         is_malicious,
         dom_hash,
+        structural_dom_hash,
         title: parts.title,
         script_count: parts.script_count,
         external_scripts: parts.external_scripts,

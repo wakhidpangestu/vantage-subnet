@@ -270,7 +270,7 @@ export function VantageFooter({
               <path d="M1014.6 398.6h1.6v1.6h-1.6zM1064.5 388.2h1.6v1.6h-1.6z" opacity="0.48" />
               <path d="M1533.4 505.9h1.6v1.6h-1.6z" opacity="0.4" />
             </g>
-            {/* Beacon Antennas matching LuoraSec Skyline */}
+            {/* Beacon Antennas Skyline */}
             <g>
               <g>
                 <path d="M563.4 332.7V352.7" stroke="rgba(255,255,255,.35)" />

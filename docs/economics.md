@@ -86,3 +86,10 @@ Because multiple wallets and RPC providers frequently query the same trending ai
 - 3x Physically Separate Regional Miner / Egress Hosts (APAC, EU/LATAM, secondary): `$15 - $25/mo` total x `1.5 mo` = **`$22.50 - $37.50`**
 - Domain + Cloudflare Free SSL: **`$3.00 - $12.00`** one-time (Bittensor Testnet `tTAO` via faucet: `$0`)
 - **Exact Line-Item Sum:** `$52.50 - $85.50`, rounded cleanly to **`$55 - $85` total** (matching `hackathon_mvp_burn_usd_range: [55, 85]` in `api/pricing.py` and `rust/crates/vantage-core/src/pricing.rs`)
+
+---
+
+## 5. Honesty & Sensitivity Note
+
+- **Cloud Infrastructure Only (`$1,800/mo`):** The Model A `$1,800/mo` fixed operating figure covers cloud gateway, witness endpoints, monitoring, and canary hosting infrastructure only. It explicitly excludes engineering salaries, daily threat-intel curation ops, external security audits, and Mainnet NetUID registration TAO burn.
+- **Emission Reliance & B2B Scale Threshold:** Early-stage miner and validator participation relies primarily on Bittensor dTAO Alpha emissions until recurring commercial B2B API revenue scales past **`$15,000 - $25,000/mo` MRR** (`5M - 8.3M` scans/mo at `$3.00/1k`) to sustain engineering operations and materially offset emission sell pressure.

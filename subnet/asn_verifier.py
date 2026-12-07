@@ -30,6 +30,20 @@ DATACENTER_ASNS: Dict[str, str] = {
     "AS20473": "vultr",
     "AS63949": "linode",
     "AS31898": "oracle",
+    "AS51167": "contabo",
+    "AS60781": "leaseweb",
+    "AS28753": "leaseweb",
+    "AS9009": "m247",
+    "AS12876": "scaleway",
+    "AS45102": "alibaba",
+    "AS37963": "alibaba",
+    "AS36352": "colocrossing",
+    "AS36007": "kamatera",
+    "AS47583": "hostinger",
+    "AS174": "cogent",
+    "AS24961": "myloc",
+    "AS197540": "netcup",
+    "AS212238": "datacamp",
 }
 
 _RAW_DATACENTER_CIDRS: Tuple[Tuple[str, str], ...] = (

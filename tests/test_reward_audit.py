@@ -819,3 +819,37 @@ def test_web3_doc_prose_is_not_flagged_malicious_while_canary_and_js_are() -> No
     assert js_res.is_malicious is True
     assert js_res.classification_basis == "executable_js_or_canary"
     assert "eth_sendTransaction" in js_res.signals
+
+
+def test_anti_gaming_unverified_asn_missing_prefix_and_cold_start_ema() -> None:
+    from subnet.reward import UNVERIFIED_CLAIM_MULTIPLIER, effective_tier_multiplier
+
+    # Unverified residential claim is penalized to 0.50x while verified stays 1.0x
+    assert effective_tier_multiplier("residential", True) == 1.0
+    assert effective_tier_multiplier("residential", False) == UNVERIFIED_CLAIM_MULTIPLIER == 0.50
+    verified_obs = MinerObservation(uid=1, correctness=0.90, asn_tier="residential", asn_verified=True)
+    unverified_obs = MinerObservation(uid=2, correctness=0.90, asn_tier="residential", asn_verified=False)
+    assert math.isclose(score_response(unverified_obs), 0.5 * score_response(verified_obs), rel_tol=1e-5)
+
+    # Multi-UID missing ip_prefix_hash collapses into shared __unverified_prefix__ bucket
+    sf = compute_sybil_factors(
+        [
+            MinerObservation(uid=10, correctness=0.9, ip_prefix_hash=None),
+            MinerObservation(uid=11, correctness=0.9, ip_prefix_hash=""),
+            MinerObservation(uid=12, correctness=0.9, ip_prefix_hash="   "),
+            MinerObservation(uid=13, correctness=0.9, ip_prefix_hash="distinct_24"),
+        ]
+    )
+    assert math.isclose(sf[10], 1.0 / 3.0, rel_tol=1e-9)
+    assert math.isclose(sf[11], 1.0 / 3.0, rel_tol=1e-9)
+    assert math.isclose(sf[12], 1.0 / 3.0, rel_tol=1e-9)
+    assert sf[13] == 1.0
+
+    # Cold-start EMA on epoch 2+ forces rotated/new UIDs to ramp up from prior = 0.0
+    obs_epoch2 = [
+        MinerObservation(uid=1, correctness=0.95, ip_prefix_hash="p1", dom_hash="d1", region="APAC-ID"),
+        MinerObservation(uid=99, correctness=0.95, ip_prefix_hash="p2", dom_hash="d1", region="APAC-ID"),
+    ]
+    ema2 = compute_epoch_ema(obs_epoch2, previous_ema={1: 0.85}, alpha=0.20)
+    raw_99 = score_response(obs_epoch2[1])
+    assert math.isclose(ema2[99], 0.20 * raw_99, rel_tol=1e-9)

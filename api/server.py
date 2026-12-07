@@ -1559,6 +1559,9 @@ async def _run_consensus_probe(
                 item_signals.append(sig)
 
         dom_hash = str(resp.dom_hash or reg_analysis.dom_hash)
+        structural_dom_hash = (
+            reg_analysis.structural_dom_hash if reg_html.strip() else dom_hash
+        )
         prefix = resolve_verified_miner_prefix(validator, binding.uid)
         verified_responses.append(resp)
         verified_latencies.append(obs_lat)
@@ -1574,6 +1577,7 @@ async def _run_consensus_probe(
                 "reg_status": reg_status,
                 "reg_analysis": reg_analysis,
                 "dom_hash": dom_hash,
+                "structural_dom_hash": structural_dom_hash,
                 "is_cloaked": m_cloaked,
                 "status_class": m_status_class,
                 "delta": m_delta,
@@ -1606,7 +1610,7 @@ async def _run_consensus_probe(
 
     dom_groups: Dict[str, Dict[str, Any]] = {}
     for item in winning_items:
-        dbucket = dom_groups.setdefault(item["dom_hash"], {"items": [], "prefixes": set()})
+        dbucket = dom_groups.setdefault(item["structural_dom_hash"], {"items": [], "prefixes": set()})
         dbucket["items"].append(item)
         if item["prefix"]:
             dbucket["prefixes"].add(item["prefix"])

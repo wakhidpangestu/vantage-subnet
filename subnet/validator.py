@@ -454,9 +454,9 @@ def normalize_target_host(target_url: str) -> str:
 
 
 def compute_ip_prefix_hash(ip_addr: str) -> str:
-    """Compute truncated SHA-256 hash of a /24 (IPv4) or /64 (IPv6) egress prefix."""
+    """Compute truncated SHA-256 hash of a /24 (IPv4) or /48 (IPv6) egress prefix."""
     addr = ipaddress.ip_address(ip_addr.strip())
-    prefix_len = 24 if addr.version == 4 else 64
+    prefix_len = 24 if addr.version == 4 else 48
     network = ipaddress.ip_network(f"{addr}/{prefix_len}", strict=False)
     return hashlib.sha256(str(network).encode("utf-8")).hexdigest()[:16]
 
@@ -630,13 +630,19 @@ def _compute_ema_scores(
         return reward_mod.compute_epoch_ema(observations, previous_ema=previous_ema, alpha=alpha)
 
     sybil_factors = reward_mod.compute_sybil_factors(observations)
+    has_prev = bool(previous_ema)
     updated: Dict[int, float] = {}
     for obs in observations:
         if not obs.canary_passed:
             updated[obs.uid] = 0.0
             continue
         raw = reward_mod.score_response(obs, sybil_factor=sybil_factors[obs.uid])
-        prior = previous_ema.get(obs.uid, raw)
+        if obs.uid in previous_ema:
+            prior = previous_ema[obs.uid]
+        elif has_prev:
+            prior = 0.0
+        else:
+            prior = raw
         updated[obs.uid] = (alpha * raw) + ((1.0 - alpha) * prior)
     return updated
 
@@ -902,6 +908,9 @@ class BaseValidator:
         entry["region_claim_status"] = claim_status
         entry["asn_tier"] = eff_tier
         entry["asn_verified_source"] = asn_source
+        entry["tier_multiplier"] = reward_mod.effective_tier_multiplier(
+            eff_tier, asn_source != "miner_claimed_unverified"
+        )
         entry["network_witness"] = witness
         self._miner_telemetry[uid_int] = entry
 
@@ -1198,12 +1207,13 @@ class BaseValidator:
         """Convert a verified miner VantageProbeSynapse into a MinerObservation (fail-closed on errors)."""
         bound_uid = expected_uid if expected_uid is not None else int(resp.miner_uid if resp.miner_uid is not None else -1)
         effective_prefix = self._observed_prefixes.get(bound_uid) or resp.ip_prefix_hash
-        effective_asn_tier, _ = classify_miner_asn_tier(
+        effective_asn_tier, asn_source = classify_miner_asn_tier(
             self._resolve_miner_observed_ip(bound_uid),
             resp.asn,
             resp.asn_tier,
             asn_db_path=self.asn_db_path,
         )
+        asn_verified = asn_source != "miner_claimed_unverified"
         auth_deadline = self._challenge_constraints_match(resp)
         latency_val = float(observed_latency_ms) if observed_latency_ms is not None else float(resp.latency_ms or 0.0)
 
@@ -1216,6 +1226,7 @@ class BaseValidator:
                 evidence_valid=False,
                 canary_passed=canary_passed,
                 asn_tier=effective_asn_tier,
+                asn_verified=asn_verified,
                 ip_prefix_hash=effective_prefix,
                 dom_hash=resp.dom_hash,
                 status_class="ok",
@@ -1262,6 +1273,7 @@ class BaseValidator:
                 return _fail_obs(float(auth_deadline), claimed or target)
             if self.require_verifiable_evidence and not has_evidence_html:
                 return _fail_obs(float(auth_deadline), claimed or target)
+            waf_structural_hash: Optional[str] = None
             if has_evidence_html:
                 assert isinstance(evidence_html, str)
                 waf_analysis = analyze_html(evidence_html)
@@ -1270,6 +1282,7 @@ class BaseValidator:
                     return _fail_obs(float(auth_deadline), claimed or target)
                 if waf_analysis.is_malicious:
                     return _fail_obs(float(auth_deadline), claimed or target)
+                waf_structural_hash = waf_analysis.structural_dom_hash
             return MinerObservation(
                 uid=bound_uid,
                 correctness=0.0,
@@ -1278,8 +1291,10 @@ class BaseValidator:
                 evidence_valid=True,
                 canary_passed=canary_passed,
                 asn_tier=effective_asn_tier,
+                asn_verified=asn_verified,
                 ip_prefix_hash=effective_prefix,
                 dom_hash=resp.dom_hash,
+                structural_dom_hash=waf_structural_hash,
                 status_class="waf_blocked",
                 max_latency_ms=float(auth_deadline),
                 region=claimed or target,
@@ -1288,12 +1303,14 @@ class BaseValidator:
         if self.require_verifiable_evidence and not has_evidence_html:
             return _fail_obs(float(auth_deadline), claimed or target)
 
+        structural_dom_hash: Optional[str] = None
         if has_evidence_html:
             assert isinstance(evidence_html, str)
             analysis = analyze_html(evidence_html)
             sha256_html = hashlib.sha256(evidence_html.encode("utf-8", errors="replace")).hexdigest()
             if not resp.dom_hash or resp.dom_hash not in (analysis.dom_hash, sha256_html):
                 return _fail_obs(float(auth_deadline), claimed or target)
+            structural_dom_hash = analysis.structural_dom_hash
 
             rpc_ok, unverified_rpc_claims = _extract_validated_rpc_signals(
                 evidence_html, result_map, analysis.script_count
@@ -1373,8 +1390,10 @@ class BaseValidator:
             evidence_valid=True,
             canary_passed=canary_passed,
             asn_tier=effective_asn_tier,
+            asn_verified=asn_verified,
             ip_prefix_hash=effective_prefix,
             dom_hash=resp.dom_hash,
+            structural_dom_hash=structural_dom_hash,
             status_class="ok",
             max_latency_ms=float(auth_deadline),
             region=claimed or target,
@@ -1689,8 +1708,9 @@ class BaseValidator:
                 asn_db_path=self.asn_db_path,
             )
             asn_sources_by_uid[uid_int] = asn_source
-            if eff_tier != obs.asn_tier:
-                obs = replace(obs, asn_tier=eff_tier)
+            asn_verified = asn_source != "miner_claimed_unverified"
+            if eff_tier != obs.asn_tier or asn_verified != obs.asn_verified:
+                obs = replace(obs, asn_tier=eff_tier, asn_verified=asn_verified)
             normalized_observations.append(obs)
         observations = normalized_observations
 
@@ -1704,11 +1724,7 @@ class BaseValidator:
             uid_int = int(obs.uid)
             hard_gate_ok = reward_mod.passes_hard_gate(obs)
             canary_ok = bool(obs.canary_passed and (uid_int in self._verified_regions or self.allow_unverified_geo))
-            tier_mult = (
-                reward_mod.VANTAGE_TIER_MULTIPLIERS.get(obs.asn_tier, 0.0)
-                if isinstance(obs.asn_tier, str)
-                else 0.0
-            )
+            tier_mult = reward_mod.effective_tier_multiplier(obs.asn_tier, obs.asn_verified)
             prior_witness = self._network_witnesses.get(uid_int) or (
                 self._miner_telemetry.get(uid_int, {}).get("network_witness")
             )

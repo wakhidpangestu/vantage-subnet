@@ -587,6 +587,9 @@ def test_verify_canary_witness_egress_prefix_and_axon_parsing() -> None:
     assert _extract_axon_ip("test-miner") is None
     assert compute_ip_prefix_hash("203.0.113.42") == compute_ip_prefix_hash("203.0.113.99")
     assert compute_ip_prefix_hash("2001:db8:1:2::10") == compute_ip_prefix_hash("2001:db8:1:2::99")
+    # IPv6 /48 Sybil regression: two /64 subnets inside the same /48 share one prefix hash
+    assert compute_ip_prefix_hash("2001:db8:1234:0001::1") == compute_ip_prefix_hash("2001:db8:1234:0002::1")
+    assert compute_ip_prefix_hash("2001:db8:1234:0001::1") != compute_ip_prefix_hash("2001:db8:5678:0001::1")
 
     expected_prefix = compute_ip_prefix_hash("203.0.113.42")
     kp = _DummyKeypair(b"egress-secret", ss58_address="5EgressHotkey1")

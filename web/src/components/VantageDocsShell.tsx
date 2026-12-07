@@ -16,17 +16,18 @@ import { VantageFooter } from "@/components/VantageFooter";
 import { PipelineGraph } from "@/components/motion/PipelineGraph";
 
 const VERIFIED_LIVE_ITEMS = [
-  "Hybrid PQC Signatures (Ed25519 + NIST FIPS 204 ML-DSA-65 via pure-Rust fips204) on egress witness attestations.",
-  "PBQC Multi-Anchor Relativistic RTT Bounding (200 km/ms fiber speed, 1.35x meander, 45 ms jitter) gating geo_score >= 0.70.",
-  "zkTLS-Ready Commitments: TLS peer-cert SHA-256 capture, 4-leaf Transcript Merkle, and Blinded Epoch Prefix Nullifier.",
-  "Live Bittensor Testnet NetUID 682 CRv3 (block 8606802, extrinsic 8606802-0006, reveal_round 34607588) + UID 10001 Sandbox.",
+  "Hybrid PQC + PBQC Relativistic RTT: implemented & cryptographically verified in vantage-services (witness + validator unit/integration tests, optional opt-in via env on deployed witnesses; not yet proven across 2-3 physical multi-region VPS hosts).",
+  "Live Bittensor Finney Testnet NetUID 682 bootstrap proof (block 8606802, extrinsic 8606802-0006, weight_finalized: true, neuron_count: 1 bootstrap validator self-weight; multi-miner multi-region expansion pending Gate 3 physical VPS provisioning).",
+  "Live Docker UID 10001 Browser Sandbox (14 iptables + 6 ip6tables OUTPUT rules blocking metadata/RFC1918 egress + Playwright EIP-6963 sentinel).",
+  "Pure-Rust vantage-rs cluster, structural dynamic DOM consensus, expanded VPS ASN + IPv6 /48 + cold-start EMA anti-gaming, and 30/30 Foundry contract tests.",
 ];
 
 const PHASE4_ROADMAP_ITEMS = [
+  "Core Library Primitives (Unit-Tested in vantage-core, Phase 4 Wire-Up): 4-leaf TranscriptCommitment Merkle proofs + Blinded Epoch Prefix Nullifier.",
   "Selective MPC-TLSNotary escalation for disputed high-value cloaking verdicts (Phase 4 Mainnet R&D).",
   "zkVM STARK proofs (SP1 / RISC Zero) + Noir /24 set-membership proofs for verifiable consensus.",
   "Permissionless ZK VantageThreatRegistryV2.sol verifier contract removing trusted relayer assumptions.",
-  "External physical multi-region VPS witness ring, public HTTPS deployment, and commercial x402 billing.",
+  "External physical multi-region VPS witness ring (Gate 3), public HTTPS deployment (Gate 4), and commercial x402 billing.",
 ];
 
 function resolvePageFromHash(hash: string): string {
@@ -231,7 +232,7 @@ export function VantageDocsShell() {
         data-tone="architecture"
         className="mx-auto flex max-w-[1240px] flex-col px-4 pt-10 md:px-6 lg:flex-row lg:gap-14"
       >
-        {/* Left Sticky Docs Sidebar matching LuoraSec /docs */}
+        {/* Left Sticky Docs Sidebar */}
         <aside className="sticky top-6 hidden max-h-[calc(100dvh-48px)] w-[260px] flex-none flex-col gap-5 overflow-y-auto pb-6 lg:flex">
           <SearchTrigger onOpen={openSearch} />
           <DocsNavList activeId={page.id} onSelect={selectPage} />
@@ -447,7 +448,7 @@ export function VantageDocsShell() {
               ))}
             </div>
 
-            {/* Previous & Next Page Cards matching LuoraSec /docs */}
+            {/* Previous & Next Page Cards */}
             <nav
               aria-label="Previous and next page"
               className="mt-14 grid gap-3 border-t border-border pt-8 sm:grid-cols-2"
@@ -494,7 +495,7 @@ export function VantageDocsShell() {
 
       <VantageFooter engineLabel={runtime.label} showCta={false} />
 
-      {/* Interactive ⌘K Docs Search Dialog matching LuoraSec */}
+      {/* Interactive ⌘K Docs Search Dialog */}
       <dialog
         ref={dialogRef}
         aria-label="Search docs"

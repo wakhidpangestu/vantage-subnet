@@ -28,8 +28,8 @@ use vantage_core::protocol::{
     MAX_CLOCK_SKEW_MS,
 };
 use vantage_core::reward::{
-    compute_epoch_ema, compute_sybil_factors, normalize_weights, passes_hard_gate, tier_multiplier,
-    MinerObservation,
+    compute_epoch_ema, compute_sybil_factors, effective_tier_multiplier, normalize_weights,
+    passes_hard_gate, MinerObservation,
 };
 
 use crate::egress_witness::verify_rtt_attestation;
@@ -654,7 +654,7 @@ impl BaseValidator {
             &resp.asn_tier,
             self.asn_db_path.as_deref(),
         );
-        let mult = tier_multiplier(&eff_tier);
+        let mult = effective_tier_multiplier(&eff_tier, asn_source != "miner_claimed_unverified");
         let entry = self
             .miner_telemetry
             .entry(uid)
@@ -725,12 +725,13 @@ impl BaseValidator {
             .get(&bound_uid)
             .cloned()
             .or_else(|| resp.ip_prefix_hash.clone());
-        let (effective_asn_tier, _) = classify_miner_asn_tier(
+        let (effective_asn_tier, asn_source) = classify_miner_asn_tier(
             self.resolve_miner_observed_ip(bound_uid),
             resp.asn.as_deref(),
             &resp.asn_tier,
             self.asn_db_path.as_deref(),
         );
+        let asn_verified = asn_source != "miner_claimed_unverified";
         let auth_deadline = self.challenge_constraints_match(resp);
         let latency_val = observed_latency_ms.unwrap_or_else(|| resp.latency_ms.unwrap_or(0.0));
         let region_fallback = resp
@@ -746,6 +747,7 @@ impl BaseValidator {
             evidence_valid: false,
             canary_passed,
             asn_tier: effective_asn_tier.clone(),
+            asn_verified,
             ip_prefix_hash: effective_prefix.clone(),
             dom_hash: resp.dom_hash.clone(),
             status_class: "ok".to_string(),
@@ -816,6 +818,7 @@ impl BaseValidator {
             if self.require_verifiable_evidence && !has_evidence_html {
                 return fail_obs(deadline as f64, reg_name);
             }
+            let mut waf_structural_hash = None;
             if has_evidence_html {
                 let waf_analysis = analyze_html(evidence_html);
                 let sha_waf = sha256_hex(evidence_html.as_bytes());
@@ -826,6 +829,7 @@ impl BaseValidator {
                 if waf_analysis.is_malicious {
                     return fail_obs(deadline as f64, reg_name);
                 }
+                waf_structural_hash = Some(waf_analysis.structural_dom_hash);
             }
             return MinerObservation {
                 uid: bound_uid,
@@ -835,8 +839,10 @@ impl BaseValidator {
                 evidence_valid: true,
                 canary_passed,
                 asn_tier: effective_asn_tier,
+                asn_verified,
                 ip_prefix_hash: effective_prefix,
                 dom_hash: resp.dom_hash.clone(),
+                structural_dom_hash: waf_structural_hash,
                 status_class: "waf_blocked".to_string(),
                 max_latency_ms: deadline as f64,
                 region: Some(reg_name),
@@ -848,13 +854,14 @@ impl BaseValidator {
             return fail_obs(deadline as f64, reg_name);
         }
 
-        let correctness = if has_evidence_html {
+        let (correctness, structural_dom_hash) = if has_evidence_html {
             let analysis = analyze_html(evidence_html);
             let sha_html = sha256_hex(evidence_html.as_bytes());
             let dom = resp.dom_hash.as_deref().unwrap_or("");
             if dom.is_empty() || (dom != analysis.dom_hash && dom != sha_html) {
                 return fail_obs(deadline as f64, reg_name);
             }
+            let s_dom_hash = Some(analysis.structural_dom_hash.clone());
             let http_status = result_map
                 .and_then(|m| m.get("status_code"))
                 .and_then(Value::as_i64)
@@ -874,7 +881,7 @@ impl BaseValidator {
                 None => 0.0,
             };
 
-            if resp.status_class == "cloaked_malicious" {
+            let corr = if resp.status_class == "cloaked_malicious" {
                 if analysis.signals.is_empty() {
                     return fail_obs(deadline as f64, reg_name);
                 }
@@ -895,7 +902,8 @@ impl BaseValidator {
                 } else {
                     (0.80 - val_delta).clamp(0.0, 1.0)
                 }
-            }
+            };
+            (corr, s_dom_hash)
         } else {
             return fail_obs(deadline as f64, reg_name);
         };
@@ -908,8 +916,10 @@ impl BaseValidator {
             evidence_valid: true,
             canary_passed,
             asn_tier: effective_asn_tier,
+            asn_verified,
             ip_prefix_hash: effective_prefix,
             dom_hash: resp.dom_hash.clone(),
+            structural_dom_hash,
             status_class: "ok".to_string(),
             max_latency_ms: deadline as f64,
             region: Some(reg_name),
@@ -960,6 +970,7 @@ impl BaseValidator {
                 &resp.asn_tier,
                 self.asn_db_path.as_deref(),
             );
+            obs.asn_verified = asn_src != "miner_claimed_unverified";
             asn_sources.insert(obs.uid, asn_src);
             obs.asn_tier = eff_tier;
         }
@@ -980,7 +991,7 @@ impl BaseValidator {
             let hard_gate_ok = passes_hard_gate(obs);
             let canary_ok = obs.canary_passed
                 && (self.verified_regions.contains_key(&obs.uid) || self.allow_unverified_geo);
-            let mult = tier_multiplier(&obs.asn_tier);
+            let mult = effective_tier_multiplier(&obs.asn_tier, obs.asn_verified);
             let result_map = if obs.evidence_valid {
                 resp.result.as_object()
             } else {

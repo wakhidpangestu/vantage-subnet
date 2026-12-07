@@ -13,8 +13,10 @@ pub const DEFAULT_MAX_LATENCY_MS: f64 = 12000.0;
 pub const GEO_GATE_THRESHOLD: f64 = 0.70;
 pub const WAF_PARTIAL_SCORE: f64 = 0.30;
 pub const UNCORROBORATED_MINORITY_CONSENSUS: f64 = 0.50;
+pub const UNVERIFIED_CLAIM_MULTIPLIER: f64 = 0.50;
 pub const WEIGHT_UNITS: i64 = 1_000_000;
 pub const U16_MAX_SCALE: u32 = 65535;
+const UNVERIFIED_PREFIX_BUCKET: &str = "__unverified_prefix__";
 
 /// Deterministic ASN tier reward multiplier. Fail closed (0.0) for unknown tiers.
 pub fn tier_multiplier(asn_tier: &str) -> f64 {
@@ -22,6 +24,19 @@ pub fn tier_multiplier(asn_tier: &str) -> f64 {
         "residential" | "mobile" => 1.0,
         "datacenter" => 0.25,
         _ => 0.0,
+    }
+}
+
+/// Apply unverified-claim cap (`0.50x`) when residential/mobile ASN claim is unverified.
+pub fn effective_tier_multiplier(asn_tier: &str, asn_verified: bool) -> f64 {
+    let base = tier_multiplier(asn_tier);
+    if base <= 0.0 {
+        return 0.0;
+    }
+    if asn_verified {
+        base
+    } else {
+        base.min(UNVERIFIED_CLAIM_MULTIPLIER)
     }
 }
 
@@ -46,10 +61,14 @@ pub struct MinerObservation {
     pub canary_passed: bool,
     #[serde(default = "default_res_tier")]
     pub asn_tier: String,
+    #[serde(default = "default_true")]
+    pub asn_verified: bool,
     #[serde(default)]
     pub ip_prefix_hash: Option<String>,
     #[serde(default)]
     pub dom_hash: Option<String>,
+    #[serde(default)]
+    pub structural_dom_hash: Option<String>,
     #[serde(default = "default_status_ok")]
     pub status_class: String,
     #[serde(default = "default_max_latency")]
@@ -93,8 +112,10 @@ impl Default for MinerObservation {
             evidence_valid: true,
             canary_passed: true,
             asn_tier: "residential".to_string(),
+            asn_verified: true,
             ip_prefix_hash: None,
             dom_hash: None,
+            structural_dom_hash: None,
             status_class: "ok".to_string(),
             max_latency_ms: DEFAULT_MAX_LATENCY_MS,
             region: None,
@@ -150,34 +171,32 @@ pub fn compute_speed_score(latency_ms: f64, floor_ms: f64, max_latency_ms: f64) 
     finite01(1.0 - decay, 0.0)
 }
 
-/// Penalize duplicate or equivocating responses coming from the same `/24` IP prefix cluster by `1/k`.
+/// Penalize duplicate or equivocating responses coming from the same IP prefix cluster by `1/k`.
+/// Missing/empty `ip_prefix_hash` entries share `"__unverified_prefix__"` so multi-UID
+/// missing-prefix submissions decay by `1/k` instead of escaping Sybil checks.
 pub fn compute_sybil_factors(observations: &[MinerObservation]) -> BTreeMap<i64, f64> {
-    let mut prefix_by_uid: HashMap<i64, Option<&str>> = HashMap::new();
+    let mut prefix_by_uid: HashMap<i64, &str> = HashMap::new();
     let mut counts: HashMap<&str, usize> = HashMap::new();
 
     for obs in observations {
-        if let Some(ref pref) = obs.ip_prefix_hash {
-            if !pref.is_empty() {
-                let _dom_bucket = obs
-                    .dom_hash
-                    .as_deref()
-                    .filter(|d| !d.is_empty())
-                    .unwrap_or("__no_dom__");
-                prefix_by_uid.insert(obs.uid, Some(pref.as_str()));
-                *counts.entry(pref.as_str()).or_insert(0) += 1;
-                continue;
-            }
-        }
-        prefix_by_uid.insert(obs.uid, None);
+        let bucket = obs
+            .ip_prefix_hash
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(UNVERIFIED_PREFIX_BUCKET);
+        prefix_by_uid.insert(obs.uid, bucket);
+        *counts.entry(bucket).or_insert(0) += 1;
     }
 
     let mut factors = BTreeMap::new();
     for obs in observations {
-        let factor = match prefix_by_uid.get(&obs.uid).copied().flatten() {
-            Some(pref) => 1.0 / (*counts.get(pref).unwrap_or(&1) as f64),
-            None => 1.0,
-        };
-        factors.insert(obs.uid, factor);
+        let bucket = prefix_by_uid
+            .get(&obs.uid)
+            .copied()
+            .unwrap_or(UNVERIFIED_PREFIX_BUCKET);
+        let count = *counts.get(bucket).unwrap_or(&1) as f64;
+        factors.insert(obs.uid, 1.0 / count);
     }
     factors
 }
@@ -195,18 +214,22 @@ struct RegionalConsensusCollected {
     conflicted: BTreeSet<(String, String)>,
 }
 
+fn obs_consensus_dom(obs: &MinerObservation) -> Option<&str> {
+    obs.structural_dom_hash
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .or_else(|| obs.dom_hash.as_deref().filter(|s| !s.is_empty()))
+}
+
 fn collect_regional_consensus(observations: &[MinerObservation]) -> RegionalConsensusCollected {
     let mut prefix_doms: HashMap<(String, String), BTreeSet<String>> = HashMap::new();
     for obs in observations {
         if !passes_hard_gate(obs) || obs.status_class != "ok" {
             continue;
         }
-        let Some(ref dom) = obs.dom_hash else {
+        let Some(dom) = obs_consensus_dom(obs) else {
             continue;
         };
-        if dom.is_empty() {
-            continue;
-        }
         let reg = region_key(obs.region.as_deref());
         let pref = obs
             .ip_prefix_hash
@@ -217,7 +240,7 @@ fn collect_regional_consensus(observations: &[MinerObservation]) -> RegionalCons
         prefix_doms
             .entry((reg, pref))
             .or_default()
-            .insert(dom.clone());
+            .insert(dom.to_string());
     }
 
     let mut region_prefixes: HashMap<String, BTreeSet<String>> = HashMap::new();
@@ -258,8 +281,8 @@ pub fn compute_consensus_scores(observations: &[MinerObservation]) -> BTreeMap<i
             scores.insert(obs.uid, 0.0);
             continue;
         }
-        let dom_empty = obs.dom_hash.as_deref().is_none_or(str::is_empty);
-        if obs.status_class == "waf_blocked" || dom_empty {
+        let dom_opt = obs_consensus_dom(obs);
+        if obs.status_class == "waf_blocked" || dom_opt.is_none() {
             scores.insert(obs.uid, finite01(obs.consensus_score, 0.0));
             continue;
         }
@@ -284,7 +307,7 @@ pub fn compute_consensus_scores(observations: &[MinerObservation]) -> BTreeMap<i
         } else if total_prefixes == 1 {
             scores.insert(obs.uid, UNCORROBORATED_MINORITY_CONSENSUS);
         } else {
-            let dom = obs.dom_hash.as_deref().unwrap_or("");
+            let dom = dom_opt.unwrap_or("");
             let agreed = collected
                 .dom_prefixes
                 .get(&(reg, dom.to_string()))
@@ -303,7 +326,7 @@ pub fn score_response(obs: &MinerObservation, sybil_factor: f64) -> f64 {
     if !passes_hard_gate(obs) {
         return 0.0;
     }
-    let tier_mult = tier_multiplier(&obs.asn_tier);
+    let tier_mult = effective_tier_multiplier(&obs.asn_tier, obs.asn_verified);
     if tier_mult <= 0.0 {
         return 0.0;
     }
@@ -489,6 +512,7 @@ pub fn compute_epoch_ema(
 
     let sybil_factors = compute_sybil_factors(observations);
     let consensus_scores = compute_consensus_scores(observations);
+    let has_prev = previous_ema.is_some_and(|m| !m.is_empty());
     let mut ema_scores = BTreeMap::new();
 
     for obs in observations {
@@ -500,10 +524,12 @@ pub fn compute_epoch_ema(
         effective_obs.consensus_score = *consensus_scores.get(&obs.uid).unwrap_or(&0.0);
         let sf = *sybil_factors.get(&obs.uid).unwrap_or(&1.0);
         let raw = score_response(&effective_obs, sf);
-        let prior = previous_ema
-            .and_then(|m| m.get(&obs.uid).copied())
-            .map(|p| finite01(p, 0.0))
-            .unwrap_or(raw);
+        let prior = match previous_ema.and_then(|m| m.get(&obs.uid).copied()) {
+            Some(p) => finite01(p, 0.0),
+            // On ongoing epochs (epoch 2+), newly arrived/rotated UIDs ramp up from 0.0.
+            None if has_prev => 0.0,
+            None => raw,
+        };
         ema_scores.insert(
             obs.uid,
             finite01((alpha * raw) + ((1.0 - alpha) * prior), 0.0),
