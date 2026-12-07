@@ -9,6 +9,7 @@ import hmac
 import importlib
 import ipaddress
 import json
+import logging
 import math
 import os
 import re
@@ -58,8 +59,17 @@ SENSITIVE_QUERY_PARAMS = frozenset(
         "access_token",
         "auth_token",
         "session_id",
+        "api_key",
+        "apikey",
+        "code",
+        "id_token",
+        "refresh_token",
+        "secret",
+        "jwt",
+        "signature",
     }
 )
+_logger = logging.getLogger("vantage.api")
 CLOAKING_KEYWORDS = (
     "airdrop",
     "claim",
@@ -100,6 +110,7 @@ DANGEROUS_SELECTORS: Dict[str, str] = {
     "0xd505accf": "ERC20 permit",
     "0x30f28b7a": "Permit2 permitTransferFrom",
     "0xfb0f3ee1": "Seaport fulfillBasicOrder",
+    "0xb3a34c4c": "Seaport fulfillOrder",
     "0x3593564c": "UniversalRouter execute",
 }
 RPC_CALLDATA_METHODS = frozenset({"eth_sendtransaction", "eth_signtransaction"})
@@ -1103,11 +1114,13 @@ async def _run_consensus_probe(
             allow_loopback_ports=allow_ports,
         )
     except (ssrf_err, redirect_err) as exc:
-        raise HTTPException(status_code=422, detail=f"Probe blocked by security policy: {exc}") from exc
+        _logger.warning("Consensus baseline probe blocked by SSRF/redirect policy: %s", exc)
+        raise HTTPException(status_code=422, detail="Probe blocked by security policy") from exc
     except Exception as exc:
+        _logger.warning("Consensus baseline probe failed (%s): %s", type(exc).__name__, exc)
         if strict_no_synthetic:
-            raise HTTPException(status_code=503, detail=f"Live probe failed: {exc}") from exc
-        raise HTTPException(status_code=502, detail=f"Live probe failed upstream: {exc}") from exc
+            raise HTTPException(status_code=503, detail="Live probe failed") from exc
+        raise HTTPException(status_code=502, detail="Live probe failed upstream") from exc
 
     base_html, base_status = us_res.text, int(us_res.status_code)
     hmac_secret = os.getenv("VANTAGE_HMAC_SECRET", "").strip() or None
@@ -1433,13 +1446,15 @@ async def _run_diff_probe(
             reg_html, reg_status = reg_res.text, int(reg_res.status_code)
             probe_source = "http_prober"
         except (ssrf_err, redirect_err) as exc:
-            raise HTTPException(status_code=422, detail=f"Probe blocked by security policy: {exc}") from exc
+            _logger.warning("Live probe blocked by SSRF/redirect policy: %s", exc)
+            raise HTTPException(status_code=422, detail="Probe blocked by security policy") from exc
         except Exception as exc:
+            _logger.warning("Live probe failed (%s): %s", type(exc).__name__, exc)
             if strict_no_synthetic:
-                raise HTTPException(status_code=503, detail=f"Live probe failed: {exc}") from exc
+                raise HTTPException(status_code=503, detail="Live probe failed") from exc
             # Fail closed: an upstream network, DNS, or TLS error is a bad gateway. It is never
             # charged and never persisted, and it never becomes a synthetic verdict.
-            raise HTTPException(status_code=502, detail=f"Live probe failed upstream: {exc}") from exc
+            raise HTTPException(status_code=502, detail="Live probe failed upstream") from exc
 
     if strict_no_synthetic and probe_source != "http_prober":
         raise HTTPException(status_code=503, detail="Live probe unavailable with synthetic fallback disabled")
@@ -1584,14 +1599,48 @@ def _immediate_txn(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
         conn.execute("COMMIT")
 
 
-def _ensure_credit_available(conn: sqlite3.Connection, key_hash: str) -> None:
-    """Reject exhausted keys before running outbound probes without charging yet."""
-    row = conn.execute(
-        "SELECT credits_limit, credits_used FROM api_metering WHERE api_key_hash = ?",
-        (key_hash,),
-    ).fetchone()
-    if row is not None and int(row["credits_used"]) >= int(row["credits_limit"]):
-        raise HTTPException(status_code=429, detail="API credit limit exceeded")
+def _refund_credit(conn: sqlite3.Connection, key_hash: str, now_iso: str) -> None:
+    """Refund 1 reserved credit when an upstream probe fails or is blocked by policy."""
+    with _immediate_txn(conn):
+        conn.execute(
+            """
+            UPDATE api_metering
+            SET credits_used = MAX(0, credits_used - 1),
+                last_used_at = ?
+            WHERE api_key_hash = ?
+            """,
+            (now_iso, key_hash),
+        )
+
+
+def _extract_client_ip(request: Request) -> str:
+    """Return client IP; honor X-Real-IP / X-Forwarded-For only when behind trusted reverse proxy."""
+    peer_host = request.client.host if request.client else "unknown"
+    if not _env_truthy("VANTAGE_TRUST_REVERSE_PROXY"):
+        return peer_host
+    try:
+        peer_addr = ipaddress.ip_address(peer_host)
+        trusted_peer = peer_addr.is_loopback or peer_addr.is_private
+    except ValueError:
+        trusted_peer = peer_host == "testclient"
+    if not trusted_peer:
+        return peer_host
+
+    x_real = (request.headers.get("x-real-ip") or "").strip().strip("[]")
+    if x_real:
+        try:
+            return str(ipaddress.ip_address(x_real))
+        except ValueError:
+            pass
+    xff = request.headers.get("x-forwarded-for") or ""
+    for part in reversed(xff.split(",")):
+        cand = part.strip().strip("[]")
+        if cand:
+            try:
+                return str(ipaddress.ip_address(cand))
+            except ValueError:
+                continue
+    return peer_host
 
 
 def _charge_credit(
@@ -1845,7 +1894,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             limit_per_min = DEFAULT_READ_RATE_LIMIT_PER_MIN
         if limit_per_min <= 0:
             return
-        client_host = request.client.host if request.client else "unknown"
+        client_host = _extract_client_ip(request)
         now_ts = time.monotonic()
         cutoff = now_ts - 60.0
         bucket_key = f"read:{client_host}"
@@ -1883,6 +1932,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 """
                 SELECT * FROM scans
                 WHERE domain = ? AND is_simulated = 0 AND is_cloaked = 1
+                  AND execution_mode = 'validator_consensus'
                 ORDER BY last_seen_at DESC, id DESC LIMIT 1
                 """,
                 (domain,),
@@ -1990,20 +2040,31 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         if method_lower == "eth_sign":
             _add_reason("Blind raw message signing (eth_sign) is high-risk")
 
+        def _inspect_tx_call_object(item: Dict[str, Any]) -> None:
+            to_addr = str(item.get("to") or "").strip().lower()
+            if to_addr == PERMIT2_ADDRESS:
+                _add_reason("Transaction targets Permit2 contract")
+            raw_data = str(item.get("data") or item.get("input") or "").strip().lower()
+            if raw_data.startswith("0x") and len(raw_data) >= 10:
+                selector = raw_data[:10]
+                if selector in DANGEROUS_SELECTORS:
+                    _add_reason(f"Dangerous selector {selector} ({DANGEROUS_SELECTORS[selector]})")
+                if UINT256_MAX_HEX in raw_data[10:]:
+                    _add_reason("Unlimited uint256 approval detected in calldata")
+
         if method_lower in RPC_CALLDATA_METHODS:
+            for item in params_list:
+                if isinstance(item, dict):
+                    _inspect_tx_call_object(item)
+        elif method_lower == "wallet_sendcalls":
             for item in params_list:
                 if not isinstance(item, dict):
                     continue
-                to_addr = str(item.get("to") or "").strip().lower()
-                if to_addr == PERMIT2_ADDRESS:
-                    _add_reason("Transaction targets Permit2 contract")
-                raw_data = str(item.get("data") or item.get("input") or "").strip().lower()
-                if raw_data.startswith("0x") and len(raw_data) >= 10:
-                    selector = raw_data[:10]
-                    if selector in DANGEROUS_SELECTORS:
-                        _add_reason(f"Dangerous selector {selector} ({DANGEROUS_SELECTORS[selector]})")
-                    if UINT256_MAX_HEX in raw_data[10:]:
-                        _add_reason("Unlimited uint256 approval detected in calldata")
+                calls = item.get("calls")
+                if isinstance(calls, list):
+                    for call_obj in calls:
+                        if isinstance(call_obj, dict):
+                            _inspect_tx_call_object(call_obj)
 
         if method_lower in RPC_TYPED_DATA_METHODS:
             for item in params_list:
@@ -2050,7 +2111,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
     ) -> Dict[str, Any]:
         key_hash, key_label, auth_mode = _validate_api_key(x_api_key)
-        client_host = request.client.host if request.client else "unknown"
+        client_host = _extract_client_ip(request)
         _enforce_rate_limit(
             f"{key_hash}:{client_host}",
             client_host=client_host,
@@ -2074,42 +2135,43 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             else key_hash
         )
         now_iso = _utc_now_iso()
+        # Reserve 1 credit atomically before any outbound probe (eliminates TOCTOU burst bypass).
         with get_conn() as conn:
-            _ensure_credit_available(conn, metering_key_hash)
-            cached_row = None
-            if not req.force_refresh:
-                if req.live_probe:
-                    candidate = conn.execute(
-                        """
-                        SELECT * FROM scans
-                        WHERE sanitized_url = ? AND target_region = ?
-                          AND is_simulated = 0 AND execution_mode != 'synthetic_simulation'
-                        ORDER BY last_seen_at DESC, id DESC LIMIT 1
-                        """,
-                        (sanitized_url, req.target_region),
-                    ).fetchone()
-                    if candidate is not None and _is_cache_fresh(candidate["last_seen_at"]):
-                        cached_row = candidate
-                else:
-                    cached_row = conn.execute(
-                        """
-                        SELECT * FROM scans
-                        WHERE sanitized_url = ? AND target_region = ?
-                          AND is_simulated = 1
-                        ORDER BY last_seen_at DESC, id DESC LIMIT 1
-                        """,
-                        (sanitized_url, req.target_region),
-                    ).fetchone()
-
-            if cached_row is not None:
-                with _immediate_txn(conn):
-                    metering = _charge_credit(
-                        conn, metering_key_hash, key_label, now_iso, auth_mode=auth_mode
-                    )
+            with _immediate_txn(conn):
+                metering = _charge_credit(
+                    conn, metering_key_hash, key_label, now_iso, auth_mode=auth_mode
+                )
+                cached_row = None
+                if not req.force_refresh:
+                    if req.live_probe:
+                        candidate = conn.execute(
+                            """
+                            SELECT * FROM scans
+                            WHERE sanitized_url = ? AND target_region = ?
+                              AND is_simulated = 0 AND execution_mode != 'synthetic_simulation'
+                            ORDER BY last_seen_at DESC, id DESC LIMIT 1
+                            """,
+                            (sanitized_url, req.target_region),
+                        ).fetchone()
+                        if candidate is not None and _is_cache_fresh(candidate["last_seen_at"]):
+                            cached_row = candidate
+                    else:
+                        cached_row = conn.execute(
+                            """
+                            SELECT * FROM scans
+                            WHERE sanitized_url = ? AND target_region = ?
+                              AND is_simulated = 1
+                            ORDER BY last_seen_at DESC, id DESC LIMIT 1
+                            """,
+                            (sanitized_url, req.target_region),
+                        ).fetchone()
+                if cached_row is not None:
                     conn.execute(
                         "UPDATE scans SET scan_count = scan_count + 1 WHERE id = ?",
                         (cached_row["id"],),
                     )
+
+            if cached_row is not None:
                 cached_reg_vantage = json.loads(cached_row["regional_json"])
                 consensus_meta = (
                     cached_reg_vantage.pop("_consensus", {})
@@ -2140,12 +2202,17 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     miner_observations_count=consensus_meta.get("miner_observations_count"),
                 )
 
-        verdict = await _run_diff_probe(
-            sanitized_url,
-            domain,
-            req.target_region,
-            live_probe=req.live_probe,
-        )
+        try:
+            verdict = await _run_diff_probe(
+                sanitized_url,
+                domain,
+                req.target_region,
+                live_probe=req.live_probe,
+            )
+        except Exception:
+            with get_conn() as conn:
+                _refund_credit(conn, metering_key_hash, _utc_now_iso())
+            raise
         probe_source_str = str(verdict["probe_source"])
         if verdict.get("execution_mode") == "validator_consensus":
             execution_mode = "validator_consensus"
@@ -2169,9 +2236,6 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
         with get_conn() as conn:
             with _immediate_txn(conn):
-                metering = _charge_credit(
-                    conn, metering_key_hash, key_label, now_iso, auth_mode=auth_mode
-                )
                 conn.execute(
                     """
                     INSERT INTO scans (

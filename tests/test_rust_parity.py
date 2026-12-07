@@ -20,17 +20,27 @@ from api.registry_bridge import (  # noqa: E402
     build_registry_commitment,
     compute_domain_hash,
     compute_report_id,
+    decode_is_domain_flagged_result,
+    delta_to_bps,
     encode_is_domain_flagged_call,
     keccak256,
     keccak256_hex,
+    normalize_domain,
 )
 from subnet.asn_verifier import (  # noqa: E402
     DATACENTER_ASNS,
     classify_miner_asn_tier,
     normalize_asn,
 )
-from subnet.detector.drainer_parser import compute_cloaking_delta  # noqa: E402
-from subnet.reward import MinerObservation, compute_epoch_weights  # noqa: E402
+from subnet.detector.drainer_parser import analyze_html, compute_cloaking_delta  # noqa: E402
+from subnet.protocol import VantageProbeSynapse, canonical_evidence_payload  # noqa: E402
+from subnet.reward import (  # noqa: E402
+    MinerObservation,
+    compute_consensus_scores,
+    compute_epoch_weights,
+    compute_sybil_factors,
+    passes_hard_gate,
+)
 from subnet.validator import _normalise_weight_vector  # noqa: E402
 
 
@@ -296,3 +306,86 @@ def test_zero_em_dashes_in_rust_workspace() -> None:
         if cnt:
             hits.append((str(path.relative_to(ROOT)), cnt))
     assert hits == []
+
+
+def test_stage1_drainer_idna_abi_and_scoring_parity() -> None:
+    # Calldata selector, iframe srcdoc, and ASCII control-char javascript: obfuscation
+    html = (
+        '<html><body><script>const a="0x095ea7b300000000deadbeef";const b="0xb3a34c4c0000";</script>'
+        '<iframe srcdoc="<script>setApprovalForAll(0x1)</script>'
+        "<a href='java&#x09;script:eth_sendTransaction()'>x</a>\"></iframe></body></html>"
+    )
+    res = analyze_html(html)
+    assert res.is_malicious is True
+    assert "0x095ea7b3" in res.selectors
+    assert "0xb3a34c4c" in res.selectors
+    assert "Seaport(0xfb0f3ee1)" in res.signals
+    assert "setApprovalForAll(0xa22cb465)" in res.signals
+    assert "eth_sendTransaction" in res.signals
+
+    # IDNA homograph domain normalization and Inf/NaN bounds
+    assert normalize_domain("\u0430pple.com") == "xn--pple-43d.com"
+    assert compute_domain_hash("\u0430pple.com") == compute_domain_hash("xn--pple-43d.com")
+    assert delta_to_bps(float("inf")) == 0
+    assert delta_to_bps(float("-inf")) == 0
+    assert delta_to_bps(float("nan")) == 0
+
+    # ABI canonical padding and trailing garbage rejection
+    valid_hex = (
+        "0x"
+        + f"{1:064x}"
+        + ("ab" * 32)
+        + f"{8500:064x}"
+        + f"{1700000000:064x}"
+    )
+    decoded = decode_is_domain_flagged_result(valid_hex)
+    assert decoded["flagged"] is True
+    assert decoded["cloaking_delta_bps"] == 8500
+    with pytest.raises(ValueError):
+        decode_is_domain_flagged_result(valid_hex + "deadbeef")
+    bad_bool_hex = "0x" + ("ff" * 32) + ("00" * 96)
+    with pytest.raises(ValueError):
+        decode_is_domain_flagged_result(bad_bool_hex)
+
+    # Hard gate status check, Sybil no-dom decay, unverified consensus grouping, NaN weight sanitization
+    assert (
+        passes_hard_gate(
+            MinerObservation(
+                uid=1,
+                correctness=0.9,
+                evidence_valid=True,
+                canary_passed=True,
+                status_class="error",
+            )
+        )
+        is False
+    )
+    sf = compute_sybil_factors(
+        [
+            MinerObservation(uid=1, correctness=0.9, ip_prefix_hash="dup_24", dom_hash=None),
+            MinerObservation(uid=2, correctness=0.9, ip_prefix_hash="dup_24", dom_hash=None),
+            MinerObservation(uid=3, correctness=0.9, ip_prefix_hash="solo_24", dom_hash=None),
+        ]
+    )
+    assert sf[1] == pytest.approx(0.5)
+    assert sf[2] == pytest.approx(0.5)
+    assert sf[3] == pytest.approx(1.0)
+
+    cs = compute_consensus_scores(
+        [
+            MinerObservation(uid=10, correctness=0.9, ip_prefix_hash=None, dom_hash="dom_a", region="EU-DE"),
+            MinerObservation(uid=11, correctness=0.9, ip_prefix_hash=None, dom_hash="dom_b", region="EU-DE"),
+        ]
+    )
+    assert cs[10] == 0.0 and cs[11] == 0.0
+
+    assert _normalise_weight_vector([float("nan"), 1.0, float("inf")]) == [0, 65535, 0]
+
+    bad_syn = VantageProbeSynapse(
+        task_id="t1",
+        task_type="live_probe",
+        target_url="https://example.org",
+        cloaking_delta=float("nan"),
+    )
+    with pytest.raises(ValueError):
+        canonical_evidence_payload(bad_syn)

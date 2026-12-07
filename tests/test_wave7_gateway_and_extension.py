@@ -395,7 +395,12 @@ def test_get_v1_check_zero_credit_and_punycode_heuristic(
     finally:
         conn.close()
 
-    hit = client.get("/v1/check", params={"url": "https://drainer-live.example/other-path", "region": "APAC-ID"})
+    unscoped = client.get("/v1/check", params={"url": "https://drainer-live.example/other-path", "region": "APAC-ID"})
+    assert unscoped.status_code == 200
+    assert unscoped.json()["blocked"] is False
+    assert unscoped.json()["verdict"] == "UNKNOWN_UNSCANNED"
+
+    hit = client.get("/v1/check", params={"url": "https://drainer-live.example/claim", "region": "APAC-ID"})
     assert hit.status_code == 200
     hbody = hit.json()
     assert hbody["blocked"] is True

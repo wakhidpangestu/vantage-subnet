@@ -26,7 +26,7 @@ use vantage_services::cluster::{run_cluster, ClusterConfig};
 use vantage_services::egress_witness::{witness_router, WitnessConfig};
 use vantage_services::gateway::{gateway_router, GatewayConfig};
 use vantage_services::miner::{miner_router, MinerConfig};
-use vantage_services::validator::{query_http_miners_async, BaseValidator};
+use vantage_services::validator::{query_http_miners_async_with_auth, BaseValidator};
 
 #[derive(Parser, Debug)]
 #[command(name = "vantage", version, about = "Vantage Native Rust Subnet Engine")]
@@ -118,10 +118,15 @@ enum Commands {
         host: String,
         #[arg(long, default_value_t = 8096)]
         port: u16,
-        #[arg(long, default_value = "GLOBAL")]
-        region: String,
-        #[arg(long, default_value_t = false)]
-        trust_x_forwarded_for: bool,
+        #[arg(long, env = "VANTAGE_WITNESS_REGION")]
+        region: Option<String>,
+        #[arg(
+            long,
+            env = "VANTAGE_TRUST_X_FORWARDED_FOR",
+            num_args = 0..=1,
+            default_missing_value = "true"
+        )]
+        trust_x_forwarded_for: Option<bool>,
         #[arg(long, env = "VANTAGE_ASN_DB_PATH")]
         asn_db_path: Option<String>,
     },
@@ -465,6 +470,22 @@ fn run_bench(iterations: usize) -> serde_json::Value {
     })
 }
 
+async fn resolve_bind_addr(host: &str, port: u16) -> SocketAddr {
+    if let Ok(addr) = format!("{host}:{port}").parse::<SocketAddr>() {
+        return addr;
+    }
+    match tokio::net::lookup_host((host, port)).await {
+        Ok(mut addrs) => addrs.next().unwrap_or_else(|| {
+            eprintln!("no socket address resolved for {host}:{port}");
+            std::process::exit(1);
+        }),
+        Err(e) => {
+            eprintln!("invalid bind host {host}:{port}: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() {
     init_tracing();
@@ -474,7 +495,7 @@ async fn main() {
         Commands::Cluster {
             no_web: _,
             interval,
-            host: _,
+            host,
             port,
             canary_port,
             miner_base_port,
@@ -482,6 +503,7 @@ async fn main() {
             db_path,
         } => {
             let cfg = ClusterConfig {
+                host,
                 api_port: port,
                 canary_port,
                 miner_base_port,
@@ -496,7 +518,7 @@ async fn main() {
             }
         }
         Commands::Gateway { host, port } => {
-            let addr: SocketAddr = format!("{host}:{port}").parse().expect("valid socket addr");
+            let addr = resolve_bind_addr(&host, port).await;
             let listener = TcpListener::bind(addr).await.expect("bind gateway");
             let cfg = GatewayConfig::from_env();
             let app = gateway_router(cfg).into_make_service_with_connect_info::<SocketAddr>();
@@ -519,7 +541,7 @@ async fn main() {
             allow_local_canary,
             allow_open,
         } => {
-            let addr: SocketAddr = format!("{host}:{port}").parse().expect("valid socket addr");
+            let addr = resolve_bind_addr(&host, port).await;
             let listener = TcpListener::bind(addr).await.expect("bind miner");
             let mut allow_ports = Vec::new();
             if allow_local_canary {
@@ -574,7 +596,15 @@ async fn main() {
                     bh,
                     bs,
                 );
-                let resps = query_http_miners_async(&syn, &miners, None, None).await;
+                let resps = query_http_miners_async_with_auth(
+                    &syn,
+                    &miners,
+                    None,
+                    None,
+                    val.hmac_secret.as_deref(),
+                    None,
+                )
+                .await;
                 let syns: Vec<VantageProbeSynapse> =
                     resps.iter().map(|(_, r, _)| r.clone()).collect();
                 let lats: Vec<f64> = resps.iter().map(|(_, _, l)| *l).collect();
@@ -604,7 +634,7 @@ async fn main() {
             port,
             beacon_secret,
         } => {
-            let addr: SocketAddr = format!("{host}:{port}").parse().expect("valid socket addr");
+            let addr = resolve_bind_addr(&host, port).await;
             let listener = TcpListener::bind(addr).await.expect("bind canary");
             let app = canary_router(beacon_secret);
             axum::serve(listener, app)
@@ -621,12 +651,13 @@ async fn main() {
             trust_x_forwarded_for,
             asn_db_path,
         } => {
-            let addr: SocketAddr = format!("{host}:{port}").parse().expect("valid socket addr");
+            let addr = resolve_bind_addr(&host, port).await;
             let listener = TcpListener::bind(addr).await.expect("bind witness");
             let base_cfg = WitnessConfig::default();
             let cfg = WitnessConfig {
-                region,
-                trust_x_forwarded_for,
+                region: region.unwrap_or(base_cfg.region),
+                trust_x_forwarded_for: trust_x_forwarded_for
+                    .unwrap_or(base_cfg.trust_x_forwarded_for),
                 asn_db_path: asn_db_path.or(base_cfg.asn_db_path),
                 ..base_cfg
             };

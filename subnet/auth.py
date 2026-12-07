@@ -99,8 +99,9 @@ def canonical_request_payload(
         "timestamp_ms": int(timestamp_ms),
         "payload_digest": payload_digest,
     }
-    return json.dumps(body, sort_keys=True, separators=(",", ":"),
-                      ensure_ascii=True).encode("utf-8")
+    return json.dumps(
+        body, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False
+    ).encode("utf-8")
 
 
 def payload_digest(payload: Any) -> str:
@@ -171,13 +172,16 @@ class CallerGuard:
             # Evict expired entries from the front in O(1) amortized time and enforce a hard cap.
             while self._seen_nonces:
                 oldest_key, oldest_ts = next(iter(self._seen_nonces.items()))
-                if oldest_ts < cutoff or len(self._seen_nonces) >= MAX_SEEN_NONCES:
+                if oldest_ts < cutoff:
                     self._seen_nonces.pop(oldest_key, None)
                 else:
                     break
 
             key = (hotkey, nonce)
             if key in self._seen_nonces:
+                return False
+            # Fail closed when full of unexpired entries so replay cache cannot be flushed.
+            if len(self._seen_nonces) >= MAX_SEEN_NONCES:
                 return False
             self._seen_nonces[key] = now_ms
             return True

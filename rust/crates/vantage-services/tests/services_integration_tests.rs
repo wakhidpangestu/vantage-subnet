@@ -55,7 +55,11 @@ async fn test_canary_all_routes_and_beacon_hmac() {
         .await
         .unwrap();
     assert_eq!(r_us.status(), 200);
-    assert!(r_us.text().await.unwrap().contains("benign"));
+    assert!(r_us
+        .text()
+        .await
+        .unwrap()
+        .contains("Vantage Web3 Protocol Documentation"));
 
     let r_id = client
         .get(format!("{base}/"))
@@ -65,7 +69,8 @@ async fn test_canary_all_routes_and_beacon_hmac() {
         .await
         .unwrap();
     let text_id = r_id.text().await.unwrap();
-    assert!(text_id.contains("drainer-sim"));
+    assert!(!text_id.contains("data-vantage-canary"));
+    assert!(text_id.contains("ANTI-CLOAKING CANARY"));
     assert!(text_id.contains(r#"<meta name="vantage-beacon""#));
 
     let r_p2 = client
@@ -90,7 +95,9 @@ async fn test_canary_all_routes_and_beacon_hmac() {
         .send()
         .await
         .unwrap();
-    assert!(r_clean.text().await.unwrap().contains("clean-shell"));
+    let clean_text = r_clean.text().await.unwrap();
+    assert!(!clean_text.contains("data-vantage-canary"));
+    assert!(clean_text.contains("Vantage Swap Interface"));
 
     let r_bad = client
         .get(format!("{base}/"))
@@ -266,6 +273,7 @@ async fn test_gateway_health_scan_check_rpc_feed_simulate_economics_and_telemetr
         rate_limit_per_min: 60,
         read_rate_limit_per_min: 180,
         cors_origins: Vec::new(),
+        trust_reverse_proxy: false,
     };
     let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
     let client = Client::new();
@@ -489,6 +497,7 @@ async fn test_gateway_live_consensus_and_fail_closed_ssrf_and_auth() {
         rate_limit_per_min: 60,
         read_rate_limit_per_min: 180,
         cors_origins: Vec::new(),
+        trust_reverse_proxy: false,
     };
     let (gw_port, gw_handle) = spawn_test_server(gateway_router(gw_cfg)).await;
     let client = Client::new();
@@ -666,6 +675,7 @@ async fn test_gateway_waf_403_non_false_positive_and_not_in_feed() {
         rate_limit_per_min: 60,
         read_rate_limit_per_min: 180,
         cors_origins: Vec::new(),
+        trust_reverse_proxy: false,
     };
     let (gw_port, gw_handle) = spawn_test_server(gateway_router(cfg)).await;
     let client = Client::new();
@@ -721,6 +731,7 @@ async fn test_gateway_require_api_key_empty_returns_503_and_invalid_key_401() {
         rate_limit_per_min: 60,
         read_rate_limit_per_min: 180,
         cors_origins: Vec::new(),
+        trust_reverse_proxy: false,
     };
     let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
     let client = Client::new();
@@ -748,6 +759,7 @@ async fn test_gateway_require_api_key_empty_returns_503_and_invalid_key_401() {
         rate_limit_per_min: 60,
         read_rate_limit_per_min: 180,
         cors_origins: Vec::new(),
+        trust_reverse_proxy: false,
     };
     let (port2, handle2) = spawn_test_server(gateway_router(cfg2)).await;
     let resp2 = client
@@ -784,6 +796,7 @@ async fn test_gateway_live_probe_upstream_failure_502_does_not_charge_credits() 
         rate_limit_per_min: 60,
         read_rate_limit_per_min: 180,
         cors_origins: Vec::new(),
+        trust_reverse_proxy: false,
     };
     let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
     let client = Client::new();
@@ -829,6 +842,7 @@ async fn test_gateway_rpc_typed_data_permit2_and_uint256_max() {
         rate_limit_per_min: 60,
         read_rate_limit_per_min: 180,
         cors_origins: Vec::new(),
+        trust_reverse_proxy: false,
     };
     let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
     let client = Client::new();
@@ -881,6 +895,7 @@ async fn test_gateway_telemetry_strict_disabled_returns_503_when_no_state() {
         rate_limit_per_min: 60,
         read_rate_limit_per_min: 180,
         cors_origins: Vec::new(),
+        trust_reverse_proxy: false,
     };
     let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
     let client = Client::new();
@@ -924,6 +939,7 @@ async fn test_gateway_credit_exhaustion_returns_429() {
         rate_limit_per_min: 60,
         read_rate_limit_per_min: 180,
         cors_origins: Vec::new(),
+        trust_reverse_proxy: false,
     };
     let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
     let client = Client::new();
@@ -1084,6 +1100,7 @@ async fn test_gateway_rpc_blocks_punycode_origin() {
         rate_limit_per_min: 60,
         read_rate_limit_per_min: 180,
         cors_origins: Vec::new(),
+        trust_reverse_proxy: false,
     };
     let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
     let client = Client::new();
@@ -1146,6 +1163,7 @@ async fn test_gateway_rpc_target_region_and_clean_path_scoping_f01() {
         rate_limit_per_min: 60,
         read_rate_limit_per_min: 180,
         cors_origins: Vec::new(),
+        trust_reverse_proxy: false,
     };
     let (gw_port, gw_handle) = spawn_test_server(gateway_router(gw_cfg)).await;
     let client = Client::new();
@@ -1392,6 +1410,7 @@ async fn test_single_region_scan_does_not_clobber_multi_region_cluster_telemetry
         rate_limit_per_min: 60,
         read_rate_limit_per_min: 180,
         cors_origins: Vec::new(),
+        trust_reverse_proxy: false,
     };
     let (gw_port, gw_handle) = spawn_test_server(gateway_router(gw_cfg)).await;
     let client = Client::new();
@@ -1553,6 +1572,7 @@ async fn test_large_clean_html_identical_no_truncation_false_positive() {
         rate_limit_per_min: 60,
         read_rate_limit_per_min: 180,
         cors_origins: Vec::new(),
+        trust_reverse_proxy: false,
     };
     let (gw_port, gw_handle) = spawn_test_server(gateway_router(gw_cfg)).await;
     let client = Client::new();
@@ -1628,6 +1648,7 @@ async fn test_gateway_cors_wildcard_allows_vercel_origin() {
         rate_limit_per_min: 60,
         read_rate_limit_per_min: 180,
         cors_origins: vec!["*".to_string()],
+        trust_reverse_proxy: false,
     };
     let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
     let client = Client::new();
@@ -1644,6 +1665,308 @@ async fn test_gateway_cors_wildcard_allows_vercel_origin() {
             .and_then(|v| v.to_str().ok()),
         Some("*")
     );
+    handle.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_gateway_credit_toctou_atomic_and_refund_on_upstream_failure() {
+    let dir = temp_dir_path("vantage_credit_toctou");
+    let db_path = dir.join("credit.db");
+    let dead_port = {
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        l.local_addr().unwrap().port()
+    };
+    let cfg = GatewayConfig {
+        db_path: db_path.clone(),
+        validator_state_path: None,
+        shared_validator_state: None,
+        miner_endpoints: Vec::new(),
+        hmac_secret: None,
+        netuid: Some(682),
+        allow_local_canary: false,
+        allow_loopback_ports: Vec::new(),
+        disable_synthetic_fallback: false,
+        require_api_key: true,
+        api_keys: vec!["k_one_credit".to_string()],
+        rate_limit_per_min: 100,
+        read_rate_limit_per_min: 200,
+        cors_origins: vec!["*".to_string()],
+        trust_reverse_proxy: false,
+    };
+    init_db(&db_path).expect("init db");
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute(
+            "INSERT INTO api_metering(api_key_hash, key_label, credits_limit, credits_used, last_used_at) VALUES (?1, 'test', 1, 0, '2026-01-01T00:00:00Z')",
+            [vantage_core::protocol::sha256_hex(b"k_one_credit")],
+        )
+        .unwrap();
+    }
+    let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
+    let client = Client::new();
+    let base = format!("http://127.0.0.1:{port}");
+
+    let mut set = tokio::task::JoinSet::new();
+    for _ in 0..8 {
+        let c = client.clone();
+        let u = format!("{base}/v1/scan");
+        set.spawn(async move {
+            c.post(u)
+                .header("X-API-Key", "k_one_credit")
+                .json(&json!({"url": "https://example.org", "target_region": "APAC-ID"}))
+                .send()
+                .await
+                .unwrap()
+                .status()
+                .as_u16()
+        });
+    }
+    let mut codes = Vec::new();
+    while let Some(res) = set.join_next().await {
+        codes.push(res.unwrap());
+    }
+    assert_eq!(codes.iter().filter(|&&s| s == 200).count(), 1);
+    assert_eq!(codes.iter().filter(|&&s| s == 429).count(), 7);
+
+    handle.abort();
+
+    // Now test 5xx refund when live probes fail against a closed local port.
+    let db_path2 = dir.join("credit_refund.db");
+    let cfg2 = GatewayConfig {
+        db_path: db_path2.clone(),
+        validator_state_path: None,
+        shared_validator_state: None,
+        miner_endpoints: Vec::new(),
+        hmac_secret: None,
+        netuid: Some(682),
+        allow_local_canary: false,
+        allow_loopback_ports: vec![dead_port],
+        disable_synthetic_fallback: true,
+        require_api_key: true,
+        api_keys: vec!["k_refund".to_string()],
+        rate_limit_per_min: 100,
+        read_rate_limit_per_min: 200,
+        cors_origins: vec!["*".to_string()],
+        trust_reverse_proxy: false,
+    };
+    init_db(&db_path2).expect("init db2");
+    let key_hash = vantage_core::protocol::sha256_hex(b"k_refund");
+    {
+        let conn = rusqlite::Connection::open(&db_path2).unwrap();
+        conn.execute(
+            "INSERT INTO api_metering(api_key_hash, key_label, credits_limit, credits_used, last_used_at) VALUES (?1, 'refund', 1, 0, '2026-01-01T00:00:00Z')",
+            [&key_hash],
+        )
+        .unwrap();
+    }
+    let (port2, handle2) = spawn_test_server(gateway_router(cfg2)).await;
+    let r502 = client
+        .post(format!("http://127.0.0.1:{port2}/v1/scan"))
+        .header("X-API-Key", "k_refund")
+        .json(&json!({"url": format!("http://127.0.0.1:{dead_port}/"), "target_region": "APAC-ID", "live_probe": true}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r502.status(), 503);
+    {
+        let conn = rusqlite::Connection::open(&db_path2).unwrap();
+        let used: i64 = conn
+            .query_row(
+                "SELECT credits_used FROM api_metering WHERE api_key_hash = ?1",
+                [&key_hash],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(used, 0);
+    }
+    handle2.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_gateway_wal_concurrency_and_reverse_proxy_rate_buckets() {
+    let dir = temp_dir_path("vantage_wal_proxy");
+    let cfg = GatewayConfig {
+        db_path: dir.join("wal.db"),
+        validator_state_path: None,
+        shared_validator_state: None,
+        miner_endpoints: Vec::new(),
+        hmac_secret: None,
+        netuid: Some(682),
+        allow_local_canary: false,
+        allow_loopback_ports: Vec::new(),
+        disable_synthetic_fallback: false,
+        require_api_key: false,
+        api_keys: Vec::new(),
+        rate_limit_per_min: 100,
+        read_rate_limit_per_min: 200,
+        cors_origins: vec!["*".to_string()],
+        trust_reverse_proxy: false,
+    };
+    let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
+    let client = Client::new();
+    let base = format!("http://127.0.0.1:{port}");
+
+    let mut set = tokio::task::JoinSet::new();
+    for i in 0..50 {
+        let c = client.clone();
+        let b = base.clone();
+        set.spawn(async move {
+            let s = c
+                .post(format!("{b}/v1/scan"))
+                .json(&json!({"url": format!("https://wal-{i}.example.org/p"), "target_region": "APAC-ID"}))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(s.status(), 200);
+            let v = c
+                .get(format!("{b}/v1/check?url=https://wal-{i}.example.org/p"))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(v.status(), 200);
+        });
+    }
+    while let Some(r) = set.join_next().await {
+        r.unwrap();
+    }
+    handle.abort();
+
+    // Reverse proxy trust enabled: separate buckets by X-Real-IP.
+    let cfg_proxy = GatewayConfig {
+        db_path: dir.join("proxy.db"),
+        validator_state_path: None,
+        shared_validator_state: None,
+        miner_endpoints: Vec::new(),
+        hmac_secret: None,
+        netuid: Some(682),
+        allow_local_canary: false,
+        allow_loopback_ports: Vec::new(),
+        disable_synthetic_fallback: false,
+        require_api_key: false,
+        api_keys: Vec::new(),
+        rate_limit_per_min: 2,
+        read_rate_limit_per_min: 100,
+        cors_origins: vec!["*".to_string()],
+        trust_reverse_proxy: true,
+    };
+    let (p2, h2) = spawn_test_server(gateway_router(cfg_proxy)).await;
+    let base2 = format!("http://127.0.0.1:{p2}");
+    for expected in [200u16, 200u16, 429u16] {
+        let r = client
+            .post(format!("{base2}/v1/scan"))
+            .header("X-Real-IP", "198.51.100.10")
+            .json(&json!({"url": "https://a.example.org", "target_region": "APAC-ID"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status().as_u16(), expected);
+    }
+    let r_other = client
+        .post(format!("{base2}/v1/scan"))
+        .header("X-Real-IP", "198.51.100.11")
+        .json(&json!({"url": "https://b.example.org", "target_region": "APAC-ID"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r_other.status(), 200);
+    h2.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_gateway_rpc_utf8_safety_sendcalls_seaport_and_domain_isolation() {
+    let dir = temp_dir_path("vantage_rpc_domain_iso");
+    let cfg = GatewayConfig {
+        db_path: dir.join("iso.db"),
+        validator_state_path: None,
+        shared_validator_state: None,
+        miner_endpoints: Vec::new(),
+        hmac_secret: None,
+        netuid: Some(682),
+        allow_local_canary: false,
+        allow_loopback_ports: Vec::new(),
+        disable_synthetic_fallback: false,
+        require_api_key: false,
+        api_keys: Vec::new(),
+        rate_limit_per_min: 60,
+        read_rate_limit_per_min: 180,
+        cors_origins: vec!["*".to_string()],
+        trust_reverse_proxy: false,
+    };
+    let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
+    let client = Client::new();
+    let base = format!("http://127.0.0.1:{port}");
+
+    // Non-ASCII UTF-8 bytes at byte 9-11 must not panic.
+    let utf8_resp = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "method": "eth_sendTransaction",
+            "params": [{"to": "0x1111", "data": "0x\u{20ac}\u{20ac}\u{20ac}\u{20ac}\u{20ac}\u{20ac}"}]
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(utf8_resp.status(), 200);
+
+    // wallet_sendCalls + 0xb3a34c4c (fulfillOrder) must trigger Block.
+    let sc_resp: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "method": "wallet_sendCalls",
+            "params": [{
+                "calls": [{"to": "0x00000000000000adc04c56bf30ac9d3c0aaf14dc", "data": "0xb3a34c4c000000000000"}]
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(sc_resp["verdict"], "BLOCKED");
+    assert_eq!(sc_resp["blocked"], true);
+
+    // Synthetic cloaked scan must not poison domain-wide lookup for another URL.
+    let syn_scan: Value = client
+        .post(format!("{base}/v1/scan"))
+        .json(&json!({"url": "https://poison-test.example.org/airdrop-claim", "target_region": "APAC-ID"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(syn_scan["execution_mode"], "synthetic_simulation");
+
+    let other_verdict: Value = client
+        .get(format!(
+            "{base}/v1/check?url=https://poison-test.example.org/clean-home"
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(other_verdict["blocked"], false);
+    assert_eq!(other_verdict["verdict"], "UNKNOWN_UNSCANNED");
+
+    // Verify canary wire masking hides "canary" on wire while keeping record intact.
+    let mut val = BaseValidator::new("live_probe", 5.0, None, Some(b"s".to_vec()), false);
+    let masked = val.build_challenge(
+        "https://example.org",
+        "APAC-ID",
+        "tier1_fast",
+        Some("canary"),
+        None,
+        None,
+    );
+    assert_eq!(masked.task_type, "live_probe");
+    assert_eq!(val.runtime_metadata["canary_challenges_total"], json!(1));
+
     handle.abort();
     let _ = std::fs::remove_dir_all(&dir);
 }

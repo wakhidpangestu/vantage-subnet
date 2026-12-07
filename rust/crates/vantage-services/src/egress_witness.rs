@@ -39,7 +39,16 @@ impl Default for WitnessConfig {
                 .or_else(|| std::env::var("VANTAGE_HMAC_SECRET").ok())
                 .filter(|s| !s.is_empty())
                 .map(|s| s.into_bytes()),
-            allowed_hotkeys: None,
+            allowed_hotkeys: std::env::var("VANTAGE_ALLOWED_HOTKEYS")
+                .ok()
+                .map(|raw| {
+                    raw.split(',')
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(ToString::to_string)
+                        .collect::<BTreeSet<_>>()
+                })
+                .filter(|s| !s.is_empty()),
             trust_x_forwarded_for: std::env::var("VANTAGE_TRUST_X_FORWARDED_FOR")
                 .ok()
                 .is_some_and(|v| matches!(v.trim().to_lowercase().as_str(), "1" | "true" | "yes")),

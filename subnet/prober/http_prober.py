@@ -2,12 +2,13 @@
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+import asyncio
 import hashlib
 import ipaddress
 import socket
 import ssl
 import time
-from typing import Mapping, Tuple
+from typing import Mapping, Optional, Tuple
 import urllib.parse
 
 import httpx
@@ -27,8 +28,16 @@ _BLOCKED_NETS = (
     ipaddress.ip_network("172.16.0.0/12"),
     ipaddress.ip_network("192.168.0.0/16"),
     ipaddress.ip_network("::1/128"),
+    ipaddress.ip_network("64:ff9b::/96"),
+    ipaddress.ip_network("64:ff9b:1::/48"),
+    ipaddress.ip_network("100::/64"),
+    ipaddress.ip_network("2001::/32"),
+    ipaddress.ip_network("2001:2::/48"),
+    ipaddress.ip_network("2002::/16"),
+    ipaddress.ip_network("3fff::/20"),
     ipaddress.ip_network("fc00::/7"),
     ipaddress.ip_network("fe80::/10"),
+    ipaddress.ip_network("fec0::/10"),
     ipaddress.ip_network("::ffff:0:0/96"),
 )
 
@@ -198,12 +207,25 @@ async def _read_bounded(resp: httpx.Response) -> tuple[bytes, bool]:
     return bytes(chunks), truncated
 
 
+async def validate_public_host_async(
+    url: str,
+    *,
+    allow_loopback_ports: tuple[int, ...] = (),
+) -> list[str]:
+    """Non-blocking wrapper around validate_public_host so DNS resolution never stalls the event loop."""
+    return await asyncio.to_thread(
+        validate_public_host, url, allow_loopback_ports=allow_loopback_ports
+    )
+
+
 async def safe_fetch(
     url: str,
     headers: Mapping[str, str] | None = None,
     timeout_s: float = DEFAULT_TIMEOUT_S,
     max_redirects: int = DEFAULT_MAX_REDIRECTS,
     *,
+    method: str = "GET",
+    follow_redirects: bool = True,
     transport: httpx.AsyncBaseTransport | None = None,
     allow_loopback_ports: tuple[int, ...] = (),
 ) -> ProbeResult:
@@ -212,6 +234,9 @@ async def safe_fetch(
         raise ValueError("timeout_s must be positive")
     if max_redirects < 0:
         raise ValueError("max_redirects must be >= 0")
+    eff_method = method.upper()
+    if eff_method not in ("GET", "HEAD", "OPTIONS"):
+        raise ValueError(f"Unsupported safe_fetch method: {method!r}")
 
     base_headers = {k: v for k, v in (headers or {}).items() if k.lower() != "host"}
     base_headers.setdefault("User-Agent", "VantageProber/0.1")
@@ -234,9 +259,7 @@ async def safe_fetch(
     ) as client:
         for _ in range(max_redirects + 1):
             parsed, host, _ = _parse_http_url_raw(current_url, allow_loopback_ports=allow_loopback_ports)
-            ips = validate_public_host(current_url, allow_loopback_ports=allow_loopback_ports)
-            pinned_ip = ips[0]
-            pinned_url = _pin_url(parsed, pinned_ip)
+            ips = await validate_public_host_async(current_url, allow_loopback_ports=allow_loopback_ports)
 
             host_header = f"[{host}]" if ":" in host else host
             if parsed.port is not None and not _is_default_port(parsed.scheme, parsed.port):
@@ -244,29 +267,47 @@ async def safe_fetch(
             req_headers = {**base_headers, "Host": host_header}
             extensions = {"sni_hostname": host} if parsed.scheme == "https" else {}
 
-            async with client.stream("GET", pinned_url, headers=req_headers, extensions=extensions) as resp:
-                if resp.status_code in _REDIRECT_STATUSES and "location" in resp.headers:
-                    redirect_chain.append(current_url)
-                    current_url = urllib.parse.urljoin(current_url, resp.headers["location"].strip())
+            last_conn_err: Optional[Exception] = None
+            next_url: Optional[str] = None
+            resp_result: Optional[ProbeResult] = None
+            for pinned_ip in ips:
+                pinned_url = _pin_url(parsed, pinned_ip)
+                try:
+                    async with client.stream(eff_method, pinned_url, headers=req_headers, extensions=extensions) as resp:
+                        if follow_redirects and resp.status_code in _REDIRECT_STATUSES and "location" in resp.headers:
+                            redirect_chain.append(current_url)
+                            next_url = urllib.parse.urljoin(current_url, resp.headers["location"].strip())
+                            break
+
+                        body, truncated = await _read_bounded(resp)
+                        tls_cert_sha256 = _extract_tls_cert_sha256(resp) if parsed.scheme == "https" else ""
+                        resp_result = ProbeResult(
+                            url=url,
+                            final_url=current_url,
+                            status_code=resp.status_code,
+                            resolved_ip=pinned_ip,
+                            headers=dict(resp.headers),
+                            body=body,
+                            body_sha256=hashlib.sha256(body).hexdigest(),
+                            truncated=truncated,
+                            redirect_chain=redirect_chain,
+                            latency_ms=round((time.perf_counter() - start) * 1000.0, 3),
+                            probe_timestamp_utc=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+                            resolved_target_ip=pinned_ip,
+                            dns_answers=tuple(ips),
+                            tls_cert_sha256=tls_cert_sha256,
+                        )
+                        break
+                except httpx.ConnectError as exc:
+                    last_conn_err = exc
                     continue
 
-                body, truncated = await _read_bounded(resp)
-                tls_cert_sha256 = _extract_tls_cert_sha256(resp) if parsed.scheme == "https" else ""
-                return ProbeResult(
-                    url=url,
-                    final_url=current_url,
-                    status_code=resp.status_code,
-                    resolved_ip=pinned_ip,
-                    headers=dict(resp.headers),
-                    body=body,
-                    body_sha256=hashlib.sha256(body).hexdigest(),
-                    truncated=truncated,
-                    redirect_chain=redirect_chain,
-                    latency_ms=round((time.perf_counter() - start) * 1000.0, 3),
-                    probe_timestamp_utc=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
-                    resolved_target_ip=pinned_ip,
-                    dns_answers=tuple(ips),
-                    tls_cert_sha256=tls_cert_sha256,
-                )
+            if resp_result is not None:
+                return resp_result
+            if next_url is not None:
+                current_url = next_url
+                continue
+            if last_conn_err is not None:
+                raise last_conn_err
 
     raise TooManyRedirectsError(f"Exceeded max_redirects={max_redirects}")

@@ -354,7 +354,7 @@ class BaseMiner:
                 and (parsed_target.hostname or "").lower() in ("127.0.0.1", "localhost")
                 and target_port in self.allow_loopback_ports
             )
-            if (synapse.task_type == "canary" and synapse.nonce) or is_local_canary:
+            if bool(synapse.nonce) or is_local_canary:
                 probe_headers: Optional[Dict[str, str]] = {"X-Vantage-Region": self.region}
                 if synapse.nonce:
                     probe_headers["X-Vantage-Nonce"] = synapse.nonce
@@ -537,7 +537,9 @@ def create_miner_app(
             "deadline_ms": synapse.deadline_ms,
             "payload_digest": payload_digest(synapse.payload),
         }
-        ok, reason = guard.authenticate(headers=dict(request.headers), envelope=envelope)
+        ok, reason = await run_in_threadpool(
+            guard.authenticate, headers=dict(request.headers), envelope=envelope
+        )
         if not ok:
             raise HTTPException(status_code=401, detail=f"unauthorised: {reason}")
 
@@ -576,7 +578,7 @@ class MetagraphValidatorAuthorizer:
         netuid: int,
         network: str = "test",
         min_stake: float = 0.0,
-        require_validator_permit: bool = False,
+        require_validator_permit: bool = True,
         ttl_s: float = 60.0,
         fetch_fn: Optional[Callable[[Any, int, str], Any]] = None,
     ) -> None:
@@ -652,7 +654,7 @@ def run_miner_server(
     caller_policy: Optional[CallerPolicy] = None,
     allow_open: bool = False,
     min_validator_stake: float = 0.0,
-    require_validator_permit: bool = False,
+    require_validator_permit: bool = True,
 ) -> None:
     """Serve miner HTTP API and announce axon on Bittensor v11 Subtensor when configured.
 

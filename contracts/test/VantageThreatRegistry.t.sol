@@ -10,6 +10,7 @@ interface Vm {
     function stopPrank() external;
     function expectRevert(bytes4 revertData) external;
     function expectEmit(bool checkTopic1, bool checkTopic2, bool checkTopic3, bool checkData) external;
+    function assume(bool condition) external;
 }
 
 abstract contract TestBase {
@@ -362,5 +363,258 @@ contract VantageThreatRegistryTest is TestBase {
         assertEq(latestId, idB);
         assertEq(bps, 9_500);
         assertEq(registry.activeDomainReportCount(DOMAIN_HASH), 1);
+    }
+
+    function testRevertWhenWhitespaceOnlyRegion() public {
+        vm.startPrank(attester);
+        vm.expectRevert(VantageThreatRegistry.EmptyRegion.selector);
+        registry.anchorReport(DOMAIN_HASH, EVIDENCE_HASH, 5_000, "   ");
+
+        vm.expectRevert(VantageThreatRegistry.EmptyRegion.selector);
+        registry.anchorReport(DOMAIN_HASH, EVIDENCE_HASH, 5_000, "\t\n\r ");
+
+        vm.expectRevert(VantageThreatRegistry.EmptyRegion.selector);
+        registry.anchorReport(DOMAIN_HASH, EVIDENCE_HASH, 5_000, hex"c2a0");
+        vm.stopPrank();
+    }
+
+    function testBatchRevokeReportsAndOwnerGuard() public {
+        vm.startPrank(attester);
+        bytes32 idA = registry.anchorReport(DOMAIN_HASH, EVIDENCE_HASH, 7_000, "APAC-ID");
+        bytes32 idB = registry.anchorReport(DOMAIN_HASH, EVIDENCE_HASH_2, 8_000, "APAC-SG");
+        bytes32 idC = registry.anchorReport(DOMAIN_HASH, EVIDENCE_HASH_3, 9_000, "EU-DE");
+        vm.stopPrank();
+
+        bytes32[] memory batch = new bytes32[](2);
+        batch[0] = idC;
+        batch[1] = idA;
+
+        vm.prank(attester);
+        vm.expectRevert(VantageThreatRegistry.Unauthorized.selector);
+        registry.batchRevokeReports(batch);
+
+        registry.batchRevokeReports(batch);
+
+        assertTrue(registry.getReport(idA).revoked);
+        assertFalse(registry.getReport(idB).revoked);
+        assertTrue(registry.getReport(idC).revoked);
+        assertEq(registry.activeDomainReportCount(DOMAIN_HASH), 1);
+        assertEq(registry.latestReportByDomain(DOMAIN_HASH), idB);
+    }
+
+    function testFuzz_reanchorSameReportAfterRevoke(
+        bytes32 domainHash,
+        bytes32 evidenceHash,
+        uint16 bps1,
+        uint16 bps2,
+        uint40 ts1,
+        uint40 ts2
+    ) public {
+        vm.assume(domainHash != bytes32(0) && evidenceHash != bytes32(0));
+        uint16 boundedBps1 = uint16(uint256(bps1) % (registry.MAX_DELTA_BPS() + 1));
+        uint16 boundedBps2 = uint16(uint256(bps2) % (registry.MAX_DELTA_BPS() + 1));
+        uint256 t1 = (uint256(ts1) % 2_000_000_000) + 1;
+        uint256 t2 = t1 + (uint256(ts2) % 1_000_000) + 1;
+
+        vm.warp(t1);
+        vm.prank(attester);
+        bytes32 reportId = registry.anchorReport(domainHash, evidenceHash, boundedBps1, TARGET_REGION);
+
+        vm.prank(attester);
+        registry.revokeReport(reportId);
+        assertEq(registry.activeDomainReportCount(domainHash), 0);
+        assertEq(registry.latestReportByDomain(domainHash), bytes32(0));
+
+        vm.warp(t2);
+        vm.prank(attester);
+        bytes32 reanchoredId = registry.anchorReport(domainHash, evidenceHash, boundedBps2, TARGET_REGION);
+        assertEq(reanchoredId, reportId);
+
+        VantageThreatRegistry.ThreatReport memory report = registry.getReport(reportId);
+        assertFalse(report.revoked);
+        assertEq(report.cloakingDeltaBps, boundedBps2);
+        assertEq(report.timestamp, uint40(t2));
+        assertEq(registry.activeDomainReportCount(domainHash), 1);
+        assertEq(registry.latestReportByDomain(domainHash), reportId);
+    }
+
+    function testFuzz_batchRevokeCleansCompromisedAttesterReports(uint8 countSeed) public {
+        uint256 count = (uint256(countSeed) % 12) + 1;
+        bytes32[] memory ids = new bytes32[](count);
+
+        vm.startPrank(attester);
+        for (uint256 i = 0; i < count; ++i) {
+            bytes32 ev = keccak256(abi.encode("compromised", i, countSeed));
+            ids[i] = registry.anchorReport(DOMAIN_HASH, ev, uint16(5_000 + i), TARGET_REGION);
+        }
+        vm.stopPrank();
+
+        registry.setAttester(attester, false);
+        registry.batchRevokeReports(ids);
+
+        assertEq(registry.activeDomainReportCount(DOMAIN_HASH), 0);
+        assertEq(registry.latestReportByDomain(DOMAIN_HASH), bytes32(0));
+        (bool flagged,,,) = registry.isDomainFlagged(DOMAIN_HASH);
+        assertFalse(flagged);
+    }
+
+    function testFuzz_anchorAndRevokeBounds(
+        bytes32 domainHash,
+        bytes32 evidenceHash,
+        uint16 bps,
+        bytes8 regionSeed
+    ) public {
+        vm.assume(domainHash != bytes32(0) && evidenceHash != bytes32(0));
+        uint16 validBps = uint16(uint256(bps) % (registry.MAX_DELTA_BPS() + 1));
+
+        // Build a guaranteed non-whitespace ASCII tag in [1..16] bytes.
+        bytes memory tag = new bytes(8);
+        for (uint256 i = 0; i < 8; ++i) {
+            tag[i] = bytes1(uint8(0x41 + (uint8(regionSeed[i]) % 26)));
+        }
+
+        vm.prank(attester);
+        bytes32 reportId = registry.anchorReport(domainHash, evidenceHash, validBps, string(tag));
+        assertEq(registry.activeDomainReportCount(domainHash), 1);
+
+        vm.prank(attester);
+        registry.revokeReport(reportId);
+        assertEq(registry.activeDomainReportCount(domainHash), 0);
+        assertTrue(registry.getReport(reportId).revoked);
+    }
+}
+
+contract RegistryInvariantHandler {
+    VantageThreatRegistry public immutable registry;
+    address public immutable attester;
+
+    bytes32[3] public domains;
+    bytes32[] public activeIds;
+    mapping(bytes32 => bool) public isActive;
+    mapping(bytes32 => bytes32) public domainOf;
+    mapping(bytes32 => uint256) public activeCount;
+    uint256 private _nonce;
+
+    constructor(VantageThreatRegistry _registry, address _attester) {
+        registry = _registry;
+        attester = _attester;
+        domains[0] = keccak256("alpha.example");
+        domains[1] = keccak256("beta.example");
+        domains[2] = keccak256("gamma.example");
+    }
+
+    function anchor(uint8 domainIdx, uint8 evIdx, uint16 bps) external {
+        bytes32 domainHash = domains[domainIdx % 3];
+        bytes32 evHash = keccak256(abi.encode("ev", evIdx % 6));
+        uint16 clampedBps = uint16(uint256(bps) % 10_001);
+        bytes32 predictedId = keccak256(abi.encode(domainHash, evHash, "APAC-ID"));
+        if (isActive[predictedId]) {
+            // Re-use a fresh nonce evidence hash so fuzzer explores new nodes too.
+            _nonce += 1;
+            evHash = keccak256(abi.encode("ev-fresh", _nonce));
+            predictedId = keccak256(abi.encode(domainHash, evHash, "APAC-ID"));
+        }
+
+        // Prank via low-level call isn't needed if handler itself is an authorized attester.
+        bytes32 reportId = registry.anchorReport(domainHash, evHash, clampedBps, "APAC-ID");
+        activeIds.push(reportId);
+        isActive[reportId] = true;
+        domainOf[reportId] = domainHash;
+        activeCount[domainHash] += 1;
+    }
+
+    function revokeByIndex(uint256 idx) external {
+        uint256 len = activeIds.length;
+        if (len == 0) return;
+        uint256 targetIdx = idx % len;
+        bytes32 reportId = activeIds[targetIdx];
+
+        registry.revokeReport(reportId);
+        isActive[reportId] = false;
+        activeCount[domainOf[reportId]] -= 1;
+
+        activeIds[targetIdx] = activeIds[len - 1];
+        activeIds.pop();
+    }
+
+    function batchRevokeTwo(uint256 idxA, uint256 idxB) external {
+        uint256 len = activeIds.length;
+        if (len < 2) return;
+        uint256 a = idxA % len;
+        uint256 b = idxB % len;
+        if (a == b) {
+            b = (a + 1) % len;
+        }
+        bytes32 idA = activeIds[a];
+        bytes32 idB = activeIds[b];
+
+        bytes32[] memory ids = new bytes32[](2);
+        ids[0] = idA;
+        ids[1] = idB;
+        registry.batchRevokeReports(ids);
+
+        isActive[idA] = false;
+        isActive[idB] = false;
+        activeCount[domainOf[idA]] -= 1;
+        activeCount[domainOf[idB]] -= 1;
+
+        // Remove both from activeIds.
+        uint256 hi = a > b ? a : b;
+        uint256 lo = a < b ? a : b;
+        activeIds[hi] = activeIds[activeIds.length - 1];
+        activeIds.pop();
+        activeIds[lo] = activeIds[activeIds.length - 1];
+        activeIds.pop();
+    }
+}
+
+contract VantageThreatRegistryInvariantTest is TestBase {
+    VantageThreatRegistry private registry;
+    RegistryInvariantHandler private handler;
+    address[] private _targets;
+
+    function setUp() public {
+        registry = new VantageThreatRegistry();
+        handler = new RegistryInvariantHandler(registry, address(this));
+        // Make handler both owner and attester so it can anchor, revoke, and batchRevokeReports.
+        registry.setAttester(address(handler), true);
+        registry.transferOwnership(address(handler));
+        vm.prank(address(handler));
+        registry.acceptOwnership();
+
+        _targets.push(address(handler));
+    }
+
+    function targetContracts() external view returns (address[] memory) {
+        return _targets;
+    }
+
+    function invariant_domainHeadAndCountConsistent() public view {
+        for (uint256 i = 0; i < 3; ++i) {
+            bytes32 domainHash = handler.domains(i);
+            uint256 expectedCount = handler.activeCount(domainHash);
+            uint32 actualCount = registry.activeDomainReportCount(domainHash);
+            assertEq(uint256(actualCount), expectedCount);
+
+            (bool flagged, bytes32 latestId, uint16 bps, uint40 ts) = registry.isDomainFlagged(domainHash);
+            bytes32 storedHead = registry.latestReportByDomain(domainHash);
+
+            if (expectedCount == 0) {
+                assertFalse(flagged);
+                assertEq(latestId, bytes32(0));
+                assertEq(storedHead, bytes32(0));
+                assertEq(bps, 0);
+                assertEq(ts, 0);
+            } else {
+                assertTrue(flagged);
+                assertTrue(latestId != bytes32(0));
+                assertEq(latestId, storedHead);
+                VantageThreatRegistry.ThreatReport memory headReport = registry.getReport(latestId);
+                assertFalse(headReport.revoked);
+                assertEq(headReport.domainHash, domainHash);
+                assertEq(headReport.cloakingDeltaBps, bps);
+                assertEq(headReport.timestamp, ts);
+            }
+        }
     }
 }

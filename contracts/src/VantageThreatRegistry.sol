@@ -77,9 +77,12 @@ contract VantageThreatRegistry {
 
     mapping(bytes32 => ThreatReport) private _reports;
 
-    /// @dev Singly linked list of reports per domain, newest first, used to find the next active
-    ///      report when the current head is revoked. Each entry is skipped at most once.
+    /// @dev Doubly linked list of active reports per domain, newest at head
+    ///      (latestReportByDomain). `_prevReportInDomain` points toward older reports
+    ///      (tail) and `_nextReportInDomain` points toward newer reports (head),
+    ///      allowing O(1) unlink on revocation without unbounded traversal.
     mapping(bytes32 => bytes32) private _prevReportInDomain;
+    mapping(bytes32 => bytes32) private _nextReportInDomain;
 
     /// @notice Emitted when contract ownership is transferred.
     event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
@@ -160,9 +163,11 @@ contract VantageThreatRegistry {
         if (cloakingDeltaBps > MAX_DELTA_BPS) revert InvalidDeltaBps();
         if (bytes(targetRegion).length == 0) revert EmptyRegion();
         if (bytes(targetRegion).length > MAX_REGION_BYTES) revert RegionTooLong();
+        if (_isBlank(bytes(targetRegion))) revert EmptyRegion();
 
         reportId = keccak256(abi.encode(domainHash, evidenceHash, targetRegion));
-        if (_reports[reportId].timestamp != 0) revert ReportAlreadyExists();
+        ThreatReport storage existing = _reports[reportId];
+        if (existing.timestamp != 0 && !existing.revoked) revert ReportAlreadyExists();
 
         // forge-lint: disable-next-line(unsafe-typecast)
         uint40 ts = uint40(block.timestamp);
@@ -176,19 +181,39 @@ contract VantageThreatRegistry {
             targetRegion: targetRegion
         });
 
-        _prevReportInDomain[reportId] = latestReportByDomain[domainHash];
+        bytes32 prevHead = latestReportByDomain[domainHash];
+        _prevReportInDomain[reportId] = prevHead;
+        _nextReportInDomain[reportId] = bytes32(0);
+        if (prevHead != bytes32(0)) {
+            _nextReportInDomain[prevHead] = reportId;
+        }
         latestReportByDomain[domainHash] = reportId;
         activeDomainReportCount[domainHash] += 1;
 
         emit ReportAnchored(reportId, domainHash, evidenceHash, cloakingDeltaBps, targetRegion, msg.sender, ts);
     }
 
-    /// @notice Marks an existing report as revoked.
-    /// @dev Callable only by the contract owner or the original active attester. If the revoked
-    ///      report was the newest active one for its domain, the domain index moves to the next
-    ///      newest active report, or to zero when none remain.
+    /// @notice Marks an existing report as revoked in O(1) time.
+    /// @dev Callable only by the contract owner or the original active attester.
     /// @param reportId Deterministic identifier of the report to revoke.
     function revokeReport(bytes32 reportId) external {
+        _revokeReport(reportId);
+    }
+
+    /// @notice Revokes multiple threat reports in a single owner transaction.
+    /// @dev Reverts atomically via {_revokeReport} if any entry is missing or already revoked.
+    /// @param reportIds List of deterministic report identifiers to revoke.
+    function batchRevokeReports(bytes32[] calldata reportIds) external onlyOwner {
+        uint256 len = reportIds.length;
+        for (uint256 i = 0; i < len;) {
+            _revokeReport(reportIds[i]);
+            unchecked {
+                ++i;
+            }
+        }
+    }
+
+    function _revokeReport(bytes32 reportId) private {
         ThreatReport storage report = _reports[reportId];
         if (report.timestamp == 0) revert ReportNotFound();
         if (msg.sender != owner && !(attesters[msg.sender] && msg.sender == report.attester)) {
@@ -202,15 +227,43 @@ contract VantageThreatRegistry {
         if (activeDomainReportCount[domainHash] > 0) {
             activeDomainReportCount[domainHash] -= 1;
         }
+
+        bytes32 prev = _prevReportInDomain[reportId];
+        bytes32 next = _nextReportInDomain[reportId];
         if (latestReportByDomain[domainHash] == reportId) {
-            bytes32 cursor = _prevReportInDomain[reportId];
-            while (cursor != bytes32(0) && _reports[cursor].revoked) {
-                cursor = _prevReportInDomain[cursor];
-            }
-            latestReportByDomain[domainHash] = cursor;
+            latestReportByDomain[domainHash] = prev;
         }
+        if (next != bytes32(0)) {
+            _prevReportInDomain[next] = prev;
+        }
+        if (prev != bytes32(0)) {
+            _nextReportInDomain[prev] = next;
+        }
+        delete _prevReportInDomain[reportId];
+        delete _nextReportInDomain[reportId];
 
         emit ReportRevoked(reportId, msg.sender);
+    }
+
+    function _isBlank(bytes calldata raw) private pure returns (bool) {
+        uint256 len = raw.length;
+        for (uint256 i = 0; i < len;) {
+            bytes1 b = raw[i];
+            if (b == 0x20 || (b >= 0x09 && b <= 0x0d)) {
+                unchecked {
+                    ++i;
+                }
+                continue;
+            }
+            if (b == 0xc2 && i + 1 < len && raw[i + 1] == 0xa0) {
+                unchecked {
+                    i += 2;
+                }
+                continue;
+            }
+            return false;
+        }
+        return true;
     }
 
     /// @notice O(1) pre-sign lookup: is any active threat report anchored for this domain hash?

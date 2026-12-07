@@ -191,7 +191,14 @@ def create_witness_app(
         else (os.getenv("VANTAGE_TRUST_X_FORWARDED_FOR", "").strip().lower() in {"1", "true", "yes"})
     )
     eff_region = (region or os.getenv("VANTAGE_WITNESS_REGION") or "GLOBAL").strip()
-    allowlist = frozenset(h.strip() for h in allowed_hotkeys if h.strip()) if allowed_hotkeys is not None else None
+    env_allowed = os.getenv("VANTAGE_ALLOWED_HOTKEYS", "").strip()
+    if allowed_hotkeys is not None:
+        raw_allowlist = [h.strip() for h in allowed_hotkeys if h.strip()]
+    elif env_allowed:
+        raw_allowlist = [h.strip() for h in env_allowed.split(",") if h.strip()]
+    else:
+        raw_allowlist = None
+    allowlist = frozenset(raw_allowlist) if raw_allowlist is not None else None
 
     nonce_lock = threading.Lock()
     seen_nonces: OrderedDict[tuple[str, str], int] = OrderedDict()
@@ -259,13 +266,15 @@ def create_witness_app(
             cutoff = now_ms - (MAX_WITNESS_CLOCK_SKEW_MS * 2)
             while seen_nonces:
                 oldest_key, oldest_ts = next(iter(seen_nonces.items()))
-                if oldest_ts < cutoff or len(seen_nonces) >= MAX_SEEN_NONCES:
+                if oldest_ts < cutoff:
                     seen_nonces.pop(oldest_key, None)
                 else:
                     break
             nonce_key = (clean_hk, clean_nonce)
             if nonce_key in seen_nonces:
                 raise HTTPException(status_code=401, detail="Replay detected: nonce already used")
+            if len(seen_nonces) >= MAX_SEEN_NONCES:
+                raise HTTPException(status_code=429, detail="Replay protection cache full; retry later")
             seen_nonces[nonce_key] = now_ms
 
         observed_ip, used_xff = _extract_observed_peer_ip(

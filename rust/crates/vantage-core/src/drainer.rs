@@ -219,7 +219,7 @@ fn selector_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
         compile(
-            r"(?i)\b0x(?:095ea7b3|a22cb465|d505accf|30f28b7a|2b67b570|fb0f3ee1|b3a34c4c|3593564c|39509351|ac9650d8|5ae401dc)\b",
+            r"(?i)\b(0x(?:095ea7b3|a22cb465|d505accf|30f28b7a|2b67b570|fb0f3ee1|b3a34c4c|3593564c|39509351|ac9650d8|5ae401dc))[0-9a-f]*\b",
         )
     })
 }
@@ -278,6 +278,10 @@ struct DomParts {
 }
 
 fn extract_dom_parts(html: &str) -> DomParts {
+    extract_dom_parts_inner(html, 0)
+}
+
+fn extract_dom_parts_inner(html: &str, depth: usize) -> DomParts {
     let doc = Html::parse_document(html);
 
     let title_sel = Selector::parse("title").expect("valid selector");
@@ -331,6 +335,7 @@ fn extract_dom_parts(html: &str) -> DomParts {
 
     let mut tag_sequence = Vec::new();
     let mut attr_values = Vec::new();
+    let mut srcdoc_surfaces = Vec::new();
     for tag in doc.select(&all_sel) {
         let el: ElementRef = tag;
         let name = el.value().name();
@@ -343,13 +348,29 @@ fn extract_dom_parts(html: &str) -> DomParts {
                 continue;
             }
             let attr_lower = attr_name.to_lowercase();
-            if attr_lower.starts_with("on")
-                || (matches!(
-                    attr_lower.as_str(),
-                    "href" | "action" | "src" | "formaction"
-                ) && trimmed_val.to_lowercase().starts_with("javascript:"))
-            {
+            if attr_lower == "srcdoc" && name.eq_ignore_ascii_case("iframe") && depth < 4 {
+                let inner = extract_dom_parts_inner(val, depth + 1);
+                script_count += inner.script_count;
+                external_scripts.extend(inner.external_scripts);
+                if !inner.code_surface.trim().is_empty() {
+                    srcdoc_surfaces.push(inner.code_surface);
+                }
+                continue;
+            }
+            if attr_lower.starts_with("on") {
                 attr_values.push(val.to_string());
+            } else if matches!(
+                attr_lower.as_str(),
+                "href" | "action" | "src" | "formaction"
+            ) {
+                let scheme_norm: String = trimmed_val
+                    .chars()
+                    .filter(|c| !c.is_ascii_control() && !c.is_ascii_whitespace())
+                    .collect::<String>()
+                    .to_lowercase();
+                if scheme_norm.starts_with("javascript:") {
+                    attr_values.push(val.to_string());
+                }
             }
         }
     }
@@ -358,11 +379,13 @@ fn extract_dom_parts(html: &str) -> DomParts {
     collect_visible_text(doc.root_element(), &mut visible_parts);
     let visible_text = normalize_ws(&visible_parts.join(" "));
 
-    let mut surface_parts =
-        Vec::with_capacity(scripts.len() + attr_values.len() + canary_blocks.len());
+    let mut surface_parts = Vec::with_capacity(
+        scripts.len() + attr_values.len() + canary_blocks.len() + srcdoc_surfaces.len(),
+    );
     surface_parts.extend(scripts);
     surface_parts.extend(attr_values);
     surface_parts.extend(canary_blocks);
+    surface_parts.extend(srcdoc_surfaces);
     let code_surface = surface_parts.join("\n");
 
     DomParts {
@@ -414,8 +437,8 @@ pub fn analyze_html(html: &str) -> DrainerAnalysis {
     }
 
     let selector_set: BTreeSet<String> = selector_regex()
-        .find_iter(scan_surface)
-        .map(|m| m.as_str().to_lowercase())
+        .captures_iter(scan_surface)
+        .filter_map(|cap| cap.get(1).map(|m| m.as_str().to_lowercase()))
         .collect();
     let selectors: Vec<String> = selector_set.into_iter().collect();
 

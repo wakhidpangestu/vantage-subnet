@@ -652,3 +652,175 @@ fn test_delta_to_bps_round_ties_even() {
     assert_eq!(delta_to_bps(1.5), 10000);
     assert_eq!(delta_to_bps(-0.2), 0);
 }
+
+#[test]
+fn test_prober_expanded_params_trailing_dot_and_ipv6_non_global() {
+    let (u, host, stripped) = sanitize_target_url(
+        "https://app.example.com./cb?api_key=k1&apikey=k2&code=c&id_token=id&refresh_token=r&secret=s&jwt=j&signature=sig&ok=1",
+    )
+    .expect("sanitize");
+    assert_eq!(host, "app.example.com");
+    assert_eq!(u, "https://app.example.com/cb?ok=1");
+    for k in [
+        "api_key",
+        "apikey",
+        "code",
+        "id_token",
+        "refresh_token",
+        "secret",
+        "jwt",
+        "signature",
+    ] {
+        assert!(
+            stripped.contains(&k.to_string()),
+            "expected stripped param {k}"
+        );
+    }
+    let (u2, host2, _) = sanitize_target_url("https://Trailing.Example.COM.:443/path").unwrap();
+    assert_eq!(host2, "trailing.example.com");
+    assert_eq!(u2, "https://trailing.example.com/path");
+
+    for ip_str in [
+        "fec0::1",
+        "::ffff:127.0.0.1",
+        "2001::1",
+        "2001:2::1",
+        "2002::1",
+        "3fff::1",
+    ] {
+        let ip: IpAddr = ip_str.parse().unwrap();
+        assert!(check_public_ip(ip).is_err(), "expected block for {ip_str}");
+    }
+}
+
+#[tokio::test]
+async fn test_prober_live_redirect_to_loopback_blocked() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+    use vantage_core::prober::safe_fetch;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    let srv = tokio::spawn(async move {
+        if let Ok((mut sock, _)) = listener.accept().await {
+            let mut buf = [0u8; 512];
+            let _ = sock.read(&mut buf).await;
+            let resp = "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/latest/meta-data/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            let _ = sock.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let allow = [port];
+    let err = safe_fetch(
+        &format!("http://127.0.0.1:{port}/start"),
+        None,
+        5.0,
+        65536,
+        &allow,
+    )
+    .await
+    .expect_err("redirect to unallowed loopback port must fail");
+    assert!(
+        err.to_string().to_lowercase().contains("blocked") || err.to_string().contains("loopback"),
+        "unexpected error: {err}"
+    );
+    srv.abort();
+}
+
+#[test]
+fn test_drainer_full_calldata_srcdoc_and_control_char_obfuscation() {
+    let html_calldata = r#"<html><body>
+        <script>const data = "0x095ea7b3000000000000000000000000deadbeef"; const order = "0xb3a34c4c0000";</script>
+        <iframe srcdoc="<script>setApprovalForAll(0x123)</script><a href='java&#x09;script:eth_sendTransaction()'>go</a>"></iframe>
+    </body></html>"#;
+    let res = analyze_html(html_calldata);
+    assert!(res.is_malicious);
+    assert!(res.selectors.contains(&"0x095ea7b3".to_string()));
+    assert!(res.selectors.contains(&"0xb3a34c4c".to_string()));
+    assert!(res.signals.iter().any(|s| s == "Seaport(0xfb0f3ee1)"));
+    assert!(res.signals.iter().any(|s| s.contains("setApprovalForAll")));
+    assert!(res.signals.iter().any(|s| s == "eth_sendTransaction"));
+}
+
+#[test]
+fn test_registry_idna_homograph_and_abi_trailing_garbage() {
+    use vantage_core::registry::normalize_domain;
+    assert_eq!(
+        normalize_domain("\u{0430}pple.com").unwrap(),
+        "xn--pple-43d.com"
+    );
+
+    let mut hex_valid = String::from("0x");
+    hex_valid.push_str(&format!("{:064x}", 1u64));
+    hex_valid.push_str(&format!("{:064x}", 8500u64));
+    hex_valid.push_str(&format!("{:064x}", 1u64));
+    hex_valid.push_str(&format!("{:064x}", 1_700_000_000u64));
+    assert!(decode_is_domain_flagged_result(&hex_valid).is_ok());
+
+    let mut hex_garbage = hex_valid.clone();
+    hex_garbage.push_str("zzzz");
+    assert!(decode_is_domain_flagged_result(&hex_garbage).is_err());
+
+    let mut hex_short = hex_valid[..100].to_string();
+    hex_short.push_str(&"0".repeat(20));
+    assert!(decode_is_domain_flagged_result(&hex_short).is_err());
+}
+
+#[test]
+fn test_reward_hard_gate_sybil_no_dom_and_unverified_consensus() {
+    let err_obs = MinerObservation {
+        uid: 1,
+        evidence_valid: true,
+        canary_passed: true,
+        status_class: "error".to_string(),
+        ..Default::default()
+    };
+    assert!(!passes_hard_gate(&err_obs));
+
+    let syb_a = MinerObservation {
+        uid: 11,
+        ip_prefix_hash: Some("shared_24".to_string()),
+        dom_hash: None,
+        ..Default::default()
+    };
+    let syb_b = MinerObservation {
+        uid: 12,
+        ip_prefix_hash: Some("shared_24".to_string()),
+        dom_hash: None,
+        ..Default::default()
+    };
+    let unique_no_dom = MinerObservation {
+        uid: 13,
+        ip_prefix_hash: Some("unique_24".to_string()),
+        dom_hash: None,
+        ..Default::default()
+    };
+    let sf = compute_sybil_factors(&[syb_a, syb_b, unique_no_dom]);
+    assert!((sf[&11] - 0.5).abs() < 1e-9);
+    assert!((sf[&12] - 0.5).abs() < 1e-9);
+    assert!((sf[&13] - 1.0).abs() < 1e-9);
+
+    let unv_a = MinerObservation {
+        uid: 21,
+        ip_prefix_hash: None,
+        dom_hash: Some("dom1".to_string()),
+        region: Some("EU-DE".to_string()),
+        ..Default::default()
+    };
+    let unv_b = MinerObservation {
+        uid: 22,
+        ip_prefix_hash: None,
+        dom_hash: Some("dom2".to_string()),
+        region: Some("EU-DE".to_string()),
+        ..Default::default()
+    };
+    let cs = compute_consensus_scores(&[unv_a, unv_b]);
+    assert_eq!(cs[&21], 0.0);
+    assert_eq!(cs[&22], 0.0);
+
+    assert_eq!(
+        normalise_weight_vector(&[f64::NAN, 1.0, f64::INFINITY], 65535),
+        vec![0, 65535, 0]
+    );
+    assert_eq!(normalise_weight_vector(&[0.5, 0.5], 3), vec![2, 1]);
+}

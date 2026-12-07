@@ -21,7 +21,7 @@ pub const DEFAULT_MAX_REDIRECTS: usize = 5;
 
 const BLOCKED_SUFFIXES: [&str; 3] = [".localhost", ".local", ".internal"];
 const BLOCKED_HOSTS: [&str; 2] = ["169.254.169.254", "metadata.google.internal"];
-const SENSITIVE_QUERY_PARAMS: [&str; 8] = [
+const SENSITIVE_QUERY_PARAMS: [&str; 16] = [
     "token",
     "auth",
     "session",
@@ -30,6 +30,14 @@ const SENSITIVE_QUERY_PARAMS: [&str; 8] = [
     "access_token",
     "auth_token",
     "session_id",
+    "api_key",
+    "apikey",
+    "code",
+    "id_token",
+    "refresh_token",
+    "secret",
+    "jwt",
+    "signature",
 ];
 
 #[derive(Debug, Clone)]
@@ -206,7 +214,7 @@ fn parse_http_url_raw(url: &str, allow_loopback_ports: &[u16]) -> Result<ParsedT
             "URL contains control characters".to_string(),
         ));
     }
-    let parsed =
+    let mut parsed =
         Url::parse(url).map_err(|_| VantageError::SsrfBlocked(format!("Invalid URL: {url}")))?;
     let scheme = parsed.scheme().to_lowercase();
     if scheme != "http" && scheme != "https" {
@@ -246,6 +254,17 @@ fn parse_http_url_raw(url: &str, allow_loopback_ports: &[u16]) -> Result<ParsedT
         })?;
         (ascii.to_lowercase(), false)
     };
+
+    // Normalize trailing dots / IDNA host directly on `parsed` so reqwest's
+    // `resolve_to_addrs(&target.host, ...)` always matches `target.url`.
+    let host_for_url = if host.contains(':') {
+        format!("[{host}]")
+    } else {
+        host.clone()
+    };
+    parsed
+        .set_host(Some(&host_for_url))
+        .map_err(|_| VantageError::SsrfBlocked(format!("Invalid hostname in URL: {host}")))?;
 
     if is_loopback_allowed(&host, port, allow_loopback_ports) {
         return Ok(ParsedTarget {

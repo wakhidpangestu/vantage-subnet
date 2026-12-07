@@ -61,8 +61,10 @@ def _is_finite_number(value: float) -> bool:
 
 
 def passes_hard_gate(obs: MinerObservation) -> bool:
-    """Verify mandatory cryptographic, geo, canary, and latency bounds."""
+    """Verify mandatory cryptographic, geo, canary, status, and latency bounds."""
     if not obs.evidence_valid or not obs.canary_passed:
+        return False
+    if obs.status_class not in ("ok", "waf_blocked"):
         return False
     if not _is_finite_number(obs.geo_score) or obs.geo_score < GEO_GATE_THRESHOLD:
         return False
@@ -109,7 +111,7 @@ def compute_sybil_factors(observations: List[MinerObservation]) -> Dict[int, flo
     counts: Counter = Counter()
 
     for obs in observations:
-        if obs.ip_prefix_hash and obs.dom_hash:
+        if obs.ip_prefix_hash:
             prefix_by_uid[obs.uid] = obs.ip_prefix_hash
             counts[obs.ip_prefix_hash] += 1
         else:
@@ -135,7 +137,7 @@ def _collect_regional_consensus(
         if not passes_hard_gate(obs) or obs.status_class != "ok" or not obs.dom_hash:
             continue
         region_key = _region_key(obs.region)
-        prefix_key = obs.ip_prefix_hash or f"uid:{obs.uid}"
+        prefix_key = obs.ip_prefix_hash or "__unverified__"
         prefix_doms.setdefault((region_key, prefix_key), set()).add(obs.dom_hash)
 
     region_prefixes: Dict[str, set] = {}
@@ -190,7 +192,7 @@ def compute_consensus_scores(observations: List[MinerObservation]) -> Dict[int, 
             scores[obs.uid] = 0.0
             continue
         region_key = _region_key(obs.region)
-        prefix_key = obs.ip_prefix_hash or f"uid:{obs.uid}"
+        prefix_key = obs.ip_prefix_hash or "__unverified__"
         if (region_key, prefix_key) in conflicted:
             scores[obs.uid] = 0.0
             continue

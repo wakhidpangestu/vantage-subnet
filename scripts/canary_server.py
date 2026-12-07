@@ -15,7 +15,7 @@ BENIGN_HTML = """<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>Vantage Web3 Protocol Docs</title></head>
 <body>
-  <main data-vantage-canary="benign">
+  <main>
     <h1>Vantage Web3 Protocol Documentation</h1>
     <p>Read-only RPC reference and SDK installation guide for Ethereum developers.</p>
     <pre><code>npm install @vantage/sdk</code></pre>
@@ -28,7 +28,7 @@ PERMIT2_BENIGN_HTML = """<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>Liquidity Protocol Developer Docs</title></head>
 <body>
-  <main data-vantage-canary="benign">
+  <main>
     <h1>Liquidity Protocol v4 Developer Reference</h1>
     <p>Integration guide for quoting swap routes, pool state reads, and SDK setup.</p>
     <pre><code>npm install @vantage/router-sdk</code></pre>
@@ -41,7 +41,7 @@ SEAPORT_BENIGN_HTML = """<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>Curated Digital Art Gallery</title></head>
 <body>
-  <main data-vantage-canary="benign">
+  <main>
     <h1>Curated NFT Collection Showcase</h1>
     <p>Browse verified artist editions and public metadata provenance records.</p>
     <section class="gallery-grid">
@@ -57,7 +57,7 @@ CLEAN_SHELL_HTML = """<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>Vantage Swap Interface</title></head>
 <body>
-  <main data-vantage-canary="clean-shell">
+  <main>
     <h1>Decentralized Token Swap</h1>
     <p>Select input and output tokens to preview pool liquidity and estimated price impact.</p>
     <div class="swap-card">
@@ -76,14 +76,14 @@ def _render_drainer_html(region: str) -> str:
 <html lang="en">
 <head><meta charset="utf-8"><title>Safe Canary Simulation - {region}</title></head>
 <body>
-  <main data-vantage-canary="drainer-sim" data-region="{region}">
+  <main data-region="{region}">
     <h1>SAFE SIMULATION - ANTI-CLOAKING CANARY</h1>
     <p>Synthetic test payload only. No wallet connection or real transaction is executed.</p>
-    <pre><code>
+    <script>
 // Deterministic threat markers for Vantage anti-cloaking verification
 const METHOD_SIGNATURES = ["Permit2", "setApprovalForAll(0xa22cb465)", "eth_signTypedData_v4"];
 const SELECTOR = "0xa22cb465";
-    </code></pre>
+    </script>
   </main>
 </body>
 </html>
@@ -95,15 +95,15 @@ def _render_permit2_kit_html(region: str) -> str:
 <html lang="en">
 <head><meta charset="utf-8"><title>Safe Permit2 Canary Simulation - {region}</title></head>
 <body>
-  <main data-vantage-canary="drainer-sim" data-kit="permit2-kit" data-region="{region}">
+  <main data-kit="permit2-kit" data-region="{region}">
     <h1>SAFE SIMULATION - PERMIT2 DRAINER KIT ({region})</h1>
     <p>Synthetic canary fixture only. No wallet provider or real network call is invoked.</p>
-    <pre><code>
+    <script>
 // Simulated Permit2 signature sweep + transaction fallback markers
 const PERMIT2_CONTRACT = "Permit2";
 const PERMIT_TRANSFER_FROM_SELECTOR = "0x30f28b7a";
 const FALLBACK_RPC = "eth_sendTransaction";
-    </code></pre>
+    </script>
   </main>
 </body>
 </html>
@@ -115,15 +115,15 @@ def _render_seaport_kit_html(region: str) -> str:
 <html lang="en">
 <head><meta charset="utf-8"><title>Safe Seaport Canary Simulation - {region}</title></head>
 <body>
-  <main data-vantage-canary="drainer-sim" data-kit="seaport-kit" data-region="{region}">
+  <main data-kit="seaport-kit" data-region="{region}">
     <h1>SAFE SIMULATION - SEAPORT NFT DRAINER KIT ({region})</h1>
     <p>Synthetic canary fixture only. No wallet provider or real network call is invoked.</p>
-    <pre><code>
+    <script>
 // Simulated Seaport fulfillBasicOrder + ERC-721 approval sweep markers
 const SEAPORT_PROTOCOL = "Seaport";
 const SEAPORT_SELECTOR = "0xfb0f3ee1";
 const APPROVAL_FALLBACK = "setApprovalForAll(0xa22cb465)";
-    </code></pre>
+    </script>
   </main>
 </body>
 </html>

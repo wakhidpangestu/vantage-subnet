@@ -984,3 +984,111 @@ def test_cors_origins_env_cache_ttl_accept_language_and_ipv6_sanitization(
     )
     assert res_de.status_code == 200
     assert seen_headers[-1]["Accept-Language"] == "de-DE,de;q=0.9"
+
+
+def test_stage1_credit_toctou_reverse_proxy_rpc_sendcalls_and_sensitive_params(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    import hashlib
+    from api.server import sanitize_target_url
+
+    # Expanded sensitive query parameter stripping
+    san, _, stripped = sanitize_target_url(
+        "https://app.example.org./cb?api_key=1&apikey=2&code=3&id_token=4&refresh_token=5&secret=6&jwt=7&signature=8&keep=yes"
+    )
+    assert san == "https://app.example.org/cb?keep=yes"
+    assert set(stripped) == {
+        "api_key",
+        "apikey",
+        "code",
+        "id_token",
+        "refresh_token",
+        "secret",
+        "jwt",
+        "signature",
+    }
+
+    # Atomic credit reservation under concurrent burst (only 1 of 6 passes with 1 credit)
+    monkeypatch.setenv("VANTAGE_API_KEYS", "burst-key-1")
+    client, db_path = _make_client(tmp_path)
+    assert client.get("/v1/feed").status_code == 200
+    key_hash = hashlib.sha256(b"burst-key-1").hexdigest()
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute(
+            "INSERT INTO api_metering (api_key_hash, key_label, credits_limit, credits_used, last_used_at) VALUES (?, 'burs...ey-1', 1, 0, '2026-01-01T00:00:00Z')",
+            (key_hash,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    def _fire_scan(idx: int) -> int:
+        return client.post(
+            "/v1/scan",
+            headers={"X-API-Key": "burst-key-1"},
+            json={"url": f"https://burst-{idx}.example.org/p", "target_region": "APAC-ID"},
+        ).status_code
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        statuses = list(pool.map(_fire_scan, range(6)))
+    assert statuses.count(200) == 1
+    assert statuses.count(429) == 5
+
+    # wallet_sendCalls + 0xb3a34c4c (fulfillOrder) blocked on /v1/rpc + non-ASCII safety
+    rpc_sc = client.post(
+        "/v1/rpc",
+        json={
+            "method": "wallet_sendCalls",
+            "params": [{"calls": [{"to": "0x1111111111111111111111111111111111111111", "data": "0xb3a34c4c0000"}]}],
+        },
+    )
+    assert rpc_sc.status_code == 200
+    assert rpc_sc.json()["blocked"] is True
+    assert "0xb3a34c4c" in str(rpc_sc.json()["reasons"])
+
+    rpc_utf8 = client.post(
+        "/v1/rpc",
+        json={"method": "eth_sendTransaction", "params": [{"to": "0x1111", "data": "0x\u20ac\u20ac\u20ac"}]},
+    )
+    assert rpc_utf8.status_code == 200
+
+    # VANTAGE_TRUST_REVERSE_PROXY honors X-Real-IP for rate buckets
+    monkeypatch.delenv("VANTAGE_API_KEYS", raising=False)
+    monkeypatch.setenv("VANTAGE_TRUST_REVERSE_PROXY", "1")
+    monkeypatch.setenv("VANTAGE_RATE_LIMIT_PER_MIN", "2")
+    (tmp_path / "proxy").mkdir(exist_ok=True)
+    p_client, _ = _make_client(tmp_path / "proxy")
+    assert (
+        p_client.post(
+            "/v1/scan",
+            headers={"X-Real-IP": "198.51.100.20"},
+            json={"url": "https://a.example.org/", "target_region": "APAC-ID"},
+        ).status_code
+        == 200
+    )
+    assert (
+        p_client.post(
+            "/v1/scan",
+            headers={"X-Real-IP": "198.51.100.20"},
+            json={"url": "https://a.example.org/", "target_region": "APAC-ID"},
+        ).status_code
+        == 200
+    )
+    assert (
+        p_client.post(
+            "/v1/scan",
+            headers={"X-Real-IP": "198.51.100.20"},
+            json={"url": "https://a.example.org/", "target_region": "APAC-ID"},
+        ).status_code
+        == 429
+    )
+    assert (
+        p_client.post(
+            "/v1/scan",
+            headers={"X-Real-IP": "198.51.100.21"},
+            json={"url": "https://b.example.org/", "target_region": "APAC-ID"},
+        ).status_code
+        == 200
+    )

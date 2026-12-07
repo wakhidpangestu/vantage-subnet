@@ -109,9 +109,12 @@ pub fn finite01(value: f64, default: f64) -> f64 {
     value.clamp(0.0, 1.0)
 }
 
-/// Verify mandatory cryptographic, geo, canary, and latency bounds.
+/// Verify mandatory cryptographic, geo, canary, status, and latency bounds.
 pub fn passes_hard_gate(obs: &MinerObservation) -> bool {
     if !obs.evidence_valid || !obs.canary_passed {
+        return false;
+    }
+    if obs.status_class != "ok" && obs.status_class != "waf_blocked" {
         return false;
     }
     if !obs.geo_score.is_finite() || obs.geo_score < GEO_GATE_THRESHOLD {
@@ -153,8 +156,13 @@ pub fn compute_sybil_factors(observations: &[MinerObservation]) -> BTreeMap<i64,
     let mut counts: HashMap<&str, usize> = HashMap::new();
 
     for obs in observations {
-        if let (Some(ref pref), Some(ref dom)) = (&obs.ip_prefix_hash, &obs.dom_hash) {
-            if !pref.is_empty() && !dom.is_empty() {
+        if let Some(ref pref) = obs.ip_prefix_hash {
+            if !pref.is_empty() {
+                let _dom_bucket = obs
+                    .dom_hash
+                    .as_deref()
+                    .filter(|d| !d.is_empty())
+                    .unwrap_or("__no_dom__");
                 prefix_by_uid.insert(obs.uid, Some(pref.as_str()));
                 *counts.entry(pref.as_str()).or_insert(0) += 1;
                 continue;
@@ -204,8 +212,8 @@ fn collect_regional_consensus(observations: &[MinerObservation]) -> RegionalCons
             .ip_prefix_hash
             .as_deref()
             .filter(|s| !s.is_empty())
-            .map(ToString::to_string)
-            .unwrap_or_else(|| format!("uid:{}", obs.uid));
+            .unwrap_or("__unverified__")
+            .to_string();
         prefix_doms
             .entry((reg, pref))
             .or_default()
@@ -264,8 +272,8 @@ pub fn compute_consensus_scores(observations: &[MinerObservation]) -> BTreeMap<i
             .ip_prefix_hash
             .as_deref()
             .filter(|s| !s.is_empty())
-            .map(ToString::to_string)
-            .unwrap_or_else(|| format!("uid:{}", obs.uid));
+            .unwrap_or("__unverified__")
+            .to_string();
         if collected.conflicted.contains(&(reg.clone(), pref)) {
             scores.insert(obs.uid, 0.0);
             continue;
@@ -412,7 +420,7 @@ pub fn normalise_weight_vector(weights: &[f64], scale: u32) -> Vec<u16> {
         if let Some((best_idx, _)) = raw
             .iter()
             .enumerate()
-            .max_by(|(_, a), (_, b)| a.total_cmp(b))
+            .max_by(|(ia, a), (ib, b)| a.total_cmp(b).then_with(|| ib.cmp(ia)))
         {
             eligible.push(best_idx);
         }
@@ -453,6 +461,7 @@ pub fn normalise_weight_vector(weights: &[f64], scale: u32) -> Vec<u16> {
         let fb = eff_raw[b] - floors[b] as f64;
         fb.total_cmp(&fa)
             .then_with(|| eff_raw[b].total_cmp(&eff_raw[a]))
+            .then_with(|| a.cmp(&b))
     });
 
     for k in 0..remainder {
@@ -609,7 +618,11 @@ fn normalize_stakes(validators: &[ValidatorProfile]) -> Result<BTreeMap<i64, f64
 fn normalize_simple_vector(vec: &BTreeMap<i64, f64>, miner_uids: &[i64]) -> BTreeMap<i64, f64> {
     let pos: BTreeMap<i64, f64> = miner_uids
         .iter()
-        .map(|&uid| (uid, vec.get(&uid).copied().unwrap_or(0.0).max(0.0)))
+        .map(|&uid| {
+            let val = vec.get(&uid).copied().unwrap_or(0.0);
+            let clean = if val.is_finite() { val.max(0.0) } else { 0.0 };
+            (uid, clean)
+        })
         .collect();
     let tot: f64 = pos.values().sum();
     if tot <= 0.0 || !tot.is_finite() {

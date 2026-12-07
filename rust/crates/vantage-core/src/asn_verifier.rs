@@ -184,7 +184,7 @@ fn is_global_v4(ip: Ipv4Addr) -> bool {
     true
 }
 
-fn is_global_v6(ip: Ipv6Addr) -> bool {
+pub fn is_global_v6(ip: Ipv6Addr) -> bool {
     if ip.is_loopback() || ip.is_multicast() || ip.is_unspecified() {
         return false;
     }
@@ -201,6 +201,16 @@ fn is_global_v6(ip: Ipv6Addr) -> bool {
         && segs[3] == 0
         && segs[4] == 0
         && segs[5] == 0xffff
+    {
+        return false;
+    }
+    // IPv4-translated ::ffff:0:0:0/96
+    if segs[0] == 0
+        && segs[1] == 0
+        && segs[2] == 0
+        && segs[3] == 0
+        && segs[4] == 0xffff
+        && segs[5] == 0
     {
         return false;
     }
@@ -222,6 +232,26 @@ fn is_global_v6(ip: Ipv6Addr) -> bool {
     if segs[0] == 0x0100 && segs[1] == 0 && segs[2] == 0 && segs[3] == 0 {
         return false;
     }
+    // Teredo 2001::/32
+    if segs[0] == 0x2001 && segs[1] == 0x0000 {
+        return false;
+    }
+    // Benchmarking 2001:2::/48
+    if segs[0] == 0x2001 && segs[1] == 0x0002 && segs[2] == 0x0000 {
+        return false;
+    }
+    // Documentation 2001:db8::/32
+    if segs[0] == 0x2001 && segs[1] == 0x0db8 {
+        return false;
+    }
+    // 6to4 2002::/16
+    if segs[0] == 0x2002 {
+        return false;
+    }
+    // Documentation 3fff::/20
+    if segs[0] == 0x3fff && (segs[1] & 0xf000) == 0x0000 {
+        return false;
+    }
     // Unique local (fc00::/7)
     if (segs[0] & 0xfe00) == 0xfc00 {
         return false;
@@ -230,8 +260,8 @@ fn is_global_v6(ip: Ipv6Addr) -> bool {
     if (segs[0] & 0xffc0) == 0xfe80 {
         return false;
     }
-    // Documentation (2001:db8::/32)
-    if segs[0] == 0x2001 && segs[1] == 0x0db8 {
+    // Deprecated site-local (fec0::/10)
+    if (segs[0] & 0xffc0) == 0xfec0 {
         return false;
     }
     true

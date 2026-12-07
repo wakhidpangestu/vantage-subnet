@@ -21,8 +21,9 @@ use vantage_core::asn_verifier::classify_miner_asn_tier;
 use vantage_core::drainer::{analyze_html, compute_cloaking_delta};
 use vantage_core::prober::sanitize_target_url;
 use vantage_core::protocol::{
-    canonical_json_bytes, compute_evidence_hash, constant_time_eq_str, round_6, sha256_hex,
-    verify_synapse_signature, VantageProbeSynapse,
+    canonical_json_bytes, canonical_request_payload, compute_evidence_hash, constant_time_eq_str,
+    hmac_sha256_hex, payload_digest, round_6, sha256_hex, verify_synapse_signature,
+    VantageProbeSynapse, HDR_HOTKEY, HDR_NONCE, HDR_SIGNATURE, HDR_TIMESTAMP,
 };
 use vantage_core::reward::{
     compute_epoch_ema, compute_sybil_factors, normalize_weights, passes_hard_gate, tier_multiplier,
@@ -57,6 +58,7 @@ pub struct ChallengeRecord {
     pub probe_tier: String,
     pub deadline_ms: i64,
     pub task_type: String,
+    pub wire_task_type: String,
     pub nonce: String,
     pub baseline_html: Option<String>,
     pub baseline_status: i64,
@@ -466,6 +468,12 @@ impl BaseValidator {
             12000
         };
         let eff_type = task_type.unwrap_or(&self.task_type).to_string();
+        // Mask canary task type on the wire so miners cannot short-circuit canary probes.
+        let wire_type = if eff_type == "canary" {
+            "live_probe".to_string()
+        } else {
+            eff_type.clone()
+        };
         let task_id = Uuid::new_v4().to_string();
 
         let rec = ChallengeRecord {
@@ -474,6 +482,7 @@ impl BaseValidator {
             probe_tier: probe_tier.to_string(),
             deadline_ms,
             task_type: eff_type.clone(),
+            wire_task_type: wire_type.clone(),
             nonce: nonce.clone(),
             baseline_html: baseline_html.map(|h| h.chars().take(MAX_EVIDENCE_HTML_CHARS).collect()),
             baseline_status: baseline_status.unwrap_or(200),
@@ -486,7 +495,7 @@ impl BaseValidator {
         }
         self.record_challenge_counter(&task_id, &eff_type);
 
-        let mut syn = VantageProbeSynapse::new(task_id, eff_type, target_url);
+        let mut syn = VantageProbeSynapse::new(task_id, wire_type, target_url);
         syn.target_region = target_region.to_string();
         syn.probe_tier = probe_tier.to_string();
         syn.nonce = nonce;
@@ -496,13 +505,19 @@ impl BaseValidator {
 
     pub fn challenge_constraints_match(&self, resp: &VantageProbeSynapse) -> Option<i64> {
         let Some(issued) = self.issued_challenges.get(&resp.task_id) else {
-            return Some(resp.deadline_ms);
+            // Fail closed when tracking active challenges; allow standalone unit-test
+            // synapses only when no challenges have been issued yet.
+            return if self.issued_challenges.is_empty() {
+                Some(resp.deadline_ms)
+            } else {
+                None
+            };
         };
         if resp.nonce != issued.nonce
             || resp.target_url != issued.target_url
             || resp.target_region != issued.target_region
             || resp.probe_tier != issued.probe_tier
-            || resp.task_type != issued.task_type
+            || resp.task_type != issued.wire_task_type
             || resp.deadline_ms != issued.deadline_ms
         {
             return None;
@@ -561,6 +576,20 @@ impl BaseValidator {
             sha256_hex(format!("{}:{claimed}:{beacon_secret}", resp.nonce).as_bytes());
         if token.is_empty() || !constant_time_eq_str(token, &expected_tok) {
             return false;
+        }
+        if let Some(evidence_html) = result_map
+            .and_then(|m| m.get("evidence_html"))
+            .and_then(Value::as_str)
+            .filter(|h| !h.trim().is_empty())
+        {
+            let dom = resp.dom_hash.as_deref().unwrap_or("");
+            if !dom.is_empty() {
+                let can_analysis = analyze_html(evidence_html);
+                let sha_can = sha256_hex(evidence_html.as_bytes());
+                if dom != can_analysis.dom_hash && dom != sha_can {
+                    return false;
+                }
+            }
         }
 
         let claim_status = "canary_beacon_passed".to_string();
@@ -766,8 +795,12 @@ impl BaseValidator {
                 }
                 val_delta.max(analysis.risk_score).max(0.85).clamp(0.0, 1.0)
             } else {
-                if !analysis.signals.is_empty()
-                    || !resp.drainer_signals.is_empty()
+                let has_drainer_claim = resp
+                    .drainer_signals
+                    .iter()
+                    .any(|s| !s.starts_with("cloaking:") && !s.starts_with("obfuscation:"));
+                if analysis.is_malicious
+                    || has_drainer_claim
                     || !VALID_CLEAN_HTTP_STATUS.contains(&http_status)
                 {
                     return fail_obs(deadline as f64, reg_name);
@@ -1155,11 +1188,14 @@ impl BaseValidator {
         let mut numeric_rows: Vec<(i64, f64, f64)> = Vec::new();
 
         for (resp, obs) in responses.iter().zip(observations.iter()) {
+            let issued = self.issued_challenges.get(&resp.task_id);
+            let is_canary = resp.task_type.trim() == "canary"
+                || issued.is_some_and(|i| i.task_type == "canary");
             if obs.uid < 0
                 || !obs.evidence_valid
                 || !obs.canary_passed
                 || !passes_hard_gate(obs)
-                || resp.task_type.trim() == "canary"
+                || is_canary
                 || resp.status_class != "cloaked_malicious"
             {
                 continue;
@@ -1188,7 +1224,6 @@ impl BaseValidator {
             } else {
                 Some(analyze_html(evidence_html))
             };
-            let issued = self.issued_challenges.get(&resp.task_id);
             let baseline_html = issued.and_then(|i| i.baseline_html.as_deref());
             let baseline_status = issued.map_or(200, |i| i.baseline_status);
             let base_analysis = baseline_html.map(analyze_html);
@@ -1271,8 +1306,10 @@ impl BaseValidator {
                 .iter()
                 .map(|o| {
                     o.ip_prefix_hash
-                        .clone()
-                        .unwrap_or_else(|| format!("uid:{}", o.uid))
+                        .as_deref()
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("__unverified__")
+                        .to_string()
                 })
                 .collect::<BTreeSet<_>>()
                 .len();
@@ -1391,6 +1428,20 @@ pub async fn query_http_miners_async(
     endpoint_uids: Option<&[i64]>,
     timeout_s: Option<f64>,
 ) -> Vec<(usize, VantageProbeSynapse, f64)> {
+    query_http_miners_async_with_auth(synapse, endpoints, endpoint_uids, timeout_s, None, None)
+        .await
+}
+
+/// Fan-out a challenge asynchronously across HTTP miner endpoints with optional HMAC caller auth
+/// and bounded chunked response reading.
+pub async fn query_http_miners_async_with_auth(
+    synapse: &VantageProbeSynapse,
+    endpoints: &[String],
+    endpoint_uids: Option<&[i64]>,
+    timeout_s: Option<f64>,
+    hmac_secret: Option<&[u8]>,
+    caller_hotkey: Option<&str>,
+) -> Vec<(usize, VantageProbeSynapse, f64)> {
     let eff_timeout =
         timeout_s.unwrap_or_else(|| (synapse.deadline_ms as f64 / 1000.0 + 1.0).max(2.0));
     let Ok(client) = Client::builder()
@@ -1402,6 +1453,33 @@ pub async fn query_http_miners_async(
         return Vec::new();
     };
 
+    let auth_headers: Option<(String, String, String, String)> = hmac_secret.and_then(|sec| {
+        if sec.is_empty() {
+            return None;
+        }
+        let hotkey = caller_hotkey
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("vantage-validator")
+            .to_string();
+        let ts = Utc::now().timestamp_millis();
+        let pd = payload_digest(&synapse.payload);
+        let msg = canonical_request_payload(
+            &synapse.task_id,
+            &synapse.task_type,
+            &synapse.target_url,
+            &synapse.target_region,
+            &synapse.probe_tier,
+            &synapse.nonce,
+            synapse.deadline_ms,
+            &hotkey,
+            ts,
+            &pd,
+        );
+        let sig = hmac_sha256_hex(sec, &msg).ok()?;
+        Some((hotkey, sig, ts.to_string(), synapse.nonce.clone()))
+    });
+
     let mut join_set = JoinSet::new();
     for (idx, ep) in endpoints.iter().enumerate() {
         let clean = ep.trim().trim_end_matches('/').to_string();
@@ -1411,13 +1489,22 @@ pub async fn query_http_miners_async(
         let url = format!("{clean}/probe");
         let client_clone = client.clone();
         let syn_clone = synapse.clone();
+        let auth_clone = auth_headers.clone();
         let exp_uid = endpoint_uids.and_then(|u| u.get(idx).copied());
         let expected_task_id = synapse.task_id.clone();
         let expected_nonce = synapse.nonce.clone();
 
         join_set.spawn(async move {
             let start = Instant::now();
-            let resp = client_clone.post(&url).json(&syn_clone).send().await.ok()?;
+            let mut req = client_clone.post(&url).json(&syn_clone);
+            if let Some((hk, sig, ts, nonce)) = auth_clone {
+                req = req
+                    .header(HDR_HOTKEY, hk)
+                    .header(HDR_SIGNATURE, sig)
+                    .header(HDR_TIMESTAMP, ts)
+                    .header(HDR_NONCE, nonce);
+            }
+            let mut resp = req.send().await.ok()?;
             if !resp.status().is_success() {
                 return None;
             }
@@ -1426,11 +1513,14 @@ pub async fn query_http_miners_async(
                     return None;
                 }
             }
-            let bytes = resp.bytes().await.ok()?;
-            if bytes.len() > MAX_MINER_HTTP_BODY_BYTES {
-                return None;
+            let mut buf = Vec::new();
+            while let Some(chunk) = resp.chunk().await.ok()? {
+                if buf.len().saturating_add(chunk.len()) > MAX_MINER_HTTP_BODY_BYTES {
+                    return None;
+                }
+                buf.extend_from_slice(&chunk);
             }
-            let parsed: VantageProbeSynapse = serde_json::from_slice(&bytes).ok()?;
+            let parsed: VantageProbeSynapse = serde_json::from_slice(&buf).ok()?;
             if parsed.task_id != expected_task_id || parsed.nonce != expected_nonce {
                 return None;
             }

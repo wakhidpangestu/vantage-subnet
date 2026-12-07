@@ -13,6 +13,8 @@ here. ``keccak256(b"")`` must equal
 
 from __future__ import annotations
 
+import ipaddress
+import math
 from typing import Any, Dict, Optional
 
 # Keccak-f[1600] round constants.
@@ -112,13 +114,24 @@ IS_DOMAIN_FLAGGED_SELECTOR = function_selector("isDomainFlagged(bytes32)")
 
 
 def normalize_domain(domain: str) -> str:
-    """Lowercase and strip a trailing dot so the same domain always hashes identically."""
+    """Lowercase, strip trailing dot, and apply IDNA ASCII normalization so homographs hash identically."""
     if not isinstance(domain, str):
         raise TypeError("domain must be a string")
-    cleaned = domain.strip().rstrip(".").lower()
+    cleaned = domain.strip().rstrip(".")
     if not cleaned:
         raise ValueError("domain must not be empty")
-    return cleaned
+    ip_candidate = cleaned.lstrip("[").rstrip("]")
+    try:
+        return str(ipaddress.ip_address(ip_candidate)).lower()
+    except ValueError:
+        pass
+    try:
+        ascii_host = cleaned.encode("idna").decode("ascii").lower()
+    except UnicodeError as exc:
+        raise ValueError("Invalid internationalized domain") from exc
+    if not ascii_host:
+        raise ValueError("domain must not be empty")
+    return ascii_host
 
 
 def compute_domain_hash(domain: str) -> bytes:
@@ -173,7 +186,7 @@ def delta_to_bps(cloaking_delta: float) -> int:
         value = float(cloaking_delta)
     except (TypeError, ValueError):
         return 0
-    if value != value:  # NaN
+    if not math.isfinite(value):
         return 0
     return max(0, min(MAX_DELTA_BPS, int(round(value * MAX_DELTA_BPS))))
 
@@ -208,11 +221,20 @@ def build_registry_commitment(
 def decode_is_domain_flagged_result(raw_hex: str) -> Dict[str, Any]:
     """Decode the ABI return of ``isDomainFlagged`` (bool, bytes32, uint16, uint40)."""
     text = raw_hex[2:] if isinstance(raw_hex, str) and raw_hex.lower().startswith("0x") else raw_hex
-    if not isinstance(text, str) or len(text) < 4 * 64:
-        raise ValueError("isDomainFlagged result must be 4 ABI words")
-    words = [bytes.fromhex(text[i * 64:(i + 1) * 64]) for i in range(4)]
+    if not isinstance(text, str) or len(text) != 4 * 64 or not text.isascii():
+        raise ValueError("isDomainFlagged result must be exactly 4 hex ABI words")
+    try:
+        words = [bytes.fromhex(text[i * 64:(i + 1) * 64]) for i in range(4)]
+    except ValueError as exc:
+        raise ValueError("invalid hex in ABI return") from exc
+    if any(b != 0 for b in words[0][:31]) or words[0][31] > 1:
+        raise ValueError("non-canonical bool padding in ABI word 0")
+    if any(b != 0 for b in words[2][:30]):
+        raise ValueError("non-canonical uint16 padding in ABI word 2")
+    if any(b != 0 for b in words[3][:27]):
+        raise ValueError("non-canonical uint40 padding in ABI word 3")
     return {
-        "flagged": int.from_bytes(words[0], "big") != 0,
+        "flagged": words[0][31] == 1,
         "latest_report_id": "0x" + words[1].hex(),
         "cloaking_delta_bps": int.from_bytes(words[2], "big"),
         "timestamp": int.from_bytes(words[3], "big"),

@@ -9,6 +9,7 @@ import hmac
 import inspect
 import ipaddress
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -62,6 +63,14 @@ _SENSITIVE_FEED_QUERY_PARAMS = frozenset(
         "access_token",
         "auth_token",
         "session_id",
+        "api_key",
+        "apikey",
+        "code",
+        "id_token",
+        "refresh_token",
+        "secret",
+        "jwt",
+        "signature",
     }
 )
 
@@ -93,7 +102,13 @@ def _normalise_weight_vector(weights: list[float], *, scale: int = 65535) -> lis
     to 1: that silently grants stake. Weights that are below half a unit are left as 0, the rest
     are scaled so the vector sums to `scale`.
     """
-    cleaned = [max(0.0, float(w)) for w in weights]
+    cleaned: list[float] = []
+    for w in weights:
+        try:
+            wf = float(w)
+        except (TypeError, ValueError):
+            wf = 0.0
+        cleaned.append(max(0.0, wf) if math.isfinite(wf) else 0.0)
     total = sum(cleaned)
     if total <= 0.0:
         return [0 for _ in cleaned]
@@ -773,8 +788,15 @@ class BaseValidator:
             if not isinstance(token, str) or not hmac.compare_digest(token, expected_tok):
                 return False
 
-        uid_int = int(uid)
         result_map = resp.result if isinstance(resp.result, dict) else {}
+        evidence_html = result_map.get("evidence_html")
+        if isinstance(evidence_html, str) and evidence_html.strip() and resp.dom_hash:
+            can_analysis = analyze_html(evidence_html)
+            sha_can = hashlib.sha256(evidence_html.encode("utf-8", errors="replace")).hexdigest()
+            if resp.dom_hash not in (can_analysis.dom_hash, sha_can):
+                return False
+
+        uid_int = int(uid)
 
         ext_addr = None
         if external_witness_ip is not None:
@@ -1054,6 +1076,8 @@ class BaseValidator:
         nonce = hashlib.sha256(uuid.uuid4().bytes).hexdigest()[:16]
         deadline_ms = 5000 if probe_tier == "tier1_fast" else 12000
         eff_type = task_type or self.task_type
+        # Mask canary task type on the wire so miners cannot short-circuit canary probes.
+        wire_type = "live_probe" if eff_type == "canary" else eff_type
         task_id = str(uuid.uuid4())
         challenge_record: Dict[str, Any] = {
             "target_url": target_url,
@@ -1061,6 +1085,7 @@ class BaseValidator:
             "probe_tier": probe_tier,
             "deadline_ms": deadline_ms,
             "task_type": eff_type,
+            "wire_task_type": wire_type,
             "nonce": nonce,
         }
         outbound_payload = dict(payload) if isinstance(payload, dict) else {}
@@ -1076,7 +1101,7 @@ class BaseValidator:
         self._record_challenge_counter(task_id, eff_type)
         return VantageProbeSynapse(
             task_id=task_id,
-            task_type=eff_type,
+            task_type=wire_type,
             target_url=target_url,
             target_region=target_region,
             probe_tier=probe_tier,
@@ -1099,16 +1124,20 @@ class BaseValidator:
                 "probe_tier": expected_challenge.probe_tier,
                 "deadline_ms": expected_challenge.deadline_ms,
                 "task_type": expected_challenge.task_type,
+                "wire_task_type": expected_challenge.task_type,
                 "nonce": expected_challenge.nonce,
             }
         if issued is None:
-            return int(response.deadline_ms)
+            # Fail closed once validator is actively tracking issued challenges;
+            # keep standalone unit tests working when no challenges were built yet.
+            return int(response.deadline_ms) if not self._issued_challenges else None
+        expected_wire_type = issued.get("wire_task_type", issued["task_type"])
         if (
             response.nonce != issued["nonce"]
             or response.target_url != issued["target_url"]
             or response.target_region != issued["target_region"]
             or response.probe_tier != issued["probe_tier"]
-            or response.task_type != issued["task_type"]
+            or response.task_type != expected_wire_type
             or int(response.deadline_ms) != int(issued["deadline_ms"])
         ):
             return None
@@ -1310,7 +1339,11 @@ class BaseValidator:
                 val_risk = max(analysis.risk_score, rpc_risk)
                 correctness = max(0.0, min(1.0, max(val_delta, val_risk, 0.85)))
             else:
-                if combined_signals or resp.drainer_signals or http_status not in VALID_CLEAN_HTTP_STATUS:
+                has_drainer_claim = any(
+                    not str(s).startswith(("cloaking:", "obfuscation:"))
+                    for s in resp.drainer_signals
+                )
+                if analysis.is_malicious or rpc_signals or has_drainer_claim or http_status not in VALID_CLEAN_HTTP_STATUS:
                     return _fail_obs(float(auth_deadline), claimed or target)
                 correctness = 0.80 if val_delta == 0.0 else max(0.0, min(1.0, 0.80 - val_delta))
         else:
@@ -1359,7 +1392,8 @@ class BaseValidator:
                 continue
             if not reward_mod.passes_hard_gate(obs):
                 continue
-            if (resp.task_type or "").strip() == "canary":
+            issued_rec = self._issued_challenges.get(resp.task_id) or {}
+            if (resp.task_type or "").strip() == "canary" or issued_rec.get("task_type") == "canary":
                 continue
             if resp.status_class != "cloaked_malicious":
                 continue
@@ -1466,7 +1500,7 @@ class BaseValidator:
                             "challenge_nonce": resp.nonce,
                             "consensus_slash24_count": len(
                                 {
-                                    (o.ip_prefix_hash or f"uid:{o.uid}")
+                                    (o.ip_prefix_hash or "__unverified__")
                                     for o in observations
                                     if o.evidence_valid and o.canary_passed and reward_mod.passes_hard_gate(o)
                                 }
@@ -1963,9 +1997,11 @@ def run_validator_step(
         ]
         failed_canary_uids: set[int] = set()
         if (task_type or validator.task_type) == "canary":
+            responded_bt_uids: set[int] = set()
             for resp, (uid, hk) in zip(responses, bindings):
                 if uid < 0:
                     continue
+                responded_bt_uids.add(uid)
                 passed = validator.verify_canary_witness(
                     uid,
                     resp,
@@ -1978,6 +2014,11 @@ def run_validator_step(
                     failed_canary_uids.add(uid)
                     validator._verified_regions.pop(uid, None)
                     validator.region_claim_status[uid] = "canary_failed"
+            # Silent active UIDs must also fail canary verification instead of keeping stale geo trust.
+            for silent_uid in set(bt_uids) - responded_bt_uids:
+                failed_canary_uids.add(silent_uid)
+                validator._verified_regions.pop(silent_uid, None)
+                validator.region_claim_status[silent_uid] = "canary_failed"
 
         weights = validator.evaluate_step(
             responses,
@@ -1998,13 +2039,29 @@ def run_validator_step(
                 )
             except Exception as exc:
                 err_text = f"{type(exc).__name__}: {exc}"
+                cr_check = getattr(subtensor, "commit_reveal_weights_enabled", None)
+                cr_enabled = bool(cr_check(netuid)) if callable(cr_check) else False
+                if cr_enabled:
+                    validator.runtime_metadata["last_weight_tx_status"] = "commit_reveal_required"
+                    validator.runtime_metadata["last_weight_inclusion"] = {
+                        "status": "commit_reveal_required",
+                        "submitted": False,
+                        "included": False,
+                        "finalized": False,
+                        "detail": "commit_reveal_weights_enabled is True on subtensor",
+                    }
+                    validator._save_state()
+                    raise
                 is_schema_mismatch = (
                     "StorageFunctionNotFound" in err_text
                     and hasattr(subtensor, "submit_call")
                     and hasattr(bt, "calls")
                 )
                 if not is_schema_mismatch:
-                    validator.runtime_metadata["last_weight_tx_status"] = f"error:{type(exc).__name__}"
+                    if "rate limit" in err_text.lower() or "toofast" in err_text.lower() or "too soon" in err_text.lower():
+                        validator.runtime_metadata["last_weight_tx_status"] = f"rate_limited:{type(exc).__name__}"
+                    else:
+                        validator.runtime_metadata["last_weight_tx_status"] = f"error:{type(exc).__name__}"
                     validator._save_state()
                     raise
                 dests = sorted(int(uid) for uid in nonzero)
@@ -2090,9 +2147,11 @@ def run_validator_step(
 
     failed_canary_uids_http: set[int] = set()
     if (task_type or validator.task_type) == "canary":
+        responded_http_uids: set[int] = set()
         for resp, (uid, hk) in zip(responses, bindings):
             if uid < 0:
                 continue
+            responded_http_uids.add(uid)
             passed = validator.verify_canary_witness(
                 uid,
                 resp,
@@ -2104,6 +2163,11 @@ def run_validator_step(
                 failed_canary_uids_http.add(uid)
                 validator._verified_regions.pop(uid, None)
                 validator.region_claim_status[uid] = "canary_failed"
+        if active is not None:
+            for silent_uid in set(active) - responded_http_uids:
+                failed_canary_uids_http.add(silent_uid)
+                validator._verified_regions.pop(silent_uid, None)
+                validator.region_claim_status[silent_uid] = "canary_failed"
 
     weights = (
         validator.evaluate_step(

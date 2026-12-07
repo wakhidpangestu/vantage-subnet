@@ -20,7 +20,7 @@ use vantage_core::protocol::VantageProbeSynapse;
 use crate::canary::canary_router;
 use crate::gateway::{gateway_router, init_db, GatewayConfig};
 use crate::miner::{miner_router, MinerConfig};
-use crate::validator::{query_http_miners_async, BaseValidator, SharedValidatorState};
+use crate::validator::{query_http_miners_async_with_auth, BaseValidator, SharedValidatorState};
 
 #[derive(Debug, Clone)]
 pub struct ClusterMinerSpec {
@@ -83,6 +83,7 @@ pub const DEFAULT_MINER_SPECS: [ClusterMinerSpec; 5] = [
 
 #[derive(Debug, Clone)]
 pub struct ClusterConfig {
+    pub host: String,
     pub canary_port: u16,
     pub miner_base_port: u16,
     pub api_port: u16,
@@ -137,6 +138,7 @@ impl Default for ClusterConfig {
             });
 
         Self {
+            host: "127.0.0.1".to_string(),
             canary_port: 8090,
             miner_base_port: 8091,
             api_port: 8080,
@@ -182,11 +184,13 @@ async fn run_validator_epoch(
             None,
             None,
         );
-        let resps = query_http_miners_async(
+        let resps = query_http_miners_async_with_auth(
             &can_syn,
             std::slice::from_ref(ep),
             Some(&[spec.uid]),
             Some(5.0),
+            validator.hmac_secret.as_deref(),
+            None,
         )
         .await;
         if let Some((_, resp, _)) = resps.into_iter().next() {
@@ -235,11 +239,13 @@ async fn run_validator_epoch(
             base_html,
             base_status,
         );
-        let resps = query_http_miners_async(
+        let resps = query_http_miners_async_with_auth(
             &challenge,
             std::slice::from_ref(ep),
             Some(&[spec.uid]),
             Some(5.0),
+            validator.hmac_secret.as_deref(),
+            None,
         )
         .await;
         if let Some((_, resp, lat)) = resps.into_iter().next() {
@@ -342,9 +348,21 @@ pub async fn run_cluster(cfg: ClusterConfig) -> Result<(), String> {
         miner_endpoints.push(format!("http://127.0.0.1:{port}"));
     }
 
-    let api_addr: SocketAddr = format!("127.0.0.1:{}", cfg.api_port)
-        .parse()
-        .map_err(|e| format!("invalid api addr: {e}"))?;
+    let api_addr: SocketAddr = tokio::net::lookup_host((cfg.host.as_str(), cfg.api_port))
+        .await
+        .map_err(|e| {
+            format!(
+                "failed to resolve gateway host {}:{}: {e}",
+                cfg.host, cfg.api_port
+            )
+        })?
+        .next()
+        .ok_or_else(|| {
+            format!(
+                "no addresses resolved for gateway host {}:{}",
+                cfg.host, cfg.api_port
+            )
+        })?;
     let api_listener = TcpListener::bind(api_addr)
         .await
         .map_err(|e| format!("failed to bind gateway on {api_addr}: {e}"))?;
@@ -465,10 +483,11 @@ pub async fn run_cluster(cfg: ClusterConfig) -> Result<(), String> {
     });
 
     info!(
-        "Vantage Rust cluster ready: Canary http://127.0.0.1:{}/health | Miners :{}..{} | API http://127.0.0.1:{}/health",
+        "Vantage Rust cluster ready: Canary http://127.0.0.1:{}/health | Miners :{}..{} | API http://{}:{}/health",
         cfg.canary_port,
         cfg.miner_base_port,
         cfg.miner_base_port + 4,
+        api_addr.ip(),
         cfg.api_port
     );
 

@@ -95,9 +95,12 @@ DRAINER_PATTERNS: Dict[str, Tuple[Pattern[str], ...]] = {
 }
 
 SELECTOR_PATTERN = re.compile(
-    r"\b0x(?:095ea7b3|a22cb465|d505accf|30f28b7a|2b67b570|fb0f3ee1|b3a34c4c|3593564c|39509351|ac9650d8|5ae401dc)\b",
+    r"\b(0x(?:095ea7b3|a22cb465|d505accf|30f28b7a|2b67b570|fb0f3ee1|b3a34c4c|3593564c|39509351|ac9650d8|5ae401dc))[0-9a-f]*\b",
     re.IGNORECASE,
 )
+
+_MAX_SRCDOC_DEPTH = 4
+_CTRL_WS_RE = re.compile(r"[\x00-\x20\x7f]+")
 
 CLOAKING_PATTERNS: Dict[str, Tuple[Pattern[str], ...]] = {
     "cloaking:webdriver": (
@@ -163,7 +166,10 @@ def _validate_html(html: str, name: str = "html") -> None:
         raise TypeError(f"{name} must be a str")
 
 
-def _extract_dom_parts(html: str) -> Tuple[str, List[str], str, List[str], int, str]:
+def _extract_dom_parts_inner(
+    html: str,
+    depth: int = 0,
+) -> Tuple[str, List[str], str, List[str], int, str]:
     soup = BeautifulSoup(html, "html.parser")
     title = soup.title.get_text(" ", strip=True) if soup.title else ""
 
@@ -195,7 +201,16 @@ def _extract_dom_parts(html: str) -> Tuple[str, List[str], str, List[str], int, 
     tag_sequence = [tag.name for tag in soup.find_all(True) if tag.name]
 
     attr_values: List[str] = []
+    iframe_surfaces: List[str] = []
     for tag in soup.find_all(True):
+        if tag.name == "iframe" and depth < _MAX_SRCDOC_DEPTH:
+            srcdoc = tag.get("srcdoc")
+            if isinstance(srcdoc, str) and srcdoc.strip():
+                _, _, _, sub_ext, sub_sc, sub_surface = _extract_dom_parts_inner(srcdoc, depth + 1)
+                external_scripts.extend(sub_ext)
+                script_count += sub_sc
+                if sub_surface:
+                    iframe_surfaces.append(sub_surface)
         for attr_name, raw_val in tag.attrs.items():
             if not isinstance(attr_name, str):
                 continue
@@ -205,16 +220,23 @@ def _extract_dom_parts(html: str) -> Tuple[str, List[str], str, List[str], int, 
                 continue
             if attr_lower.startswith("on"):
                 attr_values.append(val)
-            elif attr_lower in ("href", "action", "src", "formaction") and val.strip().lower().startswith("javascript:"):
-                attr_values.append(val)
+            elif attr_lower in ("href", "action", "src", "formaction"):
+                # Strip ASCII control chars & whitespace so "java\tscript:" cannot evade detection.
+                compact = _CTRL_WS_RE.sub("", val).lower()
+                if compact.startswith("javascript:"):
+                    attr_values.append(val)
 
     # Strip non-visible tags before computing visible text diff
     for hidden in soup(["script", "style", "noscript"]):
         hidden.decompose()
     visible_text = " ".join(soup.get_text(" ", strip=True).split())
 
-    code_surface = "\n".join(scripts + attr_values + canary_blocks)
+    code_surface = "\n".join(scripts + attr_values + canary_blocks + iframe_surfaces)
     return visible_text, tag_sequence, title, external_scripts, script_count, code_surface
+
+
+def _extract_dom_parts(html: str) -> Tuple[str, List[str], str, List[str], int, str]:
+    return _extract_dom_parts_inner(html, 0)
 
 
 def analyze_html(html: str) -> DrainerAnalysis:

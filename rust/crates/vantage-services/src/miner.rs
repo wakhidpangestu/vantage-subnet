@@ -349,8 +349,7 @@ pub async fn handle_synapse(
         };
 
         let mut hdrs = BTreeMap::new();
-        let send_headers =
-            (synapse.task_type == "canary" && !synapse.nonce.is_empty()) || is_local_canary;
+        let send_headers = !synapse.nonce.is_empty() || is_local_canary;
         if send_headers {
             hdrs.insert("X-Vantage-Region".to_string(), cfg.region.clone());
             if !synapse.nonce.is_empty() {

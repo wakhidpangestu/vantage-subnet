@@ -101,7 +101,9 @@ def canonical_evidence_payload(synapse: VantageProbeSynapse) -> bytes:
         "cloaking_delta": round(float(synapse.cloaking_delta), 6),
         "result": synapse.result,
     }
-    return json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    return json.dumps(
+        body, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False
+    ).encode("utf-8")
 
 
 def compute_evidence_hash(synapse: VantageProbeSynapse) -> str:

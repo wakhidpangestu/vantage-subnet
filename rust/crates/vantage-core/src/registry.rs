@@ -43,15 +43,21 @@ pub fn is_domain_flagged_selector() -> [u8; 4] {
     function_selector("isDomainFlagged(bytes32)")
 }
 
-/// Lowercase and strip trailing dot so the same domain always hashes identically.
+/// Lowercase, strip trailing dot, and apply IDNA ASCII normalization so homographs hash identically.
 pub fn normalize_domain(domain: &str) -> Result<String> {
-    let cleaned = domain.trim().trim_end_matches('.').to_lowercase();
-    if cleaned.is_empty() {
+    let stripped = domain.trim().trim_end_matches('.');
+    if stripped.is_empty() {
         return Err(VantageError::Validation(
             "domain must not be empty".to_string(),
         ));
     }
-    Ok(cleaned)
+    let ip_candidate = stripped.trim_start_matches('[').trim_end_matches(']');
+    if let Ok(ip) = ip_candidate.parse::<std::net::IpAddr>() {
+        return Ok(ip.to_string().to_lowercase());
+    }
+    let ascii = idna::domain_to_ascii_strict(stripped)
+        .map_err(|_| VantageError::Validation("Invalid internationalized domain".to_string()))?;
+    Ok(ascii.to_lowercase())
 }
 
 /// `keccak256` of normalized domain bytes, matching `keccak256("example.com")`.
@@ -194,12 +200,12 @@ pub fn decode_is_domain_flagged_result(raw_hex: &str) -> Result<IsDomainFlaggedD
         .strip_prefix("0x")
         .or_else(|| raw_hex.strip_prefix("0X"))
         .unwrap_or(raw_hex);
-    if text.len() < 4 * 64 {
+    if text.len() != 4 * 64 || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(VantageError::Encoding(
-            "isDomainFlagged result must be at least 4 ABI words".to_string(),
+            "isDomainFlagged result must be exactly 4 hex ABI words".to_string(),
         ));
     }
-    let bytes = hex::decode(&text[..4 * 64])
+    let bytes = hex::decode(text)
         .map_err(|_| VantageError::Encoding("invalid hex in ABI return".to_string()))?;
 
     // Word 0: bool (top 31 bytes must be 0, last byte 0 or 1)

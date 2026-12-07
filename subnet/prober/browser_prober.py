@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional
 import urllib.parse
 
 from subnet.detector.drainer_parser import analyze_html
-from subnet.prober.http_prober import SSRFBlockedError, validate_public_host
+from subnet.prober.http_prober import SSRFBlockedError, safe_fetch, validate_public_host
 
 READONLY_WALLET_ADDRESS = "0x000000000000000000000000000000000000dEaD"
 DEFAULT_BROWSER_TIMEOUT_S = 10.0
@@ -473,7 +473,35 @@ async def probe_with_browser(
                         await route.fulfill(status=204, body=b"")
                         return
 
-            await route.continue_()
+            if proxy_server:
+                await route.continue_()
+                return
+
+            # Fulfill read-only requests via IP-pinned safe_fetch so Chromium never performs its own
+            # DNS resolution (eliminates DNS-rebinding TOCTOU between validation and socket connect).
+            try:
+                res = await safe_fetch(
+                    req_url,
+                    headers=dict(getattr(req, "headers", {}) or {}),
+                    timeout_s=min(float(timeout_s), 5.0),
+                    method=req_method,
+                    follow_redirects=False,
+                    allow_loopback_ports=allow_loopback_ports,
+                )
+            except (SSRFBlockedError, ValueError, OSError):
+                blocked_subrequests.append(req_url)
+                await route.abort()
+                return
+            except Exception:
+                blocked_subrequests.append(req_url)
+                await route.abort()
+                return
+
+            skip_headers = {"content-encoding", "content-length", "transfer-encoding", "connection"}
+            clean_headers = {
+                k: v for k, v in res.headers.items() if k.lower() not in skip_headers
+            }
+            await route.fulfill(status=res.status_code, headers=clean_headers, body=res.body)
 
         await page.route("**/*", _handle_route)
         response = await page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)

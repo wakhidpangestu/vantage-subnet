@@ -2,7 +2,7 @@
 //! `/v1/rpc`, `/v1/feed`, `/v1/telemetry`, `/v1/simulate`, `/v1/economics`) backed by SQLite WAL.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -17,7 +17,8 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use subtle::ConstantTimeEq;
-use tower_http::cors::{Any, CorsLayer};
+use tower_http::cors::{AllowOrigin, Any, CorsLayer};
+use tracing::error;
 
 use vantage_core::drainer::{analyze_html, compute_cloaking_delta};
 use vantage_core::pricing::{get_pricing_telemetry, DEFAULT_DEMO_CREDITS};
@@ -35,7 +36,8 @@ use vantage_core::VantageError;
 
 use crate::miner::EVIDENCE_HTML_MAX_CHARS;
 use crate::validator::{
-    compute_gateway_evidence_hash, query_http_miners_async, BaseValidator, SharedValidatorState,
+    compute_gateway_evidence_hash, query_http_miners_async_with_auth, BaseValidator,
+    SharedValidatorState,
 };
 
 pub const LIVE_SCAN_CACHE_TTL_S: i64 = 600;
@@ -116,6 +118,29 @@ pub struct GatewayConfig {
     pub rate_limit_per_min: usize,
     pub read_rate_limit_per_min: usize,
     pub cors_origins: Vec<String>,
+    pub trust_reverse_proxy: bool,
+}
+
+impl Default for GatewayConfig {
+    fn default() -> Self {
+        Self {
+            db_path: PathBuf::from("vantage.db"),
+            validator_state_path: None,
+            shared_validator_state: None,
+            miner_endpoints: Vec::new(),
+            hmac_secret: None,
+            netuid: None,
+            allow_local_canary: false,
+            allow_loopback_ports: Vec::new(),
+            disable_synthetic_fallback: false,
+            require_api_key: false,
+            api_keys: Vec::new(),
+            rate_limit_per_min: 60,
+            read_rate_limit_per_min: DEFAULT_READ_RATE_LIMIT_PER_MIN,
+            cors_origins: Vec::new(),
+            trust_reverse_proxy: false,
+        }
+    }
 }
 
 impl GatewayConfig {
@@ -206,6 +231,7 @@ impl GatewayConfig {
             rate_limit_per_min,
             read_rate_limit_per_min,
             cors_origins,
+            trust_reverse_proxy: env_truthy("VANTAGE_TRUST_REVERSE_PROXY"),
         }
     }
 }
@@ -220,21 +246,31 @@ pub struct GatewayState {
 }
 
 impl GatewayState {
-    pub fn new(cfg: GatewayConfig) -> Self {
-        let _ = init_db(&cfg.db_path);
-        Self {
+    pub fn try_new(cfg: GatewayConfig) -> rusqlite::Result<Self> {
+        init_db(&cfg.db_path)?;
+        Ok(Self {
             cfg: Arc::new(cfg),
             db_write_lock: Arc::new(Mutex::new(())),
             rate_buckets: Arc::new(Mutex::new(HashMap::new())),
             host_rate_buckets: Arc::new(Mutex::new(HashMap::new())),
             read_rate_buckets: Arc::new(Mutex::new(HashMap::new())),
-        }
+        })
+    }
+
+    pub fn new(cfg: GatewayConfig) -> Self {
+        Self::try_new(cfg).expect("failed to initialize gateway SQLite database")
     }
 }
 
 fn open_conn(db_path: &Path) -> rusqlite::Result<Connection> {
     let conn = Connection::open(db_path)?;
     conn.busy_timeout(Duration::from_millis(5000))?;
+    Ok(conn)
+}
+
+fn open_read_conn(db_path: &Path) -> rusqlite::Result<Connection> {
+    let conn = open_conn(db_path)?;
+    conn.execute_batch("PRAGMA query_only=ON;")?;
     Ok(conn)
 }
 
@@ -293,6 +329,16 @@ fn api_err(status: StatusCode, detail: impl Into<String>) -> ApiErr {
     (status, Json(json!({"detail": detail.into()})))
 }
 
+fn db_err(context: &str, err: impl std::fmt::Display) -> ApiErr {
+    error!(context = context, error = %err, "gateway database error");
+    api_err(StatusCode::INTERNAL_SERVER_ERROR, "Database error")
+}
+
+fn join_err(context: &str, err: impl std::fmt::Display) -> ApiErr {
+    error!(context = context, error = %err, "gateway task join error");
+    api_err(StatusCode::INTERNAL_SERVER_ERROR, "Internal server error")
+}
+
 fn check_sliding_bucket(
     buckets: &Mutex<HashMap<String, VecDeque<Instant>>>,
     key: &str,
@@ -314,7 +360,11 @@ fn check_sliding_bucket(
             !dq.is_empty()
         });
         if guard.len() >= MAX_RATE_BUCKETS {
-            if let Some(oldest) = guard.keys().next().cloned() {
+            if let Some(oldest) = guard
+                .iter()
+                .min_by_key(|(_, dq)| dq.back().copied().unwrap_or(now))
+                .map(|(k, _)| k.clone())
+            {
                 guard.remove(&oldest);
             }
         }
@@ -333,10 +383,39 @@ fn check_sliding_bucket(
     Ok(())
 }
 
-fn client_ip_str(peer_addr: Option<SocketAddr>) -> String {
-    peer_addr
-        .map(|a| a.ip().to_string())
-        .unwrap_or_else(|| "127.0.0.1".to_string())
+fn is_trusted_proxy_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || v4.is_link_local(),
+        IpAddr::V6(v6) => {
+            let segs = v6.segments();
+            v6.is_loopback() || (segs[0] & 0xfe00) == 0xfc00 || (segs[0] & 0xffc0) == 0xfe80
+        }
+    }
+}
+
+fn client_ip_str(
+    cfg: &GatewayConfig,
+    headers: &HeaderMap,
+    peer_addr: Option<SocketAddr>,
+) -> String {
+    let peer_ip = peer_addr
+        .map(|a| a.ip())
+        .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
+    if cfg.trust_reverse_proxy && is_trusted_proxy_ip(peer_ip) {
+        if let Some(raw_real) = headers.get("x-real-ip").and_then(|v| v.to_str().ok()) {
+            if let Ok(parsed) = raw_real.trim().parse::<IpAddr>() {
+                return parsed.to_string();
+            }
+        }
+        if let Some(raw_xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
+            for hop in raw_xff.split(',').rev() {
+                if let Ok(parsed) = hop.trim().parse::<IpAddr>() {
+                    return parsed.to_string();
+                }
+            }
+        }
+    }
+    peer_ip.to_string()
 }
 
 fn normalize_region(raw: &str) -> Result<String, String> {
@@ -419,7 +498,7 @@ fn validate_api_key(
     }
 }
 
-fn load_validator_state_from(cfg: &GatewayConfig) -> Option<Value> {
+async fn load_validator_state_from(cfg: &GatewayConfig) -> Option<Value> {
     if let Some(ref shared) = cfg.shared_validator_state {
         if let Ok(guard) = shared.read() {
             if let Some(ref val) = *guard {
@@ -428,7 +507,7 @@ fn load_validator_state_from(cfg: &GatewayConfig) -> Option<Value> {
         }
     }
     let path = cfg.validator_state_path.as_ref()?;
-    let text = std::fs::read_to_string(path).ok()?;
+    let text = tokio::fs::read_to_string(path).await.ok()?;
     let parsed: Value = serde_json::from_str(&text).ok()?;
     let weights = parsed.get("weights")?.as_object()?;
     let ema = parsed.get("ema_scores")?.as_object()?;
@@ -439,7 +518,7 @@ fn load_validator_state_from(cfg: &GatewayConfig) -> Option<Value> {
 }
 
 async fn health(State(state): State<GatewayState>) -> Json<Value> {
-    let val_state = load_validator_state_from(&state.cfg);
+    let val_state = load_validator_state_from(&state.cfg).await;
     let netuid = val_state
         .as_ref()
         .and_then(|v| v.get("runtime_metadata"))
@@ -610,6 +689,23 @@ fn format_scan_response(
     out
 }
 
+fn map_probe_error(cfg: &GatewayConfig, exc: VantageError) -> ApiErr {
+    match exc {
+        VantageError::SsrfBlocked(m) | VantageError::TooManyRedirects(m) => api_err(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!("Probe blocked by security policy: {m}"),
+        ),
+        other => {
+            error!(error = %other, "live probe failed upstream");
+            if cfg.disable_synthetic_fallback {
+                api_err(StatusCode::SERVICE_UNAVAILABLE, "Live probe unavailable")
+            } else {
+                api_err(StatusCode::BAD_GATEWAY, "Live probe upstream failed")
+            }
+        }
+    }
+}
+
 async fn run_consensus_probe(
     cfg: &GatewayConfig,
     sanitized_url: &str,
@@ -628,25 +724,7 @@ async fn run_consensus_probe(
         &cfg.allow_loopback_ports,
     )
     .await
-    .map_err(|exc| match exc {
-        VantageError::SsrfBlocked(m) | VantageError::TooManyRedirects(m) => api_err(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            format!("Probe blocked by security policy: {m}"),
-        ),
-        other => {
-            if cfg.disable_synthetic_fallback {
-                api_err(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    format!("Live probe failed: {other}"),
-                )
-            } else {
-                api_err(
-                    StatusCode::BAD_GATEWAY,
-                    format!("Live probe failed upstream: {other}"),
-                )
-            }
-        }
-    })?;
+    .map_err(|exc| map_probe_error(cfg, exc))?;
 
     let base_html = us_res.text();
     let base_status = i64::from(us_res.status_code);
@@ -657,7 +735,7 @@ async fn run_consensus_probe(
     let mut validator =
         BaseValidator::new("live_probe", 600.0, None, cfg.hmac_secret.clone(), true);
     validator.require_signature = cfg.hmac_secret.is_some();
-    if let Some(vs) = load_validator_state_from(cfg) {
+    if let Some(vs) = load_validator_state_from(cfg).await {
         if let Some(vr) = vs.get("verified_regions").and_then(Value::as_object) {
             for (k, v) in vr {
                 if let (Ok(uid), Some(s)) = (k.parse::<i64>(), v.as_str()) {
@@ -702,7 +780,15 @@ async fn run_consensus_probe(
         Some(base_status),
     );
     let challenge_nonce = challenge.nonce.clone();
-    let results = query_http_miners_async(&challenge, &cfg.miner_endpoints, None, None).await;
+    let results = query_http_miners_async_with_auth(
+        &challenge,
+        &cfg.miner_endpoints,
+        None,
+        None,
+        cfg.hmac_secret.as_deref(),
+        None,
+    )
+    .await;
 
     struct VerifiedItem {
         uid: Option<i64>,
@@ -1068,27 +1154,7 @@ async fn run_diff_probe(
                         &cfg.allow_loopback_ports,
                     )
                     .await
-                    .map_err(|exc| match exc {
-                        VantageError::SsrfBlocked(m) | VantageError::TooManyRedirects(m) => {
-                            api_err(
-                                StatusCode::UNPROCESSABLE_ENTITY,
-                                format!("Probe blocked by security policy: {m}"),
-                            )
-                        }
-                        other => {
-                            if cfg.disable_synthetic_fallback {
-                                api_err(
-                                    StatusCode::SERVICE_UNAVAILABLE,
-                                    format!("Live probe failed: {other}"),
-                                )
-                            } else {
-                                api_err(
-                                    StatusCode::BAD_GATEWAY,
-                                    format!("Live probe failed upstream: {other}"),
-                                )
-                            }
-                        }
-                    })?
+                    .map_err(|exc| map_probe_error(cfg, exc))?
                 }
             };
 
@@ -1106,25 +1172,7 @@ async fn run_diff_probe(
                 &cfg.allow_loopback_ports,
             )
             .await
-            .map_err(|exc| match exc {
-                VantageError::SsrfBlocked(m) | VantageError::TooManyRedirects(m) => api_err(
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    format!("Probe blocked by security policy: {m}"),
-                ),
-                other => {
-                    if cfg.disable_synthetic_fallback {
-                        api_err(
-                            StatusCode::SERVICE_UNAVAILABLE,
-                            format!("Live probe failed: {other}"),
-                        )
-                    } else {
-                        api_err(
-                            StatusCode::BAD_GATEWAY,
-                            format!("Live probe failed upstream: {other}"),
-                        )
-                    }
-                }
-            })?;
+            .map_err(|exc| map_probe_error(cfg, exc))?;
 
             let bh = us_res.text();
             let bs = i64::from(us_res.status_code);
@@ -1294,7 +1342,7 @@ fn charge_credit_tx(
          VALUES (?1, ?2, ?3, 0, ?4)",
         params![key_hash, key_label, DEFAULT_DEMO_CREDITS, now_iso],
     )
-    .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    .map_err(|e| db_err("charge_credit_tx_insert", e))?;
 
     let updated = tx
         .execute(
@@ -1303,7 +1351,7 @@ fn charge_credit_tx(
              WHERE api_key_hash = ?2 AND credits_used < credits_limit",
             params![now_iso, key_hash],
         )
-        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        .map_err(|e| db_err("charge_credit_tx_update", e))?;
 
     if updated == 0 {
         return Err(api_err(
@@ -1318,7 +1366,7 @@ fn charge_credit_tx(
             params![key_hash],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
-        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        .map_err(|e| db_err("charge_credit_tx_select", e))?;
 
     Ok(json!({
         "key_label": key_label,
@@ -1330,6 +1378,23 @@ fn charge_credit_tx(
     }))
 }
 
+fn refund_credit_sync(db_path: &Path, write_lock: &Mutex<()>, key_hash: &str) {
+    let _guard = write_lock
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Ok(mut conn) = open_conn(db_path) else {
+        return;
+    };
+    let Ok(tx) = conn.transaction_with_behavior(TransactionBehavior::Immediate) else {
+        return;
+    };
+    let _ = tx.execute(
+        "UPDATE api_metering SET credits_used = MAX(0, credits_used - 1) WHERE api_key_hash = ?1",
+        params![key_hash],
+    );
+    let _ = tx.commit();
+}
+
 async fn scan_url(
     State(state): State<GatewayState>,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
@@ -1337,7 +1402,7 @@ async fn scan_url(
     Json(req): Json<ScanRequestRaw>,
 ) -> Result<Json<Value>, ApiErr> {
     let (key_hash, key_label, auth_mode) = validate_api_key(&state.cfg, &headers)?;
-    let client_host = client_ip_str(Some(peer_addr));
+    let client_host = client_ip_str(&state.cfg, &headers, Some(peer_addr));
     check_sliding_bucket(
         &state.rate_buckets,
         &format!("{key_hash}:{client_host}"),
@@ -1374,7 +1439,7 @@ async fn scan_url(
     };
     let now_iso = Utc::now().to_rfc3339();
 
-    // Check credits and optional cache inside spawn_blocking.
+    // Atomically check cache + reserve 1 credit inside BEGIN IMMEDIATE before running any probe.
     let db_path = state.cfg.db_path.clone();
     let write_lock = state.db_write_lock.clone();
     let m_hash_clone = metering_key_hash.clone();
@@ -1387,54 +1452,40 @@ async fn scan_url(
     let live_probe = req.live_probe;
     let stripped_clone = stripped_params.clone();
 
-    let cache_hit: Option<Value> =
-        tokio::task::spawn_blocking(move || -> Result<Option<Value>, ApiErr> {
-            let _guard = write_lock
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let mut conn = open_conn(&db_path)
-                .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    enum ReserveOutcome {
+        Cached(Value),
+        Reserved(Value),
+    }
 
-            let credit_row: Option<(i64, i64)> = conn
-                .query_row(
-                    "SELECT credits_limit, credits_used FROM api_metering WHERE api_key_hash = ?1",
-                    params![m_hash_clone],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .optional()
-                .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-            if let Some((lim, used)) = credit_row {
-                if used >= lim {
-                    return Err(api_err(
-                        StatusCode::TOO_MANY_REQUESTS,
-                        "API credit limit exceeded",
-                    ));
-                }
-            }
+    let reserve_outcome = tokio::task::spawn_blocking(move || -> Result<ReserveOutcome, ApiErr> {
+        let _guard = write_lock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut conn = open_conn(&db_path).map_err(|e| db_err("scan_open_reserve", e))?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| db_err("scan_begin_reserve", e))?;
 
-            if force_refresh {
-                return Ok(None);
-            }
-
+        if !force_refresh {
             let sql = if live_probe {
                 "SELECT id, domain, sanitized_url, target_region, is_cloaked, status_class,
-                    cloaking_delta, risk_score, drainer_signals, us_dc_json, regional_json,
-                    evidence_hash, probe_source, execution_mode, last_seen_at
-             FROM scans
-             WHERE sanitized_url = ?1 AND target_region = ?2
-               AND is_simulated = 0 AND execution_mode != 'synthetic_simulation'
-             ORDER BY last_seen_at DESC, id DESC LIMIT 1"
+                        cloaking_delta, risk_score, drainer_signals, us_dc_json, regional_json,
+                        evidence_hash, probe_source, execution_mode, last_seen_at
+                 FROM scans
+                 WHERE sanitized_url = ?1 AND target_region = ?2
+                   AND is_simulated = 0 AND execution_mode != 'synthetic_simulation'
+                 ORDER BY last_seen_at DESC, id DESC LIMIT 1"
             } else {
                 "SELECT id, domain, sanitized_url, target_region, is_cloaked, status_class,
-                    cloaking_delta, risk_score, drainer_signals, us_dc_json, regional_json,
-                    evidence_hash, probe_source, execution_mode, last_seen_at
-             FROM scans
-             WHERE sanitized_url = ?1 AND target_region = ?2
-               AND is_simulated = 1
-             ORDER BY last_seen_at DESC, id DESC LIMIT 1"
+                        cloaking_delta, risk_score, drainer_signals, us_dc_json, regional_json,
+                        evidence_hash, probe_source, execution_mode, last_seen_at
+                 FROM scans
+                 WHERE sanitized_url = ?1 AND target_region = ?2
+                   AND is_simulated = 1
+                 ORDER BY last_seen_at DESC, id DESC LIMIT 1"
             };
 
-            let row_opt = conn
+            let row_opt = tx
                 .query_row(sql, params![san_clone, reg_clone], |r| {
                     Ok((
                         r.get::<_, i64>(0)?,
@@ -1455,9 +1506,9 @@ async fn scan_url(
                     ))
                 })
                 .optional()
-                .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+                .map_err(|e| db_err("scan_cache_lookup", e))?;
 
-            let Some((
+            if let Some((
                 row_id,
                 r_domain,
                 r_san,
@@ -1474,95 +1525,114 @@ async fn scan_url(
                 r_exec_mode,
                 r_last_seen,
             )) = row_opt
-            else {
-                return Ok(None);
-            };
+            {
+                if !live_probe || is_cache_fresh(&r_last_seen) {
+                    let metering = charge_credit_tx(
+                        &tx,
+                        &m_hash_clone,
+                        &k_label_clone,
+                        &now_clone,
+                        &auth_clone,
+                    )?;
+                    tx.execute(
+                        "UPDATE scans SET scan_count = scan_count + 1 WHERE id = ?1",
+                        params![row_id],
+                    )
+                    .map_err(|e| db_err("scan_count_bump", e))?;
+                    tx.commit().map_err(|e| db_err("scan_cache_commit", e))?;
 
-            if live_probe && !is_cache_fresh(&r_last_seen) {
-                return Ok(None);
+                    let sigs: Vec<String> = serde_json::from_str(&r_sigs).unwrap_or_default();
+                    let us_dc: Value = serde_json::from_str(&r_us_dc).unwrap_or(json!({}));
+                    let mut reg_v: Value = serde_json::from_str(&r_regional).unwrap_or(json!({}));
+                    let consensus_meta = reg_v
+                        .as_object_mut()
+                        .and_then(|o| o.remove("_consensus"))
+                        .unwrap_or(Value::Null);
+
+                    let multi_region_independent = consensus_meta
+                        .get("multi_region_independent")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    let geo_verified = consensus_meta
+                        .get("geo_verified")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    let challenge_nonce = consensus_meta
+                        .get("challenge_nonce")
+                        .and_then(Value::as_str)
+                        .map(ToString::to_string);
+                    let slash24 = consensus_meta
+                        .get("consensus_slash24_count")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0) as usize;
+                    let obs_cnt = consensus_meta
+                        .get("miner_observations_count")
+                        .and_then(Value::as_u64)
+                        .map(|n| n as usize);
+
+                    return Ok(ReserveOutcome::Cached(format_scan_response(
+                        &r_domain,
+                        &r_san,
+                        &stripped_clone,
+                        &r_reg,
+                        r_cloaked != 0,
+                        &r_status_class,
+                        r_delta,
+                        r_risk,
+                        &sigs,
+                        &us_dc,
+                        &reg_v,
+                        &r_ev_hash,
+                        &r_probe_src,
+                        true,
+                        &metering,
+                        &r_exec_mode,
+                        multi_region_independent,
+                        geo_verified,
+                        challenge_nonce.as_deref(),
+                        slash24,
+                        obs_cnt,
+                    )));
+                }
             }
+        }
 
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-            let metering =
-                charge_credit_tx(&tx, &m_hash_clone, &k_label_clone, &now_clone, &auth_clone)?;
-            tx.execute(
-                "UPDATE scans SET scan_count = scan_count + 1 WHERE id = ?1",
-                params![row_id],
-            )
-            .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-            tx.commit()
-                .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        let metering =
+            charge_credit_tx(&tx, &m_hash_clone, &k_label_clone, &now_clone, &auth_clone)?;
+        tx.commit().map_err(|e| db_err("scan_reserve_commit", e))?;
+        Ok(ReserveOutcome::Reserved(metering))
+    })
+    .await
+    .map_err(|e| join_err("scan_reserve", e))??;
 
-            let sigs: Vec<String> = serde_json::from_str(&r_sigs).unwrap_or_default();
-            let us_dc: Value = serde_json::from_str(&r_us_dc).unwrap_or(json!({}));
-            let mut reg_v: Value = serde_json::from_str(&r_regional).unwrap_or(json!({}));
-            let consensus_meta = reg_v
-                .as_object_mut()
-                .and_then(|o| o.remove("_consensus"))
-                .unwrap_or(Value::Null);
+    let metering = match reserve_outcome {
+        ReserveOutcome::Cached(hit) => return Ok(Json(hit)),
+        ReserveOutcome::Reserved(m) => m,
+    };
 
-            let multi_region_independent = consensus_meta
-                .get("multi_region_independent")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let geo_verified = consensus_meta
-                .get("geo_verified")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let challenge_nonce = consensus_meta
-                .get("challenge_nonce")
-                .and_then(Value::as_str)
-                .map(ToString::to_string);
-            let slash24 = consensus_meta
-                .get("consensus_slash24_count")
-                .and_then(Value::as_u64)
-                .unwrap_or(0) as usize;
-            let obs_cnt = consensus_meta
-                .get("miner_observations_count")
-                .and_then(Value::as_u64)
-                .map(|n| n as usize);
-
-            Ok(Some(format_scan_response(
-                &r_domain,
-                &r_san,
-                &stripped_clone,
-                &r_reg,
-                r_cloaked != 0,
-                &r_status_class,
-                r_delta,
-                r_risk,
-                &sigs,
-                &us_dc,
-                &reg_v,
-                &r_ev_hash,
-                &r_probe_src,
-                true,
-                &metering,
-                &r_exec_mode,
-                multi_region_independent,
-                geo_verified,
-                challenge_nonce.as_deref(),
-                slash24,
-                obs_cnt,
-            )))
-        })
-        .await
-        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
-
-    if let Some(hit) = cache_hit {
-        return Ok(Json(hit));
-    }
-
-    let verdict = run_diff_probe(
+    let verdict = match run_diff_probe(
         &state.cfg,
         &sanitized_url,
         &domain,
         &target_region,
         req.live_probe,
     )
-    .await?;
+    .await
+    {
+        Ok(v) => v,
+        Err(err) => {
+            if err.0.is_server_error() {
+                let db_path_r = state.cfg.db_path.clone();
+                let wl_r = state.db_write_lock.clone();
+                let m_hash_r = metering_key_hash.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    refund_credit_sync(&db_path_r, &wl_r, &m_hash_r);
+                })
+                .await;
+            }
+            return Err(err);
+        }
+    };
 
     let probe_source_str = verdict
         .get("probe_source")
@@ -1667,16 +1737,14 @@ async fn scan_url(
     let em_c = execution_mode.clone();
     let now_c = now_iso.clone();
 
-    let metering = tokio::task::spawn_blocking(move || -> Result<Value, ApiErr> {
+    tokio::task::spawn_blocking(move || -> Result<(), ApiErr> {
         let _guard = write_lock
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut conn = open_conn(&db_path)
-            .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        let mut conn = open_conn(&db_path).map_err(|e| db_err("scan_open_write", e))?;
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-        let metering = charge_credit_tx(&tx, &metering_key_hash, &key_label, &now_c, &auth_mode)?;
+            .map_err(|e| db_err("scan_begin_write", e))?;
         tx.execute(
             "INSERT INTO scans (
                 domain, sanitized_url, target_region, is_cloaked, status_class,
@@ -1716,13 +1784,12 @@ async fn scan_url(
                 now_c,
             ],
         )
-        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-        tx.commit()
-            .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-        Ok(metering)
+        .map_err(|e| db_err("scan_upsert", e))?;
+        tx.commit().map_err(|e| db_err("scan_commit_write", e))?;
+        Ok(())
     })
     .await
-    .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    .map_err(|e| join_err("scan_write", e))??;
 
     Ok(Json(format_scan_response(
         &domain,
@@ -1749,12 +1816,18 @@ async fn scan_url(
     )))
 }
 
+enum LookupErr {
+    Validation(String),
+    Db(rusqlite::Error),
+}
+
 fn lookup_preclick_verdict_sync(
     conn: &Connection,
     raw_url: &str,
     norm_region: &str,
-) -> Result<Value, String> {
-    let (sanitized_url, domain, _) = sanitize_target_url(raw_url).map_err(|e| e.to_string())?;
+) -> Result<Value, LookupErr> {
+    let (sanitized_url, domain, _) =
+        sanitize_target_url(raw_url).map_err(|e| LookupErr::Validation(e.to_string()))?;
     let punycode_homograph = has_punycode_label(&domain);
 
     let mut queries = vec![
@@ -1777,7 +1850,7 @@ fn lookup_preclick_verdict_sync(
         queries.push((
             "SELECT is_cloaked, cloaking_delta, risk_score, drainer_signals, evidence_hash, execution_mode, target_region
              FROM scans
-             WHERE domain = ?1 AND is_simulated = 0 AND is_cloaked = 1
+             WHERE domain = ?1 AND is_simulated = 0 AND is_cloaked = 1 AND execution_mode = 'validator_consensus'
              ORDER BY last_seen_at DESC, id DESC LIMIT 1",
             vec![domain.clone()],
         ));
@@ -1812,7 +1885,7 @@ fn lookup_preclick_verdict_sync(
             })
             .optional()
         };
-        if let Ok(Some(row)) = res {
+        if let Some(row) = res.map_err(LookupErr::Db)? {
             found = Some(row);
             break;
         }
@@ -1897,11 +1970,15 @@ struct CheckQuery {
 async fn check_url(
     State(state): State<GatewayState>,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Query(q): Query<CheckQuery>,
 ) -> Result<Json<Value>, ApiErr> {
     check_sliding_bucket(
         &state.read_rate_buckets,
-        &format!("read:{}", client_ip_str(Some(peer_addr))),
+        &format!(
+            "read:{}",
+            client_ip_str(&state.cfg, &headers, Some(peer_addr))
+        ),
         state.cfg.read_rate_limit_per_min,
     )?;
     let raw_region = q
@@ -1917,13 +1994,14 @@ async fn check_url(
     let db_path = state.cfg.db_path.clone();
     let url_c = q.url.clone();
     let res = tokio::task::spawn_blocking(move || -> Result<Value, ApiErr> {
-        let conn = open_conn(&db_path)
-            .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-        lookup_preclick_verdict_sync(&conn, &url_c, &norm_region)
-            .map_err(|e| api_err(StatusCode::UNPROCESSABLE_ENTITY, e))
+        let conn = open_read_conn(&db_path).map_err(|e| db_err("check_url_open", e))?;
+        lookup_preclick_verdict_sync(&conn, &url_c, &norm_region).map_err(|err| match err {
+            LookupErr::Validation(msg) => api_err(StatusCode::UNPROCESSABLE_ENTITY, msg),
+            LookupErr::Db(e) => db_err("check_url_query", e),
+        })
     })
     .await
-    .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    .map_err(|e| join_err("check_url", e))??;
 
     Ok(Json(res))
 }
@@ -1954,6 +2032,7 @@ fn dangerous_selector_label(sel: &str) -> Option<&'static str> {
         "0xd505accf" => Some("ERC20 permit"),
         "0x30f28b7a" => Some("Permit2 permitTransferFrom"),
         "0xfb0f3ee1" => Some("Seaport fulfillBasicOrder"),
+        "0xb3a34c4c" => Some("Seaport fulfillOrder"),
         "0x3593564c" => Some("UniversalRouter execute"),
         _ => None,
     }
@@ -1976,6 +2055,37 @@ fn walk_for_uint256_max(value: &Value, depth: usize) -> bool {
         Value::Object(map) => map.values().any(|v| walk_for_uint256_max(v, depth + 1)),
         Value::Array(arr) => arr.iter().any(|v| walk_for_uint256_max(v, depth + 1)),
         _ => false,
+    }
+}
+
+fn inspect_tx_call_object(
+    obj: &serde_json::Map<String, Value>,
+    add_reason: &mut impl FnMut(String),
+) {
+    let to_addr = obj
+        .get("to")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_lowercase();
+    if to_addr == PERMIT2_ADDRESS {
+        add_reason("Transaction targets Permit2 contract".to_string());
+    }
+    let raw_data = obj
+        .get("data")
+        .or_else(|| obj.get("input"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_lowercase();
+    if raw_data.is_ascii() && raw_data.starts_with("0x") && raw_data.len() >= 10 {
+        let selector = &raw_data[..10];
+        if let Some(label) = dangerous_selector_label(selector) {
+            add_reason(format!("Dangerous selector {selector} ({label})"));
+        }
+        if raw_data[10..].contains(UINT256_MAX_HEX) {
+            add_reason("Unlimited uint256 approval detected in calldata".to_string());
+        }
     }
 }
 
@@ -2003,32 +2113,23 @@ fn inspect_rpc_payload(method: &str, params: &Value) -> Vec<String> {
         "eth_sendtransaction" | "eth_signtransaction"
     ) {
         for item in &params_list {
-            let Some(obj) = item.as_object() else {
-                continue;
-            };
-            let to_addr = obj
-                .get("to")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim()
-                .to_lowercase();
-            if to_addr == PERMIT2_ADDRESS {
-                add_reason("Transaction targets Permit2 contract".to_string());
+            if let Some(obj) = item.as_object() {
+                inspect_tx_call_object(obj, &mut add_reason);
             }
-            let raw_data = obj
-                .get("data")
-                .or_else(|| obj.get("input"))
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim()
-                .to_lowercase();
-            if raw_data.starts_with("0x") && raw_data.len() >= 10 {
-                let selector = &raw_data[..10];
-                if let Some(label) = dangerous_selector_label(selector) {
-                    add_reason(format!("Dangerous selector {selector} ({label})"));
-                }
-                if raw_data[10..].contains(UINT256_MAX_HEX) {
-                    add_reason("Unlimited uint256 approval detected in calldata".to_string());
+        }
+    }
+
+    if method_lower == "wallet_sendcalls" {
+        for item in &params_list {
+            if let Some(calls) = item
+                .as_object()
+                .and_then(|o| o.get("calls"))
+                .and_then(Value::as_array)
+            {
+                for call in calls {
+                    if let Some(obj) = call.as_object() {
+                        inspect_tx_call_object(obj, &mut add_reason);
+                    }
                 }
             }
         }
@@ -2096,11 +2197,15 @@ fn inspect_rpc_payload(method: &str, params: &Value) -> Vec<String> {
 async fn rpc_guard(
     State(state): State<GatewayState>,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(req): Json<RpcGuardRequest>,
 ) -> Result<Json<Value>, ApiErr> {
     check_sliding_bucket(
         &state.read_rate_buckets,
-        &format!("read:{}", client_ip_str(Some(peer_addr))),
+        &format!(
+            "read:{}",
+            client_ip_str(&state.cfg, &headers, Some(peer_addr))
+        ),
         state.cfg.read_rate_limit_per_min,
     )?;
     if req.method.trim().is_empty() || req.method.len() > 128 {
@@ -2127,12 +2232,12 @@ async fn rpc_guard(
     {
         let db_path = state.cfg.db_path.clone();
         let origin_c = origin_str.clone();
-        let check_res = tokio::task::spawn_blocking(move || {
-            let conn = open_conn(&db_path).map_err(|e| e.to_string())?;
+        let check_res = tokio::task::spawn_blocking(move || -> Result<Value, LookupErr> {
+            let conn = open_read_conn(&db_path).map_err(LookupErr::Db)?;
             lookup_preclick_verdict_sync(&conn, &origin_c, &norm_region)
         })
         .await
-        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        .map_err(|e| join_err("rpc_guard", e))?;
 
         match check_res {
             Ok(origin_check) => {
@@ -2157,8 +2262,11 @@ async fn rpc_guard(
                     }
                 }
             }
-            Err(_) => {
+            Err(LookupErr::Validation(_)) => {
                 reasons.push("Malformed HTTP origin URL".to_string());
+            }
+            Err(LookupErr::Db(e)) => {
+                return Err(db_err("rpc_guard_lookup", e));
             }
         }
     }
@@ -2212,11 +2320,15 @@ fn default_feed_limit() -> usize {
 async fn threat_feed(
     State(state): State<GatewayState>,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Query(q): Query<FeedQuery>,
 ) -> Result<Json<Value>, ApiErr> {
     check_sliding_bucket(
         &state.read_rate_buckets,
-        &format!("read:{}", client_ip_str(Some(peer_addr))),
+        &format!(
+            "read:{}",
+            client_ip_str(&state.cfg, &headers, Some(peer_addr))
+        ),
         state.cfg.read_rate_limit_per_min,
     )?;
     if q.include_simulated && state.cfg.disable_synthetic_fallback {
@@ -2236,8 +2348,7 @@ async fn threat_feed(
     let db_path = state.cfg.db_path.clone();
 
     let items = tokio::task::spawn_blocking(move || -> Result<Vec<Value>, ApiErr> {
-        let conn = open_conn(&db_path)
-            .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        let conn = open_read_conn(&db_path).map_err(|e| db_err("threat_feed_open", e))?;
         let mut where_clause = String::from("WHERE is_cloaked = 1");
         if !include_sim {
             where_clause.push_str(" AND is_simulated = 0");
@@ -2257,7 +2368,7 @@ async fn threat_feed(
         );
         let mut stmt = conn
             .prepare(&sql)
-            .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            .map_err(|e| db_err("threat_feed_prepare", e))?;
 
         let map_row = |r: &rusqlite::Row<'_>| -> rusqlite::Result<Value> {
             let is_sim = r.get::<_, i64>(8)? != 0;
@@ -2294,16 +2405,16 @@ async fn threat_feed(
         } else {
             stmt.query_map([], map_row)
         }
-        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        .map_err(|e| db_err("threat_feed_query", e))?;
 
         let mut out = Vec::new();
         for row in rows {
-            out.push(row.map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?);
+            out.push(row.map_err(|e| db_err("threat_feed_row", e))?);
         }
         Ok(out)
     })
     .await
-    .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    .map_err(|e| join_err("threat_feed", e))??;
 
     let response_is_simulated = !items.is_empty()
         && items
@@ -2343,14 +2454,18 @@ async fn threat_feed(
 async fn telemetry(
     State(state): State<GatewayState>,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
 ) -> Result<Json<Value>, ApiErr> {
     check_sliding_bucket(
         &state.read_rate_buckets,
-        &format!("read:{}", client_ip_str(Some(peer_addr))),
+        &format!(
+            "read:{}",
+            client_ip_str(&state.cfg, &headers, Some(peer_addr))
+        ),
         state.cfg.read_rate_limit_per_min,
     )?;
 
-    let val_state = load_validator_state_from(&state.cfg);
+    let val_state = load_validator_state_from(&state.cfg).await;
     if val_state.is_none() && state.cfg.disable_synthetic_fallback {
         return Err(api_err(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -2361,8 +2476,7 @@ async fn telemetry(
     let db_path = state.cfg.db_path.clone();
     let (region_stats, sim_count, total_credits) =
         tokio::task::spawn_blocking(move || -> Result<(Vec<Value>, i64, i64), ApiErr> {
-            let conn = open_conn(&db_path)
-                .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            let conn = open_read_conn(&db_path).map_err(|e| db_err("telemetry_open", e))?;
             let mut stmt = conn
                 .prepare(
                     "SELECT target_region,
@@ -2375,7 +2489,7 @@ async fn telemetry(
                      GROUP BY target_region
                      ORDER BY total_scans DESC",
                 )
-                .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+                .map_err(|e| db_err("telemetry_prepare", e))?;
             let reg_rows = stmt
                 .query_map([], |r| {
                     let unique_urls: i64 = r.get(1)?;
@@ -2389,13 +2503,11 @@ async fn telemetry(
                         "avg_cloaking_delta": r.get::<_, Option<f64>>(4)?.unwrap_or(0.0),
                     }))
                 })
-                .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+                .map_err(|e| db_err("telemetry_query", e))?;
 
             let mut stats = Vec::new();
             for row in reg_rows {
-                stats.push(
-                    row.map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?,
-                );
+                stats.push(row.map_err(|e| db_err("telemetry_row", e))?);
             }
             let sim_count: i64 = conn
                 .query_row(
@@ -2403,18 +2515,18 @@ async fn telemetry(
                     [],
                     |r| r.get(0),
                 )
-                .unwrap_or(0);
+                .map_err(|e| db_err("telemetry_sim_count", e))?;
             let total_credits: i64 = conn
                 .query_row(
                     "SELECT COALESCE(SUM(credits_used), 0) FROM api_metering",
                     [],
                     |r| r.get(0),
                 )
-                .unwrap_or(0);
+                .map_err(|e| db_err("telemetry_credits", e))?;
             Ok((stats, sim_count, total_credits))
         })
         .await
-        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+        .map_err(|e| join_err("telemetry", e))??;
 
     let mut miners: Vec<Value> = Vec::new();
     let mut tier_1_weights: Vec<f64> = Vec::new();
@@ -2978,7 +3090,7 @@ async fn economics() -> Json<Value> {
 pub fn gateway_router(cfg: GatewayConfig) -> Router {
     let cors = if cfg.cors_origins.is_empty() || cfg.cors_origins.iter().any(|o| o == "*") {
         CorsLayer::new()
-            .allow_origin(Any)
+            .allow_origin(AllowOrigin::any())
             .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
             .allow_headers(Any)
     } else {

@@ -70,7 +70,14 @@ def build_miner_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--require-validator-permit",
         action="store_true",
-        help="Require validator_permit=True for dynamic metagraph validator auth in Bittensor mode.",
+        default=True,
+        help="Require validator_permit=True for dynamic metagraph validator auth in Bittensor mode (default: True).",
+    )
+    parser.add_argument(
+        "--no-require-validator-permit",
+        action="store_false",
+        dest="require_validator_permit",
+        help="Allow validators without validator_permit when stake/allowlist checks pass.",
     )
     parser.add_argument(
         "--allow-open",
@@ -393,22 +400,40 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
                 else:
                     step_force = False
 
-        responses, weights = run_validator_step(
-            validator=validator,
-            target_url=step_url,
-            target_region=step_region,
-            probe_tier=args.probe_tier,
-            endpoints=endpoints,
-            mode=args.mode,
-            wallet=wallet,
-            subtensor=subtensor,
-            netuid=args.netuid,
-            network=args.network,
-            force_probe=step_force,
-            task_type=step_task_type,
-            canary_beacon_secret=args.canary_beacon_secret,
-            cohort_uids=cohort_uids,
-        )
+        try:
+            responses, weights = run_validator_step(
+                validator=validator,
+                target_url=step_url,
+                target_region=step_region,
+                probe_tier=args.probe_tier,
+                endpoints=endpoints,
+                mode=args.mode,
+                wallet=wallet,
+                subtensor=subtensor,
+                netuid=args.netuid,
+                network=args.network,
+                force_probe=step_force,
+                task_type=step_task_type,
+                canary_beacon_secret=args.canary_beacon_secret,
+                cohort_uids=cohort_uids,
+            )
+        except Exception as exc:
+            if args.once:
+                raise
+            print(
+                json.dumps(
+                    {
+                        "target_url": step_url,
+                        "target_region": step_region,
+                        "task_type": step_task_type,
+                        "error": type(exc).__name__,
+                        "detail": str(exc)[:300],
+                    }
+                ),
+                flush=True,
+            )
+            time.sleep(max(1.0, args.interval))
+            continue
         print(
             json.dumps(
                 {

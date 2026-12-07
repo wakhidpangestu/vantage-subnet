@@ -195,7 +195,8 @@ def test_validator_persists_epoch_count_and_canary_ratio_pct(tmp_path: Path) -> 
     c1 = val.build_challenge("https://live1.example/", target_region="APAC-ID", task_type="live_probe")
     c2 = val.build_challenge("https://canary.example/", target_region="APAC-ID", task_type="canary")
     val.build_challenge("https://live2.example/", target_region="APAC-ID", task_type="live_probe")
-    assert c2.task_type == "canary"
+    assert c2.task_type == "live_probe"
+    assert val._issued_challenges[c2.task_id]["task_type"] == "canary"
 
     miner = BaseMiner(uid=1, region="APAC-ID", hmac_secret="wave7-sec")
     resp = miner.handle(
@@ -1032,3 +1033,67 @@ def test_testnet_ops_mocked_bittensor_create_wallets_register_crv3_and_export_pr
     assert exp_out["live_testnet_verified"] is True
     assert exp_out["extrinsic_hash"] == "0xweight_ext_999"
     assert exp_out["neuron_count"] == 2
+
+
+def test_stage1_replay_fail_closed_canary_silence_and_permit_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastapi.testclient import TestClient
+    import subnet.auth as auth_mod
+    from subnet.cli import build_miner_parser
+    from subnet.miner import MetagraphValidatorAuthorizer
+    from subnet.validator import run_validator_step
+    from scripts.egress_witness_server import create_witness_app, sign_witness_request
+
+    # 1. Replay cache fails closed when full of unexpired nonces
+    monkeypatch.setattr(auth_mod, "MAX_SEEN_NONCES", 2)
+    guard = auth_mod.CallerGuard(auth_mod.CallerPolicy())
+    assert guard._consume_nonce("hk1", "n1") is True
+    assert guard._consume_nonce("hk1", "n2") is True
+    assert guard._consume_nonce("hk1", "n3") is False  # fail-closed without evicting n1/n2
+    assert guard._consume_nonce("hk1", "n1") is False
+
+    # 2. Egress witness honors VANTAGE_ALLOWED_HOTKEYS env var
+    monkeypatch.setenv("VANTAGE_ALLOWED_HOTKEYS", "hk-allowed-1")
+    w_app = create_witness_app(witness_secret="wsec", caller_hmac_secret="csec")
+    with TestClient(w_app) as w_client:
+        body = sign_witness_request(uid=1, hotkey="hk-blocked", nonce="nw1", secret="csec")
+        resp = w_client.post("/witness", json=body)
+        assert resp.status_code == 403
+
+    # 3. MetagraphValidatorAuthorizer and CLI default require_validator_permit=True
+    assert MetagraphValidatorAuthorizer(subtensor=None, netuid=1).require_validator_permit is True
+    p_default = build_miner_parser().parse_args([])
+    assert p_default.require_validator_permit is True
+    p_disabled = build_miner_parser().parse_args(["--no-require-validator-permit"])
+    assert p_disabled.require_validator_permit is False
+
+    # 4. Canary step clears stale geo verification on silent active UID
+    val = BaseValidator(hmac_secret="can-silent")
+    val.mark_geo_verified(9, "APAC-ID")
+    assert 9 in val._verified_regions
+    monkeypatch.setattr("subnet.validator.fetch_url_compat", lambda *a, **k: (200, "<html></html>", "", [], None))
+    run_validator_step(
+        validator=val,
+        target_url="https://canary.example/",
+        target_region="APAC-ID",
+        endpoints=["http://127.0.0.1:1"],  # unreachable miner -> silent UID 9
+        endpoint_bindings=[(9, None)],
+        mode="http",
+        force_probe=True,
+        task_type="canary",
+        canary_beacon_secret="bsec",
+    )
+    assert 9 not in val._verified_regions
+    assert val.region_claim_status[9] == "canary_failed"
+
+    # 5. _challenge_constraints_match fails closed for unknown task_id when tracking challenges
+    val.build_challenge("https://tracked.example/", target_region="APAC-ID")
+    bogus = VantageProbeSynapse(
+        task_id="unknown-id",
+        task_type="live_probe",
+        nonce="n",
+        target_url="https://tracked.example/",
+        target_region="APAC-ID",
+    )
+    assert val._challenge_constraints_match(bogus) is None
