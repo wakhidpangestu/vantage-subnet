@@ -303,12 +303,17 @@ fn inspect_tx_call_object(
         .unwrap_or("")
         .trim()
         .to_lowercase();
-    if raw_data.is_ascii() && raw_data.starts_with("0x") && raw_data.len() >= 10 {
-        let selector = &raw_data[..10];
-        if let Some(label) = dangerous_selector_label(selector) {
-            add_reason(format!("Dangerous selector {selector} ({label})"));
-        }
-        if raw_data[10..].contains(UINT256_MAX_HEX) {
+    if let Some(rest) = raw_data.strip_prefix("0x") {
+        let sel_hex: String = rest.chars().take(8).collect();
+        if sel_hex.len() == 8 && sel_hex.is_ascii() {
+            let selector = format!("0x{sel_hex}");
+            if let Some(label) = dangerous_selector_label(&selector) {
+                add_reason(format!("Dangerous selector {selector} ({label})"));
+            }
+            if rest[8..].contains(UINT256_MAX_HEX) {
+                add_reason("Unlimited uint256 approval detected in calldata".to_string());
+            }
+        } else if rest.contains(UINT256_MAX_HEX) {
             add_reason("Unlimited uint256 approval detected in calldata".to_string());
         }
     }

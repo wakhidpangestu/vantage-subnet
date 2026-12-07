@@ -1919,6 +1919,35 @@ async fn test_gateway_rpc_utf8_safety_sendcalls_seaport_and_domain_isolation() {
         .unwrap();
     assert_eq!(utf8_resp.status(), 200);
 
+    // Non-ASCII suffix after dangerous selector or uint256 max must still block.
+    let utf8_bypass: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "method": "eth_sendTransaction",
+            "params": [{"to": "0x1111", "data": "0x095ea7b3\u{00e9}\u{00e9}"}]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(utf8_bypass["blocked"], true);
+
+    let utf8_max_bypass: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "method": "eth_sendTransaction",
+            "params": [{"to": "0x1111", "data": format!("0x12345678{}\u{00e9}", "f".repeat(64))}]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(utf8_max_bypass["blocked"], true);
+
     // wallet_sendCalls + 0xb3a34c4c (fulfillOrder) must trigger Block.
     let sc_resp: Value = client
         .post(format!("{base}/v1/rpc"))
