@@ -1,12 +1,17 @@
 "use client";
 
 import React from "react";
+import dynamic from "next/dynamic";
 import { useHealth, useLiveData } from "@/lib/use-live-data";
 import { resolveEngineRuntime } from "@/lib/vantage-data";
 import { VantageNav } from "@/components/VantageNav";
 import { VantageHero } from "@/components/VantageHero";
-import { HowItWorksSection } from "@/components/HowItWorksSection";
 import { VantageFooter } from "@/components/VantageFooter";
+
+const HowItWorksSection = dynamic(
+  () => import("@/components/HowItWorksSection").then((m) => m.HowItWorksSection),
+  { ssr: true },
+);
 
 export default function HomePage() {
   const health = useHealth();

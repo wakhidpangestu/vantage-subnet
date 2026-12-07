@@ -62,7 +62,7 @@ function SnapshotPane({
       <div className={`lab-body ${highlight ? "run-revert" : ""}`}>
         <div className="lab-inner min-w-0 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[.06] pb-3">
-            <h3 className="text-[16px] font-medium tracking-[-0.015em] text-fg">{side.region}</h3>
+            <h2 className="text-[16px] font-medium tracking-[-0.015em] text-fg">{side.region}</h2>
             <span className="font-mono text-[12px] text-dim">{side.asnTier}</span>
           </div>
 
@@ -168,7 +168,7 @@ export function CloakingInspector({
     matchedSeed ? matchedSeed.id : initialUrl || persistedVerdict ? "custom" : VANTAGE_PRESETS[0].id,
   );
   const [verdict, setVerdict] = useState<ScanVerdict | null>(persistedVerdict);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(!persistedVerdict);
   const [errorState, setErrorState] = useState<{ status: number | null; detail: string } | null>(
     null,
   );
@@ -487,8 +487,14 @@ export function CloakingInspector({
             </div>
           </>
         ) : loading ? (
-          <div className="mt-6 rounded-card border border-white/[.08] bg-card-grad p-8 text-center font-mono text-[13px] text-muted">
-            Running live Vantage probe across validator baseline and {region}...
+          <div className="mt-5 min-h-[820px] space-y-6">
+            <div className="rounded-card border border-white/[.08] bg-card-grad p-8 text-center font-mono text-[13px] text-muted">
+              Running live Vantage probe across validator baseline and {region}...
+            </div>
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2" aria-hidden="true">
+              <div className="h-[580px] rounded-card border border-white/[.06] bg-card-grad/60" />
+              <div className="h-[580px] rounded-card border border-white/[.06] bg-card-grad/60" />
+            </div>
           </div>
         ) : null}
       </div>

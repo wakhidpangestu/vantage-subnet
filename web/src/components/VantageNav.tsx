@@ -3,7 +3,6 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { AnimatePresence, motion } from "framer-motion";
 import { ChevronRight, Menu, X } from "lucide-react";
 import type { HealthReadout } from "@/lib/use-live-data";
 import { VantageLogo, VantageMark } from "@/components/brand/VantageLogo";
@@ -162,72 +161,66 @@ export function VantageNav({ health, engineLabel }: VantageNavProps) {
         </svg>
       </nav>
 
-      <AnimatePresence>
-        {drawerOpen && (
-          <motion.div
-            id="vantage-mobile-drawer"
-            initial={{ opacity: 0, y: -6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-            className="mx-4 mt-2 rounded-card border border-white/[.08] bg-card-grad p-4 shadow-float md:hidden"
-          >
-            <nav aria-label="Mobile" className="flex flex-col divide-y divide-white/[.07]">
-              {pillItems.map((item) => (
+      {drawerOpen && (
+        <div
+          id="vantage-mobile-drawer"
+          className="lp-drawer-in mx-4 mt-2 rounded-card border border-white/[.08] bg-card-grad p-4 shadow-float md:hidden"
+        >
+          <nav aria-label="Mobile" className="flex flex-col divide-y divide-white/[.07]">
+            {pillItems.map((item) => (
+              <Link
+                key={item.id}
+                href={item.href}
+                onClick={() => setDrawerOpen(false)}
+                className={`flex items-center justify-between py-2.5 text-[14px] no-underline ${
+                  item.active ? "font-medium text-fg" : "text-muted hover:text-fg"
+                }`}
+              >
+                <span>{item.label}</span>
+                {item.active && <span className="font-mono text-[11px] text-green">Active</span>}
+              </Link>
+            ))}
+            <a
+              href="https://github.com/wakhidpangestu/vantage-subnet"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center justify-between py-2.5 text-[14px] text-muted no-underline hover:text-fg"
+            >
+              <span>GitHub</span>
+              <span className="font-mono text-[11px] text-dim">NetUID 682</span>
+            </a>
+          </nav>
+
+          <div className="mt-3 border-t border-white/[.07] pt-3">
+            <div className="mb-2 text-[12px] text-dim">Workbench modules</div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {WORKBENCH_SUB_LINKS.map((sub) => (
                 <Link
-                  key={item.id}
-                  href={item.href}
+                  key={sub.href}
+                  href={sub.href}
                   onClick={() => setDrawerOpen(false)}
-                  className={`flex items-center justify-between py-2.5 text-[14px] no-underline ${
-                    item.active ? "font-medium text-fg" : "text-muted hover:text-fg"
-                  }`}
+                  className="rounded-tile border border-white/[.07] bg-inset px-2.5 py-2 text-[12px] text-text no-underline transition-colors hover:border-border-strong"
                 >
-                  <span>{item.label}</span>
-                  {item.active && <span className="font-mono text-[11px] text-green">Active</span>}
+                  {sub.label}
                 </Link>
               ))}
-              <a
-                href="https://github.com/wakhidpangestu/vantage-subnet"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center justify-between py-2.5 text-[14px] text-muted no-underline hover:text-fg"
-              >
-                <span>GitHub</span>
-                <span className="font-mono text-[11px] text-dim">NetUID 682</span>
-              </a>
-            </nav>
-
-            <div className="mt-3 border-t border-white/[.07] pt-3">
-              <div className="mb-2 text-[12px] text-dim">Workbench modules</div>
-              <div className="grid grid-cols-2 gap-1.5">
-                {WORKBENCH_SUB_LINKS.map((sub) => (
-                  <Link
-                    key={sub.href}
-                    href={sub.href}
-                    onClick={() => setDrawerOpen(false)}
-                    className="rounded-tile border border-white/[.07] bg-inset px-2.5 py-2 text-[12px] text-text no-underline transition-colors hover:border-border-strong"
-                  >
-                    {sub.label}
-                  </Link>
-                ))}
-              </div>
             </div>
+          </div>
 
-            <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/[.07] pt-3 font-mono text-[11.5px] text-muted">
-              <span>
-                {runtimeEngine} · {isOnline ? "Online" : isOffline ? "Offline" : "Standby"}
-              </span>
-              <Link
-                href="/workbench?tab=inspector"
-                onClick={() => setDrawerOpen(false)}
-                className="rounded-full bg-primary px-3 py-1.5 font-sans text-[12px] font-medium text-primary-fg no-underline"
-              >
-                Open app
-              </Link>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/[.07] pt-3 font-mono text-[11.5px] text-muted">
+            <span>
+              {runtimeEngine} · {isOnline ? "Online" : isOffline ? "Offline" : "Standby"}
+            </span>
+            <Link
+              href="/workbench?tab=inspector"
+              onClick={() => setDrawerOpen(false)}
+              className="rounded-full bg-primary px-3 py-1.5 font-sans text-[12px] font-medium text-primary-fg no-underline"
+            >
+              Open app
+            </Link>
+          </div>
+        </div>
+      )}
     </header>
   );
 }

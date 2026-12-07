@@ -42,7 +42,7 @@ export function VantageFooter({
     })
       .fromTo(q("[data-lp=city]"), { yPercent: 45 }, { yPercent: 0 }, 0)
       .fromTo(q("[data-lp=haze]"), { yPercent: 70 }, { yPercent: 5 }, 0)
-      .fromTo(q(".lp-haze-grid"), { backgroundPositionY: "0px" }, { backgroundPositionY: "-320px" }, 0)
+      .fromTo(q(".lp-haze-grid"), { y: 0 }, { y: -320 }, 0)
       .fromTo(
         q("[data-lp=finale-body]"),
         { y: 90, autoAlpha: 0 },
@@ -63,8 +63,11 @@ export function VantageFooter({
         >
           {/* Perspective Horizon Grid + Mist */}
           <div aria-hidden="true" data-lp="haze" className="lp-haze bottom-0">
-            <div className="lp-haze-grid" />
-            <div data-lp-bg="" className="lp-haze-mist" />
+            <div className="lp-haze-plane">
+              <div className="lp-haze-grid" />
+            </div>
+            <div className="lp-haze-mist" />
+            <div data-lp-bg="" className="lp-haze-veil" />
           </div>
 
           <div

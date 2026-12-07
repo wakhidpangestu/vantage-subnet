@@ -183,20 +183,65 @@ export function ProductHubSection() {
     const frame = q("[data-lp=frame]")[0];
     const shotInner = frame?.firstElementChild as HTMLElement | undefined;
     const square = q("[data-lp=square]");
-    if (!frame || !shotInner || !square[0] || !core[0]) return;
+    const sqEl = square[0];
+    if (!frame || !shotInner || !sqEl || !core[0]) return;
 
-    const kScale = () => Math.min(1.15, window.innerWidth / 1440);
-    const sqRect = square[0].getBoundingClientRect();
+    const kVal = Math.min(1.15, window.innerWidth / 1440);
+    const vh = window.innerHeight;
+    const frameW = frame.offsetWidth;
+    const frameH = frame.offsetHeight;
+    const sqRect = sqEl.getBoundingClientRect();
     const toCenter = (target: HTMLElement) => {
       const r = (target.querySelector(".lp-mark") ?? target).getBoundingClientRect();
       return {
         x: sqRect.left + sqRect.width / 2 - (r.left + r.width / 2),
-        y: sqRect.top + sqRect.height / 2 + 0.12 * window.innerHeight - (r.top + r.height / 2),
+        y: sqRect.top + sqRect.height / 2 + 0.12 * vh - (r.top + r.height / 2),
       };
     };
 
     const markDeltas = marks.map(toCenter);
     const coreDelta = toCenter(core[0]);
+
+    const sqTop = sqEl.querySelector<HTMLElement>("[data-sq=top]");
+    const sqBot = sqEl.querySelector<HTMLElement>("[data-sq=bot]");
+    const sqLeft = sqEl.querySelector<HTMLElement>("[data-sq=left]");
+    const sqRight = sqEl.querySelector<HTMLElement>("[data-sq=right]");
+    const sqTl = sqEl.querySelector<HTMLElement>("[data-sq=tl]");
+    const sqTr = sqEl.querySelector<HTMLElement>("[data-sq=tr]");
+    const sqBl = sqEl.querySelector<HTMLElement>("[data-sq=bl]");
+    const sqBr = sqEl.querySelector<HTMLElement>("[data-sq=br]");
+    const sqGlow = sqEl.querySelector<HTMLElement>("[data-sq=glow]");
+
+    const sqState = { w: 56, h: 56 };
+    const applySquare = () => {
+      const hw = sqState.w / 2;
+      const hh = sqState.h / 2;
+      const spanX = Math.max(0, sqState.w - 32);
+      const spanY = Math.max(0, sqState.h - 32);
+      if (sqTop) {
+        sqTop.style.transform = `translate3d(${(-hw + 16).toFixed(2)}px, ${(-hh).toFixed(2)}px, 0) scaleX(${spanX.toFixed(2)})`;
+      }
+      if (sqBot) {
+        sqBot.style.transform = `translate3d(${(-hw + 16).toFixed(2)}px, ${(hh - 1.5).toFixed(2)}px, 0) scaleX(${spanX.toFixed(2)})`;
+      }
+      if (sqLeft) {
+        sqLeft.style.transform = `translate3d(${(-hw).toFixed(2)}px, ${(-hh + 16).toFixed(2)}px, 0) scaleY(${spanY.toFixed(2)})`;
+      }
+      if (sqRight) {
+        sqRight.style.transform = `translate3d(${(hw - 1.5).toFixed(2)}px, ${(-hh + 16).toFixed(2)}px, 0) scaleY(${spanY.toFixed(2)})`;
+      }
+      if (sqTl) sqTl.style.transform = `translate3d(${(-hw).toFixed(2)}px, ${(-hh).toFixed(2)}px, 0)`;
+      if (sqTr) sqTr.style.transform = `translate3d(${(hw - 18).toFixed(2)}px, ${(-hh).toFixed(2)}px, 0)`;
+      if (sqBl) sqBl.style.transform = `translate3d(${(-hw).toFixed(2)}px, ${(hh - 18).toFixed(2)}px, 0)`;
+      if (sqBr) sqBr.style.transform = `translate3d(${(hw - 18).toFixed(2)}px, ${(hh - 18).toFixed(2)}px, 0)`;
+      if (sqGlow) {
+        sqGlow.style.transform = `scale(${(sqState.w / 56).toFixed(3)}, ${(sqState.h / 56).toFixed(3)})`;
+      }
+    };
+    applySquare();
+
+    const startEh = Math.max(0, frameH / 2 - 28);
+    const startEw = Math.max(0, frameW / 2 - 28);
 
     g.timeline({
       defaults: { ease: "power2.inOut" },
@@ -205,6 +250,7 @@ export function ProductHubSection() {
         start: "top top",
         end: "+=260%",
         pin: true,
+        anticipatePin: 1,
         scrub: 0.6,
         invalidateOnRefresh: true,
       },
@@ -214,8 +260,8 @@ export function ProductHubSection() {
         marks,
         { x: 0, y: 0, rotate: 0, scale: 1, autoAlpha: 1 },
         {
-          x: (i: number) => SCATTER_OFFSETS[i].x * kScale(),
-          y: (i: number) => SCATTER_OFFSETS[i].y * kScale(),
+          x: (i: number) => SCATTER_OFFSETS[i].x * kVal,
+          y: (i: number) => SCATTER_OFFSETS[i].y * kVal,
           rotate: (i: number) => SCATTER_OFFSETS[i].r,
           duration: 3,
         },
@@ -248,11 +294,7 @@ export function ProductHubSection() {
       .fromTo(
         shotInner,
         {
-          clipPath: () => {
-            const eh = Math.max(0, frame.offsetHeight / 2 - 28);
-            const ew = Math.max(0, frame.offsetWidth / 2 - 28);
-            return `inset(${eh}px ${ew}px ${eh}px ${ew}px round 14px)`;
-          },
+          clipPath: `inset(${startEh}px ${startEw}px ${startEh}px ${startEw}px round 14px)`,
           autoAlpha: 0,
         },
         {
@@ -263,19 +305,14 @@ export function ProductHubSection() {
         "grow",
       )
       .fromTo(
-        square,
-        { width: 56, height: 56, borderRadius: 14 },
-        {
-          width: () => frame.offsetWidth,
-          height: () => frame.offsetHeight,
-          borderRadius: 18,
-          duration: 3.4,
-        },
+        sqState,
+        { w: 56, h: 56 },
+        { w: frameW, h: frameH, duration: 3.4, onUpdate: applySquare },
         "grow",
       )
       .fromTo(
         frame,
-        { rotateX: 22, rotateZ: -4, y: () => 0.12 * window.innerHeight },
+        { rotateX: 22, rotateZ: -4, y: 0.12 * vh },
         { rotateX: 0, rotateZ: 0, y: 0, duration: 3.4 },
         "grow",
       )
@@ -303,6 +340,7 @@ export function ProductHubSection() {
       return { x: target.x - cx, y: target.y - cy, r: target.r };
     });
 
+    const vh = window.innerHeight;
     g.set(cards, {
       x: (i: number) => offsets[i].x,
       y: (i: number) => offsets[i].y,
@@ -317,6 +355,7 @@ export function ProductHubSection() {
         start: "top top",
         end: "+=220%",
         pin: true,
+        anticipatePin: 1,
         scrub: 0.6,
         invalidateOnRefresh: true,
       },
@@ -328,7 +367,7 @@ export function ProductHubSection() {
       .fromTo(
         q("[data-lp=sentence]"),
         { y: 0, scale: 1 },
-        { y: () => -(window.innerHeight / 2 - 120), scale: 0.62, duration: 2 },
+        { y: -(vh / 2 - 120), scale: 0.62, duration: 2 },
         "settle",
       )
       .to(cards, { x: 0, y: 0, rotate: 0, duration: 2, stagger: 0.08 }, "settle")
@@ -377,10 +416,9 @@ export function ProductHubSection() {
                 <li key={mark.title} data-lp="mark">
                   <Link
                     href={mark.href}
-                    aria-label={mark.title}
                     className="group flex flex-col items-center gap-2.5 no-underline"
                   >
-                    <span className="lp-mark">{mark.node}</span>
+                    <span aria-hidden="true" className="lp-mark">{mark.node}</span>
                     <span className="whitespace-nowrap text-[13px] text-dim transition-colors group-hover:text-muted">
                       {mark.title}
                     </span>
@@ -652,7 +690,25 @@ export function ProductHubSection() {
               </div>
             </div>
 
-            <div aria-hidden="true" data-lp="square" className="lp-square" />
+            <div aria-hidden="true" data-lp="square" className="lp-square">
+              <span data-sq="glow" className="lp-square-glow" />
+              <span data-sq="top" className="lp-square-edge lp-square-h" />
+              <span data-sq="bot" className="lp-square-edge lp-square-h" />
+              <span data-sq="left" className="lp-square-edge lp-square-v" />
+              <span data-sq="right" className="lp-square-edge lp-square-v" />
+              <svg data-sq="tl" viewBox="0 0 18 18" className="lp-square-corner">
+                <path d="M0.75 18V16A15.25 15.25 0 0 1 16 0.75H18" fill="none" stroke="rgba(255,255,255,0.55)" strokeWidth="1.5" />
+              </svg>
+              <svg data-sq="tr" viewBox="0 0 18 18" className="lp-square-corner">
+                <path d="M0 0.75H2A15.25 15.25 0 0 1 17.25 16V18" fill="none" stroke="rgba(255,255,255,0.55)" strokeWidth="1.5" />
+              </svg>
+              <svg data-sq="bl" viewBox="0 0 18 18" className="lp-square-corner">
+                <path d="M0.75 0V2A15.25 15.25 0 0 0 16 17.25H18" fill="none" stroke="rgba(255,255,255,0.55)" strokeWidth="1.5" />
+              </svg>
+              <svg data-sq="br" viewBox="0 0 18 18" className="lp-square-corner">
+                <path d="M0 17.25H2A15.25 15.25 0 0 0 17.25 2V0" fill="none" stroke="rgba(255,255,255,0.55)" strokeWidth="1.5" />
+              </svg>
+            </div>
           </div>
         </div>
       </section>

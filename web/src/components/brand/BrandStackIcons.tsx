@@ -56,8 +56,10 @@ export const POWERED_BY_CHAINS: StackIcon[] = [
     name: "Optimism",
     href: "https://optimism.io",
     render: () => (
-      <span className="grid size-6 place-items-center rounded-[4px] bg-[#FF0420] ring-1 ring-white/15">
-        <span className="font-mono text-[9px] font-semibold tracking-tight text-white">OP</span>
+      <span aria-hidden="true" className="grid size-6 place-items-center rounded-[4px] bg-[#D4031B] ring-1 ring-white/15">
+        <svg viewBox="0 0 24 24" className="size-4 text-white" fill="currentColor" aria-hidden="true">
+          <path d="M8.1 16.4c-2.6 0-4.3-1.8-4.3-4.4s1.7-4.4 4.3-4.4 4.3 1.8 4.3 4.4-1.7 4.4-4.3 4.4zm0-2c1.2 0 2-.9 2-2.4s-.8-2.4-2-2.4-2 .9-2 2.4.8 2.4 2 2.4zm5.7 1.8V7.8h3.5c1.9 0 3.1 1.1 3.1 2.8s-1.2 2.8-3.1 2.8h-1.3v2.8h-2.2zm2.2-4.7h1.1c.7 0 1.2-.4 1.2-1s-.5-1-1.2-1H16v2z" />
+        </svg>
       </span>
     ),
   },

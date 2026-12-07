@@ -398,6 +398,7 @@ export function FindingsAndComparisonSection({
         start: "top top",
         end: "+=180%",
         pin: true,
+        anticipatePin: 1,
         scrub: 0.8,
         invalidateOnRefresh: true,
         onUpdate: () => {
@@ -413,7 +414,7 @@ export function FindingsAndComparisonSection({
       .fromTo(wheel, { rotate: 36 }, { rotate: -36, ease: "none", duration: 1 })
       .fromTo(
         q("[data-lp=wheel-head]"),
-        { y: 40, autoAlpha: 0.2 },
+        { y: 40, autoAlpha: 0 },
         { y: 0, autoAlpha: 1, duration: 0.2, ease: "power2.out" },
         0,
       );
@@ -460,6 +461,7 @@ export function FindingsAndComparisonSection({
         start: "top top",
         end: "+=120%",
         pin: true,
+        anticipatePin: 1,
         invalidateOnRefresh: true,
         onUpdate: (self) => {
           if (self.direction < 0) setOpen(false);
@@ -708,19 +710,32 @@ export function FindingsAndComparisonSection({
       g.set(rows.slice(1), { autoAlpha: 0 });
     }
 
+    const rowOffsets = rows.map((row) => {
+      const rq = g.utils.selector(row);
+      const readEl = rq("[data-read]")[0];
+      return {
+        row,
+        rq,
+        readEl,
+        readW: readEl && isDesktop ? readEl.offsetWidth : 0,
+      };
+    });
+
+    const totalCompareSpan = `+=${140 * rows.length}%`;
     const tl = g.timeline({
       defaults: { ease: "none" },
       scrollTrigger: {
         trigger: el,
         start: "top top",
-        end: () => `+=${140 * rows.length}%`,
+        end: totalCompareSpan,
         pin: true,
+        anticipatePin: 1,
         scrub: 1,
         invalidateOnRefresh: true,
       },
     });
 
-    rows.forEach((row, idx) => {
+    rowOffsets.forEach(({ row, rq, readEl, readW }, idx) => {
       const label = `r${idx}`;
       tl.addLabel(label);
 
@@ -734,8 +749,6 @@ export function FindingsAndComparisonSection({
       }
 
       const startPos = idx > 0 ? `${label}+=0.8` : label;
-      const rq = g.utils.selector(row);
-      const readEl = rq("[data-read]")[0];
       if (readEl) {
         tl.fromTo(
           readEl,
@@ -744,13 +757,13 @@ export function FindingsAndComparisonSection({
           startPos,
         )
           .fromTo(rq("[data-raw]"), { autoAlpha: 1 }, { autoAlpha: 0.55, duration: 1.2 }, startPos)
-          .fromTo(rq("[data-them]"), { autoAlpha: 1 }, { autoAlpha: 0.4, duration: 1.2 }, startPos)
-          .fromTo(rq("[data-us]"), { autoAlpha: 0.2, y: 10 }, { autoAlpha: 1, y: 0, duration: 1.2 }, startPos);
+          .fromTo(rq("[data-them]"), { autoAlpha: 1 }, { autoAlpha: 0.45, duration: 1.2 }, startPos)
+          .fromTo(rq("[data-us]"), { autoAlpha: 0, y: 10 }, { autoAlpha: 1, y: 0, duration: 1.2 }, startPos);
 
         if (isDesktop) {
           tl.fromTo(
             rq("[data-seam]"),
-            { x: () => readEl.offsetWidth },
+            { x: readW },
             { x: 0, duration: 1.2 },
             startPos,
           );
@@ -916,7 +929,7 @@ export function FindingsAndComparisonSection({
         </p>
 
         <div className="flex flex-col gap-3" aria-hidden="true">
-          <ul data-lp="drift" className="ml-[4vw] flex w-max gap-3">
+          <ul data-lp="drift" className="ml-[4vw] flex w-max gap-3 will-change-transform">
             {[...livePillsRow1, ...livePillsRow1, ...livePillsRow1].map((item, i) => (
               <li
                 key={`r1-${i}`}
@@ -928,7 +941,7 @@ export function FindingsAndComparisonSection({
             ))}
           </ul>
 
-          <ul data-lp="drift" className="-ml-[20vw] flex w-max gap-3">
+          <ul data-lp="drift" className="-ml-[20vw] flex w-max gap-3 will-change-transform">
             {[...livePillsRow2, ...livePillsRow2, ...livePillsRow2].map((item, i) => (
               <li
                 key={`r2-${i}`}
@@ -1022,16 +1035,16 @@ export function FindingsAndComparisonSection({
                           line.n === card.line ? "bg-white/[.04]" : ""
                         }`}
                       >
-                        <span className="w-[2em] shrink-0 text-right text-white/25">{line.n}</span>
+                        <span className="w-[2em] shrink-0 text-right text-body">{line.n}</span>
                         <span
                           className={`min-w-0 flex-1 truncate whitespace-pre ${
-                            line.n === card.line ? "text-white/90" : "text-white/50"
+                            line.n === card.line ? "text-white/90" : "text-white/65"
                           }`}
                         >
                           {line.t}
                         </span>
                         {line.alert && (
-                          <span className="shrink-0 rounded-md bg-red/[.12] px-[0.5em] font-sans text-[0.875em] leading-[1.6] text-red">
+                          <span className="shrink-0 rounded-md bg-red/[.12] px-[0.5em] font-sans text-[0.875em] leading-[1.6] text-[#fca5a5]">
                             ▲ {line.alert}
                           </span>
                         )}
@@ -1073,7 +1086,7 @@ export function FindingsAndComparisonSection({
                     <button
                       type="button"
                       onClick={() => handleAskSelect("risks")}
-                      className="lp-ask-in block w-full cursor-pointer text-left text-[clamp(17px,min(2.4vw,2.9svh),28px)] leading-[1.25] tracking-[-0.02em] text-white/30 transition-colors hover:text-white/45"
+                      className="lp-ask-in block w-full cursor-pointer text-left text-[clamp(17px,min(2.4vw,2.9svh),28px)] leading-[1.25] tracking-[-0.02em] text-muted transition-colors hover:text-fg"
                     >
                       <span aria-hidden="true" className="lp-ask-caret" />
                       Ask about {activeAskCard.name} on line {activeAskCard.line}...

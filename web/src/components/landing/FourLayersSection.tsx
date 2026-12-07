@@ -322,6 +322,7 @@ export function FourLayersSection() {
       .fromTo([ins[0], outs[0]], { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.4 }, 0.5);
     sweepEdge(approach, 0, 0.3, 0.7);
 
+    let lastActive = 0;
     const pinned = g.timeline({
       defaults: { ease: "power2.inOut" },
       scrollTrigger: {
@@ -329,6 +330,7 @@ export function FourLayersSection() {
         start: "top top",
         end: "+=380%",
         pin: true,
+        anticipatePin: 1,
         scrub: 0.6,
         invalidateOnRefresh: true,
         onUpdate: (self) => {
@@ -337,7 +339,10 @@ export function FourLayersSection() {
           while (active < LAYERS.length - 1 && t >= stepAt(active + 1)) {
             active += 1;
           }
-          setStepIdx(active);
+          if (active !== lastActive) {
+            lastActive = active;
+            setStepIdx(active);
+          }
         },
       },
     });

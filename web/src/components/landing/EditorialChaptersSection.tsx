@@ -40,114 +40,115 @@ function CornerGlyph({
 }
 
 export function EditorialChaptersSection() {
-  const wordsRef = useRef<HTMLElement | null>(null);
+  const ch1Ref = useRef<HTMLDivElement | null>(null);
+  const ch2Ref = useRef<HTMLDivElement | null>(null);
+  const ch3Ref = useRef<HTMLDivElement | null>(null);
   const [triageFilter, setTriageFilter] = useState<"quarantined" | "clean" | "waf" | "slashed">(
     "quarantined",
   );
   const [searchQuery, setSearchQuery] = useState("permit");
 
-  const setupWords = useCallback((el: HTMLElement, g: typeof import("gsap").default) => {
+  const setupChapter = useCallback((block: HTMLElement, g: typeof import("gsap").default) => {
     const delta = window.matchMedia("(min-width: 768px)").matches ? 26 : 8;
+    const q = g.utils.selector(block);
+    const [visual] = q("[data-lp=visual]");
+    if (!visual) return;
 
-    for (const block of g.utils.toArray<HTMLElement>("[data-lp=word]", el)) {
-      const q = g.utils.selector(block);
-      const [visual] = q("[data-lp=visual]");
-      if (!visual) continue;
-
-      g.timeline({
-        scrollTrigger: {
-          trigger: block,
-          start: "top 85%",
-          end: "top 25%",
-          scrub: 0.6,
-        },
-      })
-        .fromTo(
-          q("[data-lp=letter]"),
-          {
-            yPercent: -140,
-            rotate: (i: number) => LETTER_TILTS[i % LETTER_TILTS.length],
-            autoAlpha: 0,
-          },
-          {
-            yPercent: 0,
-            rotate: 0,
-            autoAlpha: 1,
-            ease: "bounce.out",
-            stagger: 0.12,
-            duration: 1,
-          },
-        )
-        .fromTo(q("[data-lp=line]"), { autoAlpha: 0, y: 24 }, { autoAlpha: 1, y: 0, duration: 0.6 }, "-=0.4");
-
-      const visualTl = g.timeline({
-        scrollTrigger: {
-          trigger: visual,
-          start: "top 100%",
-          end: "top 40%",
-          scrub: 0.6,
-        },
-      });
-      visualTl.fromTo(
-        visual,
+    g.timeline({
+      scrollTrigger: {
+        trigger: block,
+        start: "top 85%",
+        end: "top 25%",
+        scrub: 0.6,
+      },
+    })
+      .fromTo(
+        q("[data-lp=letter]"),
         {
-          y: 140,
-          scale: 0.96,
-          rotateX: 12,
+          yPercent: -140,
+          rotate: (i: number) => LETTER_TILTS[i % LETTER_TILTS.length],
           autoAlpha: 0,
-          transformPerspective: 1400,
-          transformOrigin: "50% 0%",
         },
         {
-          y: 0,
-          scale: 1,
-          rotateX: 0,
+          yPercent: 0,
+          rotate: 0,
           autoAlpha: 1,
-          ease: "power2.out",
+          ease: "bounce.out",
+          stagger: 0.12,
+          duration: 1,
+        },
+      )
+      .fromTo(q("[data-lp=line]"), { autoAlpha: 0, y: 24 }, { autoAlpha: 1, y: 0, duration: 0.6 }, "-=0.4");
+
+    const visualTl = g.timeline({
+      scrollTrigger: {
+        trigger: visual,
+        start: "top 100%",
+        end: "top 40%",
+        scrub: 0.6,
+      },
+    });
+    visualTl.fromTo(
+      visual,
+      {
+        y: 140,
+        scale: 0.96,
+        rotateX: 12,
+        autoAlpha: 0,
+        transformPerspective: 1400,
+        transformOrigin: "50% 0%",
+      },
+      {
+        y: 0,
+        scale: 1,
+        rotateX: 0,
+        autoAlpha: 1,
+        ease: "power2.out",
+      },
+      0,
+    );
+
+    if (block.dataset.layout === "top") {
+      visualTl.fromTo(q("[data-lp=head]"), { y: 60 }, { y: -40, ease: "none" }, 0);
+    }
+
+    const glyphTl = g.timeline({
+      scrollTrigger: {
+        trigger: block,
+        start: "top bottom",
+        end: "bottom top",
+        scrub: true,
+      },
+    });
+
+    for (const [idx, glyph] of q("[data-lp=glyph]").entries()) {
+      const d = idx ? -delta : delta;
+      glyphTl.to(
+        glyph,
+        {
+          keyframes: { x: [0, d, 0, -d, 0], y: [-d, 0, d, 0, -d] },
+          easeEach: "sine.inOut",
+          rotate: idx ? -40 : 40,
+          ease: "none",
         },
         0,
       );
-
-      if (block.dataset.layout === "top") {
-        visualTl.fromTo(q("[data-lp=head]"), { y: 60 }, { y: -40, ease: "none" }, 0);
-      }
-
-      const glyphTl = g.timeline({
-        scrollTrigger: {
-          trigger: block,
-          start: "top bottom",
-          end: "bottom top",
-          scrub: true,
-        },
-      });
-
-      for (const [idx, glyph] of q("[data-lp=glyph]").entries()) {
-        const d = idx ? -delta : delta;
-        glyphTl.to(
-          glyph,
-          {
-            keyframes: { x: [0, d, 0, -d, 0], y: [-d, 0, d, 0, -d] },
-            easeEach: "sine.inOut",
-            rotate: idx ? -40 : 40,
-            ease: "none",
-          },
-          0,
-        );
-      }
     }
   }, []);
 
-  useStage(wordsRef, setupWords, MOTION_MQ);
+  useStage(ch1Ref, setupChapter, MOTION_MQ);
+  useStage(ch2Ref, setupChapter, MOTION_MQ);
+  useStage(ch3Ref, setupChapter, MOTION_MQ);
 
   return (
     <section
-      ref={wordsRef}
       data-tone="words"
       aria-label="Probe, consensus, quarantine"
       className="overflow-x-clip"
     >
       {/* Chapter 1: Probe (left) */}
       <div
+        ref={ch1Ref}
         data-lp="word"
         data-layout="left"
         className="mx-auto grid max-w-[1240px] items-center gap-12 px-4 py-24 md:min-h-[100svh] md:grid-cols-[4fr_7fr] md:gap-16 md:px-6 md:py-32"
@@ -262,6 +263,7 @@ export function EditorialChaptersSection() {
 
       {/* Chapter 2: Consensus (right) */}
       <div
+        ref={ch2Ref}
         data-lp="word"
         data-layout="right"
         className="mx-auto grid max-w-[1240px] items-center gap-12 px-4 py-24 md:min-h-[100svh] md:grid-cols-[7fr_4fr] md:gap-16 md:px-6 md:py-32"
@@ -336,6 +338,7 @@ export function EditorialChaptersSection() {
 
       {/* Chapter 3: Triage / Quarantine (top) */}
       <div
+        ref={ch3Ref}
         data-lp="word"
         data-layout="top"
         className="mx-auto grid max-w-[1240px] items-center gap-12 px-4 py-24 md:min-h-[100svh] md:gap-16 md:px-6 md:py-32"

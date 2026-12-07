@@ -17,6 +17,11 @@ const CONTENT_SECURITY_POLICY = [
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  compress: true,
+  poweredByHeader: false,
+  experimental: {
+    optimizePackageImports: ["lucide-react", "framer-motion"],
+  },
   // Silences the Next.js dev cross-origin warning when the UI is opened on 127.0.0.1.
   allowedDevOrigins: ["127.0.0.1", "localhost"],
   async headers() {

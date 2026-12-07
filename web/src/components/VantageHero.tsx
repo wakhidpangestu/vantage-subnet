@@ -105,7 +105,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
       },
     })
       .fromTo(q("[data-lp=haze]"), { yPercent: 80 }, { yPercent: -8, ease: "none" }, 0)
-      .fromTo(q(".lp-haze-grid"), { backgroundPositionY: "0px" }, { backgroundPositionY: "-320px", ease: "none" }, 0)
+      .fromTo(q(".lp-haze-grid"), { y: 0 }, { y: -320, ease: "none" }, 0)
       .to(q("[data-lp=hero-body]"), { y: -140, autoAlpha: 0, scale: 0.96, ease: "power1.in" }, 0);
   }, []);
 
@@ -168,7 +168,10 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
 
   const measureWires = useCallback(() => {
     const container = stageRef.current;
-    if (!container) return;
+    if (!container || !window.matchMedia("(min-width: 1024px)").matches) {
+      setWirePaths([]);
+      return;
+    }
     const baseRect = container.getBoundingClientRect();
     const specs = canvasView === "scenarios" ? SCENARIO_WIRES : GRAPH_WIRES;
     const computed: { id: string; d: string; spec: WireSpec }[] = [];
@@ -190,13 +193,19 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
     setWirePaths(computed);
   }, [canvasView]);
 
-  useLayoutEffect(() => {
-    measureWires();
+  useEffect(() => {
+    let rafId = window.requestAnimationFrame(measureWires);
     const container = stageRef.current;
-    if (!container) return;
-    const ro = new ResizeObserver(() => measureWires());
+    if (!container) return () => window.cancelAnimationFrame(rafId);
+    const ro = new ResizeObserver(() => {
+      window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(measureWires);
+    });
     ro.observe(container);
-    return () => ro.disconnect();
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
   }, [measureWires, verdict, loading, errorDetail]);
 
   function handlePresetChange(presetId: string) {
@@ -911,8 +920,11 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
 
       {/* Perspective Horizon Haze for HeroExit scroll parallax */}
       <div aria-hidden="true" data-lp="haze" className="lp-haze bottom-0 z-20">
-        <div className="lp-haze-grid" />
-        <div data-lp-bg="" className="lp-haze-mist" />
+        <div className="lp-haze-plane">
+          <div className="lp-haze-grid" />
+        </div>
+        <div className="lp-haze-mist" />
+        <div data-lp-bg="" className="lp-haze-veil" />
       </div>
     </section>
   );

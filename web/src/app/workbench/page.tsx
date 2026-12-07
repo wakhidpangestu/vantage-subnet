@@ -1,6 +1,7 @@
 "use client";
 
 import React, { Suspense, useCallback, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Globe, Layers, ShieldAlert, SlidersHorizontal } from "lucide-react";
@@ -9,11 +10,21 @@ import { useHealth, useLiveData } from "@/lib/use-live-data";
 import { resolveEngineRuntime } from "@/lib/vantage-data";
 import { VantageNav } from "@/components/VantageNav";
 import { CloakingInspector } from "@/components/CloakingInspector";
-import { TelemetryBoard } from "@/components/TelemetryBoard";
-import { YumaSimulatorPanel } from "@/components/YumaSimulatorPanel";
-import { PreClickGuardShowcase } from "@/components/PreClickGuardShowcase";
 import { VantageFooter } from "@/components/VantageFooter";
 import { scrollToY } from "@/components/motion/SmoothScroll";
+
+const TelemetryBoard = dynamic(
+  () => import("@/components/TelemetryBoard").then((m) => m.TelemetryBoard),
+  { loading: () => <div className="mx-auto max-w-[1240px] min-h-[760px] px-4 md:px-6" /> },
+);
+const YumaSimulatorPanel = dynamic(
+  () => import("@/components/YumaSimulatorPanel").then((m) => m.YumaSimulatorPanel),
+  { loading: () => <div className="mx-auto max-w-[1240px] min-h-[760px] px-4 md:px-6" /> },
+);
+const PreClickGuardShowcase = dynamic(
+  () => import("@/components/PreClickGuardShowcase").then((m) => m.PreClickGuardShowcase),
+  { loading: () => <div className="mx-auto max-w-[1240px] min-h-[760px] px-4 md:px-6" /> },
+);
 
 type WorkbenchTab = "inspector" | "telemetry" | "simulator" | "guard";
 
@@ -174,7 +185,7 @@ function WorkbenchShell() {
               </div>
 
               {/* Right Live Viewing Telemetry Pills matching LuoraSec top-right app bar */}
-              <div className="flex shrink-0 flex-wrap items-center gap-2 font-mono text-[12px] tabular-nums whitespace-nowrap lg:flex-nowrap">
+              <div className="flex shrink-0 flex-wrap items-center gap-2 font-mono text-[12px] tabular-nums whitespace-nowrap lg:min-w-[460px] lg:flex-nowrap lg:justify-end">
                 <span className="hdr-pill sm">
                   <span
                     className={`size-1.5 rounded-full ${
@@ -182,16 +193,16 @@ function WorkbenchShell() {
                     }`}
                   />
                   <span className="text-muted">Viewing</span>
-                  <span className="text-fg">{runtime.label}</span>
+                  <span className="min-w-[116px] text-fg">{runtime.label}</span>
                 </span>
                 <span className="hdr-pill sm">
                   <span className="text-muted">Miners</span>
-                  <span className="text-fg">{activeMiners > 0 ? activeMiners : "--"}</span>
+                  <span className="min-w-[18px] text-right text-fg">{activeMiners > 0 ? activeMiners : "--"}</span>
                 </span>
-                <span className="hdr-pill sm">{epochLabel}</span>
+                <span className="hdr-pill sm min-w-[96px] justify-center">{epochLabel}</span>
                 <span className="hdr-pill sm">
                   <span className="text-muted">Flagged</span>
-                  <span className="text-red">{flaggedCount}</span>
+                  <span className="min-w-[14px] text-right text-red">{flaggedCount}</span>
                 </span>
               </div>
             </div>
@@ -252,15 +263,41 @@ function WorkbenchShell() {
   );
 }
 
+function WorkbenchFallback() {
+  return (
+    <div className="relative min-h-screen dot-grid-veil text-fg">
+      <VantageNav health={undefined} engineLabel="vantage-rs" />
+      <main id="main-content" data-tone="workbench" className="pb-16">
+        <section className="border-b border-white/[.07] bg-[#0b0b0d]/90">
+          <div className="mx-auto max-w-[1240px] px-4 py-4 md:px-6">
+            <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+              <div className="h-[36px]" />
+              <div className="h-[32px] lg:min-w-[460px]" />
+            </div>
+          </div>
+        </section>
+        <div className="pt-8">
+          <div className="mx-auto max-w-[1240px] px-4 pb-8 md:px-6">
+            <div className="h-[74px]" />
+            <div className="mt-6 h-[116px] rounded-card border border-white/[.08] bg-card-grad/60" />
+            <div className="mt-5 min-h-[820px] space-y-6">
+              <div className="h-[82px] rounded-card border border-white/[.08] bg-card-grad/60" />
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+                <div className="h-[580px] rounded-card border border-white/[.06] bg-card-grad/60" />
+                <div className="h-[580px] rounded-card border border-white/[.06] bg-card-grad/60" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+      <VantageFooter engineLabel="Rust Engine (vantage-rs)" showCta={false} />
+    </div>
+  );
+}
+
 export default function WorkbenchPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="min-h-screen dot-grid pt-24 text-center font-mono text-[13px] text-muted">
-          Loading Vantage Live Workbench...
-        </div>
-      }
-    >
+    <Suspense fallback={<WorkbenchFallback />}>
       <WorkbenchShell />
     </Suspense>
   );
