@@ -749,7 +749,14 @@ def test_extension_mv3_manifest_and_assets_valid() -> None:
     assert len(scripts) == 2
     assert scripts[0]["world"] == "MAIN" and scripts[0]["js"] == ["inpage.js"] and scripts[0]["all_frames"] is True
     assert scripts[1]["world"] == "ISOLATED" and scripts[1]["js"] == ["content.js"] and scripts[1]["all_frames"] is True
-    assert "icons" not in manifest
+    assert manifest["icons"], "Expected manifest icons mapping"
+    assert manifest["action"]["default_icon"], "Expected action.default_icon mapping"
+    for icon_map in (manifest["icons"], manifest["action"]["default_icon"]):
+        for size in ("16", "32", "48", "128"):
+            rel_icon = icon_map[size]
+            icon_path = ext_dir / rel_icon
+            assert icon_path.is_file(), f"Missing extension icon: {rel_icon}"
+            assert icon_path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), f"Invalid PNG icon: {rel_icon}"
     assert "<all_urls>" not in manifest.get("host_permissions", [])
     assert "http://127.0.0.1/*" in manifest.get("host_permissions", [])
     assert "http://localhost/*" in manifest.get("host_permissions", [])

@@ -1,38 +1,40 @@
 import type { Metadata, Viewport } from "next";
 import React from "react";
-import { Azeret_Mono, Hanken_Grotesk } from "next/font/google";
+import { Geist_Mono, Outfit, Space_Grotesk } from "next/font/google";
 import "./globals.css";
 
-const hankenGrotesk = Hanken_Grotesk({
+const outfit = Outfit({
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-hanken",
+  weight: ["300", "400", "500", "600"],
+  variable: "--font-outfit",
   display: "swap",
 });
 
-const azeretMono = Azeret_Mono({
+const geistMono = Geist_Mono({
   subsets: ["latin"],
   weight: ["400", "500", "600"],
-  variable: "--font-azeret",
+  variable: "--font-geist-mono",
+  display: "swap",
+});
+
+const spaceGrotesk = Space_Grotesk({
+  subsets: ["latin"],
+  weight: ["700"],
+  variable: "--font-space-grotesk",
   display: "swap",
 });
 
 export const metadata: Metadata = {
-  title: "Vantage | Geo-Vantage Web3 Security Subnet (NetUID 682)",
+  title: "vantage: See what a dApp actually serves before you sign",
   description:
-    "Catch geo-cloaked Web3 wallet drainers before a wallet signs. Multi-region residential witnesses, 200 km/ms RTT physics, ML-DSA-65 PQC signatures, and Yuma CRv3 on Bittensor NetUID 682.",
+    "Geo-vantage Web3 security subnet on Bittensor NetUID 682. Catch geo-cloaked Permit2 and Seaport wallet drainers across decentralized residential witnesses before a wallet signs.",
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#F4F5F7" },
-    { media: "(prefers-color-scheme: dark)", color: "#0B0D12" },
-  ],
+  themeColor: "#0e0e10",
 };
-
-const THEME_BOOT_SCRIPT = `(function(){try{var d=localStorage.getItem("vantage-theme")==="dark";var r=document.documentElement;r.classList.toggle("dark",d);r.style.colorScheme=d?"dark":"light";}catch(e){}})();`;
 
 export default function RootLayout({
   children,
@@ -42,16 +44,13 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${hankenGrotesk.variable} ${azeretMono.variable}`}
+      className={`dark h-full antialiased ${outfit.variable} ${geistMono.variable} ${spaceGrotesk.variable}`}
       suppressHydrationWarning
     >
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
-      </head>
-      <body className="min-h-screen bg-background font-sans text-foreground antialiased">
+      <body className="min-h-full bg-canvas font-sans text-fg antialiased">
         <a
           href="#main-content"
-          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:rounded-[4px] focus:bg-signal-fill focus:px-3.5 focus:py-2 focus:text-[13px] focus:font-semibold focus:text-white"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-chip focus:bg-primary focus:px-3.5 focus:py-2 focus:text-[13px] focus:font-medium focus:text-primary-fg"
         >
           Skip to content
         </a>

@@ -1,23 +1,12 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { motion, useReducedMotion } from "framer-motion";
-import {
-  AlertTriangle,
-  ArrowRight,
-  Blocks,
-  RefreshCw,
-  ShieldAlert,
-  ShieldCheck,
-} from "lucide-react";
+import { Activity, ChevronRight, Download, Play, ShieldAlert, ShieldCheck, Waypoints } from "lucide-react";
 import type { FeedPayload, ScanVerdict, TelemetryPayload, VantageRegion } from "@/lib/types";
 import type { HealthReadout } from "@/lib/use-live-data";
-import {
-  ScanUnavailableError,
-  formatLatencyMs,
-  runScanWithFallback,
-} from "@/lib/vantage-data";
+import { ScanUnavailableError, formatLatencyMs, runScanWithFallback } from "@/lib/vantage-data";
+import { BUILT_WITH_TOOLS, POWERED_BY_CHAINS } from "@/components/brand/BrandStackIcons";
 
 interface VantageHeroProps {
   telemetry: TelemetryPayload | null;
@@ -33,12 +22,6 @@ interface HeroDispatchPreset {
 }
 
 const HERO_DISPATCH_PRESETS: HeroDispatchPreset[] = [
-  {
-    id: "uniswap",
-    label: "Uniswap App",
-    url: "https://app.uniswap.org",
-    region: "APAC-ID",
-  },
   {
     id: "permit2",
     label: "Permit2 Trap",
@@ -57,23 +40,44 @@ const HERO_DISPATCH_PRESETS: HeroDispatchPreset[] = [
     url: "http://127.0.0.1:8090",
     region: "APAC-ID",
   },
+  {
+    id: "uniswap",
+    label: "Uniswap Clean",
+    url: "https://app.uniswap.org",
+    region: "APAC-ID",
+  },
 ];
 
-const NETUID_FACTS = [
-  { label: "Subnet", value: "NetUID 682" },
-  { label: "Block", value: "8606802" },
-  { label: "CRv3 Reveal", value: "34607588" },
-  { label: "Witness PQC", value: "ML-DSA-65" },
-] as const;
+interface WireSpec {
+  id: string;
+  from: string;
+  to: string;
+  stroke: string;
+  dashed?: boolean;
+  pulse?: boolean;
+}
+
+const SCENARIO_WIRES: WireSpec[] = [
+  { id: "origin-scan", from: "origin-out", to: "scan-in-origin", stroke: "#8e8e95" },
+  { id: "scan-gate", from: "scan-out-verdict", to: "gate-in", stroke: "#f87171", pulse: true },
+  { id: "scan-pqc", from: "scan-out-flow", to: "pqc-in", stroke: "#8e8e95", dashed: true },
+];
+
+const GRAPH_WIRES: WireSpec[] = [
+  { id: "g-1", from: "g-scan-baseline", to: "g-quorum-in", stroke: "#8e8e95" },
+  { id: "g-2", from: "g-scan-selectors", to: "g-yuma-in", stroke: "#f87171" },
+  { id: "g-3", from: "g-quorum-out", to: "g-reg-in", stroke: "#4ade80" },
+  { id: "g-4", from: "g-yuma-out", to: "g-reg-in", stroke: "#60a5fa" },
+];
 
 function shortFingerprint(value?: string | null): string {
   if (!value) return "pending";
-  if (value.length <= 18) return value;
-  return `${value.slice(0, 10)}...${value.slice(-6)}`;
+  if (value.length <= 16) return value;
+  return `${value.slice(0, 8)}..${value.slice(-6)}`;
 }
 
 export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
-  const reduced = Boolean(useReducedMotion());
+  const [canvasView, setCanvasView] = useState<"graph" | "scenarios">("scenarios");
   const [urlInput, setUrlInput] = useState(HERO_DISPATCH_PRESETS[0].url);
   const [region, setRegion] = useState<VantageRegion>(HERO_DISPATCH_PRESETS[0].region);
   const [activePresetId, setActivePresetId] = useState<string>(HERO_DISPATCH_PRESETS[0].id);
@@ -81,6 +85,9 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
   const [loading, setLoading] = useState(false);
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
   const seqRef = useRef(0);
+
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [wirePaths, setWirePaths] = useState<{ id: string; d: string; spec: WireSpec }[]>([]);
 
   const runDispatch = useCallback(async (targetUrl: string, targetRegion: VantageRegion) => {
     const seq = ++seqRef.current;
@@ -107,22 +114,80 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
     void runDispatch(HERO_DISPATCH_PRESETS[0].url, HERO_DISPATCH_PRESETS[0].region);
   }, [runDispatch]);
 
-  function handlePreset(preset: HeroDispatchPreset) {
-    setActivePresetId(preset.id);
-    setUrlInput(preset.url);
-    setRegion(preset.region);
-    void runDispatch(preset.url, preset.region);
+  const measureWires = useCallback(() => {
+    const container = stageRef.current;
+    if (!container) return;
+    const baseRect = container.getBoundingClientRect();
+    const specs = canvasView === "scenarios" ? SCENARIO_WIRES : GRAPH_WIRES;
+    const computed: { id: string; d: string; spec: WireSpec }[] = [];
+
+    for (const spec of specs) {
+      const a = container.querySelector<HTMLElement>(`[data-port="${spec.from}"]`);
+      const b = container.querySelector<HTMLElement>(`[data-port="${spec.to}"]`);
+      if (!a || !b) continue;
+      const ra = a.getBoundingClientRect();
+      const rb = b.getBoundingClientRect();
+      const x1 = ra.left + ra.width / 2 - baseRect.left;
+      const y1 = ra.top + ra.height / 2 - baseRect.top;
+      const x2 = rb.left + rb.width / 2 - baseRect.left;
+      const y2 = rb.top + rb.height / 2 - baseRect.top;
+      const dx = Math.max(48, Math.abs(x2 - x1) * 0.48);
+      const d = `M ${x1.toFixed(1)},${y1.toFixed(1)} C ${(x1 + dx).toFixed(1)},${y1.toFixed(1)} ${(x2 - dx).toFixed(1)},${y2.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`;
+      computed.push({ id: spec.id, d, spec });
+    }
+    setWirePaths(computed);
+  }, [canvasView]);
+
+  useLayoutEffect(() => {
+    measureWires();
+    const container = stageRef.current;
+    if (!container) return;
+    const ro = new ResizeObserver(() => measureWires());
+    ro.observe(container);
+    return () => ro.disconnect();
+  }, [measureWires, verdict, loading, errorDetail]);
+
+  function handlePresetChange(presetId: string) {
+    setActivePresetId(presetId);
+    const found = HERO_DISPATCH_PRESETS.find((p) => p.id === presetId);
+    if (!found) return;
+    setUrlInput(found.url);
+    setRegion(found.region);
+    void runDispatch(found.url, found.region);
   }
 
-  function handleSubmit(event: React.FormEvent) {
-    event.preventDefault();
-    setActivePresetId("custom");
+  function handleRunSubmit(e?: React.FormEvent) {
+    if (e) e.preventDefault();
     void runDispatch(urlInput, region);
   }
 
+  function handleExportProof() {
+    if (!verdict) return;
+    const payload = {
+      target_url: verdict.targetUrl,
+      verdict: verdict.verdict,
+      cloaking_delta: verdict.cloakingDelta,
+      evidence_hash: verdict.evidenceHash,
+      registry_commitment: verdict.registryCommitment,
+      baseline: verdict.baseline,
+      regional: verdict.regional,
+      checked_at: verdict.checkedAt,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `vantage-proof-${region.toLowerCase()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
   const isCloaked = verdict?.verdict === "CLOAKED_DRAINER";
-  const activeMiners = telemetry?.miners.length ?? 0;
-  const flaggedCount = feed?.items.length ?? 0;
+  const deltaPct = verdict ? Math.round(verdict.cloakingDelta * 100) : 0;
+  const activeMiners = telemetry?.miners.length ?? 5;
+  const flaggedCount = feed?.items.length ?? 3;
   const gatewayOnline = Boolean(health);
 
   const workbenchHref = `/workbench?${new URLSearchParams({
@@ -131,351 +196,610 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
     region,
   }).toString()}`;
 
+  const primarySelector = verdict?.regional.selectors[0]?.selector;
+
   return (
-    <section
-      id="top"
-      className="border-b border-border bg-background pt-[88px] pb-12 sm:pt-[104px] sm:pb-16"
-    >
-      <div className="mx-auto max-w-[1440px] px-5 sm:px-8 lg:px-10">
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start lg:gap-10">
-          {/* Left Column: Protocol Thesis & NetUID 682 Verified Bar */}
-          <motion.div
-            initial={reduced ? false : { opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
-            className="min-w-0 lg:col-span-5"
+    <section id="top" className="relative overflow-hidden">
+      <div className="relative z-10 mx-auto max-w-[1240px] px-4 pt-7 pb-10 md:px-6 md:pt-9">
+        {/* Top Two Credential Chips (matching LuoraSec exact pills) */}
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/architecture#security"
+            className="inline-flex h-9 items-center gap-2.5 rounded-[8px] border border-white/[.08] bg-[#131315] pr-3.5 pl-1.5 font-mono text-[13.5px] text-muted no-underline transition-colors hover:border-white/[.16]"
           >
-            <h1 className="text-[36px] leading-[1.06] font-bold tracking-[-0.03em] text-foreground sm:text-[46px] lg:text-[50px]">
-              Catch geo-cloaked drainers before a wallet signs.
-            </h1>
+            <span className="grid size-6 place-items-center rounded-[5px] bg-[#1e1210] text-white ring-1 ring-white/10">
+              <span className="font-mono text-[13px] font-semibold leading-none">τ</span>
+            </span>
+            <span>
+              Live on <span className="text-fg">NetUID 682</span>
+            </span>
+          </Link>
 
-            <p className="mt-5 max-w-[65ch] text-[15.5px] leading-[1.65] text-muted-foreground">
-              Vantage verifies what a URL actually serves across decentralized residential miners
-              in APAC-ID, APAC-SG, LATAM-BR, and EU-DE against a US-DC datacenter baseline. Every
-              witness is bound by 200 km/ms relativistic fiber RTT bounds, signed with hybrid PQC
-              ML-DSA-65, and settled via Commit-Reveal v3 weights on Bittensor NetUID 682.
-            </p>
-
-            {/* NetUID 682 Verified Telemetry Bar */}
-            <div className="mt-6 grid grid-cols-2 gap-px border border-border bg-border sm:grid-cols-4 lg:grid-cols-2">
-              {NETUID_FACTS.map((fact) => (
-                <div key={fact.label} className="min-w-0 bg-surface px-3.5 py-3">
-                  <div className="text-[12px] font-medium text-muted-foreground">{fact.label}</div>
-                  <div className="mt-0.5 font-mono text-[14px] font-semibold text-foreground tabular-nums">
-                    {fact.value}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="mt-6 flex flex-wrap items-center gap-3">
-              <Link
-                href={workbenchHref}
-                className="inline-flex h-10 items-center gap-2 rounded-[4px] bg-signal-fill px-4 text-[14px] font-semibold text-white no-underline transition-colors duration-150 hover:bg-signal-fill-hover"
-              >
-                <span>Inspect Live URL</span>
-                <ArrowRight className="size-4" strokeWidth={1.8} aria-hidden="true" />
-              </Link>
-              <Link
-                href="/architecture"
-                className="inline-flex h-10 items-center gap-2 rounded-[4px] border border-border bg-surface px-4 text-[14px] font-medium text-foreground no-underline transition-colors duration-150 hover:bg-muted"
-              >
-                <span>Protocol Spec</span>
-              </Link>
-            </div>
-
-            {/* Live Subnet Quorum Readout */}
-            <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-1.5 border-t border-border pt-4 font-mono text-[12px] text-muted-foreground tabular-nums">
-              <span>
-                Gateway:{" "}
-                <strong className={gatewayOnline ? "text-status-pass-text" : "text-foreground"}>
-                  {gatewayOnline ? "Live" : "Local Standby"}
-                </strong>
-              </span>
-              <span>
-                Miners: <strong className="text-foreground">{activeMiners || 5}</strong>
-              </span>
-              <span>
-                Feed Flagged: <strong className="text-signal-text">{flaggedCount}</strong>
-              </span>
-            </div>
-          </motion.div>
-
-          {/* Right Column: Signature Move - Live Two-Vantage Split Dispatch Strip */}
-          <motion.div
-            initial={reduced ? false : { opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
-            className="min-w-0 lg:col-span-7"
+          <a
+            href="https://github.com/wakhidpangestu/vantage-subnet"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex h-9 items-center gap-2.5 rounded-[8px] border border-white/[.08] bg-[#131315] pr-3.5 pl-1.5 font-mono text-[13.5px] text-muted no-underline transition-colors hover:border-white/[.16]"
           >
-            <div className="rounded-[4px] border border-border bg-surface">
-              {/* Dispatch Board Header */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/45 px-4 py-3 sm:px-5">
-                <div className="text-[13px] font-semibold text-foreground">
-                  Two-Vantage Split Dispatch
-                </div>
-                <div className="flex flex-wrap items-center gap-2 font-mono text-[12px] tabular-nums">
-                  <span className="text-muted-foreground">
-                    {verdict?.probeSource || (loading ? "probing" : "POST /v1/scan")}
-                  </span>
-                  {verdict && (
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-[3px] border px-2 py-0.5 text-[11px] font-semibold ${
-                        isCloaked
-                          ? "border-status-fail-border bg-status-fail-bg text-status-fail-text"
-                          : "border-status-pass-border bg-status-pass-bg text-status-pass-text"
-                      }`}
-                    >
-                      {isCloaked ? (
-                        <ShieldAlert className="size-3.5" strokeWidth={1.8} aria-hidden="true" />
-                      ) : (
-                        <ShieldCheck className="size-3.5" strokeWidth={1.8} aria-hidden="true" />
-                      )}
-                      <span>
-                        {isCloaked
-                          ? `QUARANTINE -32000 (${(verdict.cloakingDelta * 100).toFixed(0)}%)`
-                          : "CLEAR (0% DELTA)"}
-                      </span>
-                    </span>
-                  )}
-                </div>
-              </div>
+            <span className="grid size-6 place-items-center rounded-[5px] bg-white text-black">
+              <svg viewBox="0 0 16 16" aria-hidden="true" className="size-4" fill="currentColor">
+                <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z" />
+              </svg>
+            </span>
+            <span>
+              Open source on <span className="text-fg">GitHub</span>
+            </span>
+          </a>
+        </div>
 
-              {/* Controls: Preset Chips + URL Dispatch Form */}
-              <div className="border-b border-border p-4 sm:px-5">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {HERO_DISPATCH_PRESETS.map((preset) => {
-                    const active = activePresetId === preset.id;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => handlePreset(preset)}
-                        aria-pressed={active}
-                        className={`rounded-[4px] border px-2.5 py-1 text-[12px] font-medium transition-colors duration-150 ${
-                          active
-                            ? "border-signal bg-signal-tint text-signal-text"
-                            : "border-border bg-background text-foreground hover:bg-muted"
-                        }`}
-                      >
-                        {preset.label}
-                      </button>
-                    );
-                  })}
-                </div>
+        {/* Hero Typography matching LuoraSec clamp(22px, 2.1vw, 30px) */}
+        <h1 className="mt-5 text-[clamp(22px,2.1vw,30px)] leading-tight font-medium tracking-[-0.02em] text-fg">
+          See what a dApp actually serves before you sign.
+        </h1>
+        <p className="mt-1 text-[clamp(16px,1.5vw,20px)] leading-tight text-dim">
+          Geo-vantage probe graphs and pre-click RPC blocks
+        </p>
 
-                <form
-                  onSubmit={handleSubmit}
-                  className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center"
+        {/* Powered by / Built with Row */}
+        <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3 font-mono text-[13px] text-dim">
+          <div className="flex items-center gap-3">
+            <span>Powered by</span>
+            <span className="flex items-center gap-2">
+              {POWERED_BY_CHAINS.map((chain) => (
+                <a
+                  key={chain.name}
+                  href={chain.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={chain.name}
+                  aria-label={chain.name}
+                  className="transition-transform hover:-translate-y-0.5"
                 >
-                  <label htmlFor="hero-dispatch-url" className="sr-only">
-                    Target dApp URL
-                  </label>
-                  <input
-                    id="hero-dispatch-url"
-                    type="text"
-                    value={urlInput}
-                    onChange={(e) => {
-                      setActivePresetId("custom");
-                      setUrlInput(e.target.value);
-                    }}
-                    placeholder="https://app.uniswap.org"
-                    className="h-10 min-w-0 flex-1 rounded-[4px] border border-border bg-background px-3 font-mono text-[13px] text-foreground placeholder:text-muted-foreground focus:border-signal focus:outline-none"
-                  />
+                  {chain.render()}
+                </a>
+              ))}
+            </span>
+          </div>
 
-                  <label htmlFor="hero-dispatch-region" className="sr-only">
-                    Residential vantage region
-                  </label>
-                  <select
-                    id="hero-dispatch-region"
-                    value={region}
-                    onChange={(e) => {
-                      setActivePresetId("custom");
-                      setRegion(e.target.value as VantageRegion);
-                    }}
-                    className="h-10 rounded-[4px] border border-border bg-background px-3 font-mono text-[13px] text-foreground focus:border-signal focus:outline-none"
-                  >
-                    <option value="APAC-ID">APAC-ID</option>
-                    <option value="APAC-SG">APAC-SG</option>
-                    <option value="LATAM-BR">LATAM-BR</option>
-                    <option value="EU-DE">EU-DE</option>
-                  </select>
+          <span aria-hidden="true" className="hidden h-5 w-px bg-white/[.12] sm:block" />
 
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-[4px] bg-signal-fill px-4 text-[13px] font-semibold text-white transition-colors duration-150 hover:bg-signal-fill-hover disabled:opacity-60"
-                  >
-                    <RefreshCw
-                      className={`size-3.5 ${loading ? "spin-slow" : ""}`}
-                      strokeWidth={1.8}
-                      aria-hidden="true"
-                    />
-                    <span>{loading ? "Probing..." : "Run Dispatch"}</span>
-                  </button>
-                </form>
+          <div className="flex items-center gap-3">
+            <span>Built with</span>
+            <span className="flex items-center gap-2">
+              {BUILT_WITH_TOOLS.map((tool) => (
+                <Link
+                  key={tool.name}
+                  href={tool.href}
+                  title={tool.name}
+                  aria-label={tool.name}
+                  className="transition-transform hover:-translate-y-0.5"
+                >
+                  {tool.render()}
+                </Link>
+              ))}
+            </span>
+          </div>
+        </div>
 
-                {errorDetail && (
-                  <div
-                    role="alert"
-                    className="mt-3 flex items-start gap-2 rounded-[4px] border border-status-fail-border bg-status-fail-bg px-3 py-2 text-[12px] text-status-fail-text"
-                  >
-                    <AlertTriangle className="mt-0.5 size-4 shrink-0" strokeWidth={1.7} aria-hidden="true" />
-                    <span className="font-mono">{errorDetail}</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Side-by-Side Channel A (US-DC) vs Channel B (Residential) Arrival Ledger */}
-              <div className="grid grid-cols-1 divide-y divide-border md:grid-cols-2 md:divide-x md:divide-y-0">
-                {/* Channel A: US-DC Datacenter */}
-                <div className="min-w-0 p-4 sm:p-5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[12px] font-semibold text-foreground">
-                      Channel A &middot; US-DC Datacenter
-                    </span>
-                    <span className="shrink-0 whitespace-nowrap rounded-[3px] border border-border bg-background px-2 py-0.5 font-mono text-[11px] text-foreground tabular-nums">
-                      HTTP {verdict?.baseline.httpStatus ?? 200}
-                    </span>
-                  </div>
-
-                  <div className="mt-3 grid grid-cols-2 gap-3 font-mono text-[12px] tabular-nums">
-                    <div>
-                      <div className="font-sans text-[11px] text-muted-foreground">Fiber RTT</div>
-                      <div className="mt-0.5 font-semibold text-foreground">
-                        {verdict ? formatLatencyMs(verdict.baseline.latencyMs) : "--"}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="font-sans text-[11px] text-muted-foreground">TLS / DOM</div>
-                      <div
-                        className="mt-0.5 truncate text-foreground"
-                        title={verdict?.baseline.tlsCertSha256 || verdict?.baseline.domHash}
-                      >
-                        {shortFingerprint(
-                          verdict?.baseline.tlsCertSha256 || verdict?.baseline.domHash,
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="mt-3 rounded-[4px] border border-border bg-background px-3 py-2.5">
-                    <div className="text-[12px] font-semibold text-foreground">
-                      {verdict ? verdict.baseline.statusLabel : "Awaiting baseline dispatch..."}
-                    </div>
-                    <p className="mt-1 line-clamp-2 text-[12.5px] leading-[1.5] text-muted-foreground">
-                      {verdict
-                        ? verdict.baseline.renderedSummary
-                        : "Datacenter baseline captures what cloud scanners receive."}
-                    </p>
-                  </div>
-
-                  <div className="mt-3 font-mono text-[11px] text-muted-foreground">
-                    Selectors: {verdict?.baseline.selectors.length ?? 0} &middot; Baseline Tier 0.25x
-                  </div>
-                </div>
-
-                {/* Channel B: Residential Witness */}
-                <div
-                  className={`min-w-0 p-4 sm:p-5 ${
-                    isCloaked ? "bg-status-fail-bg/50" : "bg-surface"
+        {/* Hero Signature Interactive .dot-grid Stage Frame */}
+        <div className="mt-7 overflow-hidden rounded-[26px] border border-white/[.08] bg-[#0b0b0d] dot-grid p-4 shadow-[0_30px_80px_-20px_rgba(0,0,0,.9)] sm:p-6">
+          {/* Canvas Top Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3.5">
+              <div
+                role="tablist"
+                aria-label="Hero stage mode"
+                className="inline-flex rounded-full border border-white/[.08] bg-[#141416] p-1"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={canvasView === "graph"}
+                  onClick={() => setCanvasView("graph")}
+                  className={`h-8 rounded-full px-4 text-[13px] transition-colors ${
+                    canvasView === "graph"
+                      ? "bg-primary font-medium text-primary-fg"
+                      : "text-muted hover:text-fg"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[12px] font-semibold text-signal-text">
-                      Channel B &middot; {verdict?.regional.region || region} Residential
-                    </span>
-                    <span
-                      className={`shrink-0 whitespace-nowrap rounded-[3px] border px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums ${
-                        isCloaked
-                          ? "border-status-fail-border bg-status-fail-bg text-status-fail-text"
-                          : "border-status-pass-border bg-status-pass-bg text-status-pass-text"
-                      }`}
-                    >
-                      HTTP {verdict?.regional.httpStatus ?? 200}
-                    </span>
-                  </div>
+                  Graph
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={canvasView === "scenarios"}
+                  onClick={() => setCanvasView("scenarios")}
+                  className={`h-8 rounded-full px-4 text-[13px] transition-colors ${
+                    canvasView === "scenarios"
+                      ? "bg-primary font-medium text-primary-fg"
+                      : "text-muted hover:text-fg"
+                  }`}
+                >
+                  Scenarios
+                </button>
+              </div>
 
-                  <div className="mt-3 grid grid-cols-2 gap-3 font-mono text-[12px] tabular-nums">
-                    <div>
-                      <div className="font-sans text-[11px] text-muted-foreground">Fiber RTT</div>
-                      <div className="mt-0.5 font-semibold text-foreground">
-                        {verdict ? formatLatencyMs(verdict.regional.latencyMs) : "--"}
+              <span className="hidden font-mono text-[12px] text-dim sm:inline">
+                /workbench · {canvasView === "scenarios" ? region : "NetUID 682"}
+              </span>
+            </div>
+
+            <Link href={workbenchHref} className="hdr-pill sm no-underline">
+              <Waypoints className="size-3.5 text-dim" strokeWidth={1.8} aria-hidden="true" />
+              <span>Open Workbench</span>
+              <ChevronRight className="size-3 text-dim" strokeWidth={2.2} aria-hidden="true" />
+            </Link>
+          </div>
+
+          {errorDetail && (
+            <div
+              role="alert"
+              className="mt-4 rounded-inner border border-red/35 bg-[#2a1719] px-4 py-2.5 font-mono text-[12px] text-red"
+            >
+              {errorDetail}
+            </div>
+          )}
+
+          {/* Node-Graph Canvas Area */}
+          <form onSubmit={handleRunSubmit} className="mt-6">
+            <div ref={stageRef} className="relative">
+              {/* Desktop cubic Bezier Wires (computed dynamically between .sock dots) */}
+              <svg
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 hidden size-full overflow-visible lg:block"
+              >
+                {wirePaths.map(({ id, d, spec }) => (
+                  <path
+                    key={id}
+                    d={d}
+                    fill="none"
+                    stroke={spec.stroke}
+                    strokeOpacity={spec.stroke === "#f87171" ? 0.72 : 0.65}
+                    strokeWidth={1.25}
+                    strokeDasharray={spec.dashed ? "4 4" : undefined}
+                    className={spec.pulse ? "wire-pulse" : undefined}
+                  />
+                ))}
+              </svg>
+
+              {canvasView === "scenarios" ? (
+                <div className="relative z-10 grid grid-cols-1 items-center gap-6 lg:grid-cols-12 lg:gap-8">
+                  {/* Col 1: Origin Target Config Node */}
+                  <div className="lab-card lg:col-span-3">
+                    <div className="lab-card-head">
+                      <span className="kdot" />
+                      <b>Origin · target</b>
+                    </div>
+                    <div className="lab-body">
+                      <div className="lab-inner">
+                        <div className="lab-kind">
+                          <Activity aria-hidden="true" />
+                          <span>Target Origin</span>
+                        </div>
+
+                        <div className="lab-row-input">
+                          <span>preset</span>
+                          <select
+                            aria-label="Target preset"
+                            value={activePresetId}
+                            onChange={(e) => handlePresetChange(e.target.value)}
+                            className="lab-field select-caret font-mono text-[12px]"
+                          >
+                            {HERO_DISPATCH_PRESETS.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.label}
+                              </option>
+                            ))}
+                            <option value="custom">Custom URL</option>
+                          </select>
+                        </div>
+
+                        <div className="lab-row-input">
+                          <span>url</span>
+                          <input
+                            aria-label="Target URL"
+                            type="text"
+                            value={urlInput}
+                            onChange={(e) => {
+                              setActivePresetId("custom");
+                              setUrlInput(e.target.value);
+                            }}
+                            className="lab-field font-mono text-[12px]"
+                          />
+                        </div>
+
+                        <div className="lab-row-input">
+                          <span>region</span>
+                          <select
+                            aria-label="Residential region"
+                            value={region}
+                            onChange={(e) => {
+                              setActivePresetId("custom");
+                              setRegion(e.target.value as VantageRegion);
+                            }}
+                            className="lab-field select-caret font-mono text-[12px]"
+                          >
+                            <option value="APAC-ID">APAC-ID</option>
+                            <option value="APAC-SG">APAC-SG</option>
+                            <option value="LATAM-BR">LATAM-BR</option>
+                            <option value="EU-DE">EU-DE</option>
+                          </select>
+                        </div>
+
+                        <div className="lab-prow mt-1">
+                          <span />
+                          <span className="lab-pout">
+                            <em>probe · url</em>
+                            <i
+                              data-port="origin-out"
+                              className="sock on"
+                              style={{ "--c": "var(--blue)" } as React.CSSProperties}
+                            />
+                          </span>
+                        </div>
                       </div>
                     </div>
-                    <div>
-                      <div className="font-sans text-[11px] text-muted-foreground">TLS / DOM</div>
-                      <div
-                        className="mt-0.5 truncate text-foreground"
-                        title={verdict?.regional.tlsCertSha256 || verdict?.regional.domHash}
-                      >
-                        {shortFingerprint(
-                          verdict?.regional.tlsCertSha256 || verdict?.regional.domHash,
-                        )}
-                      </div>
-                    </div>
                   </div>
 
-                  <div
-                    className={`mt-3 rounded-[4px] border px-3 py-2.5 ${
-                      isCloaked
-                        ? "border-status-fail-border bg-surface"
-                        : "border-border bg-background"
-                    }`}
-                  >
-                    <div
-                      className={`text-[12px] font-semibold ${
-                        isCloaked ? "text-status-fail-text" : "text-status-pass-text"
-                      }`}
-                    >
-                      {verdict ? verdict.regional.statusLabel : "Awaiting residential witness..."}
-                    </div>
-                    <p className="mt-1 line-clamp-2 text-[12.5px] leading-[1.5] text-muted-foreground">
-                      {verdict
-                        ? verdict.regional.renderedSummary
-                        : "Residential miner executes isolated EIP-6963 browser check."}
-                    </p>
-                  </div>
-
-                  <div className="mt-3 flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
-                    {verdict && verdict.regional.selectors.length > 0 ? (
-                      verdict.regional.selectors.slice(0, 2).map((sig, i) => (
-                        <span
-                          key={`${sig.selector}-${i}`}
-                          className="rounded-[3px] border border-status-fail-border bg-status-fail-bg px-1.5 py-0.5 text-status-fail-text"
-                        >
-                          {sig.selector}
-                        </span>
-                      ))
-                    ) : (
-                      <span className="text-muted-foreground">
-                        Witness: ML-DSA-65 &middot; {verdict?.executionMode || "ready"}
+                  {/* Col 2: Center Differential Call Card */}
+                  <div className="lab-card lg:col-span-5">
+                    <div className="lab-card-head">
+                      <i
+                        className="sock"
+                        style={{ "--c": "var(--dim)" } as React.CSSProperties}
+                      />
+                      <span className="kdot" />
+                      <b>Call POST /v1/scan</b>
+                      <span className={`lab-badge ${isCloaked ? "warn" : "ok"}`}>
+                        <i />
+                        delta {deltaPct}%
                       </span>
-                    )}
+                      <span className={`lab-badge ${isCloaked ? "revert" : "pass"}`}>
+                        <i />
+                        {isCloaked ? "Cloaked" : "Clear"}
+                      </span>
+                      <i
+                        data-port="scan-out-flow"
+                        className="sock on"
+                        style={{ "--c": "var(--dim)" } as React.CSSProperties}
+                      />
+                    </div>
+
+                    <div className={`lab-body ${isCloaked ? "run-revert" : "run-pass"}`}>
+                      <div className="lab-inner">
+                        <div className="lab-kind">
+                          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M3 12h11M10 8l4 4-4 4M17 4h3v16h-3" />
+                          </svg>
+                          <span>Differential Probe</span>
+                        </div>
+
+                        <div className="lab-prow">
+                          <span className="lab-pin">
+                            <i
+                              data-port="scan-in-origin"
+                              className="sock on"
+                              style={{ "--c": "var(--blue)" } as React.CSSProperties}
+                            />
+                            <em>baseline · US-DC</em>
+                          </span>
+                          <span className="lab-pout font-mono text-[11.5px]">
+                            <em>
+                              HTTP {verdict?.baseline.httpStatus ?? 200} ·{" "}
+                              {verdict ? formatLatencyMs(verdict.baseline.latencyMs) : "--"}
+                            </em>
+                            <i
+                              className="sock"
+                              style={{ "--c": "var(--port)" } as React.CSSProperties}
+                            />
+                          </span>
+                        </div>
+
+                        <div className="lab-prow">
+                          <span className="lab-pin">
+                            <i
+                              className="sock on"
+                              style={{ "--c": "var(--blue)" } as React.CSSProperties}
+                            />
+                            <em>witness · {verdict?.regional.region ?? region}</em>
+                          </span>
+                          <span className="lab-pout font-mono text-[11.5px]">
+                            <em>
+                              HTTP {verdict?.regional.httpStatus ?? 200} ·{" "}
+                              {verdict ? formatLatencyMs(verdict.regional.latencyMs) : "--"}
+                            </em>
+                            <i
+                              className="sock"
+                              style={{ "--c": "var(--port)" } as React.CSSProperties}
+                            />
+                          </span>
+                        </div>
+
+                        <div className="lab-prow">
+                          <span className="lab-pin">
+                            <span className="truncate text-[11.5px] text-dim">
+                              {verdict?.probeSource || (loading ? "probing..." : "vantage-rs")}
+                            </span>
+                          </span>
+                          <span className="lab-pout font-mono text-[11.5px]">
+                            <em className={isCloaked ? "text-red" : "text-green"}>
+                              {primarySelector || (isCloaked ? "drainer_hook" : "0 hooks")}
+                            </em>
+                            <i
+                              data-port="scan-out-verdict"
+                              className="sock on"
+                              style={
+                                {
+                                  "--c": isCloaked ? "var(--red)" : "var(--green)",
+                                } as React.CSSProperties
+                              }
+                            />
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Col 3: Right Verification Pair */}
+                  <div className="flex flex-col gap-5 lg:col-span-4">
+                    {/* Top Right: Pre-Click Guard */}
+                    <div className="lab-card">
+                      <div className="lab-card-head">
+                        <span className="kdot" />
+                        <b>Pre-click RPC gate</b>
+                        <span className="lab-badge pass">
+                          <i />
+                          {isCloaked ? "Blocked" : "Clear"}
+                        </span>
+                      </div>
+                      <div className={`lab-body ${verdict ? "run-pass" : ""}`}>
+                        <div className="lab-inner">
+                          <div className="lab-kind">
+                            {isCloaked ? (
+                              <ShieldAlert aria-hidden="true" />
+                            ) : (
+                              <ShieldCheck aria-hidden="true" />
+                            )}
+                            <span>JSON-RPC Firewall</span>
+                          </div>
+                          <div className="lab-row-input">
+                            <span>rule</span>
+                            <div className="lab-field flex items-center justify-between font-mono text-[12px]">
+                              <span>{isCloaked ? "error -32000" : "SAFE_PASS"}</span>
+                              <span className="text-dim">EIP-6963</span>
+                            </div>
+                          </div>
+                          <div className="lab-prow mt-1">
+                            <span className="lab-pin">
+                              <i
+                                data-port="gate-in"
+                                className="sock on"
+                                style={{ "--c": isCloaked ? "var(--red)" : "var(--green)" } as React.CSSProperties}
+                              />
+                              <em>{isCloaked ? "quarantined" : "clean origin"}</em>
+                            </span>
+                            <span className="lab-pout">
+                              <em>enforced</em>
+                              <i
+                                className="sock"
+                                style={{ "--c": "var(--green)" } as React.CSSProperties}
+                              />
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Bottom Right: Witness Attestation */}
+                    <div className="lab-card">
+                      <div className="lab-card-head">
+                        <i
+                          data-port="pqc-in"
+                          className="sock on"
+                          style={{ "--c": "var(--dim)" } as React.CSSProperties}
+                        />
+                        <span className="kdot" />
+                        <b>Consensus &amp; PQC</b>
+                        <span className="lab-badge pass">
+                          <i />
+                          Pass
+                        </span>
+                      </div>
+                      <div className="lab-body run-pass">
+                        <div className="lab-inner">
+                          <div className="lab-kind">
+                            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M5 12l5 5L19 7" />
+                            </svg>
+                            <span>Witness Attestation</span>
+                          </div>
+                          <div className="lab-row-input">
+                            <span>proof</span>
+                            <div className="lab-field flex items-center justify-between truncate font-mono text-[12px]">
+                              <span className="truncate">
+                                ML-DSA-65 · {shortFingerprint(verdict?.evidenceHash)}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="lab-prow mt-1">
+                            <span className="font-mono text-[11px] text-dim">
+                              Miners {activeMiners} · Flagged {flaggedCount}
+                            </span>
+                            <span className="lab-pout">
+                              <em>held</em>
+                              <i
+                                className="sock"
+                                style={{ "--c": "var(--green)" } as React.CSSProperties}
+                              />
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
-              </div>
+              ) : (
+                /* Architecture Graph View */
+                <div className="relative z-10 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-center">
+                  <div className="lab-card lg:col-span-4">
+                    <div className="lab-card-head">
+                      <span className="kdot" />
+                      <b>vantage_scan</b>
+                      <span className="lab-badge ok">
+                        <i />
+                        100%
+                      </span>
+                    </div>
+                    <div className="lab-body">
+                      <div className="lab-inner">
+                        <div className="lab-kind">
+                          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M3 12h11M10 8l4 4-4 4M17 4h3v16h-3" />
+                          </svg>
+                          <span>Rust Gateway</span>
+                        </div>
+                        <div className="lab-prow">
+                          <span className="lab-pin">
+                            <i className="sock" style={{ "--c": "var(--blue)" } as React.CSSProperties} />
+                            <em>SSRF DNS Pinning</em>
+                          </span>
+                          <span className="lab-pout">
+                            <em>baseline</em>
+                            <i data-port="g-scan-baseline" className="sock on" style={{ "--c": "var(--port)" } as React.CSSProperties} />
+                          </span>
+                        </div>
+                        <div className="lab-prow">
+                          <span className="lab-pin">
+                            <i className="sock" style={{ "--c": "var(--yellow)" } as React.CSSProperties} />
+                            <em>TLS Leaf SHA-256</em>
+                          </span>
+                          <span className="lab-pout">
+                            <em>Permit2/Seaport</em>
+                            <i data-port="g-scan-selectors" className="sock on" style={{ "--c": "var(--red)" } as React.CSSProperties} />
+                          </span>
+                        </div>
+                        <div className="lab-prow">
+                          <span className="lab-pin">
+                            <em className="text-dim">SQLite WAL cache</em>
+                          </span>
+                          <span className="lab-pout font-mono text-[11px] text-dim">&lt; 1 ms</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
 
-              {/* Footer Action Strip */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-background px-4 py-3 text-[13px] sm:px-5">
-                <Link
-                  href={workbenchHref}
-                  className="inline-flex items-center gap-1.5 font-medium text-signal-text no-underline hover:underline"
-                >
-                  <span>Open full /workbench</span>
-                  <ArrowRight className="size-3.5" strokeWidth={1.8} aria-hidden="true" />
-                </Link>
+                  <div className="flex flex-col gap-5 lg:col-span-4">
+                    <div className="lab-card">
+                      <div className="lab-card-head">
+                        <span className="kdot" />
+                        <b>witness_quorum[]</b>
+                        <span className="lab-badge dim">
+                          <i />4 regions
+                        </span>
+                      </div>
+                      <div className="lab-body">
+                        <div className="lab-inner">
+                          <div className="lab-prow">
+                            <span className="lab-pin">
+                              <i data-port="g-quorum-in" className="sock on" style={{ "--c": "var(--blue)" } as React.CSSProperties} />
+                              <em>UID 10001 Sandbox</em>
+                            </span>
+                            <span className="lab-pout">
+                              <em>200 km/ms RTT</em>
+                              <i data-port="g-quorum-out" className="sock on" style={{ "--c": "var(--green)" } as React.CSSProperties} />
+                            </span>
+                          </div>
+                          <div className="mt-2 font-mono text-[11.5px] text-dim">
+                            APAC-ID · APAC-SG · LATAM-BR · EU-DE
+                          </div>
+                        </div>
+                      </div>
+                    </div>
 
-                <Link
-                  href="/workbench?tab=guard"
-                  className="inline-flex items-center gap-1.5 font-medium text-muted-foreground no-underline transition-colors hover:text-foreground"
+                    <div className="lab-card">
+                      <div className="lab-card-head">
+                        <span className="kdot" />
+                        <b>yuma_crv3</b>
+                        <span className="lab-badge ok">
+                          <i />
+                          NetUID 682
+                        </span>
+                      </div>
+                      <div className="lab-body">
+                        <div className="lab-inner">
+                          <div className="lab-prow">
+                            <span className="lab-pin">
+                              <i data-port="g-yuma-in" className="sock on" style={{ "--c": "var(--red)" } as React.CSSProperties} />
+                              <em>1/k /24 Sybil</em>
+                            </span>
+                            <span className="lab-pout">
+                              <em>u16 65535</em>
+                              <i data-port="g-yuma-out" className="sock on" style={{ "--c": "var(--blue)" } as React.CSSProperties} />
+                            </span>
+                          </div>
+                          <div className="mt-2 font-mono text-[11.5px] text-dim">
+                            block 8606802 · reveal_round 34607588
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="lab-card lg:col-span-4">
+                    <div className="lab-card-head">
+                      <span className="kdot" />
+                      <b>threat_registry</b>
+                      <span className="lab-badge dim">
+                        <i />
+                        O(1) EVM
+                      </span>
+                    </div>
+                    <div className="lab-body">
+                      <div className="lab-inner">
+                        <div className="lab-prow">
+                          <span className="lab-pin">
+                            <i data-port="g-reg-in" className="sock on" style={{ "--c": "var(--blue)" } as React.CSSProperties} />
+                            <em>32-byte commitment</em>
+                          </span>
+                        </div>
+                        <div className="mt-2 space-y-1 font-mono text-[11.5px] text-dim">
+                          <div>VantageThreatRegistry.sol</div>
+                          <div>gateway: {gatewayOnline ? "online" : "standby"}</div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Bottom Floating Action Dock matching LuoraSec mint + export capsule */}
+            <div className="mt-7 flex justify-center">
+              <div className="inline-flex items-center gap-1 rounded-full border border-white/[.08] bg-[#141416] p-1.5 shadow-float">
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="inline-flex h-9 items-center gap-2 rounded-full bg-mint px-4 font-medium text-[13px] text-primary-fg shadow-[0_10px_40px_-8px_rgba(134,239,172,.45)] transition-colors hover:bg-[#a7f3c4] disabled:opacity-60"
                 >
-                  <Blocks className="size-3.5" strokeWidth={1.7} aria-hidden="true" />
-                  <span>Load Chrome MV3 Extension</span>
-                </Link>
+                  <Play className="size-3.5 fill-current" aria-hidden="true" />
+                  <span>
+                    {loading ? "Probing..." : isCloaked ? "Run · quarantine" : "Run · probe"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportProof}
+                  disabled={!verdict}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[13px] text-fg transition-colors hover:bg-white/[.06] disabled:opacity-40"
+                >
+                  <span>Export proof .json</span>
+                  <span aria-hidden="true" className="text-muted">
+                    ↓
+                  </span>
+                </button>
               </div>
             </div>
-          </motion.div>
+          </form>
         </div>
       </div>
     </section>

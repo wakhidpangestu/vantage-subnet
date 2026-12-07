@@ -15,21 +15,22 @@ export default function HomePage() {
   const runtime = resolveEngineRuntime(health?.engine ?? telemetry?.engine);
 
   return (
-    <div className="relative min-h-screen bg-background text-foreground">
+    <div className="relative min-h-screen text-fg">
+      <div aria-hidden="true" className="lp-backdrop" />
       <VantageNav health={health} engineLabel={runtime.rawEngine} />
 
       <main id="main-content">
         <VantageHero telemetry={telemetry} feed={feed} health={health} />
-        <HowItWorksSection />
+        <HowItWorksSection telemetry={telemetry} feed={feed} />
       </main>
 
       <VantageFooter
         engineLabel={runtime.label}
         showCta
-        primaryCtaLabel="Open Live Workbench"
+        primaryCtaLabel="Open Workbench"
         primaryCtaHref="/workbench?tab=inspector"
-        secondaryCtaLabel="Read Protocol Spec"
-        secondaryCtaHref="/architecture"
+        secondaryCtaLabel="View on GitHub"
+        secondaryCtaHref="https://github.com/wakhidpangestu/vantage-subnet"
       />
     </div>
   );

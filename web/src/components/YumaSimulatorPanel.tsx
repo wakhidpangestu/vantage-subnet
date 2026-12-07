@@ -147,21 +147,21 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
   return (
     <section
       id="simulator"
-      className={embedded ? "scroll-mt-24 pb-12 sm:pb-14" : "scroll-mt-24 pb-20 sm:pb-24"}
+      className={embedded ? "scroll-mt-24 pb-8" : "scroll-mt-24 pb-16"}
     >
-      <div className="mx-auto max-w-[1440px] px-5 sm:px-8 lg:px-10">
+      <div className="mx-auto max-w-[1240px] px-4 md:px-6">
         <div className="grid grid-cols-1 gap-7 lg:grid-cols-12 lg:items-start">
           {/* Left Column: Controls & Scenarios */}
           <div className="min-w-0 lg:col-span-5">
-            <h2 className="text-[22px] leading-[1.15] font-bold tracking-[-0.02em] text-foreground sm:text-[26px]">
+            <h1 className="text-[26px] leading-[1.12] font-medium tracking-[-0.025em] text-fg sm:text-[30px]">
               Stress-test Yuma CRv3 weight math live
-            </h2>
-            <p className="mt-2 text-[14px] leading-[1.6] text-muted-foreground">
+            </h1>
+            <p className="mt-2 text-[14px] leading-relaxed text-muted">
               {activePreset.summary}
             </p>
 
             {/* 4 Scenario Presets */}
-            <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
               {SIMULATOR_PRESETS.map((preset) => {
                 const active = presetId === preset.id;
                 return (
@@ -170,152 +170,149 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
                     type="button"
                     onClick={() => applyPreset(preset.id)}
                     aria-pressed={active}
-                    className={`rounded-[4px] border px-3.5 py-2.5 text-left transition-colors duration-150 ${
+                    className={`rounded-inner border px-3.5 py-2.5 text-left transition-colors ${
                       active
-                        ? "border-signal bg-signal-tint text-signal-text"
-                        : "border-border bg-surface text-foreground hover:bg-muted"
+                        ? "border-white/25 bg-card-grad text-fg shadow-soft"
+                        : "border-white/[.07] bg-inset text-muted hover:border-white/[.14] hover:text-fg"
                     }`}
                   >
-                    <div className="text-[13px] font-semibold">{preset.label}</div>
-                    <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-                      {preset.tag}
-                    </div>
+                    <div className="text-[13px] font-medium">{preset.label}</div>
+                    <div className="mt-0.5 font-mono text-[11px] text-dim">{preset.tag}</div>
                   </button>
                 );
               })}
             </div>
 
             {/* Interactive Controls */}
-            <div className="mt-5 space-y-4 rounded-[4px] border border-border bg-surface p-4 sm:p-5">
-              <div className="flex items-center gap-2 text-[13px] font-semibold text-foreground">
-                <SlidersHorizontal className="size-4 text-signal-text" strokeWidth={1.7} aria-hidden="true" />
-                <span>Adversary Parameters (Subject UID #5+)</span>
-              </div>
+            <div className="lab-card mt-5">
+              <div className="lab-body">
+                <div className="lab-inner space-y-4">
+                  <div className="flex items-center gap-2 text-[13px] font-medium text-fg">
+                    <SlidersHorizontal className="size-4 text-green" strokeWidth={1.8} aria-hidden="true" />
+                    <span>Adversary Parameters (Subject UID #5+)</span>
+                  </div>
 
-              <div>
-                <div className="flex items-center justify-between text-[12px]">
-                  <label htmlFor="sim-clones" className="text-muted-foreground">
-                    Shared /24 Sybil clones
-                  </label>
-                  <span className="font-mono font-medium text-foreground tabular-nums">
-                    {sybilClones} UID{sybilClones > 1 ? "s" : ""} (1/{sybilClones} ={" "}
-                    {(1 / sybilClones).toFixed(2)}x)
-                  </span>
+                  <div>
+                    <div className="flex items-center justify-between text-[12px]">
+                      <label htmlFor="sim-clones" className="text-muted">
+                        Shared /24 Sybil clones
+                      </label>
+                      <span className="font-mono font-medium text-fg tabular-nums">
+                        {sybilClones} UID{sybilClones > 1 ? "s" : ""} (1/{sybilClones} ={" "}
+                        {(1 / sybilClones).toFixed(2)}x)
+                      </span>
+                    </div>
+                    <input
+                      id="sim-clones"
+                      type="range"
+                      min={1}
+                      max={5}
+                      step={1}
+                      value={sybilClones}
+                      onChange={(e) => {
+                        setPresetId("custom");
+                        setSybilClones(Number(e.target.value));
+                      }}
+                      className="mt-2 w-full accent-[#4ade80]"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between text-[12px]">
+                      <label htmlFor="sim-latency" className="text-muted">
+                        Subject probe latency
+                      </label>
+                      <span className="font-mono font-medium text-fg tabular-nums">
+                        {latencyMs} ms (floor 800 ms)
+                      </span>
+                    </div>
+                    <input
+                      id="sim-latency"
+                      type="range"
+                      min={150}
+                      max={6000}
+                      step={50}
+                      value={latencyMs}
+                      onChange={(e) => {
+                        setPresetId("custom");
+                        setLatencyMs(Number(e.target.value));
+                      }}
+                      className="mt-2 w-full accent-[#4ade80]"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <select
+                      aria-label="Subject ASN tier"
+                      value={subjectTier}
+                      onChange={(e) => {
+                        setPresetId("custom");
+                        setSubjectTier(e.target.value as SimAsnTier);
+                      }}
+                      className="select-caret h-9 rounded-tile border border-white/[.08] bg-field px-2.5 font-mono text-[12px] text-fg"
+                    >
+                      <option value="residential">residential (1.0x)</option>
+                      <option value="mobile">mobile (1.0x)</option>
+                      <option value="datacenter">datacenter (0.25x)</option>
+                    </select>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPresetId("custom");
+                        setCanaryPassed((prev) => !prev);
+                      }}
+                      aria-pressed={!canaryPassed}
+                      className={`h-9 rounded-tile border px-2.5 font-mono text-[12px] font-medium transition-colors ${
+                        canaryPassed
+                          ? "border-white/[.08] bg-field text-fg hover:bg-hover"
+                          : "border-red/50 bg-[#2a1719] text-red"
+                      }`}
+                    >
+                      Canary: {canaryPassed ? "PASS" : "SLASH 0"}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPresetId("custom");
+                        setWafBlocked((prev) => !prev);
+                      }}
+                      aria-pressed={wafBlocked}
+                      className={`h-9 rounded-tile border px-2.5 font-mono text-[12px] font-medium transition-colors ${
+                        wafBlocked
+                          ? "border-yellow/45 bg-yellow/[.1] text-yellow"
+                          : "border-white/[.08] bg-field text-fg hover:bg-hover"
+                      }`}
+                    >
+                      WAF: {wafBlocked ? "0.30x" : "200 OK"}
+                    </button>
+                  </div>
                 </div>
-                <input
-                  id="sim-clones"
-                  type="range"
-                  min={1}
-                  max={5}
-                  step={1}
-                  value={sybilClones}
-                  onChange={(e) => {
-                    setPresetId("custom");
-                    setSybilClones(Number(e.target.value));
-                  }}
-                  className="mt-2 w-full accent-[var(--signal)]"
-                />
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between text-[12px]">
-                  <label htmlFor="sim-latency" className="text-muted-foreground">
-                    Subject probe latency
-                  </label>
-                  <span className="font-mono font-medium text-foreground tabular-nums">
-                    {latencyMs} ms (floor 800 ms)
-                  </span>
-                </div>
-                <input
-                  id="sim-latency"
-                  type="range"
-                  min={150}
-                  max={6000}
-                  step={50}
-                  value={latencyMs}
-                  onChange={(e) => {
-                    setPresetId("custom");
-                    setLatencyMs(Number(e.target.value));
-                  }}
-                  className="mt-2 w-full accent-[var(--signal)]"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                <select
-                  aria-label="Subject ASN tier"
-                  value={subjectTier}
-                  onChange={(e) => {
-                    setPresetId("custom");
-                    setSubjectTier(e.target.value as SimAsnTier);
-                  }}
-                  className="h-9 rounded-[4px] border border-border bg-background px-2.5 font-mono text-[12px] text-foreground"
-                >
-                  <option value="residential">residential (1.0x)</option>
-                  <option value="mobile">mobile (1.0x)</option>
-                  <option value="datacenter">datacenter (0.25x)</option>
-                </select>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPresetId("custom");
-                    setCanaryPassed((prev) => !prev);
-                  }}
-                  aria-pressed={!canaryPassed}
-                  className={`h-9 rounded-[4px] border px-2.5 font-mono text-[12px] font-medium transition-colors ${
-                    canaryPassed
-                      ? "border-border bg-background text-foreground hover:bg-muted"
-                      : "border-status-fail bg-status-fail text-white"
-                  }`}
-                >
-                  Canary: {canaryPassed ? "PASS" : "SLASH 0"}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPresetId("custom");
-                    setWafBlocked((prev) => !prev);
-                  }}
-                  aria-pressed={wafBlocked}
-                  className={`h-9 rounded-[4px] border px-2.5 font-mono text-[12px] font-medium transition-colors ${
-                    wafBlocked
-                      ? "border-signal bg-signal-fill text-white"
-                      : "border-border bg-background text-foreground hover:bg-muted"
-                  }`}
-                >
-                  WAF: {wafBlocked ? "0.30x" : "200 OK"}
-                </button>
               </div>
             </div>
           </div>
 
-          {/* Right Column: Weight Distribution Plate */}
+          {/* Right Column: Weight Distribution Card */}
           <div className="min-w-0 lg:col-span-7">
-            <div className="rounded-[4px] border border-border bg-surface p-5 sm:p-7">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+            <div className="rounded-card border border-white/[.08] bg-card-grad p-5 shadow-soft sm:p-7">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[.07] pb-4">
                 <div className="min-w-0">
-                  <h3 className="text-[18px] font-semibold tracking-tight text-foreground">
+                  <h2 className="text-[18px] font-medium tracking-tight text-fg">
                     Normalized Epoch Weight Distribution
-                  </h3>
-                  <div className="mt-1 font-mono text-[12px] text-muted-foreground tabular-nums">
-                    u16_sum: {u16Sum} &middot; sharpening: ^1.5
+                  </h2>
+                  <div className="mt-1 font-mono text-[12px] text-dim tabular-nums">
+                    u16_sum: {u16Sum} · sharpening: ^1.5
                   </div>
                 </div>
                 <span
                   data-testid="simulator-engine-badge"
-                  className={`rounded-[4px] border px-2.5 py-1 font-mono text-[12px] ${
-                    liveSim
-                      ? "border-signal bg-signal-tint text-signal-text"
-                      : "border-border bg-background text-muted-foreground"
-                  }`}
+                  className={`hdr-pill sm font-mono ${liveSim ? "go" : ""}`}
                 >
                   {simLoading ? "Syncing /v1/simulate..." : engineAttribution}
                 </span>
               </div>
 
-              {/* Horizontal Weight Bar Chart */}
               <div className="mt-6 space-y-4">
                 {mergedRows.map((row) => {
                   const pct = Math.max(0, Math.min(100, row.effectiveWeight * 100));
@@ -326,31 +323,29 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
                       row.tierMultiplier < 1 ||
                       row.statusClass === "waf_blocked");
                   const barColor = !row.effectiveHardGatePassed
-                    ? "bg-status-fail"
+                    ? "bg-red"
                     : isPenalized
-                      ? "bg-status-warn"
-                      : "bg-signal";
+                      ? "bg-yellow"
+                      : "bg-green";
                   return (
-                    <div key={row.uid} className="min-w-0">
+                    <div key={row.uid} className="min-w-0 rounded-inner border border-white/[.06] bg-[#0b0b0d] p-3.5">
                       <div className="flex flex-wrap items-baseline justify-between gap-2 text-[12px]">
                         <div className="flex min-w-0 items-center gap-2 font-mono">
-                          <span className="font-semibold text-foreground tabular-nums">
-                            UID #{row.uid}
-                          </span>
-                          <span className="truncate text-foreground">{row.label}</span>
-                          <span className="text-muted-foreground">({row.region})</span>
+                          <span className="font-semibold text-fg tabular-nums">UID #{row.uid}</span>
+                          <span className="truncate text-fg">{row.label}</span>
+                          <span className="text-dim">({row.region})</span>
                         </div>
                         <div className="flex shrink-0 items-center gap-3 font-mono tabular-nums">
-                          <span className="text-muted-foreground">u16 {row.effectiveU16}</span>
-                          <span className="w-[58px] text-right font-semibold text-foreground">
+                          <span className="text-dim">u16 {row.effectiveU16}</span>
+                          <span className="w-[58px] text-right font-semibold text-fg">
                             {pct.toFixed(2)}%
                           </span>
                         </div>
                       </div>
 
-                      <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-[2px] bg-muted">
+                      <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-raised">
                         <motion.div
-                          className={`h-full ${barColor}`}
+                          className={`h-full rounded-full ${barColor}`}
                           initial={reduced ? false : { width: 0 }}
                           animate={{ width: `${pct}%` }}
                           transition={
@@ -361,13 +356,13 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
                         />
                       </div>
 
-                      <div className="mt-1 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-muted-foreground">
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-dim">
                         <span>
                           <span
                             className={
                               row.effectiveHardGatePassed
-                                ? "font-medium text-status-pass-text"
-                                : "font-medium text-status-fail-text"
+                                ? "font-medium text-green"
+                                : "font-medium text-red"
                             }
                           >
                             {row.effectiveHardGatePassed ? "GATE PASS" : "GATE FAIL"}
@@ -376,7 +371,7 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
                           {row.effectiveHardGateReason}
                         </span>
                         <span>
-                          tier {row.tierMultiplier.toFixed(2)}x &middot; sybil{" "}
+                          tier {row.tierMultiplier.toFixed(2)}x · sybil{" "}
                           {row.effectiveSybilFactor.toFixed(2)}x
                         </span>
                       </div>

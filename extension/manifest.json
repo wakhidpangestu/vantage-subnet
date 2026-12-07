@@ -3,6 +3,12 @@
   "name": "Vantage Guard",
   "version": "0.2.0",
   "description": "Pre-click geo-cloaking detection and EIP-1193 RPC transaction guard powered by the Vantage Bittensor subnet.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
   "permissions": [
     "storage",
     "activeTab"
@@ -17,7 +23,13 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Vantage Guard"
+    "default_title": "Vantage Guard",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
   },
   "content_scripts": [
     {

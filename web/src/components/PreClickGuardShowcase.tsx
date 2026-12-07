@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Check, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
+import { Check, Play, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
 import type { VantageRegion } from "@/lib/types";
 import {
   GUARD_PRESETS,
@@ -71,14 +71,14 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
   return (
     <section
       id="guard"
-      className={embedded ? "scroll-mt-24 pb-12 sm:pb-14" : "scroll-mt-24 pb-20 sm:pb-24"}
+      className={embedded ? "scroll-mt-24 pb-8" : "scroll-mt-24 pb-16"}
     >
-      <div className="mx-auto max-w-[1440px] px-5 sm:px-8 lg:px-10">
+      <div className="mx-auto max-w-[1240px] px-4 md:px-6">
         <div className="max-w-2xl">
-          <h2 className="text-[22px] leading-[1.15] font-bold tracking-[-0.02em] text-foreground sm:text-[26px]">
+          <h1 className="text-[26px] leading-[1.12] font-medium tracking-[-0.025em] text-fg sm:text-[30px]">
             Intercept cloaked signatures before the wallet prompt
-          </h2>
-          <p className="mt-2 text-[14px] leading-[1.6] text-muted-foreground">
+          </h1>
+          <p className="mt-2 text-[14px] leading-relaxed text-muted">
             Test POST /v1/rpc and GET /v1/check with Permit2, Seaport, ERC-20 approval, and
             verified clean payloads. Dangerous signing calls on flagged origins return deterministic
             JSON-RPC -32000 blocks.
@@ -87,8 +87,8 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
 
         <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Left Column: Interactive RPC Tester */}
-          <div className="min-w-0 rounded-[4px] border border-border bg-surface p-5 sm:p-6 lg:col-span-7">
-            <div className="flex flex-wrap gap-2">
+          <div className="min-w-0 rounded-card border border-white/[.08] bg-card-grad p-5 shadow-soft sm:p-6 lg:col-span-7">
+            <div className="flex flex-wrap gap-1.5">
               {GUARD_PRESETS.map((preset) => {
                 const active = presetId === preset.id;
                 return (
@@ -97,10 +97,10 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                     type="button"
                     onClick={() => handlePresetSelect(preset.id)}
                     aria-pressed={active}
-                    className={`rounded-[4px] border px-3 py-1.5 text-[13px] font-medium transition-colors duration-150 ${
+                    className={`rounded-full border px-3.5 py-1.5 text-[12.5px] transition-colors ${
                       active
-                        ? "border-signal bg-signal-tint text-signal-text"
-                        : "border-border bg-background text-foreground hover:bg-muted"
+                        ? "border-transparent bg-primary font-medium text-primary-fg"
+                        : "border-white/[.08] bg-inset text-muted hover:text-fg"
                     }`}
                   >
                     {preset.label}
@@ -112,7 +112,7 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
             <form onSubmit={handleSubmit} className="mt-4 space-y-3">
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                 <div className="min-w-0 sm:col-span-2">
-                  <label htmlFor="guard-origin" className="block text-[12px] font-medium text-muted-foreground">
+                  <label htmlFor="guard-origin" className="block text-[12px] text-dim">
                     dApp Origin URL
                   </label>
                   <input
@@ -123,11 +123,11 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                       setPresetId("custom");
                       setOriginUrl(e.target.value);
                     }}
-                    className="mt-1 h-10 w-full rounded-[4px] border border-border bg-background px-3 font-mono text-[13px] text-foreground focus:border-signal focus:outline-none"
+                    className="mt-1 h-10 w-full rounded-tile border border-white/[.08] bg-field px-3 font-mono text-[13px] text-fg focus:border-white/30 focus:outline-none"
                   />
                 </div>
                 <div className="min-w-0">
-                  <label htmlFor="guard-region" className="block text-[12px] font-medium text-muted-foreground">
+                  <label htmlFor="guard-region" className="block text-[12px] text-dim">
                     Vantage Region
                   </label>
                   <select
@@ -137,7 +137,7 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                       setPresetId("custom");
                       setRegion(e.target.value as VantageRegion);
                     }}
-                    className="mt-1 h-10 w-full rounded-[4px] border border-border bg-background px-2.5 font-mono text-[13px] text-foreground focus:border-signal focus:outline-none"
+                    className="select-caret mt-1 h-10 w-full rounded-tile border border-white/[.08] bg-inset px-2.5 font-mono text-[13px] text-fg focus:border-white/30 focus:outline-none"
                   >
                     {VANTAGE_REGIONS.map((item) => (
                       <option key={item.id} value={item.id}>
@@ -150,7 +150,7 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
 
               <div className="flex flex-col gap-2.5 sm:flex-row sm:items-end">
                 <div className="min-w-0 flex-1">
-                  <label htmlFor="guard-method" className="block text-[12px] font-medium text-muted-foreground">
+                  <label htmlFor="guard-method" className="block text-[12px] text-dim">
                     JSON-RPC Method
                   </label>
                   <select
@@ -160,7 +160,7 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                       setPresetId("custom");
                       setMethod(e.target.value);
                     }}
-                    className="mt-1 h-10 w-full rounded-[4px] border border-border bg-background px-3 font-mono text-[13px] text-foreground focus:border-signal focus:outline-none"
+                    className="select-caret mt-1 h-10 w-full rounded-tile border border-white/[.08] bg-inset px-3 font-mono text-[13px] text-fg focus:border-white/30 focus:outline-none"
                   >
                     {RPC_METHODS.map((m) => (
                       <option key={m} value={m}>
@@ -172,66 +172,55 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                 <button
                   type="submit"
                   disabled={loading}
-                  className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-[4px] bg-signal-fill px-4 text-[13px] font-semibold text-white transition-colors duration-150 hover:bg-signal-fill-hover disabled:opacity-60"
+                  className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full bg-mint px-5 text-[13px] font-medium text-primary-fg shadow-[0_10px_30px_-8px_rgba(134,239,172,.4)] transition-colors hover:bg-[#a7f3c4] disabled:opacity-60"
                 >
-                  <RefreshCw
-                    className={`size-4 ${loading ? "spin-slow" : ""}`}
-                    strokeWidth={1.8}
-                    aria-hidden="true"
-                  />
-                  <span>{loading ? "Checking..." : "Evaluate Pre-Click Guard"}</span>
+                  {loading ? (
+                    <RefreshCw className="size-3.5 spin-slow" strokeWidth={2} aria-hidden="true" />
+                  ) : (
+                    <Play className="size-3.5 fill-current" aria-hidden="true" />
+                  )}
+                  <span>{loading ? "Checking..." : "Evaluate Guard"}</span>
                 </button>
               </div>
             </form>
 
-            {/* Live Verdict Banner */}
             {result && (
               <div className="mt-5 min-w-0 space-y-4">
                 <div
-                  className={`flex flex-wrap items-center justify-between gap-3 rounded-[4px] border p-4 ${
+                  className={`flex flex-wrap items-center justify-between gap-3 rounded-inner border p-4 ${
                     result.blocked
-                      ? "border-status-fail-border bg-status-fail-bg"
-                      : "border-status-pass-border bg-status-pass-bg"
+                      ? "border-red/40 bg-[#2a1719]"
+                      : "border-green/35 bg-[#16261c]"
                   }`}
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
                     {result.blocked ? (
-                      <ShieldAlert
-                        className="size-5 shrink-0 text-status-fail-text"
-                        strokeWidth={1.8}
-                        aria-hidden="true"
-                      />
+                      <ShieldAlert className="size-5 shrink-0 text-red" aria-hidden="true" />
                     ) : (
-                      <ShieldCheck
-                        className="size-5 shrink-0 text-status-pass-text"
-                        strokeWidth={1.8}
-                        aria-hidden="true"
-                      />
+                      <ShieldCheck className="size-5 shrink-0 text-green" aria-hidden="true" />
                     )}
                     <div className="min-w-0">
                       <div
                         data-testid="guard-verdict"
                         className={`font-mono text-[14px] font-semibold ${
-                          result.blocked ? "text-status-fail-text" : "text-status-pass-text"
+                          result.blocked ? "text-red" : "text-green"
                         }`}
                       >
                         {result.blocked ? "BLOCKED (-32000)" : "SAFE_PASS"}
                       </div>
-                      <div className="mt-0.5 text-[12.5px] text-foreground/85">
-                        {result.check.reason}
-                      </div>
+                      <div className="mt-0.5 text-[12.5px] text-fg/85">{result.check.reason}</div>
                     </div>
                   </div>
-                  <div className="font-mono text-[12px] text-muted-foreground tabular-nums">
-                    {result.source} &middot; {formatLatencyMs(result.latencyMs)}
+                  <div className="font-mono text-[12px] text-muted tabular-nums">
+                    {result.source} · {formatLatencyMs(result.latencyMs)}
                   </div>
                 </div>
 
                 <div className="min-w-0">
-                  <div className="mb-1.5 text-[12px] font-medium text-muted-foreground">
+                  <div className="mb-1.5 text-[12px] text-dim">
                     JSON-RPC response payload (POST /v1/rpc)
                   </div>
-                  <pre className="max-w-full overflow-x-auto rounded-[4px] border border-border bg-background p-3.5 font-mono text-[12px] leading-relaxed text-foreground">
+                  <pre className="max-w-full overflow-x-auto rounded-inner border border-white/[.07] bg-[#0b0b0d] p-3.5 font-mono text-[12px] leading-relaxed text-fg">
                     <code>{JSON.stringify(result.rpcResponse, null, 2)}</code>
                   </pre>
                 </div>
@@ -241,18 +230,18 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
 
           {/* Right Column: Chrome MV3 Extension Panel */}
           <div className="min-w-0 lg:col-span-5">
-            <div className="flex h-full flex-col justify-between rounded-[4px] border border-border bg-surface p-5 sm:p-6">
+            <div className="flex h-full flex-col justify-between rounded-card border border-white/[.08] bg-card-grad p-5 shadow-soft sm:p-6">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <VantageLogo size={22} badge="MV3" />
-                  <span className="font-mono text-[11px] font-medium text-signal-text">
+                  <span className="font-mono text-[11.5px] text-green">
                     Chrome / Brave Extension
                   </span>
                 </div>
 
-                <h3 className="mt-4 text-[19px] font-bold tracking-[-0.015em] text-foreground">
+                <h2 className="mt-4 text-[19px] font-medium tracking-[-0.015em] text-fg">
                   Unpacked Wallet Guard Extension
-                </h3>
+                </h2>
 
                 <CircuitFlash
                   className="mt-4"
@@ -263,21 +252,21 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                   method={method}
                 />
 
-                <p className="mt-4 text-[14px] leading-[1.6] text-muted-foreground">
+                <p className="mt-4 text-[14px] leading-relaxed text-muted">
                   Wraps EIP-1193 and EIP-6963 wallet providers in the browser before signing
                   prompts appear, routing mutating calls through your local Vantage gateway.
                 </p>
 
-                <ul className="mt-5 space-y-2.5 border-t border-border pt-4 text-[13px] text-foreground">
+                <ul className="mt-5 space-y-2.5 border-t border-white/[.07] pt-4 text-[13px] text-fg">
                   <li className="flex items-start gap-2.5">
-                    <Check className="mt-0.5 size-4 shrink-0 text-signal-text" strokeWidth={2} aria-hidden="true" />
+                    <Check className="mt-0.5 size-4 shrink-0 text-green" aria-hidden="true" />
                     <span>
                       Open <code className="font-mono text-[12px]">chrome://extensions</code> and
                       enable Developer Mode.
                     </span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check className="mt-0.5 size-4 shrink-0 text-signal-text" strokeWidth={2} aria-hidden="true" />
+                    <Check className="mt-0.5 size-4 shrink-0 text-green" aria-hidden="true" />
                     <span>
                       Select Load Unpacked and choose the{" "}
                       <code className="font-mono text-[12px]">extension/</code> folder in this
@@ -285,7 +274,7 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                     </span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check className="mt-0.5 size-4 shrink-0 text-signal-text" strokeWidth={2} aria-hidden="true" />
+                    <Check className="mt-0.5 size-4 shrink-0 text-green" aria-hidden="true" />
                     <span>
                       Point the popup gateway URL to{" "}
                       <code className="font-mono text-[12px]">http://127.0.0.1:8080</code> and test
@@ -295,11 +284,10 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                 </ul>
               </div>
 
-              {/* Compact Extension Intercept Readout */}
-              <div className="mt-5 rounded-[4px] border border-border bg-background p-4 font-mono text-[12px]">
+              <div className="mt-5 rounded-inner border border-white/[.07] bg-[#0b0b0d] p-4 font-mono text-[12px]">
                 <div
                   className={`flex items-center justify-between ${
-                    result && !result.blocked ? "text-status-pass-text" : "text-status-fail-text"
+                    result && !result.blocked ? "text-green" : "text-red"
                   }`}
                 >
                   <span className="font-semibold">
@@ -307,12 +295,12 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                   </span>
                   <span>{result && !result.blocked ? "SAFE_PASS" : "code -32000"}</span>
                 </div>
-                <div className="mt-1.5 truncate text-foreground">
+                <div className="mt-1.5 truncate text-fg">
                   {result && !result.blocked
                     ? `${method} cleared on verified baseline`
                     : `${method} blocked on flagged origin`}
                 </div>
-                <div className="mt-1 truncate text-[11px] text-muted-foreground">
+                <div className="mt-1 truncate text-[11px] text-dim">
                   {result?.check.reason ||
                     "Permit2.permitTransferFrom matched residential quorum evidence"}
                 </div>

@@ -36,10 +36,10 @@ const WORKBENCH_TABS: {
   endpoint: string;
   icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
 }[] = [
-  { id: "inspector", label: "Cloaking Inspector", endpoint: "POST /v1/scan", icon: Layers },
-  { id: "telemetry", label: "Telemetry & Signal Map", endpoint: "GET /v1/telemetry", icon: Globe },
-  { id: "simulator", label: "Yuma CRv3 Simulator", endpoint: "POST /v1/simulate", icon: SlidersHorizontal },
-  { id: "guard", label: "Pre-Click RPC Guard", endpoint: "POST /v1/rpc", icon: ShieldAlert },
+  { id: "inspector", label: "Inspector", endpoint: "POST /v1/scan", icon: Layers },
+  { id: "telemetry", label: "Telemetry", endpoint: "GET /v1/telemetry", icon: Globe },
+  { id: "simulator", label: "Simulator", endpoint: "POST /v1/simulate", icon: SlidersHorizontal },
+  { id: "guard", label: "RPC Guard", endpoint: "POST /v1/rpc", icon: ShieldAlert },
 ];
 
 function parseTabParam(raw: string | null): WorkbenchTab {
@@ -132,132 +132,118 @@ function WorkbenchShell() {
   );
 
   return (
-    <div className="relative min-h-screen bg-background text-foreground">
+    <div className="relative min-h-screen dot-grid text-fg">
       <VantageNav health={health} engineLabel={runtime.rawEngine} />
 
-      <main id="main-content" className="pt-16">
-        {/* Operate Mode Shell Header + 4-Tab Bar */}
-        <section className="mb-6 border-b border-border bg-surface">
-          <div className="mx-auto max-w-[1440px] px-5 pt-6 pb-0 sm:px-8 lg:px-10">
-            <div className="flex flex-col justify-between gap-4 pb-5 lg:flex-row lg:items-center">
-              <div className="min-w-0">
-                <h1 className="text-[24px] leading-[1.15] font-bold tracking-[-0.025em] text-foreground sm:text-[28px]">
-                  Vantage Live Workbench
-                </h1>
+      <main id="main-content" className="pb-16">
+        {/* LuoraSec /trace-style App Strip Bar */}
+        <section className="border-b border-white/[.07] bg-[#0b0b0d]/90">
+          <div className="mx-auto max-w-[1240px] px-4 py-4 md:px-6">
+            <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+              {/* Left 4-Mode Tactile Pill Bar matching Trace / Atlas / Explore / Exploits */}
+              <div
+                role="tablist"
+                aria-label="Workbench modules"
+                className="flex items-center gap-1.5 overflow-x-auto"
+              >
+                {WORKBENCH_TABS.map((tab) => {
+                  const Icon = tab.icon;
+                  const selected = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      id={`workbench-tab-${tab.id}`}
+                      type="button"
+                      role="tab"
+                      title={`${tab.label} (${tab.endpoint})`}
+                      aria-selected={selected}
+                      aria-controls={`workbench-panel-${tab.id}`}
+                      onClick={() => handleSelectTab(tab.id)}
+                      className={`inline-flex shrink-0 items-center gap-2 rounded-tile px-3.5 py-2 text-[13px] transition-colors ${
+                        selected
+                          ? "bg-primary font-medium text-primary-fg shadow-soft"
+                          : "border border-white/[.07] bg-inset text-muted hover:bg-hover hover:text-fg"
+                      }`}
+                    >
+                      <Icon className="size-3.5 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+                      <span>{tab.label}</span>
+                    </button>
+                  );
+                })}
               </div>
 
-              {/* Tabular Live Status Strip */}
-              <div className="grid grid-cols-2 gap-px rounded-[4px] border border-border bg-border font-mono text-[12px] tabular-nums sm:flex sm:flex-wrap sm:items-center">
-                <div className="bg-background px-3 py-1.5">
-                  <span className="text-muted-foreground">Active Miners: </span>
-                  <span className="font-semibold text-foreground">
-                    {activeMiners > 0 ? activeMiners : "--"}
-                  </span>
-                </div>
-                <div className="bg-background px-3 py-1.5">
-                  <span className="font-semibold text-foreground">{epochLabel}</span>
-                </div>
-                <div className="bg-background px-3 py-1.5">
-                  <span className="text-muted-foreground">Flagged: </span>
-                  <span className="font-semibold text-signal-text">{flaggedCount}</span>
-                </div>
-                <div className="bg-background px-3 py-1.5">
-                  <span className="font-semibold text-foreground">{runtime.rawEngine}</span>
-                </div>
-              </div>
-            </div>
-
-            {/* 4-Tab Bar */}
-            <div
-              role="tablist"
-              aria-label="Workbench modules"
-              className="-mb-px flex gap-1 overflow-x-auto"
-            >
-              {WORKBENCH_TABS.map((tab) => {
-                const Icon = tab.icon;
-                const selected = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    id={`workbench-tab-${tab.id}`}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    aria-controls={`workbench-panel-${tab.id}`}
-                    onClick={() => handleSelectTab(tab.id)}
-                    className={`relative flex shrink-0 items-center gap-2 rounded-t-[4px] border border-b-0 px-4 py-2.5 text-[13px] font-medium transition-colors duration-150 ${
-                      selected
-                        ? "border-border bg-background text-foreground"
-                        : "border-transparent bg-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+              {/* Right Live Viewing Telemetry Pills matching LuoraSec top-right app bar */}
+              <div className="flex shrink-0 flex-wrap items-center gap-2 font-mono text-[12px] tabular-nums whitespace-nowrap lg:flex-nowrap">
+                <span className="hdr-pill sm">
+                  <span
+                    className={`size-1.5 rounded-full ${
+                      health ? "bg-green shadow-[0_0_8px_var(--green)]" : "bg-yellow"
                     }`}
-                  >
-                    {selected && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute inset-x-0 top-0 h-[2px] bg-signal"
-                      />
-                    )}
-                    <Icon
-                      className={`size-4 shrink-0 ${selected ? "text-signal-text" : "text-muted-foreground"}`}
-                      strokeWidth={1.7}
-                      aria-hidden="true"
-                    />
-                    <span>{tab.label}</span>
-                    <span className="hidden font-mono text-[11px] text-muted-foreground xl:inline">
-                      {tab.endpoint}
-                    </span>
-                  </button>
-                );
-              })}
+                  />
+                  <span className="text-muted">Viewing</span>
+                  <span className="text-fg">{runtime.label}</span>
+                </span>
+                <span className="hdr-pill sm">
+                  <span className="text-muted">Miners</span>
+                  <span className="text-fg">{activeMiners > 0 ? activeMiners : "--"}</span>
+                </span>
+                <span className="hdr-pill sm">{epochLabel}</span>
+                <span className="hdr-pill sm">
+                  <span className="text-muted">Flagged</span>
+                  <span className="text-red">{flaggedCount}</span>
+                </span>
+              </div>
             </div>
           </div>
         </section>
 
         {/* Active Workbench Panel */}
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={activeTab}
-            id={`workbench-panel-${activeTab}`}
-            role="tabpanel"
-            aria-labelledby={`workbench-tab-${activeTab}`}
-            initial={reduced ? false : { opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={reduced ? undefined : { opacity: 0, y: -4 }}
-            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-          >
-            {activeTab === "inspector" && (
-              <CloakingInspector
-                embedded
-                initialUrl={inspectorKeySeed?.url ?? urlParam}
-                initialRegion={inspectorKeySeed?.region ?? regionParam}
-                externalTarget={
-                  externalTarget && externalTarget.nonce !== handledExternalNonce
-                    ? externalTarget
-                    : null
-                }
-                onExternalTargetHandled={setHandledExternalNonce}
-                persistedVerdict={lastScanVerdict}
-                onVerdictChange={setLastScanVerdict}
-                onScanCompleted={handleScanCompleted}
-              />
-            )}
+        <div className="pt-8">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={activeTab}
+              id={`workbench-panel-${activeTab}`}
+              role="tabpanel"
+              aria-labelledby={`workbench-tab-${activeTab}`}
+              initial={reduced ? false : { opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reduced ? undefined : { opacity: 0, y: -4 }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            >
+              {activeTab === "inspector" && (
+                <CloakingInspector
+                  embedded
+                  initialUrl={inspectorKeySeed?.url ?? urlParam}
+                  initialRegion={inspectorKeySeed?.region ?? regionParam}
+                  externalTarget={
+                    externalTarget && externalTarget.nonce !== handledExternalNonce
+                      ? externalTarget
+                      : null
+                  }
+                  onExternalTargetHandled={setHandledExternalNonce}
+                  persistedVerdict={lastScanVerdict}
+                  onVerdictChange={setLastScanVerdict}
+                  onScanCompleted={handleScanCompleted}
+                />
+              )}
 
-            {activeTab === "telemetry" && (
-              <TelemetryBoard
-                embedded
-                telemetry={telemetry}
-                feed={feed}
-                refreshing={refreshing}
-                onReload={reload}
-                onInspectThreat={handleInspectThreat}
-              />
-            )}
+              {activeTab === "telemetry" && (
+                <TelemetryBoard
+                  embedded
+                  telemetry={telemetry}
+                  feed={feed}
+                  refreshing={refreshing}
+                  onReload={reload}
+                  onInspectThreat={handleInspectThreat}
+                />
+              )}
 
-            {activeTab === "simulator" && <YumaSimulatorPanel embedded />}
+              {activeTab === "simulator" && <YumaSimulatorPanel embedded />}
 
-            {activeTab === "guard" && <PreClickGuardShowcase embedded />}
-          </motion.div>
-        </AnimatePresence>
+              {activeTab === "guard" && <PreClickGuardShowcase embedded />}
+            </motion.div>
+          </AnimatePresence>
+        </div>
       </main>
 
       <VantageFooter engineLabel={runtime.label} showCta={false} />
@@ -269,7 +255,7 @@ export default function WorkbenchPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-background pt-24 text-center font-mono text-[13px] text-muted-foreground">
+        <div className="min-h-screen dot-grid pt-24 text-center font-mono text-[13px] text-muted">
           Loading Vantage Live Workbench...
         </div>
       }

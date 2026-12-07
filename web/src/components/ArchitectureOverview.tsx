@@ -108,57 +108,40 @@ export function ArchitectureOverview({ embedded = false }: { embedded?: boolean 
   }, []);
 
   return (
-    <section
-      id="architecture"
-      className={embedded ? "scroll-mt-24 pb-14 sm:pb-16" : "scroll-mt-24 pb-20 sm:pb-24"}
-    >
-      <div className="mx-auto max-w-[1440px] space-y-10 px-5 sm:px-8 lg:px-10">
-        {!embedded && (
-          <div className="max-w-[70ch]">
-            <h2 className="text-[28px] leading-[1.12] font-bold tracking-[-0.025em] text-foreground sm:text-[36px]">
-              Hybrid Rust-first runtime built for verifiable security
+    <div id="architecture" className={embedded ? "space-y-10" : "space-y-10 pb-16"}>
+      <div id="pipeline" className="scroll-mt-24">
+        <PipelineGraph />
+      </div>
+
+      {/* 3 Runtime Layer Cards */}
+      <div id="runtime" className="grid scroll-mt-24 grid-cols-1 gap-4 md:grid-cols-3">
+        {RUNTIME_LAYERS.map((layer) => (
+          <div
+            key={layer.title}
+            className="min-w-0 rounded-card border border-white/[.08] bg-card-grad p-5 shadow-soft"
+          >
+            <div className="font-mono text-[12px] font-medium text-green">{layer.tag}</div>
+            <h2 className="mt-2 text-[17px] font-medium tracking-[-0.015em] text-fg">
+              {layer.title}
             </h2>
+            <p className="mt-2.5 text-[13.5px] leading-relaxed text-muted">{layer.description}</p>
           </div>
-        )}
+        ))}
+      </div>
 
-        {/* Interactive Option A Hybrid Pipeline Graph */}
-        <div id="pipeline" className="scroll-mt-24">
-          <PipelineGraph />
-        </div>
-
-        {/* 3 Runtime Layer Plates */}
-        <div id="runtime" className="scroll-mt-24 grid grid-cols-1 gap-px overflow-hidden rounded-[4px] border border-border bg-border md:grid-cols-3">
-          {RUNTIME_LAYERS.map((layer) => (
-            <div key={layer.title} className="min-w-0 bg-surface p-6">
-              <div className="font-mono text-[12px] font-semibold text-signal-text">
-                {layer.tag}
-              </div>
-              <h3 className="mt-2 text-[18px] font-semibold tracking-[-0.015em] text-foreground">
-                {layer.title}
-              </h3>
-              <p className="mt-2.5 max-w-[65ch] text-[14px] leading-[1.65] text-muted-foreground">
-                {layer.description}
-              </p>
-            </div>
-          ))}
-        </div>
-
-        {/* Incentive Math + Exact Solidity Registry Contract */}
-        <div
-          id="math-registry"
-          className="scroll-mt-24 grid grid-cols-1 gap-6 lg:grid-cols-2"
-        >
-          <div className="min-w-0 rounded-[4px] border border-border bg-surface p-5 sm:p-6">
-            <h3 className="text-[17px] font-semibold tracking-tight text-foreground">
-              Hard Gate and 5-Factor Yuma Formula
-            </h3>
-            <p className="mt-2 max-w-[65ch] text-[14px] leading-[1.6] text-muted-foreground">
-              Miners failing signature binding, rotating canary beacons,{" "}
-              <code className="font-mono text-[12px] text-foreground">geo_score &gt;= 0.70</code>,
-              or relativistic RTT bounds receive 0.000000 immediately.
-            </p>
-            <pre className="mt-4 max-w-full overflow-x-auto rounded-[4px] border border-border bg-background p-4 font-mono text-[12px] leading-relaxed text-foreground">
-              <code>{`S_i = (
+      {/* Incentive Math + Solidity Registry */}
+      <div id="math-registry" className="grid scroll-mt-24 grid-cols-1 gap-6 lg:grid-cols-2">
+        <div className="min-w-0 rounded-card border border-white/[.08] bg-card-grad p-5 shadow-soft sm:p-6">
+          <h2 className="text-[17px] font-medium tracking-tight text-fg">
+            Hard Gate and 5-Factor Yuma Formula
+          </h2>
+          <p className="mt-2 text-[13.5px] leading-relaxed text-muted">
+            Miners failing signature binding, rotating canary beacons,{" "}
+            <code className="font-mono text-[12px] text-fg">geo_score &gt;= 0.70</code>, or
+            relativistic RTT bounds receive 0.000000 immediately.
+          </p>
+          <pre className="mt-4 max-w-full overflow-x-auto rounded-inner border border-white/[.07] bg-[#0b0b0d] p-4 font-mono text-[12px] leading-relaxed text-body">
+            <code>{`S_i = (
   0.35 * correctness
 + 0.25 * geo_score
 + 0.20 * (0.60 * consensus_score + 0.40 * discovery_novelty)
@@ -166,21 +149,21 @@ export function ArchitectureOverview({ embedded = false }: { embedded?: boolean 
 + 0.10 * speed_score   // L_floor = 800ms
 ) * tier_multiplier    // 1.0x Residential | 0.25x Datacenter
   * sybil_factor       // 1/k inside shared /24 cluster`}</code>
-            </pre>
-          </div>
+          </pre>
+        </div>
 
-          <div className="min-w-0 rounded-[4px] border border-border bg-surface p-5 sm:p-6">
-            <h3 className="text-[17px] font-semibold tracking-tight text-foreground">
-              VantageThreatRegistry.sol O(1) Commitment Interface
-            </h3>
-            <p className="mt-2 max-w-[65ch] text-[14px] leading-[1.6] text-muted-foreground">
-              Corroborated /24 detections commit deterministic 32-byte report IDs and expose a
-              compact 4-tuple read interface for wallets and relayers.
-            </p>
-            <pre className="mt-4 max-w-full overflow-x-auto rounded-[4px] border border-border bg-background p-4 font-mono text-[12px] leading-relaxed text-foreground">
-              <code>{`struct ThreatReport {
+        <div className="min-w-0 rounded-card border border-white/[.08] bg-card-grad p-5 shadow-soft sm:p-6">
+          <h2 className="text-[17px] font-medium tracking-tight text-fg">
+            VantageThreatRegistry.sol O(1) Interface
+          </h2>
+          <p className="mt-2 text-[13.5px] leading-relaxed text-muted">
+            Corroborated /24 detections commit deterministic 32-byte report IDs and expose a
+            compact 4-tuple read interface for wallets and relayers.
+          </p>
+          <pre className="mt-4 max-w-full overflow-x-auto rounded-inner border border-white/[.07] bg-[#0b0b0d] p-4 font-mono text-[12px] leading-relaxed text-body">
+            <code>{`struct ThreatReport {
   bytes32 domainHash;       // keccak256(normalizedOrigin)
-  bytes32 evidenceHash;     // sha256(sanitized_url + region + domHashes)
+  bytes32 evidenceHash;     // sha256(url + region + domHashes)
   uint16  cloakingDeltaBps; // basis points (0..10_000)
   uint40  timestamp;        // block timestamp anchored
   address attester;         // authorized validator/relayer
@@ -189,191 +172,169 @@ export function ArchitectureOverview({ embedded = false }: { embedded?: boolean 
 }
 function isDomainFlagged(bytes32 domainHash)
   external view
-  returns (
-    bool flagged,
-    bytes32 latestReportId,
-    uint16 cloakingDeltaBps,
-    uint40 timestamp
-  );`}</code>
-            </pre>
-          </div>
+  returns (bool flagged, bytes32 latestReportId, uint16 cloakingDeltaBps, uint40 timestamp);`}</code>
+          </pre>
+        </div>
+      </div>
+
+      {/* Model A Unit Economics */}
+      <div
+        id="economics"
+        className="scroll-mt-24 overflow-hidden rounded-card border border-white/[.08] bg-card-grad shadow-soft"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[.07] px-5 py-4">
+          <h2 className="text-[16px] font-medium tracking-tight text-fg">
+            Model A Unit Economics Reference (GET /v1/economics)
+          </h2>
+          <span className="font-mono text-[12px] text-dim">
+            live_billing_enabled: {String(economics.liveBillingEnabled)} ·{" "}
+            {economics.billingStatus}
+          </span>
         </div>
 
-        {/* Model A Unit Economics Reference */}
-        <div
-          id="economics"
-          className="scroll-mt-24 overflow-hidden rounded-[4px] border border-border bg-surface"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-4">
-            <h3 className="text-[16px] font-semibold tracking-tight text-foreground">
-              Model A Unit Economics Reference (GET /v1/economics)
-            </h3>
-            <span className="font-mono text-[12px] text-muted-foreground">
-              live_billing_enabled: {String(economics.liveBillingEnabled)} &middot;{" "}
-              {economics.billingStatus}
-            </span>
+        <div className="grid grid-cols-1 divide-y divide-white/[.07] sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
+          <div className="min-w-0 p-5">
+            <div className="text-[12px] text-dim">Fixed Gateway Ops</div>
+            <div className="mt-1 font-mono text-[22px] font-semibold text-fg tabular-nums">
+              ${economics.fixedOpsUsdMo.toLocaleString()}/mo
+            </div>
+            <div className="mt-1 text-[12px] text-muted">Paid first before surplus split</div>
           </div>
 
-          <div className="grid grid-cols-1 divide-y divide-border sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
-            <div className="min-w-0 p-5">
-              <div className="text-[12px] text-muted-foreground">Fixed Gateway Ops</div>
-              <div className="mt-1 font-mono text-[22px] font-semibold text-foreground tabular-nums">
-                ${economics.fixedOpsUsdMo.toLocaleString()}/mo
-              </div>
-              <div className="mt-1 text-[12px] text-muted-foreground">
-                Paid first before surplus split
-              </div>
+          <div className="min-w-0 p-5">
+            <div className="text-[12px] text-dim">Model A Break-Even MRR</div>
+            <div className="mt-1 font-mono text-[22px] font-semibold text-fg tabular-nums">
+              ${economics.netSurplusBepMrrUsd.toLocaleString()}/mo
             </div>
-
-            <div className="min-w-0 p-5">
-              <div className="text-[12px] text-muted-foreground">Model A Break-Even MRR</div>
-              <div className="mt-1 font-mono text-[22px] font-semibold text-foreground tabular-nums">
-                ${economics.netSurplusBepMrrUsd.toLocaleString()}/mo
-              </div>
-              <div className="mt-1 font-mono text-[12px] text-muted-foreground tabular-nums">
-                {economics.bepScansMo.toLocaleString()} scans/mo
-              </div>
-            </div>
-
-            <div className="min-w-0 p-5">
-              <div className="text-[12px] text-muted-foreground">Net Surplus Split</div>
-              <div className="mt-1 font-mono text-[22px] font-semibold text-signal-text tabular-nums">
-                {Math.round(economics.revenueSplit.buybackLockDtaoAlpha * 100)}/
-                {Math.round(economics.revenueSplit.activePoolBonus * 100)}/
-                {Math.round(economics.revenueSplit.protocolTreasury * 100)}
-              </div>
-              <div className="mt-1 text-[12px] text-muted-foreground">
-                dTAO lock / active bonus / treasury
-              </div>
-            </div>
-
-            <div className="min-w-0 p-5">
-              <div className="text-[12px] text-muted-foreground">Local Demo Metering</div>
-              <div className="mt-1 font-mono text-[22px] font-semibold text-foreground tabular-nums">
-                {economics.defaultApiCredits.toLocaleString()} credits
-              </div>
-              <div className="mt-1 font-mono text-[12px] text-muted-foreground tabular-nums">
-                {economics.rateLimitPerMin} req/min default
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Security & Validator Integrity Matrix: Checkpoint #2 Live vs Phase 4 Mainnet R&D */}
-        <div id="security" className="scroll-mt-24">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="size-4 text-signal-text" strokeWidth={1.8} aria-hidden="true" />
-              <h3 className="text-[18px] font-bold tracking-tight text-foreground">
-                Live in Checkpoint #2 Prototype vs. Phase 4 Mainnet R&amp;D Roadmap
-              </h3>
+            <div className="mt-1 font-mono text-[12px] text-muted tabular-nums">
+              {economics.bepScansMo.toLocaleString()} scans/mo
             </div>
           </div>
 
-          <div className="overflow-hidden rounded-[4px] border border-border bg-surface">
-            <div className="grid grid-cols-1 divide-y divide-border lg:grid-cols-2 lg:divide-x lg:divide-y-0">
-              <div className="min-w-0 p-6">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3.5">
-                  <span className="text-[15px] font-semibold text-foreground">
-                    Live in Checkpoint #2 Prototype (Verified Today)
-                  </span>
-                  <span className="rounded-[3px] border border-status-pass-border bg-status-pass-bg px-2 py-0.5 font-mono text-[11px] font-semibold text-status-pass-text">
-                    VERIFIED
-                  </span>
-                </div>
-                <ul className="mt-4 space-y-3 text-[14px] leading-[1.6] text-muted-foreground">
-                  {VERIFIED_LIVE_ITEMS.map((item) => (
-                    <li key={item} className="flex items-start gap-2.5">
-                      <CheckCircle2
-                        className="mt-0.5 size-4 shrink-0 text-status-pass-text"
-                        strokeWidth={1.8}
-                        aria-hidden="true"
-                      />
-                      <span className="max-w-[65ch]">{item}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <div className="min-w-0 p-6">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3.5">
-                  <span className="text-[15px] font-semibold text-foreground">
-                    Phase 4 Mainnet R&amp;D Roadmap (Not Claimed Live Yet)
-                  </span>
-                  <span className="rounded-[3px] border border-status-warn-border bg-status-warn-bg px-2 py-0.5 font-mono text-[11px] font-semibold text-status-warn-text">
-                    ROADMAP
-                  </span>
-                </div>
-                <ul className="mt-4 space-y-3 text-[14px] leading-[1.6] text-muted-foreground">
-                  {PHASE4_ROADMAP_ITEMS.map((item) => (
-                    <li key={item} className="flex items-start gap-2.5">
-                      <Clock
-                        className="mt-0.5 size-4 shrink-0 text-status-warn-text"
-                        strokeWidth={1.8}
-                        aria-hidden="true"
-                      />
-                      <span className="max-w-[65ch]">{item}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+          <div className="min-w-0 p-5">
+            <div className="text-[12px] text-dim">Net Surplus Split</div>
+            <div className="mt-1 font-mono text-[22px] font-semibold text-green tabular-nums">
+              {Math.round(economics.revenueSplit.buybackLockDtaoAlpha * 100)}/
+              {Math.round(economics.revenueSplit.activePoolBonus * 100)}/
+              {Math.round(economics.revenueSplit.protocolTreasury * 100)}
             </div>
-          </div>
-        </div>
-
-        {/* Protocol & Judge FAQ Accordion */}
-        <div id="faq" className="scroll-mt-24 grid grid-cols-1 gap-8 lg:grid-cols-12">
-          <div className="min-w-0 lg:col-span-4">
-            <h3 className="text-[24px] leading-[1.15] font-bold tracking-[-0.02em] text-foreground">
-              Protocol &amp; Evaluator FAQ
-            </h3>
-            <p className="mt-3 max-w-[40ch] text-[14.5px] leading-[1.65] text-muted-foreground">
-              Direct answers on Track 1 subnet design, everyday workflows, validator anti-cheat
-              guarantees, and honest Checkpoint #2 vs Phase 4 scope.
-            </p>
+            <div className="mt-1 text-[12px] text-muted">dTAO lock / active bonus / treasury</div>
           </div>
 
-          <div className="min-w-0 divide-y divide-border rounded-[4px] border border-border bg-surface px-5 lg:col-span-8">
-            {DISCLOSURES.map((item) => {
-              const isOpen = openFaqId === item.id;
-              return (
-                <div key={item.id} className="min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => setOpenFaqId(isOpen ? null : item.id)}
-                    aria-expanded={isOpen}
-                    aria-controls={`disclosure-${item.id}`}
-                    className="flex w-full items-center justify-between gap-4 py-4 text-left text-[15px] font-semibold text-foreground transition-colors hover:text-signal-text"
-                  >
-                    <span>{item.question}</span>
-                    {isOpen ? (
-                      <ChevronUp className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.8} aria-hidden="true" />
-                    ) : (
-                      <ChevronDown className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.8} aria-hidden="true" />
-                    )}
-                  </button>
-                  <AnimatePresence initial={false}>
-                    {isOpen && (
-                      <motion.div
-                        id={`disclosure-${item.id}`}
-                        initial={reduced ? false : { height: 0, opacity: 0 }}
-                        animate={{ height: "auto", opacity: 1 }}
-                        exit={reduced ? undefined : { height: 0, opacity: 0 }}
-                        transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                        className="overflow-hidden"
-                      >
-                        <div className="max-w-[70ch] pb-4 text-[14.5px] leading-[1.65] text-muted-foreground">
-                          {item.answer}
-                        </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
-              );
-            })}
+          <div className="min-w-0 p-5">
+            <div className="text-[12px] text-dim">Local Demo Metering</div>
+            <div className="mt-1 font-mono text-[22px] font-semibold text-fg tabular-nums">
+              {economics.defaultApiCredits.toLocaleString()} credits
+            </div>
+            <div className="mt-1 font-mono text-[12px] text-muted tabular-nums">
+              {economics.rateLimitPerMin} req/min default
+            </div>
           </div>
         </div>
       </div>
-    </section>
+
+      {/* Checkpoint #2 vs Phase 4 Integrity Matrix */}
+      <div id="security" className="scroll-mt-24">
+        <div className="mb-4 flex items-center gap-2">
+          <ShieldCheck className="size-4 text-green" aria-hidden="true" />
+          <h2 className="text-[18px] font-medium tracking-tight text-fg">
+            Live in Checkpoint #2 Prototype vs. Phase 4 Mainnet R&amp;D Roadmap
+          </h2>
+        </div>
+
+        <div className="overflow-hidden rounded-card border border-white/[.08] bg-card-grad shadow-soft">
+          <div className="grid grid-cols-1 divide-y divide-white/[.07] lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+            <div className="min-w-0 p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[.07] pb-3.5">
+                <span className="text-[15px] font-medium text-fg">
+                  Live in Checkpoint #2 Prototype (Verified Today)
+                </span>
+                <span className="rounded-chip border border-green/35 bg-[#16261c] px-2 py-0.5 font-mono text-[11px] font-medium text-green">
+                  VERIFIED
+                </span>
+              </div>
+              <ul className="mt-4 space-y-3 text-[13.5px] leading-relaxed text-body">
+                {VERIFIED_LIVE_ITEMS.map((item) => (
+                  <li key={item} className="flex items-start gap-2.5">
+                    <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-green" aria-hidden="true" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="min-w-0 p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[.07] pb-3.5">
+                <span className="text-[15px] font-medium text-fg">
+                  Phase 4 Mainnet R&amp;D Roadmap (Not Claimed Live Yet)
+                </span>
+                <span className="rounded-chip border border-yellow/35 bg-yellow/[.08] px-2 py-0.5 font-mono text-[11px] font-medium text-yellow">
+                  ROADMAP
+                </span>
+              </div>
+              <ul className="mt-4 space-y-3 text-[13.5px] leading-relaxed text-muted">
+                {PHASE4_ROADMAP_ITEMS.map((item) => (
+                  <li key={item} className="flex items-start gap-2.5">
+                    <Clock className="mt-0.5 size-4 shrink-0 text-yellow" aria-hidden="true" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* FAQ Accordion */}
+      <div id="faq" className="scroll-mt-24 space-y-3">
+        <h2 className="text-[22px] font-medium tracking-[-0.02em] text-fg">
+          Protocol &amp; Evaluator FAQ
+        </h2>
+        <div className="space-y-2.5">
+          {DISCLOSURES.map((item) => {
+            const isOpen = openFaqId === item.id;
+            return (
+              <div
+                key={item.id}
+                className="min-w-0 rounded-[16px] border border-white/[.07] bg-gradient-to-b from-[#151517] to-[#0f0f11] px-5 transition-colors hover:border-white/[.12]"
+              >
+                <button
+                  type="button"
+                  onClick={() => setOpenFaqId(isOpen ? null : item.id)}
+                  aria-expanded={isOpen}
+                  aria-controls={`disclosure-${item.id}`}
+                  className="flex w-full items-center justify-between gap-4 py-4 text-left text-[15px] text-fg transition-colors hover:text-white"
+                >
+                  <span>{item.question}</span>
+                  <span className="grid size-8 flex-none place-items-center rounded-full border border-white/[.1] bg-white/[.03] text-muted">
+                    {isOpen ? (
+                      <ChevronUp className="size-3.5" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="size-3.5" aria-hidden="true" />
+                    )}
+                  </span>
+                </button>
+                <AnimatePresence initial={false}>
+                  {isOpen && (
+                    <motion.div
+                      id={`disclosure-${item.id}`}
+                      initial={reduced ? false : { height: 0, opacity: 0 }}
+                      animate={{ height: "auto", opacity: 1 }}
+                      exit={reduced ? undefined : { height: 0, opacity: 0 }}
+                      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                      className="overflow-hidden"
+                    >
+                      <div className="pb-4 text-[14px] leading-relaxed text-muted">
+                        {item.answer}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
   );
 }

@@ -92,16 +92,15 @@ export function TelemetryBoard({
   return (
     <section
       id="telemetry"
-      className={embedded ? "scroll-mt-24 pb-12 sm:pb-14" : "scroll-mt-24 pb-20 sm:pb-24"}
+      className={embedded ? "scroll-mt-24 pb-8" : "scroll-mt-24 pb-16"}
     >
-      <div className="mx-auto max-w-[1440px] px-5 sm:px-8 lg:px-10">
-        {/* 2-Column Header + 3 Scoring Invariants Plate */}
+      <div className="mx-auto max-w-[1240px] space-y-6 px-4 md:px-6">
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
           <div className="min-w-0 lg:col-span-5">
-            <h2 className="text-[22px] leading-[1.15] font-bold tracking-[-0.02em] text-foreground sm:text-[26px]">
+            <h1 className="text-[26px] leading-[1.12] font-medium tracking-[-0.025em] text-fg sm:text-[30px]">
               Regional miner quorum &amp; scoring telemetry
-            </h2>
-            <p className="mt-2 text-[14px] leading-[1.6] text-muted-foreground">
+            </h1>
+            <p className="mt-2 text-[14px] leading-relaxed text-muted">
               Inspect live hard-gate checks, /24 Sybil decay factors, datacenter tier overrides,
               and per-miner NetworkWitness attestations directly from GET /v1/telemetry.
             </p>
@@ -111,34 +110,34 @@ export function TelemetryBoard({
                 type="button"
                 onClick={() => void onReload()}
                 disabled={refreshing}
-                className="inline-flex h-9 items-center gap-2 rounded-[4px] border border-border bg-surface px-3.5 text-[13px] font-medium text-foreground transition-colors duration-150 hover:border-signal hover:text-signal-text disabled:opacity-60"
+                className="hdr-pill sm disabled:opacity-60"
               >
                 <RefreshCw
                   className={`size-3.5 ${refreshing ? "spin-slow" : ""}`}
-                  strokeWidth={1.7}
+                  strokeWidth={1.8}
                   aria-hidden="true"
                 />
                 <span>{refreshing ? "Refreshing..." : "Refresh Telemetry"}</span>
               </button>
-              <span className="font-mono text-[12px] text-muted-foreground tabular-nums">
-                {runtime.label} &middot; {telemetry?.executionMode || "standby"}
+              <span className="font-mono text-[12px] text-dim tabular-nums">
+                {runtime.label} · {telemetry?.executionMode || "standby"}
               </span>
             </div>
           </div>
 
-          <div className="min-w-0 overflow-hidden rounded-[4px] border border-border bg-surface lg:col-span-7">
-            <div className="divide-y divide-border">
+          <div className="min-w-0 overflow-hidden rounded-card border border-white/[.08] bg-card-grad shadow-soft lg:col-span-7">
+            <div className="divide-y divide-white/[.07]">
               {INVARIANTS.map((item) => (
                 <div
                   key={item.title}
                   className="grid grid-cols-1 gap-2 p-4 sm:grid-cols-[100px_minmax(0,1fr)] sm:items-baseline"
                 >
-                  <div className="font-mono text-[22px] leading-none font-semibold tracking-tight text-signal-text tabular-nums">
+                  <div className="font-mono text-[20px] leading-none font-semibold tracking-tight text-green tabular-nums">
                     {item.value}
                   </div>
                   <div className="min-w-0">
-                    <div className="text-[14px] font-semibold text-foreground">{item.title}</div>
-                    <p className="mt-0.5 text-[13px] leading-[1.55] text-muted-foreground">
+                    <div className="text-[14px] font-medium text-fg">{item.title}</div>
+                    <p className="mt-0.5 text-[13px] leading-relaxed text-muted">
                       {item.detail}
                     </p>
                   </div>
@@ -148,22 +147,17 @@ export function TelemetryBoard({
           </div>
         </div>
 
-        {/* Strict Disabled Error Notice */}
         {telemetry?.executionMode === "strict_disabled" && (
           <div
             role="alert"
-            className="mt-6 flex items-start gap-2.5 rounded-[4px] border border-status-fail-border bg-status-fail-bg p-4 text-[13px]"
+            className="flex items-start gap-2.5 rounded-inner border border-red/35 bg-[#2a1719] p-4 text-[13px]"
           >
-            <AlertTriangle
-              className="mt-0.5 size-4 shrink-0 text-status-fail-text"
-              strokeWidth={1.7}
-              aria-hidden="true"
-            />
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-red" strokeWidth={1.8} aria-hidden="true" />
             <div className="min-w-0">
-              <div className="font-semibold text-status-fail-text">
+              <div className="font-medium text-red">
                 Telemetry unavailable (HTTP 503 strict_disabled)
               </div>
-              <p className="mt-0.5 font-mono text-[12px] text-muted-foreground">
+              <p className="mt-0.5 font-mono text-[12px] text-muted">
                 {telemetry.errorDetail ||
                   "VANTAGE_DISABLE_SYNTHETIC_FALLBACK=1 is active without persisted validator state."}
               </p>
@@ -171,8 +165,8 @@ export function TelemetryBoard({
           </div>
         )}
 
-        {/* Geo-Vantage 3D Signal Globe Plate */}
-        <div className="mt-6 overflow-hidden rounded-[4px] border border-border bg-surface">
+        {/* Geo-Vantage 3D Signal Globe */}
+        <div className="overflow-hidden rounded-card border border-white/[.08] bg-card-grad shadow-soft">
           <SignalMap
             telemetry={telemetry}
             feed={feed}
@@ -182,25 +176,25 @@ export function TelemetryBoard({
         </div>
 
         {/* Live Miner Quorum Table */}
-        <div className="mt-6 overflow-hidden rounded-[4px] border border-border bg-surface">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
+        <div className="overflow-hidden rounded-card border border-white/[.08] bg-card-grad shadow-soft">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[.07] px-5 py-4">
             <div>
-              <h3 className="text-[16px] font-semibold tracking-tight text-foreground">
+              <h2 className="text-[16px] font-medium tracking-tight text-fg">
                 Active Miner Quorum ({miners.length})
-              </h3>
-              <p className="mt-0.5 font-mono text-[12px] text-muted-foreground tabular-nums">
-                NetUID {telemetry?.netuid ?? "--"} &middot; Epoch {telemetry?.epoch ?? "--"} &middot; Block{" "}
+              </h2>
+              <p className="mt-0.5 font-mono text-[12px] text-dim tabular-nums">
+                NetUID {telemetry?.netuid ?? "--"} · Epoch {telemetry?.epoch ?? "--"} · Block{" "}
                 {telemetry?.blockNumber ?? "--"}
               </p>
             </div>
-            <span className="font-mono text-[12px] text-muted-foreground">
+            <span className="font-mono text-[12px] text-dim">
               Select a row to inspect NetworkWitness provenance
             </span>
           </div>
 
-          <div className="min-w-0 overflow-x-auto">
+          <div className="min-w-0 overflow-x-auto bg-[#131315]">
             <table className="w-full min-w-[760px] text-left text-[13px]">
-              <thead className="border-b border-border bg-muted/45 text-[12px] font-medium text-muted-foreground">
+              <thead className="border-b border-white/[.07] bg-inset text-[12px] text-dim">
                 <tr>
                   <th className="px-4 py-3 font-medium">UID / Miner</th>
                   <th className="px-4 py-3 font-medium">Region</th>
@@ -212,46 +206,40 @@ export function TelemetryBoard({
                   <th className="px-4 py-3 text-right font-medium">Witness</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody className="divide-y divide-white/[.06]">
                 {miners.map((miner) => {
                   const isOpen = expandedUid === miner.uid;
                   const gatePassed = miner.hardGatePassed !== false;
                   return (
                     <React.Fragment key={miner.uid}>
-                      <tr className="transition-colors duration-150 hover:bg-muted/35">
-                        <td className="px-4 py-3 font-mono text-[12px] text-foreground tabular-nums">
-                          <span className="font-semibold">#{miner.uid}</span>{" "}
-                          <span className="text-muted-foreground">{miner.label}</span>
+                      <tr className="transition-colors hover:bg-white/[.03]">
+                        <td className="px-4 py-3 font-mono text-[12px] text-fg tabular-nums">
+                          <span className="font-medium">#{miner.uid}</span>{" "}
+                          <span className="text-muted">{miner.label}</span>
                         </td>
-                        <td className="px-4 py-3 font-mono text-[12px] text-foreground">
-                          {miner.region}
-                        </td>
+                        <td className="px-4 py-3 font-mono text-[12px] text-fg">{miner.region}</td>
                         <td className="px-4 py-3 font-mono text-[12px]">
                           <span
-                            className={`rounded-[3px] border px-1.5 py-0.5 text-[11px] font-semibold ${
+                            className={`rounded-chip border px-2 py-0.5 text-[11px] font-medium ${
                               gatePassed
-                                ? "border-status-pass-border bg-status-pass-bg text-status-pass-text"
-                                : "border-status-fail-border bg-status-fail-bg text-status-fail-text"
+                                ? "border-green/35 bg-[#16261c] text-green"
+                                : "border-red/35 bg-[#2a1719] text-red"
                             }`}
                           >
                             {gatePassed ? "PASS" : "FAIL"}
                           </span>
-                          <span className="ml-2 text-muted-foreground">
-                            {miner.hardGateReason}
-                          </span>
+                          <span className="ml-2 text-dim">{miner.hardGateReason}</span>
                         </td>
                         <td className="px-4 py-3 font-mono text-[12px] tabular-nums">
                           <span
                             className={
-                              miner.asnTier === "datacenter"
-                                ? "text-status-warn-text font-medium"
-                                : "text-foreground"
+                              miner.asnTier === "datacenter" ? "font-medium text-yellow" : "text-fg"
                             }
                           >
                             {miner.asnTier}
                           </span>
                           {miner.tierMultiplier !== null && (
-                            <span className="ml-1 text-muted-foreground">
+                            <span className="ml-1 text-dim">
                               ({miner.tierMultiplier.toFixed(2)}x)
                             </span>
                           )}
@@ -260,17 +248,17 @@ export function TelemetryBoard({
                           <span
                             className={
                               miner.sybilFactor !== null && miner.sybilFactor < 1
-                                ? "font-semibold text-signal-text"
-                                : "text-foreground"
+                                ? "font-medium text-yellow"
+                                : "text-fg"
                             }
                           >
                             {miner.sybilFactor !== null ? `${miner.sybilFactor.toFixed(2)}x` : "--"}
                           </span>
                         </td>
-                        <td className="px-4 py-3 font-mono text-[12px] text-foreground tabular-nums">
+                        <td className="px-4 py-3 font-mono text-[12px] text-fg tabular-nums">
                           {formatLatencyMs(miner.latencyMs)}
                         </td>
-                        <td className="px-4 py-3 text-right font-mono text-[12px] font-semibold text-foreground tabular-nums">
+                        <td className="px-4 py-3 text-right font-mono text-[12px] font-medium text-fg tabular-nums">
                           {miner.yumaWeight.toFixed(4)}
                         </td>
                         <td className="px-4 py-3 text-right">
@@ -279,55 +267,46 @@ export function TelemetryBoard({
                             onClick={() => setExpandedUid(isOpen ? null : miner.uid)}
                             aria-expanded={isOpen}
                             aria-controls={`witness-row-${miner.uid}`}
-                            className="inline-flex items-center gap-1 rounded-[4px] border border-border bg-background px-2.5 py-1 font-mono text-[11px] text-foreground transition-colors duration-150 hover:border-signal hover:text-signal-text"
+                            className="inline-flex items-center gap-1 rounded-chip border border-white/[.08] bg-raised px-2.5 py-1 font-mono text-[11px] text-fg transition-colors hover:border-white/25"
                           >
                             <span>Witness</span>
                             {isOpen ? (
-                              <ChevronUp className="size-3.5" strokeWidth={1.7} aria-hidden="true" />
+                              <ChevronUp className="size-3.5 text-dim" aria-hidden="true" />
                             ) : (
-                              <ChevronDown className="size-3.5" strokeWidth={1.7} aria-hidden="true" />
+                              <ChevronDown className="size-3.5 text-dim" aria-hidden="true" />
                             )}
                           </button>
                         </td>
                       </tr>
 
                       {isOpen && (
-                        <tr id={`witness-row-${miner.uid}`} className="bg-background">
+                        <tr id={`witness-row-${miner.uid}`} className="bg-[#0b0b0d]">
                           <td colSpan={8} className="px-5 py-4">
                             <div className="grid grid-cols-1 gap-4 font-mono text-[12px] sm:grid-cols-2 lg:grid-cols-4">
                               <div className="min-w-0">
-                                <div className="font-sans text-[11px] text-muted-foreground">
-                                  Resolved Target IP
-                                </div>
-                                <div className="mt-0.5 truncate text-foreground">
+                                <div className="font-sans text-[11px] text-dim">Resolved Target IP</div>
+                                <div className="mt-0.5 truncate text-fg">
                                   {miner.networkWitness?.resolvedTargetIp || "Not captured"}
                                 </div>
                               </div>
                               <div className="min-w-0">
-                                <div className="font-sans text-[11px] text-muted-foreground">
-                                  DNS Answers
-                                </div>
-                                <div className="mt-0.5 truncate text-foreground">
+                                <div className="font-sans text-[11px] text-dim">DNS Answers</div>
+                                <div className="mt-0.5 truncate text-fg">
                                   {miner.networkWitness?.dnsAnswers?.length
                                     ? miner.networkWitness.dnsAnswers.join(", ")
                                     : "None"}
                                 </div>
                               </div>
                               <div className="min-w-0">
-                                <div className="font-sans text-[11px] text-muted-foreground">
-                                  Sandbox Mode
-                                </div>
-                                <div className="mt-0.5 truncate text-foreground">
+                                <div className="font-sans text-[11px] text-dim">Sandbox Mode</div>
+                                <div className="mt-0.5 truncate text-fg">
                                   {miner.networkWitness?.sandboxMode || "http_direct"}
                                 </div>
                               </div>
                               <div className="min-w-0">
-                                <div className="font-sans text-[11px] text-muted-foreground">
-                                  Egress Binding Basis
-                                </div>
-                                <div className="mt-0.5 truncate text-foreground">
-                                  {miner.networkWitness?.egressBindingBasis ||
-                                    "canary_beacon_or_axon_only"}
+                                <div className="font-sans text-[11px] text-dim">Egress Binding Basis</div>
+                                <div className="mt-0.5 truncate text-fg">
+                                  {miner.networkWitness?.egressBindingBasis || "canary_beacon_or_axon_only"}
                                 </div>
                               </div>
                             </div>
@@ -339,10 +318,7 @@ export function TelemetryBoard({
                 })}
                 {miners.length === 0 && (
                   <tr>
-                    <td
-                      colSpan={8}
-                      className="px-4 py-8 text-center font-mono text-[12px] text-muted-foreground"
-                    >
+                    <td colSpan={8} className="px-4 py-8 text-center font-mono text-[12px] text-dim">
                       No active miners reported by GET /v1/telemetry.
                     </td>
                   </tr>
@@ -355,19 +331,19 @@ export function TelemetryBoard({
         {/* Verified Cloaked Threat Feed */}
         <div
           id="threat-feed"
-          className="mt-6 scroll-mt-24 rounded-[4px] border border-border bg-surface p-5 sm:p-6"
+          className="scroll-mt-24 rounded-card border border-white/[.08] bg-card-grad p-5 shadow-soft sm:p-6"
         >
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div className="min-w-0">
-              <h3 className="text-[18px] font-semibold tracking-tight text-foreground">
+              <h2 className="text-[18px] font-medium tracking-tight text-fg">
                 Verified Cloaked Threat Feed
-              </h3>
-              <p className="mt-0.5 font-mono text-[12px] text-muted-foreground">
+              </h2>
+              <p className="mt-0.5 font-mono text-[12px] text-dim">
                 Source: {feed?.feedProvenance || "GET /v1/feed"} ({filteredFeed.length} items)
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               {FILTER_REGIONS.map((reg) => {
                 const active = regionFilter === reg;
                 return (
@@ -376,10 +352,10 @@ export function TelemetryBoard({
                     type="button"
                     onClick={() => setRegionFilter(reg)}
                     aria-pressed={active}
-                    className={`rounded-[4px] border px-2.5 py-1 font-mono text-[12px] transition-colors duration-150 ${
+                    className={`rounded-full border px-3 py-1 font-mono text-[11.5px] transition-colors ${
                       active
-                        ? "border-signal bg-signal-tint font-medium text-signal-text"
-                        : "border-border bg-background text-foreground hover:bg-muted"
+                        ? "border-transparent bg-primary font-medium text-primary-fg"
+                        : "border-white/[.08] bg-inset text-muted hover:text-fg"
                     }`}
                   >
                     {reg}
@@ -387,12 +363,8 @@ export function TelemetryBoard({
                 );
               })}
 
-              <button
-                type="button"
-                onClick={handleExportJson}
-                className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-border bg-background px-3 text-[12px] font-medium text-foreground transition-colors duration-150 hover:border-signal hover:text-signal-text"
-              >
-                <Download className="size-3.5" strokeWidth={1.7} aria-hidden="true" />
+              <button type="button" onClick={handleExportJson} className="hdr-pill sm ml-1">
+                <Download className="size-3.5 text-dim" aria-hidden="true" />
                 <span>Export JSON</span>
               </button>
             </div>
@@ -402,24 +374,27 @@ export function TelemetryBoard({
             {filteredFeed.map((item) => (
               <div
                 key={item.id}
-                className="flex min-w-0 flex-col justify-between rounded-[4px] border border-border bg-background p-4"
+                className="flex min-w-0 flex-col justify-between rounded-inner border border-white/[.07] bg-inner-grad p-4"
               >
                 <div className="min-w-0">
                   <div className="flex items-center justify-between gap-2 font-mono text-[12px]">
-                    <span className="font-semibold text-signal-text">{item.targetRegion}</span>
-                    <span className="text-muted-foreground tabular-nums">
+                    <span className="inline-flex items-center gap-1.5 font-medium text-green">
+                      <span className="size-1.5 rounded-full bg-red" />
+                      {item.targetRegion}
+                    </span>
+                    <span className="text-muted tabular-nums">
                       Delta {(item.cloakingDelta * 100).toFixed(1)}%
                     </span>
                   </div>
-                  <div className="mt-2 truncate font-mono text-[14px] font-semibold text-foreground">
+                  <div className="mt-2 truncate font-mono text-[14px] font-medium text-fg">
                     {item.domain}
                   </div>
-                  <div className="mt-1 truncate font-mono text-[12px] text-muted-foreground">
+                  <div className="mt-1 truncate font-mono text-[12px] text-muted">
                     {item.primarySelector}
                   </div>
                 </div>
 
-                <div className="mt-4 flex items-center justify-between gap-2 border-t border-border pt-3 font-mono text-[11px] text-muted-foreground">
+                <div className="mt-4 flex items-center justify-between gap-2 border-t border-white/[.07] pt-3 font-mono text-[11px] text-dim">
                   <span className="truncate">{item.evidenceHash}</span>
                   {onInspectThreat && (
                     <button
@@ -433,10 +408,10 @@ export function TelemetryBoard({
                           document.getElementById("inspector")?.scrollIntoView({ behavior: "smooth" });
                         }
                       }}
-                      className="inline-flex shrink-0 items-center gap-1 font-medium text-signal-text transition-colors hover:underline"
+                      className="inline-flex shrink-0 items-center gap-1 font-medium text-fg transition-colors hover:text-mint"
                     >
                       <span>Inspect</span>
-                      <ExternalLink className="size-3" strokeWidth={1.7} aria-hidden="true" />
+                      <ExternalLink className="size-3" aria-hidden="true" />
                     </button>
                   )}
                 </div>
@@ -444,7 +419,7 @@ export function TelemetryBoard({
             ))}
 
             {filteredFeed.length === 0 && (
-              <div className="col-span-full rounded-[4px] border border-border bg-background p-6 text-center font-mono text-[12px] text-muted-foreground">
+              <div className="col-span-full rounded-inner border border-white/[.07] bg-[#0b0b0d] p-6 text-center font-mono text-[12px] text-dim">
                 No flagged cloaked targets in {regionFilter}.
               </div>
             )}

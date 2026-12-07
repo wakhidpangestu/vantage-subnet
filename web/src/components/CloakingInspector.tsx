@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   Check,
   Copy,
+  Play,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
@@ -47,100 +48,95 @@ function SnapshotPane({
   highlight?: boolean;
 }) {
   return (
-    <div className="min-w-0 bg-surface p-5 sm:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border pb-4">
-        <div className="min-w-0">
-          <div className="text-[12px] font-medium text-muted-foreground">{heading}</div>
-          <h3 className="mt-0.5 text-[16px] font-semibold tracking-[-0.015em] text-foreground">
-            {side.region}
-          </h3>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 font-mono text-[12px] tabular-nums">
-          <span className="rounded-[3px] border border-border bg-background px-2 py-0.5 text-foreground">
-            HTTP {side.httpStatus || 200}
-          </span>
-          <span className="rounded-[3px] border border-border bg-background px-2 py-0.5 text-muted-foreground">
-            {formatLatencyMs(side.latencyMs)}
-          </span>
-        </div>
+    <div className="lab-card min-w-0">
+      <div className="lab-card-head">
+        <span className={`kdot ${highlight ? "!bg-red" : "!bg-green"}`} />
+        <b>{heading}</b>
+        <span className={`lab-badge ${highlight ? "revert" : "pass"}`}>
+          <i />
+          HTTP {side.httpStatus || 200}
+        </span>
+        <span className="lab-badge dim">{formatLatencyMs(side.latencyMs)}</span>
       </div>
 
-      <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2.5 text-[12px]">
-        <div className="min-w-0">
-          <dt className="text-muted-foreground">Status</dt>
-          <dd
-            className={`mt-0.5 truncate font-mono font-medium ${
-              highlight ? "text-status-fail-text" : "text-foreground"
-            }`}
-          >
-            {side.statusLabel}
-          </dd>
-        </div>
-        <div className="min-w-0">
-          <dt className="text-muted-foreground">ASN Tier</dt>
-          <dd className="mt-0.5 truncate font-mono text-foreground">
-            {side.asnTier}
-            {side.asnLabel ? ` (${side.asnLabel})` : ""}
-          </dd>
-        </div>
-        <div className="min-w-0">
-          <dt className="text-muted-foreground">Page Title</dt>
-          <dd className="mt-0.5 truncate text-foreground">{side.pageTitle}</dd>
-        </div>
-        <div className="min-w-0">
-          <dt className="text-muted-foreground">DOM Hash</dt>
-          <dd className="mt-0.5 truncate font-mono text-foreground" title={side.domHash}>
-            {side.domHash}
-          </dd>
-        </div>
-      </dl>
-
-      <p className="mt-4 text-[13.5px] leading-[1.6] text-muted-foreground">
-        {side.renderedSummary}
-      </p>
-
-      <div className="mt-4 min-w-0">
-        <div className="mb-1.5 text-[12px] font-medium text-muted-foreground">
-          Captured DOM surface
-        </div>
-        <pre className="max-w-full overflow-x-auto rounded-[4px] border border-border bg-background p-3 font-mono text-[12px] leading-relaxed text-foreground">
-          <code>{side.domSnippet}</code>
-        </pre>
-      </div>
-
-      <div className="mt-4 min-w-0">
-        <div className="mb-1.5 text-[12px] font-medium text-muted-foreground">
-          Decoded drainer signals ({side.selectors.length})
-        </div>
-        {side.selectors.length === 0 ? (
-          <div className="rounded-[4px] border border-border bg-background px-3 py-2 font-mono text-[12px] text-muted-foreground">
-            No drainer selectors detected on this surface.
+      <div className={`lab-body ${highlight ? "run-revert" : ""}`}>
+        <div className="lab-inner min-w-0 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[.06] pb-3">
+            <h3 className="text-[16px] font-medium tracking-[-0.015em] text-fg">{side.region}</h3>
+            <span className="font-mono text-[12px] text-dim">{side.asnTier}</span>
           </div>
-        ) : (
-          <ul className="divide-y divide-border rounded-[4px] border border-border bg-background">
-            {side.selectors.map((sig, idx) => (
-              <li key={`${sig.selector}-${idx}`} className="min-w-0 px-3 py-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="truncate font-mono text-[12px] font-medium text-foreground">
-                    {sig.selector}
-                  </span>
-                  <span
-                    className={`rounded-[3px] border px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
-                      sig.risk === "critical"
-                        ? "border-status-fail-border bg-status-fail-bg text-status-fail-text"
-                        : "border-status-warn-border bg-status-warn-bg text-status-warn-text"
-                    }`}
-                  >
-                    {sig.risk}
-                  </span>
-                </div>
-                <div className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
-                  {sig.note}
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
+
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-[12px]">
+            <div className="min-w-0">
+              <dt className="text-dim">Status</dt>
+              <dd
+                className={`mt-0.5 truncate font-mono font-medium ${
+                  highlight ? "text-red" : "text-fg"
+                }`}
+              >
+                {side.statusLabel}
+              </dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-dim">ASN</dt>
+              <dd className="mt-0.5 truncate font-mono text-text">
+                {side.asnLabel || side.asnTier}
+              </dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-dim">Page Title</dt>
+              <dd className="mt-0.5 truncate text-fg">{side.pageTitle}</dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-dim">DOM Hash</dt>
+              <dd className="mt-0.5 truncate font-mono text-text" title={side.domHash}>
+                {side.domHash}
+              </dd>
+            </div>
+          </dl>
+
+          <p className="text-[13.5px] leading-relaxed text-muted">{side.renderedSummary}</p>
+
+          <div className="min-w-0">
+            <div className="mb-1.5 text-[12px] text-dim">Captured DOM surface</div>
+            <pre className="max-w-full overflow-x-auto rounded-inner border border-white/[.06] bg-[#0b0b0d] p-3 font-mono text-[12px] leading-relaxed text-fg">
+              <code>{side.domSnippet}</code>
+            </pre>
+          </div>
+
+          <div className="min-w-0">
+            <div className="mb-1.5 text-[12px] text-dim">
+              Decoded drainer signals ({side.selectors.length})
+            </div>
+            {side.selectors.length === 0 ? (
+              <div className="rounded-inner border border-white/[.06] bg-[#0b0b0d] px-3 py-2.5 font-mono text-[12px] text-dim">
+                No drainer selectors detected on this surface.
+              </div>
+            ) : (
+              <ul className="divide-y divide-white/[.06] rounded-inner border border-white/[.07] bg-[#0b0b0d]">
+                {side.selectors.map((sig, idx) => (
+                  <li key={`${sig.selector}-${idx}`} className="min-w-0 px-3 py-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="truncate font-mono text-[12px] font-medium text-fg">
+                        {sig.selector}
+                      </span>
+                      <span
+                        className={`rounded-chip px-2 py-0.5 font-mono text-[11px] font-medium ${
+                          sig.risk === "critical"
+                            ? "border border-red/35 bg-[#2a1719] text-red"
+                            : "border border-yellow/35 bg-yellow/[.08] text-yellow"
+                        }`}
+                      >
+                        {sig.risk}
+                      </span>
+                    </div>
+                    <div className="mt-1 truncate font-mono text-[11px] text-dim">{sig.note}</div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );
@@ -287,34 +283,31 @@ export function CloakingInspector({
   return (
     <section
       id="inspector"
-      className={embedded ? "scroll-mt-24 pb-12 sm:pb-14" : "scroll-mt-24 pb-20 sm:pb-24"}
+      className={embedded ? "scroll-mt-24 pb-8" : "scroll-mt-24 pb-16"}
     >
-      <div className="mx-auto max-w-[1440px] px-5 sm:px-8 lg:px-10">
-        {/* Section Header */}
+      <div className="mx-auto max-w-[1240px] px-4 md:px-6">
         <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-end">
           <div className="max-w-2xl">
-            <h2 className="text-[22px] leading-[1.15] font-bold tracking-[-0.02em] text-foreground sm:text-[26px]">
+            <h1 className="text-[26px] leading-[1.12] font-medium tracking-[-0.025em] text-fg sm:text-[30px]">
               Differential datacenter vs residential inspection
-            </h2>
-            <p className="mt-1.5 text-[14px] leading-[1.6] text-muted-foreground">
+            </h1>
+            <p className="mt-1.5 text-[14px] leading-relaxed text-muted">
               Compare US-DC baseline fetches against regional residential witnesses and inspect
               decoded Permit2, Seaport, and approval selectors.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 font-mono text-[12px]">
-            <span className="rounded-[4px] border border-border bg-surface px-2.5 py-1 text-foreground">
-              {runtime.label}
-            </span>
-            <span className="rounded-[4px] border border-border bg-surface px-2.5 py-1 text-muted-foreground">
+            <span className="hdr-pill sm">{runtime.label}</span>
+            <span className="hdr-pill sm text-muted">
               {verdict?.probeSource || verdict?.executionMode || (loading ? "probing" : "live_probe")}
             </span>
           </div>
         </div>
 
-        {/* Preset Chips + Query Bar */}
-        <div className="mt-5 rounded-[4px] border border-border bg-surface p-4 sm:p-5">
-          <div className="flex flex-wrap items-center gap-2">
+        {/* Preset Chips & Query Bar */}
+        <div className="mt-6 rounded-card border border-white/[.08] bg-card-grad p-4 shadow-soft sm:p-5">
+          <div className="flex flex-wrap items-center gap-1.5">
             {VANTAGE_PRESETS.map((preset) => {
               const active = activePresetId === preset.id;
               return (
@@ -323,10 +316,10 @@ export function CloakingInspector({
                   type="button"
                   onClick={() => handlePresetClick(preset.id)}
                   aria-pressed={active}
-                  className={`rounded-[4px] border px-3 py-1.5 text-[13px] font-medium transition-colors duration-150 ${
+                  className={`rounded-full border px-3.5 py-1.5 text-[12.5px] transition-colors ${
                     active
-                      ? "border-signal bg-signal-tint text-signal-text"
-                      : "border-border bg-background text-foreground hover:bg-muted"
+                      ? "border-transparent bg-primary font-medium text-primary-fg"
+                      : "border-white/[.08] bg-inset text-muted hover:border-white/[.16] hover:text-fg"
                   }`}
                 >
                   {preset.label}
@@ -348,7 +341,7 @@ export function CloakingInspector({
               value={urlInput}
               onChange={(e) => setUrlInput(e.target.value)}
               placeholder="https://app.uniswap.org"
-              className="h-10 min-w-0 flex-1 rounded-[4px] border border-border bg-background px-3.5 font-mono text-[13px] text-foreground placeholder:text-muted-foreground focus:border-signal focus:outline-none"
+              className="h-10 min-w-0 flex-1 rounded-tile border border-white/[.08] bg-field px-3.5 font-mono text-[13px] text-fg placeholder:text-dim focus:border-white/30 focus:outline-none"
             />
             <label htmlFor="inspector-region" className="sr-only">
               Target residential region
@@ -357,7 +350,7 @@ export function CloakingInspector({
               id="inspector-region"
               value={region}
               onChange={(e) => setRegion(e.target.value as VantageRegion)}
-              className="h-10 rounded-[4px] border border-border bg-background px-3 font-mono text-[13px] text-foreground focus:border-signal focus:outline-none"
+              className="select-caret h-10 rounded-tile border border-white/[.08] bg-inset px-3 font-mono text-[13px] text-fg focus:border-white/30 focus:outline-none"
             >
               {VANTAGE_REGIONS.map((item) => (
                 <option key={item.id} value={item.id}>
@@ -368,13 +361,13 @@ export function CloakingInspector({
             <button
               type="submit"
               disabled={loading}
-              className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-[4px] bg-signal-fill px-4 text-[13px] font-semibold text-white transition-colors duration-150 hover:bg-signal-fill-hover disabled:opacity-60"
+              className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full bg-mint px-5 text-[13px] font-medium text-primary-fg shadow-[0_10px_30px_-8px_rgba(134,239,172,.4)] transition-colors hover:bg-[#a7f3c4] disabled:opacity-60"
             >
-              <RefreshCw
-                className={`size-4 ${loading ? "spin-slow" : ""}`}
-                strokeWidth={1.8}
-                aria-hidden="true"
-              />
+              {loading ? (
+                <RefreshCw className="size-3.5 spin-slow" strokeWidth={2} aria-hidden="true" />
+              ) : (
+                <Play className="size-3.5 fill-current" aria-hidden="true" />
+              )}
               <span>{loading ? "Probing..." : "Run Vantage Probe"}</span>
             </button>
           </form>
@@ -382,86 +375,71 @@ export function CloakingInspector({
           {errorState && (
             <div
               role="alert"
-              className="mt-4 flex items-start gap-2.5 rounded-[4px] border border-status-fail-border bg-status-fail-bg p-3.5 text-[13px] text-foreground"
+              className="mt-4 flex items-start gap-2.5 rounded-inner border border-red/35 bg-[#2a1719] p-3.5 text-[13px] text-fg"
             >
-              <AlertTriangle
-                className="mt-0.5 size-4 shrink-0 text-status-fail-text"
-                strokeWidth={1.7}
-                aria-hidden="true"
-              />
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-red" strokeWidth={1.8} aria-hidden="true" />
               <div className="min-w-0">
-                <div className="font-semibold text-status-fail-text">
+                <div className="font-medium text-red">
                   {errorState.status === 503
                     ? "Fail-closed 503 (strict_disabled): live probe restricted"
                     : `Probe request error${errorState.status ? ` (HTTP ${errorState.status})` : ""}`}
                 </div>
-                <p className="mt-0.5 font-mono text-[12px] text-muted-foreground">
-                  {errorState.detail}
-                </p>
+                <p className="mt-0.5 font-mono text-[12px] text-muted">{errorState.detail}</p>
               </div>
             </div>
           )}
         </div>
 
-        {/* Verdict Summary Bar, Diff Panes, and Registry Commitment Plate */}
+        {/* Verdict Telemetry Plate + Side-by-Side Diff Graph Panes */}
         {verdict ? (
           <>
-            <div className="mt-5 overflow-hidden rounded-[4px] border border-border bg-surface">
-              <div className="grid grid-cols-2 divide-y divide-border lg:grid-cols-5 lg:divide-x lg:divide-y-0">
+            <div className="mt-5 overflow-hidden rounded-card border border-white/[.08] bg-card-grad shadow-soft">
+              <div className="grid grid-cols-2 divide-y divide-white/[.07] lg:grid-cols-5 lg:divide-x lg:divide-y-0">
                 <div className="min-w-0 p-4">
-                  <div className="text-[12px] text-muted-foreground">Verdict</div>
+                  <div className="text-[12px] text-dim">Verdict</div>
                   <div className="mt-1 flex items-center gap-1.5 font-mono text-[14px] font-semibold">
                     {isCloaked ? (
-                      <ShieldAlert
-                        className="size-4 shrink-0 text-status-fail-text"
-                        strokeWidth={1.8}
-                        aria-hidden="true"
-                      />
+                      <ShieldAlert className="size-4 shrink-0 text-red" aria-hidden="true" />
                     ) : (
-                      <ShieldCheck
-                        className="size-4 shrink-0 text-status-pass-text"
-                        strokeWidth={1.8}
-                        aria-hidden="true"
-                      />
+                      <ShieldCheck className="size-4 shrink-0 text-green" aria-hidden="true" />
                     )}
-                    <span className={isCloaked ? "text-status-fail-text" : "text-status-pass-text"}>
+                    <span className={isCloaked ? "text-red" : "text-green"}>
                       {isCloaked ? "CLOAKED" : "CLEAN"}
                     </span>
                   </div>
                 </div>
 
                 <div className="min-w-0 p-4">
-                  <div className="text-[12px] text-muted-foreground">Cloaking Delta</div>
-                  <div className="mt-1 font-mono text-[18px] font-semibold text-foreground tabular-nums">
+                  <div className="text-[12px] text-dim">Cloaking Delta</div>
+                  <div className="mt-1 font-mono text-[18px] font-semibold text-fg tabular-nums">
                     {(verdict.cloakingDelta * 100).toFixed(2)}%
                   </div>
                 </div>
 
                 <div className="min-w-0 p-4">
-                  <div className="text-[12px] text-muted-foreground">Distinct /24 Quorum</div>
-                  <div className="mt-1 font-mono text-[18px] font-semibold text-foreground tabular-nums">
+                  <div className="text-[12px] text-dim">Distinct /24 Quorum</div>
+                  <div className="mt-1 font-mono text-[18px] font-semibold text-fg tabular-nums">
                     {verdict.consensusSlash24Count ?? "--"}
                   </div>
                 </div>
 
                 <div className="min-w-0 p-4">
-                  <div className="text-[12px] text-muted-foreground">Probe Cache</div>
-                  <div className="mt-1 font-mono text-[14px] font-medium text-foreground">
+                  <div className="text-[12px] text-dim">Probe Cache</div>
+                  <div className="mt-1 font-mono text-[14px] font-medium text-fg">
                     {verdict.cached ? "Cached (<1ms)" : "Fresh Probe"}
                   </div>
                 </div>
 
                 <div className="col-span-2 min-w-0 p-4 lg:col-span-1">
-                  <div className="text-[12px] text-muted-foreground">Engine Runtime</div>
-                  <div className="mt-1 truncate font-mono text-[14px] font-medium text-signal-text">
+                  <div className="text-[12px] text-dim">Engine Runtime</div>
+                  <div className="mt-1 truncate font-mono text-[14px] font-medium text-green">
                     {runtime.label}
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Side-by-Side Diff Panes */}
-            <div className="mt-5 grid grid-cols-1 gap-px overflow-hidden rounded-[4px] border border-border bg-border lg:grid-cols-2">
+            <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
               <SnapshotPane
                 side={verdict.baseline}
                 heading="Validator Baseline (US Datacenter)"
@@ -473,15 +451,14 @@ export function CloakingInspector({
               />
             </div>
 
-            {/* Registry Commitment Footer Strip */}
-            <div className="mt-5 rounded-[4px] border border-border bg-surface p-4 sm:p-5">
+            <div className="mt-6 rounded-card border border-white/[.08] bg-card-grad p-4 shadow-soft sm:p-5">
               <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                 <div className="min-w-0">
-                  <div className="text-[12px] font-medium text-muted-foreground">
+                  <div className="text-[12px] text-dim">
                     Deterministic registry commitment (SHA-256 / Keccak-256)
                   </div>
                   <div
-                    className="mt-1 truncate font-mono text-[13px] text-foreground tabular-nums"
+                    className="mt-1 truncate font-mono text-[13px] text-fg tabular-nums"
                     title={commitmentHash}
                   >
                     {commitmentHash}
@@ -491,16 +468,16 @@ export function CloakingInspector({
                   <button
                     type="button"
                     onClick={handleCopyEvidence}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-[4px] border border-border bg-background px-3.5 text-[13px] font-medium text-foreground transition-colors duration-150 hover:border-signal hover:text-signal-text"
+                    className="hdr-pill sm"
                   >
                     {copied ? (
                       <>
-                        <Check className="size-3.5 text-status-pass-text" strokeWidth={1.8} aria-hidden="true" />
+                        <Check className="size-3.5 text-green" aria-hidden="true" />
                         <span>Copied</span>
                       </>
                     ) : (
                       <>
-                        <Copy className="size-3.5" strokeWidth={1.7} aria-hidden="true" />
+                        <Copy className="size-3.5 text-dim" aria-hidden="true" />
                         <span>Copy Evidence</span>
                       </>
                     )}
@@ -510,7 +487,7 @@ export function CloakingInspector({
             </div>
           </>
         ) : loading ? (
-          <div className="mt-5 rounded-[4px] border border-border bg-surface p-8 text-center font-mono text-[13px] text-muted-foreground">
+          <div className="mt-6 rounded-card border border-white/[.08] bg-card-grad p-8 text-center font-mono text-[13px] text-muted">
             Running live Vantage probe across validator baseline and {region}...
           </div>
         ) : null}

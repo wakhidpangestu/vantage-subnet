@@ -1,0 +1,327 @@
+"use client";
+
+import React, { useState } from "react";
+import { ShieldCheck } from "lucide-react";
+
+export function EditorialChaptersSection() {
+  const [triageFilter, setTriageFilter] = useState<"quarantined" | "clean" | "waf" | "slashed">(
+    "quarantined",
+  );
+  const [searchQuery, setSearchQuery] = useState("permit");
+
+  return (
+    <section className="mx-auto max-w-[1240px] space-y-28 px-4 py-12 md:space-y-36 md:px-6 md:py-20">
+      {/* Chapter 1: Probe (Giant Left Typo + Right Decoded Call Frame Graph matching desktop_vp_10_y8000.png) */}
+      <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-12">
+        <div className="lg:col-span-5">
+          <h2 className="text-[clamp(64px,9vw,144px)] leading-[0.92] font-light tracking-[-0.055em] text-fg">
+            Probe
+          </h2>
+          <p className="mt-5 max-w-[36ch] text-[16px] leading-relaxed text-muted">
+            Every HTTP redirect, TLS leaf hash, and wallet hook captured across real residential
+            exit points.
+          </p>
+        </div>
+
+        <div className="space-y-4 lg:col-span-7">
+          {/* Top Compact Trace Card */}
+          <div className="rounded-card border border-white/[.08] bg-[#131315] p-4 shadow-soft">
+            <div className="space-y-1.5 font-mono text-[12px]">
+              <div className="flex items-center gap-2.5 py-1">
+                <span className="w-4 text-right text-dim">1</span>
+                <span className="rounded-[5px] border border-green/35 bg-green/[.08] px-2 py-0.5 text-[10.5px] text-green">
+                  BASELINE
+                </span>
+                <span className="text-fg">US-DC.fetch(origin)</span>
+                <span className="truncate text-dim">HTTP 200 · clean docs decoy</span>
+                <span className="ml-auto shrink-0 text-dim">184ms</span>
+              </div>
+              <div className="flex items-center gap-2.5 py-1 pl-4">
+                <span className="w-4 text-right text-dim">2</span>
+                <span className="rounded-[5px] border border-yellow/35 bg-yellow/[.08] px-2 py-0.5 text-[10.5px] text-yellow">
+                  WITNESS
+                </span>
+                <span className="text-fg">APAC-ID.sandbox(UID 10001)</span>
+                <span className="truncate text-dim">EIP-6963 0x000..dEaD</span>
+                <span className="ml-auto shrink-0 text-dim">1,420ms</span>
+              </div>
+              <div className="flex items-center gap-2.5 py-1 pl-4">
+                <span className="w-4 text-right text-dim">3</span>
+                <span className="rounded-[5px] border border-red/35 bg-red/[.08] px-2 py-0.5 text-[10.5px] text-red">
+                  CALLDATA
+                </span>
+                <span className="text-fg">Permit2.permitTransferFrom</span>
+                <span className="truncate text-dim">spender 0x9f4c...</span>
+                <span className="ml-auto shrink-0 text-red">94%</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Framed Dot-Grid Node Pair */}
+          <div className="rounded-card border border-white/[.08] bg-[#0d0d0f] dot-grid p-4 sm:p-5">
+            <div className="mb-3 flex items-center justify-between font-mono text-[11.5px] text-dim">
+              <span className="inline-flex items-center gap-2 text-text">
+                <span className="size-1.5 rounded-full bg-fg" />
+                Differential frame graph
+              </span>
+              <span>4 stages</span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="lab-card">
+                <div className="lab-body">
+                  <div className="lab-inner space-y-1.5 text-[12px]">
+                    <div className="flex items-center justify-between">
+                      <span className="rounded-[5px] border border-yellow/35 bg-yellow/[.08] px-2 py-0.5 font-mono text-[10.5px] text-yellow">
+                        RTT BOUND
+                      </span>
+                      <span className="font-mono text-green">200 km/ms</span>
+                    </div>
+                    <div className="flex justify-between pt-2 font-mono text-[11.5px]">
+                      <span className="text-dim">meander</span>
+                      <span className="text-fg">1.35x fiber</span>
+                    </div>
+                    <div className="flex justify-between font-mono text-[11.5px]">
+                      <span className="text-dim">geo_score</span>
+                      <span className="text-green">0.95 pass</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="lab-card">
+                <div className="lab-body">
+                  <div className="lab-inner space-y-1.5 text-[12px]">
+                    <div className="flex items-center justify-between">
+                      <span className="rounded-[5px] border border-cyan/35 bg-cyan/[.08] px-2 py-0.5 font-mono text-[10.5px] text-cyan">
+                        MERKLE
+                      </span>
+                      <span className="font-mono text-fg">4 leaves</span>
+                    </div>
+                    <div className="flex justify-between pt-2 font-mono text-[11.5px]">
+                      <span className="text-dim">tls_sha256</span>
+                      <span className="text-fg">pinned</span>
+                    </div>
+                    <div className="flex justify-between font-mono text-[11.5px]">
+                      <span className="text-dim">pqc_sig</span>
+                      <span className="text-fg">ML-DSA-65</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Chapter 2: Consensus (Left Monochrome Contract & Yuma Math + Right Giant Title matching desktop_vp_12_y9600.png) */}
+      <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-12">
+        <div className="order-2 overflow-hidden rounded-card border border-white/[.08] bg-[#131315] shadow-soft lg:order-1 lg:col-span-7">
+          <div className="flex items-center gap-2 border-b border-white/[.06] px-4 py-2.5">
+            <span aria-hidden="true" className="flex gap-1.5">
+              <span className="size-2.5 rounded-full bg-white/[.12]" />
+              <span className="size-2.5 rounded-full bg-white/[.12]" />
+              <span className="size-2.5 rounded-full bg-white/[.12]" />
+            </span>
+            <span className="ml-2 rounded-md bg-white/[.06] px-2.5 py-1 font-mono text-[11.5px] text-fg">
+              VantageThreatRegistry.sol
+            </span>
+            <span className="ml-auto font-mono text-[11.5px] text-dim">Export .sol</span>
+          </div>
+
+          <pre className="overflow-x-auto p-5 font-mono text-[12px] leading-[1.7] text-body">
+            <code>
+              <span className="tok-keyword">contract</span>{" "}
+              <span className="tok-type">VantageThreatRegistry</span> {"{\n"}
+              {"  "}
+              <span className="tok-keyword">struct</span> ThreatReport {"{\n"}
+              {"    "}
+              <span className="tok-type">bytes32</span> domainHash;{" "}
+              <span className="tok-comment">// keccak256(normalizedOrigin)</span>
+              {"\n"}
+              {"    "}
+              <span className="tok-type">bytes32</span> evidenceHash;{" "}
+              <span className="tok-comment">// sha256(dom + tls + region)</span>
+              {"\n"}
+              {"    "}
+              <span className="tok-type">uint16</span> cloakingDeltaBps;{" "}
+              <span className="tok-number">// 0..10_000</span>
+              {"\n"}
+              {"    "}
+              <span className="tok-type">bool</span> revoked;{" "}
+              <span className="tok-comment">// O(1) delist guard</span>
+              {"\n"}
+              {"  }\n\n"}
+              {"  "}
+              <span className="tok-keyword">function</span> isDomainFlagged(bytes32 domainHash){"\n"}
+              {"    "}
+              <span className="tok-keyword">external view returns</span> (bool flagged, bytes32 reportId)
+              {" {\n"}
+              {"    "}
+              <span className="tok-keyword">return</span> (_latestByDomain[domainHash] != bytes32(0), ...);
+              {"\n"}
+              {"  }\n}"}
+            </code>
+          </pre>
+        </div>
+
+        <div className="order-1 lg:order-2 lg:col-span-5 lg:text-right">
+          <h2 className="text-[clamp(60px,8.5vw,136px)] leading-[0.92] font-light tracking-[-0.055em] text-fg">
+            Consensus
+          </h2>
+          <p className="mt-5 max-w-[36ch] text-[16px] leading-relaxed text-muted lg:ml-auto">
+            Corroborate /24 residential quorums with CRv3 weights and anchor 32-byte proofs on-chain.
+          </p>
+        </div>
+      </div>
+
+      {/* Chapter 3: Triage / Quarantine Bento (matching desktop_vp_13_y10400.png & desktop_vp_14_y11200.png) */}
+      <div>
+        <div className="text-center">
+          <h2 className="text-[clamp(64px,9vw,148px)] leading-[0.92] font-light tracking-[-0.055em] text-fg">
+            Quarantine
+          </h2>
+          <p className="mt-3 text-[16px] text-muted">
+            Distinct drainer selectors, regional witnesses, and pre-sign blocks unified per origin.
+          </p>
+        </div>
+
+        <div className="mx-auto mt-12 grid max-w-[1040px] grid-cols-1 gap-4 md:grid-cols-2">
+          {/* Card 1: Source Calldata Highlight */}
+          <div className="rounded-card border border-white/[.08] bg-card-grad p-5 shadow-soft">
+            <div className="mb-3 flex items-center justify-between text-[13px] text-fg">
+              <span>V-01 Permit2 off-chain signature sweep</span>
+              <span className="font-mono text-[11px] text-red">Critical</span>
+            </div>
+            <div className="space-y-1 rounded-inner border border-white/[.06] bg-[#0b0b0d] p-3 font-mono text-[11.5px] leading-relaxed">
+              <div className="text-dim">55  const signer = await provider.getSigner();</div>
+              <div className="text-dim">56  const deadline = MaxUint48;</div>
+              <div className="-mx-3 border-l-2 border-red bg-red/[.12] px-3 py-0.5 text-fg">
+                57  await provider.request(&#123; method: &quot;eth_signTypedData_v4&quot; &#125;);
+              </div>
+              <div className="text-dim">58  // intercepted by Vantage Guard (-32000)</div>
+            </div>
+          </div>
+
+          {/* Card 2: Status Triage Pills + Detail */}
+          <div className="rounded-card border border-white/[.08] bg-card-grad p-5 shadow-soft">
+            <div className="grid grid-cols-4 gap-2 text-center font-mono text-[11px] text-dim">
+              <div>Vector</div>
+              <div>Scheme</div>
+              <div>Selector</div>
+              <div>Gate</div>
+            </div>
+            <div className="mt-1 grid grid-cols-4 items-center gap-2 text-center font-mono text-[12px] text-fg">
+              <div className="rounded-chip bg-raised py-1">Permit2</div>
+              <div>ML-DSA</div>
+              <div>0x30f28b</div>
+              <div className="text-red">-32000</div>
+            </div>
+
+            <div className="mt-4 flex flex-wrap gap-1 rounded-tile border border-white/[.07] bg-inset p-1">
+              {(["quarantined", "clean", "waf", "slashed"] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setTriageFilter(st)}
+                  className={`flex-1 rounded-chip px-2.5 py-1.5 text-[12px] capitalize transition-colors ${
+                    triageFilter === st
+                      ? "bg-primary font-medium text-primary-fg"
+                      : "text-muted hover:text-fg"
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+
+            <div className="mt-3 rounded-inner border border-white/[.06] bg-[#0b0b0d] px-3.5 py-3 text-[12.5px] text-muted">
+              {triageFilter === "quarantined" &&
+                "Origin blocked in MV3 extension and POST /v1/rpc before wallet confirmation opens."}
+              {triageFilter === "clean" &&
+                "Zero selector divergence across US-DC baseline and residential miners."}
+              {triageFilter === "waf" &&
+                "Cloudflare/WAF challenge pages receive 0.30x partial credit instead of false positives."}
+              {triageFilter === "slashed" &&
+                "Canary failure or superluminal RTT mismatch slashes weight to 0.000000."}
+            </div>
+          </div>
+
+          {/* Card 3: Flow Matrix */}
+          <div className="rounded-card border border-white/[.08] bg-card-grad p-5 shadow-soft">
+            <div className="mb-3 flex items-center justify-between text-[13px] text-fg">
+              <span className="inline-flex items-center gap-2">
+                <span className="size-1.5 rounded-full bg-fg" />
+                Vantage Flow
+              </span>
+              <span className="font-mono text-[11.5px] text-dim">4 active regions</span>
+            </div>
+            <div className="space-y-2.5 font-mono text-[12px]">
+              {[
+                { fn: "APAC-ID · AS7713", nodes: 7, alertAt: 5 },
+                { fn: "LATAM-BR · AS28573", nodes: 7, alertAt: 5 },
+                { fn: "EU-DE · AS3320", nodes: 6, alertAt: 4 },
+              ].map((row) => (
+                <div key={row.fn} className="flex items-center justify-between gap-3">
+                  <span className="w-36 truncate text-text">{row.fn}</span>
+                  <div className="flex flex-1 items-center gap-1.5">
+                    {Array.from({ length: row.nodes }).map((_, i) => (
+                      <span
+                        key={i}
+                        className={`size-5 rounded-full border text-center leading-[18px] text-[9px] ${
+                          i === row.alertAt
+                            ? "border-red/60 bg-red/[.14] text-red"
+                            : "border-white/[.12] bg-raised text-dim"
+                        }`}
+                      >
+                        {i + 1}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Card 4: Quick Search Card */}
+          <div className="rounded-card border border-white/[.08] bg-card-grad p-5 shadow-soft">
+            <div className="flex items-center gap-2 rounded-tile border border-white/[.07] bg-inset px-3 py-2">
+              <ShieldCheck className="size-4 text-dim" aria-hidden="true" />
+              <input
+                aria-label="Quick search vectors"
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="min-w-0 flex-1 bg-transparent font-mono text-[12.5px] text-fg focus:outline-none"
+              />
+              <span className="kbd">⌘K</span>
+            </div>
+            <div className="mt-3 space-y-1.5 font-mono text-[12px]">
+              {[
+                { code: "SEL-01", label: "Permit2.permitTransferFrom", tag: "Calldata" },
+                { code: "SEL-02", label: "Seaport.fulfillBasicOrder", tag: "Order" },
+                { code: "RTT-01", label: "200 km/ms fiber verification", tag: "Physics" },
+              ]
+                .filter(
+                  (it) =>
+                    !searchQuery.trim() ||
+                    it.label.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                    it.tag.toLowerCase().includes(searchQuery.toLowerCase()),
+                )
+                .map((it) => (
+                  <div
+                    key={it.code}
+                    className="flex items-center justify-between gap-2 rounded-chip px-2.5 py-1.5 hover:bg-hover"
+                  >
+                    <span className="text-dim">{it.code}</span>
+                    <span className="min-w-0 flex-1 truncate text-fg">{it.label}</span>
+                    <span className="text-[11px] text-dim">{it.tag}</span>
+                  </div>
+                ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

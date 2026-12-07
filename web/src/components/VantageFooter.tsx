@@ -2,8 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
-import { VantageLogo } from "@/components/brand/VantageLogo";
+import { VantageLogo, VantageMark } from "@/components/brand/VantageLogo";
 
 interface VantageFooterProps {
   engineLabel: string;
@@ -19,203 +18,283 @@ interface VantageFooterProps {
 export function VantageFooter({
   engineLabel,
   showCta = true,
-  ctaHeading = "Inspect cloaked origins before users sign",
-  ctaDescription = "Run live differential probes across APAC-ID, APAC-SG, LATAM-BR, and EU-DE or test pre-click JSON-RPC -32000 enforcement locally.",
-  primaryCtaLabel = "Open Live Workbench",
+  ctaHeading = "Open the live workbench.",
+  ctaDescription = "Probe geo-cloaked origins across residential edges, verify ML-DSA-65 quorum witnesses, and enforce -32000 pre-sign RPC blocks.",
+  primaryCtaLabel = "Open Workbench",
   primaryCtaHref = "/workbench?tab=inspector",
-  secondaryCtaLabel = "Read Protocol Spec",
-  secondaryCtaHref = "/architecture",
+  secondaryCtaLabel = "View on GitHub",
+  secondaryCtaHref = "https://github.com/wakhidpangestu/vantage-subnet",
 }: VantageFooterProps) {
+  const isSecondaryExternal = secondaryCtaHref.startsWith("http");
+
   return (
-    <footer className="border-t border-border bg-surface">
+    <div className="relative overflow-hidden">
       {showCta && (
-        <div className="border-b border-border bg-background py-12 sm:py-14">
-          <div className="mx-auto flex max-w-[1440px] flex-col justify-between gap-6 px-5 sm:px-8 lg:flex-row lg:items-center lg:px-10">
-            <div className="max-w-2xl">
-              <h2 className="text-[26px] leading-[1.12] font-bold tracking-[-0.025em] text-foreground sm:text-[32px]">
-                {ctaHeading}
-              </h2>
-              <p className="mt-2.5 text-[15px] leading-[1.6] text-muted-foreground">
-                {ctaDescription}
-              </p>
+        <section className="relative overflow-hidden pt-20 md:pt-28">
+          {/* Perspective Horizon Grid + Mist */}
+          <div aria-hidden="true" className="lp-haze">
+            <div className="lp-haze-grid" />
+            <div className="lp-haze-mist" />
+          </div>
+
+          <div className="relative z-10 mx-auto max-w-[1240px] px-4 pt-12 pb-6 text-center md:px-6 md:pb-8">
+            {/* Flanking Horizontal Hairlines with + Markers */}
+            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-[52%] hidden md:block">
+              <span className="absolute left-0 h-px w-[18%] bg-gradient-to-r from-transparent to-white/20" />
+              <span className="absolute left-[18%] -mt-[4px] -ml-[4px] text-[10px] leading-none text-white/50">
+                +
+              </span>
+              <span className="absolute right-0 h-px w-[18%] bg-gradient-to-l from-transparent to-white/20" />
+              <span className="absolute right-[18%] -mt-[4px] -mr-[4px] text-[10px] leading-none text-white/50">
+                +
+              </span>
             </div>
-            <div className="flex flex-wrap items-center gap-3">
+
+            <div className="lp-breathe mx-auto mb-7 inline-grid place-items-center">
+              <VantageMark size={44} className="text-white" />
+            </div>
+
+            <h2 className="relative text-[clamp(36px,5.6vw,72px)] leading-[1.02] font-light tracking-[-0.035em] text-fg">
+              {ctaHeading}
+            </h2>
+            <p className="relative mx-auto mt-5 max-w-[460px] text-[15.5px] leading-relaxed text-muted">
+              {ctaDescription}
+            </p>
+
+            <div className="relative mt-9 flex flex-wrap items-center justify-center gap-3">
               <Link
                 href={primaryCtaHref}
-                className="inline-flex h-10 items-center gap-2 rounded-[4px] bg-signal-fill px-4 text-[14px] font-semibold text-white no-underline transition-colors duration-150 hover:bg-signal-fill-hover"
+                className="rounded-full bg-primary px-5 py-2.5 text-[14px] font-medium text-primary-fg no-underline transition-colors hover:bg-white"
               >
-                <span>{primaryCtaLabel}</span>
-                <ArrowRight className="size-4" strokeWidth={1.8} aria-hidden="true" />
+                {primaryCtaLabel}
               </Link>
-              {secondaryCtaLabel && secondaryCtaHref && (
-                <Link
-                  href={secondaryCtaHref}
-                  className="inline-flex h-10 items-center rounded-[4px] border border-border bg-surface px-4 text-[14px] font-medium text-foreground no-underline transition-colors duration-150 hover:bg-muted"
-                >
-                  {secondaryCtaLabel}
-                </Link>
-              )}
+              {secondaryCtaLabel && secondaryCtaHref &&
+                (isSecondaryExternal ? (
+                  <a
+                    href={secondaryCtaHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 rounded-full border border-white/[.09] bg-raised px-5 py-2.5 text-[14px] text-fg no-underline transition-colors hover:bg-hover"
+                  >
+                    <svg viewBox="0 0 16 16" aria-hidden="true" className="size-4" fill="currentColor">
+                      <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z" />
+                    </svg>
+                    <span>{secondaryCtaLabel}</span>
+                  </a>
+                ) : (
+                  <Link
+                    href={secondaryCtaHref}
+                    className="inline-flex items-center gap-2 rounded-full border border-white/[.09] bg-raised px-5 py-2.5 text-[14px] text-fg no-underline transition-colors hover:bg-hover"
+                  >
+                    {secondaryCtaLabel}
+                  </Link>
+                ))}
             </div>
+
+            <p className="relative mt-8 font-mono text-[12px] text-dim">
+              vantage cluster --host 127.0.0.1 --port 8080
+            </p>
           </div>
-        </div>
+
+          {/* Monolith Skyline Silhouettes Rising Below CTA Block */}
+          <div aria-hidden="true" className="pointer-events-none relative mt-2 h-[220px] w-full sm:h-[33.2vw] md:mt-6 max-h-[530px]">
+            <svg
+              viewBox="0 230 1600 530"
+              preserveAspectRatio="xMidYMax slice"
+              className="pointer-events-none block size-full"
+            >
+              <defs>
+                <radialGradient id="vt-dawn" cx="50%" cy="34%" r="58%">
+                  <stop offset="0" stopColor="#eef0f5" stopOpacity=".45" />
+                  <stop offset=".24" stopColor="#b4b9c6" stopOpacity=".18" />
+                  <stop offset=".55" stopColor="#5b6070" stopOpacity=".05" />
+                  <stop offset="1" stopColor="#000" stopOpacity="0" />
+                </radialGradient>
+                <linearGradient id="vt-ground" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stopColor="#09090b" />
+                  <stop offset="1" stopColor="#020203" />
+                </linearGradient>
+                <linearGradient id="vt-fadein" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stopColor="#000" stopOpacity="1" />
+                  <stop offset="1" stopColor="#000" stopOpacity="0" />
+                </linearGradient>
+              </defs>
+              <rect y="230" width="1600" height="530" fill="url(#vt-dawn)" />
+              <rect y="230" width="1600" height="150" fill="url(#vt-fadein)" />
+              <path
+                fill="#0b0b0d"
+                d="M-20 514.7h21.3V760H-20ZM4.5 505.3h28.7V760H4.5ZM36.3 497.9h23.4V760H36.3ZM63.7 484.3h19.2V760H63.7ZM85 488.4h13.9V760H85ZM101.5 484.9h22.8V760H101.5ZM127.6 459.3h19.2V760H127.6ZM150.6 461.2h17V760H150.6ZM169.2 446.1h26.3V760H169.2ZM197.5 451h26.4V760H197.5ZM227.1 443.7h28.6V760H227.1ZM259.6 449.8h18.5V760H259.6ZM282.1 429.4h20.9V760H282.1ZM306.1 426.6h26.2V760H306.1ZM333.8 400h19.8V760H333.8ZM356.4 422.8h20.3V760H356.4ZM380.4 402.3h19.2V760H380.4ZM402.8 400.2h17.7V760H402.8ZM422.3 402.6h23.9V760H422.3ZM448.7 366.3h18.3V760H448.7ZM469.8 384h30.2V760H469.8ZM503 378.3h10.2V760H503ZM515.1 369.3h11.8V760H515.1ZM528.7 353.6h22.3V760H528.7ZM554.3 368.2h23.3V760H554.3ZM581 342.2h24.3V760H581ZM607.2 358.5h24.2V760H607.2ZM634.1 379.1h26.7V760H634.1ZM664.3 368h20.8V760H664.3ZM687.6 357.9h12V760H687.6ZM703.6 377.3h30.6V760H703.6ZM738.2 330.5h22.5V760H738.2ZM763.7 326.1h20.8V760H763.7ZM786.3 320.7h31.9V760H786.3ZM822.5 380.2h31.6V760H822.5ZM856.8 378.7h19.2V760H856.8ZM878.8 335h16V760H878.8ZM897.3 322.9h23V760H897.3ZM923.1 361.4h15.4V760H923.1ZM941.9 385.5h10.1V760H941.9ZM953.9 358.9h28V760H953.9ZM985.6 395.2h27.9V760H985.6ZM1015.6 391.2h12.5V760H1015.6ZM1031.5 357.1h25.9V760H1031.5ZM1060 395.2h26.8V760H1060ZM1090.2 359.7h10.2V760H1090.2ZM1103.4 393.7h29.3V760H1103.4ZM1135 386.7h31.6V760H1135ZM1170.9 401.8h31.8V760H1170.9ZM1205.5 421.6h12.2V760H1205.5ZM1219.4 405.8h30.6V760H1219.4ZM1252.2 419.5h30.6V760H1252.2ZM1285.1 425.6h11.4V760H1285.1ZM1298.4 428.3h18.2V760H1298.4ZM1319.8 422.4h20.1V760H1319.8ZM1343.1 444h22V760H1343.1ZM1369.4 446.3h16.6V760H1369.4ZM1388 451h15.2V760H1388ZM1405 466.3h26.3V760H1405ZM1434.1 461.5h27.2V760H1434.1ZM1464.8 464.4h18.3V760H1464.8ZM1485.6 490.9h25.6V760H1485.6ZM1514.3 497.4h25V760H1514.3ZM1543.5 486.7h12.9V760H1543.5ZM1560.1 496h22.5V760H1560.1ZM1585.5 514.3h14.9V760H1585.5ZM1604.1 510.3h11.1V760H1604.1ZM1617.9 524.3h26.6V760H1617.9Z"
+              />
+              <path
+                fill="url(#vt-ground)"
+                d="M-20 548.1h14.4V760H-20ZM-2 527.9h30.1V760H-2ZM30.2 506.4h31V760H30.2ZM63.2 502.5h37.5V760H63.2ZM103.4 491.6h23V760H103.4ZM130.9 472.8h21.6V760H130.9ZM154.4 483.1h18.8V760H154.4ZM177 455.4h16.3V760H177ZM196.6 443.8h34.9V760H196.6ZM235.8 471.5h39.5V760H235.8ZM277.9 465.7h27.1V760H277.9ZM308.8 434.9h25.4V760H308.8ZM338.5 421.7h35.7V760H338.5ZM376.7 412.2h18.3V760H376.7ZM397.5 412.1h19.9V760H397.5ZM419 386.6h35.1V760H419ZM458 400.1h34.2V760H458ZM495.6 349.8h41.4V760H495.6ZM541.5 352.7h43.8V760H541.5ZM588.3 357.8h24.1V760H588.3ZM616.9 358.3h31.2V760H616.9ZM651.8 387.7h31V760H651.8ZM684.3 327.5h43.1V760H684.3ZM730.7 285.2h32.3V760H730.7ZM767.5 316.1h34V760H767.5ZM803.4 334.3h44.6V760H803.4ZM850.8 298h20.5V760H850.8ZM874.7 325.3h44.5V760H874.7ZM922.2 328.3h21.1V760H922.2ZM945.3 361h31.1V760H945.3ZM978.7 394.1h27.5V760H978.7ZM1008.2 358.2h14.7V760H1008.2ZM1024.6 379h19.4V760H1024.6ZM1046.6 357.1h25.1V760H1046.6ZM1074.8 387.1h38.6V760H1074.8ZM1116.5 423.4h37.9V760H1116.5ZM1158.4 414.9h37.9V760H1158.4ZM1200.5 420.1h21.7V760H1200.5ZM1226.2 403.6h26.4V760H1226.2ZM1255.5 433.5h24.4V760H1255.5ZM1284.1 412.2h31.6V760H1284.1ZM1318.7 430.5h27.5V760H1318.7ZM1349.3 464h34.2V760H1349.3ZM1386.2 455.7h32.8V760H1386.2ZM1421.4 465.9h16.8V760H1421.4ZM1442.5 493.6h23.8V760H1442.5ZM1470 482.3h42.5V760H1470ZM1516.9 489.5h21V760H1516.9ZM1541 506.3h26V760H1541ZM1570.4 521.1h36.3V760H1570.4ZM1609.1 539.1h39.6V760H1609.1Z"
+              />
+              <g strokeWidth="1">
+                <path
+                  d="M-20 548.1h14.4M-2 527.9h30.1M1570.4 521.1h36.3M1609.1 539.1h39.6"
+                  stroke="rgba(255,255,255,0.12)"
+                />
+                <path
+                  d="M30.2 506.4h31M63.2 502.5h37.5M1516.9 489.5h21M1541 506.3h26"
+                  stroke="rgba(255,255,255,0.16)"
+                />
+                <path
+                  d="M103.4 491.6h23M130.9 472.8h21.6M1442.5 493.6h23.8M1470 482.3h42.5"
+                  stroke="rgba(255,255,255,0.2)"
+                />
+                <path
+                  d="M154.4 483.1h18.8M177 455.4h16.3M196.6 443.8h34.9M1386.2 455.7h32.8M1421.4 465.9h16.8"
+                  stroke="rgba(255,255,255,0.24)"
+                />
+                <path
+                  d="M235.8 471.5h39.5M1318.7 430.5h27.5M1349.3 464h34.2"
+                  stroke="rgba(255,255,255,0.28)"
+                />
+                <path
+                  d="M277.9 465.7h27.1M308.8 434.9h25.4M1255.5 433.5h24.4M1284.1 412.2h31.6"
+                  stroke="rgba(255,255,255,0.32)"
+                />
+                <path
+                  d="M338.5 421.7h35.7M376.7 412.2h18.3M397.5 412.1h19.9M1200.5 420.1h21.7M1226.2 403.6h26.4"
+                  stroke="rgba(255,255,255,0.36)"
+                />
+                <path
+                  d="M419 386.6h35.1M458 400.1h34.2M1116.5 423.4h37.9M1158.4 414.9h37.9"
+                  stroke="rgba(255,255,255,0.4)"
+                />
+                <path
+                  d="M495.6 349.8h41.4M1046.6 357.1h25.1M1074.8 387.1h38.6"
+                  stroke="rgba(255,255,255,0.44)"
+                />
+                <path
+                  d="M541.5 352.7h43.8M588.3 357.8h24.1M1008.2 358.2h14.7M1024.6 379h19.4"
+                  stroke="rgba(255,255,255,0.48)"
+                />
+                <path
+                  d="M616.9 358.3h31.2M651.8 387.7h31M922.2 328.3h21.1M945.3 361h31.1M978.7 394.1h27.5"
+                  stroke="rgba(255,255,255,0.52)"
+                />
+                <path
+                  d="M684.3 327.5h43.1M874.7 325.3h44.5"
+                  stroke="rgba(255,255,255,0.56)"
+                />
+                <path
+                  d="M730.7 285.2h32.3M767.5 316.1h34M803.4 334.3h44.6M850.8 298h20.5"
+                  stroke="rgba(255,255,255,0.6)"
+                />
+              </g>
+              {/* Beacon Antennas matching LuoraSec Skyline */}
+              <g>
+                <g>
+                  <path d="M563.4 332.7V352.7" stroke="rgba(255,255,255,.35)" />
+                  <rect x="558.4" y="321.7" width="10" height="10" fill="#000" stroke="#fff" strokeWidth="1" />
+                  <rect x="561.4" y="324.7" width="4" height="4" fill="#fff" />
+                </g>
+                <g>
+                  <path d="M784.5 296.1V316.1" stroke="rgba(255,255,255,.35)" />
+                  <rect x="779.5" y="285.1" width="10" height="10" fill="#000" stroke="#fff" strokeWidth="1" />
+                  <rect x="782.5" y="288.1" width="4" height="4" fill="#FF451A" />
+                </g>
+                <g>
+                  <path d="M992.4 374.1V394.1" stroke="rgba(255,255,255,.35)" />
+                  <rect x="987.4" y="363.1" width="10" height="10" fill="#000" stroke="#fff" strokeWidth="1" />
+                  <rect x="990.4" y="366.1" width="4" height="4" fill="#fff" />
+                </g>
+                <g>
+                  <path d="M1211.4 400.1V420.1" stroke="rgba(255,255,255,.35)" />
+                  <rect x="1206.4" y="389.1" width="10" height="10" fill="#000" stroke="#fff" strokeWidth="1" />
+                  <rect x="1209.4" y="392.1" width="4" height="4" fill="#fff" />
+                </g>
+              </g>
+              <rect y="540" width="1600" height="220" fill="url(#vt-ground)" opacity=".85" />
+            </svg>
+          </div>
+        </section>
       )}
 
-      <div className="mx-auto max-w-[1440px] px-5 py-10 sm:px-8 lg:px-10">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-6">
-          <Link href="/" className="inline-flex items-center no-underline">
-            <VantageLogo size={24} />
-          </Link>
-          <div className="font-mono text-[12px] text-muted-foreground">
-            Bittensor Track 1 Geo-Vantage Security Subnet &middot; NetUID 682
+      {/* Minimalist 3-Column Footer matching desktop_vp_32_y25443.png */}
+      <footer
+        className={
+          showCta
+            ? "relative bg-[#020203]"
+            : "border-t border-white/[.07] bg-[#0b0b0d]"
+        }
+      >
+        <div className="mx-auto grid max-w-[1240px] gap-10 px-4 py-14 md:grid-cols-[2fr_1fr_1fr] md:px-6">
+          <div>
+            <Link href="/" className="inline-flex items-center no-underline">
+              <VantageLogo size={24} />
+            </Link>
+            <p className="mt-4 max-w-[300px] text-[13px] leading-relaxed text-dim">
+              Geo-vantage Web3 security subnet on Bittensor NetUID 682. Defensive by design.
+            </p>
           </div>
-        </div>
 
-        <div className="mt-8 grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="min-w-0">
-            <div className="text-[13px] font-semibold text-foreground">Workbench</div>
-            <ul className="mt-3 space-y-2 text-[13px] text-muted-foreground">
+          <div>
+            <p className="text-[13px] text-text">Product</p>
+            <ul className="mt-4 space-y-2.5 text-[13px] text-dim">
               <li>
-                <Link href="/" className="no-underline transition-colors hover:text-foreground">
-                  Overview
-                </Link>
-              </li>
-              <li>
-                <Link
-                  href="/workbench?tab=inspector"
-                  className="no-underline transition-colors hover:text-foreground"
-                >
+                <Link href="/workbench?tab=inspector" className="no-underline transition-colors hover:text-fg">
                   Cloaking Inspector
                 </Link>
               </li>
               <li>
-                <Link
-                  href="/workbench?tab=telemetry"
-                  className="no-underline transition-colors hover:text-foreground"
-                >
-                  Telemetry &amp; Signal Map
+                <Link href="/workbench?tab=telemetry" className="no-underline transition-colors hover:text-fg">
+                  Telemetry &amp; Globe
                 </Link>
               </li>
               <li>
-                <Link
-                  href="/workbench?tab=simulator"
-                  className="no-underline transition-colors hover:text-foreground"
-                >
+                <Link href="/workbench?tab=simulator" className="no-underline transition-colors hover:text-fg">
                   Yuma CRv3 Simulator
                 </Link>
               </li>
               <li>
-                <Link
-                  href="/workbench?tab=guard"
-                  className="no-underline transition-colors hover:text-foreground"
-                >
+                <Link href="/workbench?tab=guard" className="no-underline transition-colors hover:text-fg">
                   Pre-Click RPC Guard
                 </Link>
               </li>
             </ul>
           </div>
 
-          <div className="min-w-0">
-            <div className="text-[13px] font-semibold text-foreground">Gateway API</div>
-            <ul className="mt-3 space-y-2 font-mono text-[12px] text-muted-foreground">
+          <div>
+            <p className="text-[13px] text-text">Protocol</p>
+            <ul className="mt-4 space-y-2.5 text-[13px] text-dim">
               <li>
-                <Link
-                  href="/workbench?tab=inspector"
-                  className="no-underline transition-colors hover:text-foreground"
-                >
-                  POST /v1/scan
+                <Link href="/architecture" className="no-underline transition-colors hover:text-fg">
+                  Docs
                 </Link>
               </li>
               <li>
-                <Link
-                  href="/workbench?tab=telemetry"
-                  className="no-underline transition-colors hover:text-foreground"
+                <a
+                  href="https://github.com/wakhidpangestu/vantage-subnet"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="no-underline transition-colors hover:text-fg"
                 >
-                  GET /v1/telemetry
+                  GitHub
+                </a>
+              </li>
+              <li>
+                <Link href="/architecture#security" className="no-underline transition-colors hover:text-fg">
+                  NetUID 682 Proofs
                 </Link>
               </li>
               <li>
-                <Link
-                  href="/workbench?tab=telemetry#threat-feed"
-                  className="no-underline transition-colors hover:text-foreground"
-                >
-                  GET /v1/feed
-                </Link>
-              </li>
-              <li>
-                <Link
-                  href="/workbench?tab=simulator"
-                  className="no-underline transition-colors hover:text-foreground"
-                >
-                  POST /v1/simulate
-                </Link>
-              </li>
-              <li>
-                <Link
-                  href="/workbench?tab=guard"
-                  className="no-underline transition-colors hover:text-foreground"
-                >
-                  POST /v1/rpc &amp; GET /v1/check
+                <Link href="/#faq" className="no-underline transition-colors hover:text-fg">
+                  FAQ
                 </Link>
               </li>
             </ul>
-          </div>
-
-          <div className="min-w-0">
-            <div className="text-[13px] font-semibold text-foreground">Protocol Reference</div>
-            <ul className="mt-3 space-y-2 text-[13px] text-muted-foreground">
-              <li>
-                <Link
-                  href="/architecture#pipeline"
-                  className="no-underline transition-colors hover:text-foreground"
-                >
-                  Hybrid Rust Pipeline
-                </Link>
-              </li>
-              <li>
-                <Link
-                  href="/architecture#math-registry"
-                  className="no-underline transition-colors hover:text-foreground"
-                >
-                  Yuma &amp; Threat Registry
-                </Link>
-              </li>
-              <li>
-                <Link
-                  href="/architecture#economics"
-                  className="no-underline transition-colors hover:text-foreground"
-                >
-                  Model A Unit Economics
-                </Link>
-              </li>
-              <li>
-                <Link
-                  href="/architecture#security"
-                  className="no-underline transition-colors hover:text-foreground"
-                >
-                  Checkpoint #2 vs Phase 4
-                </Link>
-              </li>
-              <li>
-                <Link
-                  href="/architecture#faq"
-                  className="no-underline transition-colors hover:text-foreground"
-                >
-                  Protocol FAQ
-                </Link>
-              </li>
-            </ul>
-          </div>
-
-          <div className="min-w-0">
-            <div className="text-[13px] font-semibold text-foreground">Runtime</div>
-            <div className="mt-3 space-y-2 font-mono text-[12px] text-muted-foreground">
-              <div className="text-foreground">{engineLabel}</div>
-              <div>Regions: APAC-ID, APAC-SG, LATAM-BR, EU-DE</div>
-              <div>PQC: Ed25519 + NIST FIPS 204 ML-DSA-65</div>
-            </div>
           </div>
         </div>
-      </div>
-    </footer>
+
+        <div className="mx-auto flex max-w-[1240px] flex-wrap justify-between gap-2 px-4 pb-8 text-[12px] text-dim md:px-6">
+          <span>© 2026 vantage</span>
+          <span className="font-mono">
+            {engineLabel} · Ed25519 + ML-DSA-65 · NetUID 682
+          </span>
+        </div>
+      </footer>
+    </div>
   );
 }

@@ -416,21 +416,19 @@ export function SignalMap({
     let lastNow = performance.now();
 
     function readColors() {
-      const s = getComputedStyle(document.documentElement);
-      const isDark = document.documentElement.classList.contains("dark");
       return {
-        isDark,
-        bg: s.getPropertyValue("--surface").trim() || (isDark ? "#131720" : "#FFFFFF"),
-        fg: s.getPropertyValue("--foreground").trim() || (isDark ? "#F8FAFC" : "#0B0D11"),
-        mutedFg: s.getPropertyValue("--muted-foreground").trim() || (isDark ? "#94A3B8" : "#475467"),
-        border: s.getPropertyValue("--border").trim() || (isDark ? "#262E3D" : "#D0D5DD"),
-        signal: s.getPropertyValue("--signal").trim() || (isDark ? "#3B82F6" : "#0047FF"),
-        fail: s.getPropertyValue("--status-fail").trim() || (isDark ? "#EF4444" : "#D92D20"),
-        frontDot: isDark ? "#64748B" : "#475467",
-        backDot: isDark ? "#262E3D" : "#D0D5DD",
-        graticule: isDark ? "rgba(148,163,184,0.10)" : "rgba(11,13,17,0.07)",
-        rim: isDark ? "rgba(59,130,246,0.34)" : "rgba(0,71,255,0.28)",
-        sphereFill: isDark ? "rgba(27,33,46,0.55)" : "rgba(244,245,247,0.75)",
+        isDark: true,
+        bg: "#0b0b0d",
+        fg: "#e6e6e8",
+        mutedFg: "#9b9ba1",
+        border: "rgba(255,255,255,0.08)",
+        signal: "#4ade80",
+        fail: "#f87171",
+        frontDot: "#7d7d84",
+        backDot: "#232327",
+        graticule: "rgba(255,255,255,0.05)",
+        rim: "rgba(255,255,255,0.22)",
+        sphereFill: "rgba(30,30,33,0.65)",
       };
     }
 
@@ -949,16 +947,16 @@ export function SignalMap({
   return (
     <div
       data-testid="signal-map"
-      className="min-w-0 overflow-hidden bg-surface"
+      className="min-w-0 overflow-hidden bg-[#0b0b0d]"
     >
       {/* Top Interactive Node Switcher & Live Arc Status */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[.07] bg-[#131315] px-5 py-3.5">
         <div className="flex min-w-0 items-center gap-2">
-          <Radio className="size-4 shrink-0 text-signal" strokeWidth={1.6} aria-hidden="true" />
-          <span className="truncate text-[13px] font-semibold text-foreground">
+          <Radio className="size-4 shrink-0 text-green" strokeWidth={1.6} aria-hidden="true" />
+          <span className="truncate text-[13px] font-medium text-fg">
             Geo-Vantage 3D Signal Globe
           </span>
-          <span className="hidden font-mono text-[11px] text-muted-foreground sm:inline">
+          <span className="hidden font-mono text-[11px] text-dim sm:inline">
             US-DC baseline to 4 residential hubs
           </span>
         </div>
@@ -976,19 +974,21 @@ export function SignalMap({
                 onMouseEnter={() => setHoveredNode(node.id)}
                 onMouseLeave={() => setHoveredNode(null)}
                 onClick={() => setSelectedNode(node.id)}
-                className={`inline-flex items-center gap-1.5 border px-2.5 py-1 font-mono text-[11px] transition-colors duration-150 ${
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[11px] transition-colors ${
                   isSelected
-                    ? "border-signal bg-signal-tint text-signal-text font-medium"
-                    : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
+                    ? "border-transparent bg-primary font-medium text-primary-fg"
+                    : "border-white/[.08] bg-inset text-muted hover:text-fg"
                 }`}
               >
                 <span
-                  className={`size-1.5 shrink-0 ${
+                  className={`size-1.5 rounded-full shrink-0 ${
                     node.id === "US-DC"
-                      ? "bg-foreground"
+                      ? isSelected
+                        ? "bg-primary-fg"
+                        : "bg-fg"
                       : hasThreat
-                        ? "bg-status-fail"
-                        : "bg-signal"
+                        ? "bg-red"
+                        : "bg-green"
                   }`}
                   aria-hidden="true"
                 />
@@ -1013,52 +1013,52 @@ export function SignalMap({
             setIsDragging(false);
           }
         }}
-        className={`relative h-[290px] w-full touch-none select-none overflow-hidden bg-surface sm:h-[360px] lg:h-[400px] ${
+        className={`relative h-[290px] w-full touch-none select-none overflow-hidden bg-[#0b0b0d] sm:h-[360px] lg:h-[400px] ${
           isDragging ? "cursor-grabbing" : hoveredNode ? "cursor-pointer" : "cursor-grab"
         }`}
       >
-        <div className="pointer-events-none absolute top-3 left-4 z-10 rounded-[4px] border border-border bg-surface/90 px-2.5 py-1 font-mono text-[11px] text-muted-foreground">
-          Drag to orbit / Click hub to focus
+        <div className="pointer-events-none absolute top-3 left-4 z-10 rounded-full border border-white/[.08] bg-[#141416]/90 px-3 py-1 font-mono text-[11px] text-dim">
+          Drag to orbit · Click hub to focus
         </div>
         <canvas ref={canvasRef} className="block h-full w-full font-mono" />
       </div>
 
       {/* Live Selected Node HUD Bar */}
-      <div className="grid grid-cols-2 divide-y divide-border border-t border-border bg-muted/20 sm:grid-cols-3 lg:grid-cols-6 lg:divide-x lg:divide-y-0">
+      <div className="grid grid-cols-2 divide-y divide-white/[.07] border-t border-white/[.07] bg-[#131315] sm:grid-cols-3 lg:grid-cols-6 lg:divide-x lg:divide-y-0">
         <div className="min-w-0 px-4 py-3">
-          <div className="text-[11px] text-muted-foreground">Region</div>
+          <div className="text-[11px] text-dim">Region</div>
           <div
             data-testid="signal-hud-region"
-            className="mt-0.5 truncate font-mono text-[13px] font-semibold text-foreground"
+            className="mt-0.5 truncate font-mono text-[13px] font-medium text-fg"
           >
             {activeMeta.id} ({activeMeta.city})
           </div>
         </div>
         <div className="min-w-0 px-4 py-3">
-          <div className="text-[11px] text-muted-foreground">Active Miners</div>
-          <div className="mt-0.5 font-mono text-[13px] font-semibold text-foreground tabular-nums">
+          <div className="text-[11px] text-dim">Active Miners</div>
+          <div className="mt-0.5 font-mono text-[13px] font-medium text-fg tabular-nums">
             {activeStats.activeMiners}
           </div>
         </div>
         <div className="min-w-0 px-4 py-3">
-          <div className="text-[11px] text-muted-foreground">Median Latency</div>
-          <div className="mt-0.5 font-mono text-[13px] font-semibold text-foreground tabular-nums">
+          <div className="text-[11px] text-dim">Median Latency</div>
+          <div className="mt-0.5 font-mono text-[13px] font-medium text-fg tabular-nums">
             {formatLatencyMs(activeStats.medianLatencyMs)}
           </div>
         </div>
         <div className="min-w-0 px-4 py-3">
-          <div className="text-[11px] text-muted-foreground">Cloaked Threats</div>
+          <div className="text-[11px] text-dim">Cloaked Threats</div>
           <div
-            className={`mt-0.5 font-mono text-[13px] font-semibold tabular-nums ${
-              activeStats.cloakedThreats > 0 ? "text-status-fail-text" : "text-foreground"
+            className={`mt-0.5 font-mono text-[13px] font-medium tabular-nums ${
+              activeStats.cloakedThreats > 0 ? "text-red" : "text-fg"
             }`}
           >
             {activeStats.cloakedThreats}
           </div>
         </div>
         <div className="min-w-0 px-4 py-3">
-          <div className="text-[11px] text-muted-foreground">Yuma Weight Share</div>
-          <div className="mt-0.5 font-mono text-[13px] font-semibold text-signal-text tabular-nums">
+          <div className="text-[11px] text-dim">Yuma Weight Share</div>
+          <div className="mt-0.5 font-mono text-[13px] font-medium text-green tabular-nums">
             {activeMeta.id === "US-DC" ? "Baseline" : `${activeStats.yumaSharePct.toFixed(1)}%`}
           </div>
         </div>
@@ -1073,9 +1073,9 @@ export function SignalMap({
                 onFilterRegion(next);
                 document.getElementById("threat-feed")?.scrollIntoView({ behavior: "smooth" });
               }}
-              className="inline-flex items-center gap-1.5 border border-border bg-background px-2.5 py-1.5 font-mono text-[11px] font-medium text-foreground transition-colors duration-150 hover:border-signal hover:text-signal-text"
+              className="hdr-pill sm font-mono text-[11px]"
             >
-              <Filter className="size-3 shrink-0" strokeWidth={1.6} aria-hidden="true" />
+              <Filter className="size-3 shrink-0 text-dim" strokeWidth={1.6} aria-hidden="true" />
               <span>
                 {activeRegionFilter === activeMeta.id
                   ? "Show All Feed"
@@ -1083,7 +1083,7 @@ export function SignalMap({
               </span>
             </button>
           ) : (
-            <span className="font-mono text-[11px] text-muted-foreground">{activeMeta.role}</span>
+            <span className="font-mono text-[11px] text-dim">{activeMeta.role}</span>
           )}
         </div>
       </div>

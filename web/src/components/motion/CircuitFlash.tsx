@@ -314,36 +314,36 @@ export function CircuitFlash({
 
   const statusColorClass =
     verdictMode === "blocked"
-      ? "text-status-fail-text border-status-fail/50 bg-background"
+      ? "text-red border-red/40 bg-[#2a1719]"
       : verdictMode === "safe"
-        ? "text-status-pass-text border-status-pass/50 bg-background"
-        : "text-signal-text border-signal/40 bg-background";
+        ? "text-green border-green/40 bg-[#16261c]"
+        : "text-fg border-white/[.12] bg-raised";
 
   return (
     <div
       data-testid="circuit-flash"
       data-verdict-mode={verdictMode}
-      className={`min-w-0 overflow-hidden border border-border bg-muted/20 ${className}`.trim()}
+      className={`min-w-0 overflow-hidden rounded-inner border border-white/[.08] bg-[#0b0b0d] ${className}`.trim()}
     >
       {/* Top Mono Telemetry Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-background/80 px-3 py-2 font-mono text-[11px]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[.07] bg-[#131315] px-3 py-2 font-mono text-[11px]">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="font-semibold text-foreground">EIP-6963 RADAR</span>
-          <span className="truncate text-muted-foreground">{method}</span>
+          <span className="font-semibold text-fg">EIP-6963 RADAR</span>
+          <span className="truncate text-dim">{method}</span>
         </div>
-        <span className={`shrink-0 border px-2 py-0.5 font-semibold ${statusColorClass}`}>
+        <span className={`shrink-0 rounded-chip border px-2 py-0.5 font-semibold ${statusColorClass}`}>
           {statusText}
         </span>
       </div>
 
       {/* 2D Dot-Matrix Radar Canvas */}
-      <div ref={wrapRef} className="relative h-[126px] w-full overflow-hidden bg-background">
+      <div ref={wrapRef} className="relative h-[126px] w-full overflow-hidden bg-[#0b0b0d]">
         <canvas ref={canvasRef} className="block h-full w-full font-mono" />
       </div>
 
       {/* Bottom Target Readout Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/30 px-3 py-1.5 font-mono text-[11px] text-muted-foreground">
-        <span className="truncate text-foreground">{targetLabel}</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[.07] bg-[#131315] px-3 py-1.5 font-mono text-[11px] text-dim">
+        <span className="truncate text-fg">{targetLabel}</span>
         <span className="shrink-0 tabular-nums">DELTA_BPS {deltaBps}</span>
       </div>
     </div>
