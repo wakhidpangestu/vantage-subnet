@@ -11,6 +11,8 @@ interface Vm {
     function expectRevert(bytes4 revertData) external;
     function expectEmit(bool checkTopic1, bool checkTopic2, bool checkTopic3, bool checkData) external;
     function assume(bool condition) external;
+    function addr(uint256 privateKey) external pure returns (address);
+    function sign(uint256 privateKey, bytes32 digest) external pure returns (uint8 v, bytes32 r, bytes32 s);
 }
 
 abstract contract TestBase {
@@ -481,6 +483,401 @@ contract VantageThreatRegistryTest is TestBase {
         registry.revokeReport(reportId);
         assertEq(registry.activeDomainReportCount(domainHash), 0);
         assertTrue(registry.getReport(reportId).revoked);
+    }
+
+    uint256 private constant VAL_PK_1 = 0x101;
+    uint256 private constant VAL_PK_2 = 0x202;
+    uint256 private constant VAL_PK_3 = 0x303;
+    uint256 private constant SECP256K1N =
+        0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141;
+
+    function _setupValidators() private returns (address v1, address v2, address v3) {
+        v1 = vm.addr(VAL_PK_1);
+        v2 = vm.addr(VAL_PK_2);
+        v3 = vm.addr(VAL_PK_3);
+        registry.setAttester(v1, true);
+        registry.setAttester(v2, true);
+        registry.setAttester(v3, true);
+    }
+
+    function _hashPair(bytes32 a, bytes32 b) private pure returns (bytes32) {
+        return uint256(a) <= uint256(b)
+            ? keccak256(abi.encodePacked(a, b))
+            : keccak256(abi.encodePacked(b, a));
+    }
+
+    function _anchorDigest(
+        uint32 revision,
+        VantageThreatRegistry.QuorumAnchorParams memory params
+    ) private view returns (bytes32) {
+        bytes32 structHash = keccak256(
+            abi.encode(
+                registry.QUORUM_ANCHOR_TYPEHASH(),
+                params.domainHash,
+                params.evidenceHash,
+                params.minerBundleRoot,
+                params.cloakingDeltaBps,
+                params.subtensorNetuid,
+                params.subtensorBlock,
+                keccak256(bytes(params.targetRegion)),
+                keccak256(bytes(params.evidenceUri)),
+                revision
+            )
+        );
+        return keccak256(abi.encodePacked("\x19\x01", registry.domainSeparator(), structHash));
+    }
+
+    function _revokeDigest(
+        bytes32 reportId,
+        uint32 revision,
+        uint64 nonce
+    ) private view returns (bytes32) {
+        bytes32 structHash = keccak256(
+            abi.encode(registry.QUORUM_REVOKE_TYPEHASH(), reportId, revision, nonce)
+        );
+        return keccak256(abi.encodePacked("\x19\x01", registry.domainSeparator(), structHash));
+    }
+
+    function _signSorted(
+        uint256[] memory pks,
+        bytes32 digest
+    ) private pure returns (bytes[] memory sigs) {
+        uint256 len = pks.length;
+        address[] memory addrs = new address[](len);
+        uint256[] memory sortedPks = new uint256[](len);
+        for (uint256 i = 0; i < len; ++i) {
+            sortedPks[i] = pks[i];
+            addrs[i] = vm.addr(pks[i]);
+        }
+        for (uint256 i = 0; i < len; ++i) {
+            for (uint256 j = i + 1; j < len; ++j) {
+                if (uint160(addrs[j]) < uint160(addrs[i])) {
+                    (addrs[i], addrs[j]) = (addrs[j], addrs[i]);
+                    (sortedPks[i], sortedPks[j]) = (sortedPks[j], sortedPks[i]);
+                }
+            }
+        }
+        sigs = new bytes[](len);
+        for (uint256 i = 0; i < len; ++i) {
+            (uint8 v, bytes32 r, bytes32 s) = vm.sign(sortedPks[i], digest);
+            sigs[i] = abi.encodePacked(r, s, v);
+        }
+    }
+
+    function testQuorumAnchorReportVerifiesMultipleValidatorsAndMerkleInclusion() public {
+        _setupValidators();
+        vm.warp(1_735_100_000);
+
+        bytes32 leaf0 = keccak256(abi.encode("miner-0", uint16(1), "APAC-ID", uint16(8_500)));
+        bytes32 leaf1 = keccak256(abi.encode("miner-1", uint16(2), "APAC-ID", uint16(8_700)));
+        bytes32 leaf2 = keccak256(abi.encode("miner-2", uint16(3), "APAC-ID", uint16(8_900)));
+        bytes32 node22 = _hashPair(leaf2, leaf2);
+        bytes32 root = _hashPair(_hashPair(leaf0, leaf1), node22);
+
+        VantageThreatRegistry.QuorumAnchorParams memory params = VantageThreatRegistry.QuorumAnchorParams({
+            domainHash: DOMAIN_HASH,
+            evidenceHash: EVIDENCE_HASH,
+            minerBundleRoot: root,
+            cloakingDeltaBps: 8_700,
+            subtensorNetuid: 42,
+            subtensorBlock: 4_123_456,
+            targetRegion: TARGET_REGION,
+            evidenceUri: "ipfs://bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi"
+        });
+
+        bytes32 reportId;
+        {
+            uint256[] memory pks = new uint256[](3);
+            pks[0] = VAL_PK_1;
+            pks[1] = VAL_PK_2;
+            pks[2] = VAL_PK_3;
+            bytes[] memory sigs = _signSorted(pks, _anchorDigest(1, params));
+
+            vm.prank(stranger);
+            reportId = registry.anchorQuorumReport(params, sigs);
+        }
+
+        assertEq(reportId, keccak256(abi.encode(DOMAIN_HASH, EVIDENCE_HASH, TARGET_REGION)));
+        {
+            (bool flagged, bytes32 latestId, uint16 bps, uint40 ts) = registry.isDomainFlagged(DOMAIN_HASH);
+            assertTrue(flagged);
+            assertEq(latestId, reportId);
+            assertEq(bps, 8_700);
+            assertEq(ts, 1_735_100_000);
+        }
+
+        {
+            VantageThreatRegistry.ReportProvenance memory prov = registry.getReportProvenance(reportId);
+            assertEq(prov.minerBundleRoot, root);
+            assertEq(prov.subtensorBlock, 4_123_456);
+            assertEq(prov.subtensorNetuid, 42);
+            assertEq(prov.quorumSigners, 3);
+            assertEq(prov.revision, 1);
+            assertEq(prov.evidenceUri, params.evidenceUri);
+        }
+
+        bytes32[] memory proofForLeaf0 = new bytes32[](2);
+        proofForLeaf0[0] = leaf1;
+        proofForLeaf0[1] = node22;
+        assertTrue(registry.verifyMinerInclusion(reportId, leaf0, proofForLeaf0));
+
+        // Tampered leaf or proof fails verification.
+        assertFalse(registry.verifyMinerInclusion(reportId, keccak256("tampered"), proofForLeaf0));
+        bytes32[] memory badProof = new bytes32[](2);
+        badProof[0] = leaf2;
+        badProof[1] = node22;
+        assertFalse(registry.verifyMinerInclusion(reportId, leaf0, badProof));
+
+        // Proof verification returns false after revocation.
+        registry.revokeReport(reportId);
+        assertFalse(registry.verifyMinerInclusion(reportId, leaf0, proofForLeaf0));
+    }
+
+    function testQuorumAnchorRejectsDuplicateUnsortedLowQuorumNonAttesterHighS() public {
+        _setupValidators();
+        VantageThreatRegistry.QuorumAnchorParams memory params = VantageThreatRegistry.QuorumAnchorParams({
+            domainHash: DOMAIN_HASH,
+            evidenceHash: EVIDENCE_HASH,
+            minerBundleRoot: keccak256("merkle-root"),
+            cloakingDeltaBps: 8_000,
+            subtensorNetuid: 1,
+            subtensorBlock: 100,
+            targetRegion: TARGET_REGION,
+            evidenceUri: "ipfs://bafy-evidence"
+        });
+        bytes32 digest = _anchorDigest(1, params);
+
+        bytes[] memory oneSig;
+        {
+            uint256[] memory onePk = new uint256[](1);
+            onePk[0] = VAL_PK_1;
+            oneSig = _signSorted(onePk, digest);
+        }
+
+        // 1) Insufficient signatures (< 2).
+        vm.expectRevert(VantageThreatRegistry.InsufficientSignatures.selector);
+        registry.anchorQuorumReport(params, oneSig);
+
+        // 2) Duplicate signer.
+        {
+            bytes[] memory dupSigs = new bytes[](2);
+            dupSigs[0] = oneSig[0];
+            dupSigs[1] = oneSig[0];
+            vm.expectRevert(VantageThreatRegistry.DuplicateOrUnsortedSigner.selector);
+            registry.anchorQuorumReport(params, dupSigs);
+        }
+
+        bytes[] memory sortedSigs;
+        {
+            uint256[] memory twoPks = new uint256[](2);
+            twoPks[0] = VAL_PK_1;
+            twoPks[1] = VAL_PK_2;
+            sortedSigs = _signSorted(twoPks, digest);
+        }
+
+        // 3) Unsorted signers (descending address order).
+        {
+            bytes[] memory reversedSigs = new bytes[](2);
+            reversedSigs[0] = sortedSigs[1];
+            reversedSigs[1] = sortedSigs[0];
+            vm.expectRevert(VantageThreatRegistry.DuplicateOrUnsortedSigner.selector);
+            registry.anchorQuorumReport(params, reversedSigs);
+        }
+
+        // 4) Non-attester signer.
+        {
+            uint256[] memory badPks = new uint256[](2);
+            badPks[0] = VAL_PK_1;
+            badPks[1] = 0x999;
+            bytes[] memory badAttesterSigs = _signSorted(badPks, digest);
+            vm.expectRevert(VantageThreatRegistry.Unauthorized.selector);
+            registry.anchorQuorumReport(params, badAttesterSigs);
+        }
+
+        // 5) High-s malleated signature.
+        {
+            (uint8 v1, bytes32 r1, bytes32 s1) = vm.sign(VAL_PK_1, digest);
+            bytes32 highS = bytes32(SECP256K1N - uint256(s1));
+            uint8 flippedV = v1 == 27 ? 28 : 27;
+            bytes[] memory malleatedSigs = new bytes[](2);
+            malleatedSigs[0] = abi.encodePacked(r1, highS, flippedV);
+            malleatedSigs[1] = sortedSigs[1];
+            vm.expectRevert(VantageThreatRegistry.InvalidSignatureS.selector);
+            registry.anchorQuorumReport(params, malleatedSigs);
+        }
+
+        // 6) Input bounds checks: zero minerBundleRoot, empty URI, zero subtensorBlock.
+        params.minerBundleRoot = bytes32(0);
+        vm.expectRevert(VantageThreatRegistry.ZeroHash.selector);
+        registry.anchorQuorumReport(params, sortedSigs);
+        params.minerBundleRoot = keccak256("merkle-root");
+
+        params.evidenceUri = "";
+        vm.expectRevert(VantageThreatRegistry.EmptyEvidenceUri.selector);
+        registry.anchorQuorumReport(params, sortedSigs);
+        params.evidenceUri = "ipfs://bafy-evidence";
+
+        params.subtensorBlock = 0;
+        vm.expectRevert(VantageThreatRegistry.InvalidSubtensorBlock.selector);
+        registry.anchorQuorumReport(params, sortedSigs);
+    }
+
+    function testStrictQuorumAndQuorumRevokeGovernanceAndReplayProtection() public {
+        (address v1,, address v3) = _setupValidators();
+        assertEq(registry.attesterCount(), 4);
+
+        registry.enableQuorumGovernance(2);
+        assertTrue(registry.strictQuorumOnly());
+        assertTrue(registry.quorumRevokeOnly());
+        assertEq(registry.quorumThreshold(), 2);
+
+        // Cannot weaken quorum once governance is locked.
+        vm.expectRevert(VantageThreatRegistry.QuorumLocked.selector);
+        registry.setQuorumConfig(1, false);
+
+        vm.expectRevert(VantageThreatRegistry.QuorumLocked.selector);
+        registry.setQuorumConfig(2, false);
+
+        // Single-attester anchorReport is blocked.
+        vm.prank(attester);
+        vm.expectRevert(VantageThreatRegistry.QuorumRequired.selector);
+        registry.anchorReport(DOMAIN_HASH, EVIDENCE_HASH, 8_000, TARGET_REGION);
+
+        // Removing attesters cannot drop attesterCount below quorumThreshold.
+        registry.setAttester(v3, false);
+        registry.setAttester(attester, false);
+        assertEq(registry.attesterCount(), 2);
+        vm.expectRevert(VantageThreatRegistry.InvalidThreshold.selector);
+        registry.setAttester(v1, false);
+
+        VantageThreatRegistry.QuorumAnchorParams memory params = VantageThreatRegistry.QuorumAnchorParams({
+            domainHash: DOMAIN_HASH,
+            evidenceHash: EVIDENCE_HASH,
+            minerBundleRoot: keccak256("root-rev-1"),
+            cloakingDeltaBps: 8_400,
+            subtensorNetuid: 42,
+            subtensorBlock: 500,
+            targetRegion: TARGET_REGION,
+            evidenceUri: "ipfs://bafy-rev-1"
+        });
+        uint256[] memory pks = new uint256[](2);
+        pks[0] = VAL_PK_1;
+        pks[1] = VAL_PK_2;
+
+        bytes[] memory anchorSigs1 = _signSorted(pks, _anchorDigest(1, params));
+        bytes32 reportId = registry.anchorQuorumReport(params, anchorSigs1);
+
+        // Unilateral revokeReport and batchRevokeReports are blocked.
+        vm.expectRevert(VantageThreatRegistry.QuorumRequired.selector);
+        registry.revokeReport(reportId);
+
+        bytes32[] memory batch = new bytes32[](1);
+        batch[0] = reportId;
+        vm.expectRevert(VantageThreatRegistry.QuorumRequired.selector);
+        registry.batchRevokeReports(batch);
+
+        // Quorum revoke succeeds for revision 1, nonce 0.
+        bytes[] memory revokeSigs1 = _signSorted(pks, _revokeDigest(reportId, 1, 0));
+        vm.warp(1_735_200_000);
+        registry.revokeQuorumReport(reportId, revokeSigs1);
+
+        assertTrue(registry.getReport(reportId).revoked);
+        assertEq(registry.revokeNonces(reportId), 1);
+
+        // Re-anchor as revision 2.
+        params.minerBundleRoot = keccak256("root-rev-2");
+        params.subtensorBlock = 600;
+        bytes[] memory anchorSigs2 = _signSorted(pks, _anchorDigest(2, params));
+        vm.warp(1_735_200_100);
+        registry.anchorQuorumReport(params, anchorSigs2);
+        assertFalse(registry.getReport(reportId).revoked);
+
+        // Replaying old revoke signatures from (rev 1, nonce 0) fails on (rev 2, nonce 1).
+        vm.expectRevert(VantageThreatRegistry.Unauthorized.selector);
+        registry.revokeQuorumReport(reportId, revokeSigs1);
+
+        // Fresh signatures for (rev 2, nonce 1) succeed.
+        bytes[] memory revokeSigs2 = _signSorted(pks, _revokeDigest(reportId, 2, 1));
+        registry.revokeQuorumReport(reportId, revokeSigs2);
+        assertTrue(registry.getReport(reportId).revoked);
+        assertEq(registry.revokeNonces(reportId), 2);
+    }
+
+    function testImmutableRevisionHistoryPreservedAcrossRevokeAndReanchor() public {
+        _setupValidators();
+
+        bytes32 root1 = keccak256("root-1");
+        bytes32 root2 = keccak256("root-2");
+        VantageThreatRegistry.QuorumAnchorParams memory params1 = VantageThreatRegistry.QuorumAnchorParams({
+            domainHash: DOMAIN_HASH,
+            evidenceHash: EVIDENCE_HASH,
+            minerBundleRoot: root1,
+            cloakingDeltaBps: 7_500,
+            subtensorNetuid: 42,
+            subtensorBlock: 100,
+            targetRegion: TARGET_REGION,
+            evidenceUri: "ipfs://bafy-hist-1"
+        });
+
+        uint256[] memory pks2 = new uint256[](2);
+        pks2[0] = VAL_PK_1;
+        pks2[1] = VAL_PK_2;
+
+        vm.warp(1_735_000_000);
+        bytes32 reportId = registry.anchorQuorumReport(params1, _signSorted(pks2, _anchorDigest(1, params1)));
+
+        vm.warp(1_735_000_100);
+        registry.revokeQuorumReport(reportId, _signSorted(pks2, _revokeDigest(reportId, 1, 0)));
+
+        VantageThreatRegistry.QuorumAnchorParams memory params2 = VantageThreatRegistry.QuorumAnchorParams({
+            domainHash: DOMAIN_HASH,
+            evidenceHash: EVIDENCE_HASH,
+            minerBundleRoot: root2,
+            cloakingDeltaBps: 9_200,
+            subtensorNetuid: 42,
+            subtensorBlock: 200,
+            targetRegion: TARGET_REGION,
+            evidenceUri: "ipfs://bafy-hist-2"
+        });
+        uint256[] memory pks3 = new uint256[](3);
+        pks3[0] = VAL_PK_1;
+        pks3[1] = VAL_PK_2;
+        pks3[2] = VAL_PK_3;
+
+        vm.warp(1_735_000_200);
+        registry.anchorQuorumReport(params2, _signSorted(pks3, _anchorDigest(2, params2)));
+
+        assertEq(registry.reportRevisionCount(reportId), 2);
+
+        VantageThreatRegistry.ReportRevision memory rev1 = registry.getReportRevision(reportId, 1);
+        assertEq(rev1.revision, 1);
+        assertEq(rev1.cloakingDeltaBps, 7_500);
+        assertEq(rev1.quorumSigners, 2);
+        assertEq(rev1.subtensorBlock, 100);
+        assertEq(rev1.anchoredAt, 1_735_000_000);
+        assertEq(rev1.revokedAt, 1_735_000_100);
+        assertEq(rev1.minerBundleRoot, root1);
+        assertEq(rev1.evidenceUri, "ipfs://bafy-hist-1");
+
+        VantageThreatRegistry.ReportRevision memory rev2 = registry.getReportRevision(reportId, 2);
+        assertEq(rev2.revision, 2);
+        assertEq(rev2.cloakingDeltaBps, 9_200);
+        assertEq(rev2.quorumSigners, 3);
+        assertEq(rev2.subtensorBlock, 200);
+        assertEq(rev2.anchoredAt, 1_735_000_200);
+        assertEq(rev2.revokedAt, 0);
+        assertEq(rev2.minerBundleRoot, root2);
+        assertEq(rev2.evidenceUri, "ipfs://bafy-hist-2");
+
+        vm.expectRevert(VantageThreatRegistry.RevisionNotFound.selector);
+        registry.getReportRevision(reportId, 0);
+
+        vm.expectRevert(VantageThreatRegistry.RevisionNotFound.selector);
+        registry.getReportRevision(reportId, 3);
+
+        bytes32[] memory emptyProof = new bytes32[](0);
+        assertTrue(registry.verifyMinerInclusion(reportId, root2, emptyProof));
+        assertFalse(registry.verifyMinerInclusion(reportId, root1, emptyProof));
     }
 }
 
