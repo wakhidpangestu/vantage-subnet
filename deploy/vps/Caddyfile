@@ -1,0 +1,14 @@
+{$VANTAGE_PUBLIC_HOST} {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+
+	reverse_proxy {$VANTAGE_UPSTREAM:vantage-gateway:8080} {
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+	}
+}

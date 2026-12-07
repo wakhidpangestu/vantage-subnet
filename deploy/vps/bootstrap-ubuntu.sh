@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Vantage Ubuntu 24.04 1-Command VPS Bootstrapper
+# Modes:
+#   --mode witness --region <apac|eu|us|...> --secret <VANTAGE_WITNESS_SECRET> [--caller-secret <secret>] [--domain <host>] [--port 8790]
+#   --mode gateway [--domain <host>] [--netuid 682]
+
+REPO_URL="${VANTAGE_REPO_URL:-https://github.com/wakhidpangestu/vantage-subnet.git}"
+INSTALL_DIR="${VANTAGE_INSTALL_DIR:-/opt/vantage-subnet}"
+MODE=""
+REGION=""
+WITNESS_SECRET=""
+CALLER_SECRET=""
+DOMAIN=""
+PORT=""
+NETUID="682"
+
+usage() {
+  cat <<'EOF'
+Usage:
+  bootstrap-ubuntu.sh --mode witness --region <REGION> --secret <SECRET> [--caller-secret <SECRET>] [--domain <HOST>] [--port 8790]
+  bootstrap-ubuntu.sh --mode gateway [--domain <HOST>] [--netuid 682]
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --mode)
+      MODE="${2:-}"
+      shift 2
+      ;;
+    --region)
+      REGION="${2:-}"
+      shift 2
+      ;;
+    --secret)
+      WITNESS_SECRET="${2:-}"
+      shift 2
+      ;;
+    --caller-secret)
+      CALLER_SECRET="${2:-}"
+      shift 2
+      ;;
+    --domain)
+      DOMAIN="${2:-}"
+      shift 2
+      ;;
+    --port)
+      PORT="${2:-}"
+      shift 2
+      ;;
+    --netuid)
+      NETUID="${2:-682}"
+      shift 2
+      ;;
+    --dir)
+      INSTALL_DIR="${2:-/opt/vantage-subnet}"
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Unknown argument: $1" >&2
+      usage
+      exit 1
+      ;;
+  esac
+done
+
+if [[ "$MODE" != "witness" && "$MODE" != "gateway" ]]; then
+  echo "Error: --mode must be 'witness' or 'gateway'." >&2
+  usage
+  exit 1
+fi
+
+if [[ "$MODE" == "witness" ]]; then
+  if [[ -z "$REGION" || -z "$WITNESS_SECRET" ]]; then
+    echo "Error: --mode witness requires --region and --secret." >&2
+    exit 1
+  fi
+  REGION="$(echo "$REGION" | tr '[:lower:]' '[:upper:]')"
+  PORT="${PORT:-8096}"
+  CALLER_SECRET="${CALLER_SECRET:-$WITNESS_SECRET}"
+else
+  PORT="${PORT:-8080}"
+fi
+
+SUDO=""
+if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
+  SUDO="sudo"
+fi
+
+echo "[1/5] Checking base packages (curl, git, docker)..."
+export DEBIAN_FRONTEND=noninteractive
+$SUDO apt-get update -qq
+$SUDO apt-get install -y -qq curl git ca-certificates >/dev/null
+
+if ! command -v docker >/dev/null 2>&1; then
+  echo "[1/5] Installing Docker Engine and Compose plugin..."
+  curl -fsSL https://get.docker.com | $SUDO sh
+  $SUDO systemctl enable --now docker
+fi
+
+if ! docker compose version >/dev/null 2>&1; then
+  $SUDO apt-get install -y -qq docker-compose-plugin >/dev/null
+fi
+
+detect_public_ipv4() {
+  curl -fsS -4 --max-time 5 https://api.ipify.org 2>/dev/null \
+    || curl -fsS -4 --max-time 5 https://ifconfig.me 2>/dev/null \
+    || true
+}
+
+PUBLIC_IP="$(detect_public_ipv4)"
+if [[ -z "$DOMAIN" && "$MODE" == "gateway" ]]; then
+  if [[ -z "$PUBLIC_IP" ]]; then
+    echo "Error: Could not auto-detect public IPv4; pass --domain <host>." >&2
+    exit 1
+  fi
+  DOMAIN="${PUBLIC_IP//./-}.sslip.io"
+  echo "[2/5] Auto-detected public IPv4 ${PUBLIC_IP} -> using sslip.io TLS host ${DOMAIN}"
+elif [[ -n "$DOMAIN" ]]; then
+  echo "[2/5] Using configured domain: ${DOMAIN}"
+else
+  echo "[2/5] Witness mode direct HTTP on port ${PORT} (public IP: ${PUBLIC_IP:-unknown})"
+fi
+
+echo "[3/5] Configuring UFW firewall (preserving SSH port 22)..."
+if command -v ufw >/dev/null 2>&1; then
+  $SUDO ufw allow 22/tcp >/dev/null || true
+  if [[ "$MODE" == "gateway" ]]; then
+    $SUDO ufw allow 80/tcp >/dev/null || true
+    $SUDO ufw allow 443/tcp >/dev/null || true
+  else
+    $SUDO ufw allow "${PORT}/tcp" >/dev/null || true
+  fi
+  if $SUDO ufw status | grep -q "Status: inactive"; then
+    $SUDO ufw --force enable >/dev/null || true
+  fi
+fi
+
+echo "[4/5] Syncing Vantage repository at ${INSTALL_DIR}..."
+if [[ -d "${INSTALL_DIR}/.git" ]]; then
+  git -C "$INSTALL_DIR" fetch --quiet origin main
+  git -C "$INSTALL_DIR" checkout --quiet main
+  git -C "$INSTALL_DIR" pull --ff-only --quiet origin main
+else
+  $SUDO mkdir -p "$(dirname "$INSTALL_DIR")"
+  $SUDO git clone --depth 1 --branch main "$REPO_URL" "$INSTALL_DIR"
+  $SUDO chown -R "$(id -u):$(id -g)" "$INSTALL_DIR"
+fi
+
+cd "$INSTALL_DIR"
+
+echo "[5/5] Launching Vantage ${MODE} container stack..."
+if [[ "$MODE" == "witness" ]]; then
+  export VANTAGE_WITNESS_REGION="$REGION"
+  export VANTAGE_WITNESS_SECRET="$WITNESS_SECRET"
+  export VANTAGE_CALLER_HMAC_SECRET="$CALLER_SECRET"
+  export VANTAGE_TRUST_X_FORWARDED_FOR="0"
+  export VANTAGE_WITNESS_PORT="$PORT"
+
+  docker compose -f deploy/egress-witness/docker-compose.yml up -d --build
+
+  for _ in $(seq 1 20); do
+    if curl -fsS "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1; then
+      break
+    fi
+    sleep 2
+  done
+  curl -fsS "http://127.0.0.1:${PORT}/health"
+  echo ""
+
+  WITNESS_URL="http://${PUBLIC_IP:-127.0.0.1}:${PORT}"
+  if [[ -n "$DOMAIN" ]]; then
+    WITNESS_URL="https://${DOMAIN}"
+  fi
+
+  echo ""
+  echo "Witness ready in region ${REGION}: ${WITNESS_URL}"
+  echo "Next command (run after deploying 2-3 regions):"
+  echo "  python -m scripts.verify_multi_region_egress --witnesses \"${REGION}=${WITNESS_URL},...\" --uid 1 --hotkey <MINER_SS58> --out artifacts/phase3/egress_proof.json"
+else
+  export VANTAGE_PUBLIC_HOST="$DOMAIN"
+  export VANTAGE_NETUID="$NETUID"
+
+  docker compose -f deploy/vps/docker-compose.gateway.yml up -d --build
+
+  echo "Waiting for HTTPS certificate and gateway /health on https://${DOMAIN}/health ..."
+  HEALTH_OK="0"
+  for _ in $(seq 1 30); do
+    if curl -fsS "https://${DOMAIN}/health" >/dev/null 2>&1; then
+      HEALTH_OK="1"
+      break
+    fi
+    sleep 3
+  done
+
+  if [[ "$HEALTH_OK" == "1" ]]; then
+    curl -fsS "https://${DOMAIN}/health"
+    echo ""
+  else
+    echo "Warning: HTTPS healthcheck did not respond within 90s; check 'docker compose -f deploy/vps/docker-compose.gateway.yml logs caddy'." >&2
+  fi
+
+  echo ""
+  echo "Gateway ready at: https://${DOMAIN}"
+  echo "Set NEXT_PUBLIC_API_URL=https://${DOMAIN} in Vercel (Root Directory = web), then verify:"
+  echo "  python -m scripts.checkpoint2_readiness --testnet-proof artifacts/phase3/testnet_proof.json --docker-proof artifacts/phase3/docker_sandbox_proof.json --egress-proof artifacts/phase3/egress_proof.json --dashboard-url https://<your-vercel-app>.vercel.app"
+fi

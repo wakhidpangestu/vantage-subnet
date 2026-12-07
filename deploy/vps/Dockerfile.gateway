@@ -1,0 +1,32 @@
+# Production multi-stage Dockerfile for Vantage Rust Gateway (vantage-cli).
+FROM rust:1-bookworm AS builder
+
+WORKDIR /build
+COPY rust/ ./
+
+RUN cargo build --release --bin vantage
+
+FROM debian:bookworm-slim
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --uid 10001 --shell /usr/sbin/nologin vantage \
+    && mkdir -p /var/lib/vantage \
+    && chown -R vantage:vantage /var/lib/vantage
+
+COPY --from=builder /build/target/release/vantage /usr/local/bin/vantage
+
+USER vantage
+WORKDIR /var/lib/vantage
+
+ENV RUST_LOG=info \
+    VANTAGE_DB_PATH=/var/lib/vantage/vantage.db
+
+EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:8080/health || exit 1
+
+ENTRYPOINT ["/usr/local/bin/vantage"]
+CMD ["gateway", "--host", "0.0.0.0", "--port", "8080"]

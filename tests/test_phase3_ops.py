@@ -455,8 +455,79 @@ def test_phase3_files_present_and_zero_em_dashes() -> None:
         "scripts/egress_witness_server.py",
         "rust/crates/vantage-services/src/egress_witness.rs",
         "tests/test_phase3_ops.py",
+        "deploy/vps/Dockerfile.gateway",
+        "deploy/vps/Caddyfile",
+        "deploy/vps/docker-compose.gateway.yml",
+        "deploy/vps/bootstrap-ubuntu.sh",
+        "deploy/vps/README.md",
+        "scripts/build_checkpoint2_pdf.py",
+        "docs/checkpoint2-demo-script.md",
     )
     for rel in phase3_files:
         fp = ROOT / rel
         assert fp.is_file(), f"Missing Phase 3 file: {rel}"
         assert "\u2014" not in fp.read_text(encoding="utf-8"), f"Em-dash found in {rel}"
+
+
+def test_vps_bootstrap_kit_invariants() -> None:
+    dockerfile = (ROOT / "deploy/vps/Dockerfile.gateway").read_text(encoding="utf-8")
+    assert "USER vantage" in dockerfile
+    assert "EXPOSE 8080" in dockerfile
+    assert "/health" in dockerfile
+    assert '"gateway"' in dockerfile
+
+    caddyfile = (ROOT / "deploy/vps/Caddyfile").read_text(encoding="utf-8")
+    assert "{$VANTAGE_PUBLIC_HOST}" in caddyfile
+    assert "reverse_proxy {$VANTAGE_UPSTREAM:vantage-gateway:8080}" in caddyfile
+
+    compose = (ROOT / "deploy/vps/docker-compose.gateway.yml").read_text(encoding="utf-8")
+    assert "vantage-gateway:" in compose
+    assert "caddy:" in compose
+    assert "VANTAGE_PUBLIC_HOST" in compose
+    assert "read_only: true" in compose
+
+    bootstrap = (ROOT / "deploy/vps/bootstrap-ubuntu.sh").read_text(encoding="utf-8")
+    assert "set -euo pipefail" in bootstrap
+    assert "--mode" in bootstrap
+    assert "sslip.io" in bootstrap
+    assert "ufw allow 22/tcp" in bootstrap
+    assert "\r\n" not in bootstrap
+
+
+def test_build_checkpoint2_pdf_smoke(tmp_path: Path) -> None:
+    from scripts.build_checkpoint2_pdf import (
+        FALLBACK_DOCKER_PROOF,
+        FALLBACK_TESTNET_PROOF,
+        build_checkpoint2_pdf,
+        build_html_document,
+    )
+
+    html_doc = build_html_document(
+        testnet=FALLBACK_TESTNET_PROOF,
+        docker_proof=FALLBACK_DOCKER_PROOF,
+        egress_proof={},
+        dashboard_url=None,
+        gateway_url=None,
+    )
+    assert "\u2014" not in html_doc
+    assert "NetUID 682" in html_doc
+    assert "UID 10001" in html_doc
+
+    out_pdf = tmp_path / "checkpoint2_smoke.pdf"
+    generated = build_checkpoint2_pdf(
+        out_path=out_pdf,
+        testnet_proof_path=ROOT / "artifacts/phase3/testnet_proof.json",
+        docker_proof_path=ROOT / "artifacts/phase3/docker_sandbox_proof.json",
+    )
+    assert generated == out_pdf
+    raw = out_pdf.read_bytes()
+    assert raw.startswith(b"%PDF-")
+    assert b"%%EOF" in raw
+    assert len(raw) > 1000
+
+
+def test_demo_script_structure_and_zero_em_dashes() -> None:
+    script_text = (ROOT / "docs/checkpoint2-demo-script.md").read_text(encoding="utf-8")
+    assert "\u2014" not in script_text
+    for marker in ("0:00 - 0:25", "0:25 - 1:05", "1:05 - 1:45", "1:45 - 2:15", "2:15 - 2:45", "NetUID 682", "10001"):
+        assert marker in script_text
