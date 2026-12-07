@@ -177,6 +177,10 @@ contract VantageThreatRegistry {
     bytes32 public constant QUORUM_SET_ATTESTER_TYPEHASH =
         keccak256("QuorumSetAttester(address attester,bool allowed,uint64 governanceNonce)");
 
+    /// @notice EIP-712 struct typehash for M-of-N quorum configuration updates.
+    bytes32 public constant QUORUM_CONFIG_TYPEHASH =
+        keccak256("QuorumSetConfig(uint16 threshold,bool strictOnly,uint64 governanceNonce)");
+
     /// @notice Contract owner authorized to manage attesters and transfer ownership.
     address public owner;
 
@@ -371,6 +375,31 @@ contract VantageThreatRegistry {
     /// @param threshold Minimum distinct attester signatures required for quorum actions.
     /// @param strictOnly When true, {anchorReport} is disabled and only {anchorQuorumReport} is permitted.
     function setQuorumConfig(uint16 threshold, bool strictOnly) external onlyOwner {
+        if (attesterGovernanceLocked) revert QuorumLocked();
+        _setQuorumConfig(threshold, strictOnly);
+    }
+
+    /// @notice Configures the validator quorum threshold via M-of-N EIP-712 validator quorum signatures.
+    /// @param threshold Minimum distinct attester signatures required for quorum actions.
+    /// @param strictOnly When true, {anchorReport} is disabled and only {anchorQuorumReport} is permitted.
+    /// @param signatures Array of 65-byte ECDSA signatures sorted by recovered signer address.
+    function quorumSetQuorumConfig(
+        uint16 threshold,
+        bool strictOnly,
+        bytes[] calldata signatures
+    ) external {
+        uint64 currentNonce = governanceNonce;
+        bytes32 structHash = keccak256(
+            abi.encode(QUORUM_CONFIG_TYPEHASH, threshold, strictOnly, currentNonce)
+        );
+        bytes32 digest = keccak256(abi.encodePacked("\x19\x01", domainSeparator(), structHash));
+        uint256 minRequired = quorumThreshold < 2 ? 2 : quorumThreshold;
+        _verifyQuorumSignatures(digest, signatures, minRequired);
+        governanceNonce = currentNonce + 1;
+        _setQuorumConfig(threshold, strictOnly);
+    }
+
+    function _setQuorumConfig(uint16 threshold, bool strictOnly) private {
         if (threshold == 0) revert InvalidThreshold();
         if (threshold > 1 && threshold > attesterCount) revert InvalidThreshold();
         if (strictOnly && threshold < 2) revert InvalidThreshold();

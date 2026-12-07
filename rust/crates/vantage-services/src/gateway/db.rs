@@ -87,21 +87,17 @@ pub(crate) fn charge_credit_tx(
     now_iso: &str,
     auth_mode: &str,
 ) -> Result<Value, ApiErr> {
-    tx.execute(
-        "INSERT OR IGNORE INTO api_metering (api_key_hash, key_label, credits_limit, credits_used, last_used_at)
-         VALUES (?1, ?2, ?3, 0, ?4)",
-        params![key_hash, key_label, DEFAULT_DEMO_CREDITS, now_iso],
-    )
-    .map_err(|e| db_err("charge_credit_tx_insert", e))?;
-
     let updated = tx
         .execute(
-            "UPDATE api_metering
-             SET credits_used = credits_used + 1, last_used_at = ?1
-             WHERE api_key_hash = ?2 AND credits_used < credits_limit",
-            params![now_iso, key_hash],
+            "INSERT INTO api_metering (api_key_hash, key_label, credits_limit, credits_used, last_used_at)
+             VALUES (?1, ?2, ?3, 1, ?4)
+             ON CONFLICT(api_key_hash) DO UPDATE SET
+                 credits_used = api_metering.credits_used + 1,
+                 last_used_at = excluded.last_used_at
+             WHERE api_metering.credits_used < api_metering.credits_limit",
+            params![key_hash, key_label, DEFAULT_DEMO_CREDITS, now_iso],
         )
-        .map_err(|e| db_err("charge_credit_tx_update", e))?;
+        .map_err(|e| db_err("charge_credit_tx_upsert", e))?;
 
     if updated == 0 {
         return Err(api_err(
@@ -364,15 +360,19 @@ pub(crate) fn reserve_scan_or_cache_sync(
             eff_live_ttl_s,
             eff_clean_ttl_s,
         )? {
-            let (limit, used) = metering_row.unwrap_or((DEFAULT_DEMO_CREDITS, 0));
-            let metering = json!({
-                "key_label": key_label,
-                "auth_mode": auth_mode,
-                "billing_status": "demo_metering_not_billing",
-                "credits_charged": 0,
-                "credits_used": used,
-                "credits_remaining": (limit - used).max(0),
-            });
+            let row_id = row.0;
+            drop(read_conn);
+            let mut fast_conn = open_conn(db_path).map_err(|e| db_err("scan_fast_open", e))?;
+            let tx = fast_conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(|e| db_err("scan_fast_begin", e))?;
+            let metering = charge_credit_tx(&tx, metering_key_hash, key_label, now_iso, auth_mode)?;
+            tx.execute(
+                "UPDATE scans SET scan_count = scan_count + 1 WHERE id = ?1",
+                params![row_id],
+            )
+            .map_err(|e| db_err("scan_fast_count_bump", e))?;
+            tx.commit().map_err(|e| db_err("scan_fast_commit", e))?;
             return Ok(ReserveOutcome::Cached(build_cached_scan_response(
                 row,
                 cache_age_s,

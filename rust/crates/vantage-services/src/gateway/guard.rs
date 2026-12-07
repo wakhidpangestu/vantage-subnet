@@ -20,6 +20,28 @@ use super::{api_err, db_err, join_err, normalize_region, ApiErr, GatewayState, P
 const UINT256_MAX_HEX: &str = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
 const UINT256_MAX_DEC: &str =
     "115792089237316195423570985008687907853269984665640564039457584007913129639935";
+const UINT255_MIN_DEC: &str =
+    "57896044618658097711785492504343953926634992332820282019728792003956564819968";
+const UINT159_MIN_DEC: &str = "730750818665451459101842416358141509827966271488";
+const VERIFIED_HIJACK_MSG: &str =
+    "Suspicious non-canonical unlimited spender on verified origin (possible frontend hijack)";
+
+const CANONICAL_PROTOCOL_SPENDERS: [&str; 14] = [
+    "0x000000000022d473030f116ddee9f6b43ac78ba3", // Permit2
+    "0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad", // Uniswap UniversalRouter
+    "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45", // Uniswap V3 Router
+    "0x00000000000000adc04c56bf30ac9d3c0aaf14dc", // Seaport 1.5
+    "0x0000000000000068f116a894984e2db1123eb395", // Seaport 1.6
+    "0x1111111254eeb25477b68fb85ed929f73a960582", // 1inch Router v5
+    "0x111111125421ca6dc452d289314280a0f8842a65", // 1inch Router v6
+    "0xc92e8bdf79f0507f65a392b0ab4667716bfe0110", // CoW VaultRelayer
+    "0x87870bca3f3fd6335c3f4ce8392d69350b4fa4e2", // Aave v3 Pool
+    "0x888888888889758f76e7103c6cbf23abbf58f946", // Pendle Router
+    "0xcf77a3ba9a5ca399b7c97c74d54e5b1beb874e43", // Aerodrome Router
+    "0xbbbbbbbbbb9cc5e90e3b3af64bdaf62c37eeffcb", // Morpho Blue
+    "0x13f4ea83d0bd40e75c8222255bc855a974568dd4", // PancakeSwap SmartRouter
+    "0xba12222222228d8ba445958a75a0704d566bf2c8", // Balancer Vault
+];
 
 const PERMIT_PRIMARY_TYPES: [&str; 6] = [
     "permit",
@@ -308,6 +330,7 @@ fn default_rpc_id() -> Value {
 fn dangerous_selector_label(sel: &str) -> Option<&'static str> {
     match sel {
         "0x095ea7b3" => Some("ERC20 approve"),
+        "0x39509351" => Some("ERC20 increaseAllowance"),
         "0xa22cb465" => Some("setApprovalForAll"),
         "0xd505accf" => Some("ERC20 permit"),
         "0x30f28b7a" => Some("Permit2 permitTransferFrom"),
@@ -318,38 +341,157 @@ fn dangerous_selector_label(sel: &str) -> Option<&'static str> {
     }
 }
 
-fn walk_for_uint256_max(value: &Value, depth: usize) -> bool {
+fn is_canonical_spender(addr: &str) -> bool {
+    let norm = addr.trim().to_lowercase();
+    CANONICAL_PROTOCOL_SPENDERS.contains(&norm.as_str())
+}
+
+fn normalize_evm_addr(raw: &str) -> Option<String> {
+    let norm = raw.trim().to_lowercase();
+    let hex_part = norm.strip_prefix("0x")?;
+    if hex_part.len() == 40 && hex_part.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Some(format!("0x{hex_part}"))
+    } else {
+        None
+    }
+}
+
+fn decimal_ge(raw_digits: &str, threshold: &str) -> bool {
+    let trimmed = raw_digits.trim_start_matches('0');
+    let norm = if trimmed.is_empty() { "0" } else { trimmed };
+    if norm.len() != threshold.len() {
+        return norm.len() > threshold.len();
+    }
+    norm >= threshold
+}
+
+fn hex_ge_bits(raw_hex: &str, bits_threshold: usize) -> bool {
+    let stripped = raw_hex.trim_start_matches('0');
+    if stripped.is_empty() {
+        return false;
+    }
+    let min_nibbles = bits_threshold / 4; // 160 -> 40, 256 -> 64
+    if stripped.len() > min_nibbles {
+        return true;
+    }
+    if stripped.len() == min_nibbles {
+        // High bit (2^(bits_threshold - 1)) is set when top hex digit is >= '8'
+        return stripped
+            .as_bytes()
+            .first()
+            .is_some_and(|b| matches!(b, b'8'..=b'9' | b'a'..=b'f'));
+    }
+    false
+}
+
+fn value_is_unlimited_amount(value: &Value, is_permit2_ctx: bool, depth: usize) -> bool {
     if depth > 16 {
         return false;
     }
     match value {
         Value::String(s) => {
             let norm = s.trim().to_lowercase();
-            let raw_hex = norm.strip_prefix("0x").unwrap_or(&norm);
-            norm == UINT256_MAX_DEC || (raw_hex.len() >= 64 && raw_hex.contains(UINT256_MAX_HEX))
+            if let Some(raw_hex) = norm.strip_prefix("0x") {
+                if !raw_hex.is_empty() && raw_hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    if hex_ge_bits(raw_hex, 256) {
+                        return true;
+                    }
+                    if is_permit2_ctx && hex_ge_bits(raw_hex, 160) {
+                        return true;
+                    }
+                }
+                return raw_hex.len() >= 64 && raw_hex.contains(UINT256_MAX_HEX);
+            }
+            if !norm.is_empty() && norm.bytes().all(|b| b.is_ascii_digit()) {
+                if decimal_ge(&norm, UINT255_MIN_DEC) {
+                    return true;
+                }
+                if is_permit2_ctx && decimal_ge(&norm, UINT159_MIN_DEC) {
+                    return true;
+                }
+            }
+            norm == UINT256_MAX_DEC
         }
         Value::Number(n) => {
             let text = n.to_string();
+            if text.bytes().all(|b| b.is_ascii_digit()) {
+                if decimal_ge(&text, UINT255_MIN_DEC) {
+                    return true;
+                }
+                if is_permit2_ctx && decimal_ge(&text, UINT159_MIN_DEC) {
+                    return true;
+                }
+            }
             text == UINT256_MAX_DEC
         }
-        Value::Object(map) => map.values().any(|v| walk_for_uint256_max(v, depth + 1)),
-        Value::Array(arr) => arr.iter().any(|v| walk_for_uint256_max(v, depth + 1)),
+        Value::Object(map) => map
+            .values()
+            .any(|v| value_is_unlimited_amount(v, is_permit2_ctx, depth + 1)),
+        Value::Array(arr) => arr
+            .iter()
+            .any(|v| value_is_unlimited_amount(v, is_permit2_ctx, depth + 1)),
         _ => false,
     }
 }
 
-fn inspect_tx_call_object(
-    obj: &serde_json::Map<String, Value>,
-    add_reason: &mut impl FnMut(String),
-) {
+fn collect_typed_data_spenders(value: &Value, out: &mut Vec<String>, depth: usize) {
+    if depth > 16 {
+        return;
+    }
+    match value {
+        Value::Object(map) => {
+            for (k, v) in map {
+                let k_low = k.trim().to_lowercase();
+                if k_low == "spender" || k_low == "operator" {
+                    if let Some(raw) = v.as_str() {
+                        if let Some(addr) = normalize_evm_addr(raw) {
+                            if !out.contains(&addr) {
+                                out.push(addr);
+                            }
+                        }
+                    }
+                }
+                collect_typed_data_spenders(v, out, depth + 1);
+            }
+        }
+        Value::Array(arr) => {
+            for v in arr {
+                collect_typed_data_spenders(v, out, depth + 1);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[derive(Default)]
+struct RpcPayloadInspection {
+    hard_reasons: Vec<String>,
+    unverified_block_reasons: Vec<String>,
+    verified_hijack_reasons: Vec<String>,
+    bounded_warnings: Vec<String>,
+}
+
+impl RpcPayloadInspection {
+    fn push_unique(vec: &mut Vec<String>, msg: String) {
+        if !vec.contains(&msg) {
+            vec.push(msg);
+        }
+    }
+}
+
+fn inspect_tx_call_object(obj: &serde_json::Map<String, Value>, out: &mut RpcPayloadInspection) {
     let to_addr = obj
         .get("to")
         .and_then(Value::as_str)
         .unwrap_or("")
         .trim()
         .to_lowercase();
-    if to_addr == PERMIT2_ADDRESS {
-        add_reason("Transaction targets Permit2 contract".to_string());
+    let targets_permit2 = to_addr == PERMIT2_ADDRESS;
+    if targets_permit2 {
+        RpcPayloadInspection::push_unique(
+            &mut out.unverified_block_reasons,
+            "Transaction targets Permit2 contract".to_string(),
+        );
     }
     let raw_data = obj
         .get("data")
@@ -362,26 +504,75 @@ fn inspect_tx_call_object(
         let sel_hex: String = rest.chars().take(8).collect();
         if sel_hex.len() == 8 && sel_hex.is_ascii() {
             let selector = format!("0x{sel_hex}");
-            if let Some(label) = dangerous_selector_label(&selector) {
-                add_reason(format!("Dangerous selector {selector} ({label})"));
-            }
-            if rest[8..].contains(UINT256_MAX_HEX) {
-                add_reason("Unlimited uint256 approval detected in calldata".to_string());
+            let tail = rest.get(8..).unwrap_or("");
+            if matches!(selector.as_str(), "0x095ea7b3" | "0x39509351") {
+                let label = dangerous_selector_label(&selector).unwrap_or("ERC20 approval");
+                let has_valid_args = rest.len() >= 136
+                    && rest.as_bytes()[..136].iter().all(|b| b.is_ascii_hexdigit());
+                if has_valid_args {
+                    let spender = format!("0x{}", &rest[32..72]);
+                    let byte36 = u8::from_str_radix(&rest[72..74], 16).unwrap_or(0x80);
+                    let is_unlimited = (byte36 & 0x80) != 0 || tail.contains(UINT256_MAX_HEX);
+                    if !is_unlimited && !targets_permit2 {
+                        RpcPayloadInspection::push_unique(
+                            &mut out.bounded_warnings,
+                            format!("Bounded approval {selector} ({label}) for spender {spender} (< 2^255)"),
+                        );
+                    } else {
+                        RpcPayloadInspection::push_unique(
+                            &mut out.unverified_block_reasons,
+                            format!("Dangerous selector {selector} ({label})"),
+                        );
+                        if is_unlimited {
+                            RpcPayloadInspection::push_unique(
+                                &mut out.unverified_block_reasons,
+                                "Unlimited uint256 approval detected in calldata".to_string(),
+                            );
+                            if !is_canonical_spender(&spender) {
+                                RpcPayloadInspection::push_unique(
+                                    &mut out.verified_hijack_reasons,
+                                    VERIFIED_HIJACK_MSG.to_string(),
+                                );
+                            }
+                        }
+                    }
+                } else {
+                    RpcPayloadInspection::push_unique(
+                        &mut out.unverified_block_reasons,
+                        format!("Dangerous selector {selector} ({label})"),
+                    );
+                    if tail.contains(UINT256_MAX_HEX) {
+                        RpcPayloadInspection::push_unique(
+                            &mut out.unverified_block_reasons,
+                            "Unlimited uint256 approval detected in calldata".to_string(),
+                        );
+                    }
+                }
+            } else {
+                if let Some(label) = dangerous_selector_label(&selector) {
+                    RpcPayloadInspection::push_unique(
+                        &mut out.unverified_block_reasons,
+                        format!("Dangerous selector {selector} ({label})"),
+                    );
+                }
+                if tail.contains(UINT256_MAX_HEX) {
+                    RpcPayloadInspection::push_unique(
+                        &mut out.unverified_block_reasons,
+                        "Unlimited uint256 approval detected in calldata".to_string(),
+                    );
+                }
             }
         } else if rest.contains(UINT256_MAX_HEX) {
-            add_reason("Unlimited uint256 approval detected in calldata".to_string());
+            RpcPayloadInspection::push_unique(
+                &mut out.unverified_block_reasons,
+                "Unlimited uint256 approval detected in calldata".to_string(),
+            );
         }
     }
 }
 
-pub(crate) fn inspect_rpc_payload(method: &str, params: &Value) -> Vec<String> {
-    let mut reasons = Vec::new();
-    let mut add_reason = |msg: String| {
-        if !reasons.contains(&msg) {
-            reasons.push(msg);
-        }
-    };
-
+fn inspect_rpc_payload_detailed(method: &str, params: &Value) -> RpcPayloadInspection {
+    let mut out = RpcPayloadInspection::default();
     let method_lower = method.trim().to_lowercase();
     let params_list: Vec<&Value> = match params {
         Value::Array(arr) => arr.iter().collect(),
@@ -390,7 +581,10 @@ pub(crate) fn inspect_rpc_payload(method: &str, params: &Value) -> Vec<String> {
     };
 
     if method_lower == "eth_sign" {
-        add_reason("Blind raw message signing (eth_sign) is high-risk".to_string());
+        RpcPayloadInspection::push_unique(
+            &mut out.hard_reasons,
+            "Blind raw message signing (eth_sign) is high-risk".to_string(),
+        );
     }
 
     if matches!(
@@ -399,7 +593,7 @@ pub(crate) fn inspect_rpc_payload(method: &str, params: &Value) -> Vec<String> {
     ) {
         for item in &params_list {
             if let Some(obj) = item.as_object() {
-                inspect_tx_call_object(obj, &mut add_reason);
+                inspect_tx_call_object(obj, &mut out);
             }
         }
     }
@@ -413,7 +607,7 @@ pub(crate) fn inspect_rpc_payload(method: &str, params: &Value) -> Vec<String> {
             {
                 for call in calls {
                     if let Some(obj) = call.as_object() {
-                        inspect_tx_call_object(obj, &mut add_reason);
+                        inspect_tx_call_object(obj, &mut out);
                     }
                 }
             }
@@ -446,11 +640,15 @@ pub(crate) fn inspect_rpc_payload(method: &str, params: &Value) -> Vec<String> {
                 .unwrap_or("")
                 .trim();
             let primary_lower = primary_raw.to_lowercase();
-            if PERMIT_PRIMARY_TYPES.contains(&primary_lower.as_str())
-                || primary_lower.contains("permit")
-            {
-                add_reason(format!("Permit typed-data signature ({primary_raw})"));
+            let is_permit_primary = PERMIT_PRIMARY_TYPES.contains(&primary_lower.as_str())
+                || primary_lower.contains("permit");
+            if is_permit_primary {
+                RpcPayloadInspection::push_unique(
+                    &mut out.unverified_block_reasons,
+                    format!("Permit typed-data signature ({primary_raw})"),
+                );
             }
+            let mut is_permit2_domain = false;
             if let Some(domain_obj) = typed.get("domain").and_then(Value::as_object) {
                 let verifying = domain_obj
                     .get("verifyingContract")
@@ -465,18 +663,36 @@ pub(crate) fn inspect_rpc_payload(method: &str, params: &Value) -> Vec<String> {
                     .trim()
                     .to_lowercase();
                 if verifying == PERMIT2_ADDRESS || d_name.contains("permit2") {
-                    add_reason("Permit2 typed-data signature target detected".to_string());
+                    is_permit2_domain = true;
+                    RpcPayloadInspection::push_unique(
+                        &mut out.unverified_block_reasons,
+                        "Permit2 typed-data signature target detected".to_string(),
+                    );
                 }
             }
             if let Some(msg_val) = typed.get("message") {
-                if walk_for_uint256_max(msg_val, 0) {
-                    add_reason("Unlimited uint256 approval in typed data".to_string());
+                let permit_ctx = is_permit_primary || is_permit2_domain;
+                if value_is_unlimited_amount(msg_val, permit_ctx, 0) {
+                    RpcPayloadInspection::push_unique(
+                        &mut out.unverified_block_reasons,
+                        "Unlimited uint256 approval in typed data".to_string(),
+                    );
+                    if permit_ctx {
+                        let mut spenders = Vec::new();
+                        collect_typed_data_spenders(msg_val, &mut spenders, 0);
+                        if spenders.iter().any(|s| !is_canonical_spender(s)) {
+                            RpcPayloadInspection::push_unique(
+                                &mut out.verified_hijack_reasons,
+                                VERIFIED_HIJACK_MSG.to_string(),
+                            );
+                        }
+                    }
                 }
             }
         }
     }
 
-    reasons
+    out
 }
 
 pub(crate) async fn rpc_guard(
@@ -511,6 +727,7 @@ pub(crate) async fn rpc_guard(
     let mut warnings = Vec::new();
     let mut registry_commitment = Value::Null;
     let mut origin_is_verified_https = false;
+    let mut origin_is_clean_https = false;
 
     let origin_str = req.origin.as_deref().unwrap_or("").trim().to_string();
     let origin_lower = origin_str.to_lowercase();
@@ -547,11 +764,12 @@ pub(crate) async fn rpc_guard(
                     if let Some(rc) = origin_check.get("registry_commitment") {
                         registry_commitment = rc.clone();
                     }
-                } else if is_https_origin
-                    && !is_puny
-                    && is_verified_defi_origin(dom, &state.cfg.verified_origins)
-                {
-                    origin_is_verified_https = true;
+                } else if is_https_origin && !is_puny {
+                    if is_verified_defi_origin(dom, &state.cfg.verified_origins) {
+                        origin_is_verified_https = true;
+                    } else {
+                        origin_is_clean_https = true;
+                    }
                 }
             }
             Err(LookupErr::Validation(_)) => {
@@ -563,14 +781,33 @@ pub(crate) async fn rpc_guard(
         }
     }
 
-    let method_lower = req.method.trim().to_lowercase();
-    for r in inspect_rpc_payload(&req.method, &req.params) {
-        if origin_is_verified_https && method_lower != "eth_sign" {
-            if !warnings.contains(&r) {
-                warnings.push(r);
-            }
-        } else if !reasons.contains(&r) {
-            reasons.push(r);
+    let inspection = inspect_rpc_payload_detailed(&req.method, &req.params);
+    for r in inspection.hard_reasons {
+        RpcPayloadInspection::push_unique(&mut reasons, r);
+    }
+    if origin_is_verified_https {
+        for r in inspection.verified_hijack_reasons {
+            RpcPayloadInspection::push_unique(&mut reasons, r);
+        }
+        for w in inspection.unverified_block_reasons {
+            RpcPayloadInspection::push_unique(&mut warnings, w);
+        }
+        for w in inspection.bounded_warnings {
+            RpcPayloadInspection::push_unique(&mut warnings, w);
+        }
+    } else if origin_is_clean_https {
+        for r in inspection.unverified_block_reasons {
+            RpcPayloadInspection::push_unique(&mut reasons, r);
+        }
+        for w in inspection.bounded_warnings {
+            RpcPayloadInspection::push_unique(&mut warnings, w);
+        }
+    } else {
+        for r in inspection.unverified_block_reasons {
+            RpcPayloadInspection::push_unique(&mut reasons, r);
+        }
+        for r in inspection.bounded_warnings {
+            RpcPayloadInspection::push_unique(&mut reasons, r);
         }
     }
 
@@ -597,6 +834,18 @@ pub(crate) async fn rpc_guard(
             "allowed": true,
             "blocked": false,
             "verdict": "SAFE_PASS_VERIFIED_ORIGIN",
+            "reasons": [],
+            "warnings": warnings,
+        })));
+    }
+
+    if origin_is_clean_https && !warnings.is_empty() {
+        return Ok(Json(json!({
+            "jsonrpc": "2.0",
+            "id": req.id,
+            "allowed": true,
+            "blocked": false,
+            "verdict": "SAFE_PASS_BOUNDED_APPROVAL",
             "reasons": [],
             "warnings": warnings,
         })));

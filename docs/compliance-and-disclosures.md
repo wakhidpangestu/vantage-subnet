@@ -34,7 +34,7 @@ Live HTTP inspection in both Rust (`vantage-services` via `reqwest`+`rustls`) an
 ### 2.1 Isolated Playwright Chromium Profile B Sandbox (`subnet/prober/browser_prober.py`)
 
 - **Read-Only EIP-1193 / EIP-6963 & Solana Sentinel (`0x000...dEaD`):**
-  Injects a read-only mock EVM provider (`0x000000000000000000000000000000000000dEaD`) and read-only Solana provider stub (`window.phantom.solana`, `window.solflare`) with **zero private keys**. All mutating EVM and Solana RPCs are logged and aborted in-page.
+  Injects a read-only mock EVM provider (`0x000000000000000000000000000000000000dEaD`) and read-only Solana provider stub (`window.solana`, `window.phantom.solana`) with **zero private keys**. All mutating EVM and Solana RPCs are logged and aborted in-page.
 - **Default Read-Only Side-Effect Blocking & WebRTC Mitigation:**
   Non-`GET`/`HEAD`/`OPTIONS` HTTP methods, `navigator.sendBeacon`, popups, dialogs, downloads, form submissions, and unexpected cross-origin navigations are aborted; `--force-webrtc-ip-handling-policy=disable_non_proxied_udp` disables non-proxied UDP leaks.
 - **SSRF Subresource Interception & IPv4+IPv6 Container Egress Firewall:**

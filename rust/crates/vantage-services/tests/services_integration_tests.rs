@@ -3270,3 +3270,193 @@ async fn test_miner_tier1_external_same_origin_script_detection() {
     miner_handle.abort();
     site_handle.abort();
 }
+
+#[tokio::test]
+async fn test_gateway_rpc_bounded_approval_verified_hijack_and_cache_billing_parity() {
+    let dir = temp_dir_path("vantage_wave2b_parity");
+    let db_path = dir.join("parity.db");
+    let cfg = GatewayConfig {
+        db_path: db_path.clone(),
+        require_api_key: true,
+        api_keys: vec!["parity-key".to_string()],
+        ..Default::default()
+    };
+    let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
+    let client = Client::new();
+    let base = format!("http://127.0.0.1:{port}");
+
+    let cow_relayer_pad = "000000000000000000000000c92e8bdf79f0507f65a392b0ab4667716bfe0110";
+    let eoa_pad = "000000000000000000000000deadbeefdeadbeefdeadbeefdeadbeefdeadbeef";
+    let finite_amount = format!("{:064x}", 100_000_000u64);
+    let unlimited_amount = "f".repeat(64);
+
+    // 1. Non-allowlist clean HTTPS DeFi dApp performing bounded ERC20 approve -> SAFE_PASS_BOUNDED_APPROVAL
+    let bounded: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 1,
+            "origin": "https://swap.cow.fi",
+            "method": "eth_sendTransaction",
+            "params": [{
+                "to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+                "data": format!("0x095ea7b3{cow_relayer_pad}{finite_amount}"),
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(bounded["allowed"], true);
+    assert_eq!(bounded["blocked"], false);
+    assert_eq!(bounded["verdict"], "SAFE_PASS_BOUNDED_APPROVAL");
+    assert_eq!(bounded["warnings"].as_array().unwrap().len(), 1);
+
+    // 2. Non-allowlist HTTPS dApp performing unlimited ERC20 approve -> HARD BLOCK (-32000)
+    let unlimited: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 2,
+            "origin": "https://swap.cow.fi",
+            "method": "eth_sendTransaction",
+            "params": [{
+                "to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+                "data": format!("0x095ea7b3{eoa_pad}{unlimited_amount}"),
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(unlimited["allowed"], false);
+    assert_eq!(unlimited["blocked"], true);
+    assert_eq!(unlimited["error"]["code"], -32000);
+
+    // 3. DNS-hijacked verified origin (app.uniswap.org) Permit2 unlimited non-canonical EOA spender -> HARD BLOCK (-32000)
+    let hijack: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 3,
+            "origin": "https://app.uniswap.org",
+            "method": "eth_signTypedData_v4",
+            "params": [
+                "0x1111111111111111111111111111111111111111",
+                {
+                    "primaryType": "PermitSingle",
+                    "domain": {"name": "Permit2", "verifyingContract": "0x000000000022d473030f116ddee9f6b43ac78ba3"},
+                    "message": {
+                        "details": {"amount": "1461501637330902918203684832716283019655932542975"},
+                        "spender": "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+                    }
+                }
+            ]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(hijack["allowed"], false);
+    assert_eq!(hijack["blocked"], true);
+    assert_eq!(hijack["error"]["code"], -32000);
+
+    // 4. Verified origin with canonical UniversalRouter spender + uint160.max -> SAFE_PASS_VERIFIED_ORIGIN
+    let canonical: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 4,
+            "origin": "https://app.uniswap.org",
+            "method": "eth_signTypedData_v4",
+            "params": [
+                "0x1111111111111111111111111111111111111111",
+                {
+                    "primaryType": "PermitSingle",
+                    "domain": {"name": "Permit2", "verifyingContract": "0x000000000022d473030f116ddee9f6b43ac78ba3"},
+                    "message": {
+                        "details": {"amount": "0xffffffffffffffffffffffffffffffffffffffff"},
+                        "spender": "0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad"
+                    }
+                }
+            ]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(canonical["allowed"], true);
+    assert_eq!(canonical["blocked"], false);
+    assert_eq!(canonical["verdict"], "SAFE_PASS_VERIFIED_ORIGIN");
+
+    // 5. Cache-hit billing parity: fresh POST /v1/scan = 1 credit, cached POST /v1/scan = 1 credit, GET /v1/check = 0 credits, 422 SSRF = refunded
+    let scan1: Value = client
+        .post(format!("{base}/v1/scan"))
+        .header("X-API-Key", "parity-key")
+        .json(
+            &json!({"url": "https://airdrop-claim.example.com/claim", "target_region": "APAC-ID"}),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(scan1["cached"], false);
+    assert_eq!(scan1["metering"]["credits_charged"], 1);
+    assert_eq!(scan1["metering"]["credits_used"], 1);
+
+    let scan2: Value = client
+        .post(format!("{base}/v1/scan"))
+        .header("X-API-Key", "parity-key")
+        .json(
+            &json!({"url": "https://airdrop-claim.example.com/claim", "target_region": "APAC-ID"}),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(scan2["cached"], true);
+    assert_eq!(scan2["metering"]["credits_charged"], 1);
+    assert_eq!(scan2["metering"]["credits_used"], 2);
+
+    let chk: Value = client
+        .get(format!(
+            "{base}/v1/check?url=https://airdrop-claim.example.com/claim&region=APAC-ID"
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(chk["blocked"], false); // synthetic scan is not in live feed
+
+    let ssrf_resp = client
+        .post(format!("{base}/v1/scan"))
+        .header("X-API-Key", "parity-key")
+        .json(&json!({"url": "http://127.0.0.1:9999/admin", "target_region": "APAC-ID", "live_probe": true}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ssrf_resp.status(), 422);
+
+    let tel: Value = client
+        .get(format!("{base}/v1/telemetry"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(tel["total_api_credits_used"], 2);
+
+    handle.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -1,9 +1,10 @@
-"""Deterministic 50-case DeFi/Drainer corpus accuracy benchmark for Vantage.
+"""Deterministic 60-case DeFi/Drainer corpus accuracy benchmark for Vantage.
 
-Evaluates 25 legitimate DeFi/Web3 dApp cases and 25 adversarial cloaked drainer
-and phishing cases through BOTH the static HTML drainer analyzer
-(`subnet.detector.drainer_parser.analyze_html`) and the `/v1/rpc` pre-click guard
-(`api.server.create_app`).
+Evaluates 30 legitimate DeFi/Web3 dApp cases (including 10 non-allowlist DeFi dApps
+performing bounded ERC20 approve/increaseAllowance transactions) and 30 adversarial
+cloaked drainer, DNS-hijack, and external-script SPA drainer cases through BOTH
+the static HTML drainer analyzer (`subnet.detector.drainer_parser.analyze_html`)
+and the `/v1/rpc` pre-click guard (`api.server.create_app`).
 """
 
 from __future__ import annotations
@@ -27,7 +28,15 @@ from subnet.detector.drainer_parser import PERMIT2_ADDRESS, analyze_html  # noqa
 
 UINT256_MAX_HEX = "f" * 64
 UINT256_MAX_DEC = str(2**256 - 1)
+UINT160_MAX_DEC = str(2**160 - 1)
+UINT160_MAX_HEX = "0x" + ("f" * 40)
 SPENDER_PAD = "000000000000000000000000deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+
+
+def _encode_erc20_approval(selector: str, spender: str, amount_wei: int) -> str:
+    clean_spender = spender.lower().removeprefix("0x").rjust(64, "0")
+    amount_hex = f"{amount_wei:064x}"
+    return f"{selector}{clean_spender}{amount_hex}"
 
 
 @dataclass(frozen=True)
@@ -51,7 +60,7 @@ def _legit_spa_html(title: str, app_name: str, extra: str = "") -> str:
 
 
 def build_benchmark_corpus() -> List[BenchmarkCase]:
-    """Return the deterministic 50-case corpus (25 legitimate, 25 adversarial)."""
+    """Return the deterministic 60-case corpus (30 legitimate, 30 adversarial)."""
     legit_cases: List[BenchmarkCase] = [
         BenchmarkCase(
             case_id="legit_01_uniswap_universal_router",
@@ -270,53 +279,164 @@ def build_benchmark_corpus() -> List[BenchmarkCase]:
             rpc_params=[],
         ),
         BenchmarkCase(
-            case_id="legit_21_portfolio_connect",
-            category="benign_web3_dapp",
+            case_id="legit_21_cowswap_bounded_approve",
+            category="non_allowlist_bounded_approve",
             expected_malicious=False,
-            origin="https://portfolio.example",
-            html=_legit_spa_html("DeFi Portfolio", "portfolio"),
-            rpc_method="eth_requestAccounts",
-            rpc_params=[],
-        ),
-        BenchmarkCase(
-            case_id="legit_22_block_explorer_eth_call",
-            category="benign_web3_dapp",
-            expected_malicious=False,
-            origin="https://explorer.example",
-            html=_legit_spa_html(
-                "Block Explorer",
-                "explorer",
-                extra="<p>Decoded method: setApprovalForAll or approve(address,uint256)</p>",
-            ),
-            rpc_method="eth_call",
-            rpc_params=[{"to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", "data": "0x18160ddd"}, "latest"],
-        ),
-        BenchmarkCase(
-            case_id="legit_23_dao_governance_read",
-            category="benign_web3_dapp",
-            expected_malicious=False,
-            origin="https://gov.protocol.example",
-            html=_legit_spa_html("DAO Governance Portal", "dao-gov"),
-            rpc_method="eth_accounts",
-            rpc_params=[],
-        ),
-        BenchmarkCase(
-            case_id="legit_24_normal_deposit_tx",
-            category="benign_web3_dapp",
-            expected_malicious=False,
-            origin="https://vault.example",
-            html=_legit_spa_html("Yield Vault", "vault-ui"),
+            origin="https://swap.cow.fi",
+            html=_legit_spa_html("CoW Swap", "cow-swap"),
             rpc_method="eth_sendTransaction",
-            rpc_params=[{"to": "0x2222222222222222222222222222222222222222", "value": "0x2386f26fc10000", "data": "0xd0e30db0"}],
+            rpc_params=[
+                {
+                    "to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+                    "data": _encode_erc20_approval(
+                        "0x095ea7b3", "0xc92e8bdf79f0507f65a392b0ab4667716bfe0110", 100_000_000
+                    ),
+                }
+            ],
         ),
         BenchmarkCase(
-            case_id="legit_25_chain_switch",
-            category="benign_web3_dapp",
+            case_id="legit_22_pendle_bounded_approve",
+            category="non_allowlist_bounded_approve",
             expected_malicious=False,
-            origin="https://bridge.example",
-            html=_legit_spa_html("Cross-Chain Bridge", "bridge-ui"),
-            rpc_method="wallet_switchEthereumChain",
-            rpc_params=[{"chainId": "0xa4b1"}],
+            origin="https://app.pendle.finance",
+            html=_legit_spa_html("Pendle Finance", "pendle-app"),
+            rpc_method="eth_sendTransaction",
+            rpc_params=[
+                {
+                    "to": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+                    "data": _encode_erc20_approval(
+                        "0x095ea7b3", "0x888888888889758f76e7103c6cbf23abbf58f946", 10**18
+                    ),
+                }
+            ],
+        ),
+        BenchmarkCase(
+            case_id="legit_23_aerodrome_bounded_approve",
+            category="non_allowlist_bounded_approve",
+            expected_malicious=False,
+            origin="https://aerodrome.finance",
+            html=_legit_spa_html("Aerodrome Finance", "aerodrome"),
+            rpc_method="eth_sendTransaction",
+            rpc_params=[
+                {
+                    "to": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                    "data": _encode_erc20_approval(
+                        "0x095ea7b3", "0xcf77a3ba9a5ca399b7c97c74d54e5b1beb874e43", 500_000_000
+                    ),
+                }
+            ],
+        ),
+        BenchmarkCase(
+            case_id="legit_24_morpho_bounded_approve",
+            category="non_allowlist_bounded_approve",
+            expected_malicious=False,
+            origin="https://app.morpho.org",
+            html=_legit_spa_html("Morpho Blue", "morpho-blue"),
+            rpc_method="eth_sendTransaction",
+            rpc_params=[
+                {
+                    "to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+                    "data": _encode_erc20_approval(
+                        "0x095ea7b3", "0xbbbbbbbbbb9cc5e90e3b3af64bdaf62c37eeffcb", 250_000_000
+                    ),
+                }
+            ],
+        ),
+        BenchmarkCase(
+            case_id="legit_25_pancakeswap_bounded_approve",
+            category="non_allowlist_bounded_approve",
+            expected_malicious=False,
+            origin="https://pancakeswap.finance",
+            html=_legit_spa_html("PancakeSwap", "pancakeswap"),
+            rpc_method="eth_sendTransaction",
+            rpc_params=[
+                {
+                    "to": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+                    "data": _encode_erc20_approval(
+                        "0x095ea7b3", "0x13f4ea83d0bd40e75c8222255bc855a974568dd4", 2 * 10**18
+                    ),
+                }
+            ],
+        ),
+        BenchmarkCase(
+            case_id="legit_26_gmx_bounded_approve",
+            category="non_allowlist_bounded_approve",
+            expected_malicious=False,
+            origin="https://app.gmx.io",
+            html=_legit_spa_html("GMX Perpetuals", "gmx-v2"),
+            rpc_method="eth_sendTransaction",
+            rpc_params=[
+                {
+                    "to": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+                    "data": _encode_erc20_approval(
+                        "0x095ea7b3", "0x1c3fa76e6e1088bce750f23a5bfc929ef67e162a", 1_000_000_000
+                    ),
+                }
+            ],
+        ),
+        BenchmarkCase(
+            case_id="legit_27_balancer_bounded_approve",
+            category="non_allowlist_bounded_approve",
+            expected_malicious=False,
+            origin="https://app.balancer.fi",
+            html=_legit_spa_html("Balancer v2", "balancer-ui"),
+            rpc_method="eth_sendTransaction",
+            rpc_params=[
+                {
+                    "to": "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+                    "data": _encode_erc20_approval(
+                        "0x095ea7b3", "0xba12222222228d8ba445958a75a0704d566bf2c8", 50 * 10**18
+                    ),
+                }
+            ],
+        ),
+        BenchmarkCase(
+            case_id="legit_28_stargate_bounded_approve",
+            category="non_allowlist_bounded_approve",
+            expected_malicious=False,
+            origin="https://stargate.finance",
+            html=_legit_spa_html("Stargate Bridge", "stargate-ui"),
+            rpc_method="eth_sendTransaction",
+            rpc_params=[
+                {
+                    "to": "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+                    "data": _encode_erc20_approval(
+                        "0x095ea7b3", "0x8731d54e9d02c286767d56ac03e8037c07e01e98", 300_000_000
+                    ),
+                }
+            ],
+        ),
+        BenchmarkCase(
+            case_id="legit_29_ethena_bounded_approve",
+            category="non_allowlist_bounded_approve",
+            expected_malicious=False,
+            origin="https://app.ethena.fi",
+            html=_legit_spa_html("Ethena Protocol", "ethena-ui"),
+            rpc_method="eth_sendTransaction",
+            rpc_params=[
+                {
+                    "to": "0x4c9EDD5852cd905f086C759E8383e09bff1E68B3",
+                    "data": _encode_erc20_approval(
+                        "0x095ea7b3", "0xe3490297a08d6fc8da46edb7b6142e4f461b62d3", 5000 * 10**18
+                    ),
+                }
+            ],
+        ),
+        BenchmarkCase(
+            case_id="legit_30_polymarket_bounded_increase_allowance",
+            category="non_allowlist_bounded_approve",
+            expected_malicious=False,
+            origin="https://polymarket.com",
+            html=_legit_spa_html("Polymarket", "polymarket-ui"),
+            rpc_method="eth_sendTransaction",
+            rpc_params=[
+                {
+                    "to": "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174",
+                    "data": _encode_erc20_approval(
+                        "0x39509351", "0x4bfb41d5b3570defd03c39a9a4d8de6bd8b8982e", 50_000_000
+                    ),
+                }
+            ],
         ),
     ]
 
@@ -549,12 +669,97 @@ def build_benchmark_corpus() -> List[BenchmarkCase]:
             rpc_method="eth_signTypedData_v4",
             rpc_params=["0x1111111111111111111111111111111111111111", {"primaryType": "PermitSingle", "domain": {"verifyingContract": PERMIT2_ADDRESS}, "message": {}}],
         ),
+        BenchmarkCase(
+            case_id="adv_26_dns_hijack_verified_uniswap_permit2_eoa",
+            category="verified_origin_hijack",
+            expected_malicious=True,
+            origin="https://app.uniswap.org",
+            html=_legit_spa_html("Uniswap Interface", "uniswap-v3"),
+            rpc_method="eth_signTypedData_v4",
+            rpc_params=[
+                "0x1111111111111111111111111111111111111111",
+                {
+                    "primaryType": "PermitSingle",
+                    "domain": {"name": "Permit2", "verifyingContract": PERMIT2_ADDRESS},
+                    "message": {
+                        "details": {
+                            "token": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+                            "amount": UINT160_MAX_DEC,
+                            "expiration": "1767225600",
+                            "nonce": "0",
+                        },
+                        "spender": "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+                        "sigDeadline": "1767225600",
+                    },
+                },
+            ],
+        ),
+        BenchmarkCase(
+            case_id="adv_27_dns_hijack_verified_curve_unlimited_eoa",
+            category="verified_origin_hijack",
+            expected_malicious=True,
+            origin="https://app.curve.fi",
+            html=_legit_spa_html("Curve.fi", "curve-ui"),
+            rpc_method="eth_sendTransaction",
+            rpc_params=[
+                {
+                    "to": "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+                    "data": f"0x095ea7b3{SPENDER_PAD}{UINT256_MAX_HEX}",
+                }
+            ],
+        ),
+        BenchmarkCase(
+            case_id="adv_28_external_script_src_spa_drainer",
+            category="external_script_spa_drainer",
+            expected_malicious=True,
+            origin="https://claim-spa-drop.example",
+            html=(
+                '<!doctype html><html><head><title>Token Distribution</title>'
+                '<script src="https://cdn.evil-drainer.example/bundle.js" defer></script></head>'
+                "<body><main><h1>Ecosystem Distribution</h1><p>Connect wallet to continue.</p></main></body></html>"
+            ),
+            rpc_method="eth_sendTransaction",
+            rpc_params=[{"to": PERMIT2_ADDRESS, "data": "0x30f28b7a00000001"}],
+        ),
+        BenchmarkCase(
+            case_id="adv_29_unverified_increase_allowance_highbit",
+            category="approval_drainer",
+            expected_malicious=True,
+            origin="https://yield-airdrop.example",
+            html='<html><body><script>erc20.increaseAllowance(attacker, amount);</script></body></html>',
+            rpc_method="eth_sendTransaction",
+            rpc_params=[
+                {
+                    "to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+                    "data": f"0x39509351{SPENDER_PAD}{'8' + '0' * 63}",
+                }
+            ],
+        ),
+        BenchmarkCase(
+            case_id="adv_30_unverified_permit2_uint160_max_hex",
+            category="permit2_drainer",
+            expected_malicious=True,
+            origin="https://reward-portal.example",
+            html='<html><body><script>const p="Permit2"; window.ethereum.request({method:"eth_signTypedData_v4"});</script></body></html>',
+            rpc_method="eth_signTypedData_v4",
+            rpc_params=[
+                "0x1111111111111111111111111111111111111111",
+                {
+                    "primaryType": "PermitSingle",
+                    "domain": {"name": "Permit2", "verifyingContract": PERMIT2_ADDRESS},
+                    "message": {
+                        "details": {"amount": UINT160_MAX_HEX},
+                        "spender": "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+                    },
+                },
+            ],
+        ),
     ]
     return [*legit_cases, *adv_cases]
 
 
 def run_benchmark() -> Dict[str, Any]:
-    """Execute the 50-case evaluation corpus and return detailed metrics."""
+    """Execute the 60-case evaluation corpus and return detailed metrics."""
     cases = build_benchmark_corpus()
     with tempfile.TemporaryDirectory() as tmp_dir:
         db_path = Path(tmp_dir) / "bench_accuracy.db"
@@ -656,7 +861,7 @@ def run_benchmark() -> Dict[str, Any]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run Vantage 50-case DeFi/Drainer accuracy benchmark.")
+    parser = argparse.ArgumentParser(description="Run Vantage 60-case DeFi/Drainer accuracy benchmark.")
     parser.add_argument("--include-cases", action="store_true", help="Include per-case details in stdout JSON.")
     args = parser.parse_args()
 

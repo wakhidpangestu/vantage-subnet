@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand};
@@ -82,6 +83,10 @@ enum Commands {
         port: u16,
         #[arg(long, env = "VANTAGE_HMAC_SECRET")]
         hmac_secret: Option<String>,
+        #[arg(long, env = "VANTAGE_ALLOWED_HOTKEYS", value_delimiter = ',')]
+        allowed_hotkeys: Vec<String>,
+        #[arg(long, env = "VANTAGE_MINER_KEYPAIR_SEED_HEX")]
+        keypair_seed: Option<String>,
         #[arg(long, default_value_t = false)]
         allow_local_canary: bool,
         #[arg(long, default_value_t = false)]
@@ -670,6 +675,8 @@ async fn main() {
             host,
             port,
             hmac_secret,
+            allowed_hotkeys,
+            keypair_seed,
             allow_local_canary,
             allow_open,
         } => {
@@ -679,6 +686,27 @@ async fn main() {
             if allow_local_canary {
                 allow_ports.push(8090);
             }
+            let parsed_hotkeys: BTreeSet<String> = allowed_hotkeys
+                .into_iter()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+            let (keypair, hotkey) = match keypair_seed
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+            {
+                Some(seed_hex) => match HybridKeypair::from_seed_hex(&seed_hex) {
+                    Ok(kp) => {
+                        let hk = kp.ed25519_hotkey();
+                        (Some(Arc::new(kp)), Some(hk))
+                    }
+                    Err(e) => {
+                        eprintln!("invalid --keypair-seed / VANTAGE_MINER_KEYPAIR_SEED_HEX: {e}");
+                        std::process::exit(1);
+                    }
+                },
+                None => (None, None),
+            };
             let cfg = MinerConfig {
                 uid,
                 region,
@@ -686,6 +714,13 @@ async fn main() {
                 asn_tier,
                 ip_prefix_hash,
                 hmac_secret: hmac_secret.map(|s| s.into_bytes()),
+                keypair,
+                hotkey,
+                allowed_hotkeys: if parsed_hotkeys.is_empty() {
+                    None
+                } else {
+                    Some(parsed_hotkeys)
+                },
                 allow_loopback_ports: allow_ports,
                 allow_open,
                 ..Default::default()

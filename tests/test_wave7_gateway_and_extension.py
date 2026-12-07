@@ -1481,6 +1481,69 @@ vm.runInNewContext(bgCode, {
         subprocess.run([node_exe, "-e", script, str(ROOT / "extension" / "background.js")], check=True)
 
 
+def test_cache_hit_billing_parity_and_validator_caller_seed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from subnet.ed25519_pure import Ed25519Keypair
+    from subnet.miner import create_miner_app
+
+    client, _ = _make_client(tmp_path)
+
+    # 1. Cache-hit billing parity: POST /v1/scan bills 1 credit on both fresh and cached responses; GET /v1/check bills 0.
+    headers = {"X-API-Key": "parity-py-key"}
+    s1 = client.post("/v1/scan", headers=headers, json={"url": "https://airdrop-claim.example/c", "target_region": "APAC-ID"}).json()
+    assert s1["cached"] is False
+    assert s1["metering"]["credits_charged"] == 1
+    assert s1["metering"]["credits_used"] == 1
+
+    s2 = client.post("/v1/scan", headers=headers, json={"url": "https://airdrop-claim.example/c", "target_region": "APAC-ID"}).json()
+    assert s2["cached"] is True
+    assert s2["metering"]["credits_charged"] == 1
+    assert s2["metering"]["credits_used"] == 2
+
+    chk = client.get("/v1/check", params={"url": "https://airdrop-claim.example/c", "region": "APAC-ID"})
+    assert chk.status_code == 200
+    tel = client.get("/v1/telemetry").json()
+    assert tel["total_api_credits_used"] == 2
+
+    # 2. VANTAGE_VALIDATOR_CALLER_SEED_HEX authenticates against a fail-closed Ed25519 miner (no allow_open).
+    caller_seed = "11" * 32
+    caller_kp = Ed25519Keypair.from_seed(bytes.fromhex(caller_seed))
+    miner_kp = Ed25519Keypair.from_seed(bytes.fromhex("22" * 32))
+    miner_node = BaseMiner(
+        uid=1,
+        region="APAC-ID",
+        asn="AS7713",
+        asn_tier="residential",
+        ip_prefix_hash="pref_id_1",
+        keypair=miner_kp,
+    )
+    miner_app = create_miner_app(
+        miner_node,
+        worker_fn=_cloaked_worker("<html><body><script>const p='Permit2'; eth_sendTransaction({});</script></body></html>"),
+        caller_policy=CallerPolicy(allowed_hotkeys=frozenset({caller_kp.hotkey}), allow_open=False),
+    )
+    _install_miner_router(monkeypatch, {"http://127.0.0.1:8091": TestClient(miner_app)})
+
+    async def _us_fetch(url: str, headers=None, allow_loopback_ports=(), **kwargs):
+        return SimpleNamespace(text="<html><body><p>Clean</p></body></html>", status_code=200)
+
+    monkeypatch.setattr("subnet.prober.http_prober.safe_fetch", _us_fetch)
+    monkeypatch.setenv("VANTAGE_VALIDATOR_CALLER_SEED_HEX", caller_seed)
+    monkeypatch.setenv("VANTAGE_MINER_ENDPOINTS", f"1|{miner_kp.hotkey}@http://127.0.0.1:8091")
+
+    live_client, _ = _make_client(tmp_path / "live")
+    res = live_client.post(
+        "/v1/scan",
+        headers=headers,
+        json={"url": "https://cloaked-auth.example/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["execution_mode"] == "validator_consensus"
+    assert body["is_cloaked"] is True
+
+
 def test_zero_em_dashes_across_wave7_files() -> None:
     owned_files = [
         "api/server.py",

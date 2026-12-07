@@ -521,6 +521,17 @@ contract VantageThreatRegistryTest is TestBase {
         return keccak256(abi.encodePacked("\x19\x01", registry.domainSeparator(), structHash));
     }
 
+    function _setQuorumConfigDigest(
+        uint16 threshold,
+        bool strictOnly,
+        uint64 nonce
+    ) private view returns (bytes32) {
+        bytes32 structHash = keccak256(
+            abi.encode(registry.QUORUM_CONFIG_TYPEHASH(), threshold, strictOnly, nonce)
+        );
+        return keccak256(abi.encodePacked("\x19\x01", registry.domainSeparator(), structHash));
+    }
+
     function _anchorDigest(
         uint32 revision,
         VantageThreatRegistry.QuorumAnchorParams memory params
@@ -977,6 +988,46 @@ contract VantageThreatRegistryTest is TestBase {
         bytes32 remDigest = _setAttesterDigest(v4, false, 1);
         registry.quorumSetAttester(v4, false, 1, _signSorted(pks, remDigest));
         assertFalse(registry.attesters(v4));
+        assertEq(registry.governanceNonce(), 2);
+    }
+
+    function testOwnerSetQuorumConfigRevertsAfterLockAndQuorumSetQuorumConfigSucceeds() public {
+        _setupValidators();
+        registry.enableQuorumGovernance(2);
+        registry.lockAttesterGovernance();
+
+        // Owner unilateral setQuorumConfig is blocked once attester governance is locked (prevents liveness DoS).
+        vm.expectRevert(VantageThreatRegistry.QuorumLocked.selector);
+        registry.setQuorumConfig(3, true);
+
+        // Quorum can raise threshold from 2 to 3 at governanceNonce == 0.
+        uint256[] memory pks2 = new uint256[](2);
+        pks2[0] = VAL_PK_1;
+        pks2[1] = VAL_PK_2;
+        bytes[] memory raiseSigs = _signSorted(pks2, _setQuorumConfigDigest(3, true, 0));
+        registry.quorumSetQuorumConfig(3, true, raiseSigs);
+        assertEq(registry.quorumThreshold(), 3);
+        assertTrue(registry.strictQuorumOnly());
+        assertEq(registry.governanceNonce(), 1);
+
+        // Replaying old 3-signer nonce-0 signatures fails at governanceNonce == 1.
+        uint256[] memory pks3 = new uint256[](3);
+        pks3[0] = VAL_PK_1;
+        pks3[1] = VAL_PK_2;
+        pks3[2] = VAL_PK_3;
+        bytes[] memory staleNonce0Sigs = _signSorted(pks3, _setQuorumConfigDigest(3, true, 0));
+        vm.expectRevert(VantageThreatRegistry.Unauthorized.selector);
+        registry.quorumSetQuorumConfig(3, true, staleNonce0Sigs);
+
+        // Weakening quorum below strict 2-of-N still reverts QuorumLocked even with 3-of-3 quorum signatures.
+        bytes[] memory weakenSigs = _signSorted(pks3, _setQuorumConfigDigest(1, false, 1));
+        vm.expectRevert(VantageThreatRegistry.QuorumLocked.selector);
+        registry.quorumSetQuorumConfig(1, false, weakenSigs);
+
+        // Quorum of 3-of-3 can validly adjust threshold back to 2 at governanceNonce == 1.
+        bytes[] memory lowerSigs = _signSorted(pks3, _setQuorumConfigDigest(2, true, 1));
+        registry.quorumSetQuorumConfig(2, true, lowerSigs);
+        assertEq(registry.quorumThreshold(), 2);
         assertEq(registry.governanceNonce(), 2);
     }
 }

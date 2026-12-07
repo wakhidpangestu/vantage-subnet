@@ -1097,15 +1097,13 @@ pub(crate) async fn scan_url(
     {
         Ok(v) => v,
         Err(err) => {
-            if err.0.is_server_error() {
-                let db_path_r = state.cfg.db_path.clone();
-                let wl_r = state.db_write_lock.clone();
-                let m_hash_r = metering_key_hash.clone();
-                let _ = tokio::task::spawn_blocking(move || {
-                    refund_credit_sync(&db_path_r, &wl_r, &m_hash_r);
-                })
-                .await;
-            }
+            let db_path_r = state.cfg.db_path.clone();
+            let wl_r = state.db_write_lock.clone();
+            let m_hash_r = metering_key_hash.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                refund_credit_sync(&db_path_r, &wl_r, &m_hash_r);
+            })
+            .await;
             return Err(err);
         }
     };

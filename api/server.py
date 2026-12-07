@@ -33,6 +33,7 @@ from api.pricing import get_pricing_telemetry
 from api.registry_bridge import build_registry_commitment
 from subnet.asn_verifier import is_globally_routable_ip
 from subnet.detector.drainer_parser import analyze_html, compute_cloaking_delta
+from subnet.ed25519_pure import Ed25519Keypair
 from subnet.miner import EVIDENCE_HTML_MAX_CHARS
 from subnet.reward import (
     VANTAGE_TIER_MULTIPLIERS,
@@ -124,9 +125,33 @@ STATE_CACHE_MIN_AGE_NS = 2_000_000_000
 MAX_SIMULATE_MINERS = 64
 UINT256_MAX_HEX = "f" * 64
 UINT256_MAX_DEC = str(2**256 - 1)
+UINT255_MIN_INT = 1 << 255
+UINT159_MIN_INT = 1 << 159
 PERMIT2_ADDRESS = "0x000000000022d473030f116ddee9f6b43ac78ba3"
+VERIFIED_HIJACK_MSG = (
+    "Suspicious non-canonical unlimited spender on verified origin (possible frontend hijack)"
+)
+CANONICAL_PROTOCOL_SPENDERS = frozenset(
+    {
+        "0x000000000022d473030f116ddee9f6b43ac78ba3",  # Permit2
+        "0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad",  # Uniswap UniversalRouter
+        "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45",  # Uniswap V3 Router
+        "0x00000000000000adc04c56bf30ac9d3c0aaf14dc",  # Seaport 1.5
+        "0x0000000000000068f116a894984e2db1123eb395",  # Seaport 1.6
+        "0x1111111254eeb25477b68fb85ed929f73a960582",  # 1inch Router v5
+        "0x111111125421ca6dc452d289314280a0f8842a65",  # 1inch Router v6
+        "0xc92e8bdf79f0507f65a392b0ab4667716bfe0110",  # CoW VaultRelayer
+        "0x87870bca3f3fd6335c3f4ce8392d69350b4fa4e2",  # Aave v3 Pool
+        "0x888888888889758f76e7103c6cbf23abbf58f946",  # Pendle Router
+        "0xcf77a3ba9a5ca399b7c97c74d54e5b1beb874e43",  # Aerodrome Router
+        "0xbbbbbbbbbb9cc5e90e3b3af64bdaf62c37eeffcb",  # Morpho Blue
+        "0x13f4ea83d0bd40e75c8222255bc855a974568dd4",  # PancakeSwap SmartRouter
+        "0xba12222222228d8ba445958a75a0704d566bf2c8",  # Balancer Vault
+    }
+)
 DANGEROUS_SELECTORS: Dict[str, str] = {
     "0x095ea7b3": "ERC20 approve",
+    "0x39509351": "ERC20 increaseAllowance",
     "0xa22cb465": "setApprovalForAll",
     "0xd505accf": "ERC20 permit",
     "0x30f28b7a": "Permit2 permitTransferFrom",
@@ -1415,6 +1440,22 @@ def _is_verified_defi_origin(domain: str) -> bool:
     return norm in extra
 
 
+def _load_validator_caller_keypair() -> Optional[Ed25519Keypair]:
+    """Load optional Ed25519 caller keypair from VANTAGE_VALIDATOR_CALLER_SEED_HEX."""
+    raw = os.getenv("VANTAGE_VALIDATOR_CALLER_SEED_HEX", "").strip()
+    if not raw:
+        return None
+    hex_str = raw[2:] if raw.lower().startswith("0x") else raw
+    try:
+        seed_bytes = bytes.fromhex(hex_str)
+        if len(seed_bytes) != 32:
+            raise ValueError("seed must be 32 bytes")
+        return Ed25519Keypair.from_seed(seed_bytes)
+    except ValueError as exc:
+        _logger.warning("Ignoring invalid VANTAGE_VALIDATOR_CALLER_SEED_HEX: %s", exc)
+        return None
+
+
 async def _run_consensus_probe(
     sanitized_url: str,
     domain: str,
@@ -1474,11 +1515,13 @@ async def _run_consensus_probe(
     bound_uids = [b.uid for b in miner_bindings]
     binding_by_uid: Dict[int, MinerEndpointBinding] = {b.uid: b for b in miner_bindings}
 
+    caller_keypair = _load_validator_caller_keypair()
     responses, obs_latencies = await run_in_threadpool(
         query_http_miners,
         challenge,
         bound_endpoints,
         endpoint_uids=bound_uids,
+        signer_keypair=caller_keypair,
     )
 
     verified_items: List[Dict[str, Any]] = []
@@ -2399,48 +2442,142 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             "cached": False,
         }
 
-    def _walk_for_uint256_max(value: Any, depth: int = 0) -> bool:
-        if depth > 16:
-            return False
-        if isinstance(value, bool):
+    def _is_hex_ascii(text: str) -> bool:
+        return bool(text) and all(c in "0123456789abcdef" for c in text)
+
+    def _normalize_evm_addr(raw: Any) -> Optional[str]:
+        if not isinstance(raw, str):
+            return None
+        norm = raw.strip().lower()
+        if norm.startswith("0x") and len(norm) == 42 and _is_hex_ascii(norm[2:]):
+            return norm
+        return None
+
+    def _value_is_unlimited_amount(value: Any, is_permit2_ctx: bool, depth: int = 0) -> bool:
+        if depth > 16 or isinstance(value, bool):
             return False
         if isinstance(value, int):
-            return value == (2**256 - 1)
+            if value >= UINT255_MIN_INT:
+                return True
+            return bool(is_permit2_ctx and value >= UINT159_MIN_INT)
         if isinstance(value, str):
             norm = value.strip().lower()
-            raw_hex = norm[2:] if norm.startswith("0x") else norm
-            return norm == UINT256_MAX_DEC or (len(raw_hex) >= 64 and UINT256_MAX_HEX in raw_hex)
+            if norm.startswith("0x"):
+                raw_hex = norm[2:]
+                if _is_hex_ascii(raw_hex):
+                    iv = int(raw_hex, 16)
+                    if iv >= UINT255_MIN_INT:
+                        return True
+                    if is_permit2_ctx and iv >= UINT159_MIN_INT:
+                        return True
+                return len(raw_hex) >= 64 and UINT256_MAX_HEX in raw_hex
+            if norm.isascii() and norm.isdigit():
+                iv = int(norm)
+                if iv >= UINT255_MIN_INT:
+                    return True
+                if is_permit2_ctx and iv >= UINT159_MIN_INT:
+                    return True
+            return norm == UINT256_MAX_DEC
         if isinstance(value, dict):
-            return any(_walk_for_uint256_max(v, depth + 1) for v in value.values())
+            return any(_value_is_unlimited_amount(v, is_permit2_ctx, depth + 1) for v in value.values())
         if isinstance(value, list):
-            return any(_walk_for_uint256_max(v, depth + 1) for v in value)
+            return any(_value_is_unlimited_amount(v, is_permit2_ctx, depth + 1) for v in value)
         return False
 
-    def _inspect_rpc_payload(method: str, params: Any) -> List[str]:
-        reasons: List[str] = []
+    def _collect_typed_data_spenders(value: Any, out: List[str], depth: int = 0) -> None:
+        if depth > 16:
+            return
+        if isinstance(value, dict):
+            for k, v in value.items():
+                if str(k).strip().lower() in ("spender", "operator"):
+                    addr = _normalize_evm_addr(v)
+                    if addr is not None and addr not in out:
+                        out.append(addr)
+                _collect_typed_data_spenders(v, out, depth + 1)
+        elif isinstance(value, list):
+            for v in value:
+                _collect_typed_data_spenders(v, out, depth + 1)
+
+    def _inspect_rpc_payload_detailed(method: str, params: Any) -> Dict[str, List[str]]:
+        hard_reasons: List[str] = []
+        unverified_block_reasons: List[str] = []
+        verified_hijack_reasons: List[str] = []
+        bounded_warnings: List[str] = []
         method_lower = method.strip().lower()
         params_list = (
             params if isinstance(params, list) else ([params] if isinstance(params, dict) else [])
         )
 
-        def _add_reason(msg: str) -> None:
-            if msg not in reasons:
-                reasons.append(msg)
+        def _push_unique(target: List[str], msg: str) -> None:
+            if msg not in target:
+                target.append(msg)
 
         if method_lower == "eth_sign":
-            _add_reason("Blind raw message signing (eth_sign) is high-risk")
+            _push_unique(hard_reasons, "Blind raw message signing (eth_sign) is high-risk")
 
         def _inspect_tx_call_object(item: Dict[str, Any]) -> None:
             to_addr = str(item.get("to") or "").strip().lower()
-            if to_addr == PERMIT2_ADDRESS:
-                _add_reason("Transaction targets Permit2 contract")
+            targets_permit2 = to_addr == PERMIT2_ADDRESS
+            if targets_permit2:
+                _push_unique(unverified_block_reasons, "Transaction targets Permit2 contract")
             raw_data = str(item.get("data") or item.get("input") or "").strip().lower()
-            if raw_data.startswith("0x") and len(raw_data) >= 10:
-                selector = raw_data[:10]
-                if selector in DANGEROUS_SELECTORS:
-                    _add_reason(f"Dangerous selector {selector} ({DANGEROUS_SELECTORS[selector]})")
-                if UINT256_MAX_HEX in raw_data[10:]:
-                    _add_reason("Unlimited uint256 approval detected in calldata")
+            if raw_data.startswith("0x"):
+                rest = raw_data[2:]
+                if len(rest) >= 8 and rest[:8].isascii():
+                    selector = f"0x{rest[:8]}"
+                    tail = rest[8:]
+                    if selector in ("0x095ea7b3", "0x39509351"):
+                        label = DANGEROUS_SELECTORS.get(selector, "ERC20 approval")
+                        has_valid_args = (
+                            len(rest) >= 136 and _is_hex_ascii(rest[:136])
+                        )
+                        if has_valid_args:
+                            spender = f"0x{rest[32:72]}"
+                            byte36 = int(rest[72:74], 16)
+                            is_unlimited = (byte36 & 0x80) != 0 or UINT256_MAX_HEX in tail
+                            if not is_unlimited and not targets_permit2:
+                                _push_unique(
+                                    bounded_warnings,
+                                    f"Bounded approval {selector} ({label}) for spender {spender} (< 2^255)",
+                                )
+                            else:
+                                _push_unique(
+                                    unverified_block_reasons,
+                                    f"Dangerous selector {selector} ({label})",
+                                )
+                                if is_unlimited:
+                                    _push_unique(
+                                        unverified_block_reasons,
+                                        "Unlimited uint256 approval detected in calldata",
+                                    )
+                                    if spender not in CANONICAL_PROTOCOL_SPENDERS:
+                                        _push_unique(verified_hijack_reasons, VERIFIED_HIJACK_MSG)
+                        else:
+                            _push_unique(
+                                unverified_block_reasons,
+                                f"Dangerous selector {selector} ({label})",
+                            )
+                            if UINT256_MAX_HEX in tail:
+                                _push_unique(
+                                    unverified_block_reasons,
+                                    "Unlimited uint256 approval detected in calldata",
+                                )
+                    else:
+                        if selector in DANGEROUS_SELECTORS:
+                            _push_unique(
+                                unverified_block_reasons,
+                                f"Dangerous selector {selector} ({DANGEROUS_SELECTORS[selector]})",
+                            )
+                        if UINT256_MAX_HEX in tail:
+                            _push_unique(
+                                unverified_block_reasons,
+                                "Unlimited uint256 approval detected in calldata",
+                            )
+                elif UINT256_MAX_HEX in rest:
+                    _push_unique(
+                        unverified_block_reasons,
+                        "Unlimited uint256 approval detected in calldata",
+                    )
 
         if method_lower in RPC_CALLDATA_METHODS:
             for item in params_list:
@@ -2470,18 +2607,42 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     continue
                 primary_raw = str(typed.get("primaryType") or "").strip()
                 primary_lower = primary_raw.lower()
-                if primary_lower in PERMIT_PRIMARY_TYPES or "permit" in primary_lower:
-                    _add_reason(f"Permit typed-data signature ({primary_raw})")
+                is_permit_primary = primary_lower in PERMIT_PRIMARY_TYPES or "permit" in primary_lower
+                if is_permit_primary:
+                    _push_unique(
+                        unverified_block_reasons,
+                        f"Permit typed-data signature ({primary_raw})",
+                    )
+                is_permit2_domain = False
                 domain_obj = typed.get("domain")
                 if isinstance(domain_obj, dict):
                     verifying = str(domain_obj.get("verifyingContract") or "").strip().lower()
                     domain_name = str(domain_obj.get("name") or "").strip().lower()
                     if verifying == PERMIT2_ADDRESS or "permit2" in domain_name:
-                        _add_reason("Permit2 typed-data signature target detected")
-                if _walk_for_uint256_max(typed.get("message")):
-                    _add_reason("Unlimited uint256 approval in typed data")
+                        is_permit2_domain = True
+                        _push_unique(
+                            unverified_block_reasons,
+                            "Permit2 typed-data signature target detected",
+                        )
+                msg_val = typed.get("message")
+                permit_ctx = is_permit_primary or is_permit2_domain
+                if _value_is_unlimited_amount(msg_val, permit_ctx):
+                    _push_unique(
+                        unverified_block_reasons,
+                        "Unlimited uint256 approval in typed data",
+                    )
+                    if permit_ctx:
+                        spenders: List[str] = []
+                        _collect_typed_data_spenders(msg_val, spenders)
+                        if any(s not in CANONICAL_PROTOCOL_SPENDERS for s in spenders):
+                            _push_unique(verified_hijack_reasons, VERIFIED_HIJACK_MSG)
 
-        return reasons
+        return {
+            "hard_reasons": hard_reasons,
+            "unverified_block_reasons": unverified_block_reasons,
+            "verified_hijack_reasons": verified_hijack_reasons,
+            "bounded_warnings": bounded_warnings,
+        }
 
     @application.get("/health")
     def health() -> Dict[str, object]:
@@ -3104,6 +3265,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         registry_commitment: Optional[Dict[str, Any]] = None
         effective_region = req.target_region or req.region or "APAC-ID"
         origin_is_verified_https = False
+        origin_is_clean_https = False
 
         origin_str = (req.origin or "").strip()
         origin_lower = origin_str.lower()
@@ -3118,22 +3280,37 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     elif origin_check["punycode_homograph"]:
                         reasons.append(f"Origin uses punycode homograph ({origin_check['domain']})")
                     registry_commitment = origin_check["registry_commitment"]
-                elif (
-                    is_https_origin
-                    and not origin_check.get("punycode_homograph")
-                    and _is_verified_defi_origin(str(origin_check.get("domain") or ""))
-                ):
-                    origin_is_verified_https = True
+                elif is_https_origin and not origin_check.get("punycode_homograph"):
+                    if _is_verified_defi_origin(str(origin_check.get("domain") or "")):
+                        origin_is_verified_https = True
+                    else:
+                        origin_is_clean_https = True
             except ValueError:
                 reasons.append("Malformed HTTP origin URL")
 
-        method_lower = req.method.strip().lower()
-        for payload_reason in _inspect_rpc_payload(req.method, req.params):
-            if origin_is_verified_https and method_lower != "eth_sign":
-                if payload_reason not in warnings:
-                    warnings.append(payload_reason)
-            elif payload_reason not in reasons:
-                reasons.append(payload_reason)
+        inspection = _inspect_rpc_payload_detailed(req.method, req.params)
+        for msg in inspection["hard_reasons"]:
+            if msg not in reasons:
+                reasons.append(msg)
+
+        if origin_is_verified_https:
+            for msg in inspection["verified_hijack_reasons"]:
+                if msg not in reasons:
+                    reasons.append(msg)
+            for msg in inspection["unverified_block_reasons"] + inspection["bounded_warnings"]:
+                if msg not in warnings:
+                    warnings.append(msg)
+        elif origin_is_clean_https:
+            for msg in inspection["unverified_block_reasons"]:
+                if msg not in reasons:
+                    reasons.append(msg)
+            for msg in inspection["bounded_warnings"]:
+                if msg not in warnings:
+                    warnings.append(msg)
+        else:
+            for msg in inspection["unverified_block_reasons"] + inspection["bounded_warnings"]:
+                if msg not in reasons:
+                    reasons.append(msg)
 
         if reasons:
             return {
@@ -3157,6 +3334,17 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 "allowed": True,
                 "blocked": False,
                 "verdict": "SAFE_PASS_VERIFIED_ORIGIN",
+                "reasons": [],
+                "warnings": warnings,
+            }
+
+        if origin_is_clean_https and warnings:
+            return {
+                "jsonrpc": "2.0",
+                "id": req.id,
+                "allowed": True,
+                "blocked": False,
+                "verdict": "SAFE_PASS_BOUNDED_APPROVAL",
                 "reasons": [],
                 "warnings": warnings,
             }

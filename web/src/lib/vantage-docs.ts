@@ -77,7 +77,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
           },
           {
             lead: "Not an unverified claim set.",
-            text: "Checkpoint #2 delivers live Finney NetUID 682 bootstrap CRv3 proof (neuron_count: 1), pure-Rust vantage-rs execution, FIPS 204 ML-DSA-65 + PBQC RTT verification in vantage-services, Docker UID 10001 sandbox, and 30/30 Foundry tests. Unwired primitives (TranscriptCommitment Merkle, Blinded Epoch Nullifier) and Phase 4 items (MPC-TLSNotary, zkVM STARKs, x402 billing) remain separated on the roadmap.",
+            text: "Checkpoint #2 delivers live Finney NetUID 682 bootstrap CRv3 proof (neuron_count: 1), pure-Rust vantage-rs execution, FIPS 204 ML-DSA-65 + PBQC RTT verification in vantage-services, Docker UID 10001 sandbox, and 31/31 Foundry tests. Unwired primitives (TranscriptCommitment Merkle, Blinded Epoch Nullifier) and Phase 4 items (MPC-TLSNotary, zkVM STARKs, x402 billing) remain separated on the roadmap.",
           },
         ],
       },
@@ -204,9 +204,10 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
           title: "PBQC Relativistic RTT Bound",
           language: "rust",
           code: `// 200 km/ms speed of light in optical fiber, 1.35x routing meander, 45ms jitter tolerance
-let min_fiber_ms = (great_circle_km * 1.35) / 200.0;
-if observed_rtt_ms + 45.0 < min_fiber_ms {
-    geo_score = 0.0; // Superluminal / proxy relay violation -> Hard Gate slash
+let min_rtt_ms = 2.0 * great_circle_km / 200.0;
+let max_rtt_ms = (2.0 * great_circle_km * 1.35 / 200.0) + 45.0;
+if observed_rtt_ms < min_rtt_ms || observed_rtt_ms > max_rtt_ms {
+    geo_score = 0.0; // Superluminal or cross-continent relay violation -> Hard Gate slash
 }`,
           caption: "2-step /rtt-challenge/init + /complete protocol gates geo_score >= 0.70.",
         },
@@ -288,7 +289,7 @@ if observed_rtt_ms + 45.0 < min_fiber_ms {
 function isDomainFlagged(bytes32 domainHash)
   external view
   returns (bool flagged, bytes32 latestReportId, uint16 cloakingDeltaBps, uint40 timestamp);`,
-          caption: "Validated with 30/30 Foundry unit, fuzz, and invariant tests.",
+          caption: "Validated with 31/31 Foundry unit, fuzz, and invariant tests.",
         },
       },
       {
@@ -359,7 +360,7 @@ function isDomainFlagged(bytes32 domainHash)
         metrics: {
           caption: "Verified vantage-rs hot-path benchmark speedups vs Python baseline.",
           rows: [
-            { label: "Keccak-256 Registry ABI", value: "553x faster", note: "Zero-allocation Rust keccak256 vs eth_hash", tone: "green" },
+            { label: "Keccak-256 Registry ABI", value: "553x faster", note: "Zero-allocation Rust tiny-keccak vs pure-Python Keccak-256", tone: "green" },
             { label: "Yuma CRv3 Weight Math", value: "13.3x faster", note: "Sub-ms u16 65535 normalization across cohort", tone: "green" },
             { label: "HTML Drainer Parser", value: "6.6x faster", note: "Deterministic AST + selector extraction", tone: "green" },
             { label: "Hybrid PQC Sign + Verify", value: "3.17 ms", note: "Pure-Rust FIPS 204 ML-DSA-65 + Ed25519", tone: "default" },
