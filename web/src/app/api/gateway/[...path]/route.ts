@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { proxyGatewayRequest } from "@/lib/gateway-proxy.mjs";
 
+export const dynamic = "force-dynamic";
+export const maxDuration = 30;
+
 async function forward(
   request: NextRequest,
   context: { params: Promise<{ path: string[] }> },

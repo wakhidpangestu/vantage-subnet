@@ -72,13 +72,13 @@ rounded:
 
 ## Overview
 
-Vantage is built around a dark obsidian canvas (`#000000` ambient backdrop + `#0e0e10` `.dot-grid` stages), double-walled metallic gradient node cards (`#2b2b2f` to `#1e1e21` outer frame wrapping `#1c1c1f` to `#131315` inner surface), crisp SVG cubic Bezier port wiring, and semantic emerald/red underglow rings representing live Bittensor NetUID 682 security execution across web (`/`, `/workbench`, `/architecture`) and Chrome MV3 (`extension/popup.html`).
+Vantage is built around a dark obsidian canvas (`#000000` ambient backdrop + `#0e0e10` `.dot-grid` stages), double-walled metallic gradient node cards (`#2b2b2f` to `#1e1e21` outer frame wrapping `#1c1c1f` to `#131315` inner surface), crisp SVG cubic Bezier port wiring, and semantic emerald/red underglow rings representing live Bittensor NetUID 682 security execution across web (`/`, `/workbench`, `/architecture`, `/docs`) and Chrome MV3 (`extension/popup.html`).
 
 ## Brand Identity (`03 Kinetic Vector`)
 
 - **Logo Emblem (`VantageMark`):** Geometric rounded-vertex V path (`M14 22L31 56Q36 66 42 56L55 34`) paired with Signal Orange (`#FF451A`) target dot at `(64.5, 18.2)`.
 - **Wordmark:** Lowercase `vantage` set in `Space Grotesk` `700`, `letter-spacing: -0.04em`.
-- **Assets:** `web/public/brand/vantage-kinetic-vector-{dark,light,mono,app-icon}.svg`, `web/src/app/icon.svg`, and `extension/icons/icon-{16,32,48,128}.png`.
+- **Assets:** `web/src/components/brand/VantageLogo.tsx`, `web/src/app/icon.svg`, and `extension/icons/icon-{16,32,48,128}.png`.
 
 ## Color & Luminance Discipline
 

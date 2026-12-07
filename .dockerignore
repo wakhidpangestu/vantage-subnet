@@ -9,5 +9,8 @@ artifacts/
 contracts/out/
 contracts/cache/
 .vantage_runtime/
+.pytest_cache/
 __pycache__/
 *.pyc
+trash/
+*.log

@@ -45,6 +45,9 @@ contracts/forge-test.log
 artifacts/
 web/artifacts/
 
+# Quarantine
+trash/
+
 # OS & Editor
 .DS_Store
 Thumbs.db

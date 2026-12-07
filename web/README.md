@@ -1,46 +1,47 @@
 # Vantage Web Dashboard
 
-Next.js 16 + React 19 + Tailwind CSS v4 frontend for Vantage (Bittensor Track 1 prototype: Geo-Vantage Cloaking Inspector, Yuma Telemetry & Miner Leaderboard, Interactive Incentive Simulator, Pre-Click Wallet RPC Guard, and Protocol Architecture).
+Next.js 16 + React 19 + Tailwind CSS v4 frontend for Vantage (Bittensor NetUID 682 Track 1 prototype: Geo-Vantage Cloaking Inspector, Yuma Telemetry & 3D Signal Map, Interactive Incentive Simulator, Pre-Click Wallet RPC Guard, and Protocol Architecture / Docs).
 
 ## Prerequisites
 
-- Node.js 20+
-- `pnpm`
-- Vantage local cluster (`vantage.exe cluster` or `python scripts/run_local_cluster.py`), the Rust Axum gateway (`vantage-rs`), or the Python FastAPI fallback (`api/server.py`) running at `NEXT_PUBLIC_API_URL` (default `http://127.0.0.1:8080`)
+- Node.js 22+
+- `pnpm` 9+
+- Vantage Rust cluster (`vantage.exe cluster --no-web` or `deploy/vps/docker-compose.gateway.yml`) or Python FastAPI gateway (`api/server.py`) reachable via `VANTAGE_GATEWAY_URL` (default `http://127.0.0.1:8080`).
 
 ## Environment Variables
 
-| Variable | Default | Purpose |
-| :--- | :--- | :--- |
-| `NEXT_PUBLIC_API_URL` | `http://127.0.0.1:8080` | Base URL for `/health`, `/v1/scan`, `/v1/telemetry`, `/v1/feed`, `/v1/simulate`, `/v1/rpc`, `/v1/check`, and `/v1/economics` |
+See `web/.env.example`:
+
+| Variable | Default | Scope | Purpose |
+| :--- | :--- | :--- | :--- |
+| `VANTAGE_GATEWAY_URL` | `http://127.0.0.1:8080` | Server-only (Vercel / Node) | Upstream gateway target for `/api/gateway/[...path]` |
+| `VANTAGE_API_KEY` | unset | Server-only (Vercel / Node) | Optional `X-API-Key` forwarded when `VANTAGE_REQUIRE_API_KEY=1` |
+| `NEXT_PUBLIC_API_URL` | `http://127.0.0.1:8080` | Fallback / local dev | Fallback gateway URL when `VANTAGE_GATEWAY_URL` is unset |
 
 ## Setup & Commands
 
 ```bash
-cd web
-pnpm install --frozen-lockfile
-pnpm dev
+pnpm --dir web install --frozen-lockfile
+pnpm --dir web dev
 ```
 
 Verification & production build commands:
 
 ```bash
-pnpm exec tsc --noEmit   # Strict TypeScript verification
-pnpm build               # Production Next.js build (bundled local Geist fonts, zero network calls)
-pnpm start               # Serve production bundle
+pnpm --dir web test       # Node contract & proxy tests (tests/gateway-proxy.test.mjs)
+pnpm --dir web typecheck  # Strict TypeScript check (tsc --noEmit)
+pnpm --dir web build      # Production Next.js build (offline-safe bundled Geist fonts)
+pnpm --dir web start      # Serve production bundle
 ```
 
-## Design System & Runtime Guarantees
+## Vercel Deployment
 
-- **Architectural Light & Dark System:** Monochrome light (`#ffffff` / `#0a0a0a`) and dark (`#0a0a0a` / `#fafafa`) surfaces anchored by electric cobalt (`#2f80ff` / `#3b82f6`), 45-degree chamfered controls (`CutButton`), `34px` top-right beveled cards (`BevelCard`), `14x14` `CornerPlus` crosshairs, and offline-safe bundled `Geist` and `Geist Mono` fonts via the `geist` package.
-- **Responsive & Hydration Safety:** `overflow-x: clip` on `html` and `body`, `min-w-0` on every CSS Grid and Flex child, `overflow-x-auto` on all `<pre>` and `<table>` containers, and deterministic 2D canvas ASCII backdrops (`AsciiWaves`, `CircuitFlash`) gated by `IntersectionObserver` and `prefers-reduced-motion`.
-- **Option A Hybrid Rust-First Runtime:** Reads `engine` from `/health`, `/v1/scan`, `/v1/telemetry`, and `/v1/simulate` to display `Rust Axum Engine` (`vantage-rs`) or `Python Gateway` (`python-fastapi`) accurately and preserves sub-millisecond latency formatting.
+1. Import the repository into Vercel and set **Root Directory** to `web` (`web/vercel.json` configures `framework: "nextjs"`, `pnpm install --frozen-lockfile`, and `pnpm build`).
+2. Add server-only environment variables `VANTAGE_GATEWAY_URL=https://<your-gateway-host>` and (if enabled on your gateway) `VANTAGE_API_KEY`.
+3. Browser clients route through `/api/gateway/[...path]` (`maxDuration = 30`), enforcing the strict 8-route allowlist, 256 KiB body cap, `manual` redirect handling, and redacted 502 responses.
 
-## Application Surfaces
+## Application Routes
 
-1. **Hero & Live Overview Console (`VantageHero`)**: Embedded workspace switcher wired to live `GET /v1/telemetry` and `GET /v1/feed` KPIs plus a quick-probe bar that jumps directly to `#inspector`.
-2. **Cloaking Diff Inspector (`#inspector`, `POST /v1/scan`)**: Four deterministic local canary presets (`Local Canary Trap`, `Permit2 Drainer Kit`, `Seaport NFT Kit`, `Verified Clean Baseline`), side-by-side US datacenter vs regional residential diff panes, copyable SHA-256/Keccak registry commitments, and fail-closed `503` (`strict_disabled`) handling.
-3. **Subnet Telemetry & Threat Feed (`#telemetry`, `GET /v1/telemetry` & `GET /v1/feed`)**: Live 5-miner quorum table with expandable `NetworkWitness` provenance drawers, region-filtered threat feed cards (`All`, `APAC-ID`, `APAC-SG`, `LATAM-BR`, `EU-DE`), and JSON export.
-4. **Adversarial Yuma + CRv3 Simulator (`#simulator`, `POST /v1/simulate`)**: Four adversarial scenarios and live parameter sliders parsing `normalized_weights` and `miners[].normalized_weight` directly from Rust/Python `/v1/simulate` with `u16_sum: 65535` verification.
-5. **Pre-Click Wallet RPC Guard (`#guard`, `POST /v1/rpc` & `GET /v1/check`)**: Evaluates `Permit2`, `Seaport`, `ERC-20 approve(max)`, and `Safe Swap (Clean Baseline)` while sending both `region` and `target_region`, alongside Chrome/Brave MV3 `extension/` setup instructions.
-6. **Architecture, Registry & Economics (`#architecture`, `GET /v1/economics`)**: Three-layer Option A runtime breakdown, exact 4-tuple `VantageThreatRegistry.sol` `isDomainFlagged` signature, Model A unit economics cells, and Phase 3 scope disclosures.
+1. **Overview (`/`):** Hero command surface with live Quorum Activity readout, 4-layer architecture walk-through, role guide, and comparison matrix.
+2. **Security Workbench (`/workbench`):** 4-tab live console (`?tab=inspector|telemetry|simulator|guard`) wired to `POST /v1/scan`, `GET /v1/telemetry`, `GET /v1/feed`, `POST /v1/simulate`, `POST /v1/rpc`, and `GET /v1/check`.
+3. **Architecture & Docs (`/architecture`, `/docs`):** Interactive 5-stage `PipelineGraph`, Hybrid Rust-First specification, `VantageThreatRegistry.sol` 4-tuple lookup contract, Model A economics (`GET /v1/economics`), and Phase 3/4 status disclosures.

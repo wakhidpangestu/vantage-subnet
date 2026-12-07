@@ -98,18 +98,14 @@ pnpm --dir web dev
 
 **Windows One-Click Launch:** Double-click the one-click Windows cluster launcher `START.bat` to launch the local subnet cluster (`rust\target\release\vantage.exe cluster --no-web` by default, or `START.bat --python` for legacy Python; canary `:8090`, 5 regional miners `:8091..8095`, validator state loop, API gateway `:8080`, and Next.js `:3000`) and automatically install missing `web/node_modules`, then run `STOP.bat` to stop all processes cleanly. Cross-platform Python launcher: `python scripts/run_local_cluster.py` (or `--no-web`).
 
-### 4. Isolated Playwright Chromium Sandbox (Docker) & Testnet Ops
+### 4. Deployment Targets (Vercel, VPS / Docker, Testnet & Chrome MV3)
 
-```bash
-docker compose -f deploy/docker-compose.browser-sandbox.yml up --build -d
-
-python -m scripts.run_local_sim
-python -m scripts.run_local_demo
-python -m scripts.export_audit_bundle
-python -m scripts.run_subtensor_localnet_proof
-python -m scripts.prove_bittensor_runtime
-python -m scripts.testnet_ops check-env --network test
-```
+- **Vercel Web Dashboard (`web/`):** Import the repo with **Root Directory** set to `web` (`web/vercel.json` and `web/.vercelignore` included). Configure server-only `VANTAGE_GATEWAY_URL=https://<your-gateway-host>` (and optional `VANTAGE_API_KEY`); all browser requests route through `/api/gateway/[...path]` (`maxDuration = 30`).
+- **VPS Rust Gateway + Caddy TLS (`deploy/vps/`):** Provision an Ubuntu 24.04 VM and run `deploy/vps/bootstrap-ubuntu.sh --mode gateway` (`deploy/vps/docker-compose.gateway.yml` + `Caddyfile`).
+- **Regional Egress Witnesses (`deploy/egress-witness/`):** Deploy across 2-3 physically separate VPS hosts (`deploy/vps/bootstrap-ubuntu.sh --mode witness --region APAC-SG ...` or `docker compose -f deploy/egress-witness/docker-compose.yml up -d --build`) and verify with `python -m scripts.verify_multi_region_egress`.
+- **Isolated Browser Sandbox (`deploy/`):** `docker compose -f deploy/docker-compose.browser-sandbox.yml up --build -d` (IPv4+IPv6 `iptables`/`ip6tables`, UID `10001`).
+- **Bittensor Testnet (`NetUID 682`):** `python -m scripts.testnet_ops check-env --network test` (local proof helpers: `run_local_sim`, `run_local_demo`, `export_audit_bundle`, `run_subtensor_localnet_proof`, `prove_bittensor_runtime`).
+- **Chrome MV3 Extension (`extension/`):** Load `extension/` unpacked via `chrome://extensions` (Developer mode) and point it to your local or public gateway URL.
 
 ## Monorepo Structure
 
@@ -119,30 +115,32 @@ Bittensor-Hackathon/
 ├── subnet/              # Thin Python Bittensor v11 CRv3 bridge, ASN verifier, CallerGuard, probers, detector
 ├── simulator/           # Multi-validator Yuma + CRv3 consensus & adversarial Hard Gate simulator
 ├── api/                 # FastAPI reference gateway & Model A economics contract (SQLite WAL)
-├── web/                 # Next.js 16 App Router UI (/, /workbench, /architecture) + /api/gateway/[...path] proxy
+├── web/                 # Next.js 16 App Router UI (/, /workbench, /architecture, /docs) + Vercel config
 ├── extension/           # Chrome MV3 Pre-Click Guard (MAIN/ISOLATED content scripts, background SW, popup)
 ├── contracts/           # Optional VantageThreatRegistry.sol + self-contained Foundry tests
-├── deploy/              # Hardened Playwright Chromium Docker sandbox (IPv4+IPv6 iptables/ip6tables + gosu)
+├── deploy/              # Hardened browser sandbox, multi-region egress witness, and VPS gateway + Caddy kit
 ├── scripts/             # run_local_cluster, canary_server, egress_witness_server, testnet_ops, audit/proof scripts
 ├── tests/               # Core, prober, API gateway, audit regression, protocol & E2E cluster tests
 ├── docs/                # Checkpoint #1 & #2 proposals, pitch deck, architecture, incentive, economics, GTM, roadmap
-├── .github/workflows/   # 6-job CI matrix (300 tests: rust, python, bittensor-v11, browser-prober, web, foundry)
+├── .github/workflows/   # 6-job CI matrix (rust, python, bittensor-v11, browser-prober, web, foundry)
 ├── START.bat / STOP.bat # Windows cluster launchers
+├── DESIGN.md            # Dark Tactile Node-Graph design system tokens & brand assets
 ├── SECURITY.md          # Defensive probing AUP, Rust/Python anti-SSRF rules & advisory disclaimer
-└── FIXES.md             # Audit remediation, Option A hybrid ledger & remaining external blockers
+├── .env.example         # Documented environment variables for local, VPS, witness, testnet, and Vercel
+└── pyproject.toml       # Python package & pytest configuration
 ```
 
 ## Documentation
 
 - [Checkpoint #1 Project Proposal](docs/proposal-checkpoint-1.md) : Q7 Doc Link proposal (`xCL8Loac`, due Dec 6, 2026 23:59 UTC+8 / 22:59 WIB) & [PDF Edition](docs/Vantage_Checkpoint_1_Proposal.pdf)
-- [Checkpoint #2 Working Prototype Dossier](docs/proposal-checkpoint-2.md) : Comprehensive Track 1 prototype dossier (`tUCKuQgw`, due Dec 22, 2026 23:59 UTC+8 / 22:59 WIB)
+- [Checkpoint #2 Working Prototype Dossier](docs/proposal-checkpoint-2.md) : Comprehensive Track 1 prototype dossier (`tUCKuQgw`, due Dec 22, 2026 23:59 UTC+8 / 22:59 WIB) & [PDF Edition](docs/Vantage_Checkpoint_2_Prototype.pdf)
 - [Track 1 + Bitstarter Pitch Deck](docs/pitch-deck.md) : 10-slide presentation deck
 - [Architecture](docs/architecture.md) : Option A Rust-first hybrid runtime, crate topology, Playwright EIP-6963 sandbox & Bittensor v11 CRv3 bridge
 - [Incentive Design](docs/incentive-design.md) : Hard Gate, 5-factor `score_response`, `1.0x`/`0.25x` multipliers, prefix-level `/24` Sybil decay, Yuma CRv3 & Threat Model
 - [Execution Roadmap](docs/roadmap.md) : Official UTC+8 / WIB schedule (Nov 27, 2026 - Jan 19, 2027) and Phase 3/4 Testnet milestones
 - [Economics & Tokenomics](docs/economics.md) : Reconciled Model A (`$2,250 MRR` / `750,000` scans BEP) vs Model B (`$11,250 MRR`) unit economics and dTAO assumptions
 - [GTM & Pitch Strategy](docs/gtm-pitch.md) : Two-sided supply/validator/demand funnel and Testnet -> Bitstarter / Mainnet path
-- [User Flows & Demo Script](docs/user-flows.md) : Miner, Validator, Consumer, MV3 Pre-Click Guard & 2.5-minute video storyboard
+- [User Flows & Demo Script](docs/user-flows.md) : Miner, Validator, Consumer, MV3 Pre-Click Guard & [Checkpoint #2 Demo Script](docs/checkpoint2-demo-script.md)
 - [Security & AUP](SECURITY.md) & [Compliance & Disclosures](docs/compliance-and-disclosures.md) : Read-only probing, Rust/Python anti-SSRF, telemetry provenance & licensing
-- [Audit Ledger (`FIXES.md`)](FIXES.md) & [Historical Audit (`AUDIT_223977c.md`)](AUDIT_223977c.md) : Transparent remediation record and remaining external blockers
+- [Design System (`DESIGN.md`)](DESIGN.md) & [VPS Runbook](deploy/vps/README.md) : Visual tokens and multi-region VPS + Vercel deployment runbook
 - [Submission Checklist](docs/submission-checklist.md) & [Submission Answers](docs/submission-answers.md) : Official Typeform URLs, UTC+8/WIB deadlines, and copy-paste answers
