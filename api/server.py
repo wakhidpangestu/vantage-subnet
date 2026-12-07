@@ -31,6 +31,7 @@ from starlette.concurrency import run_in_threadpool
 
 from api.pricing import get_pricing_telemetry
 from api.registry_bridge import build_registry_commitment
+from subnet.asn_verifier import is_globally_routable_ip
 from subnet.detector.drainer_parser import analyze_html, compute_cloaking_delta
 from subnet.miner import EVIDENCE_HTML_MAX_CHARS
 from subnet.reward import (
@@ -44,6 +45,7 @@ from subnet.reward import (
 )
 from subnet.validator import (
     BaseValidator,
+    MinerEndpointBinding,
     _normalise_weight_vector,
     compute_ip_prefix_hash,
     query_http_miners,
@@ -980,11 +982,221 @@ def _row_feed_provenance(is_simulated: bool, execution_mode: str) -> str:
     return "single_host_canary"
 
 
+def _normalize_endpoint_url(raw: str) -> str:
+    clean = raw.strip().rstrip("/")
+    parsed = urlsplit(clean)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+        raise ValueError(f"invalid miner endpoint URL: {raw!r}")
+    return clean
+
+
+def _parse_miner_endpoint_binding(raw: str) -> MinerEndpointBinding:
+    trimmed = raw.strip()
+    if not trimmed:
+        raise ValueError("empty miner endpoint entry")
+    scheme_pos = trimmed.find("://")
+    if scheme_pos < 0:
+        raise ValueError(f"missing URL scheme in miner endpoint: {trimmed!r}")
+    prefix = trimmed[:scheme_pos]
+    at_pos = prefix.rfind("@")
+    if at_pos < 0:
+        raise ValueError(f"unbound miner endpoint {trimmed!r} (expected uid@url or uid|hotkey@url)")
+    identity_part = trimmed[:at_pos].strip()
+    url_part = trimmed[at_pos + 1 :]
+    endpoint = _normalize_endpoint_url(url_part)
+    if "|" in identity_part:
+        uid_raw, hk_raw = identity_part.split("|", 1)
+        hk_clean = hk_raw.strip()
+        if not hk_clean:
+            raise ValueError(f"empty hotkey in miner binding: {trimmed!r}")
+        expected_hotkey: Optional[str] = hk_clean
+    else:
+        uid_raw = identity_part
+        expected_hotkey = None
+    try:
+        uid = int(uid_raw.strip())
+    except ValueError as exc:
+        raise ValueError(f"invalid miner uid {uid_raw!r} in {trimmed!r}") from exc
+    if uid < 0:
+        raise ValueError(f"miner uid must be non-negative in {trimmed!r}")
+    return MinerEndpointBinding(uid=uid, endpoint=endpoint, expected_hotkey=expected_hotkey)
+
+
+def _parse_miner_bindings(
+    validator: Optional[BaseValidator] = None,
+) -> Tuple[List[MinerEndpointBinding], List[str]]:
+    errors: List[str] = []
+    json_bindings: List[MinerEndpointBinding] = []
+    json_uids: set[int] = set()
+    json_eps: set[str] = set()
+
+    raw_json = os.getenv("VANTAGE_MINER_BINDINGS", "").strip()
+    if raw_json:
+        try:
+            loaded = json.loads(raw_json)
+            if not isinstance(loaded, list):
+                raise ValueError("VANTAGE_MINER_BINDINGS must be a JSON array")
+            for item in loaded:
+                if not isinstance(item, dict):
+                    errors.append("VANTAGE_MINER_BINDINGS entry must be an object")
+                    continue
+                raw_uid = item.get("uid")
+                if isinstance(raw_uid, bool) or raw_uid is None:
+                    errors.append("VANTAGE_MINER_BINDINGS entry missing integer uid")
+                    continue
+                try:
+                    uid = int(raw_uid)
+                except (TypeError, ValueError):
+                    errors.append(f"invalid uid in VANTAGE_MINER_BINDINGS: {raw_uid!r}")
+                    continue
+                if uid < 0:
+                    errors.append(f"negative uid in VANTAGE_MINER_BINDINGS: {uid}")
+                    continue
+                try:
+                    endpoint = _normalize_endpoint_url(str(item.get("endpoint") or ""))
+                except ValueError as exc:
+                    errors.append(str(exc))
+                    continue
+                if uid in json_uids:
+                    errors.append(f"duplicate uid {uid} in VANTAGE_MINER_BINDINGS")
+                    continue
+                if endpoint in json_eps:
+                    errors.append(f"duplicate endpoint {endpoint} in VANTAGE_MINER_BINDINGS")
+                    continue
+                raw_hk = item.get("hotkey") or item.get("expected_hotkey")
+                hk = str(raw_hk).strip() if isinstance(raw_hk, str) and raw_hk.strip() else None
+                json_uids.add(uid)
+                json_eps.add(endpoint)
+                json_bindings.append(MinerEndpointBinding(uid=uid, endpoint=endpoint, expected_hotkey=hk))
+        except (ValueError, TypeError) as exc:
+            errors.append(f"invalid VANTAGE_MINER_BINDINGS JSON: {exc}")
+
+    snapshot_by_ep: Dict[str, MinerEndpointBinding] = {}
+    if validator is not None and isinstance(validator._miner_telemetry, dict):
+        for uid_key, entry in validator._miner_telemetry.items():
+            if not isinstance(entry, dict):
+                continue
+            raw_ep = entry.get("axon_endpoint")
+            raw_hk = entry.get("hotkey")
+            if isinstance(raw_ep, str) and raw_ep.strip() and isinstance(raw_hk, str) and raw_hk.strip():
+                try:
+                    ep_norm = _normalize_endpoint_url(raw_ep)
+                    snapshot_by_ep[ep_norm] = MinerEndpointBinding(
+                        uid=int(uid_key),
+                        endpoint=ep_norm,
+                        expected_hotkey=raw_hk.strip(),
+                    )
+                except (ValueError, TypeError):
+                    continue
+
+    out: List[MinerEndpointBinding] = []
+    seen_uids: set[int] = set()
+    seen_eps: set[str] = set()
+    raw_eps = os.getenv("VANTAGE_MINER_ENDPOINTS", "").strip()
+    items = [item.strip() for item in raw_eps.split(",") if item.strip()] if raw_eps else []
+    for item in items:
+        binding: Optional[MinerEndpointBinding] = None
+        try:
+            binding = _parse_miner_endpoint_binding(item)
+        except ValueError as exc:
+            try:
+                norm_ep = _normalize_endpoint_url(item)
+            except ValueError:
+                _logger.warning("Rejecting invalid miner endpoint %s: %s", item, exc)
+                errors.append(str(exc))
+                continue
+            matched_jb = next((j for j in json_bindings if j.endpoint == norm_ep), None)
+            if matched_jb is not None:
+                binding = matched_jb
+            elif norm_ep in snapshot_by_ep:
+                binding = snapshot_by_ep[norm_ep]
+            else:
+                _logger.warning("Rejecting unbound miner endpoint %s: %s", item, exc)
+                errors.append(str(exc))
+                continue
+
+        matched_jb = next(
+            (j for j in json_bindings if j.uid == binding.uid or j.endpoint == binding.endpoint),
+            None,
+        )
+        if matched_jb is not None:
+            if matched_jb.uid != binding.uid or matched_jb.endpoint != binding.endpoint:
+                errors.append(
+                    f"conflicting VANTAGE_MINER_BINDINGS entry for uid={binding.uid} endpoint={binding.endpoint}"
+                )
+                continue
+            if matched_jb.expected_hotkey is not None:
+                binding = MinerEndpointBinding(
+                    uid=binding.uid,
+                    endpoint=binding.endpoint,
+                    expected_hotkey=matched_jb.expected_hotkey,
+                )
+
+        if binding.uid in seen_uids:
+            errors.append(f"duplicate miner uid {binding.uid} in endpoints")
+            continue
+        if binding.endpoint in seen_eps:
+            errors.append(f"duplicate miner endpoint {binding.endpoint}")
+            continue
+        seen_uids.add(binding.uid)
+        seen_eps.add(binding.endpoint)
+        out.append(binding)
+
+    for jb in json_bindings:
+        if jb.uid in seen_uids or jb.endpoint in seen_eps:
+            continue
+        seen_uids.add(jb.uid)
+        seen_eps.add(jb.endpoint)
+        out.append(jb)
+
+    return out, errors
+
+
 def _parse_miner_endpoints() -> List[str]:
-    raw = os.getenv("VANTAGE_MINER_ENDPOINTS", "").strip()
-    if not raw:
-        return []
-    return [item.strip().rstrip("/") for item in raw.split(",") if item.strip()]
+    bindings, _ = _parse_miner_bindings(None)
+    return [b.endpoint for b in bindings]
+
+
+def validate_production_config() -> None:
+    """Fail closed at startup when VANTAGE_PRODUCTION_MODE=1 and any security invariant is violated."""
+    if not _env_truthy("VANTAGE_PRODUCTION_MODE"):
+        return
+
+    raw_keys = os.getenv("VANTAGE_API_KEYS", "").strip()
+    api_keys = [k.strip() for k in raw_keys.split(",") if k.strip()] if raw_keys else []
+    if not _env_truthy("VANTAGE_REQUIRE_API_KEY") or not api_keys:
+        raise RuntimeError(
+            "VANTAGE_PRODUCTION_MODE=1 requires VANTAGE_REQUIRE_API_KEY=1 and non-empty VANTAGE_API_KEYS"
+        )
+
+    raw_cors = os.getenv("VANTAGE_CORS_ORIGINS", "").strip()
+    cors_origins = [item.strip() for item in raw_cors.split(",") if item.strip()] if raw_cors else []
+    if not cors_origins or any(o == "*" for o in cors_origins):
+        raise RuntimeError(
+            "VANTAGE_PRODUCTION_MODE=1 requires explicit non-wildcard VANTAGE_CORS_ORIGINS"
+        )
+
+    if not _synthetic_disabled():
+        raise RuntimeError(
+            "VANTAGE_PRODUCTION_MODE=1 requires VANTAGE_DISABLE_SYNTHETIC_FALLBACK=1"
+        )
+
+    if _env_truthy("VANTAGE_ALLOW_LOCAL_CANARY"):
+        raise RuntimeError("VANTAGE_PRODUCTION_MODE=1 forbids VANTAGE_ALLOW_LOCAL_CANARY=1")
+
+    bindings, ep_errors = _parse_miner_bindings(None)
+    if ep_errors:
+        raise RuntimeError(f"VANTAGE_PRODUCTION_MODE=1 invalid miner endpoint config: {'; '.join(ep_errors)}")
+    raw_eps_set = bool(os.getenv("VANTAGE_MINER_ENDPOINTS", "").strip() or os.getenv("VANTAGE_MINER_BINDINGS", "").strip())
+    if raw_eps_set and not bindings:
+        raise RuntimeError(
+            "VANTAGE_PRODUCTION_MODE=1 configured miner endpoints yielded zero valid bindings"
+        )
+    for b in bindings:
+        if b.uid < 0 or not (b.expected_hotkey and b.expected_hotkey.strip()):
+            raise RuntimeError(
+                f"VANTAGE_PRODUCTION_MODE=1 requires explicit uid and asymmetric expected_hotkey for {b.endpoint}"
+            )
 
 
 def _is_loopback_host(host: str) -> bool:
@@ -1002,37 +1214,54 @@ def _is_loopback_endpoint(endpoint: str) -> bool:
     return _is_loopback_host(host)
 
 
-def _resolve_miner_prefix(
+def resolve_verified_miner_prefix(
     validator: BaseValidator,
-    resp: Any,
-    endpoint: Optional[str] = None,
+    uid: int,
 ) -> Optional[str]:
-    uid = getattr(resp, "miner_uid", None)
-    if uid is not None and int(uid) in validator._observed_prefixes:
-        return validator._observed_prefixes[int(uid)]
-    raw_prefix = (getattr(resp, "ip_prefix_hash", None) or "").strip()
-    if raw_prefix and raw_prefix != "prefix_default":
-        return raw_prefix
-    if endpoint:
-        host = (urlsplit(endpoint.strip()).hostname or "").strip()
-        if host:
-            try:
-                return compute_ip_prefix_hash(host)
-            except ValueError:
-                pass
-    return raw_prefix or None
+    """Resolve a validator-verified public /24 (or /64) prefix hash for an authenticated miner UID.
+
+    Never falls back to miner self-claimed ip_prefix_hash or URL/hostname hashes.
+    """
+    status = validator.region_claim_status.get(int(uid))
+    if status not in ("egress_verified", "canary_beacon_passed"):
+        return None
+    nw = validator._network_witnesses.get(int(uid))
+    if not isinstance(nw, dict):
+        nw = validator._miner_telemetry.get(int(uid), {}).get("network_witness")
+    ext_ip = (
+        str(nw.get("external_witness_egress_ip") or "").strip()
+        if isinstance(nw, dict)
+        else ""
+    )
+    axon_ip = (
+        str(nw.get("axon_observed_ip") or "").strip()
+        if isinstance(nw, dict) and nw.get("axon_observed_ip")
+        else str(validator._axon_observed_ips.get(int(uid)) or "").strip()
+    )
+    candidate_ip = (ext_ip or axon_ip) if status == "egress_verified" else (axon_ip or ext_ip)
+    if not candidate_ip or not is_globally_routable_ip(candidate_ip):
+        return None
+    try:
+        expected_prefix = compute_ip_prefix_hash(candidate_ip)
+    except ValueError:
+        return None
+    obs_prefix = validator._observed_prefixes.get(int(uid))
+    if obs_prefix is not None:
+        return obs_prefix if obs_prefix == expected_prefix else None
+    return expected_prefix
 
 
 def _load_validator_for_consensus(hmac_secret: Optional[str]) -> Tuple[BaseValidator, Optional[Path]]:
     """Build a BaseValidator seeded from VANTAGE_VALIDATOR_STATE_PATH if present and valid."""
     raw_path = os.getenv("VANTAGE_VALIDATOR_STATE_PATH", "").strip()
     state_path = Path(raw_path) if raw_path else None
+    allow_hmac_cfg = bool(hmac_secret) and not _env_truthy("VANTAGE_PRODUCTION_MODE")
     val = BaseValidator(
         task_type="live_probe",
         state_path=None,
         hmac_secret=hmac_secret,
-        require_signature=bool(hmac_secret),
-        allow_hmac=bool(hmac_secret),
+        require_signature=True,
+        allow_hmac=allow_hmac_cfg,
         allow_unverified_geo=True,
     )
     if state_path is not None and state_path.is_file():
@@ -1041,8 +1270,8 @@ def _load_validator_for_consensus(hmac_secret: Optional[str]) -> Tuple[BaseValid
                 task_type="live_probe",
                 state_path=state_path,
                 hmac_secret=hmac_secret,
-                require_signature=bool(hmac_secret),
-                allow_hmac=bool(hmac_secret),
+                require_signature=True,
+                allow_hmac=allow_hmac_cfg,
                 allow_unverified_geo=True,
             )
             val._verified_regions = dict(state_val._verified_regions)
@@ -1066,23 +1295,31 @@ def _persist_validator_consensus_state(
     responses: List[Any],
     obs_latencies: List[Optional[float]],
     hmac_secret: Optional[str],
+    expected_bindings: Optional[List[Tuple[int, Optional[str]]]] = None,
+    allow_hmac: Optional[bool] = None,
 ) -> None:
     """Atomically evaluate and save validator consensus state under a lock."""
     with _VALIDATOR_STATE_LOCK:
         try:
+            eff_allow_hmac = (
+                (bool(hmac_secret) and not _env_truthy("VANTAGE_PRODUCTION_MODE"))
+                if allow_hmac is None
+                else allow_hmac
+            )
             val = BaseValidator(
                 task_type="live_probe",
                 state_path=state_path,
                 hmac_secret=hmac_secret,
-                require_signature=bool(hmac_secret),
-                allow_hmac=bool(hmac_secret),
+                require_signature=True,
+                allow_hmac=eff_allow_hmac,
                 allow_unverified_geo=True,
             )
             val._issued_challenges[challenge.task_id] = dict(challenge_record)
             val.evaluate_step(
                 responses,
+                expected_bindings=expected_bindings,
                 observed_latencies_ms=obs_latencies,
-                allow_hmac=bool(hmac_secret),
+                allow_hmac=eff_allow_hmac,
                 sync_sqlite=False,
             )
             _invalidate_validator_state_cache()
@@ -1094,15 +1331,18 @@ async def _run_consensus_probe(
     sanitized_url: str,
     domain: str,
     target_region: str,
-    miner_endpoints: List[str],
+    miner_bindings: List[MinerEndpointBinding],
     *,
     safe_fetch: Any,
     ssrf_err: Any,
     redirect_err: Any,
     allow_ports: Tuple[int, ...],
     strict_no_synthetic: bool,
+    validator: BaseValidator,
+    state_path: Optional[Path],
+    hmac_secret: Optional[str],
 ) -> Tuple[Optional[Dict[str, Any]], Any]:
-    """Dispatch a signed VantageProbeSynapse across configured miners and aggregate consensus.
+    """Dispatch a signed VantageProbeSynapse across bound miners and aggregate consensus.
 
     Returns ``(verdict_or_none, us_res)``. If zero verified miners pass validator checks,
     returns ``(None, us_res)`` so the caller can fall back cleanly to single_host_canary.
@@ -1122,9 +1362,11 @@ async def _run_consensus_probe(
             raise HTTPException(status_code=503, detail="Live probe failed") from exc
         raise HTTPException(status_code=502, detail="Live probe failed upstream") from exc
 
+    if not miner_bindings:
+        return None, us_res
+
     base_html, base_status = us_res.text, int(us_res.status_code)
-    hmac_secret = os.getenv("VANTAGE_HMAC_SECRET", "").strip() or None
-    validator, state_path = _load_validator_for_consensus(hmac_secret)
+    production_mode = _env_truthy("VANTAGE_PRODUCTION_MODE")
     challenge = validator.build_challenge(
         target_url=sanitized_url,
         target_region=target_region,
@@ -1134,38 +1376,56 @@ async def _run_consensus_probe(
     )
     challenge_record = dict(validator._issued_challenges[challenge.task_id])
 
+    bound_endpoints = [b.endpoint for b in miner_bindings]
+    bound_uids = [b.uid for b in miner_bindings]
+    binding_by_uid: Dict[int, MinerEndpointBinding] = {b.uid: b for b in miner_bindings}
+
     responses, obs_latencies = await run_in_threadpool(
         query_http_miners,
         challenge,
-        miner_endpoints,
-    )
-    paired_endpoints: List[Optional[str]] = (
-        list(miner_endpoints)
-        if len(responses) == len(miner_endpoints)
-        else [None] * len(responses)
+        bound_endpoints,
+        endpoint_uids=bound_uids,
     )
 
     verified_items: List[Dict[str, Any]] = []
     verified_responses: List[Any] = []
     verified_latencies: List[Optional[float]] = []
+    verified_bindings: List[Tuple[int, Optional[str]]] = []
+    seen_uids: set[int] = set()
 
     base_analysis = analyze_html(base_html)
     base_prefix = base_html[:EVIDENCE_HTML_MAX_CHARS]
     us_body_sha256 = str(getattr(us_res, "body_sha256", "") or "")
-    for resp, obs_lat, ep in zip(responses, obs_latencies, paired_endpoints):
+    for resp, obs_lat in zip(responses, obs_latencies):
+        if resp.miner_uid is None:
+            continue
+        resp_uid = int(resp.miner_uid)
+        binding = binding_by_uid.get(resp_uid)
+        if binding is None or resp_uid in seen_uids:
+            continue
+        allow_hmac_for_miner = (
+            not production_mode
+            and bool(hmac_secret)
+            and binding.expected_hotkey is None
+        )
         if not validator.verify_response(
             resp,
-            require_signature=bool(hmac_secret),
-            allow_hmac=bool(hmac_secret),
+            expected_uid=binding.uid,
+            expected_hotkey=binding.expected_hotkey,
+            require_signature=True,
+            allow_hmac=allow_hmac_for_miner,
         ):
             continue
         obs = validator.default_scorer(
             resp,
+            expected_uid=binding.uid,
+            expected_hotkey=binding.expected_hotkey,
             observed_latency_ms=obs_lat,
-            allow_hmac=bool(hmac_secret),
+            allow_hmac=allow_hmac_for_miner,
         )
         if not obs.evidence_valid:
             continue
+        seen_uids.add(binding.uid)
 
         result_map = resp.result if isinstance(resp.result, dict) else {}
         reg_html = str(result_map.get("evidence_html") or "")
@@ -1205,14 +1465,15 @@ async def _run_consensus_probe(
                 item_signals.append(sig)
 
         dom_hash = str(resp.dom_hash or reg_analysis.dom_hash)
-        prefix = _resolve_miner_prefix(validator, resp, ep)
+        prefix = resolve_verified_miner_prefix(validator, binding.uid)
         verified_responses.append(resp)
         verified_latencies.append(obs_lat)
+        verified_bindings.append((binding.uid, binding.expected_hotkey))
         verified_items.append(
             {
                 "resp": resp,
                 "obs_lat": obs_lat,
-                "endpoint": ep,
+                "endpoint": binding.endpoint,
                 "prefix": prefix,
                 "asn_tier": obs.asn_tier,
                 "reg_html": reg_html,
@@ -1280,7 +1541,7 @@ async def _run_consensus_probe(
 
     checked_endpoints = [
         item["endpoint"] for item in verified_items if item["endpoint"] is not None
-    ] or miner_endpoints
+    ] or bound_endpoints
     all_loopback_axons = all(_is_loopback_endpoint(ep) for ep in checked_endpoints)
     multi_region_independent = bool(consensus_slash24_count >= 2 and not all_loopback_axons)
     geo_verified = any(
@@ -1341,6 +1602,9 @@ async def _run_consensus_probe(
         regional_vantage["latency_ms"] = round(float(rep_lat), 2)
 
     if state_path is not None:
+        any_hmac_allowed = (not production_mode) and bool(hmac_secret) and any(
+            hk is None for _, hk in verified_bindings
+        )
         _persist_validator_consensus_state(
             state_path,
             challenge,
@@ -1348,6 +1612,8 @@ async def _run_consensus_probe(
             verified_responses,
             verified_latencies,
             hmac_secret,
+            expected_bindings=verified_bindings,
+            allow_hmac=any_hmac_allowed,
         )
 
     return (
@@ -1413,18 +1679,27 @@ async def _run_diff_probe(
             detail="Live http_prober unavailable; refusing to downgrade live_probe to synthetic simulation",
         )
     pre_fetched_us: Any = None
-    miner_endpoints = _parse_miner_endpoints() if live_probe else []
-    if live_probe and callable(safe_fetch) and miner_endpoints:
+    has_configured_miners = bool(
+        os.getenv("VANTAGE_MINER_ENDPOINTS", "").strip()
+        or os.getenv("VANTAGE_MINER_BINDINGS", "").strip()
+    )
+    if live_probe and callable(safe_fetch) and has_configured_miners:
+        hmac_secret = os.getenv("VANTAGE_HMAC_SECRET", "").strip() or None
+        consensus_val, state_path = _load_validator_for_consensus(hmac_secret)
+        miner_bindings, _ = _parse_miner_bindings(consensus_val)
         consensus_verdict, pre_fetched_us = await _run_consensus_probe(
             sanitized_url,
             domain,
             target_region,
-            miner_endpoints,
+            miner_bindings,
             safe_fetch=safe_fetch,
             ssrf_err=ssrf_err,
             redirect_err=redirect_err,
             allow_ports=allow_ports,
             strict_no_synthetic=strict_no_synthetic,
+            validator=consensus_val,
+            state_path=state_path,
+            hmac_secret=hmac_secret,
         )
         if consensus_verdict is not None:
             return consensus_verdict
@@ -1776,6 +2051,7 @@ def _format_scan_response(
 
 def create_app(db_path: str | Path | None = None) -> FastAPI:
     """Create and configure the Vantage FastAPI gateway."""
+    validate_production_config()
     resolved_db = Path(db_path or os.getenv("VANTAGE_DB_PATH") or DEFAULT_DB_PATH)
     db_init_lock = threading.Lock()
     db_initialized = False
@@ -2103,6 +2379,43 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         payload = get_health_status(netuid=resolved_netuid)
         payload["storage"] = "sqlite-wal"
         return payload
+
+    @application.get("/v1/network/health")
+    def network_health() -> Dict[str, Any]:
+        val_state = _load_validator_state()
+        runtime = val_state["runtime_metadata"] if val_state is not None else None
+        resolved_netuid = _extract_nonneg_int(runtime, "netuid")
+        if resolved_netuid is None:
+            resolved_netuid = _parse_env_nonneg_int("VANTAGE_NETUID")
+        if val_state is not None:
+            epoch_val = _extract_nonneg_int(runtime, "epoch_count")
+            if epoch_val is None:
+                epoch_val = _extract_nonneg_int(runtime, "epoch")
+            miner_count = len(val_state.get("weights", {}))
+            vr_count = len(val_state.get("verified_regions", {}))
+            ev_count = sum(
+                1
+                for v in val_state.get("region_claim_status", {}).values()
+                if v == "egress_verified"
+            )
+            mode = "persisted_local_validator"
+        else:
+            epoch_val = None
+            miner_count = 0
+            vr_count = 0
+            ev_count = 0
+            mode = "standby"
+        return {
+            "status": "ok",
+            "engine": "vantage-py",
+            "netuid": resolved_netuid,
+            "epoch": epoch_val,
+            "miner_count": miner_count,
+            "verified_geo_count": vr_count,
+            "egress_verified_count": ev_count,
+            "execution_mode": mode,
+            "production_mode": _env_truthy("VANTAGE_PRODUCTION_MODE"),
+        }
 
     @application.post("/v1/scan")
     async def scan_url(

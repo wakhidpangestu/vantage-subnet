@@ -20,9 +20,10 @@ use vantage_core::geo_rtt::{
     evaluate_relativistic_rtt, lookup_anchor_coord, lookup_region_centroid, GeoRttVerdict,
     RttAttestation,
 };
+use vantage_core::pqc::HybridPublicKey;
 use vantage_core::protocol::{
-    compute_evidence_hash, constant_time_eq_str, round_6, sha256_hex, verify_synapse_signature,
-    VantageProbeSynapse,
+    compute_evidence_hash, constant_time_eq_str, round_6, sha256_hex,
+    verify_synapse_hybrid_with_identity, verify_synapse_signature, VantageProbeSynapse,
 };
 use vantage_core::reward::{
     compute_epoch_ema, compute_sybil_factors, normalize_weights, passes_hard_gate, tier_multiplier,
@@ -38,6 +39,17 @@ pub const MAX_MINER_HTTP_BODY_BYTES: usize = 512 * 1024;
 pub const MAX_EVIDENCE_HTML_CHARS: usize = 65536;
 
 pub type SharedValidatorState = Arc<RwLock<Option<Value>>>;
+
+/// Explicit UID + endpoint + optional asymmetric identity binding for consensus probing.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MinerEndpointBinding {
+    pub uid: i64,
+    pub endpoint: String,
+    #[serde(default)]
+    pub expected_hotkey: Option<String>,
+    #[serde(default)]
+    pub expected_hybrid_pubkey: Option<HybridPublicKey>,
+}
 
 const VALID_STATUS_CLASSES: [&str; 3] = ["clean", "cloaked_malicious", "waf_blocked"];
 const VALID_CLEAN_HTTP_STATUS: [i64; 4] = [200, 301, 302, 304];
@@ -260,6 +272,8 @@ pub struct BaseValidator {
     pub region_claim_status: BTreeMap<i64, String>,
     pub observed_prefixes: BTreeMap<i64, String>,
     pub axon_observed_ips: BTreeMap<i64, String>,
+    pub miner_hotkeys: BTreeMap<i64, String>,
+    pub miner_hybrid_pubkeys: BTreeMap<i64, HybridPublicKey>,
     pub network_witnesses: BTreeMap<i64, NetworkWitness>,
     pub miner_telemetry: BTreeMap<i64, MinerTelemetryEntry>,
     pub last_probed: BTreeMap<String, f64>,
@@ -308,6 +322,8 @@ impl BaseValidator {
             region_claim_status: BTreeMap::new(),
             observed_prefixes: BTreeMap::new(),
             axon_observed_ips: BTreeMap::new(),
+            miner_hotkeys: BTreeMap::new(),
+            miner_hybrid_pubkeys: BTreeMap::new(),
             network_witnesses: BTreeMap::new(),
             miner_telemetry: BTreeMap::new(),
             last_probed: BTreeMap::new(),
@@ -437,7 +453,14 @@ impl BaseValidator {
         Some(issued.deadline_ms)
     }
 
-    pub fn verify_response(&self, resp: &VantageProbeSynapse, expected_uid: Option<i64>) -> bool {
+    pub fn verify_response_with_identity(
+        &self,
+        resp: &VantageProbeSynapse,
+        expected_uid: Option<i64>,
+        expected_hotkey: Option<&str>,
+        expected_hybrid_pk: Option<&HybridPublicKey>,
+        allow_hmac_override: Option<bool>,
+    ) -> bool {
         if let Some(exp_uid) = expected_uid {
             if resp.miner_uid != Some(exp_uid) {
                 return false;
@@ -452,15 +475,39 @@ impl BaseValidator {
         if ev_hash.is_empty() || !constant_time_eq_str(ev_hash, &compute_evidence_hash(resp)) {
             return false;
         }
-        if self.require_signature || resp.signature.is_some() || self.hmac_secret.is_some() {
+
+        let uid_ref = expected_uid.or(resp.miner_uid);
+        let eff_hk = expected_hotkey
+            .or_else(|| uid_ref.and_then(|u| self.miner_hotkeys.get(&u).map(String::as_str)));
+        let eff_hybrid_pk =
+            expected_hybrid_pk.or_else(|| uid_ref.and_then(|u| self.miner_hybrid_pubkeys.get(&u)));
+
+        if let Some(hybrid_pk) = eff_hybrid_pk {
+            return verify_synapse_hybrid_with_identity(resp, hybrid_pk, eff_hk);
+        }
+
+        let eff_allow_hmac = allow_hmac_override.unwrap_or(self.allow_hmac) && eff_hk.is_none();
+        if self.require_signature
+            || resp.signature.is_some()
+            || eff_hk.is_some()
+            || self.hmac_secret.is_some()
+        {
             return verify_synapse_signature(
                 resp,
-                self.hmac_secret.as_deref(),
-                None,
-                self.allow_hmac,
+                if eff_allow_hmac {
+                    self.hmac_secret.as_deref()
+                } else {
+                    None
+                },
+                eff_hk,
+                eff_allow_hmac,
             );
         }
         true
+    }
+
+    pub fn verify_response(&self, resp: &VantageProbeSynapse, expected_uid: Option<i64>) -> bool {
+        self.verify_response_with_identity(resp, expected_uid, None, None, None)
     }
 
     pub fn verify_canary_witness(
@@ -566,6 +613,28 @@ impl BaseValidator {
         observed_latency_ms: Option<f64>,
         canary_passed: bool,
     ) -> MinerObservation {
+        self.default_scorer_with_identity(
+            resp,
+            expected_uid,
+            None,
+            None,
+            None,
+            observed_latency_ms,
+            canary_passed,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn default_scorer_with_identity(
+        &self,
+        resp: &VantageProbeSynapse,
+        expected_uid: Option<i64>,
+        expected_hotkey: Option<&str>,
+        expected_hybrid_pk: Option<&HybridPublicKey>,
+        allow_hmac_override: Option<bool>,
+        observed_latency_ms: Option<f64>,
+        canary_passed: bool,
+    ) -> MinerObservation {
         let bound_uid = expected_uid.unwrap_or_else(|| resp.miner_uid.unwrap_or(-1));
         let effective_prefix = self
             .observed_prefixes
@@ -606,7 +675,13 @@ impl BaseValidator {
         };
         if bound_uid < 0
             || !VALID_STATUS_CLASSES.contains(&resp.status_class.as_str())
-            || !self.verify_response(resp, expected_uid)
+            || !self.verify_response_with_identity(
+                resp,
+                expected_uid,
+                expected_hotkey,
+                expected_hybrid_pk,
+                allow_hmac_override,
+            )
         {
             return fail_obs(deadline as f64, region_fallback);
         }

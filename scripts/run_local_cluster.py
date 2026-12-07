@@ -348,6 +348,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     miner_ports = [int(args.miner_base_port) + int(spec["offset"]) for spec in MINER_SPECS]
     miner_endpoints = [f"http://127.0.0.1:{port}" for port in miner_ports]
+    miner_endpoint_bindings = [
+        f"{int(spec['uid'])}@http://127.0.0.1:{port}" for spec, port in zip(MINER_SPECS, miner_ports)
+    ]
 
     env["PYTHONUNBUFFERED"] = "1"
     env["PYTHONPATH"] = (
@@ -363,7 +366,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         env["VANTAGE_ALLOW_LOOPBACK_PORTS"] = ",".join(existing_ports)
     env.setdefault("VANTAGE_DB_PATH", str(REPO_ROOT / "vantage.db"))
     env["VANTAGE_VALIDATOR_STATE_PATH"] = str(state_path)
-    env["VANTAGE_MINER_ENDPOINTS"] = ",".join(miner_endpoints)
+    env["VANTAGE_MINER_ENDPOINTS"] = ",".join(miner_endpoint_bindings)
     env["VANTAGE_NETUID"] = str(netuid)
     if not env.get("VANTAGE_CORS_ORIGINS"):
         env["VANTAGE_CORS_ORIGINS"] = f"http://localhost:{args.web_port},http://127.0.0.1:{args.web_port}"

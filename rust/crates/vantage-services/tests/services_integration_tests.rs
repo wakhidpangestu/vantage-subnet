@@ -24,7 +24,7 @@ use vantage_services::canary::canary_router;
 use vantage_services::egress_witness::{
     canonical_witness_request_bytes, witness_router, WitnessConfig,
 };
-use vantage_services::gateway::{gateway_router, init_db, GatewayConfig};
+use vantage_services::gateway::{gateway_router, init_db, GatewayConfig, MinerEndpointBinding};
 use vantage_services::miner::{miner_router, MinerConfig};
 use vantage_services::validator::{query_http_miners_async, BaseValidator, SharedValidatorState};
 
@@ -267,20 +267,8 @@ async fn test_gateway_health_scan_check_rpc_feed_simulate_economics_and_telemetr
 
     let cfg = GatewayConfig {
         db_path: db_path.clone(),
-        validator_state_path: None,
-        shared_validator_state: None,
-        miner_endpoints: Vec::new(),
-        hmac_secret: None,
         netuid: Some(7),
-        allow_local_canary: false,
-        allow_loopback_ports: Vec::new(),
-        disable_synthetic_fallback: false,
-        require_api_key: false,
-        api_keys: Vec::new(),
-        rate_limit_per_min: 60,
-        read_rate_limit_per_min: 180,
-        cors_origins: Vec::new(),
-        trust_reverse_proxy: false,
+        ..Default::default()
     };
     let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
     let client = Client::new();
@@ -486,13 +474,12 @@ async fn test_gateway_live_consensus_and_fail_closed_ssrf_and_auth() {
         };
         let (mp, mh) = spawn_test_server(miner_router(m_cfg)).await;
         miner_handles.push(mh);
-        miner_eps.push(format!("http://127.0.0.1:{mp}"));
+        miner_eps.push(format!("{uid}@http://127.0.0.1:{mp}"));
     }
 
     let gw_cfg = GatewayConfig {
         db_path: db_path.clone(),
         validator_state_path: Some(state_path.clone()),
-        shared_validator_state: None,
         miner_endpoints: miner_eps,
         hmac_secret: Some(b"hmac-live".to_vec()),
         netuid: Some(1),
@@ -501,10 +488,7 @@ async fn test_gateway_live_consensus_and_fail_closed_ssrf_and_auth() {
         disable_synthetic_fallback: true,
         require_api_key: true,
         api_keys: vec!["test-secret-key-123".to_string()],
-        rate_limit_per_min: 60,
-        read_rate_limit_per_min: 180,
-        cors_origins: Vec::new(),
-        trust_reverse_proxy: false,
+        ..Default::default()
     };
     let (gw_port, gw_handle) = spawn_test_server(gateway_router(gw_cfg)).await;
     let client = Client::new();
@@ -552,7 +536,8 @@ async fn test_gateway_live_consensus_and_fail_closed_ssrf_and_auth() {
         .unwrap();
     assert_eq!(live_res["execution_mode"], "validator_consensus");
     assert_eq!(live_res["is_cloaked"], true);
-    assert_eq!(live_res["consensus_slash24_count"], 3);
+    assert_eq!(live_res["consensus_slash24_count"], 0);
+    assert_eq!(live_res["multi_region_independent"], false);
     assert_eq!(live_res["miner_observations_count"], 3);
     assert_eq!(live_res["is_simulated"], false);
 
@@ -670,20 +655,9 @@ async fn test_gateway_waf_403_non_false_positive_and_not_in_feed() {
     let dir = temp_dir_path("vantage_waf_test");
     let cfg = GatewayConfig {
         db_path: dir.join("waf.db"),
-        validator_state_path: None,
-        shared_validator_state: None,
-        miner_endpoints: Vec::new(),
-        hmac_secret: None,
         netuid: Some(1),
-        allow_local_canary: false,
         allow_loopback_ports: vec![waf_port],
-        disable_synthetic_fallback: false,
-        require_api_key: false,
-        api_keys: Vec::new(),
-        rate_limit_per_min: 60,
-        read_rate_limit_per_min: 180,
-        cors_origins: Vec::new(),
-        trust_reverse_proxy: false,
+        ..Default::default()
     };
     let (gw_port, gw_handle) = spawn_test_server(gateway_router(cfg)).await;
     let client = Client::new();
@@ -726,20 +700,8 @@ async fn test_gateway_require_api_key_empty_returns_503_and_invalid_key_401() {
     let dir = temp_dir_path("vantage_auth_503");
     let cfg = GatewayConfig {
         db_path: dir.join("auth.db"),
-        validator_state_path: None,
-        shared_validator_state: None,
-        miner_endpoints: Vec::new(),
-        hmac_secret: None,
-        netuid: None,
-        allow_local_canary: false,
-        allow_loopback_ports: Vec::new(),
-        disable_synthetic_fallback: false,
         require_api_key: true,
-        api_keys: Vec::new(),
-        rate_limit_per_min: 60,
-        read_rate_limit_per_min: 180,
-        cors_origins: Vec::new(),
-        trust_reverse_proxy: false,
+        ..Default::default()
     };
     let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
     let client = Client::new();
@@ -754,20 +716,9 @@ async fn test_gateway_require_api_key_empty_returns_503_and_invalid_key_401() {
 
     let cfg2 = GatewayConfig {
         db_path: dir.join("auth2.db"),
-        validator_state_path: None,
-        shared_validator_state: None,
-        miner_endpoints: Vec::new(),
-        hmac_secret: None,
-        netuid: None,
-        allow_local_canary: false,
-        allow_loopback_ports: Vec::new(),
-        disable_synthetic_fallback: false,
         require_api_key: true,
         api_keys: vec!["valid-key-abcdef".to_string()],
-        rate_limit_per_min: 60,
-        read_rate_limit_per_min: 180,
-        cors_origins: Vec::new(),
-        trust_reverse_proxy: false,
+        ..Default::default()
     };
     let (port2, handle2) = spawn_test_server(gateway_router(cfg2)).await;
     let resp2 = client
@@ -791,20 +742,8 @@ async fn test_gateway_live_probe_upstream_failure_502_does_not_charge_credits() 
     let dir = temp_dir_path("vantage_502_no_charge");
     let cfg = GatewayConfig {
         db_path: dir.join("nocharge.db"),
-        validator_state_path: None,
-        shared_validator_state: None,
-        miner_endpoints: Vec::new(),
-        hmac_secret: None,
-        netuid: None,
-        allow_local_canary: false,
         allow_loopback_ports: vec![closed_port],
-        disable_synthetic_fallback: false,
-        require_api_key: false,
-        api_keys: Vec::new(),
-        rate_limit_per_min: 60,
-        read_rate_limit_per_min: 180,
-        cors_origins: Vec::new(),
-        trust_reverse_proxy: false,
+        ..Default::default()
     };
     let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
     let client = Client::new();
@@ -837,20 +776,7 @@ async fn test_gateway_rpc_typed_data_permit2_and_uint256_max() {
     let dir = temp_dir_path("vantage_rpc_typed");
     let cfg = GatewayConfig {
         db_path: dir.join("rpc.db"),
-        validator_state_path: None,
-        shared_validator_state: None,
-        miner_endpoints: Vec::new(),
-        hmac_secret: None,
-        netuid: None,
-        allow_local_canary: false,
-        allow_loopback_ports: Vec::new(),
-        disable_synthetic_fallback: false,
-        require_api_key: false,
-        api_keys: Vec::new(),
-        rate_limit_per_min: 60,
-        read_rate_limit_per_min: 180,
-        cors_origins: Vec::new(),
-        trust_reverse_proxy: false,
+        ..Default::default()
     };
     let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
     let client = Client::new();
@@ -890,20 +816,8 @@ async fn test_gateway_telemetry_strict_disabled_returns_503_when_no_state() {
     let dir = temp_dir_path("vantage_tel_503");
     let cfg = GatewayConfig {
         db_path: dir.join("tel.db"),
-        validator_state_path: None,
-        shared_validator_state: None,
-        miner_endpoints: Vec::new(),
-        hmac_secret: None,
-        netuid: None,
-        allow_local_canary: false,
-        allow_loopback_ports: Vec::new(),
         disable_synthetic_fallback: true,
-        require_api_key: false,
-        api_keys: Vec::new(),
-        rate_limit_per_min: 60,
-        read_rate_limit_per_min: 180,
-        cors_origins: Vec::new(),
-        trust_reverse_proxy: false,
+        ..Default::default()
     };
     let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
     let client = Client::new();
@@ -934,20 +848,9 @@ async fn test_gateway_credit_exhaustion_returns_429() {
 
     let cfg = GatewayConfig {
         db_path: db_path.clone(),
-        validator_state_path: None,
-        shared_validator_state: None,
-        miner_endpoints: Vec::new(),
-        hmac_secret: None,
-        netuid: None,
-        allow_local_canary: false,
-        allow_loopback_ports: Vec::new(),
-        disable_synthetic_fallback: false,
         require_api_key: true,
         api_keys: vec!["capped-key".to_string()],
-        rate_limit_per_min: 60,
-        read_rate_limit_per_min: 180,
-        cors_origins: Vec::new(),
-        trust_reverse_proxy: false,
+        ..Default::default()
     };
     let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
     let client = Client::new();
@@ -1095,20 +998,7 @@ async fn test_gateway_rpc_blocks_punycode_origin() {
     let dir = temp_dir_path("vantage_rpc_puny");
     let cfg = GatewayConfig {
         db_path: dir.join("rpc_puny.db"),
-        validator_state_path: None,
-        shared_validator_state: None,
-        miner_endpoints: Vec::new(),
-        hmac_secret: None,
-        netuid: None,
-        allow_local_canary: false,
-        allow_loopback_ports: Vec::new(),
-        disable_synthetic_fallback: false,
-        require_api_key: false,
-        api_keys: Vec::new(),
-        rate_limit_per_min: 60,
-        read_rate_limit_per_min: 180,
-        cors_origins: Vec::new(),
-        trust_reverse_proxy: false,
+        ..Default::default()
     };
     let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
     let client = Client::new();
@@ -1158,20 +1048,13 @@ async fn test_gateway_rpc_target_region_and_clean_path_scoping_f01() {
 
     let gw_cfg = GatewayConfig {
         db_path: db_path.clone(),
-        validator_state_path: None,
-        shared_validator_state: None,
-        miner_endpoints: vec![format!("http://127.0.0.1:{mp}")],
+        miner_endpoints: vec![format!("1@http://127.0.0.1:{mp}")],
         hmac_secret: Some(b"hmac-f01".to_vec()),
         netuid: Some(1),
         allow_local_canary: true,
         allow_loopback_ports: vec![canary_port],
         disable_synthetic_fallback: true,
-        require_api_key: false,
-        api_keys: Vec::new(),
-        rate_limit_per_min: 60,
-        read_rate_limit_per_min: 180,
-        cors_origins: Vec::new(),
-        trust_reverse_proxy: false,
+        ..Default::default()
     };
     let (gw_port, gw_handle) = spawn_test_server(gateway_router(gw_cfg)).await;
     let client = Client::new();
@@ -1317,6 +1200,7 @@ async fn test_single_region_scan_does_not_clobber_multi_region_cluster_telemetry
     ];
 
     let mut miner_handles = Vec::new();
+    let mut miner_urls = Vec::new();
     let mut miner_eps = Vec::new();
     for (uid, reg, asn, tier, pref, _) in specs {
         let m_cfg = MinerConfig {
@@ -1332,7 +1216,9 @@ async fn test_single_region_scan_does_not_clobber_multi_region_cluster_telemetry
         };
         let (mp, mh) = spawn_test_server(miner_router(m_cfg)).await;
         miner_handles.push(mh);
-        miner_eps.push(format!("http://127.0.0.1:{mp}"));
+        let url = format!("http://127.0.0.1:{mp}");
+        miner_urls.push(url.clone());
+        miner_eps.push(format!("{uid}@{url}"));
     }
 
     let shared_state: SharedValidatorState = Arc::new(RwLock::new(None));
@@ -1347,7 +1233,7 @@ async fn test_single_region_scan_does_not_clobber_multi_region_cluster_telemetry
 
     let canary_base = format!("http://127.0.0.1:{canary_port}");
     let mut failed_canary = BTreeSet::new();
-    for ((uid, reg, _, _, _, _), ep) in specs.iter().zip(miner_eps.iter()) {
+    for ((uid, reg, _, _, _, _), ep) in specs.iter().zip(miner_urls.iter()) {
         let can_syn = val.build_challenge(
             &format!("{canary_base}/"),
             reg,
@@ -1369,7 +1255,7 @@ async fn test_single_region_scan_does_not_clobber_multi_region_cluster_telemetry
     let mut batch_resps = Vec::new();
     let mut batch_bindings = Vec::new();
     let mut batch_lats = Vec::new();
-    for ((uid, reg, _, _, _, route), ep) in specs.iter().zip(miner_eps.iter()) {
+    for ((uid, reg, _, _, _, route), ep) in specs.iter().zip(miner_urls.iter()) {
         let target_url = format!("{canary_base}{route}");
         let live_syn = val.build_challenge(
             &target_url,
@@ -1413,12 +1299,7 @@ async fn test_single_region_scan_does_not_clobber_multi_region_cluster_telemetry
         allow_local_canary: true,
         allow_loopback_ports: vec![canary_port],
         disable_synthetic_fallback: true,
-        require_api_key: false,
-        api_keys: Vec::new(),
-        rate_limit_per_min: 60,
-        read_rate_limit_per_min: 180,
-        cors_origins: Vec::new(),
-        trust_reverse_proxy: false,
+        ..Default::default()
     };
     let (gw_port, gw_handle) = spawn_test_server(gateway_router(gw_cfg)).await;
     let client = Client::new();
@@ -1562,25 +1443,18 @@ async fn test_large_clean_html_identical_no_truncation_false_positive() {
         };
         let (mp, mh) = spawn_test_server(miner_router(m_cfg)).await;
         miner_handles.push(mh);
-        miner_eps.push(format!("http://127.0.0.1:{mp}"));
+        miner_eps.push(format!("{uid}@http://127.0.0.1:{mp}"));
     }
 
     let gw_cfg = GatewayConfig {
         db_path: dir.join("large_clean.db"),
-        validator_state_path: None,
-        shared_validator_state: None,
         miner_endpoints: miner_eps,
         hmac_secret: Some(b"hmac-large".to_vec()),
         netuid: Some(1),
         allow_local_canary: true,
         allow_loopback_ports: vec![site_port],
         disable_synthetic_fallback: true,
-        require_api_key: false,
-        api_keys: Vec::new(),
-        rate_limit_per_min: 60,
-        read_rate_limit_per_min: 180,
-        cors_origins: Vec::new(),
-        trust_reverse_proxy: false,
+        ..Default::default()
     };
     let (gw_port, gw_handle) = spawn_test_server(gateway_router(gw_cfg)).await;
     let client = Client::new();
@@ -1643,20 +1517,9 @@ async fn test_gateway_cors_wildcard_allows_vercel_origin() {
     let dir = temp_dir_path("vantage_cors_wildcard");
     let cfg = GatewayConfig {
         db_path: dir.join("cors.db"),
-        validator_state_path: None,
-        shared_validator_state: None,
-        miner_endpoints: Vec::new(),
-        hmac_secret: None,
         netuid: Some(682),
-        allow_local_canary: false,
-        allow_loopback_ports: Vec::new(),
-        disable_synthetic_fallback: false,
-        require_api_key: false,
-        api_keys: Vec::new(),
-        rate_limit_per_min: 60,
-        read_rate_limit_per_min: 180,
         cors_origins: vec!["*".to_string()],
-        trust_reverse_proxy: false,
+        ..Default::default()
     };
     let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
     let client = Client::new();
@@ -1687,20 +1550,13 @@ async fn test_gateway_credit_toctou_atomic_and_refund_on_upstream_failure() {
     };
     let cfg = GatewayConfig {
         db_path: db_path.clone(),
-        validator_state_path: None,
-        shared_validator_state: None,
-        miner_endpoints: Vec::new(),
-        hmac_secret: None,
         netuid: Some(682),
-        allow_local_canary: false,
-        allow_loopback_ports: Vec::new(),
-        disable_synthetic_fallback: false,
         require_api_key: true,
         api_keys: vec!["k_one_credit".to_string()],
         rate_limit_per_min: 100,
         read_rate_limit_per_min: 200,
         cors_origins: vec!["*".to_string()],
-        trust_reverse_proxy: false,
+        ..Default::default()
     };
     init_db(&db_path).expect("init db");
     {
@@ -1743,12 +1599,7 @@ async fn test_gateway_credit_toctou_atomic_and_refund_on_upstream_failure() {
     let db_path2 = dir.join("credit_refund.db");
     let cfg2 = GatewayConfig {
         db_path: db_path2.clone(),
-        validator_state_path: None,
-        shared_validator_state: None,
-        miner_endpoints: Vec::new(),
-        hmac_secret: None,
         netuid: Some(682),
-        allow_local_canary: false,
         allow_loopback_ports: vec![dead_port],
         disable_synthetic_fallback: true,
         require_api_key: true,
@@ -1756,7 +1607,7 @@ async fn test_gateway_credit_toctou_atomic_and_refund_on_upstream_failure() {
         rate_limit_per_min: 100,
         read_rate_limit_per_min: 200,
         cors_origins: vec!["*".to_string()],
-        trust_reverse_proxy: false,
+        ..Default::default()
     };
     init_db(&db_path2).expect("init db2");
     let key_hash = vantage_core::protocol::sha256_hex(b"k_refund");
@@ -1797,20 +1648,11 @@ async fn test_gateway_wal_concurrency_and_reverse_proxy_rate_buckets() {
     let dir = temp_dir_path("vantage_wal_proxy");
     let cfg = GatewayConfig {
         db_path: dir.join("wal.db"),
-        validator_state_path: None,
-        shared_validator_state: None,
-        miner_endpoints: Vec::new(),
-        hmac_secret: None,
         netuid: Some(682),
-        allow_local_canary: false,
-        allow_loopback_ports: Vec::new(),
-        disable_synthetic_fallback: false,
-        require_api_key: false,
-        api_keys: Vec::new(),
         rate_limit_per_min: 100,
         read_rate_limit_per_min: 200,
         cors_origins: vec!["*".to_string()],
-        trust_reverse_proxy: false,
+        ..Default::default()
     };
     let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
     let client = Client::new();
@@ -1844,20 +1686,12 @@ async fn test_gateway_wal_concurrency_and_reverse_proxy_rate_buckets() {
     // Reverse proxy trust enabled: separate buckets by X-Real-IP.
     let cfg_proxy = GatewayConfig {
         db_path: dir.join("proxy.db"),
-        validator_state_path: None,
-        shared_validator_state: None,
-        miner_endpoints: Vec::new(),
-        hmac_secret: None,
         netuid: Some(682),
-        allow_local_canary: false,
-        allow_loopback_ports: Vec::new(),
-        disable_synthetic_fallback: false,
-        require_api_key: false,
-        api_keys: Vec::new(),
         rate_limit_per_min: 2,
         read_rate_limit_per_min: 100,
         cors_origins: vec!["*".to_string()],
         trust_reverse_proxy: true,
+        ..Default::default()
     };
     let (p2, h2) = spawn_test_server(gateway_router(cfg_proxy)).await;
     let base2 = format!("http://127.0.0.1:{p2}");
@@ -1888,20 +1722,9 @@ async fn test_gateway_rpc_utf8_safety_sendcalls_seaport_and_domain_isolation() {
     let dir = temp_dir_path("vantage_rpc_domain_iso");
     let cfg = GatewayConfig {
         db_path: dir.join("iso.db"),
-        validator_state_path: None,
-        shared_validator_state: None,
-        miner_endpoints: Vec::new(),
-        hmac_secret: None,
         netuid: Some(682),
-        allow_local_canary: false,
-        allow_loopback_ports: Vec::new(),
-        disable_synthetic_fallback: false,
-        require_api_key: false,
-        api_keys: Vec::new(),
-        rate_limit_per_min: 60,
-        read_rate_limit_per_min: 180,
         cors_origins: vec!["*".to_string()],
-        trust_reverse_proxy: false,
+        ..Default::default()
     };
     let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
     let client = Client::new();
@@ -2196,4 +2019,177 @@ fn test_validator_geo_score_integrates_relativistic_rtt_verdicts() {
     let obs3 = val.default_scorer(&make_resp(3, "APAC-ID", 215.0), Some(3), Some(900.0), true);
     assert_eq!(obs3.geo_score, 0.40);
     assert!(!passes_hard_gate(&obs3));
+}
+
+#[tokio::test]
+async fn test_p1_rust_consensus_integrity_hybrid_binding_and_fail_closed() {
+    let dir = temp_dir_path("vantage_p1_rust");
+    let (canary_port, canary_handle) =
+        spawn_test_server(canary_router(Some("p1-beacon".to_string()))).await;
+
+    // 1. P1-A: Unsigned miner rejected even when Gateway hmac_secret is None
+    let m_unsigned = MinerConfig {
+        uid: 1,
+        region: "APAC-ID".to_string(),
+        hmac_secret: None,
+        keypair: None,
+        allow_loopback_ports: vec![canary_port],
+        allow_open: true,
+        ..Default::default()
+    };
+    let (mp_unsigned, mh_unsigned) = spawn_test_server(miner_router(m_unsigned)).await;
+    let gw_unsigned = GatewayConfig {
+        db_path: dir.join("p1a.db"),
+        miner_endpoints: vec![format!("1@http://127.0.0.1:{mp_unsigned}")],
+        hmac_secret: None,
+        allow_local_canary: true,
+        allow_loopback_ports: vec![canary_port],
+        disable_synthetic_fallback: true,
+        ..Default::default()
+    };
+    let (gw_p1a, gh_p1a) = spawn_test_server(gateway_router(gw_unsigned)).await;
+    let client = Client::new();
+    let r_p1a: Value = client
+        .post(format!("http://127.0.0.1:{gw_p1a}/v1/scan"))
+        .json(&json!({"url": format!("http://127.0.0.1:{canary_port}/"), "target_region": "APAC-ID", "live_probe": true}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(r_p1a["execution_mode"], "single_host_canary");
+    gh_p1a.abort();
+    mh_unsigned.abort();
+
+    // 2. P1-B: HybridKeypair bound miners accepted WITHOUT hmac_secret, and spoofed key/HMAC rejected
+    let kp1 = Arc::new(HybridKeypair::from_seed([0x61u8; 32]));
+    let kp2 = Arc::new(HybridKeypair::from_seed([0x62u8; 32]));
+
+    let m1 = MinerConfig {
+        uid: 1,
+        region: "APAC-ID".to_string(),
+        ip_prefix_hash: "self_claimed_fake_1".to_string(),
+        keypair: Some(kp1.clone()),
+        hotkey: Some(kp1.ed25519_hotkey()),
+        allow_loopback_ports: vec![canary_port],
+        allow_open: true,
+        ..Default::default()
+    };
+    let m2 = MinerConfig {
+        uid: 2,
+        region: "LATAM-BR".to_string(),
+        ip_prefix_hash: "self_claimed_fake_2".to_string(),
+        keypair: Some(kp2.clone()),
+        hotkey: Some(kp2.ed25519_hotkey()),
+        allow_loopback_ports: vec![canary_port],
+        allow_open: true,
+        ..Default::default()
+    };
+    let (mp1, mh1) = spawn_test_server(miner_router(m1)).await;
+    let (mp2, mh2) = spawn_test_server(miner_router(m2)).await;
+
+    // 2a. Unbound bare URL rejected
+    let gw_unbound = GatewayConfig {
+        db_path: dir.join("p1b_unbound.db"),
+        miner_endpoints: vec![format!("http://127.0.0.1:{mp1}")],
+        allow_local_canary: true,
+        allow_loopback_ports: vec![canary_port],
+        disable_synthetic_fallback: true,
+        ..Default::default()
+    };
+    let (gw_ub_p, gh_ub) = spawn_test_server(gateway_router(gw_unbound)).await;
+    let r_ub: Value = client
+        .post(format!("http://127.0.0.1:{gw_ub_p}/v1/scan"))
+        .json(&json!({"url": format!("http://127.0.0.1:{canary_port}/"), "target_region": "APAC-ID", "live_probe": true}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(r_ub["execution_mode"], "single_host_canary");
+    gh_ub.abort();
+
+    // 2b. Bound uid 1 expecting kp2 (wrong key) rejected even if shared HMAC secret is set
+    let gw_wrong_key = GatewayConfig {
+        db_path: dir.join("p1b_wrong.db"),
+        miner_bindings: vec![MinerEndpointBinding {
+            uid: 1,
+            endpoint: format!("http://127.0.0.1:{mp1}"),
+            expected_hotkey: Some(kp2.ed25519_hotkey()),
+            expected_hybrid_pubkey: Some(kp2.public_key()),
+        }],
+        hmac_secret: Some(b"shared-hmac-must-not-bypass".to_vec()),
+        allow_local_canary: true,
+        allow_loopback_ports: vec![canary_port],
+        disable_synthetic_fallback: true,
+        ..Default::default()
+    };
+    let (gw_wk_p, gh_wk) = spawn_test_server(gateway_router(gw_wrong_key)).await;
+    let r_wk: Value = client
+        .post(format!("http://127.0.0.1:{gw_wk_p}/v1/scan"))
+        .json(&json!({"url": format!("http://127.0.0.1:{canary_port}/"), "target_region": "APAC-ID", "live_probe": true}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(r_wk["execution_mode"], "single_host_canary");
+    gh_wk.abort();
+
+    // 2c. Valid HybridKeypair bindings accepted WITHOUT hmac_secret; self-claimed /24 stays 0
+    let gw_valid = GatewayConfig {
+        db_path: dir.join("p1bc_valid.db"),
+        miner_bindings: vec![
+            MinerEndpointBinding {
+                uid: 1,
+                endpoint: format!("http://127.0.0.1:{mp1}"),
+                expected_hotkey: Some(kp1.ed25519_hotkey()),
+                expected_hybrid_pubkey: Some(kp1.public_key()),
+            },
+            MinerEndpointBinding {
+                uid: 2,
+                endpoint: format!("http://127.0.0.1:{mp2}"),
+                expected_hotkey: Some(kp2.ed25519_hotkey()),
+                expected_hybrid_pubkey: Some(kp2.public_key()),
+            },
+        ],
+        hmac_secret: None,
+        allow_local_canary: true,
+        allow_loopback_ports: vec![canary_port],
+        disable_synthetic_fallback: true,
+        ..Default::default()
+    };
+    let (gw_ok_p, gh_ok) = spawn_test_server(gateway_router(gw_valid)).await;
+    let r_ok: Value = client
+        .post(format!("http://127.0.0.1:{gw_ok_p}/v1/scan"))
+        .json(&json!({"url": format!("http://127.0.0.1:{canary_port}/"), "target_region": "APAC-ID", "live_probe": true}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(r_ok["execution_mode"], "validator_consensus");
+    assert_eq!(r_ok["miner_observations_count"], 2);
+    assert_eq!(r_ok["consensus_slash24_count"], 0);
+    assert_eq!(r_ok["multi_region_independent"], false);
+
+    // Check /v1/network/health returns 200 OK
+    let nh = client
+        .get(format!("http://127.0.0.1:{gw_ok_p}/v1/network/health"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(nh.status(), 200);
+    let nh_json: Value = nh.json().await.unwrap();
+    assert_eq!(nh_json["status"], "ok");
+
+    gh_ok.abort();
+    mh1.abort();
+    mh2.abort();
+    canary_handle.abort();
+    let _ = std::fs::remove_dir_all(&dir);
 }

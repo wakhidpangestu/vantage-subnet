@@ -18,10 +18,12 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{json, Value};
 use tower_http::cors::{AllowOrigin, Any, CorsLayer};
-use tracing::error;
+use tracing::{error, warn};
 
+use vantage_core::pqc::HybridPublicKey;
 use vantage_core::pricing::get_pricing_telemetry;
 
+pub use crate::validator::MinerEndpointBinding;
 use crate::validator::{load_validator_state_from, SharedValidatorState};
 
 pub use db::init_db;
@@ -97,6 +99,8 @@ pub struct GatewayConfig {
     pub validator_state_path: Option<PathBuf>,
     pub shared_validator_state: Option<SharedValidatorState>,
     pub miner_endpoints: Vec<String>,
+    pub miner_bindings: Vec<MinerEndpointBinding>,
+    pub endpoint_config_errors: Vec<String>,
     pub hmac_secret: Option<Vec<u8>>,
     pub netuid: Option<i64>,
     pub allow_local_canary: bool,
@@ -108,6 +112,7 @@ pub struct GatewayConfig {
     pub read_rate_limit_per_min: usize,
     pub cors_origins: Vec<String>,
     pub trust_reverse_proxy: bool,
+    pub production_mode: bool,
 }
 
 impl Default for GatewayConfig {
@@ -117,6 +122,8 @@ impl Default for GatewayConfig {
             validator_state_path: None,
             shared_validator_state: None,
             miner_endpoints: Vec::new(),
+            miner_bindings: Vec::new(),
+            endpoint_config_errors: Vec::new(),
             hmac_secret: None,
             netuid: None,
             allow_local_canary: false,
@@ -128,11 +135,313 @@ impl Default for GatewayConfig {
             read_rate_limit_per_min: DEFAULT_READ_RATE_LIMIT_PER_MIN,
             cors_origins: Vec::new(),
             trust_reverse_proxy: false,
+            production_mode: false,
         }
     }
 }
 
+fn normalize_endpoint_url(raw: &str) -> Result<String, String> {
+    let clean = raw.trim().trim_end_matches('/').to_string();
+    let parsed = reqwest::Url::parse(&clean)
+        .map_err(|e| format!("invalid miner endpoint URL '{clean}': {e}"))?;
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+        return Err(format!(
+            "miner endpoint must be http/https with host: {clean}"
+        ));
+    }
+    Ok(clean)
+}
+
+pub fn parse_miner_endpoint_binding(raw: &str) -> Result<MinerEndpointBinding, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("empty miner endpoint entry".to_string());
+    }
+    let Some(scheme_pos) = trimmed.find("://") else {
+        return Err(format!("missing URL scheme in miner endpoint '{trimmed}'"));
+    };
+    let prefix = &trimmed[..scheme_pos];
+    let Some(at_pos) = prefix.rfind('@') else {
+        return Err(format!(
+            "unbound miner endpoint '{trimmed}' (expected uid@url or uid|hotkey@url)"
+        ));
+    };
+    let identity_part = trimmed[..at_pos].trim();
+    let url_part = &trimmed[at_pos + 1..];
+    let endpoint = normalize_endpoint_url(url_part)?;
+    let (uid_raw, expected_hotkey) = if let Some((u, hk)) = identity_part.split_once('|') {
+        let hk_clean = hk.trim();
+        if hk_clean.is_empty() {
+            return Err(format!("empty hotkey in miner binding '{trimmed}'"));
+        }
+        (u.trim(), Some(hk_clean.to_string()))
+    } else {
+        (identity_part, None)
+    };
+    let uid: i64 = uid_raw
+        .parse()
+        .map_err(|_| format!("invalid miner uid '{uid_raw}' in '{trimmed}'"))?;
+    if uid < 0 {
+        return Err(format!("miner uid must be non-negative in '{trimmed}'"));
+    }
+    Ok(MinerEndpointBinding {
+        uid,
+        endpoint,
+        expected_hotkey,
+        expected_hybrid_pubkey: None,
+    })
+}
+
+#[derive(serde::Deserialize)]
+struct RawMinerBindingJson {
+    uid: i64,
+    endpoint: String,
+    #[serde(default)]
+    hotkey: Option<String>,
+    #[serde(default)]
+    expected_hotkey: Option<String>,
+    #[serde(default)]
+    hybrid_pubkey: Option<HybridPublicKey>,
+    #[serde(default)]
+    expected_hybrid_pubkey: Option<HybridPublicKey>,
+}
+
+pub fn resolve_miner_bindings(
+    raw_endpoints: &[String],
+    raw_bindings_json: Option<&str>,
+) -> (Vec<MinerEndpointBinding>, Vec<String>) {
+    let mut errors = Vec::new();
+    let mut json_bindings: Vec<MinerEndpointBinding> = Vec::new();
+    let mut json_uids = std::collections::BTreeSet::new();
+    let mut json_eps = std::collections::BTreeSet::new();
+
+    if let Some(raw_json) = raw_bindings_json.map(str::trim).filter(|s| !s.is_empty()) {
+        match serde_json::from_str::<Vec<RawMinerBindingJson>>(raw_json) {
+            Ok(items) => {
+                for item in items {
+                    if item.uid < 0 {
+                        errors.push(format!(
+                            "negative uid {} in VANTAGE_MINER_BINDINGS",
+                            item.uid
+                        ));
+                        continue;
+                    }
+                    let endpoint = match normalize_endpoint_url(&item.endpoint) {
+                        Ok(ep) => ep,
+                        Err(e) => {
+                            errors.push(e);
+                            continue;
+                        }
+                    };
+                    if !json_uids.insert(item.uid) {
+                        errors.push(format!(
+                            "duplicate uid {} in VANTAGE_MINER_BINDINGS",
+                            item.uid
+                        ));
+                        continue;
+                    }
+                    if !json_eps.insert(endpoint.clone()) {
+                        errors.push(format!(
+                            "duplicate endpoint {} in VANTAGE_MINER_BINDINGS",
+                            endpoint
+                        ));
+                        continue;
+                    }
+                    let expected_hotkey = item
+                        .hotkey
+                        .or(item.expected_hotkey)
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty());
+                    let expected_hybrid_pubkey = item.hybrid_pubkey.or(item.expected_hybrid_pubkey);
+                    json_bindings.push(MinerEndpointBinding {
+                        uid: item.uid,
+                        endpoint,
+                        expected_hotkey,
+                        expected_hybrid_pubkey,
+                    });
+                }
+            }
+            Err(e) => {
+                errors.push(format!("invalid VANTAGE_MINER_BINDINGS JSON: {e}"));
+            }
+        }
+    }
+
+    let mut out: Vec<MinerEndpointBinding> = Vec::new();
+    let mut seen_uids = std::collections::BTreeSet::new();
+    let mut seen_eps = std::collections::BTreeSet::new();
+
+    for raw in raw_endpoints {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let mut binding = match parse_miner_endpoint_binding(trimmed) {
+            Ok(b) => b,
+            Err(err) => {
+                if let Ok(norm_ep) = normalize_endpoint_url(trimmed) {
+                    if let Some(jb) = json_bindings.iter().find(|j| j.endpoint == norm_ep) {
+                        jb.clone()
+                    } else {
+                        warn!(endpoint = %trimmed, error = %err, "rejecting unbound miner endpoint");
+                        errors.push(err);
+                        continue;
+                    }
+                } else {
+                    warn!(endpoint = %trimmed, error = %err, "rejecting invalid miner endpoint");
+                    errors.push(err);
+                    continue;
+                }
+            }
+        };
+
+        if let Some(jb) = json_bindings
+            .iter()
+            .find(|j| j.uid == binding.uid || j.endpoint == binding.endpoint)
+        {
+            if jb.uid != binding.uid || jb.endpoint != binding.endpoint {
+                errors.push(format!(
+                    "conflicting VANTAGE_MINER_BINDINGS entry for uid={} endpoint={}",
+                    binding.uid, binding.endpoint
+                ));
+                continue;
+            }
+            if jb.expected_hotkey.is_some() {
+                binding.expected_hotkey = jb.expected_hotkey.clone();
+            }
+            if jb.expected_hybrid_pubkey.is_some() {
+                binding.expected_hybrid_pubkey = jb.expected_hybrid_pubkey.clone();
+            }
+        }
+
+        if !seen_uids.insert(binding.uid) {
+            errors.push(format!("duplicate miner uid {} in endpoints", binding.uid));
+            continue;
+        }
+        if !seen_eps.insert(binding.endpoint.clone()) {
+            errors.push(format!("duplicate miner endpoint {}", binding.endpoint));
+            continue;
+        }
+        out.push(binding);
+    }
+
+    for jb in json_bindings {
+        if seen_uids.contains(&jb.uid) || seen_eps.contains(&jb.endpoint) {
+            continue;
+        }
+        seen_uids.insert(jb.uid);
+        seen_eps.insert(jb.endpoint.clone());
+        out.push(jb);
+    }
+
+    (out, errors)
+}
+
 impl GatewayConfig {
+    pub fn effective_miner_bindings(&self) -> (Vec<MinerEndpointBinding>, Vec<String>) {
+        if !self.miner_bindings.is_empty() {
+            let mut out = Vec::new();
+            let mut errs = self.endpoint_config_errors.clone();
+            let mut seen_uids = std::collections::BTreeSet::new();
+            let mut seen_eps = std::collections::BTreeSet::new();
+            for b in &self.miner_bindings {
+                let norm_ep = match normalize_endpoint_url(&b.endpoint) {
+                    Ok(ep) => ep,
+                    Err(e) => {
+                        errs.push(e);
+                        continue;
+                    }
+                };
+                if b.uid < 0 {
+                    errs.push(format!("negative miner uid {}", b.uid));
+                    continue;
+                }
+                if !seen_uids.insert(b.uid) {
+                    errs.push(format!("duplicate miner uid {}", b.uid));
+                    continue;
+                }
+                if !seen_eps.insert(norm_ep.clone()) {
+                    errs.push(format!("duplicate miner endpoint {norm_ep}"));
+                    continue;
+                }
+                out.push(MinerEndpointBinding {
+                    uid: b.uid,
+                    endpoint: norm_ep,
+                    expected_hotkey: b.expected_hotkey.clone(),
+                    expected_hybrid_pubkey: b.expected_hybrid_pubkey.clone(),
+                });
+            }
+            return (out, errs);
+        }
+        if self.endpoint_config_errors.is_empty() && !self.miner_endpoints.is_empty() {
+            return resolve_miner_bindings(&self.miner_endpoints, None);
+        }
+        (Vec::new(), self.endpoint_config_errors.clone())
+    }
+
+    pub fn validate_production(&self) -> Result<(), String> {
+        if !self.production_mode {
+            return Ok(());
+        }
+        if !self.require_api_key || self.api_keys.is_empty() {
+            return Err(
+                "VANTAGE_PRODUCTION_MODE=1 requires VANTAGE_REQUIRE_API_KEY=1 and non-empty VANTAGE_API_KEYS"
+                    .to_string(),
+            );
+        }
+        if self.cors_origins.is_empty() || self.cors_origins.iter().any(|o| o.trim() == "*") {
+            return Err(
+                "VANTAGE_PRODUCTION_MODE=1 requires explicit non-wildcard VANTAGE_CORS_ORIGINS"
+                    .to_string(),
+            );
+        }
+        if !self.disable_synthetic_fallback {
+            return Err(
+                "VANTAGE_PRODUCTION_MODE=1 requires VANTAGE_DISABLE_SYNTHETIC_FALLBACK=1"
+                    .to_string(),
+            );
+        }
+        if self.allow_local_canary {
+            return Err(
+                "VANTAGE_PRODUCTION_MODE=1 forbids VANTAGE_ALLOW_LOCAL_CANARY=1".to_string(),
+            );
+        }
+        if !self.endpoint_config_errors.is_empty() {
+            return Err(format!(
+                "VANTAGE_PRODUCTION_MODE=1 invalid miner endpoint config: {}",
+                self.endpoint_config_errors.join("; ")
+            ));
+        }
+        let (bindings, errs) = self.effective_miner_bindings();
+        if !errs.is_empty() {
+            return Err(format!(
+                "VANTAGE_PRODUCTION_MODE=1 invalid miner endpoint config: {}",
+                errs.join("; ")
+            ));
+        }
+        if (!self.miner_endpoints.is_empty() || !self.miner_bindings.is_empty())
+            && bindings.is_empty()
+        {
+            return Err(
+                "VANTAGE_PRODUCTION_MODE=1 configured miner endpoints yielded zero valid bindings"
+                    .to_string(),
+            );
+        }
+        for b in &bindings {
+            let has_hk = b
+                .expected_hotkey
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty());
+            if b.uid < 0 || (!has_hk && b.expected_hybrid_pubkey.is_none()) {
+                return Err(format!(
+                    "VANTAGE_PRODUCTION_MODE=1 requires explicit uid and asymmetric identity for consensus endpoint {}",
+                    b.endpoint
+                ));
+            }
+        }
+        Ok(())
+    }
+
     pub fn from_env() -> Self {
         let db_path = std::env::var("VANTAGE_DB_PATH")
             .ok()
@@ -145,13 +454,16 @@ impl GatewayConfig {
             .filter(|s| !s.trim().is_empty())
             .map(PathBuf::from);
 
-        let miner_endpoints = std::env::var("VANTAGE_MINER_ENDPOINTS")
+        let miner_endpoints: Vec<String> = std::env::var("VANTAGE_MINER_ENDPOINTS")
             .unwrap_or_default()
             .split(',')
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(|s| s.trim_end_matches('/').to_string())
             .collect();
+        let raw_bindings_json = std::env::var("VANTAGE_MINER_BINDINGS").ok();
+        let (miner_bindings, endpoint_config_errors) =
+            resolve_miner_bindings(&miner_endpoints, raw_bindings_json.as_deref());
 
         let hmac_secret = std::env::var("VANTAGE_HMAC_SECRET")
             .ok()
@@ -210,6 +522,8 @@ impl GatewayConfig {
             validator_state_path,
             shared_validator_state: None,
             miner_endpoints,
+            miner_bindings,
+            endpoint_config_errors,
             hmac_secret,
             netuid,
             allow_local_canary,
@@ -221,6 +535,7 @@ impl GatewayConfig {
             read_rate_limit_per_min,
             cors_origins,
             trust_reverse_proxy: env_truthy("VANTAGE_TRUST_REVERSE_PROXY"),
+            production_mode: env_truthy("VANTAGE_PRODUCTION_MODE"),
         }
     }
 }
@@ -235,8 +550,10 @@ pub struct GatewayState {
 }
 
 impl GatewayState {
-    pub fn try_new(cfg: GatewayConfig) -> rusqlite::Result<Self> {
-        init_db(&cfg.db_path)?;
+    pub fn try_new(cfg: GatewayConfig) -> Result<Self, String> {
+        cfg.validate_production()?;
+        init_db(&cfg.db_path)
+            .map_err(|e| format!("failed to initialize gateway SQLite database: {e}"))?;
         Ok(Self {
             cfg: Arc::new(cfg),
             db_write_lock: Arc::new(Mutex::new(())),
@@ -247,7 +564,7 @@ impl GatewayState {
     }
 
     pub fn new(cfg: GatewayConfig) -> Self {
-        Self::try_new(cfg).expect("failed to initialize gateway SQLite database")
+        Self::try_new(cfg).unwrap_or_else(|err| panic!("{err}"))
     }
 }
 
@@ -300,6 +617,7 @@ pub fn gateway_router(cfg: GatewayConfig) -> Router {
     let state = GatewayState::new(cfg);
     Router::new()
         .route("/health", get(health))
+        .route("/v1/network/health", get(telemetry::network_health))
         .route("/v1/scan", post(scan::scan_url))
         .route("/v1/check", get(guard::check_url))
         .route("/v1/rpc", post(guard::rpc_guard))
@@ -309,4 +627,56 @@ pub fn gateway_router(cfg: GatewayConfig) -> Router {
         .route("/v1/economics", get(economics))
         .layer(cors)
         .with_state(state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_gateway_config_validate_production_fail_closed() {
+        let kp = vantage_core::pqc::HybridKeypair::from_seed([0x55u8; 32]);
+        let mut cfg = GatewayConfig {
+            production_mode: true,
+            require_api_key: true,
+            api_keys: vec!["prod-key-1".to_string()],
+            cors_origins: vec!["https://vantage-subnet.vercel.app".to_string()],
+            disable_synthetic_fallback: true,
+            allow_local_canary: false,
+            miner_endpoints: vec![format!(
+                "1|{}@https://m1.vantage.example",
+                kp.ed25519_hotkey()
+            )],
+            ..Default::default()
+        };
+        assert!(cfg.validate_production().is_ok());
+
+        cfg.require_api_key = false;
+        assert!(cfg.validate_production().is_err());
+        cfg.require_api_key = true;
+
+        cfg.api_keys.clear();
+        assert!(cfg.validate_production().is_err());
+        cfg.api_keys = vec!["prod-key-1".to_string()];
+
+        cfg.cors_origins = vec!["*".to_string()];
+        assert!(cfg.validate_production().is_err());
+        cfg.cors_origins = vec!["https://vantage-subnet.vercel.app".to_string()];
+
+        cfg.disable_synthetic_fallback = false;
+        assert!(cfg.validate_production().is_err());
+        cfg.disable_synthetic_fallback = true;
+
+        cfg.allow_local_canary = true;
+        assert!(cfg.validate_production().is_err());
+        cfg.allow_local_canary = false;
+
+        // Bound uid without asymmetric hotkey must fail closed in production mode
+        cfg.miner_endpoints = vec!["1@https://m1.vantage.example".to_string()];
+        assert!(cfg.validate_production().is_err());
+
+        // Bare unbound endpoint must fail closed in production mode
+        cfg.miner_endpoints = vec!["https://m1.vantage.example".to_string()];
+        assert!(cfg.validate_production().is_err());
+    }
 }

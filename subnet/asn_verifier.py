@@ -172,6 +172,11 @@ def _parse_public_ip(raw_ip: Optional[str]) -> Optional[IPAddress]:
     return addr
 
 
+def is_globally_routable_ip(raw_ip: Optional[str]) -> bool:
+    """Return True only when raw_ip parses as a globally routable public IP address."""
+    return _parse_public_ip(raw_ip) is not None
+
+
 def _ingest_override_entries(
     mapping: Dict[str, Any],
     asn_overrides: Dict[str, str],

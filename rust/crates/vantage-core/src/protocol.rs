@@ -14,8 +14,8 @@ use subtle::ConstantTimeEq;
 
 use crate::error::{Result, VantageError};
 use crate::pqc::{
-    verify_hybrid, HybridKeypair, HybridPublicKey, HybridSignature, CTX_EVIDENCE_V1,
-    HYBRID_SIG_SCHEME,
+    parse_ed25519_hotkey, verify_ed25519_pk_hex, verify_hybrid, HybridKeypair, HybridPublicKey,
+    HybridSignature, CTX_EVIDENCE_V1, HYBRID_SIG_SCHEME,
 };
 
 type HmacSha256 = Hmac<Sha256>;
@@ -354,6 +354,10 @@ pub fn sign_synapse_hybrid(
     let sig = keypair.try_sign_hybrid(&payload, CTX_EVIDENCE_V1)?;
     synapse.sig_scheme = HYBRID_SIG_SCHEME.to_string();
     synapse.hybrid_signature = Some(sig.clone());
+    synapse.signature = Some(keypair.sign_raw_ed25519_hex(&payload));
+    if synapse.signer_hotkey.is_none() {
+        synapse.signer_hotkey = Some(keypair.ed25519_hotkey());
+    }
     Ok(sig)
 }
 
@@ -376,7 +380,26 @@ pub fn verify_synapse_hybrid_signature(
     verify_hybrid(pk, &payload, CTX_EVIDENCE_V1, hsig)
 }
 
-/// Verify evidence hash integrity and HMAC-SHA256 signature using constant-time equality.
+/// Verify hybrid signature while strictly enforcing an expected hotkey identity.
+pub fn verify_synapse_hybrid_with_identity(
+    synapse: &VantageProbeSynapse,
+    pk: &HybridPublicKey,
+    expected_hotkey: Option<&str>,
+) -> bool {
+    if let Some(exp_hk) = expected_hotkey {
+        if synapse.signer_hotkey.as_deref() != Some(exp_hk) {
+            return false;
+        }
+        if let Some(pk_bytes) = parse_ed25519_hotkey(exp_hk) {
+            if hex::encode(pk_bytes) != pk.ed25519_pk_hex.trim().to_ascii_lowercase() {
+                return false;
+            }
+        }
+    }
+    verify_synapse_hybrid_signature(synapse, pk)
+}
+
+/// Verify evidence hash integrity and Ed25519 or HMAC-SHA256 signature using constant-time equality.
 pub fn verify_synapse_signature(
     synapse: &VantageProbeSynapse,
     secret: Option<&[u8]>,
@@ -398,6 +421,14 @@ pub fn verify_synapse_signature(
             return false;
         }
     }
+    let payload = canonical_evidence_payload(synapse);
+    let target_hk = expected_hotkey.or(synapse.signer_hotkey.as_deref());
+    if let Some(pk_bytes) = target_hk.and_then(parse_ed25519_hotkey) {
+        return verify_ed25519_pk_hex(&hex::encode(pk_bytes), &payload, sig);
+    }
+    if synapse.sig_scheme == HYBRID_SIG_SCHEME {
+        return false;
+    }
     // Reject shared HMAC when strict keypair auth is required or when a specific hotkey identity was bound.
     if !allow_hmac || expected_hotkey.is_some() {
         return false;
@@ -408,7 +439,6 @@ pub fn verify_synapse_signature(
     if sec.is_empty() {
         return false;
     }
-    let payload = canonical_evidence_payload(synapse);
     let Ok(expected_sig) = hmac_sha256_hex(sec, &payload) else {
         return false;
     };
@@ -705,6 +735,17 @@ pub fn ip_to_prefix_cidr(ip: IpAddr) -> String {
         .unwrap_or_else(|_| ip.to_string())
 }
 
+/// Compute truncated SHA-256 hash of a `/24` (IPv4) or `/64` (IPv6) egress prefix matching Python `compute_ip_prefix_hash`.
+pub fn compute_ip_prefix_hash(ip_str: &str) -> Option<String> {
+    let ip: IpAddr = ip_str.trim().parse().ok()?;
+    let prefix_len = match ip {
+        IpAddr::V4(_) => 24,
+        IpAddr::V6(_) => 64,
+    };
+    let net = IpNet::new(ip, prefix_len).ok()?.trunc();
+    Some(sha256_hex(net.to_string().as_bytes())[..16].to_string())
+}
+
 /// Compute an epoch-scoped unlinkable prefix nullifier `HMAC-SHA256(epoch_salt, prefix_cidr|epoch_id)`.
 pub fn compute_blinded_prefix_nullifier(
     epoch_salt: &[u8],
@@ -713,4 +754,66 @@ pub fn compute_blinded_prefix_nullifier(
 ) -> Result<String> {
     let msg = format!("{}|{}", prefix_cidr.trim(), epoch_id);
     hmac_sha256_hex(epoch_salt, msg.as_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_hybrid_signing_sets_ed25519_sig_and_rejects_hmac_bypass() {
+        let kp1 = HybridKeypair::from_seed([0x31u8; 32]);
+        let kp2 = HybridKeypair::from_seed([0x32u8; 32]);
+        let pk1 = kp1.public_key();
+        let pk2 = kp2.public_key();
+
+        let mut syn = VantageProbeSynapse::new("t-p1a", "live_probe", "https://example.org");
+        syn.nonce = "nonce-p1a".to_string();
+        syn.miner_uid = Some(1);
+        syn.evidence_hash = Some(compute_evidence_hash(&syn));
+        sign_synapse_hybrid(&mut syn, &kp1).expect("sign hybrid");
+
+        assert_eq!(syn.sig_scheme, HYBRID_SIG_SCHEME);
+        assert_eq!(
+            syn.signer_hotkey.as_deref(),
+            Some(kp1.ed25519_hotkey().as_str())
+        );
+        assert!(syn.signature.is_some());
+        assert!(verify_synapse_signature(
+            &syn,
+            None,
+            Some(&kp1.ed25519_hotkey()),
+            false
+        ));
+        assert!(!verify_synapse_signature(
+            &syn,
+            None,
+            Some(&kp2.ed25519_hotkey()),
+            false
+        ));
+        assert!(verify_synapse_hybrid_with_identity(
+            &syn,
+            &pk1,
+            Some(&kp1.ed25519_hotkey())
+        ));
+        assert!(!verify_synapse_hybrid_with_identity(
+            &syn,
+            &pk2,
+            Some(&kp1.ed25519_hotkey())
+        ));
+
+        // Shared HMAC cannot bypass an expected hotkey identity even when allow_hmac=true
+        let mut hmac_syn = VantageProbeSynapse::new("t-hmac", "live_probe", "https://example.org");
+        hmac_syn.nonce = "nonce-hmac".to_string();
+        hmac_syn.miner_uid = Some(1);
+        hmac_syn.signer_hotkey = Some(kp1.ed25519_hotkey());
+        hmac_syn.evidence_hash = Some(compute_evidence_hash(&hmac_syn));
+        sign_synapse(&mut hmac_syn, b"shared-secret").unwrap();
+        assert!(!verify_synapse_signature(
+            &hmac_syn,
+            Some(b"shared-secret"),
+            Some(&kp1.ed25519_hotkey()),
+            true
+        ));
+    }
 }

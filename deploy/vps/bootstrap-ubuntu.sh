@@ -4,7 +4,7 @@ set -euo pipefail
 # Vantage Ubuntu 24.04 1-Command VPS Bootstrapper
 # Modes:
 #   --mode witness --region <apac|eu|us|...> --secret <VANTAGE_WITNESS_SECRET> --caller-secret <VANTAGE_CALLER_HMAC_SECRET> [--domain <host>] [--port 8790]
-#   --mode gateway [--domain <host>] [--netuid 682]
+#   --mode gateway --api-keys <CSV> --cors-origins <CSV> [--domain <host>] [--netuid 682]
 
 REPO_URL="${VANTAGE_REPO_URL:-https://github.com/wakhidpangestu/vantage-subnet.git}"
 INSTALL_DIR="${VANTAGE_INSTALL_DIR:-/opt/vantage-subnet}"
@@ -15,12 +15,14 @@ CALLER_SECRET=""
 DOMAIN=""
 PORT=""
 NETUID="682"
+API_KEYS="${VANTAGE_API_KEYS:-}"
+CORS_ORIGINS="${VANTAGE_CORS_ORIGINS:-}"
 
 usage() {
   cat <<'EOF'
 Usage:
   bootstrap-ubuntu.sh --mode witness --region <REGION> --secret <WITNESS_SECRET> --caller-secret <CALLER_SECRET> [--domain <HOST>] [--port 8790]
-  bootstrap-ubuntu.sh --mode gateway [--domain <HOST>] [--netuid 682]
+  bootstrap-ubuntu.sh --mode gateway --api-keys <CSV> --cors-origins <CSV> [--domain <HOST>] [--netuid 682]
 EOF
 }
 
@@ -52,6 +54,14 @@ while [[ $# -gt 0 ]]; do
       ;;
     --netuid)
       NETUID="${2:-682}"
+      shift 2
+      ;;
+    --api-keys)
+      API_KEYS="${2:-}"
+      shift 2
+      ;;
+    --cors-origins)
+      CORS_ORIGINS="${2:-}"
       shift 2
       ;;
     --dir)
@@ -101,6 +111,18 @@ if [[ "$MODE" == "witness" ]]; then
   fi
 else
   PORT="${PORT:-8080}"
+  if [[ -z "${API_KEYS// }" ]]; then
+    echo "Error: --mode gateway requires non-empty --api-keys <CSV> (or VANTAGE_API_KEYS)." >&2
+    exit 1
+  fi
+  if [[ -z "${CORS_ORIGINS// }" ]]; then
+    echo "Error: --mode gateway requires explicit --cors-origins <CSV> (or VANTAGE_CORS_ORIGINS)." >&2
+    exit 1
+  fi
+  if [[ ",${CORS_ORIGINS}," == *",*,"* || "${CORS_ORIGINS}" == *"*"* ]]; then
+    echo "Error: --mode gateway forbids wildcard '*' in --cors-origins." >&2
+    exit 1
+  fi
 fi
 
 SUDO=""
@@ -226,14 +248,18 @@ EOF
 else
   ENV_FILE="${INSTALL_DIR}/deploy/vps/.env"
   cat > "$ENV_FILE" <<EOF
+VANTAGE_PRODUCTION_MODE=1
 VANTAGE_PUBLIC_HOST=${DOMAIN}
 VANTAGE_NETUID=${NETUID}
 VANTAGE_TRUST_REVERSE_PROXY=1
+VANTAGE_DISABLE_SYNTHETIC_FALLBACK=1
+VANTAGE_ALLOW_LOCAL_CANARY=0
 VANTAGE_MINER_ENDPOINTS=${VANTAGE_MINER_ENDPOINTS:-}
+VANTAGE_MINER_BINDINGS=${VANTAGE_MINER_BINDINGS:-}
 VANTAGE_HMAC_SECRET=${VANTAGE_HMAC_SECRET:-}
-VANTAGE_REQUIRE_API_KEY=${VANTAGE_REQUIRE_API_KEY:-0}
-VANTAGE_API_KEYS=${VANTAGE_API_KEYS:-}
-VANTAGE_CORS_ORIGINS=${VANTAGE_CORS_ORIGINS:-*}
+VANTAGE_REQUIRE_API_KEY=1
+VANTAGE_API_KEYS=${API_KEYS}
+VANTAGE_CORS_ORIGINS=${CORS_ORIGINS}
 EOF
   chmod 600 "$ENV_FILE"
 

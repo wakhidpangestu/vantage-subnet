@@ -174,6 +174,66 @@ pub(crate) async fn threat_feed(
     })))
 }
 
+pub(crate) async fn network_health(State(state): State<GatewayState>) -> Json<Value> {
+    let val_state = load_validator_state_from(
+        state.cfg.shared_validator_state.as_ref(),
+        state.cfg.validator_state_path.as_ref(),
+    )
+    .await;
+    let (netuid, epoch, miner_count, verified_geo_count, egress_verified_count, mode) =
+        if let Some(vs) = val_state {
+            let runtime = vs.get("runtime_metadata");
+            let netuid = runtime
+                .and_then(|m| m.get("netuid"))
+                .and_then(Value::as_i64)
+                .or(state.cfg.netuid);
+            let epoch = runtime
+                .and_then(|m| m.get("epoch_count").or_else(|| m.get("epoch")))
+                .and_then(Value::as_i64);
+            let miners_len = vs
+                .get("weights")
+                .and_then(Value::as_object)
+                .map(|m| m.len())
+                .unwrap_or(0);
+            let vr_len = vs
+                .get("verified_regions")
+                .and_then(Value::as_object)
+                .map(|m| m.len())
+                .unwrap_or(0);
+            let ev_len = vs
+                .get("region_claim_status")
+                .and_then(Value::as_object)
+                .map(|m| {
+                    m.values()
+                        .filter(|v| v.as_str() == Some("egress_verified"))
+                        .count()
+                })
+                .unwrap_or(0);
+            (
+                netuid,
+                epoch,
+                miners_len,
+                vr_len,
+                ev_len,
+                "persisted_local_validator",
+            )
+        } else {
+            (state.cfg.netuid, None, 0, 0, 0, "standby")
+        };
+
+    Json(json!({
+        "status": "ok",
+        "engine": "vantage-rs",
+        "netuid": netuid,
+        "epoch": epoch,
+        "miner_count": miner_count,
+        "verified_geo_count": verified_geo_count,
+        "egress_verified_count": egress_verified_count,
+        "execution_mode": mode,
+        "production_mode": state.cfg.production_mode,
+    }))
+}
+
 pub(crate) async fn telemetry(
     State(state): State<GatewayState>,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,

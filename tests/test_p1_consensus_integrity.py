@@ -1,0 +1,447 @@
+"""Adversarial regression suite for P1-A, P1-B, P1-C, and P1-D consensus & deployment integrity."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+from fastapi.testclient import TestClient
+import httpx
+import pytest
+
+from api.server import create_app
+from subnet.auth import CallerPolicy
+from subnet.detector.drainer_parser import analyze_html
+from subnet.ed25519_pure import (
+    Ed25519Keypair,
+    _pure_public_key_from_seed,
+    _pure_sign,
+    _pure_verify,
+    parse_ed25519_hotkey,
+    verify_ed25519_pk_hex,
+)
+from subnet.miner import BaseMiner, create_miner_app
+from subnet.protocol import VantageProbeSynapse, compute_evidence_hash, sign_synapse, verify_synapse_signature
+from subnet.validator import compute_ip_prefix_hash
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _install_miner_router(monkeypatch: pytest.MonkeyPatch, routes: dict[str, TestClient]) -> None:
+    import api.server as server_mod
+    from subnet.validator import query_http_miners as real_query
+
+    def _routed_query(synapse, endpoints, **kwargs):
+        class _MultiTransport(httpx.BaseTransport):
+            def handle_request(self, request: httpx.Request) -> httpx.Response:
+                netloc = (
+                    request.url.netloc.decode("ascii")
+                    if isinstance(request.url.netloc, bytes)
+                    else str(request.url.netloc)
+                )
+                base = f"{request.url.scheme}://{netloc}"
+                tc = routes.get(base)
+                if tc is None:
+                    raise httpx.ConnectError("unknown test miner endpoint", request=request)
+                resp = tc.request(
+                    request.method,
+                    request.url.path,
+                    headers=dict(request.headers),
+                    content=request.read(),
+                )
+                return httpx.Response(resp.status_code, headers=dict(resp.headers), content=resp.content)
+
+        with httpx.Client(transport=_MultiTransport(), timeout=10.0) as http_client:
+            return real_query(synapse, endpoints, client=http_client, **kwargs)
+
+    monkeypatch.setattr(server_mod, "query_http_miners", _routed_query)
+
+
+def _cloaked_worker(html: str, status_code: int = 200):
+    def _worker(_synapse):
+        analysis = analyze_html(html)
+        return {
+            "dom_hash": analysis.dom_hash,
+            "status_class": "cloaked_malicious" if analysis.is_malicious else "clean",
+            "drainer_signals": analysis.signals,
+            "cloaking_delta": 0.9 if analysis.is_malicious else 0.0,
+            "status_code": status_code,
+            "evidence_html": html,
+            "probe_timestamp_utc": "2026-12-07T00:00:00Z",
+            "resolved_target_ip": "93.184.216.34",
+            "dns_answers": ["93.184.216.34"],
+        }
+
+    return _worker
+
+
+def _mock_us_dc_clean(monkeypatch: pytest.MonkeyPatch) -> None:
+    clean_html = "<html><head><title>Portal</title></head><body><p>Clean baseline.</p></body></html>"
+
+    async def _us_dc_fetch(url: str, headers=None, allow_loopback_ports=(), **kwargs):
+        return SimpleNamespace(
+            text=clean_html,
+            status_code=200,
+            latency_ms=15.0,
+            probe_timestamp_utc="2026-12-07T00:00:00Z",
+            resolved_target_ip="93.184.216.34",
+            dns_answers=("93.184.216.34",),
+            tls_cert_sha256="certdeadbeef",
+        )
+
+    monkeypatch.setattr("subnet.prober.http_prober.safe_fetch", _us_dc_fetch)
+
+
+def test_rfc8032_pure_ed25519_vectors_and_strict_malleability_rejection() -> None:
+    # RFC 8032 Section 7.1 TEST 1 (empty message), TEST 2 (1-byte 0x72), TEST 3 (2-byte 0xaf82)
+    vectors = [
+        (
+            "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+            "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+            "",
+            "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155"
+            "5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b",
+        ),
+        (
+            "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb",
+            "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+            "72",
+            "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da"
+            "085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00",
+        ),
+        (
+            "c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7",
+            "fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025",
+            "af82",
+            "6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac"
+            "18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a",
+        ),
+    ]
+    for seed_hex, expected_pk_hex, msg_hex, expected_sig_hex in vectors:
+        seed = bytes.fromhex(seed_hex)
+        msg = bytes.fromhex(msg_hex)
+        expected_pk = bytes.fromhex(expected_pk_hex)
+        expected_sig = bytes.fromhex(expected_sig_hex)
+
+        assert _pure_public_key_from_seed(seed) == expected_pk
+        sig = _pure_sign(seed, msg)
+        assert sig == expected_sig
+        assert _pure_verify(expected_pk, msg, sig) is True
+        assert _pure_verify(expected_pk, msg + b"\x00", sig) is False
+
+        kp = Ed25519Keypair.from_seed(seed)
+        assert kp.public_key_hex == expected_pk_hex
+        assert kp.hotkey == f"ed25519:{expected_pk_hex}"
+        assert kp.ss58_address == kp.hotkey
+        assert kp.sign(msg) == expected_sig
+        assert kp.verify(msg, expected_sig) is True
+        assert verify_ed25519_pk_hex(expected_pk_hex, msg, expected_sig_hex) is True
+        assert parse_ed25519_hotkey(f"ED25519:{expected_pk_hex.upper()}") == expected_pk
+
+        # Non-canonical S >= L must fail strict verification
+        bad_s = bytearray(expected_sig)
+        bad_s[32:] = (
+            int.from_bytes(bad_s[32:], "little") + (1 << 252) + 27742317777372353535851937790883648493
+        ).to_bytes(32, "little", signed=False) if int.from_bytes(bad_s[32:], "little") < (1 << 255) - (
+            (1 << 252) + 27742317777372353535851937790883648493
+        ) else b"\xff" * 32
+        assert _pure_verify(expected_pk, msg, bytes(bad_s)) is False
+
+        # Small-order public key (identity point compressed) must fail strict verification
+        small_order_pk = b"\x01" + b"\x00" * 31
+        assert _pure_verify(small_order_pk, msg, expected_sig) is False
+
+
+def test_p1a_unsigned_miner_rejected_when_hmac_secret_unset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mock_us_dc_clean(monkeypatch)
+    cloaked_html = (
+        "<html><head><title>Airdrop</title></head><body>"
+        "<script>const p='Permit2'; window.ethereum.request({method:'eth_sendTransaction'});</script>"
+        "</body></html>"
+    )
+    unsigned_miner = BaseMiner(uid=1, region="APAC-ID", asn_tier="residential", ip_prefix_hash="pref_1")
+    mc = TestClient(
+        create_miner_app(unsigned_miner, worker_fn=_cloaked_worker(cloaked_html), caller_policy=CallerPolicy(allow_open=True))
+    )
+    _install_miner_router(monkeypatch, {"http://198.51.100.10:8091": mc})
+
+    monkeypatch.delenv("VANTAGE_HMAC_SECRET", raising=False)
+    monkeypatch.setenv("VANTAGE_MINER_ENDPOINTS", "1@http://198.51.100.10:8091")
+
+    client = TestClient(create_app(db_path=tmp_path / "p1a.db"))
+    res = client.post(
+        "/v1/scan",
+        json={"url": "https://p1a-unsigned.example/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["execution_mode"] == "single_host_canary"
+    assert body["consensus_slash24_count"] == 0
+
+
+def test_p1b_unbound_uid_spoofed_hotkey_and_hmac_impersonation_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mock_us_dc_clean(monkeypatch)
+    clean_html = "<html><head><title>Clean</title></head><body><p>OK</p></body></html>"
+
+    # 1. Unbound bare URL in VANTAGE_MINER_ENDPOINTS must be excluded
+    kp1 = Ed25519Keypair.generate()
+    miner1 = BaseMiner(uid=1, region="APAC-ID", keypair=kp1)
+    mc1 = TestClient(create_miner_app(miner1, worker_fn=_cloaked_worker(clean_html), caller_policy=CallerPolicy(allow_open=True)))
+    _install_miner_router(monkeypatch, {"http://198.51.100.10:8091": mc1})
+
+    monkeypatch.delenv("VANTAGE_HMAC_SECRET", raising=False)
+    monkeypatch.setenv("VANTAGE_MINER_ENDPOINTS", "http://198.51.100.10:8091")
+    client = TestClient(create_app(db_path=tmp_path / "p1b_unbound.db"))
+    r_unbound = client.post(
+        "/v1/scan",
+        json={"url": "https://p1b-unbound.example/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert r_unbound.status_code == 200
+    assert r_unbound.json()["execution_mode"] == "single_host_canary"
+
+    # 2. Bound 1@url where endpoint returns miner_uid=2 must be rejected
+    miner2 = BaseMiner(uid=2, region="APAC-ID", keypair=kp1)
+    mc2 = TestClient(create_miner_app(miner2, worker_fn=_cloaked_worker(clean_html), caller_policy=CallerPolicy(allow_open=True)))
+    _install_miner_router(monkeypatch, {"http://198.51.100.10:8091": mc2})
+    monkeypatch.setenv("VANTAGE_MINER_ENDPOINTS", "1@http://198.51.100.10:8091")
+    r_uid_mismatch = client.post(
+        "/v1/scan",
+        json={"url": "https://p1b-uid-mismatch.example/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert r_uid_mismatch.status_code == 200
+    assert r_uid_mismatch.json()["execution_mode"] == "single_host_canary"
+
+    # 3. Bound 1|ed25519:<pk1>@url signed by <sk2> OR signed with shared HMAC must be rejected
+    kp2 = Ed25519Keypair.generate()
+    miner_wrong_key = BaseMiner(uid=1, region="APAC-ID", keypair=kp2)
+    mc_wrong_key = TestClient(
+        create_miner_app(miner_wrong_key, worker_fn=_cloaked_worker(clean_html), caller_policy=CallerPolicy(allow_open=True))
+    )
+    _install_miner_router(monkeypatch, {"http://198.51.100.10:8091": mc_wrong_key})
+    monkeypatch.setenv("VANTAGE_MINER_ENDPOINTS", f"1|{kp1.hotkey}@http://198.51.100.10:8091")
+    r_wrong_key = client.post(
+        "/v1/scan",
+        json={"url": "https://p1b-wrong-key.example/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert r_wrong_key.status_code == 200
+    assert r_wrong_key.json()["execution_mode"] == "single_host_canary"
+
+    # Even with VANTAGE_HMAC_SECRET set, a miner presenting shared HMAC cannot impersonate a key-bound hotkey
+    shared_sec = "shared-secret-must-not-bypass"
+    miner_hmac_impersonator = BaseMiner(uid=1, region="APAC-ID", hmac_secret=shared_sec, hotkey=kp1.hotkey)
+    mc_hmac_imp = TestClient(
+        create_miner_app(miner_hmac_impersonator, worker_fn=_cloaked_worker(clean_html), caller_policy=CallerPolicy(allow_open=True))
+    )
+    _install_miner_router(monkeypatch, {"http://198.51.100.10:8091": mc_hmac_imp})
+    monkeypatch.setenv("VANTAGE_HMAC_SECRET", shared_sec)
+    r_hmac_imp = client.post(
+        "/v1/scan",
+        json={"url": "https://p1b-hmac-imp.example/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert r_hmac_imp.status_code == 200
+    assert r_hmac_imp.json()["execution_mode"] == "single_host_canary"
+
+    # Direct protocol-level check: shared HMAC never passes when expected_hotkey is bound
+    syn = VantageProbeSynapse(task_id="t1", task_type="live_probe", target_url="https://example.com", nonce="n1", miner_uid=1)
+    syn.evidence_hash = compute_evidence_hash(syn)
+    syn.signer_hotkey = kp1.hotkey
+    sign_synapse(syn, secret=shared_sec)
+    assert verify_synapse_signature(syn, secret=shared_sec, expected_hotkey=kp1.hotkey, allow_hmac=True) is False
+
+    # 4. Duplicate UID across two endpoints must be rejected cleanly
+    mc_ok1 = TestClient(create_miner_app(miner1, worker_fn=_cloaked_worker(clean_html), caller_policy=CallerPolicy(allow_open=True)))
+    mc_ok2 = TestClient(
+        create_miner_app(
+            BaseMiner(uid=1, region="LATAM-BR", keypair=kp2),
+            worker_fn=_cloaked_worker(clean_html),
+            caller_policy=CallerPolicy(allow_open=True),
+        )
+    )
+    _install_miner_router(
+        monkeypatch,
+        {"http://198.51.100.10:8091": mc_ok1, "http://203.0.113.20:8092": mc_ok2},
+    )
+    monkeypatch.delenv("VANTAGE_HMAC_SECRET", raising=False)
+    monkeypatch.setenv(
+        "VANTAGE_MINER_ENDPOINTS",
+        f"1|{kp1.hotkey}@http://198.51.100.10:8091,1|{kp2.hotkey}@http://203.0.113.20:8092",
+    )
+    r_dup = client.post(
+        "/v1/scan",
+        json={"url": "https://p1b-dup-uid.example/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert r_dup.status_code == 200
+    assert r_dup.json()["execution_mode"] == "validator_consensus"
+    assert r_dup.json()["miner_observations_count"] == 1
+
+    # 5. Valid per-miner Ed25519Keypair bound endpoints accepted as validator_consensus WITHOUT VANTAGE_HMAC_SECRET
+    miner2_valid = BaseMiner(uid=2, region="LATAM-BR", keypair=kp2)
+    mc_valid2 = TestClient(
+        create_miner_app(miner2_valid, worker_fn=_cloaked_worker(clean_html), caller_policy=CallerPolicy(allow_open=True))
+    )
+    _install_miner_router(
+        monkeypatch,
+        {"http://198.51.100.10:8091": mc_ok1, "http://203.0.113.20:8092": mc_valid2},
+    )
+    monkeypatch.setenv(
+        "VANTAGE_MINER_ENDPOINTS",
+        f"1|{kp1.hotkey}@http://198.51.100.10:8091,2|{kp2.hotkey}@http://203.0.113.20:8092",
+    )
+    r_valid = client.post(
+        "/v1/scan",
+        json={"url": "https://p1b-valid-ed25519.example/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert r_valid.status_code == 200
+    body_valid = r_valid.json()
+    assert body_valid["execution_mode"] == "validator_consensus"
+    assert body_valid["miner_observations_count"] == 2
+
+
+def test_p1c_verified_network_independence_blocks_self_claim_and_url_inflation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mock_us_dc_clean(monkeypatch)
+    cloaked_html = (
+        "<html><head><title>Airdrop</title></head><body>"
+        "<script>const p='Permit2'; window.ethereum.request({method:'eth_sendTransaction'});</script>"
+        "</body></html>"
+    )
+    kp1 = Ed25519Keypair.generate()
+    kp2 = Ed25519Keypair.generate()
+    m1 = BaseMiner(uid=1, region="APAC-ID", ip_prefix_hash="self_claimed_fake_1", keypair=kp1)
+    m2 = BaseMiner(uid=2, region="LATAM-BR", ip_prefix_hash="self_claimed_fake_2", keypair=kp2)
+    mc1 = TestClient(create_miner_app(m1, worker_fn=_cloaked_worker(cloaked_html), caller_policy=CallerPolicy(allow_open=True)))
+    mc2 = TestClient(create_miner_app(m2, worker_fn=_cloaked_worker(cloaked_html), caller_policy=CallerPolicy(allow_open=True)))
+    _install_miner_router(
+        monkeypatch,
+        {"http://198.51.100.10:8091": mc1, "http://203.0.113.20:8092": mc2},
+    )
+    monkeypatch.delenv("VANTAGE_HMAC_SECRET", raising=False)
+    monkeypatch.setenv(
+        "VANTAGE_MINER_ENDPOINTS",
+        f"1|{kp1.hotkey}@http://198.51.100.10:8091,2|{kp2.hotkey}@http://203.0.113.20:8092",
+    )
+
+    # Case 1: Authenticated non-loopback miners self-claiming distinct ip_prefix_hash WITHOUT validator-verified public IPs
+    state_unverified = tmp_path / "state_unverified.json"
+    monkeypatch.setenv("VANTAGE_VALIDATOR_STATE_PATH", str(state_unverified))
+    client = TestClient(create_app(db_path=tmp_path / "p1c_1.db"))
+    res1 = client.post(
+        "/v1/scan",
+        json={"url": "https://p1c-selfclaim.example/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert res1.status_code == 200
+    b1 = res1.json()
+    assert b1["execution_mode"] == "validator_consensus"
+    assert b1["consensus_slash24_count"] == 0
+    assert b1["multi_region_independent"] is False
+
+    # Case 2: Two authenticated miners with validator-verified public IPs in SAME /24 -> count == 1, independent == False
+    same_pref = compute_ip_prefix_hash("1.1.1.10")
+    state_same = tmp_path / "state_same24.json"
+    state_same.write_text(
+        json.dumps(
+            {
+                "weights": {"1": 0.5, "2": 0.5},
+                "ema_scores": {"1": 0.8, "2": 0.8},
+                "verified_regions": {"1": "APAC-ID", "2": "LATAM-BR"},
+                "region_claim_status": {"1": "egress_verified", "2": "egress_verified"},
+                "observed_prefixes": {"1": same_pref, "2": same_pref},
+                "miners_snapshot": {
+                    "1": {"uid": 1, "network_witness": {"external_witness_egress_ip": "1.1.1.10"}},
+                    "2": {"uid": 2, "network_witness": {"external_witness_egress_ip": "1.1.1.20"}},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("VANTAGE_VALIDATOR_STATE_PATH", str(state_same))
+    res2 = client.post(
+        "/v1/scan",
+        json={"url": "https://p1c-same24.example/", "target_region": "APAC-ID", "live_probe": True, "force_refresh": True},
+    )
+    assert res2.status_code == 200
+    b2 = res2.json()
+    assert b2["consensus_slash24_count"] == 1
+    assert b2["multi_region_independent"] is False
+
+    # Case 3: Two authenticated miners with validator-verified public IPs in DISTINCT public /24s -> count == 2, independent == True
+    state_distinct = tmp_path / "state_distinct24.json"
+    state_distinct.write_text(
+        json.dumps(
+            {
+                "weights": {"1": 0.5, "2": 0.5},
+                "ema_scores": {"1": 0.8, "2": 0.8},
+                "verified_regions": {"1": "APAC-ID", "2": "LATAM-BR"},
+                "region_claim_status": {"1": "egress_verified", "2": "egress_verified"},
+                "observed_prefixes": {
+                    "1": compute_ip_prefix_hash("1.1.1.10"),
+                    "2": compute_ip_prefix_hash("8.8.8.20"),
+                },
+                "miners_snapshot": {
+                    "1": {"uid": 1, "network_witness": {"external_witness_egress_ip": "1.1.1.10"}},
+                    "2": {"uid": 2, "network_witness": {"external_witness_egress_ip": "8.8.8.20"}},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("VANTAGE_VALIDATOR_STATE_PATH", str(state_distinct))
+    res3 = client.post(
+        "/v1/scan",
+        json={"url": "https://p1c-distinct24.example/", "target_region": "APAC-ID", "live_probe": True, "force_refresh": True},
+    )
+    assert res3.status_code == 200
+    b3 = res3.json()
+    assert b3["consensus_slash24_count"] == 2
+    assert b3["multi_region_independent"] is True
+    assert b3["geo_verified"] is True
+
+
+def test_p1d_production_compose_and_startup_guard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    compose = (ROOT / "deploy/vps/docker-compose.gateway.yml").read_text(encoding="utf-8")
+    assert "VANTAGE_PRODUCTION_MODE=${VANTAGE_PRODUCTION_MODE:-1}" in compose
+    assert "VANTAGE_REQUIRE_API_KEY=${VANTAGE_REQUIRE_API_KEY:-1}" in compose
+    assert "VANTAGE_DISABLE_SYNTHETIC_FALLBACK=${VANTAGE_DISABLE_SYNTHETIC_FALLBACK:-1}" in compose
+    assert "VANTAGE_API_KEYS=${VANTAGE_API_KEYS:?set VANTAGE_API_KEYS}" in compose
+    assert "VANTAGE_CORS_ORIGINS=${VANTAGE_CORS_ORIGINS:?set VANTAGE_CORS_ORIGINS}" in compose
+    assert "VANTAGE_CORS_ORIGINS:-*" not in compose
+    assert "VANTAGE_REQUIRE_API_KEY:-0" not in compose
+
+    kp = Ed25519Keypair.generate()
+
+    def _set_valid_prod() -> None:
+        monkeypatch.setenv("VANTAGE_PRODUCTION_MODE", "1")
+        monkeypatch.setenv("VANTAGE_REQUIRE_API_KEY", "1")
+        monkeypatch.setenv("VANTAGE_API_KEYS", "prod-secret-key-01")
+        monkeypatch.setenv("VANTAGE_CORS_ORIGINS", "https://vantage-subnet.vercel.app")
+        monkeypatch.setenv("VANTAGE_DISABLE_SYNTHETIC_FALLBACK", "1")
+        monkeypatch.setenv("VANTAGE_ALLOW_LOCAL_CANARY", "0")
+        monkeypatch.setenv("VANTAGE_MINER_ENDPOINTS", f"1|{kp.hotkey}@https://miner1.vantage.example")
+
+    _set_valid_prod()
+    app = create_app(db_path=tmp_path / "prod_ok.db")
+    assert app is not None
+
+    # Violating each production invariant must fail closed at startup
+    for var, bad_val in (
+        ("VANTAGE_REQUIRE_API_KEY", "0"),
+        ("VANTAGE_API_KEYS", ""),
+        ("VANTAGE_CORS_ORIGINS", ""),
+        ("VANTAGE_CORS_ORIGINS", "*"),
+        ("VANTAGE_DISABLE_SYNTHETIC_FALLBACK", "0"),
+        ("VANTAGE_ALLOW_LOCAL_CANARY", "1"),
+        ("VANTAGE_MINER_ENDPOINTS", "https://unbound.vantage.example"),
+        ("VANTAGE_MINER_ENDPOINTS", "1@https://no-hotkey.vantage.example"),
+    ):
+        _set_valid_prod()
+        monkeypatch.setenv(var, bad_val)
+        with pytest.raises(RuntimeError):
+            create_app(db_path=tmp_path / f"prod_bad_{var}.db")

@@ -33,6 +33,7 @@ from subnet.asn_verifier import (  # noqa: E402
     normalize_asn,
 )
 from subnet.detector.drainer_parser import analyze_html, compute_cloaking_delta  # noqa: E402
+from subnet.ed25519_pure import Ed25519Keypair, verify_ed25519_pk_hex  # noqa: E402
 from subnet.protocol import VantageProbeSynapse, canonical_evidence_payload  # noqa: E402
 from subnet.reward import (  # noqa: E402
     MinerObservation,
@@ -389,3 +390,16 @@ def test_stage1_drainer_idna_abi_and_scoring_parity() -> None:
     )
     with pytest.raises(ValueError):
         canonical_evidence_payload(bad_syn)
+
+
+def test_rust_parity_ed25519_signature(rust_parity_payload: Dict[str, Any]) -> None:
+    vec = rust_parity_payload["ed25519_vector"]
+    msg = bytes.fromhex(vec["message_hex"])
+    assert vec["hotkey"] == f"ed25519:{vec['ed25519_pk_hex']}"
+    assert verify_ed25519_pk_hex(vec["ed25519_pk_hex"], msg, vec["signature_hex"]) is True
+    assert verify_ed25519_pk_hex(vec["ed25519_pk_hex"], msg + b"x", vec["signature_hex"]) is False
+
+    # Pure-Python Ed25519Keypair signs with RFC 8032 deterministic key and verifies cleanly
+    py_kp = Ed25519Keypair.from_seed(b"\x22" * 32)
+    py_sig = py_kp.sign(msg)
+    assert verify_ed25519_pk_hex(py_kp.public_key_hex, msg, py_sig.hex()) is True

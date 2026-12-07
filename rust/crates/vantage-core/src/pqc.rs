@@ -128,6 +128,19 @@ impl HybridKeypair {
         }
     }
 
+    /// Return the Ed25519 hotkey identifier formatted as `ed25519:<64-hex>`.
+    pub fn ed25519_hotkey(&self) -> String {
+        format!(
+            "ed25519:{}",
+            hex::encode(self.ed_sk.verifying_key().to_bytes())
+        )
+    }
+
+    /// Sign `msg` directly with the Ed25519 key and return hex-encoded 64-byte signature.
+    pub fn sign_raw_ed25519_hex(&self, msg: &[u8]) -> String {
+        hex::encode(self.ed_sk.sign(msg).to_bytes())
+    }
+
     /// Sign `msg` under domain-separation `ctx` using both Ed25519 and ML-DSA-65.
     pub fn sign_hybrid(&self, msg: &[u8], ctx: &[u8]) -> HybridSignature {
         self.try_sign_hybrid(msg, ctx)
@@ -191,6 +204,36 @@ fn decode_fixed<const N: usize>(hex_str: &str) -> Option<[u8; N]> {
     }
     let bytes = hex::decode(raw).ok()?;
     bytes.try_into().ok()
+}
+
+/// Parse an Ed25519 hotkey string (`ed25519:<64-hex>`, case-insensitive, or raw 64-hex).
+pub fn parse_ed25519_hotkey(hotkey: &str) -> Option<[u8; 32]> {
+    let trimmed = hotkey.trim();
+    let raw = if trimmed.len() >= 8 && trimmed[..8].eq_ignore_ascii_case("ed25519:") {
+        &trimmed[8..]
+    } else {
+        trimmed
+    };
+    if raw.len() != 64 {
+        return None;
+    }
+    let bytes = hex::decode(raw).ok()?;
+    bytes.try_into().ok()
+}
+
+/// Verify a raw Ed25519 signature strictly using hex-encoded public key and signature.
+pub fn verify_ed25519_pk_hex(pk_hex: &str, msg: &[u8], sig_hex: &str) -> bool {
+    let Some(pk_bytes) = decode_fixed::<32>(pk_hex) else {
+        return false;
+    };
+    let Some(sig_bytes) = decode_fixed::<64>(sig_hex) else {
+        return false;
+    };
+    let Ok(vk) = VerifyingKey::from_bytes(&pk_bytes) else {
+        return false;
+    };
+    let sig = EdSignature::from_bytes(&sig_bytes);
+    vk.verify_strict(msg, &sig).is_ok()
 }
 
 /// Fail-closed hybrid verification: returns `true` ONLY when BOTH Ed25519

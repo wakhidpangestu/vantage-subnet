@@ -2,7 +2,7 @@
 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 import hashlib
 import hmac
@@ -40,6 +40,13 @@ from subnet.reward import MinerObservation
 VALID_STATUS_CLASSES = frozenset({"clean", "cloaked_malicious", "waf_blocked"})
 VALID_CLEAN_HTTP_STATUS = frozenset({200, 301, 302, 304})
 VALID_WAF_HTTP_STATUS = frozenset({403, 429, 503})
+
+
+@dataclass(frozen=True)
+class MinerEndpointBinding:
+    uid: int
+    endpoint: str
+    expected_hotkey: Optional[str] = None
 _EXECUTABLE_HTML_RE = re.compile(r"<script\b|\bon[a-z]+\s*=", re.IGNORECASE)
 _EVIDENCE_BASELINE_MAX_CHARS = 65536
 MAX_MINER_HTTP_BODY_BYTES = 512 * 1024

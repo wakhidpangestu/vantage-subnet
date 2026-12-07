@@ -17,11 +17,12 @@ use scraper::{Html, Selector};
 use serde_json::{json, Value};
 
 use vantage_core::drainer::{analyze_html, compute_cloaking_delta};
+use vantage_core::pqc::HybridKeypair;
 use vantage_core::prober::{safe_fetch, DEFAULT_MAX_REDIRECTS};
 use vantage_core::protocol::{
     canonical_request_payload, compute_evidence_hash, constant_time_eq_str, hmac_sha256_hex,
-    payload_digest, sha256_hex, sign_synapse, ReplayCache, VantageProbeSynapse, HDR_HOTKEY,
-    HDR_NONCE, HDR_SIGNATURE, HDR_TIMESTAMP, MAX_CLOCK_SKEW_MS,
+    payload_digest, sha256_hex, sign_synapse, sign_synapse_hybrid, ReplayCache,
+    VantageProbeSynapse, HDR_HOTKEY, HDR_NONCE, HDR_SIGNATURE, HDR_TIMESTAMP, MAX_CLOCK_SKEW_MS,
 };
 
 pub const EVIDENCE_HTML_MAX_CHARS: usize = 65536;
@@ -36,6 +37,7 @@ pub struct MinerConfig {
     pub asn_tier: String,
     pub ip_prefix_hash: String,
     pub hmac_secret: Option<Vec<u8>>,
+    pub keypair: Option<Arc<HybridKeypair>>,
     pub hotkey: Option<String>,
     pub allow_loopback_ports: Vec<u16>,
     pub allow_open: bool,
@@ -55,6 +57,7 @@ impl Default for MinerConfig {
             asn_tier: "residential".to_string(),
             ip_prefix_hash: "prefix_default".to_string(),
             hmac_secret: None,
+            keypair: None,
             hotkey: None,
             allow_loopback_ports: Vec::new(),
             allow_open: false,
@@ -523,27 +526,48 @@ pub async fn handle_synapse(
         .and_then(Value::as_f64)
         .unwrap_or(0.0);
     synapse.result = output;
-    if let Some(ref hk) = cfg.hotkey {
-        synapse.signer_hotkey = Some(hk.clone());
-    }
     synapse.evidence_hash = Some(compute_evidence_hash(&synapse));
     synapse.latency_ms = Some(elapsed_ms);
 
-    if let Some(ref sec) = cfg.hmac_secret {
-        let _ = sign_synapse(&mut synapse, sec);
+    if let Some(ref kp) = cfg.keypair {
+        let hk = cfg
+            .hotkey
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| kp.ed25519_hotkey());
+        synapse.signer_hotkey = Some(hk);
+        let _ = sign_synapse_hybrid(&mut synapse, kp);
+    } else {
+        if let Some(ref hk) = cfg.hotkey {
+            synapse.signer_hotkey = Some(hk.clone());
+        }
+        if let Some(ref sec) = cfg.hmac_secret {
+            let _ = sign_synapse(&mut synapse, sec);
+        }
     }
 
     synapse
 }
 
 async fn miner_health(State(state): State<MinerState>) -> Json<Value> {
+    let ed25519_pubkey = state
+        .cfg
+        .keypair
+        .as_ref()
+        .map(|kp| kp.public_key().ed25519_pk_hex);
+    let hotkey = state
+        .cfg
+        .hotkey
+        .clone()
+        .or_else(|| state.cfg.keypair.as_ref().map(|kp| kp.ed25519_hotkey()));
     Json(json!({
         "status": "ok",
         "uid": state.cfg.uid,
         "region": state.cfg.region,
         "asn": state.cfg.asn,
         "asn_tier": state.cfg.asn_tier,
-        "hotkey": state.cfg.hotkey,
+        "hotkey": hotkey,
+        "ed25519_pubkey": ed25519_pubkey,
         "auth_required": !state.cfg.allow_open,
     }))
 }

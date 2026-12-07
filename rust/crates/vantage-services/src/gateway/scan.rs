@@ -12,18 +12,19 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tracing::error;
 
+use vantage_core::asn_verifier::is_globally_routable_ip;
 use vantage_core::drainer::{analyze_html, compute_cloaking_delta};
 use vantage_core::prober::{
     has_punycode_label, safe_fetch, sanitize_target_url, DEFAULT_MAX_REDIRECTS, DEFAULT_TIMEOUT_S,
 };
-use vantage_core::protocol::sha256_hex;
+use vantage_core::protocol::{compute_ip_prefix_hash, sha256_hex};
 use vantage_core::registry::build_registry_commitment;
 use vantage_core::VantageError;
 
 use crate::miner::EVIDENCE_HTML_MAX_CHARS;
 use crate::validator::{
     compute_gateway_evidence_hash, load_validator_state_from, query_http_miners_async_with_auth,
-    BaseValidator,
+    BaseValidator, NetworkWitness,
 };
 
 use super::auth::{check_sliding_bucket, client_ip_str, validate_api_key};
@@ -33,7 +34,7 @@ use super::db::{
 use super::guard::is_loopback_host;
 use super::{
     api_err, join_err, normalize_region, round_2, round_4, ApiErr, GatewayConfig, GatewayState,
-    CLOAKING_DELTA_THRESHOLD,
+    MinerEndpointBinding, CLOAKING_DELTA_THRESHOLD,
 };
 
 const CLOAKING_KEYWORDS: [&str; 10] = [
@@ -110,6 +111,45 @@ fn is_loopback_endpoint(ep: &str) -> bool {
         return true;
     };
     is_loopback_host(host)
+}
+
+/// Resolve a validator-verified public /24 (or /64) prefix hash for an authenticated miner UID.
+/// Never falls back to miner-claimed `ip_prefix_hash` or URL/hostname hashes.
+pub(crate) fn resolve_verified_miner_prefix(validator: &BaseValidator, uid: i64) -> Option<String> {
+    let status = validator
+        .region_claim_status
+        .get(&uid)
+        .map(String::as_str)?;
+    if status != "egress_verified" && status != "canary_beacon_passed" {
+        return None;
+    }
+    let nw = validator.network_witnesses.get(&uid);
+    let ext_ip = nw
+        .and_then(|w| w.external_witness_egress_ip.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let axon_ip = nw
+        .and_then(|w| w.axon_observed_ip.as_deref())
+        .or_else(|| validator.axon_observed_ips.get(&uid).map(String::as_str))
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let candidate_ip = if status == "egress_verified" {
+        ext_ip.or(axon_ip)
+    } else {
+        axon_ip.or(ext_ip)
+    }?;
+    if !is_globally_routable_ip(candidate_ip) {
+        return None;
+    }
+    let expected_prefix = compute_ip_prefix_hash(candidate_ip)?;
+    if let Some(obs_prefix) = validator.observed_prefixes.get(&uid) {
+        if obs_prefix != &expected_prefix {
+            return None;
+        }
+        return Some(obs_prefix.clone());
+    }
+    Some(expected_prefix)
 }
 
 fn is_waf_status(code: i64) -> bool {
@@ -231,13 +271,15 @@ pub(crate) async fn run_consensus_probe(
     // overwrite multi-region cluster telemetry or miner hard-gate statuses.
     let mut validator =
         BaseValidator::new("live_probe", 600.0, None, cfg.hmac_secret.clone(), true);
-    validator.require_signature = cfg.hmac_secret.is_some();
-    if let Some(vs) = load_validator_state_from(
+    validator.require_signature = true;
+    validator.allow_hmac = !cfg.production_mode && cfg.hmac_secret.is_some();
+
+    let val_state_opt = load_validator_state_from(
         cfg.shared_validator_state.as_ref(),
         cfg.validator_state_path.as_ref(),
     )
-    .await
-    {
+    .await;
+    if let Some(ref vs) = val_state_opt {
         if let Some(vr) = vs.get("verified_regions").and_then(Value::as_object) {
             for (k, v) in vr {
                 if let (Ok(uid), Some(s)) = (k.parse::<i64>(), v.as_str()) {
@@ -261,17 +303,76 @@ pub(crate) async fn run_consensus_probe(
         }
         if let Some(snap) = vs.get("miners_snapshot").and_then(Value::as_object) {
             for (k, v) in snap {
-                if let (Ok(uid), Some(ip)) = (
-                    k.parse::<i64>(),
-                    v.get("network_witness")
-                        .and_then(|nw| nw.get("axon_observed_ip"))
-                        .and_then(Value::as_str),
-                ) {
-                    validator.axon_observed_ips.insert(uid, ip.to_string());
+                if let Ok(uid) = k.parse::<i64>() {
+                    if let Some(nw_val) = v.get("network_witness") {
+                        if let Ok(nw) = serde_json::from_value::<NetworkWitness>(nw_val.clone()) {
+                            if let Some(ref ip) = nw.axon_observed_ip {
+                                validator.axon_observed_ips.insert(uid, ip.clone());
+                            }
+                            validator.network_witnesses.insert(uid, nw);
+                        }
+                    }
                 }
             }
         }
     }
+
+    let (mut bindings, _) = cfg.effective_miner_bindings();
+    if bindings.is_empty() && !cfg.miner_endpoints.is_empty() {
+        if let Some(ref vs) = val_state_opt {
+            if let Some(snap) = vs.get("miners_snapshot").and_then(Value::as_object) {
+                let mut seen_uids = BTreeSet::new();
+                let mut seen_eps = BTreeSet::new();
+                for raw_ep in &cfg.miner_endpoints {
+                    let norm = raw_ep.trim().trim_end_matches('/');
+                    for (k, v) in snap {
+                        let Ok(uid) = k.parse::<i64>() else {
+                            continue;
+                        };
+                        let snap_ep = v
+                            .get("axon_endpoint")
+                            .and_then(Value::as_str)
+                            .map(|s| s.trim().trim_end_matches('/'));
+                        let snap_hk = v
+                            .get("hotkey")
+                            .and_then(Value::as_str)
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty());
+                        if snap_ep == Some(norm)
+                            && snap_hk.is_some()
+                            && seen_uids.insert(uid)
+                            && seen_eps.insert(norm.to_string())
+                        {
+                            bindings.push(MinerEndpointBinding {
+                                uid,
+                                endpoint: norm.to_string(),
+                                expected_hotkey: snap_hk.map(ToString::to_string),
+                                expected_hybrid_pubkey: None,
+                            });
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if bindings.is_empty() {
+        return Ok((None, us_res));
+    }
+
+    for b in &bindings {
+        if let Some(ref hk) = b.expected_hotkey {
+            validator.miner_hotkeys.insert(b.uid, hk.clone());
+        }
+        if let Some(ref pk) = b.expected_hybrid_pubkey {
+            validator.miner_hybrid_pubkeys.insert(b.uid, pk.clone());
+        }
+    }
+
+    let bound_endpoints: Vec<String> = bindings.iter().map(|b| b.endpoint.clone()).collect();
+    let bound_uids: Vec<i64> = bindings.iter().map(|b| b.uid).collect();
+    let binding_by_uid: HashMap<i64, &MinerEndpointBinding> =
+        bindings.iter().map(|b| (b.uid, b)).collect();
 
     let challenge = validator.build_challenge(
         sanitized_url,
@@ -284,8 +385,8 @@ pub(crate) async fn run_consensus_probe(
     let challenge_nonce = challenge.nonce.clone();
     let results = query_http_miners_async_with_auth(
         &challenge,
-        &cfg.miner_endpoints,
-        None,
+        &bound_endpoints,
+        Some(&bound_uids),
         None,
         cfg.hmac_secret.as_deref(),
         None,
@@ -294,6 +395,7 @@ pub(crate) async fn run_consensus_probe(
 
     struct VerifiedItem {
         uid: Option<i64>,
+        endpoint: String,
         claimed_region: String,
         prefix: Option<String>,
         asn_tier: String,
@@ -312,16 +414,45 @@ pub(crate) async fn run_consensus_probe(
     let base_analysis = analyze_html(&base_html);
     let base_prefix: String = base_html.chars().take(EVIDENCE_HTML_MAX_CHARS).collect();
     let mut verified_items = Vec::new();
+    let mut seen_uids = BTreeSet::new();
 
-    for (idx, resp, obs_lat) in results {
-        if !validator.verify_response(&resp, None) {
+    for (_idx, resp, obs_lat) in results {
+        let Some(resp_uid) = resp.miner_uid else {
+            continue;
+        };
+        let Some(&binding) = binding_by_uid.get(&resp_uid) else {
+            continue;
+        };
+        if seen_uids.contains(&binding.uid) {
             continue;
         }
-        let obs = validator.default_scorer(&resp, None, Some(obs_lat), true);
+        let allow_hmac_for_miner = !cfg.production_mode
+            && cfg.hmac_secret.is_some()
+            && binding.expected_hotkey.is_none()
+            && binding.expected_hybrid_pubkey.is_none();
+
+        if !validator.verify_response_with_identity(
+            &resp,
+            Some(binding.uid),
+            binding.expected_hotkey.as_deref(),
+            binding.expected_hybrid_pubkey.as_ref(),
+            Some(allow_hmac_for_miner),
+        ) {
+            continue;
+        }
+        let obs = validator.default_scorer_with_identity(
+            &resp,
+            Some(binding.uid),
+            binding.expected_hotkey.as_deref(),
+            binding.expected_hybrid_pubkey.as_ref(),
+            Some(allow_hmac_for_miner),
+            Some(obs_lat),
+            true,
+        );
         if !obs.evidence_valid {
             continue;
         }
-        let ep = cfg.miner_endpoints.get(idx).map(String::as_str);
+        seen_uids.insert(binding.uid);
         let result_map = resp.result.as_object().cloned().unwrap_or_default();
         let reg_html = result_map
             .get("evidence_html")
@@ -393,15 +524,7 @@ pub(crate) async fn run_consensus_probe(
             .clone()
             .unwrap_or_else(|| reg_analysis.dom_hash.clone());
 
-        let prefix = resp
-            .miner_uid
-            .and_then(|u| validator.observed_prefixes.get(&u).cloned())
-            .or_else(|| {
-                resp.ip_prefix_hash
-                    .clone()
-                    .filter(|p| !p.is_empty() && p != "prefix_default")
-            })
-            .or_else(|| ep.map(|e| sha256_hex(e.as_bytes())[..16].to_string()));
+        let prefix = resolve_verified_miner_prefix(&validator, binding.uid);
 
         let rep_lat = result_map
             .get("latency_ms")
@@ -410,7 +533,8 @@ pub(crate) async fn run_consensus_probe(
             .unwrap_or(obs_lat);
 
         verified_items.push(VerifiedItem {
-            uid: resp.miner_uid,
+            uid: Some(binding.uid),
+            endpoint: binding.endpoint.clone(),
             claimed_region: resp
                 .claimed_region
                 .unwrap_or_default()
@@ -494,10 +618,13 @@ pub(crate) async fn run_consensus_probe(
         .expect("non-empty");
     let rep = &verified_items[rep_idx];
 
-    let all_loopback = cfg
-        .miner_endpoints
-        .iter()
-        .all(|ep| is_loopback_endpoint(ep));
+    let all_loopback = if verified_items.is_empty() {
+        bindings.iter().all(|b| is_loopback_endpoint(&b.endpoint))
+    } else {
+        verified_items
+            .iter()
+            .all(|it| is_loopback_endpoint(&it.endpoint))
+    };
     let multi_region_independent = consensus_slash24_count >= 2 && !all_loopback;
     let geo_verified = verified_items.iter().any(|it| {
         it.uid.is_some_and(|u| {
@@ -636,7 +763,7 @@ pub(crate) async fn run_diff_probe(
     }
 
     let mut pre_fetched_us = None;
-    if live_probe && !cfg.miner_endpoints.is_empty() {
+    if live_probe && (!cfg.miner_endpoints.is_empty() || !cfg.miner_bindings.is_empty()) {
         let (consensus_opt, us_res) =
             run_consensus_probe(cfg, sanitized_url, domain, target_region).await?;
         if let Some(verdict) = consensus_opt {
@@ -1096,4 +1223,43 @@ pub(crate) async fn scan_url(
         consensus_slash24_count,
         miner_observations_count,
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_resolve_verified_miner_prefix_rejects_unverified_and_private_ips() {
+        let mut val = BaseValidator::new("live_probe", 600.0, None, None, false);
+
+        // 1. Unobserved miner with only observed_prefixes -> None
+        val.observed_prefixes
+            .insert(1, compute_ip_prefix_hash("1.1.1.10").unwrap());
+        assert_eq!(resolve_verified_miner_prefix(&val, 1), None);
+
+        // 2. canary_beacon_passed with loopback IP -> None
+        val.region_claim_status
+            .insert(1, "canary_beacon_passed".to_string());
+        val.axon_observed_ips.insert(1, "127.0.0.1".to_string());
+        assert_eq!(resolve_verified_miner_prefix(&val, 1), None);
+
+        // 3. canary_beacon_passed with RFC5737 TEST-NET IP -> None
+        val.axon_observed_ips.insert(1, "198.51.100.10".to_string());
+        assert_eq!(resolve_verified_miner_prefix(&val, 1), None);
+
+        // 4. egress_verified with globally routable public IP and matching observed prefix -> Some(prefix)
+        val.region_claim_status
+            .insert(2, "egress_verified".to_string());
+        let p2 = compute_ip_prefix_hash("8.8.8.20").unwrap();
+        val.observed_prefixes.insert(2, p2.clone());
+        val.network_witnesses.insert(
+            2,
+            NetworkWitness {
+                external_witness_egress_ip: Some("8.8.8.20".to_string()),
+                ..Default::default()
+            },
+        );
+        assert_eq!(resolve_verified_miner_prefix(&val, 2), Some(p2));
+    }
 }

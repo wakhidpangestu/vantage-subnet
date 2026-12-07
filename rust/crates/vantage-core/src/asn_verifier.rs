@@ -295,6 +295,11 @@ pub fn parse_public_ip(raw_ip: Option<&str>) -> Option<IpAddr> {
     }
 }
 
+/// Return true when `raw_ip` parses as a globally routable public IP address.
+pub fn is_globally_routable_ip(raw_ip: &str) -> bool {
+    parse_public_ip(Some(raw_ip)).is_some()
+}
+
 #[derive(Debug, Clone, Default)]
 struct CachedAsnDb {
     mtime_ns: u128,

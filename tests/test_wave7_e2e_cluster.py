@@ -139,7 +139,10 @@ def test_full_merged_wave7_cluster_e2e(tmp_path: Path, monkeypatch: pytest.Monke
             monkeypatch.setenv("VANTAGE_CANARY_BEACON_SECRET", beacon_secret)
             monkeypatch.setenv("VANTAGE_ALLOW_LOCAL_CANARY", "1")
             monkeypatch.setenv("VANTAGE_ALLOW_LOOPBACK_PORTS", str(canary_port))
-            monkeypatch.setenv("VANTAGE_MINER_ENDPOINTS", ",".join(miner_endpoints))
+            monkeypatch.setenv(
+                "VANTAGE_MINER_ENDPOINTS",
+                ",".join(f"{d[0]}@{ep}" for d, ep in zip(miner_defs, miner_endpoints)),
+            )
             monkeypatch.setenv("VANTAGE_VALIDATOR_STATE_PATH", str(state_path))
             monkeypatch.setenv("VANTAGE_DB_PATH", str(db_path))
 
@@ -245,8 +248,8 @@ def test_full_merged_wave7_cluster_e2e(tmp_path: Path, monkeypatch: pytest.Monke
                 assert sbody["execution_mode"] == "validator_consensus"
                 assert sbody["is_simulated"] is False
                 assert sbody["is_cloaked"] is expect_cloaked
-                # 5 miners with 2 sharing one /24 prefix -> 4 independent /24 prefixes
-                assert sbody["consensus_slash24_count"] == 4
+                # Loopback endpoints without validator-verified public egress IPs never inflate /24 counts
+                assert sbody["consensus_slash24_count"] == 0
                 assert sbody["multi_region_independent"] is False  # loopback endpoints
                 assert isinstance(sbody["challenge_nonce"], str) and len(sbody["challenge_nonce"]) == 16
                 assert isinstance(sbody["registry_commitment"], dict)

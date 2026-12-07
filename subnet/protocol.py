@@ -6,6 +6,8 @@ import hmac
 import json
 from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
+from subnet.ed25519_pure import parse_ed25519_hotkey, verify_ed25519_pk_hex
+
 try:
     import bittensor as bt  # type: ignore[import-not-found]
 
@@ -170,11 +172,16 @@ def verify_synapse_signature(
             return False
         return bool(keypair.verify(payload, sig_bytes))
 
-    target_ss58 = expected_hotkey or synapse.signer_hotkey
-    if BT_KEYPAIR_CLS is not None and target_ss58:
+    target_hk = expected_hotkey or synapse.signer_hotkey
+    if target_hk:
+        ed_pk_bytes = parse_ed25519_hotkey(target_hk)
+        if ed_pk_bytes is not None:
+            return verify_ed25519_pk_hex(ed_pk_bytes.hex(), payload, synapse.signature)
+
+    if BT_KEYPAIR_CLS is not None and target_hk:
         try:
             sig_bytes = bytes.fromhex(synapse.signature)
-            kp = BT_KEYPAIR_CLS(ss58_address=target_ss58)
+            kp = BT_KEYPAIR_CLS(ss58_address=target_hk)
             return bool(kp.verify(payload, sig_bytes))
         except Exception:
             return False

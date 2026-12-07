@@ -55,13 +55,16 @@ python -m scripts.verify_multi_region_egress \
 
 ## 2. Public Rust Gateway with Automatic HTTPS (1 VM, can share the 2 GB VM)
 
-On an Ubuntu 24.04 VM (`2 vCPU / 2 GB RAM`, e.g., your `sgp1` VM; ports `80`/`443` do not conflict with witness port `8790`), run:
+On an Ubuntu 24.04 VM (`2 vCPU / 2 GB RAM`, e.g., your `sgp1` VM; ports `80`/`443` do not conflict with witness port `8790`), run with fail-closed production flags (`VANTAGE_PRODUCTION_MODE=1`, explicit API keys, and explicit non-wildcard CORS origins):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/wakhidpangestu/vantage-subnet/main/deploy/vps/bootstrap-ubuntu.sh | bash -s -- \
-  --mode gateway
+  --mode gateway \
+  --api-keys "<HIGH_ENTROPY_API_KEY_1>,<HIGH_ENTROPY_API_KEY_2>" \
+  --cors-origins "https://<your-vercel-app>.vercel.app"
 ```
 
+- Production mode (`VANTAGE_PRODUCTION_MODE=1`) fails closed at startup if `VANTAGE_REQUIRE_API_KEY` is disabled, `VANTAGE_API_KEYS` is empty, `VANTAGE_CORS_ORIGINS` is empty or contains `*`, `VANTAGE_DISABLE_SYNTHETIC_FALLBACK` is disabled, `VANTAGE_ALLOW_LOCAL_CANARY=1`, or any consensus miner in `VANTAGE_MINER_ENDPOINTS` / `VANTAGE_MINER_BINDINGS` lacks an explicit `uid|ed25519:<pubkey>@url` identity binding.
 - If `--domain` is omitted, the script auto-detects the public IPv4 and configures `<ip-with-dashes>.sslip.io` with automatic Let's Encrypt TLS via Caddy.
 - Pass `--domain api.yourdomain.com` if you have a custom DNS A record pointing to the VM.
 - If total RAM is below 3.5 GB without swap, the script automatically creates a 2 GB `/swapfile` so the Rust release build does not OOM.

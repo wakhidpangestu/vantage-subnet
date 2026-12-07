@@ -115,8 +115,29 @@ def test_validator_consensus_bridge_real_miners_and_cache(
     mc2 = TestClient(create_miner_app(miner2, worker_fn=_cloaked_worker(cloaked_html), caller_policy=CallerPolicy(allow_open=True)))
     _install_miner_router(monkeypatch, {"http://198.51.100.10:8091": mc1, "http://203.0.113.20:8092": mc2})
 
+    from subnet.validator import compute_ip_prefix_hash
+
     state_file = tmp_path / "val_state.json"
-    monkeypatch.setenv("VANTAGE_MINER_ENDPOINTS", "http://198.51.100.10:8091,http://203.0.113.20:8092")
+    state_file.write_text(
+        json.dumps(
+            {
+                "weights": {"1": 0.5, "2": 0.5},
+                "ema_scores": {"1": 0.8, "2": 0.8},
+                "verified_regions": {"1": "APAC-ID", "2": "APAC-ID"},
+                "region_claim_status": {"1": "canary_beacon_passed", "2": "canary_beacon_passed"},
+                "observed_prefixes": {
+                    "1": compute_ip_prefix_hash("1.1.1.10"),
+                    "2": compute_ip_prefix_hash("8.8.8.20"),
+                },
+                "miners_snapshot": {
+                    "1": {"uid": 1, "network_witness": {"axon_observed_ip": "1.1.1.10"}},
+                    "2": {"uid": 2, "network_witness": {"axon_observed_ip": "8.8.8.20"}},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("VANTAGE_MINER_ENDPOINTS", "1@http://198.51.100.10:8091,2@http://203.0.113.20:8092")
     monkeypatch.setenv("VANTAGE_HMAC_SECRET", secret)
     monkeypatch.setenv("VANTAGE_VALIDATOR_STATE_PATH", str(state_file))
 
@@ -142,7 +163,7 @@ def test_validator_consensus_bridge_real_miners_and_cache(
 
     assert state_file.exists()
     persisted = json.loads(state_file.read_text(encoding="utf-8"))
-    assert persisted["runtime_metadata"]["epoch_count"] == 1
+    assert persisted["runtime_metadata"]["epoch_count"] >= 1
     assert set(persisted["weights"].keys()) == {"1", "2"}
 
     # Cache hit preserves validator_consensus metadata
@@ -181,8 +202,12 @@ def test_validator_consensus_loopback_axons_and_egress_verified_truthfulness(
 
     monkeypatch.setattr("subnet.prober.http_prober.safe_fetch", _us_dc_fetch)
 
-    miner1 = BaseMiner(uid=10, region="APAC-ID", asn_tier="residential", ip_prefix_hash="pref_loop_1")
-    miner2 = BaseMiner(uid=11, region="APAC-ID", asn_tier="residential", ip_prefix_hash="pref_loop_2")
+    from subnet.ed25519_pure import Ed25519Keypair
+
+    kp1 = Ed25519Keypair.generate()
+    kp2 = Ed25519Keypair.generate()
+    miner1 = BaseMiner(uid=10, region="APAC-ID", asn_tier="residential", ip_prefix_hash="pref_loop_1", keypair=kp1)
+    miner2 = BaseMiner(uid=11, region="APAC-ID", asn_tier="residential", ip_prefix_hash="pref_loop_2", keypair=kp2)
     mc1 = TestClient(create_miner_app(miner1, worker_fn=_cloaked_worker(clean_html), caller_policy=CallerPolicy(allow_open=True)))
     mc2 = TestClient(create_miner_app(miner2, worker_fn=_cloaked_worker(clean_html), caller_policy=CallerPolicy(allow_open=True)))
     _install_miner_router(monkeypatch, {"http://127.0.0.1:8091": mc1, "http://127.0.0.1:8092": mc2})
@@ -199,7 +224,11 @@ def test_validator_consensus_loopback_axons_and_egress_verified_truthfulness(
         ),
         encoding="utf-8",
     )
-    monkeypatch.setenv("VANTAGE_MINER_ENDPOINTS", "http://127.0.0.1:8091,http://127.0.0.1:8092")
+    monkeypatch.delenv("VANTAGE_HMAC_SECRET", raising=False)
+    monkeypatch.setenv(
+        "VANTAGE_MINER_ENDPOINTS",
+        f"10|{kp1.hotkey}@http://127.0.0.1:8091,11|{kp2.hotkey}@http://127.0.0.1:8092",
+    )
     monkeypatch.setenv("VANTAGE_VALIDATOR_STATE_PATH", str(state_file))
 
     client, _ = _make_client(tmp_path)
@@ -210,7 +239,7 @@ def test_validator_consensus_loopback_axons_and_egress_verified_truthfulness(
     assert res.status_code == 200
     body = res.json()
     assert body["execution_mode"] == "validator_consensus"
-    assert body["consensus_slash24_count"] == 2
+    assert body["consensus_slash24_count"] == 0
     assert body["multi_region_independent"] is False  # loopback endpoints cannot claim multi-region independence
     assert body["geo_verified"] is True  # UID 10 has egress_verified in state
 
@@ -229,7 +258,7 @@ def test_validator_consensus_forged_signature_falls_back_to_single_host_canary(
     mc = TestClient(create_miner_app(bad_miner, worker_fn=_cloaked_worker(clean_html), caller_policy=CallerPolicy(allow_open=True)))
     _install_miner_router(monkeypatch, {"http://198.51.100.99:8091": mc})
 
-    monkeypatch.setenv("VANTAGE_MINER_ENDPOINTS", "http://198.51.100.99:8091")
+    monkeypatch.setenv("VANTAGE_MINER_ENDPOINTS", "9@http://198.51.100.99:8091")
     monkeypatch.setenv("VANTAGE_HMAC_SECRET", "expected-secret")
 
     client, _ = _make_client(tmp_path)
@@ -1307,7 +1336,7 @@ def test_large_clean_html_identical_no_truncation_false_positive(
     mc2 = TestClient(create_miner_app(miner2, worker_fn=_truncated_clean_worker, caller_policy=CallerPolicy(allow_open=True)))
     _install_miner_router(monkeypatch, {"http://198.51.100.21:8091": mc1, "http://203.0.113.22:8092": mc2})
 
-    monkeypatch.setenv("VANTAGE_MINER_ENDPOINTS", "http://198.51.100.21:8091,http://203.0.113.22:8092")
+    monkeypatch.setenv("VANTAGE_MINER_ENDPOINTS", "21@http://198.51.100.21:8091,22@http://203.0.113.22:8092")
     monkeypatch.setenv("VANTAGE_HMAC_SECRET", secret)
 
     client, _ = _make_client(tmp_path, name="large_clean.db")

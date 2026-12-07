@@ -303,9 +303,19 @@ fn build_parity_json() -> serde_json::Value {
         }));
     }
 
+    let pqc_kp = HybridKeypair::from_seed([0x11u8; 32]);
+    let ed_msg = b"vantage-ed25519-cross-lang-parity-v1";
+    let ed_sig_hex = pqc_kp.sign_raw_ed25519_hex(ed_msg);
+
     json!({
         "keccak256_empty": keccak256_hex(b""),
         "keccak256_abc": keccak256_hex(b"abc"),
+        "ed25519_vector": {
+            "hotkey": pqc_kp.ed25519_hotkey(),
+            "ed25519_pk_hex": pqc_kp.public_key().ed25519_pk_hex,
+            "message_hex": hex::encode(ed_msg),
+            "signature_hex": ed_sig_hex,
+        },
         "registry_vectors": registry_vectors,
         "cloaking_delta_vectors": cloaking_delta_vectors,
         "yuma_u16_vectors": {
@@ -546,9 +556,13 @@ async fn main() {
             }
         }
         Commands::Gateway { host, port } => {
+            let cfg = GatewayConfig::from_env();
+            if let Err(e) = cfg.validate_production() {
+                eprintln!("production config error: {e}");
+                std::process::exit(1);
+            }
             let addr = resolve_bind_addr(&host, port).await;
             let listener = TcpListener::bind(addr).await.expect("bind gateway");
-            let cfg = GatewayConfig::from_env();
             let app = gateway_router(cfg).into_make_service_with_connect_info::<SocketAddr>();
             axum::serve(listener, app)
                 .with_graceful_shutdown(async {

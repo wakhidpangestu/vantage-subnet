@@ -14,11 +14,12 @@ use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tracing::{error, info, warn};
 
+use vantage_core::pqc::HybridKeypair;
 use vantage_core::prober::safe_fetch;
 use vantage_core::protocol::VantageProbeSynapse;
 
 use crate::canary::canary_router;
-use crate::gateway::{gateway_router, init_db, GatewayConfig};
+use crate::gateway::{gateway_router, init_db, GatewayConfig, MinerEndpointBinding};
 use crate::miner::{miner_router, MinerConfig};
 use crate::validator::{query_http_miners_async_with_auth, BaseValidator, SharedValidatorState};
 
@@ -382,16 +383,27 @@ pub async fn run_cluster(cfg: ClusterConfig) -> Result<(), String> {
         }
     });
 
-    // 3. Spawn 5 Regional Miners
-    for (spec, _port, listener) in miner_listeners {
+    // 3. Spawn 5 Regional Miners with distinct per-miner Ed25519 + ML-DSA-65 keypairs
+    let mut miner_bindings = Vec::with_capacity(DEFAULT_MINER_SPECS.len());
+    for ((spec, _port, listener), ep) in miner_listeners.into_iter().zip(miner_endpoints.iter()) {
+        let kp = Arc::new(HybridKeypair::generate());
+        let hk = kp.ed25519_hotkey();
+        let pk = kp.public_key();
+        miner_bindings.push(MinerEndpointBinding {
+            uid: spec.uid,
+            endpoint: ep.clone(),
+            expected_hotkey: Some(hk.clone()),
+            expected_hybrid_pubkey: Some(pk),
+        });
         let miner_cfg = MinerConfig {
             uid: spec.uid,
             region: spec.region.to_string(),
             asn: spec.asn.to_string(),
             asn_tier: spec.asn_tier.to_string(),
             ip_prefix_hash: spec.ip_prefix_hash.to_string(),
-            hmac_secret: Some(cfg.hmac_secret.as_bytes().to_vec()),
-            hotkey: None,
+            hmac_secret: None,
+            keypair: Some(kp),
+            hotkey: Some(hk),
             allow_loopback_ports: vec![cfg.canary_port],
             allow_open: true,
             ..Default::default()
@@ -413,13 +425,20 @@ pub async fn run_cluster(cfg: ClusterConfig) -> Result<(), String> {
 
     // 4. Initial Validator epoch 1 -> populates validator_state.json + shared in-process state
     let shared_state: SharedValidatorState = Arc::new(RwLock::new(None));
-    let mut validator = BaseValidator::new(
-        "live_probe",
-        5.0,
-        Some(cfg.state_path.clone()),
-        Some(cfg.hmac_secret.as_bytes().to_vec()),
-        false,
-    );
+    let mut validator =
+        BaseValidator::new("live_probe", 5.0, Some(cfg.state_path.clone()), None, false);
+    validator.require_signature = true;
+    validator.allow_hmac = false;
+    for binding in &miner_bindings {
+        if let Some(ref hk) = binding.expected_hotkey {
+            validator.miner_hotkeys.insert(binding.uid, hk.clone());
+        }
+        if let Some(ref pk) = binding.expected_hybrid_pubkey {
+            validator
+                .miner_hybrid_pubkeys
+                .insert(binding.uid, pk.clone());
+        }
+    }
     validator.shared_state = Some(shared_state.clone());
 
     run_validator_epoch(
@@ -438,11 +457,14 @@ pub async fn run_cluster(cfg: ClusterConfig) -> Result<(), String> {
     gw_cfg.validator_state_path = Some(cfg.state_path.clone());
     gw_cfg.shared_validator_state = Some(shared_state.clone());
     gw_cfg.miner_endpoints = miner_endpoints.clone();
-    gw_cfg.hmac_secret = Some(cfg.hmac_secret.as_bytes().to_vec());
+    gw_cfg.miner_bindings = miner_bindings;
+    gw_cfg.endpoint_config_errors.clear();
+    gw_cfg.hmac_secret = None;
     gw_cfg.netuid = Some(cfg.netuid);
     gw_cfg.allow_local_canary = true;
     gw_cfg.allow_loopback_ports = vec![cfg.canary_port];
     gw_cfg.cors_origins = cfg.cors_origins.clone();
+    gw_cfg.production_mode = false;
 
     let gw_app = gateway_router(gw_cfg).into_make_service_with_connect_info::<SocketAddr>();
     let mut gw_rx = shutdown_rx.clone();
