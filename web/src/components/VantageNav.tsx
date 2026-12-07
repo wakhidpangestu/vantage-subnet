@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { BookOpen, ChevronRight, Layers, LayoutGrid } from "lucide-react";
 import type { HealthReadout } from "@/lib/use-live-data";
 import { VantageLogo, VantageMark } from "@/components/brand/VantageLogo";
+import { InstallExtensionModal } from "@/components/InstallExtensionModal";
 import { scrollToSection } from "@/components/motion/SmoothScroll";
 
 interface VantageNavProps {
@@ -26,6 +27,7 @@ function GitHubGlyph({ className = "size-3.5" }: { className?: string }) {
 export function VantageNav(_props: VantageNavProps) {
   const pathname = usePathname();
   const [homeSection, setHomeSection] = useState<"product" | "how">("product");
+  const [installOpen, setInstallOpen] = useState(false);
   const navLockRef = useRef<{ key: "product" | "how"; until: number; startedAt: number } | null>(null);
 
   const isHome = pathname === "/";
@@ -177,7 +179,7 @@ export function VantageNav(_props: VantageNavProps) {
           </Link>
 
           {/* Desktop centered floating glass nav pill matching LuoraSec geometry */}
-          <ul className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-0.5 rounded-full border border-white/[.08] bg-gradient-to-b from-white/[.07] to-white/[.02] p-1 shadow-[inset_0_1px_0_rgba(255,255,255,.08),0_10px_30px_rgba(0,0,0,.45)] md:flex">
+          <ul className="hidden items-center gap-0.5 rounded-full border border-white/[.08] bg-gradient-to-b from-white/[.07] to-white/[.02] p-1 shadow-[inset_0_1px_0_rgba(255,255,255,.08),0_10px_30px_rgba(0,0,0,.45)] md:flex xl:absolute xl:left-1/2 xl:-translate-x-1/2">
             {internalItems.map((item) => {
               const Icon = item.Icon;
               return (
@@ -215,8 +217,27 @@ export function VantageNav(_props: VantageNavProps) {
             </li>
           </ul>
 
-          {/* Desktop Launch App CTA (hidden on mobile where the split Liquid Glass dock carries Launch App) */}
+          {/* Desktop right-side CTAs: Install extension + Launch app (hidden on mobile where the split Liquid Glass dock carries Launch App) */}
           <div className="hidden shrink-0 items-center gap-2 md:flex">
+            <div className="hidden lg:flex">
+              <button
+                type="button"
+                onClick={() => setInstallOpen(true)}
+                aria-haspopup="dialog"
+                aria-expanded={installOpen}
+                className="hdr-pill cursor-pointer"
+              >
+                <img
+                  src="/logos/tools/chrome.svg"
+                  alt=""
+                  width={15}
+                  height={15}
+                  aria-hidden="true"
+                  className="size-[15px] shrink-0"
+                />
+                <span>Install extension</span>
+              </button>
+            </div>
             <Link
               href="/workbench?tab=inspector"
               aria-current={activeKey === "launch" ? "page" : undefined}
@@ -327,6 +348,8 @@ export function VantageNav(_props: VantageNavProps) {
           />
         </Link>
       </div>
+
+      <InstallExtensionModal open={installOpen} onClose={() => setInstallOpen(false)} />
     </>
   );
 }

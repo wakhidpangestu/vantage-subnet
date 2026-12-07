@@ -1,0 +1,162 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import Link from "next/link";
+import { Check, Copy, Download, ExternalLink, X } from "lucide-react";
+
+interface InstallExtensionModalProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+const CHROME_EXT_URL = "chrome://extensions";
+
+export function InstallExtensionModal({ open, onClose }: InstallExtensionModalProps) {
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1800);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
+  if (!open || typeof document === "undefined") return null;
+
+  async function handleCopyUrl() {
+    try {
+      await navigator.clipboard.writeText(CHROME_EXT_URL);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="install-ext-title"
+      className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="relative w-full max-w-[440px] rounded-[20px] border border-white/[.12] bg-[#101013]/95 p-5 text-fg shadow-[0_24px_80px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.08)]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="grid size-9 shrink-0 place-items-center rounded-[10px] border border-white/[.10] bg-white/[.05]">
+              <img
+                src="/logos/tools/chrome.svg"
+                alt=""
+                width={20}
+                height={20}
+                aria-hidden="true"
+                className="size-5"
+              />
+            </span>
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 id="install-ext-title" className="text-[15px] font-medium tracking-[-0.01em] text-fg">
+                  Install Vantage Guard
+                </h2>
+                <span className="rounded-full border border-white/[.12] bg-white/[.05] px-2 py-0.5 font-mono text-[10px] text-muted">
+                  MV3
+                </span>
+              </div>
+              <p className="mt-0.5 text-[12.5px] text-muted">
+                Pre-click EIP-1193 RPC guard for Chrome, Brave, and Edge.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close install extension dialog"
+            className="grid size-7 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-white/[.08] hover:text-fg"
+          >
+            <X className="size-4" strokeWidth={1.85} aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <a
+            href="/vantage-guard-mv3.zip"
+            download="vantage-guard-mv3.zip"
+            className="hdr-pill hdr-pill-orange flex-1 justify-center font-medium no-underline"
+          >
+            <Download className="size-3.5 shrink-0" strokeWidth={2.2} aria-hidden="true" />
+            <span>Download MV3 .zip</span>
+          </a>
+          <Link
+            href="/docs#rpc-guard"
+            onClick={onClose}
+            className="hdr-pill justify-center no-underline"
+          >
+            <span>MV3 docs</span>
+            <ExternalLink className="size-3 shrink-0 text-dim" strokeWidth={2} aria-hidden="true" />
+          </Link>
+        </div>
+
+        <ol className="mt-4 space-y-2.5 rounded-[14px] border border-white/[.08] bg-white/[.02] p-3.5 text-[12.5px] leading-relaxed text-white/75">
+          <li className="flex items-start gap-2.5">
+            <span className="mt-0.5 grid size-4 shrink-0 place-items-center rounded-full bg-white/[.08] font-mono text-[10px] text-fg">
+              1
+            </span>
+            <span>
+              Unzip <code className="rounded bg-white/[.07] px-1.5 py-0.5 text-[11.5px] text-fg">vantage-guard-mv3.zip</code> to a local folder.
+            </span>
+          </li>
+          <li className="flex items-start gap-2.5">
+            <span className="mt-0.5 grid size-4 shrink-0 place-items-center rounded-full bg-white/[.08] font-mono text-[10px] text-fg">
+              2
+            </span>
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+              <span>Open</span>
+              <code className="rounded bg-white/[.07] px-1.5 py-0.5 text-[11.5px] text-fg">
+                {CHROME_EXT_URL}
+              </code>
+              <button
+                type="button"
+                onClick={handleCopyUrl}
+                className="inline-flex items-center gap-1 rounded-full border border-white/[.10] bg-white/[.05] px-2 py-0.5 text-[11px] text-white/80 transition-colors hover:bg-white/[.10] hover:text-fg"
+              >
+                {copied ? (
+                  <>
+                    <Check className="size-3 text-emerald-400" strokeWidth={2.2} aria-hidden="true" />
+                    <span>Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="size-3" strokeWidth={2} aria-hidden="true" />
+                    <span>Copy</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </li>
+          <li className="flex items-start gap-2.5">
+            <span className="mt-0.5 grid size-4 shrink-0 place-items-center rounded-full bg-white/[.08] font-mono text-[10px] text-fg">
+              3
+            </span>
+            <span>
+              Enable <strong className="font-medium text-fg">Developer mode</strong>, click{" "}
+              <strong className="font-medium text-fg">Load unpacked</strong>, and select the extracted folder.
+            </span>
+          </li>
+        </ol>
+      </div>
+    </div>,
+    document.body,
+  );
+}
