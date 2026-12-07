@@ -20,16 +20,15 @@ export default function HomePage() {
 
       <main id="main-content">
         <VantageHero telemetry={telemetry} feed={feed} health={health} />
-
         <HowItWorksSection />
       </main>
 
       <VantageFooter
         engineLabel={runtime.label}
         showCta
-        primaryCtaLabel="Launch Inspector"
+        primaryCtaLabel="Open Live Workbench"
         primaryCtaHref="/workbench?tab=inspector"
-        secondaryCtaLabel="Read Architecture"
+        secondaryCtaLabel="Read Protocol Spec"
         secondaryCtaHref="/architecture"
       />
     </div>

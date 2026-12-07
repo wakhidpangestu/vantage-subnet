@@ -1,364 +1,240 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import {
-  ArrowRight,
-  Building2,
-  CheckCircle2,
-  Cpu,
-  Globe,
-  ShieldAlert,
-  ShieldCheck,
-  UserCheck,
-} from "lucide-react";
-import { BevelCard } from "@/components/rbp/BevelCard";
-import { CornerPlus } from "@/components/rbp/CornerPlus";
-import { CutButton } from "@/components/rbp/CutButton";
+import { ArrowRight, Building2, Check, Cpu, ShieldCheck } from "lucide-react";
 
-type RoleId = "user" | "wallet" | "miner";
+type RoleId = "operators" | "wallets" | "extension";
 
-interface RoleFlow {
+interface RoleWorkflow {
   id: RoleId;
   label: string;
-  shortLabel: string;
   summary: string;
   icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
-  steps: { number: string; title: string; detail: string }[];
-  actionLabel: string;
-  targetHref: string;
+  ctaLabel: string;
+  ctaHref: string;
+  items: { title: string; command: string; detail: string }[];
 }
 
-const FOUR_STEPS = [
+const PIPELINE_LAYERS = [
   {
-    step: "01",
-    title: "Suspicious Link Appears",
-    description:
-      "A user, wallet, or brand SOC submits a dApp URL (or a Chrome user visits it).",
-  },
-  {
-    step: "02",
-    title: "Home Nodes Check Together",
-    description:
-      "Everyday residential miners in Indonesia, Singapore, Brazil, and Germany safely fetch the page in read-only sandboxes and compare it with a US datacenter view.",
-  },
-  {
-    step: "03",
-    title: "Validators Verify & Score",
-    description:
-      "Bittensor validators independently re-check raw HTML, inject secret canary traps, downgrade fake VPS nodes (0.25x), and write verified consensus weights to Subtensor.",
-  },
-  {
-    step: "04",
-    title: "Blocked Before You Click Sign",
-    description:
-      "The Rust gateway and Chrome extension block the drainer (-32000) in under 1 ms before your wallet signing popup ever opens.",
-  },
-];
-
-const ROLE_FLOWS: RoleFlow[] = [
-  {
-    id: "user",
-    label: "Everyday Crypto User",
-    shortLabel: "Crypto User",
-    summary: "Stay protected passively while browsing dApps with your existing browser wallet.",
-    icon: UserCheck,
-    steps: [
-      {
-        number: "01",
-        title: "Install Chrome MV3 extension",
-        detail: "Load the lightweight unpacked guard from extension/ in Chrome.",
-      },
-      {
-        number: "02",
-        title: "Browse dApps normally",
-        detail: "Origins are checked silently in the background against verified subnet detections.",
-      },
-      {
-        number: "03",
-        title: "Auto-block before signing",
-        detail:
-          "Blocks cloaked drainers and dangerous Permit2 or Seaport approvals before MetaMask or Phantom asks you to sign.",
-      },
-    ],
-    actionLabel: "Inspect Pre-Click Guard",
-    targetHref: "/workbench?tab=guard",
-  },
-  {
-    id: "wallet",
-    label: "Wallets, RPCs & Exchanges",
-    shortLabel: "Wallets & RPCs",
-    summary: "Stop geo-cloaked origins before transaction simulation or user wallet connection.",
-    icon: Building2,
-    steps: [
-      {
-        number: "01",
-        title: "Pull threat feed or sub-ms check",
-        detail:
-          "Sync the free verified threat feed (GET /v1/feed) or query sub-ms GET /v1/check on every navigation.",
-      },
-      {
-        number: "02",
-        title: "Wire POST /v1/rpc guard",
-        detail:
-          "Intercept risky eth_sendTransaction and eth_signTypedData_v4 calls with deterministic -32000 rejections.",
-      },
-      {
-        number: "03",
-        title: "Export signed regional proofs",
-        detail:
-          "Download cryptographic regional diff proofs (evidence_hash) for registrar abuse reports and takedowns.",
-      },
-    ],
-    actionLabel: "Open Cloaking Inspector",
-    targetHref: "/workbench?tab=inspector",
-  },
-  {
-    id: "miner",
-    label: "Home Miners & Validators (Bittensor)",
-    shortLabel: "Miners & Validators",
-    summary: "Contribute authentic residential vantage points with zero GPU hardware required.",
-    icon: Cpu,
-    steps: [
-      {
-        number: "01",
-        title: "Run zero-GPU home miner",
-        detail:
-          "Operate a lightweight miner on residential internet (1.0x multiplier vs 0.25x VPS datacenter cap).",
-      },
-      {
-        number: "02",
-        title: "Return signed read-only probes",
-        detail:
-          "Fetch target origins inside isolated read-only sandboxes and return signed HTML and DOM telemetry.",
-      },
-      {
-        number: "03",
-        title: "Earn Yuma Consensus weights",
-        detail:
-          "Pass validator canary traps and independent HTML re-checks to earn TAO and dTAO emissions on Bittensor.",
-      },
-    ],
-    actionLabel: "View Live Telemetry",
-    targetHref: "/workbench?tab=telemetry",
-  },
-];
-
-const POSITIONING_ROWS = [
-  {
-    layer: "Vantage (Track 1 Subnet)",
-    role: "Pre-click geo-cloaking discovery",
+    stage: "Layer A",
+    title: "Datacenter Baseline",
+    metric: "US-DC · 180-250 ms",
     detail:
-      "Pre-click geo-cloaking discovery via decentralized home nodes + sub-ms -32000 firewall.",
+      "Validator fetches the target URL from a datacenter ASN with SSRF IP pinning, capturing the clean decoy HTML and TLS leaf SHA-256 certificate.",
+  },
+  {
+    stage: "Layer B",
+    title: "Residential Witness + 200 km/ms RTT",
+    metric: "APAC-ID · SG · BR · DE",
+    detail:
+      "Home miners inspect the exact URL inside isolated UID 10001 read-only EIP-6963 browser sandboxes while relativistic fiber RTT bounds reject proxy spoofing.",
+  },
+  {
+    stage: "Layer C",
+    title: "Yuma CRv3 + ML-DSA-65 + -32000",
+    metric: "< 1 ms Block · NetUID 682",
+    detail:
+      "Hybrid PQC signatures and 1/k /24 Sybil decay settle weights via Commit-Reveal v3 on Subtensor while the Rust gateway enforces -32000 pre-click RPC blocks.",
+  },
+];
+
+const ROLE_WORKFLOWS: RoleWorkflow[] = [
+  {
+    id: "operators",
+    label: "Bittensor Operators & Validators",
+    summary:
+      "Run zero-GPU residential miners or NetUID 682 validators with deterministic Rust scoring and CRv3 weight commitments.",
+    icon: Cpu,
+    ctaLabel: "Open Telemetry & Yuma Simulator",
+    ctaHref: "/workbench?tab=telemetry",
+    items: [
+      {
+        title: "Single-binary Rust cluster",
+        command: "vantage cluster --port 8080",
+        detail:
+          "Serves /v1/scan, /v1/telemetry, /v1/simulate, and /v1/rpc with sub-millisecond SQLite WAL caching.",
+      },
+      {
+        title: "Anti-Sybil & canary gates",
+        command: "tier: 1.0x res | 0.25x dc",
+        detail:
+          "Shared /24 subnets divide linearly by 1/k, failed rotating canaries slash to 0.000000, and 800 ms latency floors remove datacenter speed bias.",
+      },
+      {
+        title: "NetUID 682 CRv3 settlement",
+        command: "reveal_round 34607588",
+        detail:
+          "Python v11 bridge submits timelocked Commit-Reveal v3 u16 vectors (sum 65535) to prevent validator weight copying.",
+      },
+    ],
+  },
+  {
+    id: "wallets",
+    label: "Wallets & RPC Security Teams",
+    summary:
+      "Stop geo-cloaked origins upstream before a wallet connects or runs post-click transaction simulation.",
+    icon: Building2,
+    ctaLabel: "Test Pre-Click RPC Guard",
+    ctaHref: "/workbench?tab=guard",
+    items: [
+      {
+        title: "Sub-millisecond origin lookup",
+        command: "GET /v1/check?url=...&region=APAC-ID",
+        detail:
+          "Check cached consensus verdicts and cloaking deltas before loading a dApp session or RPC provider.",
+      },
+      {
+        title: "Deterministic JSON-RPC intercept",
+        command: "POST /v1/rpc -> error -32000",
+        detail:
+          "Blocks Permit2, Seaport fulfillBasicOrder, and setApprovalForAll signing requests on flagged origins.",
+      },
+      {
+        title: "32-byte registry commitments",
+        command: "VantageThreatRegistry.sol",
+        detail:
+          "Anchors compact domainHash and evidenceHash commitments on EVM for verifiable abuse takedowns.",
+      },
+    ],
+  },
+  {
+    id: "extension",
+    label: "Chrome Extension Users",
+    summary:
+      "Protect MetaMask, Rabby, and EIP-6963 browser wallets passively with the unpacked MV3 extension.",
+    icon: ShieldCheck,
+    ctaLabel: "View Extension Setup",
+    ctaHref: "/workbench?tab=guard",
+    items: [
+      {
+        title: "Load unpacked MV3 guard",
+        command: "chrome://extensions -> extension/",
+        detail:
+          "Runs inpage EIP-1193/6963 wrapper at document_start across main and child frames.",
+      },
+      {
+        title: "Live regional badge & risk delta",
+        command: "APAC-ID | APAC-SG | LATAM-BR | EU-DE",
+        detail:
+          "Displays active tab clearance, cloaking delta, and detected drainer selectors in the unified popup.",
+      },
+      {
+        title: "Pre-sign quarantine",
+        command: "eth_signTypedData_v4 blocked",
+        detail:
+          "Rejects dangerous signature prompts locally before the wallet confirmation dialog opens.",
+      },
+    ],
+  },
+];
+
+const BENCHMARK_ROWS = [
+  {
+    subsystem: "HTML / Drainer Selector Parser",
+    rust: "6.6x faster",
+    detail: "Deterministic zero-copy selector & Permit2/Seaport extraction in vantage-core.",
+  },
+  {
+    subsystem: "Keccak-256 Registry Hashing",
+    rust: "553x faster",
+    detail: "Pure-Rust tiny-keccak domainHash and reportId commitment derivation.",
+  },
+  {
+    subsystem: "Yuma CRv3 Weight Vector Math",
+    rust: "13.3x faster",
+    detail: "5-factor scoring, 1/k /24 Sybil decay, and u16 normalization to 65535.",
+  },
+  {
+    subsystem: "Hybrid PQC (Ed25519 + ML-DSA-65)",
+    rust: "3.17 ms sign+verify",
+    detail: "Pure-Rust NIST FIPS 204 fips204 witness attestations on every regional probe.",
+  },
+];
+
+const SECURITY_COMPARISON = [
+  {
+    layer: "Vantage (NetUID 682)",
+    stage: "Pre-click origin truth",
+    coverage:
+      "Decentralized residential witnesses + 200 km/ms RTT physics + sub-ms -32000 RPC firewall.",
     highlight: true,
   },
   {
     layer: "Blockaid / Blowfish",
-    role: "Post-click transaction simulation",
-    detail:
-      "Post-click transaction simulation after a user connects a wallet (Vantage works before them to stop cloaked origins early).",
+    stage: "Post-click tx simulation",
+    coverage:
+      "Simulates transaction state diffs after wallet connection. Vantage complements them upstream before a cloaked origin ever prompts.",
     highlight: false,
   },
   {
-    layer: "ScamSniffer / Centralized Crawlers",
-    role: "Cloud/proxy blocklists",
-    detail:
-      "Cloud/proxy blocklists that modern geo-cloaked drainer kits actively fingerprint and evade.",
+    layer: "ScamSniffer / Cloud Blocklists",
+    stage: "Centralized crawler lists",
+    coverage:
+      "Relies on cloud/proxy IPs that geo-cloaked drainer kits actively fingerprint and serve clean decoy pages to.",
     highlight: false,
   },
 ];
 
 export function HowItWorksSection() {
-  const [activeRole, setActiveRole] = useState<RoleId>("user");
+  const [activeRole, setActiveRole] = useState<RoleId>("operators");
   const reduced = Boolean(useReducedMotion());
 
-  const currentRole = ROLE_FLOWS.find((role) => role.id === activeRole) ?? ROLE_FLOWS[0];
+  const currentRole =
+    ROLE_WORKFLOWS.find((role) => role.id === activeRole) ?? ROLE_WORKFLOWS[0];
 
   return (
-    <section id="how-it-works" className="scroll-mt-24 pb-12 sm:pb-14">
-      <div className="mx-auto max-w-[1440px] px-5 sm:px-8 lg:px-10">
-        {/* Section Header */}
-        <div className="max-w-2xl">
-          <div className="text-[14px] font-medium text-signal-text">
-            Plain-English Overview
-          </div>
-          <h2 className="mt-2 text-[28px] leading-[1.08] font-normal tracking-[-0.03em] text-foreground/75 sm:text-[38px]">
-            How Vantage stops two-faced scams in{" "}
-            <span className="font-semibold text-foreground">four steps</span>
-          </h2>
-          <p className="mt-2.5 text-[15px] leading-[1.65] text-muted-foreground">
-            No subnet jargon needed. See why traditional scanners miss geo-cloaked wallet drainers,
-            how everyday home nodes catch them, and where you fit in.
-          </p>
-        </div>
-
-        {/* Part 1: The Two-Faced Scam Problem (opposing horizontal split convergence) */}
-        <div className="mt-6">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-[17px] font-semibold tracking-tight text-foreground">
-              1. The Two-Faced Scam Problem
-            </h3>
+    <section id="how-it-works" className="scroll-mt-24 bg-background py-14 sm:py-16">
+      <div className="mx-auto max-w-[1440px] space-y-14 px-5 sm:px-8 lg:px-10">
+        {/* Progressive Verification Pipeline Strip (3-Column Architectural Ledger) */}
+        <div>
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+            <h2 className="text-[26px] leading-[1.12] font-bold tracking-[-0.025em] text-foreground sm:text-[32px]">
+              Progressive verification pipeline
+            </h2>
             <span className="font-mono text-[12px] text-muted-foreground">
-              Same URL / Two completely different websites
+              Baseline &rarr; Regional Witness &rarr; Consensus &amp; Block
             </span>
           </div>
 
-          <div className="relative overflow-hidden border border-border bg-background">
-            <CornerPlus className="top-0 left-0 -translate-x-1/2 -translate-y-1/2" />
-            <CornerPlus className="top-0 right-0 translate-x-1/2 -translate-y-1/2" />
-            <CornerPlus className="bottom-0 left-0 -translate-x-1/2 translate-y-1/2" />
-            <CornerPlus className="right-0 bottom-0 translate-x-1/2 translate-y-1/2" />
-
-            <div className="grid grid-cols-1 divide-y divide-border lg:grid-cols-2 lg:divide-x lg:divide-y-0">
-              {/* Left Card: US Cloud Scanner View (enters from x: -24) */}
-              <motion.div
-                initial={reduced ? false : { x: -24 }}
-                whileInView={{ x: 0 }}
-                viewport={{ once: true, amount: "some" }}
-                transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-                className="min-w-0 p-5 sm:p-6"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-2 font-mono text-[12px] text-muted-foreground">
-                    <Globe className="size-3.5 text-muted-foreground" strokeWidth={1.6} aria-hidden="true" />
-                    US Cloud Scanner View
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 border border-border bg-muted px-2.5 py-0.5 font-mono text-[11px] font-medium text-status-pass-text">
-                    <ShieldCheck className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
-                    HTTP 200 / Clean decoy
-                  </span>
+          <div className="mt-5 grid grid-cols-1 gap-px border border-border bg-border lg:grid-cols-3">
+            {PIPELINE_LAYERS.map((layer) => (
+              <div key={layer.stage} className="min-w-0 bg-surface p-6">
+                <div className="flex items-center justify-between gap-2 font-mono text-[12px]">
+                  <span className="font-semibold text-signal-text">{layer.stage}</span>
+                  <span className="text-muted-foreground tabular-nums">{layer.metric}</span>
                 </div>
-
-                <h4 className="mt-3 text-[20px] font-semibold tracking-tight text-foreground">
-                  &ldquo;Looks completely safe&rdquo;
-                </h4>
-                <p className="mt-2 text-[14px] leading-[1.6] text-muted-foreground">
-                  Modern wallet drainers check every visitor&apos;s IP address and datacenter ASN.
-                  When a centralized security scanner or cloud crawler visits from AWS or GCP, the
-                  site serves a harmless blog or docs page so blocklists mark it safe.
+                <h3 className="mt-3 text-[18px] font-semibold tracking-[-0.015em] text-foreground">
+                  {layer.title}
+                </h3>
+                <p className="mt-2 max-w-[65ch] text-[14px] leading-[1.6] text-muted-foreground">
+                  {layer.detail}
                 </p>
-
-                <div className="mt-4 border border-border bg-muted/40 px-3.5 py-2 font-mono text-[12px] text-muted-foreground">
-                  Visitor: US Datacenter ASN -&gt; Serves benign static HTML
-                </div>
-              </motion.div>
-
-              {/* Right Card: Home User View (enters from x: +24) */}
-              <motion.div
-                initial={reduced ? false : { x: 24 }}
-                whileInView={{ x: 0 }}
-                viewport={{ once: true, amount: "some" }}
-                transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-                className="relative min-w-0 bg-signal-tint/25 p-5 sm:p-6 dark:bg-signal-tint/20"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-2 font-mono text-[12px] text-signal-text">
-                    <ShieldAlert className="size-3.5 text-signal-text" strokeWidth={1.6} aria-hidden="true" />
-                    Home User View: Jakarta, Sao Paulo, Berlin
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 border border-signal bg-background px-2.5 py-0.5 font-mono text-[11px] font-medium text-status-fail-text">
-                    Cloaked Drainer Active
-                  </span>
-                </div>
-
-                <h4 className="mt-3 text-[20px] font-semibold tracking-tight text-foreground">
-                  &ldquo;Wallet drainer activates&rdquo;
-                </h4>
-                <p className="mt-2 text-[14px] leading-[1.6] text-foreground/85">
-                  When a real user opens the exact same link from home or mobile internet with
-                  MetaMask or Phantom installed, hidden JavaScript swaps in malicious{" "}
-                  <code className="font-mono text-[12.5px] text-foreground">Permit2</code> or{" "}
-                  <code className="font-mono text-[12.5px] text-foreground">Seaport</code>{" "}
-                  approvals designed to empty the wallet on a single signature.
-                </p>
-
-                <div className="mt-4 border border-signal/40 bg-background px-3.5 py-2 font-mono text-[12px] text-signal-text">
-                  Visitor: Residential ISP + Wallet -&gt; Injects Permit2 / Seaport drain
-                </div>
-              </motion.div>
-            </div>
+              </div>
+            ))}
           </div>
         </div>
 
-        {/* Part 2: How Vantage Protects You in 4 Simple Steps (animated Cobalt progress sweep) */}
-        <div className="mt-7">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-[17px] font-semibold tracking-tight text-foreground">
-              2. How Vantage Protects You in 4 Simple Steps
-            </h3>
-            <span className="font-mono text-[12px] text-muted-foreground">
-              Submit -&gt; Probe -&gt; Verify -&gt; Block (&lt; 1 ms)
+        {/* Operator Role Matrix Tabs */}
+        <div>
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+            <h2 className="text-[26px] leading-[1.12] font-bold tracking-[-0.025em] text-foreground sm:text-[32px]">
+              Workflows by operator role
+            </h2>
+            <span className="text-[13px] text-muted-foreground">
+              Select a role to inspect exact endpoints and integration paths
             </span>
           </div>
 
-          <div className="relative border border-border bg-background">
-            <CornerPlus className="top-0 left-0 -translate-x-1/2 -translate-y-1/2" />
-            <CornerPlus className="top-0 right-0 translate-x-1/2 -translate-y-1/2" />
-            <CornerPlus className="bottom-0 left-0 -translate-x-1/2 translate-y-1/2" />
-            <CornerPlus className="right-0 bottom-0 translate-x-1/2 translate-y-1/2" />
-
-            {/* Sweeping Electric Cobalt top progress line */}
-            <motion.div
-              aria-hidden="true"
-              className="h-[2px] w-full origin-left bg-signal"
-              initial={reduced ? false : { scaleX: 0 }}
-              whileInView={{ scaleX: 1 }}
-              viewport={{ once: true, amount: "some" }}
-              transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-            />
-
-            <div className="grid grid-cols-1 divide-y divide-border sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
-              {FOUR_STEPS.map((item, idx) => (
-                <motion.div
-                  key={item.step}
-                  initial={reduced ? false : { y: 12 }}
-                  whileInView={{ y: 0 }}
-                  viewport={{ once: true, amount: "some" }}
-                  transition={{
-                    duration: 0.32,
-                    delay: idx * 0.08,
-                    ease: [0.22, 1, 0.36, 1],
-                  }}
-                  className={`min-w-0 p-5 ${
-                    idx < 2 ? "sm:border-b sm:border-border lg:border-b-0" : ""
-                  } ${idx % 2 === 0 ? "sm:border-r sm:border-border lg:border-r-0" : ""}`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[12px] font-semibold text-signal-text tabular-nums">
-                      STEP {item.step}
-                    </span>
-                    <span className="h-px flex-1 bg-border" aria-hidden="true" />
-                  </div>
-                  <h4 className="mt-2.5 text-[15.5px] font-semibold tracking-tight text-foreground">
-                    {item.step} · {item.title}
-                  </h4>
-                  <p className="mt-2 text-[13.5px] leading-[1.6] text-muted-foreground">
-                    {item.description}
-                  </p>
-                </motion.div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Part 3: Interactive 3-Role User Flow Switcher (layoutId pill + crossfade) */}
-        <div className="mt-7">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-[17px] font-semibold tracking-tight text-foreground">
-              3. Choose Your Role
-            </h3>
-            <span className="font-mono text-[12px] text-muted-foreground">
-              Interactive workflow by participant
-            </span>
-          </div>
-
-          <BevelCard bevel={28} innerClassName="p-5 sm:p-6">
+          <div className="mt-5 rounded-[4px] border border-border bg-surface p-5 sm:p-6">
             <div
               role="tablist"
-              aria-label="Choose your Vantage role"
+              aria-label="Operator workflows"
               className="flex flex-wrap gap-2 border-b border-border pb-4"
             >
-              {ROLE_FLOWS.map((role) => {
+              {ROLE_WORKFLOWS.map((role) => {
                 const Icon = role.icon;
                 const selected = role.id === activeRole;
                 return (
@@ -370,22 +246,14 @@ export function HowItWorksSection() {
                     aria-selected={selected}
                     aria-controls={`role-panel-${role.id}`}
                     onClick={() => setActiveRole(role.id)}
-                    className={`relative inline-flex items-center gap-2 border px-3.5 py-2 text-[13px] font-medium transition-colors duration-150 ${
+                    className={`inline-flex items-center gap-2 rounded-[4px] border px-3.5 py-2 text-[13px] font-medium transition-colors duration-150 ${
                       selected
-                        ? "border-signal text-white"
-                        : "border-border bg-background text-foreground/80 hover:bg-muted hover:text-foreground"
+                        ? "border-signal bg-signal-fill text-white"
+                        : "border-border bg-background text-foreground hover:bg-muted"
                     }`}
                   >
-                    {selected && (
-                      <motion.span
-                        layoutId="role-active-pill"
-                        aria-hidden="true"
-                        transition={{ type: "spring", stiffness: 360, damping: 32 }}
-                        className="absolute inset-0 bg-signal-fill"
-                      />
-                    )}
-                    <Icon className="relative z-10 size-4 shrink-0" strokeWidth={1.6} aria-hidden="true" />
-                    <span className="relative z-10">{role.label}</span>
+                    <Icon className="size-4 shrink-0" strokeWidth={1.7} aria-hidden="true" />
+                    <span>{role.label}</span>
                   </button>
                 );
               })}
@@ -397,108 +265,131 @@ export function HowItWorksSection() {
                 id={`role-panel-${currentRole.id}`}
                 role="tabpanel"
                 aria-labelledby={`role-tab-${currentRole.id}`}
-                initial={reduced ? false : { opacity: 0, y: 8 }}
+                initial={reduced ? false : { opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={reduced ? undefined : { opacity: 0, y: -6 }}
-                transition={{ duration: 0.2 }}
+                exit={reduced ? undefined : { opacity: 0, y: -4 }}
+                transition={{ duration: 0.16 }}
                 className="mt-5"
               >
                 <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-                  <div className="min-w-0">
-                    <div className="font-mono text-[12px] text-signal-text">
-                      {currentRole.label}
-                    </div>
-                    <p className="mt-1 text-[14.5px] leading-[1.6] text-muted-foreground">
-                      {currentRole.summary}
-                    </p>
-                  </div>
-
-                  <CutButton
-                    href={currentRole.targetHref}
-                    variant="outline"
-                    size="sm"
-                    className="shrink-0 self-start sm:self-center"
+                  <p className="max-w-[70ch] text-[14.5px] leading-[1.6] text-muted-foreground">
+                    {currentRole.summary}
+                  </p>
+                  <Link
+                    href={currentRole.ctaHref}
+                    className="inline-flex h-9 shrink-0 items-center gap-1.5 self-start rounded-[4px] border border-border bg-background px-3.5 text-[13px] font-medium text-foreground no-underline transition-colors hover:border-signal hover:text-signal-text sm:self-center"
                   >
-                    <span>{currentRole.actionLabel}</span>
-                    <ArrowRight className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
-                  </CutButton>
+                    <span>{currentRole.ctaLabel}</span>
+                    <ArrowRight className="size-3.5" strokeWidth={1.8} aria-hidden="true" />
+                  </Link>
                 </div>
 
-                <div className="mt-4 grid grid-cols-1 gap-px border border-border bg-border md:grid-cols-3">
-                  {currentRole.steps.map((step) => (
-                    <div key={step.number} className="min-w-0 bg-background p-4 sm:p-5">
-                      <div className="flex items-center gap-2 font-mono text-[12px] text-signal-text">
-                        <CheckCircle2 className="size-3.5 shrink-0" strokeWidth={1.6} aria-hidden="true" />
-                        <span>Step {step.number}</span>
+                <div className="mt-5 grid grid-cols-1 gap-px border border-border bg-border md:grid-cols-3">
+                  {currentRole.items.map((item) => (
+                    <div key={item.title} className="min-w-0 bg-background p-4 sm:p-5">
+                      <div className="flex items-center gap-2 text-[15px] font-semibold text-foreground">
+                        <Check
+                          className="size-4 shrink-0 text-signal-text"
+                          strokeWidth={2}
+                          aria-hidden="true"
+                        />
+                        <span>{item.title}</span>
                       </div>
-                      <div className="mt-2 text-[15px] font-semibold tracking-tight text-foreground">
-                        {step.title}
+                      <div className="mt-2 truncate rounded-[3px] border border-border bg-surface px-2.5 py-1 font-mono text-[12px] text-signal-text">
+                        {item.command}
                       </div>
-                      <p className="mt-1 text-[13.5px] leading-[1.55] text-muted-foreground">
-                        {step.detail}
+                      <p className="mt-2.5 text-[13.5px] leading-[1.55] text-muted-foreground">
+                        {item.detail}
                       </p>
                     </div>
                   ))}
                 </div>
               </motion.div>
             </AnimatePresence>
-          </BevelCard>
+          </div>
         </div>
 
-        {/* Part 4: Clean Positioning Matrix with staggered row reveals */}
-        <div className="mt-7">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-[17px] font-semibold tracking-tight text-foreground">
-              4. How Vantage Complements Existing Web3 Security
-            </h3>
-            <span className="font-mono text-[12px] text-muted-foreground">
-              Pre-click origin truth + post-click simulation
-            </span>
+        {/* Measured Rust vs Python Benchmark & Security Comparison Ledger */}
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+          <div className="min-w-0 lg:col-span-6">
+            <h2 className="text-[22px] leading-[1.15] font-bold tracking-[-0.02em] text-foreground sm:text-[26px]">
+              Measured Rust hot-path throughput
+            </h2>
+            <p className="mt-2 text-[14px] leading-[1.6] text-muted-foreground">
+              Benchmarked locally on the single-binary vantage-rs engine against the Python edge
+              reference implementation.
+            </p>
+
+            <div className="mt-4 overflow-x-auto rounded-[4px] border border-border bg-surface">
+              <table className="w-full text-left text-[13px]">
+                <thead>
+                  <tr className="border-b border-border bg-muted/45 text-[12px] font-medium text-muted-foreground">
+                    <th className="px-4 py-3 font-medium">Subsystem</th>
+                    <th className="px-4 py-3 text-right font-mono font-medium">Measured</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {BENCHMARK_ROWS.map((row) => (
+                    <tr key={row.subsystem}>
+                      <td className="px-4 py-3 align-top">
+                        <div className="font-semibold text-foreground">{row.subsystem}</div>
+                        <div className="mt-0.5 text-[12.5px] leading-[1.5] text-muted-foreground">
+                          {row.detail}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-right align-top font-mono text-[13px] font-semibold whitespace-nowrap text-signal-text tabular-nums">
+                        {row.rust}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
 
-          <div className="min-w-0 overflow-x-auto border border-border bg-background">
-            <table className="w-full min-w-0 text-left text-[13.5px]">
-              <thead>
-                <tr className="border-b border-border bg-muted/40 font-mono text-[12px] text-muted-foreground">
-                  <th className="px-4 py-3 font-medium sm:px-5">Security Layer</th>
-                  <th className="hidden px-5 py-3 font-medium sm:table-cell">Stage</th>
-                  <th className="px-4 py-3 font-medium sm:px-5">
-                    What It Does &amp; How They Fit Together
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {POSITIONING_ROWS.map((row, idx) => (
-                  <motion.tr
-                    key={row.layer}
-                    initial={reduced ? false : { x: -10 }}
-                    whileInView={{ x: 0 }}
-                    viewport={{ once: true, amount: "some" }}
-                    transition={{
-                      duration: 0.3,
-                      delay: idx * 0.06,
-                      ease: [0.22, 1, 0.36, 1],
-                    }}
-                    className={row.highlight ? "bg-signal-tint/20 dark:bg-signal-tint/15" : "bg-background"}
-                  >
-                    <td className="px-4 py-3 align-top font-semibold text-foreground sm:px-5 sm:py-3.5 sm:whitespace-nowrap">
-                      <span className={row.highlight ? "text-signal-text" : "text-foreground"}>
-                        {row.layer}
-                      </span>
-                      <div className="mt-1 font-mono text-[11px] font-normal text-muted-foreground sm:hidden">
-                        {row.role}
-                      </div>
-                    </td>
-                    <td className="hidden px-5 py-3.5 align-top font-mono text-[12px] text-muted-foreground sm:table-cell sm:whitespace-nowrap">
-                      {row.role}
-                    </td>
-                    <td className="px-4 py-3 align-top leading-[1.55] text-muted-foreground sm:px-5 sm:py-3.5">
-                      {row.detail}
-                    </td>
-                  </motion.tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="min-w-0 lg:col-span-6">
+            <h2 className="text-[22px] leading-[1.15] font-bold tracking-[-0.02em] text-foreground sm:text-[26px]">
+              Where Vantage sits in the Web3 stack
+            </h2>
+            <p className="mt-2 text-[14px] leading-[1.6] text-muted-foreground">
+              Pre-click residential verification closes the geo-cloaking blind spot upstream of
+              transaction simulators and cloud blocklists.
+            </p>
+
+            <div className="mt-4 overflow-x-auto rounded-[4px] border border-border bg-surface">
+              <table className="w-full text-left text-[13px]">
+                <thead>
+                  <tr className="border-b border-border bg-muted/45 text-[12px] font-medium text-muted-foreground">
+                    <th className="px-4 py-3 font-medium">Security Layer</th>
+                    <th className="px-4 py-3 font-medium">Coverage</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {SECURITY_COMPARISON.map((row) => (
+                    <tr
+                      key={row.layer}
+                      className={row.highlight ? "bg-signal-tint/40" : "bg-surface"}
+                    >
+                      <td className="px-4 py-3 align-top whitespace-nowrap">
+                        <div
+                          className={`font-semibold ${
+                            row.highlight ? "text-signal-text" : "text-foreground"
+                          }`}
+                        >
+                          {row.layer}
+                        </div>
+                        <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                          {row.stage}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 align-top text-[13px] leading-[1.55] text-muted-foreground">
+                        {row.coverage}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       </div>

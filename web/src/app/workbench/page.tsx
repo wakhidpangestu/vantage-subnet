@@ -135,22 +135,19 @@ function WorkbenchShell() {
     <div className="relative min-h-screen bg-background text-foreground">
       <VantageNav health={health} engineLabel={runtime.rawEngine} />
 
-      <main id="main-content" className="pt-[81px]">
-        {/* Compact Workbench Command Header + 4-Tab Switcher */}
-        <section className="mb-6 border-b border-border bg-muted/20">
-          <div className="mx-auto max-w-[1440px] px-5 pt-5 pb-0 sm:px-8 lg:px-10">
-            <div className="flex flex-col justify-between gap-3 pb-4 lg:flex-row lg:items-center">
+      <main id="main-content" className="pt-16">
+        {/* Operate Mode Shell Header + 4-Tab Bar */}
+        <section className="mb-6 border-b border-border bg-surface">
+          <div className="mx-auto max-w-[1440px] px-5 pt-6 pb-0 sm:px-8 lg:px-10">
+            <div className="flex flex-col justify-between gap-4 pb-5 lg:flex-row lg:items-center">
               <div className="min-w-0">
-                <div className="font-mono text-[11px] uppercase tracking-[0.08em] text-signal-text">
-                  Track 1 Operational Console
-                </div>
-                <h1 className="mt-1 text-[24px] leading-[1.15] font-semibold tracking-[-0.02em] text-foreground sm:text-[28px]">
+                <h1 className="text-[24px] leading-[1.15] font-bold tracking-[-0.025em] text-foreground sm:text-[28px]">
                   Vantage Live Workbench
                 </h1>
               </div>
 
-              {/* Compact Live Status Strip */}
-              <div className="grid grid-cols-2 gap-px border border-border bg-border font-mono text-[12px] tabular-nums sm:flex sm:flex-wrap sm:items-center">
+              {/* Tabular Live Status Strip */}
+              <div className="grid grid-cols-2 gap-px rounded-[4px] border border-border bg-border font-mono text-[12px] tabular-nums sm:flex sm:flex-wrap sm:items-center">
                 <div className="bg-background px-3 py-1.5">
                   <span className="text-muted-foreground">Active Miners: </span>
                   <span className="font-semibold text-foreground">
@@ -161,7 +158,7 @@ function WorkbenchShell() {
                   <span className="font-semibold text-foreground">{epochLabel}</span>
                 </div>
                 <div className="bg-background px-3 py-1.5">
-                  <span className="text-muted-foreground">Flagged Targets: </span>
+                  <span className="text-muted-foreground">Flagged: </span>
                   <span className="font-semibold text-signal-text">{flaggedCount}</span>
                 </div>
                 <div className="bg-background px-3 py-1.5">
@@ -170,7 +167,7 @@ function WorkbenchShell() {
               </div>
             </div>
 
-            {/* Architectural 4-Tab Switcher */}
+            {/* 4-Tab Bar */}
             <div
               role="tablist"
               aria-label="Workbench modules"
@@ -188,7 +185,7 @@ function WorkbenchShell() {
                     aria-selected={selected}
                     aria-controls={`workbench-panel-${tab.id}`}
                     onClick={() => handleSelectTab(tab.id)}
-                    className={`relative flex shrink-0 items-center gap-2 border border-b-0 px-4 py-2.5 text-[13px] font-medium transition-colors duration-150 ${
+                    className={`relative flex shrink-0 items-center gap-2 rounded-t-[4px] border border-b-0 px-4 py-2.5 text-[13px] font-medium transition-colors duration-150 ${
                       selected
                         ? "border-border bg-background text-foreground"
                         : "border-transparent bg-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground"
@@ -201,8 +198,8 @@ function WorkbenchShell() {
                       />
                     )}
                     <Icon
-                      className={`size-4 shrink-0 ${selected ? "text-signal" : "text-muted-foreground"}`}
-                      strokeWidth={1.6}
+                      className={`size-4 shrink-0 ${selected ? "text-signal-text" : "text-muted-foreground"}`}
+                      strokeWidth={1.7}
                       aria-hidden="true"
                     />
                     <span>{tab.label}</span>
@@ -216,17 +213,17 @@ function WorkbenchShell() {
           </div>
         </section>
 
-        {/* Active Workbench Panel with smooth AnimatePresence transition */}
+        {/* Active Workbench Panel */}
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={activeTab}
             id={`workbench-panel-${activeTab}`}
             role="tabpanel"
             aria-labelledby={`workbench-tab-${activeTab}`}
-            initial={reduced ? false : { opacity: 0, y: 8 }}
+            initial={reduced ? false : { opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={reduced ? undefined : { opacity: 0, y: -6 }}
-            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            exit={reduced ? undefined : { opacity: 0, y: -4 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
           >
             {activeTab === "inspector" && (
               <CloakingInspector
@@ -272,7 +269,7 @@ export default function WorkbenchPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-background pt-[96px] text-center font-mono text-[13px] text-muted-foreground">
+        <div className="min-h-screen bg-background pt-24 text-center font-mono text-[13px] text-muted-foreground">
           Loading Vantage Live Workbench...
         </div>
       }

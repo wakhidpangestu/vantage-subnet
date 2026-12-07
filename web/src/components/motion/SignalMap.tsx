@@ -420,17 +420,17 @@ export function SignalMap({
       const isDark = document.documentElement.classList.contains("dark");
       return {
         isDark,
-        bg: s.getPropertyValue("--background").trim() || (isDark ? "#0a0a0a" : "#ffffff"),
-        fg: s.getPropertyValue("--foreground").trim() || (isDark ? "#fafafa" : "#0a0a0a"),
-        mutedFg: s.getPropertyValue("--muted-foreground").trim() || (isDark ? "#a3a3a3" : "#737373"),
-        border: s.getPropertyValue("--border").trim() || (isDark ? "#262626" : "#e5e5e5"),
-        signal: s.getPropertyValue("--signal").trim() || (isDark ? "#3b82f6" : "#2f80ff"),
-        fail: s.getPropertyValue("--status-fail").trim() || (isDark ? "#ef4444" : "#dc2626"),
-        frontDot: isDark ? "#737373" : "#525252",
-        backDot: isDark ? "#262626" : "#d4d4d4",
-        graticule: isDark ? "rgba(255,255,255,0.06)" : "rgba(10,10,10,0.06)",
-        rim: isDark ? "rgba(59,130,246,0.28)" : "rgba(47,128,255,0.28)",
-        sphereFill: isDark ? "rgba(23,23,23,0.45)" : "rgba(245,245,245,0.55)",
+        bg: s.getPropertyValue("--surface").trim() || (isDark ? "#131720" : "#FFFFFF"),
+        fg: s.getPropertyValue("--foreground").trim() || (isDark ? "#F8FAFC" : "#0B0D11"),
+        mutedFg: s.getPropertyValue("--muted-foreground").trim() || (isDark ? "#94A3B8" : "#475467"),
+        border: s.getPropertyValue("--border").trim() || (isDark ? "#262E3D" : "#D0D5DD"),
+        signal: s.getPropertyValue("--signal").trim() || (isDark ? "#3B82F6" : "#0047FF"),
+        fail: s.getPropertyValue("--status-fail").trim() || (isDark ? "#EF4444" : "#D92D20"),
+        frontDot: isDark ? "#64748B" : "#475467",
+        backDot: isDark ? "#262E3D" : "#D0D5DD",
+        graticule: isDark ? "rgba(148,163,184,0.10)" : "rgba(11,13,17,0.07)",
+        rim: isDark ? "rgba(59,130,246,0.34)" : "rgba(0,71,255,0.28)",
+        sphereFill: isDark ? "rgba(27,33,46,0.55)" : "rgba(244,245,247,0.75)",
       };
     }
 
@@ -697,7 +697,7 @@ export function SignalMap({
       });
 
       // 8. Pinpoint beacons, threat pulse rings, and crisp labels (back-to-front sorted)
-      ctx.font = `600 ${width < 520 ? 10 : 11}px ${cachedFontFamily}`;
+      ctx.font = `600 11px ${cachedFontFamily}`;
 
       const sortedNodes = Array.from(projectedMap.values()).sort((a, b) => a.z - b.z);
       for (const pos of sortedNodes) {
@@ -949,7 +949,7 @@ export function SignalMap({
   return (
     <div
       data-testid="signal-map"
-      className="min-w-0 overflow-hidden bg-background"
+      className="min-w-0 overflow-hidden bg-surface"
     >
       {/* Top Interactive Node Switcher & Live Arc Status */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
@@ -1013,11 +1013,11 @@ export function SignalMap({
             setIsDragging(false);
           }
         }}
-        className={`relative h-[290px] w-full touch-none select-none overflow-hidden bg-background sm:h-[360px] lg:h-[400px] ${
+        className={`relative h-[290px] w-full touch-none select-none overflow-hidden bg-surface sm:h-[360px] lg:h-[400px] ${
           isDragging ? "cursor-grabbing" : hoveredNode ? "cursor-pointer" : "cursor-grab"
         }`}
       >
-        <div className="pointer-events-none absolute top-3 left-4 z-10 border border-border bg-background/85 px-2.5 py-1 font-mono text-[10.5px] text-muted-foreground">
+        <div className="pointer-events-none absolute top-3 left-4 z-10 rounded-[4px] border border-border bg-surface/90 px-2.5 py-1 font-mono text-[11px] text-muted-foreground">
           Drag to orbit / Click hub to focus
         </div>
         <canvas ref={canvasRef} className="block h-full w-full font-mono" />

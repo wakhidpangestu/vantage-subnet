@@ -1,11 +1,12 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { motion, useReducedMotion } from "framer-motion";
+import { useReducedMotion } from "framer-motion";
 import { Pause, Play } from "lucide-react";
 
 interface PipelineStage {
-  step: string;
+  code: string;
+  testId: string;
   id: string;
   title: string;
   endpoint: string;
@@ -17,7 +18,8 @@ interface PipelineStage {
 
 const STAGES: PipelineStage[] = [
   {
-    step: "01",
+    code: "S1",
+    testId: "01",
     id: "target-url",
     title: "Target URL",
     endpoint: "POST /v1/scan",
@@ -27,17 +29,19 @@ const STAGES: PipelineStage[] = [
     guarantee: "Rejects RFC1918, loopback spoofing, and homograph IDNA labels before egress.",
   },
   {
-    step: "02",
+    code: "S2",
+    testId: "02",
     id: "safe-fetch",
     title: "Safe Fetch",
     endpoint: "vantage-core",
     summary: "DNS Pin + TLS SHA-256",
     crateModule: "vantage-core / src/prober.rs",
     latencyBudget: "180 - 250 ms US-DC baseline",
-    guarantee: "Pins resolved A/AAAA records and records TLS SPKI/leaf SHA-256 against DNS rebinding.",
+    guarantee: "Pins resolved A/AAAA records and records TLS peer-cert SHA-256 against DNS rebinding.",
   },
   {
-    step: "03",
+    code: "S3",
+    testId: "03",
     id: "regional-quorum",
     title: "Regional Quorum",
     endpoint: "5 Miners",
@@ -47,17 +51,19 @@ const STAGES: PipelineStage[] = [
     guarantee: "Read-only EIP-6963 sentinel (0x000...dEaD) extracts Permit2 & Seaport calldata diffs.",
   },
   {
-    step: "04",
+    code: "S4",
+    testId: "04",
     id: "yuma-crv3",
     title: "Yuma + CRv3",
     endpoint: "reward.rs",
-    summary: "/24 Sybil Decay + 0.25x DC Cap",
+    summary: "/24 Sybil + ML-DSA-65 + RTT",
     crateModule: "vantage-core / src/reward.rs",
     latencyBudget: "< 1 ms u16 (65535) vector",
-    guarantee: "1/k shared /24 decay, 0.25x datacenter cap, 0.000000 canary slash, drand CRv3 hide.",
+    guarantee: "1/k shared /24 decay, 0.25x datacenter cap, 200 km/ms RTT bound, drand CRv3 hide.",
   },
   {
-    step: "05",
+    code: "S5",
+    testId: "05",
     id: "preclick-chain",
     title: "Pre-Click & Chain",
     endpoint: "-32000 Guard",
@@ -110,16 +116,16 @@ export function PipelineGraph() {
       data-testid="pipeline-graph"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className="min-w-0 overflow-hidden border border-border bg-background"
+      className="min-w-0 overflow-hidden rounded-[4px] border border-border bg-surface"
     >
       {/* Pipeline Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-muted/30 px-5 py-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-muted/45 px-5 py-3.5">
         <div className="min-w-0">
-          <div className="text-[13px] font-semibold text-foreground">
-            Option A Hybrid Execution Pipeline
+          <div className="text-[14px] font-semibold text-foreground">
+            Hybrid Rust-First Execution Pipeline
           </div>
-          <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-            Click any stage to inspect crate module, latency budget, and cryptographic guarantee
+          <div className="mt-0.5 text-[12px] text-muted-foreground">
+            Select any stage to inspect crate module, latency budget, and cryptographic guarantee
           </div>
         </div>
 
@@ -127,16 +133,16 @@ export function PipelineGraph() {
           type="button"
           onClick={() => setAutoPlay((prev) => !prev)}
           aria-pressed={autoPlay}
-          className="inline-flex items-center gap-1.5 border border-border bg-background px-2.5 py-1 font-mono text-[11px] text-foreground transition-colors duration-150 hover:bg-muted"
+          className="inline-flex items-center gap-1.5 rounded-[4px] border border-border bg-surface px-2.5 py-1 font-mono text-[11px] font-medium text-foreground transition-colors duration-150 hover:bg-muted"
         >
           {autoPlay ? (
             <>
-              <Pause className="size-3 text-signal" strokeWidth={1.6} aria-hidden="true" />
+              <Pause className="size-3 text-signal-text" strokeWidth={1.8} aria-hidden="true" />
               <span>Auto-step</span>
             </>
           ) : (
             <>
-              <Play className="size-3 text-signal" strokeWidth={1.6} aria-hidden="true" />
+              <Play className="size-3 text-signal-text" strokeWidth={1.8} aria-hidden="true" />
               <span>Paused</span>
             </>
           )}
@@ -146,7 +152,6 @@ export function PipelineGraph() {
       {/* Desktop Horizontal Flow (lg+) */}
       <div className="hidden p-6 lg:block">
         <div className="relative">
-          {/* Orthogonal SVG Connector Track Layer behind nodes */}
           <svg
             aria-hidden="true"
             viewBox="0 0 1000 32"
@@ -168,36 +173,11 @@ export function PipelineGraph() {
               y2="16"
               stroke="var(--signal)"
               strokeWidth="2"
-              className="transition-[stroke-dashoffset] duration-300"
-            />
-            {STAGES.map((_, idx) => {
-              if (idx === STAGES.length - 1) return null;
-              const segStart = (idx / (STAGES.length - 1)) * 1000;
-              const segEnd = ((idx + 1) / (STAGES.length - 1)) * 1000;
-              const isSegActive = idx === activeIndex || idx + 1 === activeIndex;
-              return (
-                <g key={idx}>
-                  <circle
-                    cx={isSegActive ? (segStart + segEnd) / 2 : segStart}
-                    cy="16"
-                    r={isSegActive ? 3.5 : 2}
-                    fill={idx < activeIndex ? "var(--signal)" : "var(--border)"}
-                  />
-                </g>
-              );
-            })}
-            {/* Active traveling signal pulse */}
-            <circle
-              cx={(activeIndex / (STAGES.length - 1)) * 1000}
-              cy="16"
-              r="5"
-              fill="var(--signal)"
-              fillOpacity="0.28"
             />
             <circle
               cx={(activeIndex / (STAGES.length - 1)) * 1000}
               cy="16"
-              r="2.75"
+              r="3.5"
               fill="var(--signal)"
             />
           </svg>
@@ -207,39 +187,31 @@ export function PipelineGraph() {
               const isActive = idx === activeIndex;
               const isVisited = idx < activeIndex;
               return (
-                <motion.button
+                <button
                   key={stage.id}
                   type="button"
-                  data-testid={`pipeline-stage-${stage.step}`}
+                  data-testid={`pipeline-stage-${stage.testId}`}
                   aria-pressed={isActive}
                   onClick={() => handleSelectStage(idx)}
-                  initial={reduced ? false : { y: 10 }}
-                  whileInView={{ y: 0 }}
-                  viewport={{ once: true, amount: "some" }}
-                  transition={{
-                    duration: 0.34,
-                    delay: idx * 0.08,
-                    ease: [0.22, 1, 0.36, 1],
-                  }}
-                  className={`flex min-w-0 flex-col justify-between border p-3.5 text-left transition-colors duration-150 ${
+                  className={`flex min-w-0 flex-col justify-between rounded-[4px] border p-3.5 text-left transition-colors duration-150 ${
                     isActive
-                      ? "border-signal bg-background ring-1 ring-signal"
+                      ? "border-signal bg-signal-tint/45 ring-1 ring-signal"
                       : isVisited
-                        ? "border-foreground/30 bg-background hover:border-signal/60"
-                        : "border-border bg-background hover:border-foreground/30 hover:bg-muted/20"
+                        ? "border-foreground/30 bg-surface hover:border-signal/60"
+                        : "border-border bg-surface hover:border-foreground/30 hover:bg-muted/35"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span
-                      className={`inline-flex size-6 items-center justify-center border font-mono text-[11px] font-semibold tabular-nums ${
+                      className={`inline-flex h-6 items-center justify-center rounded-[3px] border px-1.5 font-mono text-[11px] font-semibold tabular-nums ${
                         isActive
                           ? "border-signal bg-signal-fill text-white"
                           : isVisited
                             ? "border-signal/50 bg-signal-tint text-signal-text"
-                            : "border-border bg-muted text-muted-foreground"
+                            : "border-border bg-background text-muted-foreground"
                       }`}
                     >
-                      {stage.step}
+                      {stage.code}
                     </span>
                     <span className="truncate font-mono text-[11px] text-signal-text">
                       {stage.endpoint}
@@ -254,7 +226,7 @@ export function PipelineGraph() {
                       {stage.summary}
                     </div>
                   </div>
-                </motion.button>
+                </button>
               );
             })}
           </div>
@@ -264,7 +236,6 @@ export function PipelineGraph() {
       {/* Mobile & Tablet Vertical Connected Timeline (< lg) */}
       <div className="p-4 sm:p-5 lg:hidden">
         <div className="relative space-y-2.5 pl-6">
-          {/* Vertical hairline track */}
           <div
             aria-hidden="true"
             className="absolute top-4 bottom-4 left-[9px] w-px bg-border"
@@ -277,29 +248,29 @@ export function PipelineGraph() {
               <div key={stage.id} className="relative min-w-0">
                 <span
                   aria-hidden="true"
-                  className={`absolute top-4 -left-6 size-[18px] border transition-colors ${
+                  className={`absolute top-4 -left-6 size-[18px] rounded-[3px] border transition-colors ${
                     isActive
                       ? "border-signal bg-signal-fill"
                       : isVisited
                         ? "border-signal bg-signal-tint"
-                        : "border-border bg-background"
+                        : "border-border bg-surface"
                   }`}
                 />
                 <button
                   type="button"
-                  data-testid={`pipeline-stage-mobile-${stage.step}`}
+                  data-testid={`pipeline-stage-mobile-${stage.testId}`}
                   aria-pressed={isActive}
                   onClick={() => handleSelectStage(idx)}
-                  className={`flex w-full min-w-0 items-center justify-between gap-3 border px-3.5 py-3 text-left transition-colors duration-150 ${
+                  className={`flex w-full min-w-0 items-center justify-between gap-3 rounded-[4px] border px-3.5 py-3 text-left transition-colors duration-150 ${
                     isActive
-                      ? "border-signal bg-signal-tint/30"
-                      : "border-border bg-background hover:bg-muted/30"
+                      ? "border-signal bg-signal-tint/40"
+                      : "border-border bg-surface hover:bg-muted/35"
                   }`}
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-[11px] font-semibold text-signal-text tabular-nums">
-                        {stage.step}
+                        {stage.code}
                       </span>
                       <span className="truncate text-[14px] font-semibold text-foreground">
                         {stage.title}
@@ -322,23 +293,23 @@ export function PipelineGraph() {
       {/* Stage-Inspector Footer Strip */}
       <div
         data-testid="pipeline-inspector-footer"
-        className="grid grid-cols-1 divide-y divide-border border-t border-border bg-muted/25 sm:grid-cols-3 sm:divide-x sm:divide-y-0"
+        className="grid grid-cols-1 divide-y divide-border border-t border-border bg-background sm:grid-cols-3 sm:divide-x sm:divide-y-0"
       >
         <div className="min-w-0 px-5 py-3.5">
-          <div className="text-[11px] text-muted-foreground">Active Stage &amp; Crate</div>
+          <div className="text-[11px] font-medium text-muted-foreground">Active Stage &amp; Crate</div>
           <div className="mt-0.5 truncate font-mono text-[12px] font-semibold text-foreground">
-            {activeStage.step} {activeStage.title} ({activeStage.crateModule})
+            {activeStage.code} {activeStage.title} ({activeStage.crateModule})
           </div>
         </div>
         <div className="min-w-0 px-5 py-3.5">
-          <div className="text-[11px] text-muted-foreground">Latency Budget</div>
+          <div className="text-[11px] font-medium text-muted-foreground">Latency Budget</div>
           <div className="mt-0.5 truncate font-mono text-[12px] font-medium text-signal-text tabular-nums">
             {activeStage.latencyBudget}
           </div>
         </div>
         <div className="min-w-0 px-5 py-3.5">
-          <div className="text-[11px] text-muted-foreground">Cryptographic Guarantee</div>
-          <div className="mt-0.5 text-[12px] leading-[1.45] text-foreground">
+          <div className="text-[11px] font-medium text-muted-foreground">Cryptographic Guarantee</div>
+          <div className="mt-0.5 text-[12.5px] leading-[1.5] text-foreground">
             {activeStage.guarantee}
           </div>
         </div>

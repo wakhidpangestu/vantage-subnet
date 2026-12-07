@@ -61,7 +61,7 @@ export function VantageLogo({
         Vantage
       </span>
       {badge && (
-        <span className="border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] font-medium tracking-[0.02em] text-muted-foreground">
+        <span className="rounded-[3px] border border-border bg-muted px-1.5 py-0.5 font-mono text-[11px] font-medium tracking-[0.02em] text-muted-foreground">
           {badge}
         </span>
       )}

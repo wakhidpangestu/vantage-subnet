@@ -12,7 +12,7 @@ const JUMP_PILLS = [
   { href: "#runtime", label: "Runtime Stack" },
   { href: "#math-registry", label: "Solidity & Math" },
   { href: "#economics", label: "Economics" },
-  { href: "#security", label: "Crypto & Security" },
+  { href: "#security", label: "Checkpoint #2 vs Phase 4" },
   { href: "#faq", label: "FAQ" },
 ] as const;
 
@@ -26,37 +26,33 @@ export default function ArchitecturePage() {
     <div className="relative min-h-screen bg-background text-foreground">
       <VantageNav health={health} engineLabel={runtime.rawEngine} />
 
-      <main id="main-content" className="pt-[81px]">
-        {/* Crisp Compact Architecture Header with Quick Jump Pills */}
-        <section className="mb-8 border-b border-border bg-muted/20 py-6 sm:py-8">
+      <main id="main-content" className="pt-16">
+        <section className="mb-8 border-b border-border bg-surface py-8 sm:py-10">
           <div className="mx-auto max-w-[1440px] px-5 sm:px-8 lg:px-10">
             <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
-              <div className="max-w-3xl">
-                <div className="font-mono text-[11px] uppercase tracking-[0.08em] text-signal-text">
-                  Track 1 Technical Reference
-                </div>
-                <h1 className="mt-1.5 text-[28px] leading-[1.08] font-normal tracking-[-0.03em] text-foreground/75 sm:text-[36px]">
-                  Option A Hybrid Runtime &amp;{" "}
-                  <span className="font-semibold text-foreground">Protocol Reference</span>
+              <div className="max-w-[70ch]">
+                <h1 className="text-[28px] leading-[1.08] font-bold tracking-[-0.025em] text-foreground sm:text-[36px]">
+                  Hybrid Runtime &amp; Protocol Reference
                 </h1>
-                <p className="mt-2 max-w-2xl text-[14.5px] leading-[1.6] text-muted-foreground">
-                  Deterministic Rust hot path with hybrid PQC (ML-DSA-65 + Ed25519), PBQC-inspired
-                  relativistic RTT bounding, zkTLS-ready commitments, Bittensor v11 CRv3, Solidity
-                  registry commitments, and honest Phase 4 Mainnet R&amp;D scope.
+                <p className="mt-3 text-[15px] leading-[1.65] text-muted-foreground">
+                  Deterministic Rust hot path with hybrid PQC (Ed25519 + NIST FIPS 204 ML-DSA-65),
+                  PBQC-inspired relativistic RTT bounding (200 km/ms), zkTLS-ready 4-leaf Merkle
+                  commitments, Bittensor v11 Commit-Reveal v3 on NetUID 682, and Solidity O(1)
+                  registry commitments.
                 </p>
               </div>
 
-              <div className="font-mono text-[12px] text-muted-foreground">
-                Runtime: <span className="text-foreground">{runtime.label}</span>
+              <div className="rounded-[4px] border border-border bg-background px-3 py-1.5 font-mono text-[12px] text-muted-foreground">
+                Runtime: <span className="font-semibold text-foreground">{runtime.label}</span>
               </div>
             </div>
 
-            <nav aria-label="Architecture sections" className="mt-5 flex flex-wrap gap-2">
+            <nav aria-label="Architecture sections" className="mt-6 flex flex-wrap gap-2">
               {JUMP_PILLS.map((pill) => (
                 <a
                   key={pill.href}
                   href={pill.href}
-                  className="border border-border bg-background px-3 py-1.5 font-mono text-[12px] font-medium text-foreground no-underline transition-colors duration-150 hover:border-signal hover:text-signal-text"
+                  className="rounded-[4px] border border-border bg-background px-3 py-1.5 font-mono text-[12px] font-medium text-foreground no-underline transition-colors duration-150 hover:border-signal hover:text-signal-text"
                 >
                   {pill.label}
                 </a>
@@ -71,8 +67,7 @@ export default function ArchitecturePage() {
       <VantageFooter
         engineLabel={runtime.label}
         showCta
-        ctaHeadingLead="Test the subnet live"
-        ctaHeadingBold="in the workbench"
+        ctaHeading="Test the subnet live in the workbench"
         ctaDescription="Probe cloaked local kits, inspect miner quorum attestations, stress-test Yuma CRv3 weights, and verify -32000 RPC blocks."
         primaryCtaLabel="Open Live Workbench"
         primaryCtaHref="/workbench"

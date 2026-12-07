@@ -58,12 +58,12 @@ export function CircuitFlash({
       const isDark = document.documentElement.classList.contains("dark");
       return {
         isDark,
-        fg: s.getPropertyValue("--foreground").trim() || (isDark ? "#fafafa" : "#0a0a0a"),
-        mutedFg: s.getPropertyValue("--muted-foreground").trim() || (isDark ? "#a3a3a3" : "#737373"),
-        signal: s.getPropertyValue("--signal").trim() || (isDark ? "#3b82f6" : "#2f80ff"),
-        fail: s.getPropertyValue("--status-fail").trim() || (isDark ? "#ef4444" : "#dc2626"),
-        pass: s.getPropertyValue("--status-pass").trim() || (isDark ? "#22c55e" : "#16a34a"),
-        dotColor: isDark ? "rgba(255,255,255,0.12)" : "rgba(10,10,10,0.12)",
+        fg: s.getPropertyValue("--foreground").trim() || (isDark ? "#F8FAFC" : "#0B0D11"),
+        mutedFg: s.getPropertyValue("--muted-foreground").trim() || (isDark ? "#94A3B8" : "#475467"),
+        signal: s.getPropertyValue("--signal").trim() || (isDark ? "#3B82F6" : "#0047FF"),
+        fail: s.getPropertyValue("--status-fail").trim() || (isDark ? "#EF4444" : "#D92D20"),
+        pass: s.getPropertyValue("--status-pass").trim() || (isDark ? "#34D399" : "#067647"),
+        dotColor: isDark ? "rgba(148,163,184,0.16)" : "rgba(11,13,17,0.11)",
       };
     }
 
@@ -219,7 +219,7 @@ export function CircuitFlash({
       ctx.fillRect(lockX - 2, lockY - 2, 4, 4);
 
       // 4. Compact telemetry coordinates inside canvas left margin
-      ctx.font = `600 10px ${cachedFontFamily}`;
+      ctx.font = `600 11px ${cachedFontFamily}`;
       ctx.textAlign = "left";
       ctx.textBaseline = "top";
       ctx.fillStyle = palette.mutedFg;

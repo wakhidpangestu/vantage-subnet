@@ -10,58 +10,87 @@
   <main class="shell">
     <header class="header">
       <div class="brand">
-        <span class="dot"></span>
-        <h1>Vantage Guard</h1>
+        <svg
+          class="brand-mark"
+          width="20"
+          height="20"
+          viewBox="0 0 32 32"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path
+            d="M3.1 7.0C2.65 5.95 3.15 5.25 4.25 5.0L9.15 3.95C9.85 3.8 10.35 4.15 10.65 4.85L16.0 17.55L21.35 4.85C21.65 4.15 22.15 3.8 22.85 3.95L27.75 5.0C28.85 5.25 29.35 5.95 28.9 7.0C26.45 13.15 22.65 20.45 18.1 26.85C17.2 28.1 14.8 28.1 13.9 26.85C9.35 20.45 5.55 13.15 3.1 7.0Z"
+            fill="currentColor"
+          />
+          <path
+            d="M12.95 5.15H15.15L16.0 7.55L16.85 5.15H19.05L16.0 12.65L12.95 5.15Z"
+            fill="var(--signal)"
+          />
+        </svg>
+        <div class="brand-copy">
+          <h1>Vantage Guard</h1>
+          <span class="brand-sub">NetUID 682</span>
+        </div>
       </div>
-      <span id="status-pill" class="pill pill-neutral">UNSCANNED</span>
+      <span id="status-pill" class="pill pill-neutral" role="status" aria-live="polite">UNSCANNED</span>
     </header>
 
-    <section class="card">
-      <div class="label">Active Tab</div>
+    <section class="plate" aria-label="Active tab verification">
+      <div class="plate-head">
+        <span class="section-title">Active Origin</span>
+        <span class="mono-meta">EIP-1193 / 6963</span>
+      </div>
       <div id="tab-url" class="url">Checking current page...</div>
       <div class="metrics">
         <div class="metric">
           <span class="metric-label">Risk Score</span>
-          <strong id="risk-score">0.00</strong>
+          <strong id="risk-score" class="metric-value">0.00</strong>
         </div>
         <div class="metric">
-          <span class="metric-label">Cloaking Delta</span>
-          <strong id="cloaking-delta">0.00</strong>
+          <span class="metric-label">Cloak Delta</span>
+          <strong id="cloaking-delta" class="metric-value">0.00</strong>
         </div>
         <div class="metric">
           <span class="metric-label">Mode</span>
-          <strong id="exec-mode">cache_miss</strong>
+          <strong id="exec-mode" class="metric-value metric-mode">cache_miss</strong>
         </div>
       </div>
-      <div id="signals-wrap" class="signals"></div>
+      <div id="signals-wrap" class="signals" aria-live="polite"></div>
     </section>
 
-    <section class="card">
-      <div class="label">Pre-Sign Selector Alerts</div>
+    <section class="plate" aria-label="Pre-sign selector alerts">
+      <div class="plate-head">
+        <span class="section-title">Pre-Sign RPC Intercepts</span>
+        <span class="mono-meta">-32000</span>
+      </div>
       <ul id="alerts-list" class="alerts">
         <li class="muted">No blocked RPC calls on this tab.</li>
       </ul>
     </section>
 
-    <section class="card controls">
-      <div class="field">
-        <label for="region-select">Vantage Region</label>
-        <select id="region-select">
-          <option value="APAC-ID">APAC-ID</option>
-          <option value="APAC-SG">APAC-SG</option>
-          <option value="LATAM-BR">LATAM-BR</option>
-          <option value="EU-DE">EU-DE</option>
-        </select>
-      </div>
-      <div class="field">
-        <label for="gateway-url">Gateway URL</label>
-        <input id="gateway-url" type="url" placeholder="http://127.0.0.1:8080" />
+    <section class="plate controls" aria-label="Gateway settings">
+      <div class="field-grid">
+        <div class="field">
+          <label for="region-select">Vantage Region</label>
+          <select id="region-select">
+            <option value="APAC-ID">APAC-ID</option>
+            <option value="APAC-SG">APAC-SG</option>
+            <option value="LATAM-BR">LATAM-BR</option>
+            <option value="EU-DE">EU-DE</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="gateway-url">Gateway URL</label>
+          <input id="gateway-url" type="url" placeholder="http://127.0.0.1:8080" />
+        </div>
       </div>
       <div class="actions">
-        <button id="scan-btn" type="button" class="btn-primary">Live Scan</button>
+        <button id="scan-btn" type="button" class="btn-primary">Run Live Scan</button>
         <button id="save-btn" type="button" class="btn-secondary">Save Settings</button>
       </div>
-      <p id="feedback" class="feedback"></p>
+      <p id="feedback" class="feedback" role="status" aria-live="polite"></p>
     </section>
   </main>
   <script src="popup.js"></script>

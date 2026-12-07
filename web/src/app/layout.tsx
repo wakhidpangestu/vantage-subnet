@@ -1,21 +1,34 @@
 import type { Metadata, Viewport } from "next";
 import React from "react";
-import { GeistSans } from "geist/font/sans";
-import { GeistMono } from "geist/font/mono";
+import { Azeret_Mono, Hanken_Grotesk } from "next/font/google";
 import "./globals.css";
 
+const hankenGrotesk = Hanken_Grotesk({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-hanken",
+  display: "swap",
+});
+
+const azeretMono = Azeret_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  variable: "--font-azeret",
+  display: "swap",
+});
+
 export const metadata: Metadata = {
-  title: "Vantage | Verify what dApps serve from every vantage point",
+  title: "Vantage | Geo-Vantage Web3 Security Subnet (NetUID 682)",
   description:
-    "Vantage is a Bittensor Track 1 subnet workbench that compares what datacenter validators and regional residential miners receive from the same dApp, then blocks cloaked wallet drainers before users sign.",
+    "Catch geo-cloaked Web3 wallet drainers before a wallet signs. Multi-region residential witnesses, 200 km/ms RTT physics, ML-DSA-65 PQC signatures, and Yuma CRv3 on Bittensor NetUID 682.",
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#0a0a0a" },
+    { media: "(prefers-color-scheme: light)", color: "#F4F5F7" },
+    { media: "(prefers-color-scheme: dark)", color: "#0B0D12" },
   ],
 };
 
@@ -29,7 +42,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${GeistSans.variable} ${GeistMono.variable}`}
+      className={`${hankenGrotesk.variable} ${azeretMono.variable}`}
       suppressHydrationWarning
     >
       <head>
@@ -38,7 +51,7 @@ export default function RootLayout({
       <body className="min-h-screen bg-background font-sans text-foreground antialiased">
         <a
           href="#main-content"
-          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:bg-foreground focus:px-3 focus:py-2 focus:text-[13px] focus:font-medium focus:text-background"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:rounded-[4px] focus:bg-signal-fill focus:px-3.5 focus:py-2 focus:text-[13px] focus:font-semibold focus:text-white"
         >
           Skip to content
         </a>

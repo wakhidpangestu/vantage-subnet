@@ -24,9 +24,6 @@ import {
   resolveEngineRuntime,
   runScanWithFallback,
 } from "@/lib/vantage-data";
-import { BevelCard } from "@/components/rbp/BevelCard";
-import { CornerPlus } from "@/components/rbp/CornerPlus";
-import { CutButton } from "@/components/rbp/CutButton";
 
 interface CloakingInspectorProps {
   onModeDetected?: (mode: ApiMode) => void;
@@ -50,19 +47,19 @@ function SnapshotPane({
   highlight?: boolean;
 }) {
   return (
-    <div className="min-w-0 bg-background p-5 sm:p-6">
+    <div className="min-w-0 bg-surface p-5 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border pb-4">
         <div className="min-w-0">
           <div className="text-[12px] font-medium text-muted-foreground">{heading}</div>
-          <h3 className="mt-0.5 text-[16px] font-semibold tracking-tight text-foreground">
+          <h3 className="mt-0.5 text-[16px] font-semibold tracking-[-0.015em] text-foreground">
             {side.region}
           </h3>
         </div>
         <div className="flex flex-wrap items-center gap-2 font-mono text-[12px] tabular-nums">
-          <span className="border border-border bg-muted px-2 py-0.5 text-foreground">
+          <span className="rounded-[3px] border border-border bg-background px-2 py-0.5 text-foreground">
             HTTP {side.httpStatus || 200}
           </span>
-          <span className="border border-border bg-background px-2 py-0.5 text-muted-foreground">
+          <span className="rounded-[3px] border border-border bg-background px-2 py-0.5 text-muted-foreground">
             {formatLatencyMs(side.latencyMs)}
           </span>
         </div>
@@ -98,29 +95,29 @@ function SnapshotPane({
         </div>
       </dl>
 
-      <p className="mt-4 text-[13px] leading-[1.6] text-muted-foreground">
+      <p className="mt-4 text-[13.5px] leading-[1.6] text-muted-foreground">
         {side.renderedSummary}
       </p>
 
       <div className="mt-4 min-w-0">
-        <div className="mb-1.5 font-mono text-[11px] text-muted-foreground">
+        <div className="mb-1.5 text-[12px] font-medium text-muted-foreground">
           Captured DOM surface
         </div>
-        <pre className="max-w-full overflow-x-auto border border-border bg-muted/40 p-3 font-mono text-[12px] leading-relaxed text-foreground">
+        <pre className="max-w-full overflow-x-auto rounded-[4px] border border-border bg-background p-3 font-mono text-[12px] leading-relaxed text-foreground">
           <code>{side.domSnippet}</code>
         </pre>
       </div>
 
       <div className="mt-4 min-w-0">
-        <div className="mb-1.5 font-mono text-[11px] text-muted-foreground">
+        <div className="mb-1.5 text-[12px] font-medium text-muted-foreground">
           Decoded drainer signals ({side.selectors.length})
         </div>
         {side.selectors.length === 0 ? (
-          <div className="border border-border bg-background px-3 py-2 font-mono text-[12px] text-muted-foreground">
+          <div className="rounded-[4px] border border-border bg-background px-3 py-2 font-mono text-[12px] text-muted-foreground">
             No drainer selectors detected on this surface.
           </div>
         ) : (
-          <ul className="divide-y divide-border border border-border bg-background">
+          <ul className="divide-y divide-border rounded-[4px] border border-border bg-background">
             {side.selectors.map((sig, idx) => (
               <li key={`${sig.selector}-${idx}`} className="min-w-0 px-3 py-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -128,8 +125,10 @@ function SnapshotPane({
                     {sig.selector}
                   </span>
                   <span
-                    className={`font-mono text-[11px] font-medium ${
-                      sig.risk === "critical" ? "text-status-fail-text" : "text-status-warn-text"
+                    className={`rounded-[3px] border px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
+                      sig.risk === "critical"
+                        ? "border-status-fail-border bg-status-fail-bg text-status-fail-text"
+                        : "border-status-warn-border bg-status-warn-bg text-status-warn-text"
                     }`}
                   >
                     {sig.risk}
@@ -180,7 +179,11 @@ export function CloakingInspector({
   const [copied, setCopied] = useState(false);
   const seqRef = useRef(0);
   const lastHandledNonceRef = useRef<number | null>(null);
-  const initialSeedRef = useRef({ url: seedUrl, region: seedRegion, hasPersisted: Boolean(persistedVerdict) });
+  const initialSeedRef = useRef({
+    url: seedUrl,
+    region: seedRegion,
+    hasPersisted: Boolean(persistedVerdict),
+  });
 
   const executeScan = useCallback(
     async (targetUrl: string, targetRegion: VantageRegion) => {
@@ -218,13 +221,11 @@ export function CloakingInspector({
     [onModeDetected, onScanCompleted, onVerdictChange],
   );
 
-  // Initial probe on mount (skipped if a persisted verdict already exists across tab switches)
   useEffect(() => {
     if (externalTarget || initialSeedRef.current.hasPersisted) return;
     void executeScan(initialSeedRef.current.url, initialSeedRef.current.region);
   }, [executeScan, externalTarget]);
 
-  // External trigger from Telemetry threat feed or URL param updates
   useEffect(() => {
     if (!externalTarget) return;
     if (lastHandledNonceRef.current === externalTarget.nonce) return;
@@ -286,37 +287,33 @@ export function CloakingInspector({
   return (
     <section
       id="inspector"
-      className={embedded ? "scroll-mt-24 pb-10 sm:pb-12" : "scroll-mt-24 pb-24 sm:pb-32"}
+      className={embedded ? "scroll-mt-24 pb-12 sm:pb-14" : "scroll-mt-24 pb-20 sm:pb-24"}
     >
       <div className="mx-auto max-w-[1440px] px-5 sm:px-8 lg:px-10">
         {/* Section Header */}
         <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-end">
           <div className="max-w-2xl">
-            <div className="text-[13px] font-medium text-signal-text">Live Cloaking Inspector</div>
-            <h2
-              className={
-                embedded
-                  ? "mt-1 text-[22px] leading-[1.12] font-normal tracking-[-0.03em] text-foreground/75 sm:text-[26px]"
-                  : "mt-2 text-[30px] leading-[1.08] font-normal tracking-[-0.03em] text-foreground/75 sm:text-[42px]"
-              }
-            >
-              Catch what changes between{" "}
-              <span className="font-semibold text-foreground">datacenter and residential</span> views
+            <h2 className="text-[22px] leading-[1.15] font-bold tracking-[-0.02em] text-foreground sm:text-[26px]">
+              Differential datacenter vs residential inspection
             </h2>
+            <p className="mt-1.5 text-[14px] leading-[1.6] text-muted-foreground">
+              Compare US-DC baseline fetches against regional residential witnesses and inspect
+              decoded Permit2, Seaport, and approval selectors.
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 font-mono text-[12px]">
-            <span className="border border-border bg-muted px-2.5 py-1 text-foreground">
+            <span className="rounded-[4px] border border-border bg-surface px-2.5 py-1 text-foreground">
               {runtime.label}
             </span>
-            <span className="border border-border bg-background px-2.5 py-1 text-muted-foreground">
+            <span className="rounded-[4px] border border-border bg-surface px-2.5 py-1 text-muted-foreground">
               {verdict?.probeSource || verdict?.executionMode || (loading ? "probing" : "live_probe")}
             </span>
           </div>
         </div>
 
-        {/* Preset Tabs + Query Bar */}
-        <div className={`${embedded ? "mt-5" : "mt-8"} border border-border bg-background p-4 sm:p-5`}>
+        {/* Preset Chips + Query Bar */}
+        <div className="mt-5 rounded-[4px] border border-border bg-surface p-4 sm:p-5">
           <div className="flex flex-wrap items-center gap-2">
             {VANTAGE_PRESETS.map((preset) => {
               const active = activePresetId === preset.id;
@@ -326,9 +323,9 @@ export function CloakingInspector({
                   type="button"
                   onClick={() => handlePresetClick(preset.id)}
                   aria-pressed={active}
-                  className={`border px-3 py-1.5 text-[13px] font-medium transition-colors duration-150 ${
+                  className={`rounded-[4px] border px-3 py-1.5 text-[13px] font-medium transition-colors duration-150 ${
                     active
-                      ? "border-foreground bg-foreground text-background"
+                      ? "border-signal bg-signal-tint text-signal-text"
                       : "border-border bg-background text-foreground hover:bg-muted"
                   }`}
                 >
@@ -350,8 +347,8 @@ export function CloakingInspector({
               type="text"
               value={urlInput}
               onChange={(e) => setUrlInput(e.target.value)}
-              placeholder="http://127.0.0.1:8090"
-              className="h-10 min-w-0 flex-1 border border-border bg-background px-3.5 font-mono text-[13px] text-foreground placeholder:text-muted-foreground focus:border-signal focus:outline-none"
+              placeholder="https://app.uniswap.org"
+              className="h-10 min-w-0 flex-1 rounded-[4px] border border-border bg-background px-3.5 font-mono text-[13px] text-foreground placeholder:text-muted-foreground focus:border-signal focus:outline-none"
             />
             <label htmlFor="inspector-region" className="sr-only">
               Target residential region
@@ -360,7 +357,7 @@ export function CloakingInspector({
               id="inspector-region"
               value={region}
               onChange={(e) => setRegion(e.target.value as VantageRegion)}
-              className="h-10 border border-border bg-background px-3 font-mono text-[13px] text-foreground focus:border-signal focus:outline-none"
+              className="h-10 rounded-[4px] border border-border bg-background px-3 font-mono text-[13px] text-foreground focus:border-signal focus:outline-none"
             >
               {VANTAGE_REGIONS.map((item) => (
                 <option key={item.id} value={item.id}>
@@ -368,28 +365,32 @@ export function CloakingInspector({
                 </option>
               ))}
             </select>
-            <CutButton type="submit" variant="solid" size="md" disabled={loading}>
+            <button
+              type="submit"
+              disabled={loading}
+              className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-[4px] bg-signal-fill px-4 text-[13px] font-semibold text-white transition-colors duration-150 hover:bg-signal-fill-hover disabled:opacity-60"
+            >
               <RefreshCw
                 className={`size-4 ${loading ? "spin-slow" : ""}`}
-                strokeWidth={1.6}
+                strokeWidth={1.8}
                 aria-hidden="true"
               />
               <span>{loading ? "Probing..." : "Run Vantage Probe"}</span>
-            </CutButton>
+            </button>
           </form>
 
           {errorState && (
             <div
               role="alert"
-              className="mt-4 flex items-start gap-2.5 border border-status-fail bg-background p-3.5 text-[13px] text-foreground"
+              className="mt-4 flex items-start gap-2.5 rounded-[4px] border border-status-fail-border bg-status-fail-bg p-3.5 text-[13px] text-foreground"
             >
               <AlertTriangle
                 className="mt-0.5 size-4 shrink-0 text-status-fail-text"
-                strokeWidth={1.6}
+                strokeWidth={1.7}
                 aria-hidden="true"
               />
               <div className="min-w-0">
-                <div className="font-medium text-status-fail-text">
+                <div className="font-semibold text-status-fail-text">
                   {errorState.status === 503
                     ? "Fail-closed 503 (strict_disabled): live probe restricted"
                     : `Probe request error${errorState.status ? ` (HTTP ${errorState.status})` : ""}`}
@@ -402,13 +403,10 @@ export function CloakingInspector({
           )}
         </div>
 
-        {/* Verdict Summary Bar, Diff Panes, and Registry Footer */}
+        {/* Verdict Summary Bar, Diff Panes, and Registry Commitment Plate */}
         {verdict ? (
           <>
-            <div className="relative mt-5 border border-border bg-background">
-              <CornerPlus className="top-0 left-0 -translate-x-1/2 -translate-y-1/2" />
-              <CornerPlus className="top-0 right-0 translate-x-1/2 -translate-y-1/2" />
-
+            <div className="mt-5 overflow-hidden rounded-[4px] border border-border bg-surface">
               <div className="grid grid-cols-2 divide-y divide-border lg:grid-cols-5 lg:divide-x lg:divide-y-0">
                 <div className="min-w-0 p-4">
                   <div className="text-[12px] text-muted-foreground">Verdict</div>
@@ -416,13 +414,13 @@ export function CloakingInspector({
                     {isCloaked ? (
                       <ShieldAlert
                         className="size-4 shrink-0 text-status-fail-text"
-                        strokeWidth={1.6}
+                        strokeWidth={1.8}
                         aria-hidden="true"
                       />
                     ) : (
                       <ShieldCheck
                         className="size-4 shrink-0 text-status-pass-text"
-                        strokeWidth={1.6}
+                        strokeWidth={1.8}
                         aria-hidden="true"
                       />
                     )}
@@ -463,7 +461,7 @@ export function CloakingInspector({
             </div>
 
             {/* Side-by-Side Diff Panes */}
-            <div className="mt-5 grid grid-cols-1 gap-px bg-border border border-border lg:grid-cols-2">
+            <div className="mt-5 grid grid-cols-1 gap-px overflow-hidden rounded-[4px] border border-border bg-border lg:grid-cols-2">
               <SnapshotPane
                 side={verdict.baseline}
                 heading="Validator Baseline (US Datacenter)"
@@ -476,7 +474,7 @@ export function CloakingInspector({
             </div>
 
             {/* Registry Commitment Footer Strip */}
-            <BevelCard bevel={22} className="mt-5" innerClassName="p-4 sm:p-5">
+            <div className="mt-5 rounded-[4px] border border-border bg-surface p-4 sm:p-5">
               <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                 <div className="min-w-0">
                   <div className="text-[12px] font-medium text-muted-foreground">
@@ -490,25 +488,29 @@ export function CloakingInspector({
                   </div>
                 </div>
                 <div className="shrink-0">
-                  <CutButton variant="outline" size="sm" onClick={handleCopyEvidence}>
+                  <button
+                    type="button"
+                    onClick={handleCopyEvidence}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-[4px] border border-border bg-background px-3.5 text-[13px] font-medium text-foreground transition-colors duration-150 hover:border-signal hover:text-signal-text"
+                  >
                     {copied ? (
                       <>
-                        <Check className="size-3.5 text-status-pass-text" strokeWidth={1.75} aria-hidden="true" />
+                        <Check className="size-3.5 text-status-pass-text" strokeWidth={1.8} aria-hidden="true" />
                         <span>Copied</span>
                       </>
                     ) : (
                       <>
-                        <Copy className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+                        <Copy className="size-3.5" strokeWidth={1.7} aria-hidden="true" />
                         <span>Copy Evidence</span>
                       </>
                     )}
-                  </CutButton>
+                  </button>
                 </div>
               </div>
-            </BevelCard>
+            </div>
           </>
         ) : loading ? (
-          <div className="mt-5 border border-border bg-background p-8 text-center font-mono text-[13px] text-muted-foreground">
+          <div className="mt-5 rounded-[4px] border border-border bg-surface p-8 text-center font-mono text-[13px] text-muted-foreground">
             Running live Vantage probe across validator baseline and {region}...
           </div>
         ) : null}

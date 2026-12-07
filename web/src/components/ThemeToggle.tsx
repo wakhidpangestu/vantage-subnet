@@ -6,9 +6,9 @@ import { Moon, Sun } from "lucide-react";
 const STORAGE_KEY = "vantage-theme";
 
 /**
- * Light/dark switch. Both icons are always in the DOM and swapped with the `dark:` variant,
- * so server and client markup are identical and there is no hydration mismatch. The boot script in
- * layout.tsx applies the stored theme before first paint.
+ * Light/dark switch. Both icons stay mounted and swap via `dark:` so server and client
+ * markup match without hydration mismatch. The boot script in layout.tsx applies the
+ * stored theme before first paint.
  */
 export function ThemeToggle({ className = "" }: { className?: string }) {
   function toggle() {
@@ -19,7 +19,7 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
     try {
       window.localStorage.setItem(STORAGE_KEY, nextDark ? "dark" : "light");
     } catch {
-      // Storage can be blocked (private mode). The theme still switches for this session.
+      // Storage may be blocked in private browsing; session theme still applies.
     }
   }
 
@@ -29,10 +29,10 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
       onClick={toggle}
       aria-label="Toggle light and dark theme"
       title="Toggle light and dark theme"
-      className={`inline-flex size-[38px] shrink-0 items-center justify-center border border-border bg-background text-foreground transition-colors duration-200 hover:bg-muted ${className}`.trim()}
+      className={`inline-flex size-9 shrink-0 items-center justify-center rounded-[4px] border border-border bg-surface text-foreground transition-colors duration-150 hover:bg-muted ${className}`.trim()}
     >
-      <Moon className="size-[17px] dark:hidden" strokeWidth={1.6} aria-hidden="true" />
-      <Sun className="hidden size-[17px] dark:block" strokeWidth={1.6} aria-hidden="true" />
+      <Moon className="size-4 dark:hidden" strokeWidth={1.7} aria-hidden="true" />
+      <Sun className="hidden size-4 dark:block" strokeWidth={1.7} aria-hidden="true" />
     </button>
   );
 }

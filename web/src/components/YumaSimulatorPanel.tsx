@@ -10,7 +10,6 @@ import {
   computeCohortMirror,
 } from "@/lib/yuma-mirror";
 import { type LiveSimulation, postSimulate } from "@/lib/simulate";
-import { BevelCard } from "@/components/rbp/BevelCard";
 
 export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean }) {
   const [presetId, setPresetId] = useState(SIMULATOR_PRESETS[0].id);
@@ -148,30 +147,21 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
   return (
     <section
       id="simulator"
-      className={embedded ? "scroll-mt-24 pb-10 sm:pb-12" : "scroll-mt-24 pb-24 sm:pb-32"}
+      className={embedded ? "scroll-mt-24 pb-12 sm:pb-14" : "scroll-mt-24 pb-20 sm:pb-24"}
     >
       <div className="mx-auto max-w-[1440px] px-5 sm:px-8 lg:px-10">
         <div className="grid grid-cols-1 gap-7 lg:grid-cols-12 lg:items-start">
           {/* Left Column: Controls & Scenarios */}
           <div className="min-w-0 lg:col-span-5">
-            <div className="text-[13px] font-medium text-signal-text">
-              Adversarial Incentive Simulator
-            </div>
-            <h2
-              className={
-                embedded
-                  ? "mt-1 text-[22px] leading-[1.12] font-normal tracking-[-0.03em] text-foreground/75 sm:text-[26px]"
-                  : "mt-2 text-[30px] leading-[1.08] font-normal tracking-[-0.03em] text-foreground/75 sm:text-[42px]"
-              }
-            >
-              Stress-test <span className="font-semibold text-foreground">Yuma + CRv3</span> weight math live
+            <h2 className="text-[22px] leading-[1.15] font-bold tracking-[-0.02em] text-foreground sm:text-[26px]">
+              Stress-test Yuma CRv3 weight math live
             </h2>
-            <p className={`${embedded ? "mt-2 text-[14px]" : "mt-3 text-[15px]"} leading-[1.6] text-muted-foreground`}>
+            <p className="mt-2 text-[14px] leading-[1.6] text-muted-foreground">
               {activePreset.summary}
             </p>
 
             {/* 4 Scenario Presets */}
-            <div className={`${embedded ? "mt-4" : "mt-6"} grid grid-cols-1 gap-2 sm:grid-cols-2`}>
+            <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
               {SIMULATOR_PRESETS.map((preset) => {
                 const active = presetId === preset.id;
                 return (
@@ -180,18 +170,14 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
                     type="button"
                     onClick={() => applyPreset(preset.id)}
                     aria-pressed={active}
-                    className={`border px-3.5 py-2.5 text-left transition-colors duration-150 ${
+                    className={`rounded-[4px] border px-3.5 py-2.5 text-left transition-colors duration-150 ${
                       active
-                        ? "border-foreground bg-foreground text-background"
-                        : "border-border bg-background text-foreground hover:bg-muted"
+                        ? "border-signal bg-signal-tint text-signal-text"
+                        : "border-border bg-surface text-foreground hover:bg-muted"
                     }`}
                   >
-                    <div className="text-[13px] font-medium">{preset.label}</div>
-                    <div
-                      className={`mt-0.5 font-mono text-[11px] ${
-                        active ? "text-background/75" : "text-muted-foreground"
-                      }`}
-                    >
+                    <div className="text-[13px] font-semibold">{preset.label}</div>
+                    <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
                       {preset.tag}
                     </div>
                   </button>
@@ -200,9 +186,9 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
             </div>
 
             {/* Interactive Controls */}
-            <div className="mt-6 space-y-4 border border-border bg-background p-4 sm:p-5">
+            <div className="mt-5 space-y-4 rounded-[4px] border border-border bg-surface p-4 sm:p-5">
               <div className="flex items-center gap-2 text-[13px] font-semibold text-foreground">
-                <SlidersHorizontal className="size-4 text-signal" strokeWidth={1.6} aria-hidden="true" />
+                <SlidersHorizontal className="size-4 text-signal-text" strokeWidth={1.7} aria-hidden="true" />
                 <span>Adversary Parameters (Subject UID #5+)</span>
               </div>
 
@@ -263,7 +249,7 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
                     setPresetId("custom");
                     setSubjectTier(e.target.value as SimAsnTier);
                   }}
-                  className="h-9 border border-border bg-background px-2.5 font-mono text-[12px] text-foreground"
+                  className="h-9 rounded-[4px] border border-border bg-background px-2.5 font-mono text-[12px] text-foreground"
                 >
                   <option value="residential">residential (1.0x)</option>
                   <option value="mobile">mobile (1.0x)</option>
@@ -277,7 +263,7 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
                     setCanaryPassed((prev) => !prev);
                   }}
                   aria-pressed={!canaryPassed}
-                  className={`h-9 border px-2.5 font-mono text-[12px] transition-colors ${
+                  className={`h-9 rounded-[4px] border px-2.5 font-mono text-[12px] font-medium transition-colors ${
                     canaryPassed
                       ? "border-border bg-background text-foreground hover:bg-muted"
                       : "border-status-fail bg-status-fail text-white"
@@ -293,7 +279,7 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
                     setWafBlocked((prev) => !prev);
                   }}
                   aria-pressed={wafBlocked}
-                  className={`h-9 border px-2.5 font-mono text-[12px] transition-colors ${
+                  className={`h-9 rounded-[4px] border px-2.5 font-mono text-[12px] font-medium transition-colors ${
                     wafBlocked
                       ? "border-signal bg-signal-fill text-white"
                       : "border-border bg-background text-foreground hover:bg-muted"
@@ -305,24 +291,24 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
             </div>
           </div>
 
-          {/* Right Column: 34px-Bevel Bar Chart Container */}
+          {/* Right Column: Weight Distribution Plate */}
           <div className="min-w-0 lg:col-span-7">
-            <BevelCard bevel={34} innerClassName="p-6 sm:p-8">
+            <div className="rounded-[4px] border border-border bg-surface p-5 sm:p-7">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
                 <div className="min-w-0">
                   <h3 className="text-[18px] font-semibold tracking-tight text-foreground">
                     Normalized Epoch Weight Distribution
                   </h3>
                   <div className="mt-1 font-mono text-[12px] text-muted-foreground tabular-nums">
-                    u16_sum: {u16Sum} / sharpening: ^1.5
+                    u16_sum: {u16Sum} &middot; sharpening: ^1.5
                   </div>
                 </div>
                 <span
                   data-testid="simulator-engine-badge"
-                  className={`border px-2.5 py-1 font-mono text-[12px] ${
+                  className={`rounded-[4px] border px-2.5 py-1 font-mono text-[12px] ${
                     liveSim
                       ? "border-signal bg-signal-tint text-signal-text"
-                      : "border-border bg-muted text-muted-foreground"
+                      : "border-border bg-background text-muted-foreground"
                   }`}
                 >
                   {simLoading ? "Syncing /v1/simulate..." : engineAttribution}
@@ -339,7 +325,11 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
                       row.effectiveSybilFactor < 1 ||
                       row.tierMultiplier < 1 ||
                       row.statusClass === "waf_blocked");
-                  const barColor = isPenalized ? "bg-signal" : "bg-foreground";
+                  const barColor = !row.effectiveHardGatePassed
+                    ? "bg-status-fail"
+                    : isPenalized
+                      ? "bg-status-warn"
+                      : "bg-signal";
                   return (
                     <div key={row.uid} className="min-w-0">
                       <div className="flex flex-wrap items-baseline justify-between gap-2 text-[12px]">
@@ -351,16 +341,14 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
                           <span className="text-muted-foreground">({row.region})</span>
                         </div>
                         <div className="flex shrink-0 items-center gap-3 font-mono tabular-nums">
-                          <span className="text-muted-foreground">
-                            u16 {row.effectiveU16}
-                          </span>
+                          <span className="text-muted-foreground">u16 {row.effectiveU16}</span>
                           <span className="w-[58px] text-right font-semibold text-foreground">
                             {pct.toFixed(2)}%
                           </span>
                         </div>
                       </div>
 
-                      <div className="mt-1.5 h-3 w-full overflow-hidden bg-muted">
+                      <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-[2px] bg-muted">
                         <motion.div
                           className={`h-full ${barColor}`}
                           initial={reduced ? false : { width: 0 }}
@@ -378,17 +366,17 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
                           <span
                             className={
                               row.effectiveHardGatePassed
-                                ? "text-status-pass-text"
-                                : "text-status-fail-text"
+                                ? "font-medium text-status-pass-text"
+                                : "font-medium text-status-fail-text"
                             }
                           >
                             {row.effectiveHardGatePassed ? "GATE PASS" : "GATE FAIL"}
                           </span>
-                          {" / "}
+                          {" · "}
                           {row.effectiveHardGateReason}
                         </span>
                         <span>
-                          tier {row.tierMultiplier.toFixed(2)}x / sybil{" "}
+                          tier {row.tierMultiplier.toFixed(2)}x &middot; sybil{" "}
                           {row.effectiveSybilFactor.toFixed(2)}x
                         </span>
                       </div>
@@ -396,7 +384,7 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
                   );
                 })}
               </div>
-            </BevelCard>
+            </div>
           </div>
         </div>
       </div>
