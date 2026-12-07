@@ -95,7 +95,7 @@ export function FourLayersSection() {
             </p>
           </div>
 
-          {/* 1 — 2 — 3 — 4 Circular Stepper Buttons */}
+          {/* 1 to 4 Circular Stepper Buttons */}
           <div className="mt-6 flex items-center gap-0">
             {LAYERS.map((layer, idx) => {
               const active = idx === stepIdx;
