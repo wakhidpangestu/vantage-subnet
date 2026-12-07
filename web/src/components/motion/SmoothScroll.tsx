@@ -29,13 +29,25 @@ let scrollSettleTimer = 0;
 let lenisSingleton: LenisType | undefined;
 let onAfterRefresh: (() => void) | null = null;
 
-// Sequential FIFO queue to chunk ScrollTrigger setups across macrotasks (keeps TBT low),
-// flushing synchronously if user starts interacting and refreshing ScrollTrigger once drained.
+// Sequential FIFO queue to chunk ScrollTrigger setups across main-thread yields (keeps TBT low),
+// flushing promptly if user starts interacting and refreshing ScrollTrigger once drained.
 const setupQueue: Array<() => void> = [];
 let queueTimer = 0;
+let drainScheduled = false;
+let isDraining = false;
 let idleGateResolved = false;
 let userInteractedEarly = false;
+let fontsLoadedAtRefresh = false;
 const idleWaiters: Array<() => void> = [];
+
+function yieldToMain(): Promise<void> {
+  if (typeof window === "undefined") return Promise.resolve();
+  const sched = (window as Window & { scheduler?: { yield?: () => Promise<void> } }).scheduler;
+  if (sched && typeof sched.yield === "function") {
+    return sched.yield();
+  }
+  return new Promise((resolve) => window.setTimeout(resolve, 0));
+}
 
 function flushIdleGate() {
   if (idleGateResolved) return;
@@ -51,88 +63,168 @@ function drainQueueAll() {
     window.clearTimeout(queueTimer);
     queueTimer = 0;
   }
+  drainScheduled = false;
+  let ranAny = false;
   while (setupQueue.length > 0) {
     const task = setupQueue.shift();
-    task?.();
+    if (task) {
+      ranAny = true;
+      task();
+    }
   }
-  scheduleScrollRefresh(0, true);
+  if (ranAny) {
+    scheduleScrollRefresh(0, true);
+  }
 }
 
 function whenIdleOrInteracted(): Promise<void> {
   if (typeof window === "undefined") return new Promise(() => {});
   if (idleGateResolved) return Promise.resolve();
+  if (window.scrollY > 0) {
+    userInteractedEarly = true;
+    flushIdleGate();
+    return Promise.resolve();
+  }
   return new Promise((resolve) => {
     idleWaiters.push(resolve);
     if (idleWaiters.length === 1) {
+      let rafId = 0;
+      let ricId = 0;
+      let fallbackTimerId = 0;
+      let loadHandler: (() => void) | null = null;
+
+      const events = ["wheel", "touchstart", "pointerdown", "keydown", "scroll"] as const;
+      const cleanup = () => {
+        for (const ev of events) window.removeEventListener(ev, onInteract);
+        if (loadHandler) {
+          window.removeEventListener("load", loadHandler);
+          loadHandler = null;
+        }
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        if (ricId) {
+          const cancelRic = (window as Window & { cancelIdleCallback?: (id: number) => void })
+            .cancelIdleCallback;
+          cancelRic?.(ricId);
+          ricId = 0;
+        }
+        if (fallbackTimerId) {
+          window.clearTimeout(fallbackTimerId);
+          fallbackTimerId = 0;
+        }
+      };
+
       const onInteract = () => {
         userInteractedEarly = true;
-        cleanupListeners();
+        cleanup();
         flushIdleGate();
       };
-      const events = ["wheel", "touchstart", "pointerdown", "keydown", "scroll"] as const;
-      const cleanupListeners = () => {
-        for (const ev of events) window.removeEventListener(ev, onInteract);
-      };
+
       for (const ev of events) {
         window.addEventListener(ev, onInteract, { passive: true, once: true });
       }
 
       const schedule = () => {
+        rafId = 0;
+        if (idleGateResolved) return;
         const ric = (
           window as Window & {
             requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
           }
         ).requestIdleCallback;
         if (typeof ric === "function") {
-          ric(
+          ricId = ric(
             () => {
-              cleanupListeners();
+              ricId = 0;
+              cleanup();
               flushIdleGate();
             },
-            { timeout: 450 },
+            { timeout: 600 },
           );
         } else {
-          window.setTimeout(() => {
-            cleanupListeners();
+          fallbackTimerId = window.setTimeout(() => {
+            fallbackTimerId = 0;
+            cleanup();
             flushIdleGate();
-          }, 60);
+          }, 150);
         }
       };
 
       if (document.readyState === "complete") {
-        requestAnimationFrame(schedule);
+        rafId = window.requestAnimationFrame(schedule);
       } else {
-        window.addEventListener("load", () => requestAnimationFrame(schedule), { once: true });
+        loadHandler = () => {
+          loadHandler = null;
+          rafId = window.requestAnimationFrame(schedule);
+        };
+        window.addEventListener("load", loadHandler, { once: true });
       }
     }
   });
 }
 
-function drainQueueStep() {
-  queueTimer = 0;
-  if (userInteractedEarly) {
-    drainQueueAll();
-    return;
-  }
-  const task = setupQueue.shift();
-  if (task) {
-    task();
-  }
-  if (setupQueue.length > 0) {
-    queueTimer = window.setTimeout(drainQueueStep, 4);
-  } else {
-    scheduleScrollRefresh(16, true);
+async function drainQueue() {
+  if (isDraining) return;
+  isDraining = true;
+  let ranAny = false;
+  try {
+    while (setupQueue.length > 0) {
+      const task = setupQueue.shift();
+      if (task) {
+        ranAny = true;
+        task();
+      }
+      if (setupQueue.length > 0 && !userInteractedEarly) {
+        await yieldToMain();
+      }
+    }
+    if (ranAny) {
+      if (!userInteractedEarly) {
+        await yieldToMain();
+      }
+      if (setupQueue.length === 0) {
+        const { ScrollTrigger: ST } = await loadGsap();
+        if (setupQueue.length === 0) {
+          fontsLoadedAtRefresh = document.fonts?.status === "loaded";
+          ST.sort();
+          ST.refresh();
+        }
+      }
+    }
+  } finally {
+    isDraining = false;
+    if (setupQueue.length > 0) {
+      if (userInteractedEarly) {
+        drainQueueAll();
+      } else if (!drainScheduled) {
+        drainScheduled = true;
+        queueTimer = window.setTimeout(() => {
+          queueTimer = 0;
+          drainScheduled = false;
+          void drainQueue();
+        }, 0);
+      }
+    }
   }
 }
 
 function enqueueStageTask(fn: () => void) {
   setupQueue.push(fn);
   if (userInteractedEarly) {
-    drainQueueAll();
+    if (!isDraining) {
+      drainQueueAll();
+    }
     return;
   }
-  if (!queueTimer) {
-    queueTimer = window.setTimeout(drainQueueStep, 0);
+  if (!drainScheduled && !isDraining) {
+    drainScheduled = true;
+    queueTimer = window.setTimeout(() => {
+      queueTimer = 0;
+      drainScheduled = false;
+      void drainQueue();
+    }, 0);
   }
 }
 
@@ -154,8 +246,10 @@ export function loadGsap(): Promise<{ gsap: GsapApi; ScrollTrigger: ScrollTrigge
           });
           ST.addEventListener("refresh", () => {
             isRefreshing = false;
-            lenisSingleton?.resize();
-            onAfterRefresh?.();
+            window.requestAnimationFrame(() => {
+              lenisSingleton?.resize();
+              onAfterRefresh?.();
+            });
           });
           registered = true;
         }
@@ -198,6 +292,7 @@ function scheduleScrollRefresh(delayMs = 16, force = false) {
         return;
       }
       ST.sort();
+      fontsLoadedAtRefresh = document.fonts?.status === "loaded";
       ST.refresh();
     });
   }, delayMs);
@@ -430,42 +525,41 @@ export function SmoothScroll({ children }: { children: React.ReactNode }) {
           }
         };
 
-        st = ST.create({
-          start: 0,
-          end: "max",
-          onRefresh: (self) => {
-            cachedVh = window.innerHeight || 1;
-            stops = Array.from(document.querySelectorAll<HTMLElement>("[data-tone]")).map(measure);
-            bgTargets = Array.from(document.querySelectorAll<HTMLElement>("[data-lp-bg]"));
-            lastKey = "";
-            applyToneAt(self.scroll());
-          },
-          onUpdate: (self) => applyToneAt(self.scroll()),
-        });
+        enqueueStageTask(() => {
+          if (cancelled) return;
+          st = ST.create({
+            start: 0,
+            end: "max",
+            onRefresh: (self) => {
+              cachedVh = window.innerHeight || 1;
+              stops = Array.from(document.querySelectorAll<HTMLElement>("[data-tone]")).map(measure);
+              bgTargets = Array.from(document.querySelectorAll<HTMLElement>("[data-lp-bg]"));
+              lastKey = "";
+              applyToneAt(self.scroll());
+            },
+            onUpdate: (self) => applyToneAt(self.scroll()),
+          });
 
-        toneObserver = new IntersectionObserver((entries) => {
-          for (const entry of entries) {
-            const target = entry.target as HTMLElement;
-            target.toggleAttribute("data-off", !entry.isIntersecting);
-            if (entry.isIntersecting) {
-              for (const lpBg of target.querySelectorAll<HTMLElement>("[data-lp-bg]")) {
-                lpBg.style.setProperty("--lp-bg", currentRgb);
+          toneObserver = new IntersectionObserver((entries) => {
+            for (const entry of entries) {
+              const target = entry.target as HTMLElement;
+              target.toggleAttribute("data-off", !entry.isIntersecting);
+              if (entry.isIntersecting) {
+                for (const lpBg of target.querySelectorAll<HTMLElement>("[data-lp-bg]")) {
+                  lpBg.style.setProperty("--lp-bg", currentRgb);
+                }
+              }
+              for (const svg of target.querySelectorAll<SVGSVGElement>("svg[data-smil]")) {
+                if (entry.isIntersecting) svg.unpauseAnimations?.();
+                else svg.pauseAnimations?.();
               }
             }
-            for (const svg of target.querySelectorAll<SVGSVGElement>("svg[data-smil]")) {
-              if (entry.isIntersecting) svg.unpauseAnimations?.();
-              else svg.pauseAnimations?.();
-            }
+          });
+
+          for (const el of document.querySelectorAll<HTMLElement>("[data-tone]")) {
+            toneObserver.observe(el);
           }
         });
-
-        for (const el of document.querySelectorAll<HTMLElement>("[data-tone]")) {
-          toneObserver.observe(el);
-        }
-
-        if (setupQueue.length === 0 && !queueTimer) {
-          scheduleScrollRefresh(16, true);
-        }
       });
     });
 
@@ -535,14 +629,22 @@ export function SmoothScroll({ children }: { children: React.ReactNode }) {
           lastWidth = document.documentElement.clientWidth;
         };
 
-        document.fonts?.ready.then(() => {
-          if (!cancelled && setupQueue.length === 0 && !queueTimer) {
-            scheduleScrollRefresh(32, true);
-          }
-        });
+        if (document.fonts && document.fonts.status !== "loaded") {
+          void document.fonts.ready.then(() => {
+            if (
+              !cancelled &&
+              !fontsLoadedAtRefresh &&
+              setupQueue.length === 0 &&
+              !isDraining &&
+              !drainScheduled
+            ) {
+              scheduleScrollRefresh(32, true);
+            }
+          });
+        }
 
         ro = new ResizeObserver(() => {
-          if (isRefreshing || setupQueue.length > 0 || queueTimer !== 0) return;
+          if (isRefreshing || setupQueue.length > 0 || isDraining || drainScheduled) return;
           const nextHeight = document.body.scrollHeight;
           const nextWidth = document.documentElement.clientWidth;
           const widthChanged = nextWidth !== lastWidth;

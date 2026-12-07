@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Activity, ChevronRight, Download, Play, ShieldAlert, ShieldCheck, Waypoints } from "lucide-react";
 import type { FeedPayload, ScanVerdict, TelemetryPayload, VantageRegion } from "@/lib/types";
@@ -193,13 +193,19 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
     setWirePaths(computed);
   }, [canvasView]);
 
-  useLayoutEffect(() => {
-    measureWires();
+  useEffect(() => {
+    let rafId = window.requestAnimationFrame(measureWires);
     const container = stageRef.current;
-    if (!container) return;
-    const ro = new ResizeObserver(() => measureWires());
+    if (!container) return () => window.cancelAnimationFrame(rafId);
+    const ro = new ResizeObserver(() => {
+      window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(measureWires);
+    });
     ro.observe(container);
-    return () => ro.disconnect();
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
   }, [measureWires, verdict, loading, errorDetail]);
 
   function handlePresetChange(presetId: string) {

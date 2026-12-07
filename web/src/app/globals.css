@@ -280,6 +280,8 @@
   inset: 0;
   z-index: -1;
   pointer-events: none;
+  contain: strict;
+  transform: translateZ(0);
   background:
     radial-gradient(60% 50% at var(--lp-gx, 50%) var(--lp-gy, 0%), rgb(200 205 220 / calc(var(--lp-glow, 0.09) * 1)), transparent 70%),
     var(--lp-bg, #000000);
