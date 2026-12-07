@@ -14,7 +14,7 @@ use tracing_subscriber::EnvFilter;
 use vantage_core::asn_verifier::classify_miner_asn_tier;
 use vantage_core::drainer::{analyze_html, compute_cloaking_delta};
 use vantage_core::pqc::{verify_hybrid, HybridKeypair, CTX_WITNESS_V1};
-use vantage_core::prober::safe_fetch;
+use vantage_core::prober::{safe_fetch, sanitize_target_url};
 use vantage_core::protocol::{compute_ip_prefix_hash, VantageProbeSynapse};
 use vantage_core::registry::{
     build_registry_commitment, compute_domain_hash, encode_is_domain_flagged_call, keccak256_hex,
@@ -26,9 +26,9 @@ use vantage_core::reward::{
 use vantage_services::canary::canary_router;
 use vantage_services::cluster::{run_cluster, ClusterConfig};
 use vantage_services::egress_witness::{witness_router, WitnessConfig};
-use vantage_services::gateway::{gateway_router, GatewayConfig};
+use vantage_services::gateway::{gateway_router, parse_miner_endpoint_binding, GatewayConfig};
 use vantage_services::miner::{miner_router, MinerConfig};
-use vantage_services::validator::{query_http_miners_async_with_auth, BaseValidator};
+use vantage_services::validator::{query_http_miners_async_with_keypair, BaseValidator};
 
 #[derive(Parser, Debug)]
 #[command(name = "vantage", version, about = "Vantage Native Rust Subnet Engine")]
@@ -104,6 +104,8 @@ enum Commands {
         state_path: Option<PathBuf>,
         #[arg(long, env = "VANTAGE_HMAC_SECRET")]
         hmac_secret: Option<String>,
+        #[arg(long, env = "VANTAGE_VALIDATOR_CALLER_SEED_HEX")]
+        caller_seed: Option<String>,
         #[arg(long, default_value_t = false)]
         once: bool,
         #[arg(long, default_value_t = 30)]
@@ -603,6 +605,47 @@ fn run_bench(iterations: usize) -> serde_json::Value {
     })
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ParsedCliMinerTarget {
+    endpoint: String,
+    uid: Option<i64>,
+    expected_hotkey: Option<String>,
+}
+
+fn parse_cli_validator_miners(raw_miners: &[String]) -> Result<Vec<ParsedCliMinerTarget>, String> {
+    let mut out = Vec::new();
+    for raw in raw_miners {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Ok(binding) = parse_miner_endpoint_binding(trimmed) {
+            out.push(ParsedCliMinerTarget {
+                endpoint: binding.endpoint,
+                uid: Some(binding.uid),
+                expected_hotkey: binding.expected_hotkey,
+            });
+            continue;
+        }
+        let clean = trimmed.trim_end_matches('/');
+        if sanitize_target_url(clean).is_ok() {
+            out.push(ParsedCliMinerTarget {
+                endpoint: clean.to_string(),
+                uid: None,
+                expected_hotkey: None,
+            });
+        } else {
+            return Err(format!(
+                "invalid --miners entry '{trimmed}' (expected url, uid@url, or uid|hotkey@url)"
+            ));
+        }
+    }
+    if out.is_empty() {
+        return Err("at least one valid --miners endpoint is required".to_string());
+    }
+    Ok(out)
+}
+
 async fn resolve_bind_addr(host: &str, port: u16) -> SocketAddr {
     if let Ok(addr) = format!("{host}:{port}").parse::<SocketAddr>() {
         return addr;
@@ -739,9 +782,35 @@ async fn main() {
             miners,
             state_path,
             hmac_secret,
+            caller_seed,
             once,
             interval,
         } => {
+            let caller_keypair = match caller_seed
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+            {
+                Some(seed_hex) => match HybridKeypair::from_seed_hex(&seed_hex) {
+                    Ok(kp) => Some(kp),
+                    Err(e) => {
+                        eprintln!("invalid --caller-seed / VANTAGE_VALIDATOR_CALLER_SEED_HEX: {e}");
+                        std::process::exit(1);
+                    }
+                },
+                None => None,
+            };
+            let parsed_miners = match parse_cli_validator_miners(&miners) {
+                Ok(m) => m,
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
+            };
+            let endpoints: Vec<String> = parsed_miners.iter().map(|m| m.endpoint.clone()).collect();
+            let all_bound_uids: Option<Vec<i64>> = parsed_miners
+                .iter()
+                .map(|m| m.uid)
+                .collect::<Option<Vec<_>>>();
             let mut val = BaseValidator::new(
                 "live_probe",
                 600.0,
@@ -749,6 +818,11 @@ async fn main() {
                 hmac_secret.map(|s| s.into_bytes()),
                 true,
             );
+            for target in &parsed_miners {
+                if let (Some(uid), Some(ref hk)) = (target.uid, &target.expected_hotkey) {
+                    val.miner_hotkeys.insert(uid, hk.clone());
+                }
+            }
             loop {
                 let fetched = safe_fetch(&target_url, None, 5.0, 5, &[]).await;
                 let (bh, bs) = match fetched {
@@ -763,11 +837,12 @@ async fn main() {
                     bh,
                     bs,
                 );
-                let resps = query_http_miners_async_with_auth(
+                let resps = query_http_miners_async_with_keypair(
                     &syn,
-                    &miners,
+                    &endpoints,
+                    all_bound_uids.as_deref(),
                     None,
-                    None,
+                    caller_keypair.as_ref(),
                     val.hmac_secret.as_deref(),
                     None,
                 )
@@ -775,9 +850,19 @@ async fn main() {
                 let syns: Vec<VantageProbeSynapse> =
                     resps.iter().map(|(_, r, _)| r.clone()).collect();
                 let lats: Vec<f64> = resps.iter().map(|(_, _, l)| *l).collect();
+                let bound_resp_uids: Option<Vec<i64>> = resps
+                    .iter()
+                    .map(|(idx, _, _)| parsed_miners.get(*idx).and_then(|m| m.uid))
+                    .collect::<Option<Vec<_>>>();
                 let failed = BTreeSet::new();
                 let weights = if !syns.is_empty() {
-                    val.evaluate_step(&syns, None, None, Some(&lats), &failed)
+                    val.evaluate_step(
+                        &syns,
+                        bound_resp_uids.as_deref(),
+                        None,
+                        Some(&lats),
+                        &failed,
+                    )
                 } else {
                     val.weights.clone()
                 };
@@ -845,6 +930,57 @@ async fn main() {
         Commands::Bench { iterations } => {
             let report = run_bench(iterations.max(1));
             println!("{}", serde_json::to_string_pretty(&report).unwrap());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_cli_validator_miners_and_caller_seed_flag() {
+        let kp = HybridKeypair::from_seed([0x22u8; 32]);
+        let hk = kp.ed25519_hotkey();
+        let raw = vec![
+            format!("1|{hk}@http://127.0.0.1:8091/"),
+            "2@http://127.0.0.1:8092".to_string(),
+            "http://127.0.0.1:8093/".to_string(),
+        ];
+        let parsed = parse_cli_validator_miners(&raw).expect("parse miners");
+        assert_eq!(parsed.len(), 3);
+        assert_eq!(parsed[0].uid, Some(1));
+        assert_eq!(parsed[0].expected_hotkey.as_deref(), Some(hk.as_str()));
+        assert_eq!(parsed[0].endpoint, "http://127.0.0.1:8091");
+        assert_eq!(parsed[1].uid, Some(2));
+        assert_eq!(parsed[1].expected_hotkey, None);
+        assert_eq!(parsed[2].uid, None);
+        assert_eq!(parsed[2].endpoint, "http://127.0.0.1:8093");
+
+        let cli = Cli::try_parse_from([
+            "vantage",
+            "validator",
+            "--target-url",
+            "https://example.com",
+            "--caller-seed",
+            &"11".repeat(32),
+            "--miners",
+            &format!("1|{hk}@http://127.0.0.1:8091"),
+            "--once",
+        ])
+        .expect("cli parse validator");
+        match cli.command {
+            Commands::Validator {
+                caller_seed,
+                miners,
+                once,
+                ..
+            } => {
+                assert_eq!(caller_seed.as_deref(), Some("11".repeat(32).as_str()));
+                assert_eq!(miners.len(), 1);
+                assert!(once);
+            }
+            _ => panic!("expected Validator command"),
         }
     }
 }

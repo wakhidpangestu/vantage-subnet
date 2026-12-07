@@ -562,6 +562,7 @@ def test_post_v1_rpc_blocks_flagged_origin_and_passes_safe_tx(
         "blocked": False,
         "verdict": "SAFE_PASS",
         "reasons": [],
+        "simulation": {"mode": "static_only", "reverted": False},
     }
 
 
@@ -616,6 +617,7 @@ def test_post_v1_rpc_target_region_and_clean_path_scoping_f01(
         "blocked": False,
         "verdict": "SAFE_PASS",
         "reasons": [],
+        "simulation": {"mode": "static_only", "reverted": False},
     }
 
     chk_clean_cross = client.get(
@@ -1542,6 +1544,281 @@ def test_cache_hit_billing_parity_and_validator_caller_seed(
     body = res.json()
     assert body["execution_mode"] == "validator_consensus"
     assert body["is_cloaked"] is True
+
+
+def test_wave3b_verified_origin_hijacks_simulation_hook_proxy_ip_and_state_preserve(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    import threading
+    from subnet.ed25519_pure import Ed25519Keypair
+
+    client, _ = _make_client(tmp_path / "rpc_hijacks")
+    eoa_pad = "000000000000000000000000deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+    owner_pad = "0000000000000000000000001111111111111111111111111111111111111111"
+    seaport_pad = "00000000000000000000000000000000000000adc04c56bf30ac9d3c0aaf14dc"
+    uni_router_pad = "0000000000000000000000003fc91a3afd70395cd496c647d5a6cc9d4b2b7fad"
+    uint160_max_word = ("0" * 24) + ("f" * 40)
+
+    # 1a. Verified origin ERC20.approve uint160.max to non-canonical EOA -> HARD BLOCK (-32000)
+    r_u160 = client.post(
+        "/v1/rpc",
+        json={
+            "id": 101,
+            "origin": "https://app.uniswap.org",
+            "method": "eth_sendTransaction",
+            "params": [
+                {
+                    "to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+                    "data": f"0x095ea7b3{eoa_pad}{uint160_max_word}",
+                }
+            ],
+        },
+    ).json()
+    assert r_u160["blocked"] is True
+    assert r_u160["error"]["code"] == -32000
+    assert r_u160["simulation"] == {"mode": "static_only", "reverted": False}
+
+    # 1b. Verified origin setApprovalForAll(non-canonical, true) -> BLOCK; canonical Seaport or approved=false -> PASS
+    r_safa_bad = client.post(
+        "/v1/rpc",
+        json={
+            "id": 102,
+            "origin": "https://opensea.io",
+            "method": "eth_sendTransaction",
+            "params": [{"to": "0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D", "data": f"0xa22cb465{eoa_pad}{'0' * 63}1"}],
+        },
+    ).json()
+    assert r_safa_bad["blocked"] is True
+    assert r_safa_bad["error"]["code"] == -32000
+
+    r_safa_ok = client.post(
+        "/v1/rpc",
+        json={
+            "id": 103,
+            "origin": "https://opensea.io",
+            "method": "eth_sendTransaction",
+            "params": [{"to": "0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D", "data": f"0xa22cb465{seaport_pad}{'0' * 63}1"}],
+        },
+    ).json()
+    assert r_safa_ok["blocked"] is False
+    assert r_safa_ok["verdict"] == "SAFE_PASS_VERIFIED_ORIGIN"
+
+    r_safa_revoke = client.post(
+        "/v1/rpc",
+        json={
+            "id": 104,
+            "origin": "https://opensea.io",
+            "method": "eth_sendTransaction",
+            "params": [{"to": "0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D", "data": f"0xa22cb465{eoa_pad}{'0' * 64}"}],
+        },
+    ).json()
+    assert r_safa_revoke["blocked"] is False
+    assert r_safa_revoke["verdict"] == "SAFE_PASS_VERIFIED_ORIGIN"
+
+    # 1c. Permit2.permitTransferFrom (0x30f28b7a) non-canonical recipient vs canonical UniversalRouter
+    w0_tok = owner_pad
+    w1_amt = ("0" * 56) + "05f5e100"
+    w2_nonce = "0" * 64
+    w3_dl = ("0" * 56) + "67748580"
+    r_p2_bad = client.post(
+        "/v1/rpc",
+        json={
+            "id": 105,
+            "origin": "https://app.uniswap.org",
+            "method": "eth_sendTransaction",
+            "params": [
+                {
+                    "to": "0x000000000022d473030f116ddee9f6b43ac78ba3",
+                    "data": f"0x30f28b7a{w0_tok}{w1_amt}{w2_nonce}{w3_dl}{eoa_pad}{w1_amt}{owner_pad}",
+                }
+            ],
+        },
+    ).json()
+    assert r_p2_bad["blocked"] is True
+    assert r_p2_bad["error"]["code"] == -32000
+
+    r_p2_ok = client.post(
+        "/v1/rpc",
+        json={
+            "id": 106,
+            "origin": "https://app.uniswap.org",
+            "method": "eth_sendTransaction",
+            "params": [
+                {
+                    "to": "0x000000000022d473030f116ddee9f6b43ac78ba3",
+                    "data": f"0x30f28b7a{w0_tok}{w1_amt}{w2_nonce}{w3_dl}{uni_router_pad}{w1_amt}{owner_pad}",
+                }
+            ],
+        },
+    ).json()
+    assert r_p2_ok["blocked"] is False
+    assert r_p2_ok["verdict"] == "SAFE_PASS_VERIFIED_ORIGIN"
+
+    # 1d. Bare native ETH sweep to non-canonical EOA blocks; WETH wrap passes
+    r_sweep = client.post(
+        "/v1/rpc",
+        json={
+            "id": 107,
+            "origin": "https://app.uniswap.org",
+            "method": "eth_sendTransaction",
+            "params": [{"to": "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef", "value": "0xde0b6b3a7640000", "data": "0x"}],
+        },
+    ).json()
+    assert r_sweep["blocked"] is True
+    assert "Unexpected asset transfer / sweep" in r_sweep["error"]["message"]
+
+    r_weth = client.post(
+        "/v1/rpc",
+        json={
+            "id": 108,
+            "origin": "https://app.uniswap.org",
+            "method": "eth_sendTransaction",
+            "params": [{"to": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2", "value": "0xde0b6b3a7640000", "data": "0x"}],
+        },
+    ).json()
+    assert r_weth["blocked"] is False
+    assert r_weth["verdict"] == "SAFE_PASS_VERIFIED_ORIGIN"
+
+    # 2. Optional eth_call simulation hook: SSRF-blocked URL stays static_only; allowed local mock RPC reports revert
+    monkeypatch.setenv("VANTAGE_SIMULATION_RPC_URL", "http://169.254.169.254/latest/meta-data")
+    r_ssrf_sim = client.post(
+        "/v1/rpc",
+        json={
+            "id": 109,
+            "origin": "https://app.uniswap.org",
+            "method": "eth_sendTransaction",
+            "params": [{"to": "0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD", "data": "0x3593564c0000"}],
+        },
+    ).json()
+    assert r_ssrf_sim["simulation"]["mode"] == "static_only"
+    assert r_ssrf_sim["simulation"]["error"] == "simulation_rpc_blocked_by_ssrf_policy"
+
+    class _MockRpcHandler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length)
+            body = json.loads(raw.decode("utf-8"))
+            tx = body["params"][0]
+            if tx.get("data", "").startswith("0xdead"):
+                reply = {"jsonrpc": "2.0", "id": 1, "error": {"code": 3, "message": "execution reverted: trap"}}
+            else:
+                reply = {"jsonrpc": "2.0", "id": 1, "result": "0x01"}
+            payload = json.dumps(reply).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, fmt: str, *args: Any) -> None:
+            return
+
+    server = HTTPServer(("127.0.0.1", 0), _MockRpcHandler)
+    port = server.server_address[1]
+    srv_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    srv_thread.start()
+    try:
+        monkeypatch.setenv("VANTAGE_ALLOW_LOOPBACK_PORTS", str(port))
+        monkeypatch.setenv("VANTAGE_SIMULATION_RPC_URL", f"http://127.0.0.1:{port}/")
+        r_sim_ok = client.post(
+            "/v1/rpc",
+            json={
+                "id": 110,
+                "origin": "https://app.uniswap.org",
+                "method": "eth_sendTransaction",
+                "params": [{"to": "0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD", "data": "0x3593564c0000"}],
+            },
+        ).json()
+        assert r_sim_ok["simulation"]["mode"] == "upstream_eth_call"
+        assert r_sim_ok["simulation"]["reverted"] is False
+        assert r_sim_ok["simulation"]["return_data"] == "0x01"
+
+        r_sim_rev = client.post(
+            "/v1/rpc",
+            json={
+                "id": 111,
+                "origin": "https://app.uniswap.org",
+                "method": "eth_sendTransaction",
+                "params": [{"to": "0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD", "data": "0xdead0000"}],
+            },
+        ).json()
+        assert r_sim_rev["simulation"]["mode"] == "upstream_eth_call"
+        assert r_sim_rev["simulation"]["reverted"] is True
+        assert "execution reverted" in r_sim_rev["simulation"]["error_message"]
+    finally:
+        server.shutdown()
+        server.server_close()
+        monkeypatch.delenv("VANTAGE_SIMULATION_RPC_URL", raising=False)
+        monkeypatch.delenv("VANTAGE_ALLOW_LOOPBACK_PORTS", raising=False)
+
+    # 3. Reverse proxy priority: spoofed X-Real-IP MUST be ignored when X-Forwarded-For is present
+    monkeypatch.delenv("VANTAGE_API_KEYS", raising=False)
+    monkeypatch.setenv("VANTAGE_TRUST_REVERSE_PROXY", "1")
+    monkeypatch.setenv("VANTAGE_RATE_LIMIT_PER_MIN", "2")
+    p_client, _ = _make_client(tmp_path / "xff_priority")
+    for idx in range(2):
+        r = p_client.post(
+            "/v1/scan",
+            json={"url": f"https://xff-test-{idx}.example/", "target_region": "APAC-ID"},
+            headers={
+                "X-Forwarded-For": "203.0.113.5, 198.51.100.77, 10.0.0.1",
+                "X-Real-IP": f"192.0.2.{idx + 1}",
+            },
+        )
+        assert r.status_code == 200
+    r_blocked = p_client.post(
+        "/v1/scan",
+        json={"url": "https://xff-test-3.example/", "target_region": "APAC-ID"},
+        headers={
+            "X-Forwarded-For": "203.0.113.5, 198.51.100.77, 10.0.0.1",
+            "X-Real-IP": "192.0.2.99",
+        },
+    )
+    assert r_blocked.status_code == 429, "Spoofed X-Real-IP bypassed X-Forwarded-For rate bucket"
+    monkeypatch.delenv("VANTAGE_RATE_LIMIT_PER_MIN", raising=False)
+
+    # 4. _persist_validator_consensus_state must NOT overwrite existing validator_state.json holding active_uids/canary_failures
+    existing_state = {
+        "active_uids": [1, 2, 99],
+        "canary_failures": {"99": 2},
+        "weights": {"1": 0.6, "2": 0.4, "99": 0.0},
+        "ema_scores": {"1": 0.9, "2": 0.7, "99": 0.1},
+        "verified_regions": {"1": "APAC-ID"},
+        "region_claim_status": {"1": "egress_verified"},
+        "runtime_metadata": {"epoch_count": 12, "canary_challenges_total": 4},
+    }
+    state_file = tmp_path / "authoritative_validator_state.json"
+    state_file.write_text(json.dumps(existing_state), encoding="utf-8")
+
+    miner_kp = Ed25519Keypair.from_seed(bytes.fromhex("33" * 32))
+    miner_node = BaseMiner(uid=1, region="APAC-ID", asn="AS7713", asn_tier="residential", ip_prefix_hash="pref_p1", keypair=miner_kp)
+    miner_app = create_miner_app(
+        miner_node,
+        worker_fn=_cloaked_worker("<html><body><p>Clean</p></body></html>"),
+        caller_policy=CallerPolicy(allow_open=True),
+    )
+    _install_miner_router(monkeypatch, {"http://127.0.0.1:8091": TestClient(miner_app)})
+
+    async def _us_fetch2(url: str, headers=None, allow_loopback_ports=(), **kwargs):
+        return SimpleNamespace(text="<html><body><p>Clean</p></body></html>", status_code=200)
+
+    monkeypatch.setattr("subnet.prober.http_prober.safe_fetch", _us_fetch2)
+    monkeypatch.setenv("VANTAGE_MINER_ENDPOINTS", f"1|{miner_kp.hotkey}@http://127.0.0.1:8091")
+    monkeypatch.setenv("VANTAGE_VALIDATOR_STATE_PATH", str(state_file))
+    monkeypatch.delenv("VANTAGE_TRUST_REVERSE_PROXY", raising=False)
+
+    s_client, _ = _make_client(tmp_path / "preserve_state")
+    s_res = s_client.post(
+        "/v1/scan",
+        json={"url": "https://preserve-state.example/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert s_res.status_code == 200
+    after_state = json.loads(state_file.read_text(encoding="utf-8"))
+    assert after_state["active_uids"] == [1, 2, 99]
+    assert after_state["canary_failures"] == {"99": 2}
+    assert after_state["weights"] == {"1": 0.6, "2": 0.4, "99": 0.0}
+    assert after_state["ema_scores"] == {"1": 0.9, "2": 0.7, "99": 0.1}
 
 
 def test_zero_em_dashes_across_wave7_files() -> None:

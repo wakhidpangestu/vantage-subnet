@@ -3873,3 +3873,285 @@ async fn test_wave3a_miner_tier1_third_party_cdn_external_script_detection() {
     site_handle.abort();
     cdn_handle.abort();
 }
+
+#[tokio::test]
+async fn test_wave3b_verified_origin_hijacks_simulation_hook_and_xff_priority() {
+    use axum::routing::post;
+    use axum::Json;
+
+    // Mock upstream eth_call RPC server
+    let mock_rpc = axum::Router::new().route(
+        "/",
+        post(|Json(body): Json<Value>| async move {
+            let data = body["params"][0]["data"].as_str().unwrap_or("");
+            if data.starts_with("0xdead") {
+                Json(json!({
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "error": {"code": 3, "message": "execution reverted: trap"},
+                }))
+            } else {
+                Json(json!({
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": "0x01",
+                }))
+            }
+        }),
+    );
+    let (rpc_port, rpc_handle) = spawn_test_server(mock_rpc).await;
+
+    let tmp = temp_dir_path("wave3b");
+    let cfg = GatewayConfig {
+        db_path: tmp.join("wave3b.db"),
+        trust_reverse_proxy: true,
+        rate_limit_per_min: 2,
+        read_rate_limit_per_min: 100,
+        allow_loopback_ports: vec![rpc_port],
+        simulation_rpc_url: Some(format!("http://127.0.0.1:{rpc_port}/")),
+        ..Default::default()
+    };
+    let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
+    let base = format!("http://127.0.0.1:{port}");
+    let client = Client::new();
+
+    let eoa_pad = "000000000000000000000000deadbeefdeadbeefdeadbeefdeadbeefdeadbeef";
+    let owner_pad = "0000000000000000000000001111111111111111111111111111111111111111";
+    let seaport_pad = "00000000000000000000000000000000000000adc04c56bf30ac9d3c0aaf14dc";
+    let uni_pad = "0000000000000000000000003fc91a3afd70395cd496c647d5a6cc9d4b2b7fad";
+    let u160_max = format!("{}{}", "0".repeat(24), "f".repeat(40));
+
+    // 1. Verified origin ERC20.approve uint160.max to EOA -> HARD BLOCK (-32000)
+    let r_u160: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 1,
+            "origin": "https://app.uniswap.org",
+            "method": "eth_sendTransaction",
+            "params": [{
+                "to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+                "data": format!("0x095ea7b3{eoa_pad}{u160_max}"),
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(r_u160["blocked"], true);
+    assert_eq!(r_u160["error"]["code"], -32000);
+    assert_eq!(r_u160["simulation"]["mode"], "upstream_eth_call");
+    assert_eq!(r_u160["simulation"]["reverted"], false);
+
+    // 2. Verified origin setApprovalForAll(EOA, true) -> BLOCK; canonical Seaport -> PASS
+    let r_safa: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 2,
+            "origin": "https://opensea.io",
+            "method": "eth_sendTransaction",
+            "params": [{
+                "to": "0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D",
+                "data": format!("0xa22cb465{eoa_pad}{}1", "0".repeat(63)),
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(r_safa["blocked"], true);
+
+    let r_safa_ok: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 3,
+            "origin": "https://opensea.io",
+            "method": "eth_sendTransaction",
+            "params": [{
+                "to": "0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D",
+                "data": format!("0xa22cb465{seaport_pad}{}1", "0".repeat(63)),
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(r_safa_ok["blocked"], false);
+    assert_eq!(r_safa_ok["verdict"], "SAFE_PASS_VERIFIED_ORIGIN");
+
+    // 3. Verified origin ERC20.permit calldata to EOA, Permit2.permitTransferFrom to EOA vs UniversalRouter, transferFrom, and bare ETH sweep
+    let r_perm: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 4,
+            "origin": "https://app.aave.com",
+            "method": "eth_sendTransaction",
+            "params": [{
+                "to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+                "data": format!("0xd505accf{owner_pad}{eoa_pad}{}", "f".repeat(64)),
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(r_perm["blocked"], true);
+
+    let w_amt = format!("{}05f5e100", "0".repeat(56));
+    let w_zero = "0".repeat(64);
+    let r_p2_eoa: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 5,
+            "origin": "https://app.uniswap.org",
+            "method": "eth_sendTransaction",
+            "params": [{
+                "to": "0x000000000022d473030f116ddee9f6b43ac78ba3",
+                "data": format!("0x30f28b7a{owner_pad}{w_amt}{w_zero}{w_amt}{eoa_pad}{w_amt}{owner_pad}"),
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(r_p2_eoa["blocked"], true);
+
+    let r_p2_canon: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 6,
+            "origin": "https://app.uniswap.org",
+            "method": "eth_sendTransaction",
+            "params": [{
+                "to": "0x000000000022d473030f116ddee9f6b43ac78ba3",
+                "data": format!("0x30f28b7a{owner_pad}{w_amt}{w_zero}{w_amt}{uni_pad}{w_amt}{owner_pad}"),
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(r_p2_canon["blocked"], false);
+    assert_eq!(r_p2_canon["verdict"], "SAFE_PASS_VERIFIED_ORIGIN");
+
+    let r_xfer: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 7,
+            "origin": "https://app.curve.fi",
+            "method": "eth_sendTransaction",
+            "params": [{
+                "to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+                "data": format!("0x23b872dd{owner_pad}{eoa_pad}{w_amt}"),
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(r_xfer["blocked"], true);
+
+    let r_sweep: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 8,
+            "origin": "https://app.uniswap.org",
+            "method": "eth_sendTransaction",
+            "params": [{
+                "to": "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+                "value": "0xde0b6b3a7640000",
+                "data": "0x",
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(r_sweep["blocked"], true);
+
+    // 4. Simulation hook reports revert on 0xdead calldata
+    let r_rev: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 9,
+            "origin": "https://app.uniswap.org",
+            "method": "eth_sendTransaction",
+            "params": [{"to": "0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD", "data": "0xdead0001"}]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(r_rev["simulation"]["mode"], "upstream_eth_call");
+    assert_eq!(r_rev["simulation"]["reverted"], true);
+
+    // 5. X-Forwarded-For priority over spoofed X-Real-IP
+    for idx in 0..2 {
+        let resp = client
+            .post(format!("{base}/v1/scan"))
+            .header("X-Forwarded-For", "198.51.100.55, 10.0.0.1")
+            .header("X-Real-IP", format!("192.0.2.{}", idx + 1))
+            .json(&json!({"url": format!("https://xff-rust-{idx}.example/"), "target_region": "APAC-ID"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status().as_u16(), 200);
+    }
+    let blocked_rl = client
+        .post(format!("{base}/v1/scan"))
+        .header("X-Forwarded-For", "198.51.100.55, 10.0.0.1")
+        .header("X-Real-IP", "192.0.2.99")
+        .json(&json!({"url": "https://xff-rust-3.example/", "target_region": "APAC-ID"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(blocked_rl.status().as_u16(), 429);
+
+    // 6. SSRF-blocked simulation RPC URL falls back cleanly to static_only
+    let cfg_ssrf = GatewayConfig {
+        db_path: tmp.join("wave3b_ssrf.db"),
+        simulation_rpc_url: Some("http://169.254.169.254/latest/meta-data".to_string()),
+        ..Default::default()
+    };
+    let (p2, h2) = spawn_test_server(gateway_router(cfg_ssrf)).await;
+    let r_ssrf: Value = client
+        .post(format!("http://127.0.0.1:{p2}/v1/rpc"))
+        .json(&json!({
+            "id": 10,
+            "origin": "https://app.uniswap.org",
+            "method": "eth_sendTransaction",
+            "params": [{"to": "0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD", "data": "0x3593564c0000"}]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(r_ssrf["simulation"]["mode"], "static_only");
+    assert_eq!(
+        r_ssrf["simulation"]["error"],
+        "simulation_rpc_blocked_by_ssrf_policy"
+    );
+
+    h2.abort();
+    handle.abort();
+    rpc_handle.abort();
+}

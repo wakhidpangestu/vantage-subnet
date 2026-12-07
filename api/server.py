@@ -125,12 +125,22 @@ CLOAKING_DELTA_THRESHOLD = 0.45
 STATE_CACHE_MIN_AGE_NS = 2_000_000_000
 MAX_SIMULATE_MINERS = 64
 UINT256_MAX_HEX = "f" * 64
+UINT160_MAX_HEX = "f" * 40
 UINT256_MAX_DEC = str(2**256 - 1)
 UINT255_MIN_INT = 1 << 255
 UINT159_MIN_INT = 1 << 159
 PERMIT2_ADDRESS = "0x000000000022d473030f116ddee9f6b43ac78ba3"
 VERIFIED_HIJACK_MSG = (
     "Suspicious non-canonical unlimited spender on verified origin (possible frontend hijack)"
+)
+VERIFIED_SWEEP_MSG = "Unexpected asset transfer / sweep on DeFi origin"
+SIMULATION_RPC_TIMEOUT_S = 2.0
+SIMULATION_RPC_MAX_BYTES = 64 * 1024
+CANONICAL_NATIVE_ETH_TARGETS = frozenset(
+    {
+        "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",  # WETH9
+        "0xae7ab96520de3a18e5e111b5eaab095312d7fe84",  # Lido stETH
+    }
 )
 CANONICAL_PROTOCOL_SPENDERS = frozenset(
     {
@@ -159,6 +169,9 @@ DANGEROUS_SELECTORS: Dict[str, str] = {
     "0xfb0f3ee1": "Seaport fulfillBasicOrder",
     "0xb3a34c4c": "Seaport fulfillOrder",
     "0x3593564c": "UniversalRouter execute",
+    "0x23b872dd": "ERC20 transferFrom",
+    "0x42842e0e": "ERC721 safeTransferFrom",
+    "0xb88d4fde": "ERC721 safeTransferFrom(data)",
 }
 RPC_CALLDATA_METHODS = frozenset({"eth_sendtransaction", "eth_signtransaction"})
 RPC_TYPED_DATA_METHODS = frozenset(
@@ -1364,9 +1377,34 @@ def _persist_validator_consensus_state(
     expected_bindings: Optional[List[Tuple[int, Optional[str]]]] = None,
     allow_hmac: Optional[bool] = None,
 ) -> None:
-    """Atomically evaluate and save validator consensus state under a lock."""
+    """Atomically evaluate and save validator consensus state under a lock.
+
+    Never overwrites an existing validator state file that already carries authoritative
+    validator state (active_uids, canary_failures, weights, or ema_scores); scan consensus
+    results remain persisted in SQLite just like the native Rust gateway.
+    """
     with _VALIDATOR_STATE_LOCK:
         try:
+            if state_path.exists():
+                try:
+                    existing = json.loads(state_path.read_text(encoding="utf-8"))
+                except (OSError, ValueError, TypeError):
+                    existing = None
+                existing_rt = existing.get("runtime_metadata") if isinstance(existing, dict) else None
+                has_authoritative_validator_state = isinstance(existing, dict) and (
+                    "active_uids" in existing
+                    or "canary_failures" in existing
+                    or (
+                        isinstance(existing_rt, dict)
+                        and (
+                            int(existing_rt.get("canary_challenges_total") or 0) > 0
+                            or existing_rt.get("last_weight_inclusion") is not None
+                            or existing_rt.get("last_weight_tx_status") is not None
+                        )
+                    )
+                )
+                if has_authoritative_validator_state:
+                    return
             eff_allow_hmac = (
                 (bool(hmac_secret) and not _env_truthy("VANTAGE_PRODUCTION_MODE"))
                 if allow_hmac is None
@@ -2065,17 +2103,55 @@ def _refund_credit(conn: sqlite3.Connection, key_hash: str, now_iso: str) -> Non
         )
 
 
+def _parse_trusted_proxy_nets() -> Tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
+    raw = os.getenv("VANTAGE_TRUSTED_PROXIES", "").strip()
+    if not raw:
+        return ()
+    nets: List[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+    for item in raw.split(","):
+        cleaned = item.strip()
+        if not cleaned:
+            continue
+        try:
+            nets.append(ipaddress.ip_network(cleaned, strict=False))
+        except ValueError:
+            continue
+    return tuple(nets)
+
+
 def _extract_client_ip(request: Request) -> str:
-    """Return client IP; honor X-Real-IP / X-Forwarded-For only when behind trusted reverse proxy."""
+    """Return client IP; evaluate X-Forwarded-For FIRST and fall back to X-Real-IP only when XFF is absent/empty."""
     peer_host = request.client.host if request.client else "unknown"
     if not _env_truthy("VANTAGE_TRUST_REVERSE_PROXY"):
         return peer_host
+    trusted_nets = _parse_trusted_proxy_nets()
     try:
         peer_addr = ipaddress.ip_address(peer_host)
-        trusted_peer = peer_addr.is_loopback or peer_addr.is_private
+        if trusted_nets:
+            trusted_peer = peer_addr.is_loopback or any(peer_addr in net for net in trusted_nets)
+        else:
+            trusted_peer = peer_addr.is_loopback or peer_addr.is_private or peer_addr.is_link_local
     except ValueError:
         trusted_peer = peer_host == "testclient"
     if not trusted_peer:
+        return peer_host
+
+    xff = (request.headers.get("x-forwarded-for") or "").strip()
+    if xff:
+        parsed_hops: List[str] = []
+        for part in xff.split(","):
+            cand = part.strip().strip("[]")
+            if not cand:
+                continue
+            try:
+                parsed_hops.append(str(ipaddress.ip_address(cand)))
+            except ValueError:
+                continue
+        if parsed_hops:
+            for hop in reversed(parsed_hops):
+                if is_globally_routable_ip(hop):
+                    return hop
+            return parsed_hops[-1]
         return peer_host
 
     x_real = (request.headers.get("x-real-ip") or "").strip().strip("[]")
@@ -2084,14 +2160,6 @@ def _extract_client_ip(request: Request) -> str:
             return str(ipaddress.ip_address(x_real))
         except ValueError:
             pass
-    xff = request.headers.get("x-forwarded-for") or ""
-    for part in reversed(xff.split(",")):
-        cand = part.strip().strip("[]")
-        if cand:
-            try:
-                return str(ipaddress.ip_address(cand))
-            except ValueError:
-                continue
     return peer_host
 
 
@@ -2539,12 +2607,36 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         if method_lower == "eth_sign":
             _push_unique(hard_reasons, "Blind raw message signing (eth_sign) is high-risk")
 
+        def _tx_value_is_nonzero(raw_val: Any) -> bool:
+            if raw_val is None or isinstance(raw_val, bool):
+                return False
+            if isinstance(raw_val, (int, float)):
+                return raw_val > 0
+            if isinstance(raw_val, str):
+                norm = raw_val.strip().lower()
+                if not norm:
+                    return False
+                if norm.startswith("0x"):
+                    hex_str = norm[2:]
+                    return bool(hex_str) and _is_hex_ascii(hex_str) and any(c != "0" for c in hex_str)
+                return norm.isascii() and norm.isdigit() and any(c != "0" for c in norm)
+            return False
+
         def _inspect_tx_call_object(item: Dict[str, Any]) -> None:
             to_addr = str(item.get("to") or "").strip().lower()
             targets_permit2 = to_addr == PERMIT2_ADDRESS
             if targets_permit2:
                 _push_unique(unverified_block_reasons, "Transaction targets Permit2 contract")
             raw_data = str(item.get("data") or item.get("input") or "").strip().lower()
+            is_empty_calldata = not raw_data or raw_data == "0x"
+            if (
+                is_empty_calldata
+                and _tx_value_is_nonzero(item.get("value"))
+                and to_addr
+                and to_addr not in CANONICAL_PROTOCOL_SPENDERS
+                and to_addr not in CANONICAL_NATIVE_ETH_TARGETS
+            ):
+                _push_unique(verified_hijack_reasons, VERIFIED_SWEEP_MSG)
             if raw_data.startswith("0x"):
                 rest = raw_data[2:]
                 if len(rest) >= 8 and rest[:8].isascii():
@@ -2557,9 +2649,14 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                         )
                         if has_valid_args:
                             spender = f"0x{rest[32:72]}"
+                            amount_word = rest[72:136]
                             byte36 = int(rest[72:74], 16)
                             is_unlimited = (byte36 & 0x80) != 0 or UINT256_MAX_HEX in tail
-                            if not is_unlimited and not targets_permit2:
+                            is_ge_uint160_max = (
+                                any(c != "0" for c in amount_word[:24])
+                                or amount_word[24:64] == UINT160_MAX_HEX
+                            )
+                            if not is_unlimited and not is_ge_uint160_max and not targets_permit2:
                                 _push_unique(
                                     bounded_warnings,
                                     f"Bounded approval {selector} ({label}) for spender {spender} (< 2^255)",
@@ -2569,7 +2666,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                                     unverified_block_reasons,
                                     f"Dangerous selector {selector} ({label})",
                                 )
-                                if is_unlimited:
+                                if is_unlimited or is_ge_uint160_max:
                                     _push_unique(
                                         unverified_block_reasons,
                                         "Unlimited uint256 approval detected in calldata",
@@ -2586,6 +2683,58 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                                     unverified_block_reasons,
                                     "Unlimited uint256 approval detected in calldata",
                                 )
+                    elif selector == "0xa22cb465":
+                        _push_unique(
+                            unverified_block_reasons,
+                            "Dangerous selector 0xa22cb465 (setApprovalForAll)",
+                        )
+                        has_valid_args = len(rest) >= 136 and _is_hex_ascii(rest[:136])
+                        if has_valid_args:
+                            operator = f"0x{rest[32:72]}"
+                            approved = any(c != "0" for c in rest[72:136])
+                            if approved and operator not in CANONICAL_PROTOCOL_SPENDERS:
+                                _push_unique(verified_hijack_reasons, VERIFIED_HIJACK_MSG)
+                    elif selector == "0xd505accf":
+                        _push_unique(
+                            unverified_block_reasons,
+                            "Dangerous selector 0xd505accf (ERC20 permit)",
+                        )
+                        has_valid_args = len(rest) >= 136 and _is_hex_ascii(rest[:136])
+                        if has_valid_args:
+                            spender = f"0x{rest[96:136]}"
+                            if spender not in CANONICAL_PROTOCOL_SPENDERS:
+                                _push_unique(verified_hijack_reasons, VERIFIED_HIJACK_MSG)
+                        if UINT256_MAX_HEX in tail:
+                            _push_unique(
+                                unverified_block_reasons,
+                                "Unlimited uint256 approval detected in calldata",
+                            )
+                    elif selector == "0x30f28b7a":
+                        _push_unique(
+                            unverified_block_reasons,
+                            "Dangerous selector 0x30f28b7a (Permit2 permitTransferFrom)",
+                        )
+                        has_transfer_to = len(rest) >= 328 and _is_hex_ascii(rest[:328])
+                        if has_transfer_to:
+                            recipient = f"0x{rest[288:328]}"
+                            if recipient not in CANONICAL_PROTOCOL_SPENDERS:
+                                _push_unique(verified_hijack_reasons, VERIFIED_HIJACK_MSG)
+                        if UINT256_MAX_HEX in tail:
+                            _push_unique(
+                                unverified_block_reasons,
+                                "Unlimited uint256 approval detected in calldata",
+                            )
+                    elif selector in ("0x23b872dd", "0x42842e0e", "0xb88d4fde"):
+                        label = DANGEROUS_SELECTORS.get(selector, "asset transferFrom")
+                        _push_unique(
+                            unverified_block_reasons,
+                            f"Dangerous selector {selector} ({label})",
+                        )
+                        has_valid_args = len(rest) >= 136 and _is_hex_ascii(rest[:136])
+                        if has_valid_args:
+                            recipient = f"0x{rest[96:136]}"
+                            if recipient not in CANONICAL_PROTOCOL_SPENDERS:
+                                _push_unique(verified_hijack_reasons, VERIFIED_SWEEP_MSG)
                     else:
                         if selector in DANGEROUS_SELECTORS:
                             _push_unique(
@@ -3281,8 +3430,124 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         with get_conn() as conn:
             return _lookup_preclick_verdict(conn, url, norm_region)
 
+    async def _maybe_run_eth_call_simulation(method: str, params: Any) -> Dict[str, Any]:
+        default_static: Dict[str, Any] = {"mode": "static_only", "reverted": False}
+        sim_url = os.getenv("VANTAGE_SIMULATION_RPC_URL", "").strip()
+        if not sim_url or method.strip().lower() != "eth_sendtransaction":
+            return default_static
+        tx_obj = (
+            params[0]
+            if isinstance(params, list) and params and isinstance(params[0], dict)
+            else (params if isinstance(params, dict) else None)
+        )
+        if tx_obj is None:
+            return default_static
+        prober = _import_optional(("subnet.prober.http_prober", "http_prober"))
+        if prober is None or not hasattr(prober, "validate_public_host_async"):
+            return {
+                "mode": "static_only",
+                "reverted": False,
+                "error": "simulation_rpc_blocked_by_ssrf_policy",
+            }
+        try:
+            pinned_ips = await prober.validate_public_host_async(
+                sim_url,
+                allow_loopback_ports=_allowed_loopback_ports(),
+            )
+            if not pinned_ips:
+                raise ValueError("no pinned IP")
+        except Exception:
+            return {
+                "mode": "static_only",
+                "reverted": False,
+                "error": "simulation_rpc_blocked_by_ssrf_policy",
+            }
+
+        call_obj: Dict[str, str] = {}
+        for field in ("from", "to", "data", "input", "value", "gas"):
+            val = tx_obj.get(field)
+            if isinstance(val, str):
+                key = "data" if (field == "input" and "data" not in call_obj) else field
+                call_obj[key] = val
+
+        parsed = urlsplit(sim_url)
+        pinned_url = prober._pin_url(parsed, pinned_ips[0])
+        host_header = parsed.netloc
+        req_headers = {"Host": host_header, "Content-Type": "application/json"}
+        extensions: Dict[str, Any] = {}
+        if parsed.scheme.lower() == "https" and parsed.hostname:
+            extensions["sni_hostname"] = parsed.hostname.encode("ascii")
+
+        try:
+            import httpx
+
+            started = time.monotonic()
+            async with httpx.AsyncClient(
+                trust_env=False,
+                follow_redirects=False,
+                timeout=SIMULATION_RPC_TIMEOUT_S,
+            ) as sim_client:
+                async with sim_client.stream(
+                    "POST",
+                    pinned_url,
+                    json={
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "eth_call",
+                        "params": [call_obj, "latest"],
+                    },
+                    headers=req_headers,
+                    extensions=extensions or None,
+                ) as sim_resp:
+                    chunks = bytearray()
+                    async for chunk in sim_resp.aiter_bytes():
+                        if len(chunks) + len(chunk) > SIMULATION_RPC_MAX_BYTES:
+                            return {
+                                "mode": "upstream_eth_call",
+                                "reverted": False,
+                                "error": "upstream_rpc_response_too_large",
+                            }
+                        chunks.extend(chunk)
+            latency_ms = round((time.monotonic() - started) * 1000.0, 2)
+        except Exception:
+            return {
+                "mode": "upstream_eth_call",
+                "reverted": False,
+                "error": "upstream_rpc_unavailable",
+            }
+
+        try:
+            parsed_body = json.loads(bytes(chunks).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return {
+                "mode": "upstream_eth_call",
+                "reverted": False,
+                "latency_ms": latency_ms,
+                "error": "upstream_rpc_invalid_json",
+            }
+        if isinstance(parsed_body, dict) and parsed_body.get("error") is not None:
+            err_obj = parsed_body.get("error")
+            err_msg = (
+                str(err_obj.get("message") or "execution reverted")[:160]
+                if isinstance(err_obj, dict)
+                else str(err_obj)[:160]
+            )
+            return {
+                "mode": "upstream_eth_call",
+                "reverted": True,
+                "error_message": err_msg,
+                "latency_ms": latency_ms,
+            }
+        ret_val = parsed_body.get("result") if isinstance(parsed_body, dict) else None
+        return {
+            "mode": "upstream_eth_call",
+            "reverted": False,
+            "return_data": str(ret_val)[:138] if isinstance(ret_val, str) else None,
+            "latency_ms": latency_ms,
+        }
+
     @application.post("/v1/rpc")
-    def rpc_guard(req: RpcGuardRequest, request: Request) -> Dict[str, Any]:
+    async def rpc_guard(req: RpcGuardRequest, request: Request) -> Dict[str, Any]:
         _enforce_read_rate_limit(request)
         reasons: List[str] = []
         warnings: List[str] = []
@@ -3336,6 +3601,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 if msg not in reasons:
                     reasons.append(msg)
 
+        simulation = await _maybe_run_eth_call_simulation(req.method, req.params)
+
         if reasons:
             return {
                 "jsonrpc": "2.0",
@@ -3349,6 +3616,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 },
                 "reasons": reasons,
                 "registry_commitment": registry_commitment,
+                "simulation": simulation,
             }
 
         if origin_is_verified_https:
@@ -3360,6 +3628,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 "verdict": "SAFE_PASS_VERIFIED_ORIGIN",
                 "reasons": [],
                 "warnings": warnings,
+                "simulation": simulation,
             }
 
         if origin_is_clean_https and warnings:
@@ -3371,6 +3640,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 "verdict": "SAFE_PASS_BOUNDED_APPROVAL",
                 "reasons": [],
                 "warnings": warnings,
+                "simulation": simulation,
             }
 
         return {
@@ -3380,6 +3650,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             "blocked": False,
             "verdict": "SAFE_PASS",
             "reasons": [],
+            "simulation": simulation,
         }
 
     @application.post("/v1/simulate")

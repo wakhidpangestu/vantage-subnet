@@ -362,17 +362,23 @@ pub(crate) fn reserve_scan_or_cache_sync(
         )? {
             let row_id = row.0;
             drop(read_conn);
-            let mut fast_conn = open_conn(db_path).map_err(|e| db_err("scan_fast_open", e))?;
-            let tx = fast_conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(|e| db_err("scan_fast_begin", e))?;
-            let metering = charge_credit_tx(&tx, metering_key_hash, key_label, now_iso, auth_mode)?;
-            tx.execute(
-                "UPDATE scans SET scan_count = scan_count + 1 WHERE id = ?1",
-                params![row_id],
-            )
-            .map_err(|e| db_err("scan_fast_count_bump", e))?;
-            tx.commit().map_err(|e| db_err("scan_fast_commit", e))?;
+            let metering = {
+                let _guard = write_lock
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                let mut fast_conn = open_conn(db_path).map_err(|e| db_err("scan_fast_open", e))?;
+                let tx = fast_conn
+                    .transaction_with_behavior(TransactionBehavior::Immediate)
+                    .map_err(|e| db_err("scan_fast_begin", e))?;
+                let m = charge_credit_tx(&tx, metering_key_hash, key_label, now_iso, auth_mode)?;
+                tx.execute(
+                    "UPDATE scans SET scan_count = scan_count + 1 WHERE id = ?1",
+                    params![row_id],
+                )
+                .map_err(|e| db_err("scan_fast_count_bump", e))?;
+                tx.commit().map_err(|e| db_err("scan_fast_commit", e))?;
+                m
+            };
             return Ok(ReserveOutcome::Cached(build_cached_scan_response(
                 row,
                 cache_age_s,

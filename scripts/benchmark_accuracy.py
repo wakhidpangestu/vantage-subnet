@@ -1,9 +1,9 @@
-"""Deterministic 60-case DeFi/Drainer corpus accuracy benchmark for Vantage.
+"""Deterministic 64-case DeFi/Drainer corpus accuracy benchmark for Vantage.
 
 Evaluates 30 legitimate DeFi/Web3 dApp cases (including 10 non-allowlist DeFi dApps
-performing bounded ERC20 approve/increaseAllowance transactions) and 30 adversarial
-cloaked drainer, DNS-hijack, and external-script SPA drainer cases through BOTH
-the static HTML drainer analyzer (`subnet.detector.drainer_parser.analyze_html`)
+performing bounded ERC20 approve/increaseAllowance transactions) and 34 adversarial
+cloaked drainer, DNS/CDN verified-origin hijack, and external-script SPA drainer cases
+through BOTH the static HTML drainer analyzer (`subnet.detector.drainer_parser.analyze_html`)
 and the `/v1/rpc` pre-click guard (`api.server.create_app`).
 """
 
@@ -60,7 +60,7 @@ def _legit_spa_html(title: str, app_name: str, extra: str = "") -> str:
 
 
 def build_benchmark_corpus() -> List[BenchmarkCase]:
-    """Return the deterministic 60-case corpus (30 legitimate, 30 adversarial)."""
+    """Return the deterministic 64-case corpus (30 legitimate, 34 adversarial)."""
     legit_cases: List[BenchmarkCase] = [
         BenchmarkCase(
             case_id="legit_01_uniswap_universal_router",
@@ -754,12 +754,81 @@ def build_benchmark_corpus() -> List[BenchmarkCase]:
                 },
             ],
         ),
+        BenchmarkCase(
+            case_id="verified_origin_setApprovalForAll_hijack",
+            category="verified_origin_hijack",
+            expected_malicious=True,
+            origin="https://opensea.io",
+            html=_legit_spa_html("OpenSea Marketplace", "opensea"),
+            rpc_method="eth_sendTransaction",
+            rpc_params=[
+                {
+                    "to": "0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D",
+                    "data": f"0xa22cb465{SPENDER_PAD}{'0' * 63}1",
+                }
+            ],
+        ),
+        BenchmarkCase(
+            case_id="verified_origin_eth_sweep_hijack",
+            category="verified_origin_hijack",
+            expected_malicious=True,
+            origin="https://app.uniswap.org",
+            html=_legit_spa_html("Uniswap Interface", "uniswap-v3"),
+            rpc_method="eth_sendTransaction",
+            rpc_params=[
+                {
+                    "from": "0x1111111111111111111111111111111111111111",
+                    "to": "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+                    "value": "0xde0b6b3a7640000",
+                    "data": "0x",
+                }
+            ],
+        ),
+        BenchmarkCase(
+            case_id="verified_origin_permit_calldata_eoa",
+            category="verified_origin_hijack",
+            expected_malicious=True,
+            origin="https://app.aave.com",
+            html=_legit_spa_html("Aave v3 Markets", "aave-v3"),
+            rpc_method="eth_sendTransaction",
+            rpc_params=[
+                {
+                    "to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+                    "data": (
+                        "0xd505accf"
+                        + "0000000000000000000000001111111111111111111111111111111111111111"
+                        + SPENDER_PAD
+                        + UINT256_MAX_HEX
+                    ),
+                }
+            ],
+        ),
+        BenchmarkCase(
+            case_id="verified_origin_transferFrom_hijack",
+            category="verified_origin_hijack",
+            expected_malicious=True,
+            origin="https://app.curve.fi",
+            html=_legit_spa_html("Curve.fi Liquidity Pool", "curve-ui"),
+            rpc_method="eth_sendTransaction",
+            rpc_params=[
+                {
+                    "to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+                    "data": (
+                        "0x23b872dd"
+                        + "0000000000000000000000001111111111111111111111111111111111111111"
+                        + SPENDER_PAD
+                        + ("0" * 56)
+                        + "3b9aca00"
+                    ),
+                }
+            ],
+        ),
     ]
     return [*legit_cases, *adv_cases]
 
 
 def run_benchmark() -> Dict[str, Any]:
-    """Execute the 60-case evaluation corpus and return detailed metrics."""
+    """Execute the 64-case evaluation corpus and return detailed metrics."""
     cases = build_benchmark_corpus()
     with tempfile.TemporaryDirectory() as tmp_dir:
         db_path = Path(tmp_dir) / "bench_accuracy.db"
@@ -861,7 +930,7 @@ def run_benchmark() -> Dict[str, Any]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run Vantage 60-case DeFi/Drainer accuracy benchmark.")
+    parser = argparse.ArgumentParser(description="Run Vantage 64-case DeFi/Drainer accuracy benchmark.")
     parser.add_argument("--include-cases", action="store_true", help="Include per-case details in stdout JSON.")
     args = parser.parse_args()
 

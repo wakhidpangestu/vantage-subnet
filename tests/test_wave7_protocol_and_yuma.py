@@ -1185,3 +1185,204 @@ def test_egress_witness_python_ed25519_parity_and_fail_closed_allowlist() -> Non
             },
         )
         assert r_rogue.status_code == 403
+
+
+def test_egress_witness_python_rtt_challenge_and_blinded_nullifier_parity() -> None:
+    import hashlib as _hashlib
+    import hmac as _hmac
+    import time as _time
+    from fastapi.testclient import TestClient
+    from scripts.egress_witness_server import (
+        canonical_witness_request_bytes,
+        compute_blinded_prefix_nullifier,
+        create_witness_app,
+        evaluate_relativistic_rtt,
+        ip_to_prefix_cidr,
+        lookup_anchor_coord,
+        lookup_region_centroid,
+        verify_rtt_attestation,
+    )
+    from subnet.ed25519_pure import Ed25519Keypair
+    from subnet.validator import verify_egress_witness
+
+    kp_miner = Ed25519Keypair.from_seed(b"\x61" * 32)
+    kp_witness = Ed25519Keypair.from_seed(b"\x62" * 32)
+    wit_secret = "py-rtt-witness-secret"
+    caller_secret = "py-rtt-caller-secret"
+    epoch_salt = "py-epoch-salt-99"
+
+    # 1. Cross-macro fail-closed PBQC RTT parity with Rust vantage_core::geo_rtt
+    sg_anchor = lookup_anchor_coord("APAC-SG")
+    us_anchor = lookup_anchor_coord("US-DC")
+    id_centroid = lookup_region_centroid("APAC-ID")
+    assert sg_anchor is not None and us_anchor is not None and id_centroid is not None
+    assert evaluate_relativistic_rtt(sg_anchor, id_centroid, 24.0)["passed"] is True
+    cross = evaluate_relativistic_rtt(us_anchor, id_centroid, 165.0)
+    assert cross["passed"] is False
+    assert cross["reason"] == "cross_macro_anchor_insufficient_for_region_proof"
+
+    # 2. Witness /witness blinded_prefix_nullifier + /rtt-challenge/init + /complete (HMAC + Ed25519)
+    app = create_witness_app(
+        witness_secret=wit_secret,
+        witness_ed25519_keypair=kp_witness,
+        caller_hmac_secret=caller_secret,
+        allowed_hotkeys=[kp_miner.hotkey],
+        trust_x_forwarded_for=True,
+        region="APAC-SG",
+        epoch_salt=epoch_salt,
+        max_rtt_challenges=3,
+        max_rtt_init_per_minute=2,
+    )
+    with TestClient(app) as client:
+        health = client.get("/health").json()
+        assert health["ed25519_configured"] is True
+        assert health["ed25519_public_key"] == kp_witness.public_key_hex
+        assert "ML-DSA-65" in health["pqc_note"]
+
+        ts_ms = int(_time.time() * 1000)
+        w_msg = canonical_witness_request_bytes(uid=1, hotkey=kp_miner.hotkey, nonce="w-null-1", timestamp_ms=ts_ms)
+        w_resp = client.post(
+            "/witness",
+            json={
+                "uid": 1,
+                "hotkey": kp_miner.hotkey,
+                "nonce": "w-null-1",
+                "timestamp_ms": ts_ms,
+                "sig_scheme": "ed25519",
+                "signature": kp_miner.sign(w_msg).hex(),
+                "epoch_id": 42,
+            },
+            headers={"X-Forwarded-For": "114.124.200.12"},
+        )
+        assert w_resp.status_code == 200, w_resp.text
+        w_body = w_resp.json()
+        expected_nullifier = compute_blinded_prefix_nullifier(
+            epoch_salt, ip_to_prefix_cidr("114.124.200.12"), 42
+        )
+        assert w_body["blinded_prefix_nullifier"] == expected_nullifier
+        assert (
+            verify_egress_witness(
+                w_body["attestation"],
+                uid=1,
+                expected_hotkey=kp_miner.hotkey,
+                nonce="w-null-1",
+                witness_secret=wit_secret,
+            )
+            == "114.124.200.12"
+        )
+
+        # RTT init + complete with Ed25519 caller auth, verifying BOTH HMAC and Ed25519 witness signatures
+        init_nonce = "rtt-init-1"
+        init_msg = canonical_witness_request_bytes(uid=1, hotkey=kp_miner.hotkey, nonce=init_nonce, timestamp_ms=ts_ms)
+        init_res = client.post(
+            "/rtt-challenge/init",
+            json={
+                "uid": 1,
+                "hotkey": kp_miner.hotkey,
+                "claimed_region": "APAC-ID",
+                "caller_nonce": init_nonce,
+                "timestamp_ms": ts_ms,
+                "sig_scheme": "ed25519",
+                "signature": kp_miner.sign(init_msg).hex(),
+            },
+            headers={"X-Forwarded-For": "114.124.200.12"},
+        )
+        assert init_res.status_code == 200, init_res.text
+        challenge_nonce = init_res.json()["nonce"]
+        assert init_res.json()["anchor_id"] == "anchor-apac-sg"
+
+        comp_caller_nonce = "rtt-comp-1"
+        comp_msg = canonical_witness_request_bytes(
+            uid=1, hotkey=kp_miner.hotkey, nonce=comp_caller_nonce, timestamp_ms=ts_ms
+        )
+        comp_res = client.post(
+            "/rtt-challenge/complete",
+            json={
+                "uid": 1,
+                "hotkey": kp_miner.hotkey,
+                "nonce": challenge_nonce,
+                "claimed_region": "APAC-ID",
+                "caller_nonce": comp_caller_nonce,
+                "timestamp_ms": ts_ms,
+                "sig_scheme": "ed25519",
+                "signature": kp_miner.sign(comp_msg).hex(),
+            },
+            headers={"X-Forwarded-For": "114.124.200.12"},
+        )
+        assert comp_res.status_code == 200, comp_res.text
+        comp_body = comp_res.json()
+        assert verify_rtt_attestation(
+            comp_body["attestation"],
+            signature=comp_body["signature"],
+            witness_secret=wit_secret,
+        )
+        assert verify_rtt_attestation(
+            comp_body["attestation"],
+            ed25519_signature=comp_body["ed25519_signature"],
+            witness_ed25519_pk_hex=kp_witness.public_key_hex,
+        )
+
+        # Per-IP rate limit: 2nd init from 114.124.200.12 succeeds, 3rd returns 429
+        for n_i, expected_code in [(2, 200), (3, 429)]:
+            cn = f"rtt-rl-{n_i}"
+            m_rl = canonical_witness_request_bytes(uid=1, hotkey=kp_miner.hotkey, nonce=cn, timestamp_ms=ts_ms)
+            sig_rl = _hmac.new(caller_secret.encode("utf-8"), m_rl, _hashlib.sha256).hexdigest()
+            rl_resp = client.post(
+                "/rtt-challenge/init",
+                json={
+                    "uid": 1,
+                    "hotkey": kp_miner.hotkey,
+                    "caller_nonce": cn,
+                    "timestamp_ms": ts_ms,
+                    "sig_scheme": "hmac",
+                    "signature": sig_rl,
+                },
+                headers={"X-Forwarded-For": "114.124.200.12"},
+            )
+            assert rl_resp.status_code == expected_code
+
+        # Non-evicting cache 429: fill remaining 2 slots from distinct IPs (1 slot already used by rtt-rl-2),
+        # then 4th active entry MUST return 429 without evicting earlier active nonces.
+        first_active = None
+        for idx, ip_addr in enumerate(["114.124.201.1", "114.124.201.2", "114.124.201.3"]):
+            cn = f"rtt-cap-{idx}"
+            m_cap = canonical_witness_request_bytes(uid=1, hotkey=kp_miner.hotkey, nonce=cn, timestamp_ms=ts_ms)
+            sig_cap = _hmac.new(caller_secret.encode("utf-8"), m_cap, _hashlib.sha256).hexdigest()
+            cap_resp = client.post(
+                "/rtt-challenge/init",
+                json={
+                    "uid": 1,
+                    "hotkey": kp_miner.hotkey,
+                    "caller_nonce": cn,
+                    "timestamp_ms": ts_ms,
+                    "sig_scheme": "hmac",
+                    "signature": sig_cap,
+                },
+                headers={"X-Forwarded-For": ip_addr},
+            )
+            if idx < 2:
+                assert cap_resp.status_code == 200
+                if first_active is None:
+                    first_active = (cap_resp.json()["nonce"], ip_addr)
+            else:
+                assert cap_resp.status_code == 429
+
+        # Earlier active challenge was NOT evicted by the saturated 429 attempt
+        assert first_active is not None
+        cn_chk = "rtt-cap-check"
+        m_chk = canonical_witness_request_bytes(uid=1, hotkey=kp_miner.hotkey, nonce=cn_chk, timestamp_ms=ts_ms)
+        sig_chk = _hmac.new(caller_secret.encode("utf-8"), m_chk, _hashlib.sha256).hexdigest()
+        chk_resp = client.post(
+            "/rtt-challenge/complete",
+            json={
+                "uid": 1,
+                "hotkey": kp_miner.hotkey,
+                "nonce": first_active[0],
+                "caller_nonce": cn_chk,
+                "timestamp_ms": ts_ms,
+                "sig_scheme": "hmac",
+                "signature": sig_chk,
+            },
+            headers={"X-Forwarded-For": first_active[1]},
+        )
+        assert chk_resp.status_code == 200

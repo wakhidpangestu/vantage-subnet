@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use axum::http::{HeaderMap, StatusCode};
 use subtle::ConstantTimeEq;
 
+use vantage_core::asn_verifier::parse_public_ip;
 use vantage_core::protocol::sha256_hex;
 
 use super::{api_err, ApiErr, GatewayConfig, MAX_RATE_BUCKETS};
@@ -74,17 +75,42 @@ pub(crate) fn client_ip_str(
     let peer_ip = peer_addr
         .map(|a| a.ip())
         .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
-    if cfg.trust_reverse_proxy && is_trusted_proxy_ip(peer_ip) {
-        if let Some(raw_real) = headers.get("x-real-ip").and_then(|v| v.to_str().ok()) {
-            if let Ok(parsed) = raw_real.trim().parse::<IpAddr>() {
-                return parsed.to_string();
+    let peer_trusted = if cfg.trusted_proxies.is_empty() {
+        is_trusted_proxy_ip(peer_ip)
+    } else {
+        peer_ip.is_loopback() || cfg.trusted_proxies.iter().any(|net| net.contains(&peer_ip))
+    };
+    if cfg.trust_reverse_proxy && peer_trusted {
+        // Evaluate X-Forwarded-For FIRST (rightmost globally routable hop, or last valid IP hop).
+        // Fall back to X-Real-IP ONLY when X-Forwarded-For is absent or empty.
+        if let Some(raw_xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
+            let trimmed = raw_xff.trim();
+            if !trimmed.is_empty() {
+                let mut parsed_hops = Vec::new();
+                for hop in trimmed.split(',') {
+                    let cand = hop.trim().trim_start_matches('[').trim_end_matches(']');
+                    if let Ok(parsed) = cand.parse::<IpAddr>() {
+                        parsed_hops.push(parsed);
+                    }
+                }
+                if let Some(last) = parsed_hops.last() {
+                    for addr in parsed_hops.iter().rev() {
+                        if parse_public_ip(Some(&addr.to_string())).is_some() {
+                            return addr.to_string();
+                        }
+                    }
+                    return last.to_string();
+                }
+                return peer_ip.to_string();
             }
         }
-        if let Some(raw_xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
-            for hop in raw_xff.split(',').rev() {
-                if let Ok(parsed) = hop.trim().parse::<IpAddr>() {
-                    return parsed.to_string();
-                }
+        if let Some(raw_real) = headers.get("x-real-ip").and_then(|v| v.to_str().ok()) {
+            let cand = raw_real
+                .trim()
+                .trim_start_matches('[')
+                .trim_end_matches(']');
+            if let Ok(parsed) = cand.parse::<IpAddr>() {
+                return parsed.to_string();
             }
         }
     }

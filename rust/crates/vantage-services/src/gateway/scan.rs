@@ -1251,7 +1251,7 @@ pub(crate) async fn scan_url(
     let em_c = execution_mode.clone();
     let now_c = now_iso.clone();
 
-    tokio::task::spawn_blocking(move || -> Result<(), ApiErr> {
+    let upsert_res = tokio::task::spawn_blocking(move || -> Result<(), ApiErr> {
         upsert_scan_row_sync(
             &db_path,
             &write_lock,
@@ -1272,8 +1272,22 @@ pub(crate) async fn scan_url(
             &now_c,
         )
     })
-    .await
-    .map_err(|e| join_err("scan_write", e))??;
+    .await;
+    let write_outcome: Result<(), ApiErr> = match upsert_res {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(err)) => Err(err),
+        Err(join_e) => Err(join_err("scan_write", join_e)),
+    };
+    if let Err(err) = write_outcome {
+        let db_path_r = state.cfg.db_path.clone();
+        let wl_r = state.db_write_lock.clone();
+        let m_hash_r = metering_key_hash.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            refund_credit_sync(&db_path_r, &wl_r, &m_hash_r);
+        })
+        .await;
+        return Err(err);
+    }
 
     let cache_ttl_s = if is_cloaked { live_ttl_s } else { clean_ttl_s };
 

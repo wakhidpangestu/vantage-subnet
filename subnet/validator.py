@@ -246,17 +246,20 @@ def sign_egress_witness(
     observed_at_ts: Optional[float] = None,
     witness_secret: Optional[bytes | str] = None,
     witness_keypair: Any = None,
+    blinded_prefix_nullifier: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Create a cryptographic attestation from an independent regional egress witness."""
     norm_ip = str(ipaddress.ip_address(egress_ip.strip()))
     ts = float(time.time() if observed_at_ts is None else observed_at_ts)
-    body = {
+    body: Dict[str, Any] = {
         "uid": int(uid),
         "hotkey": (hotkey or "").strip(),
         "nonce": (nonce or "").strip(),
         "egress_ip": norm_ip,
         "observed_at_ts": ts,
     }
+    if blinded_prefix_nullifier is not None:
+        body["blinded_prefix_nullifier"] = str(blinded_prefix_nullifier)
     msg = _canonical_witness_bytes(body)
     if witness_keypair is not None:
         raw_sig = witness_keypair.sign(msg)
@@ -306,15 +309,16 @@ def verify_egress_witness(
     if not isinstance(sig_val, str) or not sig_val:
         return None
     scheme = attestation.get("sig_scheme")
-    msg = _canonical_witness_bytes(
-        {
-            "uid": att_uid,
-            "hotkey": att_hotkey,
-            "nonce": att_nonce,
-            "egress_ip": att_ip,
-            "observed_at_ts": att_ts,
-        }
-    )
+    verify_body: Dict[str, Any] = {
+        "uid": att_uid,
+        "hotkey": att_hotkey,
+        "nonce": att_nonce,
+        "egress_ip": att_ip,
+        "observed_at_ts": att_ts,
+    }
+    if attestation.get("blinded_prefix_nullifier") is not None:
+        verify_body["blinded_prefix_nullifier"] = str(attestation["blinded_prefix_nullifier"])
+    msg = _canonical_witness_bytes(verify_body)
     if scheme == "keypair" and witness_keypair is not None:
         try:
             sig_bytes = bytes.fromhex(sig_val)

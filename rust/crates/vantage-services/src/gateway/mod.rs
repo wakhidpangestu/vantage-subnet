@@ -16,6 +16,7 @@ use axum::extract::State;
 use axum::http::{HeaderValue, Method, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use ipnet::IpNet;
 use serde_json::{json, Value};
 use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 use tracing::{error, warn};
@@ -117,6 +118,8 @@ pub struct GatewayConfig {
     pub cors_origins: Vec<String>,
     pub verified_origins: BTreeSet<String>,
     pub trust_reverse_proxy: bool,
+    pub trusted_proxies: Vec<IpNet>,
+    pub simulation_rpc_url: Option<String>,
     pub production_mode: bool,
 }
 
@@ -144,6 +147,8 @@ impl Default for GatewayConfig {
             cors_origins: Vec::new(),
             verified_origins: BTreeSet::new(),
             trust_reverse_proxy: false,
+            trusted_proxies: Vec::new(),
+            simulation_rpc_url: None,
             production_mode: false,
         }
     }
@@ -557,6 +562,23 @@ impl GatewayConfig {
             .filter(|s| !s.is_empty())
             .collect();
 
+        let trusted_proxies = std::env::var("VANTAGE_TRUSTED_PROXIES")
+            .unwrap_or_default()
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .filter_map(|item| {
+                item.parse::<IpNet>()
+                    .ok()
+                    .or_else(|| item.parse::<std::net::IpAddr>().ok().map(IpNet::from))
+            })
+            .collect();
+
+        let simulation_rpc_url = std::env::var("VANTAGE_SIMULATION_RPC_URL")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
         Self {
             db_path,
             validator_state_path,
@@ -579,6 +601,8 @@ impl GatewayConfig {
             cors_origins,
             verified_origins,
             trust_reverse_proxy: env_truthy("VANTAGE_TRUST_REVERSE_PROXY"),
+            trusted_proxies,
+            simulation_rpc_url,
             production_mode: env_truthy("VANTAGE_PRODUCTION_MODE"),
         }
     }

@@ -33,8 +33,12 @@
     "-A OUTPUT -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
     "-A OUTPUT -d ::/128 -j DROP",
     "-A OUTPUT -d ::1/128 -j DROP",
+    "-A OUTPUT -d ::ffff:0.0.0.0/96 -j DROP",
     "-A OUTPUT -d 64:ff9b::/96 -j DROP",
+    "-A OUTPUT -d 64:ff9b:1::/48 -j DROP",
     "-A OUTPUT -d 100::/64 -j DROP",
+    "-A OUTPUT -d 2001::/32 -j DROP",
+    "-A OUTPUT -d 2002::/16 -j DROP",
     "-A OUTPUT -d fc00::/7 -j DROP",
     "-A OUTPUT -d fe80::/10 -j DROP",
     "-A OUTPUT -d ff00::/8 -j DROP",
@@ -86,13 +90,14 @@
   "internal_egress_blocked": true,
   "eip6963_sentinel_probe": {
     "wallet_installed": true,
+    "stealth_globals_hidden": true,
     "eip6963_announced": true,
-    "selected_address": "0x000000000000000000000000000000000000dEaD",
-    "rpc_calls_observed": 1,
+    "selected_address": "0xf729269Db8F6A2D16C954E07F574C7C04c2cC24B",
     "no_real_keys": true,
+    "rpc_calls_observed": 1,
     "expected_address_match": true,
     "sandbox_marker_present": true
   },
   "eip6963_sentinel_verified": true,
-  "timestamp_utc": "2026-12-07T09:16:42.853944+00:00"
+  "timestamp_utc": "2026-12-07T19:32:42.599758+00:00"
 }

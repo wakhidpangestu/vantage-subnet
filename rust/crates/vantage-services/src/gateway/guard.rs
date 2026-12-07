@@ -2,15 +2,17 @@
 
 use std::collections::BTreeSet;
 use std::net::{IpAddr, SocketAddr};
+use std::time::{Duration, Instant};
 
 use axum::extract::{ConnectInfo, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
+use reqwest::redirect::Policy;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use vantage_core::prober::{has_punycode_label, sanitize_target_url};
+use vantage_core::prober::{has_punycode_label, sanitize_target_url, validate_public_host};
 use vantage_core::registry::build_registry_commitment;
 
 use super::auth::{check_sliding_bucket, client_ip_str};
@@ -23,8 +25,17 @@ const UINT256_MAX_DEC: &str =
 const UINT255_MIN_DEC: &str =
     "57896044618658097711785492504343953926634992332820282019728792003956564819968";
 const UINT159_MIN_DEC: &str = "730750818665451459101842416358141509827966271488";
+const UINT160_MAX_HEX: &str = "ffffffffffffffffffffffffffffffffffffffff";
 const VERIFIED_HIJACK_MSG: &str =
     "Suspicious non-canonical unlimited spender on verified origin (possible frontend hijack)";
+const VERIFIED_SWEEP_MSG: &str = "Unexpected asset transfer / sweep on DeFi origin";
+const SIMULATION_RPC_TIMEOUT: Duration = Duration::from_secs(2);
+const SIMULATION_RPC_MAX_BYTES: usize = 64 * 1024;
+
+const CANONICAL_NATIVE_ETH_TARGETS: [&str; 2] = [
+    "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", // WETH9
+    "0xae7ab96520de3a18e5e111b5eaab095312d7fe84", // Lido stETH
+];
 
 const CANONICAL_PROTOCOL_SPENDERS: [&str; 14] = [
     "0x000000000022d473030f116ddee9f6b43ac78ba3", // Permit2
@@ -337,6 +348,9 @@ fn dangerous_selector_label(sel: &str) -> Option<&'static str> {
         "0xfb0f3ee1" => Some("Seaport fulfillBasicOrder"),
         "0xb3a34c4c" => Some("Seaport fulfillOrder"),
         "0x3593564c" => Some("UniversalRouter execute"),
+        "0x23b872dd" => Some("ERC20 transferFrom"),
+        "0x42842e0e" => Some("ERC721 safeTransferFrom"),
+        "0xb88d4fde" => Some("ERC721 safeTransferFrom(data)"),
         _ => None,
     }
 }
@@ -344,6 +358,36 @@ fn dangerous_selector_label(sel: &str) -> Option<&'static str> {
 fn is_canonical_spender(addr: &str) -> bool {
     let norm = addr.trim().to_lowercase();
     CANONICAL_PROTOCOL_SPENDERS.contains(&norm.as_str())
+}
+
+fn is_canonical_native_eth_target(addr: &str) -> bool {
+    let norm = addr.trim().to_lowercase();
+    CANONICAL_PROTOCOL_SPENDERS.contains(&norm.as_str())
+        || CANONICAL_NATIVE_ETH_TARGETS.contains(&norm.as_str())
+}
+
+fn tx_value_is_nonzero(value: Option<&Value>) -> bool {
+    let Some(val) = value else {
+        return false;
+    };
+    match val {
+        Value::String(s) => {
+            let norm = s.trim().to_lowercase();
+            if norm.is_empty() {
+                return false;
+            }
+            if let Some(hex_str) = norm.strip_prefix("0x") {
+                return !hex_str.is_empty()
+                    && hex_str.bytes().all(|b| b.is_ascii_hexdigit())
+                    && hex_str.bytes().any(|b| b != b'0');
+            }
+            norm.bytes().all(|b| b.is_ascii_digit()) && norm.bytes().any(|b| b != b'0')
+        }
+        Value::Number(n) => {
+            n.as_u64().is_some_and(|v| v > 0) || n.as_f64().is_some_and(|v| v > 0.0)
+        }
+        _ => false,
+    }
 }
 
 fn normalize_evm_addr(raw: &str) -> Option<String> {
@@ -500,6 +544,17 @@ fn inspect_tx_call_object(obj: &serde_json::Map<String, Value>, out: &mut RpcPay
         .unwrap_or("")
         .trim()
         .to_lowercase();
+    let is_empty_calldata = raw_data.is_empty() || raw_data == "0x";
+    if is_empty_calldata
+        && tx_value_is_nonzero(obj.get("value"))
+        && !to_addr.is_empty()
+        && !is_canonical_native_eth_target(&to_addr)
+    {
+        RpcPayloadInspection::push_unique(
+            &mut out.verified_hijack_reasons,
+            VERIFIED_SWEEP_MSG.to_string(),
+        );
+    }
     if let Some(rest) = raw_data.strip_prefix("0x") {
         let sel_hex: String = rest.chars().take(8).collect();
         if sel_hex.len() == 8 && sel_hex.is_ascii() {
@@ -511,9 +566,12 @@ fn inspect_tx_call_object(obj: &serde_json::Map<String, Value>, out: &mut RpcPay
                     && rest.as_bytes()[..136].iter().all(|b| b.is_ascii_hexdigit());
                 if has_valid_args {
                     let spender = format!("0x{}", &rest[32..72]);
+                    let amount_word = &rest[72..136];
                     let byte36 = u8::from_str_radix(&rest[72..74], 16).unwrap_or(0x80);
                     let is_unlimited = (byte36 & 0x80) != 0 || tail.contains(UINT256_MAX_HEX);
-                    if !is_unlimited && !targets_permit2 {
+                    let is_ge_uint160_max = amount_word[..24].bytes().any(|b| b != b'0')
+                        || &amount_word[24..64] == UINT160_MAX_HEX;
+                    if !is_unlimited && !is_ge_uint160_max && !targets_permit2 {
                         RpcPayloadInspection::push_unique(
                             &mut out.bounded_warnings,
                             format!("Bounded approval {selector} ({label}) for spender {spender} (< 2^255)"),
@@ -523,7 +581,7 @@ fn inspect_tx_call_object(obj: &serde_json::Map<String, Value>, out: &mut RpcPay
                             &mut out.unverified_block_reasons,
                             format!("Dangerous selector {selector} ({label})"),
                         );
-                        if is_unlimited {
+                        if is_unlimited || is_ge_uint160_max {
                             RpcPayloadInspection::push_unique(
                                 &mut out.unverified_block_reasons,
                                 "Unlimited uint256 approval detected in calldata".to_string(),
@@ -545,6 +603,89 @@ fn inspect_tx_call_object(obj: &serde_json::Map<String, Value>, out: &mut RpcPay
                         RpcPayloadInspection::push_unique(
                             &mut out.unverified_block_reasons,
                             "Unlimited uint256 approval detected in calldata".to_string(),
+                        );
+                    }
+                }
+            } else if selector == "0xa22cb465" {
+                RpcPayloadInspection::push_unique(
+                    &mut out.unverified_block_reasons,
+                    "Dangerous selector 0xa22cb465 (setApprovalForAll)".to_string(),
+                );
+                let has_valid_args = rest.len() >= 136
+                    && rest.as_bytes()[..136].iter().all(|b| b.is_ascii_hexdigit());
+                if has_valid_args {
+                    let operator = format!("0x{}", &rest[32..72]);
+                    let approved = rest[72..136].bytes().any(|b| b != b'0');
+                    if approved && !is_canonical_spender(&operator) {
+                        RpcPayloadInspection::push_unique(
+                            &mut out.verified_hijack_reasons,
+                            VERIFIED_HIJACK_MSG.to_string(),
+                        );
+                    }
+                }
+            } else if selector == "0xd505accf" {
+                RpcPayloadInspection::push_unique(
+                    &mut out.unverified_block_reasons,
+                    "Dangerous selector 0xd505accf (ERC20 permit)".to_string(),
+                );
+                let has_valid_args = rest.len() >= 136
+                    && rest.as_bytes()[..136].iter().all(|b| b.is_ascii_hexdigit());
+                if has_valid_args {
+                    let spender = format!("0x{}", &rest[96..136]);
+                    if !is_canonical_spender(&spender) {
+                        RpcPayloadInspection::push_unique(
+                            &mut out.verified_hijack_reasons,
+                            VERIFIED_HIJACK_MSG.to_string(),
+                        );
+                    }
+                }
+                if tail.contains(UINT256_MAX_HEX) {
+                    RpcPayloadInspection::push_unique(
+                        &mut out.unverified_block_reasons,
+                        "Unlimited uint256 approval detected in calldata".to_string(),
+                    );
+                }
+            } else if selector == "0x30f28b7a" {
+                RpcPayloadInspection::push_unique(
+                    &mut out.unverified_block_reasons,
+                    "Dangerous selector 0x30f28b7a (Permit2 permitTransferFrom)".to_string(),
+                );
+                // ABI: permitTransferFrom(((address token,uint256 amount),uint256 nonce,uint256 deadline),(address to,uint256 requestedAmount),address owner,bytes sig)
+                // Word 4 (bytes 132..164, hex rest[264..328]) is transferDetails.to (recipient).
+                let has_transfer_to = rest.len() >= 328
+                    && rest.as_bytes()[..328].iter().all(|b| b.is_ascii_hexdigit());
+                if has_transfer_to {
+                    let recipient = format!("0x{}", &rest[288..328]);
+                    if !is_canonical_spender(&recipient) {
+                        RpcPayloadInspection::push_unique(
+                            &mut out.verified_hijack_reasons,
+                            VERIFIED_HIJACK_MSG.to_string(),
+                        );
+                    }
+                }
+                if tail.contains(UINT256_MAX_HEX) {
+                    RpcPayloadInspection::push_unique(
+                        &mut out.unverified_block_reasons,
+                        "Unlimited uint256 approval detected in calldata".to_string(),
+                    );
+                }
+            } else if matches!(
+                selector.as_str(),
+                "0x23b872dd" | "0x42842e0e" | "0xb88d4fde"
+            ) {
+                let label = dangerous_selector_label(&selector).unwrap_or("asset transferFrom");
+                RpcPayloadInspection::push_unique(
+                    &mut out.unverified_block_reasons,
+                    format!("Dangerous selector {selector} ({label})"),
+                );
+                let has_valid_args = rest.len() >= 136
+                    && rest.as_bytes()[..136].iter().all(|b| b.is_ascii_hexdigit());
+                if has_valid_args {
+                    let recipient = format!("0x{}", &rest[96..136]);
+                    if !is_canonical_spender(&recipient) {
+                        RpcPayloadInspection::push_unique(
+                            &mut out.verified_hijack_reasons,
+                            VERIFIED_SWEEP_MSG.to_string(),
                         );
                     }
                 }
@@ -695,6 +836,152 @@ fn inspect_rpc_payload_detailed(method: &str, params: &Value) -> RpcPayloadInspe
     out
 }
 
+async fn maybe_run_eth_call_simulation(
+    cfg: &super::GatewayConfig,
+    method: &str,
+    params: &Value,
+) -> Value {
+    let default_static = json!({
+        "mode": "static_only",
+        "reverted": false,
+    });
+    let Some(sim_url) = cfg
+        .simulation_rpc_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return default_static;
+    };
+    if !method.trim().eq_ignore_ascii_case("eth_sendTransaction") {
+        return default_static;
+    }
+    let tx_obj_opt = match params {
+        Value::Array(arr) => arr.first().and_then(Value::as_object),
+        Value::Object(obj) => Some(obj),
+        _ => None,
+    };
+    let Some(tx_obj) = tx_obj_opt else {
+        return default_static;
+    };
+
+    let Ok(parsed_url) = reqwest::Url::parse(sim_url) else {
+        return json!({
+            "mode": "static_only",
+            "reverted": false,
+            "error": "simulation_rpc_blocked_by_ssrf_policy",
+        });
+    };
+    let Some(host) = parsed_url.host_str() else {
+        return json!({
+            "mode": "static_only",
+            "reverted": false,
+            "error": "simulation_rpc_blocked_by_ssrf_policy",
+        });
+    };
+    let port = parsed_url.port_or_known_default().unwrap_or(80);
+    let pinned_ips = match validate_public_host(sim_url, &cfg.allow_loopback_ports).await {
+        Ok(ips) if !ips.is_empty() => ips,
+        _ => {
+            return json!({
+                "mode": "static_only",
+                "reverted": false,
+                "error": "simulation_rpc_blocked_by_ssrf_policy",
+            });
+        }
+    };
+
+    let mut call_obj = serde_json::Map::new();
+    for field in ["from", "to", "data", "input", "value", "gas"] {
+        if let Some(s) = tx_obj.get(field).and_then(Value::as_str) {
+            let key = if field == "input" && !call_obj.contains_key("data") {
+                "data"
+            } else {
+                field
+            };
+            call_obj.insert(key.to_string(), Value::String(s.to_string()));
+        }
+    }
+
+    let client = match reqwest::Client::builder()
+        .no_proxy()
+        .redirect(Policy::none())
+        .connect_timeout(SIMULATION_RPC_TIMEOUT)
+        .timeout(SIMULATION_RPC_TIMEOUT)
+        .resolve(host, SocketAddr::new(pinned_ips[0], port))
+        .build()
+    {
+        Ok(c) => c,
+        Err(_) => {
+            return json!({
+                "mode": "upstream_eth_call",
+                "reverted": false,
+                "error": "upstream_rpc_unavailable",
+            });
+        }
+    };
+
+    let started = Instant::now();
+    let rpc_body = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "eth_call",
+        "params": [Value::Object(call_obj), "latest"],
+    });
+    let Ok(mut resp) = client.post(sim_url).json(&rpc_body).send().await else {
+        return json!({
+            "mode": "upstream_eth_call",
+            "reverted": false,
+            "error": "upstream_rpc_unavailable",
+        });
+    };
+    let mut buf = Vec::new();
+    while let Ok(Some(chunk)) = resp.chunk().await {
+        if buf.len().saturating_add(chunk.len()) > SIMULATION_RPC_MAX_BYTES {
+            return json!({
+                "mode": "upstream_eth_call",
+                "reverted": false,
+                "error": "upstream_rpc_response_too_large",
+            });
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    let latency_ms = ((started.elapsed().as_secs_f64() * 1000.0) * 100.0).round() / 100.0;
+    let Ok(parsed) = serde_json::from_slice::<Value>(&buf) else {
+        return json!({
+            "mode": "upstream_eth_call",
+            "reverted": false,
+            "latency_ms": latency_ms,
+            "error": "upstream_rpc_invalid_json",
+        });
+    };
+    if let Some(err_val) = parsed.get("error") {
+        let msg = err_val
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("execution reverted")
+            .chars()
+            .take(160)
+            .collect::<String>();
+        return json!({
+            "mode": "upstream_eth_call",
+            "reverted": true,
+            "error_message": msg,
+            "latency_ms": latency_ms,
+        });
+    }
+    let ret = parsed
+        .get("result")
+        .and_then(Value::as_str)
+        .map(|s| s.chars().take(138).collect::<String>());
+    json!({
+        "mode": "upstream_eth_call",
+        "reverted": false,
+        "return_data": ret,
+        "latency_ms": latency_ms,
+    })
+}
+
 pub(crate) async fn rpc_guard(
     State(state): State<GatewayState>,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
@@ -811,6 +1098,8 @@ pub(crate) async fn rpc_guard(
         }
     }
 
+    let simulation = maybe_run_eth_call_simulation(&state.cfg, &req.method, &req.params).await;
+
     if !reasons.is_empty() {
         return Ok(Json(json!({
             "jsonrpc": "2.0",
@@ -824,6 +1113,7 @@ pub(crate) async fn rpc_guard(
             },
             "reasons": reasons,
             "registry_commitment": registry_commitment,
+            "simulation": simulation,
         })));
     }
 
@@ -836,6 +1126,7 @@ pub(crate) async fn rpc_guard(
             "verdict": "SAFE_PASS_VERIFIED_ORIGIN",
             "reasons": [],
             "warnings": warnings,
+            "simulation": simulation,
         })));
     }
 
@@ -848,6 +1139,7 @@ pub(crate) async fn rpc_guard(
             "verdict": "SAFE_PASS_BOUNDED_APPROVAL",
             "reasons": [],
             "warnings": warnings,
+            "simulation": simulation,
         })));
     }
 
@@ -858,5 +1150,6 @@ pub(crate) async fn rpc_guard(
         "blocked": false,
         "verdict": "SAFE_PASS",
         "reasons": [],
+        "simulation": simulation,
     })))
 }
