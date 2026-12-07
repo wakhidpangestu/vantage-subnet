@@ -398,7 +398,6 @@ export function FindingsAndComparisonSection({
         start: "top top",
         end: "+=180%",
         pin: true,
-        anticipatePin: 1,
         scrub: 0.8,
         invalidateOnRefresh: true,
         onUpdate: () => {
@@ -461,7 +460,6 @@ export function FindingsAndComparisonSection({
         start: "top top",
         end: "+=120%",
         pin: true,
-        anticipatePin: 1,
         invalidateOnRefresh: true,
         onUpdate: (self) => {
           if (self.direction < 0) setOpen(false);
@@ -710,32 +708,19 @@ export function FindingsAndComparisonSection({
       g.set(rows.slice(1), { autoAlpha: 0 });
     }
 
-    const rowOffsets = rows.map((row) => {
-      const rq = g.utils.selector(row);
-      const readEl = rq("[data-read]")[0];
-      return {
-        row,
-        rq,
-        readEl,
-        readW: readEl && isDesktop ? readEl.offsetWidth : 0,
-      };
-    });
-
-    const totalCompareSpan = `+=${140 * rows.length}%`;
     const tl = g.timeline({
       defaults: { ease: "none" },
       scrollTrigger: {
         trigger: el,
         start: "top top",
-        end: totalCompareSpan,
+        end: () => `+=${140 * rows.length}%`,
         pin: true,
-        anticipatePin: 1,
         scrub: 1,
         invalidateOnRefresh: true,
       },
     });
 
-    rowOffsets.forEach(({ row, rq, readEl, readW }, idx) => {
+    rows.forEach((row, idx) => {
       const label = `r${idx}`;
       tl.addLabel(label);
 
@@ -749,6 +734,8 @@ export function FindingsAndComparisonSection({
       }
 
       const startPos = idx > 0 ? `${label}+=0.8` : label;
+      const rq = g.utils.selector(row);
+      const readEl = rq("[data-read]")[0];
       if (readEl) {
         tl.fromTo(
           readEl,
@@ -757,13 +744,13 @@ export function FindingsAndComparisonSection({
           startPos,
         )
           .fromTo(rq("[data-raw]"), { autoAlpha: 1 }, { autoAlpha: 0.55, duration: 1.2 }, startPos)
-          .fromTo(rq("[data-them]"), { autoAlpha: 1 }, { autoAlpha: 0.45, duration: 1.2 }, startPos)
+          .fromTo(rq("[data-them]"), { autoAlpha: 1 }, { autoAlpha: 0.4, duration: 1.2 }, startPos)
           .fromTo(rq("[data-us]"), { autoAlpha: 0, y: 10 }, { autoAlpha: 1, y: 0, duration: 1.2 }, startPos);
 
         if (isDesktop) {
           tl.fromTo(
             rq("[data-seam]"),
-            { x: readW },
+            { x: () => readEl.offsetWidth },
             { x: 0, duration: 1.2 },
             startPos,
           );

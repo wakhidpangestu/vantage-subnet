@@ -280,8 +280,6 @@
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  contain: strict;
-  transform: translateZ(0);
   background:
     radial-gradient(60% 50% at var(--lp-gx, 50%) var(--lp-gy, 0%), rgb(200 205 220 / calc(var(--lp-glow, 0.09) * 1)), transparent 70%),
     var(--lp-bg, #000000);
@@ -726,55 +724,17 @@
     height: auto;
     min-height: 0;
   }
-  .lp-sg-product .lp-shot > div:first-child {
-    will-change: clip-path, opacity;
-    contain: layout style paint;
-  }
   .lp-square {
     pointer-events: none;
+    border: 1.5px solid #ffffff8c;
+    border-radius: 14px;
     width: 56px;
     height: 56px;
     margin: auto;
     display: block;
     position: absolute;
     inset: 0;
-    contain: layout style;
-  }
-  .lp-square-glow {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 56px;
-    height: 56px;
-    margin: -28px 0 0 -28px;
-    border-radius: 16px;
     box-shadow: 0 0 40px -6px #ffffff40;
-    will-change: transform;
-  }
-  .lp-square-edge {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    background: rgba(255, 255, 255, 0.55);
-    transform-origin: 0 0;
-    will-change: transform;
-  }
-  .lp-square-h {
-    width: 1px;
-    height: 1.5px;
-  }
-  .lp-square-v {
-    width: 1.5px;
-    height: 1px;
-  }
-  .lp-square-corner {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 18px;
-    height: 18px;
-    overflow: visible;
-    will-change: transform;
   }
   .lp-hub {
     --oy: 50%;
@@ -1024,16 +984,12 @@ a:hover > .lp-mark,
   filter: blur(18px);
   background: radial-gradient(50% 100% at 50% 0, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.05) 45%, transparent 100%);
   animation: 14s ease-in-out infinite alternate lp-drift;
-  contain: layout style paint;
-  will-change: transform, opacity;
 }
 
 .lp-beam-core {
   filter: blur(6px);
   background: linear-gradient(rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.06) 70%, transparent);
   animation: 14s ease-in-out infinite alternate lp-drift;
-  contain: layout style paint;
-  will-change: transform, opacity;
 }
 
 @keyframes lp-drawer-in {
@@ -1107,11 +1063,6 @@ a:hover > .lp-mark,
   .lp-how-stage {
     height: 100vh;
     display: block;
-    contain: layout style;
-  }
-  .lp-how-widget {
-    contain: layout style paint;
-    will-change: clip-path, opacity;
   }
   .lp-how-static {
     display: none;
@@ -1301,7 +1252,6 @@ a:hover > .lp-mark,
   z-index: -1;
   inset-block: 0;
   pointer-events: none;
-  contain: layout style paint;
   background:
     radial-gradient(70% 55% at 50% 58%, rgba(255, 238, 218, 0.043), transparent 72%),
     radial-gradient(45% 40% at 82% 22%, rgba(255, 245, 232, 0.024), transparent 70%);
@@ -1329,8 +1279,6 @@ a:hover > .lp-mark,
   color: rgba(255, 255, 255, 0.028);
   filter: blur(2px);
   will-change: transform;
-  contain: layout style;
-  transform: translateZ(0);
   font-size: clamp(64px, 11svh, 140px);
   line-height: 1;
   position: absolute;
@@ -1370,8 +1318,6 @@ a:hover > .lp-mark,
 .lp-ask-haze {
   pointer-events: none;
   will-change: transform;
-  contain: layout style paint;
-  transform: translateZ(0);
   background:
     radial-gradient(closest-side at 42% 62%, rgba(232, 224, 212, 0.22), rgba(232, 224, 212, 0.07) 52%, transparent),
     radial-gradient(closest-side at 78% 82%, rgba(232, 224, 212, 0.07), transparent);
@@ -1460,7 +1406,6 @@ a:hover > .lp-mark,
   display: grid;
   position: relative;
   overflow: hidden;
-  contain: layout style paint;
   box-shadow:
     inset 0 0 0 1px rgba(255, 255, 255, 0.06),
     0 30px 60px -20px rgba(0, 0, 0, 0.7);
@@ -1493,7 +1438,6 @@ a:hover > .lp-mark,
   margin: 0 8px 8px;
   padding: 16px;
   position: relative;
-  will-change: clip-path, opacity;
   box-shadow:
     inset 0 0 0 1px rgba(255, 255, 255, 0.1),
     0 0 60px -14px rgba(255, 255, 255, 0.12);
@@ -1715,48 +1659,32 @@ a:hover > .lp-mark,
   inset-inline: 0;
   height: 110vh;
   overflow: hidden;
-  contain: layout style paint;
   -webkit-mask-image: linear-gradient(transparent, #000 22% 78%, transparent);
   mask-image: linear-gradient(transparent, #000 22% 78%, transparent);
 }
 
-.lp-haze-plane {
-  transform-origin: 50% 0;
-  position: absolute;
-  inset: 18% -60% -60%;
-  transform: rotateX(64deg);
-  overflow: hidden;
-  -webkit-mask-image: linear-gradient(transparent, #000 35%);
-  mask-image: linear-gradient(transparent, #000 35%);
-}
-
 .lp-haze-grid {
+  transform-origin: 50% 0;
   background-image:
     linear-gradient(rgba(255, 255, 255, 0.12) 1px, transparent 1px),
     linear-gradient(90deg, rgba(255, 255, 255, 0.12) 1px, transparent 1px);
   background-size: 64px 64px;
   position: absolute;
-  inset: 0 0 -320px 0;
-  will-change: transform;
+  inset: 18% -60% -60%;
+  transform: rotateX(64deg);
+  -webkit-mask-image: linear-gradient(transparent, #000 35%);
+  mask-image: linear-gradient(transparent, #000 35%);
 }
 
 .lp-haze-mist {
   background:
     radial-gradient(55% 32% at 50% 52%, rgba(205, 210, 222, 0.13), transparent 70%),
     radial-gradient(30% 22% at 18% 62%, rgba(255, 255, 255, 0.06), transparent 70%),
-    radial-gradient(30% 22% at 82% 58%, rgba(255, 255, 255, 0.06), transparent 70%);
+    radial-gradient(30% 22% at 82% 58%, rgba(255, 255, 255, 0.06), transparent 70%),
+    linear-gradient(to bottom, transparent 30%, var(--lp-bg, #000000) 62%, transparent);
   filter: blur(24px);
-  transform: translateZ(0);
-  contain: strict;
   position: absolute;
   inset: 0;
-}
-
-.lp-haze-veil {
-  background: linear-gradient(to bottom, transparent 30%, var(--lp-bg, #000000) 62%, transparent);
-  position: absolute;
-  inset: 0;
-  contain: layout style paint;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -330,7 +330,6 @@ export function FourLayersSection() {
         start: "top top",
         end: "+=380%",
         pin: true,
-        anticipatePin: 1,
         scrub: 0.6,
         invalidateOnRefresh: true,
         onUpdate: (self) => {

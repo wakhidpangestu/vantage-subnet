@@ -27,11 +27,14 @@ let pendingRefresh = false;
 let refreshTimer = 0;
 let scrollSettleTimer = 0;
 let lenisSingleton: LenisType | undefined;
+let onAfterRefresh: (() => void) | null = null;
 
-// Sequential FIFO queue to chunk ScrollTrigger setups across macrotasks (prevents >50ms TBT).
+// Sequential FIFO queue to chunk ScrollTrigger setups across macrotasks (keeps TBT low),
+// flushing synchronously if user starts interacting and refreshing ScrollTrigger once drained.
 const setupQueue: Array<() => void> = [];
 let queueTimer = 0;
 let idleGateResolved = false;
+let userInteractedEarly = false;
 const idleWaiters: Array<() => void> = [];
 
 function flushIdleGate() {
@@ -43,6 +46,18 @@ function flushIdleGate() {
   }
 }
 
+function drainQueueAll() {
+  if (queueTimer) {
+    window.clearTimeout(queueTimer);
+    queueTimer = 0;
+  }
+  while (setupQueue.length > 0) {
+    const task = setupQueue.shift();
+    task?.();
+  }
+  scheduleScrollRefresh(0, true);
+}
+
 function whenIdleOrInteracted(): Promise<void> {
   if (typeof window === "undefined") return new Promise(() => {});
   if (idleGateResolved) return Promise.resolve();
@@ -50,6 +65,7 @@ function whenIdleOrInteracted(): Promise<void> {
     idleWaiters.push(resolve);
     if (idleWaiters.length === 1) {
       const onInteract = () => {
+        userInteractedEarly = true;
         cleanupListeners();
         flushIdleGate();
       };
@@ -73,13 +89,13 @@ function whenIdleOrInteracted(): Promise<void> {
               cleanupListeners();
               flushIdleGate();
             },
-            { timeout: 600 },
+            { timeout: 450 },
           );
         } else {
           window.setTimeout(() => {
             cleanupListeners();
             flushIdleGate();
-          }, 80);
+          }, 60);
         }
       };
 
@@ -92,25 +108,31 @@ function whenIdleOrInteracted(): Promise<void> {
   });
 }
 
-function drainQueue() {
+function drainQueueStep() {
   queueTimer = 0;
+  if (userInteractedEarly) {
+    drainQueueAll();
+    return;
+  }
   const task = setupQueue.shift();
   if (task) {
     task();
   }
   if (setupQueue.length > 0) {
-    queueTimer = window.setTimeout(drainQueue, 12);
+    queueTimer = window.setTimeout(drainQueueStep, 4);
   } else {
-    onQueueDrained?.();
+    scheduleScrollRefresh(16, true);
   }
 }
 
-let onQueueDrained: (() => void) | null = null;
-
 function enqueueStageTask(fn: () => void) {
   setupQueue.push(fn);
+  if (userInteractedEarly) {
+    drainQueueAll();
+    return;
+  }
   if (!queueTimer) {
-    queueTimer = window.setTimeout(drainQueue, 0);
+    queueTimer = window.setTimeout(drainQueueStep, 0);
   }
 }
 
@@ -132,6 +154,8 @@ export function loadGsap(): Promise<{ gsap: GsapApi; ScrollTrigger: ScrollTrigge
           });
           ST.addEventListener("refresh", () => {
             isRefreshing = false;
+            lenisSingleton?.resize();
+            onAfterRefresh?.();
           });
           registered = true;
         }
@@ -155,24 +179,25 @@ function loadMotion(): Promise<MotionBundle> {
   return motionPromise;
 }
 
-function scheduleScrollRefresh(delayMs = 120) {
+function scheduleScrollRefresh(delayMs = 16, force = false) {
   if (typeof window === "undefined") return;
-  if (isScrolling) {
+  if (!force && isScrolling) {
     pendingRefresh = true;
     return;
   }
   window.clearTimeout(refreshTimer);
   refreshTimer = window.setTimeout(() => {
     refreshTimer = 0;
-    if (isScrolling) {
+    if (!force && isScrolling) {
       pendingRefresh = true;
       return;
     }
     void loadGsap().then(({ ScrollTrigger: ST }) => {
-      if (isScrolling) {
+      if (!force && isScrolling) {
         pendingRefresh = true;
         return;
       }
+      ST.sort();
       ST.refresh();
     });
   }, delayMs);
@@ -191,9 +216,9 @@ function markScrolling() {
     isScrolling = false;
     if (pendingRefresh) {
       pendingRefresh = false;
-      scheduleScrollRefresh(50);
+      scheduleScrollRefresh(32);
     }
-  }, 280);
+  }, 240);
 }
 
 function isScrollPrevented(node: HTMLElement): boolean {
@@ -385,9 +410,9 @@ export function SmoothScroll({ children }: { children: React.ReactNode }) {
           }
 
           const rgb = `rgb(${cur.bg.map(Math.round).join(" ")})`;
-          const glowStr = cur.glow.toFixed(2);
-          const xStr = `${Math.round(cur.x)}%`;
-          const yStr = `${Math.round(cur.y)}%`;
+          const glowStr = cur.glow.toFixed(3);
+          const xStr = `${cur.x.toFixed(1)}%`;
+          const yStr = `${cur.y.toFixed(1)}%`;
           const key = `${rgb}|${glowStr}|${xStr}|${yStr}`;
 
           if (key !== lastKey) {
@@ -438,19 +463,14 @@ export function SmoothScroll({ children }: { children: React.ReactNode }) {
           toneObserver.observe(el);
         }
 
-        const refreshBackdropOnly = () => {
-          if (!cancelled && st) st.refresh();
-        };
-        onQueueDrained = refreshBackdropOnly;
         if (setupQueue.length === 0 && !queueTimer) {
-          refreshBackdropOnly();
+          scheduleScrollRefresh(16, true);
         }
       });
     });
 
     return () => {
       cancelled = true;
-      onQueueDrained = null;
       st?.kill();
       toneObserver?.disconnect();
       for (const target of bgTargets) {
@@ -471,9 +491,9 @@ export function SmoothScroll({ children }: { children: React.ReactNode }) {
 
     const onNativeScroll = () => {
       markScrolling();
-      if (lenis && lenis.isScrolling === "smooth" && Math.abs(window.scrollY - lastLenisY) > 4) {
+      if (lenis && lenis.isScrolling === "smooth" && Math.abs(window.scrollY - Math.round(lastLenisY)) > 8) {
         lastLenisY = window.scrollY;
-        lenis.scrollTo(window.scrollY, { immediate: true, force: true });
+        lenis.reset();
       }
     };
     window.addEventListener("scroll", onNativeScroll, { passive: true });
@@ -492,9 +512,7 @@ export function SmoothScroll({ children }: { children: React.ReactNode }) {
           lenis = new Lenis({
             autoRaf: false,
             anchors: true,
-            lerp: 0.14,
-            wheelMultiplier: 1,
-            syncTouch: false,
+            lerp: 0.1,
             allowNestedScroll: true,
             prevent: isScrollPrevented,
           });
@@ -509,12 +527,19 @@ export function SmoothScroll({ children }: { children: React.ReactNode }) {
           g.ticker.lagSmoothing(0);
         }
 
-        document.fonts?.ready.then(() => {
-          if (!cancelled) scheduleScrollRefresh(40);
-        });
-
         let lastHeight = document.body.scrollHeight;
         let lastWidth = document.documentElement.clientWidth;
+
+        onAfterRefresh = () => {
+          lastHeight = document.body.scrollHeight;
+          lastWidth = document.documentElement.clientWidth;
+        };
+
+        document.fonts?.ready.then(() => {
+          if (!cancelled && setupQueue.length === 0 && !queueTimer) {
+            scheduleScrollRefresh(32, true);
+          }
+        });
 
         ro = new ResizeObserver(() => {
           if (isRefreshing || setupQueue.length > 0 || queueTimer !== 0) return;
@@ -536,7 +561,7 @@ export function SmoothScroll({ children }: { children: React.ReactNode }) {
             }
             ST.refresh();
             lastHeight = document.body.scrollHeight;
-          }, 280);
+          }, 250);
         });
         ro.observe(backdropRef.current?.parentElement ?? document.body);
       });
@@ -544,6 +569,7 @@ export function SmoothScroll({ children }: { children: React.ReactNode }) {
 
     return () => {
       cancelled = true;
+      onAfterRefresh = null;
       window.removeEventListener("scroll", onNativeScroll);
       window.clearTimeout(debounceTimer);
       window.clearTimeout(refreshTimer);

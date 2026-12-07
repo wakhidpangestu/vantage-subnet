@@ -105,7 +105,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
       },
     })
       .fromTo(q("[data-lp=haze]"), { yPercent: 80 }, { yPercent: -8, ease: "none" }, 0)
-      .fromTo(q(".lp-haze-grid"), { y: 0 }, { y: -320, ease: "none" }, 0)
+      .fromTo(q(".lp-haze-grid"), { backgroundPositionY: "0px" }, { backgroundPositionY: "-320px", ease: "none" }, 0)
       .to(q("[data-lp=hero-body]"), { y: -140, autoAlpha: 0, scale: 0.96, ease: "power1.in" }, 0);
   }, []);
 
@@ -193,19 +193,13 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
     setWirePaths(computed);
   }, [canvasView]);
 
-  useEffect(() => {
-    let rafId = window.requestAnimationFrame(measureWires);
+  useLayoutEffect(() => {
+    measureWires();
     const container = stageRef.current;
-    if (!container) return () => window.cancelAnimationFrame(rafId);
-    const ro = new ResizeObserver(() => {
-      window.cancelAnimationFrame(rafId);
-      rafId = window.requestAnimationFrame(measureWires);
-    });
+    if (!container) return;
+    const ro = new ResizeObserver(() => measureWires());
     ro.observe(container);
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      ro.disconnect();
-    };
+    return () => ro.disconnect();
   }, [measureWires, verdict, loading, errorDetail]);
 
   function handlePresetChange(presetId: string) {
@@ -408,7 +402,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                   className={`h-8 rounded-full px-4 text-[13px] transition-colors ${
                     canvasView === "graph"
                       ? "bg-primary font-medium text-primary-fg"
-                      : "text-muted hover:text-fg"
+                      : "text-body hover:text-fg"
                   }`}
                 >
                   Graph
@@ -424,7 +418,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                   className={`h-8 rounded-full px-4 text-[13px] transition-colors ${
                     canvasView === "scenarios"
                       ? "bg-primary font-medium text-primary-fg"
-                      : "text-muted hover:text-fg"
+                      : "text-body hover:text-fg"
                   }`}
                 >
                   Scenarios
@@ -920,11 +914,8 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
 
       {/* Perspective Horizon Haze for HeroExit scroll parallax */}
       <div aria-hidden="true" data-lp="haze" className="lp-haze bottom-0 z-20">
-        <div className="lp-haze-plane">
-          <div className="lp-haze-grid" />
-        </div>
-        <div className="lp-haze-mist" />
-        <div data-lp-bg="" className="lp-haze-veil" />
+        <div className="lp-haze-grid" />
+        <div data-lp-bg="" className="lp-haze-mist" />
       </div>
     </section>
   );
