@@ -2,7 +2,6 @@
 REM Vantage - one-click start for Windows
 REM Default: Native Rust single-binary cluster (rust\target\release\vantage.exe cluster)
 REM Optional flags:
-REM   --python    Launch the legacy Python cluster (scripts\run_local_cluster.py)
 REM   --rebuild   Force rebuild of the Rust release binary
 REM   --no-wait   Skip interactive pause prompts
 REM   --headless  Skip browser launch and interactive pause prompts
@@ -10,14 +9,12 @@ REM   --headless  Skip browser launch and interactive pause prompts
 setlocal EnableExtensions
 cd /d "%~dp0"
 
-set "USE_PYTHON=0"
 set "REBUILD=0"
 set "NO_WAIT=0"
 set "HEADLESS=0"
 
 :parse_args
 if "%~1"=="" goto args_done
-if /i "%~1"=="--python" set "USE_PYTHON=1"
 if /i "%~1"=="--rebuild" set "REBUILD=1"
 if /i "%~1"=="--no-wait" set "NO_WAIT=1"
 if /i "%~1"=="--headless" (
@@ -91,8 +88,6 @@ if errorlevel 1 (
     exit /b 1
 )
 
-if "%USE_PYTHON%"=="1" goto start_python_cluster
-
 set "RUST_BIN=%~dp0rust\target\release\vantage.exe"
 set "NEED_RUST_BUILD=0"
 if "%REBUILD%"=="1" set "NEED_RUST_BUILD=1"
@@ -111,7 +106,7 @@ if "%NEED_RUST_BUILD%"=="1" (
     where cargo >nul 2>nul
     if errorlevel 1 (
         echo [X] cargo not found in PATH or %USERPROFILE%\.cargo\bin.
-        echo     Install Rust or run START.bat --python for the legacy Python cluster.
+        echo     Install Rust ^(https://rustup.rs^) and retry START.bat.
         call :maybe_pause
         exit /b 1
     )
@@ -125,25 +120,6 @@ if "%NEED_RUST_BUILD%"=="1" (
 
 echo [1/2] Starting Vantage Rust Cluster (Canary :8090, Miners :8091-8095, API :8080)...
 start "Vantage Rust Cluster (:8080/:8090-8095)" /D "%~dp0" cmd /k "rust\target\release\vantage.exe cluster --no-web"
-goto wait_for_api_loop
-
-:start_python_cluster
-set "PYTHON_EXE="
-if exist "%~dp0.venv\Scripts\python.exe" (
-    set "PYTHON_EXE=%~dp0.venv\Scripts\python.exe"
-) else (
-    for /f "delims=" %%I in ('where python 2^>nul') do (
-        if not defined PYTHON_EXE set "PYTHON_EXE=%%I"
-    )
-)
-if not defined PYTHON_EXE (
-    echo [X] Python not found in .venv or PATH. Install Python 3.11+ first.
-    call :maybe_pause
-    exit /b 1
-)
-echo [ok] Using Python: "%PYTHON_EXE%"
-echo [1/2] Starting legacy Python subnet cluster (Canary :8090, Miners :8091-8095, API :8080)...
-start "Vantage Python Cluster (:8080/:8090-8095)" /D "%~dp0" cmd /k ""%PYTHON_EXE%" scripts\run_local_cluster.py --no-web"
 
 :wait_for_api_loop
 echo [..] Waiting for API gateway and validator state to become ready...

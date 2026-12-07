@@ -8,7 +8,7 @@
 
 > **Hook:** Vantage is a Bittensor Track 1 subnet pairing decentralized residential geo-vantage consensus with a single-binary Rust pre-click firewall to stop geo-cloaked Web3 wallet drainers before a signing prompt ever appears.
 >
-> **Typeform Structure & Dossier Scope:** The Checkpoint #1 Typeform (`xCL8Loac`) asks 7 questions: `Q1. Your Name`, `Q2. Project Name`, `Q3. Your Telegram Account`, `Q4. Your E-mail Address`, `Q5. Project Description`, `Q6. Selected Track`, and `Q7. Doc Link (proposed solution, technical architecture, Bittensor integration plan, and initial roadmap)`. This document (and its formatted PDF edition at `docs/Vantage_Checkpoint_1_Proposal.pdf`) serves as the **Question 7 Doc Link** dossier, organized sequentially in Sections `01` through `07` while separating the verified `300`-test codebase from Phase 3/4 external deployments.
+> **Typeform Structure & Dossier Scope:** The Checkpoint #1 Typeform (`xCL8Loac`) asks 7 questions: `Q1. Your Name`, `Q2. Project Name`, `Q3. Your Telegram Account`, `Q4. Your E-mail Address`, `Q5. Project Description`, `Q6. Selected Track`, and `Q7. Doc Link (proposed solution, technical architecture, Bittensor integration plan, and initial roadmap)`. This document (and its formatted PDF edition at `docs/submission/Vantage_Checkpoint_1_Proposal.pdf`) serves as the **Question 7 Doc Link** dossier, organized sequentially in Sections `01` through `07` while separating the verified `300`-test codebase from Phase 3/4 external deployments.
 
 ---
 
@@ -22,7 +22,7 @@
 | **Q4** | Your E-mail Address | `[FILL: your_email]` |
 | **Q5** | Project Description | See Section `01` (`288 / 300` char short version or full summary) |
 | **Q6** | Selected Track | `Track 1: Build a Subnet` |
-| **Q7** | Doc Link | Link to `docs/Vantage_Checkpoint_1_Proposal.pdf` (Sections `01-07` below) |
+| **Q7** | Doc Link | Link to `docs/submission/Vantage_Checkpoint_1_Proposal.pdf` (Sections `01-07` below) |
 
 ---
 
@@ -172,4 +172,4 @@ All deadlines follow the official hackathon schedule in **UTC+8** (with **WIB / 
 | **Market Relevance & Commercial Potential** | **15%** | **Pre-click complement to Blockaid/Blowfish:** Closes the geo-cloaked drainer blind spot before wallet connection via sub-ms local/in-process `/v1/check` & `/v1/rpc` firewalling, `GET /v1/feed`, and Chrome MV3 extension. |
 | **Suitability for Bittensor** | **10%** | Geo-vantage threat hunting fundamentally requires decentralized residential ASN diversity and cryptographic multi-party corroboration; centralized scanners and proxy pools are trivially fingerprinted and blacklisted. |
 | **Scalability & Economic Sustainability** | **10%** | Reconciled Model A unit economics (`docs/economics.md`, `/v1/economics`, `live_billing_enabled: false`): `$0.35-$0.65` COGS vs `$2.50-$4.00` revenue per 1k scans (`80%-85%` gross margin), `$1,800/mo` itemized fixed ops, `$2,250 MRR` / `750,000` scans BEP (`$11,250` under alternative Model B), `$3,200` `operating_buffer_mrr_usd` (`$760/mo` surplus), `$55-$85` hackathon burn, plus residential vs datacenter dTAO ROI math. |
-| **Go-To-Market Strategy** | **10%** | Two-sided GTM (`docs/gtm-pitch.md`): zero-GPU residential miner kit + APAC/LATAM/EU scarcity rewards, security-lab validators, free `GET /v1/feed` + MV3 wedge -> wallet/RPC design partners -> paid SLA API tiers, and Testnet -> Bitstarter / Mainnet path. |
+| **Go-To-Market Strategy** | **10%** | Two-sided GTM (`docs/submission/gtm-pitch.md`): zero-GPU residential miner kit + APAC/LATAM/EU scarcity rewards, security-lab validators, free `GET /v1/feed` + MV3 wedge -> wallet/RPC design partners -> paid SLA API tiers, and Testnet -> Bitstarter / Mainnet path. |

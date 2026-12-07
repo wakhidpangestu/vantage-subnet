@@ -38,8 +38,8 @@ Because async multi-region browser discovery takes 5 to 12 seconds and cannot bl
   - `subnet/asn_verifier.py` enforces validator-side datacenter ASN (`DATACENTER_ASNS`: AWS, GCP, Azure, Cloudflare, DigitalOcean, Hetzner, OVH, Vultr, Linode, Oracle) and CIDR (`DATACENTER_CIDRS`) overrides plus pluggable `VANTAGE_ASN_DB_PATH` JSON rules (`0.25x` even if a miner claims `residential`).
   - `simulator/yuma_sim.py` models multi-validator Yuma clipping, Commit-Reveal v3 (`CRv3`) anti-weight-copying penalties, and reproducibility reports.
 - **Isolated Playwright Chromium EIP-6963 Sandbox (`subnet/prober/browser_prober.py`, `deploy/`):**
-  - Headless Chromium injects a read-only EIP-1193 / EIP-6963 sentinel (`0x000...dEaD`, zero keys) and Solana stub (`window.solana`, `window.phantom.solana`), logging and aborting mutating RPCs while aborting non-`GET`/`HEAD`/`OPTIONS` HTTP methods and `navigator.sendBeacon` via `page.route`.
-  - Container isolation via `deploy/sandbox-entrypoint.sh` applies IPv4 `iptables` and IPv6 `ip6tables` egress drops, verifies rules via `iptables -S OUTPUT`, exports `VANTAGE_SANDBOX_VERIFIED=1`, and drops privileges to UID `10001` via `gosu vantage`.
+  - Headless Chromium injects a read-only EIP-1193 / EIP-6963 sentinel (randomized per-session address by default, e.g. `0xf729269Db8F6A2D16C954E07F574C7C04c2cC24B` in `docker_sandbox_proof.json`, zero keys) and Solana stub (`window.solana`, `window.phantom.solana`), logging and aborting mutating RPCs while aborting non-`GET`/`HEAD`/`OPTIONS` HTTP methods and `navigator.sendBeacon` via `page.route`.
+  - Container isolation via `deploy/sandbox-entrypoint.sh` applies IPv4 `iptables` and IPv6 `ip6tables` egress drops, verifies rules via `iptables -S OUTPUT`, writes root-owned sandbox marker files (`/run/vantage-sandbox-active` and `/tmp/.vantage-sandbox-active`), exports `VANTAGE_SANDBOX_ACTIVE=1`, and drops privileges to UID `10001` via `gosu vantage` (`browser_prober.py` strictly requires both `VANTAGE_SANDBOX_ACTIVE=1` and the root-owned marker file).
 
 ### 3. Pre-Click Consumer Wedge, Registry, Web UI & 6-Job CI Matrix
 
@@ -96,7 +96,7 @@ pnpm --dir web install --frozen-lockfile
 pnpm --dir web dev
 ```
 
-**Windows One-Click Launch:** Double-click the one-click Windows cluster launcher `START.bat` to launch the local subnet cluster (`rust\target\release\vantage.exe cluster --no-web` by default, or `START.bat --python` for legacy Python; canary `:8090`, 5 regional miners `:8091..8095`, validator state loop, API gateway `:8080`, and Next.js `:3000`) and automatically install missing `web/node_modules`, then run `STOP.bat` to stop all processes cleanly. Cross-platform Python launcher: `python scripts/run_local_cluster.py` (or `--no-web`).
+**Windows One-Click Launch:** Double-click the one-click Windows cluster launcher `START.bat` to launch the local subnet cluster (`rust\target\release\vantage.exe cluster --no-web`; canary `:8090`, 5 regional miners `:8091..8095`, validator state loop, API gateway `:8080`, and Next.js `:3000`) and automatically install missing `web/node_modules`, then run `STOP.bat` to stop all processes cleanly. Cross-platform single-binary launcher: `vantage cluster` (or `cargo run --manifest-path rust/Cargo.toml -p vantage-cli -- cluster`).
 
 ### 4. Deployment Targets (Vercel, VPS / Docker, Testnet & Chrome MV3)
 
@@ -115,16 +115,15 @@ Bittensor-Hackathon/
 ├── subnet/              # Thin Python Bittensor v11 CRv3 bridge, ASN verifier, CallerGuard, probers, detector
 ├── simulator/           # Multi-validator Yuma + CRv3 consensus & adversarial Hard Gate simulator
 ├── api/                 # FastAPI reference gateway & Model A economics contract (SQLite WAL)
-├── web/                 # Next.js 16 App Router UI (/, /workbench, /architecture, /docs) + Vercel config
+├── web/                 # Next.js 16 App Router UI (/, /workbench, /architecture, /docs), DESIGN.md & Vercel config
 ├── extension/           # Chrome MV3 Pre-Click Guard (MAIN/ISOLATED content scripts, background SW, popup)
 ├── contracts/           # Optional VantageThreatRegistry.sol + self-contained Foundry tests
 ├── deploy/              # Hardened browser sandbox, multi-region egress witness, and VPS gateway + Caddy kit
-├── scripts/             # run_local_cluster, canary_server, egress_witness_server, testnet_ops, audit/proof scripts
+├── scripts/             # canary_server, egress_witness_server, testnet_ops, audit/proof scripts
 ├── tests/               # Core, prober, API gateway, audit regression, protocol & E2E cluster tests
-├── docs/                # Checkpoint #1 & #2 proposals, pitch deck, architecture, incentive, economics, GTM, roadmap
+├── docs/                # Core technical & Checkpoint #2 docs (+ docs/submission/ for pitch & hackathon pack)
 ├── .github/workflows/   # 6-job CI matrix (rust, python, bittensor-v11, browser-prober, web, foundry)
 ├── START.bat / STOP.bat # Windows cluster launchers
-├── DESIGN.md            # Dark Tactile Node-Graph design system tokens & brand assets
 ├── SECURITY.md          # Defensive probing AUP, Rust/Python anti-SSRF rules & advisory disclaimer
 ├── .env.example         # Documented environment variables for local, VPS, witness, testnet, and Vercel
 └── pyproject.toml       # Python package & pytest configuration
@@ -132,18 +131,14 @@ Bittensor-Hackathon/
 
 ## Documentation
 
-- [Checkpoint #1 Project Proposal](docs/proposal-checkpoint-1.md) : Q7 Doc Link proposal (`xCL8Loac`, due Dec 6, 2026 23:59 UTC+8 / 22:59 WIB) & [PDF Edition](docs/Vantage_Checkpoint_1_Proposal.pdf)
-- [Checkpoint #2 Working Prototype Dossier](docs/proposal-checkpoint-2.md) : Comprehensive Track 1 prototype dossier (`tUCKuQgw`, due Dec 22, 2026 23:59 UTC+8 / 22:59 WIB) & [PDF Edition](docs/Vantage_Checkpoint_2_Prototype.pdf)
-- [Track 1 + Bitstarter Pitch Deck](docs/pitch-deck.md) : 10-slide presentation deck
 - [Architecture](docs/architecture.md) : Option A Rust-first hybrid runtime, crate topology, Playwright EIP-6963 sandbox & Bittensor v11 CRv3 bridge
 - [Incentive Design](docs/incentive-design.md) : Hard Gate, 5-factor `score_response`, `1.0x`/`0.25x` multipliers, prefix-level `/24` Sybil decay, Yuma CRv3 & Threat Model
-- [Execution Roadmap](docs/roadmap.md) : Official UTC+8 / WIB schedule (Nov 27, 2026 - Jan 19, 2027) and Phase 3/4 Testnet milestones
 - [Economics & Tokenomics](docs/economics.md) : Reconciled Model A (`$2,250 MRR` / `750,000` scans BEP) vs Model B (`$11,250 MRR`) unit economics and dTAO assumptions
-- [GTM & Pitch Strategy](docs/gtm-pitch.md) : Two-sided supply/validator/demand funnel and Testnet -> Bitstarter / Mainnet path
-- [User Flows & Demo Script](docs/user-flows.md) : Miner, Validator, Consumer, MV3 Pre-Click Guard & [Checkpoint #2 Demo Script](docs/checkpoint2-demo-script.md)
+- [Checkpoint #2 Working Prototype Dossier](docs/proposal-checkpoint-2.md) : Comprehensive Track 1 prototype dossier (`tUCKuQgw`, due Dec 22, 2026 23:59 UTC+8 / 22:59 WIB) & [PDF Edition](docs/Vantage_Checkpoint_2_Prototype.pdf)
+- [Checkpoint #2 Demo Script](docs/checkpoint2-demo-script.md) : 2m 45s shot-by-shot recording script & live verification commands
 - [Security & AUP](SECURITY.md) & [Compliance & Disclosures](docs/compliance-and-disclosures.md) : Read-only probing, Rust/Python anti-SSRF, telemetry provenance & licensing
-- [Design System (`DESIGN.md`)](DESIGN.md) & [VPS Runbook](deploy/vps/README.md) : Visual tokens and multi-region VPS + Vercel deployment runbook
-- [Submission Checklist](docs/submission-checklist.md) & [Submission Answers](docs/submission-answers.md) : Official Typeform URLs, UTC+8/WIB deadlines, and copy-paste answers
+- [Design System (`web/DESIGN.md`)](web/DESIGN.md) & [VPS Runbook](deploy/vps/README.md) : Visual tokens and multi-region VPS + Vercel deployment runbook
+- **Hackathon Submission Archive (`docs/submission/`):** [Checkpoint #1 Proposal](docs/submission/proposal-checkpoint-1.md) ([PDF Edition](docs/submission/Vantage_Checkpoint_1_Proposal.pdf)), [Pitch Deck](docs/submission/pitch-deck.md), [GTM Strategy](docs/submission/gtm-pitch.md), [Roadmap](docs/submission/roadmap.md), [User Flows](docs/submission/user-flows.md), [Submission Checklist](docs/submission/submission-checklist.md), [Submission Answers](docs/submission/submission-answers.md)
 
 ## Pre-Existing vs. Hackathon Code Disclosure
 

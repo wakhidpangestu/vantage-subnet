@@ -33,9 +33,9 @@
 ---
 
 ## Slide 4: Multi-Region Cloaking Verification & Sandbox Security
-- **Prose-Safe Static + Dynamic Detection:** `vantage-core` / `drainer_parser.py` + ephemeral Profile B Playwright Chromium (`browser_prober.py`) with a read-only EIP-1193/EIP-6963 (`0x000...dEaD`) and Solana stub, zero private keys, and `page.route` SSRF/method blocking.
+- **Prose-Safe Static + Dynamic Detection:** `vantage-core` / `drainer_parser.py` + ephemeral Profile B Playwright Chromium (`browser_prober.py`) with a read-only EIP-1193/EIP-6963 sentinel (randomized per-session address) and Solana stub, zero private keys, and `page.route` SSRF/method blocking.
 - **Rust + Python Anti-SSRF & Constant-Time Auth:** `reqwest`+`rustls` DNS pre-resolution & IP pinning, manual redirect checks, and `subtle` constant-time HMAC / API-key verification.
-- **Container Egress Firewall & Witnesses:** `deploy/sandbox-entrypoint.sh` enforces IPv4 `iptables` + IPv6 `ip6tables` rules (`VANTAGE_REQUIRE_BROWSER_SANDBOX=1` -> `VANTAGE_SANDBOX_VERIFIED=1`) before dropping to UID `10001`. `scripts/egress_witness_server.py` separates `canary_beacon_passed` from physical `egress_verified`.
+- **Container Egress Firewall & Witnesses:** `deploy/sandbox-entrypoint.sh` enforces IPv4 `iptables` + IPv6 `ip6tables` rules (`VANTAGE_REQUIRE_BROWSER_SANDBOX=1` requires `VANTAGE_SANDBOX_ACTIVE=1` + root-owned marker file) before dropping to UID `10001`. `scripts/egress_witness_server.py` separates `canary_beacon_passed` from physical `egress_verified`.
 
 ---
 
@@ -65,7 +65,7 @@
 ---
 
 ## Slide 8: Live Telemetry, Single-Binary Launch & Demo Flow
-- **Single-Binary `vantage` Launch (`vantage cluster` / `START.bat` / `scripts/run_local_cluster.py`):**
+- **Single-Binary `vantage` Launch (`vantage cluster` / `START.bat`):**
   - One command launches the canary server (`:8090`: `/`, `/permit2-kit`, `/seaport-kit`, `/clean`), 5 regional miners (`APAC-ID`, `LATAM-BR`, `APAC-SG` Sybil pair, `EU-DE` `AS24940`), validator loop, gateway `:8080`, and Next.js 16 `:3000`.
 - **3-Route Next.js 16 App Router UI (`web/` via `/api/gateway/[...path]`):**
   1. `/`: Tight overview, expanded Hero workbench with dual-series Quorum Activity chart, geometric pillar emblems, plain-English 4-step `How It Works` flow, 3-role guide, and Blockaid/Blowfish/ScamSniffer matrix.

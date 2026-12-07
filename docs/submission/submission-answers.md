@@ -2,8 +2,8 @@
 
 Copy-paste pack for **Checkpoint #1 Project Proposal (due Dec 6, 2026 23:59 UTC+8 / 22:59 WIB)**, **Checkpoint #2 Working Prototype (due Dec 22, 2026 23:59 UTC+8 / 22:59 WIB)**, and the **Final Submission Form (due Jan 12, 2027 23:59 UTC+8 / 22:59 WIB)**.
 
-- **Checkpoint #1 Typeform:** `https://xsxo494365r.typeform.com/to/xCL8Loac` (full standalone proposal in [docs/proposal-checkpoint-1.md](proposal-checkpoint-1.md))
-- **Checkpoint #2 Typeform:** `https://xsxo494365r.typeform.com/to/tUCKuQgw` (full working prototype dossier in [docs/proposal-checkpoint-2.md](proposal-checkpoint-2.md))
+- **Checkpoint #1 Typeform:** `https://xsxo494365r.typeform.com/to/xCL8Loac` (full standalone proposal in [docs/submission/proposal-checkpoint-1.md](proposal-checkpoint-1.md))
+- **Checkpoint #2 Typeform:** `https://xsxo494365r.typeform.com/to/tUCKuQgw` (full working prototype dossier in [docs/proposal-checkpoint-2.md](../proposal-checkpoint-2.md))
 - **Track 1 (Build a Subnet) Prize Pool:** `$11,000` (`$7,000` 1st + Bitstarter Incubation Slot, `$2,000` 2nd, `$1,000` 3rd, `10x $100` Community)
 
 ---
@@ -48,7 +48,7 @@ Copy-paste pack for **Checkpoint #1 Project Proposal (due Dec 6, 2026 23:59 UTC+
 
 ## Part 2: Checkpoint #1 Typeform Copy-Paste (7 Questions on `xCL8Loac`)
 
-> The Checkpoint #1 Typeform (`xCL8Loac`) asks 7 questions: `1. Your Name`, `2. Project Name`, `3. Your Telegram Account`, `4. Your E-mail Address`, `5. Project Description`, `6. Selected Track`, and `7. Doc Link (proposed solution, technical architecture, Bittensor integration plan, and initial roadmap)`. Question 7 links to `docs/Vantage_Checkpoint_1_Proposal.pdf` (with [docs/proposal-checkpoint-1.md](proposal-checkpoint-1.md) as its synced Markdown mirror). Below are both the Q1-Q6 form entries and the Q7 dossier sections for quick reference.
+> The Checkpoint #1 Typeform (`xCL8Loac`) asks 7 questions: `1. Your Name`, `2. Project Name`, `3. Your Telegram Account`, `4. Your E-mail Address`, `5. Project Description`, `6. Selected Track`, and `7. Doc Link (proposed solution, technical architecture, Bittensor integration plan, and initial roadmap)`. Question 7 links to `docs/submission/Vantage_Checkpoint_1_Proposal.pdf` (with [docs/submission/proposal-checkpoint-1.md](proposal-checkpoint-1.md) as its synced Markdown mirror). Below are both the Q1-Q6 form entries and the Q7 dossier sections for quick reference.
 
 ### 1. Your Name
 `Wakhid Pangestu`

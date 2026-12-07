@@ -1,5 +1,5 @@
 @echo off
-REM Vantage - stop all Rust, Python, and Next.js cluster processes started from this repository.
+REM Vantage - stop all Rust and Next.js cluster processes started from this repository.
 REM Matches processes strictly within this repository path.
 
 setlocal EnableExtensions
@@ -27,14 +27,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "  $isRust = ($name -ieq 'vantage.exe') -and $inRepo; " ^
   "  $isCluster = ( " ^
   "    ($cmd -ilike '*vantage.exe*') -or " ^
-  "    ($cmd -ilike '*run_local_cluster.py*') -or " ^
   "    ($cmd -ilike '*canary_server*') -or " ^
   "    ($cmd -ilike '*miner_main*') -or " ^
   "    ($cmd -ilike '*vantage-miner*') -or " ^
   "    ($cmd -ilike '*subnet.cli*') -or " ^
   "    ($cmd -ilike '*uvicorn*api.server:app*') -or " ^
   "    ($cmd -ilike '*Vantage Rust Cluster*') -or " ^
-  "    ($cmd -ilike '*Vantage Python Cluster*') -or " ^
   "    ($cmd -ilike '*Vantage Cluster*') -or " ^
   "    ($cmd -ilike '*Vantage Canary*') -or " ^
   "    ($cmd -ilike '*Vantage API*') -or " ^
@@ -44,7 +42,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "  $isWeb = $inWeb -and ($cmd -ilike '*next*' -or $cmd -ilike '*pnpm*dev*' -or $cmd -ilike '*npm*run*dev*'); " ^
   "  $isLaunchCmd = ($name -ieq 'cmd.exe') -and $cmd -and ( " ^
   "    ($cmd -ilike '*vantage.exe*cluster*') -or " ^
-  "    ($cmd -ilike '*run_local_cluster.py*') -or " ^
   "    ($cmd -ilike '*pnpm*--dir*web*dev*') -or " ^
   "    ($cmd -ilike '*npm*--prefix*web*run*dev*') " ^
   "  ); " ^
@@ -58,7 +55,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "    $parentInRepo = $parent -and $parent.CommandLine -and ($parent.CommandLine -imatch $repoEsc); " ^
   "    if ($parentInRepo -and ($parent.Name -ieq 'cmd.exe') -and ( " ^
   "      ($parent.CommandLine -ilike '*vantage.exe*cluster*') -or " ^
-  "      ($parent.CommandLine -ilike '*run_local_cluster.py*') -or " ^
   "      ($parent.CommandLine -ilike '*pnpm*--dir*web*dev*') -or " ^
   "      ($parent.CommandLine -ilike '*npm*--prefix*web*run*dev*') " ^
   "    )) { $extraParents.Add([int]$parent.ProcessId) } " ^

@@ -33,12 +33,12 @@ Live HTTP inspection in both Rust (`vantage-services` via `reqwest`+`rustls`) an
 
 ### 2.1 Isolated Playwright Chromium Profile B Sandbox (`subnet/prober/browser_prober.py`)
 
-- **Read-Only EIP-1193 / EIP-6963 & Solana Sentinel (`0x000...dEaD`):**
-  Injects a read-only mock EVM provider (`0x000000000000000000000000000000000000dEaD`) and read-only Solana provider stub (`window.solana`, `window.phantom.solana`) with **zero private keys**. All mutating EVM and Solana RPCs are logged and aborted in-page.
+- **Read-Only EIP-1193 / EIP-6963 & Solana Sentinel:**
+  Injects a read-only mock EVM provider (randomized per-session address by default, e.g. `0xf729269Db8F6A2D16C954E07F574C7C04c2cC24B` in `artifacts/phase3/docker_sandbox_proof.json`) and read-only Solana provider stub (`window.solana`, `window.phantom.solana`) with **zero private keys**. All mutating EVM and Solana RPCs are logged and aborted in-page.
 - **Default Read-Only Side-Effect Blocking & WebRTC Mitigation:**
   Non-`GET`/`HEAD`/`OPTIONS` HTTP methods, `navigator.sendBeacon`, popups, dialogs, downloads, form submissions, and unexpected cross-origin navigations are aborted; `--force-webrtc-ip-handling-policy=disable_non_proxied_udp` disables non-proxied UDP leaks.
 - **SSRF Subresource Interception & IPv4+IPv6 Container Egress Firewall:**
-  `page.route` validates every navigation and subresource via `validate_public_host`. `deploy/sandbox-entrypoint.sh` installs IPv4 `iptables` and IPv6 `ip6tables` `OUTPUT` drops, verifies with `iptables -S OUTPUT`, sets `VANTAGE_SANDBOX_VERIFIED=1`, and drops to UID `10001` via `gosu vantage`.
+  `page.route` validates every navigation and subresource via `validate_public_host`. `deploy/sandbox-entrypoint.sh` installs IPv4 `iptables` and IPv6 `ip6tables` `OUTPUT` drops, verifies with `iptables -S OUTPUT`, writes root-owned sandbox marker files (`/run/vantage-sandbox-active` and `/tmp/.vantage-sandbox-active`), exports `VANTAGE_SANDBOX_ACTIVE=1`, and drops to UID `10001` via `gosu vantage` (`browser_prober.py` strictly requires both `VANTAGE_SANDBOX_ACTIVE=1` and the root-owned marker file).
 - **6-Job CI Matrix (`rust`, `python`, `bittensor-v11`, `browser-prober`, `web`, `foundry`):**
   The 6-job CI pipeline pairs `rust` (`cargo fmt --check`, `cargo clippy -- -D warnings`, `82/82` `cargo test --workspace` [40 core + 41 services + 1 cli], `vantage bench` [`30.68 us` / `2.37 us` / `95.86 us` on Linux CI], and `9/9` `tests/test_rust_parity.py` with `0` skips) with `python` (`285` total Python tests collected [`276` in `python` job + `9` parity], `64`-case DeFi/drainer benchmark [`FPR = 0.0`, `Recall = 1.0`, `F1 = 1.0`], demo/sim/audit export, and zero em-dash check), `bittensor-v11` (`34` passed on `bittensor==11.3.8`, `0` skips enforced), `browser-prober` (`13` passed on Playwright `1.65.3` Chromium, `0` skips enforced), `web` (4-route Next.js 16 App Router UI `/`, `/workbench`, `/architecture`, `/docs` + `/api/gateway/[...path]`, `4/4` `pnpm test`, `tsc --noEmit` + `next build`), and `foundry` (`31/31` passed [30 unit/fuzz + 1 invariant], `0` skips).
 
