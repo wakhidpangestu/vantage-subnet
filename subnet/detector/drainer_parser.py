@@ -284,6 +284,56 @@ def compute_structural_dom_hash(html: str, signals: List[str], is_malicious: boo
     return hashlib.sha256(raw).hexdigest()
 
 
+def _analyze_code_surface(
+    scan_surface: str,
+) -> Tuple[List[str], List[str], List[str], float, bool, str]:
+    signals: List[str] = []
+    for label, patterns in DRAINER_PATTERNS.items():
+        if any(pat.search(scan_surface) for pat in patterns):
+            signals.append(label)
+
+    cloaking_markers: List[str] = []
+    for label, patterns in CLOAKING_PATTERNS.items():
+        if any(pat.search(scan_surface) for pat in patterns):
+            cloaking_markers.append(label)
+            signals.append(label)
+
+    selectors = sorted({m.lower() for m in SELECTOR_PATTERN.findall(scan_surface)})
+
+    raw_score = sum(_SIGNAL_WEIGHTS.get(sig, 0.15) for sig in signals)
+    risk_score = round(min(1.0, max(0.0, raw_score)), 6)
+    has_drainer = any(not s.startswith(("cloaking:", "obfuscation:")) for s in signals)
+    is_malicious = has_drainer or risk_score >= 0.40
+    classification_basis = "executable_js_or_canary" if (signals or selectors) else "benign_or_prose_only"
+    return signals, selectors, cloaking_markers, risk_score, is_malicious, classification_basis
+
+
+def analyze_script_js(js: str) -> DrainerAnalysis:
+    """Inspect raw external JavaScript content for EVM drainer and cloaking indicators."""
+    _validate_html(js, "js")
+    dom_hash = hashlib.sha256(js.encode("utf-8", errors="replace")).hexdigest()
+    if not js.strip():
+        return DrainerAnalysis(
+            dom_hash=dom_hash,
+            structural_dom_hash=compute_structural_dom_hash(js, [], False),
+        )
+
+    signals, selectors, cloaking_markers, risk_score, is_malicious, classification_basis = _analyze_code_surface(js)
+    return DrainerAnalysis(
+        signals=signals,
+        selectors=selectors,
+        cloaking_markers=cloaking_markers,
+        risk_score=risk_score,
+        is_malicious=is_malicious,
+        dom_hash=dom_hash,
+        structural_dom_hash=compute_structural_dom_hash(js, signals, is_malicious),
+        title="",
+        script_count=1,
+        external_scripts=[],
+        classification_basis=classification_basis,
+    )
+
+
 def analyze_html(html: str) -> DrainerAnalysis:
     """Inspect executable HTML/JS surfaces and canary markers for EVM drainer indicators."""
     _validate_html(html, "html")
@@ -305,27 +355,9 @@ def analyze_html(html: str) -> DrainerAnalysis:
             classification_basis="benign_or_prose_only",
         )
 
-    scan_surface = code_surface
-
-    signals: List[str] = []
-    for label, patterns in DRAINER_PATTERNS.items():
-        if any(pat.search(scan_surface) for pat in patterns):
-            signals.append(label)
-
-    cloaking_markers: List[str] = []
-    for label, patterns in CLOAKING_PATTERNS.items():
-        if any(pat.search(scan_surface) for pat in patterns):
-            cloaking_markers.append(label)
-            signals.append(label)
-
-    selectors = sorted({m.lower() for m in SELECTOR_PATTERN.findall(scan_surface)})
-
-    raw_score = sum(_SIGNAL_WEIGHTS.get(sig, 0.15) for sig in signals)
-    risk_score = round(min(1.0, max(0.0, raw_score)), 6)
-    has_drainer = any(not s.startswith(("cloaking:", "obfuscation:")) for s in signals)
-    is_malicious = has_drainer or risk_score >= 0.40
-    classification_basis = "executable_js_or_canary" if (signals or selectors) else "benign_or_prose_only"
-
+    signals, selectors, cloaking_markers, risk_score, is_malicious, classification_basis = _analyze_code_surface(
+        code_surface
+    )
     structural_dom_hash = compute_structural_dom_hash(html, signals, is_malicious)
 
     return DrainerAnalysis(

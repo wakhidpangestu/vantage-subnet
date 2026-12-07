@@ -176,6 +176,8 @@ def verify_eip6963_sentinel_result(sentinel_json: Dict[str, Any]) -> bool:
     """Verify Playwright Profile B EIP-6963 sentinel intercepted read-only RPC without keys."""
     if not isinstance(sentinel_json, dict):
         return False
+    if "stealth_globals_hidden" in sentinel_json and sentinel_json.get("stealth_globals_hidden") is not True:
+        return False
     return (
         sentinel_json.get("wallet_installed") is True
         and sentinel_json.get("eip6963_announced") is True
@@ -251,13 +253,15 @@ for p in sorted(glob.glob("/proc/[0-9]*"), key=lambda s: int(os.path.basename(s)
 
 _PLAYWRIGHT_SENTINEL_PROBE_PY = """
 import json
+import secrets
 from playwright.sync_api import sync_playwright
 from subnet.prober.browser_prober import (
     HARDENED_CHROMIUM_ARGS,
     READONLY_WALLET_ADDRESS,
-    _READONLY_WALLET_INIT_SCRIPT,
     _sandbox_marker_present,
+    build_readonly_wallet_init_script,
 )
+from subnet.prober.http_prober import DEFAULT_USER_AGENT
 
 _SENTINEL_HTML = (
     "<!doctype html><html><body><script>"
@@ -267,11 +271,15 @@ _SENTINEL_HTML = (
     "</script></body></html>"
 )
 
+rpc_calls = []
+cb_name = f"__v_cb_{secrets.token_hex(8)}"
+
 with sync_playwright() as p:
     browser = p.chromium.launch(headless=True, args=list(HARDENED_CHROMIUM_ARGS))
-    context = browser.new_context()
-    context.add_init_script(_READONLY_WALLET_INIT_SCRIPT)
+    context = browser.new_context(user_agent=DEFAULT_USER_AGENT)
     page = context.new_page()
+    page.expose_function(cb_name, lambda entry: rpc_calls.append(entry))
+    page.add_init_script(build_readonly_wallet_init_script(READONLY_WALLET_ADDRESS, cb_name))
     # Navigate via intercepted route rather than page.set_content() because set_content()
     # invokes document.open() on about:blank and clears window event listeners registered by add_init_script.
     page.route(
@@ -291,14 +299,18 @@ with sync_playwright() as p:
                 txRejected = Boolean(err && err.code === 4001);
             }
             return {
-                wallet_installed: Boolean(window.__vantageWalletInstalled),
+                wallet_installed: Boolean(window.ethereum && window.ethereum.isMetaMask),
+                stealth_globals_hidden: (
+                    typeof window.__vantageWalletInstalled === "undefined"
+                    && typeof window.__vantageRpcCalls === "undefined"
+                ),
                 eip6963_announced: Boolean(window.__announced),
                 selected_address: window.ethereum ? window.ethereum.selectedAddress : null,
-                rpc_calls_observed: Array.isArray(window.__vantageRpcCalls) ? window.__vantageRpcCalls.length : 0,
                 no_real_keys: txRejected
             };
         }'''
     )
+    res["rpc_calls_observed"] = len(rpc_calls)
     res["expected_address_match"] = res.get("selected_address") == READONLY_WALLET_ADDRESS
     res["sandbox_marker_present"] = _sandbox_marker_present()
     context.close()

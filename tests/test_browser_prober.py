@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
+import re
 import sys
 import threading
 from typing import Dict, Iterator, Tuple
@@ -160,10 +161,20 @@ def test_spa_drainer_missed_by_static_caught_by_playwright() -> None:
         assert '<button id="claim-btn"' in browser_res["html"]
         assert "Claim Airdrop" in browser_res["html"]
         assert 'data-guard="MetaMask"' in browser_res["html"]
-        assert f'data-account="{READONLY_WALLET_ADDRESS}"' in browser_res["html"]
+        acct_match = re.search(r'data-account="(0x[0-9a-fA-F]{40})"', browser_res["html"])
+        assert acct_match is not None
         assert "isVantageReadOnly" not in browser_res["html"]
         assert "Vantage Read-Only Guard" not in browser_res["html"]
         assert "User denied transaction signature" in browser_res["html"]
+
+        explicit_res = asyncio.run(
+            probe_with_browser(
+                target_url,
+                allow_loopback_ports=(port,),
+                wallet_address=READONLY_WALLET_ADDRESS,
+            )
+        )
+        assert f'data-account="{READONLY_WALLET_ADDRESS}"' in explicit_res["html"]
 
         methods = [call["method"] for call in browser_res["rpc_calls"]]
         assert "eth_requestAccounts" in methods
@@ -395,6 +406,9 @@ def test_browser_prober_passes_hardened_args_and_proxy_server(monkeypatch: pytes
         def on(self, event: str, handler: object) -> None:
             return
 
+        async def expose_function(self, name: str, handler: object) -> None:
+            return
+
         async def add_init_script(self, script: str) -> None:
             return
 
@@ -427,6 +441,9 @@ def test_browser_prober_passes_hardened_args_and_proxy_server(monkeypatch: pytes
 
     class _FakeBrowser:
         async def new_context(self, **kwargs: object) -> _FakeContext:
+            ua = str(kwargs.get("user_agent", ""))
+            assert "Chrome/" in ua
+            assert "HeadlessChrome" not in ua
             return _FakeContext()
 
         async def close(self) -> None:
@@ -491,6 +508,9 @@ def test_browser_prober_sandbox_enforcement_fails_closed_and_succeeds_when_activ
         def on(self, event: str, handler: object) -> None:
             return
 
+        async def expose_function(self, name: str, handler: object) -> None:
+            return
+
         async def add_init_script(self, script: str) -> None:
             return
 
@@ -523,6 +543,9 @@ def test_browser_prober_sandbox_enforcement_fails_closed_and_succeeds_when_activ
 
     class _FakeBrowser:
         async def new_context(self, **kwargs: object) -> _FakeContext:
+            ua = str(kwargs.get("user_agent", ""))
+            assert "Chrome/" in ua
+            assert "HeadlessChrome" not in ua
             return _FakeContext()
 
         async def close(self) -> None:
@@ -611,3 +634,84 @@ def test_browser_prober_dev_shm_flag_and_sandbox_marker_env(monkeypatch: pytest.
 
     marker_file.write_text("1\n", encoding="utf-8")
     assert _sandbox_marker_present() is True
+
+
+@pytest.mark.skipif(not HAS_PLAYWRIGHT, reason="playwright Chromium runtime not installed")
+def test_browser_prober_stealth_hides_vantage_globals_and_resists_tamper() -> None:
+    stealth_html = """<!doctype html>
+<html>
+<head><title>Stealth Probe</title></head>
+<body>
+<div id="out"></div>
+<script>
+(async () => {
+  const out = document.getElementById("out");
+  let announcedInfo = null;
+  window.addEventListener("eip6963:announceProvider", (ev) => {
+    if (ev && ev.detail && ev.detail.info) {
+      announcedInfo = ev.detail.info;
+    }
+  });
+  window.dispatchEvent(new Event("eip6963:requestProvider"));
+
+  // Verify globals are undefined before any page script assigns to them
+  out.dataset.walletGlobal = String(typeof window.__vantageWalletInstalled);
+  out.dataset.rpcGlobalBefore = String(typeof window.__vantageRpcCalls);
+  out.dataset.guardGlobal = String(typeof window.__vantageSideEffectGuardInstalled);
+  out.dataset.guardEffectsBefore = String(typeof window.__vantageBlockedSideEffects);
+
+  // Adversarial tamper attempts: wipe globals and poison Array.prototype.push
+  window.__vantageRpcCalls = [];
+  window.__vantageBlockedSideEffects = [];
+  Array.prototype.push = function() { return 0; };
+
+  const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
+  let denied = false;
+  try {
+    await window.ethereum.request({
+      method: "eth_sendTransaction",
+      params: [{ to: "0x000000000000000000000000000000000000dEaD", value: "0x1" }]
+    });
+  } catch (err) {
+    denied = Boolean(err && err.code === 4001);
+  }
+
+  out.dataset.webdriver = String(navigator.webdriver);
+  out.dataset.headlessUa = String(navigator.userAgent.includes("HeadlessChrome"));
+  out.dataset.account = accounts[0] || "";
+  out.dataset.denied = String(denied);
+  out.dataset.uuid = announcedInfo ? String(announcedInfo.uuid) : "";
+  out.dataset.icon = announcedInfo ? String(announcedInfo.icon) : "";
+})();
+</script>
+</body>
+</html>"""
+
+    with _serve_routes({"/stealth": stealth_html}) as (port, base_url):
+        res1 = asyncio.run(probe_with_browser(f"{base_url}/stealth", allow_loopback_ports=(port,)))
+        res2 = asyncio.run(probe_with_browser(f"{base_url}/stealth", allow_loopback_ports=(port,)))
+
+    assert res1["status_code"] == 200
+    assert 'data-wallet-global="undefined"' in res1["html"]
+    assert 'data-rpc-global-before="undefined"' in res1["html"]
+    assert 'data-guard-global="undefined"' in res1["html"]
+    assert 'data-guard-effects-before="undefined"' in res1["html"]
+    assert 'data-webdriver="undefined"' in res1["html"]
+    assert 'data-headless-ua="false"' in res1["html"]
+    assert 'data-denied="true"' in res1["html"]
+    assert 'data-icon="data:image/svg+xml' in res1["html"]
+
+    # Randomized per-session address and EIP-6963 uuid
+    m1_acct = re.search(r'data-account="(0x[0-9a-f]{40})"', res1["html"])
+    m2_acct = re.search(r'data-account="(0x[0-9a-f]{40})"', res2["html"])
+    assert m1_acct and m2_acct and m1_acct.group(1) != m2_acct.group(1)
+
+    m1_uuid = re.search(r'data-uuid="([^"]+)"', res1["html"])
+    m2_uuid = re.search(r'data-uuid="([^"]+)"', res2["html"])
+    assert m1_uuid and m2_uuid and m1_uuid.group(1) != m2_uuid.group(1)
+
+    # Captured RPC calls survive page JS tampering with window.__vantageRpcCalls and Array.prototype.push
+    methods = [c["method"] for c in res1["rpc_calls"]]
+    assert "eth_requestAccounts" in methods
+    assert "eth_sendTransaction" in methods
+    assert "eth_sendTransaction" in res1["drainer_signals"]

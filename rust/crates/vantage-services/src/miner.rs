@@ -15,7 +15,7 @@ use chrono::Utc;
 use scraper::{Html, Selector};
 use serde_json::{json, Value};
 
-use vantage_core::drainer::{analyze_html, compute_cloaking_delta};
+use vantage_core::drainer::{analyze_html, analyze_script_js, compute_cloaking_delta};
 use vantage_core::pqc::{parse_ed25519_hotkey, verify_ed25519_pk_hex, HybridKeypair};
 use vantage_core::prober::{is_canary_target, safe_fetch, DEFAULT_MAX_REDIRECTS};
 use vantage_core::protocol::{
@@ -27,6 +27,10 @@ use vantage_core::protocol::{
 pub const EVIDENCE_HTML_MAX_CHARS: usize = 65536;
 pub const MAX_PROBE_REQUEST_BYTES: usize = 256 * 1024;
 pub const MAX_CALLER_BUCKETS: usize = 2048;
+pub const MAX_EXTERNAL_SCRIPTS_INSPECTED: usize = 2;
+pub const MAX_EXTERNAL_SCRIPT_BYTES: usize = 131_072;
+pub const EXTERNAL_SCRIPT_TIMEOUT_S: f64 = 2.0;
+pub const EXTERNAL_SCRIPT_MAX_REDIRECTS: usize = 2;
 
 #[derive(Debug, Clone)]
 pub struct MinerConfig {
@@ -316,6 +320,51 @@ fn region_accept_language(region: &str) -> &'static str {
     }
 }
 
+fn origin_key(url: &reqwest::Url) -> Option<(String, String, u16)> {
+    let scheme = url.scheme().to_ascii_lowercase();
+    let host = url.host_str()?.trim_end_matches('.').to_ascii_lowercase();
+    let port = url.port_or_known_default()?;
+    Some((scheme, host, port))
+}
+
+fn resolve_same_origin_scripts(target_url: &str, raw_scripts: &[String]) -> Vec<String> {
+    let Ok(base) = reqwest::Url::parse(target_url.trim()) else {
+        return Vec::new();
+    };
+    let Some(base_origin) = origin_key(&base) else {
+        return Vec::new();
+    };
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for raw in raw_scripts {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let lower = trimmed.to_ascii_lowercase();
+        if lower.starts_with("data:")
+            || lower.starts_with("blob:")
+            || lower.starts_with("javascript:")
+        {
+            continue;
+        }
+        let Ok(resolved) = base.join(trimmed) else {
+            continue;
+        };
+        if origin_key(&resolved).as_ref() != Some(&base_origin) {
+            continue;
+        }
+        let s = resolved.to_string();
+        if seen.insert(s.clone()) {
+            out.push(s);
+            if out.len() >= MAX_EXTERNAL_SCRIPTS_INSPECTED {
+                break;
+            }
+        }
+    }
+    out
+}
+
 /// Execute a probe for the given `VantageProbeSynapse` and sign the miner response.
 pub async fn handle_synapse(
     cfg: &MinerConfig,
@@ -332,6 +381,8 @@ pub async fn handle_synapse(
         .and_then(Value::as_i64)
         .unwrap_or(200);
 
+    let mut is_http_direct = false;
+    let mut direct_headers = BTreeMap::new();
     let (status_code, html, probe_dom_hash, redirect_chain, error_msg, witness_meta) = if let Some(
         fixture_html,
     ) =
@@ -359,6 +410,7 @@ pub async fn handle_synapse(
             meta,
         )
     } else {
+        is_http_direct = true;
         let timeout_s = (synapse.deadline_ms as f64 / 1000.0).clamp(1.0, 30.0);
         let mut hdrs = BTreeMap::new();
         hdrs.insert(
@@ -375,6 +427,7 @@ pub async fn handle_synapse(
                 hdrs.insert("X-Vantage-Nonce".to_string(), synapse.nonce.clone());
             }
         }
+        direct_headers = hdrs.clone();
         match safe_fetch(
             &synapse.target_url,
             Some(&hdrs),
@@ -447,6 +500,55 @@ pub async fn handle_synapse(
         })
     } else {
         let analysis = analyze_html(&evidence_html);
+        let mut merged_signals = analysis.signals.clone();
+        let mut eff_risk_score = analysis.risk_score;
+        let mut eff_is_malicious = analysis.is_malicious;
+        let mut external_scripts_inspected = 0usize;
+
+        if is_http_direct && !analysis.is_malicious && !analysis.external_scripts.is_empty() {
+            let script_urls =
+                resolve_same_origin_scripts(&synapse.target_url, &analysis.external_scripts);
+            let mut combined_js = String::new();
+            let script_timeout_s = ((synapse.deadline_ms as f64 / 1000.0).clamp(0.5, 30.0))
+                .min(EXTERNAL_SCRIPT_TIMEOUT_S);
+            for script_url in script_urls {
+                if let Ok(js_res) = safe_fetch(
+                    &script_url,
+                    Some(&direct_headers),
+                    script_timeout_s,
+                    EXTERNAL_SCRIPT_MAX_REDIRECTS,
+                    &cfg.allow_loopback_ports,
+                )
+                .await
+                {
+                    if (200..400).contains(&js_res.status_code) && !js_res.body.is_empty() {
+                        external_scripts_inspected += 1;
+                        let bound = js_res.body.len().min(MAX_EXTERNAL_SCRIPT_BYTES);
+                        let chunk = String::from_utf8_lossy(&js_res.body[..bound]);
+                        if !combined_js.is_empty() {
+                            combined_js.push('\n');
+                        }
+                        combined_js.push_str(&chunk);
+                    }
+                }
+            }
+            if !combined_js.is_empty() {
+                let ext_analysis = analyze_script_js(&combined_js);
+                for sig in ext_analysis.signals {
+                    if !merged_signals.contains(&sig) {
+                        merged_signals.push(sig);
+                    }
+                }
+                if ext_analysis.risk_score > 0.0 {
+                    eff_risk_score = ((eff_risk_score + ext_analysis.risk_score) * 1_000_000.0)
+                        .round()
+                        .clamp(0.0, 1_000_000.0)
+                        / 1_000_000.0;
+                }
+                eff_is_malicious = eff_is_malicious || ext_analysis.is_malicious;
+            }
+        }
+
         let delta = match baseline_html {
             Some(ref base) => {
                 let base_prefix: String = base.chars().take(EVIDENCE_HTML_MAX_CHARS).collect();
@@ -458,33 +560,33 @@ pub async fn handle_synapse(
                 )
             }
             None => {
-                if analysis.is_malicious {
-                    analysis.risk_score
+                if eff_is_malicious {
+                    eff_risk_score
                 } else {
                     0.0
                 }
             }
         };
 
-        let status_class =
-            if analysis.is_malicious || (delta >= 0.5 && !analysis.signals.is_empty()) {
-                "cloaked_malicious"
-            } else if matches!(status_code, 403 | 429 | 503) {
-                "waf_blocked"
-            } else {
-                "clean"
-            };
+        let status_class = if eff_is_malicious || (delta >= 0.5 && !merged_signals.is_empty()) {
+            "cloaked_malicious"
+        } else if matches!(status_code, 403 | 429 | 503) {
+            "waf_blocked"
+        } else {
+            "clean"
+        };
 
         let mut out = json!({
             "dom_hash": analysis.dom_hash,
             "status_class": status_class,
-            "drainer_signals": analysis.signals,
+            "drainer_signals": merged_signals,
             "cloaking_delta": delta,
-            "risk_score": analysis.risk_score,
+            "risk_score": eff_risk_score,
             "status_code": status_code,
             "redirect_chain": redirect_chain,
             "evidence_html": evidence_html,
             "rpc_calls": [],
+            "external_scripts_inspected": external_scripts_inspected,
             "probe_timestamp_utc": witness_meta["probe_timestamp_utc"],
             "resolved_target_ip": witness_meta["resolved_target_ip"],
             "dns_answers": witness_meta["dns_answers"],

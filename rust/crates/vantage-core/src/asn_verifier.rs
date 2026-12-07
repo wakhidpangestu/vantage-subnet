@@ -133,6 +133,51 @@ const RAW_DATACENTER_CIDRS: &[(&str, &str)] = &[
     ("140.238.0.0/16", "oracle"),
     ("150.136.0.0/16", "oracle"),
     ("152.67.0.0/16", "oracle"),
+    // Contabo (AS51167)
+    ("5.189.128.0/18", "contabo"),
+    ("161.97.64.0/18", "contabo"),
+    ("173.212.192.0/18", "contabo"),
+    ("207.180.192.0/18", "contabo"),
+    // LeaseWeb (AS60781 / AS28753)
+    ("5.79.64.0/18", "leaseweb"),
+    ("37.48.64.0/18", "leaseweb"),
+    ("85.17.0.0/16", "leaseweb"),
+    ("209.58.128.0/18", "leaseweb"),
+    // M247 (AS9009)
+    ("37.120.128.0/17", "m247"),
+    ("89.45.64.0/18", "m247"),
+    ("146.70.0.0/16", "m247"),
+    ("185.216.32.0/22", "m247"),
+    // Scaleway (AS12876)
+    ("51.15.0.0/16", "scaleway"),
+    ("51.158.0.0/15", "scaleway"),
+    ("62.210.0.0/16", "scaleway"),
+    ("163.172.0.0/16", "scaleway"),
+    // Alibaba / Aliyun (AS45102 / AS37963)
+    ("8.208.0.0/13", "alibaba"),
+    ("39.96.0.0/13", "alibaba"),
+    ("47.88.0.0/14", "alibaba"),
+    ("47.240.0.0/13", "alibaba"),
+    // ColoCrossing / RackNerd (AS36352)
+    ("23.94.0.0/16", "colocrossing"),
+    ("107.172.0.0/14", "colocrossing"),
+    ("192.227.128.0/17", "colocrossing"),
+    ("198.23.128.0/17", "colocrossing"),
+    // Hostinger (AS47583)
+    ("31.170.160.0/21", "hostinger"),
+    ("82.180.152.0/21", "hostinger"),
+    ("147.93.0.0/16", "hostinger"),
+    ("185.224.136.0/22", "hostinger"),
+    // netcup (AS197540)
+    ("46.38.224.0/19", "netcup"),
+    ("152.53.0.0/16", "netcup"),
+    ("185.183.156.0/22", "netcup"),
+    ("193.29.60.0/22", "netcup"),
+    // Datacamp / CDN77 (AS212238)
+    ("138.199.0.0/18", "datacamp"),
+    ("143.244.32.0/19", "datacamp"),
+    ("185.229.59.0/24", "datacamp"),
+    ("195.181.160.0/19", "datacamp"),
 ];
 
 fn datacenter_cidrs() -> &'static Vec<(IpNet, &'static str)> {
@@ -466,20 +511,23 @@ pub fn classify_miner_asn_tier(
             .and_then(|asn| d.asn_overrides.get(asn).map(String::as_str))
     });
 
-    if db_ip_tier == Some("datacenter") || db_asn_tier == Some("datacenter") {
-        return ("datacenter".to_string(), "asn_db_override".to_string());
+    if db_ip_tier == Some("datacenter") {
+        return ("datacenter".to_string(), "asn_db_ip_datacenter".to_string());
     }
 
+    let claimed_is_datacenter = db_asn_tier == Some("datacenter")
+        || norm_asn
+            .as_deref()
+            .is_some_and(|asn| datacenter_provider_for_asn(asn).is_some());
+
     if let Some(ip_tier) = db_ip_tier {
-        if let Some(ref asn) = norm_asn {
-            if datacenter_provider_for_asn(asn).is_some() && db_asn_tier.is_none() {
-                return (
-                    "datacenter".to_string(),
-                    "datacenter_asn_override".to_string(),
-                );
-            }
+        if claimed_is_datacenter {
+            return (
+                "datacenter".to_string(),
+                "datacenter_asn_override".to_string(),
+            );
         }
-        return (ip_tier.to_string(), "asn_db_override".to_string());
+        return (ip_tier.to_string(), "asn_db_ip_verified".to_string());
     }
 
     if let Some(ip) = pub_ip {
@@ -488,17 +536,11 @@ pub fn classify_miner_asn_tier(
         }
     }
 
-    if let Some(asn_tier) = db_asn_tier {
-        return (asn_tier.to_string(), "asn_db_override".to_string());
-    }
-
-    if let Some(ref asn) = norm_asn {
-        if datacenter_provider_for_asn(asn).is_some() {
-            return (
-                "datacenter".to_string(),
-                "datacenter_asn_override".to_string(),
-            );
-        }
+    if claimed_is_datacenter {
+        return (
+            "datacenter".to_string(),
+            "datacenter_asn_override".to_string(),
+        );
     }
 
     (

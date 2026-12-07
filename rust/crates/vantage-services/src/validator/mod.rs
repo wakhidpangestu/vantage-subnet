@@ -24,8 +24,8 @@ use vantage_core::geo_rtt::{
 use vantage_core::pqc::{HybridPublicKey, HybridSignature};
 use vantage_core::protocol::{
     compute_evidence_hash, constant_time_eq_str, round_6, sha256_hex,
-    verify_synapse_hybrid_with_identity, verify_synapse_signature, VantageProbeSynapse,
-    MAX_CLOCK_SKEW_MS,
+    verify_synapse_hybrid_with_identity, verify_synapse_signature, ReplayCache,
+    VantageProbeSynapse, MAX_CLOCK_SKEW_MS,
 };
 use vantage_core::reward::{
     compute_epoch_ema, compute_sybil_factors, effective_tier_multiplier, normalize_weights,
@@ -245,6 +245,8 @@ pub struct BaseValidator {
     pub asn_db_path: Option<String>,
     pub witness_secret: Option<Vec<u8>>,
     pub witness_hybrid_pubkeys: BTreeMap<String, HybridPublicKey>,
+    pub require_rtt_attestation: bool,
+    pub rtt_replay_cache: ReplayCache,
     pub verified_regions: BTreeMap<i64, String>,
     pub region_claim_status: BTreeMap<i64, String>,
     pub observed_prefixes: BTreeMap<i64, String>,
@@ -297,6 +299,8 @@ impl BaseValidator {
             asn_db_path: std::env::var("VANTAGE_ASN_DB_PATH").ok(),
             witness_secret: None,
             witness_hybrid_pubkeys: BTreeMap::new(),
+            require_rtt_attestation: false,
+            rtt_replay_cache: ReplayCache::with_defaults(),
             verified_regions: BTreeMap::new(),
             region_claim_status: BTreeMap::new(),
             observed_prefixes: BTreeMap::new(),
@@ -316,6 +320,12 @@ impl BaseValidator {
         };
         val.load_state();
         val
+    }
+
+    pub fn strict_rtt_required(&self) -> bool {
+        self.require_rtt_attestation
+            || !self.witness_hybrid_pubkeys.is_empty()
+            || self.witness_secret.is_some()
     }
 
     pub fn resolve_miner_observed_ip(&self, uid: i64) -> Option<&str> {
@@ -355,7 +365,7 @@ impl BaseValidator {
                     .and_then(|v| serde_json::from_value::<RttAttestation>(v.clone()).ok())
             })?;
 
-        if att.miner_uid != bound_uid as u64 {
+        if att.miner_uid != bound_uid as u64 || att.nonce.trim().is_empty() {
             return None;
         }
         let eff_hk = expected_hotkey
@@ -365,6 +375,21 @@ impl BaseValidator {
         if let Some(exp_hk) = eff_hk {
             let att_hk = att.hotkey.as_deref().map(str::trim).unwrap_or("");
             if att_hk.is_empty() || !constant_time_eq_str(att_hk, exp_hk) {
+                return None;
+            }
+        }
+        if let (Some(att_ip), Some(val_ip)) = (
+            att.observed_ip
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty()),
+            self.resolve_miner_observed_ip(bound_uid),
+        ) {
+            let ips_match = match (att_ip.parse::<IpAddr>(), val_ip.parse::<IpAddr>()) {
+                (Ok(a), Ok(b)) => a == b,
+                _ => att_ip == val_ip,
+            };
+            if !ips_match {
                 return None;
             }
         }
@@ -392,6 +417,12 @@ impl BaseValidator {
         if !verify_rtt_attestation(&att, hmac_sig, hybrid_sig.as_ref(), trusted_sec, trusted_pk) {
             return None;
         }
+        if !self
+            .rtt_replay_cache
+            .check_and_consume(&att.anchor_id, att.nonce.trim(), now_ms)
+        {
+            return None;
+        }
         Some(att)
     }
 
@@ -405,6 +436,10 @@ impl BaseValidator {
     ) -> Option<(Option<RttAttestation>, GeoRttVerdict)> {
         let verified_att = result_map
             .and_then(|m| self.verify_result_rtt_attestation(m, bound_uid, expected_hotkey));
+        let submitted_att = result_map.is_some_and(|m| m.contains_key("rtt_attestation"));
+        if (submitted_att || self.strict_rtt_required()) && verified_att.is_none() {
+            return None;
+        }
         let att_opt = verified_att
             .clone()
             .or_else(|| prior_witness.and_then(|w| w.rtt_attestation.clone()));
@@ -719,6 +754,32 @@ impl BaseValidator {
         observed_latency_ms: Option<f64>,
         canary_passed: bool,
     ) -> MinerObservation {
+        self.score_with_identity_internal(
+            resp,
+            expected_uid,
+            expected_hotkey,
+            expected_hybrid_pk,
+            allow_hmac_override,
+            observed_latency_ms,
+            canary_passed,
+        )
+        .0
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn score_with_identity_internal(
+        &self,
+        resp: &VantageProbeSynapse,
+        expected_uid: Option<i64>,
+        expected_hotkey: Option<&str>,
+        expected_hybrid_pk: Option<&HybridPublicKey>,
+        allow_hmac_override: Option<bool>,
+        observed_latency_ms: Option<f64>,
+        canary_passed: bool,
+    ) -> (
+        MinerObservation,
+        Option<(Option<RttAttestation>, GeoRttVerdict)>,
+    ) {
         let bound_uid = expected_uid.unwrap_or_else(|| resp.miner_uid.unwrap_or(-1));
         let effective_prefix = self
             .observed_prefixes
@@ -757,7 +818,7 @@ impl BaseValidator {
         };
 
         let Some(deadline) = auth_deadline else {
-            return fail_obs(resp.deadline_ms as f64, region_fallback);
+            return (fail_obs(resp.deadline_ms as f64, region_fallback), None);
         };
         if bound_uid < 0
             || !VALID_STATUS_CLASSES.contains(&resp.status_class.as_str())
@@ -769,7 +830,7 @@ impl BaseValidator {
                 allow_hmac_override,
             )
         {
-            return fail_obs(deadline as f64, region_fallback);
+            return (fail_obs(deadline as f64, region_fallback), None);
         }
 
         let claimed = resp.claimed_region.as_deref().map(str::trim).unwrap_or("");
@@ -787,17 +848,23 @@ impl BaseValidator {
 
         let reg_name = if claimed.is_empty() { target } else { claimed }.to_string();
         let result_map = resp.result.as_object();
-        let geo_score = match self.evaluate_witness_rtt(
+        let eff_expected_hk =
+            expected_hotkey.or_else(|| self.miner_hotkeys.get(&bound_uid).map(String::as_str));
+        let rtt_eval = self.evaluate_witness_rtt(
             bound_uid,
-            expected_hotkey,
+            eff_expected_hk,
             self.network_witnesses.get(&bound_uid),
             result_map,
             &reg_name,
-        ) {
-            Some((_, verdict)) if verdict.passed => {
+        );
+        let geo_score = match rtt_eval {
+            Some((_, ref verdict)) if verdict.passed => {
                 round_6((base_geo_score * verdict.confidence).clamp(0.0, 1.0))
             }
-            Some((_, verdict)) => round_6((base_geo_score * verdict.confidence).clamp(0.0, 0.65)),
+            Some((_, ref verdict)) => {
+                round_6((base_geo_score * verdict.confidence).clamp(0.0, 0.65))
+            }
+            None if self.strict_rtt_required() => 0.0,
             None => base_geo_score,
         };
 
@@ -813,10 +880,10 @@ impl BaseValidator {
                 .and_then(Value::as_i64)
                 .unwrap_or(0);
             if !VALID_WAF_HTTP_STATUS.contains(&http_status) {
-                return fail_obs(deadline as f64, reg_name);
+                return (fail_obs(deadline as f64, reg_name), rtt_eval);
             }
             if self.require_verifiable_evidence && !has_evidence_html {
-                return fail_obs(deadline as f64, reg_name);
+                return (fail_obs(deadline as f64, reg_name), rtt_eval);
             }
             let mut waf_structural_hash = None;
             if has_evidence_html {
@@ -824,34 +891,37 @@ impl BaseValidator {
                 let sha_waf = sha256_hex(evidence_html.as_bytes());
                 let dom = resp.dom_hash.as_deref().unwrap_or("");
                 if dom.is_empty() || (dom != waf_analysis.dom_hash && dom != sha_waf) {
-                    return fail_obs(deadline as f64, reg_name);
+                    return (fail_obs(deadline as f64, reg_name), rtt_eval);
                 }
                 if waf_analysis.is_malicious {
-                    return fail_obs(deadline as f64, reg_name);
+                    return (fail_obs(deadline as f64, reg_name), rtt_eval);
                 }
                 waf_structural_hash = Some(waf_analysis.structural_dom_hash);
             }
-            return MinerObservation {
-                uid: bound_uid,
-                correctness: 0.0,
-                geo_score,
-                latency_ms: latency_val,
-                evidence_valid: true,
-                canary_passed,
-                asn_tier: effective_asn_tier,
-                asn_verified,
-                ip_prefix_hash: effective_prefix,
-                dom_hash: resp.dom_hash.clone(),
-                structural_dom_hash: waf_structural_hash,
-                status_class: "waf_blocked".to_string(),
-                max_latency_ms: deadline as f64,
-                region: Some(reg_name),
-                ..Default::default()
-            };
+            return (
+                MinerObservation {
+                    uid: bound_uid,
+                    correctness: 0.0,
+                    geo_score,
+                    latency_ms: latency_val,
+                    evidence_valid: true,
+                    canary_passed,
+                    asn_tier: effective_asn_tier,
+                    asn_verified,
+                    ip_prefix_hash: effective_prefix,
+                    dom_hash: resp.dom_hash.clone(),
+                    structural_dom_hash: waf_structural_hash,
+                    status_class: "waf_blocked".to_string(),
+                    max_latency_ms: deadline as f64,
+                    region: Some(reg_name),
+                    ..Default::default()
+                },
+                rtt_eval,
+            );
         }
 
         if self.require_verifiable_evidence && !has_evidence_html {
-            return fail_obs(deadline as f64, reg_name);
+            return (fail_obs(deadline as f64, reg_name), rtt_eval);
         }
 
         let (correctness, structural_dom_hash) = if has_evidence_html {
@@ -859,7 +929,7 @@ impl BaseValidator {
             let sha_html = sha256_hex(evidence_html.as_bytes());
             let dom = resp.dom_hash.as_deref().unwrap_or("");
             if dom.is_empty() || (dom != analysis.dom_hash && dom != sha_html) {
-                return fail_obs(deadline as f64, reg_name);
+                return (fail_obs(deadline as f64, reg_name), rtt_eval);
             }
             let s_dom_hash = Some(analysis.structural_dom_hash.clone());
             let http_status = result_map
@@ -883,7 +953,7 @@ impl BaseValidator {
 
             let corr = if resp.status_class == "cloaked_malicious" {
                 if analysis.signals.is_empty() {
-                    return fail_obs(deadline as f64, reg_name);
+                    return (fail_obs(deadline as f64, reg_name), rtt_eval);
                 }
                 val_delta.max(analysis.risk_score).max(0.85).clamp(0.0, 1.0)
             } else {
@@ -895,7 +965,7 @@ impl BaseValidator {
                     || has_drainer_claim
                     || !VALID_CLEAN_HTTP_STATUS.contains(&http_status)
                 {
-                    return fail_obs(deadline as f64, reg_name);
+                    return (fail_obs(deadline as f64, reg_name), rtt_eval);
                 }
                 if val_delta == 0.0 {
                     0.80
@@ -905,26 +975,29 @@ impl BaseValidator {
             };
             (corr, s_dom_hash)
         } else {
-            return fail_obs(deadline as f64, reg_name);
+            return (fail_obs(deadline as f64, reg_name), rtt_eval);
         };
 
-        MinerObservation {
-            uid: bound_uid,
-            correctness,
-            geo_score,
-            latency_ms: latency_val,
-            evidence_valid: true,
-            canary_passed,
-            asn_tier: effective_asn_tier,
-            asn_verified,
-            ip_prefix_hash: effective_prefix,
-            dom_hash: resp.dom_hash.clone(),
-            structural_dom_hash,
-            status_class: "ok".to_string(),
-            max_latency_ms: deadline as f64,
-            region: Some(reg_name),
-            ..Default::default()
-        }
+        (
+            MinerObservation {
+                uid: bound_uid,
+                correctness,
+                geo_score,
+                latency_ms: latency_val,
+                evidence_valid: true,
+                canary_passed,
+                asn_tier: effective_asn_tier,
+                asn_verified,
+                ip_prefix_hash: effective_prefix,
+                dom_hash: resp.dom_hash.clone(),
+                structural_dom_hash,
+                status_class: "ok".to_string(),
+                max_latency_ms: deadline as f64,
+                region: Some(reg_name),
+                ..Default::default()
+            },
+            rtt_eval,
+        )
     }
 
     /// Score responses, prune off-metagraph UIDs, zero offline weights, and persist state atomically.
@@ -937,12 +1010,25 @@ impl BaseValidator {
         failed_canary_uids: &BTreeSet<i64>,
     ) -> BTreeMap<i64, f64> {
         let mut observations: Vec<MinerObservation> = Vec::with_capacity(responses.len());
+        let mut rtt_evals: Vec<Option<(Option<RttAttestation>, GeoRttVerdict)>> =
+            Vec::with_capacity(responses.len());
         for (idx, resp) in responses.iter().enumerate() {
             let exp_uid = expected_bindings.and_then(|b| b.get(idx).copied());
             let obs_lat = observed_latencies_ms.and_then(|l| l.get(idx).copied());
             let uid_check = exp_uid.or(resp.miner_uid).unwrap_or(-1);
             let canary_passed = !failed_canary_uids.contains(&uid_check);
-            observations.push(self.default_scorer(resp, exp_uid, obs_lat, canary_passed));
+            let exp_hk = self.miner_hotkeys.get(&uid_check).map(String::as_str);
+            let (obs, rtt_eval) = self.score_with_identity_internal(
+                resp,
+                exp_uid,
+                exp_hk,
+                None,
+                None,
+                obs_lat,
+                canary_passed,
+            );
+            observations.push(obs);
+            rtt_evals.push(rtt_eval);
         }
 
         let epoch_cnt = self
@@ -984,7 +1070,7 @@ impl BaseValidator {
         let step_ema = compute_epoch_ema(&observations, Some(&self.ema_scores), self.ema_alpha)
             .unwrap_or_default();
 
-        for (resp, obs) in responses.iter().zip(observations.iter()) {
+        for ((resp, obs), rtt_eval) in responses.iter().zip(observations.iter()).zip(rtt_evals) {
             if obs.uid < 0 {
                 continue;
             }
@@ -1009,9 +1095,7 @@ impl BaseValidator {
                 .clone()
                 .or_else(|| self.verified_regions.get(&obs.uid).cloned())
                 .unwrap_or_else(|| "unobserved".to_string());
-            if let Some((verified_att, v)) =
-                self.evaluate_witness_rtt(obs.uid, None, Some(&witness), result_map, &region)
-            {
+            if let Some((verified_att, v)) = rtt_eval {
                 if let Some(att) = verified_att {
                     witness.rtt_attestation = Some(att);
                     witness.rtt_verdict = Some(v);

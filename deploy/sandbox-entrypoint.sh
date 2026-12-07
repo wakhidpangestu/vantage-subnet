@@ -37,8 +37,12 @@ if [ "$(id -u)" = "0" ] && command -v iptables >/dev/null 2>&1; then
     iptables -A OUTPUT -p tcp --dport 53 -j DROP
     iptables -A OUTPUT -p udp ! --dport 53 -j DROP
 
-    # Apply IPv6 egress blocks when ip6tables and IPv6 stack are available.
-    if command -v ip6tables >/dev/null 2>&1 && [ -e /proc/net/if_inet6 ]; then
+    # Apply IPv6 egress blocks when IPv6 stack is active; fail closed if ip6tables is missing.
+    if [ -e /proc/net/if_inet6 ]; then
+        if ! command -v ip6tables >/dev/null 2>&1; then
+            log "ERROR: IPv6 active but ip6tables missing"
+            exit 1
+        fi
         ip6tables -F OUTPUT 2>/dev/null || true
         ip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
         ip6tables -A OUTPUT -d ::/128       -j DROP
@@ -99,9 +103,13 @@ if [ "$(id -u)" = "0" ] && command -v iptables >/dev/null 2>&1; then
         missing="$missing udp-non-dns-drop"
     fi
 
-    if command -v ip6tables >/dev/null 2>&1 && [ -e /proc/net/if_inet6 ]; then
+    if [ -e /proc/net/if_inet6 ]; then
+        if ! command -v ip6tables >/dev/null 2>&1; then
+            log "ERROR: IPv6 active but ip6tables missing"
+            exit 1
+        fi
         RULES6="$(ip6tables -S OUTPUT 2>/dev/null || true)"
-        for needle6 in "::/128" "::1/128" "::ffff:0:0/96" "64:ff9b::/96" "64:ff9b:1::/48" "100::/64" "2001::/32" "2002::/16" "fc00::/7" "fe80::/10" "ff00::/8"; do
+        for needle6 in "::/128" "::1/128" "::ffff:0.0.0.0/96" "64:ff9b::/96" "64:ff9b:1::/48" "100::/64" "2001::/32" "2002::/16" "fc00::/7" "fe80::/10" "ff00::/8"; do
             esc6="$(printf '%s' "$needle6" | sed 's/\./\\./g')"
             if ! printf '%s\n' "$RULES6" | grep -qE "^-A OUTPUT -d ${esc6} -j DROP$"; then
                 missing="$missing ipv6:$needle6"

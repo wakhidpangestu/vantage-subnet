@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field  # noqa: E402
 import uvicorn  # noqa: E402
 
 from subnet.asn_verifier import classify_miner_asn_tier  # noqa: E402
+from subnet.ed25519_pure import parse_ed25519_hotkey, verify_ed25519_pk_hex  # noqa: E402
 from subnet.protocol import BT_KEYPAIR_CLS  # noqa: E402
 from subnet.validator import sign_egress_witness  # noqa: E402
 
@@ -263,6 +264,13 @@ def create_witness_app(
         if allowlist is not None and clean_hk not in allowlist:
             raise HTTPException(status_code=403, detail="Caller hotkey is not allowlisted")
 
+        scheme = req.sig_scheme.strip().lower()
+        if scheme in {"ed25519", "keypair"} and not allowlist:
+            raise HTTPException(
+                status_code=403,
+                detail="Asymmetric caller auth requires VANTAGE_ALLOWED_HOTKEYS allowlist",
+            )
+
         now_ms = int(time.time() * 1000)
         if abs(now_ms - int(req.timestamp_ms)) > MAX_WITNESS_CLOCK_SKEW_MS:
             raise HTTPException(status_code=401, detail="Stale or future request timestamp")
@@ -273,7 +281,6 @@ def create_witness_app(
             nonce=clean_nonce,
             timestamp_ms=req.timestamp_ms,
         )
-        scheme = req.sig_scheme.strip().lower()
         sig_ok = False
         if scheme == "keypair":
             sig_ok = _verify_caller_hotkey_sig(
@@ -282,6 +289,10 @@ def create_witness_app(
                 req.signature.strip(),
                 keypair_map=caller_keypairs,
             )
+        elif scheme == "ed25519":
+            pk_bytes = parse_ed25519_hotkey(clean_hk)
+            if pk_bytes is not None:
+                sig_ok = verify_ed25519_pk_hex(pk_bytes.hex(), msg, req.signature.strip())
         elif scheme == "hmac" and eff_caller_hmac is not None:
             sec_bytes = (
                 eff_caller_hmac.encode("utf-8")

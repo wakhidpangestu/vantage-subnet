@@ -223,13 +223,81 @@ fn test_asn_verifier_known_asns_cidrs_and_override_file() {
 
     let tmp_path =
         std::env::temp_dir().join(format!("vantage_asn_test_{}.json", uuid::Uuid::new_v4()));
-    std::fs::write(&tmp_path, r#"{"asns": {"AS7713": "datacenter"}}"#).expect("write");
+    std::fs::write(
+        &tmp_path,
+        r#"{"asns": {"AS7713": "datacenter"}, "cidrs": {"114.122.0.0/16": "residential", "202.43.160.0/24": "datacenter"}}"#,
+    )
+    .expect("write");
     let path_str = tmp_path.to_string_lossy().into_owned();
     let (tier_ov, src_ov) =
         classify_miner_asn_tier(None, Some("AS7713"), "residential", Some(&path_str));
-    let _ = std::fs::remove_file(&tmp_path);
     assert_eq!(tier_ov, "datacenter");
-    assert_eq!(src_ov, "asn_db_override");
+    assert_eq!(src_ov, "datacenter_asn_override");
+
+    let (tier_ip_res, src_ip_res) = classify_miner_asn_tier(
+        Some("114.122.10.5"),
+        Some("AS7713"),
+        "datacenter",
+        Some(&path_str),
+    );
+    assert_eq!(tier_ip_res, "datacenter");
+    assert_eq!(src_ip_res, "datacenter_asn_override");
+
+    // Non-datacenter claimed_asn in DB allows verified CIDR residential promotion
+    let (tier_ip_verified, src_ip_verified) = classify_miner_asn_tier(
+        Some("114.122.10.5"),
+        Some("AS17974"),
+        "datacenter",
+        Some(&path_str),
+    );
+    assert_eq!(tier_ip_verified, "residential");
+    assert_eq!(src_ip_verified, "asn_db_ip_verified");
+
+    let (tier_ip_dc, src_ip_dc) = classify_miner_asn_tier(
+        Some("202.43.160.12"),
+        Some("AS17974"),
+        "residential",
+        Some(&path_str),
+    );
+    assert_eq!(tier_ip_dc, "datacenter");
+    assert_eq!(src_ip_dc, "asn_db_ip_datacenter");
+    let _ = std::fs::remove_file(&tmp_path);
+
+    // Self-reported claimed_asn MUST NEVER promote an unverified IP to 1.0x
+    let tmp_spoof =
+        std::env::temp_dir().join(format!("vantage_asn_spoof_{}.json", uuid::Uuid::new_v4()));
+    std::fs::write(&tmp_spoof, r#"{"asns": {"AS7713": "residential"}}"#).expect("write");
+    let spoof_str = tmp_spoof.to_string_lossy().into_owned();
+    let (tier_sp1, src_sp1) = classify_miner_asn_tier(
+        Some("44.55.66.77"),
+        Some("AS7713"),
+        "residential",
+        Some(&spoof_str),
+    );
+    assert_eq!(tier_sp1, "residential");
+    assert_eq!(src_sp1, "miner_claimed_unverified");
+    // Expanded VPS CIDR blocks catch Contabo/LeaseWeb/M247/Scaleway/Alibaba/ColoCrossing/Hostinger/netcup/Datacamp even with claimed_asn=AS7713
+    for vps_ip in [
+        "161.97.64.5",
+        "85.17.10.5",
+        "146.70.10.5",
+        "51.15.10.5",
+        "47.88.10.5",
+        "192.227.128.5",
+        "147.93.10.5",
+        "152.53.10.5",
+        "138.199.10.5",
+    ] {
+        let (tier_vps, src_vps) = classify_miner_asn_tier(
+            Some(vps_ip),
+            Some("AS7713"),
+            "residential",
+            Some(&spoof_str),
+        );
+        assert_eq!(tier_vps, "datacenter", "VPS IP {vps_ip} must be datacenter");
+        assert_eq!(src_vps, "ip_cidr_override");
+    }
+    let _ = std::fs::remove_file(&tmp_spoof);
 }
 
 #[test]

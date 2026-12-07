@@ -35,6 +35,8 @@ pub struct RttAttestation {
     pub nonce: String,
     pub observed_rtt_ms: f64,
     pub measured_at_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_ip: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

@@ -1840,10 +1840,13 @@ async fn test_egress_witness_hybrid_pqc_nullifier_and_rtt_challenge() {
     let caller_kp = HybridKeypair::from_seed([0x29u8; 32]);
     let caller_hk = caller_kp.ed25519_hotkey();
 
+    let mut allowed = BTreeSet::new();
+    allowed.insert(caller_hk.clone());
+    allowed.insert("hk9".to_string());
     let cfg = WitnessConfig {
         witness_secret: Some(b"w-sec-pqc".to_vec()),
         caller_hmac_secret: Some(b"c-sec-pqc".to_vec()),
-        allowed_hotkeys: None,
+        allowed_hotkeys: Some(allowed),
         trust_x_forwarded_for: true,
         asn_db_path: None,
         region: "APAC-SG".to_string(),
@@ -2184,6 +2187,7 @@ fn test_validator_geo_score_integrates_relativistic_rtt_verdicts() {
             nonce: format!("rtt-{uid}"),
             observed_rtt_ms: rtt_ms,
             measured_at_ms: now_ms,
+            observed_ip: None,
         };
         let mut res_obj = serde_json::Map::new();
         res_obj.insert("status_code".to_string(), json!(200));
@@ -2245,12 +2249,11 @@ fn test_validator_geo_score_integrates_relativistic_rtt_verdicts() {
     assert!(!passes_hard_gate(&obs3));
 
     // 4. Forged/unsigned rtt_attestation (even with fake superluminal/relay values or fake verdict)
-    // is completely ignored by BaseValidator.
+    // is completely ignored by BaseValidator and fails closed (geo_score == 0.0) when witness
+    // anchors are configured.
     let forged_syn = make_signed_resp(4, "EU-DE", 18.0, false);
-    // Unverified geo, claimed="EU-DE" != verified="APAC-ID" -> base_geo_score=0.50; forged 18ms
-    // superluminal RTT is ignored so geo_score stays 0.50 (not evaluated from forged JSON).
     let obs4 = val.default_scorer(&forged_syn, Some(4), Some(900.0), true);
-    assert_eq!(obs4.geo_score, 0.50);
+    assert_eq!(obs4.geo_score, 0.0);
 
     // And evaluate_step MUST NOT store forged rtt_attestation or rtt_verdict into NetworkWitness
     val.evaluate_step(
@@ -2898,4 +2901,374 @@ async fn test_rpc_verified_defi_origin_and_probe_header_hygiene() {
 
     handle.abort();
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_witness_asymmetric_auth_fail_closed_and_rtt_rate_limit() {
+    let miner_kp = HybridKeypair::from_seed([0x71u8; 32]);
+    let rogue_kp = HybridKeypair::from_seed([0x72u8; 32]);
+    let witness_kp = HybridKeypair::from_seed([0x73u8; 32]);
+    let miner_hk = miner_kp.ed25519_hotkey();
+    let rogue_hk = rogue_kp.ed25519_hotkey();
+
+    // 1. Witness configured with caller_hmac_secret + allowed_hotkeys: None MUST FAIL CLOSED
+    // for self-signed ed25519 and hybrid-ed25519-mldsa65 on BOTH /witness and /rtt-challenge/init.
+    let cfg_no_allowlist = WitnessConfig {
+        witness_secret: Some(b"wit-sec-1".to_vec()),
+        caller_hmac_secret: Some(b"caller-hmac-1".to_vec()),
+        allowed_hotkeys: None,
+        region: "APAC-SG".to_string(),
+        hybrid_keypair: Some(Arc::new(witness_kp.clone())),
+        ..Default::default()
+    };
+    let (p1, h1) = spawn_test_server(witness_router(cfg_no_allowlist)).await;
+    let client = Client::new();
+    let base1 = format!("http://127.0.0.1:{p1}");
+    let now_ms = Utc::now().timestamp_millis();
+
+    let ed_msg_w = canonical_witness_request_bytes(1, &rogue_hk, "n-ed-1", now_ms);
+    let ed_sig_w = rogue_kp.sign_raw_ed25519_hex(&ed_msg_w);
+    let r_w_ed = client
+        .post(format!("{base1}/witness"))
+        .json(&json!({
+            "uid": 1,
+            "hotkey": rogue_hk,
+            "nonce": "n-ed-1",
+            "timestamp_ms": now_ms,
+            "sig_scheme": "ed25519",
+            "signature": ed_sig_w,
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r_w_ed.status(), 403);
+
+    let hy_msg_w = canonical_witness_request_bytes(1, &rogue_hk, "n-hy-1", now_ms);
+    let hy_sig_w = rogue_kp.sign_hybrid(&hy_msg_w, CTX_WITNESS_V1);
+    let r_w_hy = client
+        .post(format!("{base1}/witness"))
+        .json(&json!({
+            "uid": 1,
+            "hotkey": rogue_hk,
+            "nonce": "n-hy-1",
+            "timestamp_ms": now_ms,
+            "sig_scheme": HYBRID_SIG_SCHEME,
+            "signature": hy_sig_w.ed25519_sig_hex,
+            "caller_hybrid_pk": rogue_kp.public_key(),
+            "hybrid_signature": hy_sig_w,
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r_w_hy.status(), 403);
+
+    let r_rtt_ed = client
+        .post(format!("{base1}/rtt-challenge/init"))
+        .json(&json!({
+            "uid": 1,
+            "hotkey": rogue_hk,
+            "nonce": "n-rtt-ed-1",
+            "timestamp_ms": now_ms,
+            "sig_scheme": "ed25519",
+            "signature": rogue_kp.sign_raw_ed25519_hex(&canonical_witness_request_bytes(1, &rogue_hk, "n-rtt-ed-1", now_ms)),
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r_rtt_ed.status(), 403);
+
+    let rtt_hy_msg = canonical_witness_request_bytes(1, &rogue_hk, "n-rtt-hy-1", now_ms);
+    let rtt_hy_sig = rogue_kp.sign_hybrid(&rtt_hy_msg, CTX_WITNESS_V1);
+    let r_rtt_hy = client
+        .post(format!("{base1}/rtt-challenge/init"))
+        .json(&json!({
+            "uid": 1,
+            "hotkey": rogue_hk,
+            "nonce": "n-rtt-hy-1",
+            "timestamp_ms": now_ms,
+            "sig_scheme": HYBRID_SIG_SCHEME,
+            "signature": rtt_hy_sig.ed25519_sig_hex,
+            "caller_hybrid_pk": rogue_kp.public_key(),
+            "hybrid_signature": rtt_hy_sig,
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r_rtt_hy.status(), 403);
+
+    // HMAC caller auth still works when caller_hmac_secret is configured and allowed_hotkeys is None.
+    let hmac_msg = canonical_witness_request_bytes(2, "5HmacCaller", "n-hmac-1", now_ms);
+    let hmac_sig = hmac_sha256_hex(b"caller-hmac-1", &hmac_msg).unwrap();
+    let r_hmac_ok = client
+        .post(format!("{base1}/witness"))
+        .json(&json!({
+            "uid": 2,
+            "hotkey": "5HmacCaller",
+            "nonce": "n-hmac-1",
+            "timestamp_ms": now_ms,
+            "sig_scheme": "hmac",
+            "signature": hmac_sig,
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r_hmac_ok.status(), 200);
+    h1.abort();
+
+    // 2. Witness with allowed_hotkeys: Some({miner_hk}) ACCEPTS miner_hk ed25519/hybrid and
+    // REJECTS non-allowlisted hotkeys, and rate-limits /rtt-challenge/init at 429 before eviction.
+    let mut allowed = BTreeSet::new();
+    allowed.insert(miner_hk.clone());
+    let cfg_allow = WitnessConfig {
+        witness_secret: Some(b"wit-sec-2".to_vec()),
+        caller_hmac_secret: None,
+        allowed_hotkeys: Some(allowed),
+        region: "APAC-SG".to_string(),
+        hybrid_keypair: Some(Arc::new(witness_kp)),
+        ..Default::default()
+    };
+    let (p2, h2) = spawn_test_server(witness_router(cfg_allow)).await;
+    let base2 = format!("http://127.0.0.1:{p2}");
+
+    let rogue_reject = client
+        .post(format!("{base2}/witness"))
+        .json(&json!({
+            "uid": 9,
+            "hotkey": rogue_hk,
+            "nonce": "n-rogue-1",
+            "timestamp_ms": now_ms,
+            "sig_scheme": "ed25519",
+            "signature": rogue_kp.sign_raw_ed25519_hex(&canonical_witness_request_bytes(9, &rogue_hk, "n-rogue-1", now_ms)),
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(rogue_reject.status(), 403);
+
+    // Allowlisted ed25519 accepted on /witness
+    let ok_ed_msg = canonical_witness_request_bytes(7, &miner_hk, "n-miner-ed", now_ms);
+    let ok_ed = client
+        .post(format!("{base2}/witness"))
+        .json(&json!({
+            "uid": 7,
+            "hotkey": miner_hk,
+            "nonce": "n-miner-ed",
+            "timestamp_ms": now_ms,
+            "sig_scheme": "ed25519",
+            "signature": miner_kp.sign_raw_ed25519_hex(&ok_ed_msg),
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ok_ed.status(), 200);
+
+    // First /rtt-challenge/init succeeds and binds observed_ip on /rtt-challenge/complete
+    let init_msg0 = canonical_witness_request_bytes(7, &miner_hk, "rtt-init-0", now_ms);
+    let init_hy0 = miner_kp.sign_hybrid(&init_msg0, CTX_WITNESS_V1);
+    let init_resp0 = client
+        .post(format!("{base2}/rtt-challenge/init"))
+        .json(&json!({
+            "uid": 7,
+            "hotkey": miner_hk,
+            "claimed_region": "APAC-ID",
+            "caller_nonce": "rtt-init-0",
+            "timestamp_ms": now_ms,
+            "sig_scheme": HYBRID_SIG_SCHEME,
+            "signature": init_hy0.ed25519_sig_hex,
+            "caller_hybrid_pk": miner_kp.public_key(),
+            "hybrid_signature": init_hy0,
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(init_resp0.status(), 200);
+    let init_json0: Value = init_resp0.json().await.unwrap();
+    let challenge_nonce = init_json0["nonce"].as_str().unwrap().to_string();
+
+    // Flood /rtt-challenge/init from same peer IP -> hits 429 before evicting honest challenge!
+    let mut saw_429 = false;
+    for i in 1..=35 {
+        let c_nonce = format!("rtt-flood-{i}");
+        let msg = canonical_witness_request_bytes(7, &miner_hk, &c_nonce, now_ms);
+        let resp = client
+            .post(format!("{base2}/rtt-challenge/init"))
+            .json(&json!({
+                "uid": 7,
+                "hotkey": miner_hk,
+                "caller_nonce": c_nonce,
+                "timestamp_ms": now_ms,
+                "sig_scheme": "ed25519",
+                "signature": miner_kp.sign_raw_ed25519_hex(&msg),
+            }))
+            .send()
+            .await
+            .unwrap();
+        if resp.status() == 429 {
+            saw_429 = true;
+            break;
+        }
+        assert_eq!(resp.status(), 200);
+    }
+    assert!(
+        saw_429,
+        "expected 429 rate limit on /rtt-challenge/init flood"
+    );
+
+    // Honest challenge from step 0 is STILL intact (not evicted!) and completes with observed_ip bound.
+    let comp_msg = canonical_witness_request_bytes(7, &miner_hk, "rtt-comp-0", now_ms);
+    let comp_resp = client
+        .post(format!("{base2}/rtt-challenge/complete"))
+        .json(&json!({
+            "uid": 7,
+            "hotkey": miner_hk,
+            "nonce": challenge_nonce,
+            "claimed_region": "APAC-ID",
+            "caller_nonce": "rtt-comp-0",
+            "timestamp_ms": now_ms,
+            "sig_scheme": "ed25519",
+            "signature": miner_kp.sign_raw_ed25519_hex(&comp_msg),
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(comp_resp.status(), 200);
+    let comp_json: Value = comp_resp.json().await.unwrap();
+    assert_eq!(comp_json["attestation"]["observed_ip"], "127.0.0.1");
+    h2.abort();
+}
+
+#[tokio::test]
+async fn test_validator_rtt_strict_fail_closed_replay_and_ip_binding() {
+    let witness_kp = HybridKeypair::from_seed([0x81u8; 32]);
+    let miner_kp = HybridKeypair::from_seed([0x82u8; 32]);
+    let miner_hk = miner_kp.ed25519_hotkey();
+
+    let html = "<html><body><p>Clean site</p></body></html>";
+    let dom_hash = vantage_core::drainer::analyze_html(html).dom_hash;
+
+    let mut val = BaseValidator::new("live_probe", 600.0, None, Some(b"sec".to_vec()), false);
+    val.witness_hybrid_pubkeys
+        .insert("anchor-apac-sg".to_string(), witness_kp.public_key());
+    val.verified_regions.insert(1, "APAC-ID".to_string());
+    val.axon_observed_ips.insert(1, "203.0.113.10".to_string());
+    val.miner_hotkeys.insert(1, miner_hk.clone());
+
+    let now_ms = Utc::now().timestamp_millis();
+    let make_resp = |nonce: &str, obs_ip: Option<&str>, include_att: bool| {
+        let mut syn =
+            VantageProbeSynapse::new(format!("t-{nonce}"), "live_probe", "https://example.com");
+        syn.target_region = "APAC-ID".to_string();
+        syn.nonce = format!("sn-{nonce}");
+        syn.miner_uid = Some(1);
+        syn.claimed_region = Some("APAC-ID".to_string());
+        syn.asn_tier = "residential".to_string();
+        syn.dom_hash = Some(dom_hash.clone());
+        syn.status_class = "clean".to_string();
+        let mut res_obj = serde_json::Map::new();
+        res_obj.insert("status_code".to_string(), json!(200));
+        res_obj.insert("evidence_html".to_string(), json!(html));
+        if include_att {
+            let att = RttAttestation {
+                anchor_id: "anchor-apac-sg".to_string(),
+                miner_uid: 1,
+                hotkey: Some(miner_hk.clone()),
+                nonce: nonce.to_string(),
+                observed_rtt_ms: 24.0,
+                measured_at_ms: now_ms,
+                observed_ip: obs_ip.map(ToString::to_string),
+            };
+            let hsig =
+                witness_kp.sign_hybrid(&canonical_rtt_attestation_bytes(&att), CTX_WITNESS_V1);
+            res_obj.insert("rtt_attestation".to_string(), json!(att));
+            res_obj.insert("rtt_hybrid_signature".to_string(), json!(hsig));
+        }
+        syn.result = Value::Object(res_obj);
+        syn.signer_hotkey = Some(miner_hk.clone());
+        syn.evidence_hash = Some(compute_evidence_hash(&syn));
+        vantage_core::protocol::sign_synapse_hybrid(&mut syn, &miner_kp).unwrap();
+        syn
+    };
+
+    // 1. Stripping rtt_attestation when witness anchor is configured -> geo_score == 0.0 (fail closed)
+    let stripped = make_resp("stripped", None, false);
+    let obs_stripped = val.default_scorer(&stripped, Some(1), Some(900.0), true);
+    assert_eq!(obs_stripped.geo_score, 0.0);
+    assert!(!passes_hard_gate(&obs_stripped));
+
+    // 2. Mismatched observed_ip on RttAttestation -> rejected (geo_score == 0.0)
+    let bad_ip = make_resp("bad-ip", Some("198.51.100.99"), true);
+    let obs_bad_ip = val.default_scorer(&bad_ip, Some(1), Some(900.0), true);
+    assert_eq!(obs_bad_ip.geo_score, 0.0);
+
+    // 3. Matching observed_ip passes first time, then replaying the same nonce is rejected!
+    let good = make_resp("once-nonce", Some("203.0.113.10"), true);
+    let obs_first = val.default_scorer(&good, Some(1), Some(900.0), true);
+    assert_eq!(obs_first.geo_score, 1.0);
+    assert!(passes_hard_gate(&obs_first));
+
+    let obs_replay = val.default_scorer(&good, Some(1), Some(900.0), true);
+    assert_eq!(obs_replay.geo_score, 0.0);
+    assert!(!passes_hard_gate(&obs_replay));
+}
+
+#[tokio::test]
+async fn test_miner_tier1_external_same_origin_script_detection() {
+    use axum::response::Html;
+    use axum::routing::get;
+
+    let app = axum::Router::new()
+        .route(
+            "/spa",
+            get(|| async {
+                Html(
+                    r#"<!doctype html><html><head><title>Clean Shell</title></head><body><div id="root">Loading...</div><script src="/assets/app-bundle.js"></script></body></html>"#,
+                )
+            }),
+        )
+        .route(
+            "/assets/app-bundle.js",
+            get(|| async {
+                "const spender='0x000000000022d473030f116ddee9f6b43ac78ba3'; async function drain(){ await window.ethereum.request({method:'eth_sendTransaction', params:[{to:spender}]}); } // Permit2"
+            }),
+        );
+    let (site_port, site_handle) = spawn_test_server(app).await;
+
+    let miner_cfg = MinerConfig {
+        uid: 1,
+        region: "APAC-ID".to_string(),
+        hmac_secret: Some(b"miner-sec".to_vec()),
+        allow_loopback_ports: vec![site_port],
+        allow_open: true,
+        ..Default::default()
+    };
+    let (miner_port, miner_handle) = spawn_test_server(miner_router(miner_cfg)).await;
+
+    let client = Client::new();
+    let mut syn = VantageProbeSynapse::new(
+        "t-ext-js",
+        "live_probe",
+        format!("http://127.0.0.1:{site_port}/spa"),
+    );
+    syn.probe_tier = "tier1_fast".to_string();
+    syn.nonce = "n-ext-js".to_string();
+
+    let resp: VantageProbeSynapse = client
+        .post(format!("http://127.0.0.1:{miner_port}/probe"))
+        .json(&syn)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status_class, "cloaked_malicious");
+    assert!(resp.drainer_signals.contains(&"Permit2".to_string()));
+    assert!(resp
+        .drainer_signals
+        .contains(&"eth_sendTransaction".to_string()));
+    assert_eq!(resp.result["external_scripts_inspected"], json!(1));
+
+    miner_handle.abort();
+    site_handle.abort();
 }

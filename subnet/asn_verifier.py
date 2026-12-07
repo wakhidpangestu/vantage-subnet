@@ -137,6 +137,51 @@ _RAW_DATACENTER_CIDRS: Tuple[Tuple[str, str], ...] = (
     ("140.238.0.0/16", "oracle"),
     ("150.136.0.0/16", "oracle"),
     ("152.67.0.0/16", "oracle"),
+    # Contabo (AS51167)
+    ("5.189.128.0/18", "contabo"),
+    ("161.97.64.0/18", "contabo"),
+    ("173.212.192.0/18", "contabo"),
+    ("207.180.192.0/18", "contabo"),
+    # LeaseWeb (AS60781 / AS28753)
+    ("5.79.64.0/18", "leaseweb"),
+    ("37.48.64.0/18", "leaseweb"),
+    ("85.17.0.0/16", "leaseweb"),
+    ("209.58.128.0/18", "leaseweb"),
+    # M247 (AS9009)
+    ("37.120.128.0/17", "m247"),
+    ("89.45.64.0/18", "m247"),
+    ("146.70.0.0/16", "m247"),
+    ("185.216.32.0/22", "m247"),
+    # Scaleway (AS12876)
+    ("51.15.0.0/16", "scaleway"),
+    ("51.158.0.0/15", "scaleway"),
+    ("62.210.0.0/16", "scaleway"),
+    ("163.172.0.0/16", "scaleway"),
+    # Alibaba / Aliyun (AS45102 / AS37963)
+    ("8.208.0.0/13", "alibaba"),
+    ("39.96.0.0/13", "alibaba"),
+    ("47.88.0.0/14", "alibaba"),
+    ("47.240.0.0/13", "alibaba"),
+    # ColoCrossing / RackNerd (AS36352)
+    ("23.94.0.0/16", "colocrossing"),
+    ("107.172.0.0/14", "colocrossing"),
+    ("192.227.128.0/17", "colocrossing"),
+    ("198.23.128.0/17", "colocrossing"),
+    # Hostinger (AS47583)
+    ("31.170.160.0/21", "hostinger"),
+    ("82.180.152.0/21", "hostinger"),
+    ("147.93.0.0/16", "hostinger"),
+    ("185.224.136.0/22", "hostinger"),
+    # netcup (AS197540)
+    ("46.38.224.0/19", "netcup"),
+    ("152.53.0.0/16", "netcup"),
+    ("185.183.156.0/22", "netcup"),
+    ("193.29.60.0/22", "netcup"),
+    # Datacamp / CDN77 (AS212238)
+    ("138.199.0.0/18", "datacamp"),
+    ("143.244.32.0/19", "datacamp"),
+    ("185.229.59.0/24", "datacamp"),
+    ("195.181.160.0/19", "datacamp"),
 )
 
 DATACENTER_CIDRS: Tuple[Tuple[IPNetwork, str], ...] = tuple(
@@ -292,9 +337,10 @@ def classify_miner_asn_tier(
     """Classify a miner's effective ASN tier and return (effective_asn_tier, verification_source).
 
     Verification sources:
-      - 'asn_db_override': matched operator JSON override map (VANTAGE_ASN_DB_PATH / asn_db_path)
+      - 'asn_db_ip_verified': observed public IP matched a non-datacenter CIDR in ASN DB
+      - 'asn_db_ip_datacenter': observed public IP matched a datacenter CIDR in ASN DB
       - 'ip_cidr_override': observed public IP matched a known cloud/datacenter CIDR block
-      - 'datacenter_asn_override': claimed ASN matched a known cloud/datacenter ASN
+      - 'datacenter_asn_override': claimed ASN matched a known cloud/datacenter ASN (downgrade-only)
       - 'miner_claimed_unverified': local/private/unknown IP and non-datacenter ASN; preserves claimed_tier
     """
     pub_ip = _parse_public_ip(observed_ip)
@@ -304,21 +350,20 @@ def classify_miner_asn_tier(
     db_ip_tier = _match_cidr_tier(pub_ip, cidr_overrides) if pub_ip is not None else None
     db_asn_tier = asn_overrides.get(norm_asn) if norm_asn is not None else None
 
-    if db_ip_tier == "datacenter" or db_asn_tier == "datacenter":
-        return "datacenter", "asn_db_override"
+    if db_ip_tier == "datacenter":
+        return "datacenter", "asn_db_ip_datacenter"
+
+    claimed_is_datacenter = db_asn_tier == "datacenter" or norm_asn in DATACENTER_ASNS
 
     if db_ip_tier is not None:
-        if norm_asn in DATACENTER_ASNS and db_asn_tier is None:
+        if claimed_is_datacenter:
             return "datacenter", "datacenter_asn_override"
-        return db_ip_tier, "asn_db_override"
+        return db_ip_tier, "asn_db_ip_verified"
 
     if pub_ip is not None and is_datacenter_ip(str(pub_ip)):
         return "datacenter", "ip_cidr_override"
 
-    if db_asn_tier is not None:
-        return db_asn_tier, "asn_db_override"
-
-    if norm_asn in DATACENTER_ASNS:
+    if claimed_is_datacenter:
         return "datacenter", "datacenter_asn_override"
 
     return claimed_tier, "miner_claimed_unverified"

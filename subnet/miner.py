@@ -11,7 +11,7 @@ import os
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 from fastapi import FastAPI, HTTPException, Request
@@ -27,7 +27,11 @@ from subnet.auth import (
     header_value,
     payload_digest,
 )
-from subnet.detector.drainer_parser import analyze_html, compute_cloaking_delta
+from subnet.detector.drainer_parser import (
+    analyze_html,
+    analyze_script_js,
+    compute_cloaking_delta,
+)
 from subnet.protocol import (
     HAS_BITTENSOR,
     VantageProbeSynapse,
@@ -38,6 +42,10 @@ from subnet.protocol import (
 
 EVIDENCE_HTML_MAX_CHARS = 65536
 MAX_PROBE_REQUEST_BYTES = 256 * 1024
+MAX_EXTERNAL_SCRIPTS_INSPECTED = 2
+MAX_EXTERNAL_SCRIPT_BYTES = 131_072
+EXTERNAL_SCRIPT_TIMEOUT_S = 2.0
+EXTERNAL_SCRIPT_MAX_REDIRECTS = 2
 
 _REGION_ACCEPT_LANGUAGE: Dict[str, str] = {
     "APAC-ID": "id-ID,id;q=0.9",
@@ -140,12 +148,56 @@ def _extract_vantage_beacon(html: str) -> Optional[str]:
     return None
 
 
+def _origin_key(url: str) -> Optional[Tuple[str, str, int]]:
+    try:
+        parsed = urlsplit((url or "").strip())
+    except ValueError:
+        return None
+    scheme = (parsed.scheme or "").lower()
+    host = (parsed.hostname or "").rstrip(".").lower()
+    if not scheme or not host:
+        return None
+    try:
+        port = parsed.port or (443 if scheme == "https" else 80)
+    except ValueError:
+        return None
+    return scheme, host, port
+
+
+def _resolve_same_origin_scripts(target_url: str, raw_scripts: List[str]) -> List[str]:
+    base_origin = _origin_key(target_url)
+    if base_origin is None:
+        return []
+    seen: set[str] = set()
+    out: List[str] = []
+    for raw in raw_scripts:
+        trimmed = (raw or "").strip()
+        if not trimmed:
+            continue
+        lower = trimmed.lower()
+        if lower.startswith(("data:", "blob:", "javascript:")):
+            continue
+        try:
+            resolved = urljoin(target_url.strip(), trimmed)
+        except ValueError:
+            continue
+        if _origin_key(resolved) != base_origin:
+            continue
+        if resolved not in seen:
+            seen.add(resolved)
+            out.append(resolved)
+            if len(out) >= MAX_EXTERNAL_SCRIPTS_INSPECTED:
+                break
+    return out
+
+
 def fetch_url_compat(
     url: str,
     timeout_s: float = 5.0,
     headers: Optional[Dict[str, str]] = None,
     witness_out: Optional[Dict[str, Any]] = None,
     allow_loopback_ports: Tuple[int, ...] = (),
+    max_redirects: Optional[int] = None,
 ) -> Tuple[int, str, str, List[str], Optional[str]]:
     """Invoke subnet.prober.http_prober.safe_fetch (async or sync) and normalize fields."""
     try:
@@ -159,17 +211,16 @@ def fetch_url_compat(
         kwargs: Dict[str, Any] = {"timeout_s": timeout_s}
         if headers is not None:
             kwargs["headers"] = headers
-        if allow_loopback_ports:
-            try:
-                params = inspect.signature(safe_fetch).parameters
-                accepts_loopback = (
-                    "allow_loopback_ports" in params
-                    or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
-                )
-            except (TypeError, ValueError):
-                accepts_loopback = False
-            if accepts_loopback:
-                kwargs["allow_loopback_ports"] = tuple(allow_loopback_ports)
+        try:
+            params = inspect.signature(safe_fetch).parameters
+            has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+        except (TypeError, ValueError):
+            params = {}
+            has_var_kw = False
+        if allow_loopback_ports and ("allow_loopback_ports" in params or has_var_kw):
+            kwargs["allow_loopback_ports"] = tuple(allow_loopback_ports)
+        if max_redirects is not None and ("max_redirects" in params or has_var_kw):
+            kwargs["max_redirects"] = int(max_redirects)
         res = safe_fetch(url, **kwargs)
         if inspect.isawaitable(res):
             try:
@@ -365,6 +416,9 @@ class BaseMiner:
         baseline_html = payload.get("baseline_html")
         baseline_status = int(payload.get("baseline_status", 200))
 
+        is_http_direct = False
+        probe_headers: Dict[str, str] = {}
+        timeout_s = 5.0
         if isinstance(payload.get("html"), str):
             html = payload["html"]
             status_code = int(payload.get("status_code", 200))
@@ -373,9 +427,10 @@ class BaseMiner:
             error = None
             witness_meta = _normalize_witness_fields(payload, default_sandbox_mode="fixture")
         else:
+            is_http_direct = True
             timeout_s = max(1.0, min(30.0, float(synapse.deadline_ms) / 1000.0))
             accept_lang = _REGION_ACCEPT_LANGUAGE.get(self.region.strip().upper(), "en-US,en;q=0.9")
-            probe_headers: Dict[str, str] = {
+            probe_headers = {
                 "Accept-Language": accept_lang,
                 "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
             }
@@ -409,6 +464,36 @@ class BaseMiner:
             }
 
         analysis = analyze_html(evidence_html)
+        merged_signals = list(analysis.signals)
+        eff_risk_score = analysis.risk_score
+        eff_is_malicious = analysis.is_malicious
+        external_scripts_inspected = 0
+
+        if is_http_direct and not analysis.is_malicious and analysis.external_scripts:
+            script_urls = _resolve_same_origin_scripts(synapse.target_url, analysis.external_scripts)
+            combined_js_parts: List[str] = []
+            script_timeout_s = max(0.5, min(timeout_s, EXTERNAL_SCRIPT_TIMEOUT_S))
+            for script_url in script_urls:
+                js_status, js_text, _, _, js_err = fetch_url_compat(
+                    script_url,
+                    timeout_s=script_timeout_s,
+                    headers=probe_headers,
+                    allow_loopback_ports=self.allow_loopback_ports,
+                    max_redirects=EXTERNAL_SCRIPT_MAX_REDIRECTS,
+                )
+                if not js_err and 200 <= js_status < 400 and js_text:
+                    external_scripts_inspected += 1
+                    raw_bytes = js_text.encode("utf-8", errors="replace")[:MAX_EXTERNAL_SCRIPT_BYTES]
+                    combined_js_parts.append(raw_bytes.decode("utf-8", errors="replace"))
+            if combined_js_parts:
+                ext_analysis = analyze_script_js("\n".join(combined_js_parts))
+                for sig in ext_analysis.signals:
+                    if sig not in merged_signals:
+                        merged_signals.append(sig)
+                if ext_analysis.risk_score > 0.0:
+                    eff_risk_score = round(min(1.0, max(0.0, eff_risk_score + ext_analysis.risk_score)), 6)
+                eff_is_malicious = eff_is_malicious or ext_analysis.is_malicious
+
         if isinstance(baseline_html, str):
             delta = compute_cloaking_delta(
                 baseline_html[:EVIDENCE_HTML_MAX_CHARS],
@@ -417,9 +502,9 @@ class BaseMiner:
                 reg_status=status_code,
             )
         else:
-            delta = analysis.risk_score if analysis.is_malicious else 0.0
+            delta = eff_risk_score if eff_is_malicious else 0.0
 
-        if analysis.is_malicious or (delta >= 0.5 and analysis.signals):
+        if eff_is_malicious or (delta >= 0.5 and merged_signals):
             status_class = "cloaked_malicious"
         elif status_code in (403, 429, 503):
             status_class = "waf_blocked"
@@ -429,13 +514,14 @@ class BaseMiner:
         out: Dict[str, Any] = {
             "dom_hash": analysis.dom_hash,
             "status_class": status_class,
-            "drainer_signals": analysis.signals,
+            "drainer_signals": merged_signals,
             "cloaking_delta": delta,
-            "risk_score": analysis.risk_score,
+            "risk_score": eff_risk_score,
             "status_code": status_code,
             "redirect_chain": redirect_chain,
             "evidence_html": evidence_html,
             "rpc_calls": [],
+            "external_scripts_inspected": external_scripts_inspected,
             **witness_meta,
         }
         if probe_dom_hash:

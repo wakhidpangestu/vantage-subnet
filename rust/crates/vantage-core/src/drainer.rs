@@ -478,33 +478,9 @@ fn extract_dom_parts_inner(html: &str, depth: usize) -> DomParts {
     }
 }
 
-/// Inspect executable HTML/JS surfaces and canary markers for EVM drainer indicators.
-pub fn analyze_html(html: &str) -> DrainerAnalysis {
-    let dom_hash = sha256_hex(html.as_bytes());
-    if html.trim().is_empty() {
-        let structural_dom_hash = compute_structural_dom_hash(html, &[], false);
-        return DrainerAnalysis {
-            dom_hash,
-            structural_dom_hash,
-            ..Default::default()
-        };
-    }
-
-    let parts = extract_dom_parts(html);
-    if parts.code_surface.trim().is_empty() {
-        let structural_dom_hash = compute_structural_dom_hash(html, &[], false);
-        return DrainerAnalysis {
-            dom_hash,
-            structural_dom_hash,
-            title: parts.title,
-            script_count: parts.script_count,
-            external_scripts: parts.external_scripts,
-            classification_basis: "benign_or_prose_only".to_string(),
-            ..Default::default()
-        };
-    }
-
-    let scan_surface = &parts.code_surface;
+fn analyze_code_surface(
+    scan_surface: &str,
+) -> (Vec<String>, Vec<String>, Vec<String>, f64, bool, String) {
     let mut signals = Vec::new();
     for group in drainer_patterns() {
         if group.patterns.iter().any(|p| p.is_match(scan_surface)) {
@@ -539,6 +515,75 @@ pub fn analyze_html(html: &str) -> DrainerAnalysis {
     }
     .to_string();
 
+    (
+        signals,
+        selectors,
+        cloaking_markers,
+        risk_score,
+        is_malicious,
+        classification_basis,
+    )
+}
+
+/// Inspect raw external JavaScript content for EVM drainer and cloaking indicators.
+pub fn analyze_script_js(js: &str) -> DrainerAnalysis {
+    let dom_hash = sha256_hex(js.as_bytes());
+    if js.trim().is_empty() {
+        let structural_dom_hash = compute_structural_dom_hash(js, &[], false);
+        return DrainerAnalysis {
+            dom_hash,
+            structural_dom_hash,
+            ..Default::default()
+        };
+    }
+
+    let (signals, selectors, cloaking_markers, risk_score, is_malicious, classification_basis) =
+        analyze_code_surface(js);
+    let structural_dom_hash = compute_structural_dom_hash(js, &signals, is_malicious);
+
+    DrainerAnalysis {
+        signals,
+        selectors,
+        cloaking_markers,
+        risk_score,
+        is_malicious,
+        dom_hash,
+        structural_dom_hash,
+        title: String::new(),
+        script_count: 1,
+        external_scripts: Vec::new(),
+        classification_basis,
+    }
+}
+
+/// Inspect executable HTML/JS surfaces and canary markers for EVM drainer indicators.
+pub fn analyze_html(html: &str) -> DrainerAnalysis {
+    let dom_hash = sha256_hex(html.as_bytes());
+    if html.trim().is_empty() {
+        let structural_dom_hash = compute_structural_dom_hash(html, &[], false);
+        return DrainerAnalysis {
+            dom_hash,
+            structural_dom_hash,
+            ..Default::default()
+        };
+    }
+
+    let parts = extract_dom_parts(html);
+    if parts.code_surface.trim().is_empty() {
+        let structural_dom_hash = compute_structural_dom_hash(html, &[], false);
+        return DrainerAnalysis {
+            dom_hash,
+            structural_dom_hash,
+            title: parts.title,
+            script_count: parts.script_count,
+            external_scripts: parts.external_scripts,
+            classification_basis: "benign_or_prose_only".to_string(),
+            ..Default::default()
+        };
+    }
+
+    let (signals, selectors, cloaking_markers, risk_score, is_malicious, classification_basis) =
+        analyze_code_surface(&parts.code_surface);
     let structural_dom_hash = compute_structural_dom_hash(html, &signals, is_malicious);
 
     DrainerAnalysis {

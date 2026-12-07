@@ -1578,3 +1578,92 @@ def test_validator_strips_baseline_html_caps_maps_and_handles_commit_reveal(monk
     assert v_cr.runtime_metadata["last_weight_tx_status"] == "commit_reveal_required"
     assert v_cr.runtime_metadata["last_weight_inclusion"]["status"] == "commit_reveal_required"
     assert v_cr.runtime_metadata["last_weight_inclusion"]["submitted"] is False
+
+
+def test_asn_verifier_no_claimed_asn_promotion(tmp_path) -> None:
+    from subnet.asn_verifier import classify_miner_asn_tier
+
+    db_file = tmp_path / "asn_spoof.json"
+    db_file.write_text(
+        json.dumps(
+            {
+                "asns": {"AS7713": "residential"},
+                "cidrs": {"114.122.0.0/16": "residential"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    # Self-reported claimed_asn="AS7713" MUST NOT promote an unverified or VPS IP to 1.0x.
+    tier_unverified, src_unverified = classify_miner_asn_tier(
+        "44.55.66.77", "AS7713", "residential", asn_db_path=str(db_file)
+    )
+    assert (tier_unverified, src_unverified) == ("residential", "miner_claimed_unverified")
+
+    tier_vps, src_vps = classify_miner_asn_tier(
+        "161.97.64.12", "AS7713", "residential", asn_db_path=str(db_file)
+    )
+    assert (tier_vps, src_vps) == ("datacenter", "ip_cidr_override")
+
+    # Verified residential CIDR entry DOES grant asn_db_ip_verified (1.0x).
+    tier_verified, src_verified = classify_miner_asn_tier(
+        "114.122.10.20", "AS7713", "datacenter", asn_db_path=str(db_file)
+    )
+    assert (tier_verified, src_verified) == ("residential", "asn_db_ip_verified")
+
+
+def test_miner_tier1_external_same_origin_script_detection() -> None:
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import threading
+
+    class _SpaBundleHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            if self.path == "/spa":
+                body = (
+                    b'<!doctype html><html><head><title>SPA Shell</title></head>'
+                    b'<body><div id="app">Loading...</div>'
+                    b'<script src="/assets/app-bundle.js"></script></body></html>'
+                )
+                ctype = "text/html; charset=utf-8"
+            elif self.path == "/assets/app-bundle.js":
+                body = (
+                    b"const spender='0x000000000022d473030f116ddee9f6b43ac78ba3';"
+                    b"async function drain(){ await window.ethereum.request({method:'eth_sendTransaction', params:[{to:spender}]}); }"
+                    b"// Permit2"
+                )
+                ctype = "application/javascript; charset=utf-8"
+            else:
+                self.send_response(404)
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _SpaBundleHandler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        miner = BaseMiner(uid=1, region="APAC-ID", hmac_secret="ext-js-sec", allow_loopback_ports=(port,))
+        syn = VantageProbeSynapse(
+            task_id="t-py-ext-js",
+            task_type="live_probe",
+            target_url=f"http://127.0.0.1:{port}/spa",
+            probe_tier="tier1_fast",
+            nonce="n-py-ext-js",
+        )
+        handled = miner.handle(syn)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2.0)
+
+    assert handled.status_class == "cloaked_malicious"
+    assert "Permit2" in handled.drainer_signals
+    assert "eth_sendTransaction" in handled.drainer_signals
+    assert handled.result["external_scripts_inspected"] == 1

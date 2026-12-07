@@ -289,6 +289,35 @@ def test_rust_parity_asn_verifier(rust_parity_payload: Dict[str, Any]) -> None:
     )
 
 
+def test_rust_python_datacenter_cidrs_and_asn_spoofing_parity() -> None:
+    import re
+    from subnet.asn_verifier import _RAW_DATACENTER_CIDRS
+
+    rust_asn_src = (ROOT / "rust" / "crates" / "vantage-core" / "src" / "asn_verifier.rs").read_text(
+        encoding="utf-8"
+    )
+    m = re.search(r"const RAW_DATACENTER_CIDRS:[^=]*=\s*&\[(.*?)\];", rust_asn_src, re.DOTALL)
+    assert m is not None
+    rust_pairs = tuple(re.findall(r'\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\)', m.group(1)))
+    assert rust_pairs == _RAW_DATACENTER_CIDRS
+
+    for vps_ip in (
+        "161.97.64.5",
+        "85.17.10.5",
+        "146.70.10.5",
+        "51.15.10.5",
+        "47.88.10.5",
+        "192.227.128.5",
+        "147.93.10.5",
+        "152.53.10.5",
+        "138.199.10.5",
+    ):
+        assert classify_miner_asn_tier(vps_ip, "AS7713", "residential") == (
+            "datacenter",
+            "ip_cidr_override",
+        )
+
+
 def test_zero_em_dashes_in_rust_workspace() -> None:
     rust_root = ROOT / "rust"
     assert rust_root.is_dir()

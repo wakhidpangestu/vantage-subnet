@@ -131,13 +131,14 @@ def test_asn_verifier_pluggable_json_db_override(tmp_path: Path, monkeypatch: py
     monkeypatch.setenv("VANTAGE_ASN_DB_PATH", str(db_file))
 
     t1, s1 = classify_miner_asn_tier("202.43.160.12", "AS7713", "residential")
-    assert (t1, s1) == ("datacenter", "asn_db_override")
+    assert (t1, s1) == ("datacenter", "asn_db_ip_datacenter")
 
     t2, s2 = classify_miner_asn_tier("118.96.10.42", "AS7713", "datacenter")
-    assert (t2, s2) == ("residential", "asn_db_override")
+    assert (t2, s2) == ("residential", "asn_db_ip_verified")
 
+    # Self-reported claimed_asn MUST NOT promote an unverified IP to 1.0x
     t3, s3 = classify_miner_asn_tier(None, "AS12345", "residential")
-    assert (t3, s3) == ("mobile", "asn_db_override")
+    assert (t3, s3) == ("residential", "miner_claimed_unverified")
 
 
 def test_validator_default_scorer_and_evaluate_step_enforce_asn_tier() -> None:
@@ -1116,3 +1117,71 @@ def test_stage1_replay_fail_closed_canary_silence_and_permit_default(
         target_region="APAC-ID",
     )
     assert val._challenge_constraints_match(bogus) is None
+
+
+def test_egress_witness_python_ed25519_parity_and_fail_closed_allowlist() -> None:
+    import time as _time
+    from fastapi.testclient import TestClient
+    from scripts.egress_witness_server import canonical_witness_request_bytes, create_witness_app
+    from subnet.ed25519_pure import Ed25519Keypair
+
+    kp_miner = Ed25519Keypair.from_seed(b"\x51" * 32)
+    kp_rogue = Ed25519Keypair.from_seed(b"\x52" * 32)
+
+    # Without VANTAGE_ALLOWED_HOTKEYS, ed25519 caller auth MUST fail closed (403) even when caller_hmac_secret is set.
+    no_allow_app = create_witness_app(
+        witness_secret="wit-sec",
+        caller_hmac_secret="caller-hmac",
+        allowed_hotkeys=None,
+    )
+    with TestClient(no_allow_app) as c1:
+        ts_ms = int(_time.time() * 1000)
+        msg = canonical_witness_request_bytes(uid=1, hotkey=kp_rogue.hotkey, nonce="ed-n1", timestamp_ms=ts_ms)
+        r_fail = c1.post(
+            "/witness",
+            json={
+                "uid": 1,
+                "hotkey": kp_rogue.hotkey,
+                "nonce": "ed-n1",
+                "timestamp_ms": ts_ms,
+                "sig_scheme": "ed25519",
+                "signature": kp_rogue.sign(msg).hex(),
+            },
+        )
+        assert r_fail.status_code == 403
+
+    # With allowlist, valid ed25519 from allowlisted miner succeeds and non-allowlisted fails 403.
+    allow_app = create_witness_app(
+        witness_secret="wit-sec",
+        allowed_hotkeys=[kp_miner.hotkey],
+    )
+    with TestClient(allow_app) as c2:
+        ts_ms = int(_time.time() * 1000)
+        msg_ok = canonical_witness_request_bytes(uid=7, hotkey=kp_miner.hotkey, nonce="ed-n2", timestamp_ms=ts_ms)
+        r_ok = c2.post(
+            "/witness",
+            json={
+                "uid": 7,
+                "hotkey": kp_miner.hotkey,
+                "nonce": "ed-n2",
+                "timestamp_ms": ts_ms,
+                "sig_scheme": "ed25519",
+                "signature": kp_miner.sign(msg_ok).hex(),
+            },
+        )
+        assert r_ok.status_code == 200, r_ok.text
+        assert r_ok.json()["egress_ip"] == "127.0.0.1"
+
+        msg_bad = canonical_witness_request_bytes(uid=8, hotkey=kp_rogue.hotkey, nonce="ed-n3", timestamp_ms=ts_ms)
+        r_rogue = c2.post(
+            "/witness",
+            json={
+                "uid": 8,
+                "hotkey": kp_rogue.hotkey,
+                "nonce": "ed-n3",
+                "timestamp_ms": ts_ms,
+                "sig_scheme": "ed25519",
+                "signature": kp_rogue.sign(msg_bad).hex(),
+            },
+        )
+        assert r_rogue.status_code == 403

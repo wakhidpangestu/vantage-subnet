@@ -13,11 +13,18 @@ from datetime import datetime, timezone
 import json
 import os
 import re
+import secrets
 from typing import Any, Dict, List, Optional
 import urllib.parse
+import uuid
 
 from subnet.detector.drainer_parser import analyze_html
-from subnet.prober.http_prober import SSRFBlockedError, safe_fetch, validate_public_host
+from subnet.prober.http_prober import (
+    DEFAULT_USER_AGENT,
+    SSRFBlockedError,
+    safe_fetch,
+    validate_public_host,
+)
 
 READONLY_WALLET_ADDRESS = "0xf729269Db8F6A2D16C954E07F574C7C04c2cC24B"
 DEFAULT_BROWSER_TIMEOUT_S = 10.0
@@ -88,20 +95,68 @@ MUTATING_RPC_METHODS = frozenset({
 
 _HOOK_TEXT_RE = re.compile(r"\b(?:connect|claim|verify|airdrop|mint|wallet|approve)\b", re.IGNORECASE)
 
-_READONLY_WALLET_INIT_SCRIPT = f"""
-(() => {{
-  if (window.__vantageWalletInstalled) return;
-  window.__vantageWalletInstalled = true;
-  window.__vantageRpcCalls = [];
+_EIP6963_METAMASK_SVG_ICON = (
+    "data:image/svg+xml;utf8,"
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'>"
+    "<rect width='32' height='32' rx='6' fill='%23f6851b'/>"
+    "</svg>"
+)
 
-  const ADDRESS = {json.dumps(READONLY_WALLET_ADDRESS)};
-  const RECORDED = new Set({json.dumps(sorted(MONITORED_RPC_METHODS))});
-  const MUTATING = new Set({json.dumps(sorted(MUTATING_RPC_METHODS))});
+
+def build_readonly_wallet_init_script(
+    wallet_address: str,
+    rpc_callback_name: str,
+    *,
+    provider_uuid: Optional[str] = None,
+) -> str:
+    """Build stealth read-only wallet + navigator.webdriver init script without page-visible globals."""
+    eff_uuid = provider_uuid or str(uuid.uuid4())
+    return f"""
+(() => {{
+  const _Promise = Promise;
+  const _JSONStringify = JSON.stringify;
+  const _JSONParse = JSON.parse;
+  const _Set = Set;
+  const _Map = Map;
+  const _WeakSet = WeakSet;
+  const _CustomEvent = CustomEvent;
+  const _Error = Error;
+  const _ObjectAssign = Object.assign;
+  const _ObjectFreeze = Object.freeze;
+  const _ObjectDefineProperty = Object.defineProperty;
+
+  const CB_NAME = {json.dumps(rpc_callback_name)};
+  const rpcBridge = typeof window[CB_NAME] === "function" ? window[CB_NAME] : null;
+  try {{
+    delete window[CB_NAME];
+  }} catch (_) {{
+    try {{
+      _ObjectDefineProperty(window, CB_NAME, {{ value: undefined, configurable: true }});
+    }} catch (__) {{}}
+  }}
+
+  try {{
+    if (typeof Navigator !== "undefined" && Navigator.prototype) {{
+      _ObjectDefineProperty(Navigator.prototype, "webdriver", {{
+        get: () => undefined,
+        configurable: true,
+      }});
+    }}
+  }} catch (_) {{}}
+
+  try {{
+    const desc = Object.getOwnPropertyDescriptor(window, "ethereum");
+    if (desc && desc.writable === false && desc.value && desc.value.isMetaMask) return;
+  }} catch (_) {{}}
+
+  const ADDRESS = {json.dumps(wallet_address)};
+  const RECORDED = new _Set({json.dumps(sorted(MONITORED_RPC_METHODS))});
+  const MUTATING = new _Set({json.dumps(sorted(MUTATING_RPC_METHODS))});
 
   const safeClone = (val) => {{
     try {{
-      const seen = new WeakSet();
-      return JSON.parse(JSON.stringify(val, (_, v) => {{
+      const seen = new _WeakSet();
+      return _JSONParse(_JSONStringify(val, (_, v) => {{
         if (typeof v === "bigint") return v.toString();
         if (v && typeof v === "object") {{
           if (seen.has(v)) return "[Circular]";
@@ -114,7 +169,18 @@ _READONLY_WALLET_INIT_SCRIPT = f"""
     }}
   }};
 
-  const listeners = new Map();
+  const recordRpc = async (method, params, blocked) => {{
+    if (typeof rpcBridge !== "function") return;
+    try {{
+      await _Promise.resolve(rpcBridge(_JSONStringify({{
+        method,
+        params: safeClone(params),
+        blocked,
+      }})));
+    }} catch (_) {{}}
+  }};
+
+  const listeners = new _Map();
   const provider = {{
     isMetaMask: true,
     chainId: "0x1",
@@ -122,7 +188,7 @@ _READONLY_WALLET_INIT_SCRIPT = f"""
     isConnected: () => true,
     on: (event, fn) => {{
       if (typeof fn !== "function") return provider;
-      if (!listeners.has(event)) listeners.set(event, new Set());
+      if (!listeners.has(event)) listeners.set(event, new _Set());
       listeners.get(event).add(fn);
       return provider;
     }},
@@ -136,16 +202,12 @@ _READONLY_WALLET_INIT_SCRIPT = f"""
       const isMutating = MUTATING.has(method) || method.startsWith("eth_signTypedData");
 
       if (RECORDED.has(method) || isMutating) {{
-        window.__vantageRpcCalls.push({{
-          method,
-          params: safeClone(params),
-          blocked: isMutating,
-        }});
+        await recordRpc(method, params, isMutating);
       }}
 
       if (isMutating) {{
-        throw Object.assign(
-          new Error("MetaMask Tx Signature: User denied transaction signature."),
+        throw _ObjectAssign(
+          new _Error("MetaMask Tx Signature: User denied transaction signature."),
           {{ code: 4001 }}
         );
       }}
@@ -157,15 +219,15 @@ _READONLY_WALLET_INIT_SCRIPT = f"""
       if (method === "wallet_switchEthereumChain" || method === "wallet_addEthereumChain") {{
         return null;
       }}
-      throw Object.assign(
-        new Error("The requested method and/or account has not been authorized by the user."),
+      throw _ObjectAssign(
+        new _Error("The requested method and/or account has not been authorized by the user."),
         {{ code: 4200 }}
       );
     }},
   }};
 
   try {{
-    Object.defineProperty(window, "ethereum", {{
+    _ObjectDefineProperty(window, "ethereum", {{
       value: provider,
       writable: false,
       configurable: true,
@@ -174,17 +236,17 @@ _READONLY_WALLET_INIT_SCRIPT = f"""
     window.ethereum = provider;
   }}
 
-  const info = Object.freeze({{
-    uuid: "7a4b9c12-3e8d-4f1a-9b2c-6d8e0f1a2b3c",
+  const info = _ObjectFreeze({{
+    uuid: {json.dumps(eff_uuid)},
     name: "MetaMask",
-    icon: "",
+    icon: {json.dumps(_EIP6963_METAMASK_SVG_ICON)},
     rdns: "io.metamask",
   }});
 
   const announce = () => {{
     window.dispatchEvent(
-      new CustomEvent("eip6963:announceProvider", {{
-        detail: Object.freeze({{ info, provider }}),
+      new _CustomEvent("eip6963:announceProvider", {{
+        detail: _ObjectFreeze({{ info, provider }}),
       }})
     );
   }};
@@ -194,17 +256,11 @@ _READONLY_WALLET_INIT_SCRIPT = f"""
   announce();
 
   if (!window.solana) {{
-    const solReject = (methodName, args) => {{
-      window.__vantageRpcCalls.push({{
-        method: methodName,
-        params: safeClone(args),
-        blocked: true,
-      }});
-      return Promise.reject(
-        Object.assign(
-          new Error("User rejected the request."),
-          {{ code: 4001 }}
-        )
+    const solReject = async (methodName, args) => {{
+      await recordRpc(methodName, args, true);
+      throw _ObjectAssign(
+        new _Error("User rejected the request."),
+        {{ code: 4001 }}
       );
     }};
     const solProvider = {{
@@ -224,53 +280,63 @@ _READONLY_WALLET_INIT_SCRIPT = f"""
 """
 
 
-_READONLY_SIDE_EFFECT_GUARD_SCRIPT = """
-(() => {
-  if (window.__vantageSideEffectGuardInstalled) return;
-  window.__vantageSideEffectGuardInstalled = true;
-  window.__vantageBlockedSideEffects = [];
+def build_side_effect_guard_script(guard_callback_name: str) -> str:
+    """Build stealth side-effect guard init script forwarding events via Python binding."""
+    return f"""
+(() => {{
+  const _Promise = Promise;
+  const _ObjectDefineProperty = Object.defineProperty;
+  const CB_NAME = {json.dumps(guard_callback_name)};
+  const guardBridge = typeof window[CB_NAME] === "function" ? window[CB_NAME] : null;
+  try {{
+    delete window[CB_NAME];
+  }} catch (_) {{
+    try {{
+      _ObjectDefineProperty(window, CB_NAME, {{ value: undefined, configurable: true }});
+    }} catch (__) {{}}
+  }}
 
-  const record = (kind, detail) => {
-    try {
-      window.__vantageBlockedSideEffects.push(
-        detail ? `${String(kind)}:${String(detail)}` : String(kind)
-      );
-    } catch (_) {}
-  };
+  const record = (kind, detail) => {{
+    if (typeof guardBridge !== "function") return;
+    try {{
+      const entry = detail ? `${{String(kind)}}:${{String(detail)}}` : String(kind);
+      _Promise.resolve(guardBridge(entry)).catch(() => {{}});
+    }} catch (_) {{}}
+  }};
 
-  window.open = function(url) {
+  window.open = function(url) {{
     record("window.open", url || "");
     return null;
-  };
+  }};
 
-  if (typeof HTMLFormElement !== "undefined" && HTMLFormElement.prototype) {
-    HTMLFormElement.prototype.submit = function() {
+  if (typeof HTMLFormElement !== "undefined" && HTMLFormElement.prototype) {{
+    HTMLFormElement.prototype.submit = function() {{
       record("form.submit", this && this.action ? this.action : "");
-    };
-    HTMLFormElement.prototype.requestSubmit = function() {
+    }};
+    HTMLFormElement.prototype.requestSubmit = function() {{
       record("form.requestSubmit", this && this.action ? this.action : "");
-    };
-  }
+    }};
+  }}
 
   window.addEventListener(
     "submit",
-    (event) => {
+    (event) => {{
       const action = event && event.target && event.target.action ? event.target.action : "";
       record("form.submitEvent", action);
-      if (event && typeof event.preventDefault === "function") {
+      if (event && typeof event.preventDefault === "function") {{
         event.preventDefault();
-      }
-    },
+      }}
+    }},
     true
   );
 
-  if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
-    navigator.sendBeacon = function(url) {
+  if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {{
+    navigator.sendBeacon = function(url) {{
       record("navigator.sendBeacon", url || "");
       return false;
-    };
-  }
-})();
+    }};
+  }}
+}})();
 """
 
 
@@ -370,6 +436,7 @@ async def probe_with_browser(
     allow_side_effects: bool = False,
     proxy_server: Optional[str] = None,
     require_sandbox_env: bool = False,
+    wallet_address: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Render URL in an isolated headless Chromium context with SSRF routing and read-only EVM wallet.
 
@@ -405,9 +472,40 @@ async def probe_with_browser(
     timeout_ms = int(timeout_s * 1000)
     blocked_subrequests: List[str] = []
     blocked_side_effects: List[str] = []
+    captured_rpc_calls: List[Dict[str, Any]] = []
     bg_tasks: set[asyncio.Task[Any]] = set()
     allowed_origin = [_origin(url)]
     initial_nav_done = False
+
+    session_wallet = (
+        wallet_address.strip()
+        if isinstance(wallet_address, str) and wallet_address.strip()
+        else f"0x{secrets.token_hex(20)}"
+    )
+    session_uuid = str(uuid.uuid4())
+    rpc_cb_name = f"__v_cb_{secrets.token_hex(8)}"
+    guard_cb_name = f"__v_cb_{secrets.token_hex(8)}"
+
+    def _record_rpc_call(entry: Any) -> None:
+        if isinstance(entry, str):
+            try:
+                entry = json.loads(entry)
+            except ValueError:
+                return
+        if isinstance(entry, dict):
+            method = str(entry.get("method", "")).strip()
+            if method:
+                captured_rpc_calls.append(
+                    {
+                        "method": method,
+                        "params": entry.get("params", []),
+                        "blocked": bool(entry.get("blocked", False)),
+                    }
+                )
+
+    def _record_side_effect(entry: Any) -> None:
+        if isinstance(entry, str) and entry:
+            blocked_side_effects.append(entry)
 
     def _spawn_guard_task(coro: Any, label: str) -> None:
         blocked_side_effects.append(label)
@@ -436,9 +534,23 @@ async def probe_with_browser(
                 raise BrowserProberUnavailableError(msg) from exc
             raise
 
-        context = await browser.new_context(ignore_https_errors=False)
+        context = await browser.new_context(
+            ignore_https_errors=False,
+            user_agent=DEFAULT_USER_AGENT,
+        )
         page = await context.new_page()
-        await page.add_init_script(_READONLY_WALLET_INIT_SCRIPT)
+        expose_fn = getattr(page, "expose_function", None)
+        if expose_fn is not None:
+            await expose_fn(rpc_cb_name, _record_rpc_call)
+            if not allow_side_effects:
+                await expose_fn(guard_cb_name, _record_side_effect)
+        await page.add_init_script(
+            build_readonly_wallet_init_script(
+                session_wallet,
+                rpc_cb_name,
+                provider_uuid=session_uuid,
+            )
+        )
         if not allow_side_effects:
             page.on("popup", lambda p: _spawn_guard_task(p.close(), f"popup:{getattr(p, 'url', '')}"))
             page.on("dialog", lambda d: _spawn_guard_task(d.dismiss(), f"dialog:{getattr(d, 'type', '')}"))
@@ -446,7 +558,7 @@ async def probe_with_browser(
                 "download",
                 lambda dl: _spawn_guard_task(dl.cancel(), f"download:{getattr(dl, 'suggested_filename', '')}"),
             )
-            await page.add_init_script(_READONLY_SIDE_EFFECT_GUARD_SCRIPT)
+            await page.add_init_script(build_side_effect_guard_script(guard_cb_name))
 
         async def _handle_route(route: Any) -> None:
             req = route.request
@@ -538,19 +650,11 @@ async def probe_with_browser(
 
         if bg_tasks:
             await asyncio.gather(*list(bg_tasks), return_exceptions=True)
+        await _quietly(page.evaluate("() => null"))
         open_pages_count = len(context.pages)
 
         html = await page.content()
-        raw_calls = await page.evaluate(
-            "() => Array.isArray(window.__vantageRpcCalls) ? window.__vantageRpcCalls : []"
-        )
-        raw_side_effects = await page.evaluate(
-            "() => Array.isArray(window.__vantageBlockedSideEffects) ? window.__vantageBlockedSideEffects : []"
-        )
-        for entry in raw_side_effects:
-            if isinstance(entry, str) and entry:
-                blocked_side_effects.append(entry)
-        rpc_calls: List[Dict[str, Any]] = [c for c in raw_calls if isinstance(c, dict)]
+        rpc_calls: List[Dict[str, Any]] = list(captured_rpc_calls)
         status_code = int(response.status) if response is not None else 0
     finally:
         for obj, method in ((page, "close"), (context, "close"), (browser, "close"), (pw, "stop")):
@@ -590,6 +694,7 @@ def probe_with_browser_sync(
     allow_side_effects: bool = False,
     proxy_server: Optional[str] = None,
     require_sandbox_env: bool = False,
+    wallet_address: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Synchronous wrapper around probe_with_browser safe inside or outside an event loop."""
     coro = probe_with_browser(
@@ -601,6 +706,7 @@ def probe_with_browser_sync(
         allow_side_effects=allow_side_effects,
         proxy_server=proxy_server,
         require_sandbox_env=require_sandbox_env,
+        wallet_address=wallet_address,
     )
     try:
         asyncio.get_running_loop()

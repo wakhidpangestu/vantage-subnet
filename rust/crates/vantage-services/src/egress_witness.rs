@@ -31,6 +31,9 @@ use vantage_core::protocol::{
 
 const MAX_RTT_CHALLENGES: usize = 4096;
 const RTT_CHALLENGE_TTL: Duration = Duration::from_secs(30);
+const MAX_RTT_INIT_PER_MINUTE_PER_IP: usize = 30;
+const RTT_INIT_RATE_WINDOW: Duration = Duration::from_secs(60);
+const MAX_RTT_RATE_LIMIT_IPS: usize = 4096;
 
 fn env_truthy(name: &str) -> bool {
     std::env::var(name)
@@ -161,11 +164,64 @@ impl RttChallengeCache {
     }
 }
 
+#[derive(Debug, Clone)]
+struct RttRateWindow {
+    window_start: Instant,
+    count: usize,
+}
+
+#[derive(Debug, Default)]
+struct RttIpRateLimiter {
+    windows: HashMap<String, RttRateWindow>,
+}
+
+impl RttIpRateLimiter {
+    fn check_and_record(&mut self, peer_ip: &str, now: Instant) -> bool {
+        if let Some(win) = self.windows.get_mut(peer_ip) {
+            if now.duration_since(win.window_start) >= RTT_INIT_RATE_WINDOW {
+                win.window_start = now;
+                win.count = 1;
+                return true;
+            }
+            if win.count >= MAX_RTT_INIT_PER_MINUTE_PER_IP {
+                return false;
+            }
+            win.count += 1;
+            return true;
+        }
+
+        if self.windows.len() >= MAX_RTT_RATE_LIMIT_IPS {
+            self.windows
+                .retain(|_, w| now.duration_since(w.window_start) < RTT_INIT_RATE_WINDOW);
+            if self.windows.len() >= MAX_RTT_RATE_LIMIT_IPS {
+                if let Some(oldest_ip) = self
+                    .windows
+                    .iter()
+                    .min_by_key(|(_, w)| w.window_start)
+                    .map(|(k, _)| k.clone())
+                {
+                    self.windows.remove(&oldest_ip);
+                }
+            }
+        }
+
+        self.windows.insert(
+            peer_ip.to_string(),
+            RttRateWindow {
+                window_start: now,
+                count: 1,
+            },
+        );
+        true
+    }
+}
+
 #[derive(Clone)]
 pub struct WitnessState {
     pub cfg: Arc<WitnessConfig>,
     pub replay_cache: ReplayCache,
     rtt_challenges: Arc<Mutex<RttChallengeCache>>,
+    rtt_rate_limiter: Arc<Mutex<RttIpRateLimiter>>,
 }
 
 impl WitnessState {
@@ -174,6 +230,7 @@ impl WitnessState {
             cfg: Arc::new(cfg),
             replay_cache: ReplayCache::with_defaults(),
             rtt_challenges: Arc::new(Mutex::new(RttChallengeCache::default())),
+            rtt_rate_limiter: Arc::new(Mutex::new(RttIpRateLimiter::default())),
         }
     }
 }
@@ -327,6 +384,22 @@ fn authenticate_witness_caller(
         }
     }
 
+    let caller_scheme = sig_scheme.trim().to_lowercase();
+    if (caller_scheme == "ed25519" || caller_scheme == HYBRID_SIG_SCHEME)
+        && state
+            .cfg
+            .allowed_hotkeys
+            .as_ref()
+            .is_none_or(|set| set.is_empty())
+    {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(
+                json!({"detail": "Asymmetric caller auth requires VANTAGE_ALLOWED_HOTKEYS allowlist"}),
+            ),
+        ));
+    }
+
     let Some(ts_ms) = timestamp_ms else {
         return Err((
             StatusCode::UNAUTHORIZED,
@@ -348,7 +421,6 @@ fn authenticate_witness_caller(
         ));
     }
 
-    let caller_scheme = sig_scheme.trim().to_lowercase();
     let msg = canonical_witness_request_bytes(uid, clean_hk, auth_nonce, ts_ms);
     let mut sig_ok = false;
 
@@ -658,6 +730,19 @@ async fn rtt_challenge_init(
         &state.cfg.trusted_proxies,
     )?;
 
+    {
+        let mut limiter = state
+            .rtt_rate_limiter
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !limiter.check_and_record(&observed_ip, Instant::now()) {
+            return Err((
+                StatusCode::TOO_MANY_REQUESTS,
+                Json(json!({"detail": "Rate limit exceeded for RTT challenge initialization"})),
+            ));
+        }
+    }
+
     let nonce = sha256_hex(Uuid::new_v4().as_bytes())[..24].to_string();
     let issued_at_ms = Utc::now().timestamp_millis();
     let entry = RttChallengeEntry {
@@ -770,6 +855,7 @@ async fn rtt_challenge_complete(
         nonce: clean_nonce.to_string(),
         observed_rtt_ms,
         measured_at_ms,
+        observed_ip: Some(observed_ip.clone()),
     };
 
     let claimed_reg = req
@@ -781,13 +867,7 @@ async fn rtt_challenge_complete(
         .zip(claimed_reg.and_then(lookup_region_centroid))
         .map(|(a, c)| evaluate_relativistic_rtt(a, &c, observed_rtt_ms));
 
-    let att_val = serde_json::to_value(&attestation).map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"detail": e.to_string()})),
-        )
-    })?;
-    let att_bytes = canonical_json_bytes(&att_val);
+    let att_bytes = canonical_rtt_attestation_bytes(&attestation);
 
     let hmac_signature = match state.cfg.witness_secret {
         Some(ref sec) => Some(hmac_sha256_hex(sec, &att_bytes).map_err(|e| {
