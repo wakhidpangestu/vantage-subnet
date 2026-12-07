@@ -1609,3 +1609,41 @@ async fn test_large_clean_html_identical_no_truncation_false_positive() {
     site_handle.abort();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn test_gateway_cors_wildcard_allows_vercel_origin() {
+    let dir = temp_dir_path("vantage_cors_wildcard");
+    let cfg = GatewayConfig {
+        db_path: dir.join("cors.db"),
+        validator_state_path: None,
+        shared_validator_state: None,
+        miner_endpoints: Vec::new(),
+        hmac_secret: None,
+        netuid: Some(682),
+        allow_local_canary: false,
+        allow_loopback_ports: Vec::new(),
+        disable_synthetic_fallback: false,
+        require_api_key: false,
+        api_keys: Vec::new(),
+        rate_limit_per_min: 60,
+        read_rate_limit_per_min: 180,
+        cors_origins: vec!["*".to_string()],
+    };
+    let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
+    let client = Client::new();
+    let resp = client
+        .get(format!("http://127.0.0.1:{port}/health"))
+        .header("Origin", "https://vantage-subnet.vercel.app")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    assert_eq!(
+        resp.headers()
+            .get("access-control-allow-origin")
+            .and_then(|v| v.to_str().ok()),
+        Some("*")
+    );
+    handle.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}

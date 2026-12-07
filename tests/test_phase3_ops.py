@@ -22,7 +22,13 @@ from scripts.capture_docker_sandbox_proof import (
 from scripts.checkpoint2_readiness import evaluate_checkpoint2_readiness
 from scripts.egress_witness_server import build_parser as build_witness_parser
 from scripts.egress_witness_server import create_witness_app
-from scripts.verify_multi_region_egress import parse_witness_specs, verify_multi_region_egress
+from scripts.verify_multi_region_egress import (
+    parse_ssh_ring_specs,
+    parse_witness_specs,
+    request_single_witness_attestation,
+    verify_attestation_records,
+    verify_multi_region_egress,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -531,3 +537,74 @@ def test_demo_script_structure_and_zero_em_dashes() -> None:
     assert "\u2014" not in script_text
     for marker in ("0:00 - 0:25", "0:25 - 1:05", "1:05 - 1:45", "1:45 - 2:15", "2:15 - 2:45", "NetUID 682", "10001"):
         assert marker in script_text
+
+
+def test_cross_region_peer_ring_attestation_verification() -> None:
+    specs = parse_ssh_ring_specs("apac-sg=root@1.2.3.4:8790, eu-de=ubuntu@5.6.7.8")
+    assert specs == [
+        ("APAC-SG", "root@1.2.3.4", "http://1.2.3.4:8790"),
+        ("EU-DE", "ubuntu@5.6.7.8", "http://5.6.7.8:8790"),
+    ]
+
+    w_sec = "ring-witness-sec"
+    c_sec = "ring-caller-sec"
+    app_sg = create_witness_app(witness_secret=w_sec, caller_hmac_secret=c_sec, trust_x_forwarded_for=True, region="APAC-SG")
+    app_de = create_witness_app(witness_secret=w_sec, caller_hmac_secret=c_sec, trust_x_forwarded_for=True, region="EU-DE")
+    app_us = create_witness_app(witness_secret=w_sec, caller_hmac_secret=c_sec, trust_x_forwarded_for=True, region="US-NY")
+
+    client = _route_witness_apps(
+        {
+            "http://fra.example:8790": (TestClient(app_de), "128.199.10.20"),
+            "http://nyc.example:8790": (TestClient(app_us), "138.201.40.50"),
+            "http://sgp.example:8790": (TestClient(app_sg), "159.65.70.80"),
+        }
+    )
+    try:
+        c1, r1 = request_single_witness_attestation(
+            region="APAC-SG",
+            witness_url="http://fra.example:8790",
+            uid=1,
+            hotkey="5MinerHotkeyRing",
+            caller_secret=c_sec,
+            client=client,
+        )
+        c2, r2 = request_single_witness_attestation(
+            region="EU-DE",
+            witness_url="http://nyc.example:8790",
+            uid=1,
+            hotkey="5MinerHotkeyRing",
+            caller_secret=c_sec,
+            client=client,
+        )
+        c3, r3 = request_single_witness_attestation(
+            region="US-NY",
+            witness_url="http://sgp.example:8790",
+            uid=1,
+            hotkey="5MinerHotkeyRing",
+            caller_secret=c_sec,
+            client=client,
+        )
+    finally:
+        client.close()
+
+    assert (c1, c2, c3) == (0, 0, 0)
+    code_ok, report = verify_attestation_records([r1, r2, r3], witness_secret=w_sec, min_regions=2)
+    assert code_ok == 0
+    assert report["status"] == "succeeded"
+    assert report["egress_verified"] is True
+    assert report["multi_region_independent"] is True
+    assert report["regions_verified"] == ["APAC-SG", "EU-DE", "US-NY"]
+    assert report["distinct_public_ips"] == ["128.199.10.20", "138.201.40.50", "159.65.70.80"]
+
+    # Wrong witness secret must fail closed
+    code_bad, rep_bad = verify_attestation_records([r1, r2], witness_secret="wrong-sec", min_regions=2)
+    assert code_bad == 2
+    assert rep_bad["blocker"] == "WITNESS_VERIFICATION_FAILED"
+    assert rep_bad["egress_verified"] is False
+
+    # Duplicate public IP across two regions must fail closed
+    r2_dup = dict(r1)
+    r2_dup["caller_region"] = "EU-DE"
+    code_dup, rep_dup = verify_attestation_records([r1, r2_dup], witness_secret=w_sec, min_regions=2)
+    assert code_dup == 2
+    assert rep_dup["blocker"] == "DUPLICATE_EGRESS_IP"

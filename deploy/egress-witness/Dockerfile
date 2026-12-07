@@ -16,6 +16,7 @@ COPY pyproject.toml README.md requirements.lock ./
 COPY subnet ./subnet
 COPY scripts/__init__.py ./scripts/__init__.py
 COPY scripts/egress_witness_server.py ./scripts/egress_witness_server.py
+COPY scripts/verify_multi_region_egress.py ./scripts/verify_multi_region_egress.py
 
 RUN pip install --no-cache-dir -r requirements.lock \
     && pip install --no-cache-dir --no-deps . \

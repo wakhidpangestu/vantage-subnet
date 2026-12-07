@@ -4,7 +4,7 @@ Deploy Gate 3 (2-3 physically separate egress witnesses) and Gate 4 (public Rust
 
 ## 1. Regional Egress Witnesses (3 Droplets / VMs)
 
-Provision 3 small Ubuntu 24.04 VMs (`1 vCPU / 1 GB RAM`) across distinct regions such as DigitalOcean `sgp1` (`APAC-SG`), `fra1` (`EU-DE`), and `nyc1` (`US-NY`).
+Provision 3 Ubuntu 24.04 VMs across distinct regions such as DigitalOcean `sgp1` (`APAC-SG`, `2 vCPU / 2 GB RAM` so it can also host the Rust Gateway), `fra1` (`EU-DE`, `1 vCPU / 1 GB RAM`), and `nyc1` (`US-NY`, `1 vCPU / 1 GB RAM`).
 
 Run the 1-command bootstrapper on each host (replace `<SHARED_WITNESS_SECRET>` with a strong random string):
 
@@ -22,21 +22,41 @@ curl -fsSL https://raw.githubusercontent.com/wakhidpangestu/vantage-subnet/main/
   --mode witness --region US-NY --secret "<SHARED_WITNESS_SECRET>" --port 8790
 ```
 
-Verify multi-region independence from your workstation:
+### Verify Multi-Region Independence (Cross-Region Peer Ring)
+
+Because an egress witness attests the **caller's TCP peer IP**, each regional VPS must call a **peer** witness (`APAC-SG -> EU-DE`, `EU-DE -> US-NY`, `US-NY -> APAC-SG`) so every attestation captures a genuinely distinct regional public IP and `/24` prefix.
+
+**Option A (1-command SSH ring from your workstation):**
 
 ```bash
 export VANTAGE_WITNESS_SECRET="<SHARED_WITNESS_SECRET>"
 export VANTAGE_CALLER_HMAC_SECRET="<SHARED_WITNESS_SECRET>"
 python -m scripts.verify_multi_region_egress \
-  --witnesses "APAC-SG=http://<SGP1_IP>:8790,EU-DE=http://<FRA1_IP>:8790,US-NY=http://<NYC1_IP>:8790" \
+  --ssh-ring "APAC-SG=root@<SGP1_IP>:8790,EU-DE=root@<FRA1_IP>:8790,US-NY=root@<NYC1_IP>:8790" \
   --uid 1 \
   --hotkey 5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq \
   --out artifacts/phase3/egress_proof.json
 ```
 
-## 2. Public Rust Gateway with Automatic HTTPS (1 VM)
+**Option B (Web console fallback without local SSH):** Run `--request-one` inside the witness container on each VPS against the next peer witness, save the 3 JSON outputs into `peer_attestations.jsonl`, then verify locally:
 
-On an Ubuntu 24.04 VM (`2 vCPU / 2 GB RAM`), run:
+```bash
+# On SGP1 (calling FRA1 witness):
+docker exec vantage-egress-witness-vantage-egress-witness-1 \
+  python -m scripts.verify_multi_region_egress --request-one --region APAC-SG \
+  --witness-url "http://<FRA1_IP>:8790" --uid 1 \
+  --hotkey 5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq --caller-secret "<SHARED_WITNESS_SECRET>"
+
+# Locally verify all 3 collected JSON lines into artifacts/phase3/egress_proof.json:
+python -m scripts.verify_multi_region_egress \
+  --verify-attestations peer_attestations.jsonl \
+  --witness-secret "<SHARED_WITNESS_SECRET>" \
+  --out artifacts/phase3/egress_proof.json
+```
+
+## 2. Public Rust Gateway with Automatic HTTPS (1 VM, can share the 2 GB VM)
+
+On an Ubuntu 24.04 VM (`2 vCPU / 2 GB RAM`, e.g., your `sgp1` VM; ports `80`/`443` do not conflict with witness port `8790`), run:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/wakhidpangestu/vantage-subnet/main/deploy/vps/bootstrap-ubuntu.sh | bash -s -- \
@@ -45,6 +65,7 @@ curl -fsSL https://raw.githubusercontent.com/wakhidpangestu/vantage-subnet/main/
 
 - If `--domain` is omitted, the script auto-detects the public IPv4 and configures `<ip-with-dashes>.sslip.io` with automatic Let's Encrypt TLS via Caddy.
 - Pass `--domain api.yourdomain.com` if you have a custom DNS A record pointing to the VM.
+- If total RAM is below 3.5 GB without swap, the script automatically creates a 2 GB `/swapfile` so the Rust release build does not OOM.
 
 ## 3. Vercel Dashboard (`web/`)
 
@@ -58,5 +79,6 @@ python -m scripts.checkpoint2_readiness \
   --testnet-proof artifacts/phase3/testnet_proof.json \
   --docker-proof artifacts/phase3/docker_sandbox_proof.json \
   --egress-proof artifacts/phase3/egress_proof.json \
-  --dashboard-url https://<your-vercel-app>.vercel.app
+  --dashboard-url https://<your-vercel-app>.vercel.app \
+  --strict-external
 ```

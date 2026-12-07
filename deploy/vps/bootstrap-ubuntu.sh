@@ -104,8 +104,27 @@ if ! command -v docker >/dev/null 2>&1; then
   $SUDO systemctl enable --now docker
 fi
 
-if ! docker compose version >/dev/null 2>&1; then
+if ! $SUDO docker compose version >/dev/null 2>&1; then
   $SUDO apt-get install -y -qq docker-compose-plugin >/dev/null
+fi
+
+DOCKER_CMD="$SUDO docker"
+
+ensure_swap_for_rust_build() {
+  local mem_mb swap_mb
+  mem_mb="$(awk '/MemTotal:/ {printf "%d", $2/1024}' /proc/meminfo 2>/dev/null || echo 4096)"
+  swap_mb="$(awk '/SwapTotal:/ {printf "%d", $2/1024}' /proc/meminfo 2>/dev/null || echo 0)"
+  if [[ "$mem_mb" -lt 3500 && "$swap_mb" -lt 1024 && ! -f /swapfile ]]; then
+    echo "[1/5] Detected ${mem_mb} MB RAM without swap; creating 2 GB /swapfile for Rust release build..."
+    $SUDO fallocate -l 2G /swapfile || $SUDO dd if=/dev/zero of=/swapfile bs=1M count=2048 status=none
+    $SUDO chmod 600 /swapfile
+    $SUDO mkswap /swapfile >/dev/null
+    $SUDO swapon /swapfile
+  fi
+}
+
+if [[ "$MODE" == "gateway" ]]; then
+  ensure_swap_for_rust_build
 fi
 
 detect_public_ipv4() {
@@ -157,13 +176,17 @@ cd "$INSTALL_DIR"
 
 echo "[5/5] Launching Vantage ${MODE} container stack..."
 if [[ "$MODE" == "witness" ]]; then
-  export VANTAGE_WITNESS_REGION="$REGION"
-  export VANTAGE_WITNESS_SECRET="$WITNESS_SECRET"
-  export VANTAGE_CALLER_HMAC_SECRET="$CALLER_SECRET"
-  export VANTAGE_TRUST_X_FORWARDED_FOR="0"
-  export VANTAGE_WITNESS_PORT="$PORT"
+  ENV_FILE="${INSTALL_DIR}/deploy/egress-witness/.env"
+  cat > "$ENV_FILE" <<EOF
+VANTAGE_WITNESS_REGION=${REGION}
+VANTAGE_WITNESS_SECRET=${WITNESS_SECRET}
+VANTAGE_CALLER_HMAC_SECRET=${CALLER_SECRET}
+VANTAGE_TRUST_X_FORWARDED_FOR=0
+VANTAGE_WITNESS_PORT=${PORT}
+EOF
+  chmod 600 "$ENV_FILE"
 
-  docker compose -f deploy/egress-witness/docker-compose.yml up -d --build
+  $DOCKER_CMD compose --env-file "$ENV_FILE" -f deploy/egress-witness/docker-compose.yml up -d --build
 
   for _ in $(seq 1 20); do
     if curl -fsS "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1; then
@@ -181,13 +204,18 @@ if [[ "$MODE" == "witness" ]]; then
 
   echo ""
   echo "Witness ready in region ${REGION}: ${WITNESS_URL}"
-  echo "Next command (run after deploying 2-3 regions):"
-  echo "  python -m scripts.verify_multi_region_egress --witnesses \"${REGION}=${WITNESS_URL},...\" --uid 1 --hotkey <MINER_SS58> --out artifacts/phase3/egress_proof.json"
+  echo "Next command (run from your workstation after deploying 2-3 regions):"
+  echo "  python -m scripts.verify_multi_region_egress --ssh-ring \"${REGION}=root@${PUBLIC_IP:-<IP>}:${PORT},...\" --uid 1 --hotkey <MINER_SS58> --out artifacts/phase3/egress_proof.json"
 else
-  export VANTAGE_PUBLIC_HOST="$DOMAIN"
-  export VANTAGE_NETUID="$NETUID"
+  ENV_FILE="${INSTALL_DIR}/deploy/vps/.env"
+  cat > "$ENV_FILE" <<EOF
+VANTAGE_PUBLIC_HOST=${DOMAIN}
+VANTAGE_NETUID=${NETUID}
+VANTAGE_CORS_ORIGINS=*
+EOF
+  chmod 600 "$ENV_FILE"
 
-  docker compose -f deploy/vps/docker-compose.gateway.yml up -d --build
+  $DOCKER_CMD compose --env-file "$ENV_FILE" -f deploy/vps/docker-compose.gateway.yml up -d --build
 
   echo "Waiting for HTTPS certificate and gateway /health on https://${DOMAIN}/health ..."
   HEALTH_OK="0"
@@ -203,7 +231,7 @@ else
     curl -fsS "https://${DOMAIN}/health"
     echo ""
   else
-    echo "Warning: HTTPS healthcheck did not respond within 90s; check 'docker compose -f deploy/vps/docker-compose.gateway.yml logs caddy'." >&2
+    echo "Warning: HTTPS healthcheck did not respond within 90s; check '$DOCKER_CMD compose -f deploy/vps/docker-compose.gateway.yml logs caddy'." >&2
   fi
 
   echo ""

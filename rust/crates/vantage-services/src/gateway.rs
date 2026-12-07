@@ -2976,7 +2976,7 @@ async fn economics() -> Json<Value> {
 
 /// Build the Axum router for the Vantage Threat & Telemetry Gateway.
 pub fn gateway_router(cfg: GatewayConfig) -> Router {
-    let cors = if cfg.cors_origins.is_empty() {
+    let cors = if cfg.cors_origins.is_empty() || cfg.cors_origins.iter().any(|o| o == "*") {
         CorsLayer::new()
             .allow_origin(Any)
             .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
