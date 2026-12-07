@@ -33,7 +33,7 @@ pnpm start               # Serve production bundle
 ## Design System & Runtime Guarantees
 
 - **Architectural Light & Dark System:** Monochrome light (`#ffffff` / `#0a0a0a`) and dark (`#0a0a0a` / `#fafafa`) surfaces anchored by electric cobalt (`#2f80ff` / `#3b82f6`), 45-degree chamfered controls (`CutButton`), `34px` top-right beveled cards (`BevelCard`), `14x14` `CornerPlus` crosshairs, and offline-safe bundled `Geist` and `Geist Mono` fonts via the `geist` package.
-- **Responsive & Hydration Safety:** `overflow-x: clip` on `html` and `body`, `min-w-0` on every CSS Grid and Flex child, `overflow-x-auto` on all `<pre>` and `<table>` containers, and deterministic 2D canvas ASCII backdrops (`HeroWaves`, `AsciiIcon`) gated by `IntersectionObserver` and `prefers-reduced-motion`.
+- **Responsive & Hydration Safety:** `overflow-x: clip` on `html` and `body`, `min-w-0` on every CSS Grid and Flex child, `overflow-x-auto` on all `<pre>` and `<table>` containers, and deterministic 2D canvas ASCII backdrops (`AsciiWaves`, `CircuitFlash`) gated by `IntersectionObserver` and `prefers-reduced-motion`.
 - **Option A Hybrid Rust-First Runtime:** Reads `engine` from `/health`, `/v1/scan`, `/v1/telemetry`, and `/v1/simulate` to display `Rust Axum Engine` (`vantage-rs`) or `Python Gateway` (`python-fastapi`) accurately and preserves sub-millisecond latency formatting.
 
 ## Application Surfaces

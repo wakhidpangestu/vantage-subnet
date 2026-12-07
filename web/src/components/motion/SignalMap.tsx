@@ -160,6 +160,26 @@ function lonLatToVec3(lonDeg: number, latDeg: number): Vec3 {
   };
 }
 
+const GRATICULE_PARALLELS: Vec3[][] = [-30, 0, 30, 60].map((latDeg) => {
+  const pts: Vec3[] = [];
+  for (let lonDeg = -180; lonDeg <= 180; lonDeg += 6) {
+    pts.push(lonLatToVec3(lonDeg, latDeg));
+  }
+  return pts;
+});
+
+const GRATICULE_MERIDIANS: Vec3[][] = (() => {
+  const lines: Vec3[][] = [];
+  for (let lonDeg = -150; lonDeg <= 180; lonDeg += 30) {
+    const pts: Vec3[] = [];
+    for (let latDeg = -84; latDeg <= 84; latDeg += 6) {
+      pts.push(lonLatToVec3(lonDeg, latDeg));
+    }
+    lines.push(pts);
+  }
+  return lines;
+})();
+
 function slerpVec3(a: Vec3, b: Vec3, t: number): Vec3 {
   const dot = Math.max(-1, Math.min(1, a.x * b.x + a.y * b.y + a.z * b.z));
   const omega = Math.acos(dot);
@@ -364,9 +384,10 @@ export function SignalMap({
   const stateRef = useRef({
     focusedNode,
     selectedNode,
+    hoveredNode,
     nodeMetrics,
   });
-  stateRef.current = { focusedNode, selectedNode, nodeMetrics };
+  stateRef.current = { focusedNode, selectedNode, hoveredNode, nodeMetrics };
 
   // Trigger smooth focus rotation when selectedNode changes
   useEffect(() => {
@@ -413,6 +434,14 @@ export function SignalMap({
       };
     }
 
+    let palette = readColors();
+    let cachedFontFamily = getComputedStyle(canvas).fontFamily || "monospace";
+
+    function refreshComputedStyles() {
+      palette = readColors();
+      cachedFontFamily = getComputedStyle(canvas!).fontFamily || "monospace";
+    }
+
     function stepCamera(dtSec: number, nowMs: number) {
       const cam = cameraRef.current;
       if (prefersReduced) {
@@ -453,14 +482,13 @@ export function SignalMap({
       }
 
       // Gentle idle auto-rotation when not hovering a hub
-      if (!stateRef.current.focusedNode || nowMs - cam.lastDragTime > 2200) {
+      if (!stateRef.current.hoveredNode && nowMs - cam.lastDragTime > 2200) {
         cam.lon = normalizeDeg(cam.lon + dtSec * 4.5);
       }
     }
 
     function drawFrame(timeSec: number) {
       if (!ctx || width === 0 || height === 0) return;
-      const palette = readColors();
       const { focusedNode: activeId, nodeMetrics: metrics } = stateRef.current;
       const cam = cameraRef.current;
 
@@ -508,11 +536,11 @@ export function SignalMap({
       ctx.strokeStyle = palette.graticule;
       ctx.lineWidth = 1;
 
-      for (const latDeg of [-30, 0, 30, 60]) {
+      for (const line of GRATICULE_PARALLELS) {
         ctx.beginPath();
         let drawing = false;
-        for (let lonDeg = -180; lonDeg <= 180; lonDeg += 6) {
-          const p = rotateAndProject(lonLatToVec3(lonDeg, latDeg), R, cx, cy, rotLonRad, rotLatRad);
+        for (const vec of line) {
+          const p = rotateAndProject(vec, R, cx, cy, rotLonRad, rotLatRad);
           if (p.z > 0) {
             if (!drawing) {
               ctx.moveTo(p.x, p.y);
@@ -527,11 +555,11 @@ export function SignalMap({
         ctx.stroke();
       }
 
-      for (let lonDeg = -150; lonDeg <= 180; lonDeg += 30) {
+      for (const line of GRATICULE_MERIDIANS) {
         ctx.beginPath();
         let drawing = false;
-        for (let latDeg = -84; latDeg <= 84; latDeg += 6) {
-          const p = rotateAndProject(lonLatToVec3(lonDeg, latDeg), R, cx, cy, rotLonRad, rotLatRad);
+        for (const vec of line) {
+          const p = rotateAndProject(vec, R, cx, cy, rotLonRad, rotLatRad);
           if (p.z > 0) {
             if (!drawing) {
               ctx.moveTo(p.x, p.y);
@@ -669,8 +697,7 @@ export function SignalMap({
       });
 
       // 8. Pinpoint beacons, threat pulse rings, and crisp labels (back-to-front sorted)
-      const fontFamily = getComputedStyle(canvas!).fontFamily || "monospace";
-      ctx.font = `600 ${width < 520 ? 10 : 11}px ${fontFamily}`;
+      ctx.font = `600 ${width < 520 ? 10 : 11}px ${cachedFontFamily}`;
 
       const sortedNodes = Array.from(projectedMap.values()).sort((a, b) => a.z - b.z);
       for (const pos of sortedNodes) {
@@ -781,6 +808,7 @@ export function SignalMap({
       dpr = Math.min(2, window.devicePixelRatio || 1);
       canvas!.width = Math.round(width * dpr);
       canvas!.height = Math.round(height * dpr);
+      refreshComputedStyles();
       drawFrame(prefersReduced ? 1.2 : performance.now() / 1000);
     }
 
@@ -825,6 +853,7 @@ export function SignalMap({
     document.addEventListener("visibilitychange", onVisibility);
 
     const themeObserver = new MutationObserver(() => {
+      refreshComputedStyles();
       drawFrame(prefersReduced ? 1.2 : performance.now() / 1000);
     });
     themeObserver.observe(document.documentElement, {

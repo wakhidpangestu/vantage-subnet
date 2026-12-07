@@ -1,23 +1,23 @@
 # Vantage Multi-Region Egress Witness Deployment Kit
 
-Deploy `scripts/egress_witness_server.py` across 2-3 physically separate regions (for example `APAC-SG`, `EU-DE`, and `LATAM-BR` / `US-VA`) so validators can verify `egress_verified = true` and `multi_region_independent = true` from non-loopback, distinct public egress IPs.
+Deploy the native Rust witness (`vantage witness` via `deploy/egress-witness/Dockerfile`) across 2-3 physically separate regions (for example `APAC-SG`, `EU-DE`, and `LATAM-BR` / `US-NY`) so validators can verify `egress_verified = true` and `multi_region_independent = true` from non-loopback, distinct public egress IPs.
 
 ## Security Rules
 
-- **Fail-closed secrets:** Always set distinct, high-entropy `VANTAGE_WITNESS_SECRET` and `VANTAGE_CALLER_HMAC_SECRET` values in production. Never reuse dev secrets.
+- **Fail-closed secrets:** Always set distinct, high-entropy `VANTAGE_WITNESS_SECRET` and `VANTAGE_CALLER_HMAC_SECRET` values in production (`VANTAGE_CALLER_HMAC_SECRET != VANTAGE_WITNESS_SECRET`). Never reuse dev secrets.
 - **Reverse-proxy trust boundary:** Leave `VANTAGE_TRUST_X_FORWARDED_FOR=0` on direct VPS deployments so the TCP peer IP is used directly. Set `VANTAGE_TRUST_X_FORWARDED_FOR=1` only behind a trusted reverse proxy (Fly.io, Railway, Cloudflare/Nginx) that appends the client's public IP as the rightmost `X-Forwarded-For` hop.
 
 ---
 
 ## Option A: Ubuntu / Debian VPS (1-Command Docker Compose)
 
-Run on each regional VPS (e.g. Singapore `APAC-SG`, Frankfurt `EU-DE`, Sao Paulo `LATAM-BR` / Virginia `US-VA`):
+Run on each regional VPS (e.g. Singapore `APAC-SG`, Frankfurt `EU-DE`, Sao Paulo `LATAM-BR` / Virginia `US-NY`):
 
 ```bash
 git clone https://github.com/wakhidpangestu/vantage-subnet.git && cd vantage-subnet
 VANTAGE_WITNESS_REGION=APAC-SG \
 VANTAGE_WITNESS_SECRET="replace-with-witness-secret" \
-VANTAGE_CALLER_HMAC_SECRET="replace-with-caller-secret" \
+VANTAGE_CALLER_HMAC_SECRET="replace-with-distinct-caller-secret" \
 VANTAGE_TRUST_X_FORWARDED_FOR=0 \
 docker compose -f deploy/egress-witness/docker-compose.yml up -d --build
 ```
@@ -40,7 +40,7 @@ fly launch --dockerfile deploy/egress-witness/Dockerfile --name vantage-witness-
 fly secrets set --app vantage-witness-sin \
   VANTAGE_WITNESS_REGION=APAC-SG \
   VANTAGE_WITNESS_SECRET="replace-with-witness-secret" \
-  VANTAGE_CALLER_HMAC_SECRET="replace-with-caller-secret" \
+  VANTAGE_CALLER_HMAC_SECRET="replace-with-distinct-caller-secret" \
   VANTAGE_TRUST_X_FORWARDED_FOR=1
 fly deploy --app vantage-witness-sin --dockerfile deploy/egress-witness/Dockerfile
 ```
@@ -53,9 +53,9 @@ Repeat for `--name vantage-witness-fra --region fra` (`VANTAGE_WITNESS_REGION=EU
 
 1. Create a new Railway service pointing to `wakhidpangestu/vantage-subnet` with Dockerfile path `deploy/egress-witness/Dockerfile`.
 2. Set environment variables:
-   - `VANTAGE_WITNESS_REGION=APAC-SG` (or `EU-DE` / `US-VA`)
-   - `VANTAGE_WITNESS_SECRET=<secret>`
-   - `VANTAGE_CALLER_HMAC_SECRET=<secret>`
+   - `VANTAGE_WITNESS_REGION=APAC-SG` (or `EU-DE` / `US-NY`)
+   - `VANTAGE_WITNESS_SECRET=<witness-secret>`
+   - `VANTAGE_CALLER_HMAC_SECRET=<distinct-caller-secret>`
    - `VANTAGE_TRUST_X_FORWARDED_FOR=1`
 3. Deploy across 2-3 Railway projects/regions and copy each generated `https://*.up.railway.app` URL.
 
@@ -66,7 +66,7 @@ Repeat for `--name vantage-witness-fra --region fra` (`VANTAGE_WITNESS_REGION=EU
 From your operator machine (with public egress, or from each regional miner host):
 
 ```bash
-python scripts/verify_multi_region_egress.py \
+python -m scripts.verify_multi_region_egress \
   --witnesses "APAC-SG=https://witness-sin.example,EU-DE=https://witness-fra.example,LATAM-BR=https://witness-gru.example" \
   --uid 1 \
   --hotkey 5YourMinerHotkeyHere \

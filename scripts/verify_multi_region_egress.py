@@ -184,8 +184,8 @@ def verify_multi_region_egress(
                     continue
                 reported_region = str(health_data.get("region") or "").strip().upper()
                 entry["witness_region"] = reported_region or None
-                if reported_region and reported_region not in (region, "GLOBAL"):
-                    entry["error"] = f"REGION_MISMATCH:{reported_region}"
+                if not reported_region or reported_region == "GLOBAL" or reported_region != region:
+                    entry["error"] = f"REGION_MISMATCH:{reported_region or 'MISSING'}"
                     results.append(entry)
                     continue
 
@@ -351,6 +351,14 @@ def request_single_witness_attestation(
             return 2, {"status": "blocked", "blocker": f"HEALTH_HTTP_{health_resp.status_code}", "caller_region": eff_region, "witness_url": base_url}
         health_data = health_resp.json()
         witness_region = str(health_data.get("region") or "").strip().upper() or None
+        if not witness_region or witness_region == "GLOBAL":
+            return 2, {
+                "status": "blocked",
+                "blocker": "WITNESS_REGION_GLOBAL_OR_MISSING",
+                "detail": f"Witness at {base_url} reported invalid region {witness_region!r}; named region required.",
+                "caller_region": eff_region,
+                "witness_url": base_url,
+            }
 
         nonce = secrets.token_hex(16)
         req_payload = sign_witness_request(
@@ -463,6 +471,10 @@ def verify_attestation_records(
         }
         if not region:
             entry["error"] = "MISSING_CALLER_REGION"
+            results.append(entry)
+            continue
+        if region == "GLOBAL" or w_region == "GLOBAL":
+            entry["error"] = "WITNESS_REGION_GLOBAL_REJECTED"
             results.append(entry)
             continue
         if region in seen_regions:

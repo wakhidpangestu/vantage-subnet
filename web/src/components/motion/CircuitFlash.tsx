@@ -67,6 +67,14 @@ export function CircuitFlash({
       };
     }
 
+    let palette = readColors();
+    let cachedFontFamily = getComputedStyle(canvas).fontFamily || "monospace";
+
+    function refreshComputedStyles() {
+      palette = readColors();
+      cachedFontFamily = getComputedStyle(canvas!).fontFamily || "monospace";
+    }
+
     function drawBracket(
       x: number,
       y: number,
@@ -105,7 +113,6 @@ export function CircuitFlash({
 
     function drawFrame(timeSec: number) {
       if (!ctx || width === 0 || height === 0) return;
-      const palette = readColors();
       const { verdictMode: mode, region: reg, deltaBps: bps } = propsRef.current;
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -212,8 +219,7 @@ export function CircuitFlash({
       ctx.fillRect(lockX - 2, lockY - 2, 4, 4);
 
       // 4. Compact telemetry coordinates inside canvas left margin
-      const fontFamily = getComputedStyle(canvas!).fontFamily || "monospace";
-      ctx.font = `600 10px ${fontFamily}`;
+      ctx.font = `600 10px ${cachedFontFamily}`;
       ctx.textAlign = "left";
       ctx.textBaseline = "top";
       ctx.fillStyle = palette.mutedFg;
@@ -239,6 +245,7 @@ export function CircuitFlash({
       dpr = Math.min(2, window.devicePixelRatio || 1);
       canvas!.width = Math.round(width * dpr);
       canvas!.height = Math.round(height * dpr);
+      refreshComputedStyles();
       drawFrame(prefersReduced ? 0.5 : performance.now() / 1000);
     }
 
@@ -279,6 +286,7 @@ export function CircuitFlash({
     document.addEventListener("visibilitychange", onVisibility);
 
     const themeObserver = new MutationObserver(() => {
+      refreshComputedStyles();
       drawFrame(prefersReduced ? 0.5 : performance.now() / 1000);
     });
     themeObserver.observe(document.documentElement, {

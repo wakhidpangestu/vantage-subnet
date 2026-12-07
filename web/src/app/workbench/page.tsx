@@ -4,7 +4,7 @@ import React, { Suspense, useCallback, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Globe, Layers, ShieldAlert, SlidersHorizontal } from "lucide-react";
-import type { ExternalProbeTarget, VantageRegion } from "@/lib/types";
+import type { ExternalProbeTarget, ScanVerdict, VantageRegion } from "@/lib/types";
 import { useHealth, useLiveData } from "@/lib/use-live-data";
 import { resolveEngineRuntime } from "@/lib/vantage-data";
 import { VantageNav } from "@/components/VantageNav";
@@ -66,6 +66,8 @@ function WorkbenchShell() {
 
   const [refreshTrigger, setRefreshTrigger] = useState(0);
   const [externalTarget, setExternalTarget] = useState<ExternalProbeTarget | null>(null);
+  const [handledExternalNonce, setHandledExternalNonce] = useState<number | null>(null);
+  const [lastScanVerdict, setLastScanVerdict] = useState<ScanVerdict | null>(null);
   const reduced = Boolean(useReducedMotion());
 
   const health = useHealth();
@@ -110,6 +112,7 @@ function WorkbenchShell() {
 
   const handleInspectThreat = useCallback(
     (url: string, region: VantageRegion) => {
+      setLastScanVerdict(null);
       setExternalTarget((prev) => ({
         url,
         region,
@@ -230,7 +233,14 @@ function WorkbenchShell() {
                 embedded
                 initialUrl={inspectorKeySeed?.url ?? urlParam}
                 initialRegion={inspectorKeySeed?.region ?? regionParam}
-                externalTarget={externalTarget}
+                externalTarget={
+                  externalTarget && externalTarget.nonce !== handledExternalNonce
+                    ? externalTarget
+                    : null
+                }
+                onExternalTargetHandled={setHandledExternalNonce}
+                persistedVerdict={lastScanVerdict}
+                onVerdictChange={setLastScanVerdict}
                 onScanCompleted={handleScanCompleted}
               />
             )}

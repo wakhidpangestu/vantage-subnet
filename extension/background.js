@@ -3,6 +3,26 @@ const DEFAULT_SETTINGS = {
   region: "APAC-ID"
 };
 
+const SENSITIVE_QUERY_PARAMS = new Set([
+  "access_token",
+  "token",
+  "session",
+  "session_id",
+  "email",
+  "wallet",
+  "address",
+  "api_key",
+  "apikey",
+  "code",
+  "id_token",
+  "refresh_token",
+  "secret",
+  "jwt",
+  "signature",
+  "auth",
+  "key"
+]);
+
 const CACHE_TTL_MS = 60_000;
 const MAX_CACHE_ENTRIES = 500;
 const verdictCache = new Map();
@@ -16,11 +36,46 @@ function normalizeBaseUrl(rawUrl) {
   return DEFAULT_SETTINGS.apiBaseUrl;
 }
 
+function sanitizePageUrl(rawUrl) {
+  const cleaned = String(rawUrl || "").trim();
+  if (!cleaned) {
+    throw new Error("URL is empty");
+  }
+  let parsed;
+  try {
+    parsed = new URL(cleaned);
+  } catch (_err) {
+    throw new Error("Invalid URL");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("Only http and https URLs are supported");
+  }
+  parsed.hash = "";
+  const keys = Array.from(parsed.searchParams.keys());
+  for (const key of keys) {
+    if (SENSITIVE_QUERY_PARAMS.has(key.toLowerCase())) {
+      parsed.searchParams.delete(key);
+    }
+  }
+  return parsed.toString();
+}
+
+function sanitizeOriginUrl(rawOrigin) {
+  if (typeof rawOrigin !== "string" || !rawOrigin.trim()) {
+    return null;
+  }
+  try {
+    return sanitizePageUrl(rawOrigin);
+  } catch (_err) {
+    return null;
+  }
+}
+
 async function getSettings() {
   const stored = await chrome.storage.local.get(["apiBaseUrl", "region"]);
   return {
     apiBaseUrl: normalizeBaseUrl(stored.apiBaseUrl),
-    region: String(stored.region || DEFAULT_SETTINGS.region).trim().toUpperCase()
+    region: String(stored.region || DEFAULT_SETTINGS.region).trim().toUpperCase() || DEFAULT_SETTINGS.region
   };
 }
 
@@ -49,8 +104,9 @@ function recordTabUpdate(tabId, patch) {
 }
 
 async function checkUrlVerdict(url, forceRefresh) {
+  const safeUrl = sanitizePageUrl(url);
   const settings = await getSettings();
-  const cacheKey = `${settings.apiBaseUrl}|${settings.region}|${url}`;
+  const cacheKey = `${settings.apiBaseUrl}|${settings.region}|${safeUrl}`;
   const now = Date.now();
 
   if (!forceRefresh && verdictCache.has(cacheKey)) {
@@ -61,7 +117,7 @@ async function checkUrlVerdict(url, forceRefresh) {
     verdictCache.delete(cacheKey);
   }
 
-  const endpoint = `${settings.apiBaseUrl}/v1/check?url=${encodeURIComponent(url)}&region=${encodeURIComponent(settings.region)}`;
+  const endpoint = `${settings.apiBaseUrl}/v1/check?url=${encodeURIComponent(safeUrl)}&region=${encodeURIComponent(settings.region)}`;
   const resp = await fetch(endpoint, { method: "GET" });
   if (!resp.ok) {
     throw new Error(`Gateway check returned HTTP ${resp.status}`);
@@ -79,7 +135,16 @@ async function checkUrlVerdict(url, forceRefresh) {
 
 async function guardRpcPayload(payload, tabId) {
   const settings = await getSettings();
-  const body = Object.assign({}, payload || {}, { region: settings.region });
+  const src = payload && typeof payload === "object" ? payload : {};
+  const safeOrigin = sanitizeOriginUrl(src.origin);
+  const body = {
+    id: src.id !== undefined ? src.id : 1,
+    method: typeof src.method === "string" ? src.method : "",
+    params: src.params !== undefined ? src.params : [],
+    origin: safeOrigin,
+    region: settings.region,
+    target_region: settings.region
+  };
   const resp = await fetch(`${settings.apiBaseUrl}/v1/rpc`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -106,12 +171,13 @@ async function guardRpcPayload(payload, tabId) {
 }
 
 async function triggerLiveScan(url, liveProbe) {
+  const safeUrl = sanitizePageUrl(url);
   const settings = await getSettings();
   const resp = await fetch(`${settings.apiBaseUrl}/v1/scan`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      url,
+      url: safeUrl,
       target_region: settings.region,
       live_probe: Boolean(liveProbe),
       force_refresh: true
@@ -122,7 +188,7 @@ async function triggerLiveScan(url, liveProbe) {
     throw new Error(text || `Scan returned HTTP ${resp.status}`);
   }
   const scanData = await resp.json();
-  const cacheKey = `${settings.apiBaseUrl}|${settings.region}|${url}`;
+  const cacheKey = `${settings.apiBaseUrl}|${settings.region}|${safeUrl}`;
   verdictCache.delete(cacheKey);
   return scanData;
 }
@@ -145,13 +211,14 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  const tabId = sender && sender.tab ? sender.tab.id : message.tabId;
+  const hasSenderTab = Boolean(sender && sender.tab);
+  const tabId = hasSenderTab ? sender.tab.id : message && message.tabId;
 
   if (message && message.type === "VANTAGE_CHECK_URL") {
     checkUrlVerdict(message.url, Boolean(message.forceRefresh))
       .then((data) => {
         if (typeof tabId === "number" && tabId >= 0) {
-          recordTabUpdate(tabId, { url: message.url, check: data });
+          recordTabUpdate(tabId, { url: sanitizePageUrl(message.url), check: data });
           setBadge(tabId, badgeStatusForCheck(data));
         }
         sendResponse({ ok: true, data });
@@ -172,17 +239,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message && message.type === "VANTAGE_POPUP_STATUS") {
     (async () => {
       const settings = await getSettings();
-      const targetTabId = typeof message.tabId === "number" ? message.tabId : tabId;
+      const targetTabId = typeof (message && message.tabId) === "number" ? message.tabId : tabId;
       let state = (typeof targetTabId === "number" && tabState.get(targetTabId)) || { alerts: [] };
       if (message.url && (message.url.startsWith("http://") || message.url.startsWith("https://"))) {
         try {
-          const checkData = await checkUrlVerdict(message.url, false);
+          const safeUrl = sanitizePageUrl(message.url);
+          const checkData = await checkUrlVerdict(safeUrl, false);
           if (typeof targetTabId === "number" && targetTabId >= 0) {
-            recordTabUpdate(targetTabId, { url: message.url, check: checkData });
+            recordTabUpdate(targetTabId, { url: safeUrl, check: checkData });
             setBadge(targetTabId, badgeStatusForCheck(checkData));
             state = tabState.get(targetTabId) || state;
           } else {
-            state = Object.assign({}, state, { url: message.url, check: checkData });
+            state = Object.assign({}, state, { url: safeUrl, check: checkData });
           }
         } catch (err) {
           state = Object.assign({}, state, { gatewayError: err.message });
@@ -194,6 +262,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message && message.type === "VANTAGE_TRIGGER_SCAN") {
+    if (hasSenderTab) {
+      sendResponse({ ok: false, error: "Forbidden: VANTAGE_TRIGGER_SCAN is popup-only" });
+      return false;
+    }
     triggerLiveScan(message.url, message.liveProbe !== false)
       .then((scanData) => {
         if (typeof tabId === "number" && tabId >= 0) {
@@ -213,7 +285,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             execution_mode: scanData.execution_mode,
             cached: Boolean(scanData.cached)
           };
-          recordTabUpdate(tabId, { url: message.url, check: mappedCheck, lastScan: scanData });
+          recordTabUpdate(tabId, {
+            url: sanitizePageUrl(message.url),
+            check: mappedCheck,
+            lastScan: scanData
+          });
           setBadge(tabId, mappedCheck.blocked ? "RISK" : "SAFE");
         }
         sendResponse({ ok: true, data: scanData });
@@ -225,9 +301,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message && message.type === "VANTAGE_SAVE_SETTINGS") {
+    if (hasSenderTab) {
+      sendResponse({ ok: false, error: "Forbidden: VANTAGE_SAVE_SETTINGS is popup-only" });
+      return false;
+    }
     const nextSettings = {
       apiBaseUrl: normalizeBaseUrl(message.apiBaseUrl),
-      region: String(message.region || DEFAULT_SETTINGS.region).trim().toUpperCase()
+      region:
+        String(message.region || DEFAULT_SETTINGS.region).trim().toUpperCase() ||
+        DEFAULT_SETTINGS.region
     };
     chrome.storage.local.set(nextSettings).then(() => {
       verdictCache.clear();

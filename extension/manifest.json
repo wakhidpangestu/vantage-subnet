@@ -9,7 +9,8 @@
   ],
   "host_permissions": [
     "http://127.0.0.1/*",
-    "http://localhost/*"
+    "http://localhost/*",
+    "https://*/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -28,6 +29,7 @@
         "inpage.js"
       ],
       "run_at": "document_start",
+      "all_frames": true,
       "world": "MAIN"
     },
     {
@@ -39,6 +41,7 @@
         "content.js"
       ],
       "run_at": "document_start",
+      "all_frames": true,
       "world": "ISOLATED"
     }
   ]

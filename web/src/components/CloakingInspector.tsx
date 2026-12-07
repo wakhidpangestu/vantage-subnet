@@ -20,7 +20,6 @@ import {
   ScanUnavailableError,
   VANTAGE_PRESETS,
   VANTAGE_REGIONS,
-  buildDemoScan,
   formatLatencyMs,
   resolveEngineRuntime,
   runScanWithFallback,
@@ -32,6 +31,9 @@ import { CutButton } from "@/components/rbp/CutButton";
 interface CloakingInspectorProps {
   onModeDetected?: (mode: ApiMode) => void;
   externalTarget?: ExternalProbeTarget | null;
+  onExternalTargetHandled?: (nonce: number) => void;
+  persistedVerdict?: ScanVerdict | null;
+  onVerdictChange?: (verdict: ScanVerdict | null) => void;
   initialUrl?: string | null;
   initialRegion?: VantageRegion | null;
   onScanCompleted?: () => void;
@@ -148,13 +150,19 @@ function SnapshotPane({
 export function CloakingInspector({
   onModeDetected,
   externalTarget,
+  onExternalTargetHandled,
+  persistedVerdict = null,
+  onVerdictChange,
   initialUrl,
   initialRegion,
   onScanCompleted,
   embedded = false,
 }: CloakingInspectorProps) {
-  const seedUrl = initialUrl?.trim() || VANTAGE_PRESETS[0].url;
-  const seedRegion = initialRegion || VANTAGE_PRESETS[0].region;
+  const seedUrl = initialUrl?.trim() || persistedVerdict?.targetUrl || VANTAGE_PRESETS[0].url;
+  const seedRegion =
+    initialRegion ||
+    (persistedVerdict?.regional.region as VantageRegion | undefined) ||
+    VANTAGE_PRESETS[0].region;
   const matchedSeed = VANTAGE_PRESETS.find(
     (p) => p.url === seedUrl && p.region === seedRegion,
   );
@@ -162,11 +170,9 @@ export function CloakingInspector({
   const [urlInput, setUrlInput] = useState(seedUrl);
   const [region, setRegion] = useState<VantageRegion>(seedRegion);
   const [activePresetId, setActivePresetId] = useState<string>(
-    matchedSeed ? matchedSeed.id : initialUrl ? "custom" : VANTAGE_PRESETS[0].id,
+    matchedSeed ? matchedSeed.id : initialUrl || persistedVerdict ? "custom" : VANTAGE_PRESETS[0].id,
   );
-  const [verdict, setVerdict] = useState<ScanVerdict>(() =>
-    buildDemoScan(seedUrl, seedRegion),
-  );
+  const [verdict, setVerdict] = useState<ScanVerdict | null>(persistedVerdict);
   const [loading, setLoading] = useState(false);
   const [errorState, setErrorState] = useState<{ status: number | null; detail: string } | null>(
     null,
@@ -174,7 +180,7 @@ export function CloakingInspector({
   const [copied, setCopied] = useState(false);
   const seqRef = useRef(0);
   const lastHandledNonceRef = useRef<number | null>(null);
-  const initialSeedRef = useRef({ url: seedUrl, region: seedRegion });
+  const initialSeedRef = useRef({ url: seedUrl, region: seedRegion, hasPersisted: Boolean(persistedVerdict) });
 
   const executeScan = useCallback(
     async (targetUrl: string, targetRegion: VantageRegion) => {
@@ -187,10 +193,13 @@ export function CloakingInspector({
         });
         if (seq !== seqRef.current) return;
         setVerdict(res);
+        onVerdictChange?.(res);
         onModeDetected?.(res.mode);
         onScanCompleted?.();
       } catch (err) {
         if (seq !== seqRef.current) return;
+        setVerdict(null);
+        onVerdictChange?.(null);
         if (err instanceof ScanUnavailableError) {
           setErrorState({
             status: err.httpStatus ?? null,
@@ -206,12 +215,12 @@ export function CloakingInspector({
         if (seq === seqRef.current) setLoading(false);
       }
     },
-    [onModeDetected, onScanCompleted],
+    [onModeDetected, onScanCompleted, onVerdictChange],
   );
 
-  // Initial probe on mount (runs once with initialUrl/initialRegion or default preset)
+  // Initial probe on mount (skipped if a persisted verdict already exists across tab switches)
   useEffect(() => {
-    if (externalTarget) return;
+    if (externalTarget || initialSeedRef.current.hasPersisted) return;
     void executeScan(initialSeedRef.current.url, initialSeedRef.current.region);
   }, [executeScan, externalTarget]);
 
@@ -220,6 +229,7 @@ export function CloakingInspector({
     if (!externalTarget) return;
     if (lastHandledNonceRef.current === externalTarget.nonce) return;
     lastHandledNonceRef.current = externalTarget.nonce;
+    onExternalTargetHandled?.(externalTarget.nonce);
     setUrlInput(externalTarget.url);
     setRegion(externalTarget.region);
     const matched = VANTAGE_PRESETS.find(
@@ -227,7 +237,7 @@ export function CloakingInspector({
     );
     setActivePresetId(matched ? matched.id : "custom");
     void executeScan(externalTarget.url, externalTarget.region);
-  }, [externalTarget, executeScan]);
+  }, [externalTarget, executeScan, onExternalTargetHandled]);
 
   function handlePresetClick(presetId: string) {
     const preset = VANTAGE_PRESETS.find((p) => p.id === presetId);
@@ -245,6 +255,7 @@ export function CloakingInspector({
   }
 
   async function handleCopyEvidence() {
+    if (!verdict) return;
     const bundle = {
       target_url: verdict.targetUrl,
       verdict: verdict.verdict,
@@ -264,12 +275,13 @@ export function CloakingInspector({
     }
   }
 
-  const runtime = resolveEngineRuntime(verdict.engine);
-  const isCloaked = verdict.verdict === "CLOAKED_DRAINER";
-  const commitmentHash =
-    verdict.registryCommitment?.reportId ||
-    verdict.registryCommitment?.evidenceHash ||
-    verdict.evidenceHash;
+  const runtime = resolveEngineRuntime(verdict?.engine);
+  const isCloaked = verdict?.verdict === "CLOAKED_DRAINER";
+  const commitmentHash = verdict
+    ? verdict.registryCommitment?.reportId ||
+      verdict.registryCommitment?.evidenceHash ||
+      verdict.evidenceHash
+    : "--";
 
   return (
     <section
@@ -298,7 +310,7 @@ export function CloakingInspector({
               {runtime.label}
             </span>
             <span className="border border-border bg-background px-2.5 py-1 text-muted-foreground">
-              {verdict.probeSource || verdict.executionMode || "live_probe"}
+              {verdict?.probeSource || verdict?.executionMode || (loading ? "probing" : "live_probe")}
             </span>
           </div>
         </div>
@@ -390,108 +402,116 @@ export function CloakingInspector({
           )}
         </div>
 
-        {/* Verdict Summary Bar */}
-        <div className="relative mt-5 border border-border bg-background">
-          <CornerPlus className="top-0 left-0 -translate-x-1/2 -translate-y-1/2" />
-          <CornerPlus className="top-0 right-0 translate-x-1/2 -translate-y-1/2" />
+        {/* Verdict Summary Bar, Diff Panes, and Registry Footer */}
+        {verdict ? (
+          <>
+            <div className="relative mt-5 border border-border bg-background">
+              <CornerPlus className="top-0 left-0 -translate-x-1/2 -translate-y-1/2" />
+              <CornerPlus className="top-0 right-0 translate-x-1/2 -translate-y-1/2" />
 
-          <div className="grid grid-cols-2 divide-y divide-border lg:grid-cols-5 lg:divide-x lg:divide-y-0">
-            <div className="min-w-0 p-4">
-              <div className="text-[12px] text-muted-foreground">Verdict</div>
-              <div className="mt-1 flex items-center gap-1.5 font-mono text-[14px] font-semibold">
-                {isCloaked ? (
-                  <ShieldAlert
-                    className="size-4 shrink-0 text-status-fail-text"
-                    strokeWidth={1.6}
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <ShieldCheck
-                    className="size-4 shrink-0 text-status-pass-text"
-                    strokeWidth={1.6}
-                    aria-hidden="true"
-                  />
-                )}
-                <span className={isCloaked ? "text-status-fail-text" : "text-status-pass-text"}>
-                  {isCloaked ? "CLOAKED" : "CLEAN"}
-                </span>
+              <div className="grid grid-cols-2 divide-y divide-border lg:grid-cols-5 lg:divide-x lg:divide-y-0">
+                <div className="min-w-0 p-4">
+                  <div className="text-[12px] text-muted-foreground">Verdict</div>
+                  <div className="mt-1 flex items-center gap-1.5 font-mono text-[14px] font-semibold">
+                    {isCloaked ? (
+                      <ShieldAlert
+                        className="size-4 shrink-0 text-status-fail-text"
+                        strokeWidth={1.6}
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <ShieldCheck
+                        className="size-4 shrink-0 text-status-pass-text"
+                        strokeWidth={1.6}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className={isCloaked ? "text-status-fail-text" : "text-status-pass-text"}>
+                      {isCloaked ? "CLOAKED" : "CLEAN"}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="min-w-0 p-4">
+                  <div className="text-[12px] text-muted-foreground">Cloaking Delta</div>
+                  <div className="mt-1 font-mono text-[18px] font-semibold text-foreground tabular-nums">
+                    {(verdict.cloakingDelta * 100).toFixed(2)}%
+                  </div>
+                </div>
+
+                <div className="min-w-0 p-4">
+                  <div className="text-[12px] text-muted-foreground">Distinct /24 Quorum</div>
+                  <div className="mt-1 font-mono text-[18px] font-semibold text-foreground tabular-nums">
+                    {verdict.consensusSlash24Count ?? "--"}
+                  </div>
+                </div>
+
+                <div className="min-w-0 p-4">
+                  <div className="text-[12px] text-muted-foreground">Probe Cache</div>
+                  <div className="mt-1 font-mono text-[14px] font-medium text-foreground">
+                    {verdict.cached ? "Cached (<1ms)" : "Fresh Probe"}
+                  </div>
+                </div>
+
+                <div className="col-span-2 min-w-0 p-4 lg:col-span-1">
+                  <div className="text-[12px] text-muted-foreground">Engine Runtime</div>
+                  <div className="mt-1 truncate font-mono text-[14px] font-medium text-signal-text">
+                    {runtime.label}
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div className="min-w-0 p-4">
-              <div className="text-[12px] text-muted-foreground">Cloaking Delta</div>
-              <div className="mt-1 font-mono text-[18px] font-semibold text-foreground tabular-nums">
-                {(verdict.cloakingDelta * 100).toFixed(2)}%
-              </div>
+            {/* Side-by-Side Diff Panes */}
+            <div className="mt-5 grid grid-cols-1 gap-px bg-border border border-border lg:grid-cols-2">
+              <SnapshotPane
+                side={verdict.baseline}
+                heading="Validator Baseline (US Datacenter)"
+              />
+              <SnapshotPane
+                side={verdict.regional}
+                heading="Residential Quorum Vantage"
+                highlight={isCloaked}
+              />
             </div>
 
-            <div className="min-w-0 p-4">
-              <div className="text-[12px] text-muted-foreground">Distinct /24 Quorum</div>
-              <div className="mt-1 font-mono text-[18px] font-semibold text-foreground tabular-nums">
-                {verdict.consensusSlash24Count ?? "--"}
+            {/* Registry Commitment Footer Strip */}
+            <BevelCard bevel={22} className="mt-5" innerClassName="p-4 sm:p-5">
+              <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                <div className="min-w-0">
+                  <div className="text-[12px] font-medium text-muted-foreground">
+                    Deterministic registry commitment (SHA-256 / Keccak-256)
+                  </div>
+                  <div
+                    className="mt-1 truncate font-mono text-[13px] text-foreground tabular-nums"
+                    title={commitmentHash}
+                  >
+                    {commitmentHash}
+                  </div>
+                </div>
+                <div className="shrink-0">
+                  <CutButton variant="outline" size="sm" onClick={handleCopyEvidence}>
+                    {copied ? (
+                      <>
+                        <Check className="size-3.5 text-status-pass-text" strokeWidth={1.75} aria-hidden="true" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+                        <span>Copy Evidence</span>
+                      </>
+                    )}
+                  </CutButton>
+                </div>
               </div>
-            </div>
-
-            <div className="min-w-0 p-4">
-              <div className="text-[12px] text-muted-foreground">Probe Cache</div>
-              <div className="mt-1 font-mono text-[14px] font-medium text-foreground">
-                {verdict.cached ? "Cached (<1ms)" : "Fresh Probe"}
-              </div>
-            </div>
-
-            <div className="col-span-2 min-w-0 p-4 lg:col-span-1">
-              <div className="text-[12px] text-muted-foreground">Engine Runtime</div>
-              <div className="mt-1 truncate font-mono text-[14px] font-medium text-signal-text">
-                {runtime.label}
-              </div>
-            </div>
+            </BevelCard>
+          </>
+        ) : loading ? (
+          <div className="mt-5 border border-border bg-background p-8 text-center font-mono text-[13px] text-muted-foreground">
+            Running live Vantage probe across validator baseline and {region}...
           </div>
-        </div>
-
-        {/* Side-by-Side Diff Panes */}
-        <div className="mt-5 grid grid-cols-1 gap-px bg-border border border-border lg:grid-cols-2">
-          <SnapshotPane
-            side={verdict.baseline}
-            heading="Validator Baseline (US Datacenter)"
-          />
-          <SnapshotPane
-            side={verdict.regional}
-            heading="Residential Quorum Vantage"
-            highlight={isCloaked}
-          />
-        </div>
-
-        {/* Registry Commitment Footer Strip */}
-        <BevelCard bevel={22} className="mt-5" innerClassName="p-4 sm:p-5">
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-            <div className="min-w-0">
-              <div className="text-[12px] font-medium text-muted-foreground">
-                Deterministic registry commitment (SHA-256 / Keccak-256)
-              </div>
-              <div
-                className="mt-1 truncate font-mono text-[13px] text-foreground tabular-nums"
-                title={commitmentHash}
-              >
-                {commitmentHash}
-              </div>
-            </div>
-            <div className="shrink-0">
-              <CutButton variant="outline" size="sm" onClick={handleCopyEvidence}>
-                {copied ? (
-                  <>
-                    <Check className="size-3.5 text-status-pass-text" strokeWidth={1.75} aria-hidden="true" />
-                    <span>Copied</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
-                    <span>Copy Evidence</span>
-                  </>
-                )}
-              </CutButton>
-            </div>
-          </div>
-        </BevelCard>
+        ) : null}
       </div>
     </section>
   );

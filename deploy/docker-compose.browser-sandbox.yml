@@ -8,6 +8,7 @@
 # marker, so a misconfiguration cannot assert isolation that does not exist.
 services:
   vantage-browser-sandbox:
+    init: true
     build:
       context: ..
       dockerfile: deploy/Dockerfile.browser-sandbox
@@ -33,5 +34,5 @@ services:
     #   - "--allowed-validator-hotkey"
     #   - "5YourValidatorHotkeyHere"
     ports:
-      - "8091:8091"
+      - "127.0.0.1:8091:8091"
     restart: unless-stopped

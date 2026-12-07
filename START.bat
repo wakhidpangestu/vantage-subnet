@@ -3,6 +3,7 @@ REM Vantage - one-click start for Windows
 REM Default: Native Rust single-binary cluster (rust\target\release\vantage.exe cluster)
 REM Optional flags:
 REM   --python    Launch the legacy Python cluster (scripts\run_local_cluster.py)
+REM   --rebuild   Force rebuild of the Rust release binary
 REM   --no-wait   Skip interactive pause prompts
 REM   --headless  Skip browser launch and interactive pause prompts
 
@@ -10,12 +11,14 @@ setlocal EnableExtensions
 cd /d "%~dp0"
 
 set "USE_PYTHON=0"
+set "REBUILD=0"
 set "NO_WAIT=0"
 set "HEADLESS=0"
 
 :parse_args
 if "%~1"=="" goto args_done
 if /i "%~1"=="--python" set "USE_PYTHON=1"
+if /i "%~1"=="--rebuild" set "REBUILD=1"
 if /i "%~1"=="--no-wait" set "NO_WAIT=1"
 if /i "%~1"=="--headless" (
     set "HEADLESS=1"
@@ -91,7 +94,18 @@ if errorlevel 1 (
 if "%USE_PYTHON%"=="1" goto start_python_cluster
 
 set "RUST_BIN=%~dp0rust\target\release\vantage.exe"
-if not exist "%RUST_BIN%" (
+set "NEED_RUST_BUILD=0"
+if "%REBUILD%"=="1" set "NEED_RUST_BUILD=1"
+if not exist "%RUST_BIN%" set "NEED_RUST_BUILD=1"
+if "%NEED_RUST_BUILD%"=="0" (
+    powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+      "$bin = Get-Item -LiteralPath '%RUST_BIN%' -ErrorAction SilentlyContinue; " ^
+      "if (-not $bin) { exit 1 }; " ^
+      "$newer = Get-ChildItem -Path '%~dp0rust' -Recurse -File -Include *.rs,Cargo.toml,Cargo.lock | Where-Object { $_.FullName -notmatch '\\target\\' -and $_.LastWriteTimeUtc -gt $bin.LastWriteTimeUtc } | Select-Object -First 1; " ^
+      "if ($newer) { Write-Host ('[..] Rust sources changed (' + $newer.Name + '); rebuilding...'); exit 1 } else { exit 0 }"
+    if errorlevel 1 set "NEED_RUST_BUILD=1"
+)
+if "%NEED_RUST_BUILD%"=="1" (
     echo [..] Building native Rust engine in release mode...
     set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
     where cargo >nul 2>nul

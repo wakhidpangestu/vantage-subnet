@@ -70,6 +70,9 @@ USER root
 
 EXPOSE 8091
 
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD python -c "from pathlib import Path; assert Path('/tmp/.vantage-sandbox-active').read_text().strip()=='1'; lines=[ln.split() for p in ('/proc/net/tcp','/proc/net/tcp6') if Path(p).exists() for ln in Path(p).read_text().splitlines()[1:]]; assert any(len(c)>=4 and c[1].endswith(':1F9B') and c[3]=='0A' for c in lines)" || exit 1
+
 ENTRYPOINT ["/usr/local/bin/sandbox-entrypoint.sh", \
             "gosu", "vantage", \
             "vantage-miner", "--host", "0.0.0.0", "--port", "8091"]

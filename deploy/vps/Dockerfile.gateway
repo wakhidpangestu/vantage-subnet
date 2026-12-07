@@ -1,10 +1,23 @@
 # Production multi-stage Dockerfile for Vantage Rust Gateway (vantage-cli).
-FROM rust:1-bookworm AS builder
+FROM rust:1.92-bookworm AS builder
 
-WORKDIR /build
-COPY rust/ ./
+WORKDIR /build/rust
 
-RUN cargo build --release --bin vantage
+# Cache Cargo dependency builds before copying crate sources.
+COPY rust/Cargo.toml rust/Cargo.lock ./
+COPY rust/crates/vantage-core/Cargo.toml crates/vantage-core/Cargo.toml
+COPY rust/crates/vantage-services/Cargo.toml crates/vantage-services/Cargo.toml
+COPY rust/crates/vantage-cli/Cargo.toml crates/vantage-cli/Cargo.toml
+RUN mkdir -p crates/vantage-core/src crates/vantage-services/src crates/vantage-cli/src \
+    && echo "pub fn _stub() {}" > crates/vantage-core/src/lib.rs \
+    && echo "pub fn _stub() {}" > crates/vantage-services/src/lib.rs \
+    && echo "fn main() {}" > crates/vantage-cli/src/main.rs \
+    && cargo build --release --locked -p vantage-cli --bin vantage \
+    && rm -rf crates/vantage-core/src crates/vantage-services/src crates/vantage-cli/src
+
+COPY rust/crates ./crates
+RUN find crates -name "*.rs" -exec touch {} + \
+    && cargo build --release --locked -p vantage-cli --bin vantage
 
 FROM debian:bookworm-slim
 
@@ -15,7 +28,7 @@ RUN apt-get update \
     && mkdir -p /var/lib/vantage \
     && chown -R vantage:vantage /var/lib/vantage
 
-COPY --from=builder /build/target/release/vantage /usr/local/bin/vantage
+COPY --from=builder /build/rust/target/release/vantage /usr/local/bin/vantage
 
 USER vantage
 WORKDIR /var/lib/vantage

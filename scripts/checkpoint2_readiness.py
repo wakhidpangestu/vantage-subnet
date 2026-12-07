@@ -174,12 +174,18 @@ def validate_egress_proof(path: Optional[Path]) -> Dict[str, Any]:
         return {"status": "FAILED", "detail": err}
 
     ips = data.get("distinct_public_ips")
+    prefixes = data.get("distinct_prefix_hashes")
     regions = data.get("regions_verified")
     public_ok = (
         isinstance(ips, list)
         and len(ips) >= 2
         and len({str(ip) for ip in ips}) == len(ips)
         and all(_parse_public_ip(str(ip)) is not None for ip in ips)
+    )
+    prefixes_ok = (
+        isinstance(prefixes, list)
+        and len(prefixes) >= 2
+        and len({str(p).strip() for p in prefixes if str(p).strip()}) >= 2
     )
     valid = (
         data.get("status") == "succeeded"
@@ -188,6 +194,7 @@ def validate_egress_proof(path: Optional[Path]) -> Dict[str, Any]:
         and isinstance(regions, list)
         and len(regions) >= 2
         and public_ok
+        and prefixes_ok
     )
     if not valid:
         return {
@@ -270,13 +277,28 @@ def validate_dashboard_url(
     try:
         with httpx.Client(timeout=timeout_s, follow_redirects=True) as client:
             resp = client.get(cleaned)
-        if resp.status_code != 200:
-            return {
-                "status": "FAILED",
-                "url": cleaned,
-                "detail": f"Dashboard returned HTTP {resp.status_code}",
-            }
-        return {"status": "VERIFIED", "url": cleaned, "http_status": resp.status_code, "probed": True}
+            if resp.status_code != 200:
+                return {
+                    "status": "FAILED",
+                    "url": cleaned,
+                    "detail": f"Dashboard returned HTTP {resp.status_code}",
+                }
+            gw_url = f"{cleaned}/api/gateway/health"
+            gw_resp = client.get(gw_url)
+            if gw_resp.status_code != 200:
+                return {
+                    "status": "FAILED",
+                    "url": cleaned,
+                    "gateway_health_url": gw_url,
+                    "detail": f"Dashboard gateway proxy /api/gateway/health returned HTTP {gw_resp.status_code}",
+                }
+        return {
+            "status": "VERIFIED",
+            "url": cleaned,
+            "http_status": resp.status_code,
+            "gateway_http_status": gw_resp.status_code,
+            "probed": True,
+        }
     except Exception as exc:
         return {
             "status": "FAILED",

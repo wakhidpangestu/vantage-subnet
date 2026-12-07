@@ -6,20 +6,20 @@ Deploy Gate 3 (2-3 physically separate egress witnesses) and Gate 4 (public Rust
 
 Provision 3 Ubuntu 24.04 VMs across distinct regions such as DigitalOcean `sgp1` (`APAC-SG`, `2 vCPU / 2 GB RAM` so it can also host the Rust Gateway), `fra1` (`EU-DE`, `1 vCPU / 1 GB RAM`), and `nyc1` (`US-NY`, `1 vCPU / 1 GB RAM`).
 
-Run the 1-command bootstrapper on each host (replace `<SHARED_WITNESS_SECRET>` with a strong random string):
+Run the 1-command bootstrapper on each host using two distinct high-entropy secrets (`<WITNESS_SIGNING_SECRET>` and `<CALLER_HMAC_SECRET>`, never equal):
 
 ```bash
 # Singapore (sgp1)
 curl -fsSL https://raw.githubusercontent.com/wakhidpangestu/vantage-subnet/main/deploy/vps/bootstrap-ubuntu.sh | bash -s -- \
-  --mode witness --region APAC-SG --secret "<SHARED_WITNESS_SECRET>" --port 8790
+  --mode witness --region APAC-SG --secret "<WITNESS_SIGNING_SECRET>" --caller-secret "<CALLER_HMAC_SECRET>" --port 8790
 
 # Frankfurt (fra1)
 curl -fsSL https://raw.githubusercontent.com/wakhidpangestu/vantage-subnet/main/deploy/vps/bootstrap-ubuntu.sh | bash -s -- \
-  --mode witness --region EU-DE --secret "<SHARED_WITNESS_SECRET>" --port 8790
+  --mode witness --region EU-DE --secret "<WITNESS_SIGNING_SECRET>" --caller-secret "<CALLER_HMAC_SECRET>" --port 8790
 
 # New York (nyc1)
 curl -fsSL https://raw.githubusercontent.com/wakhidpangestu/vantage-subnet/main/deploy/vps/bootstrap-ubuntu.sh | bash -s -- \
-  --mode witness --region US-NY --secret "<SHARED_WITNESS_SECRET>" --port 8790
+  --mode witness --region US-NY --secret "<WITNESS_SIGNING_SECRET>" --caller-secret "<CALLER_HMAC_SECRET>" --port 8790
 ```
 
 ### Verify Multi-Region Independence (Cross-Region Peer Ring)
@@ -29,8 +29,8 @@ Because an egress witness attests the **caller's TCP peer IP**, each regional VP
 **Option A (1-command SSH ring from your workstation):**
 
 ```bash
-export VANTAGE_WITNESS_SECRET="<SHARED_WITNESS_SECRET>"
-export VANTAGE_CALLER_HMAC_SECRET="<SHARED_WITNESS_SECRET>"
+export VANTAGE_WITNESS_SECRET="<WITNESS_SIGNING_SECRET>"
+export VANTAGE_CALLER_HMAC_SECRET="<CALLER_HMAC_SECRET>"
 python -m scripts.verify_multi_region_egress \
   --ssh-ring "APAC-SG=root@<SGP1_IP>:8790,EU-DE=root@<FRA1_IP>:8790,US-NY=root@<NYC1_IP>:8790" \
   --uid 1 \
@@ -38,19 +38,18 @@ python -m scripts.verify_multi_region_egress \
   --out artifacts/phase3/egress_proof.json
 ```
 
-**Option B (Web console fallback without local SSH):** Run `--request-one` inside the witness container on each VPS against the next peer witness, save the 3 JSON outputs into `peer_attestations.jsonl`, then verify locally:
+**Option B (Web console fallback without local SSH):** Run `--request-one` from the repo directory on each VPS against the next peer witness (requires `python3` + `httpx`, or run inside a one-off Python container), save the 3 JSON outputs into `peer_attestations.jsonl`, then verify locally:
 
 ```bash
 # On SGP1 (calling FRA1 witness):
-docker exec vantage-egress-witness-vantage-egress-witness-1 \
-  python -m scripts.verify_multi_region_egress --request-one --region APAC-SG \
+cd /opt/vantage-subnet && python3 -m scripts.verify_multi_region_egress --request-one --region APAC-SG \
   --witness-url "http://<FRA1_IP>:8790" --uid 1 \
-  --hotkey 5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq --caller-secret "<SHARED_WITNESS_SECRET>"
+  --hotkey 5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq --caller-secret "<CALLER_HMAC_SECRET>"
 
 # Locally verify all 3 collected JSON lines into artifacts/phase3/egress_proof.json:
 python -m scripts.verify_multi_region_egress \
   --verify-attestations peer_attestations.jsonl \
-  --witness-secret "<SHARED_WITNESS_SECRET>" \
+  --witness-secret "<WITNESS_SIGNING_SECRET>" \
   --out artifacts/phase3/egress_proof.json
 ```
 
@@ -71,7 +70,7 @@ curl -fsSL https://raw.githubusercontent.com/wakhidpangestu/vantage-subnet/main/
 
 1. Import `wakhidpangestu/vantage-subnet` in Vercel.
 2. Set **Root Directory** to `web`.
-3. Add environment variable `NEXT_PUBLIC_API_URL=https://<your-gateway-host>` (used by `web/src/app/api/gateway/[...path]/route.ts` and client telemetry).
+3. Add server-only environment variable `VANTAGE_GATEWAY_URL=https://<your-gateway-host>` (used by `web/src/app/api/gateway/[...path]/route.ts`; browser clients route through `/api/gateway`). Optionally set `VANTAGE_API_KEY` if `VANTAGE_REQUIRE_API_KEY=1` is enabled on your gateway.
 4. Deploy and run the full Checkpoint #2 readiness audit:
 
 ```bash

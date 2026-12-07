@@ -29,10 +29,6 @@ const WORKBENCH_SUB_LINKS = [
   { href: "/workbench?tab=guard", label: "RPC Guard" },
 ] as const;
 
-export function VantageLogoMark() {
-  return <VantageMark size={26} className="text-foreground" />;
-}
-
 export function VantageNav({ health, engineLabel }: VantageNavProps) {
   const pathname = usePathname();
   const [scrolled, setScrolled] = useState(false);

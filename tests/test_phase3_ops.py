@@ -217,27 +217,47 @@ def test_docker_sandbox_proof_parsers_and_fail_closed(monkeypatch: pytest.Monkey
     valid_v4 = "\n".join(
         [
             "-P OUTPUT ACCEPT",
+            "-A OUTPUT -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
+            "-A OUTPUT -d 127.0.0.11/32 -p udp -m udp --dport 53 -j ACCEPT",
+            "-A OUTPUT -d 127.0.0.11/32 -p tcp -m tcp --dport 53 -j ACCEPT",
             "-A OUTPUT -d 169.254.169.254/32 -j DROP",
             "-A OUTPUT -d 169.254.0.0/16 -j DROP",
+            "-A OUTPUT -d 0.0.0.0/8 -j DROP",
             "-A OUTPUT -d 10.0.0.0/8 -j DROP",
             "-A OUTPUT -d 172.16.0.0/12 -j DROP",
             "-A OUTPUT -d 192.168.0.0/16 -j DROP",
             "-A OUTPUT -d 100.64.0.0/10 -j DROP",
             "-A OUTPUT -d 127.0.0.0/8 -j DROP",
+            "-A OUTPUT -d 198.18.0.0/15 -j DROP",
+            "-A OUTPUT -d 224.0.0.0/4 -j DROP",
+            "-A OUTPUT -d 240.0.0.0/4 -j DROP",
+            "-A OUTPUT -p udp -m udp --dport 53 -j DROP",
+            "-A OUTPUT -p tcp -m tcp --dport 53 -j DROP",
             "-A OUTPUT -p udp -m udp ! --dport 53 -j DROP",
         ]
     )
     valid_v6 = "\n".join(
         [
             "-P OUTPUT ACCEPT",
+            "-A OUTPUT -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
+            "-A OUTPUT -d ::/128 -j DROP",
             "-A OUTPUT -d ::1/128 -j DROP",
+            "-A OUTPUT -d 64:ff9b::/96 -j DROP",
+            "-A OUTPUT -d 100::/64 -j DROP",
             "-A OUTPUT -d fc00::/7 -j DROP",
             "-A OUTPUT -d fe80::/10 -j DROP",
+            "-A OUTPUT -d ff00::/8 -j DROP",
+            "-A OUTPUT -p udp -m udp --dport 53 -j DROP",
+            "-A OUTPUT -p tcp -m tcp --dport 53 -j DROP",
             "-A OUTPUT -p udp -m udp ! --dport 53 -j DROP",
         ]
     )
     assert verify_iptables_output(valid_v4, valid_v6, require_ipv6=True)["ok"] is True
     assert verify_iptables_output(valid_v4.replace("169.254.169.254/32", "8.8.8.8/32"))["ok"] is False
+    # Unrestricted 127.0.0.11 ACCEPT or missing port-53 DROP must fail closed
+    assert verify_iptables_output(valid_v4 + "\n-A OUTPUT -d 127.0.0.11/32 -j ACCEPT")["ok"] is False
+    assert verify_iptables_output(valid_v4.replace("-A OUTPUT -p udp -m udp --dport 53 -j DROP\n", ""))["ok"] is False
+    assert verify_iptables_output(valid_v4, valid_v6.replace("::/128", "::2/128"), require_ipv6=True)["ok"] is False
     assert verify_runtime_user("10001\n") is True
     assert verify_runtime_user("0\n") is False
     assert verify_internal_egress_blocked(
@@ -346,7 +366,9 @@ def test_docker_sandbox_proof_parsers_and_fail_closed(monkeypatch: pytest.Monkey
     assert "page.goto(" in _PLAYWRIGHT_SENTINEL_PROBE_PY
 
 
-def test_checkpoint2_readiness_separates_local_vs_external(tmp_path: Path) -> None:
+def test_checkpoint2_readiness_separates_local_vs_external(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # Default repo audit: local verified, external pending
     code, report = evaluate_checkpoint2_readiness(repo_root=ROOT, strict_external=False)
     assert code == 0
@@ -383,6 +405,7 @@ def test_checkpoint2_readiness_separates_local_vs_external(tmp_path: Path) -> No
                 "multi_region_independent": True,
                 "regions_verified": ["APAC-SG", "EU-DE"],
                 "distinct_public_ips": ["93.184.216.34", "138.201.10.5"],
+                "distinct_prefix_hashes": ["pref_sg_01", "pref_de_02"],
             }
         ),
         encoding="utf-8",
@@ -398,13 +421,21 @@ def test_checkpoint2_readiness_separates_local_vs_external(tmp_path: Path) -> No
                 "internal_egress_blocked": True,
                 "eip6963_sentinel_verified": True,
                 "iptables_output": [
+                    "-A OUTPUT -d 127.0.0.11/32 -p udp -m udp --dport 53 -j ACCEPT",
+                    "-A OUTPUT -d 127.0.0.11/32 -p tcp -m tcp --dport 53 -j ACCEPT",
                     "-A OUTPUT -d 169.254.169.254/32 -j DROP",
                     "-A OUTPUT -d 169.254.0.0/16 -j DROP",
+                    "-A OUTPUT -d 0.0.0.0/8 -j DROP",
                     "-A OUTPUT -d 10.0.0.0/8 -j DROP",
                     "-A OUTPUT -d 172.16.0.0/12 -j DROP",
                     "-A OUTPUT -d 192.168.0.0/16 -j DROP",
                     "-A OUTPUT -d 100.64.0.0/10 -j DROP",
                     "-A OUTPUT -d 127.0.0.0/8 -j DROP",
+                    "-A OUTPUT -d 198.18.0.0/15 -j DROP",
+                    "-A OUTPUT -d 224.0.0.0/4 -j DROP",
+                    "-A OUTPUT -d 240.0.0.0/4 -j DROP",
+                    "-A OUTPUT -p udp -m udp --dport 53 -j DROP",
+                    "-A OUTPUT -p tcp -m tcp --dport 53 -j DROP",
                     "-A OUTPUT -p udp ! --dport 53 -j DROP",
                 ],
                 "ip6tables_output": [],
@@ -427,7 +458,7 @@ def test_checkpoint2_readiness_separates_local_vs_external(tmp_path: Path) -> No
     assert rep_full["PHASE3_EXTERNAL"]["verified_count"] == 4
     assert rep_full["ready_for_submission"] is True
 
-    # Tampered loopback IP in egress_proof.json must fail closed
+    # Tampered loopback IP or missing distinct_prefix_hashes (< 2) in egress_proof.json must fail closed
     egress_bad = tmp_path / "egress_bad.json"
     egress_bad.write_text(
         json.dumps(
@@ -437,6 +468,7 @@ def test_checkpoint2_readiness_separates_local_vs_external(tmp_path: Path) -> No
                 "multi_region_independent": True,
                 "regions_verified": ["APAC-SG", "EU-DE"],
                 "distinct_public_ips": ["127.0.0.1", "138.201.10.5"],
+                "distinct_prefix_hashes": ["pref_1", "pref_2"],
             }
         ),
         encoding="utf-8",
@@ -448,6 +480,56 @@ def test_checkpoint2_readiness_separates_local_vs_external(tmp_path: Path) -> No
     )
     assert code_bad == 2
     assert rep_bad["PHASE3_EXTERNAL"]["gates"]["multi_region_egress_proof"]["status"] == "FAILED"
+
+    egress_one_pref = tmp_path / "egress_one_pref.json"
+    egress_one_pref.write_text(
+        json.dumps(
+            {
+                "status": "succeeded",
+                "egress_verified": True,
+                "multi_region_independent": True,
+                "regions_verified": ["APAC-SG", "EU-DE"],
+                "distinct_public_ips": ["93.184.216.34", "138.201.10.5"],
+                "distinct_prefix_hashes": ["only_one_prefix"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    code_pref, rep_pref = evaluate_checkpoint2_readiness(
+        repo_root=ROOT,
+        egress_proof=egress_one_pref,
+        strict_external=False,
+    )
+    assert code_pref == 2
+    assert rep_pref["PHASE3_EXTERNAL"]["gates"]["multi_region_egress_proof"]["status"] == "FAILED"
+
+    # validate_dashboard_url probes both / and /api/gateway/health
+    from scripts.checkpoint2_readiness import validate_dashboard_url
+
+    class _FakeDashClient:
+        def __init__(self, gw_status: int) -> None:
+            self.gw_status = gw_status
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url: str):
+            if url.endswith("/api/gateway/health"):
+                return SimpleNamespace(status_code=self.gw_status)
+            return SimpleNamespace(status_code=200)
+
+    monkeypatch.setattr("scripts.checkpoint2_readiness.httpx.Client", lambda **kw: _FakeDashClient(200))
+    dash_ok = validate_dashboard_url("https://vantage.example.com", probe=True)
+    assert dash_ok["status"] == "VERIFIED"
+    assert dash_ok["gateway_http_status"] == 200
+
+    monkeypatch.setattr("scripts.checkpoint2_readiness.httpx.Client", lambda **kw: _FakeDashClient(502))
+    dash_fail = validate_dashboard_url("https://vantage.example.com", probe=True)
+    assert dash_fail["status"] == "FAILED"
+    assert "502" in dash_fail["detail"]
 
 
 def test_phase3_files_present_and_zero_em_dashes() -> None:
@@ -476,20 +558,32 @@ def test_phase3_files_present_and_zero_em_dashes() -> None:
 
 
 def test_vps_bootstrap_kit_invariants() -> None:
+    import shutil
+
     dockerfile = (ROOT / "deploy/vps/Dockerfile.gateway").read_text(encoding="utf-8")
     assert "USER vantage" in dockerfile
     assert "EXPOSE 8080" in dockerfile
     assert "/health" in dockerfile
     assert '"gateway"' in dockerfile
+    assert "--locked" in dockerfile
+
+    witness_df = (ROOT / "deploy/egress-witness/Dockerfile").read_text(encoding="utf-8")
+    assert "USER vantage" in witness_df
+    assert "--locked" in witness_df
+    assert "vantage witness" in witness_df
+    assert "scripts/__init__.py" not in witness_df
 
     caddyfile = (ROOT / "deploy/vps/Caddyfile").read_text(encoding="utf-8")
     assert "{$VANTAGE_PUBLIC_HOST}" in caddyfile
     assert "reverse_proxy {$VANTAGE_UPSTREAM:vantage-gateway:8080}" in caddyfile
+    assert "Strict-Transport-Security" in caddyfile
 
     compose = (ROOT / "deploy/vps/docker-compose.gateway.yml").read_text(encoding="utf-8")
     assert "vantage-gateway:" in compose
     assert "caddy:" in compose
     assert "VANTAGE_PUBLIC_HOST" in compose
+    assert "VANTAGE_TRUST_REVERSE_PROXY" in compose
+    assert "service_healthy" in compose
     assert "read_only: true" in compose
 
     bootstrap = (ROOT / "deploy/vps/bootstrap-ubuntu.sh").read_text(encoding="utf-8")
@@ -497,7 +591,69 @@ def test_vps_bootstrap_kit_invariants() -> None:
     assert "--mode" in bootstrap
     assert "sslip.io" in bootstrap
     assert "ufw allow 22/tcp" in bootstrap
+    assert "docker.io docker-compose-v2" in bootstrap
+    assert "get.docker.com" not in bootstrap
     assert "\r\n" not in bootstrap
+
+    entrypoint = (ROOT / "deploy/sandbox-entrypoint.sh").read_text(encoding="utf-8")
+    assert "\r\n" not in entrypoint
+    assert "iptables -F OUTPUT" in entrypoint
+
+    # Syntax-check shell scripts with bash -n when bash is available (native Linux/macOS or Git Bash/WSL)
+    bash_exe = shutil.which("bash")
+    if bash_exe and "system32" not in bash_exe.lower():
+        for sh_rel in ("deploy/vps/bootstrap-ubuntu.sh", "deploy/sandbox-entrypoint.sh"):
+            subprocess.run([bash_exe, "-n", str(ROOT / sh_rel)], check=True)
+
+    # Validate compose YAML structures when PyYAML is available
+    try:
+        import yaml  # type: ignore
+    except ImportError:
+        yaml = None
+    if yaml is not None:
+        for comp_rel in (
+            "deploy/vps/docker-compose.gateway.yml",
+            "deploy/egress-witness/docker-compose.yml",
+            "deploy/docker-compose.browser-sandbox.yml",
+        ):
+            parsed = yaml.safe_load((ROOT / comp_rel).read_text(encoding="utf-8"))
+            assert isinstance(parsed, dict) and "services" in parsed and len(parsed["services"]) >= 1
+
+    # Verify witness_region == "GLOBAL" is rejected when verifying named regions
+    w_sec = "phase3-global-check"
+    c_sec = "phase3-global-caller"
+    app_global = create_witness_app(
+        witness_secret=w_sec,
+        caller_hmac_secret=c_sec,
+        trust_x_forwarded_for=True,
+        region="GLOBAL",
+    )
+    app_de = create_witness_app(
+        witness_secret=w_sec,
+        caller_hmac_secret=c_sec,
+        trust_x_forwarded_for=True,
+        region="EU-DE",
+    )
+    global_client = _route_witness_apps(
+        {
+            "https://global.witness.example": (TestClient(app_global), "93.184.216.34"),
+            "https://de.witness.example": (TestClient(app_de), "138.201.10.5"),
+        }
+    )
+    try:
+        code_glob, rep_glob = verify_multi_region_egress(
+            witnesses=[("APAC-SG", "https://global.witness.example"), ("EU-DE", "https://de.witness.example")],
+            uid=1,
+            hotkey="5MinerHotkeyTest",
+            caller_secret=c_sec,
+            witness_secret=w_sec,
+            client=global_client,
+        )
+    finally:
+        global_client.close()
+    assert code_glob == 2
+    assert rep_glob["blocker"] == "WITNESS_VERIFICATION_FAILED"
+    assert "REGION_MISMATCH:GLOBAL" in (rep_glob["results"][0]["error"] or "")
 
 
 def test_build_checkpoint2_pdf_smoke(tmp_path: Path) -> None:

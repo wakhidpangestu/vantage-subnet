@@ -6,6 +6,10 @@ export interface LiveSimulation {
   weights: Record<number, number>;
   /** uid to subtensor u16 weight, when the gateway returns one. */
   u16: Record<number, number>;
+  /** uid to live sybil_factor from /v1/simulate. */
+  sybilFactors: Record<number, number>;
+  /** uid to live hard_gate_passed from /v1/simulate. */
+  hardGatePassed: Record<number, boolean>;
   u16Sum: number | null;
 }
 
@@ -76,6 +80,15 @@ export function parseSimulateResponse(data: unknown, orderedUids: number[]): Liv
       if (uid !== null && n !== null) u16[uid] = n;
     }
   }
+  const sybilFactors: Record<number, number> = {};
+  if (rec.sybil_factors && typeof rec.sybil_factors === "object") {
+    for (const [key, value] of Object.entries(rec.sybil_factors as Record<string, unknown>)) {
+      const uid = finite(key);
+      const n = finite(value);
+      if (uid !== null && n !== null) sybilFactors[uid] = n;
+    }
+  }
+  const hardGatePassed: Record<number, boolean> = {};
   if (Array.isArray(rec.miners)) {
     for (const item of rec.miners) {
       if (item && typeof item === "object") {
@@ -83,12 +96,16 @@ export function parseSimulateResponse(data: unknown, orderedUids: number[]): Liv
         const uid = finite(m.uid);
         const n = finite(m.u16_weight ?? m.u16Weight);
         if (uid !== null && n !== null && u16[uid] === undefined) u16[uid] = n;
+        const sf = finite(m.sybil_factor ?? m.sybilFactor);
+        if (uid !== null && sf !== null && sybilFactors[uid] === undefined) sybilFactors[uid] = sf;
+        const hg = m.hard_gate_passed ?? m.hardGatePassed;
+        if (uid !== null && typeof hg === "boolean") hardGatePassed[uid] = hg;
       }
     }
   }
 
   const engine = typeof rec.engine === "string" && rec.engine.trim() ? rec.engine.trim() : null;
-  return { engine, weights, u16, u16Sum: finite(rec.u16_sum) };
+  return { engine, weights, u16, sybilFactors, hardGatePassed, u16Sum: finite(rec.u16_sum) };
 }
 
 export async function postSimulate(

@@ -106,10 +106,32 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
     return mirrorResults.map((row) => {
       const liveWeight = liveSim?.weights[row.uid];
       const liveU16 = liveSim?.u16[row.uid];
+      const liveHardGate = liveSim?.hardGatePassed[row.uid];
+      const liveSybil = liveSim?.sybilFactors[row.uid];
+      const effectiveHardGatePassed =
+        liveHardGate !== undefined ? liveHardGate : row.hardGatePassed;
+      const effectiveSybilFactor = liveSybil !== undefined ? liveSybil : row.sybilFactor;
+      const effectiveHardGateReason =
+        liveHardGate !== undefined
+          ? !liveHardGate
+            ? row.hardGatePassed
+              ? "Hard gate failed (/v1/simulate)"
+              : row.hardGateReason
+            : effectiveSybilFactor < 1
+              ? `Shared /24 (${effectiveSybilFactor.toFixed(2)}x)`
+              : row.statusClass === "waf_blocked"
+                ? "WAF partial (0.30x)"
+                : row.tierMultiplier < 1
+                  ? `${row.tierMultiplier.toFixed(2)}x datacenter cap`
+                  : "All 4 gates passed"
+          : row.hardGateReason;
       return {
         ...row,
         effectiveWeight: liveWeight !== undefined ? liveWeight : row.yumaWeight,
         effectiveU16: liveU16 !== undefined ? liveU16 : row.u16Weight,
+        effectiveHardGatePassed,
+        effectiveSybilFactor,
+        effectiveHardGateReason,
       };
     });
   }, [mirrorResults, liveSim]);
@@ -313,7 +335,10 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
                   const pct = Math.max(0, Math.min(100, row.effectiveWeight * 100));
                   const isPenalized =
                     row.isSubject &&
-                    (!row.hardGatePassed || row.sybilFactor < 1 || row.tierMultiplier < 1 || row.statusClass === "waf_blocked");
+                    (!row.effectiveHardGatePassed ||
+                      row.effectiveSybilFactor < 1 ||
+                      row.tierMultiplier < 1 ||
+                      row.statusClass === "waf_blocked");
                   const barColor = isPenalized ? "bg-signal" : "bg-foreground";
                   return (
                     <div key={row.uid} className="min-w-0">
@@ -349,10 +374,22 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
                       </div>
 
                       <div className="mt-1 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-muted-foreground">
-                        <span>{row.hardGateReason}</span>
+                        <span>
+                          <span
+                            className={
+                              row.effectiveHardGatePassed
+                                ? "text-status-pass-text"
+                                : "text-status-fail-text"
+                            }
+                          >
+                            {row.effectiveHardGatePassed ? "GATE PASS" : "GATE FAIL"}
+                          </span>
+                          {" / "}
+                          {row.effectiveHardGateReason}
+                        </span>
                         <span>
                           tier {row.tierMultiplier.toFixed(2)}x / sybil{" "}
-                          {row.sybilFactor.toFixed(2)}x
+                          {row.effectiveSybilFactor.toFixed(2)}x
                         </span>
                       </div>
                     </div>

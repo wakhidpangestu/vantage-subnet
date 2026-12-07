@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Vantage Ubuntu 24.04 1-Command VPS Bootstrapper
 # Modes:
-#   --mode witness --region <apac|eu|us|...> --secret <VANTAGE_WITNESS_SECRET> [--caller-secret <secret>] [--domain <host>] [--port 8790]
+#   --mode witness --region <apac|eu|us|...> --secret <VANTAGE_WITNESS_SECRET> --caller-secret <VANTAGE_CALLER_HMAC_SECRET> [--domain <host>] [--port 8790]
 #   --mode gateway [--domain <host>] [--netuid 682]
 
 REPO_URL="${VANTAGE_REPO_URL:-https://github.com/wakhidpangestu/vantage-subnet.git}"
@@ -19,7 +19,7 @@ NETUID="682"
 usage() {
   cat <<'EOF'
 Usage:
-  bootstrap-ubuntu.sh --mode witness --region <REGION> --secret <SECRET> [--caller-secret <SECRET>] [--domain <HOST>] [--port 8790]
+  bootstrap-ubuntu.sh --mode witness --region <REGION> --secret <WITNESS_SECRET> --caller-secret <CALLER_SECRET> [--domain <HOST>] [--port 8790]
   bootstrap-ubuntu.sh --mode gateway [--domain <HOST>] [--netuid 682]
 EOF
 }
@@ -77,13 +77,28 @@ if [[ "$MODE" != "witness" && "$MODE" != "gateway" ]]; then
 fi
 
 if [[ "$MODE" == "witness" ]]; then
-  if [[ -z "$REGION" || -z "$WITNESS_SECRET" ]]; then
-    echo "Error: --mode witness requires --region and --secret." >&2
+  if [[ -z "$REGION" || -z "$WITNESS_SECRET" || -z "$CALLER_SECRET" ]]; then
+    echo "Error: --mode witness requires --region, --secret, and --caller-secret." >&2
+    exit 1
+  fi
+  if [[ "$WITNESS_SECRET" == "$CALLER_SECRET" ]]; then
+    echo "Error: --caller-secret must be distinct from --secret." >&2
     exit 1
   fi
   REGION="$(echo "$REGION" | tr '[:lower:]' '[:upper:]')"
+  if [[ "$REGION" == "GLOBAL" ]]; then
+    echo "Error: --region cannot be GLOBAL; pass a specific region such as APAC-SG or EU-DE." >&2
+    exit 1
+  fi
   PORT="${PORT:-8096}"
-  CALLER_SECRET="${CALLER_SECRET:-$WITNESS_SECRET}"
+  if ! [[ "$PORT" =~ ^[0-9]+$ ]] || [[ "$PORT" -lt 1 || "$PORT" -gt 65535 ]]; then
+    echo "Error: --port must be a valid TCP port (1-65535)." >&2
+    exit 1
+  fi
+  if [[ "$PORT" == "80" || "$PORT" == "443" ]]; then
+    echo "Error: --port cannot be 80 or 443 in witness mode (reserved for gateway/Caddy)." >&2
+    exit 1
+  fi
 else
   PORT="${PORT:-8080}"
 fi
@@ -99,16 +114,20 @@ $SUDO apt-get update -qq
 $SUDO apt-get install -y -qq curl git ca-certificates >/dev/null
 
 if ! command -v docker >/dev/null 2>&1; then
-  echo "[1/5] Installing Docker Engine and Compose plugin..."
-  curl -fsSL https://get.docker.com | $SUDO sh
+  echo "[1/5] Installing Docker and Compose v2 via signed Ubuntu APT repositories..."
+  $SUDO apt-get install -y -qq docker.io docker-compose-v2 >/dev/null
   $SUDO systemctl enable --now docker
 fi
 
-if ! $SUDO docker compose version >/dev/null 2>&1; then
-  $SUDO apt-get install -y -qq docker-compose-plugin >/dev/null
+if ! docker compose version >/dev/null 2>&1 && ! $SUDO docker compose version >/dev/null 2>&1; then
+  $SUDO apt-get install -y -qq docker-compose-v2 >/dev/null
 fi
 
-DOCKER_CMD="$SUDO docker"
+if docker info >/dev/null 2>&1; then
+  DOCKER_CMD="docker"
+else
+  DOCKER_CMD="$SUDO docker"
+fi
 
 ensure_swap_for_rust_build() {
   local mem_mb swap_mb
@@ -123,9 +142,7 @@ ensure_swap_for_rust_build() {
   fi
 }
 
-if [[ "$MODE" == "gateway" ]]; then
-  ensure_swap_for_rust_build
-fi
+ensure_swap_for_rust_build
 
 detect_public_ipv4() {
   curl -fsS -4 --max-time 5 https://api.ipify.org 2>/dev/null \
@@ -211,7 +228,12 @@ else
   cat > "$ENV_FILE" <<EOF
 VANTAGE_PUBLIC_HOST=${DOMAIN}
 VANTAGE_NETUID=${NETUID}
-VANTAGE_CORS_ORIGINS=*
+VANTAGE_TRUST_REVERSE_PROXY=1
+VANTAGE_MINER_ENDPOINTS=${VANTAGE_MINER_ENDPOINTS:-}
+VANTAGE_HMAC_SECRET=${VANTAGE_HMAC_SECRET:-}
+VANTAGE_REQUIRE_API_KEY=${VANTAGE_REQUIRE_API_KEY:-0}
+VANTAGE_API_KEYS=${VANTAGE_API_KEYS:-}
+VANTAGE_CORS_ORIGINS=${VANTAGE_CORS_ORIGINS:-*}
 EOF
   chmod 600 "$ENV_FILE"
 
@@ -236,6 +258,6 @@ EOF
 
   echo ""
   echo "Gateway ready at: https://${DOMAIN}"
-  echo "Set NEXT_PUBLIC_API_URL=https://${DOMAIN} in Vercel (Root Directory = web), then verify:"
+  echo "Set VANTAGE_GATEWAY_URL=https://${DOMAIN} in Vercel (Root Directory = web), then verify:"
   echo "  python -m scripts.checkpoint2_readiness --testnet-proof artifacts/phase3/testnet_proof.json --docker-proof artifacts/phase3/docker_sandbox_proof.json --egress-proof artifacts/phase3/egress_proof.json --dashboard-url https://<your-vercel-app>.vercel.app"
 fi

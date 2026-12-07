@@ -1,0 +1,151 @@
+/**
+ * Pure contract parsers shared between Next.js runtime and zero-dependency Node tests.
+ */
+
+/**
+ * @param {unknown} value
+ * @returns {string | undefined}
+ */
+export function pickNonEmptyString(value) {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+/**
+ * @param {unknown} value
+ * @returns {number | null}
+ */
+export function parseFiniteNumber(value) {
+  if (value === undefined || value === null || value === "" || typeof value === "boolean") {
+    return null;
+  }
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
+/**
+ * @param {unknown} raw
+ * @param {Record<string, unknown>} topLevel
+ */
+export function parseRegistryCommitmentContract(raw, topLevel) {
+  const obj = raw && typeof raw === "object" ? /** @type {Record<string, unknown>} */ (raw) : null;
+  const domainHash =
+    pickNonEmptyString(
+      obj?.domain_hash ?? obj?.domainHash ?? topLevel.domain_hash ?? topLevel.domainHash,
+    ) ?? null;
+  const reportId =
+    pickNonEmptyString(
+      obj?.report_id ?? obj?.reportId ?? topLevel.report_id ?? topLevel.reportId,
+    ) ?? null;
+  const evidenceHash =
+    pickNonEmptyString(
+      obj?.evidence_bytes32 ??
+        obj?.evidenceBytes32 ??
+        obj?.evidence_hash ??
+        obj?.evidenceHash,
+    ) ?? null;
+  const cloakingDeltaBps = parseFiniteNumber(
+    obj?.cloaking_delta_bps ?? obj?.cloakingDeltaBps,
+  );
+  const targetRegion =
+    pickNonEmptyString(obj?.target_region ?? obj?.targetRegion) ?? null;
+  const rawFlagged = obj?.is_flagged ?? obj?.isFlagged ?? obj?.is_domain_flagged;
+  const isFlagged = typeof rawFlagged === "boolean" ? rawFlagged : null;
+
+  if (!domainHash && !reportId && !evidenceHash && cloakingDeltaBps === null && isFlagged === null) {
+    return null;
+  }
+  return {
+    domainHash,
+    reportId,
+    evidenceHash,
+    cloakingDeltaBps,
+    targetRegion,
+    isFlagged,
+  };
+}
+
+/**
+ * @param {string} feedProvenance
+ * @param {boolean} anySimulated
+ * @returns {"subnet" | "canary" | "demo"}
+ */
+export function deriveFeedModeFromProvenance(feedProvenance, anySimulated) {
+  if (
+    anySimulated ||
+    feedProvenance === "offline_demo" ||
+    feedProvenance === "synthetic_simulation"
+  ) {
+    return "demo";
+  }
+  if (feedProvenance === "validator_consensus" || feedProvenance === "onchain_verified") {
+    return "subnet";
+  }
+  return "canary";
+}
+
+/**
+ * @param {Record<string, unknown>} rpcJson
+ * @param {Record<string, unknown> | null} checkJson
+ */
+export function extractLiveRpcGuardFields(rpcJson, checkJson) {
+  const rpcErr =
+    rpcJson.error && typeof rpcJson.error === "object"
+      ? /** @type {Record<string, unknown>} */ (rpcJson.error)
+      : null;
+  const errData =
+    rpcErr?.data && typeof rpcErr.data === "object"
+      ? /** @type {Record<string, unknown>} */ (rpcErr.data)
+      : {};
+  const blocked = rpcJson.blocked === true || rpcErr !== null;
+  const reasons = Array.isArray(rpcJson.reasons)
+    ? rpcJson.reasons.map((r) => String(r))
+    : [];
+  const commitment = {
+    ...(rpcJson.registry_commitment && typeof rpcJson.registry_commitment === "object"
+      ? /** @type {Record<string, unknown>} */ (rpcJson.registry_commitment)
+      : {}),
+    ...(checkJson?.registry_commitment && typeof checkJson.registry_commitment === "object"
+      ? /** @type {Record<string, unknown>} */ (checkJson.registry_commitment)
+      : {}),
+  };
+
+  const flagged = Boolean(
+    checkJson?.blocked ??
+      checkJson?.is_flagged ??
+      checkJson?.flagged ??
+      checkJson?.is_cloaked ??
+      errData.is_cloaked ??
+      blocked,
+  );
+  const rawDelta = Number(
+    checkJson?.cloaking_delta ?? errData.cloaking_delta ?? (flagged ? 0.94 : 0.0),
+  );
+  const cloakingDelta = Number.isFinite(rawDelta) ? rawDelta : 0;
+  const evidenceHash = String(
+    commitment.evidence_bytes32 ??
+      checkJson?.evidence_hash ??
+      errData.evidence_hash ??
+      "--",
+  );
+  const domainHash = String(
+    commitment.domain_hash ?? checkJson?.domain_hash ?? errData.domain_hash ?? "--",
+  );
+  const rawReport = commitment.report_id ?? checkJson?.report_id ?? errData.report_id;
+  const reportId = rawReport ? String(rawReport) : null;
+  const verdict =
+    typeof rpcJson.verdict === "string" ? rpcJson.verdict : blocked ? "BLOCKED" : "SAFE_PASS";
+
+  return {
+    blocked,
+    reasons,
+    flagged,
+    cloakingDelta,
+    evidenceHash,
+    domainHash,
+    reportId,
+    verdict,
+    rpcErrorMessage: rpcErr?.message ? String(rpcErr.message) : null,
+  };
+}

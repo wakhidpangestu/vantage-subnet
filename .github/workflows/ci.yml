@@ -195,11 +195,12 @@ jobs:
           cache: "pnpm"
           cache-dependency-path: web/pnpm-lock.yaml
 
-      - name: Install, typecheck, and build web
+      - name: Install, test, typecheck, and build web
         run: |
           set -o pipefail
           mkdir -p web/artifacts
           pnpm --dir web install --frozen-lockfile
+          pnpm --dir web test 2>&1 | tee web/artifacts/web-test.log
           pnpm --dir web exec tsc --noEmit 2>&1 | tee web/artifacts/tsc.log
           pnpm --dir web build 2>&1 | tee web/artifacts/next-build.log
           test -d web/.next

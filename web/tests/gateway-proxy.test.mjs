@@ -1,0 +1,165 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  ALLOWED_GATEWAY_ROUTES,
+  MAX_PROXY_BODY_BYTES,
+  buildUpstreamHeaders,
+  proxyGatewayRequest,
+  resolveAllowedGatewayTarget,
+  resolveUpstreamBase,
+} from "../src/lib/gateway-proxy.mjs";
+import {
+  deriveFeedModeFromProvenance,
+  extractLiveRpcGuardFields,
+  parseRegistryCommitmentContract,
+} from "../src/lib/vantage-contracts.mjs";
+
+test("gateway proxy allowlists strictly the 8 (method, path) pairs", () => {
+  assert.equal(ALLOWED_GATEWAY_ROUTES.size, 8);
+  const base = "https://gateway.example.com";
+
+  for (const [method, segments] of [
+    ["GET", ["health"]],
+    ["POST", ["v1", "scan"]],
+    ["GET", ["v1", "check"]],
+    ["POST", ["v1", "rpc"]],
+    ["GET", ["v1", "feed"]],
+    ["GET", ["v1", "telemetry"]],
+    ["POST", ["v1", "simulate"]],
+    ["GET", ["v1", "economics"]],
+  ]) {
+    const res = resolveAllowedGatewayTarget(method, segments, "?a=1", base);
+    assert.equal(res.ok, true, `${method} /${segments.join("/")} should be allowed`);
+  }
+
+  // Wrong method on known path -> 403
+  const wrongMethod = resolveAllowedGatewayTarget("GET", ["v1", "scan"], "", base);
+  assert.equal(wrongMethod.ok, false);
+  assert.equal(wrongMethod.status, 403);
+
+  // Unknown path -> 404
+  const unknownPath = resolveAllowedGatewayTarget("GET", ["v1", "admin"], "", base);
+  assert.equal(unknownPath.ok, false);
+  assert.equal(unknownPath.status, 404);
+
+  // Traversal / encoded slash -> 404
+  const traversal = resolveAllowedGatewayTarget("GET", ["v1", "..%2fhealth"], "", base);
+  assert.equal(traversal.ok, false);
+  assert.equal(traversal.status, 404);
+});
+
+test("gateway proxy prioritizes server-only VANTAGE_GATEWAY_URL and forwards X-API-Key", () => {
+  assert.equal(
+    resolveUpstreamBase({
+      VANTAGE_GATEWAY_URL: "https://internal-gw.example/",
+      NEXT_PUBLIC_API_URL: "https://public.example/",
+    }),
+    "https://internal-gw.example",
+  );
+  assert.equal(
+    resolveUpstreamBase({ NEXT_PUBLIC_API_URL: "https://public.example/" }),
+    "https://public.example",
+  );
+
+  // Client header x-api-key preserved
+  const h1 = buildUpstreamHeaders(new Headers({ "x-api-key": "client-key" }), {
+    VANTAGE_API_KEY: "server-key",
+  });
+  assert.equal(h1.get("x-api-key"), "client-key");
+
+  // Falls back to server-only VANTAGE_API_KEY when client omits it
+  const h2 = buildUpstreamHeaders(new Headers(), { VANTAGE_API_KEY: "server-key" });
+  assert.equal(h2.get("x-api-key"), "server-key");
+});
+
+test("gateway proxy enforces 256 KiB cap, manual redirect, timeout, response headers, and 502 redaction", async () => {
+  // Over-sized Content-Length rejected with 413 without calling fetch
+  let fetchCalled = false;
+  const bigHeaderReq = new Request("http://localhost:3000/api/gateway/v1/scan", {
+    method: "POST",
+    headers: { "content-length": String(MAX_PROXY_BODY_BYTES + 1) },
+    body: "x",
+  });
+  const bigHeaderRes = await proxyGatewayRequest(bigHeaderReq, ["v1", "scan"], {
+    fetchImpl: async () => {
+      fetchCalled = true;
+      return new Response("{}");
+    },
+  });
+  assert.equal(fetchCalled, false);
+  assert.equal(bigHeaderRes.status, 413);
+  assert.equal(bigHeaderRes.headers["content-type"], "application/json");
+  assert.equal(bigHeaderRes.headers["cache-control"], "no-store");
+  assert.equal(bigHeaderRes.headers["x-content-type-options"], "nosniff");
+
+  // Streaming body > 256 KiB without content-length rejected with 413 before buffering all
+  const hugeStream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(150 * 1024));
+      controller.enqueue(new Uint8Array(150 * 1024));
+      controller.close();
+    },
+  });
+  const streamReq = new Request("http://localhost:3000/api/gateway/v1/scan", {
+    method: "POST",
+    body: hugeStream,
+    duplex: "half",
+  });
+  const streamRes = await proxyGatewayRequest(streamReq, ["v1", "scan"], {
+    fetchImpl: async () => {
+      fetchCalled = true;
+      return new Response("{}");
+    },
+  });
+  assert.equal(fetchCalled, false);
+  assert.equal(streamRes.status, 413);
+
+  // Upstream failure returns 502 with upstream URL and exception details redacted
+  const okReq = new Request("http://localhost:3000/api/gateway/health", { method: "GET" });
+  let seenFetchInit = null;
+  const failRes = await proxyGatewayRequest(okReq, ["health"], {
+    env: { VANTAGE_GATEWAY_URL: "https://secret-internal.vpc:8443" },
+    fetchImpl: async (_url, init) => {
+      seenFetchInit = init;
+      throw new Error("ECONNREFUSED 10.24.0.9:8443 secret-internal.vpc");
+    },
+  });
+  assert.equal(seenFetchInit.redirect, "manual");
+  assert.ok(seenFetchInit.signal instanceof AbortSignal);
+  assert.equal(failRes.status, 502);
+  assert.equal(failRes.headers["content-type"], "application/json");
+  assert.equal(failRes.headers["cache-control"], "no-store");
+  assert.equal(failRes.headers["x-content-type-options"], "nosniff");
+  assert.equal(failRes.bodyText.includes("secret-internal.vpc"), false);
+  assert.equal(failRes.bodyText.includes("ECONNREFUSED"), false);
+  assert.deepEqual(JSON.parse(failRes.bodyText), { detail: "Upstream gateway unreachable" });
+});
+
+test("live parser contract helpers handle evidence_bytes32, blocked, no FNV hashes, and empty feed provenance", () => {
+  const commitment = parseRegistryCommitmentContract(
+    {
+      domain_hash: "0x" + "aa".repeat(32),
+      evidence_bytes32: "0x" + "bb".repeat(32),
+      cloaking_delta_bps: 9100,
+      report_id: "0x" + "cc".repeat(32),
+    },
+    {},
+  );
+  assert.equal(commitment.evidenceHash, "0x" + "bb".repeat(32));
+  assert.equal(commitment.cloakingDeltaBps, 9100);
+
+  // Empty live feed derives mode from feedProvenance instead of defaulting to demo
+  assert.equal(deriveFeedModeFromProvenance("validator_consensus", false), "subnet");
+  assert.equal(deriveFeedModeFromProvenance("single_host_canary", false), "canary");
+  assert.equal(deriveFeedModeFromProvenance("offline_demo", false), "demo");
+
+  // Guard contract reads checkJson.blocked and does not fabricate FNV hashes on live responses
+  const guardParsed = extractLiveRpcGuardFields(
+    { blocked: false, verdict: "SAFE_PASS" },
+    { blocked: true, cloaking_delta: 0.88 },
+  );
+  assert.equal(guardParsed.flagged, true);
+  assert.equal(guardParsed.evidenceHash, "--");
+  assert.equal(guardParsed.domainHash, "--");
+  assert.equal(guardParsed.reportId, null);
+});

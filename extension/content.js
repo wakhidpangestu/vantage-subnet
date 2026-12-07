@@ -78,9 +78,10 @@
 
   function resolveSafeOrigin() {
     try {
-      const rawOrigin = window.location && typeof window.location.origin === "string"
-        ? window.location.origin
-        : "";
+      const rawOrigin =
+        window.location && typeof window.location.origin === "string"
+          ? window.location.origin
+          : "";
       if (
         rawOrigin &&
         rawOrigin !== "null" &&
@@ -88,9 +89,10 @@
       ) {
         return rawOrigin;
       }
-      const href = window.location && typeof window.location.href === "string"
-        ? window.location.href
-        : "";
+      const href =
+        window.location && typeof window.location.href === "string"
+          ? window.location.href
+          : "";
       if (href && (href.startsWith("http://") || href.startsWith("https://"))) {
         return href;
       }
@@ -101,7 +103,7 @@
   }
 
   function runPreClickCheck() {
-    const href = window.location.href;
+    const href = window.location && typeof window.location.href === "string" ? window.location.href : "";
     if (!href || (!href.startsWith("http://") && !href.startsWith("https://"))) {
       return;
     }
@@ -113,9 +115,10 @@
         }
         const data = resp.data;
         if (data.blocked === true) {
-          const signals = Array.isArray(data.drainer_signals) && data.drainer_signals.length > 0
-            ? "Signals: " + data.drainer_signals.join(", ")
-            : "Potential geo-cloaked drainer or punycode lookalike detected.";
+          const signals =
+            Array.isArray(data.drainer_signals) && data.drainer_signals.length > 0
+              ? "Signals: " + data.drainer_signals.join(", ")
+              : "Potential geo-cloaked drainer or punycode lookalike detected.";
           renderWarningBanner(
             "Vantage Guard Warning: " + (data.verdict || "RISK_DETECTED"),
             signals
@@ -125,12 +128,20 @@
     );
   }
 
-  window.addEventListener("message", function (event) {
-    if (!event || event.source !== window || !event.data || typeof event.data !== "object") {
-      return;
-    }
-    const msg = event.data;
+  function buildSafeRpcPayload(rawPayload) {
+    const payloadObj = rawPayload && typeof rawPayload === "object" ? rawPayload : {};
+    return {
+      id: payloadObj.id !== undefined ? payloadObj.id : 1,
+      method: typeof payloadObj.method === "string" ? payloadObj.method : "",
+      params: payloadObj.params !== undefined ? payloadObj.params : [],
+      origin: resolveSafeOrigin()
+    };
+  }
+
+  function forwardRpcCheck(msg, replyFn) {
     if (
+      !msg ||
+      typeof msg !== "object" ||
       msg.source !== INPAGE_SOURCE ||
       msg.type !== "VANTAGE_RPC_CHECK" ||
       typeof msg.requestId !== "string" ||
@@ -138,39 +149,100 @@
     ) {
       return;
     }
-    const payloadObj = msg.payload && typeof msg.payload === "object" ? msg.payload : {};
-    const safePayload = Object.assign({}, payloadObj, {
-      origin: resolveSafeOrigin()
-    });
-    const postTargetOrigin =
-      window.location.origin && window.location.origin !== "null"
-        ? window.location.origin
-        : "*";
+    const safePayload = buildSafeRpcPayload(msg.payload);
     chrome.runtime.sendMessage(
       { type: "VANTAGE_RPC_GUARD", payload: safePayload },
       function (resp) {
-        const result =
-          !chrome.runtime.lastError && resp && resp.ok && resp.data
-            ? resp.data
-            : { blocked: false };
+        const ok = !chrome.runtime.lastError && resp && resp.ok && resp.data;
+        const result = ok
+          ? resp.data
+          : {
+              blocked: false,
+              bridgeError: true,
+              error: {
+                code: -32000,
+                message:
+                  (chrome.runtime.lastError && chrome.runtime.lastError.message) ||
+                  (resp && resp.error) ||
+                  "Vantage RPC guard bridge error"
+              }
+            };
         if (result.blocked === true) {
-          const reasonList = Array.isArray(result.reasons) && result.reasons.length > 0
-            ? result.reasons.join("; ")
-            : "Dangerous wallet request blocked before signing.";
+          const reasonList =
+            Array.isArray(result.reasons) && result.reasons.length > 0
+              ? result.reasons.join("; ")
+              : "Dangerous wallet request blocked before signing.";
           renderWarningBanner("Vantage Pre-Sign RPC Guard Blocked Request", reasonList);
         }
-        window.postMessage(
-          {
-            source: CONTENT_SOURCE,
-            type: "VANTAGE_RPC_RESULT",
-            requestId: msg.requestId,
-            result: result
-          },
-          postTargetOrigin
-        );
+        replyFn({
+          source: CONTENT_SOURCE,
+          type: "VANTAGE_RPC_RESULT",
+          requestId: msg.requestId,
+          result: result
+        });
       }
     );
-  });
+  }
+
+  let bridgePort = null;
+  let bridgeInitialized = false;
+  let bridgeSecret = null;
+
+  function onWindowMessage(event) {
+    if (!event || event.source !== window || !event.data || typeof event.data !== "object") {
+      return;
+    }
+    const msg = event.data;
+    if (msg.source !== INPAGE_SOURCE) {
+      return;
+    }
+
+    if (msg.type === "VANTAGE_BRIDGE_INIT") {
+      if (bridgeInitialized) {
+        return;
+      }
+      if (event.ports && event.ports[0]) {
+        bridgeInitialized = true;
+        bridgePort = event.ports[0];
+        if (typeof event.stopImmediatePropagation === "function") {
+          event.stopImmediatePropagation();
+        }
+        bridgePort.onmessage = function (portEvent) {
+          forwardRpcCheck(portEvent && portEvent.data, function (responseMsg) {
+            bridgePort.postMessage(responseMsg);
+          });
+        };
+        if (typeof window.removeEventListener === "function") {
+          window.removeEventListener("message", onWindowMessage, true);
+        }
+        return;
+      }
+      if (typeof msg.bridgeSecret === "string" && msg.bridgeSecret) {
+        bridgeInitialized = true;
+        bridgeSecret = msg.bridgeSecret;
+        if (typeof event.stopImmediatePropagation === "function") {
+          event.stopImmediatePropagation();
+        }
+        return;
+      }
+    }
+
+    // Fallback secret channel when MessageChannel is unavailable; never active once bridgePort is locked.
+    if (!bridgePort && bridgeSecret && msg.type === "VANTAGE_RPC_CHECK") {
+      const postTargetOrigin =
+        window.location && window.location.origin && window.location.origin !== "null"
+          ? window.location.origin
+          : "*";
+      forwardRpcCheck(msg, function (responseMsg) {
+        window.postMessage(
+          Object.assign({}, responseMsg, { bridgeSecret: bridgeSecret }),
+          postTargetOrigin
+        );
+      });
+    }
+  }
+
+  window.addEventListener("message", onWindowMessage, true);
 
   runPreClickCheck();
 })();

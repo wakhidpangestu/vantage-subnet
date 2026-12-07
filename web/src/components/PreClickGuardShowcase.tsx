@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
 import type { VantageRegion } from "@/lib/types";
@@ -24,6 +24,7 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
   const [params, setParams] = useState<unknown[]>(GUARD_PRESETS[0].params);
   const [result, setResult] = useState<GuardEvaluationResult | null>(null);
   const [loading, setLoading] = useState(false);
+  const seqRef = useRef(0);
   const reduced = Boolean(useReducedMotion());
 
   const runCheck = useCallback(
@@ -33,12 +34,14 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
       rpcMethod: string,
       rpcParams: unknown[],
     ) => {
+      const seq = ++seqRef.current;
       setLoading(true);
       try {
         const res = await evaluateGuard(targetOrigin, targetRegion, rpcMethod, rpcParams);
+        if (seq !== seqRef.current) return;
         setResult(res);
       } finally {
-        setLoading(false);
+        if (seq === seqRef.current) setLoading(false);
       }
     },
     [],

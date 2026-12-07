@@ -22,26 +22,89 @@ DEFAULT_COMPOSE_FILE = ROOT / "deploy" / "docker-compose.browser-sandbox.yml"
 DEFAULT_SERVICE = "vantage-browser-sandbox"
 
 REQUIRED_IPV4_NEEDLES: Tuple[str, ...] = (
-    "169.254.169.254",
+    "169.254.169.254/32",
     "169.254.0.0/16",
+    "0.0.0.0/8",
     "10.0.0.0/8",
     "172.16.0.0/12",
     "192.168.0.0/16",
     "100.64.0.0/10",
     "127.0.0.0/8",
+    "198.18.0.0/15",
+    "224.0.0.0/4",
+    "240.0.0.0/4",
 )
 
 REQUIRED_IPV6_NEEDLES: Tuple[str, ...] = (
+    "::/128",
     "::1/128",
+    "64:ff9b::/96",
+    "100::/64",
     "fc00::/7",
     "fe80::/10",
+    "ff00::/8",
 )
 
 
-def _has_udp_non_dns_drop(rules_text: str) -> bool:
-    for line in (rules_text or "").splitlines():
-        norm = " ".join(line.strip().split())
-        if "-p udp" in norm and "--dport 53" in norm and "DROP" in norm:
+def _norm_lines(rules_text: str) -> List[str]:
+    return [" ".join(line.strip().split()) for line in (rules_text or "").splitlines() if line.strip()]
+
+
+def _has_flag_value(tokens: Sequence[str], flag: str, value: str) -> bool:
+    for idx in range(len(tokens) - 1):
+        if tokens[idx] == flag and tokens[idx + 1] == value:
+            return True
+    return False
+
+
+def _has_drop_cidr(lines: Sequence[str], cidr: str) -> bool:
+    for norm in lines:
+        tokens = norm.split()
+        if norm.startswith("-A OUTPUT ") and _has_flag_value(tokens, "-d", cidr) and norm.endswith("-j DROP"):
+            return True
+    return False
+
+
+def _has_dns_53_allow_for_docker_resolver(lines: Sequence[str], proto: str) -> bool:
+    for norm in lines:
+        tokens = norm.split()
+        if (
+            norm.startswith("-A OUTPUT ")
+            and _has_flag_value(tokens, "-d", "127.0.0.11/32")
+            and _has_flag_value(tokens, "-p", proto)
+            and _has_flag_value(tokens, "--dport", "53")
+            and "!" not in tokens
+            and norm.endswith("-j ACCEPT")
+        ):
+            return True
+    return False
+
+
+def _has_unrestricted_docker_resolver_accept(lines: Sequence[str]) -> bool:
+    return any(norm == "-A OUTPUT -d 127.0.0.11/32 -j ACCEPT" for norm in lines)
+
+
+def _has_port_53_drop(lines: Sequence[str], proto: str) -> bool:
+    for norm in lines:
+        if (
+            norm.startswith("-A OUTPUT ")
+            and f"-p {proto}" in norm
+            and "--dport 53" in norm
+            and "!" not in norm
+            and norm.endswith("-j DROP")
+        ):
+            return True
+    return False
+
+
+def _has_udp_non_dns_drop(lines: Sequence[str]) -> bool:
+    for norm in lines:
+        if (
+            norm.startswith("-A OUTPUT ")
+            and "-p udp" in norm
+            and "! --dport 53" in norm
+            and norm.endswith("-j DROP")
+        ):
             return True
     return False
 
@@ -53,16 +116,30 @@ def verify_iptables_output(
     require_ipv6: bool = False,
 ) -> Dict[str, Any]:
     """Verify captured iptables/ip6tables OUTPUT rules match deploy/sandbox-entrypoint.sh."""
-    v4_text = rules_v4 or ""
-    missing_v4: List[str] = [n for n in REQUIRED_IPV4_NEEDLES if n not in v4_text]
-    if not _has_udp_non_dns_drop(v4_text):
+    v4_lines = _norm_lines(rules_v4)
+    missing_v4: List[str] = [n for n in REQUIRED_IPV4_NEEDLES if not _has_drop_cidr(v4_lines, n)]
+    if not _has_dns_53_allow_for_docker_resolver(v4_lines, "udp"):
+        missing_v4.append("dns-udp-127.0.0.11")
+    if not _has_dns_53_allow_for_docker_resolver(v4_lines, "tcp"):
+        missing_v4.append("dns-tcp-127.0.0.11")
+    if _has_unrestricted_docker_resolver_accept(v4_lines):
+        missing_v4.append("unrestricted-127.0.0.11")
+    if not _has_port_53_drop(v4_lines, "udp"):
+        missing_v4.append("udp-dns-drop")
+    if not _has_port_53_drop(v4_lines, "tcp"):
+        missing_v4.append("tcp-dns-drop")
+    if not _has_udp_non_dns_drop(v4_lines):
         missing_v4.append("udp-non-dns-drop")
 
-    v6_text = rules_v6 or ""
+    v6_lines = _norm_lines(rules_v6 or "")
     missing_v6: List[str] = []
-    if require_ipv6 or v6_text.strip():
-        missing_v6 = [n for n in REQUIRED_IPV6_NEEDLES if n not in v6_text]
-        if not _has_udp_non_dns_drop(v6_text):
+    if require_ipv6 or v6_lines:
+        missing_v6 = [n for n in REQUIRED_IPV6_NEEDLES if not _has_drop_cidr(v6_lines, n)]
+        if not _has_port_53_drop(v6_lines, "udp"):
+            missing_v6.append("ipv6:udp-dns-drop")
+        if not _has_port_53_drop(v6_lines, "tcp"):
+            missing_v6.append("ipv6:tcp-dns-drop")
+        if not _has_udp_non_dns_drop(v6_lines):
             missing_v6.append("ipv6:udp-non-dns-drop")
 
     ok = not missing_v4 and not missing_v6

@@ -1,6 +1,6 @@
 @echo off
 REM Vantage - stop all Rust, Python, and Next.js cluster processes started from this repository.
-REM Matches processes strictly within this repository path or exact cluster cmd /k launch strings.
+REM Matches processes strictly within this repository path.
 
 setlocal EnableExtensions
 set "REPO_DIR=%~dp0"
@@ -22,9 +22,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "  $name = $p.Name; " ^
   "  if (-not $cmd -and -not $exe) { continue }; " ^
   "  $inRepo = ($cmd -and ($cmd -imatch $repoEsc)) -or ($exe -and ($exe -imatch $repoEsc)); " ^
+  "  if (-not $inRepo) { continue }; " ^
   "  $inWeb = $cmd -and ($cmd -imatch $webEsc); " ^
-  "  $isRust = ($name -ieq 'vantage.exe') -and ($inRepo -or ($cmd -ilike '*vantage.exe*cluster*')); " ^
-  "  $isCluster = $inRepo -and ( " ^
+  "  $isRust = ($name -ieq 'vantage.exe') -and $inRepo; " ^
+  "  $isCluster = ( " ^
   "    ($cmd -ilike '*vantage.exe*') -or " ^
   "    ($cmd -ilike '*run_local_cluster.py*') -or " ^
   "    ($cmd -ilike '*canary_server*') -or " ^
@@ -54,7 +55,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "  $cur = $byPid[$procId]; " ^
   "  if ($cur -and $cur.ParentProcessId) { " ^
   "    $parent = $byPid[[int]$cur.ParentProcessId]; " ^
-  "    if ($parent -and ($parent.Name -ieq 'cmd.exe') -and $parent.CommandLine -and ( " ^
+  "    $parentInRepo = $parent -and $parent.CommandLine -and ($parent.CommandLine -imatch $repoEsc); " ^
+  "    if ($parentInRepo -and ($parent.Name -ieq 'cmd.exe') -and ( " ^
   "      ($parent.CommandLine -ilike '*vantage.exe*cluster*') -or " ^
   "      ($parent.CommandLine -ilike '*run_local_cluster.py*') -or " ^
   "      ($parent.CommandLine -ilike '*pnpm*--dir*web*dev*') -or " ^
@@ -80,11 +82,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$ports = 8090,8091,8092,8093,8094,8095,8080,3000; " ^
   "$busy = Get-NetTCPConnection -LocalPort $ports -State Listen -ErrorAction SilentlyContinue; " ^
   "if ($busy) { " ^
-  "  Write-Host '  [!] Still listening on cluster ports:'; " ^
-  "  $busy | ForEach-Object { Write-Host ('      port ' + $_.LocalPort + ' -> PID ' + $_.OwningProcess) } " ^
+  "  Write-Host '  [X] Still listening on cluster ports:'; " ^
+  "  $busy | ForEach-Object { Write-Host ('      port ' + $_.LocalPort + ' -> PID ' + $_.OwningProcess) }; " ^
+  "  exit 1 " ^
   "} else { " ^
-  "  Write-Host '  [ok] Ports 8090-8095, 8080, and 3000 are free.' " ^
+  "  Write-Host '  [ok] Ports 8090-8095, 8080, and 3000 are free.'; " ^
+  "  exit 0 " ^
   "}"
+if errorlevel 1 (
+  echo.
+  echo [X] One or more Vantage cluster ports remain bound.
+  exit /b 1
+)
 
 echo.
 echo Done.

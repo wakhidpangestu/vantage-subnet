@@ -89,8 +89,6 @@ export interface ScanVerdict {
   checkedAt: string;
 }
 
-export type ScanResponse = ScanVerdict;
-
 export interface NetworkWitness {
   egressVerifiedSigned: boolean;
   egressBindingBasis: string | null;
@@ -161,8 +159,6 @@ export interface TelemetryPayload {
   simulatedScanCount?: number;
   errorDetail?: string | null;
 }
-
-export type TelemetryResponse = TelemetryPayload;
 
 export interface ThreatFeedItem {
   id: string;

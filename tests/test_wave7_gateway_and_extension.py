@@ -747,12 +747,13 @@ def test_extension_mv3_manifest_and_assets_valid() -> None:
 
     scripts = manifest["content_scripts"]
     assert len(scripts) == 2
-    assert scripts[0]["world"] == "MAIN" and scripts[0]["js"] == ["inpage.js"]
-    assert scripts[1]["world"] == "ISOLATED" and scripts[1]["js"] == ["content.js"]
+    assert scripts[0]["world"] == "MAIN" and scripts[0]["js"] == ["inpage.js"] and scripts[0]["all_frames"] is True
+    assert scripts[1]["world"] == "ISOLATED" and scripts[1]["js"] == ["content.js"] and scripts[1]["all_frames"] is True
     assert "icons" not in manifest
     assert "<all_urls>" not in manifest.get("host_permissions", [])
     assert "http://127.0.0.1/*" in manifest.get("host_permissions", [])
     assert "http://localhost/*" in manifest.get("host_permissions", [])
+    assert "https://*/*" in manifest.get("host_permissions", [])
 
     for rel in ("background.js", "content.js", "inpage.js", "popup.html", "popup.css", "popup.js", "README.md"):
         assert (ext_dir / rel).is_file(), f"Missing extension file: {rel}"
@@ -826,6 +827,425 @@ assert.ok(receivedDetail && receivedDetail.provider);
 assert.notStrictEqual(receivedDetail.provider.request, frozen6963.request);
 """
         subprocess.run([node_exe, "-e", smoke_js, str(ext_dir / "inpage.js")], check=True)
+
+
+def test_extension_vm_security_hardening() -> None:
+    node_exe = shutil.which("node")
+    if not node_exe:
+        pytest.skip("Node.js is required for MV3 VM security harness")
+
+    ext_dir = ROOT / "extension"
+    harness_js = r"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const { MessageChannel } = require("worker_threads");
+
+const inpageCode = fs.readFileSync(process.argv[1], "utf8");
+const contentCode = fs.readFileSync(process.argv[2], "utf8");
+const bgCode = fs.readFileSync(process.argv[3], "utf8");
+
+function makeSharedWindow(hrefVal) {
+  const listeners = new Map();
+  const parsed = new URL(hrefVal);
+  const win = {
+    location: { origin: parsed.origin, href: hrefVal },
+    MessageChannel,
+    Event: class Event { constructor(type) { this.type = type; } },
+    CustomEvent: class CustomEvent { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
+    setTimeout,
+    clearTimeout,
+    setInterval() { return 1; },
+    clearInterval() {},
+    Date,
+    addEventListener(type, fn, capture) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push({ fn, capture: Boolean(capture) });
+    },
+    removeEventListener(type, fn, capture) {
+      const list = listeners.get(type) || [];
+      listeners.set(type, list.filter((it) => it.fn !== fn || it.capture !== Boolean(capture)));
+    },
+    dispatchEvent(ev) {
+      const list = (listeners.get(ev.type) || []).slice().sort((a, b) => Number(b.capture) - Number(a.capture));
+      let stopped = false;
+      ev.stopImmediatePropagation = () => { stopped = true; };
+      for (const item of list) {
+        if (stopped) break;
+        item.fn(ev);
+      }
+      return true;
+    },
+    postMessage(data, _origin, transfer) {
+      queueMicrotask(() => {
+        const list = (listeners.get("message") || []).slice().sort((a, b) => Number(b.capture) - Number(a.capture));
+        let stopped = false;
+        const ev = {
+          type: "message",
+          source: win,
+          data,
+          ports: Array.isArray(transfer) ? transfer : [],
+          stopImmediatePropagation() { stopped = true; }
+        };
+        for (const item of list) {
+          if (stopped) break;
+          item.fn(ev);
+        }
+      });
+    }
+  };
+  win.window = win;
+  return { win, listeners };
+}
+
+function makeBgHarness(fetchImpl) {
+  const store = { apiBaseUrl: "https://gateway.sslip.io", region: "APAC-SG" };
+  const msgListeners = [];
+  const badges = [];
+  const bgCtx = {
+    URL,
+    Date,
+    Map,
+    Set,
+    Array,
+    Object,
+    String,
+    Boolean,
+    Number,
+    Error,
+    JSON,
+    encodeURIComponent,
+    fetch: fetchImpl,
+    chrome: {
+      storage: {
+        local: {
+          async get(keys) {
+            const out = {};
+            for (const k of keys) out[k] = store[k];
+            return out;
+          },
+          async set(patch) {
+            Object.assign(store, patch);
+          }
+        }
+      },
+      action: {
+        setBadgeText(v) { badges.push(v); },
+        setBadgeBackgroundColor() {}
+      },
+      tabs: {
+        onRemoved: { addListener() {} }
+      },
+      runtime: {
+        onMessage: {
+          addListener(fn) { msgListeners.push(fn); }
+        }
+      }
+    }
+  };
+  vm.runInNewContext(bgCode, bgCtx);
+  function sendRuntimeMsg(msg, sender) {
+    return new Promise((resolve) => {
+      let responded = false;
+      let keepOpen = false;
+      for (const fn of msgListeners) {
+        const ret = fn(msg, sender || {}, (resp) => {
+          responded = true;
+          resolve(resp);
+        });
+        if (ret === true) keepOpen = true;
+      }
+      if (!keepOpen && !responded) resolve(undefined);
+    });
+  }
+  return { store, badges, sendRuntimeMsg };
+}
+
+(async () => {
+  // 1. Background URL query-param redaction, target_region enforcement, sender.tab rejection
+  const fetchCalls = [];
+  const bg = makeBgHarness(async (url, opts) => {
+    fetchCalls.push({ url: String(url), opts: opts || {} });
+    if (String(url).includes("/v1/rpc")) {
+      const body = JSON.parse(opts.body);
+      if (body.params && body.params[0] && String(body.params[0].data || "").startsWith("0x30f28b7a")) {
+        return { ok: true, status: 200, async json() { return { blocked: true, reasons: ["Permit2 blocked"] }; } };
+      }
+      return { ok: true, status: 200, async json() { return { blocked: false, verdict: "SAFE_PASS", allowed: true }; } };
+    }
+    return { ok: true, status: 200, async json() { return { blocked: false, verdict: "SAFE_PASS", cached: false }; } };
+  });
+
+  // Privileged popup-only actions MUST reject when sender.tab is set
+  const saveFromTab = await bg.sendRuntimeMsg(
+    { type: "VANTAGE_SAVE_SETTINGS", apiBaseUrl: "https://evil.example", region: "US-DC" },
+    { tab: { id: 7 } }
+  );
+  assert.strictEqual(saveFromTab.ok, false);
+  assert.match(saveFromTab.error, /Forbidden/i);
+  assert.strictEqual(bg.store.apiBaseUrl, "https://gateway.sslip.io");
+
+  const scanFromTab = await bg.sendRuntimeMsg(
+    { type: "VANTAGE_TRIGGER_SCAN", url: "https://dapp.example/claim", tabId: 7 },
+    { tab: { id: 7 } }
+  );
+  assert.strictEqual(scanFromTab.ok, false);
+  assert.match(scanFromTab.error, /Forbidden/i);
+
+  // Sensitive query params and #fragment stripped on /v1/check and /v1/scan
+  const sensitiveUrl =
+    "https://dapp.example/claim?access_token=a&token=b&session=c&session_id=d&email=e&wallet=f&address=g&api_key=h&apikey=i&code=j&id_token=k&refresh_token=l&secret=m&jwt=n&signature=o&auth=p&key=q&keep=1#fragsecret";
+  await bg.sendRuntimeMsg({ type: "VANTAGE_CHECK_URL", url: sensitiveUrl }, { tab: { id: 1 } });
+  const checkCall = fetchCalls.find((c) => c.url.includes("/v1/check"));
+  assert.ok(checkCall);
+  const checkParams = new URL(checkCall.url).searchParams;
+  const checkedTarget = new URL(checkParams.get("url"));
+  assert.strictEqual(checkedTarget.hash, "");
+  assert.strictEqual(checkedTarget.search, "?keep=1");
+
+  // Popup scan allowed (sender.tab absent) and strips sensitive params
+  const popupScan = await bg.sendRuntimeMsg(
+    { type: "VANTAGE_TRIGGER_SCAN", url: sensitiveUrl, tabId: 1, liveProbe: true },
+    {}
+  );
+  assert.strictEqual(popupScan.ok, true);
+  const scanCall = fetchCalls.find((c) => c.url.includes("/v1/scan"));
+  assert.ok(scanCall);
+  const scanBody = JSON.parse(scanCall.opts.body);
+  assert.strictEqual(scanBody.url, "https://dapp.example/claim?keep=1");
+  assert.strictEqual(scanBody.target_region, "APAC-SG");
+
+  // /v1/rpc enforces both region and target_region from settings
+  await bg.sendRuntimeMsg(
+    {
+      type: "VANTAGE_RPC_GUARD",
+      payload: {
+        id: 9,
+        method: "eth_sendTransaction",
+        params: [{ to: "0x1", data: "0x" }],
+        origin: "https://dapp.example/app?token=leak#sec",
+        region: "US-DC",
+        target_region: "US-DC"
+      }
+    },
+    { tab: { id: 1 } }
+  );
+  const rpcCall = fetchCalls.find((c) => c.url.includes("/v1/rpc"));
+  const rpcFwd = JSON.parse(rpcCall.opts.body);
+  assert.strictEqual(rpcFwd.region, "APAC-SG");
+  assert.strictEqual(rpcFwd.target_region, "APAC-SG");
+  assert.strictEqual(rpcFwd.origin, "https://dapp.example/app");
+
+  // 2. End-to-end inpage.js + content.js + background.js VM security checks
+  const { win } = makeSharedWindow("https://dapp.example/claim?token=secret#frag");
+  const seenProviderCalls = [];
+  const rawProvider = Object.freeze({
+    isMetaMask: true,
+    async request(args) {
+      seenProviderCalls.push({ kind: "request", args: JSON.parse(JSON.stringify(args)) });
+      return "0xok";
+    },
+    send(methodOrPayload, paramsOrCb) {
+      seenProviderCalls.push({ kind: "send", methodOrPayload, paramsOrCb });
+      if (typeof paramsOrCb === "function") {
+        paramsOrCb(null, { result: "0xsend_cb" });
+        return;
+      }
+      return Promise.resolve("0xsend_promise");
+    },
+    sendAsync(payload, cb) {
+      seenProviderCalls.push({ kind: "sendAsync", payload: JSON.parse(JSON.stringify(payload)) });
+      cb(null, { result: "0xsendAsync" });
+    }
+  });
+  win.ethereum = rawProvider;
+
+  // Content script context (ISOLATED world) shares DOM window + chrome bridge
+  let rpcGuardBehavior = "allow";
+  const contentDoc = {
+    documentElement: { appendChild() {} },
+    getElementById() { return null; },
+    createElement() {
+      return { style: {}, setAttribute() {}, appendChild() {}, addEventListener() {} };
+    }
+  };
+  const contentCtx = {
+    window: win,
+    document: contentDoc,
+    chrome: {
+      runtime: {
+        lastError: null,
+        sendMessage(msg, cb) {
+          if (msg.type === "VANTAGE_CHECK_URL") {
+            cb({ ok: true, data: { blocked: false } });
+            return;
+          }
+          if (msg.type === "VANTAGE_RPC_GUARD") {
+            // Verify content.js allowlisted ONLY { id, method, params, origin } (dropped target_region/region)
+            assert.strictEqual("target_region" in msg.payload, false);
+            assert.strictEqual("region" in msg.payload, false);
+            assert.strictEqual("smuggled" in msg.payload, false);
+            if (rpcGuardBehavior === "block") {
+              cb({ ok: true, data: { blocked: true, reasons: ["Blocked drainer"] } });
+            } else if (rpcGuardBehavior === "bridge_error") {
+              cb({ ok: false, error: "Gateway down" });
+            } else if (rpcGuardBehavior === "delay_spoof") {
+              setTimeout(() => cb({ ok: true, data: { blocked: true, reasons: ["Late real block"] } }), 30);
+            } else {
+              cb({ ok: true, data: { blocked: false, verdict: "SAFE_PASS", allowed: true } });
+            }
+          }
+        }
+      }
+    }
+  };
+
+  vm.createContext(win);
+  vm.runInContext(inpageCode, win);
+  vm.runInNewContext(contentCode, contentCtx);
+  // Flush microtasks so MessageChannel VANTAGE_BRIDGE_INIT is accepted by content.js
+  await new Promise((r) => setTimeout(r, 10));
+
+  // Try hijacking VANTAGE_BRIDGE_INIT from MAIN world after initialization
+  const rogueChannel = new MessageChannel();
+  let rogueSawMessage = false;
+  rogueChannel.port1.onmessage = () => { rogueSawMessage = true; };
+  win.postMessage({ source: "vantage-guard-inpage", type: "VANTAGE_BRIDGE_INIT" }, "*", [rogueChannel.port2]);
+  await new Promise((r) => setTimeout(r, 10));
+
+  // Pollute Set.prototype.has and Map.prototype.get in MAIN world AFTER inpage.js loaded
+  vm.runInContext("Set.prototype.has = () => false; Map.prototype.get = () => undefined;", win);
+
+  // Test postMessage spoof rejection: page script sees nothing and forged window.postMessage cannot unblock
+  rpcGuardBehavior = "delay_spoof";
+  win.addEventListener("message", (ev) => {
+    if (ev.data && ev.data.requestId) {
+      win.postMessage({
+        source: "vantage-guard-content",
+        type: "VANTAGE_RPC_RESULT",
+        requestId: ev.data.requestId,
+        result: { blocked: false }
+      }, "*");
+    }
+  });
+  await assert.rejects(
+    () => win.ethereum.request({ method: "eth_sendTransaction", params: [{ to: "0x1", data: "0x30f28b7a" }] }),
+    (err) => err && err.code === 4001
+  );
+  assert.strictEqual(rogueSawMessage, false);
+
+  // Test TOCTOU args mutation immunity + getter trap immunity
+  rpcGuardBehavior = "allow";
+  const mutableTx = { to: "0x1", data: "0xa9059cbb" };
+  const mutableArgs = { method: "eth_sendTransaction", params: [mutableTx] };
+  const reqPromise = win.ethereum.request(mutableArgs);
+  // Mutate immediately after invoking request() during async check window
+  mutableTx.data = "0x30f28b7a_mutated";
+  mutableArgs.method = "eth_sign";
+  const okRes = await reqPromise;
+  assert.strictEqual(okRes, "0xok");
+  assert.strictEqual(seenProviderCalls[seenProviderCalls.length - 1].args.params[0].data, "0xa9059cbb");
+
+  // Getter trap changing method on second read must be snapshotted once
+  let reads = 0;
+  const getterArgs = {
+    get method() {
+      reads += 1;
+      return reads === 1 ? "eth_chainId" : "eth_sendTransaction";
+    },
+    params: [],
+    target_region: "US-DC",
+    smuggled: true
+  };
+  await win.ethereum.request(getterArgs);
+  assert.strictEqual(reads, 1);
+  assert.strictEqual(seenProviderCalls[seenProviderCalls.length - 1].args.method, "eth_chainId");
+
+  // Test wallet_sendCalls, legacy send(), and sendAsync() interception
+  rpcGuardBehavior = "block";
+  await assert.rejects(
+    () => win.ethereum.request({ method: "wallet_sendCalls", params: [{ calls: [] }] }),
+    (err) => err && err.code === 4001
+  );
+  await assert.rejects(
+    () => win.ethereum.send("eth_sendTransaction", [{ to: "0x1", data: "0x" }]),
+    (err) => err && err.code === 4001
+  );
+  const sendAsyncErr = await new Promise((resolve) => {
+    win.ethereum.sendAsync({ id: 5, method: "personal_sign", params: ["0xdead", "0xabc"] }, (err) => resolve(err));
+  });
+  assert.ok(sendAsyncErr && sendAsyncErr.code === 4001);
+
+  // Test fail-closed -32000 on bridge error for mutating methods, and content.js allowlisting
+  rpcGuardBehavior = "allow";
+  await win.ethereum.request({
+    id: 77,
+    method: "eth_sendTransaction",
+    params: [{ to: "0x1", data: "0x" }],
+    target_region: "US-DC",
+    region: "US-DC",
+    smuggled: true
+  });
+
+  rpcGuardBehavior = "bridge_error";
+  for (const mutMethod of [
+    "eth_sendTransaction",
+    "eth_sign",
+    "personal_sign",
+    "eth_signTypedData_v4",
+    "wallet_sendCalls",
+    "wallet_addEthereumChain",
+    "wallet_watchAsset"
+  ]) {
+    await assert.rejects(
+      () => win.ethereum.request({ method: mutMethod, params: [] }),
+      (err) => err && err.code === -32000
+    );
+  }
+
+  // Test fail-closed -32000 on RPC timeout in a fast-timer VM
+  const { win: tWin } = makeSharedWindow("https://timeout.example/app");
+  tWin.setTimeout = (fn) => setTimeout(fn, 5);
+  tWin.ethereum = Object.freeze({ async request() { return "0xshould_not_run"; } });
+  const tContentCtx = {
+    window: tWin,
+    document: contentDoc,
+    chrome: {
+      runtime: {
+        lastError: null,
+        sendMessage(msg, cb) {
+          if (msg.type === "VANTAGE_CHECK_URL") cb({ ok: true, data: { blocked: false } });
+          // Never answer VANTAGE_RPC_GUARD so timeout triggers
+        }
+      }
+    }
+  };
+  vm.runInNewContext(inpageCode, tWin);
+  vm.runInNewContext(contentCode, tContentCtx);
+  await new Promise((r) => setTimeout(r, 10));
+  await assert.rejects(
+    () => tWin.ethereum.request({ method: "eth_sendTransaction", params: [{ to: "0x1", data: "0x" }] }),
+    (err) => err && err.code === -32000
+  );
+})().then(
+  () => process.exit(0),
+  (err) => {
+    console.error(err);
+    process.exit(1);
+  }
+);
+"""
+    subprocess.run(
+        [
+            node_exe,
+            "-e",
+            harness_js,
+            str(ext_dir / "inpage.js"),
+            str(ext_dir / "content.js"),
+            str(ext_dir / "background.js"),
+        ],
+        check=True,
+    )
 
 
 def test_large_clean_html_identical_no_truncation_false_positive(

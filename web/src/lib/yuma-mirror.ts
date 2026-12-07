@@ -37,7 +37,6 @@ export interface SimMinerComputed extends SimMinerInput {
   weightUnits: number;
   yumaWeight: number;
   u16Weight: number;
-  copierStaleWeight: number;
 }
 
 export interface SimulatorPreset {
@@ -379,29 +378,6 @@ export function computeCohortMirror(cohort: SimMinerInput[]): SimMinerComputed[]
   const weightsOrdered = cohort.map((m) => (unitsByUid[m.uid] ?? 0) / WEIGHT_UNITS);
   const u16Ordered = normaliseU16Vector(weightsOrdered, U16_SCALE);
 
-  // Stale epoch t-1 weight copier vector (assumes subject passed canary & no WAF block in t-1)
-  const staleCohort = cohort.map((m) =>
-    m.isSubject
-      ? {
-          ...m,
-          canaryPassed: true,
-          statusClass: "ok" as SimStatusClass,
-          geoScore: Math.max(0.92, m.geoScore),
-          latencyMs: Math.min(1400, m.latencyMs),
-        }
-      : m
-  );
-  const staleSybil = computeSybilFactors(staleCohort);
-  const staleRaw = staleCohort.map((m) => {
-    const tm = TIER_MULTIPLIERS[m.asnTier] ?? 0;
-    const sf = staleSybil[m.uid] ?? 1;
-    const sp = computeSpeedScore(m.latencyMs, LATENCY_FLOOR_MS, m.maxLatencyMs);
-    const val = (0.35 * m.correctness + 0.25 * m.geoScore + 0.2 * 0.72 + 0.1 + 0.1 * sp) * tm * sf;
-    return val > 0 ? Math.pow(val, SHARPEN_POWER) : 0;
-  });
-  const staleSum = staleRaw.reduce((a, b) => a + b, 0);
-  const staleWeights = staleRaw.map((v) => (staleSum > 0 ? v / staleSum : 0));
-
   return cohort.map((m, idx) => {
     const tm = TIER_MULTIPLIERS[m.asnTier] ?? 0.0;
     const sf = sybilFactors[m.uid] ?? 1.0;
@@ -418,7 +394,6 @@ export function computeCohortMirror(cohort: SimMinerInput[]): SimMinerComputed[]
       weightUnits: unitsByUid[m.uid] ?? 0,
       yumaWeight: weightsOrdered[idx] ?? 0.0,
       u16Weight: u16Ordered[idx] ?? 0,
-      copierStaleWeight: staleWeights[idx] ?? 0.0,
     };
   });
 }

@@ -1,0 +1,13 @@
+rust/target/
+web/node_modules/
+web/.next/
+.git/
+artifacts/
+.venv/
+*.db
+*.db-*
+contracts/out/
+contracts/cache/
+.vantage_runtime/
+__pycache__/
+*.pyc

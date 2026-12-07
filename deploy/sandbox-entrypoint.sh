@@ -1,12 +1,8 @@
 #!/bin/sh
 # Vantage browser sandbox entrypoint.
 #
-# Applies the egress firewall the Dockerfile only *recommended* in comments, verifies that the
-# rules are actually in place, and only then marks the sandbox as active.
-#
-# The audit's point: `VANTAGE_SANDBOX_ACTIVE=1` was set by compose and trusted by the app, which
-# proved nothing about network isolation. This script makes the marker mean something: it is
-# exported only after the rules are installed AND verified by reading them back.
+# Flushes and installs strict egress firewall rules, verifies every rule per line with grep -E,
+# and only then writes the verified sandbox marker before dropping privileges via gosu.
 set -eu
 
 MARKER_FILE="${VANTAGE_SANDBOX_MARKER:-/tmp/.vantage-sandbox-active}"
@@ -14,70 +10,112 @@ MARKER_FILE="${VANTAGE_SANDBOX_MARKER:-/tmp/.vantage-sandbox-active}"
 log() { echo "[sandbox] $*" >&2; }
 
 if [ "$(id -u)" = "0" ] && command -v iptables >/dev/null 2>&1; then
-    log "applying egress firewall rules"
+    log "flushing and applying egress firewall rules"
 
-    # Allow established/related return traffic and Docker embedded DNS (127.0.0.11 post-DNAT).
-    iptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || true
-    iptables -A OUTPUT -d 127.0.0.11/32 -j ACCEPT 2>/dev/null || true
-    iptables -A OUTPUT -s 127.0.0.11/32 -j ACCEPT 2>/dev/null || true
+    iptables -F OUTPUT 2>/dev/null || true
 
-    # Block cloud metadata and every private/link-local range BEFORE generic public DNS rules
-    # so hostile page scripts cannot reach internal RFC1918 hosts over port 53.
-    iptables -A OUTPUT -d 169.254.169.254/32 -j DROP 2>/dev/null || true
-    iptables -A OUTPUT -d 169.254.0.0/16   -j DROP 2>/dev/null || true
-    iptables -A OUTPUT -d 10.0.0.0/8       -j DROP 2>/dev/null || true
-    iptables -A OUTPUT -d 172.16.0.0/12    -j DROP 2>/dev/null || true
-    iptables -A OUTPUT -d 192.168.0.0/16   -j DROP 2>/dev/null || true
-    iptables -A OUTPUT -d 100.64.0.0/10    -j DROP 2>/dev/null || true
-    iptables -A OUTPUT -d 127.0.0.0/8      -j DROP 2>/dev/null || true
+    # Allow established/related return traffic and Docker embedded DNS (127.0.0.11) ONLY on port 53.
+    iptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+    iptables -A OUTPUT -d 127.0.0.11/32 -p udp --dport 53 -j ACCEPT
+    iptables -A OUTPUT -d 127.0.0.11/32 -p tcp --dport 53 -j ACCEPT
 
-    # Allow public DNS queries and drop all other UDP so WebRTC cannot leak around page.route().
-    iptables -A OUTPUT -p udp --dport 53 -j ACCEPT 2>/dev/null || true
-    iptables -A OUTPUT -p tcp --dport 53 -j ACCEPT 2>/dev/null || true
-    iptables -A OUTPUT -p udp ! --dport 53 -j DROP 2>/dev/null || true
-    # Allow established DNS replies back in.
-    iptables -A INPUT -p udp --sport 53 -j ACCEPT 2>/dev/null || true
+    # Block cloud metadata, loopback, RFC1918, CGNAT, and IPv4 bogon ranges BEFORE generic rules.
+    iptables -A OUTPUT -d 169.254.169.254/32 -j DROP
+    iptables -A OUTPUT -d 169.254.0.0/16   -j DROP
+    iptables -A OUTPUT -d 0.0.0.0/8        -j DROP
+    iptables -A OUTPUT -d 10.0.0.0/8       -j DROP
+    iptables -A OUTPUT -d 172.16.0.0/12    -j DROP
+    iptables -A OUTPUT -d 192.168.0.0/16   -j DROP
+    iptables -A OUTPUT -d 100.64.0.0/10    -j DROP
+    iptables -A OUTPUT -d 127.0.0.0/8      -j DROP
+    iptables -A OUTPUT -d 198.18.0.0/15    -j DROP
+    iptables -A OUTPUT -d 224.0.0.0/4      -j DROP
+    iptables -A OUTPUT -d 240.0.0.0/4      -j DROP
 
-    # Apply IPv6 egress blocks when ip6tables is available.
-    if command -v ip6tables >/dev/null 2>&1; then
-        ip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || true
-        ip6tables -A OUTPUT -d ::1/128    -j DROP 2>/dev/null || true
-        ip6tables -A OUTPUT -d fc00::/7   -j DROP 2>/dev/null || true
-        ip6tables -A OUTPUT -d fe80::/10  -j DROP 2>/dev/null || true
-        ip6tables -A OUTPUT -p udp ! --dport 53 -j DROP 2>/dev/null || true
+    # Drop all external DNS (prevent port 53 exfiltration) and all other UDP (WebRTC leak guard).
+    iptables -A OUTPUT -p udp --dport 53 -j DROP
+    iptables -A OUTPUT -p tcp --dport 53 -j DROP
+    iptables -A OUTPUT -p udp ! --dport 53 -j DROP
+
+    # Apply IPv6 egress blocks when ip6tables and IPv6 stack are available.
+    if command -v ip6tables >/dev/null 2>&1 && [ -e /proc/net/if_inet6 ]; then
+        ip6tables -F OUTPUT 2>/dev/null || true
+        ip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+        ip6tables -A OUTPUT -d ::/128     -j DROP
+        ip6tables -A OUTPUT -d ::1/128    -j DROP
+        ip6tables -A OUTPUT -d 64:ff9b::/96 -j DROP
+        ip6tables -A OUTPUT -d 100::/64   -j DROP
+        ip6tables -A OUTPUT -d fc00::/7   -j DROP
+        ip6tables -A OUTPUT -d fe80::/10  -j DROP
+        ip6tables -A OUTPUT -d ff00::/8   -j DROP
+        ip6tables -A OUTPUT -p udp --dport 53 -j DROP
+        ip6tables -A OUTPUT -p tcp --dport 53 -j DROP
+        ip6tables -A OUTPUT -p udp ! --dport 53 -j DROP
     fi
 
-    log "verifying rules were actually installed"
+    log "verifying rules per line"
     RULES="$(iptables -S OUTPUT 2>/dev/null || true)"
 
     missing=""
-    for needle in "169.254.169.254" "169.254.0.0/16" "10.0.0.0/8" "172.16.0.0/12" "192.168.0.0/16" "100.64.0.0/10" "127.0.0.0/8"; do
-        case "$RULES" in
-            *"$needle"*) ;;
-            *) missing="$missing $needle" ;;
-        esac
+    for needle in \
+        "169.254.169.254/32" \
+        "169.254.0.0/16" \
+        "0.0.0.0/8" \
+        "10.0.0.0/8" \
+        "172.16.0.0/12" \
+        "192.168.0.0/16" \
+        "100.64.0.0/10" \
+        "127.0.0.0/8" \
+        "198.18.0.0/15" \
+        "224.0.0.0/4" \
+        "240.0.0.0/4"
+    do
+        esc="$(printf '%s' "$needle" | sed 's/\./\\./g')"
+        if ! printf '%s\n' "$RULES" | grep -qE "^-A OUTPUT -d ${esc}( -j DROP)$"; then
+            missing="$missing $needle"
+        fi
     done
-    case "$RULES" in
-        *"-p udp"*"--dport 53"*"DROP"*) ;;
-        *) missing="$missing udp-non-dns-drop" ;;
-    esac
+
+    if ! printf '%s\n' "$RULES" | grep -qE '^-A OUTPUT -d 127\.0\.0\.11/32 -p udp( -m udp)? --dport 53 -j ACCEPT$'; then
+        missing="$missing dns-udp-127.0.0.11"
+    fi
+    if ! printf '%s\n' "$RULES" | grep -qE '^-A OUTPUT -d 127\.0\.0\.11/32 -p tcp( -m tcp)? --dport 53 -j ACCEPT$'; then
+        missing="$missing dns-tcp-127.0.0.11"
+    fi
+    if printf '%s\n' "$RULES" | grep -qE '^-A OUTPUT -d 127\.0\.0\.11/32 -j ACCEPT$'; then
+        missing="$missing unrestricted-127.0.0.11"
+    fi
+    if ! printf '%s\n' "$RULES" | grep -qE '^-A OUTPUT -p udp( -m udp)? --dport 53 -j DROP$'; then
+        missing="$missing udp-dns-drop"
+    fi
+    if ! printf '%s\n' "$RULES" | grep -qE '^-A OUTPUT -p tcp( -m tcp)? --dport 53 -j DROP$'; then
+        missing="$missing tcp-dns-drop"
+    fi
+    if ! printf '%s\n' "$RULES" | grep -qE '^-A OUTPUT -p udp( -m udp)? ! --dport 53 -j DROP$'; then
+        missing="$missing udp-non-dns-drop"
+    fi
 
     if command -v ip6tables >/dev/null 2>&1 && [ -e /proc/net/if_inet6 ]; then
         RULES6="$(ip6tables -S OUTPUT 2>/dev/null || true)"
-        for needle6 in "::1/128" "fc00::/7" "fe80::/10"; do
-            case "$RULES6" in
-                *"$needle6"*) ;;
-                *) missing="$missing ipv6:$needle6" ;;
-            esac
+        for needle6 in "::/128" "::1/128" "64:ff9b::/96" "100::/64" "fc00::/7" "fe80::/10" "ff00::/8"; do
+            esc6="$(printf '%s' "$needle6" | sed 's/\./\\./g')"
+            if ! printf '%s\n' "$RULES6" | grep -qE "^-A OUTPUT -d ${esc6} -j DROP$"; then
+                missing="$missing ipv6:$needle6"
+            fi
         done
-        case "$RULES6" in
-            *"-p udp"*"--dport 53"*"DROP"*) ;;
-            *) missing="$missing ipv6:udp-non-dns-drop" ;;
-        esac
+        if ! printf '%s\n' "$RULES6" | grep -qE '^-A OUTPUT -p udp( -m udp)? --dport 53 -j DROP$'; then
+            missing="$missing ipv6:udp-dns-drop"
+        fi
+        if ! printf '%s\n' "$RULES6" | grep -qE '^-A OUTPUT -p tcp( -m tcp)? --dport 53 -j DROP$'; then
+            missing="$missing ipv6:tcp-dns-drop"
+        fi
+        if ! printf '%s\n' "$RULES6" | grep -qE '^-A OUTPUT -p udp( -m udp)? ! --dport 53 -j DROP$'; then
+            missing="$missing ipv6:udp-non-dns-drop"
+        fi
     fi
 
     if [ -n "$missing" ]; then
-        log "ERROR: firewall verification FAILED, missing rules:$missing"
+        log "ERROR: firewall verification FAILED, missing/invalid rules:$missing"
         log "refusing to start with unverified network isolation"
         exit 1
     fi

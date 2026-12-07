@@ -16,25 +16,24 @@ import type {
   VantageRegion,
   VantageSideSnapshot,
 } from "./types";
+import {
+  deriveFeedModeFromProvenance,
+  parseFiniteNumber as parseFiniteNumberHelper,
+  parseRegistryCommitmentContract,
+  pickNonEmptyString as pickNonEmptyStringHelper,
+} from "./vantage-contracts.mjs";
 
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") || "http://127.0.0.1:8080";
 
 /**
- * Resolves the gateway endpoint URL. Uses direct API_BASE_URL on :3000 or when NEXT_PUBLIC_API_URL
- * is explicitly configured, and routes via same-origin /api/gateway on alternate preview ports
- * (e.g. :3006) so strict gateway CORS policies never block live requests.
+ * Resolves the gateway endpoint URL. Browser fetches always route through the same-origin
+ * Next.js /api/gateway proxy (unless NEXT_PUBLIC_DIRECT_API=1 is explicitly enabled) so CORS,
+ * server-only VANTAGE_GATEWAY_URL, and VANTAGE_API_KEY forwarding work consistently.
  */
 export function getGatewayUrl(path: string): string {
   const normalized = path.startsWith("/") ? path : `/${path}`;
-  if (process.env.NEXT_PUBLIC_API_URL) {
-    return `${API_BASE_URL}${normalized}`;
-  }
-  if (
-    typeof window !== "undefined" &&
-    window.location.origin !== "http://127.0.0.1:3000" &&
-    window.location.origin !== "http://localhost:3000"
-  ) {
+  if (typeof window !== "undefined" && process.env.NEXT_PUBLIC_DIRECT_API !== "1") {
     return `/api/gateway${normalized}`;
   }
   return `${API_BASE_URL}${normalized}`;
@@ -540,9 +539,7 @@ function mapSignalsToSelectors(signals: unknown): DecodedSelector[] {
 }
 
 function pickNonEmptyString(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
+  return pickNonEmptyStringHelper(value);
 }
 
 function parseStringList(value: unknown): string[] {
@@ -553,11 +550,7 @@ function parseStringList(value: unknown): string[] {
 }
 
 function parseFiniteNumber(value: unknown): number | null {
-  if (value === undefined || value === null || value === "" || typeof value === "boolean") {
-    return null;
-  }
-  const num = Number(value);
-  return Number.isFinite(num) ? num : null;
+  return parseFiniteNumberHelper(value);
 }
 
 function extractSideProbeMeta(
@@ -614,36 +607,7 @@ function parseRegistryCommitment(
   raw: unknown,
   topLevel: Record<string, unknown>
 ): RegistryCommitmentInfo | null {
-  const obj = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : null;
-  const domainHash =
-    pickNonEmptyString(
-      obj?.domain_hash ?? obj?.domainHash ?? topLevel.domain_hash ?? topLevel.domainHash
-    ) ?? null;
-  const reportId =
-    pickNonEmptyString(
-      obj?.report_id ?? obj?.reportId ?? topLevel.report_id ?? topLevel.reportId
-    ) ?? null;
-  const evidenceHash =
-    pickNonEmptyString(obj?.evidence_hash ?? obj?.evidenceHash) ?? null;
-  const cloakingDeltaBps = parseFiniteNumber(
-    obj?.cloaking_delta_bps ?? obj?.cloakingDeltaBps
-  );
-  const targetRegion =
-    pickNonEmptyString(obj?.target_region ?? obj?.targetRegion) ?? null;
-  const rawFlagged = obj?.is_flagged ?? obj?.isFlagged ?? obj?.is_domain_flagged;
-  const isFlagged = typeof rawFlagged === "boolean" ? rawFlagged : null;
-
-  if (!domainHash && !reportId && cloakingDeltaBps === null && isFlagged === null) {
-    return null;
-  }
-  return {
-    domainHash,
-    reportId,
-    evidenceHash,
-    cloakingDeltaBps,
-    targetRegion,
-    isFlagged,
-  };
+  return parseRegistryCommitmentContract(raw, topLevel);
 }
 
 function parseAsnTier(raw: unknown): VantageSideSnapshot["asnTier"] {
@@ -973,10 +937,11 @@ export async function runScanWithFallback(
       throw err;
     }
     const isAbort = err instanceof Error && err.name === "AbortError";
+    const scanEndpoint = getGatewayUrl("/v1/scan");
     throw new ScanUnavailableError(
       isAbort
-        ? `Scan timed out after 12s while querying ${API_BASE_URL}/v1/scan. No verdict was produced.`
-        : `Scan unavailable: could not reach ${API_BASE_URL}/v1/scan. No verdict was produced.`,
+        ? `Scan timed out after 12s while querying ${scanEndpoint}. No verdict was produced.`
+        : `Scan unavailable: could not reach ${scanEndpoint}. No verdict was produced.`,
       { cause: err }
     );
   }
@@ -1567,14 +1532,7 @@ export async function fetchFeedWithFallback(): Promise<FeedPayload> {
       ? pickNonEmptyString(data.feed_provenance ?? data.feedProvenance) ?? "single_host_canary"
       : "single_host_canary";
     const anySimulated = items.some((item) => item.isSimulated);
-    const mode: ApiMode =
-      items.length === 0
-        ? "demo"
-        : anySimulated
-        ? "demo"
-        : feedProvenance === "validator_consensus"
-        ? "subnet"
-        : "canary";
+    const mode: ApiMode = deriveFeedModeFromProvenance(feedProvenance, anySimulated);
 
     return {
       items,

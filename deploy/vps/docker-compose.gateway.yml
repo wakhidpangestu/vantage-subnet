@@ -6,6 +6,7 @@ services:
       context: ../..
       dockerfile: deploy/vps/Dockerfile.gateway
     image: vantage-gateway:latest
+    init: true
     restart: unless-stopped
     read_only: true
     cap_drop:
@@ -20,12 +21,20 @@ services:
       - RUST_LOG=${RUST_LOG:-info}
       - VANTAGE_DB_PATH=/var/lib/vantage/vantage.db
       - VANTAGE_NETUID=${VANTAGE_NETUID:-682}
+      - VANTAGE_TRUST_REVERSE_PROXY=1
       - VANTAGE_MINER_ENDPOINTS=${VANTAGE_MINER_ENDPOINTS:-}
       - VANTAGE_HMAC_SECRET=${VANTAGE_HMAC_SECRET:-}
+      - VANTAGE_REQUIRE_API_KEY=${VANTAGE_REQUIRE_API_KEY:-0}
       - VANTAGE_API_KEYS=${VANTAGE_API_KEYS:-}
       - VANTAGE_CORS_ORIGINS=${VANTAGE_CORS_ORIGINS:-*}
       - VANTAGE_RATE_LIMIT_PER_MIN=${VANTAGE_RATE_LIMIT_PER_MIN:-60}
       - VANTAGE_READ_RATE_LIMIT_PER_MIN=${VANTAGE_READ_RATE_LIMIT_PER_MIN:-180}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
     expose:
       - "8080"
 
@@ -33,7 +42,8 @@ services:
     image: caddy:2-alpine
     restart: unless-stopped
     depends_on:
-      - vantage-gateway
+      vantage-gateway:
+        condition: service_healthy
     ports:
       - "80:80"
       - "443:443"

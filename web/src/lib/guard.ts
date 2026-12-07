@@ -1,4 +1,5 @@
 import type { VantageRegion } from "./types";
+import { extractLiveRpcGuardFields } from "./vantage-contracts.mjs";
 import { getGatewayUrl, normalizeTargetUrlInput } from "./vantage-data";
 
 export interface GuardPreset {
@@ -69,16 +70,16 @@ export const GUARD_PRESETS: GuardPreset[] = [
   },
   {
     id: "seaport-fulfill",
-    label: "Seaport.fulfillOrder",
+    label: "Seaport.fulfillBasicOrder",
     originUrl: "http://127.0.0.1:8090/seaport-kit",
     region: "EU-DE",
     method: "eth_sendTransaction",
-    selectorLabel: "0xb3a34c4c Seaport order fulfilment",
+    selectorLabel: "0xfb0f3ee1 Seaport basic order fulfillment",
     params: [
       {
         from: AGENT_FROM,
         to: "0x0000000000000068F116a894984e2DB1123eB395",
-        data: "0xb3a34c4c000000000000000000000000deadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+        data: "0xfb0f3ee1000000000000000000000000deadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
         value: "0x0",
       },
     ],
@@ -287,49 +288,27 @@ export async function evaluateGuard(
         ? asRecord(await checkRes.value.json())
         : null;
 
-    const rpcErr = rpcJson.error && typeof rpcJson.error === "object" ? asRecord(rpcJson.error) : null;
-    const errData = asRecord(rpcErr?.data);
-    const blocked = rpcJson.blocked === true || rpcErr !== null;
-    const reasons = Array.isArray(rpcJson.reasons) ? rpcJson.reasons.map((r) => String(r)) : [];
-    const commitment = {
-      ...asRecord(rpcJson.registry_commitment),
-      ...asRecord(checkJson?.registry_commitment),
-    };
-
-    const flagged = Boolean(
-      checkJson?.is_flagged ?? checkJson?.flagged ?? checkJson?.is_cloaked ?? errData.is_cloaked ?? blocked,
-    );
-    const rawDelta = Number(checkJson?.cloaking_delta ?? errData.cloaking_delta ?? (flagged ? 0.94 : 0.0));
-    const delta = Number.isFinite(rawDelta) ? rawDelta : 0;
-    const evidenceHash = String(
-      checkJson?.evidence_hash ?? errData.evidence_hash ?? deterministicHex32(`evidence:${origin}:${region}`),
-    );
-    const domainHash = String(
-      commitment.domain_hash ?? checkJson?.domain_hash ?? errData.domain_hash ?? deterministicHex32(`domain:${origin.toLowerCase()}`),
-    );
-    const rawReport = commitment.report_id ?? checkJson?.report_id ?? errData.report_id;
-    const reportId = rawReport ? String(rawReport) : flagged ? deterministicHex32(`report:${domainHash}:${evidenceHash}:${region}`) : null;
-    const verdict = typeof rpcJson.verdict === "string" ? rpcJson.verdict : blocked ? "BLOCKED" : "SAFE_PASS";
+    const parsed = extractLiveRpcGuardFields(rpcJson, checkJson);
 
     return {
-      blocked,
+      blocked: parsed.blocked,
       source: "live_rpc_gateway",
       httpStatus: rpcRes.value.status,
       latencyMs: performance.now() - startedAt,
-      verdict,
-      reasons,
+      verdict: parsed.verdict,
+      reasons: parsed.reasons,
       rpcResponse: rpcJson,
       rpcRequest,
       check: {
-        flagged,
-        cloakingDelta: delta,
-        evidenceHash,
-        domainHash,
-        reportId,
-        cloakingDeltaBps: Math.round(delta * 10000),
+        flagged: parsed.flagged,
+        cloakingDelta: parsed.cloakingDelta,
+        evidenceHash: parsed.evidenceHash,
+        domainHash: parsed.domainHash,
+        reportId: parsed.reportId,
+        cloakingDeltaBps: Math.round(parsed.cloakingDelta * 10000),
         targetRegion: region,
-        reason: blocked
-          ? String(rpcErr?.message ?? `Blocked ${method} with JSON-RPC -32000`)
+        reason: parsed.blocked
+          ? parsed.rpcErrorMessage ?? `Blocked ${method} with JSON-RPC -32000`
           : "Origin cleared pre-sign verification on /v1/rpc",
       },
     };
