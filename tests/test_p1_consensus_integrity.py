@@ -420,7 +420,7 @@ def test_p1d_production_compose_and_startup_guard(
     def _set_valid_prod() -> None:
         monkeypatch.setenv("VANTAGE_PRODUCTION_MODE", "1")
         monkeypatch.setenv("VANTAGE_REQUIRE_API_KEY", "1")
-        monkeypatch.setenv("VANTAGE_API_KEYS", "prod-secret-key-01")
+        monkeypatch.setenv("VANTAGE_API_KEYS", "test-fixture-key")
         monkeypatch.setenv("VANTAGE_CORS_ORIGINS", "https://vantage-subnet.vercel.app")
         monkeypatch.setenv("VANTAGE_DISABLE_SYNTHETIC_FALLBACK", "1")
         monkeypatch.setenv("VANTAGE_ALLOW_LOCAL_CANARY", "0")
