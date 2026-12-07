@@ -34,17 +34,17 @@ const RUNTIME_LAYERS = [
 ];
 
 const VERIFIED_LIVE_ITEMS = [
-  "Anti-SSRF DNS-pinned HTTP fetcher (blocks private LAN, CGNAT, IPv4-mapped IPv6, cloud metadata 169.254.169.254, redirects disabled).",
-  "Constant-time HMAC (subtle) + sr25519 CallerGuard + 65k fail-closed replay cache.",
-  "Independent validator re-verification: validators re-parse raw evidence_html, enforce 0.0 Hard Gate on canary failure, auto-downgrade cloud ASNs to 0.25x, and apply /24 Sybil 1/k decay + CRv3 timelock.",
-  "Hardened same-origin /api/gateway proxy (blocks traversal and open-proxy abuse) + VantageThreatRegistry.sol Foundry-verified O(1) proof.",
+  "Hybrid PQC Signatures (Ed25519 + NIST FIPS 204 ML-DSA-65 via pure-Rust fips204) on egress witness health/attestations and VantageProbeSynapse.",
+  "PBQC-Inspired Multi-Anchor Relativistic RTT Bounding (200 km/ms fiber speed, 1.35 meander factor, 45 ms jitter) with 2-step /rtt-challenge/init + /complete gating geo_score below 0.70 on superluminal or proxy-relay violations.",
+  "zkTLS-Ready Commitments: TLS peer-cert SHA-256 capture (reqwest::tls::TlsInfo), 4-leaf domain-separated Transcript Merkle (tls, http, dom, context), and Blinded Epoch Prefix Nullifier.",
+  "Live Bittensor Testnet NetUID 682 CRv3 (block 8606802, Yuma3 active) + Hardened Docker Playwright UID 10001 Sandbox (14 IPv4 + 6 IPv6 DROP rules) + 6/6 CI.",
 ];
 
 const PHASE3_REMAINING_ITEMS = [
-  "Live Bittensor Testnet NetUID registration (tTAO) + live CRv3 set_weights block inclusion (currently running in local cluster mode; Python bittensor==11.3.8 bridge passes CI).",
-  "2-3 physically separate regional VPS/residential egress hosts (egress_verified = true).",
-  "Live Linux Docker daemon running iptables/ip6tables Playwright browser sandbox.",
-  "Public EVM testnet deployment (VantageThreatRegistry.sol on Base Sepolia) & production API key lock (VANTAGE_REQUIRE_API_KEY=1).",
+  "Selective MPC-TLSNotary (tlsn) escalation for disputed high-value cloaking verdicts (Phase 4 Mainnet R&D, not claimed live today).",
+  "zkVM STARK proofs (SP1 / RISC Zero) + Noir /24 set-membership proofs for verifiable off-chain consensus.",
+  "Permissionless ZK VantageThreatRegistryV2.sol on-chain verifier contract removing trusted relayer assumptions.",
+  "Hardware TEE enclaves, long-term QPV research bounds, plus external Phase 3 VPS multi-region witness ring and public HTTPS dashboard deployment.",
 ];
 
 const DISCLOSURES = [
@@ -306,7 +306,7 @@ function isDomainFlagged(bytes32 domainHash)
               </h3>
             </div>
             <span className="font-mono text-[12px] text-muted-foreground">
-              Code-verified today vs. Phase 3 external rollout
+              Live in Checkpoint #2 Prototype vs. Phase 4 Mainnet R&amp;D Roadmap
             </span>
           </div>
 
@@ -326,10 +326,10 @@ function isDomainFlagged(bytes32 domainHash)
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3.5">
                   <span className="text-[15px] font-semibold text-foreground">
-                    Verified Live in Code &amp; 6/6 CI Today
+                    Live in Checkpoint #2 Prototype (Verified Today)
                   </span>
                   <span className="border border-border bg-muted px-2 py-0.5 font-mono text-[11px] font-medium text-status-pass-text">
-                    6/6 PASS
+                    VERIFIED
                   </span>
                 </div>
                 <ul className="mt-4 space-y-3 text-[13.5px] leading-[1.6] text-muted-foreground">
@@ -355,10 +355,10 @@ function isDomainFlagged(bytes32 domainHash)
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3.5">
                   <span className="text-[15px] font-semibold text-foreground">
-                    Honest Production Readiness: Phase 3 Remaining
+                    Phase 4 Mainnet R&amp;D Roadmap (Future / Not Claimed Live Yet)
                   </span>
                   <span className="border border-border bg-muted px-2 py-0.5 font-mono text-[11px] font-medium text-status-warn-text">
-                    DEC 7-18
+                    ROADMAP
                   </span>
                 </div>
                 <ul className="mt-4 space-y-3 text-[13.5px] leading-[1.6] text-muted-foreground">

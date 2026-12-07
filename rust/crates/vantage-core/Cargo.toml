@@ -6,10 +6,13 @@ license.workspace = true
 
 [dependencies]
 chrono.workspace = true
+ed25519-dalek.workspace = true
+fips204.workspace = true
 hex.workspace = true
 hmac.workspace = true
 idna.workspace = true
 ipnet.workspace = true
+rand_core.workspace = true
 regex.workspace = true
 reqwest.workspace = true
 scraper.workspace = true

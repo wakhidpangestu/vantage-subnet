@@ -12,6 +12,7 @@ use tracing_subscriber::EnvFilter;
 
 use vantage_core::asn_verifier::classify_miner_asn_tier;
 use vantage_core::drainer::{analyze_html, compute_cloaking_delta};
+use vantage_core::pqc::{verify_hybrid, HybridKeypair, CTX_WITNESS_V1};
 use vantage_core::prober::safe_fetch;
 use vantage_core::protocol::VantageProbeSynapse;
 use vantage_core::registry::{
@@ -437,6 +438,20 @@ fn run_bench(iterations: usize) -> serde_json::Value {
     }
     let yuma_ms = t2.elapsed().as_secs_f64() * 1000.0;
 
+    let pqc_iters = iterations.clamp(1, 200);
+    let kp = HybridKeypair::from_seed([0x42u8; 32]);
+    let pk = kp.public_key();
+    let pqc_msg = b"vantage-pqc-bench-attestation-v1";
+    let t3 = Instant::now();
+    let mut pqc_ok = 0usize;
+    for _ in 0..pqc_iters {
+        let sig = kp.sign_hybrid(pqc_msg, CTX_WITNESS_V1);
+        if verify_hybrid(&pk, pqc_msg, CTX_WITNESS_V1, &sig) {
+            pqc_ok += 1;
+        }
+    }
+    let pqc_ms = t3.elapsed().as_secs_f64() * 1000.0;
+
     let ops = |ms: f64| -> f64 {
         if ms > 0.0 {
             ((iterations as f64 / (ms / 1000.0)) * 100.0).round() / 100.0
@@ -445,6 +460,12 @@ fn run_bench(iterations: usize) -> serde_json::Value {
         }
     };
     let avg_us = |ms: f64| -> f64 { (((ms * 1000.0) / iterations as f64) * 100.0).round() / 100.0 };
+    let pqc_ops = if pqc_ms > 0.0 {
+        ((pqc_iters as f64 / (pqc_ms / 1000.0)) * 100.0).round() / 100.0
+    } else {
+        0.0
+    };
+    let pqc_avg_us = (((pqc_ms * 1000.0) / pqc_iters as f64) * 100.0).round() / 100.0;
 
     json!({
         "engine": "vantage-rs",
@@ -466,6 +487,13 @@ fn run_bench(iterations: usize) -> serde_json::Value {
             "avg_us": avg_us(yuma_ms),
             "ops_per_sec": ops(yuma_ms),
             "verified_count": yuma_ok,
+        },
+        "pqc_hybrid_sign_verify": {
+            "iterations": pqc_iters,
+            "total_ms": (pqc_ms * 100.0).round() / 100.0,
+            "avg_us": pqc_avg_us,
+            "ops_per_sec": pqc_ops,
+            "verified_count": pqc_ok,
         },
     })
 }

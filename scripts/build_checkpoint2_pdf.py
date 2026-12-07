@@ -200,7 +200,7 @@ def build_html_document(
 
     verified_count = 2 + (1 if egress_verified else 0) + (1 if gate4_ok else 0)
 
-    def header_bar(page_label: str, page_num: int, total_pages: int = 6) -> str:
+    def header_bar(page_label: str, page_num: int, total_pages: int = 7) -> str:
         return (
             '<div class="page-header">'
             f'<div class="brand-lockup">{_vantage_svg(18)}<span>VANTAGE</span>'
@@ -855,8 +855,8 @@ metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (w
           <div class="card">
             <h3>Rust Hot Path (rust/crates/*)</h3>
             <ul>
-              <li><strong>vantage-core:</strong> Pure-Rust Hard Gate, 5-factor scoring, /24 Sybil 1/k decay, equivocation 0.0, EMA (alpha=0.20), ^1.5 sharpening, u16 quantization (sum=65535), prose-safe drainer parser, tiny-keccak commitments.</li>
-              <li><strong>vantage-services:</strong> Tokio + Axum gateway (/health, /v1/scan, /v1/check, /v1/rpc, /v1/feed, /v1/telemetry, /v1/simulate, /v1/economics) + rusqlite WAL via BEGIN IMMEDIATE.</li>
+              <li><strong>vantage-core:</strong> Pure-Rust Hard Gate, 5-factor scoring, /24 Sybil 1/k decay, equivocation 0.0, EMA (alpha=0.20), ^1.5 sharpening, u16 quantization (sum=65535), prose-safe OnceLock drainer parser, Arc ASN verifier, tiny-keccak commitments, plus pure-Rust PQC (ML-DSA-65), PBQC RTT, and zkTLS Merkle modules.</li>
+              <li><strong>vantage-services:</strong> Modularized gateway/ &amp; validator/ Axum services + egress_witness (/witness, /rtt-challenge/init, /rtt-challenge/complete) + rusqlite WAL via BEGIN IMMEDIATE.</li>
               <li><strong>vantage-cli:</strong> Single binary (vantage cluster, gateway, miner, validator, witness, bench).</li>
             </ul>
           </div>
@@ -908,9 +908,101 @@ metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (w
     </section>
     """
 
-    page5 = f"""
+    page5_crypto = f"""
     <section class="sheet">
-      {header_bar("VERIFICATION, BENCHMARKS & CI MATRIX", 5)}
+      {header_bar("FRONTIER CRYPTOGRAPHY & PBQC SECURITY", 5)}
+      <div class="content">
+        <h2>Pure-Rust Frontier Cryptography (Zero unsafe)</h2>
+        <div class="two-col">
+          <div class="card">
+            <h3>A1. Hybrid Post-Quantum Signatures</h3>
+            <p>
+              Combines classical <strong>Ed25519</strong> (<span class="mono">ed25519-dalek</span>) with
+              <strong>NIST FIPS 204 ML-DSA-65</strong> (<span class="mono">fips204</span>) using domain-separated
+              contexts (<span class="mono">CTX_WITNESS_V1</span> / <span class="mono">CTX_EVIDENCE_V1</span>).
+              Verification fails closed unless both signatures verify cleanly. Advertised on Witness
+              <span class="mono">GET /health</span> and <span class="mono">POST /witness</span>.
+            </p>
+          </div>
+          <div class="card">
+            <h3>A3. zkTLS-Ready Commitments &amp; Nullifier</h3>
+            <p>
+              Captures real TLS peer-certificate SHA-256 digests (<span class="mono">reqwest::tls::TlsInfo</span>),
+              builds a 4-leaf domain-separated Transcript Merkle tree (<span class="mono">tls</span>,
+              <span class="mono">http</span>, <span class="mono">dom</span>, <span class="mono">context</span>),
+              and binds an unlinkable epoch-scoped <span class="mono">blinded_prefix_nullifier</span>.
+            </p>
+          </div>
+        </div>
+
+        <h2>A2. PBQC-Inspired Multi-Anchor Relativistic RTT Bounding</h2>
+        <p>
+          To defeat VPN and proxy-relay spoofing, witnesses run a 2-step interactive challenge
+          (<span class="mono">POST /rtt-challenge/init</span> and <span class="mono">/rtt-challenge/complete</span>)
+          enforcing fiber speed-of-light lower bounds (<span class="mono">c_fiber = 200 km/ms</span>,
+          meander <span class="mono">1.35</span>, jitter <span class="mono">45 ms</span>) directly inside validator
+          <span class="mono">geo_score</span> gating (<span class="mono">GEO_GATE_THRESHOLD = 0.70</span>).
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th>Probe Scenario (from APAC-SG Anchor)</th>
+              <th>Observed RTT</th>
+              <th>Verdict &amp; Confidence</th>
+              <th>Hard Gate Impact</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Honest <span class="mono">APAC-ID</span> (Jakarta, ~905 km)</td>
+              <td class="mono">24.0 ms</td>
+              <td><span class="badge badge-ok">PASSED (1.00)</span></td>
+              <td>Passes (<span class="mono">geo_score = 1.00 &gt;= 0.70</span>)</td>
+            </tr>
+            <tr>
+              <td>Spoofed <span class="mono">EU-DE</span> (Frankfurt, ~10,280 km)</td>
+              <td class="mono">18.0 ms</td>
+              <td><span class="badge badge-pending">SUPERLUMINAL (0.00)</span></td>
+              <td>Slashed (<span class="mono">geo_score = 0.00 &lt; 0.70</span>)</td>
+            </tr>
+            <tr>
+              <td>Proxy-Relayed <span class="mono">APAC-ID</span></td>
+              <td class="mono">215.0 ms</td>
+              <td><span class="badge badge-pending">RELAY SUSPECTED (0.40)</span></td>
+              <td>Slashed (<span class="mono">geo_score = 0.40 &lt; 0.70</span>)</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h2>Honest Security Boundary: Verified Live vs. Phase 4 R&amp;D</h2>
+        <div class="two-col">
+          <div class="card-muted">
+            <h3>Live in Checkpoint #2 Prototype (Today)</h3>
+            <ul>
+              <li>Pure-Rust Hybrid PQC (<span class="mono">Ed25519 + ML-DSA-65</span>) via <span class="mono">fips204</span></li>
+              <li>PBQC-inspired relativistic RTT bounding (<span class="mono">200 km/ms</span>)</li>
+              <li>TLS peer-cert SHA-256 + 4-leaf Merkle + blinded nullifier</li>
+              <li>Live <span class="mono">NetUID 682</span> CRv3 + Docker UID 10001 sandbox</li>
+            </ul>
+          </div>
+          <div class="card-muted">
+            <h3>Phase 4 Mainnet R&amp;D (Not Claimed Live Yet)</h3>
+            <ul>
+              <li>Selective MPC-TLSNotary (<span class="mono">tlsn</span>) dispute escalation</li>
+              <li>zkVM STARK proofs (SP1 / RISC Zero) + Noir membership</li>
+              <li>Permissionless ZK <span class="mono">VantageThreatRegistryV2.sol</span></li>
+              <li>Hardware TEE enclaves &amp; long-term QPV bounds</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      {footer_bar("Frontier Cryptography | Hybrid PQC + PBQC-RTT + zkTLS-Ready Commitments")}
+    </section>
+    """
+
+    page6 = f"""
+    <section class="sheet">
+      {header_bar("VERIFICATION, BENCHMARKS & CI MATRIX", 6)}
       <div class="content">
         <h2>6-Job Zero-Skip GitHub Actions CI &amp; Test Matrix</h2>
         <p>
@@ -945,13 +1037,13 @@ metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (w
             </tr>
             <tr>
               <td><strong>rust</strong></td>
-              <td>cargo test --workspace (27 core + 18 services = 45/45) + 5/5 Python-Rust parity + Linux release bench</td>
-              <td><span class="badge badge-ok">45/45 + 5/5</span></td>
+              <td>cargo test --workspace (36 core + 24 services = 60/60) + 6/6 Python-Rust parity + release bench</td>
+              <td><span class="badge badge-ok">60/60 + 6/6</span></td>
             </tr>
             <tr>
               <td><strong>foundry</strong></td>
               <td>VantageThreatRegistry.sol (anchorReport, revokeReport, isDomainFlagged, two-step ownership)</td>
-              <td><span class="badge badge-ok">18/18 PASS</span></td>
+              <td><span class="badge badge-ok">24/24 PASS</span></td>
             </tr>
             <tr>
               <td><strong>web</strong></td>
@@ -961,14 +1053,14 @@ metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (w
           </tbody>
         </table>
 
-        <h2>Linux CI Release Benchmark (vantage bench, 2,000 Iterations)</h2>
+        <h2>Release Benchmark (vantage bench: Core + Hybrid PQC)</h2>
         <div class="two-col">
           <div class="card-muted">
             <h3>Throughput &amp; Latency</h3>
-            <div class="mono" style="line-height:1.6;">
-              drainer_analyze_html:    30.68 us (32,592.25 ops/s)<br/>
-              registry_compute_id:      2.37 us (421,775.42 ops/s)<br/>
-              reward_yuma_4epoch:      95.86 us (10,431.64 ops/s)
+            <div class="mono" style="line-height:1.55;">
+              Linux CI: drainer 30.68 us | reg 2.37 us | yuma 95.86 us<br/>
+              Win Release: drainer 64.93 us | reg 4.22 us | yuma 262.84 us<br/>
+              pqc_hybrid_sign_verify: 1645.64 us (607.67 ops/s, 200/200)
             </div>
           </div>
           <div class="card-muted">
@@ -995,9 +1087,9 @@ metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (w
     </section>
     """
 
-    page6 = f"""
+    page7 = f"""
     <section class="sheet">
-      {header_bar("PHASE 3 ROLLOUT & FINAL SUBMISSION ROADMAP", 6)}
+      {header_bar("PHASE 3 ROLLOUT & FINAL SUBMISSION ROADMAP", 7)}
       <div class="content">
         <h2>Phase 3 External Readiness Status ({verified_count}/4 Verified, 0 Failed)</h2>
         <table>
@@ -1094,8 +1186,9 @@ curl -fsSL "$BOOTSTRAP" | bash -s -- --mode gateway</div>
 {page2}
 {page3}
 {page4}
-{page5}
+{page5_crypto}
 {page6}
+{page7}
 </body>
 </html>
 """

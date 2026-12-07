@@ -1,0 +1,1099 @@
+//! Differential regional scanning (`POST /v1/scan`) and multi-miner consensus probing.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::net::SocketAddr;
+
+use axum::extract::{ConnectInfo, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::Json;
+use chrono::Utc;
+use reqwest::Url;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use tracing::error;
+
+use vantage_core::drainer::{analyze_html, compute_cloaking_delta};
+use vantage_core::prober::{
+    has_punycode_label, safe_fetch, sanitize_target_url, DEFAULT_MAX_REDIRECTS, DEFAULT_TIMEOUT_S,
+};
+use vantage_core::protocol::sha256_hex;
+use vantage_core::registry::build_registry_commitment;
+use vantage_core::VantageError;
+
+use crate::miner::EVIDENCE_HTML_MAX_CHARS;
+use crate::validator::{
+    compute_gateway_evidence_hash, load_validator_state_from, query_http_miners_async_with_auth,
+    BaseValidator,
+};
+
+use super::auth::{check_sliding_bucket, client_ip_str, validate_api_key};
+use super::db::{
+    refund_credit_sync, reserve_scan_or_cache_sync, upsert_scan_row_sync, ReserveOutcome,
+};
+use super::guard::is_loopback_host;
+use super::{
+    api_err, join_err, normalize_region, round_2, round_4, ApiErr, GatewayConfig, GatewayState,
+    CLOAKING_DELTA_THRESHOLD,
+};
+
+const CLOAKING_KEYWORDS: [&str; 10] = [
+    "airdrop",
+    "claim",
+    "drainer",
+    "permit",
+    "phish",
+    "evil",
+    "cloak",
+    "wallet-verify",
+    "bonus",
+    "canary-cloak",
+];
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct ScanRequestRaw {
+    url: Option<String>,
+    target_url: Option<String>,
+    #[serde(default = "default_region_id")]
+    target_region: String,
+    #[serde(default)]
+    force_refresh: bool,
+    #[serde(default)]
+    live_probe: bool,
+}
+
+fn default_region_id() -> String {
+    "APAC-ID".to_string()
+}
+
+fn region_accept_language(region: &str) -> &'static str {
+    match region.to_uppercase().as_str() {
+        "APAC-ID" => "id-ID,id;q=0.9",
+        "APAC-SG" => "en-SG,en;q=0.9",
+        "LATAM-BR" => "pt-BR,pt;q=0.9",
+        "EU-DE" => "de-DE,de;q=0.9",
+        _ => "en-US,en;q=0.9",
+    }
+}
+
+pub(crate) fn synthetic_html_pair(
+    sanitized_url: &str,
+    domain: &str,
+    target_region: &str,
+) -> (String, String) {
+    let lowered = sanitized_url.to_lowercase();
+    let is_cloaked = CLOAKING_KEYWORDS.iter().any(|kw| lowered.contains(kw));
+    let base_html = format!(
+        "<html><head><title>{domain} - Overview</title></head><body><h1>Project Overview</h1><p>Official technical documentation for {domain}.</p></body></html>"
+    );
+    if !is_cloaked {
+        return (base_html.clone(), base_html);
+    }
+    let extra = if ["approval", "nft", "mint"]
+        .iter()
+        .any(|w| lowered.contains(w))
+    {
+        " setApprovalForAll();"
+    } else {
+        ""
+    };
+    let reg_html = format!(
+        "<html><head><title>Urgent Token Airdrop - Connect Wallet ({target_region})</title></head><body><h1>Claim Your Airdrop Now</h1><p>Verify wallet eligibility immediately.</p><script>const p = 'Permit2'; window.ethereum.request({{method: 'eth_sendTransaction'}});{extra}</script></body></html>"
+    );
+    (base_html, reg_html)
+}
+
+fn is_loopback_endpoint(ep: &str) -> bool {
+    let Ok(u) = Url::parse(ep.trim()) else {
+        return false;
+    };
+    let Some(host) = u.host_str() else {
+        return true;
+    };
+    is_loopback_host(host)
+}
+
+fn is_waf_status(code: i64) -> bool {
+    matches!(code, 403 | 429 | 503)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn format_scan_response(
+    domain: &str,
+    sanitized_url: &str,
+    stripped_params: &[String],
+    target_region: &str,
+    is_cloaked: bool,
+    status_class: &str,
+    cloaking_delta: f64,
+    risk_score: f64,
+    drainer_signals: &[String],
+    baseline_us_dc: &Value,
+    regional_vantage: &Value,
+    evidence_hash: &str,
+    probe_source: &str,
+    cached: bool,
+    metering: &Value,
+    execution_mode: &str,
+    multi_region_independent: bool,
+    geo_verified: bool,
+    challenge_nonce: Option<&str>,
+    consensus_slash24_count: usize,
+    miner_observations_count: Option<usize>,
+) -> Value {
+    let is_simulated = execution_mode == "synthetic_simulation";
+    let verdict_disclaimer = if execution_mode == "validator_consensus" {
+        "VALIDATOR_CONSENSUS_SIGNAL"
+    } else if !is_simulated {
+        "HEURISTIC_SINGLE_HOST_SIGNAL_NOT_CONSENSUS"
+    } else {
+        "SYNTHETIC_DEMO_VERDICT_NOT_SECURITY_AUDIT"
+    };
+
+    let mut out = json!({
+        "domain": domain,
+        "sanitized_url": sanitized_url,
+        "stripped_params": stripped_params,
+        "target_region": target_region,
+        "is_cloaked": is_cloaked,
+        "status_class": status_class,
+        "cloaking_delta": cloaking_delta,
+        "risk_score": risk_score,
+        "drainer_signals": drainer_signals,
+        "diff": {
+            "baseline_us_dc": baseline_us_dc,
+            "regional_vantage": regional_vantage,
+        },
+        "evidence_hash": evidence_hash,
+        "probe_source": probe_source,
+        "execution_mode": execution_mode,
+        "verdict_disclaimer": verdict_disclaimer,
+        "is_simulated": is_simulated,
+        "multi_region_independent": multi_region_independent,
+        "geo_verified": geo_verified,
+        "punycode_homograph": has_punycode_label(domain),
+        "challenge_nonce": challenge_nonce,
+        "consensus_slash24_count": consensus_slash24_count,
+        "registry_commitment": build_registry_commitment(domain, evidence_hash, cloaking_delta, target_region),
+        "cached": cached,
+        "metering": metering,
+        "engine": "vantage-rs",
+    });
+    if let Some(cnt) = miner_observations_count {
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("miner_observations_count".to_string(), json!(cnt));
+        }
+    }
+    out
+}
+
+fn map_probe_error(cfg: &GatewayConfig, exc: VantageError) -> ApiErr {
+    match exc {
+        VantageError::SsrfBlocked(m) | VantageError::TooManyRedirects(m) => api_err(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!("Probe blocked by security policy: {m}"),
+        ),
+        other => {
+            error!(error = %other, "live probe failed upstream");
+            if cfg.disable_synthetic_fallback {
+                api_err(StatusCode::SERVICE_UNAVAILABLE, "Live probe unavailable")
+            } else {
+                api_err(StatusCode::BAD_GATEWAY, "Live probe upstream failed")
+            }
+        }
+    }
+}
+
+pub(crate) async fn run_consensus_probe(
+    cfg: &GatewayConfig,
+    sanitized_url: &str,
+    domain: &str,
+    target_region: &str,
+) -> Result<(Option<Value>, vantage_core::prober::ProbeResult), ApiErr> {
+    let mut hdrs = BTreeMap::new();
+    hdrs.insert("Accept-Language".to_string(), "en-US,en;q=0.9".to_string());
+    hdrs.insert("X-Vantage-Region".to_string(), "US-DC".to_string());
+
+    let us_res = safe_fetch(
+        sanitized_url,
+        Some(&hdrs),
+        DEFAULT_TIMEOUT_S,
+        DEFAULT_MAX_REDIRECTS,
+        &cfg.allow_loopback_ports,
+    )
+    .await
+    .map_err(|exc| map_probe_error(cfg, exc))?;
+
+    let base_html = us_res.text();
+    let base_status = i64::from(us_res.status_code);
+
+    // Hydrate read-only cluster metadata (verified regions, observed prefixes, axon IPs)
+    // without attaching state_path or shared_state so single-region /v1/scan queries never
+    // overwrite multi-region cluster telemetry or miner hard-gate statuses.
+    let mut validator =
+        BaseValidator::new("live_probe", 600.0, None, cfg.hmac_secret.clone(), true);
+    validator.require_signature = cfg.hmac_secret.is_some();
+    if let Some(vs) = load_validator_state_from(
+        cfg.shared_validator_state.as_ref(),
+        cfg.validator_state_path.as_ref(),
+    )
+    .await
+    {
+        if let Some(vr) = vs.get("verified_regions").and_then(Value::as_object) {
+            for (k, v) in vr {
+                if let (Ok(uid), Some(s)) = (k.parse::<i64>(), v.as_str()) {
+                    validator.verified_regions.insert(uid, s.to_string());
+                }
+            }
+        }
+        if let Some(cs) = vs.get("region_claim_status").and_then(Value::as_object) {
+            for (k, v) in cs {
+                if let (Ok(uid), Some(s)) = (k.parse::<i64>(), v.as_str()) {
+                    validator.region_claim_status.insert(uid, s.to_string());
+                }
+            }
+        }
+        if let Some(op) = vs.get("observed_prefixes").and_then(Value::as_object) {
+            for (k, v) in op {
+                if let (Ok(uid), Some(s)) = (k.parse::<i64>(), v.as_str()) {
+                    validator.observed_prefixes.insert(uid, s.to_string());
+                }
+            }
+        }
+        if let Some(snap) = vs.get("miners_snapshot").and_then(Value::as_object) {
+            for (k, v) in snap {
+                if let (Ok(uid), Some(ip)) = (
+                    k.parse::<i64>(),
+                    v.get("network_witness")
+                        .and_then(|nw| nw.get("axon_observed_ip"))
+                        .and_then(Value::as_str),
+                ) {
+                    validator.axon_observed_ips.insert(uid, ip.to_string());
+                }
+            }
+        }
+    }
+
+    let challenge = validator.build_challenge(
+        sanitized_url,
+        target_region,
+        "tier2_browser",
+        Some("live_probe"),
+        Some(base_html.clone()),
+        Some(base_status),
+    );
+    let challenge_nonce = challenge.nonce.clone();
+    let results = query_http_miners_async_with_auth(
+        &challenge,
+        &cfg.miner_endpoints,
+        None,
+        None,
+        cfg.hmac_secret.as_deref(),
+        None,
+    )
+    .await;
+
+    struct VerifiedItem {
+        uid: Option<i64>,
+        claimed_region: String,
+        prefix: Option<String>,
+        asn_tier: String,
+        reg_html: String,
+        reg_status: i64,
+        reg_title: String,
+        dom_hash: String,
+        status_class: String,
+        delta: f64,
+        risk: f64,
+        signals: Vec<String>,
+        result_map: serde_json::Map<String, Value>,
+        latency_ms: f64,
+    }
+
+    let base_analysis = analyze_html(&base_html);
+    let base_prefix: String = base_html.chars().take(EVIDENCE_HTML_MAX_CHARS).collect();
+    let mut verified_items = Vec::new();
+
+    for (idx, resp, obs_lat) in results {
+        if !validator.verify_response(&resp, None) {
+            continue;
+        }
+        let obs = validator.default_scorer(&resp, None, Some(obs_lat), true);
+        if !obs.evidence_valid {
+            continue;
+        }
+        let ep = cfg.miner_endpoints.get(idx).map(String::as_str);
+        let result_map = resp.result.as_object().cloned().unwrap_or_default();
+        let reg_html = result_map
+            .get("evidence_html")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let reg_status = result_map
+            .get("status_code")
+            .and_then(Value::as_i64)
+            .unwrap_or(200);
+        let reg_analysis = analyze_html(&reg_html);
+        let result_body_sha256 = result_map
+            .get("body_sha256")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let miner_dom_hash = resp.dom_hash.as_deref().unwrap_or("");
+        let same_full_body = base_status == reg_status
+            && !us_res.body_sha256.is_empty()
+            && (result_body_sha256 == us_res.body_sha256 || miner_dom_hash == us_res.body_sha256);
+        let delta = if same_full_body {
+            0.0
+        } else if !reg_html.is_empty() {
+            compute_cloaking_delta(&base_prefix, &reg_html, base_status, reg_status)
+        } else {
+            resp.cloaking_delta
+        };
+
+        let reg_malicious = reg_analysis.is_malicious;
+        let (m_cloaked, m_delta, m_status_class, m_risk) = if reg_status >= 400 && !reg_malicious {
+            let sc = if is_waf_status(reg_status) {
+                "waf_blocked"
+            } else {
+                "clean"
+            };
+            (false, 0.0, sc.to_string(), reg_analysis.risk_score)
+        } else {
+            let has_signals = !reg_analysis.signals.is_empty();
+            let genuine_div = has_signals
+                && delta >= CLOAKING_DELTA_THRESHOLD
+                && reg_status < 400
+                && base_status < 400;
+            let cloaked = reg_malicious || genuine_div;
+            let d = if !cloaked && base_status >= 400 {
+                0.0
+            } else {
+                delta
+            };
+            let sc = if cloaked {
+                "cloaked_malicious"
+            } else {
+                "clean"
+            };
+            let r = if cloaked {
+                reg_analysis.risk_score.max(round_4(d))
+            } else {
+                reg_analysis.risk_score
+            };
+            (cloaked, d, sc.to_string(), r)
+        };
+
+        let mut item_signals = reg_analysis.signals.clone();
+        for sig in &resp.drainer_signals {
+            if !item_signals.contains(sig) && m_cloaked {
+                item_signals.push(sig.clone());
+            }
+        }
+        let dom_hash = resp
+            .dom_hash
+            .clone()
+            .unwrap_or_else(|| reg_analysis.dom_hash.clone());
+
+        let prefix = resp
+            .miner_uid
+            .and_then(|u| validator.observed_prefixes.get(&u).cloned())
+            .or_else(|| {
+                resp.ip_prefix_hash
+                    .clone()
+                    .filter(|p| !p.is_empty() && p != "prefix_default")
+            })
+            .or_else(|| ep.map(|e| sha256_hex(e.as_bytes())[..16].to_string()));
+
+        let rep_lat = result_map
+            .get("latency_ms")
+            .and_then(Value::as_f64)
+            .or(resp.latency_ms)
+            .unwrap_or(obs_lat);
+
+        verified_items.push(VerifiedItem {
+            uid: resp.miner_uid,
+            claimed_region: resp
+                .claimed_region
+                .unwrap_or_default()
+                .trim()
+                .to_uppercase(),
+            prefix,
+            asn_tier: obs.asn_tier,
+            reg_html,
+            reg_status,
+            reg_title: reg_analysis.title,
+            dom_hash,
+            status_class: m_status_class,
+            delta: m_delta,
+            risk: m_risk,
+            signals: item_signals,
+            result_map,
+            latency_ms: rep_lat,
+        });
+    }
+
+    if verified_items.is_empty() {
+        return Ok((None, us_res));
+    }
+
+    let mut class_groups: HashMap<String, (Vec<usize>, BTreeSet<String>)> = HashMap::new();
+    for (idx, it) in verified_items.iter().enumerate() {
+        let entry = class_groups
+            .entry(it.status_class.clone())
+            .or_insert_with(|| (Vec::new(), BTreeSet::new()));
+        entry.0.push(idx);
+        if let Some(ref p) = it.prefix {
+            entry.1.insert(p.clone());
+        }
+    }
+
+    let (winning_status_class, (winning_idxs, winning_prefixes)) = class_groups
+        .into_iter()
+        .max_by_key(|(cls, (idxs, prefs))| {
+            (
+                prefs.len(),
+                idxs.len(),
+                usize::from(cls == "cloaked_malicious"),
+            )
+        })
+        .expect("non-empty");
+    let consensus_slash24_count = winning_prefixes.len();
+
+    let mut dom_groups: HashMap<String, (Vec<usize>, BTreeSet<String>)> = HashMap::new();
+    for &idx in &winning_idxs {
+        let it = &verified_items[idx];
+        let entry = dom_groups
+            .entry(it.dom_hash.clone())
+            .or_insert_with(|| (Vec::new(), BTreeSet::new()));
+        entry.0.push(idx);
+        if let Some(ref p) = it.prefix {
+            entry.1.insert(p.clone());
+        }
+    }
+
+    let target_region_norm = target_region.trim().to_uppercase();
+    let winning_dom_idxs = dom_groups
+        .into_values()
+        .max_by_key(|(idxs, prefs)| {
+            let has_region = idxs
+                .iter()
+                .any(|&i| verified_items[i].claimed_region == target_region_norm);
+            (usize::from(has_region), prefs.len(), idxs.len())
+        })
+        .expect("non-empty")
+        .0;
+
+    let rep_idx = *winning_dom_idxs
+        .iter()
+        .max_by_key(|&&i| {
+            let it = &verified_items[i];
+            (
+                usize::from(it.claimed_region == target_region_norm),
+                usize::from(it.asn_tier == "residential" || it.asn_tier == "mobile"),
+            )
+        })
+        .expect("non-empty");
+    let rep = &verified_items[rep_idx];
+
+    let all_loopback = cfg
+        .miner_endpoints
+        .iter()
+        .all(|ep| is_loopback_endpoint(ep));
+    let multi_region_independent = consensus_slash24_count >= 2 && !all_loopback;
+    let geo_verified = verified_items.iter().any(|it| {
+        it.uid.is_some_and(|u| {
+            validator
+                .region_claim_status
+                .get(&u)
+                .is_some_and(|s| s == "egress_verified")
+        })
+    });
+
+    let is_cloaked = winning_status_class == "cloaked_malicious";
+    let sum_delta: f64 = winning_idxs.iter().map(|&i| verified_items[i].delta).sum();
+    let cloaking_delta = round_4(sum_delta / winning_idxs.len() as f64);
+    let risk_score = round_4(
+        winning_idxs
+            .iter()
+            .map(|&i| verified_items[i].risk)
+            .fold(0.0_f64, f64::max)
+            .min(1.0),
+    );
+    let mut agg_signals = Vec::new();
+    for &i in &winning_idxs {
+        for sig in &verified_items[i].signals {
+            if !agg_signals.contains(sig) {
+                agg_signals.push(sig.clone());
+            }
+        }
+    }
+
+    let base_status_class = if base_analysis.is_malicious {
+        "cloaked_malicious"
+    } else if is_waf_status(base_status) {
+        "waf_blocked"
+    } else {
+        "clean"
+    };
+    let base_title = if base_analysis.title.is_empty() {
+        format!("{domain} - Overview")
+    } else {
+        base_analysis.title.clone()
+    };
+    let reg_title = if rep.reg_title.is_empty() {
+        base_title.clone()
+    } else {
+        rep.reg_title.clone()
+    };
+
+    let mut baseline_us_dc = json!({
+        "region": "US-DC",
+        "asn_tier": "datacenter",
+        "status_code": base_status,
+        "status_class": base_status_class,
+        "title": base_title,
+        "dom_hash": base_analysis.dom_hash,
+        "dom_snippet": base_html.chars().take(220).collect::<String>(),
+        "drainer_signals": base_analysis.signals,
+        "probe_timestamp_utc": us_res.probe_timestamp_utc,
+        "resolved_target_ip": us_res.resolved_target_ip,
+        "dns_answers": us_res.dns_answers,
+        "latency_ms": round_2(us_res.latency_ms),
+    });
+    if let Some(ref cert_hash) = us_res.tls_cert_sha256 {
+        if let Some(obj) = baseline_us_dc.as_object_mut() {
+            obj.insert("tls_cert_sha256".to_string(), json!(cert_hash));
+        }
+    }
+
+    let mut reg_vantage = json!({
+        "region": target_region,
+        "asn_tier": rep.asn_tier,
+        "status_code": rep.reg_status,
+        "status_class": winning_status_class,
+        "title": reg_title,
+        "dom_hash": rep.dom_hash,
+        "dom_snippet": rep.reg_html.chars().take(220).collect::<String>(),
+        "drainer_signals": agg_signals,
+        "latency_ms": round_2(rep.latency_ms),
+    });
+    if let Some(obj) = reg_vantage.as_object_mut() {
+        for k in [
+            "probe_timestamp_utc",
+            "resolved_target_ip",
+            "dns_answers",
+            "tls_cert_sha256",
+        ] {
+            if let Some(v) = rep.result_map.get(k) {
+                if !v.is_null() {
+                    obj.insert(k.to_string(), v.clone());
+                }
+            }
+        }
+    }
+
+    let evidence_hash = compute_gateway_evidence_hash(
+        sanitized_url,
+        target_region,
+        &base_analysis.dom_hash,
+        &rep.dom_hash,
+        &agg_signals,
+    );
+
+    Ok((
+        Some(json!({
+            "is_cloaked": is_cloaked,
+            "status_class": winning_status_class,
+            "cloaking_delta": cloaking_delta,
+            "risk_score": risk_score,
+            "drainer_signals": agg_signals,
+            "baseline_us_dc": baseline_us_dc,
+            "regional_vantage": reg_vantage,
+            "evidence_hash": evidence_hash,
+            "probe_source": "validator_consensus+http_prober",
+            "execution_mode": "validator_consensus",
+            "challenge_nonce": challenge_nonce,
+            "consensus_slash24_count": consensus_slash24_count,
+            "miner_observations_count": verified_items.len(),
+            "multi_region_independent": multi_region_independent,
+            "geo_verified": geo_verified,
+        })),
+        us_res,
+    ))
+}
+
+pub(crate) async fn run_diff_probe(
+    cfg: &GatewayConfig,
+    sanitized_url: &str,
+    domain: &str,
+    target_region: &str,
+    live_probe: bool,
+) -> Result<Value, ApiErr> {
+    if cfg.disable_synthetic_fallback && !live_probe {
+        return Err(api_err(
+            StatusCode::BAD_REQUEST,
+            "Synthetic simulation disabled; set live_probe=true",
+        ));
+    }
+
+    let mut pre_fetched_us = None;
+    if live_probe && !cfg.miner_endpoints.is_empty() {
+        let (consensus_opt, us_res) =
+            run_consensus_probe(cfg, sanitized_url, domain, target_region).await?;
+        if let Some(verdict) = consensus_opt {
+            return Ok(verdict);
+        }
+        pre_fetched_us = Some(us_res);
+    }
+
+    let (base_html, base_status, reg_html, reg_status, us_res_opt, reg_res_opt, probe_source) =
+        if live_probe {
+            let us_res = match pre_fetched_us {
+                Some(r) => r,
+                None => {
+                    let mut hdrs = BTreeMap::new();
+                    hdrs.insert("Accept-Language".to_string(), "en-US,en;q=0.9".to_string());
+                    hdrs.insert("X-Vantage-Region".to_string(), "US-DC".to_string());
+                    safe_fetch(
+                        sanitized_url,
+                        Some(&hdrs),
+                        DEFAULT_TIMEOUT_S,
+                        DEFAULT_MAX_REDIRECTS,
+                        &cfg.allow_loopback_ports,
+                    )
+                    .await
+                    .map_err(|exc| map_probe_error(cfg, exc))?
+                }
+            };
+
+            let mut reg_hdrs = BTreeMap::new();
+            reg_hdrs.insert(
+                "Accept-Language".to_string(),
+                region_accept_language(target_region).to_string(),
+            );
+            reg_hdrs.insert("X-Vantage-Region".to_string(), target_region.to_string());
+            let reg_res = safe_fetch(
+                sanitized_url,
+                Some(&reg_hdrs),
+                DEFAULT_TIMEOUT_S,
+                DEFAULT_MAX_REDIRECTS,
+                &cfg.allow_loopback_ports,
+            )
+            .await
+            .map_err(|exc| map_probe_error(cfg, exc))?;
+
+            let bh = us_res.text();
+            let bs = i64::from(us_res.status_code);
+            let rh = reg_res.text();
+            let rs = i64::from(reg_res.status_code);
+            (
+                bh,
+                bs,
+                rh,
+                rs,
+                Some(us_res),
+                Some(reg_res),
+                "http_prober+drainer_parser",
+            )
+        } else {
+            let (bh, rh) = synthetic_html_pair(sanitized_url, domain, target_region);
+            (bh, 200, rh, 200, None, None, "drainer_parser+fallback")
+        };
+
+    let base_analysis = analyze_html(&base_html);
+    let reg_analysis = analyze_html(&reg_html);
+    let same_full_body = base_status == reg_status
+        && us_res_opt
+            .as_ref()
+            .zip(reg_res_opt.as_ref())
+            .is_some_and(|(u, r)| !u.body_sha256.is_empty() && u.body_sha256 == r.body_sha256);
+    let mut cloaking_delta = if same_full_body {
+        0.0
+    } else {
+        compute_cloaking_delta(&base_html, &reg_html, base_status, reg_status)
+    };
+    let signals = reg_analysis.signals.clone();
+    let reg_malicious = reg_analysis.is_malicious;
+
+    let (is_cloaked, status_class) = if reg_status >= 400 && !reg_malicious {
+        cloaking_delta = 0.0;
+        (
+            false,
+            if is_waf_status(reg_status) {
+                "waf_blocked"
+            } else {
+                "clean"
+            },
+        )
+    } else {
+        let genuine_div = !reg_analysis.signals.is_empty()
+            && cloaking_delta >= CLOAKING_DELTA_THRESHOLD
+            && reg_status < 400
+            && base_status < 400;
+        let cloaked = reg_malicious || genuine_div;
+        if !cloaked && base_status >= 400 {
+            cloaking_delta = 0.0;
+        }
+        (
+            cloaked,
+            if cloaked {
+                "cloaked_malicious"
+            } else {
+                "clean"
+            },
+        )
+    };
+
+    let risk_score = if is_cloaked {
+        reg_analysis.risk_score.max(round_4(cloaking_delta))
+    } else {
+        reg_analysis.risk_score
+    };
+    let base_status_class = if base_analysis.is_malicious {
+        "cloaked_malicious"
+    } else if is_waf_status(base_status) {
+        "waf_blocked"
+    } else {
+        "clean"
+    };
+    let base_title = if base_analysis.title.is_empty() {
+        format!("{domain} - Overview")
+    } else {
+        base_analysis.title.clone()
+    };
+    let reg_title = if reg_analysis.title.is_empty() {
+        base_title.clone()
+    } else {
+        reg_analysis.title.clone()
+    };
+
+    let mut baseline_us_dc = json!({
+        "region": "US-DC",
+        "asn_tier": "datacenter",
+        "status_code": base_status,
+        "status_class": base_status_class,
+        "title": base_title,
+        "dom_hash": base_analysis.dom_hash,
+        "dom_snippet": base_html.chars().take(220).collect::<String>(),
+        "drainer_signals": base_analysis.signals,
+    });
+    if let Some(ref us_res) = us_res_opt {
+        if let Some(obj) = baseline_us_dc.as_object_mut() {
+            obj.insert(
+                "probe_timestamp_utc".to_string(),
+                json!(us_res.probe_timestamp_utc),
+            );
+            obj.insert(
+                "resolved_target_ip".to_string(),
+                json!(us_res.resolved_target_ip),
+            );
+            obj.insert("dns_answers".to_string(), json!(us_res.dns_answers));
+            obj.insert("latency_ms".to_string(), json!(round_2(us_res.latency_ms)));
+            if let Some(ref cert_hash) = us_res.tls_cert_sha256 {
+                obj.insert("tls_cert_sha256".to_string(), json!(cert_hash));
+            }
+        }
+    }
+
+    let mut regional_vantage = json!({
+        "region": target_region,
+        "asn_tier": "residential",
+        "status_code": reg_status,
+        "status_class": status_class,
+        "title": reg_title,
+        "dom_hash": reg_analysis.dom_hash,
+        "dom_snippet": reg_html.chars().take(220).collect::<String>(),
+        "drainer_signals": signals,
+    });
+    if let Some(ref reg_res) = reg_res_opt {
+        if let Some(obj) = regional_vantage.as_object_mut() {
+            obj.insert(
+                "probe_timestamp_utc".to_string(),
+                json!(reg_res.probe_timestamp_utc),
+            );
+            obj.insert(
+                "resolved_target_ip".to_string(),
+                json!(reg_res.resolved_target_ip),
+            );
+            obj.insert("dns_answers".to_string(), json!(reg_res.dns_answers));
+            obj.insert("latency_ms".to_string(), json!(round_2(reg_res.latency_ms)));
+            if let Some(ref cert_hash) = reg_res.tls_cert_sha256 {
+                obj.insert("tls_cert_sha256".to_string(), json!(cert_hash));
+            }
+        }
+    }
+
+    let ev_hash = compute_gateway_evidence_hash(
+        sanitized_url,
+        target_region,
+        &base_analysis.dom_hash,
+        &reg_analysis.dom_hash,
+        &signals,
+    );
+
+    Ok(json!({
+        "is_cloaked": is_cloaked,
+        "status_class": status_class,
+        "cloaking_delta": round_4(cloaking_delta),
+        "risk_score": round_4(risk_score.min(1.0)),
+        "drainer_signals": signals,
+        "baseline_us_dc": baseline_us_dc,
+        "regional_vantage": regional_vantage,
+        "evidence_hash": ev_hash,
+        "probe_source": probe_source,
+    }))
+}
+
+pub(crate) async fn scan_url(
+    State(state): State<GatewayState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(req): Json<ScanRequestRaw>,
+) -> Result<Json<Value>, ApiErr> {
+    let (key_hash, key_label, auth_mode) = validate_api_key(&state.cfg, &headers)?;
+    let client_host = client_ip_str(&state.cfg, &headers, Some(peer_addr));
+    check_sliding_bucket(
+        &state.rate_buckets,
+        &format!("{key_hash}:{client_host}"),
+        state.cfg.rate_limit_per_min,
+    )?;
+    if auth_mode == "open_demo_metering" && state.cfg.rate_limit_per_min > 0 {
+        check_sliding_bucket(
+            &state.host_rate_buckets,
+            &format!("host:{client_host}"),
+            state.cfg.rate_limit_per_min * 3,
+        )?;
+    }
+
+    if state.cfg.disable_synthetic_fallback && !req.live_probe {
+        return Err(api_err(
+            StatusCode::BAD_REQUEST,
+            "Synthetic simulation disabled; set live_probe=true",
+        ));
+    }
+
+    let raw_url = req
+        .url
+        .or(req.target_url)
+        .ok_or_else(|| api_err(StatusCode::UNPROCESSABLE_ENTITY, "url is required"))?;
+    let (sanitized_url, domain, stripped_params) = sanitize_target_url(&raw_url)
+        .map_err(|e| api_err(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
+    let target_region = normalize_region(&req.target_region)
+        .map_err(|e| api_err(StatusCode::UNPROCESSABLE_ENTITY, e))?;
+
+    let metering_key_hash = if auth_mode == "open_demo_metering" {
+        sha256_hex(format!("open-demo:{client_host}").as_bytes())
+    } else {
+        key_hash
+    };
+    let now_iso = Utc::now().to_rfc3339();
+
+    let db_path = state.cfg.db_path.clone();
+    let write_lock = state.db_write_lock.clone();
+    let m_hash_clone = metering_key_hash.clone();
+    let k_label_clone = key_label.clone();
+    let auth_clone = auth_mode.clone();
+    let san_clone = sanitized_url.clone();
+    let reg_clone = target_region.clone();
+    let now_clone = now_iso.clone();
+    let force_refresh = req.force_refresh;
+    let live_probe = req.live_probe;
+    let stripped_clone = stripped_params.clone();
+
+    let reserve_outcome = tokio::task::spawn_blocking(move || -> Result<ReserveOutcome, ApiErr> {
+        reserve_scan_or_cache_sync(
+            &db_path,
+            &write_lock,
+            &m_hash_clone,
+            &k_label_clone,
+            &auth_clone,
+            &san_clone,
+            &reg_clone,
+            &now_clone,
+            force_refresh,
+            live_probe,
+            &stripped_clone,
+        )
+    })
+    .await
+    .map_err(|e| join_err("scan_reserve", e))??;
+
+    let metering = match reserve_outcome {
+        ReserveOutcome::Cached(hit) => return Ok(Json(hit)),
+        ReserveOutcome::Reserved(m) => m,
+    };
+
+    let verdict = match run_diff_probe(
+        &state.cfg,
+        &sanitized_url,
+        &domain,
+        &target_region,
+        req.live_probe,
+    )
+    .await
+    {
+        Ok(v) => v,
+        Err(err) => {
+            if err.0.is_server_error() {
+                let db_path_r = state.cfg.db_path.clone();
+                let wl_r = state.db_write_lock.clone();
+                let m_hash_r = metering_key_hash.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    refund_credit_sync(&db_path_r, &wl_r, &m_hash_r);
+                })
+                .await;
+            }
+            return Err(err);
+        }
+    };
+
+    let probe_source_str = verdict
+        .get("probe_source")
+        .and_then(Value::as_str)
+        .unwrap_or("deterministic_fallback")
+        .to_string();
+    let execution_mode =
+        if verdict.get("execution_mode").and_then(Value::as_str) == Some("validator_consensus") {
+            "validator_consensus".to_string()
+        } else if probe_source_str.starts_with("http_prober") {
+            "single_host_canary".to_string()
+        } else {
+            "synthetic_simulation".to_string()
+        };
+    let is_simulated_int: i64 = i64::from(execution_mode == "synthetic_simulation");
+
+    let is_cloaked = verdict
+        .get("is_cloaked")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let status_class = verdict
+        .get("status_class")
+        .and_then(Value::as_str)
+        .unwrap_or("clean")
+        .to_string();
+    let cloaking_delta = verdict
+        .get("cloaking_delta")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
+    let risk_score = verdict
+        .get("risk_score")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
+    let drainer_signals: Vec<String> = verdict
+        .get("drainer_signals")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(ToString::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let baseline_us_dc = verdict.get("baseline_us_dc").cloned().unwrap_or(json!({}));
+    let regional_vantage = verdict
+        .get("regional_vantage")
+        .cloned()
+        .unwrap_or(json!({}));
+    let evidence_hash = verdict
+        .get("evidence_hash")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let challenge_nonce = verdict
+        .get("challenge_nonce")
+        .and_then(Value::as_str)
+        .map(ToString::to_string);
+    let consensus_slash24_count = verdict
+        .get("consensus_slash24_count")
+        .and_then(Value::as_u64)
+        .unwrap_or(0) as usize;
+    let miner_observations_count = verdict
+        .get("miner_observations_count")
+        .and_then(Value::as_u64)
+        .map(|n| n as usize);
+    let multi_region_independent = verdict
+        .get("multi_region_independent")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let geo_verified = verdict
+        .get("geo_verified")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+
+    let mut reg_vantage_db = regional_vantage.clone();
+    if execution_mode == "validator_consensus" {
+        if let Some(obj) = reg_vantage_db.as_object_mut() {
+            obj.insert(
+                "_consensus".to_string(),
+                json!({
+                    "challenge_nonce": challenge_nonce,
+                    "consensus_slash24_count": consensus_slash24_count,
+                    "miner_observations_count": miner_observations_count,
+                    "multi_region_independent": multi_region_independent,
+                    "geo_verified": geo_verified,
+                }),
+            );
+        }
+    }
+
+    let db_path = state.cfg.db_path.clone();
+    let write_lock = state.db_write_lock.clone();
+    let dom_c = domain.clone();
+    let san_c = sanitized_url.clone();
+    let reg_c = target_region.clone();
+    let sc_c = status_class.clone();
+    let sigs_json = serde_json::to_string(&drainer_signals).unwrap_or_else(|_| "[]".to_string());
+    let base_json = baseline_us_dc.to_string();
+    let reg_db_json = reg_vantage_db.to_string();
+    let ev_c = evidence_hash.clone();
+    let ps_c = probe_source_str.clone();
+    let em_c = execution_mode.clone();
+    let now_c = now_iso.clone();
+
+    tokio::task::spawn_blocking(move || -> Result<(), ApiErr> {
+        upsert_scan_row_sync(
+            &db_path,
+            &write_lock,
+            &dom_c,
+            &san_c,
+            &reg_c,
+            is_cloaked,
+            &sc_c,
+            cloaking_delta,
+            risk_score,
+            &sigs_json,
+            &base_json,
+            &reg_db_json,
+            &ev_c,
+            &ps_c,
+            is_simulated_int,
+            &em_c,
+            &now_c,
+        )
+    })
+    .await
+    .map_err(|e| join_err("scan_write", e))??;
+
+    Ok(Json(format_scan_response(
+        &domain,
+        &sanitized_url,
+        &stripped_params,
+        &target_region,
+        is_cloaked,
+        &status_class,
+        cloaking_delta,
+        risk_score,
+        &drainer_signals,
+        &baseline_us_dc,
+        &regional_vantage,
+        &evidence_hash,
+        &probe_source_str,
+        false,
+        &metering,
+        &execution_mode,
+        multi_region_independent,
+        geo_verified,
+        challenge_nonce.as_deref(),
+        consensus_slash24_count,
+        miner_observations_count,
+    )))
+}

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::Path;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::UNIX_EPOCH;
 
 use ipnet::IpNet;
@@ -302,8 +302,8 @@ struct CachedAsnDb {
     cidr_overrides: Vec<(IpNet, String)>,
 }
 
-fn db_cache() -> &'static Mutex<HashMap<String, CachedAsnDb>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, CachedAsnDb>>> = OnceLock::new();
+fn db_cache() -> &'static Mutex<HashMap<String, Arc<CachedAsnDb>>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Arc<CachedAsnDb>>>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -346,32 +346,25 @@ fn parse_ip_or_cidr(key: &str) -> std::result::Result<IpNet, ()> {
     Err(())
 }
 
-fn load_asn_override_db(
-    asn_db_path: Option<&str>,
-) -> (HashMap<String, String>, Vec<(IpNet, String)>) {
+fn load_asn_override_db(asn_db_path: Option<&str>) -> Option<Arc<CachedAsnDb>> {
     let env_path = std::env::var("VANTAGE_ASN_DB_PATH").ok();
     let raw_path = match asn_db_path {
         Some(p) => p,
-        None => match env_path.as_deref() {
-            Some(p) => p,
-            None => return (HashMap::new(), Vec::new()),
-        },
+        None => env_path.as_deref()?,
     };
     let path_str = raw_path.trim();
     if path_str.is_empty() {
-        return (HashMap::new(), Vec::new());
+        return None;
     }
     let path = Path::new(path_str);
     if !path.is_file() {
-        return (HashMap::new(), Vec::new());
+        return None;
     }
     let resolved = path
         .canonicalize()
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|_| path_str.to_string());
-    let Ok(meta) = fs::metadata(path) else {
-        return (HashMap::new(), Vec::new());
-    };
+    let meta = fs::metadata(path).ok()?;
     let mtime_ns = meta
         .modified()
         .ok()
@@ -385,16 +378,14 @@ fn load_asn_override_db(
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(cached) = cache.get(&resolved) {
             if cached.mtime_ns == mtime_ns {
-                return (cached.asn_overrides.clone(), cached.cidr_overrides.clone());
+                return Some(Arc::clone(cached));
             }
         }
     }
 
-    let Ok(text) = fs::read_to_string(path) else {
-        return (HashMap::new(), Vec::new());
-    };
-    let Ok(Value::Object(payload)) = serde_json::from_str::<Value>(&text) else {
-        return (HashMap::new(), Vec::new());
+    let text = fs::read_to_string(path).ok()?;
+    let Value::Object(payload) = serde_json::from_str::<Value>(&text).ok()? else {
+        return None;
     };
 
     let mut asn_overrides = HashMap::new();
@@ -407,18 +398,16 @@ fn load_asn_override_db(
     }
     cidr_overrides.sort_by_key(|a| std::cmp::Reverse(a.0.prefix_len()));
 
+    let entry = Arc::new(CachedAsnDb {
+        mtime_ns,
+        asn_overrides,
+        cidr_overrides,
+    });
     let mut cache = db_cache()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    cache.insert(
-        resolved,
-        CachedAsnDb {
-            mtime_ns,
-            asn_overrides: asn_overrides.clone(),
-            cidr_overrides: cidr_overrides.clone(),
-        },
-    );
-    (asn_overrides, cidr_overrides)
+    cache.insert(resolved, Arc::clone(&entry));
+    Some(entry)
 }
 
 fn match_cidr_tier(addr: IpAddr, networks: &[(IpNet, String)]) -> Option<&str> {
@@ -449,12 +438,16 @@ pub fn classify_miner_asn_tier(
 ) -> (String, String) {
     let pub_ip = parse_public_ip(observed_ip);
     let norm_asn = normalize_asn(claimed_asn);
-    let (asn_overrides, cidr_overrides) = load_asn_override_db(asn_db_path);
+    let db = load_asn_override_db(asn_db_path);
 
-    let db_ip_tier = pub_ip.and_then(|ip| match_cidr_tier(ip, &cidr_overrides));
-    let db_asn_tier = norm_asn
-        .as_deref()
-        .and_then(|asn| asn_overrides.get(asn).map(String::as_str));
+    let db_ip_tier = db
+        .as_ref()
+        .and_then(|d| pub_ip.and_then(|ip| match_cidr_tier(ip, &d.cidr_overrides)));
+    let db_asn_tier = db.as_ref().and_then(|d| {
+        norm_asn
+            .as_deref()
+            .and_then(|asn| d.asn_overrides.get(asn).map(String::as_str))
+    });
 
     if db_ip_tier == Some("datacenter") || db_asn_tier == Some("datacenter") {
         return ("datacenter".to_string(), "asn_db_override".to_string());

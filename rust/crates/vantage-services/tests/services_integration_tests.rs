@@ -8,11 +8,18 @@ use reqwest::Client;
 use serde_json::{json, Value};
 use tokio::net::TcpListener;
 
+use vantage_core::geo_rtt::RttAttestation;
+use vantage_core::pqc::{
+    verify_hybrid, HybridKeypair, HybridPublicKey, HybridSignature, CTX_WITNESS_V1,
+    HYBRID_SIG_SCHEME,
+};
 use vantage_core::prober::safe_fetch;
 use vantage_core::protocol::{
-    canonical_request_payload, hmac_sha256_hex, payload_digest, VantageProbeSynapse, HDR_HOTKEY,
-    HDR_NONCE, HDR_SIGNATURE, HDR_TIMESTAMP,
+    canonical_json_bytes, canonical_request_payload, compute_evidence_hash, hmac_sha256_hex,
+    payload_digest, sign_synapse, VantageProbeSynapse, HDR_HOTKEY, HDR_NONCE, HDR_SIGNATURE,
+    HDR_TIMESTAMP,
 };
+use vantage_core::reward::passes_hard_gate;
 use vantage_services::canary::canary_router;
 use vantage_services::egress_witness::{
     canonical_witness_request_bytes, witness_router, WitnessConfig,
@@ -579,6 +586,7 @@ async fn test_egress_witness_hmac_and_datacenter_classification() {
         trust_x_forwarded_for: true,
         asn_db_path: None,
         region: "EU-DE".to_string(),
+        ..Default::default()
     };
     let (port, handle) = spawn_test_server(witness_router(cfg)).await;
     let client = Client::new();
@@ -1969,4 +1977,194 @@ async fn test_gateway_rpc_utf8_safety_sendcalls_seaport_and_domain_isolation() {
 
     handle.abort();
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_egress_witness_hybrid_pqc_nullifier_and_rtt_challenge() {
+    let witness_kp = Arc::new(HybridKeypair::from_seed([0x19u8; 32]));
+    let caller_kp = HybridKeypair::from_seed([0x29u8; 32]);
+
+    let cfg = WitnessConfig {
+        witness_secret: Some(b"w-sec-pqc".to_vec()),
+        caller_hmac_secret: Some(b"c-sec-pqc".to_vec()),
+        allowed_hotkeys: None,
+        trust_x_forwarded_for: true,
+        asn_db_path: None,
+        region: "APAC-SG".to_string(),
+        hybrid_keypair: Some(witness_kp.clone()),
+        epoch_salt: Some(b"epoch-salt-99".to_vec()),
+    };
+    let (port, handle) = spawn_test_server(witness_router(cfg)).await;
+    let client = Client::new();
+    let base = format!("http://127.0.0.1:{port}");
+
+    let health: Value = client
+        .get(format!("{base}/health"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(health["pqc_configured"], true);
+    let advertised_pk: HybridPublicKey =
+        serde_json::from_value(health["hybrid_public_key"].clone()).unwrap();
+    assert_eq!(advertised_pk, witness_kp.public_key());
+
+    let ts = Utc::now().timestamp_millis();
+    let msg1 = canonical_witness_request_bytes(9, "hk9", "nonce-pqc-1", ts);
+    let sig1 = caller_kp.sign_hybrid(&msg1, CTX_WITNESS_V1);
+
+    let w_resp: Value = client
+        .post(format!("{base}/witness"))
+        .header("X-Forwarded-For", "114.124.200.12")
+        .json(&json!({
+            "uid": 9,
+            "hotkey": "hk9",
+            "nonce": "nonce-pqc-1",
+            "timestamp_ms": ts,
+            "sig_scheme": HYBRID_SIG_SCHEME,
+            "caller_hybrid_pk": caller_kp.public_key(),
+            "hybrid_signature": sig1,
+            "epoch_id": 42,
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(w_resp["sig_scheme"], HYBRID_SIG_SCHEME);
+    let hsig: HybridSignature = serde_json::from_value(w_resp["hybrid_signature"].clone()).unwrap();
+    let att_bytes = canonical_json_bytes(&json!({
+        "uid": 9,
+        "hotkey": "hk9",
+        "nonce": "nonce-pqc-1",
+        "egress_ip": "114.124.200.12",
+        "observed_at_ts": w_resp["observed_at_ts"],
+        "blinded_prefix_nullifier": w_resp["blinded_prefix_nullifier"],
+    }));
+    assert!(verify_hybrid(
+        &advertised_pk,
+        &att_bytes,
+        CTX_WITNESS_V1,
+        &hsig
+    ));
+
+    let msg2 = canonical_witness_request_bytes(9, "hk9", "nonce-pqc-2", ts);
+    let sig2 = caller_kp.sign_hybrid(&msg2, CTX_WITNESS_V1);
+    let w_resp2: Value = client
+        .post(format!("{base}/witness"))
+        .header("X-Forwarded-For", "114.124.200.99")
+        .json(&json!({
+            "uid": 9,
+            "hotkey": "hk9",
+            "nonce": "nonce-pqc-2",
+            "timestamp_ms": ts,
+            "sig_scheme": HYBRID_SIG_SCHEME,
+            "caller_hybrid_pk": caller_kp.public_key(),
+            "hybrid_signature": sig2,
+            "epoch_id": 42,
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        w_resp["blinded_prefix_nullifier"],
+        w_resp2["blinded_prefix_nullifier"]
+    );
+
+    // Two-step RTT challenge init + complete (10ms sleep satisfies APAC-SG -> APAC-ID light cone)
+    let init_res: Value = client
+        .post(format!("{base}/rtt-challenge/init"))
+        .json(&json!({"uid": 9, "hotkey": "hk9", "claimed_region": "APAC-ID"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let rtt_nonce = init_res["nonce"].as_str().unwrap().to_string();
+    assert_eq!(init_res["anchor_id"], "anchor-apac-sg");
+
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+
+    let comp_res: Value = client
+        .post(format!("{base}/rtt-challenge/complete"))
+        .json(&json!({"uid": 9, "hotkey": "hk9", "nonce": rtt_nonce, "claimed_region": "APAC-ID"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(comp_res["attestation"]["anchor_id"], "anchor-apac-sg");
+    assert_eq!(comp_res["verdict"]["passed"], true);
+    assert!(comp_res["hybrid_signature"].is_object());
+
+    // Reusing the same RTT nonce must fail
+    let replay_rtt = client
+        .post(format!("{base}/rtt-challenge/complete"))
+        .json(&json!({"uid": 9, "hotkey": "hk9", "nonce": rtt_nonce, "claimed_region": "APAC-ID"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(replay_rtt.status(), 401);
+
+    handle.abort();
+}
+
+#[test]
+fn test_validator_geo_score_integrates_relativistic_rtt_verdicts() {
+    let html = "<html><head><title>Safe</title></head><body><p>Clean</p></body></html>";
+    let dom_hash = vantage_core::drainer::analyze_html(html).dom_hash;
+
+    let mut val = BaseValidator::new("live_probe", 600.0, None, Some(b"sec".to_vec()), false);
+    val.verified_regions.insert(1, "APAC-ID".to_string());
+    val.verified_regions.insert(2, "EU-DE".to_string());
+    val.verified_regions.insert(3, "APAC-ID".to_string());
+
+    let make_resp = |uid: i64, region: &str, rtt_ms: f64| {
+        let mut syn =
+            VantageProbeSynapse::new(format!("t-{uid}"), "live_probe", "https://example.com");
+        syn.target_region = region.to_string();
+        syn.nonce = format!("n-{uid}");
+        syn.miner_uid = Some(uid);
+        syn.claimed_region = Some(region.to_string());
+        syn.asn_tier = "residential".to_string();
+        syn.dom_hash = Some(dom_hash.clone());
+        syn.status_class = "clean".to_string();
+        syn.result = json!({
+            "status_code": 200,
+            "evidence_html": html,
+            "rtt_attestation": RttAttestation {
+                anchor_id: "anchor-apac-sg".to_string(),
+                miner_uid: uid as u64,
+                nonce: format!("rtt-{uid}"),
+                observed_rtt_ms: rtt_ms,
+                measured_at_ms: 1_700_000_000_000,
+            }
+        });
+        syn.evidence_hash = Some(compute_evidence_hash(&syn));
+        sign_synapse(&mut syn, b"sec").unwrap();
+        syn
+    };
+
+    // 1. Honest APAC-ID measured from APAC-SG at 24 ms -> passes hard gate
+    let obs1 = val.default_scorer(&make_resp(1, "APAC-ID", 24.0), Some(1), Some(900.0), true);
+    assert_eq!(obs1.geo_score, 1.0);
+    assert!(passes_hard_gate(&obs1));
+
+    // 2. Superluminal EU-DE measured from APAC-SG at 18 ms -> drops below 0.70, fails hard gate
+    let obs2 = val.default_scorer(&make_resp(2, "EU-DE", 18.0), Some(2), Some(900.0), true);
+    assert_eq!(obs2.geo_score, 0.0);
+    assert!(!passes_hard_gate(&obs2));
+
+    // 3. Proxy relay APAC-ID measured from APAC-SG at 215 ms -> drops to 0.40 < 0.70, fails hard gate
+    let obs3 = val.default_scorer(&make_resp(3, "APAC-ID", 215.0), Some(3), Some(900.0), true);
+    assert_eq!(obs3.geo_score, 0.40);
+    assert!(!passes_hard_gate(&obs3));
 }

@@ -281,17 +281,29 @@ fn extract_dom_parts(html: &str) -> DomParts {
     extract_dom_parts_inner(html, 0)
 }
 
+struct DomSelectors {
+    title: Selector,
+    script: Selector,
+    canary: Selector,
+    all: Selector,
+}
+
+fn dom_selectors() -> &'static DomSelectors {
+    static SELS: OnceLock<DomSelectors> = OnceLock::new();
+    SELS.get_or_init(|| DomSelectors {
+        title: Selector::parse("title").expect("valid selector"),
+        script: Selector::parse("script").expect("valid selector"),
+        canary: Selector::parse(r#"[data-vantage-canary="drainer-sim"]"#).expect("valid selector"),
+        all: Selector::parse("*").expect("valid selector"),
+    })
+}
+
 fn extract_dom_parts_inner(html: &str, depth: usize) -> DomParts {
     let doc = Html::parse_document(html);
-
-    let title_sel = Selector::parse("title").expect("valid selector");
-    let script_sel = Selector::parse("script").expect("valid selector");
-    let canary_sel =
-        Selector::parse(r#"[data-vantage-canary="drainer-sim"]"#).expect("valid selector");
-    let all_sel = Selector::parse("*").expect("valid selector");
+    let sels = dom_selectors();
 
     let title = doc
-        .select(&title_sel)
+        .select(&sels.title)
         .next()
         .map(|el| normalize_ws(&el.text().collect::<Vec<_>>().join(" ")))
         .unwrap_or_default();
@@ -300,7 +312,7 @@ fn extract_dom_parts_inner(html: &str, depth: usize) -> DomParts {
     let mut external_scripts = Vec::new();
     let mut script_count = 0usize;
 
-    for tag in doc.select(&script_sel) {
+    for tag in doc.select(&sels.script) {
         if let Some(raw_type) = tag.value().attr("type") {
             let norm_type = raw_type
                 .split(';')
@@ -326,7 +338,7 @@ fn extract_dom_parts_inner(html: &str, depth: usize) -> DomParts {
     }
 
     let mut canary_blocks = Vec::new();
-    for tag in doc.select(&canary_sel) {
+    for tag in doc.select(&sels.canary) {
         let canary_text = normalize_ws(&tag.text().collect::<Vec<_>>().join(" "));
         if !canary_text.is_empty() {
             canary_blocks.push(canary_text);
@@ -336,7 +348,7 @@ fn extract_dom_parts_inner(html: &str, depth: usize) -> DomParts {
     let mut tag_sequence = Vec::new();
     let mut attr_values = Vec::new();
     let mut srcdoc_surfaces = Vec::new();
-    for tag in doc.select(&all_sel) {
+    for tag in doc.select(&sels.all) {
         let el: ElementRef = tag;
         let name = el.value().name();
         if !name.is_empty() {

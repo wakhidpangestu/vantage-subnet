@@ -12,7 +12,7 @@ const JUMP_PILLS = [
   { href: "#runtime", label: "Runtime Stack" },
   { href: "#math-registry", label: "Solidity & Math" },
   { href: "#economics", label: "Economics" },
-  { href: "#security", label: "Security Matrix" },
+  { href: "#security", label: "Crypto & Security" },
   { href: "#faq", label: "FAQ" },
 ] as const;
 
@@ -40,8 +40,9 @@ export default function ArchitecturePage() {
                   <span className="font-semibold text-foreground">Protocol Reference</span>
                 </h1>
                 <p className="mt-2 max-w-2xl text-[14.5px] leading-[1.6] text-muted-foreground">
-                  Deterministic Rust hot path, Bittensor v11 CRv3 weight bridge, Solidity registry
-                  commitments, Model A economics, and plain-English Judge FAQ.
+                  Deterministic Rust hot path with hybrid PQC (ML-DSA-65 + Ed25519), PBQC-inspired
+                  relativistic RTT bounding, zkTLS-ready commitments, Bittensor v11 CRv3, Solidity
+                  registry commitments, and honest Phase 4 Mainnet R&amp;D scope.
                 </p>
               </div>
 

@@ -55,6 +55,7 @@ pub struct ProbeResult {
     pub probe_timestamp_utc: String,
     pub resolved_target_ip: String,
     pub dns_answers: Vec<String>,
+    pub tls_cert_sha256: Option<String>,
 }
 
 impl ProbeResult {
@@ -383,6 +384,7 @@ pub async fn safe_fetch(
             .redirect(Policy::none())
             .connect_timeout(Duration::from_secs(2))
             .timeout(timeout)
+            .tls_info(true)
             .use_rustls_tls();
         if !target.is_ip_literal {
             builder = builder.resolve_to_addrs(&target.host, &[pinned_sock]);
@@ -430,6 +432,12 @@ pub async fn safe_fetch(
             }
         }
 
+        let tls_cert_sha256 = resp
+            .extensions()
+            .get::<reqwest::tls::TlsInfo>()
+            .and_then(|t| t.peer_certificate())
+            .map(sha256_hex);
+
         let mut resp_headers = BTreeMap::new();
         for (k, v) in resp.headers() {
             if let Ok(vs) = v.to_str() {
@@ -473,6 +481,7 @@ pub async fn safe_fetch(
             probe_timestamp_utc,
             resolved_target_ip: resolved_ip_str,
             dns_answers,
+            tls_cert_sha256,
         });
     }
 

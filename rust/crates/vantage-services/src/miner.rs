@@ -372,7 +372,7 @@ pub async fn handle_synapse(
                     "probe_timestamp_utc": res.probe_timestamp_utc,
                     "resolved_target_ip": res.resolved_target_ip,
                     "dns_answers": res.dns_answers,
-                    "tls_cert_sha256": Value::Null,
+                    "tls_cert_sha256": res.tls_cert_sha256,
                     "sandbox_mode": "http_direct",
                 });
                 (

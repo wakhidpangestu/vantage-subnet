@@ -2,6 +2,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use vantage_core::asn_verifier::{classify_miner_asn_tier, is_datacenter_ip, normalize_asn};
 use vantage_core::drainer::{analyze_html, compute_cloaking_delta};
+use vantage_core::pqc::{verify_hybrid, HybridKeypair, CTX_EVIDENCE_V1, CTX_WITNESS_V1};
 use vantage_core::pricing::{
     get_pricing_telemetry, MODEL_A_BEP_SCANS_MO, MODEL_A_NET_SURPLUS_BEP_MRR_USD,
     OPERATING_BUFFER_MRR_USD,
@@ -10,8 +11,10 @@ use vantage_core::prober::{
     check_public_ip, has_punycode_label, sanitize_target_url, validate_public_host,
 };
 use vantage_core::protocol::{
-    canonical_evidence_payload, compute_evidence_hash, sign_synapse, verify_synapse_signature,
-    ReplayCache, VantageProbeSynapse,
+    build_transcript_commitment, build_transcript_leaf_proof, canonical_evidence_payload,
+    compute_blinded_prefix_nullifier, compute_evidence_hash, ip_to_prefix_cidr, sign_synapse,
+    sign_synapse_hybrid, verify_synapse_hybrid_signature, verify_synapse_signature,
+    verify_transcript_leaf_proof, ReplayCache, TranscriptInput, VantageProbeSynapse,
 };
 use vantage_core::registry::{
     build_registry_commitment, compute_domain_hash, compute_report_id,
@@ -823,4 +826,97 @@ fn test_reward_hard_gate_sybil_no_dom_and_unverified_consensus() {
         vec![0, 65535, 0]
     );
     assert_eq!(normalise_weight_vector(&[0.5, 0.5], 3), vec![2, 1]);
+}
+
+#[test]
+fn test_zktls_transcript_merkle_proof_and_tamper_rejection() {
+    let signals = vec!["Permit2".to_string(), "eth_sendTransaction".to_string()];
+    let input = TranscriptInput {
+        host: "airdrop.example",
+        resolved_ip: Some("93.184.216.34"),
+        tls_cert_sha256: Some("aaaa1111bbbb2222cccc3333dddd4444eeee5555ffff66667777888899990000"),
+        status_code: 200,
+        final_url: "https://airdrop.example/claim",
+        body_sha256: "1234abcd",
+        dom_hash: "deadbeef01234567",
+        drainer_signals: &signals,
+        task_id: "task-merkle-1",
+        nonce: "nonce-merkle-1",
+        epoch_id: 42,
+        blinded_prefix_nullifier: Some("nullifier-42"),
+    };
+    let commitment = build_transcript_commitment(&input);
+
+    for idx in 0..4 {
+        let proof = build_transcript_leaf_proof(&commitment, idx).expect("proof");
+        assert!(
+            verify_transcript_leaf_proof(&commitment.transcript_root, &proof),
+            "proof failed for leaf index {idx}"
+        );
+    }
+
+    // Tamper 1 char of tls_cert_sha256 -> leaf_0 and root must change; old proof must fail
+    let mut tampered_tls = input.clone();
+    tampered_tls.tls_cert_sha256 =
+        Some("baaa1111bbbb2222cccc3333dddd4444eeee5555ffff66667777888899990000");
+    let tampered_tls_commit = build_transcript_commitment(&tampered_tls);
+    assert_ne!(
+        tampered_tls_commit.transcript_root,
+        commitment.transcript_root
+    );
+    let old_p0 = build_transcript_leaf_proof(&commitment, 0).unwrap();
+    assert!(!verify_transcript_leaf_proof(
+        &tampered_tls_commit.transcript_root,
+        &old_p0
+    ));
+
+    // Tamper 1 char of dom_hash -> leaf_2 and root must change; old proof must fail
+    let mut tampered_dom = input;
+    tampered_dom.dom_hash = "eeadbeef01234567";
+    let tampered_dom_commit = build_transcript_commitment(&tampered_dom);
+    assert_ne!(
+        tampered_dom_commit.transcript_root,
+        commitment.transcript_root
+    );
+    let old_p2 = build_transcript_leaf_proof(&commitment, 2).unwrap();
+    assert!(!verify_transcript_leaf_proof(
+        &tampered_dom_commit.transcript_root,
+        &old_p2
+    ));
+}
+
+#[test]
+fn test_blinded_epoch_prefix_nullifier_and_synapse_hybrid_pqc() {
+    let salt = b"epoch-salt-v1";
+    let p1 = ip_to_prefix_cidr("114.124.200.12".parse().unwrap());
+    let p2 = ip_to_prefix_cidr("114.124.200.99".parse().unwrap());
+    assert_eq!(p1, "114.124.200.0/24");
+    assert_eq!(p1, p2);
+
+    let n_a_42 = compute_blinded_prefix_nullifier(salt, &p1, 42).unwrap();
+    let n_b_42 = compute_blinded_prefix_nullifier(salt, &p2, 42).unwrap();
+    let n_a_43 = compute_blinded_prefix_nullifier(salt, &p1, 43).unwrap();
+    assert_eq!(n_a_42, n_b_42);
+    assert_ne!(n_a_42, n_a_43);
+
+    let kp = HybridKeypair::from_seed([0x77u8; 32]);
+    let pk = kp.public_key();
+    let mut syn = VantageProbeSynapse::new("t-pqc", "live_probe", "https://example.com");
+    syn.nonce = "npqc".to_string();
+    syn.miner_uid = Some(7);
+    syn.evidence_hash = Some(compute_evidence_hash(&syn));
+    let hsig = sign_synapse_hybrid(&mut syn, &kp).expect("sign hybrid");
+    assert!(verify_synapse_hybrid_signature(&syn, &pk));
+    assert!(verify_hybrid(
+        &pk,
+        &canonical_evidence_payload(&syn),
+        CTX_EVIDENCE_V1,
+        &hsig
+    ));
+    assert!(!verify_hybrid(
+        &pk,
+        &canonical_evidence_payload(&syn),
+        CTX_WITNESS_V1,
+        &hsig
+    ));
 }

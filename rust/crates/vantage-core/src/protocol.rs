@@ -2,15 +2,21 @@
 //! HMAC-SHA256 signing/verification, and bounded replay protection.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 
 use hmac::{Hmac, Mac};
+use ipnet::IpNet;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
 use crate::error::{Result, VantageError};
+use crate::pqc::{
+    verify_hybrid, HybridKeypair, HybridPublicKey, HybridSignature, CTX_EVIDENCE_V1,
+    HYBRID_SIG_SCHEME,
+};
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -55,6 +61,10 @@ fn default_status_class() -> String {
 
 fn default_empty_object() -> Value {
     Value::Object(serde_json::Map::new())
+}
+
+fn default_sig_scheme() -> String {
+    "hmac".to_string()
 }
 
 /// Challenge and response payload exchanged over HTTP between Validator and Geo-Miner.
@@ -105,6 +115,10 @@ pub struct VantageProbeSynapse {
     pub signature: Option<String>,
     #[serde(default)]
     pub signer_hotkey: Option<String>,
+    #[serde(default = "default_sig_scheme")]
+    pub sig_scheme: String,
+    #[serde(default)]
+    pub hybrid_signature: Option<HybridSignature>,
 }
 
 impl VantageProbeSynapse {
@@ -138,6 +152,8 @@ impl VantageProbeSynapse {
             logs: Vec::new(),
             signature: None,
             signer_hotkey: None,
+            sig_scheme: default_sig_scheme(),
+            hybrid_signature: None,
         }
     }
 
@@ -324,8 +340,40 @@ pub fn constant_time_eq_bytes(a: &[u8], b: &[u8]) -> bool {
 pub fn sign_synapse(synapse: &mut VantageProbeSynapse, secret: &[u8]) -> Result<String> {
     let payload = canonical_evidence_payload(synapse);
     let sig = hmac_sha256_hex(secret, &payload)?;
+    synapse.sig_scheme = "hmac".to_string();
     synapse.signature = Some(sig.clone());
     Ok(sig)
+}
+
+/// Sign canonical evidence using a hybrid Ed25519 + ML-DSA-65 keypair.
+pub fn sign_synapse_hybrid(
+    synapse: &mut VantageProbeSynapse,
+    keypair: &HybridKeypair,
+) -> Result<HybridSignature> {
+    let payload = canonical_evidence_payload(synapse);
+    let sig = keypair.try_sign_hybrid(&payload, CTX_EVIDENCE_V1)?;
+    synapse.sig_scheme = HYBRID_SIG_SCHEME.to_string();
+    synapse.hybrid_signature = Some(sig.clone());
+    Ok(sig)
+}
+
+/// Verify evidence hash integrity and hybrid Ed25519 + ML-DSA-65 signature.
+pub fn verify_synapse_hybrid_signature(
+    synapse: &VantageProbeSynapse,
+    pk: &HybridPublicKey,
+) -> bool {
+    let (Some(ev_hash), Some(hsig)) = (&synapse.evidence_hash, &synapse.hybrid_signature) else {
+        return false;
+    };
+    if ev_hash.is_empty() || synapse.sig_scheme != HYBRID_SIG_SCHEME {
+        return false;
+    }
+    let expected_hash = compute_evidence_hash(synapse);
+    if !constant_time_eq_str(ev_hash, &expected_hash) {
+        return false;
+    }
+    let payload = canonical_evidence_payload(synapse);
+    verify_hybrid(pk, &payload, CTX_EVIDENCE_V1, hsig)
 }
 
 /// Verify evidence hash integrity and HMAC-SHA256 signature using constant-time equality.
@@ -485,4 +533,184 @@ impl ReplayCache {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+}
+
+/// 4-leaf domain-separated transcript Merkle commitment for zkTLS-ready evidence.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TranscriptCommitment {
+    pub leaf_hashes: [String; 4],
+    pub transcript_root: String,
+}
+
+/// Merkle inclusion proof for one leaf in a 4-leaf [`TranscriptCommitment`].
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MerkleLeafProof {
+    pub leaf_index: usize,
+    pub leaf_hash: String,
+    pub siblings: [String; 2],
+}
+
+/// Canonical fields hashed into the 4 domain-separated transcript leaves.
+#[derive(Debug, Clone)]
+pub struct TranscriptInput<'a> {
+    pub host: &'a str,
+    pub resolved_ip: Option<&'a str>,
+    pub tls_cert_sha256: Option<&'a str>,
+    pub status_code: u16,
+    pub final_url: &'a str,
+    pub body_sha256: &'a str,
+    pub dom_hash: &'a str,
+    pub drainer_signals: &'a [String],
+    pub task_id: &'a str,
+    pub nonce: &'a str,
+    pub epoch_id: u64,
+    pub blinded_prefix_nullifier: Option<&'a str>,
+}
+
+fn merkle_leaf_hash(tag: &str, payload: &Value) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update([0x00]);
+    hasher.update(tag.as_bytes());
+    hasher.update(canonical_json_bytes(payload));
+    hasher.finalize().into()
+}
+
+fn merkle_node_hash(left: &[u8; 32], right: &[u8; 32]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update([0x01]);
+    hasher.update(left);
+    hasher.update(right);
+    hasher.finalize().into()
+}
+
+fn decode_digest32(hex_str: &str) -> Option<[u8; 32]> {
+    let bytes = hex::decode(hex_str.trim()).ok()?;
+    bytes.try_into().ok()
+}
+
+/// Build a 4-leaf domain-separated Merkle commitment (`tls`, `http`, `dom`, `context`).
+pub fn build_transcript_commitment(input: &TranscriptInput<'_>) -> TranscriptCommitment {
+    let l0 = merkle_leaf_hash(
+        "tls",
+        &json!({
+            "host": input.host,
+            "resolved_ip": input.resolved_ip,
+            "tls_cert_sha256": input.tls_cert_sha256,
+        }),
+    );
+    let l1 = merkle_leaf_hash(
+        "http",
+        &json!({
+            "status_code": input.status_code,
+            "final_url": input.final_url,
+            "body_sha256": input.body_sha256,
+        }),
+    );
+    let l2 = merkle_leaf_hash(
+        "dom",
+        &json!({
+            "dom_hash": input.dom_hash,
+            "drainer_signals": input.drainer_signals,
+        }),
+    );
+    let l3 = merkle_leaf_hash(
+        "context",
+        &json!({
+            "task_id": input.task_id,
+            "nonce": input.nonce,
+            "epoch_id": input.epoch_id,
+            "blinded_prefix_nullifier": input.blinded_prefix_nullifier,
+        }),
+    );
+
+    let left_branch = merkle_node_hash(&l0, &l1);
+    let right_branch = merkle_node_hash(&l2, &l3);
+    let root = merkle_node_hash(&left_branch, &right_branch);
+
+    TranscriptCommitment {
+        leaf_hashes: [
+            hex::encode(l0),
+            hex::encode(l1),
+            hex::encode(l2),
+            hex::encode(l3),
+        ],
+        transcript_root: hex::encode(root),
+    }
+}
+
+/// Build a Merkle inclusion proof for `leaf_index` in `0..4`.
+pub fn build_transcript_leaf_proof(
+    commitment: &TranscriptCommitment,
+    leaf_index: usize,
+) -> Option<MerkleLeafProof> {
+    if leaf_index >= 4 {
+        return None;
+    }
+    let l0 = decode_digest32(&commitment.leaf_hashes[0])?;
+    let l1 = decode_digest32(&commitment.leaf_hashes[1])?;
+    let l2 = decode_digest32(&commitment.leaf_hashes[2])?;
+    let l3 = decode_digest32(&commitment.leaf_hashes[3])?;
+
+    let left_branch = merkle_node_hash(&l0, &l1);
+    let right_branch = merkle_node_hash(&l2, &l3);
+    let sib0 = commitment.leaf_hashes[leaf_index ^ 1].clone();
+    let sib1 = if leaf_index < 2 {
+        hex::encode(right_branch)
+    } else {
+        hex::encode(left_branch)
+    };
+
+    Some(MerkleLeafProof {
+        leaf_index,
+        leaf_hash: commitment.leaf_hashes[leaf_index].clone(),
+        siblings: [sib0, sib1],
+    })
+}
+
+/// Verify a 4-leaf [`MerkleLeafProof`] against `transcript_root` in constant time.
+pub fn verify_transcript_leaf_proof(transcript_root: &str, proof: &MerkleLeafProof) -> bool {
+    if proof.leaf_index >= 4 {
+        return false;
+    }
+    let Some(leaf) = decode_digest32(&proof.leaf_hash) else {
+        return false;
+    };
+    let Some(sib0) = decode_digest32(&proof.siblings[0]) else {
+        return false;
+    };
+    let Some(sib1) = decode_digest32(&proof.siblings[1]) else {
+        return false;
+    };
+    let branch = if proof.leaf_index.is_multiple_of(2) {
+        merkle_node_hash(&leaf, &sib0)
+    } else {
+        merkle_node_hash(&sib0, &leaf)
+    };
+    let computed_root = if proof.leaf_index < 2 {
+        merkle_node_hash(&branch, &sib1)
+    } else {
+        merkle_node_hash(&sib1, &branch)
+    };
+    constant_time_eq_str(&hex::encode(computed_root), transcript_root)
+}
+
+/// Convert a peer IP into its canonical Sybil clustering prefix (`/24` for IPv4, `/48` for IPv6).
+pub fn ip_to_prefix_cidr(ip: IpAddr) -> String {
+    let prefix_len = match ip {
+        IpAddr::V4(_) => 24,
+        IpAddr::V6(_) => 48,
+    };
+    IpNet::new(ip, prefix_len)
+        .map(|n| n.trunc().to_string())
+        .unwrap_or_else(|_| ip.to_string())
+}
+
+/// Compute an epoch-scoped unlinkable prefix nullifier `HMAC-SHA256(epoch_salt, prefix_cidr|epoch_id)`.
+pub fn compute_blinded_prefix_nullifier(
+    epoch_salt: &[u8],
+    prefix_cidr: &str,
+    epoch_id: u64,
+) -> Result<String> {
+    let msg = format!("{}|{}", prefix_cidr.trim(), epoch_id);
+    hmac_sha256_hex(epoch_salt, msg.as_bytes())
 }

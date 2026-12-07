@@ -1,34 +1,37 @@
 //! Validator core for HTTP probing, challenge binding, canary verification,
-//! atomic `.vantage_runtime/validator_state.json` persistence, and SQLite WAL syncing.
+//! PBQC-inspired RTT bounds, atomic state persistence, and SQLite WAL syncing.
+
+pub mod client;
+pub mod sqlite_sync;
+pub mod state;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::fs::{self, File};
-use std::io::Write;
 use std::net::IpAddr;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
-use std::time::{Duration, Instant};
 
-use chrono::Utc;
-use reqwest::Client;
-use rusqlite::{params, Connection, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tokio::task::JoinSet;
 use uuid::Uuid;
 
 use vantage_core::asn_verifier::classify_miner_asn_tier;
 use vantage_core::drainer::{analyze_html, compute_cloaking_delta};
-use vantage_core::prober::sanitize_target_url;
+use vantage_core::geo_rtt::{
+    evaluate_relativistic_rtt, lookup_anchor_coord, lookup_region_centroid, GeoRttVerdict,
+    RttAttestation,
+};
 use vantage_core::protocol::{
-    canonical_json_bytes, canonical_request_payload, compute_evidence_hash, constant_time_eq_str,
-    hmac_sha256_hex, payload_digest, round_6, sha256_hex, verify_synapse_signature,
-    VantageProbeSynapse, HDR_HOTKEY, HDR_NONCE, HDR_SIGNATURE, HDR_TIMESTAMP,
+    compute_evidence_hash, constant_time_eq_str, round_6, sha256_hex, verify_synapse_signature,
+    VantageProbeSynapse,
 };
 use vantage_core::reward::{
     compute_epoch_ema, compute_sybil_factors, normalize_weights, passes_hard_gate, tier_multiplier,
     MinerObservation,
 };
+
+pub use client::{query_http_miners_async, query_http_miners_async_with_auth};
+pub use sqlite_sync::compute_gateway_evidence_hash;
+pub use state::load_validator_state_from;
 
 pub const MAX_ISSUED_CHALLENGES: usize = 512;
 pub const MAX_MINER_HTTP_BODY_BYTES: usize = 512 * 1024;
@@ -39,17 +42,6 @@ pub type SharedValidatorState = Arc<RwLock<Option<Value>>>;
 const VALID_STATUS_CLASSES: [&str; 3] = ["clean", "cloaked_malicious", "waf_blocked"];
 const VALID_CLEAN_HTTP_STATUS: [i64; 4] = [200, 301, 302, 304];
 const VALID_WAF_HTTP_STATUS: [i64; 3] = [403, 429, 503];
-
-const CHAIN_PROOF_KEYS: [&str; 8] = [
-    "sdk_version",
-    "network",
-    "netuid",
-    "block_number",
-    "last_weight_tx_status",
-    "last_weight_extrinsic_hash",
-    "last_weight_block_hash",
-    "last_weight_inclusion",
-];
 
 #[derive(Debug, Clone)]
 pub struct ChallengeRecord {
@@ -76,6 +68,10 @@ pub struct NetworkWitness {
     pub axon_matches_egress: Option<bool>,
     pub egress_verified_signed: bool,
     pub egress_binding_basis: String,
+    #[serde(default)]
+    pub rtt_attestation: Option<RttAttestation>,
+    #[serde(default)]
+    pub rtt_verdict: Option<GeoRttVerdict>,
 }
 
 impl NetworkWitness {
@@ -151,6 +147,15 @@ impl NetworkWitness {
         }
         .to_string();
 
+        let rtt_attestation = result_map
+            .and_then(|m| m.get("rtt_attestation"))
+            .and_then(|v| serde_json::from_value::<RttAttestation>(v.clone()).ok())
+            .or_else(|| prior.and_then(|p| p.rtt_attestation.clone()));
+        let rtt_verdict = result_map
+            .and_then(|m| m.get("rtt_verdict"))
+            .and_then(|v| serde_json::from_value::<GeoRttVerdict>(v.clone()).ok())
+            .or_else(|| prior.and_then(|p| p.rtt_verdict.clone()));
+
         Self {
             probe_timestamp_utc: pick_str("probe_timestamp_utc"),
             resolved_target_ip,
@@ -162,6 +167,8 @@ impl NetworkWitness {
             axon_matches_egress,
             egress_verified_signed: signed,
             egress_binding_basis,
+            rtt_attestation,
+            rtt_verdict,
         }
     }
 }
@@ -187,7 +194,7 @@ pub struct MinerTelemetryEntry {
     pub network_witness: NetworkWitness,
 }
 
-fn round_1(val: f64) -> f64 {
+pub(crate) fn round_1(val: f64) -> f64 {
     if !val.is_finite() {
         return 0.0;
     }
@@ -199,7 +206,7 @@ fn round_1(val: f64) -> f64 {
     }
 }
 
-fn round_4(val: f64) -> f64 {
+pub(crate) fn round_4(val: f64) -> f64 {
     if !val.is_finite() {
         return 0.0;
     }
@@ -209,6 +216,32 @@ fn round_4(val: f64) -> f64 {
     } else {
         r
     }
+}
+
+/// Evaluate PBQC-inspired relativistic RTT bounds for an attached `NetworkWitness` or result map.
+fn evaluate_witness_rtt(
+    prior_witness: Option<&NetworkWitness>,
+    result_map: Option<&serde_json::Map<String, Value>>,
+    claimed_region: &str,
+) -> Option<GeoRttVerdict> {
+    let att_from_result = result_map
+        .and_then(|m| m.get("rtt_attestation"))
+        .and_then(|v| serde_json::from_value::<RttAttestation>(v.clone()).ok());
+    let att_opt = att_from_result.or_else(|| prior_witness.and_then(|w| w.rtt_attestation.clone()));
+
+    if let Some(ref att) = att_opt {
+        if let (Some(anchor), Some(centroid)) = (
+            lookup_anchor_coord(&att.anchor_id),
+            lookup_region_centroid(claimed_region),
+        ) {
+            return Some(evaluate_relativistic_rtt(
+                &anchor,
+                &centroid,
+                att.observed_rtt_ms,
+            ));
+        }
+    }
+    prior_witness.and_then(|w| w.rtt_verdict.clone())
 }
 
 /// Validator core holding EMA state, geo verification, and atomic persistence.
@@ -288,127 +321,6 @@ impl BaseValidator {
         };
         val.load_state();
         val
-    }
-
-    pub fn load_state(&mut self) {
-        let Some(ref path) = self.state_path else {
-            return;
-        };
-        let Ok(raw_text) = fs::read_to_string(path) else {
-            return;
-        };
-        let Ok(Value::Object(raw)) = serde_json::from_str::<Value>(&raw_text) else {
-            return;
-        };
-
-        if let Some(Value::Object(lp)) = raw.get("last_probed") {
-            for (k, v) in lp {
-                if let Some(num) = v.as_f64().filter(|x| x.is_finite()) {
-                    self.last_probed.insert(k.clone(), num);
-                }
-            }
-        }
-        if let Some(Value::Object(emas)) = raw.get("ema_scores") {
-            for (k, v) in emas {
-                if let (Ok(uid), Some(num)) =
-                    (k.parse::<i64>(), v.as_f64().filter(|x| x.is_finite()))
-                {
-                    self.ema_scores.insert(uid, num);
-                }
-            }
-        }
-        if let Some(Value::Object(ws)) = raw.get("weights") {
-            for (k, v) in ws {
-                if let (Ok(uid), Some(num)) =
-                    (k.parse::<i64>(), v.as_f64().filter(|x| x.is_finite()))
-                {
-                    self.weights.insert(uid, num);
-                }
-            }
-        }
-        if let Some(Value::Object(vr)) = raw.get("verified_regions") {
-            for (k, v) in vr {
-                if let (Ok(uid), Some(s)) = (k.parse::<i64>(), v.as_str()) {
-                    self.verified_regions
-                        .entry(uid)
-                        .or_insert_with(|| s.to_string());
-                }
-            }
-        }
-        if let Some(Value::Object(cs)) = raw.get("region_claim_status") {
-            for (k, v) in cs {
-                if let (Ok(uid), Some(s)) = (k.parse::<i64>(), v.as_str()) {
-                    self.region_claim_status
-                        .entry(uid)
-                        .or_insert_with(|| s.to_string());
-                }
-            }
-        }
-        if let Some(Value::Object(op)) = raw.get("observed_prefixes") {
-            for (k, v) in op {
-                if let (Ok(uid), Some(s)) = (k.parse::<i64>(), v.as_str()) {
-                    self.observed_prefixes
-                        .entry(uid)
-                        .or_insert_with(|| s.to_string());
-                }
-            }
-        }
-        if let Some(Value::Object(snap)) = raw.get("miners_snapshot") {
-            for (k, v) in snap {
-                if let (Ok(uid), Ok(entry)) = (
-                    k.parse::<i64>(),
-                    serde_json::from_value::<MinerTelemetryEntry>(v.clone()),
-                ) {
-                    if let Some(ref axon_ip) = entry.network_witness.axon_observed_ip {
-                        self.axon_observed_ips
-                            .entry(uid)
-                            .or_insert_with(|| axon_ip.clone());
-                    }
-                    self.network_witnesses
-                        .entry(uid)
-                        .or_insert_with(|| entry.network_witness.clone());
-                    self.miner_telemetry.entry(uid).or_insert(entry);
-                }
-            }
-        }
-        if let Some(Value::Object(meta)) = raw.get("runtime_metadata") {
-            for (k, v) in meta {
-                self.runtime_metadata.insert(k.clone(), v.clone());
-            }
-        }
-        let ep = self
-            .runtime_metadata
-            .get("epoch_count")
-            .or_else(|| self.runtime_metadata.get("epoch"))
-            .and_then(Value::as_i64)
-            .unwrap_or(0)
-            .max(0);
-        let can = self
-            .runtime_metadata
-            .get("canary_challenges_total")
-            .and_then(Value::as_i64)
-            .unwrap_or(0)
-            .max(0);
-        let tot = self
-            .runtime_metadata
-            .get("total_challenges_total")
-            .and_then(Value::as_i64)
-            .unwrap_or(0)
-            .max(0);
-        let ratio = if tot > 0 {
-            round_1((can as f64 / tot as f64) * 100.0)
-        } else {
-            0.0
-        };
-        self.runtime_metadata
-            .insert("epoch_count".to_string(), json!(ep));
-        self.runtime_metadata.insert("epoch".to_string(), json!(ep));
-        self.runtime_metadata
-            .insert("canary_challenges_total".to_string(), json!(can));
-        self.runtime_metadata
-            .insert("total_challenges_total".to_string(), json!(tot));
-        self.runtime_metadata
-            .insert("canary_ratio_pct".to_string(), json!(ratio));
     }
 
     fn record_challenge_counter(&mut self, task_id: &str, task_type: &str) {
@@ -701,7 +613,7 @@ impl BaseValidator {
 
         let claimed = resp.claimed_region.as_deref().map(str::trim).unwrap_or("");
         let target = resp.target_region.trim();
-        let geo_score = if !claimed.is_empty()
+        let base_geo_score = if !claimed.is_empty()
             && claimed == target
             && self.verified_regions.get(&bound_uid).map(String::as_str) == Some(claimed)
         {
@@ -714,6 +626,18 @@ impl BaseValidator {
 
         let reg_name = if claimed.is_empty() { target } else { claimed }.to_string();
         let result_map = resp.result.as_object();
+        let geo_score = match evaluate_witness_rtt(
+            self.network_witnesses.get(&bound_uid),
+            result_map,
+            &reg_name,
+        ) {
+            Some(verdict) if verdict.passed => {
+                round_6((base_geo_score * verdict.confidence).clamp(0.0, 1.0))
+            }
+            Some(verdict) => round_6((base_geo_score * verdict.confidence).clamp(0.0, 0.65)),
+            None => base_geo_score,
+        };
+
         let evidence_html = result_map
             .and_then(|m| m.get("evidence_html"))
             .and_then(Value::as_str)
@@ -901,20 +825,25 @@ impl BaseValidator {
             } else {
                 None
             };
-            let witness = NetworkWitness::from_result_map(
+            let mut witness = NetworkWitness::from_result_map(
                 result_map,
                 self.network_witnesses.get(&obs.uid),
                 self.axon_observed_ips.get(&obs.uid).map(String::as_str),
                 None,
                 None,
             );
-            self.network_witnesses.insert(obs.uid, witness.clone());
-
             let region = obs
                 .region
                 .clone()
                 .or_else(|| self.verified_regions.get(&obs.uid).cloned())
                 .unwrap_or_else(|| "unobserved".to_string());
+            if witness.rtt_verdict.is_none() {
+                if let Some(v) = evaluate_witness_rtt(Some(&witness), result_map, &region) {
+                    witness.rtt_verdict = Some(v);
+                }
+            }
+            self.network_witnesses.insert(obs.uid, witness.clone());
+
             let claim_status = self
                 .region_claim_status
                 .get(&obs.uid)
@@ -1014,532 +943,4 @@ impl BaseValidator {
         self.save_state();
         self.weights.clone()
     }
-
-    /// Build the exact 9-key JSON payload matching Python `.vantage_runtime/validator_state.json`.
-    pub fn build_state_payload(&self) -> Value {
-        let mut miners_snapshot = serde_json::Map::new();
-        let mut asn_tiers = serde_json::Map::new();
-        for (uid, entry) in &self.miner_telemetry {
-            let mut updated = entry.clone();
-            updated.ema = round_6(self.ema_scores.get(uid).copied().unwrap_or(updated.ema));
-            updated.weight = round_6(self.weights.get(uid).copied().unwrap_or(updated.weight));
-            if updated.asn_tier != "unobserved" && !updated.asn_tier.is_empty() {
-                asn_tiers.insert(uid.to_string(), Value::String(updated.asn_tier.clone()));
-            }
-            if let Ok(val) = serde_json::to_value(&updated) {
-                miners_snapshot.insert(uid.to_string(), val);
-            }
-        }
-
-        let verified_regions_str: BTreeMap<String, String> = self
-            .verified_regions
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.clone()))
-            .collect();
-        let claim_status_str: BTreeMap<String, String> = self
-            .region_claim_status
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.clone()))
-            .collect();
-        let observed_prefixes_str: BTreeMap<String, String> = self
-            .observed_prefixes
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.clone()))
-            .collect();
-        let ema_str: BTreeMap<String, f64> = self
-            .ema_scores
-            .iter()
-            .map(|(k, v)| (k.to_string(), if v.is_finite() { *v } else { 0.0 }))
-            .collect();
-        let weights_str: BTreeMap<String, f64> = self
-            .weights
-            .iter()
-            .map(|(k, v)| (k.to_string(), if v.is_finite() { *v } else { 0.0 }))
-            .collect();
-
-        let mut runtime_meta = self.runtime_metadata.clone();
-        // Preserve existing chain-proof keys on disk if in-memory values are null.
-        if let Some(ref path) = self.state_path {
-            if let Ok(disk_text) = fs::read_to_string(path) {
-                if let Ok(Value::Object(disk_obj)) = serde_json::from_str::<Value>(&disk_text) {
-                    if let Some(Value::Object(disk_meta)) = disk_obj.get("runtime_metadata") {
-                        for key in CHAIN_PROOF_KEYS {
-                            let in_mem_null = runtime_meta.get(key).is_none_or(Value::is_null);
-                            if in_mem_null {
-                                if let Some(disk_val) = disk_meta.get(key) {
-                                    if !disk_val.is_null() {
-                                        runtime_meta.insert(key.to_string(), disk_val.clone());
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        let ep = runtime_meta
-            .get("epoch_count")
-            .or_else(|| runtime_meta.get("epoch"))
-            .and_then(Value::as_i64)
-            .unwrap_or(0)
-            .max(0);
-        let can = runtime_meta
-            .get("canary_challenges_total")
-            .and_then(Value::as_i64)
-            .unwrap_or(0)
-            .max(0);
-        let tot = runtime_meta
-            .get("total_challenges_total")
-            .and_then(Value::as_i64)
-            .unwrap_or(0)
-            .max(0);
-        let ratio = if tot > 0 {
-            round_1((can as f64 / tot as f64) * 100.0)
-        } else {
-            0.0
-        };
-        runtime_meta.insert("epoch_count".to_string(), json!(ep));
-        runtime_meta.insert("epoch".to_string(), json!(ep));
-        runtime_meta.insert("canary_challenges_total".to_string(), json!(can));
-        runtime_meta.insert("total_challenges_total".to_string(), json!(tot));
-        runtime_meta.insert("canary_ratio_pct".to_string(), json!(ratio));
-        runtime_meta.insert("verified_regions".to_string(), json!(verified_regions_str));
-        runtime_meta.insert("region_claim_status".to_string(), json!(claim_status_str));
-        if !runtime_meta.contains_key("last_weight_tx_status") {
-            runtime_meta.insert("last_weight_tx_status".to_string(), Value::Null);
-        }
-
-        json!({
-            "last_probed": self.last_probed,
-            "ema_scores": ema_str,
-            "weights": weights_str,
-            "verified_regions": verified_regions_str,
-            "region_claim_status": claim_status_str,
-            "observed_prefixes": observed_prefixes_str,
-            "asn_tiers": asn_tiers,
-            "miners_snapshot": Value::Object(miners_snapshot),
-            "runtime_metadata": Value::Object(runtime_meta),
-        })
-    }
-
-    pub fn save_state(&self) {
-        let payload = self.build_state_payload();
-        if let Some(ref shared) = self.shared_state {
-            if let Ok(mut guard) = shared.write() {
-                *guard = Some(payload.clone());
-            }
-        }
-        let Some(ref path) = self.state_path else {
-            return;
-        };
-        if let Some(parent) = path.parent() {
-            if !parent.as_os_str().is_empty() {
-                let _ = fs::create_dir_all(parent);
-            }
-        }
-        let tmp_name = format!(".vantage_state_{}.tmp", Uuid::new_v4());
-        let tmp_path = path
-            .parent()
-            .unwrap_or_else(|| Path::new("."))
-            .join(tmp_name);
-        let Ok(json_bytes) = serde_json::to_vec_pretty(&payload) else {
-            return;
-        };
-        {
-            let Ok(mut f) = File::create(&tmp_path) else {
-                return;
-            };
-            if f.write_all(&json_bytes).is_err() || f.sync_all().is_err() {
-                let _ = fs::remove_file(&tmp_path);
-                return;
-            }
-        }
-
-        // Atomic replace with bounded retry on Windows ERROR_SHARING_VIOLATION (os error 32).
-        let backoffs_ms = [10u64, 20, 40, 80, 160];
-        for (attempt, delay) in backoffs_ms.iter().enumerate() {
-            match fs::rename(&tmp_path, path) {
-                Ok(()) => return,
-                Err(err) if err.raw_os_error() == Some(32) && attempt < backoffs_ms.len() - 1 => {
-                    std::thread::sleep(Duration::from_millis(*delay));
-                }
-                Err(_) => {
-                    let _ = fs::remove_file(&tmp_path);
-                    return;
-                }
-            }
-        }
-        let _ = fs::remove_file(&tmp_path);
-    }
-
-    /// Persist confirmed cloaked verdicts to SQLite WAL (`scans` table) using `BEGIN IMMEDIATE`.
-    pub fn sync_verified_cloaked_findings_to_sqlite(
-        &self,
-        db_path: &Path,
-        responses: &[VantageProbeSynapse],
-        observations: &[MinerObservation],
-    ) {
-        if !db_path.is_file() {
-            return;
-        }
-        let now_iso = Utc::now().to_rfc3339();
-        let mut rows: Vec<Vec<String>> = Vec::new();
-        let mut numeric_rows: Vec<(i64, f64, f64)> = Vec::new();
-
-        for (resp, obs) in responses.iter().zip(observations.iter()) {
-            let issued = self.issued_challenges.get(&resp.task_id);
-            let is_canary = resp.task_type.trim() == "canary"
-                || issued.is_some_and(|i| i.task_type == "canary");
-            if obs.uid < 0
-                || !obs.evidence_valid
-                || !obs.canary_passed
-                || !passes_hard_gate(obs)
-                || is_canary
-                || resp.status_class != "cloaked_malicious"
-            {
-                continue;
-            }
-            let Ok((sanitized_url, domain, _)) = sanitize_target_url(&resp.target_url) else {
-                continue;
-            };
-            let target_region = obs
-                .region
-                .as_deref()
-                .or(resp.claimed_region.as_deref())
-                .unwrap_or(&resp.target_region)
-                .trim()
-                .to_uppercase();
-            let result_map = resp.result.as_object();
-            let evidence_html = result_map
-                .and_then(|m| m.get("evidence_html"))
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let reg_status = result_map
-                .and_then(|m| m.get("status_code"))
-                .and_then(Value::as_i64)
-                .unwrap_or(200);
-            let reg_analysis = if evidence_html.is_empty() {
-                None
-            } else {
-                Some(analyze_html(evidence_html))
-            };
-            let baseline_html = issued.and_then(|i| i.baseline_html.as_deref());
-            let baseline_status = issued.map_or(200, |i| i.baseline_status);
-            let base_analysis = baseline_html.map(analyze_html);
-            let us_dom_hash = base_analysis
-                .as_ref()
-                .map(|a| a.dom_hash.clone())
-                .unwrap_or_else(|| sha256_hex(format!("US-DC:{domain}").as_bytes()));
-            let reg_dom_hash = resp
-                .dom_hash
-                .clone()
-                .or_else(|| reg_analysis.as_ref().map(|a| a.dom_hash.clone()))
-                .unwrap_or_default();
-
-            let mut signals: Vec<String> = reg_analysis
-                .as_ref()
-                .map(|a| a.signals.clone())
-                .unwrap_or_default();
-            for sig in &resp.drainer_signals {
-                if !sig.is_empty() && !signals.contains(sig) {
-                    signals.push(sig.clone());
-                }
-            }
-            if signals.is_empty() {
-                continue;
-            }
-
-            let cloaking_delta = match baseline_html {
-                Some(bh) if !evidence_html.is_empty() => {
-                    let base_prefix: String = bh.chars().take(MAX_EVIDENCE_HTML_CHARS).collect();
-                    compute_cloaking_delta(&base_prefix, evidence_html, baseline_status, reg_status)
-                }
-                _ => resp.cloaking_delta,
-            };
-            let risk_score = round_4(
-                reg_analysis
-                    .as_ref()
-                    .map_or(0.0, |a| a.risk_score)
-                    .max(cloaking_delta)
-                    .max(obs.correctness)
-                    .clamp(0.0, 1.0),
-            );
-            let ev_hash = compute_gateway_evidence_hash(
-                &sanitized_url,
-                &target_region,
-                &us_dom_hash,
-                &reg_dom_hash,
-                &signals,
-            );
-            let base_title = base_analysis
-                .as_ref()
-                .filter(|a| !a.title.is_empty())
-                .map(|a| a.title.clone())
-                .unwrap_or_else(|| format!("{domain} - Overview"));
-            let reg_title = reg_analysis
-                .as_ref()
-                .filter(|a| !a.title.is_empty())
-                .map(|a| a.title.clone())
-                .unwrap_or_else(|| base_title.clone());
-
-            let us_dc_json = json!({
-                "region": "US-DC",
-                "asn_tier": "datacenter",
-                "status_code": baseline_status,
-                "status_class": if base_analysis.as_ref().is_some_and(|a| a.is_malicious) {
-                    "cloaked_malicious"
-                } else {
-                    "clean"
-                },
-                "title": base_title,
-                "dom_hash": us_dom_hash,
-                "dom_snippet": baseline_html.unwrap_or("").chars().take(220).collect::<String>(),
-                "drainer_signals": base_analysis.map(|a| a.signals).unwrap_or_default(),
-            });
-
-            let valid_obs: Vec<&MinerObservation> = observations
-                .iter()
-                .filter(|o| o.evidence_valid && o.canary_passed && passes_hard_gate(o))
-                .collect();
-            let slash24_count = valid_obs
-                .iter()
-                .map(|o| {
-                    o.ip_prefix_hash
-                        .as_deref()
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or("__unverified__")
-                        .to_string()
-                })
-                .collect::<BTreeSet<_>>()
-                .len();
-
-            let regional_json = json!({
-                "region": target_region,
-                "asn_tier": obs.asn_tier,
-                "status_code": reg_status,
-                "status_class": "cloaked_malicious",
-                "title": reg_title,
-                "dom_hash": reg_dom_hash,
-                "dom_snippet": evidence_html.chars().take(220).collect::<String>(),
-                "drainer_signals": signals,
-                "_consensus": {
-                    "challenge_nonce": resp.nonce,
-                    "consensus_slash24_count": slash24_count,
-                    "miner_observations_count": valid_obs.len(),
-                    "multi_region_independent": false,
-                    "geo_verified": self.region_claim_status.get(&obs.uid).is_some_and(|s| s == "egress_verified"),
-                }
-            });
-
-            rows.push(vec![
-                domain,
-                sanitized_url,
-                target_region,
-                "cloaked_malicious".to_string(),
-                serde_json::to_string(&signals).unwrap_or_else(|_| "[]".to_string()),
-                us_dc_json.to_string(),
-                regional_json.to_string(),
-                ev_hash,
-                "validator_consensus+http_prober".to_string(),
-                "validator_consensus".to_string(),
-                now_iso.clone(),
-            ]);
-            numeric_rows.push((1, round_4(cloaking_delta), risk_score));
-        }
-
-        if rows.is_empty() {
-            return;
-        }
-        let Ok(mut conn) = Connection::open(db_path) else {
-            return;
-        };
-        let _ = conn.busy_timeout(Duration::from_millis(5000));
-        let Ok(tx) = conn.transaction_with_behavior(TransactionBehavior::Immediate) else {
-            return;
-        };
-        for (str_cols, (is_cloaked, delta, risk)) in rows.iter().zip(numeric_rows.iter()) {
-            let _ = tx.execute(
-                "INSERT INTO scans (
-                    domain, sanitized_url, target_region, is_cloaked, status_class,
-                    cloaking_delta, risk_score, drainer_signals, us_dc_json, regional_json,
-                    evidence_hash, probe_source, is_simulated, execution_mode,
-                    scan_count, first_seen_at, last_seen_at
-                )
-                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0, ?13, 1, ?14, ?14)
-                ON CONFLICT(sanitized_url, target_region, execution_mode) DO UPDATE SET
-                    is_cloaked = excluded.is_cloaked,
-                    status_class = excluded.status_class,
-                    cloaking_delta = excluded.cloaking_delta,
-                    risk_score = excluded.risk_score,
-                    drainer_signals = excluded.drainer_signals,
-                    us_dc_json = excluded.us_dc_json,
-                    regional_json = excluded.regional_json,
-                    evidence_hash = excluded.evidence_hash,
-                    probe_source = excluded.probe_source,
-                    is_simulated = excluded.is_simulated,
-                    scan_count = scans.scan_count + 1,
-                    last_seen_at = excluded.last_seen_at",
-                params![
-                    str_cols[0],
-                    str_cols[1],
-                    str_cols[2],
-                    is_cloaked,
-                    str_cols[3],
-                    delta,
-                    risk,
-                    str_cols[4],
-                    str_cols[5],
-                    str_cols[6],
-                    str_cols[7],
-                    str_cols[8],
-                    str_cols[9],
-                    str_cols[10],
-                ],
-            );
-        }
-        let _ = tx.commit();
-    }
-}
-
-/// Bit-identical gateway `evidence_hash`: lowercase 64-char SHA-256 hex of compact JSON
-/// with keys sorted alphabetically (`regional_dom_hash`, `sanitized_url`, `signals`, `target_region`, `us_dom_hash`).
-pub fn compute_gateway_evidence_hash(
-    sanitized_url: &str,
-    target_region: &str,
-    us_dom_hash: &str,
-    reg_dom_hash: &str,
-    signals: &[String],
-) -> String {
-    let payload = json!({
-        "regional_dom_hash": reg_dom_hash,
-        "sanitized_url": sanitized_url,
-        "signals": signals,
-        "target_region": target_region,
-        "us_dom_hash": us_dom_hash,
-    });
-    sha256_hex(&canonical_json_bytes(&payload))
-}
-
-/// Fan-out a challenge asynchronously across HTTP miner endpoints via `tokio::task::JoinSet`.
-pub async fn query_http_miners_async(
-    synapse: &VantageProbeSynapse,
-    endpoints: &[String],
-    endpoint_uids: Option<&[i64]>,
-    timeout_s: Option<f64>,
-) -> Vec<(usize, VantageProbeSynapse, f64)> {
-    query_http_miners_async_with_auth(synapse, endpoints, endpoint_uids, timeout_s, None, None)
-        .await
-}
-
-/// Fan-out a challenge asynchronously across HTTP miner endpoints with optional HMAC caller auth
-/// and bounded chunked response reading.
-pub async fn query_http_miners_async_with_auth(
-    synapse: &VantageProbeSynapse,
-    endpoints: &[String],
-    endpoint_uids: Option<&[i64]>,
-    timeout_s: Option<f64>,
-    hmac_secret: Option<&[u8]>,
-    caller_hotkey: Option<&str>,
-) -> Vec<(usize, VantageProbeSynapse, f64)> {
-    let eff_timeout =
-        timeout_s.unwrap_or_else(|| (synapse.deadline_ms as f64 / 1000.0 + 1.0).max(2.0));
-    let Ok(client) = Client::builder()
-        .no_proxy()
-        .connect_timeout(Duration::from_secs(2))
-        .timeout(Duration::from_secs_f64(eff_timeout))
-        .build()
-    else {
-        return Vec::new();
-    };
-
-    let auth_headers: Option<(String, String, String, String)> = hmac_secret.and_then(|sec| {
-        if sec.is_empty() {
-            return None;
-        }
-        let hotkey = caller_hotkey
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("vantage-validator")
-            .to_string();
-        let ts = Utc::now().timestamp_millis();
-        let pd = payload_digest(&synapse.payload);
-        let msg = canonical_request_payload(
-            &synapse.task_id,
-            &synapse.task_type,
-            &synapse.target_url,
-            &synapse.target_region,
-            &synapse.probe_tier,
-            &synapse.nonce,
-            synapse.deadline_ms,
-            &hotkey,
-            ts,
-            &pd,
-        );
-        let sig = hmac_sha256_hex(sec, &msg).ok()?;
-        Some((hotkey, sig, ts.to_string(), synapse.nonce.clone()))
-    });
-
-    let mut join_set = JoinSet::new();
-    for (idx, ep) in endpoints.iter().enumerate() {
-        let clean = ep.trim().trim_end_matches('/').to_string();
-        if !clean.starts_with("http://") && !clean.starts_with("https://") {
-            continue;
-        }
-        let url = format!("{clean}/probe");
-        let client_clone = client.clone();
-        let syn_clone = synapse.clone();
-        let auth_clone = auth_headers.clone();
-        let exp_uid = endpoint_uids.and_then(|u| u.get(idx).copied());
-        let expected_task_id = synapse.task_id.clone();
-        let expected_nonce = synapse.nonce.clone();
-
-        join_set.spawn(async move {
-            let start = Instant::now();
-            let mut req = client_clone.post(&url).json(&syn_clone);
-            if let Some((hk, sig, ts, nonce)) = auth_clone {
-                req = req
-                    .header(HDR_HOTKEY, hk)
-                    .header(HDR_SIGNATURE, sig)
-                    .header(HDR_TIMESTAMP, ts)
-                    .header(HDR_NONCE, nonce);
-            }
-            let mut resp = req.send().await.ok()?;
-            if !resp.status().is_success() {
-                return None;
-            }
-            if let Some(cl) = resp.content_length() {
-                if cl > MAX_MINER_HTTP_BODY_BYTES as u64 {
-                    return None;
-                }
-            }
-            let mut buf = Vec::new();
-            while let Some(chunk) = resp.chunk().await.ok()? {
-                if buf.len().saturating_add(chunk.len()) > MAX_MINER_HTTP_BODY_BYTES {
-                    return None;
-                }
-                buf.extend_from_slice(&chunk);
-            }
-            let parsed: VantageProbeSynapse = serde_json::from_slice(&buf).ok()?;
-            if parsed.task_id != expected_task_id || parsed.nonce != expected_nonce {
-                return None;
-            }
-            if let Some(u) = exp_uid {
-                if parsed.miner_uid != Some(u) {
-                    return None;
-                }
-            }
-            let elapsed = ((start.elapsed().as_secs_f64() * 1000.0) * 1000.0).round() / 1000.0;
-            Some((idx, parsed, elapsed))
-        });
-    }
-
-    let mut out = Vec::new();
-    while let Some(res) = join_set.join_next().await {
-        if let Ok(Some(item)) = res {
-            out.push(item);
-        }
-    }
-    out.sort_by_key(|(idx, _, _)| *idx);
-    out
 }
