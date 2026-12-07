@@ -500,10 +500,25 @@ contract VantageThreatRegistryTest is TestBase {
         registry.setAttester(v3, true);
     }
 
+    function _hashLeaf(bytes32 leaf) private pure returns (bytes32) {
+        return keccak256(abi.encodePacked(bytes1(0x00), leaf));
+    }
+
     function _hashPair(bytes32 a, bytes32 b) private pure returns (bytes32) {
         return uint256(a) <= uint256(b)
-            ? keccak256(abi.encodePacked(a, b))
-            : keccak256(abi.encodePacked(b, a));
+            ? keccak256(abi.encodePacked(bytes1(0x01), a, b))
+            : keccak256(abi.encodePacked(bytes1(0x01), b, a));
+    }
+
+    function _setAttesterDigest(
+        address attesterAddr,
+        bool allowed,
+        uint64 nonce
+    ) private view returns (bytes32) {
+        bytes32 structHash = keccak256(
+            abi.encode(registry.QUORUM_SET_ATTESTER_TYPEHASH(), attesterAddr, allowed, nonce)
+        );
+        return keccak256(abi.encodePacked("\x19\x01", registry.domainSeparator(), structHash));
     }
 
     function _anchorDigest(
@@ -571,8 +586,8 @@ contract VantageThreatRegistryTest is TestBase {
         bytes32 leaf0 = keccak256(abi.encode("miner-0", uint16(1), "APAC-ID", uint16(8_500)));
         bytes32 leaf1 = keccak256(abi.encode("miner-1", uint16(2), "APAC-ID", uint16(8_700)));
         bytes32 leaf2 = keccak256(abi.encode("miner-2", uint16(3), "APAC-ID", uint16(8_900)));
-        bytes32 node22 = _hashPair(leaf2, leaf2);
-        bytes32 root = _hashPair(_hashPair(leaf0, leaf1), node22);
+        bytes32 node22 = _hashPair(_hashLeaf(leaf2), _hashLeaf(leaf2));
+        bytes32 root = _hashPair(_hashPair(_hashLeaf(leaf0), _hashLeaf(leaf1)), node22);
 
         VantageThreatRegistry.QuorumAnchorParams memory params = VantageThreatRegistry.QuorumAnchorParams({
             domainHash: DOMAIN_HASH,
@@ -617,14 +632,14 @@ contract VantageThreatRegistryTest is TestBase {
         }
 
         bytes32[] memory proofForLeaf0 = new bytes32[](2);
-        proofForLeaf0[0] = leaf1;
+        proofForLeaf0[0] = _hashLeaf(leaf1);
         proofForLeaf0[1] = node22;
         assertTrue(registry.verifyMinerInclusion(reportId, leaf0, proofForLeaf0));
 
         // Tampered leaf or proof fails verification.
         assertFalse(registry.verifyMinerInclusion(reportId, keccak256("tampered"), proofForLeaf0));
         bytes32[] memory badProof = new bytes32[](2);
-        badProof[0] = leaf2;
+        badProof[0] = _hashLeaf(leaf2);
         badProof[1] = node22;
         assertFalse(registry.verifyMinerInclusion(reportId, leaf0, badProof));
 
@@ -806,8 +821,10 @@ contract VantageThreatRegistryTest is TestBase {
     function testImmutableRevisionHistoryPreservedAcrossRevokeAndReanchor() public {
         _setupValidators();
 
-        bytes32 root1 = keccak256("root-1");
-        bytes32 root2 = keccak256("root-2");
+        bytes32 leafA = keccak256("rev-1-leaf");
+        bytes32 leafB = keccak256("rev-2-leaf");
+        bytes32 root1 = _hashLeaf(leafA);
+        bytes32 root2 = _hashLeaf(leafB);
         VantageThreatRegistry.QuorumAnchorParams memory params1 = VantageThreatRegistry.QuorumAnchorParams({
             domainHash: DOMAIN_HASH,
             evidenceHash: EVIDENCE_HASH,
@@ -876,8 +893,91 @@ contract VantageThreatRegistryTest is TestBase {
         registry.getReportRevision(reportId, 3);
 
         bytes32[] memory emptyProof = new bytes32[](0);
-        assertTrue(registry.verifyMinerInclusion(reportId, root2, emptyProof));
-        assertFalse(registry.verifyMinerInclusion(reportId, root1, emptyProof));
+        assertTrue(registry.verifyMinerInclusion(reportId, leafB, emptyProof));
+        assertFalse(registry.verifyMinerInclusion(reportId, leafA, emptyProof));
+        assertFalse(registry.verifyMinerInclusion(reportId, root2, emptyProof));
+    }
+
+    function testVerifyMinerInclusionRejectsRootAsLeafAndInternalNode() public {
+        _setupValidators();
+        vm.warp(1_735_100_000);
+
+        bytes32 leaf0 = keccak256("leaf-0");
+        bytes32 leaf1 = keccak256("leaf-1");
+        bytes32 node0 = _hashLeaf(leaf0);
+        bytes32 node1 = _hashLeaf(leaf1);
+        bytes32 root = _hashPair(node0, node1);
+
+        VantageThreatRegistry.QuorumAnchorParams memory params = VantageThreatRegistry.QuorumAnchorParams({
+            domainHash: DOMAIN_HASH,
+            evidenceHash: EVIDENCE_HASH,
+            minerBundleRoot: root,
+            cloakingDeltaBps: 8_500,
+            subtensorNetuid: 42,
+            subtensorBlock: 101,
+            targetRegion: TARGET_REGION,
+            evidenceUri: "ipfs://bafy-domain-sep"
+        });
+        uint256[] memory pks = new uint256[](2);
+        pks[0] = VAL_PK_1;
+        pks[1] = VAL_PK_2;
+        bytes32 reportId = registry.anchorQuorumReport(params, _signSorted(pks, _anchorDigest(1, params)));
+
+        // Valid leaf + sibling proof succeeds.
+        bytes32[] memory validProof = new bytes32[](1);
+        validProof[0] = node1;
+        assertTrue(registry.verifyMinerInclusion(reportId, leaf0, validProof));
+
+        // Passing root itself as leafHash with empty proof MUST return false (RFC 6962 0x00 prefix).
+        bytes32[] memory emptyProof = new bytes32[](0);
+        assertFalse(registry.verifyMinerInclusion(reportId, root, emptyProof));
+
+        // Passing internal node (node0) as leafHash MUST return false.
+        assertFalse(registry.verifyMinerInclusion(reportId, node0, validProof));
+
+        // Second-preimage: raw concatenated internal bytes (0x01 || min || max) passed as leafHash MUST fail.
+        bytes memory preimage = uint256(node0) <= uint256(node1)
+            ? abi.encodePacked(bytes1(0x01), node0, node1)
+            : abi.encodePacked(bytes1(0x01), node1, node0);
+        assertFalse(registry.verifyMinerInclusion(reportId, keccak256(preimage), emptyProof));
+    }
+
+    function testAttesterGovernanceLockAndQuorumSetAttester() public {
+        _setupValidators();
+        registry.enableQuorumGovernance(2);
+
+        address v4 = address(0xD00D);
+        // Before locking attester governance, owner can still call setAttester.
+        registry.setAttester(v4, true);
+        assertTrue(registry.attesters(v4));
+
+        // Lock attester governance irreversibly.
+        registry.lockAttesterGovernance();
+        assertTrue(registry.attesterGovernanceLocked());
+
+        vm.expectRevert(VantageThreatRegistry.AttesterGovernanceIsLocked.selector);
+        registry.setAttester(address(0xBEEF), true);
+
+        // Quorum can add a new attester at governanceNonce == 0.
+        address v5 = address(0xCAFE);
+        uint256[] memory pks = new uint256[](2);
+        pks[0] = VAL_PK_1;
+        pks[1] = VAL_PK_2;
+        bytes32 addDigest = _setAttesterDigest(v5, true, 0);
+        bytes[] memory addSigs = _signSorted(pks, addDigest);
+        registry.quorumSetAttester(v5, true, 0, addSigs);
+        assertTrue(registry.attesters(v5));
+        assertEq(registry.governanceNonce(), 1);
+
+        // Replaying nonce 0 fails.
+        vm.expectRevert(VantageThreatRegistry.InvalidGovernanceNonce.selector);
+        registry.quorumSetAttester(v5, false, 0, addSigs);
+
+        // Quorum can revoke v4 at governanceNonce == 1.
+        bytes32 remDigest = _setAttesterDigest(v4, false, 1);
+        registry.quorumSetAttester(v4, false, 1, _signSorted(pks, remDigest));
+        assertFalse(registry.attesters(v4));
+        assertEq(registry.governanceNonce(), 2);
     }
 }
 

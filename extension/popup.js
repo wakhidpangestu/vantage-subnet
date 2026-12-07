@@ -10,6 +10,7 @@
   const alertsList = document.getElementById("alerts-list");
   const regionSelect = document.getElementById("region-select");
   const gatewayInput = document.getElementById("gateway-url");
+  const apiKeyInput = document.getElementById("api-key");
   const scanBtn = document.getElementById("scan-btn");
   const saveBtn = document.getElementById("save-btn");
   const feedbackEl = document.getElementById("feedback");
@@ -89,6 +90,9 @@
         const settings = resp.settings || {};
         regionSelect.value = settings.region || "APAC-ID";
         gatewayInput.value = settings.apiBaseUrl || "http://127.0.0.1:8080";
+        if (apiKeyInput) {
+          apiKeyInput.value = settings.apiKey || "";
+        }
 
         const state = resp.state || {};
         renderCheck(state.check || null);
@@ -105,7 +109,8 @@
       {
         type: "VANTAGE_SAVE_SETTINGS",
         apiBaseUrl: gatewayInput.value,
-        region: regionSelect.value
+        region: regionSelect.value,
+        apiKey: apiKeyInput ? apiKeyInput.value : ""
       },
       function (resp) {
         if (chrome.runtime.lastError || !resp || !resp.ok) {

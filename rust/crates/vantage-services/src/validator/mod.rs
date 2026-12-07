@@ -10,6 +10,7 @@ use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -20,15 +21,18 @@ use vantage_core::geo_rtt::{
     evaluate_relativistic_rtt, lookup_anchor_coord, lookup_region_centroid, GeoRttVerdict,
     RttAttestation,
 };
-use vantage_core::pqc::HybridPublicKey;
+use vantage_core::pqc::{HybridPublicKey, HybridSignature};
 use vantage_core::protocol::{
     compute_evidence_hash, constant_time_eq_str, round_6, sha256_hex,
     verify_synapse_hybrid_with_identity, verify_synapse_signature, VantageProbeSynapse,
+    MAX_CLOCK_SKEW_MS,
 };
 use vantage_core::reward::{
     compute_epoch_ema, compute_sybil_factors, normalize_weights, passes_hard_gate, tier_multiplier,
     MinerObservation,
 };
+
+use crate::egress_witness::verify_rtt_attestation;
 
 pub use client::{
     query_http_miners_async, query_http_miners_async_with_auth,
@@ -162,14 +166,8 @@ impl NetworkWitness {
         }
         .to_string();
 
-        let rtt_attestation = result_map
-            .and_then(|m| m.get("rtt_attestation"))
-            .and_then(|v| serde_json::from_value::<RttAttestation>(v.clone()).ok())
-            .or_else(|| prior.and_then(|p| p.rtt_attestation.clone()));
-        let rtt_verdict = result_map
-            .and_then(|m| m.get("rtt_verdict"))
-            .and_then(|v| serde_json::from_value::<GeoRttVerdict>(v.clone()).ok())
-            .or_else(|| prior.and_then(|p| p.rtt_verdict.clone()));
+        let rtt_attestation = prior.and_then(|p| p.rtt_attestation.clone());
+        let rtt_verdict = prior.and_then(|p| p.rtt_verdict.clone());
 
         Self {
             probe_timestamp_utc: pick_str("probe_timestamp_utc"),
@@ -233,32 +231,6 @@ pub(crate) fn round_4(val: f64) -> f64 {
     }
 }
 
-/// Evaluate PBQC-inspired relativistic RTT bounds for an attached `NetworkWitness` or result map.
-fn evaluate_witness_rtt(
-    prior_witness: Option<&NetworkWitness>,
-    result_map: Option<&serde_json::Map<String, Value>>,
-    claimed_region: &str,
-) -> Option<GeoRttVerdict> {
-    let att_from_result = result_map
-        .and_then(|m| m.get("rtt_attestation"))
-        .and_then(|v| serde_json::from_value::<RttAttestation>(v.clone()).ok());
-    let att_opt = att_from_result.or_else(|| prior_witness.and_then(|w| w.rtt_attestation.clone()));
-
-    if let Some(ref att) = att_opt {
-        if let (Some(anchor), Some(centroid)) = (
-            lookup_anchor_coord(&att.anchor_id),
-            lookup_region_centroid(claimed_region),
-        ) {
-            return Some(evaluate_relativistic_rtt(
-                &anchor,
-                &centroid,
-                att.observed_rtt_ms,
-            ));
-        }
-    }
-    prior_witness.and_then(|w| w.rtt_verdict.clone())
-}
-
 /// Validator core holding EMA state, geo verification, and atomic persistence.
 pub struct BaseValidator {
     pub task_type: String,
@@ -271,6 +243,8 @@ pub struct BaseValidator {
     pub ema_alpha: f64,
     pub require_verifiable_evidence: bool,
     pub asn_db_path: Option<String>,
+    pub witness_secret: Option<Vec<u8>>,
+    pub witness_hybrid_pubkeys: BTreeMap<String, HybridPublicKey>,
     pub verified_regions: BTreeMap<i64, String>,
     pub region_claim_status: BTreeMap<i64, String>,
     pub observed_prefixes: BTreeMap<i64, String>,
@@ -321,6 +295,8 @@ impl BaseValidator {
             ema_alpha: 0.20,
             require_verifiable_evidence: true,
             asn_db_path: std::env::var("VANTAGE_ASN_DB_PATH").ok(),
+            witness_secret: None,
+            witness_hybrid_pubkeys: BTreeMap::new(),
             verified_regions: BTreeMap::new(),
             region_claim_status: BTreeMap::new(),
             observed_prefixes: BTreeMap::new(),
@@ -340,6 +316,111 @@ impl BaseValidator {
         };
         val.load_state();
         val
+    }
+
+    pub fn resolve_miner_observed_ip(&self, uid: i64) -> Option<&str> {
+        if uid < 0 {
+            return None;
+        }
+        let nw = self.network_witnesses.get(&uid);
+        let ext_ip = nw
+            .and_then(|w| w.external_witness_egress_ip.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let axon_ip = self
+            .axon_observed_ips
+            .get(&uid)
+            .map(String::as_str)
+            .or_else(|| nw.and_then(|w| w.axon_observed_ip.as_deref()))
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        ext_ip.or(axon_ip)
+    }
+
+    fn verify_result_rtt_attestation(
+        &self,
+        result_map: &serde_json::Map<String, Value>,
+        bound_uid: i64,
+        expected_hotkey: Option<&str>,
+    ) -> Option<RttAttestation> {
+        if bound_uid < 0 {
+            return None;
+        }
+        let att_val = result_map.get("rtt_attestation")?;
+        let att: RttAttestation = serde_json::from_value::<RttAttestation>(att_val.clone())
+            .ok()
+            .or_else(|| {
+                att_val
+                    .get("attestation")
+                    .and_then(|v| serde_json::from_value::<RttAttestation>(v.clone()).ok())
+            })?;
+
+        if att.miner_uid != bound_uid as u64 {
+            return None;
+        }
+        let eff_hk = expected_hotkey
+            .or_else(|| self.miner_hotkeys.get(&bound_uid).map(String::as_str))
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        if let Some(exp_hk) = eff_hk {
+            let att_hk = att.hotkey.as_deref().map(str::trim).unwrap_or("");
+            if att_hk.is_empty() || !constant_time_eq_str(att_hk, exp_hk) {
+                return None;
+            }
+        }
+
+        let now_ms = Utc::now().timestamp_millis();
+        if att.measured_at_ms > now_ms + MAX_CLOCK_SKEW_MS
+            || now_ms.saturating_sub(att.measured_at_ms) > 600_000
+        {
+            return None;
+        }
+
+        let hmac_sig = result_map
+            .get("rtt_signature")
+            .or_else(|| result_map.get("rtt_attestation_signature"))
+            .or_else(|| att_val.get("signature"))
+            .and_then(Value::as_str);
+        let hybrid_sig: Option<HybridSignature> = result_map
+            .get("rtt_hybrid_signature")
+            .or_else(|| result_map.get("rtt_attestation_hybrid_signature"))
+            .or_else(|| att_val.get("hybrid_signature"))
+            .and_then(|v| serde_json::from_value::<HybridSignature>(v.clone()).ok());
+
+        let trusted_pk = self.witness_hybrid_pubkeys.get(&att.anchor_id);
+        let trusted_sec = self.witness_secret.as_deref();
+        if !verify_rtt_attestation(&att, hmac_sig, hybrid_sig.as_ref(), trusted_sec, trusted_pk) {
+            return None;
+        }
+        Some(att)
+    }
+
+    fn evaluate_witness_rtt(
+        &self,
+        bound_uid: i64,
+        expected_hotkey: Option<&str>,
+        prior_witness: Option<&NetworkWitness>,
+        result_map: Option<&serde_json::Map<String, Value>>,
+        claimed_region: &str,
+    ) -> Option<(Option<RttAttestation>, GeoRttVerdict)> {
+        let verified_att = result_map
+            .and_then(|m| self.verify_result_rtt_attestation(m, bound_uid, expected_hotkey));
+        let att_opt = verified_att
+            .clone()
+            .or_else(|| prior_witness.and_then(|w| w.rtt_attestation.clone()));
+
+        if let Some(ref att) = att_opt {
+            if let (Some(anchor), Some(centroid)) = (
+                lookup_anchor_coord(&att.anchor_id),
+                lookup_region_centroid(claimed_region),
+            ) {
+                let verdict = evaluate_relativistic_rtt(&anchor, &centroid, att.observed_rtt_ms);
+                return Some((verified_att, verdict));
+            }
+        }
+        prior_witness
+            .and_then(|w| w.rtt_verdict.clone())
+            .map(|v| (None, v))
     }
 
     fn record_challenge_counter(&mut self, task_id: &str, task_type: &str) {
@@ -645,7 +726,7 @@ impl BaseValidator {
             .cloned()
             .or_else(|| resp.ip_prefix_hash.clone());
         let (effective_asn_tier, _) = classify_miner_asn_tier(
-            self.axon_observed_ips.get(&bound_uid).map(String::as_str),
+            self.resolve_miner_observed_ip(bound_uid),
             resp.asn.as_deref(),
             &resp.asn_tier,
             self.asn_db_path.as_deref(),
@@ -704,15 +785,17 @@ impl BaseValidator {
 
         let reg_name = if claimed.is_empty() { target } else { claimed }.to_string();
         let result_map = resp.result.as_object();
-        let geo_score = match evaluate_witness_rtt(
+        let geo_score = match self.evaluate_witness_rtt(
+            bound_uid,
+            expected_hotkey,
             self.network_witnesses.get(&bound_uid),
             result_map,
             &reg_name,
         ) {
-            Some(verdict) if verdict.passed => {
+            Some((_, verdict)) if verdict.passed => {
                 round_6((base_geo_score * verdict.confidence).clamp(0.0, 1.0))
             }
-            Some(verdict) => round_6((base_geo_score * verdict.confidence).clamp(0.0, 0.65)),
+            Some((_, verdict)) => round_6((base_geo_score * verdict.confidence).clamp(0.0, 0.65)),
             None => base_geo_score,
         };
 
@@ -872,7 +955,7 @@ impl BaseValidator {
                 continue;
             }
             let (eff_tier, asn_src) = classify_miner_asn_tier(
-                self.axon_observed_ips.get(&obs.uid).map(String::as_str),
+                self.resolve_miner_observed_ip(obs.uid),
                 resp.asn.as_deref(),
                 &resp.asn_tier,
                 self.asn_db_path.as_deref(),
@@ -915,8 +998,13 @@ impl BaseValidator {
                 .clone()
                 .or_else(|| self.verified_regions.get(&obs.uid).cloned())
                 .unwrap_or_else(|| "unobserved".to_string());
-            if witness.rtt_verdict.is_none() {
-                if let Some(v) = evaluate_witness_rtt(Some(&witness), result_map, &region) {
+            if let Some((verified_att, v)) =
+                self.evaluate_witness_rtt(obs.uid, None, Some(&witness), result_map, &region)
+            {
+                if let Some(att) = verified_att {
+                    witness.rtt_attestation = Some(att);
+                    witness.rtt_verdict = Some(v);
+                } else if witness.rtt_verdict.is_none() {
                     witness.rtt_verdict = Some(v);
                 }
             }

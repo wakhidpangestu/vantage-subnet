@@ -220,7 +220,9 @@ if [[ "$MODE" == "witness" ]]; then
 VANTAGE_WITNESS_REGION=${REGION}
 VANTAGE_WITNESS_SECRET=${WITNESS_SECRET}
 VANTAGE_CALLER_HMAC_SECRET=${CALLER_SECRET}
-VANTAGE_TRUST_X_FORWARDED_FOR=0
+VANTAGE_TRUST_X_FORWARDED_FOR=${VANTAGE_TRUST_X_FORWARDED_FOR:-0}
+VANTAGE_ALLOWED_HOTKEYS=${VANTAGE_ALLOWED_HOTKEYS:-}
+VANTAGE_TRUSTED_PROXIES=${VANTAGE_TRUSTED_PROXIES:-}
 VANTAGE_WITNESS_PORT=${PORT}
 EOF
   chmod 600 "$ENV_FILE"
@@ -236,13 +238,12 @@ EOF
   curl -fsS "http://127.0.0.1:${PORT}/health"
   echo ""
 
-  WITNESS_URL="http://${PUBLIC_IP:-127.0.0.1}:${PORT}"
-  if [[ -n "$DOMAIN" ]]; then
-    WITNESS_URL="https://${DOMAIN}"
-  fi
+  WITNESS_HOST="${DOMAIN:-${PUBLIC_IP:-127.0.0.1}}"
+  WITNESS_URL="http://${WITNESS_HOST}:${PORT}"
 
   echo ""
   echo "Witness ready in region ${REGION}: ${WITNESS_URL}"
+  echo "Note: Witness mode serves direct HTTP on port ${PORT}; place Caddy or a TLS reverse proxy in front of 127.0.0.1:${PORT} for HTTPS."
   echo "Next command (run from your workstation after deploying 2-3 regions):"
   echo "  python -m scripts.verify_multi_region_egress --ssh-ring \"${REGION}=root@${PUBLIC_IP:-<IP>}:${PORT},...\" --uid 1 --hotkey <MINER_SS58> --out artifacts/phase3/egress_proof.json"
 else
@@ -257,6 +258,8 @@ VANTAGE_ALLOW_LOCAL_CANARY=0
 VANTAGE_MINER_ENDPOINTS=${VANTAGE_MINER_ENDPOINTS:-}
 VANTAGE_MINER_BINDINGS=${VANTAGE_MINER_BINDINGS:-}
 VANTAGE_HMAC_SECRET=${VANTAGE_HMAC_SECRET:-}
+VANTAGE_VALIDATOR_CALLER_SEED_HEX=${VANTAGE_VALIDATOR_CALLER_SEED_HEX:-}
+VANTAGE_VERIFIED_ORIGINS=${VANTAGE_VERIFIED_ORIGINS:-}
 VANTAGE_REQUIRE_API_KEY=1
 VANTAGE_API_KEYS=${API_KEYS}
 VANTAGE_CORS_ORIGINS=${CORS_ORIGINS}

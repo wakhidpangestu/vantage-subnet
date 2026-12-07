@@ -18,6 +18,37 @@ use crate::protocol::sha256_hex;
 pub const MAX_BODY_BYTES: usize = 2 * 1024 * 1024; // 2 MiB hard cap
 pub const DEFAULT_TIMEOUT_S: f64 = 5.0;
 pub const DEFAULT_MAX_REDIRECTS: usize = 5;
+pub const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+/// True when `url` targets an explicitly allowlisted local canary or a host in `VANTAGE_CANARY_HOSTS`.
+pub fn is_canary_target(url: &str, allow_loopback_ports: &[u16]) -> bool {
+    let Ok(parsed) = Url::parse(url.trim()) else {
+        return false;
+    };
+    let Some(raw_host) = parsed.host_str() else {
+        return false;
+    };
+    let host = raw_host
+        .trim_end_matches('.')
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_lowercase();
+    let port = parsed.port_or_known_default().unwrap_or(0);
+    if !allow_loopback_ports.is_empty()
+        && (host == "127.0.0.1" || host == "localhost")
+        && allow_loopback_ports.contains(&port)
+    {
+        return true;
+    }
+    std::env::var("VANTAGE_CANARY_HOSTS")
+        .ok()
+        .is_some_and(|raw| {
+            raw.split(',')
+                .map(|s| s.trim().trim_end_matches('.').to_lowercase())
+                .filter(|s| !s.is_empty())
+                .any(|h| h == host)
+        })
+}
 
 const BLOCKED_SUFFIXES: [&str; 3] = [".localhost", ".local", ".internal"];
 const BLOCKED_HOSTS: [&str; 2] = ["169.254.169.254", "metadata.google.internal"];
@@ -363,7 +394,7 @@ pub async fn safe_fetch(
         }
     }
     if !base_headers.contains_key(USER_AGENT) {
-        base_headers.insert(USER_AGENT, HeaderValue::from_static("VantageProber/0.1"));
+        base_headers.insert(USER_AGENT, HeaderValue::from_static(DEFAULT_USER_AGENT));
     }
 
     let start = Instant::now();

@@ -1,5 +1,6 @@
 //! Pre-click URL check (`GET /v1/check`) and EIP-1193 RPC transaction guard (`POST /v1/rpc`).
 
+use std::collections::BTreeSet;
 use std::net::{IpAddr, SocketAddr};
 
 use axum::extract::{ConnectInfo, Query, State};
@@ -28,6 +29,60 @@ const PERMIT_PRIMARY_TYPES: [&str; 6] = [
     "permitbatchtransferfrom",
     "permitwitnesstransferfrom",
 ];
+
+const VERIFIED_DEFI_ORIGINS: [&str; 14] = [
+    "app.uniswap.org",
+    "uniswap.org",
+    "opensea.io",
+    "app.aave.com",
+    "app.1inch.io",
+    "blur.io",
+    "app.compound.finance",
+    "app.curve.fi",
+    "stake.lido.fi",
+    "lido.fi",
+    "app.ens.domains",
+    "app.safe.global",
+    "jup.ag",
+    "raydium.io",
+];
+
+fn normalize_origin_host_token(raw: &str) -> String {
+    let trimmed = raw.trim().to_lowercase();
+    if let Ok(parsed) = reqwest::Url::parse(&trimmed) {
+        if let Some(h) = parsed.host_str() {
+            return h.trim_end_matches('.').to_lowercase();
+        }
+    }
+    trimmed
+        .trim_end_matches('/')
+        .trim_end_matches('.')
+        .to_string()
+}
+
+fn is_verified_defi_origin(domain: &str, cfg_overrides: &BTreeSet<String>) -> bool {
+    let norm = domain.trim().trim_end_matches('.').to_lowercase();
+    if norm.is_empty() {
+        return false;
+    }
+    if VERIFIED_DEFI_ORIGINS.contains(&norm.as_str()) {
+        return true;
+    }
+    if cfg_overrides
+        .iter()
+        .any(|o| normalize_origin_host_token(o) == norm)
+    {
+        return true;
+    }
+    std::env::var("VANTAGE_VERIFIED_ORIGINS")
+        .ok()
+        .is_some_and(|raw| {
+            raw.split(',')
+                .map(normalize_origin_host_token)
+                .filter(|s| !s.is_empty())
+                .any(|h| h == norm)
+        })
+}
 
 pub(crate) fn is_loopback_host(host: &str) -> bool {
     let lower = host.trim().to_lowercase();
@@ -453,13 +508,14 @@ pub(crate) async fn rpc_guard(
         normalize_region(raw_region).map_err(|e| api_err(StatusCode::UNPROCESSABLE_ENTITY, e))?;
 
     let mut reasons = Vec::new();
+    let mut warnings = Vec::new();
     let mut registry_commitment = Value::Null;
+    let mut origin_is_verified_https = false;
 
     let origin_str = req.origin.as_deref().unwrap_or("").trim().to_string();
-    if !origin_str.is_empty()
-        && (origin_str.to_lowercase().starts_with("http://")
-            || origin_str.to_lowercase().starts_with("https://"))
-    {
+    let origin_lower = origin_str.to_lowercase();
+    let is_https_origin = origin_lower.starts_with("https://");
+    if !origin_str.is_empty() && (origin_lower.starts_with("http://") || is_https_origin) {
         let db_path = state.cfg.db_path.clone();
         let origin_c = origin_str.clone();
         let check_res = tokio::task::spawn_blocking(move || -> Result<Value, LookupErr> {
@@ -471,25 +527,31 @@ pub(crate) async fn rpc_guard(
 
         match check_res {
             Ok(origin_check) => {
-                if origin_check.get("blocked").and_then(Value::as_bool) == Some(true) {
-                    let dom = origin_check
-                        .get("domain")
-                        .and_then(Value::as_str)
-                        .unwrap_or("");
+                let dom = origin_check
+                    .get("domain")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let is_blocked = origin_check.get("blocked").and_then(Value::as_bool) == Some(true);
+                let is_puny = origin_check
+                    .get("punycode_homograph")
+                    .and_then(Value::as_bool)
+                    == Some(true);
+                if is_blocked {
                     if origin_check.get("verdict").and_then(Value::as_str)
                         == Some("BLOCKED_CLOAKED_DRAINER")
                     {
                         reasons.push(format!("Origin flagged as cloaked drainer ({dom})"));
-                    } else if origin_check
-                        .get("punycode_homograph")
-                        .and_then(Value::as_bool)
-                        == Some(true)
-                    {
+                    } else if is_puny {
                         reasons.push(format!("Origin uses punycode homograph ({dom})"));
                     }
                     if let Some(rc) = origin_check.get("registry_commitment") {
                         registry_commitment = rc.clone();
                     }
+                } else if is_https_origin
+                    && !is_puny
+                    && is_verified_defi_origin(dom, &state.cfg.verified_origins)
+                {
+                    origin_is_verified_https = true;
                 }
             }
             Err(LookupErr::Validation(_)) => {
@@ -501,8 +563,13 @@ pub(crate) async fn rpc_guard(
         }
     }
 
+    let method_lower = req.method.trim().to_lowercase();
     for r in inspect_rpc_payload(&req.method, &req.params) {
-        if !reasons.contains(&r) {
+        if origin_is_verified_https && method_lower != "eth_sign" {
+            if !warnings.contains(&r) {
+                warnings.push(r);
+            }
+        } else if !reasons.contains(&r) {
             reasons.push(r);
         }
     }
@@ -520,6 +587,18 @@ pub(crate) async fn rpc_guard(
             },
             "reasons": reasons,
             "registry_commitment": registry_commitment,
+        })));
+    }
+
+    if origin_is_verified_https {
+        return Ok(Json(json!({
+            "jsonrpc": "2.0",
+            "id": req.id,
+            "allowed": true,
+            "blocked": false,
+            "verdict": "SAFE_PASS_VERIFIED_ORIGIN",
+            "reasons": [],
+            "warnings": warnings,
         })));
     }
 

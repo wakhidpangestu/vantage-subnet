@@ -15,7 +15,8 @@ use tracing::error;
 use vantage_core::asn_verifier::is_globally_routable_ip;
 use vantage_core::drainer::{analyze_html, compute_cloaking_delta};
 use vantage_core::prober::{
-    has_punycode_label, safe_fetch, sanitize_target_url, DEFAULT_MAX_REDIRECTS, DEFAULT_TIMEOUT_S,
+    has_punycode_label, is_canary_target, safe_fetch, sanitize_target_url, DEFAULT_MAX_REDIRECTS,
+    DEFAULT_TIMEOUT_S,
 };
 use vantage_core::protocol::{compute_ip_prefix_hash, sha256_hex};
 use vantage_core::registry::build_registry_commitment;
@@ -255,7 +256,13 @@ pub(crate) async fn run_consensus_probe(
 ) -> Result<(Option<Value>, vantage_core::prober::ProbeResult), ApiErr> {
     let mut hdrs = BTreeMap::new();
     hdrs.insert("Accept-Language".to_string(), "en-US,en;q=0.9".to_string());
-    hdrs.insert("X-Vantage-Region".to_string(), "US-DC".to_string());
+    hdrs.insert(
+        "Accept".to_string(),
+        "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8".to_string(),
+    );
+    if is_canary_target(sanitized_url, &cfg.allow_loopback_ports) {
+        hdrs.insert("X-Vantage-Region".to_string(), "US-DC".to_string());
+    }
 
     let us_res = safe_fetch(
         sanitized_url,
@@ -779,12 +786,20 @@ pub(crate) async fn run_diff_probe(
 
     let (base_html, base_status, reg_html, reg_status, us_res_opt, reg_res_opt, probe_source) =
         if live_probe {
+            let canary_target = is_canary_target(sanitized_url, &cfg.allow_loopback_ports);
             let us_res = match pre_fetched_us {
                 Some(r) => r,
                 None => {
                     let mut hdrs = BTreeMap::new();
                     hdrs.insert("Accept-Language".to_string(), "en-US,en;q=0.9".to_string());
-                    hdrs.insert("X-Vantage-Region".to_string(), "US-DC".to_string());
+                    hdrs.insert(
+                        "Accept".to_string(),
+                        "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+                            .to_string(),
+                    );
+                    if canary_target {
+                        hdrs.insert("X-Vantage-Region".to_string(), "US-DC".to_string());
+                    }
                     safe_fetch(
                         sanitized_url,
                         Some(&hdrs),
@@ -802,7 +817,13 @@ pub(crate) async fn run_diff_probe(
                 "Accept-Language".to_string(),
                 region_accept_language(target_region).to_string(),
             );
-            reg_hdrs.insert("X-Vantage-Region".to_string(), target_region.to_string());
+            reg_hdrs.insert(
+                "Accept".to_string(),
+                "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8".to_string(),
+            );
+            if canary_target {
+                reg_hdrs.insert("X-Vantage-Region".to_string(), target_region.to_string());
+            }
             let reg_res = safe_fetch(
                 sanitized_url,
                 Some(&reg_hdrs),
@@ -928,7 +949,7 @@ pub(crate) async fn run_diff_probe(
 
     let mut regional_vantage = json!({
         "region": target_region,
-        "asn_tier": "residential",
+        "asn_tier": "single_host_gateway",
         "status_code": reg_status,
         "status_class": status_class,
         "title": reg_title,

@@ -1,6 +1,7 @@
 const DEFAULT_SETTINGS = {
   apiBaseUrl: "http://127.0.0.1:8080",
-  region: "APAC-ID"
+  region: "APAC-ID",
+  apiKey: ""
 };
 
 const SENSITIVE_QUERY_PARAMS = new Set([
@@ -72,11 +73,20 @@ function sanitizeOriginUrl(rawOrigin) {
 }
 
 async function getSettings() {
-  const stored = await chrome.storage.local.get(["apiBaseUrl", "region"]);
+  const stored = await chrome.storage.local.get(["apiBaseUrl", "region", "apiKey"]);
   return {
     apiBaseUrl: normalizeBaseUrl(stored.apiBaseUrl),
-    region: String(stored.region || DEFAULT_SETTINGS.region).trim().toUpperCase() || DEFAULT_SETTINGS.region
+    region: String(stored.region || DEFAULT_SETTINGS.region).trim().toUpperCase() || DEFAULT_SETTINGS.region,
+    apiKey: String(stored.apiKey || "").trim()
   };
+}
+
+function buildGatewayHeaders(settings, extraHeaders) {
+  const headers = Object.assign({}, extraHeaders || {});
+  if (settings && settings.apiKey) {
+    headers["X-API-Key"] = settings.apiKey;
+  }
+  return headers;
 }
 
 function setBadge(tabId, status) {
@@ -118,7 +128,10 @@ async function checkUrlVerdict(url, forceRefresh) {
   }
 
   const endpoint = `${settings.apiBaseUrl}/v1/check?url=${encodeURIComponent(safeUrl)}&region=${encodeURIComponent(settings.region)}`;
-  const resp = await fetch(endpoint, { method: "GET" });
+  const resp = await fetch(endpoint, {
+    method: "GET",
+    headers: buildGatewayHeaders(settings)
+  });
   if (!resp.ok) {
     throw new Error(`Gateway check returned HTTP ${resp.status}`);
   }
@@ -147,7 +160,7 @@ async function guardRpcPayload(payload, tabId) {
   };
   const resp = await fetch(`${settings.apiBaseUrl}/v1/rpc`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: buildGatewayHeaders(settings, { "Content-Type": "application/json" }),
     body: JSON.stringify(body)
   });
   if (!resp.ok) {
@@ -175,7 +188,7 @@ async function triggerLiveScan(url, liveProbe) {
   const settings = await getSettings();
   const resp = await fetch(`${settings.apiBaseUrl}/v1/scan`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: buildGatewayHeaders(settings, { "Content-Type": "application/json" }),
     body: JSON.stringify({
       url: safeUrl,
       target_region: settings.region,
@@ -237,6 +250,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message && message.type === "VANTAGE_POPUP_STATUS") {
+    if (hasSenderTab) {
+      sendResponse({ ok: false, error: "Forbidden: VANTAGE_POPUP_STATUS is popup-only" });
+      return false;
+    }
     (async () => {
       const settings = await getSettings();
       const targetTabId = typeof (message && message.tabId) === "number" ? message.tabId : tabId;
@@ -309,7 +326,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       apiBaseUrl: normalizeBaseUrl(message.apiBaseUrl),
       region:
         String(message.region || DEFAULT_SETTINGS.region).trim().toUpperCase() ||
-        DEFAULT_SETTINGS.region
+        DEFAULT_SETTINGS.region,
+      apiKey: typeof message.apiKey === "string" ? message.apiKey.trim() : ""
     };
     chrome.storage.local.set(nextSettings).then(() => {
       verdictCache.clear();

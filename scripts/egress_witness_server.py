@@ -130,9 +130,45 @@ class WitnessRequest(BaseModel):
     claimed_tier: str = Field(default="residential", max_length=32)
 
 
-def _extract_observed_peer_ip(request: Request, *, trust_x_forwarded_for: bool) -> tuple[str, bool]:
+def _parse_trusted_proxies(
+    raw: Optional[Iterable[str] | str],
+) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
+    if raw is None:
+        return ()
+    items = raw.split(",") if isinstance(raw, str) else list(raw)
+    nets: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+    for item in items:
+        cleaned = str(item or "").strip()
+        if not cleaned:
+            continue
+        try:
+            nets.append(ipaddress.ip_network(cleaned, strict=False))
+        except ValueError:
+            continue
+    return tuple(nets)
+
+
+def _extract_observed_peer_ip(
+    request: Request,
+    *,
+    trust_x_forwarded_for: bool,
+    trusted_proxies: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = (),
+) -> tuple[str, bool]:
     """Extract and normalize observed TCP peer IP; read rightmost public XFF hop ONLY when trusted."""
-    if trust_x_forwarded_for:
+    peer_host = request.client.host if request.client is not None else ""
+    if peer_host == "testclient":
+        peer_ip: ipaddress.IPv4Address | ipaddress.IPv6Address = ipaddress.ip_address("127.0.0.1")
+    elif not peer_host:
+        raise HTTPException(status_code=400, detail="Unable to determine TCP peer IP")
+    else:
+        try:
+            peer_ip = ipaddress.ip_address(peer_host.strip())
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid TCP peer IP: {peer_host!r}") from exc
+
+    proxy_trusted = peer_ip.is_loopback if not trusted_proxies else any(peer_ip in net for net in trusted_proxies)
+
+    if trust_x_forwarded_for and proxy_trusted:
         raw_xff = request.headers.get("x-forwarded-for", "").strip()
         if raw_xff:
             hops = [part.strip() for part in raw_xff.split(",") if part.strip()]
@@ -150,15 +186,7 @@ def _extract_observed_peer_ip(request: Request, *, trust_x_forwarded_for: bool) 
                         return str(addr), True
                 return str(parsed_hops[-1]), True
 
-    peer_host = request.client.host if request.client is not None else ""
-    if peer_host == "testclient":
-        return "127.0.0.1", False
-    if not peer_host:
-        raise HTTPException(status_code=400, detail="Unable to determine TCP peer IP")
-    try:
-        return str(ipaddress.ip_address(peer_host.strip())), False
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=f"Invalid TCP peer IP: {peer_host!r}") from exc
+    return str(peer_ip), False
 
 
 def create_witness_app(
@@ -169,6 +197,7 @@ def create_witness_app(
     caller_keypairs: Optional[Dict[str, Any]] = None,
     allowed_hotkeys: Optional[Iterable[str]] = None,
     trust_x_forwarded_for: Optional[bool] = None,
+    trusted_proxies: Optional[Iterable[str] | str] = None,
     asn_db_path: Optional[str] = None,
     region: Optional[str] = None,
 ) -> FastAPI:
@@ -189,6 +218,9 @@ def create_witness_app(
         bool(trust_x_forwarded_for)
         if trust_x_forwarded_for is not None
         else (os.getenv("VANTAGE_TRUST_X_FORWARDED_FOR", "").strip().lower() in {"1", "true", "yes"})
+    )
+    eff_trusted_proxies = _parse_trusted_proxies(
+        trusted_proxies if trusted_proxies is not None else os.getenv("VANTAGE_TRUSTED_PROXIES", "")
     )
     eff_region = (region or os.getenv("VANTAGE_WITNESS_REGION") or "GLOBAL").strip()
     env_allowed = os.getenv("VANTAGE_ALLOWED_HOTKEYS", "").strip()
@@ -280,6 +312,7 @@ def create_witness_app(
         observed_ip, used_xff = _extract_observed_peer_ip(
             request,
             trust_x_forwarded_for=eff_trust_xff,
+            trusted_proxies=eff_trusted_proxies,
         )
         effective_tier, verification_source = classify_miner_asn_tier(
             observed_ip,

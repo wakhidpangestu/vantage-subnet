@@ -150,6 +150,156 @@ pub(crate) enum ReserveOutcome {
     Reserved(Value),
 }
 
+type CachedScanRow = (
+    i64,
+    String,
+    String,
+    String,
+    i64,
+    String,
+    f64,
+    f64,
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+);
+
+fn query_fresh_cache_row(
+    conn: &Connection,
+    sql: &str,
+    sanitized_url: &str,
+    target_region: &str,
+    live_probe: bool,
+    eff_live_ttl_s: i64,
+    eff_clean_ttl_s: i64,
+) -> Result<Option<(CachedScanRow, i64, i64, bool)>, ApiErr> {
+    let row_opt: Option<CachedScanRow> = conn
+        .query_row(sql, params![sanitized_url, target_region], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, i64>(4)?,
+                r.get::<_, String>(5)?,
+                r.get::<_, f64>(6)?,
+                r.get::<_, f64>(7)?,
+                r.get::<_, String>(8)?,
+                r.get::<_, String>(9)?,
+                r.get::<_, String>(10)?,
+                r.get::<_, String>(11)?,
+                r.get::<_, String>(12)?,
+                r.get::<_, String>(13)?,
+                r.get::<_, String>(14)?,
+            ))
+        })
+        .optional()
+        .map_err(|e| db_err("scan_cache_lookup", e))?;
+
+    let Some(row) = row_opt else {
+        return Ok(None);
+    };
+    let row_is_cloaked = row.4 != 0;
+    let ttl_s = if row_is_cloaked {
+        eff_live_ttl_s
+    } else {
+        eff_clean_ttl_s
+    };
+    let age_ms_opt = cache_age_millis(&row.14);
+    let is_fresh =
+        !live_probe || age_ms_opt.is_some_and(|age_ms| age_ms <= ttl_s.saturating_mul(1000));
+    if !is_fresh {
+        return Ok(None);
+    }
+    let cache_age_s = age_ms_opt.map(|ms| (ms / 1000).max(0)).unwrap_or(0);
+    Ok(Some((row, cache_age_s, ttl_s, row_is_cloaked)))
+}
+
+fn build_cached_scan_response(
+    row: CachedScanRow,
+    cache_age_s: i64,
+    ttl_s: i64,
+    row_is_cloaked: bool,
+    stripped_params: &[String],
+    metering: &Value,
+) -> Value {
+    let (
+        _row_id,
+        r_domain,
+        r_san,
+        r_reg,
+        _r_cloaked,
+        r_status_class,
+        r_delta,
+        r_risk,
+        r_sigs,
+        r_us_dc,
+        r_regional,
+        r_ev_hash,
+        r_probe_src,
+        r_exec_mode,
+        _r_last_seen,
+    ) = row;
+    let sigs: Vec<String> = serde_json::from_str(&r_sigs).unwrap_or_default();
+    let us_dc: Value = serde_json::from_str(&r_us_dc).unwrap_or(json!({}));
+    let mut reg_v: Value = serde_json::from_str(&r_regional).unwrap_or(json!({}));
+    let consensus_meta = reg_v
+        .as_object_mut()
+        .and_then(|o| o.remove("_consensus"))
+        .unwrap_or(Value::Null);
+
+    let multi_region_independent = consensus_meta
+        .get("multi_region_independent")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let geo_verified = consensus_meta
+        .get("geo_verified")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let challenge_nonce = consensus_meta
+        .get("challenge_nonce")
+        .and_then(Value::as_str)
+        .map(ToString::to_string);
+    let slash24 = consensus_meta
+        .get("consensus_slash24_count")
+        .and_then(Value::as_u64)
+        .unwrap_or(0) as usize;
+    let obs_cnt = consensus_meta
+        .get("miner_observations_count")
+        .and_then(Value::as_u64)
+        .map(|n| n as usize);
+
+    format_scan_response(
+        &r_domain,
+        &r_san,
+        stripped_params,
+        &r_reg,
+        row_is_cloaked,
+        &r_status_class,
+        r_delta,
+        r_risk,
+        &sigs,
+        &us_dc,
+        &reg_v,
+        &r_ev_hash,
+        &r_probe_src,
+        true,
+        cache_age_s,
+        ttl_s,
+        metering,
+        &r_exec_mode,
+        multi_region_independent,
+        geo_verified,
+        challenge_nonce.as_deref(),
+        slash24,
+        obs_cnt,
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn reserve_scan_or_cache_sync(
     db_path: &Path,
@@ -168,6 +318,72 @@ pub(crate) fn reserve_scan_or_cache_sync(
 ) -> Result<ReserveOutcome, ApiErr> {
     let eff_live_ttl_s = live_ttl_s.clamp(1, 86_400);
     let eff_clean_ttl_s = clean_ttl_s.clamp(1, 3_600);
+    let cache_sql = if live_probe {
+        "SELECT id, domain, sanitized_url, target_region, is_cloaked, status_class,
+                cloaking_delta, risk_score, drainer_signals, us_dc_json, regional_json,
+                evidence_hash, probe_source, execution_mode, last_seen_at
+         FROM scans
+         WHERE sanitized_url = ?1 AND target_region = ?2
+           AND is_simulated = 0 AND execution_mode != 'synthetic_simulation'
+         ORDER BY last_seen_at DESC, id DESC LIMIT 1"
+    } else {
+        "SELECT id, domain, sanitized_url, target_region, is_cloaked, status_class,
+                cloaking_delta, risk_score, drainer_signals, us_dc_json, regional_json,
+                evidence_hash, probe_source, execution_mode, last_seen_at
+         FROM scans
+         WHERE sanitized_url = ?1 AND target_region = ?2
+           AND is_simulated = 1
+         ORDER BY last_seen_at DESC, id DESC LIMIT 1"
+    };
+
+    // Lock-free read check FIRST so cache hits never serialize behind the global write mutex.
+    if !force_refresh {
+        let read_conn = open_read_conn(db_path).map_err(|e| db_err("scan_open_read_cache", e))?;
+        let metering_row: Option<(i64, i64)> = read_conn
+            .query_row(
+                "SELECT credits_limit, credits_used FROM api_metering WHERE api_key_hash = ?1",
+                params![metering_key_hash],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(|e| db_err("scan_read_metering", e))?;
+        if let Some((limit, used)) = metering_row {
+            if used >= limit {
+                return Err(api_err(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "API credit limit exceeded",
+                ));
+            }
+        }
+        if let Some((row, cache_age_s, ttl_s, row_is_cloaked)) = query_fresh_cache_row(
+            &read_conn,
+            cache_sql,
+            sanitized_url,
+            target_region,
+            live_probe,
+            eff_live_ttl_s,
+            eff_clean_ttl_s,
+        )? {
+            let (limit, used) = metering_row.unwrap_or((DEFAULT_DEMO_CREDITS, 0));
+            let metering = json!({
+                "key_label": key_label,
+                "auth_mode": auth_mode,
+                "billing_status": "demo_metering_not_billing",
+                "credits_charged": 0,
+                "credits_used": used,
+                "credits_remaining": (limit - used).max(0),
+            });
+            return Ok(ReserveOutcome::Cached(build_cached_scan_response(
+                row,
+                cache_age_s,
+                ttl_s,
+                row_is_cloaked,
+                stripped_params,
+                &metering,
+            )));
+        }
+    }
+
     let _guard = write_lock
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -177,140 +393,31 @@ pub(crate) fn reserve_scan_or_cache_sync(
         .map_err(|e| db_err("scan_begin_reserve", e))?;
 
     if !force_refresh {
-        let sql = if live_probe {
-            "SELECT id, domain, sanitized_url, target_region, is_cloaked, status_class,
-                    cloaking_delta, risk_score, drainer_signals, us_dc_json, regional_json,
-                    evidence_hash, probe_source, execution_mode, last_seen_at
-             FROM scans
-             WHERE sanitized_url = ?1 AND target_region = ?2
-               AND is_simulated = 0 AND execution_mode != 'synthetic_simulation'
-             ORDER BY last_seen_at DESC, id DESC LIMIT 1"
-        } else {
-            "SELECT id, domain, sanitized_url, target_region, is_cloaked, status_class,
-                    cloaking_delta, risk_score, drainer_signals, us_dc_json, regional_json,
-                    evidence_hash, probe_source, execution_mode, last_seen_at
-             FROM scans
-             WHERE sanitized_url = ?1 AND target_region = ?2
-               AND is_simulated = 1
-             ORDER BY last_seen_at DESC, id DESC LIMIT 1"
-        };
-
-        let row_opt = tx
-            .query_row(sql, params![sanitized_url, target_region], |r| {
-                Ok((
-                    r.get::<_, i64>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                    r.get::<_, String>(3)?,
-                    r.get::<_, i64>(4)?,
-                    r.get::<_, String>(5)?,
-                    r.get::<_, f64>(6)?,
-                    r.get::<_, f64>(7)?,
-                    r.get::<_, String>(8)?,
-                    r.get::<_, String>(9)?,
-                    r.get::<_, String>(10)?,
-                    r.get::<_, String>(11)?,
-                    r.get::<_, String>(12)?,
-                    r.get::<_, String>(13)?,
-                    r.get::<_, String>(14)?,
-                ))
-            })
-            .optional()
-            .map_err(|e| db_err("scan_cache_lookup", e))?;
-
-        if let Some((
-            row_id,
-            r_domain,
-            r_san,
-            r_reg,
-            r_cloaked,
-            r_status_class,
-            r_delta,
-            r_risk,
-            r_sigs,
-            r_us_dc,
-            r_regional,
-            r_ev_hash,
-            r_probe_src,
-            r_exec_mode,
-            r_last_seen,
-        )) = row_opt
-        {
-            let row_is_cloaked = r_cloaked != 0;
-            let ttl_s = if row_is_cloaked {
-                eff_live_ttl_s
-            } else {
-                eff_clean_ttl_s
-            };
-            let age_ms_opt = cache_age_millis(&r_last_seen);
-            let is_fresh = !live_probe
-                || age_ms_opt.is_some_and(|age_ms| age_ms <= ttl_s.saturating_mul(1000));
-            if is_fresh {
-                let cache_age_s = age_ms_opt.map(|ms| (ms / 1000).max(0)).unwrap_or(0);
-                let metering =
-                    charge_credit_tx(&tx, metering_key_hash, key_label, now_iso, auth_mode)?;
-                tx.execute(
-                    "UPDATE scans SET scan_count = scan_count + 1 WHERE id = ?1",
-                    params![row_id],
-                )
-                .map_err(|e| db_err("scan_count_bump", e))?;
-                tx.commit().map_err(|e| db_err("scan_cache_commit", e))?;
-
-                let sigs: Vec<String> = serde_json::from_str(&r_sigs).unwrap_or_default();
-                let us_dc: Value = serde_json::from_str(&r_us_dc).unwrap_or(json!({}));
-                let mut reg_v: Value = serde_json::from_str(&r_regional).unwrap_or(json!({}));
-                let consensus_meta = reg_v
-                    .as_object_mut()
-                    .and_then(|o| o.remove("_consensus"))
-                    .unwrap_or(Value::Null);
-
-                let multi_region_independent = consensus_meta
-                    .get("multi_region_independent")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-                let geo_verified = consensus_meta
-                    .get("geo_verified")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-                let challenge_nonce = consensus_meta
-                    .get("challenge_nonce")
-                    .and_then(Value::as_str)
-                    .map(ToString::to_string);
-                let slash24 = consensus_meta
-                    .get("consensus_slash24_count")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(0) as usize;
-                let obs_cnt = consensus_meta
-                    .get("miner_observations_count")
-                    .and_then(Value::as_u64)
-                    .map(|n| n as usize);
-
-                return Ok(ReserveOutcome::Cached(format_scan_response(
-                    &r_domain,
-                    &r_san,
-                    stripped_params,
-                    &r_reg,
-                    row_is_cloaked,
-                    &r_status_class,
-                    r_delta,
-                    r_risk,
-                    &sigs,
-                    &us_dc,
-                    &reg_v,
-                    &r_ev_hash,
-                    &r_probe_src,
-                    true,
-                    cache_age_s,
-                    ttl_s,
-                    &metering,
-                    &r_exec_mode,
-                    multi_region_independent,
-                    geo_verified,
-                    challenge_nonce.as_deref(),
-                    slash24,
-                    obs_cnt,
-                )));
-            }
+        if let Some((row, cache_age_s, ttl_s, row_is_cloaked)) = query_fresh_cache_row(
+            &tx,
+            cache_sql,
+            sanitized_url,
+            target_region,
+            live_probe,
+            eff_live_ttl_s,
+            eff_clean_ttl_s,
+        )? {
+            let row_id = row.0;
+            let metering = charge_credit_tx(&tx, metering_key_hash, key_label, now_iso, auth_mode)?;
+            tx.execute(
+                "UPDATE scans SET scan_count = scan_count + 1 WHERE id = ?1",
+                params![row_id],
+            )
+            .map_err(|e| db_err("scan_count_bump", e))?;
+            tx.commit().map_err(|e| db_err("scan_cache_commit", e))?;
+            return Ok(ReserveOutcome::Cached(build_cached_scan_response(
+                row,
+                cache_age_s,
+                ttl_s,
+                row_is_cloaked,
+                stripped_params,
+                &metering,
+            )));
         }
     }
 

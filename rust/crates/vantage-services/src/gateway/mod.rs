@@ -7,7 +7,7 @@ pub mod guard;
 pub mod scan;
 pub mod telemetry;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -115,6 +115,7 @@ pub struct GatewayConfig {
     pub rate_limit_per_min: usize,
     pub read_rate_limit_per_min: usize,
     pub cors_origins: Vec<String>,
+    pub verified_origins: BTreeSet<String>,
     pub trust_reverse_proxy: bool,
     pub production_mode: bool,
 }
@@ -141,6 +142,7 @@ impl Default for GatewayConfig {
             rate_limit_per_min: 60,
             read_rate_limit_per_min: DEFAULT_READ_RATE_LIMIT_PER_MIN,
             cors_origins: Vec::new(),
+            verified_origins: BTreeSet::new(),
             trust_reverse_proxy: false,
             production_mode: false,
         }
@@ -548,6 +550,13 @@ impl GatewayConfig {
             .map(ToString::to_string)
             .collect();
 
+        let verified_origins = std::env::var("VANTAGE_VERIFIED_ORIGINS")
+            .unwrap_or_default()
+            .split(',')
+            .map(|s| s.trim().trim_end_matches('.').to_lowercase())
+            .filter(|s| !s.is_empty())
+            .collect();
+
         Self {
             db_path,
             validator_state_path,
@@ -568,6 +577,7 @@ impl GatewayConfig {
             rate_limit_per_min,
             read_rate_limit_per_min,
             cors_origins,
+            verified_origins,
             trust_reverse_proxy: env_truthy("VANTAGE_TRUST_REVERSE_PROXY"),
             production_mode: env_truthy("VANTAGE_PRODUCTION_MODE"),
         }

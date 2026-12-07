@@ -312,7 +312,16 @@ def _target_key(url: str) -> str:
 
 
 def _verify_signature(hotkey: str, payload: bytes, signature_hex: str) -> bool:
-    """Verify a sr25519 hotkey signature over the canonical request payload."""
+    """Verify an Ed25519 or sr25519 hotkey signature over the canonical request payload."""
+    try:
+        from subnet.ed25519_pure import parse_ed25519_hotkey, verify_ed25519_pk_hex
+
+        pk_bytes = parse_ed25519_hotkey(hotkey)
+        if pk_bytes is not None:
+            return verify_ed25519_pk_hex(pk_bytes.hex(), payload, signature_hex)
+    except Exception:
+        return False
+
     try:
         from subnet.protocol import BT_KEYPAIR_CLS
     except Exception:

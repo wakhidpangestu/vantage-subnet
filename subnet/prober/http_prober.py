@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import asyncio
 import hashlib
 import ipaddress
+import os
 import socket
 import ssl
 import time
@@ -16,6 +17,10 @@ import httpx
 MAX_BODY_BYTES = 2 * 1024 * 1024  # 2 MiB hard response cap
 DEFAULT_TIMEOUT_S = 5.0
 DEFAULT_MAX_REDIRECTS = 5
+DEFAULT_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
 ALLOWED_SCHEMES = ("http", "https")
 _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 _BLOCKED_SUFFIXES = (".localhost", ".local", ".internal")
@@ -142,6 +147,29 @@ def _is_loopback_allowed(host: str, port: int, allow_loopback_ports: tuple[int, 
     return bool(allow_loopback_ports) and host in ("127.0.0.1", "localhost") and port in allow_loopback_ports
 
 
+def is_canary_target(url: str, allow_loopback_ports: tuple[int, ...] = ()) -> bool:
+    """True when URL targets an allowlisted local canary or a host in VANTAGE_CANARY_HOSTS."""
+    try:
+        parsed = urllib.parse.urlsplit((url or "").strip())
+    except ValueError:
+        return False
+    raw_host = (parsed.hostname or "").rstrip(".").lower()
+    if not raw_host:
+        return False
+    try:
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    except ValueError:
+        port = 0
+    if _is_loopback_allowed(raw_host, port, allow_loopback_ports):
+        return True
+    canary_hosts = {
+        h.strip().rstrip(".").lower()
+        for h in os.getenv("VANTAGE_CANARY_HOSTS", "").split(",")
+        if h.strip()
+    }
+    return raw_host in canary_hosts
+
+
 def validate_public_host(url: str, *, allow_loopback_ports: tuple[int, ...] = ()) -> list[str]:
     """Validate URL scheme/host and pre-resolve A/AAAA records; return public IPs."""
     _, host, port = _parse_http_url_raw(url, allow_loopback_ports=allow_loopback_ports)
@@ -239,7 +267,7 @@ async def safe_fetch(
         raise ValueError(f"Unsupported safe_fetch method: {method!r}")
 
     base_headers = {k: v for k, v in (headers or {}).items() if k.lower() != "host"}
-    base_headers.setdefault("User-Agent", "VantageProber/0.1")
+    base_headers.setdefault("User-Agent", DEFAULT_USER_AGENT)
 
     try:
         import certifi

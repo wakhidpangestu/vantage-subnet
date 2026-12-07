@@ -77,6 +77,12 @@ contract VantageThreatRegistry {
     /// @notice Thrown when a Merkle proof exceeds MAX_MERKLE_PROOF_DEPTH.
     error ProofTooLong();
 
+    /// @notice Thrown when single-key owner tries to modify attesters after attester governance is locked.
+    error AttesterGovernanceIsLocked();
+
+    /// @notice Thrown when a quorum governance action supplies an unexpected nonce.
+    error InvalidGovernanceNonce();
+
     /// @notice Attested geo-cloaking threat record anchored from subnet consensus.
     /// @param domainHash Keccak-256 hash of the normalized target domain or URL.
     /// @param evidenceHash Keccak-256 or SHA-256 digest of the off-chain differential probe bundle.
@@ -167,6 +173,10 @@ contract VantageThreatRegistry {
     bytes32 public constant QUORUM_REVOKE_TYPEHASH =
         keccak256("QuorumRevoke(bytes32 reportId,uint32 revision,uint64 revokeNonce)");
 
+    /// @notice EIP-712 struct typehash for M-of-N quorum attester management.
+    bytes32 public constant QUORUM_SET_ATTESTER_TYPEHASH =
+        keccak256("QuorumSetAttester(address attester,bool allowed,uint64 governanceNonce)");
+
     /// @notice Contract owner authorized to manage attesters and transfer ownership.
     address public owner;
 
@@ -187,6 +197,12 @@ contract VantageThreatRegistry {
 
     /// @notice When true, unilateral {revokeReport} and {batchRevokeReports} are permanently disabled.
     bool public quorumRevokeOnly;
+
+    /// @notice When true, single-key owner {setAttester} is permanently disabled in favor of {quorumSetAttester}.
+    bool public attesterGovernanceLocked;
+
+    /// @notice Replay-protection nonce for quorum attester governance actions.
+    uint64 public governanceNonce;
 
     /// @notice Most recent active (non-revoked) report ID per domain hash, or zero if none.
     mapping(bytes32 => bytes32) public latestReportByDomain;
@@ -225,6 +241,9 @@ contract VantageThreatRegistry {
 
     /// @notice Emitted when unilateral revocation is permanently locked in favor of quorum revocation.
     event QuorumRevokeLocked(bool quorumRevokeOnly);
+
+    /// @notice Emitted when single-key owner attester management is permanently locked.
+    event AttesterGovernanceLocked(address indexed lockedBy);
 
     /// @notice Emitted when a verified threat report is anchored on-chain.
     event ReportAnchored(
@@ -302,6 +321,37 @@ contract VantageThreatRegistry {
     /// @param attester Address to update.
     /// @param allowed True to authorize anchoring and quorum signing, false to revoke.
     function setAttester(address attester, bool allowed) external onlyOwner {
+        if (attesterGovernanceLocked) revert AttesterGovernanceIsLocked();
+        _setAttester(attester, allowed);
+    }
+
+    /// @notice Permanently disables single-key owner {setAttester}; requires quorum governance to be active.
+    function lockAttesterGovernance() external onlyOwner {
+        if (!quorumRevokeOnly || !strictQuorumOnly || quorumThreshold < 2) revert QuorumRequired();
+        attesterGovernanceLocked = true;
+        emit AttesterGovernanceLocked(msg.sender);
+    }
+
+    /// @notice Grants or revokes attester privileges via M-of-N EIP-712 validator quorum signatures.
+    function quorumSetAttester(
+        address attester,
+        bool allowed,
+        uint64 expectedNonce,
+        bytes[] calldata signatures
+    ) external {
+        if (attester == address(0)) revert ZeroAddress();
+        if (expectedNonce != governanceNonce) revert InvalidGovernanceNonce();
+        bytes32 structHash = keccak256(
+            abi.encode(QUORUM_SET_ATTESTER_TYPEHASH, attester, allowed, expectedNonce)
+        );
+        bytes32 digest = keccak256(abi.encodePacked("\x19\x01", domainSeparator(), structHash));
+        uint256 minRequired = quorumThreshold < 2 ? 2 : quorumThreshold;
+        _verifyQuorumSignatures(digest, signatures, minRequired);
+        governanceNonce = expectedNonce + 1;
+        _setAttester(attester, allowed);
+    }
+
+    function _setAttester(address attester, bool allowed) private {
         if (attester == address(0)) revert ZeroAddress();
         if (attesters[attester] != allowed) {
             if (!allowed) {
@@ -486,13 +536,13 @@ contract VantageThreatRegistry {
             return false;
         }
 
-        bytes32 computed = leafHash;
+        bytes32 computed = keccak256(abi.encodePacked(bytes1(0x00), leafHash));
         uint256 len = merkleProof.length;
         for (uint256 i = 0; i < len;) {
             bytes32 sibling = merkleProof[i];
             computed = uint256(computed) <= uint256(sibling)
-                ? keccak256(abi.encodePacked(computed, sibling))
-                : keccak256(abi.encodePacked(sibling, computed));
+                ? keccak256(abi.encodePacked(bytes1(0x01), computed, sibling))
+                : keccak256(abi.encodePacked(bytes1(0x01), sibling, computed));
             unchecked {
                 ++i;
             }

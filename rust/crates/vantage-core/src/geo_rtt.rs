@@ -30,6 +30,8 @@ pub struct RegionCentroid {
 pub struct RttAttestation {
     pub anchor_id: String,
     pub miner_uid: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hotkey: Option<String>,
     pub nonce: String,
     pub observed_rtt_ms: f64,
     pub measured_at_ms: i64,

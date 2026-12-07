@@ -159,9 +159,11 @@ def test_spa_drainer_missed_by_static_caught_by_playwright() -> None:
         assert browser_res["title"] == "Rewards Portal"
         assert '<button id="claim-btn"' in browser_res["html"]
         assert "Claim Airdrop" in browser_res["html"]
-        assert 'data-guard="Vantage Read-Only Guard"' in browser_res["html"]
+        assert 'data-guard="MetaMask"' in browser_res["html"]
         assert f'data-account="{READONLY_WALLET_ADDRESS}"' in browser_res["html"]
-        assert "read-only" in browser_res["html"].lower()
+        assert "isVantageReadOnly" not in browser_res["html"]
+        assert "Vantage Read-Only Guard" not in browser_res["html"]
+        assert "User denied transaction signature" in browser_res["html"]
 
         methods = [call["method"] for call in browser_res["rpc_calls"]]
         assert "eth_requestAccounts" in methods

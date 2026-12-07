@@ -364,7 +364,8 @@ def test_full_merged_wave7_cluster_e2e(tmp_path: Path, monkeypatch: pytest.Monke
 
             # Verify WAF 403/429 responses never enter /v1/feed and /clean is excluded from /v1/feed
             async def _waf_fetch(url: str, headers=None, allow_loopback_ports=(), **kwargs):
-                if (headers or {}).get("X-Vantage-Region") == "US-DC":
+                hdrs = headers or {}
+                if hdrs.get("X-Vantage-Region") == "US-DC" or str(hdrs.get("Accept-Language", "")).startswith("en-US"):
                     return SimpleNamespace(text="<html><body><p>Clean</p></body></html>", status_code=200)
                 return SimpleNamespace(text="<html><body><p>Rate limit</p></body></html>", status_code=429)
 

@@ -281,18 +281,21 @@ with sync_playwright() as p:
     page.goto("https://vantage-sentinel.invalid/", wait_until="domcontentloaded")
     res = page.evaluate(
         '''async () => {
+            let txRejected = false;
             try {
                 await window.ethereum.request({
                     method: "eth_sendTransaction",
                     params: [{ to: "0x1111111111111111111111111111111111111111", value: "0x1" }]
                 });
-            } catch (_) {}
+            } catch (err) {
+                txRejected = Boolean(err && err.code === 4001);
+            }
             return {
                 wallet_installed: Boolean(window.__vantageWalletInstalled),
                 eip6963_announced: Boolean(window.__announced),
                 selected_address: window.ethereum ? window.ethereum.selectedAddress : null,
                 rpc_calls_observed: Array.isArray(window.__vantageRpcCalls) ? window.__vantageRpcCalls.length : 0,
-                no_real_keys: Boolean(window.ethereum && window.ethereum.isVantageReadOnly)
+                no_real_keys: txRejected
             };
         }'''
     )

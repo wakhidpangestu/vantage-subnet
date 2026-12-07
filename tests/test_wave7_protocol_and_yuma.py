@@ -850,6 +850,25 @@ def test_egress_witness_server_replay_allowlist_and_xff_trust_boundary() -> None
     assert sdata["egress_ip"] == "54.160.10.20"
     assert sdata["effective_asn_tier"] == "datacenter"
 
+    # When VANTAGE_TRUSTED_PROXIES excludes the peer IP, X-Forwarded-For is ignored
+    restricted_app = create_witness_app(
+        witness_secret="wit-sec",
+        caller_hmac_secret="caller-hmac-sec",
+        trust_x_forwarded_for=True,
+        trusted_proxies=["10.20.0.0/16"],
+        region="EU-DE",
+    )
+    restricted_client = TestClient(restricted_app)
+    r_req = sign_witness_request(uid=23, hotkey="5ProxyMiner", nonce="wit-n5", secret="caller-hmac-sec")
+    r_resp = restricted_client.post(
+        "/witness",
+        json=r_req,
+        headers={"X-Forwarded-For": "118.99.88.77"},
+    )
+    assert r_resp.status_code == 200
+    assert r_resp.json()["trusted_proxy_used"] is False
+    assert r_resp.json()["egress_ip"] == "127.0.0.1"
+
 
 # ---------------------------------------------------------------------------
 # 9. Testnet Ops CLI (Fail-Closed & Mocked Bittensor v11 Flow)

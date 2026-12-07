@@ -462,8 +462,9 @@ def test_split_scan_cache_ttl_clean_vs_cloaked_and_freshness_metadata(
     )
 
     async def _split_fetch(url: str, headers=None, allow_loopback_ports=(), **kwargs):
-        reg = (headers or {}).get("X-Vantage-Region", "US-DC")
-        if "cloaked" in url and reg != "US-DC":
+        hdrs = headers or {}
+        is_us = hdrs.get("X-Vantage-Region") == "US-DC" or str(hdrs.get("Accept-Language", "")).startswith("en-US")
+        if "cloaked" in url and not is_us:
             return SimpleNamespace(text=cloaked_html, status_code=200)
         return SimpleNamespace(text=clean_html, status_code=200)
 
@@ -556,3 +557,119 @@ def test_split_scan_cache_ttl_clean_vs_cloaked_and_freshness_metadata(
     assert r_short2.status_code == 200
     assert r_short2.json()["cached"] is False
     assert r_short2.json()["cache_ttl_s"] == 1
+
+
+def test_python_caller_guard_ed25519_parity_and_probe_header_hygiene(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from subnet.auth import CallerGuard, CallerPolicy, sign_request
+    from subnet.ed25519_pure import Ed25519Keypair
+    from subnet.miner import BaseMiner
+    from subnet.prober import http_prober
+    from subnet.protocol import VantageProbeSynapse
+
+    # 1. Ed25519 caller auth parity with Rust validator/client.rs format
+    kp = Ed25519Keypair.from_seed(b"\x33" * 32)
+    other_kp = Ed25519Keypair.from_seed(b"\x44" * 32)
+    guard = CallerGuard(CallerPolicy(allowed_hotkeys=frozenset({kp.hotkey})))
+    payload = {"baseline_html": "<html></html>", "baseline_status": 200}
+    headers = sign_request(
+        keypair=kp,
+        task_id="task-ed-1",
+        task_type="live_probe",
+        target_url="https://example.com/",
+        target_region="APAC-ID",
+        probe_tier="tier1_fast",
+        nonce="nonce-ed-1",
+        deadline_ms=12000,
+        payload=payload,
+    )
+    from subnet.auth import payload_digest as _payload_digest
+
+    env = {
+        "task_id": "task-ed-1",
+        "task_type": "live_probe",
+        "target_url": "https://example.com/",
+        "target_region": "APAC-ID",
+        "probe_tier": "tier1_fast",
+        "nonce": "nonce-ed-1",
+        "deadline_ms": 12000,
+        "payload_digest": _payload_digest(payload),
+    }
+    ok, reason = guard.authenticate(headers=headers, envelope=env, consume_nonce=True)
+    assert ok is True, reason
+
+    # Replay fails
+    ok_replay, _ = guard.authenticate(headers=headers, envelope=env, consume_nonce=True)
+    assert ok_replay is False
+
+    # Wrong signature fails
+    bad_headers = dict(headers)
+    bad_headers["X-Vantage-Signature"] = "00" * 64
+    env_2 = dict(env, nonce="nonce-ed-2")
+    bad_headers["X-Vantage-Nonce"] = "nonce-ed-2"
+    ok_bad, _ = guard.authenticate(headers=bad_headers, envelope=env_2, consume_nonce=True)
+    assert ok_bad is False
+
+    # Wrong hotkey fails
+    other_headers = sign_request(
+        keypair=other_kp,
+        task_id="task-ed-1",
+        task_type="live_probe",
+        target_url="https://example.com/",
+        target_region="APAC-ID",
+        probe_tier="tier1_fast",
+        nonce="nonce-ed-3",
+        deadline_ms=12000,
+        payload=payload,
+    )
+    ok_other, _ = guard.authenticate(headers=other_headers, envelope=dict(env, nonce="nonce-ed-3"), consume_nonce=True)
+    assert ok_other is False
+
+    # 2. Public probe sends zero X-Vantage-* headers and realistic Chrome UA; canary still receives X-Vantage-*
+    assert "VantageProber" not in http_prober.DEFAULT_USER_AGENT
+    assert "Chrome/131.0.0.0" in http_prober.DEFAULT_USER_AGENT
+
+    seen_headers: list[tuple[str, dict[str, str]]] = []
+
+    def _fake_fetch(url: str, *, timeout_s: float, headers=None, witness_out=None, allow_loopback_ports=()):
+        seen_headers.append((url, dict(headers or {})))
+        return 200, "<html><title>OK</title><body><p>OK</p></body></html>", "h", [], None
+
+    monkeypatch.setattr("subnet.miner.fetch_url_compat", _fake_fetch)
+    miner = BaseMiner(uid=1, region="APAC-ID", hmac_secret="sec", allow_loopback_ports=(8090,))
+    miner.handle(
+        VantageProbeSynapse(
+            task_id="t-pub",
+            task_type="live_probe",
+            target_url="https://public-site.example/",
+            nonce="pub-nonce",
+        )
+    )
+    miner.handle(
+        VantageProbeSynapse(
+            task_id="t-can",
+            task_type="canary",
+            target_url="http://127.0.0.1:8090/",
+            nonce="can-nonce",
+        )
+    )
+    pub_hdrs = seen_headers[0][1]
+    can_hdrs = seen_headers[1][1]
+    assert not any(k.lower().startswith("x-vantage-") for k in pub_hdrs)
+    assert pub_hdrs.get("Accept-Language") == "id-ID,id;q=0.9"
+    assert can_hdrs.get("X-Vantage-Region") == "APAC-ID"
+    assert can_hdrs.get("X-Vantage-Nonce") == "can-nonce"
+
+    # 3. Single-host fallback reports single_host_gateway rather than fake residential
+    async def _clean_fetch(url: str, headers=None, allow_loopback_ports=(), **kwargs):
+        return SimpleNamespace(text="<html><body><p>Safe</p></body></html>", status_code=200)
+
+    monkeypatch.setattr("subnet.prober.http_prober.safe_fetch", _clean_fetch)
+    client = TestClient(create_app(db_path=tmp_path / "single_host.db"))
+    scan = client.post(
+        "/v1/scan",
+        json={"url": "https://clean-single-host.example/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert scan.status_code == 200
+    assert scan.json()["diff"]["regional_vantage"]["asn_tier"] == "single_host_gateway"

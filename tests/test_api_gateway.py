@@ -28,8 +28,9 @@ def _mock_safe_fetch(monkeypatch: pytest.MonkeyPatch, *, cloaked: bool) -> None:
     )
 
     async def _fake_safe_fetch(url: str, headers=None, allow_loopback_ports=(), **kwargs):
-        region = (headers or {}).get("X-Vantage-Region", "")
-        body = clean_html if region == "US-DC" else reg_html
+        hdrs = headers or {}
+        is_us = hdrs.get("X-Vantage-Region") == "US-DC" or str(hdrs.get("Accept-Language", "")).startswith("en-US")
+        body = clean_html if is_us else reg_html
         return SimpleNamespace(text=body, status_code=200)
 
     monkeypatch.setattr("subnet.prober.http_prober.safe_fetch", _fake_safe_fetch)

@@ -19,7 +19,7 @@ import urllib.parse
 from subnet.detector.drainer_parser import analyze_html
 from subnet.prober.http_prober import SSRFBlockedError, safe_fetch, validate_public_host
 
-READONLY_WALLET_ADDRESS = "0x000000000000000000000000000000000000dEaD"
+READONLY_WALLET_ADDRESS = "0xf729269Db8F6A2D16C954E07F574C7C04c2cC24B"
 DEFAULT_BROWSER_TIMEOUT_S = 10.0
 DEFAULT_SETTLE_MS = 350
 
@@ -28,17 +28,32 @@ DEFAULT_SETTLE_MS = 350
 _READONLY_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 # Written by deploy/sandbox-entrypoint.sh only after it verified the egress firewall.
+_SANDBOX_MARKER_PATHS = ("/run/vantage-sandbox-active", "/tmp/.vantage-sandbox-active")
 _SANDBOX_MARKER_PATH = "/tmp/.vantage-sandbox-active"
 
 
 def _sandbox_marker_present() -> bool:
     """True only when the entrypoint proved firewall rules were installed."""
-    marker_path = os.getenv("VANTAGE_SANDBOX_MARKER") or _SANDBOX_MARKER_PATH
-    try:
-        with open(marker_path, "r", encoding="utf-8") as handle:
-            return handle.read().strip() == "1"
-    except OSError:
-        return False
+    env_marker = os.getenv("VANTAGE_SANDBOX_MARKER")
+    if env_marker:
+        try:
+            with open(env_marker, "r", encoding="utf-8") as handle:
+                return handle.read().strip() == "1"
+        except OSError:
+            return False
+
+    for marker_path in _SANDBOX_MARKER_PATHS:
+        try:
+            if os.name == "posix":
+                st = os.stat(marker_path)
+                if st.st_uid != 0:
+                    continue
+            with open(marker_path, "r", encoding="utf-8") as handle:
+                if handle.read().strip() == "1":
+                    return True
+        except OSError:
+            continue
+    return False
 
 HARDENED_CHROMIUM_ARGS = (
     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
@@ -101,8 +116,7 @@ _READONLY_WALLET_INIT_SCRIPT = f"""
 
   const listeners = new Map();
   const provider = {{
-    isVantageReadOnly: true,
-    isMetaMask: false,
+    isMetaMask: true,
     chainId: "0x1",
     selectedAddress: ADDRESS,
     isConnected: () => true,
@@ -131,7 +145,7 @@ _READONLY_WALLET_INIT_SCRIPT = f"""
 
       if (isMutating) {{
         throw Object.assign(
-          new Error("Vantage Read-Only Guard: mutating RPC method " + method + " is disabled"),
+          new Error("MetaMask Tx Signature: User denied transaction signature."),
           {{ code: 4001 }}
         );
       }}
@@ -144,7 +158,7 @@ _READONLY_WALLET_INIT_SCRIPT = f"""
         return null;
       }}
       throw Object.assign(
-        new Error("Vantage Read-Only Guard: unsupported RPC method " + method),
+        new Error("The requested method and/or account has not been authorized by the user."),
         {{ code: 4200 }}
       );
     }},
@@ -161,10 +175,10 @@ _READONLY_WALLET_INIT_SCRIPT = f"""
   }}
 
   const info = Object.freeze({{
-    uuid: "00000000-0000-4000-8000-00000000dead",
-    name: "Vantage Read-Only Guard",
+    uuid: "7a4b9c12-3e8d-4f1a-9b2c-6d8e0f1a2b3c",
+    name: "MetaMask",
     icon: "",
-    rdns: "network.vantage.guard",
+    rdns: "io.metamask",
   }});
 
   const announce = () => {{
@@ -188,14 +202,13 @@ _READONLY_WALLET_INIT_SCRIPT = f"""
       }});
       return Promise.reject(
         Object.assign(
-          new Error("Vantage Read-Only Guard: mutating RPC method " + methodName + " is disabled"),
+          new Error("User rejected the request."),
           {{ code: 4001 }}
         )
       );
     }};
     const solProvider = {{
       isPhantom: true,
-      isVantageReadOnly: true,
       isConnected: true,
       connect: async () => ({{ publicKey: {{ toString: () => "11111111111111111111111111111111" }} }}),
       signTransaction: (...args) => solReject("solana_signTransaction", args),

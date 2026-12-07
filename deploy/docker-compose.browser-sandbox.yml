@@ -24,6 +24,7 @@ services:
       - no-new-privileges:true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=256m
+      - /run:rw,noexec,nosuid,size=16m
     environment:
       - VANTAGE_REQUIRE_BROWSER_SANDBOX=1
       - HOME=/tmp

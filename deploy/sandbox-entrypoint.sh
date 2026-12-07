@@ -41,13 +41,17 @@ if [ "$(id -u)" = "0" ] && command -v iptables >/dev/null 2>&1; then
     if command -v ip6tables >/dev/null 2>&1 && [ -e /proc/net/if_inet6 ]; then
         ip6tables -F OUTPUT 2>/dev/null || true
         ip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
-        ip6tables -A OUTPUT -d ::/128     -j DROP
-        ip6tables -A OUTPUT -d ::1/128    -j DROP
-        ip6tables -A OUTPUT -d 64:ff9b::/96 -j DROP
-        ip6tables -A OUTPUT -d 100::/64   -j DROP
-        ip6tables -A OUTPUT -d fc00::/7   -j DROP
-        ip6tables -A OUTPUT -d fe80::/10  -j DROP
-        ip6tables -A OUTPUT -d ff00::/8   -j DROP
+        ip6tables -A OUTPUT -d ::/128       -j DROP
+        ip6tables -A OUTPUT -d ::1/128      -j DROP
+        ip6tables -A OUTPUT -d ::ffff:0:0/96 -j DROP
+        ip6tables -A OUTPUT -d 64:ff9b::/96  -j DROP
+        ip6tables -A OUTPUT -d 64:ff9b:1::/48 -j DROP
+        ip6tables -A OUTPUT -d 100::/64     -j DROP
+        ip6tables -A OUTPUT -d 2001::/32    -j DROP
+        ip6tables -A OUTPUT -d 2002::/16    -j DROP
+        ip6tables -A OUTPUT -d fc00::/7     -j DROP
+        ip6tables -A OUTPUT -d fe80::/10    -j DROP
+        ip6tables -A OUTPUT -d ff00::/8     -j DROP
         ip6tables -A OUTPUT -p udp --dport 53 -j DROP
         ip6tables -A OUTPUT -p tcp --dport 53 -j DROP
         ip6tables -A OUTPUT -p udp ! --dport 53 -j DROP
@@ -97,7 +101,7 @@ if [ "$(id -u)" = "0" ] && command -v iptables >/dev/null 2>&1; then
 
     if command -v ip6tables >/dev/null 2>&1 && [ -e /proc/net/if_inet6 ]; then
         RULES6="$(ip6tables -S OUTPUT 2>/dev/null || true)"
-        for needle6 in "::/128" "::1/128" "64:ff9b::/96" "100::/64" "fc00::/7" "fe80::/10" "ff00::/8"; do
+        for needle6 in "::/128" "::1/128" "::ffff:0:0/96" "64:ff9b::/96" "64:ff9b:1::/48" "100::/64" "2001::/32" "2002::/16" "fc00::/7" "fe80::/10" "ff00::/8"; do
             esc6="$(printf '%s' "$needle6" | sed 's/\./\\./g')"
             if ! printf '%s\n' "$RULES6" | grep -qE "^-A OUTPUT -d ${esc6} -j DROP$"; then
                 missing="$missing ipv6:$needle6"
@@ -121,7 +125,20 @@ if [ "$(id -u)" = "0" ] && command -v iptables >/dev/null 2>&1; then
     fi
 
     log "egress firewall verified"
-    echo "1" > "$MARKER_FILE"
+    if [ -n "${VANTAGE_SANDBOX_MARKER:-}" ]; then
+        echo "1" > "$MARKER_FILE"
+        chown 0:0 "$MARKER_FILE" 2>/dev/null || true
+        chmod 0444 "$MARKER_FILE" 2>/dev/null || true
+    else
+        if [ -d /run ] && [ -w /run ]; then
+            echo "1" > /run/vantage-sandbox-active
+            chown 0:0 /run/vantage-sandbox-active
+            chmod 0444 /run/vantage-sandbox-active
+        fi
+        echo "1" > /tmp/.vantage-sandbox-active
+        chown 0:0 /tmp/.vantage-sandbox-active
+        chmod 0444 /tmp/.vantage-sandbox-active
+    fi
     export VANTAGE_SANDBOX_ACTIVE=1
     export VANTAGE_SANDBOX_VERIFIED=1
 else

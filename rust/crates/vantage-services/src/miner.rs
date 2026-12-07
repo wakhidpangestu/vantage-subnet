@@ -12,13 +12,12 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::Utc;
-use reqwest::Url;
 use scraper::{Html, Selector};
 use serde_json::{json, Value};
 
 use vantage_core::drainer::{analyze_html, compute_cloaking_delta};
 use vantage_core::pqc::{parse_ed25519_hotkey, verify_ed25519_pk_hex, HybridKeypair};
-use vantage_core::prober::{safe_fetch, DEFAULT_MAX_REDIRECTS};
+use vantage_core::prober::{is_canary_target, safe_fetch, DEFAULT_MAX_REDIRECTS};
 use vantage_core::protocol::{
     canonical_request_payload, compute_evidence_hash, constant_time_eq_str, hmac_sha256_hex,
     payload_digest, sha256_hex, sign_synapse, sign_synapse_hybrid, ReplayCache,
@@ -307,6 +306,16 @@ fn check_caller_budget(
     Ok(())
 }
 
+fn region_accept_language(region: &str) -> &'static str {
+    match region.trim().to_uppercase().as_str() {
+        "APAC-ID" => "id-ID,id;q=0.9",
+        "APAC-SG" => "en-SG,en;q=0.9",
+        "LATAM-BR" => "pt-BR,pt;q=0.9",
+        "EU-DE" => "de-DE,de;q=0.9",
+        _ => "en-US,en;q=0.9",
+    }
+}
+
 /// Execute a probe for the given `VantageProbeSynapse` and sign the miner response.
 pub async fn handle_synapse(
     cfg: &MinerConfig,
@@ -351,28 +360,24 @@ pub async fn handle_synapse(
         )
     } else {
         let timeout_s = (synapse.deadline_ms as f64 / 1000.0).clamp(1.0, 30.0);
-        let is_local_canary = if let Ok(parsed) = Url::parse(&synapse.target_url) {
-            let port = parsed.port_or_known_default().unwrap_or(0);
-            let host = parsed.host_str().unwrap_or("").to_lowercase();
-            !cfg.allow_loopback_ports.is_empty()
-                && (host == "127.0.0.1" || host == "localhost")
-                && cfg.allow_loopback_ports.contains(&port)
-        } else {
-            false
-        };
-
         let mut hdrs = BTreeMap::new();
-        let send_headers = !synapse.nonce.is_empty() || is_local_canary;
-        if send_headers {
+        hdrs.insert(
+            "Accept-Language".to_string(),
+            region_accept_language(&cfg.region).to_string(),
+        );
+        hdrs.insert(
+            "Accept".to_string(),
+            "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8".to_string(),
+        );
+        if is_canary_target(&synapse.target_url, &cfg.allow_loopback_ports) {
             hdrs.insert("X-Vantage-Region".to_string(), cfg.region.clone());
             if !synapse.nonce.is_empty() {
                 hdrs.insert("X-Vantage-Nonce".to_string(), synapse.nonce.clone());
             }
         }
-        let hdr_ref = if send_headers { Some(&hdrs) } else { None };
         match safe_fetch(
             &synapse.target_url,
-            hdr_ref,
+            Some(&hdrs),
             timeout_s,
             DEFAULT_MAX_REDIRECTS,
             &cfg.allow_loopback_ports,

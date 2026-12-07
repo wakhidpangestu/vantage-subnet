@@ -281,6 +281,7 @@ def test_verify_canary_witness_automatically_enables_geo_gate(monkeypatch: pytes
             error=None,
         )
 
+    monkeypatch.setenv("VANTAGE_CANARY_HOSTS", "canary.example")
     fake_prober = types.ModuleType("subnet.prober.http_prober")
     fake_prober.safe_fetch = _canary_fake_fetch
     monkeypatch.setitem(sys.modules, "subnet.prober.http_prober", fake_prober)
@@ -467,6 +468,7 @@ def test_canary_failure_revokes_verified_region_and_resets_ema_to_zero(monkeypat
             error=None,
         )
 
+    monkeypatch.setenv("VANTAGE_CANARY_HOSTS", "canary-reset.example")
     fake_prober = types.ModuleType("subnet.prober.http_prober")
     fake_prober.safe_fetch = _canary_fetch  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "subnet.prober.http_prober", fake_prober)

@@ -11,6 +11,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::Utc;
+use ipnet::IpNet;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -20,8 +21,8 @@ use vantage_core::geo_rtt::{
     evaluate_relativistic_rtt, lookup_anchor_coord, lookup_region_centroid, RttAttestation,
 };
 use vantage_core::pqc::{
-    verify_hybrid, HybridKeypair, HybridPublicKey, HybridSignature, CTX_WITNESS_V1,
-    HYBRID_SIG_SCHEME,
+    parse_ed25519_hotkey, verify_ed25519_pk_hex, verify_hybrid, HybridKeypair, HybridPublicKey,
+    HybridSignature, CTX_WITNESS_V1, HYBRID_SIG_SCHEME,
 };
 use vantage_core::protocol::{
     canonical_json_bytes, compute_blinded_prefix_nullifier, constant_time_eq_str, hmac_sha256_hex,
@@ -37,12 +38,25 @@ fn env_truthy(name: &str) -> bool {
         .is_some_and(|v| matches!(v.trim().to_lowercase().as_str(), "1" | "true" | "yes"))
 }
 
+fn parse_trusted_proxies(raw: &str) -> Vec<IpNet> {
+    raw.split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .filter_map(|item| {
+            item.parse::<IpNet>()
+                .ok()
+                .or_else(|| item.parse::<IpAddr>().ok().map(IpNet::from))
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone)]
 pub struct WitnessConfig {
     pub witness_secret: Option<Vec<u8>>,
     pub caller_hmac_secret: Option<Vec<u8>>,
     pub allowed_hotkeys: Option<BTreeSet<String>>,
     pub trust_x_forwarded_for: bool,
+    pub trusted_proxies: Vec<IpNet>,
     pub asn_db_path: Option<String>,
     pub region: String,
     pub hybrid_keypair: Option<Arc<HybridKeypair>>,
@@ -63,6 +77,11 @@ impl Default for WitnessConfig {
                     None
                 }
             });
+
+        let trusted_proxies = std::env::var("VANTAGE_TRUSTED_PROXIES")
+            .ok()
+            .map(|raw| parse_trusted_proxies(&raw))
+            .unwrap_or_default();
 
         Self {
             witness_secret: std::env::var("VANTAGE_WITNESS_SECRET")
@@ -85,6 +104,7 @@ impl Default for WitnessConfig {
                 })
                 .filter(|s| !s.is_empty()),
             trust_x_forwarded_for: env_truthy("VANTAGE_TRUST_X_FORWARDED_FOR"),
+            trusted_proxies,
             asn_db_path: std::env::var("VANTAGE_ASN_DB_PATH").ok(),
             region: std::env::var("VANTAGE_WITNESS_REGION")
                 .unwrap_or_else(|_| "GLOBAL".to_string()),
@@ -101,6 +121,7 @@ impl Default for WitnessConfig {
 struct RttChallengeEntry {
     uid: u64,
     hotkey: String,
+    observed_ip: String,
     claimed_region: Option<String>,
     issued_at: Instant,
 }
@@ -209,6 +230,20 @@ pub struct RttChallengeInitRequest {
     pub hotkey: String,
     #[serde(default)]
     pub claimed_region: Option<String>,
+    #[serde(default)]
+    pub caller_nonce: Option<String>,
+    #[serde(default)]
+    pub nonce: Option<String>,
+    #[serde(default)]
+    pub timestamp_ms: Option<i64>,
+    #[serde(default = "default_scheme")]
+    pub sig_scheme: String,
+    #[serde(default)]
+    pub signature: String,
+    #[serde(default)]
+    pub caller_hybrid_pk: Option<HybridPublicKey>,
+    #[serde(default)]
+    pub hybrid_signature: Option<HybridSignature>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -218,6 +253,18 @@ pub struct RttChallengeCompleteRequest {
     pub nonce: String,
     #[serde(default)]
     pub claimed_region: Option<String>,
+    #[serde(default)]
+    pub caller_nonce: Option<String>,
+    #[serde(default)]
+    pub timestamp_ms: Option<i64>,
+    #[serde(default = "default_scheme")]
+    pub sig_scheme: String,
+    #[serde(default)]
+    pub signature: String,
+    #[serde(default)]
+    pub caller_hybrid_pk: Option<HybridPublicKey>,
+    #[serde(default)]
+    pub hybrid_signature: Option<HybridSignature>,
 }
 
 pub fn canonical_witness_request_bytes(
@@ -235,12 +282,146 @@ pub fn canonical_witness_request_bytes(
     canonical_json_bytes(&body)
 }
 
+pub fn canonical_rtt_attestation_bytes(att: &RttAttestation) -> Vec<u8> {
+    let val = serde_json::to_value(att).unwrap_or(Value::Null);
+    canonical_json_bytes(&val)
+}
+
+pub fn verify_rtt_attestation(
+    att: &RttAttestation,
+    hmac_signature: Option<&str>,
+    hybrid_signature: Option<&HybridSignature>,
+    witness_secret: Option<&[u8]>,
+    witness_hybrid_pk: Option<&HybridPublicKey>,
+) -> bool {
+    let msg = canonical_rtt_attestation_bytes(att);
+    if let (Some(pk), Some(hsig)) = (witness_hybrid_pk, hybrid_signature) {
+        return verify_hybrid(pk, &msg, CTX_WITNESS_V1, hsig);
+    }
+    if let (Some(sec), Some(sig_hex)) = (witness_secret, hmac_signature) {
+        if let Ok(expected) = hmac_sha256_hex(sec, &msg) {
+            return constant_time_eq_str(&expected, sig_hex.trim());
+        }
+    }
+    false
+}
+
+#[allow(clippy::too_many_arguments)]
+fn authenticate_witness_caller(
+    state: &WitnessState,
+    uid: u64,
+    clean_hk: &str,
+    auth_nonce: &str,
+    timestamp_ms: Option<i64>,
+    sig_scheme: &str,
+    signature: &str,
+    caller_hybrid_pk: Option<&HybridPublicKey>,
+    hybrid_signature: Option<&HybridSignature>,
+) -> Result<i64, (StatusCode, Json<Value>)> {
+    if let Some(ref allowlist) = state.cfg.allowed_hotkeys {
+        if !allowlist.contains(clean_hk) {
+            return Err((
+                StatusCode::FORBIDDEN,
+                Json(json!({"detail": "Caller hotkey is not allowlisted"})),
+            ));
+        }
+    }
+
+    let Some(ts_ms) = timestamp_ms else {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"detail": "Missing request timestamp_ms"})),
+        ));
+    };
+    let now_ms = Utc::now().timestamp_millis();
+    if now_ms.abs_diff(ts_ms) > MAX_CLOCK_SKEW_MS as u64 {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"detail": "Stale or future request timestamp"})),
+        ));
+    }
+
+    if auth_nonce.is_empty() {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"detail": "Missing caller auth nonce"})),
+        ));
+    }
+
+    let caller_scheme = sig_scheme.trim().to_lowercase();
+    let msg = canonical_witness_request_bytes(uid, clean_hk, auth_nonce, ts_ms);
+    let mut sig_ok = false;
+
+    if caller_scheme == "hmac" {
+        if let Some(ref caller_sec) = state.cfg.caller_hmac_secret {
+            if let Ok(expected) = hmac_sha256_hex(caller_sec, &msg) {
+                sig_ok = constant_time_eq_str(&expected, signature.trim());
+            }
+        }
+    } else if caller_scheme == HYBRID_SIG_SCHEME {
+        if let Some(caller_pk) = caller_hybrid_pk {
+            let Some(hk_pk_bytes) = parse_ed25519_hotkey(clean_hk) else {
+                return Err((
+                    StatusCode::UNAUTHORIZED,
+                    Json(json!({"detail": "Caller hybrid public key does not match hotkey"})),
+                ));
+            };
+            let hk_pk_hex = hex::encode(hk_pk_bytes);
+            if !constant_time_eq_str(&hk_pk_hex, &caller_pk.ed25519_pk_hex.trim().to_lowercase()) {
+                return Err((
+                    StatusCode::UNAUTHORIZED,
+                    Json(json!({"detail": "Caller hybrid public key does not match hotkey"})),
+                ));
+            }
+            let sig_opt = hybrid_signature
+                .cloned()
+                .or_else(|| serde_json::from_str::<HybridSignature>(signature.trim()).ok());
+            if let Some(ref hsig) = sig_opt {
+                sig_ok = verify_hybrid(caller_pk, &msg, CTX_WITNESS_V1, hsig);
+            }
+        }
+    } else if caller_scheme == "ed25519" {
+        if let Some(hk_pk_bytes) = parse_ed25519_hotkey(clean_hk) {
+            sig_ok = verify_ed25519_pk_hex(&hex::encode(hk_pk_bytes), &msg, signature.trim());
+        }
+    }
+
+    if !sig_ok {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"detail": "Invalid caller signature"})),
+        ));
+    }
+
+    if !state
+        .replay_cache
+        .check_and_consume(clean_hk, auth_nonce, now_ms)
+    {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"detail": "Replay detected: nonce already used"})),
+        ));
+    }
+
+    Ok(now_ms)
+}
+
 fn extract_observed_peer_ip(
     headers: &HeaderMap,
     peer_addr: Option<SocketAddr>,
     trust_xff: bool,
+    trusted_proxies: &[IpNet],
 ) -> Result<(String, bool), (StatusCode, Json<Value>)> {
-    if trust_xff {
+    let peer_ip = peer_addr
+        .map(|a| a.ip())
+        .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
+    let proxy_trusted = if trusted_proxies.is_empty() {
+        peer_ip.is_loopback()
+    } else {
+        trusted_proxies.iter().any(|net| net.contains(&peer_ip))
+    };
+
+    if trust_xff && proxy_trusted {
         if let Some(raw_xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
             let trimmed = raw_xff.trim();
             if !trimmed.is_empty() {
@@ -268,10 +449,7 @@ fn extract_observed_peer_ip(
         }
     }
 
-    let ip = peer_addr
-        .map(|a| a.ip())
-        .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
-    Ok((ip.to_string(), false))
+    Ok((peer_ip.to_string(), false))
 }
 
 async fn witness_health(State(state): State<WitnessState>) -> Json<Value> {
@@ -323,61 +501,24 @@ async fn issue_witness(
         ));
     }
 
-    if let Some(ref allowlist) = state.cfg.allowed_hotkeys {
-        if !allowlist.contains(&clean_hk) {
-            return Err((
-                StatusCode::FORBIDDEN,
-                Json(json!({"detail": "Caller hotkey is not allowlisted"})),
-            ));
-        }
-    }
+    let now_ms = authenticate_witness_caller(
+        &state,
+        req.uid,
+        &clean_hk,
+        &clean_nonce,
+        Some(req.timestamp_ms),
+        &caller_scheme,
+        &req.signature,
+        req.caller_hybrid_pk.as_ref(),
+        req.hybrid_signature.as_ref(),
+    )?;
 
-    let now_ms = Utc::now().timestamp_millis();
-    if now_ms.abs_diff(req.timestamp_ms) > MAX_CLOCK_SKEW_MS as u64 {
-        return Err((
-            StatusCode::UNAUTHORIZED,
-            Json(json!({"detail": "Stale or future request timestamp"})),
-        ));
-    }
-
-    let msg = canonical_witness_request_bytes(req.uid, &clean_hk, &clean_nonce, req.timestamp_ms);
-    let mut sig_ok = false;
-    if caller_scheme == "hmac" {
-        if let Some(ref caller_sec) = state.cfg.caller_hmac_secret {
-            if let Ok(expected) = hmac_sha256_hex(caller_sec, &msg) {
-                sig_ok = constant_time_eq_str(&expected, req.signature.trim());
-            }
-        }
-    } else if caller_scheme == HYBRID_SIG_SCHEME {
-        if let Some(ref caller_pk) = req.caller_hybrid_pk {
-            let sig_opt = req
-                .hybrid_signature
-                .clone()
-                .or_else(|| serde_json::from_str::<HybridSignature>(req.signature.trim()).ok());
-            if let Some(ref hsig) = sig_opt {
-                sig_ok = verify_hybrid(caller_pk, &msg, CTX_WITNESS_V1, hsig);
-            }
-        }
-    }
-    if !sig_ok {
-        return Err((
-            StatusCode::UNAUTHORIZED,
-            Json(json!({"detail": "Invalid caller signature"})),
-        ));
-    }
-
-    if !state
-        .replay_cache
-        .check_and_consume(&clean_hk, &clean_nonce, now_ms)
-    {
-        return Err((
-            StatusCode::UNAUTHORIZED,
-            Json(json!({"detail": "Replay detected: nonce already used"})),
-        ));
-    }
-
-    let (observed_ip, used_xff) =
-        extract_observed_peer_ip(&headers, Some(peer_addr), state.cfg.trust_x_forwarded_for)?;
+    let (observed_ip, used_xff) = extract_observed_peer_ip(
+        &headers,
+        Some(peer_addr),
+        state.cfg.trust_x_forwarded_for,
+        &state.cfg.trusted_proxies,
+    )?;
     let (effective_tier, verification_source) = classify_miner_asn_tier(
         Some(&observed_ip),
         req.claimed_asn.as_deref(),
@@ -481,6 +622,8 @@ async fn issue_witness(
 
 async fn rtt_challenge_init(
     State(state): State<WitnessState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(req): Json<RttChallengeInitRequest>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let clean_hk = req.hotkey.trim().to_string();
@@ -490,20 +633,37 @@ async fn rtt_challenge_init(
             Json(json!({"detail": "hotkey must not be blank"})),
         ));
     }
-    if let Some(ref allowlist) = state.cfg.allowed_hotkeys {
-        if !allowlist.contains(&clean_hk) {
-            return Err((
-                StatusCode::FORBIDDEN,
-                Json(json!({"detail": "Caller hotkey is not allowlisted"})),
-            ));
-        }
-    }
+    let auth_nonce = req
+        .caller_nonce
+        .as_deref()
+        .or(req.nonce.as_deref())
+        .unwrap_or("")
+        .trim();
+    authenticate_witness_caller(
+        &state,
+        req.uid,
+        &clean_hk,
+        auth_nonce,
+        req.timestamp_ms,
+        &req.sig_scheme,
+        &req.signature,
+        req.caller_hybrid_pk.as_ref(),
+        req.hybrid_signature.as_ref(),
+    )?;
+
+    let (observed_ip, _) = extract_observed_peer_ip(
+        &headers,
+        Some(peer_addr),
+        state.cfg.trust_x_forwarded_for,
+        &state.cfg.trusted_proxies,
+    )?;
 
     let nonce = sha256_hex(Uuid::new_v4().as_bytes())[..24].to_string();
     let issued_at_ms = Utc::now().timestamp_millis();
     let entry = RttChallengeEntry {
         uid: req.uid,
         hotkey: clean_hk,
+        observed_ip,
         claimed_region: req.claimed_region,
         issued_at: Instant::now(),
     };
@@ -529,6 +689,8 @@ async fn rtt_challenge_init(
 
 async fn rtt_challenge_complete(
     State(state): State<WitnessState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(req): Json<RttChallengeCompleteRequest>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     if state.cfg.witness_secret.is_none() && state.cfg.hybrid_keypair.is_none() {
@@ -547,6 +709,31 @@ async fn rtt_challenge_complete(
         ));
     }
 
+    let auth_nonce = req
+        .caller_nonce
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(clean_nonce);
+    authenticate_witness_caller(
+        &state,
+        req.uid,
+        clean_hk,
+        auth_nonce,
+        req.timestamp_ms,
+        &req.sig_scheme,
+        &req.signature,
+        req.caller_hybrid_pk.as_ref(),
+        req.hybrid_signature.as_ref(),
+    )?;
+
+    let (observed_ip, _) = extract_observed_peer_ip(
+        &headers,
+        Some(peer_addr),
+        state.cfg.trust_x_forwarded_for,
+        &state.cfg.trusted_proxies,
+    )?;
+
     let entry_opt = {
         let mut cache = state
             .rtt_challenges
@@ -560,10 +747,10 @@ async fn rtt_challenge_complete(
             Json(json!({"detail": "Unknown or expired RTT challenge nonce"})),
         ));
     };
-    if entry.uid != req.uid || entry.hotkey != clean_hk {
+    if entry.uid != req.uid || entry.hotkey != clean_hk || entry.observed_ip != observed_ip {
         return Err((
             StatusCode::UNAUTHORIZED,
-            Json(json!({"detail": "RTT challenge uid/hotkey mismatch"})),
+            Json(json!({"detail": "RTT challenge uid/hotkey/ip mismatch"})),
         ));
     }
 
@@ -579,6 +766,7 @@ async fn rtt_challenge_complete(
     let attestation = RttAttestation {
         anchor_id,
         miner_uid: req.uid,
+        hotkey: Some(clean_hk.to_string()),
         nonce: clean_nonce.to_string(),
         observed_rtt_ms,
         measured_at_ms,

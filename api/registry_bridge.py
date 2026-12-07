@@ -386,21 +386,21 @@ def compute_miner_observation_leaf(
     return keccak256(encoded)
 
 
+def _hash_leaf(leaf: bytes) -> bytes:
+    return keccak256(b"\x00" + leaf)
+
+
 def _hash_sorted_pair(left: bytes, right: bytes) -> bytes:
     if int.from_bytes(left, "big") <= int.from_bytes(right, "big"):
-        return keccak256(left + right)
-    return keccak256(right + left)
+        return keccak256(b"\x01" + left + right)
+    return keccak256(b"\x01" + right + left)
 
 
 def build_merkle_tree_and_proof(
     leaves: Sequence[Any],
     target_index: int,
 ) -> Tuple[bytes, List[bytes]]:
-    """Build a sorted-pair Keccak-256 Merkle tree matching Solidity ``verifyMinerInclusion``.
-
-    When a tree level has an odd number of nodes (> 1), the trailing node is duplicated
-    to form a balanced binary level.
-    """
+    """Build an RFC-6962 domain-separated sorted-pair Keccak-256 Merkle tree matching Solidity."""
     if not leaves:
         raise ValueError("leaves must not be empty")
     if isinstance(target_index, bool) or not isinstance(target_index, int):
@@ -413,7 +413,7 @@ def build_merkle_tree_and_proof(
         leaf_b = _coerce_bytes32(leaf, f"leaves[{idx}]")
         if leaf_b == ZERO_BYTES32:
             raise ValueError(f"leaves[{idx}] must be non-zero")
-        nodes.append(leaf_b)
+        nodes.append(_hash_leaf(leaf_b))
 
     if len(nodes) == 1:
         return nodes[0], []
@@ -433,7 +433,7 @@ def build_merkle_tree_and_proof(
 
 
 def verify_merkle_proof(root: Any, leaf: Any, proof: Sequence[Any]) -> bool:
-    """Verify a sorted-pair Keccak-256 Merkle proof matching ``verifyMinerInclusion``."""
+    """Verify an RFC-6962 domain-separated sorted-pair Keccak-256 Merkle proof."""
     root_b = _coerce_bytes32(root, "root")
     leaf_b = _coerce_bytes32(leaf, "leaf")
     if root_b == ZERO_BYTES32 or leaf_b == ZERO_BYTES32:
@@ -441,7 +441,7 @@ def verify_merkle_proof(root: Any, leaf: Any, proof: Sequence[Any]) -> bool:
     if len(proof) > MAX_MERKLE_PROOF_DEPTH:
         raise ValueError(f"Merkle proof exceeds {MAX_MERKLE_PROOF_DEPTH} siblings")
 
-    computed = leaf_b
+    computed = _hash_leaf(leaf_b)
     for idx, sibling in enumerate(proof):
         sib_b = _coerce_bytes32(sibling, f"proof[{idx}]")
         computed = _hash_sorted_pair(computed, sib_b)

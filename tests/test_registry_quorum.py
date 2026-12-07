@@ -23,10 +23,14 @@ from api.registry_bridge import (
 )
 
 
+def _hash_leaf(leaf: bytes) -> bytes:
+    return keccak256(b"\x00" + leaf)
+
+
 def _sorted_pair(a: bytes, b: bytes) -> bytes:
     if int.from_bytes(a, "big") <= int.from_bytes(b, "big"):
-        return keccak256(a + b)
-    return keccak256(b + a)
+        return keccak256(b"\x01" + a + b)
+    return keccak256(b"\x01" + b + a)
 
 
 def test_miner_observation_leaf_canonical_abi_and_validation() -> None:
@@ -78,12 +82,13 @@ def test_miner_observation_leaf_canonical_abi_and_validation() -> None:
 def test_merkle_tree_and_proof_parity_across_even_odd_and_single_leaf() -> None:
     dom_hash = compute_domain_hash("claim-airdrop.example")
 
-    # 1) Single-leaf tree: root == leaf, empty proof.
+    # 1) Single-leaf tree: root == keccak256(0x00 || leaf), empty proof, root-as-leaf rejected.
     single = compute_miner_observation_leaf(0, "hk-0", "APAC-ID", dom_hash, 8_100, 1_735_000_000)
     root_1, proof_1 = build_merkle_tree_and_proof([single], 0)
-    assert root_1 == single
+    assert root_1 == _hash_leaf(single)
     assert proof_1 == []
     assert verify_merkle_proof(root_1, single, proof_1) is True
+    assert verify_merkle_proof(root_1, root_1, proof_1) is False
     assert verify_merkle_proof(root_1, keccak256(b"other"), proof_1) is False
 
     # 2) Odd 3-leaf tree: matches Solidity _hashPair(_hashPair(l0, l1), _hashPair(l2, l2)).
@@ -91,15 +96,17 @@ def test_merkle_tree_and_proof_parity_across_even_odd_and_single_leaf() -> None:
         compute_miner_observation_leaf(i, f"hk-{i}", "APAC-ID", dom_hash, 8_000 + i * 100, 1_735_000_000)
         for i in range(3)
     ]
+    nodes_3 = [_hash_leaf(lf) for lf in leaves_3]
     expected_root_3 = _sorted_pair(
-        _sorted_pair(leaves_3[0], leaves_3[1]),
-        _sorted_pair(leaves_3[2], leaves_3[2]),
+        _sorted_pair(nodes_3[0], nodes_3[1]),
+        _sorted_pair(nodes_3[2], nodes_3[2]),
     )
     for idx in range(3):
         root, proof = build_merkle_tree_and_proof(leaves_3, idx)
         assert root == expected_root_3
         assert verify_merkle_proof(root, leaves_3[idx], proof) is True
         assert verify_merkle_proof("0x" + root.hex(), "0x" + leaves_3[idx].hex(), proof) is True
+        assert verify_merkle_proof(root, root, []) is False
         assert verify_merkle_proof(root, leaves_3[(idx + 1) % 3], proof) is False
 
     # 3) Even (8-leaf) and multi-level odd (5-leaf) trees verify for every member.

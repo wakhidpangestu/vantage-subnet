@@ -280,8 +280,8 @@ def test_waf_blocked_responses_not_classified_as_cloaked(
     waf_html = "<html><head><title>Just a moment...</title></head><body><p>Cloudflare rate limit</p></body></html>"
 
     async def _waf_fetch(url: str, headers=None, allow_loopback_ports=(), **kwargs):
-        region = (headers or {}).get("X-Vantage-Region", "")
-        if region == "US-DC":
+        hdrs = headers or {}
+        if hdrs.get("X-Vantage-Region") == "US-DC" or str(hdrs.get("Accept-Language", "")).startswith("en-US"):
             return SimpleNamespace(text=clean_html, status_code=200)
         return SimpleNamespace(text=waf_html, status_code=waf_code)
 
@@ -314,7 +314,8 @@ def test_http_404_clean_and_403_with_drainer_still_cloaked(
     mode = {"html": not_found_html, "code": 404}
 
     async def _fetch(url: str, headers=None, allow_loopback_ports=(), **kwargs):
-        if (headers or {}).get("X-Vantage-Region") == "US-DC":
+        hdrs = headers or {}
+        if hdrs.get("X-Vantage-Region") == "US-DC" or str(hdrs.get("Accept-Language", "")).startswith("en-US"):
             return SimpleNamespace(text=clean_html, status_code=200)
         return SimpleNamespace(text=mode["html"], status_code=mode["code"])
 
@@ -408,7 +409,9 @@ def test_get_v1_check_zero_credit_and_punycode_heuristic(
     cloaked_html = "<html><body><script>const p='Permit2'; eth_sendTransaction({});</script></body></html>"
 
     async def _fetch(url: str, headers=None, allow_loopback_ports=(), **kwargs):
-        body = clean_html if (headers or {}).get("X-Vantage-Region") == "US-DC" else cloaked_html
+        hdrs = headers or {}
+        is_us = hdrs.get("X-Vantage-Region") == "US-DC" or str(hdrs.get("Accept-Language", "")).startswith("en-US")
+        body = clean_html if is_us else cloaked_html
         return SimpleNamespace(text=body, status_code=200)
 
     monkeypatch.setattr("subnet.prober.http_prober.safe_fetch", _fetch)
@@ -516,7 +519,9 @@ def test_post_v1_rpc_blocks_flagged_origin_and_passes_safe_tx(
     cloaked_html = "<html><body><script>const p='Permit2'; eth_sendTransaction({});</script></body></html>"
 
     async def _fetch(url: str, headers=None, allow_loopback_ports=(), **kwargs):
-        body = clean_html if (headers or {}).get("X-Vantage-Region") == "US-DC" else cloaked_html
+        hdrs = headers or {}
+        is_us = hdrs.get("X-Vantage-Region") == "US-DC" or str(hdrs.get("Accept-Language", "")).startswith("en-US")
+        body = clean_html if is_us else cloaked_html
         return SimpleNamespace(text=body, status_code=200)
 
     monkeypatch.setattr("subnet.prober.http_prober.safe_fetch", _fetch)
@@ -1385,6 +1390,95 @@ def test_large_clean_html_identical_no_truncation_false_positive(
     assert body_leg["is_cloaked"] is False
     assert body_leg["status_class"] == "clean"
     assert client.get("/v1/feed").json()["count"] == 0
+
+
+def test_post_v1_rpc_verified_defi_origins_and_extension_api_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import shutil
+    import subprocess
+
+    client, _ = _make_client(tmp_path)
+
+    # Verified HTTPS DeFi origin permits Permit2 / approve / UniversalRouter with warnings
+    uni_res = client.post(
+        "/v1/rpc",
+        json={
+            "id": 21,
+            "origin": "https://app.uniswap.org/swap",
+            "method": "eth_sendTransaction",
+            "params": [
+                {
+                    "to": "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+                    "data": "0x3593564c" + ("f" * 64),
+                }
+            ],
+        },
+    )
+    assert uni_res.status_code == 200
+    ubody = uni_res.json()
+    assert ubody["allowed"] is True
+    assert ubody["blocked"] is False
+    assert ubody["verdict"] == "SAFE_PASS_VERIFIED_ORIGIN"
+    assert ubody["reasons"] == []
+    assert len(ubody["warnings"]) >= 1
+
+    # eth_sign STILL hard-blocks even on verified origin
+    uni_eth_sign = client.post(
+        "/v1/rpc",
+        json={"id": 22, "origin": "https://app.uniswap.org", "method": "eth_sign", "params": ["0xdead", "0x1234"]},
+    ).json()
+    assert uni_eth_sign["blocked"] is True
+    assert uni_eth_sign["error"]["code"] == -32000
+
+    # VANTAGE_VERIFIED_ORIGINS env override works for custom HTTPS partner origin
+    monkeypatch.setenv("VANTAGE_VERIFIED_ORIGINS", "dex.partner.example")
+    custom_ok = client.post(
+        "/v1/rpc",
+        json={
+            "id": 23,
+            "origin": "https://dex.partner.example/",
+            "method": "eth_sendTransaction",
+            "params": [{"to": "0x1111111111111111111111111111111111111111", "data": "0x095ea7b3" + ("0" * 64)}],
+        },
+    ).json()
+    assert custom_ok["allowed"] is True
+    assert custom_ok["verdict"] == "SAFE_PASS_VERIFIED_ORIGIN"
+
+    # Extension background.js sends X-API-Key when configured in chrome.storage.local
+    node_exe = shutil.which("node")
+    if node_exe:
+        script = r"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const bgCode = fs.readFileSync(process.argv[1], "utf8");
+const store = { apiBaseUrl: "http://127.0.0.1:8080", region: "APAC-ID", apiKey: "ext-prod-key-99" };
+const seenHeaders = [];
+const listeners = [];
+vm.runInNewContext(bgCode, {
+  URL,
+  Date,
+  fetch: async (_url, opts) => {
+    seenHeaders.push((opts && opts.headers) || {});
+    return { ok: true, status: 200, async json() { return { blocked: false, verdict: "SAFE_PASS" }; } };
+  },
+  chrome: {
+    storage: { local: { async get(keys) { const o = {}; for (const k of keys) o[k] = store[k]; return o; }, async set(p) { Object.assign(store, p); } } },
+    action: { setBadgeText() {}, setBadgeBackgroundColor() {} },
+    tabs: { onRemoved: { addListener() {} } },
+    runtime: { onMessage: { addListener(fn) { listeners.push(fn); } } },
+  },
+});
+(async () => {
+  await new Promise((r) => listeners[0]({ type: "VANTAGE_TRIGGER_SCAN", url: "https://example.com", liveProbe: true }, {}, r));
+  await new Promise((r) => listeners[0]({ type: "VANTAGE_RPC_GUARD", payload: { method: "eth_chainId", params: [] } }, {}, r));
+  await new Promise((r) => listeners[0]({ type: "VANTAGE_CHECK_URL", url: "https://example.com" }, {}, r));
+  assert.strictEqual(seenHeaders.length, 3);
+  for (const h of seenHeaders) {
+    assert.strictEqual(h["X-API-Key"], "ext-prod-key-99");
+  }
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+        subprocess.run([node_exe, "-e", script, str(ROOT / "extension" / "background.js")], check=True)
 
 
 def test_zero_em_dashes_across_wave7_files() -> None:

@@ -39,6 +39,33 @@ from subnet.protocol import (
 EVIDENCE_HTML_MAX_CHARS = 65536
 MAX_PROBE_REQUEST_BYTES = 256 * 1024
 
+_REGION_ACCEPT_LANGUAGE: Dict[str, str] = {
+    "APAC-ID": "id-ID,id;q=0.9",
+    "APAC-SG": "en-SG,en;q=0.9",
+    "LATAM-BR": "pt-BR,pt;q=0.9",
+    "EU-DE": "de-DE,de;q=0.9",
+    "US-DC": "en-US,en;q=0.9",
+}
+
+
+def _is_canary_target(url: str, allow_loopback_ports: Tuple[int, ...]) -> bool:
+    parsed_target = urlsplit((url or "").strip())
+    host = (parsed_target.hostname or "").rstrip(".").lower()
+    if not host:
+        return False
+    try:
+        target_port = parsed_target.port or (443 if parsed_target.scheme == "https" else 80)
+    except ValueError:
+        target_port = 0
+    if bool(allow_loopback_ports) and host in ("127.0.0.1", "localhost") and target_port in allow_loopback_ports:
+        return True
+    canary_hosts = {
+        h.strip().rstrip(".").lower()
+        for h in os.getenv("VANTAGE_CANARY_HOSTS", "").split(",")
+        if h.strip()
+    }
+    return host in canary_hosts
+
 _UNROUTABLE_V4_NETS = (
     ipaddress.ip_network("0.0.0.0/8"),
     ipaddress.ip_network("10.0.0.0/8"),
@@ -347,19 +374,15 @@ class BaseMiner:
             witness_meta = _normalize_witness_fields(payload, default_sandbox_mode="fixture")
         else:
             timeout_s = max(1.0, min(30.0, float(synapse.deadline_ms) / 1000.0))
-            parsed_target = urlsplit(synapse.target_url)
-            target_port = parsed_target.port or (443 if parsed_target.scheme == "https" else 80)
-            is_local_canary = (
-                bool(self.allow_loopback_ports)
-                and (parsed_target.hostname or "").lower() in ("127.0.0.1", "localhost")
-                and target_port in self.allow_loopback_ports
-            )
-            if bool(synapse.nonce) or is_local_canary:
-                probe_headers: Optional[Dict[str, str]] = {"X-Vantage-Region": self.region}
+            accept_lang = _REGION_ACCEPT_LANGUAGE.get(self.region.strip().upper(), "en-US,en;q=0.9")
+            probe_headers: Dict[str, str] = {
+                "Accept-Language": accept_lang,
+                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            }
+            if _is_canary_target(synapse.target_url, self.allow_loopback_ports):
+                probe_headers["X-Vantage-Region"] = self.region
                 if synapse.nonce:
                     probe_headers["X-Vantage-Nonce"] = synapse.nonce
-            else:
-                probe_headers = None
             witness_meta = {}
             status_code, html, probe_dom_hash, redirect_chain, error = fetch_url_compat(
                 synapse.target_url,

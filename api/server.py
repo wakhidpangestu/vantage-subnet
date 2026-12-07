@@ -85,6 +85,24 @@ CLOAKING_KEYWORDS = (
     "canary-cloak",
 )
 BLOCKED_HOSTS = frozenset({"169.254.169.254", "metadata.google.internal"})
+VERIFIED_DEFI_ORIGINS = frozenset(
+    {
+        "app.uniswap.org",
+        "uniswap.org",
+        "opensea.io",
+        "app.aave.com",
+        "app.1inch.io",
+        "blur.io",
+        "app.compound.finance",
+        "app.curve.fi",
+        "stake.lido.fi",
+        "lido.fi",
+        "app.ens.domains",
+        "app.safe.global",
+        "jup.ag",
+        "raydium.io",
+    }
+)
 REGION_RE = re.compile(r"^[A-Z0-9-]{2,24}$")
 DEFAULT_API_CREDITS = 1000
 MAX_RATE_BUCKETS = 4096
@@ -1349,6 +1367,54 @@ def _persist_validator_consensus_state(
             return
 
 
+def _is_canary_target(url: str, allow_ports: Tuple[int, ...]) -> bool:
+    try:
+        parsed = urlsplit((url or "").strip())
+    except ValueError:
+        return False
+    host = (parsed.hostname or "").rstrip(".").lower()
+    if not host:
+        return False
+    try:
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    except ValueError:
+        port = 0
+    if allow_ports and host in ("127.0.0.1", "localhost") and port in allow_ports:
+        return True
+    canary_hosts = {
+        h.strip().rstrip(".").lower()
+        for h in os.getenv("VANTAGE_CANARY_HOSTS", "").split(",")
+        if h.strip()
+    }
+    return host in canary_hosts
+
+
+def _normalize_verified_origin_host(raw: str) -> str:
+    cleaned = raw.strip().lower()
+    if not cleaned:
+        return ""
+    if "://" in cleaned:
+        try:
+            return (urlsplit(cleaned).hostname or "").rstrip(".").lower()
+        except ValueError:
+            return ""
+    return cleaned.rstrip("/").rstrip(".")
+
+
+def _is_verified_defi_origin(domain: str) -> bool:
+    norm = (domain or "").strip().rstrip(".").lower()
+    if not norm:
+        return False
+    if norm in VERIFIED_DEFI_ORIGINS:
+        return True
+    extra = {
+        _normalize_verified_origin_host(part)
+        for part in os.getenv("VANTAGE_VERIFIED_ORIGINS", "").split(",")
+        if part.strip()
+    }
+    return norm in extra
+
+
 async def _run_consensus_probe(
     sanitized_url: str,
     domain: str,
@@ -1370,9 +1436,15 @@ async def _run_consensus_probe(
     returns ``(None, us_res)`` so the caller can fall back cleanly to single_host_canary.
     """
     try:
+        us_headers: Dict[str, str] = {
+            "Accept-Language": "en-US,en;q=0.9",
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        }
+        if _is_canary_target(sanitized_url, allow_ports):
+            us_headers["X-Vantage-Region"] = "US-DC"
         us_res = await safe_fetch(
             sanitized_url,
-            headers={"Accept-Language": "en-US,en;q=0.9", "X-Vantage-Region": "US-DC"},
+            headers=us_headers,
             allow_loopback_ports=allow_ports,
         )
     except (ssrf_err, redirect_err) as exc:
@@ -1728,15 +1800,27 @@ async def _run_diff_probe(
 
     if live_probe and callable(safe_fetch):
         reg_accept_lang = REGION_ACCEPT_LANGUAGE.get(target_region.upper(), "en-US,en;q=0.9")
+        canary_target = _is_canary_target(sanitized_url, allow_ports)
+        us_headers: Dict[str, str] = {
+            "Accept-Language": "en-US,en;q=0.9",
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        }
+        reg_headers: Dict[str, str] = {
+            "Accept-Language": reg_accept_lang,
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        }
+        if canary_target:
+            us_headers["X-Vantage-Region"] = "US-DC"
+            reg_headers["X-Vantage-Region"] = target_region
         try:
             us_res = pre_fetched_us or await safe_fetch(
                 sanitized_url,
-                headers={"Accept-Language": "en-US,en;q=0.9", "X-Vantage-Region": "US-DC"},
+                headers=us_headers,
                 allow_loopback_ports=allow_ports,
             )
             reg_res = await safe_fetch(
                 sanitized_url,
-                headers={"Accept-Language": reg_accept_lang, "X-Vantage-Region": target_region},
+                headers=reg_headers,
                 allow_loopback_ports=allow_ports,
             )
             base_html, base_status = us_res.text, int(us_res.status_code)
@@ -1846,7 +1930,7 @@ async def _run_diff_probe(
     }
     regional_vantage = {
         "region": target_region,
-        "asn_tier": "residential",
+        "asn_tier": "single_host_gateway",
         "status_code": reg_status,
         "status_class": status_class,
         "title": reg_title,
@@ -3012,11 +3096,15 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     def rpc_guard(req: RpcGuardRequest, request: Request) -> Dict[str, Any]:
         _enforce_read_rate_limit(request)
         reasons: List[str] = []
+        warnings: List[str] = []
         registry_commitment: Optional[Dict[str, Any]] = None
         effective_region = req.target_region or req.region or "APAC-ID"
+        origin_is_verified_https = False
 
         origin_str = (req.origin or "").strip()
-        if origin_str and origin_str.lower().startswith(("http://", "https://")):
+        origin_lower = origin_str.lower()
+        is_https_origin = origin_lower.startswith("https://")
+        if origin_str and (origin_lower.startswith("http://") or is_https_origin):
             try:
                 with get_conn() as conn:
                     origin_check = _lookup_preclick_verdict(conn, origin_str, effective_region)
@@ -3026,11 +3114,21 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     elif origin_check["punycode_homograph"]:
                         reasons.append(f"Origin uses punycode homograph ({origin_check['domain']})")
                     registry_commitment = origin_check["registry_commitment"]
+                elif (
+                    is_https_origin
+                    and not origin_check.get("punycode_homograph")
+                    and _is_verified_defi_origin(str(origin_check.get("domain") or ""))
+                ):
+                    origin_is_verified_https = True
             except ValueError:
                 reasons.append("Malformed HTTP origin URL")
 
+        method_lower = req.method.strip().lower()
         for payload_reason in _inspect_rpc_payload(req.method, req.params):
-            if payload_reason not in reasons:
+            if origin_is_verified_https and method_lower != "eth_sign":
+                if payload_reason not in warnings:
+                    warnings.append(payload_reason)
+            elif payload_reason not in reasons:
                 reasons.append(payload_reason)
 
         if reasons:
@@ -3046,6 +3144,17 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 },
                 "reasons": reasons,
                 "registry_commitment": registry_commitment,
+            }
+
+        if origin_is_verified_https:
+            return {
+                "jsonrpc": "2.0",
+                "id": req.id,
+                "allowed": True,
+                "blocked": False,
+                "verdict": "SAFE_PASS_VERIFIED_ORIGIN",
+                "reasons": [],
+                "warnings": warnings,
             }
 
         return {
