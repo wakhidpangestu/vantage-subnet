@@ -10,10 +10,13 @@ and/or route traffic through an isolated egress ``proxy_server``.
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+import ipaddress
 import json
 import os
+from pathlib import Path
 import re
 import secrets
+import stat
 from typing import Any, Dict, List, Optional
 import urllib.parse
 import uuid
@@ -22,6 +25,9 @@ from subnet.detector.drainer_parser import analyze_html
 from subnet.prober.http_prober import (
     DEFAULT_USER_AGENT,
     SSRFBlockedError,
+    _check_ip,
+    _is_loopback_allowed,
+    _parse_http_url_raw,
     safe_fetch,
     validate_public_host,
 )
@@ -39,28 +45,29 @@ _SANDBOX_MARKER_PATHS = ("/run/vantage-sandbox-active", "/tmp/.vantage-sandbox-a
 _SANDBOX_MARKER_PATH = "/tmp/.vantage-sandbox-active"
 
 
+def _is_valid_marker_file(marker_path: str) -> bool:
+    path = Path(marker_path)
+    try:
+        if path.is_symlink() or not path.is_file():
+            return False
+        if os.name == "posix":
+            st = os.lstat(path)
+            if not stat.S_ISREG(st.st_mode):
+                return False
+            if st.st_uid != 0 and os.getenv("VANTAGE_SANDBOX_TEST_MODE") != "1":
+                return False
+        return path.read_text(encoding="utf-8").strip() == "1"
+    except OSError:
+        return False
+
+
 def _sandbox_marker_present() -> bool:
     """True only when the entrypoint proved firewall rules were installed."""
     env_marker = os.getenv("VANTAGE_SANDBOX_MARKER")
     if env_marker:
-        try:
-            with open(env_marker, "r", encoding="utf-8") as handle:
-                return handle.read().strip() == "1"
-        except OSError:
-            return False
+        return _is_valid_marker_file(env_marker)
+    return any(_is_valid_marker_file(marker_path) for marker_path in _SANDBOX_MARKER_PATHS)
 
-    for marker_path in _SANDBOX_MARKER_PATHS:
-        try:
-            if os.name == "posix":
-                st = os.stat(marker_path)
-                if st.st_uid != 0:
-                    continue
-            with open(marker_path, "r", encoding="utf-8") as handle:
-                if handle.read().strip() == "1":
-                    return True
-        except OSError:
-            continue
-    return False
 
 HARDENED_CHROMIUM_ARGS = (
     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
@@ -68,6 +75,7 @@ HARDENED_CHROMIUM_ARGS = (
     "--disable-sync",
     "--no-first-run",
     "--disable-dev-shm-usage",
+    "--disable-blink-features=AutomationControlled",
 )
 
 MONITORED_RPC_METHODS = frozenset({
@@ -437,6 +445,7 @@ async def probe_with_browser(
     proxy_server: Optional[str] = None,
     require_sandbox_env: bool = False,
     wallet_address: Optional[str] = None,
+    extra_headers: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
     """Render URL in an isolated headless Chromium context with SSRF routing and read-only EVM wallet.
 
@@ -454,14 +463,14 @@ async def probe_with_browser(
     # the verification marker written by deploy/sandbox-entrypoint.sh AFTER it confirmed the
     # iptables rules by reading them back.
     sandbox_active = os.getenv("VANTAGE_SANDBOX_ACTIVE") == "1"
-    sandbox_verified = os.getenv("VANTAGE_SANDBOX_VERIFIED") == "1" or _sandbox_marker_present()
+    sandbox_verified = _sandbox_marker_present()
     sandbox_required = require_sandbox_env or os.getenv("VANTAGE_REQUIRE_BROWSER_SANDBOX") == "1"
 
     if sandbox_required and not (sandbox_active and sandbox_verified):
         raise BrowserProberUnavailableError(
             "browser sandbox enforcement required, but network isolation was not verified. "
             "VANTAGE_SANDBOX_ACTIVE alone is not proof; the container entrypoint must have "
-            "installed and verified the egress firewall (VANTAGE_SANDBOX_VERIFIED / marker file).")
+            "installed and verified the egress firewall (sandbox marker file).")
     sandbox_mode = "container_enforced" if (sandbox_active and sandbox_verified) else "app_layer_only"
 
     dns_answers = list(validate_public_host(url, allow_loopback_ports=allow_loopback_ports))
@@ -599,15 +608,47 @@ async def probe_with_browser(
                         return
 
             if proxy_server:
-                await route.continue_()
+                try:
+                    _, parsed_host, parsed_port = _parse_http_url_raw(
+                        req_url, allow_loopback_ports=allow_loopback_ports
+                    )
+                    try:
+                        ipaddress.ip_address(parsed_host)
+                    except ValueError:
+                        pass
+                    else:
+                        if not _is_loopback_allowed(parsed_host, parsed_port, allow_loopback_ports):
+                            _check_ip(parsed_host)
+                except SSRFBlockedError:
+                    blocked_subrequests.append(req_url)
+                    await route.abort()
+                    return
+                if not allow_side_effects and req.is_navigation_request():
+                    req_origin = _origin(req_url)
+                    if req_origin != allowed_origin[0]:
+                        blocked_subrequests.append(req_url)
+                        blocked_side_effects.append(f"navigation:{req_url}")
+                        await route.fulfill(status=204, body=b"")
+                        return
+                if extra_headers and _origin(req_url) == allowed_origin[0]:
+                    merged_headers = dict(getattr(req, "headers", {}) or {})
+                    for hk, hv in extra_headers.items():
+                        merged_headers.setdefault(hk, hv)
+                    await route.continue_(headers=merged_headers)
+                else:
+                    await route.continue_()
                 return
 
             # Fulfill read-only requests via IP-pinned safe_fetch so Chromium never performs its own
             # DNS resolution (eliminates DNS-rebinding TOCTOU between validation and socket connect).
+            req_headers = dict(getattr(req, "headers", {}) or {})
+            if extra_headers and _origin(req_url) == allowed_origin[0]:
+                for hk, hv in extra_headers.items():
+                    req_headers.setdefault(hk, hv)
             try:
                 res = await safe_fetch(
                     req_url,
-                    headers=dict(getattr(req, "headers", {}) or {}),
+                    headers=req_headers,
                     timeout_s=min(float(timeout_s), 5.0),
                     method=req_method,
                     follow_redirects=False,
@@ -695,6 +736,7 @@ def probe_with_browser_sync(
     proxy_server: Optional[str] = None,
     require_sandbox_env: bool = False,
     wallet_address: Optional[str] = None,
+    extra_headers: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
     """Synchronous wrapper around probe_with_browser safe inside or outside an event loop."""
     coro = probe_with_browser(
@@ -707,6 +749,7 @@ def probe_with_browser_sync(
         proxy_server=proxy_server,
         require_sandbox_env=require_sandbox_env,
         wallet_address=wallet_address,
+        extra_headers=extra_headers,
     )
     try:
         asyncio.get_running_loop()

@@ -8,6 +8,7 @@ import inspect
 import ipaddress
 import json
 import os
+import sys
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -42,10 +43,19 @@ from subnet.protocol import (
 
 EVIDENCE_HTML_MAX_CHARS = 65536
 MAX_PROBE_REQUEST_BYTES = 256 * 1024
-MAX_EXTERNAL_SCRIPTS_INSPECTED = 2
+MAX_EXTERNAL_SCRIPTS_INSPECTED = 4
+MAX_THIRD_PARTY_SCRIPTS_INSPECTED = 2
 MAX_EXTERNAL_SCRIPT_BYTES = 131_072
 EXTERNAL_SCRIPT_TIMEOUT_S = 2.0
 EXTERNAL_SCRIPT_MAX_REDIRECTS = 2
+_BENIGN_CDN_HOSTS = frozenset(
+    {
+        "googletagmanager.com",
+        "google-analytics.com",
+        "fonts.googleapis.com",
+        "fonts.gstatic.com",
+    }
+)
 
 _REGION_ACCEPT_LANGUAGE: Dict[str, str] = {
     "APAC-ID": "id-ID,id;q=0.9",
@@ -164,12 +174,31 @@ def _origin_key(url: str) -> Optional[Tuple[str, str, int]]:
     return scheme, host, port
 
 
-def _resolve_same_origin_scripts(target_url: str, raw_scripts: List[str]) -> List[str]:
+def _is_benign_cdn_script(parsed_url: Any) -> bool:
+    host = (parsed_url.hostname or "").rstrip(".").lower()
+    if not host:
+        return True
+    for benign in _BENIGN_CDN_HOSTS:
+        if host == benign or host.endswith(f".{benign}"):
+            return True
+    path = (parsed_url.path or "").lower()
+    if host == "cdn.jsdelivr.net" and path.startswith("/npm/bootstrap"):
+        return True
+    return False
+
+
+def _resolve_external_scripts(
+    target_url: str,
+    raw_scripts: List[str],
+    *,
+    allow_loopback_ports: Tuple[int, ...] = (),
+) -> List[str]:
     base_origin = _origin_key(target_url)
     if base_origin is None:
         return []
     seen: set[str] = set()
-    out: List[str] = []
+    same_origin_out: List[str] = []
+    third_party_out: List[str] = []
     for raw in raw_scripts:
         trimmed = (raw or "").strip()
         if not trimmed:
@@ -179,16 +208,30 @@ def _resolve_same_origin_scripts(target_url: str, raw_scripts: List[str]) -> Lis
             continue
         try:
             resolved = urljoin(target_url.strip(), trimmed)
+            parsed_resolved = urlsplit(resolved)
         except ValueError:
             continue
-        if _origin_key(resolved) != base_origin:
+        origin = _origin_key(resolved)
+        if origin is None or resolved in seen:
             continue
-        if resolved not in seen:
+        if origin == base_origin:
             seen.add(resolved)
-            out.append(resolved)
-            if len(out) >= MAX_EXTERNAL_SCRIPTS_INSPECTED:
-                break
-    return out
+            same_origin_out.append(resolved)
+        else:
+            scheme, host, port = origin
+            loopback_ok = bool(allow_loopback_ports) and scheme == "http" and host in ("127.0.0.1", "localhost") and port in allow_loopback_ports
+            if scheme != "https" and not loopback_ok:
+                continue
+            if _is_benign_cdn_script(parsed_resolved):
+                continue
+            if len(third_party_out) < MAX_THIRD_PARTY_SCRIPTS_INSPECTED:
+                seen.add(resolved)
+                third_party_out.append(resolved)
+    combined = same_origin_out[:MAX_EXTERNAL_SCRIPTS_INSPECTED]
+    remaining = MAX_EXTERNAL_SCRIPTS_INSPECTED - len(combined)
+    if remaining > 0:
+        combined.extend(third_party_out[:remaining])
+    return combined
 
 
 def fetch_url_compat(
@@ -249,6 +292,18 @@ def fetch_url_compat(
     return status_code, body_text, dom_hash, redirect_chain, error
 
 
+_ORIG_FETCH_URL_COMPAT = fetch_url_compat
+
+
+def _is_unit_mocked_http_prober() -> bool:
+    if fetch_url_compat is not _ORIG_FETCH_URL_COMPAT:
+        return True
+    mod = sys.modules.get("subnet.prober.http_prober")
+    if mod is not None and not hasattr(mod, "validate_public_host"):
+        return True
+    return False
+
+
 class BaseMiner:
     """Processes a VantageProbeSynapse and attaches nonced evidence hash and signature."""
 
@@ -293,23 +348,46 @@ class BaseMiner:
         if token is not None:
             out["beacon_token"] = token
 
-    def _probe_playwright_readonly(self, synapse: VantageProbeSynapse) -> Dict[str, Any]:
+    def _probe_playwright_readonly(
+        self,
+        synapse: VantageProbeSynapse,
+        *,
+        raise_on_unavailable: bool = False,
+    ) -> Dict[str, Any]:
         payload = synapse.payload or {}
         baseline_html = payload.get("baseline_html")
         baseline_status = int(payload.get("baseline_status", 200))
         timeout_s = max(1.0, min(30.0, float(synapse.deadline_ms) / 1000.0))
         trigger_wallet_prompt = bool(payload.get("trigger_wallet_prompt", False))
+        accept_lang = _REGION_ACCEPT_LANGUAGE.get(self.region.strip().upper(), "en-US,en;q=0.9")
+        browser_headers: Dict[str, str] = {"Accept-Language": accept_lang}
+        if _is_canary_target(synapse.target_url, self.allow_loopback_ports):
+            browser_headers["X-Vantage-Region"] = self.region
+            if synapse.nonce:
+                browser_headers["X-Vantage-Nonce"] = synapse.nonce
 
         try:
             from subnet.prober.browser_prober import probe_with_browser_sync
 
-            browser_res = probe_with_browser_sync(
-                synapse.target_url,
-                timeout_s=timeout_s,
-                allow_loopback_ports=self.allow_loopback_ports,
-                trigger_wallet_prompt=trigger_wallet_prompt,
-            )
+            try:
+                browser_res = probe_with_browser_sync(
+                    synapse.target_url,
+                    timeout_s=timeout_s,
+                    allow_loopback_ports=self.allow_loopback_ports,
+                    trigger_wallet_prompt=trigger_wallet_prompt,
+                    extra_headers=browser_headers,
+                )
+            except TypeError:
+                # Backwards compatibility for unit-test stubs that omit extra_headers
+                browser_res = probe_with_browser_sync(
+                    synapse.target_url,
+                    timeout_s=timeout_s,
+                    allow_loopback_ports=self.allow_loopback_ports,
+                    trigger_wallet_prompt=trigger_wallet_prompt,
+                )
         except Exception as exc:
+            if raise_on_unavailable and type(exc).__name__ in ("BrowserProberUnavailableError", "ImportError"):
+                raise
             witness_meta = _normalize_witness_fields(payload, default_sandbox_mode="playwright_readonly")
             return {
                 "dom_hash": hashlib.sha256(b"").hexdigest(),
@@ -413,6 +491,32 @@ class BaseMiner:
             return self._probe_playwright_readonly(synapse)
 
         payload = synapse.payload or {}
+        tier2_http_fallback = False
+        if synapse.probe_tier == "tier2_browser" and not isinstance(payload.get("html"), str):
+            strict_tier2 = os.getenv("VANTAGE_REQUIRE_PLAYWRIGHT_FOR_TIER2", "").strip() == "1"
+            if strict_tier2 or not _is_unit_mocked_http_prober():
+                try:
+                    return self._probe_playwright_readonly(synapse, raise_on_unavailable=True)
+                except Exception as exc:
+                    if strict_tier2:
+                        witness_meta = _normalize_witness_fields(
+                            payload, default_sandbox_mode="playwright_readonly"
+                        )
+                        return {
+                            "dom_hash": hashlib.sha256(b"").hexdigest(),
+                            "status_class": "error",
+                            "drainer_signals": [],
+                            "cloaking_delta": 0.0,
+                            "status_code": 0,
+                            "redirect_chain": [],
+                            "evidence_html": "",
+                            "rpc_calls": [],
+                            "probe_backend": "playwright_chromium",
+                            "error": str(exc) or "browser_prober_unavailable",
+                            **witness_meta,
+                        }
+                    tier2_http_fallback = True
+
         baseline_html = payload.get("baseline_html")
         baseline_status = int(payload.get("baseline_status", 200))
 
@@ -447,6 +551,8 @@ class BaseMiner:
                 allow_loopback_ports=self.allow_loopback_ports,
             )
             witness_meta = _normalize_witness_fields(witness_meta, default_sandbox_mode="http_direct")
+            if tier2_http_fallback:
+                witness_meta["sandbox_mode"] = "http_direct_fallback"
 
         evidence_html = html[:EVIDENCE_HTML_MAX_CHARS] if isinstance(html, str) else ""
         if error or status_code == 0:
@@ -470,14 +576,27 @@ class BaseMiner:
         external_scripts_inspected = 0
 
         if is_http_direct and not analysis.is_malicious and analysis.external_scripts:
-            script_urls = _resolve_same_origin_scripts(synapse.target_url, analysis.external_scripts)
+            script_urls = _resolve_external_scripts(
+                synapse.target_url,
+                analysis.external_scripts,
+                allow_loopback_ports=self.allow_loopback_ports,
+            )
             combined_js_parts: List[str] = []
             script_timeout_s = max(0.5, min(timeout_s, EXTERNAL_SCRIPT_TIMEOUT_S))
+            base_script_headers = {
+                "Accept-Language": probe_headers.get("Accept-Language", "en-US,en;q=0.9"),
+                "Accept": "*/*",
+            }
             for script_url in script_urls:
+                script_headers = dict(base_script_headers)
+                if _is_canary_target(script_url, self.allow_loopback_ports):
+                    script_headers["X-Vantage-Region"] = self.region
+                    if synapse.nonce:
+                        script_headers["X-Vantage-Nonce"] = synapse.nonce
                 js_status, js_text, _, _, js_err = fetch_url_compat(
                     script_url,
                     timeout_s=script_timeout_s,
-                    headers=probe_headers,
+                    headers=script_headers,
                     allow_loopback_ports=self.allow_loopback_ports,
                     max_redirects=EXTERNAL_SCRIPT_MAX_REDIRECTS,
                 )

@@ -301,6 +301,8 @@ def test_rust_python_datacenter_cidrs_and_asn_spoofing_parity() -> None:
     rust_pairs = tuple(re.findall(r'\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\)', m.group(1)))
     assert rust_pairs == _RAW_DATACENTER_CIDRS
 
+    from subnet.reward import effective_tier_multiplier
+
     for vps_ip in (
         "161.97.64.5",
         "85.17.10.5",
@@ -311,11 +313,25 @@ def test_rust_python_datacenter_cidrs_and_asn_spoofing_parity() -> None:
         "147.93.10.5",
         "152.53.10.5",
         "138.199.10.5",
+        # Wave 3A: AWS APAC/LATAM (Jakarta, SG, Brazil), Kamatera, and IPv6 VPS ranges
+        "18.136.10.5",
+        "13.212.10.5",
+        "108.136.10.5",
+        "18.228.10.5",
+        "185.174.136.5",
+        "194.156.100.5",
+        "2001:41d0:1::1",
+        "2604:a880:1::1",
+        "2400:6180:1::1",
+        "2001:19f0:1::1",
+        "2600:3c00:1::1",
+        "2603:c020:1::1",
+        "2a02:c207:1::1",
+        "2001:bc8:1::1",
     ):
-        assert classify_miner_asn_tier(vps_ip, "AS7713", "residential") == (
-            "datacenter",
-            "ip_cidr_override",
-        )
+        tier, src = classify_miner_asn_tier(vps_ip, "AS7713", "residential")
+        assert (tier, src) == ("datacenter", "ip_cidr_override")
+        assert effective_tier_multiplier(tier, src != "miner_claimed_unverified") == 0.25
 
 
 def test_zero_em_dashes_in_rust_workspace() -> None:

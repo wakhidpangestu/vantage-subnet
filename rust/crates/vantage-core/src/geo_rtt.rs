@@ -54,7 +54,9 @@ pub struct GeoRttVerdict {
 const KNOWN_REGIONS: &[(&str, &str, f64, f64, f64)] = &[
     ("anchor-apac-id", "APAC-ID", -6.21, 106.85, 350.0),
     ("anchor-apac-sg", "APAC-SG", 1.35, 103.82, 150.0),
+    ("anchor-apac-vn", "APAC-VN", 10.82, 106.63, 350.0),
     ("anchor-eu-de", "EU-DE", 50.11, 8.68, 400.0),
+    ("anchor-eu-gb", "EU-GB", 51.51, -0.13, 250.0),
     ("anchor-us-dc", "US-DC", 38.90, -77.04, 400.0),
     ("anchor-us-east", "US-EAST", 39.04, -77.49, 450.0),
     ("anchor-latam-br", "LATAM-BR", -23.55, -46.63, 500.0),
@@ -108,6 +110,15 @@ pub fn haversine_km(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
 fn macro_region(region: &str) -> &str {
     let trimmed = region.trim();
     trimmed.split('-').next().unwrap_or(trimmed)
+}
+
+/// Return true when `KNOWN_REGIONS` contains an anchor sharing the same macro-region as `region`.
+pub fn has_anchor_for_macro_region(region: &str) -> bool {
+    let target_macro = macro_region(region);
+    !target_macro.is_empty()
+        && KNOWN_REGIONS
+            .iter()
+            .any(|&(_, reg, _, _, _)| macro_region(reg).eq_ignore_ascii_case(target_macro))
 }
 
 fn round_3(val: f64) -> f64 {
@@ -189,6 +200,31 @@ pub fn evaluate_relativistic_rtt(
         };
     }
 
+    if !same_macro && d_km > 3500.0 {
+        if observed_rtt_ms > max_regional_rtt_ms {
+            return GeoRttVerdict {
+                passed: false,
+                min_physical_rtt_ms,
+                max_regional_rtt_ms,
+                implied_max_radius_km,
+                relay_suspected: true,
+                confidence: 0.40,
+                reason: "cross_continent_relay_suspected".to_string(),
+            };
+        }
+        if has_anchor_for_macro_region(&claimed.region) {
+            return GeoRttVerdict {
+                passed: false,
+                min_physical_rtt_ms,
+                max_regional_rtt_ms,
+                implied_max_radius_km,
+                relay_suspected: true,
+                confidence: 0.25,
+                reason: "cross_macro_anchor_insufficient_for_region_proof".to_string(),
+            };
+        }
+    }
+
     GeoRttVerdict {
         passed: true,
         min_physical_rtt_ms,
@@ -238,5 +274,24 @@ mod tests {
         let nan_v = evaluate_relativistic_rtt(&sg_anchor, &id_region, f64::NAN);
         assert!(!nan_v.passed);
         assert_eq!(nan_v.confidence, 0.0);
+
+        // 5. Cross-macro bypass: US-DC anchor + artificial delay claiming APAC-ID fails closed
+        let us_anchor = lookup_anchor_coord("US-DC").expect("US-DC anchor");
+        let cross_macro = evaluate_relativistic_rtt(&us_anchor, &id_region, 165.0);
+        assert!(!cross_macro.passed);
+        assert!(cross_macro.relay_suspected);
+        assert_eq!(cross_macro.confidence, 0.25);
+        assert_eq!(
+            cross_macro.reason,
+            "cross_macro_anchor_insufficient_for_region_proof"
+        );
+
+        // 6. Newly added GTM regions APAC-VN and EU-GB resolve cleanly
+        assert!(lookup_anchor_coord("APAC-VN").is_some());
+        assert!(lookup_region_centroid("APAC-VN").is_some());
+        assert!(lookup_anchor_coord("EU-GB").is_some());
+        assert!(lookup_region_centroid("EU-GB").is_some());
+        assert!(has_anchor_for_macro_region("APAC-ID"));
+        assert!(!has_anchor_for_macro_region("AF-ZA"));
     }
 }

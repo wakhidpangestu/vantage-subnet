@@ -47,12 +47,16 @@ const RAW_DATACENTER_CIDRS: &[(&str, &str)] = &[
     ("3.80.0.0/12", "aws"),
     ("3.208.0.0/12", "aws"),
     ("13.52.0.0/14", "aws"),
+    ("13.212.0.0/14", "aws"),
+    ("18.136.0.0/14", "aws"),
     ("18.204.0.0/14", "aws"),
+    ("18.228.0.0/14", "aws"),
     ("35.160.0.0/13", "aws"),
     ("52.0.0.0/11", "aws"),
     ("54.144.0.0/12", "aws"),
     ("54.160.0.0/11", "aws"),
     ("54.224.0.0/12", "aws"),
+    ("108.136.0.0/15", "aws"),
     ("2600:1f18::/33", "aws"),
     // GCP (AS15169 / AS396982)
     ("8.8.4.0/24", "gcp"),
@@ -88,6 +92,8 @@ const RAW_DATACENTER_CIDRS: &[(&str, &str)] = &[
     ("165.22.0.0/16", "digitalocean"),
     ("167.71.0.0/16", "digitalocean"),
     ("167.99.0.0/16", "digitalocean"),
+    ("2400:6180::/32", "digitalocean"),
+    ("2604:a880::/32", "digitalocean"),
     // Hetzner (AS24940)
     ("5.9.0.0/16", "hetzner"),
     ("65.21.0.0/16", "hetzner"),
@@ -108,6 +114,7 @@ const RAW_DATACENTER_CIDRS: &[(&str, &str)] = &[
     ("51.89.0.0/16", "ovh"),
     ("54.36.0.0/16", "ovh"),
     ("145.239.0.0/16", "ovh"),
+    ("2001:41d0::/32", "ovh"),
     // Vultr (AS20473)
     ("45.32.0.0/16", "vultr"),
     ("45.63.0.0/16", "vultr"),
@@ -117,6 +124,7 @@ const RAW_DATACENTER_CIDRS: &[(&str, &str)] = &[
     ("108.61.0.0/16", "vultr"),
     ("149.28.0.0/16", "vultr"),
     ("207.148.0.0/16", "vultr"),
+    ("2001:19f0::/32", "vultr"),
     // Linode / Akamai Cloud (AS63949)
     ("45.33.0.0/17", "linode"),
     ("45.56.64.0/18", "linode"),
@@ -125,6 +133,7 @@ const RAW_DATACENTER_CIDRS: &[(&str, &str)] = &[
     ("139.162.0.0/16", "linode"),
     ("172.104.0.0/15", "linode"),
     ("172.232.0.0/13", "linode"),
+    ("2600:3c00::/32", "linode"),
     // Oracle Cloud (AS31898)
     ("129.146.0.0/16", "oracle"),
     ("129.153.0.0/16", "oracle"),
@@ -133,11 +142,13 @@ const RAW_DATACENTER_CIDRS: &[(&str, &str)] = &[
     ("140.238.0.0/16", "oracle"),
     ("150.136.0.0/16", "oracle"),
     ("152.67.0.0/16", "oracle"),
+    ("2603:c020::/32", "oracle"),
     // Contabo (AS51167)
     ("5.189.128.0/18", "contabo"),
     ("161.97.64.0/18", "contabo"),
     ("173.212.192.0/18", "contabo"),
     ("207.180.192.0/18", "contabo"),
+    ("2a02:c207::/32", "contabo"),
     // LeaseWeb (AS60781 / AS28753)
     ("5.79.64.0/18", "leaseweb"),
     ("37.48.64.0/18", "leaseweb"),
@@ -153,6 +164,7 @@ const RAW_DATACENTER_CIDRS: &[(&str, &str)] = &[
     ("51.158.0.0/15", "scaleway"),
     ("62.210.0.0/16", "scaleway"),
     ("163.172.0.0/16", "scaleway"),
+    ("2001:bc8::/32", "scaleway"),
     // Alibaba / Aliyun (AS45102 / AS37963)
     ("8.208.0.0/13", "alibaba"),
     ("39.96.0.0/13", "alibaba"),
@@ -178,6 +190,9 @@ const RAW_DATACENTER_CIDRS: &[(&str, &str)] = &[
     ("143.244.32.0/19", "datacamp"),
     ("185.229.59.0/24", "datacamp"),
     ("195.181.160.0/19", "datacamp"),
+    // Kamatera (AS36007)
+    ("185.174.136.0/22", "kamatera"),
+    ("194.156.100.0/22", "kamatera"),
 ];
 
 fn datacenter_cidrs() -> &'static Vec<(IpNet, &'static str)> {
@@ -547,4 +562,44 @@ pub fn classify_miner_asn_tier(
         claimed_tier.to_string(),
         "miner_claimed_unverified".to_string(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::reward::effective_tier_multiplier;
+
+    #[test]
+    fn test_wave3a_expanded_apac_latam_kamatera_and_ipv6_datacenter_cidrs() {
+        let datacenter_ips = [
+            // AWS APAC/LATAM (Jakarta, Singapore, Sao Paulo)
+            "18.136.10.5",
+            "13.212.10.5",
+            "108.136.10.5",
+            "18.228.10.5",
+            // Kamatera (AS36007)
+            "185.174.136.5",
+            "194.156.100.5",
+            // IPv6 VPS ranges
+            "2001:41d0:1::1",
+            "2604:a880:1::1",
+            "2400:6180:1::1",
+            "2001:19f0:1::1",
+            "2600:3c00:1::1",
+            "2603:c020:1::1",
+            "2a02:c207:1::1",
+            "2001:bc8:1::1",
+        ];
+        for ip in datacenter_ips {
+            let (tier, src) =
+                classify_miner_asn_tier(Some(ip), Some("AS7713"), "residential", None);
+            assert_eq!(tier, "datacenter", "ip={ip} must classify as datacenter");
+            assert_eq!(src, "ip_cidr_override", "ip={ip} source mismatch");
+            assert_eq!(
+                effective_tier_multiplier(&tier, src != "miner_claimed_unverified"),
+                0.25,
+                "ip={ip} must receive 0.25x datacenter multiplier"
+            );
+        }
+    }
 }

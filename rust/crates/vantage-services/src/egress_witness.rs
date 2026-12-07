@@ -136,14 +136,14 @@ struct RttChallengeCache {
 }
 
 impl RttChallengeCache {
-    fn insert(&mut self, nonce: String, entry: RttChallengeEntry) {
+    fn insert(&mut self, nonce: String, entry: RttChallengeEntry) -> Result<(), StatusCode> {
         let now = Instant::now();
         while let Some(front) = self.order.front() {
             let expired = self
                 .entries
                 .get(front)
                 .is_none_or(|e| now.duration_since(e.issued_at) > RTT_CHALLENGE_TTL);
-            if expired || self.entries.len() >= MAX_RTT_CHALLENGES {
+            if expired {
                 if let Some(old_key) = self.order.pop_front() {
                     self.entries.remove(&old_key);
                 }
@@ -151,8 +151,19 @@ impl RttChallengeCache {
                 break;
             }
         }
+        if self.entries.len() >= MAX_RTT_CHALLENGES {
+            self.entries
+                .retain(|_, e| now.duration_since(e.issued_at) <= RTT_CHALLENGE_TTL);
+            self.order.retain(|k| self.entries.contains_key(k));
+        } else if self.order.len() > MAX_RTT_CHALLENGES * 2 {
+            self.order.retain(|k| self.entries.contains_key(k));
+        }
+        if self.entries.len() >= MAX_RTT_CHALLENGES {
+            return Err(StatusCode::TOO_MANY_REQUESTS);
+        }
         self.order.push_back(nonce.clone());
         self.entries.insert(nonce, entry);
+        Ok(())
     }
 
     fn take_valid(&mut self, nonce: &str) -> Option<RttChallengeEntry> {
@@ -352,8 +363,8 @@ pub fn verify_rtt_attestation(
     witness_hybrid_pk: Option<&HybridPublicKey>,
 ) -> bool {
     let msg = canonical_rtt_attestation_bytes(att);
-    if let (Some(pk), Some(hsig)) = (witness_hybrid_pk, hybrid_signature) {
-        return verify_hybrid(pk, &msg, CTX_WITNESS_V1, hsig);
+    if let Some(pk) = witness_hybrid_pk {
+        return hybrid_signature.is_some_and(|hsig| verify_hybrid(pk, &msg, CTX_WITNESS_V1, hsig));
     }
     if let (Some(sec), Some(sig_hex)) = (witness_secret, hmac_signature) {
         if let Ok(expected) = hmac_sha256_hex(sec, &msg) {
@@ -757,7 +768,12 @@ async fn rtt_challenge_init(
             .rtt_challenges
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        cache.insert(nonce.clone(), entry);
+        if let Err(status) = cache.insert(nonce.clone(), entry) {
+            return Err((
+                status,
+                Json(json!({"detail": "RTT challenge cache saturated; retry later"})),
+            ));
+        }
     }
 
     let anchor_id = lookup_anchor_coord(&state.cfg.region)
@@ -903,4 +919,87 @@ pub fn witness_router(cfg: WitnessConfig) -> Router {
         .route("/rtt-challenge/init", post(rtt_challenge_init))
         .route("/rtt-challenge/complete", post(rtt_challenge_complete))
         .with_state(state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_rtt_challenge_cache_returns_429_instead_of_evicting_active() {
+        let mut cache = RttChallengeCache::default();
+        for i in 0..MAX_RTT_CHALLENGES {
+            let res = cache.insert(
+                format!("nonce-{i}"),
+                RttChallengeEntry {
+                    uid: i as u64,
+                    hotkey: format!("hk-{i}"),
+                    observed_ip: "198.51.100.1".to_string(),
+                    claimed_region: Some("APAC-ID".to_string()),
+                    issued_at: Instant::now(),
+                },
+            );
+            assert!(res.is_ok());
+        }
+        // Saturated cache must return 429 and preserve existing active entry
+        let err = cache.insert(
+            "nonce-overflow".to_string(),
+            RttChallengeEntry {
+                uid: 99999,
+                hotkey: "hk-overflow".to_string(),
+                observed_ip: "198.51.100.2".to_string(),
+                claimed_region: Some("APAC-ID".to_string()),
+                issued_at: Instant::now(),
+            },
+        );
+        assert_eq!(err, Err(StatusCode::TOO_MANY_REQUESTS));
+        assert!(cache.take_valid("nonce-0").is_some());
+        // Now 1 slot is free, next insert succeeds
+        let ok = cache.insert(
+            "nonce-after-free".to_string(),
+            RttChallengeEntry {
+                uid: 100000,
+                hotkey: "hk-after".to_string(),
+                observed_ip: "198.51.100.3".to_string(),
+                claimed_region: Some("APAC-ID".to_string()),
+                issued_at: Instant::now(),
+            },
+        );
+        assert!(ok.is_ok());
+    }
+
+    #[test]
+    fn test_verify_rtt_attestation_blocks_hybrid_downgrade_to_hmac() {
+        let kp = HybridKeypair::from_seed([0x44u8; 32]);
+        let pk = kp.public_key();
+        let secret = b"witness-hmac-secret";
+        let att = RttAttestation {
+            anchor_id: "anchor-apac-sg".to_string(),
+            miner_uid: 1,
+            hotkey: Some(kp.ed25519_hotkey()),
+            nonce: "nonce-1".to_string(),
+            observed_rtt_ms: 24.0,
+            measured_at_ms: Utc::now().timestamp_millis(),
+            observed_ip: Some("203.0.113.10".to_string()),
+        };
+        let msg = canonical_rtt_attestation_bytes(&att);
+        let hmac_sig = hmac_sha256_hex(secret, &msg).unwrap();
+        let hybrid_sig = kp.sign_hybrid(&msg, CTX_WITNESS_V1);
+
+        assert!(verify_rtt_attestation(
+            &att,
+            Some(&hmac_sig),
+            Some(&hybrid_sig),
+            Some(secret),
+            Some(&pk),
+        ));
+        // Stripping hybrid_signature when witness_hybrid_pk is configured MUST fail even with valid HMAC
+        assert!(!verify_rtt_attestation(
+            &att,
+            Some(&hmac_sig),
+            None,
+            Some(secret),
+            Some(&pk),
+        ));
+    }
 }

@@ -27,7 +27,8 @@ use vantage_core::protocol::{
 pub const EVIDENCE_HTML_MAX_CHARS: usize = 65536;
 pub const MAX_PROBE_REQUEST_BYTES: usize = 256 * 1024;
 pub const MAX_CALLER_BUCKETS: usize = 2048;
-pub const MAX_EXTERNAL_SCRIPTS_INSPECTED: usize = 2;
+pub const MAX_EXTERNAL_SCRIPTS_INSPECTED: usize = 4;
+pub const MAX_THIRD_PARTY_SCRIPTS_INSPECTED: usize = 2;
 pub const MAX_EXTERNAL_SCRIPT_BYTES: usize = 131_072;
 pub const EXTERNAL_SCRIPT_TIMEOUT_S: f64 = 2.0;
 pub const EXTERNAL_SCRIPT_MAX_REDIRECTS: usize = 2;
@@ -327,7 +328,32 @@ fn origin_key(url: &reqwest::Url) -> Option<(String, String, u16)> {
     Some((scheme, host, port))
 }
 
-fn resolve_same_origin_scripts(target_url: &str, raw_scripts: &[String]) -> Vec<String> {
+fn is_benign_cdn_script(url: &reqwest::Url) -> bool {
+    let Some(raw_host) = url.host_str() else {
+        return true;
+    };
+    let host = raw_host.trim_end_matches('.').to_ascii_lowercase();
+    let benign_hosts = [
+        "googletagmanager.com",
+        "google-analytics.com",
+        "fonts.googleapis.com",
+        "fonts.gstatic.com",
+    ];
+    if benign_hosts
+        .iter()
+        .any(|b| host == *b || host.ends_with(&format!(".{b}")))
+    {
+        return true;
+    }
+    let path = url.path().to_ascii_lowercase();
+    host == "cdn.jsdelivr.net" && path.starts_with("/npm/bootstrap")
+}
+
+fn resolve_external_scripts(
+    target_url: &str,
+    raw_scripts: &[String],
+    allow_loopback_ports: &[u16],
+) -> Vec<String> {
     let Ok(base) = reqwest::Url::parse(target_url.trim()) else {
         return Vec::new();
     };
@@ -335,7 +361,8 @@ fn resolve_same_origin_scripts(target_url: &str, raw_scripts: &[String]) -> Vec<
         return Vec::new();
     };
     let mut seen = BTreeSet::new();
-    let mut out = Vec::new();
+    let mut same_origin_out = Vec::new();
+    let mut third_party_out = Vec::new();
     for raw in raw_scripts {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
@@ -351,16 +378,41 @@ fn resolve_same_origin_scripts(target_url: &str, raw_scripts: &[String]) -> Vec<
         let Ok(resolved) = base.join(trimmed) else {
             continue;
         };
-        if origin_key(&resolved).as_ref() != Some(&base_origin) {
+        let Some(origin) = origin_key(&resolved) else {
+            continue;
+        };
+        let s = resolved.to_string();
+        if seen.contains(&s) {
             continue;
         }
-        let s = resolved.to_string();
-        if seen.insert(s.clone()) {
-            out.push(s);
-            if out.len() >= MAX_EXTERNAL_SCRIPTS_INSPECTED {
-                break;
+        if origin == base_origin {
+            seen.insert(s.clone());
+            same_origin_out.push(s);
+        } else {
+            let (scheme, host, port) = &origin;
+            let loopback_ok = !allow_loopback_ports.is_empty()
+                && scheme == "http"
+                && (host == "127.0.0.1" || host == "localhost")
+                && allow_loopback_ports.contains(port);
+            if scheme != "https" && !loopback_ok {
+                continue;
+            }
+            if is_benign_cdn_script(&resolved) {
+                continue;
+            }
+            if third_party_out.len() < MAX_THIRD_PARTY_SCRIPTS_INSPECTED {
+                seen.insert(s.clone());
+                third_party_out.push(s);
             }
         }
+    }
+    let mut out: Vec<String> = same_origin_out
+        .into_iter()
+        .take(MAX_EXTERNAL_SCRIPTS_INSPECTED)
+        .collect();
+    let remaining = MAX_EXTERNAL_SCRIPTS_INSPECTED.saturating_sub(out.len());
+    if remaining > 0 {
+        out.extend(third_party_out.into_iter().take(remaining));
     }
     out
 }
@@ -382,7 +434,6 @@ pub async fn handle_synapse(
         .unwrap_or(200);
 
     let mut is_http_direct = false;
-    let mut direct_headers = BTreeMap::new();
     let (status_code, html, probe_dom_hash, redirect_chain, error_msg, witness_meta) = if let Some(
         fixture_html,
     ) =
@@ -427,7 +478,6 @@ pub async fn handle_synapse(
                 hdrs.insert("X-Vantage-Nonce".to_string(), synapse.nonce.clone());
             }
         }
-        direct_headers = hdrs.clone();
         match safe_fetch(
             &synapse.target_url,
             Some(&hdrs),
@@ -506,15 +556,31 @@ pub async fn handle_synapse(
         let mut external_scripts_inspected = 0usize;
 
         if is_http_direct && !analysis.is_malicious && !analysis.external_scripts.is_empty() {
-            let script_urls =
-                resolve_same_origin_scripts(&synapse.target_url, &analysis.external_scripts);
+            let script_urls = resolve_external_scripts(
+                &synapse.target_url,
+                &analysis.external_scripts,
+                &cfg.allow_loopback_ports,
+            );
             let mut combined_js = String::new();
             let script_timeout_s = ((synapse.deadline_ms as f64 / 1000.0).clamp(0.5, 30.0))
                 .min(EXTERNAL_SCRIPT_TIMEOUT_S);
+            let mut base_script_headers = BTreeMap::new();
+            base_script_headers.insert(
+                "Accept-Language".to_string(),
+                region_accept_language(&cfg.region).to_string(),
+            );
+            base_script_headers.insert("Accept".to_string(), "*/*".to_string());
             for script_url in script_urls {
+                let mut script_headers = base_script_headers.clone();
+                if is_canary_target(&script_url, &cfg.allow_loopback_ports) {
+                    script_headers.insert("X-Vantage-Region".to_string(), cfg.region.clone());
+                    if !synapse.nonce.is_empty() {
+                        script_headers.insert("X-Vantage-Nonce".to_string(), synapse.nonce.clone());
+                    }
+                }
                 if let Ok(js_res) = safe_fetch(
                     &script_url,
-                    Some(&direct_headers),
+                    Some(&script_headers),
                     script_timeout_s,
                     EXTERNAL_SCRIPT_MAX_REDIRECTS,
                     &cfg.allow_loopback_ports,

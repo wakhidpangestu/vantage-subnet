@@ -422,6 +422,8 @@ pub(crate) async fn run_consensus_probe(
         signals: Vec<String>,
         result_map: serde_json::Map<String, Value>,
         latency_ms: f64,
+        tls_matched_baseline: bool,
+        runtime_attested: bool,
     }
 
     let base_analysis = analyze_html(&base_html);
@@ -550,6 +552,35 @@ pub(crate) async fn run_consensus_probe(
             .or(resp.latency_ms)
             .unwrap_or(obs_lat);
 
+        let base_tls = us_res
+            .tls_cert_sha256
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let base_ip = Some(us_res.resolved_target_ip.trim()).filter(|s| !s.is_empty());
+        let miner_tls = result_map
+            .get("tls_cert_sha256")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let miner_ip = result_map
+            .get("resolved_target_ip")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let tls_matched_baseline = match (base_tls, miner_tls) {
+            (Some(bt), Some(mt)) => bt == mt,
+            (Some(_), None) => false,
+            (None, Some(_)) => true,
+            (None, None) => base_ip.is_some() && miner_ip == base_ip,
+        };
+        let runtime_attested = crate::validator::verify_runtime_witness(
+            &resp,
+            &result_map,
+            validator.witness_secret.as_deref(),
+            &validator.witness_hybrid_pubkeys,
+        );
+
         verified_items.push(VerifiedItem {
             uid: Some(binding.uid),
             endpoint: binding.endpoint.clone(),
@@ -571,6 +602,8 @@ pub(crate) async fn run_consensus_probe(
             signals: item_signals,
             result_map,
             latency_ms: rep_lat,
+            tls_matched_baseline,
+            runtime_attested,
         });
     }
 
@@ -592,10 +625,17 @@ pub(crate) async fn run_consensus_probe(
     let (winning_status_class, (winning_idxs, winning_prefixes)) = class_groups
         .into_iter()
         .max_by_key(|(cls, (idxs, prefs))| {
+            let attested_or_tls_verified_count = idxs
+                .iter()
+                .filter(|&&i| {
+                    verified_items[i].runtime_attested || verified_items[i].tls_matched_baseline
+                })
+                .count();
             (
                 prefs.len(),
                 idxs.len(),
-                usize::from(cls == "cloaked_malicious"),
+                attested_or_tls_verified_count,
+                usize::from(cls == "clean"),
             )
         })
         .expect("non-empty");

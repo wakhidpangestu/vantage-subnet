@@ -9,6 +9,7 @@ import hmac
 import inspect
 import ipaddress
 import json
+import logging
 import math
 import os
 from pathlib import Path
@@ -965,6 +966,9 @@ class BaseValidator:
                 "weight": round(float(self.weights.get(uid, 0.0)), 6),
                 "network_witness": norm_witness,
             }
+            raw_flags = base.get("telemetry_flags")
+            if isinstance(raw_flags, list) and raw_flags:
+                snapshot[str(uid)]["telemetry_flags"] = [str(f) for f in raw_flags]
         return snapshot
 
     def _load_state(self) -> None:
@@ -1714,6 +1718,72 @@ class BaseValidator:
             normalized_observations.append(obs)
         observations = normalized_observations
 
+        # Epoch-level consensus outlier defense: unattested minority cloaked_malicious vs >=2/3 clean
+        outlier_flags_by_uid: Dict[int, List[str]] = {}
+        task_groups: Dict[str, List[int]] = {}
+        for idx, (resp, obs) in enumerate(zip(responses, observations)):
+            tid = str(resp.task_id or "").strip()
+            if tid and obs.uid >= 0 and obs.evidence_valid:
+                task_groups.setdefault(tid, []).append(idx)
+
+        for tid, idxs in task_groups.items():
+            def _prefix_of(i: int) -> Optional[str]:
+                o = observations[i]
+                raw = self._observed_prefixes.get(int(o.uid)) or o.ip_prefix_hash
+                if isinstance(raw, str) and raw.strip():
+                    return raw.strip()
+                return None
+
+            all_prefixes: set[str] = set()
+            clean_dom_prefixes: Dict[str, set[str]] = {}
+            malicious_prefixes: set[str] = set()
+            for i in idxs:
+                pref = _prefix_of(i)
+                if not pref:
+                    continue
+                all_prefixes.add(pref)
+                cls = responses[i].status_class
+                if cls == "clean":
+                    sdom = observations[i].structural_dom_hash
+                    if isinstance(sdom, str) and sdom.strip():
+                        clean_dom_prefixes.setdefault(sdom, set()).add(pref)
+                elif cls == "cloaked_malicious":
+                    malicious_prefixes.add(pref)
+
+            total_prefs = len(all_prefixes)
+            if total_prefs < 3:
+                continue
+            has_clean_supermajority = any(
+                len(prefs) * 3 >= total_prefs * 2 for prefs in clean_dom_prefixes.values()
+            )
+            if not has_clean_supermajority or len(malicious_prefixes) * 3 > total_prefs:
+                continue
+
+            for i in idxs:
+                if responses[i].status_class != "cloaked_malicious":
+                    continue
+                rmap = responses[i].result if isinstance(responses[i].result, dict) else {}
+                runtime_attested = verify_runtime_witness(
+                    responses[i],
+                    rmap,
+                    witness_secret=self.witness_secret,
+                    witness_keypair=self.witness_keypair,
+                )
+                if not runtime_attested:
+                    observations[i] = replace(
+                        observations[i],
+                        correctness=min(float(observations[i].correctness), 0.15),
+                    )
+                    uid_out = int(observations[i].uid)
+                    logging.getLogger(__name__).warning(
+                        "consensus_outlier_unattested_malicious uid=%s task_id=%s",
+                        uid_out,
+                        tid,
+                    )
+                    flags = outlier_flags_by_uid.setdefault(uid_out, [])
+                    if "consensus_outlier_unattested_malicious" not in flags:
+                        flags.append("consensus_outlier_unattested_malicious")
+
         responded_uids = {obs.uid for obs in observations if obs.uid >= 0}
         sybil_factors = reward_mod.compute_sybil_factors(observations)
         step_ema = _compute_ema_scores(observations, previous_ema=self.ema_scores, alpha=self.ema_alpha)
@@ -1757,6 +1827,8 @@ class BaseValidator:
                 "status_class": obs.status_class if hard_gate_ok else "canary_slashed",
                 "network_witness": witness,
             }
+            if uid_int in outlier_flags_by_uid:
+                self._miner_telemetry[uid_int]["telemetry_flags"] = list(outlier_flags_by_uid[uid_int])
 
         if active_uids is not None:
             active_set = set(int(u) for u in active_uids)

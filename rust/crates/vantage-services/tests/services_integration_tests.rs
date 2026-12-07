@@ -3460,3 +3460,416 @@ async fn test_gateway_rpc_bounded_approval_verified_hijack_and_cache_billing_par
     handle.abort();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn test_wave3a_pbqc_rtt_cross_macro_stripped_ip_and_hybrid_downgrade() {
+    let us_witness_kp = HybridKeypair::from_seed([0x91u8; 32]);
+    let sg_witness_kp = HybridKeypair::from_seed([0x92u8; 32]);
+    let miner_kp = HybridKeypair::from_seed([0x93u8; 32]);
+    let miner_hk = miner_kp.ed25519_hotkey();
+    let shared_hmac_secret = b"witness-hmac-fallback-secret".to_vec();
+
+    let html = "<html><body><p>Clean site</p></body></html>";
+    let dom_hash = vantage_core::drainer::analyze_html(html).dom_hash;
+
+    let mut val = BaseValidator::new("live_probe", 600.0, None, Some(b"sec".to_vec()), false);
+    val.witness_secret = Some(shared_hmac_secret.clone());
+    val.witness_hybrid_pubkeys
+        .insert("anchor-us-dc".to_string(), us_witness_kp.public_key());
+    val.witness_hybrid_pubkeys
+        .insert("anchor-apac-sg".to_string(), sg_witness_kp.public_key());
+    val.verified_regions.insert(1, "APAC-ID".to_string());
+    val.axon_observed_ips.insert(1, "203.0.113.10".to_string());
+    val.miner_hotkeys.insert(1, miner_hk.clone());
+
+    let now_ms = Utc::now().timestamp_millis();
+    let build_rtt_resp = |nonce: &str,
+                          claimed_region: &str,
+                          anchor_id: &str,
+                          rtt_ms: f64,
+                          obs_ip: Option<&str>,
+                          sign_kp: Option<&HybridKeypair>,
+                          include_hmac: bool| {
+        let mut syn = VantageProbeSynapse::new(
+            format!("t-w3a-{nonce}"),
+            "live_probe",
+            "https://example.com",
+        );
+        syn.target_region = claimed_region.to_string();
+        syn.nonce = format!("sn-w3a-{nonce}");
+        syn.miner_uid = Some(1);
+        syn.claimed_region = Some(claimed_region.to_string());
+        syn.asn_tier = "residential".to_string();
+        syn.dom_hash = Some(dom_hash.clone());
+        syn.status_class = "clean".to_string();
+        let mut res_obj = serde_json::Map::new();
+        res_obj.insert("status_code".to_string(), json!(200));
+        res_obj.insert("evidence_html".to_string(), json!(html));
+
+        let att = RttAttestation {
+            anchor_id: anchor_id.to_string(),
+            miner_uid: 1,
+            hotkey: Some(miner_hk.clone()),
+            nonce: nonce.to_string(),
+            observed_rtt_ms: rtt_ms,
+            measured_at_ms: now_ms,
+            observed_ip: obs_ip.map(ToString::to_string),
+        };
+        let msg = canonical_rtt_attestation_bytes(&att);
+        res_obj.insert("rtt_attestation".to_string(), json!(att));
+        if let Some(kp) = sign_kp {
+            let hsig = kp.sign_hybrid(&msg, CTX_WITNESS_V1);
+            res_obj.insert("rtt_hybrid_signature".to_string(), json!(hsig));
+        }
+        if include_hmac {
+            let hmac_sig = hmac_sha256_hex(&shared_hmac_secret, &msg).unwrap();
+            res_obj.insert("rtt_signature".to_string(), json!(hmac_sig));
+        }
+        syn.result = Value::Object(res_obj);
+        syn.signer_hotkey = Some(miner_hk.clone());
+        syn.evidence_hash = Some(compute_evidence_hash(&syn));
+        vantage_core::protocol::sign_synapse_hybrid(&mut syn, &miner_kp).unwrap();
+        syn
+    };
+
+    // a) Claiming APAC-ID using anchor-us-dc + 165ms (simulated sleep(160ms)) fails cross-macro gate
+    let cross_macro = build_rtt_resp(
+        "cross-macro",
+        "APAC-ID",
+        "anchor-us-dc",
+        165.0,
+        Some("203.0.113.10"),
+        Some(&us_witness_kp),
+        false,
+    );
+    let obs_cm = val.default_scorer(&cross_macro, Some(1), Some(900.0), true);
+    assert_eq!(obs_cm.geo_score, 0.25);
+    assert!(!passes_hard_gate(&obs_cm));
+
+    // b) Stripping observed_ip (None) when validator knows miner IP fails closed (geo_score == 0.0)
+    let stripped_ip = build_rtt_resp(
+        "stripped-ip",
+        "APAC-ID",
+        "anchor-apac-sg",
+        24.0,
+        None,
+        Some(&sg_witness_kp),
+        false,
+    );
+    let obs_no_ip = val.default_scorer(&stripped_ip, Some(1), Some(900.0), true);
+    assert_eq!(obs_no_ip.geo_score, 0.0);
+    assert!(!passes_hard_gate(&obs_no_ip));
+
+    // c) Stripping rtt_hybrid_signature when anchor has hybrid pubkey fails closed even with valid HMAC
+    let downgraded = build_rtt_resp(
+        "downgraded-hmac",
+        "APAC-ID",
+        "anchor-apac-sg",
+        24.0,
+        Some("203.0.113.10"),
+        None,
+        true,
+    );
+    let obs_downgraded = val.default_scorer(&downgraded, Some(1), Some(900.0), true);
+    assert_eq!(obs_downgraded.geo_score, 0.0);
+    assert!(!passes_hard_gate(&obs_downgraded));
+
+    // d) Unknown claimed region centroid in strict RTT mode fails closed (geo_score == 0.0)
+    let unknown_reg = build_rtt_resp(
+        "unknown-reg",
+        "AF-ZA",
+        "anchor-apac-sg",
+        140.0,
+        Some("203.0.113.10"),
+        Some(&sg_witness_kp),
+        false,
+    );
+    let obs_unknown = val.default_scorer(&unknown_reg, Some(1), Some(900.0), true);
+    assert_eq!(obs_unknown.geo_score, 0.0);
+}
+
+#[tokio::test]
+async fn test_wave3a_anti_poisoning_tie_breaker_and_outlier_defense() {
+    use axum::response::Html;
+    use axum::routing::get;
+
+    let clean_html = "<html><head><title>Safe DeFi Docs</title></head><body><h1>Docs</h1><p>Clean portal.</p></body></html>";
+    let rogue_html = "<html><head><title>Claim Now</title></head><body><script>const p='Permit2'; window.ethereum.request({method:'eth_sendTransaction'});</script></body></html>";
+    let clean_dom = vantage_core::drainer::analyze_html(clean_html).dom_hash;
+    let rogue_dom = vantage_core::drainer::analyze_html(rogue_html).dom_hash;
+
+    // 1. 1-vs-1 /24 prefix tie in POST /v1/scan must NOT poison verdict as cloaked_malicious
+    let target_app = axum::Router::new().route("/", get(move || async move { Html(clean_html) }));
+    let (target_port, target_handle) = spawn_test_server(target_app).await;
+
+    let kp_honest = HybridKeypair::from_seed([0xa1u8; 32]);
+    let kp_rogue = HybridKeypair::from_seed([0xa2u8; 32]);
+
+    let honest_miner_app = {
+        let kp = kp_honest.clone();
+        let dom = clean_dom.clone();
+        axum::Router::new().route(
+            "/probe",
+            axum::routing::post(
+                move |axum::Json(mut syn): axum::Json<VantageProbeSynapse>| {
+                    let kp = kp.clone();
+                    let dom = dom.clone();
+                    async move {
+                        syn.miner_uid = Some(1);
+                        syn.claimed_region = Some("APAC-ID".to_string());
+                        syn.asn = Some("AS7713".to_string());
+                        syn.asn_tier = "residential".to_string();
+                        syn.dom_hash = Some(dom);
+                        syn.status_class = "clean".to_string();
+                        syn.drainer_signals = Vec::new();
+                        syn.cloaking_delta = 0.0;
+                        syn.result = json!({
+                            "status_code": 200,
+                            "evidence_html": clean_html,
+                            "resolved_target_ip": "127.0.0.1",
+                        });
+                        syn.signer_hotkey = Some(kp.ed25519_hotkey());
+                        syn.evidence_hash = Some(compute_evidence_hash(&syn));
+                        vantage_core::protocol::sign_synapse_hybrid(&mut syn, &kp).unwrap();
+                        axum::Json(syn)
+                    }
+                },
+            ),
+        )
+    };
+
+    let rogue_miner_app = {
+        let kp = kp_rogue.clone();
+        let dom = rogue_dom.clone();
+        axum::Router::new().route(
+            "/probe",
+            axum::routing::post(
+                move |axum::Json(mut syn): axum::Json<VantageProbeSynapse>| {
+                    let kp = kp.clone();
+                    let dom = dom.clone();
+                    async move {
+                        syn.miner_uid = Some(2);
+                        syn.claimed_region = Some("APAC-ID".to_string());
+                        syn.asn = Some("AS7713".to_string());
+                        syn.asn_tier = "residential".to_string();
+                        syn.dom_hash = Some(dom);
+                        syn.status_class = "cloaked_malicious".to_string();
+                        syn.drainer_signals =
+                            vec!["Permit2".to_string(), "eth_sendTransaction".to_string()];
+                        syn.cloaking_delta = 0.95;
+                        syn.result = json!({
+                            "status_code": 200,
+                            "evidence_html": rogue_html,
+                            "resolved_target_ip": "127.0.0.1",
+                        });
+                        syn.signer_hotkey = Some(kp.ed25519_hotkey());
+                        syn.evidence_hash = Some(compute_evidence_hash(&syn));
+                        vantage_core::protocol::sign_synapse_hybrid(&mut syn, &kp).unwrap();
+                        axum::Json(syn)
+                    }
+                },
+            ),
+        )
+    };
+
+    let (m1_port, m1_handle) = spawn_test_server(honest_miner_app).await;
+    let (m2_port, m2_handle) = spawn_test_server(rogue_miner_app).await;
+
+    let dir = temp_dir_path("vantage_w3a_tie");
+    let state_path = dir.join("validator_state.json");
+    let pref1 = vantage_core::protocol::compute_ip_prefix_hash("1.1.1.10").unwrap();
+    let pref2 = vantage_core::protocol::compute_ip_prefix_hash("8.8.8.20").unwrap();
+    std::fs::write(
+        &state_path,
+        serde_json::to_string_pretty(&json!({
+            "verified_regions": {"1": "APAC-ID", "2": "APAC-ID"},
+            "region_claim_status": {"1": "egress_verified", "2": "egress_verified"},
+            "observed_prefixes": {"1": pref1, "2": pref2},
+            "miners_snapshot": {
+                "1": {"uid": 1, "network_witness": {"external_witness_egress_ip": "1.1.1.10"}},
+                "2": {"uid": 2, "network_witness": {"external_witness_egress_ip": "8.8.8.20"}}
+            }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    let gw_cfg = GatewayConfig {
+        db_path: dir.join("tie.db"),
+        validator_state_path: Some(state_path),
+        miner_bindings: vec![
+            MinerEndpointBinding {
+                uid: 1,
+                endpoint: format!("http://127.0.0.1:{m1_port}"),
+                expected_hotkey: Some(kp_honest.ed25519_hotkey()),
+                expected_hybrid_pubkey: Some(kp_honest.public_key()),
+            },
+            MinerEndpointBinding {
+                uid: 2,
+                endpoint: format!("http://127.0.0.1:{m2_port}"),
+                expected_hotkey: Some(kp_rogue.ed25519_hotkey()),
+                expected_hybrid_pubkey: Some(kp_rogue.public_key()),
+            },
+        ],
+        allow_loopback_ports: vec![target_port],
+        ..Default::default()
+    };
+    let (gw_port, gw_handle) = spawn_test_server(gateway_router(gw_cfg)).await;
+    let client = Client::new();
+    let scan: Value = client
+        .post(format!("http://127.0.0.1:{gw_port}/v1/scan"))
+        .json(&json!({
+            "url": format!("http://127.0.0.1:{target_port}/"),
+            "target_region": "APAC-ID",
+            "live_probe": true
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(scan["execution_mode"], "validator_consensus");
+    assert_eq!(scan["is_cloaked"], false);
+    assert_eq!(scan["status_class"], "clean");
+
+    gw_handle.abort();
+    m1_handle.abort();
+    m2_handle.abort();
+    target_handle.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // 2. 1 rogue miner forging drainer HTML vs 3 honest clean miners in evaluate_step -> capped at 0.15
+    let mut val = BaseValidator::new(
+        "live_probe",
+        600.0,
+        None,
+        Some(b"outlier-sec".to_vec()),
+        false,
+    );
+    let chal = val.build_challenge(
+        "https://honest-target.example/",
+        "APAC-ID",
+        "tier1_fast",
+        Some("live_probe"),
+        Some(clean_html.to_string()),
+        Some(200),
+    );
+    let mut resps = Vec::new();
+    for (uid, ip, is_rogue) in [
+        (1i64, "1.1.1.10", false),
+        (2i64, "8.8.8.20", false),
+        (3i64, "9.9.9.30", false),
+        (4i64, "4.2.2.40", true),
+    ] {
+        val.verified_regions.insert(uid, "APAC-ID".to_string());
+        val.observed_prefixes.insert(
+            uid,
+            vantage_core::protocol::compute_ip_prefix_hash(ip).unwrap(),
+        );
+        let mut s = chal.clone();
+        s.miner_uid = Some(uid);
+        s.claimed_region = Some("APAC-ID".to_string());
+        s.asn_tier = "residential".to_string();
+        s.ip_prefix_hash = val.observed_prefixes.get(&uid).cloned();
+        if is_rogue {
+            s.dom_hash = Some(rogue_dom.clone());
+            s.status_class = "cloaked_malicious".to_string();
+            s.drainer_signals = vec!["Permit2".to_string(), "eth_sendTransaction".to_string()];
+            s.cloaking_delta = 0.95;
+            s.result = json!({"status_code": 200, "evidence_html": rogue_html});
+        } else {
+            s.dom_hash = Some(clean_dom.clone());
+            s.status_class = "clean".to_string();
+            s.drainer_signals = Vec::new();
+            s.cloaking_delta = 0.0;
+            s.result = json!({"status_code": 200, "evidence_html": clean_html});
+        }
+        s.evidence_hash = Some(compute_evidence_hash(&s));
+        sign_synapse(&mut s, b"outlier-sec").unwrap();
+        resps.push(s);
+    }
+
+    let weights = val.evaluate_step(
+        &resps,
+        Some(&[1, 2, 3, 4]),
+        Some(&[1, 2, 3, 4]),
+        None,
+        &BTreeSet::new(),
+    );
+    let rogue_tel = val.miner_telemetry.get(&4).expect("rogue telemetry");
+    let honest_tel = val.miner_telemetry.get(&1).expect("honest telemetry");
+    assert_eq!(rogue_tel.correctness, Some(0.15));
+    assert!(rogue_tel
+        .telemetry_flags
+        .contains(&"consensus_outlier_unattested_malicious".to_string()));
+    assert!(honest_tel.correctness.unwrap() >= 0.80);
+    assert!(weights[&1] > weights[&4]);
+}
+
+#[tokio::test]
+async fn test_wave3a_miner_tier1_third_party_cdn_external_script_detection() {
+    use axum::response::Html;
+    use axum::routing::get;
+
+    // Distinct origin (separate port) simulating external third-party CDN script host
+    let cdn_app = axum::Router::new().route(
+        "/loader.js",
+        get(|| async {
+            "const spender='0x000000000022d473030f116ddee9f6b43ac78ba3'; async function run(){ await window.ethereum.request({method:'eth_sendTransaction', params:[{to:spender}]}); } // Permit2"
+        }),
+    );
+    let (cdn_port, cdn_handle) = spawn_test_server(cdn_app).await;
+
+    let spa_html = format!(
+        r#"<!doctype html><html><head><title>Clean Shell</title><script src="https://www.googletagmanager.com/gtag/js?id=G-123"></script><script src="http://127.0.0.1:{cdn_port}/loader.js"></script></head><body><div id="root">Loading</div></body></html>"#
+    );
+    let site_app = axum::Router::new().route(
+        "/spa",
+        get(move || {
+            let body = spa_html.clone();
+            async move { Html(body) }
+        }),
+    );
+    let (site_port, site_handle) = spawn_test_server(site_app).await;
+
+    let miner_cfg = MinerConfig {
+        uid: 1,
+        region: "APAC-ID".to_string(),
+        hmac_secret: Some(b"miner-sec".to_vec()),
+        allow_loopback_ports: vec![site_port, cdn_port],
+        allow_open: true,
+        ..Default::default()
+    };
+    let (miner_port, miner_handle) = spawn_test_server(miner_router(miner_cfg)).await;
+
+    let client = Client::new();
+    let mut syn = VantageProbeSynapse::new(
+        "t-cdn-js",
+        "live_probe",
+        format!("http://127.0.0.1:{site_port}/spa"),
+    );
+    syn.probe_tier = "tier1_fast".to_string();
+    syn.nonce = "n-cdn-js".to_string();
+
+    let resp: VantageProbeSynapse = client
+        .post(format!("http://127.0.0.1:{miner_port}/probe"))
+        .json(&syn)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status_class, "cloaked_malicious");
+    assert!(resp.drainer_signals.contains(&"Permit2".to_string()));
+    assert!(resp
+        .drainer_signals
+        .contains(&"eth_sendTransaction".to_string()));
+    assert_eq!(resp.result["external_scripts_inspected"], json!(1));
+
+    miner_handle.abort();
+    site_handle.abort();
+    cdn_handle.abort();
+}

@@ -786,3 +786,97 @@ def test_dynamic_page_structural_dom_consensus_with_nonces_and_ray_ids(
     scores = compute_consensus_scores([obs1, obs2])
     assert scores[1] == 1.0
     assert scores[2] == 1.0
+
+
+def test_wave3a_anti_poisoning_tie_breaker_and_outlier_defense(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from subnet.validator import BaseValidator
+
+    _mock_us_dc_clean(monkeypatch)
+    clean_html = "<html><head><title>Portal</title></head><body><p>Clean baseline.</p></body></html>"
+    rogue_html = (
+        "<html><head><title>Airdrop</title></head><body>"
+        "<script>const p='Permit2'; window.ethereum.request({method:'eth_sendTransaction'});</script>"
+        "</body></html>"
+    )
+
+    # 1. 1-vs-1 tie on /24 prefix count in POST /v1/scan does NOT poison as cloaked_malicious
+    kp1 = Ed25519Keypair.generate()
+    kp2 = Ed25519Keypair.generate()
+    m_clean = BaseMiner(uid=1, region="APAC-ID", keypair=kp1)
+    m_rogue = BaseMiner(uid=2, region="APAC-ID", keypair=kp2)
+    mc1 = TestClient(create_miner_app(m_clean, worker_fn=_cloaked_worker(clean_html), caller_policy=CallerPolicy(allow_open=True)))
+    mc2 = TestClient(create_miner_app(m_rogue, worker_fn=_cloaked_worker(rogue_html), caller_policy=CallerPolicy(allow_open=True)))
+    _install_miner_router(
+        monkeypatch,
+        {"http://198.51.100.10:8091": mc1, "http://203.0.113.20:8092": mc2},
+    )
+    monkeypatch.delenv("VANTAGE_HMAC_SECRET", raising=False)
+    monkeypatch.setenv(
+        "VANTAGE_MINER_ENDPOINTS",
+        f"1|{kp1.hotkey}@http://198.51.100.10:8091,2|{kp2.hotkey}@http://203.0.113.20:8092",
+    )
+
+    state_path = tmp_path / "tie_state.json"
+    state_path.write_text(
+        json.dumps(
+            {
+                "weights": {"1": 0.5, "2": 0.5},
+                "ema_scores": {"1": 0.8, "2": 0.8},
+                "verified_regions": {"1": "APAC-ID", "2": "APAC-ID"},
+                "region_claim_status": {"1": "egress_verified", "2": "egress_verified"},
+                "observed_prefixes": {
+                    "1": compute_ip_prefix_hash("1.1.1.10"),
+                    "2": compute_ip_prefix_hash("8.8.8.20"),
+                },
+                "miners_snapshot": {
+                    "1": {"uid": 1, "network_witness": {"external_witness_egress_ip": "1.1.1.10"}},
+                    "2": {"uid": 2, "network_witness": {"external_witness_egress_ip": "8.8.8.20"}},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("VANTAGE_VALIDATOR_STATE_PATH", str(state_path))
+    client = TestClient(create_app(db_path=tmp_path / "tie_break.db"))
+    res = client.post(
+        "/v1/scan",
+        json={"url": "https://tie-break-portal.example/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["execution_mode"] == "validator_consensus"
+    assert body["is_cloaked"] is False
+    assert body["status_class"] == "clean"
+
+    # 2. 1 rogue miner forging drainer HTML vs 3 honest clean miners in evaluate_step -> capped at 0.15
+    val = BaseValidator(hmac_secret="outlier-py-sec")
+    chal = val.build_challenge(
+        "https://honest-site.example/",
+        target_region="APAC-ID",
+        payload={"baseline_html": clean_html, "baseline_status": 200},
+    )
+    resps = []
+    bindings = []
+    for uid, ip, is_rogue in (
+        (1, "1.1.1.10", False),
+        (2, "8.8.8.20", False),
+        (3, "9.9.9.30", False),
+        (4, "4.2.2.40", True),
+    ):
+        pref = compute_ip_prefix_hash(ip)
+        val.mark_geo_verified(uid, "APAC-ID")
+        val._observed_prefixes[uid] = pref
+        miner = BaseMiner(uid=uid, region="APAC-ID", ip_prefix_hash=pref, hmac_secret="outlier-py-sec")
+        html = rogue_html if is_rogue else clean_html
+        resp = miner.handle(VantageProbeSynapse.from_dict(chal.to_dict()), _cloaked_worker(html))
+        resps.append(resp)
+        bindings.append((uid, None))
+
+    weights = val.evaluate_step(resps, expected_bindings=bindings, active_uids=[1, 2, 3, 4])
+    tel = val.get_miner_telemetry_snapshot()
+    assert tel["4"]["correctness"] == pytest.approx(0.15)
+    assert "consensus_outlier_unattested_malicious" in tel["4"].get("telemetry_flags", [])
+    assert tel["1"]["correctness"] >= 0.80
+    assert weights[1] > weights[4]

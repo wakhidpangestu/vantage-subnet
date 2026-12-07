@@ -21,10 +21,13 @@ use vantage_core::geo_rtt::{
     evaluate_relativistic_rtt, lookup_anchor_coord, lookup_region_centroid, GeoRttVerdict,
     RttAttestation,
 };
-use vantage_core::pqc::{HybridPublicKey, HybridSignature};
+use vantage_core::pqc::{
+    verify_ed25519_pk_hex, verify_hybrid, HybridPublicKey, HybridSignature, CTX_WITNESS_V1,
+    HYBRID_SIG_SCHEME,
+};
 use vantage_core::protocol::{
-    compute_evidence_hash, constant_time_eq_str, round_6, sha256_hex,
-    verify_synapse_hybrid_with_identity, verify_synapse_signature, ReplayCache,
+    canonical_json_bytes, compute_evidence_hash, constant_time_eq_str, hmac_sha256_hex, round_6,
+    sha256_hex, verify_synapse_hybrid_with_identity, verify_synapse_signature, ReplayCache,
     VantageProbeSynapse, MAX_CLOCK_SKEW_MS,
 };
 use vantage_core::reward::{
@@ -205,6 +208,81 @@ pub struct MinerTelemetryEntry {
     pub ema: f64,
     pub weight: f64,
     pub network_witness: NetworkWitness,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub telemetry_flags: Vec<String>,
+}
+
+/// Verify cryptographic runtime RPC witness binding task_id, nonce, uid, dom_hash, and rpc_calls.
+pub fn verify_runtime_witness(
+    resp: &VantageProbeSynapse,
+    result_map: &serde_json::Map<String, Value>,
+    witness_secret: Option<&[u8]>,
+    witness_hybrid_pubkeys: &BTreeMap<String, HybridPublicKey>,
+) -> bool {
+    let Some(att) = result_map
+        .get("runtime_witness_attestation")
+        .and_then(Value::as_object)
+    else {
+        return false;
+    };
+    let Some(raw_rpc) = result_map.get("rpc_calls").and_then(Value::as_array) else {
+        return false;
+    };
+    if raw_rpc.is_empty() {
+        return false;
+    }
+    if att.get("task_id").and_then(Value::as_str) != Some(resp.task_id.as_str()) {
+        return false;
+    }
+    if att.get("nonce").and_then(Value::as_str) != Some(resp.nonce.as_str()) {
+        return false;
+    }
+    if att.get("uid").and_then(Value::as_i64) != resp.miner_uid {
+        return false;
+    }
+    if att.get("dom_hash").and_then(Value::as_str) != resp.dom_hash.as_deref() {
+        return false;
+    }
+    if att.get("rpc_calls").and_then(Value::as_array) != Some(raw_rpc) {
+        return false;
+    }
+    let body = json!({
+        "task_id": resp.task_id,
+        "nonce": resp.nonce,
+        "uid": resp.miner_uid.unwrap_or(-1),
+        "dom_hash": resp.dom_hash.as_deref().unwrap_or(""),
+        "rpc_calls": raw_rpc,
+    });
+    let msg = canonical_json_bytes(&body);
+    let scheme = att.get("sig_scheme").and_then(Value::as_str).unwrap_or("");
+    if scheme == "hmac" {
+        if let (Some(sec), Some(sig_val)) =
+            (witness_secret, att.get("signature").and_then(Value::as_str))
+        {
+            if let Ok(expected) = hmac_sha256_hex(sec, &msg) {
+                return constant_time_eq_str(&expected, sig_val.trim());
+            }
+        }
+        return false;
+    }
+    if scheme == HYBRID_SIG_SCHEME {
+        if let Some(hsig_val) = att.get("hybrid_signature") {
+            if let Ok(hsig) = serde_json::from_value::<HybridSignature>(hsig_val.clone()) {
+                return witness_hybrid_pubkeys
+                    .values()
+                    .any(|pk| verify_hybrid(pk, &msg, CTX_WITNESS_V1, &hsig));
+            }
+        }
+        return false;
+    }
+    if scheme == "keypair" || scheme == "ed25519" {
+        if let Some(sig_val) = att.get("signature").and_then(Value::as_str) {
+            return witness_hybrid_pubkeys
+                .values()
+                .any(|pk| verify_ed25519_pk_hex(&pk.ed25519_pk_hex, &msg, sig_val.trim()));
+        }
+    }
+    false
 }
 
 pub(crate) fn round_1(val: f64) -> f64 {
@@ -352,6 +430,7 @@ impl BaseValidator {
         result_map: &serde_json::Map<String, Value>,
         bound_uid: i64,
         expected_hotkey: Option<&str>,
+        syn_signer_hotkey: Option<&str>,
     ) -> Option<RttAttestation> {
         if bound_uid < 0 {
             return None;
@@ -370,6 +449,7 @@ impl BaseValidator {
         }
         let eff_hk = expected_hotkey
             .or_else(|| self.miner_hotkeys.get(&bound_uid).map(String::as_str))
+            .or(syn_signer_hotkey)
             .map(str::trim)
             .filter(|s| !s.is_empty());
         if let Some(exp_hk) = eff_hk {
@@ -378,13 +458,12 @@ impl BaseValidator {
                 return None;
             }
         }
-        if let (Some(att_ip), Some(val_ip)) = (
-            att.observed_ip
+        if let Some(val_ip) = self.resolve_miner_observed_ip(bound_uid) {
+            let att_ip = att
+                .observed_ip
                 .as_deref()
                 .map(str::trim)
-                .filter(|s| !s.is_empty()),
-            self.resolve_miner_observed_ip(bound_uid),
-        ) {
+                .filter(|s| !s.is_empty())?;
             let ips_match = match (att_ip.parse::<IpAddr>(), val_ip.parse::<IpAddr>()) {
                 (Ok(a), Ok(b)) => a == b,
                 _ => att_ip == val_ip,
@@ -426,16 +505,19 @@ impl BaseValidator {
         Some(att)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn evaluate_witness_rtt(
         &self,
         bound_uid: i64,
         expected_hotkey: Option<&str>,
+        syn_signer_hotkey: Option<&str>,
         prior_witness: Option<&NetworkWitness>,
         result_map: Option<&serde_json::Map<String, Value>>,
         claimed_region: &str,
     ) -> Option<(Option<RttAttestation>, GeoRttVerdict)> {
-        let verified_att = result_map
-            .and_then(|m| self.verify_result_rtt_attestation(m, bound_uid, expected_hotkey));
+        let verified_att = result_map.and_then(|m| {
+            self.verify_result_rtt_attestation(m, bound_uid, expected_hotkey, syn_signer_hotkey)
+        });
         let submitted_att = result_map.is_some_and(|m| m.contains_key("rtt_attestation"));
         if (submitted_att || self.strict_rtt_required()) && verified_att.is_none() {
             return None;
@@ -445,12 +527,20 @@ impl BaseValidator {
             .or_else(|| prior_witness.and_then(|w| w.rtt_attestation.clone()));
 
         if let Some(ref att) = att_opt {
-            if let (Some(anchor), Some(centroid)) = (
-                lookup_anchor_coord(&att.anchor_id),
-                lookup_region_centroid(claimed_region),
-            ) {
+            let Some(centroid) = lookup_region_centroid(claimed_region) else {
+                if self.strict_rtt_required() {
+                    return None;
+                }
+                return prior_witness
+                    .and_then(|w| w.rtt_verdict.clone())
+                    .map(|v| (None, v));
+            };
+            if let Some(anchor) = lookup_anchor_coord(&att.anchor_id) {
                 let verdict = evaluate_relativistic_rtt(&anchor, &centroid, att.observed_rtt_ms);
                 return Some((verified_att, verdict));
+            }
+            if self.strict_rtt_required() {
+                return None;
             }
         }
         prior_witness
@@ -711,6 +801,7 @@ impl BaseValidator {
                 ema: round_6(self.ema_scores.get(&uid).copied().unwrap_or(0.0)),
                 weight: round_6(self.weights.get(&uid).copied().unwrap_or(0.0)),
                 network_witness: witness.clone(),
+                telemetry_flags: Vec::new(),
             });
         entry.region = claimed.to_string();
         entry.region_claim_status = claim_status.clone();
@@ -853,6 +944,7 @@ impl BaseValidator {
         let rtt_eval = self.evaluate_witness_rtt(
             bound_uid,
             eff_expected_hk,
+            resp.signer_hotkey.as_deref(),
             self.network_witnesses.get(&bound_uid),
             result_map,
             &reg_name,
@@ -1061,6 +1153,86 @@ impl BaseValidator {
             obs.asn_tier = eff_tier;
         }
 
+        // Epoch-level consensus outlier defense: unattested minority cloaked_malicious against >=2/3 clean consensus
+        let mut outlier_flags_by_uid: BTreeMap<i64, Vec<String>> = BTreeMap::new();
+        let mut task_groups: HashMap<String, Vec<usize>> = HashMap::new();
+        for (idx, (resp, obs)) in responses.iter().zip(observations.iter()).enumerate() {
+            let tid = resp.task_id.trim();
+            if !tid.is_empty() && obs.uid >= 0 && obs.evidence_valid {
+                task_groups.entry(tid.to_string()).or_default().push(idx);
+            }
+        }
+        for (tid, idxs) in task_groups {
+            let prefix_of = |i: usize| -> Option<String> {
+                let obs = &observations[i];
+                self.observed_prefixes
+                    .get(&obs.uid)
+                    .cloned()
+                    .or_else(|| obs.ip_prefix_hash.clone())
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+            };
+            let mut all_prefixes: BTreeSet<String> = BTreeSet::new();
+            let mut clean_dom_prefixes: HashMap<String, BTreeSet<String>> = HashMap::new();
+            let mut malicious_prefixes: BTreeSet<String> = BTreeSet::new();
+            for &i in &idxs {
+                let Some(pref) = prefix_of(i) else {
+                    continue;
+                };
+                all_prefixes.insert(pref.clone());
+                let cls = responses[i].status_class.as_str();
+                if cls == "clean" {
+                    if let Some(ref sdom) = observations[i].structural_dom_hash {
+                        if !sdom.trim().is_empty() {
+                            clean_dom_prefixes
+                                .entry(sdom.clone())
+                                .or_default()
+                                .insert(pref);
+                        }
+                    }
+                } else if cls == "cloaked_malicious" {
+                    malicious_prefixes.insert(pref);
+                }
+            }
+            let total_prefs = all_prefixes.len();
+            if total_prefs < 3 {
+                continue;
+            }
+            let has_clean_supermajority = clean_dom_prefixes
+                .values()
+                .any(|prefs| prefs.len() * 3 >= total_prefs * 2);
+            if !has_clean_supermajority || malicious_prefixes.len() * 3 > total_prefs {
+                continue;
+            }
+            for &i in &idxs {
+                if responses[i].status_class != "cloaked_malicious" {
+                    continue;
+                }
+                let runtime_attested = responses[i].result.as_object().is_some_and(|m| {
+                    verify_runtime_witness(
+                        &responses[i],
+                        m,
+                        self.witness_secret.as_deref(),
+                        &self.witness_hybrid_pubkeys,
+                    )
+                });
+                if !runtime_attested {
+                    observations[i].correctness = observations[i].correctness.min(0.15);
+                    let uid = observations[i].uid;
+                    tracing::warn!(
+                        "consensus_outlier_unattested_malicious uid={} task_id={}",
+                        uid,
+                        tid
+                    );
+                    let flags = outlier_flags_by_uid.entry(uid).or_default();
+                    let tag = "consensus_outlier_unattested_malicious".to_string();
+                    if !flags.contains(&tag) {
+                        flags.push(tag);
+                    }
+                }
+            }
+        }
+
         let responded_uids: BTreeSet<i64> = observations
             .iter()
             .filter(|o| o.uid >= 0)
@@ -1150,6 +1322,7 @@ impl BaseValidator {
                     ema: round_6(step_ema.get(&obs.uid).copied().unwrap_or(0.0)),
                     weight: 0.0,
                     network_witness: witness,
+                    telemetry_flags: outlier_flags_by_uid.remove(&obs.uid).unwrap_or_default(),
                 },
             );
         }

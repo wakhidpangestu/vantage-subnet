@@ -488,6 +488,7 @@ def test_browser_prober_passes_hardened_args_and_proxy_server(monkeypatch: pytes
 
 def test_browser_prober_sandbox_enforcement_fails_closed_and_succeeds_when_active(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
 ) -> None:
     monkeypatch.delenv("VANTAGE_SANDBOX_ACTIVE", raising=False)
     monkeypatch.setenv("VANTAGE_REQUIRE_BROWSER_SANDBOX", "1")
@@ -566,16 +567,19 @@ def test_browser_prober_sandbox_enforcement_fails_closed_and_succeeds_when_activ
             return _FakePwInstance()
 
     monkeypatch.setenv("VANTAGE_REQUIRE_BROWSER_SANDBOX", "1")
-    # Setting the "active" flag alone must NOT be enough any more: that was the audit finding.
+    # Setting the "active" flag (or the retired VANTAGE_SANDBOX_VERIFIED env var) alone must NOT work.
     monkeypatch.setenv("VANTAGE_SANDBOX_ACTIVE", "1")
-    monkeypatch.delenv("VANTAGE_SANDBOX_VERIFIED", raising=False)
+    monkeypatch.setenv("VANTAGE_SANDBOX_VERIFIED", "1")
+    missing_marker = tmp_path / "missing-sandbox-marker"
+    monkeypatch.setenv("VANTAGE_SANDBOX_MARKER", str(missing_marker))
     with pytest.raises(BrowserProberUnavailableError, match="network isolation was not verified"):
         asyncio.run(
             probe_with_browser("https://example.com/", settle_ms=0, require_sandbox_env=True)
         )
 
-    # Only when the entrypoint has verified the firewall does the sandbox count as enforced.
-    monkeypatch.setenv("VANTAGE_SANDBOX_VERIFIED", "1")
+    # Only when a real regular marker file is present (and verified) does the sandbox count as enforced.
+    missing_marker.write_text("1\n", encoding="utf-8")
+    monkeypatch.setenv("VANTAGE_SANDBOX_TEST_MODE", "1")
     monkeypatch.setattr("subnet.prober.browser_prober._import_async_playwright", lambda: _FakeAsyncPlaywright)
     monkeypatch.setattr("subnet.prober.browser_prober.validate_public_host", lambda *args, **kwargs: ["93.184.216.34"])
 
@@ -624,9 +628,11 @@ def test_browser_prober_dev_shm_flag_and_sandbox_marker_env(monkeypatch: pytest.
     from subnet.prober.browser_prober import _sandbox_marker_present
 
     assert "--disable-dev-shm-usage" in HARDENED_CHROMIUM_ARGS
+    assert "--disable-blink-features=AutomationControlled" in HARDENED_CHROMIUM_ARGS
 
     marker_file = tmp_path / "custom-marker"
     monkeypatch.setenv("VANTAGE_SANDBOX_MARKER", str(marker_file))
+    monkeypatch.setenv("VANTAGE_SANDBOX_TEST_MODE", "1")
     assert _sandbox_marker_present() is False
 
     marker_file.write_text("0\n", encoding="utf-8")
@@ -715,3 +721,60 @@ def test_browser_prober_stealth_hides_vantage_globals_and_resists_tamper() -> No
     assert "eth_requestAccounts" in methods
     assert "eth_sendTransaction" in methods
     assert "eth_sendTransaction" in res1["drainer_signals"]
+
+
+def test_wave3a_tier2_browser_wires_playwright_with_strict_and_fallback_modes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    miner = BaseMiner(uid=7, region="APAC-ID", hmac_secret="tier2-sec")
+    syn = VantageProbeSynapse(
+        task_id="t-tier2-wire",
+        task_type="live_probe",
+        target_url="https://tier2-target.example/",
+        probe_tier="tier2_browser",
+        nonce="n-tier2-wire",
+    )
+
+    # 1. When Playwright succeeds, tier2_browser uses Playwright runtime directly
+    pw_calls = {"count": 0}
+
+    def _fake_pw(url: str, **kwargs: object) -> Dict[str, object]:
+        pw_calls["count"] += 1
+        return {
+            "status_code": 200,
+            "html": "<html><head><title>Rendered</title></head><body><p>OK</p></body></html>",
+            "title": "Rendered",
+            "rpc_calls": [{"method": "eth_sendTransaction", "params": [], "blocked": True}],
+            "drainer_signals": ["eth_sendTransaction"],
+            "blocked_subrequests": [],
+            "probe_backend": "playwright_chromium",
+            "sandbox_mode": "container_enforced",
+        }
+
+    monkeypatch.setattr("subnet.prober.browser_prober.probe_with_browser_sync", _fake_pw)
+    monkeypatch.setattr("subnet.miner._is_unit_mocked_http_prober", lambda: False)
+    handled_pw = miner.handle(VantageProbeSynapse.from_dict(syn.to_dict()))
+    assert pw_calls["count"] == 1
+    assert handled_pw.status_class == "cloaked_malicious"
+    assert handled_pw.result["probe_backend"] == "playwright_chromium"
+
+    # 2. When Playwright is unavailable and VANTAGE_REQUIRE_PLAYWRIGHT_FOR_TIER2=1, fail closed
+    def _unavail(*args: object, **kwargs: object) -> Dict[str, object]:
+        raise BrowserProberUnavailableError("chromium missing")
+
+    monkeypatch.setattr("subnet.prober.browser_prober.probe_with_browser_sync", _unavail)
+    monkeypatch.setenv("VANTAGE_REQUIRE_PLAYWRIGHT_FOR_TIER2", "1")
+    handled_strict = miner.handle(VantageProbeSynapse.from_dict(syn.to_dict()))
+    assert handled_strict.status_class == "error"
+    assert "chromium missing" in str(handled_strict.result.get("error", ""))
+
+    # 3. When Playwright is unavailable without strict flag, fall back cleanly with http_direct_fallback tag
+    monkeypatch.delenv("VANTAGE_REQUIRE_PLAYWRIGHT_FOR_TIER2", raising=False)
+    clean_html = "<html><head><title>HTTP Fallback</title></head><body><p>Clean</p></body></html>"
+    monkeypatch.setattr(
+        "subnet.miner.fetch_url_compat",
+        lambda url, **kw: (200, clean_html, "fallback-hash", [], None),
+    )
+    handled_fb = miner.handle(VantageProbeSynapse.from_dict(syn.to_dict()))
+    assert handled_fb.status_class == "clean"
+    assert handled_fb.result["sandbox_mode"] == "http_direct_fallback"

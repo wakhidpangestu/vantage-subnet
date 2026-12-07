@@ -50,6 +50,7 @@ from subnet.validator import (
     _normalise_weight_vector,
     compute_ip_prefix_hash,
     query_http_miners,
+    verify_runtime_witness,
 )
 
 SENSITIVE_QUERY_PARAMS = frozenset(
@@ -1533,6 +1534,8 @@ async def _run_consensus_probe(
     base_analysis = analyze_html(base_html)
     base_prefix = base_html[:EVIDENCE_HTML_MAX_CHARS]
     us_body_sha256 = str(getattr(us_res, "body_sha256", "") or "")
+    us_tls_cert = str(getattr(us_res, "tls_cert_sha256", "") or "").strip()
+    us_resolved_ip = str(getattr(us_res, "resolved_target_ip", "") or "").strip()
     for resp, obs_lat in zip(responses, obs_latencies):
         if resp.miner_uid is None:
             continue
@@ -1606,6 +1609,20 @@ async def _run_consensus_probe(
             reg_analysis.structural_dom_hash if reg_html.strip() else dom_hash
         )
         prefix = resolve_verified_miner_prefix(validator, binding.uid)
+        miner_tls = str(result_map.get("tls_cert_sha256") or "").strip()
+        miner_ip = str(result_map.get("resolved_target_ip") or "").strip()
+        if us_tls_cert:
+            tls_matched_baseline = bool(miner_tls and us_tls_cert == miner_tls)
+        elif miner_tls:
+            tls_matched_baseline = True
+        else:
+            tls_matched_baseline = bool(us_resolved_ip and miner_ip == us_resolved_ip)
+        runtime_attested = verify_runtime_witness(
+            resp,
+            result_map,
+            witness_secret=validator.witness_secret,
+            witness_keypair=validator.witness_keypair,
+        )
         verified_responses.append(resp)
         verified_latencies.append(obs_lat)
         verified_bindings.append((binding.uid, binding.expected_hotkey))
@@ -1627,6 +1644,8 @@ async def _run_consensus_probe(
                 "risk": m_risk,
                 "signals": item_signals,
                 "result_map": result_map,
+                "tls_matched_baseline": tls_matched_baseline,
+                "runtime_attested": runtime_attested,
             }
         )
 
@@ -1645,7 +1664,12 @@ async def _run_consensus_probe(
         key=lambda kv: (
             len(kv[1]["prefixes"]),
             len(kv[1]["items"]),
-            1 if kv[0] == "cloaked_malicious" else 0,
+            sum(
+                1
+                for it in kv[1]["items"]
+                if it.get("runtime_attested") or it.get("tls_matched_baseline")
+            ),
+            1 if kv[0] == "clean" else 0,
         ),
     )
     winning_items = winning_class_bucket["items"]
