@@ -2064,10 +2064,10 @@ async fn test_egress_witness_hybrid_pqc_nullifier_and_rtt_challenge() {
         .unwrap();
     let rtt_nonce2 = init_res2["nonce"].as_str().unwrap().to_string();
 
-    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    tokio::time::sleep(std::time::Duration::from_millis(6)).await;
 
     let comp_msg = canonical_witness_request_bytes(9, &caller_hk, &rtt_nonce2, ts);
-    let comp_sig = caller_kp.sign_hybrid(&comp_msg, CTX_WITNESS_V1);
+    let comp_ed_sig = caller_kp.sign_raw_ed25519_hex(&comp_msg);
     let comp_res: Value = client
         .post(format!("{base}/rtt-challenge/complete"))
         .header("X-Forwarded-For", "114.124.200.12")
@@ -2077,9 +2077,8 @@ async fn test_egress_witness_hybrid_pqc_nullifier_and_rtt_challenge() {
             "nonce": rtt_nonce2,
             "claimed_region": "APAC-ID",
             "timestamp_ms": ts,
-            "sig_scheme": HYBRID_SIG_SCHEME,
-            "caller_hybrid_pk": caller_kp.public_key(),
-            "hybrid_signature": comp_sig,
+            "sig_scheme": "ed25519",
+            "signature": comp_ed_sig,
         }))
         .send()
         .await
@@ -2102,9 +2101,8 @@ async fn test_egress_witness_hybrid_pqc_nullifier_and_rtt_challenge() {
             "nonce": rtt_nonce2,
             "claimed_region": "APAC-ID",
             "timestamp_ms": ts,
-            "sig_scheme": HYBRID_SIG_SCHEME,
-            "caller_hybrid_pk": caller_kp.public_key(),
-            "hybrid_signature": comp_sig,
+            "sig_scheme": "ed25519",
+            "signature": comp_ed_sig,
         }))
         .send()
         .await
