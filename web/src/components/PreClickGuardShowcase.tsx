@@ -10,6 +10,7 @@ import {
   evaluateGuard,
 } from "@/lib/guard";
 import { VANTAGE_REGIONS, formatLatencyMs } from "@/lib/vantage-data";
+import { findRealCaseByUrl } from "@/lib/real-cases";
 import { VantageLogo } from "@/components/brand/VantageLogo";
 import { CircuitFlash } from "@/components/motion/CircuitFlash";
 
@@ -252,13 +253,18 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                   verdictMode={result ? (result.blocked ? "blocked" : "safe") : "idle"}
                   targetLabel={originUrl}
                   region={result?.check.targetRegion ?? region}
-                  deltaBps={result?.check.cloakingDeltaBps ?? (result?.blocked ? 9400 : 0)}
+                  deltaBps={
+                    result?.check.cloakingDeltaBps ||
+                    (result?.blocked
+                      ? Math.round((findRealCaseByUrl(originUrl)?.cloakingDelta ?? 0.895) * 10000)
+                      : 0)
+                  }
                   method={method}
                 />
 
                 <p className="mt-4 text-[14px] leading-relaxed text-muted">
                   Wraps EIP-1193, EIP-6963, and Solana wallet providers in the browser before
-                  signing prompts appear, routing mutating calls through your local Vantage gateway.
+                  signing prompts appear, routing mutating calls through your configured Vantage gateway.
                 </p>
 
                 <ul className="mt-5 space-y-2.5 border-t border-white/[.07] pt-4 text-[13px] text-fg">
@@ -281,8 +287,8 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                     <Check className="mt-0.5 size-4 shrink-0 text-green" aria-hidden="true" />
                     <span>
                       Point the popup gateway URL to{" "}
-                      <code className="font-mono text-[12px]">http://127.0.0.1:8080</code> and test
-                      against any local canary kit.
+                      <code className="font-mono text-[12px]">https://gateway.vantage-subnet.io</code>{" "}
+                      (or local dev gateway) and verify live EVM &amp; Solana intercepts.
                     </span>
                   </li>
                 </ul>
@@ -306,7 +312,7 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                 </div>
                 <div className="mt-1 truncate text-[11px] text-dim">
                   {result?.check.reason ||
-                    "Permit2.permitTransferFrom matched residential quorum evidence"}
+                    "Permit2.PermitSingle spender mismatch matched residential quorum evidence"}
                 </div>
               </div>
             </div>

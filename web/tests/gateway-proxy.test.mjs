@@ -57,6 +57,13 @@ test("gateway proxy prioritizes server-only VANTAGE_GATEWAY_URL and forwards X-A
     "https://internal-gw.example",
   );
   assert.equal(
+    resolveUpstreamBase({
+      VANTAGE_API_URL: "https://prod-gw.vantage-subnet.io/",
+      NEXT_PUBLIC_API_URL: "https://public.example/",
+    }),
+    "https://prod-gw.vantage-subnet.io",
+  );
+  assert.equal(
     resolveUpstreamBase({ NEXT_PUBLIC_API_URL: "https://public.example/" }),
     "https://public.example",
   );

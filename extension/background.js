@@ -1,5 +1,5 @@
 const DEFAULT_SETTINGS = {
-  apiBaseUrl: "http://127.0.0.1:8080",
+  apiBaseUrl: "https://gateway.vantage-subnet.io",
   region: "APAC-ID",
   apiKey: "",
   failClosed: true

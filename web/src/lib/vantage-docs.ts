@@ -90,35 +90,35 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
     lead: "Boot the local Rust cluster, probe a geo-cloaked drainer kit, and load the upgraded Chrome MV3 RPC guard in under two minutes.",
     blocks: [
       {
-        heading: "1. Start the local Vantage cluster",
+        heading: "1. Connect or boot the Vantage gateway",
         paragraphs: [
-          "The single-binary Rust engine (vantage-rs) serves the HTTP gateway, cloaking inspector API, Yuma CRv3 simulator, and SQLite WAL cache on port 8080 alongside the canary server and regional miners.",
+          "Configure your Vercel or browser dashboard against a deployed HTTPS gateway via VANTAGE_GATEWAY_URL / VANTAGE_API_URL (e.g. https://gateway.vantage-subnet.io), or boot the single-binary Rust engine (vantage-rs) locally via vantage cluster to serve the HTTP gateway, cloaking inspector API, Yuma CRv3 simulator, and SQLite WAL cache.",
         ],
         codeBlock: {
           title: "Terminal · Run Rust cluster",
           language: "bash",
-          code: `cargo run --manifest-path rust/Cargo.toml -p vantage-cli -- cluster --host 127.0.0.1 --port 8080`,
-          caption: "Boots the Axum gateway, telemetry feed, canary, miners, and simulator endpoints on 127.0.0.1:8080.",
+          code: `cargo run --manifest-path rust/Cargo.toml -p vantage-cli -- cluster`,
+          caption: "Boots the Axum gateway, telemetry feed, canary, miners, and simulator endpoints on port 8080.",
         },
       },
       {
         heading: "2. Run a differential probe",
         paragraphs: [
-          "Dispatch POST /v1/scan against the local Permit2 cloaking canary or any public origin. The validator compares the US-DC datacenter baseline against regional residential witness snapshots (canonical field \"url\"; \"target_url\" is also accepted as an alias).",
+          "Dispatch POST /v1/scan against any public origin. The validator compares the US-DC datacenter baseline against regional residential witness snapshots (canonical field \"url\"; \"target_url\" is also accepted as an alias).",
         ],
         codeBlock: {
           title: "POST /v1/scan",
           language: "bash",
-          code: `curl -X POST http://127.0.0.1:8080/v1/scan \\
+          code: `curl -X POST https://gateway.vantage-subnet.io/v1/scan \\
   -H "Content-Type: application/json" \\
-  -d '{"url":"http://127.0.0.1:8090/permit2-kit","target_region":"LATAM-BR"}'`,
+  -d '{"url":"https://arb-airdrop-claim.xyz/permit2","target_region":"LATAM-BR"}'`,
           caption: "Returns cloaking_delta (quarantines at >= 0.45 gateway / 0.50 miner), decoded EVM selectors, evidence_hash, and verdict.",
         },
       },
       {
         heading: "3. Load & configure the Chrome MV3 extension",
         paragraphs: [
-          "Open chrome://extensions, enable Developer Mode, and click Load unpacked pointing at extension/ (or unzip vantage-guard-mv3.zip). Click the Vantage Guard icon, verify the green Gateway Health pill on http://127.0.0.1:8080, add an optional X-API-Key (HTTPS or loopback only), and select one of the 8 canonical regions. Mutating EVM and Solana requests on flagged origins or decoded drain vectors are blocked before the wallet prompt opens.",
+          "Open chrome://extensions, enable Developer Mode, and click Load unpacked pointing at extension/ (or unzip vantage-guard-mv3.zip). Click the Vantage Guard icon, confirm your HTTPS Gateway URL (e.g. https://gateway.vantage-subnet.io, with a one-click local dev toggle), add an optional X-API-Key (HTTPS or loopback only), and select one of the 8 canonical regions. Mutating EVM and Solana requests on flagged origins or decoded drain vectors are blocked before the wallet prompt opens.",
         ],
       },
     ],

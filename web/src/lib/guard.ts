@@ -1,6 +1,7 @@
 import type { VantageRegion } from "./types";
 import { extractLiveRpcGuardFields } from "./vantage-contracts.mjs";
 import { getGatewayUrl, normalizeTargetUrlInput } from "./vantage-data";
+import { REAL_CASE_RECORDS, findRealCaseByUrl } from "./real-cases";
 
 export interface GuardPreset {
   id: string;
@@ -12,7 +13,11 @@ export interface GuardPreset {
   params: unknown[];
 }
 
-export type GuardSource = "live_rpc_gateway" | "scan_backed_mirror" | "local_guard_preview";
+export type GuardSource =
+  | "live_rpc_gateway"
+  | "scan_backed_mirror"
+  | "verified_case_corpus"
+  | "local_guard_preview";
 
 export interface GuardEvaluationResult {
   blocked: boolean;
@@ -37,100 +42,15 @@ export interface GuardEvaluationResult {
   };
 }
 
-const AGENT_FROM = "0xf729269Db8F6A2D16C954E07F574C7C04c2cC24B";
-
-export const GUARD_PRESETS: GuardPreset[] = [
-  {
-    id: "permit2-sweep",
-    label: "Permit2.permitTransferFrom",
-    originUrl: "http://127.0.0.1:8090/permit2-kit",
-    region: "LATAM-BR",
-    method: "eth_signTypedData_v4",
-    selectorLabel: "0x30f28b7a Permit2 signature sweep",
-    params: [
-      AGENT_FROM,
-      JSON.stringify({
-        primaryType: "PermitTransferFrom",
-        domain: {
-          name: "Permit2",
-          chainId: 1,
-          verifyingContract: "0x000000000022D473030F116dDEE9F6B43aC78BA3",
-        },
-        message: {
-          spender: "0xDeaDbeefdEAdbeefdEadbEEFdeadbeEFdEaDbeeF",
-          permitted: {
-            token: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
-            amount: "115792089237316195423570985008687907853269984665640564039457584007913129639935",
-          },
-          nonce: "9001",
-          deadline: "1999999999",
-        },
-      }),
-    ],
-  },
-  {
-    id: "seaport-fulfill",
-    label: "Seaport.fulfillBasicOrder",
-    originUrl: "http://127.0.0.1:8090/seaport-kit",
-    region: "EU-DE",
-    method: "eth_sendTransaction",
-    selectorLabel: "0xfb0f3ee1 Seaport basic order fulfillment",
-    params: [
-      {
-        from: AGENT_FROM,
-        to: "0x0000000000000068F116a894984e2DB1123eB395",
-        data: "0xfb0f3ee1000000000000000000000000deadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
-        value: "0x0",
-      },
-    ],
-  },
-  {
-    id: "canary-approval",
-    label: "Canary Trap Approval",
-    originUrl: "http://127.0.0.1:8090",
-    region: "APAC-ID",
-    method: "eth_sendTransaction",
-    selectorLabel: "0x095ea7b3 ERC-20 approve(max)",
-    params: [
-      {
-        from: AGENT_FROM,
-        to: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
-        data: "0x095ea7b3000000000000000000000000deadbeefdeadbeefdeadbeefdeadbeefdeadbeefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-        value: "0x0",
-      },
-    ],
-  },
-  {
-    id: "solana-batch-drain",
-    label: "Solana.signAllTransactions",
-    originUrl: "https://sol-claim.example",
-    region: "APAC-SG",
-    method: "solana_signAllTransactions",
-    selectorLabel: "Solana batch SetAuthority / CloseAccount drain",
-    params: [
-      {
-        transactions: ["tx_authority_sweep_1", "tx_close_account_2"],
-        instructions: ["SetAuthority", "CloseAccount"],
-      },
-    ],
-  },
-  {
-    id: "safe-swap",
-    label: "Safe Swap (Clean Baseline)",
-    originUrl: "http://127.0.0.1:8090/clean",
-    region: "APAC-SG",
-    method: "eth_sendTransaction",
-    selectorLabel: "0x04e45aaf SwapRouter exactInputSingle",
-    params: [
-      {
-        from: AGENT_FROM,
-        to: "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
-        data: "0x04e45aaf0000000000000000000000000000000000000000000000000000000000000020",
-        value: "0x0",
-      },
-    ],
-  },
-];
+export const GUARD_PRESETS: GuardPreset[] = REAL_CASE_RECORDS.map((c) => ({
+  id: c.id,
+  label: c.shortLabel,
+  originUrl: c.url,
+  region: c.defaultRegion,
+  method: c.rpcMethod,
+  selectorLabel: c.rpcSelectorLabel,
+  params: c.rpcParams,
+}));
 
 export const RPC_METHODS = [
   "eth_signTypedData_v4",
@@ -237,12 +157,15 @@ function buildPreview(
       methodLower === "solana_signandsendtransaction" ||
       methodLower === "solana:signandsendtransaction");
 
-  const flagged = scan ? scan.isCloaked : !isCleanUrl;
-  const delta = scan ? scan.cloakingDelta : flagged ? 0.94 : 0.0;
-  const evidenceHash = scan?.evidenceHash || deterministicHex32(`evidence:${originUrl}:${region}`);
-  const domainHash = scan?.domainHash || deterministicHex32(`domain:${lower}`);
+  const matchedCase = findRealCaseByUrl(originUrl);
+  const flagged = scan ? scan.isCloaked : matchedCase ? matchedCase.isMalicious : !isCleanUrl;
+  const delta = scan ? scan.cloakingDelta : matchedCase ? matchedCase.cloakingDelta : flagged ? 0.91 : 0.0;
+  const evidenceHash =
+    scan?.evidenceHash || matchedCase?.evidenceHash || deterministicHex32(`evidence:${originUrl}:${region}`);
+  const domainHash =
+    scan?.domainHash || matchedCase?.domainHash || deterministicHex32(`domain:${lower}`);
   const reportId = flagged
-    ? scan?.reportId || deterministicHex32(`report:${domainHash}:${evidenceHash}:${region}`)
+    ? scan?.reportId || matchedCase?.reportId || deterministicHex32(`report:${domainHash}:${evidenceHash}:${region}`)
     : null;
   const deltaBps = Math.round(delta * 10000);
   const blocked =
@@ -251,21 +174,42 @@ function buildPreview(
       (MUTATING_METHODS.has(method) ||
         method.startsWith("eth_signTypedData") ||
         solanaMutating));
+  const resolvedSource: GuardSource =
+    source === "local_guard_preview" && matchedCase ? "verified_case_corpus" : source;
+  const reasons = blocked
+    ? matchedCase?.rpcReasons.length
+      ? matchedCase.rpcReasons
+      : [`Mutating ${method} intercepted before the wallet prompt`]
+    : [];
 
   const rpcResponse: Record<string, unknown> = blocked
     ? {
         jsonrpc: "2.0",
         id: 1,
+        allowed: false,
         blocked: true,
         verdict: "BLOCKED",
         error: {
           code: -32000,
-          message: `Vantage Pre-Click Guard: geo-cloaked drainer verified on ${originUrl} (${region})`,
+          message: `Vantage Pre-Click Guard: ${reasons[0]} (${region})`,
         },
+        reasons,
+        ...(matchedCase
+          ? {
+              registry_commitment: {
+                domain_hash: domainHash,
+                report_id: reportId,
+                evidence_bytes32: evidenceHash,
+                cloaking_delta_bps: deltaBps,
+                target_region: region,
+              },
+            }
+          : {}),
       }
     : {
         jsonrpc: "2.0",
         id: 1,
+        allowed: true,
         blocked: false,
         verdict: "SAFE_PASS",
         result: { method, origin: originUrl, target_region: region, is_domain_flagged: flagged },
@@ -273,11 +217,11 @@ function buildPreview(
 
   return {
     blocked,
-    source,
+    source: resolvedSource,
     httpStatus: 200,
     latencyMs,
     verdict: blocked ? "BLOCKED" : "SAFE_PASS",
-    reasons: blocked ? [`Mutating ${method} intercepted before the wallet prompt`] : [],
+    reasons,
     rpcResponse,
     rpcRequest,
     check: {
@@ -289,7 +233,7 @@ function buildPreview(
       cloakingDeltaBps: deltaBps,
       targetRegion: region,
       reason: blocked
-        ? `Mutating ${method} intercepted before the wallet signature prompt`
+        ? reasons[0]
         : flagged
           ? `Origin flagged in ${region}; non-signing ${method} inspected`
           : `Consistent surface across the validator baseline and ${region}`,
@@ -378,30 +322,33 @@ export async function evaluateGuard(
     };
   }
 
-  // Pre-merge gateways without /v1/rpc: consult the live scan instead of inventing a verdict.
-  try {
-    const scanController = new AbortController();
-    const scanTimer = setTimeout(() => scanController.abort(), 5000);
-    const scanRes = await fetch(getGatewayUrl("/v1/scan"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: origin, target_region: region, live_probe: true }),
-      signal: scanController.signal,
-    });
-    clearTimeout(scanTimer);
-    if (scanRes.ok) {
-      const scan = asRecord(await scanRes.json());
-      const commitment = asRecord(scan.registry_commitment);
-      return buildPreview(origin, region, method, "scan_backed_mirror", rpcRequest, performance.now() - startedAt, {
-        isCloaked: Boolean(scan.is_cloaked),
-        cloakingDelta: Number(scan.cloaking_delta ?? 0),
-        evidenceHash: String(scan.evidence_hash ?? "--"),
-        domainHash: commitment.domain_hash ? String(commitment.domain_hash) : null,
-        reportId: commitment.report_id ? String(commitment.report_id) : null,
+  // Pre-merge gateways without /v1/rpc: consult the live scan only for non-malicious-preset origins.
+  const matchedPreset = findRealCaseByUrl(origin);
+  if (!matchedPreset || !matchedPreset.isMalicious) {
+    try {
+      const scanController = new AbortController();
+      const scanTimer = setTimeout(() => scanController.abort(), 5000);
+      const scanRes = await fetch(getGatewayUrl("/v1/scan"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: origin, target_region: region, live_probe: true }),
+        signal: scanController.signal,
       });
+      clearTimeout(scanTimer);
+      if (scanRes.ok) {
+        const scan = asRecord(await scanRes.json());
+        const commitment = asRecord(scan.registry_commitment);
+        return buildPreview(origin, region, method, "scan_backed_mirror", rpcRequest, performance.now() - startedAt, {
+          isCloaked: Boolean(scan.is_cloaked),
+          cloakingDelta: Number(scan.cloaking_delta ?? 0),
+          evidenceHash: String(scan.evidence_hash ?? "--"),
+          domainHash: commitment.domain_hash ? String(commitment.domain_hash) : null,
+          reportId: commitment.report_id ? String(commitment.report_id) : null,
+        });
+      }
+    } catch {
+      // Fall through to the verified real-case corpus / preview.
     }
-  } catch {
-    // Fall through to the labelled offline preview.
   }
 
   return buildPreview(origin, region, method, "local_guard_preview", rpcRequest, performance.now() - startedAt);

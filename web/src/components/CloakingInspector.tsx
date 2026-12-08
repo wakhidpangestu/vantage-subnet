@@ -25,6 +25,7 @@ import {
   resolveEngineRuntime,
   runScanWithFallback,
 } from "@/lib/vantage-data";
+import { findRealCaseByUrl } from "@/lib/real-cases";
 
 interface CloakingInspectorProps {
   onModeDetected?: (mode: ApiMode) => void;
@@ -274,6 +275,7 @@ export function CloakingInspector({
 
   const runtime = resolveEngineRuntime(verdict?.engine);
   const isCloaked = verdict?.verdict === "CLOAKED_DRAINER";
+  const matchedCase = verdict ? findRealCaseByUrl(verdict.targetUrl) : null;
   const commitmentHash = verdict
     ? verdict.registryCommitment?.reportId ||
       verdict.registryCommitment?.evidenceHash ||
@@ -455,7 +457,7 @@ export function CloakingInspector({
               <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                 <div className="min-w-0">
                   <div className="text-[12px] text-dim">
-                    Deterministic registry commitment (SHA-256 / Keccak-256)
+                    Deterministic registry commitment (SHA-256 / Keccak-256 · {matchedCase?.pqcAlgorithm || "ML-DSA-65 + Ed25519"})
                   </div>
                   <div
                     className="mt-1 truncate font-mono text-[13px] text-fg tabular-nums"
@@ -463,6 +465,14 @@ export function CloakingInspector({
                   >
                     {commitmentHash}
                   </div>
+                  {matchedCase && (
+                    <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-muted">
+                      <span>Contract: {matchedCase.contractAddress}</span>
+                      {matchedCase.spenderAddress && (
+                        <span className="text-red">Spender: {matchedCase.spenderAddress}</span>
+                      )}
+                    </div>
+                  )}
                 </div>
                 <div className="shrink-0">
                   <button
@@ -484,6 +494,39 @@ export function CloakingInspector({
                   </button>
                 </div>
               </div>
+
+              {matchedCase && (
+                <div className="mt-4 border-t border-white/[.07] pt-3.5">
+                  <div className="mb-2 flex items-center justify-between text-[11.5px] text-dim">
+                    <span>8-Region Witness RTT Matrix</span>
+                    <span className="font-mono">US-DC baseline vs residential witnesses</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
+                    {VANTAGE_REGIONS.map((reg) => {
+                      const sample = matchedCase.regionalRtts[reg.id];
+                      const isSelected = reg.id === verdict.regional.region;
+                      return (
+                        <div
+                          key={reg.id}
+                          className={`rounded-inner border px-2.5 py-2 font-mono text-[11px] ${
+                            isSelected
+                              ? "border-white/25 bg-white/[.06]"
+                              : "border-white/[.06] bg-[#0b0b0d]"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1 text-fg">
+                            <span className="font-medium">{reg.id}</span>
+                            <span className="text-dim">{sample.rttMs}ms</span>
+                          </div>
+                          <div className="mt-0.5 truncate text-[10px] text-dim">
+                            {sample.asnLabel.split(" ")[0]}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           </>
         ) : loading ? (

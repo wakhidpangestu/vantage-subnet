@@ -99,9 +99,9 @@ const ASK_SURFACE_CARDS: AskSurfaceCard[] = [
       "Quarantine origin at -32000 when gateway cloaking delta >= 0.45 (0.50 miner)",
     ],
     snippet: `// POST /v1/scan verification
-curl -X POST http://127.0.0.1:8080/v1/scan \\
+curl -X POST https://gateway.vantage-subnet.io/v1/scan \\
   -H "Content-Type: application/json" \\
-  -d '{"url":"http://127.0.0.1:8090/permit2-kit","target_region":"LATAM-BR"}'`,
+  -d '{"url":"https://arb-airdrop-claim.xyz/permit2","target_region":"LATAM-BR"}'`,
   },
   {
     id: "reward-rs",
@@ -126,7 +126,7 @@ curl -X POST http://127.0.0.1:8080/v1/scan \\
       "Confirm normalized u16 weight vector sums strictly to 65535",
     ],
     snippet: `// POST /v1/simulate Sybil /24 decay check
-curl -X POST http://127.0.0.1:8080/v1/simulate \\
+curl -X POST https://gateway.vantage-subnet.io/v1/simulate \\
   -H "Content-Type: application/json" \\
   -d '{"scenario":"sybil_slash24","miners":5}'`,
   },
@@ -153,9 +153,9 @@ curl -X POST http://127.0.0.1:8080/v1/simulate \\
       "Return deterministic JSON-RPC -32000 error before wallet UI opens",
     ],
     snippet: `// POST /v1/rpc pre-click firewall
-curl -X POST http://127.0.0.1:8080/v1/rpc \\
+curl -X POST https://gateway.vantage-subnet.io/v1/rpc \\
   -H "Content-Type: application/json" \\
-  -d '{"method":"eth_signTypedData_v4","origin":"http://127.0.0.1:8090/permit2-kit"}'`,
+  -d '{"method":"eth_signTypedData_v4","origin":"https://arb-airdrop-claim.xyz/permit2"}'`,
   },
   {
     id: "rtt-verify",
@@ -227,8 +227,8 @@ const COMPARE_ITEMS = [
     newLine:
       "Eight calibrated regional zones witness the real Permit2 payload and block it at -32000.",
     rawText: [
-      "$ curl -s https://airdrop-claim.example/",
-      "<title>Protocol Governance Docs v2</title>",
+      "$ curl -s https://arb-airdrop-claim.xyz/permit2",
+      "<title>Arbitrum Ecosystem Docs</title>",
       "HTTP/1.1 200 OK · AS16509 Cloud IP",
       "No malicious scripts detected.",
     ].join("\n"),
@@ -248,7 +248,7 @@ const COMPARE_ITEMS = [
     newLine:
       "Origin verification and selector firewalls reject malicious providers before UI interaction.",
     rawText: [
-      "GET https://airdrop.example -> US-DC clean decoy",
+      "GET https://arb-airdrop-claim.xyz/permit2 -> US-DC clean decoy",
       "user connects wallet from APAC-ID ISP",
       "Permit2 payload injected after residential check",
     ].join("\n"),

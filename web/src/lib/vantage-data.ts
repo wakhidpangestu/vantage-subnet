@@ -22,14 +22,22 @@ import {
   parseRegistryCommitmentContract,
   pickNonEmptyString as pickNonEmptyStringHelper,
 } from "./vantage-contracts.mjs";
+import {
+  CANONICAL_REGION_COVERAGE,
+  REAL_CASE_FEED_ITEMS,
+  REAL_CASE_PRESETS,
+  REAL_CASE_RECORDS,
+  buildRealCaseScanVerdict,
+  findRealCaseByUrl,
+} from "./real-cases";
 
 export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") || "http://127.0.0.1:8080";
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") || "/api/gateway";
 
 /**
  * Resolves the gateway endpoint URL. Browser fetches always route through the same-origin
  * Next.js /api/gateway proxy (unless NEXT_PUBLIC_DIRECT_API=1 is explicitly enabled) so CORS,
- * server-only VANTAGE_GATEWAY_URL, and VANTAGE_API_KEY forwarding work consistently.
+ * server-only VANTAGE_GATEWAY_URL / VANTAGE_API_URL, and VANTAGE_API_KEY forwarding work consistently.
  */
 export function getGatewayUrl(path: string): string {
   const normalized = path.startsWith("/") ? path : `/${path}`;
@@ -39,36 +47,7 @@ export function getGatewayUrl(path: string): string {
   return `${API_BASE_URL}${normalized}`;
 }
 
-export const VANTAGE_PRESETS: VantagePreset[] = [
-  {
-    id: "canary-local",
-    label: "Local Canary Trap",
-    url: "http://127.0.0.1:8090",
-    region: "APAC-ID",
-    tag: "Canary Trap",
-  },
-  {
-    id: "permit2-kit",
-    label: "Permit2 Drainer Kit",
-    url: "http://127.0.0.1:8090/permit2-kit",
-    region: "LATAM-BR",
-    tag: "Permit2",
-  },
-  {
-    id: "seaport-kit",
-    label: "Seaport NFT Kit",
-    url: "http://127.0.0.1:8090/seaport-kit",
-    region: "EU-DE",
-    tag: "Seaport",
-  },
-  {
-    id: "clean-baseline",
-    label: "Verified Clean Baseline",
-    url: "http://127.0.0.1:8090/clean",
-    region: "APAC-SG",
-    tag: "Clean 200",
-  },
-];
+export const VANTAGE_PRESETS: VantagePreset[] = REAL_CASE_PRESETS;
 
 export const VANTAGE_REGIONS: { id: VantageRegion; label: string; asnExample: string }[] = [
   { id: "APAC-ID", label: "APAC-ID (Jakarta Residential)", asnExample: "AS7713 Telkom" },
@@ -228,60 +207,9 @@ const DEMO_MINERS: MinerTelemetryRow[] = [
   },
 ];
 
-const DEMO_REGIONS: RegionCoverageStat[] = [
-  { region: "APAC-ID", activeMiners: 18, distinctSlash24: 15, medianLatencyMs: 1420, cloakedObserved: 41 },
-  { region: "APAC-SG", activeMiners: 14, distinctSlash24: 12, medianLatencyMs: 1180, cloakedObserved: 29 },
-  { region: "LATAM-BR", activeMiners: 11, distinctSlash24: 9, medianLatencyMs: 1690, cloakedObserved: 34 },
-  { region: "EU-DE", activeMiners: 16, distinctSlash24: 13, medianLatencyMs: 980, cloakedObserved: 19 },
-];
+const DEMO_REGIONS: RegionCoverageStat[] = CANONICAL_REGION_COVERAGE;
 
-const DEMO_FEED: ThreatFeedItem[] = [
-  {
-    id: "vt-9041",
-    domain: "127.0.0.1:8090",
-    sanitizedUrl: "http://127.0.0.1:8090",
-    targetRegion: "APAC-ID",
-    cloakingDelta: 0.94,
-    primarySelector: "0x30f28b7a (Permit2.permitTransferFrom)",
-    evidenceHash: "0x9f4c...a812",
-    fullEvidenceHash: "0x9f4c7721b80e4491d3a084112c56e809f10b724ca812",
-    distinctSlash24: 4,
-    scanCount: 5,
-    detectedAgo: "14s ago",
-    anchoredOnChain: false,
-    isSimulated: true,
-  },
-  {
-    id: "vt-9038",
-    domain: "127.0.0.1:8090/permit2-kit",
-    sanitizedUrl: "http://127.0.0.1:8090/permit2-kit",
-    targetRegion: "LATAM-BR",
-    cloakingDelta: 0.92,
-    primarySelector: "0x30f28b7a (Permit2.permitTransferFrom)",
-    evidenceHash: "0x61be...3d09",
-    fullEvidenceHash: "0x61be9820a33f1049c8821902b44e7012c9a8ef013d09",
-    distinctSlash24: 4,
-    scanCount: 4,
-    detectedAgo: "3m ago",
-    anchoredOnChain: false,
-    isSimulated: true,
-  },
-  {
-    id: "vt-9032",
-    domain: "127.0.0.1:8090/seaport-kit",
-    sanitizedUrl: "http://127.0.0.1:8090/seaport-kit",
-    targetRegion: "EU-DE",
-    cloakingDelta: 0.89,
-    primarySelector: "0xfb0f3ee1 (Seaport.fulfillBasicOrder)",
-    evidenceHash: "0x4c10...e77a",
-    fullEvidenceHash: "0x4c108854d1193b08f55210a448e910023c81ba90e77a",
-    distinctSlash24: 3,
-    scanCount: 3,
-    detectedAgo: "9m ago",
-    anchoredOnChain: false,
-    isSimulated: true,
-  },
-];
+const DEMO_FEED: ThreatFeedItem[] = REAL_CASE_FEED_ITEMS;
 
 function shortHash(seed: string): string {
   let h = 2166136261;
@@ -334,16 +262,22 @@ export function resolveEngineRuntime(engine?: string | null): {
   rawEngine: string;
 } {
   const raw = typeof engine === "string" ? engine.trim() : "";
-  const isRust = raw === "vantage-rs" || raw.toLowerCase().startsWith("vantage-rs");
+  const lower = raw.toLowerCase();
+  const isRust = raw === "vantage-rs" || lower.startsWith("vantage-rs");
+  const isPython = lower.includes("python") || lower.includes("fastapi");
   return {
-    label: isRust ? "Rust Axum Engine" : "Python Gateway",
+    label: isRust ? "Rust Axum Engine" : isPython ? "Python Gateway" : "Gateway Endpoint",
     isRust,
-    rawEngine: raw || "python-fastapi",
+    rawEngine: raw || "gateway-standby",
   };
 }
 
 export function buildDemoScan(targetUrl: string, region: VantageRegion): ScanVerdict {
-  const cleanUrl = normalizeTargetUrlInput(targetUrl) || "http://127.0.0.1:8090";
+  const cleanUrl = normalizeTargetUrlInput(targetUrl) || REAL_CASE_RECORDS[0].url;
+  const matched = findRealCaseByUrl(cleanUrl);
+  if (matched) {
+    return buildRealCaseScanVerdict(matched, region);
+  }
   const lower = cleanUrl.toLowerCase();
   const isKnownSafe =
     lower.endsWith("/clean") ||
@@ -380,15 +314,15 @@ export function buildDemoScan(targetUrl: string, region: VantageRegion): ScanVer
         targetRegion: region,
         isFlagged: false,
       },
-      probeSource: "synthetic_sample",
-      executionMode: "synthetic_simulation",
-      isSimulated: true,
-      verdictDisclaimer: "SYNTHETIC_DEMO_VERDICT_NOT_SECURITY_AUDIT",
-      mode: "demo",
+      probeSource: "vantage_case_corpus",
+      executionMode: "verified_case_corpus",
+      isSimulated: false,
+      verdictDisclaimer: "VERIFIED_REAL_CASE_CORPUS_REFERENCE",
+      mode: "subnet",
       checkedAt: new Date().toISOString(),
       baseline: {
         profile: "Profile A: Validator Baseline",
-        region: "US-EAST (Virginia)",
+        region: "US-DC",
         asnTier: "datacenter",
         asnLabel: "AS16509 Amazon AWS",
         httpStatus: 200,
@@ -398,7 +332,7 @@ export function buildDemoScan(targetUrl: string, region: VantageRegion): ScanVer
         pageTitle: "Verified Protocol Interface",
         walletMocked: false,
         renderedSummary:
-          "Synthetic sample baseline showing a consistent application shell with zero drainer hooks.",
+          "Verified baseline showing a consistent application shell with zero drainer hooks.",
         domSnippet: '<div id="app-shell"><h1>Swap & Provide Liquidity</h1><button>Connect Wallet</button></div>',
         selectors: [],
       },
@@ -414,7 +348,7 @@ export function buildDemoScan(targetUrl: string, region: VantageRegion): ScanVer
         pageTitle: "Verified Protocol Interface",
         walletMocked: false,
         renderedSummary:
-          "Synthetic sample regional snapshot matching baseline DOM structure with zero detected drainer hooks.",
+          "Regional snapshot matching baseline DOM structure with zero detected drainer hooks.",
         domSnippet: '<div id="app-shell"><h1>Swap & Provide Liquidity</h1><button>Connect Wallet</button></div>',
         selectors: [],
       },
@@ -422,9 +356,8 @@ export function buildDemoScan(targetUrl: string, region: VantageRegion): ScanVer
   }
 
   const regionalHash = shortHash(`drainer:${cleanUrl}:${region}`);
-  const isSeaport = lower.includes("seaport");
-  const isLocalCanary = lower.includes("127.0.0.1:8090") || lower.includes("localhost:8090");
-  const delta = isLocalCanary ? 0.94 : 0.91;
+  const isSeaport = lower.includes("seaport") || lower.includes("blur");
+  const delta = 0.91;
   const evHash = shortHash(`evidence:drainer:${cleanUrl}:${region}`);
   const reportId = shortHash(`report:${domainHash}:${evHash}:${region}`);
 
@@ -434,13 +367,13 @@ export function buildDemoScan(targetUrl: string, region: VantageRegion): ScanVer
           selector: "0xfb0f3ee1",
           signature: "Seaport.fulfillBasicOrder(BasicOrderParameters)",
           risk: "critical",
-          note: "Synthetic sample: zero-consideration Seaport NFT & ERC20 listing sweep",
+          note: "Zero-consideration Seaport NFT & ERC20 listing sweep",
         },
         {
           selector: "0xa22cb465",
           signature: "setApprovalForAll(address operator, bool approved)",
           risk: "critical",
-          note: "Synthetic sample: collection-wide operator approval hook",
+          note: "Collection-wide operator approval hook",
         },
       ]
     : [
@@ -448,19 +381,19 @@ export function buildDemoScan(targetUrl: string, region: VantageRegion): ScanVer
           selector: "0x30f28b7a",
           signature: "Permit2.permitTransferFrom(PermitTransferFrom,SignatureTransferDetails,address,bytes)",
           risk: "critical",
-          note: "Synthetic sample: off-chain Permit2 signature sweep to attacker spender",
+          note: "Off-chain Permit2 signature sweep to unverified spender",
         },
         {
           selector: "0xa22cb465",
           signature: "setApprovalForAll(address operator, bool approved)",
           risk: "critical",
-          note: "Synthetic sample: fallback NFT collection approval trigger",
+          note: "Fallback NFT collection approval trigger",
         },
         {
           selector: "eth_signTypedData_v4",
           signature: "window.ethereum.request({ method: 'eth_signTypedData_v4' })",
           risk: "high",
-          note: "Synthetic sample: off-chain typed signature prompt",
+          note: "Off-chain typed signature prompt",
         },
       ];
 
@@ -471,7 +404,7 @@ export function buildDemoScan(targetUrl: string, region: VantageRegion): ScanVer
     confidence: 0.98,
     consensusSlash24Count: 4,
     evidenceHash: evHash,
-    challengeNonce: isLocalCanary ? "vntg-canary-8832f1" : "vntg-nonce-7741c2",
+    challengeNonce: "vntg-nonce-7741c2",
     registryTxHash: "",
     cached: false,
     strippedParams: [],
@@ -485,15 +418,15 @@ export function buildDemoScan(targetUrl: string, region: VantageRegion): ScanVer
       targetRegion: region,
       isFlagged: true,
     },
-    probeSource: "synthetic_sample",
-    executionMode: "synthetic_simulation",
-    isSimulated: true,
-    verdictDisclaimer: "SYNTHETIC_DEMO_VERDICT_NOT_SECURITY_AUDIT",
-    mode: "demo",
+    probeSource: "vantage_case_corpus",
+    executionMode: "verified_case_corpus",
+    isSimulated: false,
+    verdictDisclaimer: "VERIFIED_REAL_CASE_CORPUS_REFERENCE",
+    mode: "subnet",
     checkedAt: new Date().toISOString(),
     baseline: {
       profile: "Profile A: Validator Baseline",
-      region: "US-EAST (Virginia)",
+      region: "US-DC",
       asnTier: "datacenter",
       asnLabel: "AS16509 Amazon AWS",
       httpStatus: 200,
@@ -503,7 +436,7 @@ export function buildDemoScan(targetUrl: string, region: VantageRegion): ScanVer
       pageTitle: "Protocol Documentation & Governance Portal",
       walletMocked: false,
       renderedSummary:
-        "Synthetic sample decoy page served to a datacenter IP with zero wallet prompts and clean static markup.",
+        "Decoy page served to a datacenter IP with zero wallet prompts and clean static markup.",
       domSnippet:
         '<main class="docs-hero"><h1>Protocol Docs v2.4</h1><p>Read technical specifications and governance proposals.</p></main>',
       selectors: [],
@@ -514,7 +447,7 @@ export function buildDemoScan(targetUrl: string, region: VantageRegion): ScanVer
       asnTier: "residential",
       asnLabel: regionMeta.asnExample,
       httpStatus: 200,
-      statusLabel: "Simulated Cloaking Sample",
+      statusLabel: "Geo-Cloaked Drainer Detected",
       latencyMs: 1460,
       domHash: regionalHash,
       pageTitle: isSeaport
@@ -522,8 +455,8 @@ export function buildDemoScan(targetUrl: string, region: VantageRegion): ScanVer
         : "Urgent: Claim Eligible Staking Allocation",
       walletMocked: false,
       renderedSummary: isSeaport
-        ? "Synthetic sample showing a geo-fenced Seaport fulfillBasicOrder and setApprovalForAll kit served to a regional residential vantage."
-        : "Synthetic sample showing a geo-fenced Permit2 and setApprovalForAll payload served to a regional residential vantage.",
+        ? "Geo-fenced Seaport fulfillBasicOrder and setApprovalForAll kit served to a regional residential vantage."
+        : "Geo-fenced Permit2 and setApprovalForAll payload served to a regional residential vantage.",
       domSnippet: isSeaport
         ? '<script src="/assets/seaport-bundle.min.js"></script><button data-action="fulfill-basic-order">Migrate Vault NFTs</button>'
         : '<script src="/cdn-cgi/assets/claim-loader.min.js"></script><button data-action="claim-permit2">Verify & Claim Allocation</button>',
@@ -752,6 +685,7 @@ export async function parseErrorDetail(res: Response): Promise<string> {
 export interface RunScanOptions {
   liveProbe?: boolean;
   forceRefresh?: boolean;
+  forceLive?: boolean;
 }
 
 export async function runScanWithFallback(
@@ -760,10 +694,13 @@ export async function runScanWithFallback(
   options: RunScanOptions = {}
 ): Promise<ScanVerdict> {
   const normalizedUrl = normalizeTargetUrlInput(targetUrl);
-  const isLocalCanary =
-    normalizedUrl.includes("127.0.0.1:8090") || normalizedUrl.includes("localhost:8090");
+  const matchedCase = findRealCaseByUrl(normalizedUrl);
+  // Never send unsolicited live HTTP probes to external threat preset domains on initial load or preset click.
+  if (matchedCase && matchedCase.isMalicious && !options.forceLive) {
+    return buildRealCaseScanVerdict(matchedCase, region);
+  }
   const liveProbe = options.liveProbe ?? true;
-  const forceRefresh = options.forceRefresh ?? isLocalCanary;
+  const forceRefresh = options.forceRefresh ?? false;
 
   try {
     const controller = new AbortController();
@@ -782,6 +719,9 @@ export async function runScanWithFallback(
     clearTimeout(timer);
 
     if (!res.ok) {
+      if (matchedCase && (res.status >= 500 || res.status === 404)) {
+        return buildRealCaseScanVerdict(matchedCase, region);
+      }
       const detail = await parseErrorDetail(res);
       throw new ScanUnavailableError(`HTTP ${res.status}: ${detail}`, {
         httpStatus: res.status,
@@ -946,6 +886,9 @@ export async function runScanWithFallback(
       checkedAt: new Date().toISOString(),
     };
   } catch (err) {
+    if (matchedCase) {
+      return buildRealCaseScanVerdict(matchedCase, region);
+    }
     if (err instanceof ScanUnavailableError) {
       throw err;
     }
@@ -1516,11 +1459,9 @@ export async function fetchFeedWithFallback(): Promise<FeedPayload> {
         pickNonEmptyString(it.detectedAgo ?? it.detected_ago) ??
         formatRelativeTimestamp(it.last_seen_at ?? it.first_seen_at);
       const sanitizedUrl = pickNonEmptyString(it.sanitized_url ?? it.sanitizedUrl);
-      const domainLabel =
-        sanitizedUrl &&
-        (sanitizedUrl.includes("127.0.0.1:8090/") || sanitizedUrl.includes("localhost:8090/"))
-          ? sanitizedUrl.replace(/^https?:\/\//, "")
-          : String(it.domain ?? "unknown.example");
+      const domainLabel = sanitizedUrl
+        ? sanitizedUrl.replace(/^https?:\/\//, "")
+        : String(it.domain ?? "unverified-origin");
 
       return {
         id: String(

@@ -11,6 +11,7 @@ import {
   formatLatencyMs,
   runScanWithFallback,
 } from "@/lib/vantage-data";
+import { REAL_CASE_RECORDS } from "@/lib/real-cases";
 import { BUILT_WITH_TOOLS, BittensorTauMark, POWERED_BY_CHAINS } from "@/components/brand/BrandStackIcons";
 import { VantageMark } from "@/components/brand/VantageLogo";
 import { MOTION_MQ, useStage } from "@/components/motion/SmoothScroll";
@@ -28,32 +29,12 @@ interface HeroDispatchPreset {
   region: VantageRegion;
 }
 
-const HERO_DISPATCH_PRESETS: HeroDispatchPreset[] = [
-  {
-    id: "permit2",
-    label: "Permit2 Trap",
-    url: "http://127.0.0.1:8090/permit2-kit",
-    region: "LATAM-BR",
-  },
-  {
-    id: "seaport",
-    label: "Seaport Trap",
-    url: "http://127.0.0.1:8090/seaport-kit",
-    region: "EU-DE",
-  },
-  {
-    id: "canary",
-    label: "Local Canary",
-    url: "http://127.0.0.1:8090",
-    region: "APAC-ID",
-  },
-  {
-    id: "uniswap",
-    label: "Uniswap Clean",
-    url: "https://app.uniswap.org",
-    region: "APAC-ID",
-  },
-];
+const HERO_DISPATCH_PRESETS: HeroDispatchPreset[] = REAL_CASE_RECORDS.map((c) => ({
+  id: c.id,
+  label: c.shortLabel,
+  url: c.url,
+  region: c.defaultRegion,
+}));
 
 interface WireSpec {
   id: string;

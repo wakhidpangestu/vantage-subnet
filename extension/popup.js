@@ -16,6 +16,7 @@
   const revokeOverrideBtn = document.getElementById("revoke-override-btn");
   const regionSelect = document.getElementById("region-select");
   const gatewayInput = document.getElementById("gateway-url");
+  const localDevBtn = document.getElementById("local-dev-btn");
   const apiKeyInput = document.getElementById("api-key");
   const failClosedToggle = document.getElementById("fail-closed-toggle");
   const failOpenWarning = document.getElementById("fail-open-warning");
@@ -212,6 +213,15 @@
     failOpenWarning.hidden = Boolean(failClosedToggle.checked);
   }
 
+  function syncLocalDevToggleLabel() {
+    if (!localDevBtn || !gatewayInput) {
+      return;
+    }
+    const val = String(gatewayInput.value || "").trim().toLowerCase();
+    const isLocal = val.startsWith("http://127.0.0.1") || val.startsWith("http://localhost");
+    localDevBtn.textContent = isLocal ? "Use Prod HTTPS" : "Use Local :8080";
+  }
+
   function refreshHealth() {
     chrome.runtime.sendMessage({ type: "VANTAGE_GET_HEALTH" }, function (resp) {
       if (chrome.runtime.lastError || !resp) {
@@ -243,7 +253,8 @@
         }
         const settings = resp.settings || {};
         regionSelect.value = settings.region || "APAC-ID";
-        gatewayInput.value = settings.apiBaseUrl || "http://127.0.0.1:8080";
+        gatewayInput.value = settings.apiBaseUrl || "https://gateway.vantage-subnet.io";
+        syncLocalDevToggleLabel();
         if (apiKeyInput) {
           apiKeyInput.value = settings.apiKey || "";
         }
@@ -266,6 +277,24 @@
 
   if (failClosedToggle) {
     failClosedToggle.addEventListener("change", syncFailClosedWarning);
+  }
+
+  if (gatewayInput) {
+    gatewayInput.addEventListener("input", syncLocalDevToggleLabel);
+  }
+
+  if (localDevBtn && gatewayInput) {
+    localDevBtn.addEventListener("click", function () {
+      const val = String(gatewayInput.value || "").trim().toLowerCase();
+      const isLocal = val.startsWith("http://127.0.0.1") || val.startsWith("http://localhost");
+      gatewayInput.value = isLocal
+        ? "https://gateway.vantage-subnet.io"
+        : "http://127.0.0.1:8080";
+      syncLocalDevToggleLabel();
+      feedbackEl.textContent = isLocal
+        ? "Switched to production HTTPS gateway. Click Save Settings to apply."
+        : "Switched to local dev gateway. Click Save Settings to apply.";
+    });
   }
 
   saveBtn.addEventListener("click", function () {
