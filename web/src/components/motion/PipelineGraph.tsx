@@ -44,11 +44,12 @@ const STAGES: PipelineStage[] = [
     testId: "03",
     id: "regional-quorum",
     title: "Regional Quorum",
-    endpoint: "5 Miners",
-    summary: "APAC-ID/SG, LATAM-BR, EU-DE",
-    crateModule: "subnet/miner.py + playwright",
-    latencyBudget: "900 - 1,800 ms residential RTT",
-    guarantee: "Read-only EIP-6963 sentinel (0x000...dEaD) extracts Permit2 & Seaport calldata diffs.",
+    endpoint: "8 Regions",
+    summary: "APAC/EU/US/LATAM + CGNAT Relay",
+    crateModule: "subnet/relay.py + BrowserPool",
+    latencyBudget: "361 ms p50 BrowserPool (-53.5% RAM)",
+    guarantee:
+      "Randomized per-session zero-key EIP-6963 sentinel + Solana stub extracts Permit2 & Seaport calldata diffs across 8 canonical zones.",
   },
   {
     code: "S4",

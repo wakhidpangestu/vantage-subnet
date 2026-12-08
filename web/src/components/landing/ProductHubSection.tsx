@@ -15,7 +15,7 @@ const PREVIEW_TABS = [
     breadcrumb: "/workbench · Inspector",
     windowTitle: "Differential Probe",
     caption:
-      "Compare US-DC datacenter decoys against regional residential witnesses in APAC-ID, APAC-SG, LATAM-BR, and EU-DE.",
+      "Compare US-DC datacenter decoys against regional residential witnesses across 8 canonical zones (APAC-ID/SG/VN, EU-DE/GB, US-DC/EAST, LATAM-BR).",
   },
   {
     id: "telemetry",
@@ -573,8 +573,12 @@ export function ProductHubSection() {
                       {[
                         { reg: "APAC-ID", city: "Jakarta", bound: "200 km/ms verified", ms: "1,420 ms" },
                         { reg: "APAC-SG", city: "Singapore", bound: "200 km/ms verified", ms: "1,180 ms" },
-                        { reg: "LATAM-BR", city: "Sao Paulo", bound: "200 km/ms verified", ms: "1,690 ms" },
+                        { reg: "APAC-VN", city: "Ho Chi Minh", bound: "200 km/ms verified", ms: "1,310 ms" },
                         { reg: "EU-DE", city: "Frankfurt", bound: "200 km/ms verified", ms: "980 ms" },
+                        { reg: "EU-GB", city: "London", bound: "200 km/ms verified", ms: "1,020 ms" },
+                        { reg: "US-DC", city: "Washington DC", bound: "Baseline anchor", ms: "184 ms" },
+                        { reg: "US-EAST", city: "Ashburn", bound: "200 km/ms verified", ms: "210 ms" },
+                        { reg: "LATAM-BR", city: "Sao Paulo", bound: "200 km/ms verified", ms: "1,690 ms" },
                       ].map((node) => (
                         <div
                           key={node.reg}

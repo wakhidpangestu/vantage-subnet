@@ -86,7 +86,7 @@ const ASK_SURFACE_CARDS: AskSurfaceCard[] = [
       { n: 39, t: "let base = fetch_pinned(url, US_DC).await?;" },
       { n: 40, t: "let edge = fetch_pinned(url, region).await?;" },
       { n: 41, t: "let delta = dom_diff(&base, &edge);", alert: 1 },
-      { n: 42, t: "if delta >= 0.65 && selectors.len() > 0 {", alert: 1 },
+      { n: 42, t: "if delta >= 0.45 && selectors.len() > 0 {", alert: 1 },
       { n: 43, t: "  return Verdict::CloakedDrainer;" },
     ],
     explain: [
@@ -96,12 +96,12 @@ const ASK_SURFACE_CARDS: AskSurfaceCard[] = [
     checklist: [
       "Pin resolved A/AAAA records before TCP connect to block DNS rebinding",
       "Verify TLS peer-cert SHA-256 matches across baseline and witness hops",
-      "Quarantine origin at -32000 when cloaking delta exceeds 0.65",
+      "Quarantine origin at -32000 when gateway cloaking delta >= 0.45 (0.50 miner)",
     ],
     snippet: `// POST /v1/scan verification
 curl -X POST http://127.0.0.1:8080/v1/scan \\
   -H "Content-Type: application/json" \\
-  -d '{"target_url":"http://127.0.0.1:8090/permit2-kit","target_region":"LATAM-BR"}'`,
+  -d '{"url":"http://127.0.0.1:8090/permit2-kit","target_region":"LATAM-BR"}'`,
   },
   {
     id: "reward-rs",
@@ -159,28 +159,29 @@ curl -X POST http://127.0.0.1:8080/v1/rpc \\
   },
   {
     id: "rtt-verify",
-    name: "verify_pbqc_rtt()",
+    name: "evaluate_relativistic_rtt()",
     system: "Physics Guard",
-    line: 29,
+    line: 177,
     alerts: 1,
     lines: [
-      { n: 26, t: "let rtt_ms = (completed_ns - init_ns) / 1_000_000.0;" },
-      { n: 27, t: "let min_fiber = (dist_km * 1.35) / 200.0;" },
-      { n: 28, t: "if rtt_ms + 45.0 < min_fiber {", alert: 1 },
-      { n: 29, t: "  geo_score = 0.0; // superluminal violation" },
-      { n: 30, t: "}" },
+      { n: 169, t: "let min_phys = 2.0 * (d_km - radius_km).max(0.0) / 200.0;" },
+      { n: 171, t: "let max_reg = 2.0 * (d_km + radius_km) * 1.35 / 200.0 + 45.0;" },
+      { n: 177, t: "if rtt_ms < min_phys * 0.95 || rtt_ms > max_reg {", alert: 1 },
+      { n: 178, t: "  return GeoRttVerdict::slash(0.0); // superluminal or relay" },
+      { n: 187, t: "}" },
     ],
     explain: [
-      "Enforces 200 km/ms relativistic fiber speed bounds with 1.35x meander factor and 45 ms jitter tolerance across multi-anchor challenges.",
-      "Connected to: rtt_challenge_init(), rtt_challenge_complete().",
+      "Enforces 200 km/ms fiber bounds with region radius_km, 0.95 superluminal tolerance, 1.35x meander, and 45 ms jitter budget.",
+      "Connected to: geo_rtt.rs, rtt_challenge_init(), rtt_challenge_complete().",
     ],
     checklist: [
-      "Issue fresh challenge nonce via /rtt-challenge/init per round",
-      "Reject sub-fiber round trips indicating VPN/proxy tunneling",
-      "Drop geo_score below 0.70 threshold on anchor mismatch",
+      "Reject superluminal probes where rtt_ms < min_physical_rtt_ms * 0.95",
+      "Flag relay violations when rtt_ms > max_regional_rtt_ms (or cross-macro 0.25)",
+      "Drop geo_score below 0.70 Hard Gate threshold on anchor mismatch",
     ],
-    snippet: `// Relativistic RTT challenge verification
-// d_km * 1.35 / 200 km/ms <= observed_rtt_ms + 45ms`,
+    snippet: `// PBQC Relativistic RTT bounds (geo_rtt.rs)
+// min_phys = 2 * max(d_km - radius_km, 0) / 200.0 (slash < 0.95 * min)
+// max_reg  = 2 * (d_km + radius_km) * 1.35 / 200.0 + 45.0`,
   },
   {
     id: "registry-sol",
@@ -202,7 +203,7 @@ curl -X POST http://127.0.0.1:8080/v1/rpc \\
     checklist: [
       "Store only compact 32-byte keccak256 domain and evidence hashes",
       "Honor revoked flag for false-positive delisting protection",
-      "Validate 30/30 Foundry unit, fuzz, and invariant tests before deployment",
+      "Validate 31/31 Foundry unit, fuzz, and invariant tests before deployment",
     ],
     snippet: `// Foundry invariant verification
 forge test --match-contract VantageThreatRegistryTest -vvv`,
@@ -224,7 +225,7 @@ const COMPARE_ITEMS = [
     title: "Catch what cloud scanners miss",
     oldLine: "Automated US-East cloud crawlers receive a clean whitepaper landing page.",
     newLine:
-      "Four decentralized residential hubs witness the real Permit2 payload and block it at -32000.",
+      "Eight calibrated regional zones witness the real Permit2 payload and block it at -32000.",
     rawText: [
       "$ curl -s https://airdrop-claim.example/",
       "<title>Protocol Governance Docs v2</title>",
@@ -300,7 +301,7 @@ const FAQ_ITEMS = [
   {
     cat: "security",
     q: "What is live today in Checkpoint #2 vs what stays on the Phase 4 roadmap?",
-    a: "Verified live today: Finney Testnet NetUID 682 CRv3 bootstrap proof (block 8606802, extrinsic 8606802-0006, neuron_count: 1), pure-Rust vantage-rs cluster, Hybrid PQC ML-DSA-65 + PBQC RTT in vantage-services, Docker UID 10001 sandbox, 30/30 Foundry tests, and 6/6 CI. Pending external gates: physical multi-region VPS hosts (Gate 3), public Vercel HTTPS (Gate 4), and Phase 4 TranscriptCommitment wire-up / MPC-TLSNotary / zkVM STARK proofs.",
+    a: "Verified live today: Finney Testnet NetUID 682 CRv3 bootstrap proof (block 8606802, extrinsic 8606802-0006, neuron_count: 1), pure-Rust vantage-rs cluster, Hybrid PQC ML-DSA-65 + PBQC RTT + blinded_prefix_nullifier, CGNAT outbound pull relay, Playwright BrowserPool (-53.5% peak RSS), Docker UID 10001 sandbox (18 iptables + 16 ip6tables OUTPUT lines), 31/31 Foundry tests, and 431 CI tests across 6 jobs. Pending external gates: physical multi-region VPS hosts (Gate 3), public HTTPS hosting (Gate 4), and Phase 4 4-leaf TranscriptCommitment wire-up / MPC-TLSNotary / zkVM STARK proofs.",
   },
   {
     cat: "integration",

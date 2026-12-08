@@ -9,7 +9,15 @@ export type TelemetryExecutionMode =
   | "synthetic_cohort"
   | "offline_demo";
 
-export type VantageRegion = "APAC-ID" | "APAC-SG" | "LATAM-BR" | "EU-DE";
+export type VantageRegion =
+  | "APAC-ID"
+  | "APAC-SG"
+  | "APAC-VN"
+  | "EU-DE"
+  | "EU-GB"
+  | "US-DC"
+  | "US-EAST"
+  | "LATAM-BR";
 
 export interface VantagePreset {
   id: string;

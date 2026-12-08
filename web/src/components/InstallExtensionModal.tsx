@@ -75,7 +75,7 @@ export function InstallExtensionModal({ open, onClose }: InstallExtensionModalPr
                 </span>
               </div>
               <p className="mt-0.5 text-[12.5px] text-muted">
-                Pre-click EIP-1193 RPC guard for Chrome, Brave, and Edge.
+                Multi-wallet EVM &amp; Solana pre-click RPC guard for Chrome, Brave, and Edge.
               </p>
             </div>
           </div>
@@ -87,6 +87,24 @@ export function InstallExtensionModal({ open, onClose }: InstallExtensionModalPr
           >
             <X className="size-4" strokeWidth={1.85} aria-hidden="true" />
           </button>
+        </div>
+
+        <div className="mt-3 flex flex-wrap gap-1.5 font-mono text-[10.5px] text-white/75">
+          {[
+            "EIP-6963 + Solana",
+            "8 Regions",
+            "Health Pill",
+            "Fail-Closed",
+            "5m Override",
+            "Guard History",
+          ].map((tag) => (
+            <span
+              key={tag}
+              className="rounded-full border border-white/[.09] bg-white/[.04] px-2 py-0.5"
+            >
+              {tag}
+            </span>
+          ))}
         </div>
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -152,6 +170,17 @@ export function InstallExtensionModal({ open, onClose }: InstallExtensionModalPr
             <span>
               Enable <strong className="font-medium text-fg">Developer mode</strong>, click{" "}
               <strong className="font-medium text-fg">Load unpacked</strong>, and select the extracted folder.
+            </span>
+          </li>
+          <li className="flex items-start gap-2.5">
+            <span className="mt-0.5 grid size-4 shrink-0 place-items-center rounded-full bg-white/[.08] font-mono text-[10px] text-fg">
+              4
+            </span>
+            <span>
+              Click the <strong className="font-medium text-fg">Vantage Guard</strong> icon, set Gateway URL (e.g.{" "}
+              <code className="rounded bg-white/[.07] px-1 py-0.5 text-[11px] text-fg">http://127.0.0.1:8080</code>), add optional{" "}
+              <code className="rounded bg-white/[.07] px-1 py-0.5 text-[11px] text-fg">X-API-Key</code> (HTTPS/loopback only), pick one of 8 regions, and verify the green{" "}
+              <strong className="font-medium text-fg">Gateway Health</strong> pill.
             </span>
           </li>
         </ol>

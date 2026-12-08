@@ -189,7 +189,7 @@ export function EditorialChaptersSection() {
                   WITNESS
                 </span>
                 <span className="min-w-0 truncate text-fg">APAC-ID.sandbox(UID 10001)</span>
-                <span className="hidden truncate text-dim sm:inline">EIP-6963 0x000..dEaD</span>
+                <span className="hidden truncate text-dim sm:inline">EIP-6963 0xf729..C24B (no keys)</span>
                 <span className="ml-auto shrink-0 text-dim">1,420ms</span>
               </div>
               <div className="flex min-w-0 items-center gap-2 py-1 pl-2 sm:gap-2.5 sm:pl-4">
@@ -432,7 +432,7 @@ export function EditorialChaptersSection() {
                   <span className="size-1.5 rounded-full bg-fg" />
                   Vantage Flow
                 </span>
-                <span className="font-mono text-[11.5px] text-dim">4 active regions</span>
+                <span className="font-mono text-[11.5px] text-dim">8 canonical regions</span>
               </div>
               <div className="space-y-2.5 font-mono text-[12px]">
                 {[

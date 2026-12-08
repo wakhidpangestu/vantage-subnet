@@ -845,7 +845,7 @@ metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (w
           <div class="stage-box">
             <div class="stage-num">01 / WALLET GUARD</div>
             <div class="stage-title">MV3 Pre-Click</div>
-            <div class="stage-desc">MAIN-world EIP-1193/6963 hook intercepts risky origins &amp; Permit2/Seaport RPCs.</div>
+            <div class="stage-desc">MAIN-world EVM + Solana hook across 8 regions blocks Permit2/Seaport/ERC20 drains.</div>
           </div>
           <div class="stage-box">
             <div class="stage-num">02 / RUST GATEWAY</div>
@@ -875,15 +875,15 @@ metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (w
             <h3>Rust Hot Path (rust/crates/*)</h3>
             <ul>
               <li><strong>vantage-core:</strong> Pure-Rust Hard Gate, 5-factor scoring, /24 Sybil 1/k decay, equivocation 0.0, EMA (alpha=0.20), ^1.5 sharpening, u16 quantization (sum=65535), prose-safe OnceLock drainer parser, Arc ASN verifier, tiny-keccak commitments, plus pure-Rust PQC (ML-DSA-65), PBQC RTT, and zkTLS Merkle modules.</li>
-              <li><strong>vantage-services:</strong> Modularized gateway/ &amp; validator/ Axum services + egress_witness (/witness, /rtt-challenge/init, /rtt-challenge/complete) + rusqlite WAL via BEGIN IMMEDIATE.</li>
-              <li><strong>vantage-cli:</strong> Single binary (vantage cluster, gateway, miner, validator, witness, bench).</li>
+              <li><strong>vantage-services:</strong> Modularized gateway/ (incl. Seaport OrderComponents/BulkOrder, ERC20.transfer, SwapRouter02), validator/, CGNAT relay.rs, egress_witness (/witness + wired blinded_prefix_nullifier + /rtt-challenge/init &amp; /complete), and rusqlite WAL BEGIN IMMEDIATE.</li>
+              <li><strong>vantage-cli:</strong> Single binary (vantage cluster, relay, miner --relay-url, validator --relay-url, witness, bench).</li>
             </ul>
           </div>
           <div class="card">
             <h3>Python Bittensor v11 Bridge &amp; Surfaces</h3>
             <ul>
-              <li><strong>subnet/:</strong> Bittensor v11.3.8 CRv3 (bittensor-drand) bridge, CallerGuard sr25519 replay defense, DATACENTER_ASNS / CIDR verifier, Playwright Profile B prober.</li>
-              <li><strong>extension/:</strong> Chrome MV3 Pre-Click Guard (inpage.js + content.js + background.js).</li>
+              <li><strong>subnet/:</strong> Bittensor v11.3.8 CRv3 (bittensor-drand) bridge, CallerGuard sr25519 replay defense, DATACENTER_ASNS / CIDR verifier, CGNAT RelayPullWorker, Playwright BrowserPool (-53.5% RSS).</li>
+              <li><strong>extension/:</strong> Upgraded Chrome MV3 Guard (8 regions, multi-wallet EVM + Solana, X-API-Key HTTPS guard, Health pill, Fail-Closed toggle, Guard History, 5m override, top-frame isolation).</li>
               <li><strong>contracts/:</strong> VantageThreatRegistry.sol (Keccak-256 parity with Rust tiny-keccak).</li>
               <li><strong>web/:</strong> 4-route Next.js 16 App Router (/, /workbench, /architecture, /docs) + /api/gateway/[...path].</li>
             </ul>
@@ -947,9 +947,9 @@ metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (w
             <h3>A3. zkTLS-Ready Commitments &amp; Nullifier</h3>
             <p>
               Captures real TLS peer-certificate SHA-256 digests (<span class="mono">reqwest::tls::TlsInfo</span>),
-              builds a 4-leaf domain-separated Transcript Merkle tree (<span class="mono">tls</span>,
-              <span class="mono">http</span>, <span class="mono">dom</span>, <span class="mono">context</span>),
-              and binds an unlinkable epoch-scoped <span class="mono">blinded_prefix_nullifier</span>.
+              wires unlinkable epoch-scoped <span class="mono">blinded_prefix_nullifier</span> tokens in Rust
+              <span class="mono">egress_witness.rs</span> &amp; Python <span class="mono">egress_witness_server.py</span>,
+              and unit-tests a 4-leaf Transcript Merkle tree for Phase 4 wire-up.
             </p>
           </div>
         </div>
@@ -1000,17 +1000,17 @@ metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (w
             <ul>
               <li>Pure-Rust Hybrid PQC (<span class="mono">Ed25519 + ML-DSA-65</span>) via <span class="mono">fips204</span></li>
               <li>PBQC-inspired relativistic RTT bounding (<span class="mono">200 km/ms</span>)</li>
-              <li>TLS peer-cert SHA-256 + 4-leaf Merkle + blinded nullifier</li>
+              <li>TLS peer-cert SHA-256 + wired <span class="mono">blinded_prefix_nullifier</span></li>
               <li>Live <span class="mono">NetUID 682</span> CRv3 + Docker UID 10001 sandbox</li>
             </ul>
           </div>
           <div class="card-muted">
             <h3>Phase 4 Mainnet R&amp;D (Not Claimed Live Yet)</h3>
             <ul>
+              <li>4-leaf <span class="mono">TranscriptCommitment</span> Merkle wire-up</li>
               <li>Selective MPC-TLSNotary (<span class="mono">tlsn</span>) dispute escalation</li>
               <li>zkVM STARK proofs (SP1 / RISC Zero) + Noir membership</li>
               <li>Permissionless ZK <span class="mono">VantageThreatRegistryV2.sol</span></li>
-              <li>Hardware TEE enclaves &amp; long-term QPV bounds</li>
             </ul>
           </div>
         </div>
@@ -1041,8 +1041,8 @@ metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (w
           <tbody>
             <tr>
               <td><strong>python</strong></td>
-              <td>303 collected pytest tests (292 core + 11 parity) + 73-case DeFi/drainer + 30-case held-out wild drainer corpus (20/20 recall, F1 1.0)</td>
-              <td><span class="badge badge-ok">303 + WILD</span></td>
+              <td>305 unique pytest tests (294 in python job [280 pass + 14 zero-skip in dedicated jobs] + 11 parity) + 73-case DeFi/drainer + 30-case wild corpus (20/20 recall, F1 1.0)</td>
+              <td><span class="badge badge-ok">305 + WILD</span></td>
             </tr>
             <tr>
               <td><strong>bittensor-v11</strong></td>
@@ -1086,7 +1086,7 @@ metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (w
           <div class="card-muted">
             <h3>Wild Corpus, CGNAT Relay &amp; MV3 E2E</h3>
             <p>
-              Live Top-20 DeFi (49 external JS): 20/20 HTTP 200, 0/9 verified-DeFi FPR, 3/20 raw static-SDK FPR on unallowlisted SPAs; held-out 20/20 wild drainer recall (F1 1.0). Authenticated Rust/Python CGNAT relay (geo_score 1.0) + live Chromium MV3 E2E verified.
+              Live Top-20 DeFi (49 external JS): 20/20 HTTP 200, 234.28 ms p50 / 901.18 ms p95 parse, 0/9 verified-DeFi FPR, 3/20 raw static-SDK FPR on unallowlisted SPAs; held-out 20/20 wild drainer recall (F1 1.0). Authenticated Rust/Python CGNAT relay (geo_score 1.0) + live Chromium MV3 E2E verified (431 total CI tests).
             </p>
           </div>
         </div>

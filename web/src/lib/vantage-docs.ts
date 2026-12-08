@@ -46,7 +46,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
     blocks: [
       {
         paragraphs: [
-          "Vantage is a decentralized geo-cloaking detection and pre-click EIP-1193 RPC guard subnet built for Bittensor Track 1 (NetUID 682). Modern wallet drainers inspect visitor IP reputation and autonomous system numbers: US datacenter security crawlers receive a harmless documentation page, while real users in residential ISPs across Asia, Latin America, and Europe receive Permit2 or Seaport signature traps.",
+          "Vantage is a decentralized geo-cloaking detection and pre-click wallet firewall subnet built for Bittensor Track 1 (NetUID 682). Modern wallet drainers inspect visitor IP reputation and autonomous system numbers: US datacenter security crawlers receive a harmless documentation page, while real users in residential ISPs across APAC, LATAM, and Europe receive Permit2, Seaport, or Solana signature traps.",
         ],
         figureKind: "pipeline",
       },
@@ -54,13 +54,13 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
         heading: "When to use Vantage",
         bullets: [
           {
-            text: "A dApp or airdrop claim looks clean from a cloud server, and you want deterministic DOM, JS AST, and calldata diffs from residential vantage points.",
+            text: "A dApp or airdrop claim looks clean from a cloud server, and you want deterministic DOM, JS AST, and calldata diffs across 8 calibrated regional zones (APAC-ID, APAC-SG, APAC-VN, EU-DE, EU-GB, US-DC, US-EAST, LATAM-BR).",
           },
           {
-            text: "You want a pre-click JSON-RPC firewall returning error -32000 inside MetaMask, Rabby, or EIP-6963 wallets before any signing dialog opens.",
+            text: "You want a pre-click JSON-RPC firewall returning error -32000 inside MetaMask, Rabby, Phantom, OKX, Coinbase, Solflare, and EIP-6963 wallets before any signing dialog opens.",
           },
           {
-            text: "You need cryptographic witness transcripts signed with hybrid Ed25519 + NIST FIPS 204 ML-DSA-65 keys and anchored as 32-byte keccak256 commitments.",
+            text: "You need cryptographic witness transcripts signed with hybrid Ed25519 + NIST FIPS 204 ML-DSA-65 keys, unlinkable blinded_prefix_nullifier tokens, and 32-byte keccak256 commitments.",
           },
         ],
       },
@@ -69,7 +69,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
         bullets: [
           {
             lead: "Not a centralized cloud scanner.",
-            text: "Centralized security APIs run from datacenter ASNs that drainer kits trivially fingerprint and evade. Track 1 Yuma Consensus aligns incentives for authentic residential miners.",
+            text: "Centralized security APIs run from datacenter ASNs that drainer kits trivially fingerprint and evade. Track 1 Yuma Consensus aligns incentives for authentic residential miners, including home-lab nodes behind CGNAT via our outbound pull relay.",
           },
           {
             lead: "Not an on-chain HTML dump.",
@@ -77,7 +77,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
           },
           {
             lead: "Not an unverified claim set.",
-            text: "Checkpoint #2 delivers live Finney NetUID 682 bootstrap CRv3 proof (neuron_count: 1), pure-Rust vantage-rs execution, FIPS 204 ML-DSA-65 + PBQC RTT verification in vantage-services, Docker UID 10001 sandbox, and 31/31 Foundry tests. Unwired primitives (TranscriptCommitment Merkle, Blinded Epoch Nullifier) and Phase 4 items (MPC-TLSNotary, zkVM STARKs, x402 billing) remain separated on the roadmap.",
+            text: "Checkpoint #2 delivers live Finney NetUID 682 bootstrap CRv3 proof (block 8606802, extrinsic 8606802-0006, neuron_count: 1), pure-Rust vantage-rs execution, wired FIPS 204 ML-DSA-65 + PBQC RTT + blinded_prefix_nullifier, CGNAT outbound relay, BrowserPool (-53.5% peak RSS), Docker UID 10001 sandbox (18 iptables + 16 ip6tables OUTPUT lines), 31/31 Foundry tests, and 431 CI tests across 6 jobs. Gate 3 (physical multi-region VPS ring), Gate 4 (public HTTPS hosting), 4-leaf TranscriptCommitment wire-up, MPC-TLSNotary, zkVM STARKs, and x402 billing remain separated on the roadmap.",
           },
         ],
       },
@@ -87,38 +87,38 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
     id: "quick-start",
     group: "Start here",
     title: "Quick start",
-    lead: "Boot the local Rust cluster, probe a geo-cloaked drainer kit, and load the Chrome MV3 RPC guard in under two minutes.",
+    lead: "Boot the local Rust cluster, probe a geo-cloaked drainer kit, and load the upgraded Chrome MV3 RPC guard in under two minutes.",
     blocks: [
       {
         heading: "1. Start the local Vantage cluster",
         paragraphs: [
-          "The single-binary Rust engine (vantage-rs) serves the HTTP gateway, cloaking inspector API, Yuma CRv3 simulator, and SQLite WAL cache on port 8080.",
+          "The single-binary Rust engine (vantage-rs) serves the HTTP gateway, cloaking inspector API, Yuma CRv3 simulator, and SQLite WAL cache on port 8080 alongside the canary server and regional miners.",
         ],
         codeBlock: {
           title: "Terminal · Run Rust cluster",
           language: "bash",
-          code: `cargo run --manifest-path rust/Cargo.toml --bin vantage -- cluster --host 127.0.0.1 --port 8080`,
-          caption: "Boots the Axum gateway, telemetry feed, and simulator endpoints on 127.0.0.1:8080.",
+          code: `cargo run --manifest-path rust/Cargo.toml -p vantage-cli -- cluster --host 127.0.0.1 --port 8080`,
+          caption: "Boots the Axum gateway, telemetry feed, canary, miners, and simulator endpoints on 127.0.0.1:8080.",
         },
       },
       {
         heading: "2. Run a differential probe",
         paragraphs: [
-          "Dispatch POST /v1/scan against the local Permit2 cloaking canary or any public origin. The validator compares the US-DC datacenter baseline against regional residential witness snapshots.",
+          "Dispatch POST /v1/scan against the local Permit2 cloaking canary or any public origin. The validator compares the US-DC datacenter baseline against regional residential witness snapshots (canonical field \"url\"; \"target_url\" is also accepted as an alias).",
         ],
         codeBlock: {
           title: "POST /v1/scan",
           language: "bash",
           code: `curl -X POST http://127.0.0.1:8080/v1/scan \\
   -H "Content-Type: application/json" \\
-  -d '{"target_url":"http://127.0.0.1:8090/permit2-kit","target_region":"LATAM-BR"}'`,
-          caption: "Returns cloaking_delta, decoded EVM selectors, evidence_hash, and quarantine verdict.",
+  -d '{"url":"http://127.0.0.1:8090/permit2-kit","target_region":"LATAM-BR"}'`,
+          caption: "Returns cloaking_delta (quarantines at >= 0.45 gateway / 0.50 miner), decoded EVM selectors, evidence_hash, and verdict.",
         },
       },
       {
-        heading: "3. Load the Chrome MV3 extension",
+        heading: "3. Load & configure the Chrome MV3 extension",
         paragraphs: [
-          "Open chrome://extensions, enable Developer Mode, and click Load unpacked pointing at the extension/ directory. Any eth_sendTransaction or eth_signTypedData_v4 call on a flagged origin is blocked with JSON-RPC error -32000 before the wallet prompt opens.",
+          "Open chrome://extensions, enable Developer Mode, and click Load unpacked pointing at extension/ (or unzip vantage-guard-mv3.zip). Click the Vantage Guard icon, verify the green Gateway Health pill on http://127.0.0.1:8080, add an optional X-API-Key (HTTPS or loopback only), and select one of the 8 canonical regions. Mutating EVM and Solana requests on flagged origins or decoded drain vectors are blocked before the wallet prompt opens.",
         ],
       },
     ],
@@ -127,11 +127,11 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
     id: "pipeline",
     group: "Start here",
     title: "Architecture overview",
-    lead: "End-to-end execution from SSRF-pinned origin fetch to Yuma CRv3 weights and EVM registry commitments.",
+    lead: "End-to-end execution from SSRF-pinned origin fetch and CGNAT pull relay to Yuma CRv3 weights and EVM registry commitments.",
     blocks: [
       {
         paragraphs: [
-          "Every probe passes through five deterministic stages designed so neither malicious dApp servers nor Sybil miners can spoof verdicts.",
+          "Every probe passes through five deterministic stages designed so neither malicious dApp servers nor Sybil miners can spoof verdicts. Home-lab miners behind ISP CGNAT pull challenges outbound through our authenticated relay without exposing inbound router ports.",
         ],
         figureKind: "pipeline",
       },
@@ -147,16 +147,32 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
             text: "Pins resolved A/AAAA records prior to TCP connect and captures peer certificate SHA-256 fingerprints across baseline and witness hops.",
           },
           {
-            lead: "S3 Regional Residential Quorum.",
-            text: "Dispatches isolated Playwright UID 10001 probes across APAC-ID, APAC-SG, LATAM-BR, and EU-DE with a read-only EIP-6963 sentinel (0x000...dEaD).",
+            lead: "S3 Regional Residential Quorum & CGNAT Relay.",
+            text: "Dispatches isolated Playwright UID 10001 BrowserPool probes across 8 canonical regions (APAC-ID, APAC-SG, APAC-VN, EU-DE, EU-GB, US-DC, US-EAST, LATAM-BR) with a randomized per-session zero-key EIP-6963 sentinel (e.g. 0xf729269Db8F6A2D16C954E07F574C7C04c2cC24B) and Solana stub. CGNAT miners pull challenges via POST /relay/pull.",
           },
           {
             lead: "S4 Relativistic RTT, PQC & Yuma CRv3.",
-            text: "Enforces 200 km/ms fiber RTT physics, hybrid ML-DSA-65 + Ed25519 witness signatures, 1/k /24 Sybil decay, and Commit-Reveal v3 weights.",
+            text: "Enforces 200 km/ms fiber RTT physics, hybrid ML-DSA-65 + Ed25519 witness signatures, wired blinded_prefix_nullifier privacy tokens, 1/k /24 Sybil decay, and Commit-Reveal v3 weights.",
           },
           {
             lead: "S5 Pre-Click -32000 Gate & EVM Anchor.",
-            text: "Quarantines cloaked origins inside the wallet RPC firewall and commits 32-byte keccak256 domain and evidence hashes to VantageThreatRegistry.sol.",
+            text: "Quarantines cloaked origins inside the MV3 wallet RPC firewall (delta >= 0.45 in gateway, 0.50 in miner) and commits 32-byte keccak256 domain and evidence hashes to VantageThreatRegistry.sol.",
+          },
+        ],
+      },
+      {
+        heading: "CGNAT Outbound Pull Relay",
+        paragraphs: [
+          "Most residential ISPs (IndiHome, Biznet, mobile 4G/5G) place home nodes behind Carrier-Grade NAT where inbound bt.ServeAxon ports are unreachable. Vantage ships an authenticated outbound pull relay in Rust (rust/crates/vantage-services/src/relay.rs, vantage relay, vantage miner --relay-url, vantage validator --relay-url) and Python (subnet/relay.py RelayPullWorker).",
+        ],
+        bullets: [
+          {
+            lead: "Strict UID-Hotkey Binding:",
+            text: "Relay brokers enforce miner_uid_bindings so a hotkey can pull and submit only for its bound UID, blocking cross-UID impersonation.",
+          },
+          {
+            lead: "Bounded Queues & E2E Proof:",
+            text: "Per-miner challenge queues enforce bounded capacity and TTL eviction; E2E tests verify validator -> /relay/enqueue -> worker /relay/pull -> /relay/submit scores geo_score = 1.0.",
           },
         ],
       },
@@ -166,27 +182,40 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
     id: "probing",
     group: "Core Protocol",
     title: "Residential vs Decoy Probing",
-    lead: "How differential DOM, JS AST, and EIP-712 calldata comparison exposes ASN-fenced wallet drainers.",
+    lead: "How differential DOM, JS AST, and EIP-712 calldata comparison exposes ASN-fenced wallet drainers inside a UID 10001 BrowserPool.",
     blocks: [
       {
         paragraphs: [
-          "Geo-cloaked drainer kits behave like benign landing pages when queried from AS16509 (AWS) or AS15169 (Google Cloud), while injecting wallet-draining Permit2 or Seaport payloads when accessed from residential broadband ASNs such as AS7713 (Telkom Indonesia) or AS28573 (Claro Brasil).",
+          "Geo-cloaked drainer kits behave like benign landing pages when queried from AS16509 (AWS) or AS15169 (Google Cloud), while injecting wallet-draining Permit2 or Seaport payloads when accessed from residential broadband ASNs across our 8 calibrated regional zones: APAC-ID, APAC-SG, APAC-VN, EU-DE, EU-GB, US-DC, US-EAST, and LATAM-BR.",
         ],
         metrics: {
-          caption: "Differential signal comparison between US-DC baseline and regional residential exits.",
+          caption: "Differential signal comparison and threshold policy (gateway >= 0.45, miner >= 0.50).",
           rows: [
             { label: "US-DC Baseline (AS16509)", value: "HTTP 200 · 184 ms", note: "Clean governance docs decoy", tone: "green" },
             { label: "APAC-ID Witness (AS7713)", value: "94% DOM Delta", note: "Permit2.permitTransferFrom 0x30f28b7a", tone: "red" },
             { label: "EU-DE Witness (AS3320)", value: "Seaport Hook", note: "fulfillBasicOrder 0xfb0f3ee1", tone: "red" },
-            { label: "WAF / Challenge Page", value: "0.30x Partial", note: "Distinguished cleanly from false positives", tone: "yellow" },
+            { label: "Cloaking Threshold", value: "0.45 GW / 0.50 Miner", note: "Deterministic delta cutoff in scan.rs & miner.py", tone: "default" },
+            { label: "WAF / Challenge Page", value: "0.30x Partial", note: "403/429/503 verified via dom_hash without FP", tone: "yellow" },
           ],
         },
       },
       {
-        heading: "Hardened UID 10001 Sandbox",
+        heading: "Hardened UID 10001 Docker Sandbox (Dec 7, 2026)",
         paragraphs: [
-          "Playwright miners execute inside an unprivileged container (UID 10001) hardened with 14 IPv4 and 6 IPv6 iptables DROP rules, blocking cloud metadata endpoints (169.254.169.254) and internal RFC1918 networks. A read-only EIP-6963 provider sentinel captures calldata without signing authority.",
+          "Playwright miners execute inside an unprivileged Docker Engine 29.9.2 container (UID 10001) hardened with 18 iptables + 16 ip6tables OUTPUT lines (17 IPv4 + 15 IPv6 active DROP rules), blocking cloud metadata (169.254.169.254), RFC1918 private ranges, ::ffff:0.0.0.0/96, NAT64 (64:ff9b::/96 & 64:ff9b:1::/48), Teredo (2001::/32), and 6to4 (2002::/16). A randomized per-session zero-key EIP-6963 sentinel (e.g. 0xf729269Db8F6A2D16C954E07F574C7C04c2cC24B, stealth_globals_hidden: true, no_real_keys: true) and Solana stub capture RPC calls without signing authority.",
         ],
+      },
+      {
+        heading: "Playwright BrowserPool Benchmark (24 Probes @ Concurrency 4)",
+        metrics: {
+          caption: "Measured BrowserPool (recycle_after=32) vs cold single-launch Chromium baseline (artifacts/phase3/browser_pool_benchmark.json).",
+          rows: [
+            { label: "Probe Throughput", value: "6.81 vs 2.87 probes/s", note: "2.38x higher throughput at concurrency 4", tone: "green" },
+            { label: "p50 Probe Latency", value: "360.94 ms vs 1,346.45 ms", note: "3.73x lower median probe time", tone: "green" },
+            { label: "Peak Memory (RSS)", value: "607.23 MB vs 1,305.32 MB", note: "-53.5% (-53.48%) peak RSS reduction", tone: "green" },
+            { label: "Context Leaks & Accuracy", value: "0 leaks · 100% acc", note: "12/12 drainer + 12/12 benign clean", tone: "green" },
+          ],
+        },
       },
     ],
   },
@@ -198,24 +227,27 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
     blocks: [
       {
         paragraphs: [
-          "To prevent a miner sitting in a single datacenter from renting residential SOCKS proxies across regions, Vantage validates multi-anchor fiber round-trip times alongside post-quantum witness signatures.",
+          "To prevent a miner sitting in a single datacenter from renting residential SOCKS proxies across regions, Vantage validates multi-anchor fiber round-trip times alongside hybrid post-quantum witness signatures and blinded epoch nullifiers.",
         ],
         codeBlock: {
-          title: "PBQC Relativistic RTT Bound",
+          title: "PBQC Relativistic RTT Bound (rust/crates/vantage-core/src/geo_rtt.rs)",
           language: "rust",
-          code: `// 200 km/ms speed of light in optical fiber, 1.35x routing meander, 45ms jitter tolerance
-let min_rtt_ms = 2.0 * great_circle_km / 200.0;
-let max_rtt_ms = (2.0 * great_circle_km * 1.35 / 200.0) + 45.0;
-if observed_rtt_ms < min_rtt_ms || observed_rtt_ms > max_rtt_ms {
-    geo_score = 0.0; // Superluminal or cross-continent relay violation -> Hard Gate slash
-}`,
-          caption: "2-step /rtt-challenge/init + /complete protocol gates geo_score >= 0.70.",
+          code: `// c_fiber = 200 km/ms, meander = 1.35, residential jitter = 45 ms, superluminal tol = 0.95
+let min_physical_rtt_ms = 2.0 * (d_km - radius_km).max(0.0) / 200.0;
+let max_regional_rtt_ms = 2.0 * (d_km + radius_km) * 1.35 / 200.0 + 45.0;
+if rtt_ms < min_physical_rtt_ms * 0.95 {
+    // Superluminal violation -> geo_score = 0.0 (Hard Gate slash)
+}
+if (same_macro || d_km <= 3500.0) && rtt_ms > max_regional_rtt_ms {
+    // Relay violation -> relay_suspected = true, confidence = 0.40 (< 0.70 gate)
+} // Cross-macro anchor without same-macro match -> rejected at 0.25 confidence`,
+          caption: "2-step POST /rtt-challenge/init + /complete protocol gates geo_score >= 0.70 across all 8 canonical regions.",
         },
       },
       {
-        heading: "Hybrid Post-Quantum Witnessing & Core Primitives",
+        heading: "Hybrid PQC & Wired Blinded Nullifier",
         paragraphs: [
-          "Egress witness attestations support hybrid Ed25519 + pure-Rust NIST FIPS 204 ML-DSA-65 (fips204 crate) signatures alongside PBQC relativistic RTT challenges in vantage-services. The 4-leaf TranscriptCommitment Merkle tree and Blinded Epoch Prefix Nullifier are implemented and unit-tested in vantage-core, scheduled for Phase 4 end-to-end runtime wire-up.",
+          "Egress witness attestations combine Ed25519 + pure-Rust NIST FIPS 204 ML-DSA-65 (fips204 crate, CTX_WITNESS_V1 / CTX_EVIDENCE_V1) with PBQC relativistic RTT challenges in vantage-services. Unlinkable epoch-scoped blinded_prefix_nullifier tokens (HMAC-SHA256 over prefix_cidr|epoch_id) are wired and parity-tested across Rust egress_witness.rs and Python scripts/servers/egress_witness_server.py. The 4-leaf TranscriptCommitment Merkle tree is unit-tested in vantage-core and scheduled for Phase 4 runtime wire-up.",
         ],
       },
       {
@@ -249,14 +281,14 @@ if observed_rtt_ms < min_rtt_ms || observed_rtt_ms > max_rtt_ms {
         },
       },
       {
-        heading: "Verified NetUID 682 Testnet Proof",
+        heading: "Verified NetUID 682 Testnet Proof (Gate 2)",
         metrics: {
-          caption: "Live Bittensor Testnet Commit-Reveal v3 evidence anchored in Checkpoint #2.",
+          caption: "Live Bittensor Finney Testnet Commit-Reveal v3 evidence anchored in artifacts/phase3/testnet_proof.json.",
           rows: [
-            { label: "Subnet NetUID", value: "682", note: "Bittensor Testnet active", tone: "green" },
-            { label: "CRv3 Block / Extrinsic", value: "8606802-0006", note: "reveal_round 34607588", tone: "green" },
-            { label: "Datacenter Cap", value: "0.25x", note: "1.00x reserved for residential ASNs", tone: "yellow" },
-            { label: "Canary / RTT Failure", value: "0.000000", note: "Immediate Hard Gate zero-out", tone: "red" },
+            { label: "Subnet NetUID & Start", value: "682 · block 8606594", note: "Registered blk 8606585; CRv3 + Yuma3 active", tone: "green" },
+            { label: "Validator Stake & Neuron", value: "0.2 tTAO · neuron_count: 1", note: "Blk 8606609 bootstrap validator self-weight", tone: "green" },
+            { label: "CRv3 set_weights Extrinsic", value: "8606802-0006", note: "reveal_round 34607588 · weight_finalized: true", tone: "green" },
+            { label: "Datacenter Cap & Gate", value: "0.25x / 0.000000", note: "1.00x residential vs 0.25x DC; 0.0 on canary/RTT fail", tone: "yellow" },
           ],
         },
       },
@@ -289,7 +321,7 @@ if observed_rtt_ms < min_rtt_ms || observed_rtt_ms > max_rtt_ms {
 function isDomainFlagged(bytes32 domainHash)
   external view
   returns (bool flagged, bytes32 latestReportId, uint16 cloakingDeltaBps, uint40 timestamp);`,
-          caption: "Validated with 31/31 Foundry unit, fuzz, and invariant tests.",
+          caption: "Validated with 31/31 Foundry unit, fuzz, and invariant tests (30 unit/fuzz + 1 invariant, 0 skips).",
         },
       },
       {
@@ -302,19 +334,20 @@ function isDomainFlagged(bytes32 domainHash)
     id: "runtime",
     group: "Runtime & Tools",
     title: "Rust Cluster & API",
-    lead: "Single-binary Tokio + Axum gateway architecture, SSRF-safe proxy allowlist, and SQLite WAL hot paths.",
+    lead: "Single-binary Tokio + Axum gateway architecture, CGNAT relay CLI, SSRF-safe proxy allowlist, and SQLite WAL hot paths.",
     blocks: [
       {
         paragraphs: [
           "Vantage isolates Bittensor v11 Python RPC and Playwright browser work from the latency-critical Rust HTTP gateway. The Next.js /api/gateway proxy strictly allowlists 8 (method, path) pairs with a 256 KiB body cap, manual redirects, and server-side credential injection.",
         ],
         metrics: {
-          caption: "Gateway endpoints served by vantage-rs on port 8080.",
+          caption: "Gateway endpoints served by vantage-rs on port 8080 plus CGNAT relay endpoints.",
           rows: [
-            { label: "POST /v1/scan", value: "Differential Probe", note: "Baseline US-DC vs residential witness diff", tone: "green" },
-            { label: "POST /v1/rpc", value: "Pre-Click Gate", note: "Returns JSON-RPC -32000 on flagged origins", tone: "red" },
-            { label: "GET /v1/telemetry", value: "Quorum & RTT", note: "Per-miner weights, /24 decay, ML-DSA-65 state" },
-            { label: "POST /v1/simulate", value: "Yuma CRv3 Lab", note: "Live Sybil/canary/RTT stress testing" },
+            { label: "POST /v1/scan", value: "Differential Probe", note: "Baseline US-DC vs witness diff (cloaked at delta >= 0.45)", tone: "green" },
+            { label: "GET /v1/check & POST /v1/rpc", value: "Pre-Click Gate", note: "Zero-credit check + JSON-RPC -32000 calldata firewall", tone: "red" },
+            { label: "GET /v1/telemetry & /v1/feed", value: "Quorum & Threat Feed", note: "Per-miner weights, /24 decay, ML-DSA-65, live is_simulated=0", tone: "default" },
+            { label: "POST /v1/simulate & /v1/economics", value: "Yuma CRv3 Lab", note: "Sybil/canary/RTT stress testing + Model A BEP ($2,250 MRR)", tone: "default" },
+            { label: "POST /relay/enqueue | /pull | /submit", value: "CGNAT Pull Relay", note: "vantage relay & miner --relay-url with miner_uid_bindings", tone: "green" },
           ],
         },
       },
@@ -324,20 +357,20 @@ function isDomainFlagged(bytes32 domainHash)
     id: "rpc-guard",
     group: "Runtime & Tools",
     title: "Chrome MV3 RPC Guard",
-    lead: "MAIN/ISOLATED MessageChannel bridge protecting MetaMask, Rabby, and EIP-6963 providers before a signature prompt renders.",
+    lead: "Multi-wallet EVM + Solana MAIN/ISOLATED guard protecting users before any signing dialog renders.",
     blocks: [
       {
         paragraphs: [
-          "The Chrome MV3 extension injects a lightweight EIP-1193/EIP-6963 wrapper that snapshots request arguments synchronously to defeat async TOCTOU property-getter traps before forwarding mutating methods over a private MessageChannel.",
+          "The upgraded Chrome MV3 extension injects a MAIN-world wrapper (inpage.js) across window.ethereum, window.ethereum.providers[], EIP-6963 providers, Phantom, Rabby, OKX, Coinbase, and Solana providers (window.solana, window.phantom.solana, window.solflare). Arguments are snapshotted synchronously to defeat TOCTOU getter traps and routed over MessageChannel (or strict bridgeSecret-authenticated postMessage fallback) to content.js and background.js.",
         ],
         codeBlock: {
-          title: "JSON-RPC -32000 Enforcement",
+          title: "JSON-RPC -32000 Enforcement (POST /v1/rpc)",
           language: "json",
           code: `{
   "jsonrpc": "2.0",
   "error": {
     "code": -32000,
-    "message": "Vantage Guard blocked Permit2.permitTransferFrom on cloaked origin"
+    "message": "Vantage Guard blocked Permit2 / Seaport zero-consideration drain on cloaked origin"
   },
   "blocked": true,
   "cloaking_delta": 0.94
@@ -345,25 +378,81 @@ function isDomainFlagged(bytes32 domainHash)
           caption: "Fails closed in < 3 ms on cached origins before wallet confirmation dialogs open.",
         },
       },
+      {
+        heading: "Pre-Sign /v1/rpc Calldata & Typed-Data Guard Matrix",
+        metrics: {
+          caption: "Signatures and typed-data structures decoded in rust/crates/vantage-services/src/gateway/guard.rs.",
+          rows: [
+            { label: "ERC-20 Approve & Transfer", value: "0x095ea7b3 / 0xa9059cbb", note: "Unlimited uint256.max / non-canonical spender + unexpected ERC20.transfer", tone: "red" },
+            { label: "NFT Operator & EIP-2612", value: "0xa22cb465 / 0xd505accf", note: "setApprovalForAll(true) + permit() non-canonical spender checks", tone: "red" },
+            { label: "Permit2 Signatures", value: "0x30f28b7a + EIP-712", note: "PermitSingle / PermitBatch / PermitTransferFrom / Witness", tone: "red" },
+            { label: "Seaport Orders & BulkOrder", value: "0xfb0f3ee1 + OrderComponents", note: "Seaport 1.5/1.6 OrderComponents & BulkOrder zero-consideration guard", tone: "red" },
+            { label: "Routers & Preflight eth_call", value: "0x3593564c / 0x5ae401dc", note: "Non-canonical UniversalRouter/SwapRouter02 + optional eth_call sim", tone: "yellow" },
+          ],
+        },
+      },
+      {
+        heading: "Upgraded MV3 Extension Controls & Hardening",
+        bullets: [
+          {
+            lead: "Multi-Wallet EVM + Solana Interception:",
+            text: "Intercepts eth_sendTransaction, eth_signTypedData_v4, eth_sign, personal_sign, wallet_sendCalls, wallet_requestPermissions, wallet_addEthereumChain, wallet_watchAsset, plus Solana signTransaction, signAllTransactions, signAndSendTransaction, and signMessage.",
+          },
+          {
+            lead: "8 Regions, Health Pill & Fail-Closed Policy:",
+            text: "Popup configures Gateway URL, all 8 canonical regions, live Gateway Health pill (GET /health), Fail-Closed / Fail-Open toggle, persisted 20-entry Guard History with Clear button, and X-API-Key HTTPS transport protection (refuses plaintext non-loopback http://).",
+          },
+          {
+            lead: "Top-Frame Isolation, Decoded Banner & Popup-Only 5m Override:",
+            text: "Top-frame-only GET /v1/check (window === window.top), DOM createElement + textContent warning banner (zero innerHTML), popup-only 5-minute origin override (rejecting sender.tab), deterministic vantage-guard-mv3.zip SHA-256 sync check, and live Chromium E2E test (tests/e2e/test_extension_e2e.py).",
+          },
+        ],
+      },
     ],
   },
   {
     id: "benchmarks",
     group: "Runtime & Tools",
-    title: "Benchmarks & Security",
-    lead: "Measured Rust vs Python speedups from vantage.exe bench and adversarial security guarantees.",
+    title: "Benchmarks, Wild Corpus & CI",
+    lead: "Measured Rust vs Python speedups, Playwright BrowserPool RAM, Live Top-20 DeFi + 20 wild drainers, and 431 CI tests.",
     blocks: [
       {
         paragraphs: [
-          "Moving hot-path ABI Keccak-256 hashing, HTML selector parsing, and Yuma CRv3 weight normalization into pure Rust removes Python GIL bottlenecks from the validation loop.",
+          "Moving hot-path ABI Keccak-256 hashing, HTML selector parsing, and Yuma CRv3 weight normalization into pure Rust removes Python GIL bottlenecks, while Playwright BrowserPool slashes browser probe RSS by 53.5%.",
         ],
         metrics: {
-          caption: "Verified vantage-rs hot-path benchmark speedups vs Python baseline.",
+          caption: "Verified vantage bench release timings (2,000 iters, Linux CI vs Windows baseline).",
           rows: [
-            { label: "Keccak-256 Registry ABI", value: "553x faster", note: "Zero-allocation Rust tiny-keccak vs pure-Python Keccak-256", tone: "green" },
-            { label: "Yuma CRv3 Weight Math", value: "13.3x faster", note: "Sub-ms u16 65535 normalization across cohort", tone: "green" },
-            { label: "HTML Drainer Parser", value: "6.6x faster", note: "Deterministic AST + selector extraction", tone: "green" },
-            { label: "Hybrid PQC Sign + Verify", value: "3.17 ms", note: "Pure-Rust FIPS 204 ML-DSA-65 + Ed25519", tone: "default" },
+            { label: "Drainer HTML Parse", value: "30.68 us (CI) / 51.58 us (Win)", note: "32,592 ops/s on Linux CI (6.6x faster than Python)", tone: "green" },
+            { label: "Keccak-256 Report ID", value: "2.37 us (CI) / 3.65 us (Win)", note: "421,775 ops/s zero-allocation tiny-keccak (553x faster)", tone: "green" },
+            { label: "4-Epoch Yuma CRv3 Math", value: "95.86 us (CI) / 204.85 us (Win)", note: "10,432 ops/s normalized u16 sum=65535 (13.3x faster)", tone: "green" },
+            { label: "Hybrid PQC Sign + Verify", value: "1,645.64 us (607.67 ops/s)", note: "Pure-Rust FIPS 204 ML-DSA-65 + Ed25519", tone: "default" },
+          ],
+        },
+      },
+      {
+        heading: "Empirical Accuracy & Live Wild Corpus (artifacts/phase3/wild_corpus_benchmark.json)",
+        metrics: {
+          caption: "73-case synthetic benchmark + Live Top-20 DeFi fetch (49 external JS) + 30-case held-out wild drainer corpus.",
+          rows: [
+            { label: "73-Case DeFi / Drainer Suite", value: "73/73 · F1 = 1.0", note: "FPR = 0.0, Recall = 1.0 across benign & cloaked kits", tone: "green" },
+            { label: "Live Top-20 DeFi Reachability", value: "20/20 HTTP 200 · 0 WAF", note: "49 external JS bundles; 234.28 ms p50 / 901.18 ms p95 parse", tone: "green" },
+            { label: "Live DeFi False Positives", value: "0/9 verified · 3/20 (15%) raw", note: "Honest static-SDK FP on Pendle, CoW Swap, PancakeSwap pre-diff", tone: "yellow" },
+            { label: "30-Case Held-Out Wild Corpus", value: "20/20 Recall · 0/10 FP · F1 = 1.0", note: "Pink/Inferno/Angel/MSDrainer/Seaport 1.6 (rpc_blocked: true)", tone: "green" },
+          ],
+        },
+      },
+      {
+        heading: "6-Job Zero-Skip GitHub Actions CI Matrix (431 Total Automated Tests)",
+        metrics: {
+          caption: "Authoritative 6-job CI matrix with 0 skipped enforced on rust/parity, bittensor-v11, browser-prober, and foundry.",
+          rows: [
+            { label: "rust", value: "91/91 Cargo + 11/11 parity", note: "41 core + 49 services (incl. CGNAT relay & Seaport) + 1 cli + fmt + clippy + bench", tone: "green" },
+            { label: "python", value: "305 unique (294 job + 11 parity)", note: "280 passed + 14 skipped tests run zero-skip in dedicated jobs + 73-case + 30-case wild + zero em-dash", tone: "green" },
+            { label: "bittensor-v11", value: "36/36 (0 skip)", note: "Real bittensor==11.3.8 SDK, CRv3 bittensor-drand, and Subtensor weight proofs", tone: "green" },
+            { label: "browser-prober", value: "17/17 (0 skip)", note: "16 BrowserPool/sandbox tests + 1 live Chrome MV3 Chromium E2E test", tone: "green" },
+            { label: "foundry", value: "31/31 (0 skip)", note: "30 unit/fuzz + 1 invariant test on VantageThreatRegistry.sol", tone: "green" },
+            { label: "web", value: "4/4 + tsc + next build", note: "pnpm --frozen-lockfile, 4/4 proxy/contract tests, 4 routes", tone: "green" },
           ],
         },
       },

@@ -16,18 +16,19 @@ import { VantageFooter } from "@/components/VantageFooter";
 import { PipelineGraph } from "@/components/motion/PipelineGraph";
 
 const VERIFIED_LIVE_ITEMS = [
-  "Hybrid PQC + PBQC Relativistic RTT: implemented & cryptographically verified in vantage-services (witness + validator unit/integration tests, optional opt-in via env on deployed witnesses; not yet proven across 2-3 physical multi-region VPS hosts).",
-  "Live Bittensor Finney Testnet NetUID 682 bootstrap proof (block 8606802, extrinsic 8606802-0006, weight_finalized: true, neuron_count: 1 bootstrap validator self-weight; multi-miner multi-region expansion pending Gate 3 physical VPS provisioning).",
-  "Live Docker UID 10001 Browser Sandbox (14 iptables + 6 ip6tables OUTPUT rules blocking metadata/RFC1918 egress + Playwright EIP-6963 sentinel).",
-  "Pure-Rust vantage-rs cluster, structural dynamic DOM consensus, expanded VPS ASN + IPv6 /48 + cold-start EMA anti-gaming, and 31/31 Foundry contract tests.",
+  "Hybrid PQC + PBQC Relativistic RTT + Blinded Nullifier: Ed25519 + NIST FIPS 204 ML-DSA-65, 200 km/ms RTT bounds, and blinded_prefix_nullifier wired & parity-tested in vantage-services and egress_witness_server.py.",
+  "Live Bittensor Finney Testnet NetUID 682 bootstrap proof (block 8606802, extrinsic 8606802-0006, reveal_round 34607588, weight_finalized: true, neuron_count: 1 bootstrap validator self-weight; multi-region expansion pending Gate 3 VPS provisioning).",
+  "Live Docker UID 10001 Browser Sandbox (18 iptables + 16 ip6tables OUTPUT lines = 17 IPv4 + 15 IPv6 active rules blocking metadata/RFC1918/NAT64/Teredo/6to4 + randomized per-session zero-key EIP-6963 sentinel 0xf729269Db8F6A2D16C954E07F574C7C04c2cC24B).",
+  "CGNAT Outbound Pull Relay (vantage relay, vantage miner --relay-url, subnet/relay.py with strict miner_uid_bindings, E2E geo_score = 1.0) + Playwright BrowserPool (6.81 probes/s [2.38x], 360.94 ms p50, 607.23 MB peak RSS [-53.5%], 0 context leaks).",
+  "Empirical Corpus & CI Matrix: Live Top-20 DeFi (20/20 HTTP 200, 234.28 ms p50 / 901.18 ms p95, 0/9 verified-DeFi FPR, 3/20 raw static-SDK FPR) + 20/20 held-out wild drainer recall (F1 = 1.0), upgraded MV3 extension (8 regions, EVM + Solana, live Chromium E2E), 31/31 Foundry tests, and 431 total CI tests across 6 jobs.",
 ];
 
 const PHASE4_ROADMAP_ITEMS = [
-  "Core Library Primitives (Unit-Tested in vantage-core, Phase 4 Wire-Up): 4-leaf TranscriptCommitment Merkle proofs + Blinded Epoch Prefix Nullifier.",
-  "Selective MPC-TLSNotary escalation for disputed high-value cloaking verdicts (Phase 4 Mainnet R&D).",
+  "Core Library Primitive (Unit-Tested in vantage-core, Phase 4 Wire-Up): 4-leaf TranscriptCommitment Merkle wire-up (blinded_prefix_nullifier is already wired in witness servers).",
+  "Selective MPC-TLSNotary (tlsn) escalation for disputed high-value cloaking verdicts.",
   "zkVM STARK proofs (SP1 / RISC Zero) + Noir /24 set-membership proofs for verifiable consensus.",
   "Permissionless ZK VantageThreatRegistryV2.sol verifier contract removing trusted relayer assumptions.",
-  "External physical multi-region VPS witness ring (Gate 3), public HTTPS deployment (Gate 4), and commercial x402 billing.",
+  "External physical multi-region VPS witness ring (Gate 3 PENDING_EXTERNAL), public HTTPS hosting (Gate 4 PENDING_EXTERNAL), and live x402 commercial billing (live_billing_enabled: false).",
 ];
 
 function resolvePageFromHash(hash: string): string {

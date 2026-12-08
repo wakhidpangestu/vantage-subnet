@@ -1,7 +1,9 @@
+> **Archived Checkpoint #1 Snapshot:** This file preserves the Checkpoint #1 proposal dossier submitted at the Checkpoint #1 gate and is superseded for current prototype status, test counts, and live proofs by [docs/submission/proposal-checkpoint-2.md](proposal-checkpoint-2.md).
+
 # Vantage - Checkpoint #1 Project Proposal (Track 1: Build a Subnet)
 
 **Hackathon:** 2026 Bittensor Global Hackathon (Nov 27, 2026 00:00 UTC+8 - Jan 12, 2027 23:59 UTC+8 | Nov 26 23:00 - Jan 12 22:59 WIB)  
-**Checkpoint #1 Submission Window:** Nov 30, 2026 - **Dec 6, 2026 23:59 UTC+8 (22:59 WIB)**  
+**Checkpoint #1 Submission Window:** Nov 30, 2026 - **Dec 9, 2026 23:59 UTC+8 (22:59 WIB)**  
 **Official Typeform URL:** `https://xsxo494365r.typeform.com/to/xCL8Loac`  
 **Selected Track:** Track 1 - Build a Subnet ($11,000 Prize Pool: $7,000 1st + Bitstarter Incubation Slot, $2,000 2nd, $1,000 3rd, 10x $100 Community)  
 **Repository:** `https://github.com/wakhidpangestu/vantage-subnet`

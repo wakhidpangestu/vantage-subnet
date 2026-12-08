@@ -47,9 +47,9 @@
   ```bash
   python -c "import json; d=json.load(open('artifacts/phase3/docker_sandbox_proof.json')); print('UID:', d['runtime_uid'], 'IPv4 rules:', len(d['iptables_output']), 'IPv6 rules:', len(d['ip6tables_output']), 'EIP6963:', d['eip6963_sentinel_probe']['selected_address'])"
   ```
-- **On-Screen Action:** Highlight `UID 10001`, `14` IPv4 `iptables` rules + `6` IPv6 `ip6tables` rules blocking `169.254.169.254` and RFC1918 ranges, and the zero-key EIP-6963 sentinel `0x0000...dEaD`.
+- **On-Screen Action:** Highlight `UID 10001`, `18` `iptables` + `16` `ip6tables` `OUTPUT` lines (`17` IPv4 + `15` IPv6 active rules blocking `169.254.169.254`, RFC1918, NAT64, Teredo, and 6to4 ranges), and the randomized per-session zero-key EIP-6963 sentinel `0xf729269Db8F6A2D16C954E07F574C7C04c2cC24B`.
 - **Voiceover:**
-  > "Probing live phishing sites in a browser is dangerous, so every Playwright prober runs inside a non-root Docker sandbox at UID 10001 with 14 IPv4 and 6 IPv6 firewall rules dropping cloud metadata and private networks, paired with a zero-key EIP-6963 burn sentinel."
+  > "Probing live phishing sites in a browser is dangerous, so every Playwright prober runs inside a non-root Docker sandbox at UID 10001 with 18 iptables and 16 ip6tables OUTPUT lines dropping cloud metadata and private networks, paired with a randomized zero-key EIP-6963 sentinel."
 
 ### Shot 5 (2:15 - 2:45) | Multi-Region Egress Kit & Path to Mainnet
 - **Visual Cue:** Terminal showing `checkpoint2_readiness.py` + `deploy/vps/bootstrap-ubuntu.sh` + `/architecture` tab.

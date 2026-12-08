@@ -73,11 +73,24 @@ export const VANTAGE_PRESETS: VantagePreset[] = [
 export const VANTAGE_REGIONS: { id: VantageRegion; label: string; asnExample: string }[] = [
   { id: "APAC-ID", label: "APAC-ID (Jakarta Residential)", asnExample: "AS7713 Telkom" },
   { id: "APAC-SG", label: "APAC-SG (Singapore Residential)", asnExample: "AS9506 Singtel" },
-  { id: "LATAM-BR", label: "LATAM-BR (Sao Paulo Residential)", asnExample: "AS28573 Claro" },
+  { id: "APAC-VN", label: "APAC-VN (Ho Chi Minh Residential)", asnExample: "AS45899 VNPT" },
   { id: "EU-DE", label: "EU-DE (Frankfurt Residential)", asnExample: "AS3320 DTAG" },
+  { id: "EU-GB", label: "EU-GB (London Residential)", asnExample: "AS2856 BT" },
+  { id: "US-DC", label: "US-DC (Washington DC Baseline)", asnExample: "AS16509 AWS" },
+  { id: "US-EAST", label: "US-EAST (Ashburn Corridor)", asnExample: "AS701 Verizon" },
+  { id: "LATAM-BR", label: "LATAM-BR (Sao Paulo Residential)", asnExample: "AS28573 Claro" },
 ];
 
-const CANONICAL_REGION_ORDER: readonly string[] = ["APAC-ID", "APAC-SG", "LATAM-BR", "EU-DE"];
+const CANONICAL_REGION_ORDER: readonly string[] = [
+  "APAC-ID",
+  "APAC-SG",
+  "APAC-VN",
+  "EU-DE",
+  "EU-GB",
+  "US-DC",
+  "US-EAST",
+  "LATAM-BR",
+];
 
 const DEMO_MINERS: MinerTelemetryRow[] = [
   {

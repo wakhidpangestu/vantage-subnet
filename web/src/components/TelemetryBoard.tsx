@@ -10,7 +10,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import type { FeedPayload, TelemetryPayload, VantageRegion } from "@/lib/types";
-import { formatLatencyMs, resolveEngineRuntime } from "@/lib/vantage-data";
+import { VANTAGE_REGIONS, formatLatencyMs, resolveEngineRuntime } from "@/lib/vantage-data";
 import { SignalMap } from "@/components/motion/SignalMap";
 
 interface TelemetryBoardProps {
@@ -24,10 +24,7 @@ interface TelemetryBoardProps {
 
 const FILTER_REGIONS: ("All" | VantageRegion)[] = [
   "All",
-  "APAC-ID",
-  "APAC-SG",
-  "LATAM-BR",
-  "EU-DE",
+  ...VANTAGE_REGIONS.map((item) => item.id),
 ];
 
 const INVARIANTS = [

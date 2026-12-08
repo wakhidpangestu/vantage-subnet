@@ -5,7 +5,12 @@ import Link from "next/link";
 import { Activity, ChevronRight, Download, Play, ShieldAlert, ShieldCheck, Waypoints } from "lucide-react";
 import type { FeedPayload, ScanVerdict, TelemetryPayload, VantageRegion } from "@/lib/types";
 import type { HealthReadout } from "@/lib/use-live-data";
-import { ScanUnavailableError, formatLatencyMs, runScanWithFallback } from "@/lib/vantage-data";
+import {
+  ScanUnavailableError,
+  VANTAGE_REGIONS,
+  formatLatencyMs,
+  runScanWithFallback,
+} from "@/lib/vantage-data";
 import { BUILT_WITH_TOOLS, BittensorTauMark, POWERED_BY_CHAINS } from "@/components/brand/BrandStackIcons";
 import { VantageMark } from "@/components/brand/VantageLogo";
 import { MOTION_MQ, useStage } from "@/components/motion/SmoothScroll";
@@ -532,10 +537,11 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                             }}
                             className="lab-field select-caret font-mono text-[12px]"
                           >
-                            <option value="APAC-ID">APAC-ID</option>
-                            <option value="APAC-SG">APAC-SG</option>
-                            <option value="LATAM-BR">LATAM-BR</option>
-                            <option value="EU-DE">EU-DE</option>
+                            {VANTAGE_REGIONS.map((item) => (
+                              <option key={item.id} value={item.id}>
+                                {item.id}
+                              </option>
+                            ))}
                           </select>
                         </div>
 
@@ -807,7 +813,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                         <span className="kdot" />
                         <b>witness_quorum[]</b>
                         <span className="lab-badge dim">
-                          <i />4 regions
+                          <i />8 regions
                         </span>
                       </div>
                       <div className="lab-body">
@@ -823,7 +829,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                             </span>
                           </div>
                           <div className="mt-2 font-mono text-[11.5px] text-dim">
-                            APAC-ID · APAC-SG · LATAM-BR · EU-DE
+                            APAC-ID/SG/VN · EU-DE/GB · US-DC/EAST · LATAM-BR
                           </div>
                         </div>
                       </div>

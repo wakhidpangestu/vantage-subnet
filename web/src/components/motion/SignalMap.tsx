@@ -22,11 +22,20 @@ const NODES: SignalNodeMeta[] = [
   {
     id: "US-DC",
     label: "US-DC",
-    city: "Ashburn, VA",
+    city: "Washington, DC",
     role: "Validator Baseline",
+    lon: -77.04,
+    lat: 38.90,
+    labelAlign: "top-left",
+  },
+  {
+    id: "US-EAST",
+    label: "US-EAST",
+    city: "Ashburn, VA",
+    role: "Corridor Quorum",
     lon: -77.49,
     lat: 39.04,
-    labelAlign: "top-left",
+    labelAlign: "bottom-left",
   },
   {
     id: "APAC-ID",
@@ -44,7 +53,34 @@ const NODES: SignalNodeMeta[] = [
     role: "Residential Quorum",
     lon: 103.82,
     lat: 1.35,
+    labelAlign: "bottom-left",
+  },
+  {
+    id: "APAC-VN",
+    label: "APAC-VN",
+    city: "Ho Chi Minh City",
+    role: "Residential Quorum",
+    lon: 106.63,
+    lat: 10.82,
     labelAlign: "top-right",
+  },
+  {
+    id: "EU-DE",
+    label: "EU-DE",
+    city: "Frankfurt",
+    role: "Quorum Node",
+    lon: 8.68,
+    lat: 50.11,
+    labelAlign: "bottom-right",
+  },
+  {
+    id: "EU-GB",
+    label: "EU-GB",
+    city: "London",
+    role: "Quorum Node",
+    lon: -0.13,
+    lat: 51.51,
+    labelAlign: "top-left",
   },
   {
     id: "LATAM-BR",
@@ -54,15 +90,6 @@ const NODES: SignalNodeMeta[] = [
     lon: -46.63,
     lat: -23.55,
     labelAlign: "bottom-right",
-  },
-  {
-    id: "EU-DE",
-    label: "EU-DE",
-    city: "Frankfurt",
-    role: "Quorum Node",
-    lon: 8.68,
-    lat: 50.11,
-    labelAlign: "top-right",
   },
 ];
 
@@ -289,7 +316,7 @@ export function SignalMap({
     return vectors;
   }, []);
 
-  // Precompute 3D unit vectors for the 5 vantage hubs
+  // Precompute 3D unit vectors for the 8 canonical vantage hubs
   const nodeVectors = useMemo(() => {
     const map = new Map<SignalNodeId, { vec: Vec3; meta: SignalNodeMeta }>();
     for (const meta of NODES) {
@@ -323,13 +350,24 @@ export function SignalMap({
         cloakedThreats: 0,
         yumaSharePct: 0,
       },
+      "US-EAST": { activeMiners: 0, medianLatencyMs: null, cloakedThreats: 0, yumaSharePct: 0 },
       "APAC-ID": { activeMiners: 0, medianLatencyMs: null, cloakedThreats: 0, yumaSharePct: 0 },
       "APAC-SG": { activeMiners: 0, medianLatencyMs: null, cloakedThreats: 0, yumaSharePct: 0 },
-      "LATAM-BR": { activeMiners: 0, medianLatencyMs: null, cloakedThreats: 0, yumaSharePct: 0 },
+      "APAC-VN": { activeMiners: 0, medianLatencyMs: null, cloakedThreats: 0, yumaSharePct: 0 },
       "EU-DE": { activeMiners: 0, medianLatencyMs: null, cloakedThreats: 0, yumaSharePct: 0 },
+      "EU-GB": { activeMiners: 0, medianLatencyMs: null, cloakedThreats: 0, yumaSharePct: 0 },
+      "LATAM-BR": { activeMiners: 0, medianLatencyMs: null, cloakedThreats: 0, yumaSharePct: 0 },
     };
 
-    for (const reg of ["APAC-ID", "APAC-SG", "LATAM-BR", "EU-DE"] as VantageRegion[]) {
+    for (const reg of [
+      "APAC-ID",
+      "APAC-SG",
+      "APAC-VN",
+      "EU-DE",
+      "EU-GB",
+      "US-EAST",
+      "LATAM-BR",
+    ] as VantageRegion[]) {
       const regMiners = miners.filter((m) => m.region === reg);
       const regStat = regions.find((r) => r.region === reg);
       const regFeedCount = feedItems.filter((item) => item.targetRegion === reg).length;
@@ -617,7 +655,7 @@ export function SignalMap({
       ctx.stroke();
       ctx.restore();
 
-      // 6. Project 5 hub nodes onto 3D sphere
+      // 6. Project 8 hub nodes onto 3D sphere
       const projectedMap = new Map<
         SignalNodeId,
         { x: number; y: number; z: number; meta: SignalNodeMeta; vec: Vec3 }
@@ -631,8 +669,16 @@ export function SignalMap({
 
       const originEntry = projectedMap.get("US-DC")!;
 
-      // 7. Elevated 3D Great-Circle Parabolic Signal Arcs from US-DC to 4 regional hubs
-      const regionalIds: VantageRegion[] = ["APAC-ID", "APAC-SG", "LATAM-BR", "EU-DE"];
+      // 7. Elevated 3D Great-Circle Parabolic Signal Arcs from US-DC to 7 regional hubs
+      const regionalIds: VantageRegion[] = [
+        "APAC-ID",
+        "APAC-SG",
+        "APAC-VN",
+        "EU-DE",
+        "EU-GB",
+        "US-EAST",
+        "LATAM-BR",
+      ];
       const ARC_STEPS = 38;
 
       regionalIds.forEach((regId, idx) => {
@@ -957,7 +1003,7 @@ export function SignalMap({
             Geo-Vantage 3D Signal Globe
           </span>
           <span className="hidden font-mono text-[11px] text-dim sm:inline">
-            US-DC baseline to 4 residential hubs
+            US-DC baseline across 8 canonical regions
           </span>
         </div>
 

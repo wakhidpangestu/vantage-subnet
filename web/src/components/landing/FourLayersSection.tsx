@@ -46,7 +46,7 @@ const LAYERS: LayerSpec[] = [
     ],
     rightPills: [
       { t: "geo_score >= 0.7", tone: "ok" },
-      { t: "4-leaf Merkle" },
+      { t: "Blinded Nullifier" },
     ],
     icon: Eye,
   },
@@ -177,15 +177,15 @@ function StepWidget({ idx }: { idx: number }) {
           <span className="rounded-md bg-white/[.06] px-2.5 py-0.5 font-mono text-[11px] text-fg">
             dual-asn probe
           </span>
-          <span className="font-mono text-[11px] text-dim">4 regions</span>
+          <span className="font-mono text-[11px] text-dim">8 regions</span>
         </div>
         <div className="mt-3 space-y-2 font-mono text-[12px]">
           {[
             { name: "US-DC · AS16509 Baseline", tag: "Decoy 200", ok: true },
             { name: "APAC-ID · AS7713 Telkom", tag: "Cloak Delta 94%", ok: false },
-            { name: "APAC-SG · AS9506 Singtel", tag: "Match Quorum", ok: false },
+            { name: "APAC-SG / APAC-VN · Residential", tag: "CGNAT Relay", ok: false },
             { name: "LATAM-BR · AS28573 Claro", tag: "Permit2 Hook", ok: false },
-            { name: "EU-DE · AS3320 Deutsche Telekom", tag: "Seaport Hook", ok: false },
+            { name: "EU-DE / EU-GB / US-EAST", tag: "Seaport Hook", ok: false },
           ].map((r) => (
             <div
               key={r.name}
