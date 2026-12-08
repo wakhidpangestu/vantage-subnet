@@ -114,7 +114,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         description="Verify live read-only Bittensor v11 async metagraph connectivity.",
     )
     parser.add_argument("--network", default="test", help="Bittensor network name or endpoint.")
-    parser.add_argument("--netuid", type=int, default=1, help="Subnet netuid to inspect.")
+    parser.add_argument("--netuid", type=int, default=682, help="Subnet netuid to inspect.")
     parser.add_argument("--wallet-name", default="default", help="Wallet name to check.")
     parser.add_argument("--wallet-hotkey", default="default", help="Wallet hotkey name to check.")
     parser.add_argument("--wallet-path", default=None, help="Optional wallet directory path.")

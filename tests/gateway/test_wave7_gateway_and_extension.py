@@ -3043,6 +3043,62 @@ def test_post_v1_rpc_solana_presign_guard_parity(tmp_path: Path) -> None:
     assert "solana_signTransaction" in cloaked_sol["error"]["message"]
 
 
+def test_wave_d_symmetric_unlisted_defi_not_cloaked_and_runtime_secret_isolated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    defi_html = (
+        "<!doctype html><html><head><title>New DeFi DEX</title>"
+        '<script src="/assets/sdk.js"></script></head><body>'
+        "<script>const p='Permit2'; window.ethereum.request({method:'eth_sendTransaction'});</script>"
+        "</body></html>"
+    )
+    clean_html = "<!doctype html><html><head><title>Docs</title></head><body><p>Welcome docs.</p></body></html>"
+
+    async def _fetch_live(url: str, headers=None, allow_loopback_ports=(), **kwargs):
+        hdrs = headers or {}
+        is_us = hdrs.get("X-Vantage-Region") == "US-DC" or str(hdrs.get("Accept-Language", "")).startswith("en-US")
+        if "cloaked-drainer.example" in url and is_us:
+            return SimpleNamespace(text=clean_html, status_code=200, latency_ms=18.0)
+        return SimpleNamespace(text=defi_html, status_code=200, latency_ms=22.0)
+
+    monkeypatch.setattr("subnet.prober.http_prober.safe_fetch", _fetch_live)
+    client, _ = _make_client(tmp_path / "sym_unlisted")
+
+    # 1. Unlisted symmetric DeFi frontend -> NOT falsely flagged as CLOAKED
+    sym_res = client.post(
+        "/v1/scan",
+        json={"url": "https://new-defi-dex.example/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert sym_res.status_code == 200
+    sym_body = sym_res.json()
+    assert sym_body["is_cloaked"] is False
+    assert sym_body["status_class"] == "clean"
+    assert sym_body["cloaking_delta"] == 0.0
+    assert "Permit2" in sym_body["diff"]["regional_vantage"].get("detected_web3_surface", [])
+
+    # 2. Geo-cloaked drainer (US-DC clean decoy, APAC-ID Permit2) -> FLAGGED as cloaked_malicious
+    clk_res = client.post(
+        "/v1/scan",
+        json={"url": "https://cloaked-drainer.example/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert clk_res.status_code == 200
+    clk_body = clk_res.json()
+    assert clk_body["is_cloaked"] is True
+    assert clk_body["status_class"] == "cloaked_malicious"
+    assert "Permit2" in clk_body["drainer_signals"]
+
+    # 3. Validator runtime_witness_secret isolation from witness_secret
+    from subnet.validator import BaseValidator
+
+    val_iso = BaseValidator(
+        hmac_secret="h-sec",
+        witness_secret="canary-only-secret",
+        runtime_witness_secret="runtime-only-secret",
+    )
+    assert val_iso.witness_secret == "canary-only-secret"
+    assert val_iso.runtime_witness_secret == "runtime-only-secret"
+
+
 def test_zero_em_dashes_across_wave7_files() -> None:
     owned_files = [
         "api/server.py",

@@ -22,6 +22,7 @@ import { REAL_CASE_RECORDS } from "@/lib/real-cases";
 import { BUILT_WITH_TOOLS, BittensorTauMark, POWERED_BY_CHAINS } from "@/components/brand/BrandStackIcons";
 import { VantageMark } from "@/components/brand/VantageLogo";
 import { MOTION_MQ, useStage } from "@/components/motion/SmoothScroll";
+import { VantageSelect } from "@/components/VantageSelect";
 
 interface VantageHeroProps {
   telemetry: TelemetryPayload | null;
@@ -507,19 +508,20 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
 
                         <div className="lab-row-input">
                           <span>preset</span>
-                          <select
-                            aria-label="Target preset"
+                          <VantageSelect
+                            ariaLabel="Target preset"
+                            size="sm"
+                            className="min-w-0 flex-1"
                             value={activePresetId}
-                            onChange={(e) => handlePresetChange(e.target.value)}
-                            className="lab-field select-caret font-mono text-[12px]"
-                          >
-                            {HERO_DISPATCH_PRESETS.map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {p.label}
-                              </option>
-                            ))}
-                            <option value="custom">Custom URL</option>
-                          </select>
+                            onChange={(val) => handlePresetChange(val)}
+                            options={[
+                              ...HERO_DISPATCH_PRESETS.map((p) => ({
+                                value: p.id,
+                                label: p.label,
+                              })),
+                              { value: "custom", label: "Custom URL" },
+                            ]}
+                          />
                         </div>
 
                         <div className="lab-row-input">
@@ -538,21 +540,20 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
 
                         <div className="lab-row-input">
                           <span>region</span>
-                          <select
-                            aria-label="Residential region"
+                          <VantageSelect
+                            ariaLabel="Residential region"
+                            size="sm"
+                            className="min-w-0 flex-1"
                             value={region}
-                            onChange={(e) => {
+                            onChange={(val) => {
                               setActivePresetId("custom");
-                              setRegion(e.target.value as VantageRegion);
+                              setRegion(val as VantageRegion);
                             }}
-                            className="lab-field select-caret font-mono text-[12px]"
-                          >
-                            {VANTAGE_REGIONS.map((item) => (
-                              <option key={item.id} value={item.id}>
-                                {item.id}
-                              </option>
-                            ))}
-                          </select>
+                            options={VANTAGE_REGIONS.map((item) => ({
+                              value: item.id,
+                              label: item.id,
+                            }))}
+                          />
                         </div>
 
                         <div className="lab-prow mt-1">

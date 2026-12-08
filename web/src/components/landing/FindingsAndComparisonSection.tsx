@@ -308,7 +308,7 @@ const FAQ_ITEMS = [
   {
     cat: "security",
     q: "What is live by default vs opt-in in Checkpoint #2, and what stays on the roadmap?",
-    a: "Active by default in vantage cluster: Finney Testnet NetUID 682 CRv3 bootstrap proof (block 8606802, extrinsic 8606802-0006, neuron_count: 1), pure-Rust vantage-rs Axum gateway + Tier-1 DNS-pinned HTTP probing + Keccak commitment generation + Ed25519 witness signing + blinded_prefix_nullifier, CGNAT outbound pull relay, Docker UID 10001 sandbox (18 iptables + 16 ip6tables OUTPUT lines), 31/31 Foundry tests, and 433 CI tests across 6 jobs. Opt-in via flags/env: PBQC RTT attestation (--require-rtt), NIST FIPS 204 ML-DSA-65 witness signing (VANTAGE_WITNESS_PQC_ENABLED=1), live EVM VantageThreatRegistry.sol JSON-RPC lookups / eth_call (VANTAGE_EVM_RPC_URL + VANTAGE_REGISTRY_ADDRESS / VANTAGE_SIMULATION_RPC_URL), and Playwright Tier-2 Chromium bridge (BrowserPool, -53.5% peak RSS). Pending external gates: physical multi-region VPS hosts (Gate 3), public HTTPS hosting (Gate 4), and Phase 4 4-leaf TranscriptCommitment wire-up / MPC-TLSNotary / zkVM STARKs.",
+    a: "Active by default in vantage cluster: Finney Testnet NetUID 682 multi-UID CRv3 cohort (block 8616539, 6 UIDs / 4 coldkeys / 2 validators; Val #2 8616333-0008 revealed on-chain at round 34645029, Val #1 8616375-0006 committed for round 34646471), pure-Rust vantage-rs Axum gateway + Tier-1 DNS-pinned HTTP probing + Keccak commitment generation + Ed25519 witness signing + blinded_prefix_nullifier, CGNAT outbound pull relay, Docker UID 10001 sandbox (18 iptables + 16 ip6tables OUTPUT rules), 31/31 Foundry tests, and 443 CI tests across 6 jobs. Opt-in via flags/env: PBQC RTT attestation (--require-rtt), NIST FIPS 204 ML-DSA-65 witness signing (VANTAGE_WITNESS_PQC_ENABLED=1), live EVM VantageThreatRegistry.sol JSON-RPC lookups / eth_call (VANTAGE_EVM_RPC_URL + VANTAGE_REGISTRY_ADDRESS / VANTAGE_SIMULATION_RPC_URL), and Playwright Tier-2 Chromium bridge (BrowserPool, -53.5% peak RSS). Pending external gates: physical multi-region VPS hosts (Gate 3), public HTTPS hosting (Gate 4), and Phase 4 4-leaf TranscriptCommitment wire-up / MPC-TLSNotary / zkVM STARKs.",
   },
   {
     cat: "integration",
@@ -778,9 +778,9 @@ export function FindingsAndComparisonSection({
   const livePillsRow1 = useMemo(() => {
     const base = [
       "NetUID 682 · Live CRv3",
-      "block 8606802 · verified",
+      "block 8616539 · 6 UIDs CRv3",
       "ML-DSA-65 · NIST FIPS 204",
-      "UID 10001 · 20 iptables rules",
+      "UID 10001 · 18 v4 + 16 v6 rules",
       "200 km/ms · RTT physics",
     ];
     if (feed?.items?.length) {

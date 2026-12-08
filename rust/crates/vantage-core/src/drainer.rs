@@ -531,6 +531,35 @@ pub fn has_hard_malicious_signal(signals: &[String]) -> bool {
         .any(|s| s == "cloaking:geo" || s.starts_with("obfuscation:") || s == "eth_sign_phishing")
 }
 
+/// Return true when a non-canary, non-punycode HTTP <400 frontend serves identical
+/// DOM/script responses across US-DC and regional vantage (`delta == 0.0`) with only
+/// standard Web3 wallet SDK surface signals (never hard obfuscation/phishing/geo-IP signals).
+#[allow(clippy::too_many_arguments)]
+pub fn is_symmetric_static_web3_surface(
+    domain: &str,
+    target_url: &str,
+    same_full_body: bool,
+    delta: f64,
+    base_status: i64,
+    reg_status: i64,
+    base_external_scripts: &[String],
+    reg_external_scripts: &[String],
+    signals: &[String],
+) -> bool {
+    if signals.is_empty()
+        || has_hard_malicious_signal(signals)
+        || crate::prober::has_punycode_label(domain)
+        || crate::prober::is_canary_target(target_url, &[])
+        || !(0..400).contains(&reg_status)
+    {
+        return false;
+    }
+    same_full_body
+        || (delta == 0.0
+            && base_status == reg_status
+            && base_external_scripts == reg_external_scripts)
+}
+
 /// Extract a bounded UTF-8 character window (at most `max_chars` chars) centered around the first
 /// matched drainer/cloaking signal so large benign vendor prefixes cannot push signals out of bounds.
 pub fn extract_signal_window(js: &str, max_chars: usize) -> String {

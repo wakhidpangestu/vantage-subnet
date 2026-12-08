@@ -37,9 +37,9 @@
   ```bash
   python -c "import json; d=json.load(open('artifacts/phase3/testnet_proof.json')); print('NetUID:', d['netuid'], d['subnet_name'], 'CRv3:', d['commit_reveal_weights_enabled'], 'Extrinsic:', d['extrinsic_hash'], 'RevealRound:', d['reveal_round'])"
   ```
-- **On-Screen Action:** Highlight `NetUID 682 (Vantage)`, `extrinsic_hash: 8606802-0006`, `reveal_round: 34607588`, and `validator_last_update_block: 8606802`. Switch briefly to `/workbench?tab=simulator` to show `/24` Sybil `1/k` decay and `u16` quantization (`sum == 65535`).
+- **On-Screen Action:** Highlight `NetUID 682 (Vantage)`, `neuron_count: 6` across `4` coldkeys / `6` hotkeys at `block 8616539`, Validator #2 `8616333-0008` revealed on-chain at round `34645029` (`UIDs 2, 3, 4` weighted, `UID 5 = 0.0`), and Validator #1 `8616375-0006` committed for round `34646471`. Switch briefly to `/workbench?tab=simulator` to show `/24` Sybil `1/k` decay and `u16` quantization (`sum == 65535`).
 - **Voiceover:**
-  > "Vantage is live on the public Bittensor Finney Testnet as NetUID 682. Our validator enforces ASN tier multipliers, 1.0x for residential and 0.25x for datacenter, plus 1/k Sybil decay per /24 subnet. Weights are committed via Commit-Reveal v3 at reveal round 34607588 and scored with Yuma3 so copy-validators cannot free-ride."
+  > "Vantage is live on the public Bittensor Finney Testnet as NetUID 682 with 6 UIDs and dual validators. Our validators enforce ASN tier multipliers, 1.0x for residential and 0.25x for datacenter, plus 1/k Sybil decay per /24 subnet. Weights are protected by Commit-Reveal v3 with Validator #2 already revealed on-chain at round 34645029 and Validator #1 committed for round 34646471 under Yuma3 so copy-validators cannot free-ride."
 
 ### Shot 4 (1:45 - 2:15) | Live Docker Sandbox Firewall (UID 10001 + EIP-6963)
 - **Visual Cue:** Terminal showing `artifacts/phase3/docker_sandbox_proof.json`.

@@ -77,7 +77,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
           },
           {
             lead: "Not an unverified claim set.",
-            text: "Checkpoint #2 delivers live Finney NetUID 682 multi-UID dual-validator CRv3 proof (neuron_count: 6 across 4 coldkeys / 6 hotkeys; Validator #1 8616375-0006 block 8616375 + Validator #2 8616333-0008 block 8616333, both validator_permit: true), live Subtensor EVM Testnet VantageThreatRegistry.sol deployment (Chain ID 945, 0x44B01f2A29Ad7a0c7396686bBD56aB25c3346C42), pure-Rust vantage-rs default Tier-1 gateway + Ed25519 witness + blinded_prefix_nullifier + CGNAT outbound relay, opt-in NIST FIPS 204 ML-DSA-65 (VANTAGE_WITNESS_PQC_ENABLED=1), opt-in PBQC RTT (--require-rtt), opt-in Playwright Tier-2 BrowserPool (-53.5% peak RSS), Docker UID 10001 sandbox (18 iptables + 16 ip6tables OUTPUT lines), 31/31 Foundry tests, and 441 CI tests across 6 jobs. Gate 3 (physical multi-region VPS ring), Gate 4 (public HTTPS hosting), 4-leaf TranscriptCommitment wire-up, MPC-TLSNotary, zkVM STARKs, and x402 billing remain separated on the roadmap.",
+            text: "Checkpoint #2 delivers live Finney NetUID 682 multi-UID dual-validator CRv3 proof (block 8616539, neuron_count: 6 across 4 coldkeys / 6 hotkeys; Validator #2 8616333-0008 revealed on-chain at round 34645029, Validator #1 8616375-0006 committed for round 34646471, both validator_permit: true), live Subtensor EVM Testnet VantageThreatRegistry.sol deployment (Chain ID 945, 0x44B01f2A29Ad7a0c7396686bBD56aB25c3346C42), pure-Rust vantage-rs default Tier-1 gateway + Ed25519 witness + blinded_prefix_nullifier + CGNAT outbound relay, opt-in NIST FIPS 204 ML-DSA-65 (VANTAGE_WITNESS_PQC_ENABLED=1), opt-in PBQC RTT (--require-rtt), opt-in Playwright Tier-2 BrowserPool (-53.5% peak RSS), Docker UID 10001 sandbox (18 iptables + 16 ip6tables OUTPUT lines), 31/31 Foundry tests, and 443 CI tests across 6 jobs. Gate 3 (physical multi-region VPS ring), Gate 4 (public HTTPS hosting), 4-leaf TranscriptCommitment wire-up, MPC-TLSNotary, zkVM STARKs, and x402 billing remain separated on the roadmap.",
           },
         ],
       },
@@ -288,8 +288,8 @@ if (same_macro || d_km <= 3500.0) && rtt_ms > max_regional_rtt_ms {
           caption: "Live Bittensor Finney Testnet Commit-Reveal v3 evidence anchored in artifacts/phase3/testnet_proof.json.",
           rows: [
             { label: "Subnet NetUID & Start", value: "682 · block 8606594", note: "Registered blk 8606585; CRv3 + Yuma3 active", tone: "green" },
-            { label: "Multi-UID Cohort & Stakes", value: "neuron_count: 6 · 4 coldkeys", note: "UID 0 & UID 1 (0.4 tTAO) both validator_permit=true; UID 2-5 miners", tone: "green" },
-            { label: "Dual-Validator CRv3 Commits", value: "8616375-0006 / 8616333-0008", note: "reveal_round 34646471 & 34645029 · UID 2-4 weighted, UID 5 = 0.0", tone: "green" },
+            { label: "Multi-UID Cohort & Stakes", value: "neuron_count: 6 · 4 coldkeys", note: "UID 0 & UID 1 (0.4 tTAO) both validator_permit=true; UID 2-5 miners (UID 0/2/3 share owner coldkey)", tone: "green" },
+            { label: "Dual-Validator CRv3 State", value: "8616333-0008 rev / 8616375-0006 pend", note: "Blk 8616539 · Val #2 revealed rnd 34645029 (UID 2-4); Val #1 rnd 34646471", tone: "green" },
             { label: "Datacenter Cap & Gate", value: "0.25x / 0.000000", note: "1.00x residential vs 0.25x DC; 0.0 on canary/RTT fail", tone: "yellow" },
           ],
         },
@@ -417,7 +417,7 @@ function isDomainFlagged(bytes32 domainHash)
     id: "benchmarks",
     group: "Runtime & Tools",
     title: "Benchmarks, Wild Corpus & CI",
-    lead: "Measured Rust vs Python speedups, Playwright BrowserPool RAM, Live Top-20 DeFi + 20 wild drainers, and 441 CI tests.",
+    lead: "Measured Rust vs Python speedups, Playwright BrowserPool RAM, Live Top-20 DeFi + 20 wild drainers, and 443 CI tests.",
     blocks: [
       {
         paragraphs: [
@@ -446,12 +446,12 @@ function isDomainFlagged(bytes32 domainHash)
         },
       },
       {
-        heading: "6-Job Zero-Skip GitHub Actions CI Matrix (441 Total Automated Tests)",
+        heading: "6-Job Zero-Skip GitHub Actions CI Matrix (443 Total Automated Tests)",
         metrics: {
           caption: "Authoritative 6-job CI matrix with 0 skipped enforced on rust/parity, bittensor-v11, browser-prober, and foundry.",
           rows: [
-            { label: "rust", value: "96/96 Cargo + 11/11 parity", note: "41 core + 54 services (incl. CGNAT relay, Seaport, & Solana RPC guard) + 1 cli + fmt + clippy + bench", tone: "green" },
-            { label: "python", value: "310 unique (299 job + 11 parity)", note: "308 passed + 2 bittensor tests run zero-skip in bittensor-v11 + 73-case + 30-case wild + zero em-dash", tone: "green" },
+            { label: "rust", value: "97/97 Cargo + 11/11 parity", note: "41 core + 55 services (incl. CGNAT relay, Seaport, Solana RPC, symmetric DeFi) + 1 cli + fmt + clippy + bench", tone: "green" },
+            { label: "python", value: "311 unique (300 job + 11 parity)", note: "300 non-parity + 11 parity (2 bittensor + browser tests run zero-skip in dedicated jobs) + 73-case + 30-case wild + zero em-dash", tone: "green" },
             { label: "bittensor-v11", value: "36/36 (0 skip)", note: "Real bittensor==11.3.7/11.3.8 SDK, CRv3 bittensor-drand, and Subtensor weight proofs", tone: "green" },
             { label: "browser-prober", value: "17/17 (0 skip)", note: "16 BrowserPool/sandbox tests + 1 live Chrome MV3 Chromium E2E test", tone: "green" },
             { label: "foundry", value: "31/31 (0 skip)", note: "30 unit/fuzz + 1 invariant test on VantageThreatRegistry.sol", tone: "green" },

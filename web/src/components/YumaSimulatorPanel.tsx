@@ -10,6 +10,7 @@ import {
   computeCohortMirror,
 } from "@/lib/yuma-mirror";
 import { type LiveSimulation, postSimulate } from "@/lib/simulate";
+import { VantageSelect } from "@/components/VantageSelect";
 
 export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean }) {
   const [presetId, setPresetId] = useState(SIMULATOR_PRESETS[0].id);
@@ -259,19 +260,20 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
                   </div>
 
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1.45fr_1fr_1fr]">
-                    <select
-                      aria-label="Subject ASN tier"
+                    <VantageSelect
+                      ariaLabel="Subject ASN tier"
                       value={subjectTier}
-                      onChange={(e) => {
+                      onChange={(val) => {
                         setPresetId("custom");
-                        setSubjectTier(e.target.value as SimAsnTier);
+                        setSubjectTier(val as SimAsnTier);
                       }}
-                      className="select-caret h-11 rounded-tile border border-white/[.08] bg-field px-3 font-mono text-[16px] text-fg sm:h-10 sm:px-2.5 sm:text-[12px]"
-                    >
-                      <option value="residential">residential (1.0x)</option>
-                      <option value="mobile">mobile (1.0x)</option>
-                      <option value="datacenter">datacenter (0.25x)</option>
-                    </select>
+                      triggerClassName="h-11 rounded-tile bg-field px-3 text-[16px] sm:h-10 sm:px-2.5 sm:text-[12px]"
+                      options={[
+                        { value: "residential", label: "residential (1.0x)" },
+                        { value: "mobile", label: "mobile (1.0x)" },
+                        { value: "datacenter", label: "datacenter (0.25x)" },
+                      ]}
+                    />
 
                     <div className="grid grid-cols-2 gap-2 sm:contents">
                       <button

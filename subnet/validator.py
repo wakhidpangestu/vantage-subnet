@@ -30,7 +30,7 @@ from subnet.detector.drainer_parser import (
     analyze_html,
     analyze_script_js,
     compute_cloaking_delta,
-    has_hard_malicious_signal,
+    is_symmetric_static_web3_surface,
     is_verified_defi_origin,
 )
 from subnet.ed25519_pure import verify_ed25519_pk_hex
@@ -1185,6 +1185,7 @@ class BaseValidator:
         require_rtt_attestation: bool = False,
         witness_rtt_pubkeys: Optional[Dict[str, str]] = None,
         rtt_witness_secret: Optional[bytes | str] = None,
+        runtime_witness_secret: Optional[bytes | str] = None,
         asn_db_path: Optional[str | Path] = None,
         relay_url: Optional[str] = None,
     ) -> None:
@@ -1203,6 +1204,7 @@ class BaseValidator:
         self.require_rtt_attestation = bool(require_rtt_attestation)
         self.witness_rtt_pubkeys: Dict[str, str] = dict(witness_rtt_pubkeys or {})
         self.rtt_witness_secret: Optional[bytes | str] = rtt_witness_secret
+        self.runtime_witness_secret: Optional[bytes | str] = runtime_witness_secret
         self.rtt_replay_cache = RttReplayCache()
         self.asn_db_path = str(asn_db_path) if asn_db_path is not None else None
         self.relay_url = (
@@ -2026,7 +2028,11 @@ class BaseValidator:
                 and verify_runtime_witness(
                     resp,
                     result_map,
-                    witness_secret=self.witness_secret,
+                    witness_secret=(
+                        self.runtime_witness_secret
+                        if self.runtime_witness_secret is not None
+                        else self.witness_secret
+                    ),
                     witness_keypair=self.witness_keypair,
                     witness_pubkeys=self.witness_pubkeys,
                 )
@@ -2104,12 +2110,16 @@ class BaseValidator:
                     except Exception:
                         dom_clean = ""
                     base_analysis = analyze_html(baseline_html[:MAX_EVIDENCE_HTML_CHARS])
-                    symmetric_verified_defi = (
-                        is_verified_defi_origin(dom_clean)
-                        and val_delta == 0.0
-                        and baseline_status == (http_status or 200)
-                        and base_analysis.external_scripts == analysis.external_scripts
-                        and not has_hard_malicious_signal(combined_signals)
+                    symmetric_verified_defi = is_symmetric_static_web3_surface(
+                        dom_clean,
+                        resp.target_url,
+                        same_full_body=False,
+                        delta=val_delta,
+                        base_status=baseline_status,
+                        reg_status=http_status or 200,
+                        base_external_scripts=base_analysis.external_scripts,
+                        reg_external_scripts=analysis.external_scripts,
+                        signals=combined_signals,
                     )
                 if (
                     (eff_is_malicious and not symmetric_verified_defi)
@@ -2203,7 +2213,11 @@ class BaseValidator:
                 runtime_attested = verify_runtime_witness(
                     resp,
                     rmap,
-                    witness_secret=self.witness_secret,
+                    witness_secret=(
+                        self.runtime_witness_secret
+                        if self.runtime_witness_secret is not None
+                        else self.witness_secret
+                    ),
                     witness_keypair=self.witness_keypair,
                     witness_pubkeys=self.witness_pubkeys,
                 )
@@ -2579,7 +2593,11 @@ class BaseValidator:
                 runtime_attested = verify_runtime_witness(
                     responses[i],
                     rmap,
-                    witness_secret=self.witness_secret,
+                    witness_secret=(
+                        self.runtime_witness_secret
+                        if self.runtime_witness_secret is not None
+                        else self.witness_secret
+                    ),
                     witness_keypair=self.witness_keypair,
                     witness_pubkeys=self.witness_pubkeys,
                 )

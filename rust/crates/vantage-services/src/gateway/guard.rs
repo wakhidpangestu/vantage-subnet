@@ -1119,9 +1119,11 @@ fn inspect_router_marketplace_calldata(
             if let Some(arr_len) = abi_read_u256_usize(&data, arr_base) {
                 if arr_len <= 32 {
                     for j in 0..arr_len {
-                        let amt_zero = abi_word_is_zero(&data, arr_base + 32 + j * 64).unwrap_or(true);
+                        let amt_zero =
+                            abi_word_is_zero(&data, arr_base + 32 + j * 64).unwrap_or(true);
                         if !amt_zero {
-                            if let Some(rec) = abi_read_address(&data, arr_base + 32 + j * 64 + 32) {
+                            if let Some(rec) = abi_read_address(&data, arr_base + 32 + j * 64 + 32)
+                            {
                                 if rec != ZERO_EVM_ADDRESS
                                     && !is_trusted_router_recipient(&rec, &norm_from)
                                 {
@@ -1191,7 +1193,8 @@ fn inspect_router_marketplace_calldata(
             }
         }
         if nonzero_count == 0 {
-            reasons.push("Seaport fulfillOrder calldata has zero consideration amounts".to_string());
+            reasons
+                .push("Seaport fulfillOrder calldata has zero consideration amounts".to_string());
         }
         return reasons;
     }
@@ -1435,7 +1438,8 @@ fn inspect_tx_call_object(obj: &serde_json::Map<String, Value>, out: &mut RpcPay
                     .unwrap_or("")
                     .trim()
                     .to_lowercase();
-                for decoded_msg in inspect_router_marketplace_calldata(&selector, tail, &from_addr) {
+                for decoded_msg in inspect_router_marketplace_calldata(&selector, tail, &from_addr)
+                {
                     RpcPayloadInspection::push_unique(
                         &mut out.verified_hijack_reasons,
                         decoded_msg.clone(),

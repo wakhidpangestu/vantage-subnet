@@ -154,6 +154,23 @@ export function TelemetryBoard({
           </div>
         </div>
 
+        {telemetry?.executionMode === "synthetic_cohort" && (
+          <div
+            role="status"
+            className="flex items-start gap-2.5 rounded-inner border border-yellow/35 bg-[#292011] p-4 text-[13px]"
+          >
+            <SfAlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-yellow" aria-hidden="true" />
+            <div className="min-w-0">
+              <div className="font-medium text-yellow">
+                Synthetic Cohort Fallback (No Live External Miners Persisted)
+              </div>
+              <p className="mt-0.5 font-mono text-[12px] text-muted">
+                Displaying the local 4-miner synthetic cohort fallback rather than live external miners. Run validator probes against registered miners or populate VANTAGE_VALIDATOR_STATE_PATH to stream real miner telemetry.
+              </p>
+            </div>
+          </div>
+        )}
+
         {telemetry?.executionMode === "offline_demo" && (
           <div
             role="status"

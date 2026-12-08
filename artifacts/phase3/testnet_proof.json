@@ -6,8 +6,8 @@
   "endpoint": "wss://test.finney.opentensor.ai:443",
   "netuid": 682,
   "subnet_name": "Vantage",
-  "block_number": 8616387,
-  "metagraph_verified_block": 8616387,
+  "block_number": 8616539,
+  "metagraph_verified_block": 8616539,
   "neuron_count": 6,
   "owner_coldkey_ss58": "5FWWN9pvuSCcta7a9HtuFNWPvD7JTCmqU3nfoyZeNVq8yzxQ",
   "validator_hotkey_ss58": "5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq",
@@ -32,12 +32,16 @@
       "uid": 0,
       "coldkey": "5FWWN9pvuSCcta7a9HtuFNWPvD7JTCmqU3nfoyZeNVq8yzxQ",
       "hotkey": "5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq",
-      "alpha_stake": 7655.602436,
+      "alpha_stake": 7889.291187,
       "tao_stake": 407027.261753,
-      "total_stake": 14982.093117,
+      "total_stake": 15215.781867,
       "validator_permit": true,
       "active": true,
-      "last_update": 8616375
+      "last_update": 8616375,
+      "incentive": 1.0,
+      "dividends": 1.0,
+      "emission": 295.201647,
+      "consensus": 1.0
     },
     {
       "uid": 1,
@@ -48,7 +52,11 @@
       "total_stake": 397.988223,
       "validator_permit": true,
       "active": true,
-      "last_update": 8616333
+      "last_update": 8616333,
+      "incentive": 0.0,
+      "dividends": 0.0,
+      "emission": 0.0,
+      "consensus": 0.0
     },
     {
       "uid": 2,
@@ -59,7 +67,11 @@
       "total_stake": 0.0,
       "validator_permit": false,
       "active": true,
-      "last_update": 8616242
+      "last_update": 8616242,
+      "incentive": 0.0,
+      "dividends": 0.0,
+      "emission": 0.0,
+      "consensus": 0.0
     },
     {
       "uid": 3,
@@ -70,7 +82,11 @@
       "total_stake": 0.0,
       "validator_permit": false,
       "active": true,
-      "last_update": 8616246
+      "last_update": 8616246,
+      "incentive": 0.0,
+      "dividends": 0.0,
+      "emission": 0.0,
+      "consensus": 0.0
     },
     {
       "uid": 4,
@@ -81,7 +97,11 @@
       "total_stake": 0.0,
       "validator_permit": false,
       "active": true,
-      "last_update": 8616250
+      "last_update": 8616250,
+      "incentive": 0.0,
+      "dividends": 0.0,
+      "emission": 0.0,
+      "consensus": 0.0
     },
     {
       "uid": 5,
@@ -92,7 +112,11 @@
       "total_stake": 0.0,
       "validator_permit": false,
       "active": true,
-      "last_update": 8616254
+      "last_update": 8616254,
+      "incentive": 0.0,
+      "dividends": 0.0,
+      "emission": 0.0,
+      "consensus": 0.0
     }
   ],
   "commit_reveal_weights_enabled": true,
@@ -113,7 +137,7 @@
       "block_hash": "0xfd303c3b055052ac8d58cca4f6802bcfbff0438416af7626fad6d5ac49b39b29",
       "block_number": 8616375,
       "reveal_round": 34646471,
-      "status": "crv3_committed",
+      "status": "crv3_committed_reveal_pending",
       "weights": {
         "2": 0.337467,
         "3": 0.334359,
@@ -129,13 +153,27 @@
       "block_hash": "0x4f81d2f8033ae939b0cf47fb20716973e421dcbb6ff06c710e0786dd06413b12",
       "block_number": 8616333,
       "reveal_round": 34645029,
-      "status": "crv3_committed",
+      "status": "crv3_revealed_onchain",
       "weights": {
         "2": 0.334488,
         "3": 0.334488,
         "4": 0.331024,
         "5": 0.0
-      }
+      },
+      "revealed_onchain_weights": [
+        [
+          2,
+          65535
+        ],
+        [
+          3,
+          65535
+        ],
+        [
+          4,
+          64856
+        ]
+      ]
     }
   ],
   "onchain_lifecycle_receipts": {
@@ -235,7 +273,7 @@
         "block_hash": "0xfd303c3b055052ac8d58cca4f6802bcfbff0438416af7626fad6d5ac49b39b29",
         "block_number": 8616375,
         "reveal_round": 34646471,
-        "status": "crv3_committed",
+        "status": "crv3_committed_reveal_pending",
         "weights": {
           "2": 0.337467,
           "3": 0.334359,
@@ -251,16 +289,62 @@
         "block_hash": "0x4f81d2f8033ae939b0cf47fb20716973e421dcbb6ff06c710e0786dd06413b12",
         "block_number": 8616333,
         "reveal_round": 34645029,
-        "status": "crv3_committed",
+        "status": "crv3_revealed_onchain",
         "weights": {
           "2": 0.334488,
           "3": 0.334488,
           "4": 0.331024,
           "5": 0.0
-        }
+        },
+        "revealed_onchain_weights": [
+          [
+            2,
+            65535
+          ],
+          [
+            3,
+            65535
+          ],
+          [
+            4,
+            64856
+          ]
+        ]
       }
     ]
   },
   "live_testnet_verified": true,
-  "timestamp_utc": "2026-12-08T14:09:09.764531+00:00"
+  "timestamp_utc": "2026-12-08T14:39:42.940019+00:00",
+  "drand_round": 34645803,
+  "onchain_weights": {
+    "0": [
+      [
+        2,
+        65535
+      ]
+    ],
+    "1": [
+      [
+        2,
+        65535
+      ],
+      [
+        3,
+        65535
+      ],
+      [
+        4,
+        64856
+      ]
+    ]
+  },
+  "timelocked_commits_pending": [
+    {
+      "epoch_key": "28",
+      "hotkey": "5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq",
+      "commit_block": 8616375,
+      "reveal_round": 34646471
+    }
+  ],
+  "coldkey_topology_disclosure": "6 registered hotkeys across 4 distinct coldkeys on NetUID 682: UID 0 (validator_1), UID 2 (APAC-ID miner), and UID 3 (EU-DE miner) share the owner coldkey; UID 1 (validator_2), UID 4 (LATAM-BR miner), and UID 5 (US-DC canary-failing adversary) use 3 independent coldkeys."
 }

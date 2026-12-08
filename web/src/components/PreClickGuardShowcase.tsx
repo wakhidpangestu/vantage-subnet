@@ -18,9 +18,9 @@ import {
   evaluateGuard,
 } from "@/lib/guard";
 import { VANTAGE_REGIONS, formatLatencyMs } from "@/lib/vantage-data";
-import { findRealCaseByUrl } from "@/lib/real-cases";
 import { VantageLogo } from "@/components/brand/VantageLogo";
 import { CircuitFlash } from "@/components/motion/CircuitFlash";
+import { VantageSelect } from "@/components/VantageSelect";
 
 export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean }) {
   const [presetId, setPresetId] = useState(GUARD_PRESETS[0].id);
@@ -142,21 +142,21 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                   <label htmlFor="guard-region" className="block text-[12px] font-medium text-text">
                     Vantage Region
                   </label>
-                  <select
+                  <VantageSelect
                     id="guard-region"
+                    ariaLabel="Vantage Region"
+                    className="mt-1.5"
                     value={region}
-                    onChange={(e) => {
+                    onChange={(val) => {
                       setPresetId("custom");
-                      setRegion(e.target.value as VantageRegion);
+                      setRegion(val as VantageRegion);
                     }}
-                    className="select-caret mt-1.5 h-12 w-full rounded-tile border border-white/[.1] bg-inset px-3 font-mono text-[16px] text-fg focus:border-white/35 focus:outline-none sm:text-[13px]"
-                  >
-                    {VANTAGE_REGIONS.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.id}
-                      </option>
-                    ))}
-                  </select>
+                    options={VANTAGE_REGIONS.map((item) => ({
+                      value: item.id,
+                      label: item.id,
+                      badge: item.asnExample.split(" ")[0],
+                    }))}
+                  />
                 </div>
               </div>
 
@@ -165,21 +165,20 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                   <label htmlFor="guard-method" className="block text-[12px] font-medium text-text">
                     JSON-RPC Method
                   </label>
-                  <select
+                  <VantageSelect
                     id="guard-method"
+                    ariaLabel="JSON-RPC Method"
+                    className="mt-1.5"
                     value={method}
-                    onChange={(e) => {
+                    onChange={(val) => {
                       setPresetId("custom");
-                      setMethod(e.target.value);
+                      setMethod(val);
                     }}
-                    className="select-caret mt-1.5 h-12 w-full rounded-tile border border-white/[.1] bg-inset px-3 font-mono text-[16px] text-fg focus:border-white/35 focus:outline-none sm:text-[13px]"
-                  >
-                    {RPC_METHODS.map((m) => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
-                    ))}
-                  </select>
+                    options={RPC_METHODS.map((m) => ({
+                      value: m,
+                      label: m,
+                    }))}
+                  />
                 </div>
                 <button
                   type="submit"
@@ -313,12 +312,7 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                   verdictMode={result ? (result.blocked ? "blocked" : "safe") : "idle"}
                   targetLabel={originUrl}
                   region={result?.check.targetRegion ?? region}
-                  deltaBps={
-                    result?.check.cloakingDeltaBps ||
-                    (result?.blocked
-                      ? Math.round((findRealCaseByUrl(originUrl)?.cloakingDelta ?? 0.895) * 10000)
-                      : 0)
-                  }
+                  deltaBps={result?.check.cloakingDeltaBps ?? 0}
                   method={method}
                 />
 
