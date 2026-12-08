@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ChevronRight, Play, ShieldAlert } from "lucide-react";
+import { SfChevronRightIcon, SfGuardShieldIcon, SfPlayIcon } from "@/components/AppleIcons";
 import { VantageLogo } from "@/components/brand/VantageLogo";
 import { BittensorTauMark, SolidityMark } from "@/components/brand/BrandStackIcons";
 import { MOTION_MQ, useStage } from "@/components/motion/SmoothScroll";
@@ -463,7 +463,7 @@ export function ProductHubSection() {
                     className="hdr-pill sm shrink-0 self-start no-underline sm:self-center"
                   >
                     <span>Open view</span>
-                    <ChevronRight className="size-3 text-dim" aria-hidden="true" />
+                    <SfChevronRightIcon className="size-3 text-dim" aria-hidden="true" />
                   </Link>
                 </div>
 
@@ -631,7 +631,7 @@ export function ProductHubSection() {
                   <div className="mt-6 rounded-card border border-white/[.07] bg-[#0b0b0d] p-5 text-left font-mono text-[12px]">
                     <div className="flex items-center justify-between text-red">
                       <span className="inline-flex items-center gap-2">
-                        <ShieldAlert className="size-4" aria-hidden="true" />
+                        <SfGuardShieldIcon className="size-4" aria-hidden="true" />
                         POST /v1/rpc -&gt; JSON-RPC error -32000
                       </span>
                       <span>PRE-SIGN BLOCK</span>
@@ -665,7 +665,7 @@ export function ProductHubSection() {
             data-lp="run"
             className="inline-flex translate-y-[-0.12em] items-center gap-[0.3em] rounded-[0.32em] bg-mint px-[0.42em] py-[0.12em] align-middle text-[0.62em] font-normal text-primary-fg no-underline shadow-[0_10px_40px_-8px_rgba(134,239,172,.45)]"
           >
-            <Play className="size-[0.7em] fill-current" aria-hidden="true" />
+            <SfPlayIcon className="size-[0.7em]" aria-hidden="true" />
             <span>Probe</span>
           </Link>{" "}
           any origin

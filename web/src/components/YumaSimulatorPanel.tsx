@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { SlidersHorizontal } from "lucide-react";
+import { SfSimulatorSlidersIcon } from "@/components/AppleIcons";
 import {
   SIMULATOR_PRESETS,
   type SimAsnTier,
@@ -144,6 +144,19 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
       : "Live Gateway Engine (/v1/simulate)"
     : "Local Math Mirror";
 
+  const subjectRow = mergedRows.find((r) => r.isSubject);
+  const outcomeSummary = !subjectRow
+    ? activePreset.summary
+    : !subjectRow.effectiveHardGatePassed
+      ? `What happens: Subject node is slashed to 0% (${subjectRow.effectiveHardGateReason}) so spoofed or failed probes earn zero rewards.`
+      : subjectRow.effectiveSybilFactor < 1
+        ? `What happens: Running ${sybilClones} clones in one /24 subnet splits each node's reward by 1/${sybilClones} (${subjectRow.effectiveSybilFactor.toFixed(2)}x), wiping out Sybil profits.`
+        : subjectRow.tierMultiplier < 1
+          ? `What happens: Datacenter / VPS nodes are capped at 0.25x (${(subjectRow.effectiveWeight * 100).toFixed(1)}% weight) so real home nodes earn the lion's share.`
+          : wafBlocked
+            ? `What happens: WAF challenge pages get 0.30x partial credit (${(subjectRow.effectiveWeight * 100).toFixed(1)}% weight) instead of a false penalty or full payout.`
+            : `What happens: Honest residential nodes pass all 4 hard gates and earn full 1.00x reward weight (${(subjectRow.effectiveWeight * 100).toFixed(1)}%).`;
+
   return (
     <section
       id="simulator"
@@ -192,7 +205,7 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
               <div className="lab-body">
                 <div className="lab-inner space-y-4">
                   <div className="flex items-center gap-2 text-[13px] font-medium text-fg">
-                    <SlidersHorizontal className="size-4 shrink-0 text-green" strokeWidth={1.8} aria-hidden="true" />
+                    <SfSimulatorSlidersIcon className="size-4 shrink-0 text-green" aria-hidden="true" />
                     <span>Adversary Parameters (Subject UID #5+)</span>
                   </div>
 
@@ -319,7 +332,11 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
                 </span>
               </div>
 
-              <div className="mt-4 space-y-3 sm:mt-6 sm:space-y-4">
+              <div className="mt-4 rounded-inner border border-white/[.08] bg-[#131315] px-3.5 py-2.5 text-[12.5px] leading-relaxed text-fg/90">
+                {outcomeSummary}
+              </div>
+
+              <div className="mt-4 space-y-3 sm:mt-5 sm:space-y-4">
                 {mergedRows.map((row) => {
                   const pct = Math.max(0, Math.min(100, row.effectiveWeight * 100));
                   const isPenalized =

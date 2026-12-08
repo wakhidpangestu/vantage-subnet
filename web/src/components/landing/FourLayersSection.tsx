@@ -1,7 +1,12 @@
 "use client";
 
 import React, { useCallback, useRef, useState } from "react";
-import { Activity, Eye, ShieldAlert, Waypoints } from "lucide-react";
+import {
+  SfActivityIcon,
+  SfEyeIcon,
+  SfGuardShieldIcon,
+  SfWaypointsIcon,
+} from "@/components/AppleIcons";
 import { MOTION_MQ, Reveal, scrollToY, useStage } from "@/components/motion/SmoothScroll";
 
 interface IoPill {
@@ -32,7 +37,7 @@ const LAYERS: LayerSpec[] = [
       { t: "SSRF DNS Pin", code: true },
     ],
     rightPills: [{ t: "TLS + DOM Diff" }],
-    icon: Activity,
+    icon: SfActivityIcon,
   },
   {
     num: "2",
@@ -48,7 +53,7 @@ const LAYERS: LayerSpec[] = [
       { t: "geo_score >= 0.7", tone: "ok" },
       { t: "Blinded Nullifier" },
     ],
-    icon: Eye,
+    icon: SfEyeIcon,
   },
   {
     num: "3",
@@ -62,7 +67,7 @@ const LAYERS: LayerSpec[] = [
       { t: "Canary Trap", tone: "bad" },
     ],
     rightPills: [{ t: "Yuma NetUID 682", tone: "ok" }],
-    icon: Waypoints,
+    icon: SfWaypointsIcon,
   },
   {
     num: "4",
@@ -79,7 +84,7 @@ const LAYERS: LayerSpec[] = [
       { t: "Block -32000", tone: "bad" },
       { t: "EVM 32B Proof", tone: "ok" },
     ],
-    icon: ShieldAlert,
+    icon: SfGuardShieldIcon,
   },
 ];
 
@@ -437,7 +442,7 @@ export function FourLayersSection() {
                       className={`lp-how-note ${idx === 0 ? "relative" : "absolute inset-0"}`}
                     >
                       <h3 className="flex items-center gap-2.5 text-[18px] leading-tight tracking-[-0.01em] text-fg lg:text-[22px]">
-                        <Icon className="size-[18px] text-muted" strokeWidth={1.6} aria-hidden="true" />
+                        <Icon className="size-[18px] text-muted" aria-hidden="true" />
                         <span>{layer.title}</span>
                       </h3>
                       <p className="mt-2 text-[13.5px] leading-relaxed text-body lg:mt-2.5 lg:text-[15px]">

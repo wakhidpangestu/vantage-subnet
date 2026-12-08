@@ -2,7 +2,13 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Activity, ChevronRight, Download, Play, ShieldAlert, ShieldCheck, Waypoints } from "lucide-react";
+import {
+  SfActivityIcon,
+  SfChevronRightIcon,
+  SfGuardShieldIcon,
+  SfPlayIcon,
+  SfShieldCheckIcon,
+} from "@/components/AppleIcons";
 import type { FeedPayload, ScanVerdict, TelemetryPayload, VantageRegion } from "@/lib/types";
 import type { HealthReadout } from "@/lib/use-live-data";
 import {
@@ -426,7 +432,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                 className="lp-breathe text-white transition-transform duration-500 group-hover:scale-110 motion-reduce:transition-none"
               />
               <span>Open Workbench</span>
-              <ChevronRight className="size-3 text-dim" strokeWidth={2.2} aria-hidden="true" />
+              <SfChevronRightIcon className="size-3 text-dim" aria-hidden="true" />
             </Link>
           </div>
 
@@ -472,7 +478,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                     <div className="lab-body">
                       <div className="lab-inner">
                         <div className="lab-kind">
-                          <Activity aria-hidden="true" />
+                          <SfActivityIcon aria-hidden="true" />
                           <span>Target Origin</span>
                         </div>
 
@@ -656,9 +662,9 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                         <div className="lab-inner">
                           <div className="lab-kind">
                             {isCloaked ? (
-                              <ShieldAlert aria-hidden="true" />
+                              <SfGuardShieldIcon aria-hidden="true" />
                             ) : (
-                              <ShieldCheck aria-hidden="true" />
+                              <SfShieldCheckIcon aria-hidden="true" />
                             )}
                             <span>JSON-RPC Firewall</span>
                           </div>
@@ -881,7 +887,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                   disabled={loading}
                   className="inline-flex h-9 items-center gap-2 rounded-full bg-mint px-3.5 font-medium text-[13px] text-primary-fg shadow-[0_10px_40px_-8px_rgba(134,239,172,.45)] transition-colors hover:bg-[#a7f3c4] disabled:opacity-60 sm:px-4"
                 >
-                  <Play className="size-3.5 fill-current" aria-hidden="true" />
+                  <SfPlayIcon className="size-3.5" aria-hidden="true" />
                   <span>
                     {loading ? "Probing..." : isCloaked ? "Run · quarantine" : "Run · probe"}
                   </span>

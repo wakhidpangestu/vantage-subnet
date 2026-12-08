@@ -2,16 +2,16 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  AlertTriangle,
-  Check,
-  Copy,
-  Globe,
-  Play,
-  RefreshCw,
-  ShieldAlert,
-  ShieldCheck,
-  X,
-} from "lucide-react";
+  SfAlertTriangleIcon,
+  SfCheckIcon,
+  SfCopyIcon,
+  SfGuardShieldIcon,
+  SfPlayIcon,
+  SfRefreshIcon,
+  SfShieldCheckIcon,
+  SfTelemetryGlobeIcon,
+  SfXIcon,
+} from "@/components/AppleIcons";
 import type {
   ApiMode,
   ExternalProbeTarget,
@@ -314,6 +314,30 @@ export function CloakingInspector({
 
         {/* User-First URL Scanner Card + Quick Sample Cases */}
         <div className="mt-4 rounded-card border border-white/[.08] bg-card-grad p-4 shadow-soft sm:mt-5 sm:p-5">
+          {/* Compact 3-Step Micro-Flow Cue */}
+          <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-dim">
+            <span className="inline-flex items-center gap-1.5 text-text">
+              <span className="grid size-4 place-items-center rounded-full bg-white/[.09] font-mono text-[10px] text-fg">
+                1
+              </span>
+              <span>Paste link</span>
+            </span>
+            <span aria-hidden="true" className="text-white/25">/</span>
+            <span className="inline-flex items-center gap-1.5 text-text">
+              <span className="grid size-4 place-items-center rounded-full bg-white/[.09] font-mono text-[10px] text-fg">
+                2
+              </span>
+              <span>Pick region</span>
+            </span>
+            <span aria-hidden="true" className="text-white/25">/</span>
+            <span className="inline-flex items-center gap-1.5 text-text">
+              <span className="grid size-4 place-items-center rounded-full bg-white/[.09] font-mono text-[10px] text-fg">
+                3
+              </span>
+              <span>Compare views</span>
+            </span>
+          </div>
+
           <form
             onSubmit={handleSubmit}
             className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_290px_auto] lg:items-end"
@@ -326,7 +350,7 @@ export function CloakingInspector({
                 Target URL to inspect
               </label>
               <div className="flex h-12 min-w-0 items-center gap-2 rounded-tile border border-white/[.1] bg-field px-3.5 transition-colors focus-within:border-white/35 focus-within:ring-2 focus-within:ring-white/10">
-                <Globe className="size-4 shrink-0 text-dim" strokeWidth={1.75} aria-hidden="true" />
+                <SfTelemetryGlobeIcon className="size-4 shrink-0 text-dim" aria-hidden="true" />
                 <input
                   id="inspector-url"
                   type="text"
@@ -352,7 +376,7 @@ export function CloakingInspector({
                     aria-label="Clear target URL"
                     className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-dim transition-colors hover:bg-white/[.08] hover:text-fg"
                   >
-                    <X className="size-3.5" aria-hidden="true" />
+                    <SfXIcon className="size-3.5" aria-hidden="true" />
                   </button>
                 )}
               </div>
@@ -385,9 +409,9 @@ export function CloakingInspector({
               className="inline-flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-full bg-mint px-6 text-[14px] font-medium text-primary-fg shadow-[0_10px_30px_-8px_rgba(134,239,172,.4)] transition-colors hover:bg-[#a7f3c4] disabled:opacity-60 lg:w-auto lg:text-[13px]"
             >
               {loading ? (
-                <RefreshCw className="size-4 spin-slow" strokeWidth={2} aria-hidden="true" />
+                <SfRefreshIcon className="size-4 spin-slow" aria-hidden="true" />
               ) : (
-                <Play className="size-3.5 fill-current" aria-hidden="true" />
+                <SfPlayIcon className="size-3.5" aria-hidden="true" />
               )}
               <span>{loading ? "Probing..." : "Run Vantage Probe"}</span>
             </button>
@@ -425,7 +449,7 @@ export function CloakingInspector({
               role="alert"
               className="mt-4 flex items-start gap-2.5 rounded-inner border border-red/35 bg-[#2a1719] p-3.5 text-[13px] text-fg"
             >
-              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-red" strokeWidth={1.8} aria-hidden="true" />
+              <SfAlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-red" aria-hidden="true" />
               <div className="min-w-0">
                 <div className="font-medium text-red">
                   {errorState.status === 503
@@ -438,18 +462,49 @@ export function CloakingInspector({
           )}
         </div>
 
-        {/* Verdict Telemetry Plate + Side-by-Side Diff Graph Panes */}
+        {/* Plain-English Verdict Summary + Telemetry Plate + Side-by-Side Diff Graph Panes */}
         {verdict ? (
           <>
-            <div className="mt-5 overflow-hidden rounded-card border border-white/[.08] bg-card-grad shadow-soft">
+            <div
+              data-testid="inspector-plain-summary"
+              className={`mt-5 flex items-start gap-3 rounded-card border p-3.5 sm:px-5 sm:py-4 ${
+                isCloaked
+                  ? "border-red/35 bg-[#241316]"
+                  : "border-green/30 bg-[#122118]"
+              }`}
+            >
+              {isCloaked ? (
+                <SfGuardShieldIcon className="mt-0.5 size-5 shrink-0 text-red" aria-hidden="true" />
+              ) : (
+                <SfShieldCheckIcon className="mt-0.5 size-5 shrink-0 text-green" aria-hidden="true" />
+              )}
+              <div className="min-w-0">
+                <div className={`text-[13.5px] font-medium sm:text-[14px] ${isCloaked ? "text-red" : "text-green"}`}>
+                  {isCloaked
+                    ? "Safe for bots, dangerous for real users."
+                    : "Consistent view across datacenter and residential nodes."}
+                </div>
+                <p className="mt-0.5 text-[12.5px] leading-relaxed text-fg/85 sm:text-[13px]">
+                  {isCloaked
+                    ? `This site hides a ${
+                        verdict.regional.selectors[0]?.selector
+                          ? `${verdict.regional.selectors[0].selector.split(".")[0]} `
+                          : ""
+                      }wallet-drain prompt from datacenter scanners and only shows it in ${verdict.regional.region}.`
+                    : `No hidden wallet-drain prompts or cloaked scripts were found when visiting from ${verdict.regional.region}.`}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4 overflow-hidden rounded-card border border-white/[.08] bg-card-grad shadow-soft">
               <div className="grid grid-cols-2 gap-px bg-white/[.07] lg:grid-cols-5">
                 <div className="min-w-0 bg-[#19191c] p-3.5 sm:p-4">
                   <div className="text-[11.5px] text-dim">Verdict</div>
                   <div className="mt-1 flex items-center gap-1.5 font-mono text-[14px] font-semibold">
                     {isCloaked ? (
-                      <ShieldAlert className="size-4 shrink-0 text-red" aria-hidden="true" />
+                      <SfGuardShieldIcon className="size-4 shrink-0 text-red" aria-hidden="true" />
                     ) : (
-                      <ShieldCheck className="size-4 shrink-0 text-green" aria-hidden="true" />
+                      <SfShieldCheckIcon className="size-4 shrink-0 text-green" aria-hidden="true" />
                     )}
                     <span className={isCloaked ? "text-red" : "text-green"}>
                       {isCloaked ? "CLOAKED" : "CLEAN"}
@@ -536,12 +591,12 @@ export function CloakingInspector({
                   >
                     {copied ? (
                       <>
-                        <Check className="size-3.5 text-green" aria-hidden="true" />
+                        <SfCheckIcon className="size-3.5 text-green" aria-hidden="true" />
                         <span>Copied</span>
                       </>
                     ) : (
                       <>
-                        <Copy className="size-3.5 text-dim" aria-hidden="true" />
+                        <SfCopyIcon className="size-3.5 text-dim" aria-hidden="true" />
                         <span>Copy Evidence</span>
                       </>
                     )}

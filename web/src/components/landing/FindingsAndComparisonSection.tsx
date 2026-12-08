@@ -2,7 +2,11 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ChevronDown, ShieldCheck, Sparkles } from "lucide-react";
+import {
+  SfChevronDownIcon,
+  SfShieldCheckIcon,
+  SfSparklesIcon,
+} from "@/components/AppleIcons";
 import type { FeedPayload, TelemetryPayload } from "@/lib/types";
 import { MOTION_MQ, Reveal, scrollToY, useStage } from "@/components/motion/SmoothScroll";
 
@@ -1153,7 +1157,7 @@ export function FindingsAndComparisonSection({
                               : "bg-raised text-muted hover:text-fg"
                           }`}
                         >
-                          {active && <Sparkles className="size-3.5" aria-hidden="true" />}
+                          {active && <SfSparklesIcon className="size-3.5" aria-hidden="true" />}
                           <span>{item.label}</span>
                         </button>
                       );
@@ -1330,7 +1334,7 @@ export function FindingsAndComparisonSection({
                 <summary className="flex min-h-[62px] cursor-pointer list-none items-center justify-between gap-6 py-3 text-[15px] text-fg md:text-[16px]">
                   <span>{item.q}</span>
                   <span className="grid size-8 flex-none place-items-center rounded-full border border-white/[.1] bg-white/[.03] text-muted transition-transform duration-300 group-open:rotate-180">
-                    <ChevronDown className="size-3.5" aria-hidden="true" />
+                    <SfChevronDownIcon className="size-3.5" aria-hidden="true" />
                   </span>
                 </summary>
                 <p className="max-w-[640px] pb-5 text-[14px] leading-relaxed text-muted">{item.a}</p>
@@ -1341,7 +1345,7 @@ export function FindingsAndComparisonSection({
           {/* Left Bottom Deep Reference Box */}
           <div className="rounded-[16px] border border-white/[.07] bg-[#0e0e10] p-5 md:col-start-1 md:row-start-2 md:self-end">
             <p className="flex items-center gap-2 text-[17px] text-fg">
-              <ShieldCheck className="size-4 text-green" aria-hidden="true" />
+              <SfShieldCheckIcon className="size-4 text-green" aria-hidden="true" />
               Need protocol specs?
             </p>
             <p className="mt-2 text-[13.5px] leading-relaxed text-muted">
