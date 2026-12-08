@@ -996,7 +996,7 @@ export function SignalMap({
       className="min-w-0 overflow-hidden bg-[#0b0b0d]"
     >
       {/* Top Interactive Node Switcher & Live Arc Status */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[.07] bg-[#131315] px-5 py-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-white/[.07] bg-[#131315] px-4 py-3 sm:gap-3 sm:px-5 sm:py-3.5">
         <div className="flex min-w-0 items-center gap-2">
           <Radio className="size-4 shrink-0 text-green" strokeWidth={1.6} aria-hidden="true" />
           <span className="truncate text-[13px] font-medium text-fg">
@@ -1007,7 +1007,11 @@ export function SignalMap({
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Select vantage hub">
+        <div
+          className="-mx-1 flex w-full items-center gap-1.5 overflow-x-auto px-1 pb-0.5 sm:mx-0 sm:w-auto sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0"
+          role="group"
+          aria-label="Select vantage hub"
+        >
           {NODES.map((node) => {
             const isSelected = focusedNode === node.id;
             const hasThreat = node.id !== "US-DC" && nodeMetrics[node.id].cloakedThreats > 0;
@@ -1020,7 +1024,7 @@ export function SignalMap({
                 onMouseEnter={() => setHoveredNode(node.id)}
                 onMouseLeave={() => setHoveredNode(null)}
                 onClick={() => setSelectedNode(node.id)}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[11px] transition-colors ${
+                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 font-mono text-[11px] transition-colors ${
                   isSelected
                     ? "border-transparent bg-primary font-medium text-primary-fg"
                     : "border-white/[.08] bg-inset text-muted hover:text-fg"
@@ -1070,45 +1074,45 @@ export function SignalMap({
       </div>
 
       {/* Live Selected Node HUD Bar */}
-      <div className="grid grid-cols-2 divide-y divide-white/[.07] border-t border-white/[.07] bg-[#131315] sm:grid-cols-3 lg:grid-cols-6 lg:divide-x lg:divide-y-0">
-        <div className="min-w-0 px-4 py-3">
+      <div className="grid grid-cols-2 gap-px border-t border-white/[.07] bg-white/[.07] sm:grid-cols-3 lg:grid-cols-6">
+        <div className="min-w-0 bg-[#131315] px-3.5 py-2.5 sm:px-4 sm:py-3">
           <div className="text-[11px] text-dim">Region</div>
           <div
             data-testid="signal-hud-region"
-            className="mt-0.5 truncate font-mono text-[13px] font-medium text-fg"
+            className="mt-0.5 truncate font-mono text-[12.5px] font-medium text-fg sm:text-[13px]"
           >
             {activeMeta.id} ({activeMeta.city})
           </div>
         </div>
-        <div className="min-w-0 px-4 py-3">
+        <div className="min-w-0 bg-[#131315] px-3.5 py-2.5 sm:px-4 sm:py-3">
           <div className="text-[11px] text-dim">Active Miners</div>
-          <div className="mt-0.5 font-mono text-[13px] font-medium text-fg tabular-nums">
+          <div className="mt-0.5 font-mono text-[12.5px] font-medium text-fg tabular-nums sm:text-[13px]">
             {activeStats.activeMiners}
           </div>
         </div>
-        <div className="min-w-0 px-4 py-3">
+        <div className="min-w-0 bg-[#131315] px-3.5 py-2.5 sm:px-4 sm:py-3">
           <div className="text-[11px] text-dim">Median Latency</div>
-          <div className="mt-0.5 font-mono text-[13px] font-medium text-fg tabular-nums">
+          <div className="mt-0.5 font-mono text-[12.5px] font-medium text-fg tabular-nums sm:text-[13px]">
             {formatLatencyMs(activeStats.medianLatencyMs)}
           </div>
         </div>
-        <div className="min-w-0 px-4 py-3">
+        <div className="min-w-0 bg-[#131315] px-3.5 py-2.5 sm:px-4 sm:py-3">
           <div className="text-[11px] text-dim">Cloaked Threats</div>
           <div
-            className={`mt-0.5 font-mono text-[13px] font-medium tabular-nums ${
+            className={`mt-0.5 font-mono text-[12.5px] font-medium tabular-nums sm:text-[13px] ${
               activeStats.cloakedThreats > 0 ? "text-red" : "text-fg"
             }`}
           >
             {activeStats.cloakedThreats}
           </div>
         </div>
-        <div className="min-w-0 px-4 py-3">
+        <div className="min-w-0 bg-[#131315] px-3.5 py-2.5 sm:px-4 sm:py-3">
           <div className="text-[11px] text-dim">Yuma Weight Share</div>
-          <div className="mt-0.5 font-mono text-[13px] font-medium text-green tabular-nums">
+          <div className="mt-0.5 font-mono text-[12.5px] font-medium text-green tabular-nums sm:text-[13px]">
             {activeMeta.id === "US-DC" ? "Baseline" : `${activeStats.yumaSharePct.toFixed(1)}%`}
           </div>
         </div>
-        <div className="flex min-w-0 items-center justify-start px-4 py-3 sm:justify-end">
+        <div className="flex min-w-0 items-center justify-start bg-[#131315] px-3.5 py-2.5 sm:justify-end sm:px-4 sm:py-3">
           {onFilterRegion && activeMeta.id !== "US-DC" ? (
             <button
               type="button"
@@ -1119,17 +1123,17 @@ export function SignalMap({
                 onFilterRegion(next);
                 document.getElementById("threat-feed")?.scrollIntoView({ behavior: "smooth" });
               }}
-              className="hdr-pill sm font-mono text-[11px]"
+              className="hdr-pill sm max-w-full font-mono text-[11px]"
             >
               <Filter className="size-3 shrink-0 text-dim" strokeWidth={1.6} aria-hidden="true" />
-              <span>
+              <span className="truncate">
                 {activeRegionFilter === activeMeta.id
                   ? "Show All Feed"
                   : `Filter ${activeMeta.id}`}
               </span>
             </button>
           ) : (
-            <span className="font-mono text-[11px] text-dim">{activeMeta.role}</span>
+            <span className="truncate font-mono text-[11px] text-dim">{activeMeta.role}</span>
           )}
         </div>
       </div>

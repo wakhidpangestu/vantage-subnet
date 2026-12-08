@@ -5,10 +5,12 @@ import {
   AlertTriangle,
   Check,
   Copy,
+  Globe,
   Play,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
+  X,
 } from "lucide-react";
 import type {
   ApiMode,
@@ -288,91 +290,135 @@ export function CloakingInspector({
       className={embedded ? "scroll-mt-24 pb-8" : "scroll-mt-24 pb-16"}
     >
       <div className="mx-auto max-w-[1240px] px-4 md:px-6">
-        <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-end">
+        <div className="flex flex-col justify-between gap-2 lg:flex-row lg:items-end lg:gap-4">
           <div className="max-w-2xl">
-            <h1 className="text-[26px] leading-[1.12] font-medium tracking-[-0.025em] text-fg sm:text-[30px]">
+            <h1 className="text-[22px] leading-[1.15] font-medium tracking-[-0.025em] text-fg sm:text-[30px]">
               Differential datacenter vs residential inspection
             </h1>
-            <p className="mt-1.5 text-[14px] leading-relaxed text-muted">
+            <p className="mt-1.5 text-[13px] leading-relaxed text-muted sm:text-[14px]">
               Compare US-DC baseline fetches against regional residential witnesses and inspect
               decoded Permit2, Seaport, and approval selectors.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 font-mono text-[12px]">
-            <span className="hdr-pill sm">{runtime.label}</span>
-            <span className="hdr-pill sm text-muted">
+          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-dim lg:shrink-0 lg:justify-end lg:text-[12px]">
+            <span>{runtime.label}</span>
+            <span aria-hidden="true" className="text-white/20">
+              ·
+            </span>
+            <span>
               {verdict?.probeSource || verdict?.executionMode || (loading ? "probing" : "live_probe")}
             </span>
           </div>
         </div>
 
-        {/* Preset Chips & Query Bar */}
-        <div className="mt-6 rounded-card border border-white/[.08] bg-card-grad p-4 shadow-soft sm:p-5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {VANTAGE_PRESETS.map((preset) => {
-              const active = activePresetId === preset.id;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => handlePresetClick(preset.id)}
-                  aria-pressed={active}
-                  className={`rounded-full border px-3.5 py-1.5 text-[12.5px] transition-colors ${
-                    active
-                      ? "border-transparent bg-primary font-medium text-primary-fg"
-                      : "border-white/[.08] bg-inset text-muted hover:border-white/[.16] hover:text-fg"
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              );
-            })}
-          </div>
-
+        {/* User-First URL Scanner Card + Quick Sample Cases */}
+        <div className="mt-4 rounded-card border border-white/[.08] bg-card-grad p-4 shadow-soft sm:mt-5 sm:p-5">
           <form
             onSubmit={handleSubmit}
-            className="mt-4 flex flex-col gap-2.5 sm:flex-row sm:items-center"
+            className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_290px_auto] lg:items-end"
           >
-            <label htmlFor="inspector-url" className="sr-only">
-              Target URL to probe
-            </label>
-            <input
-              id="inspector-url"
-              type="text"
-              value={urlInput}
-              onChange={(e) => setUrlInput(e.target.value)}
-              placeholder="https://app.uniswap.org"
-              className="h-10 min-w-0 flex-1 rounded-tile border border-white/[.08] bg-field px-3.5 font-mono text-[13px] text-fg placeholder:text-dim focus:border-white/30 focus:outline-none"
-            />
-            <label htmlFor="inspector-region" className="sr-only">
-              Target residential region
-            </label>
-            <select
-              id="inspector-region"
-              value={region}
-              onChange={(e) => setRegion(e.target.value as VantageRegion)}
-              className="select-caret h-10 rounded-tile border border-white/[.08] bg-inset px-3 font-mono text-[13px] text-fg focus:border-white/30 focus:outline-none"
-            >
-              {VANTAGE_REGIONS.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
+            <div className="min-w-0">
+              <label
+                htmlFor="inspector-url"
+                className="mb-1.5 block text-[12px] font-medium text-text"
+              >
+                Target URL to inspect
+              </label>
+              <div className="flex h-12 min-w-0 items-center gap-2 rounded-tile border border-white/[.1] bg-field px-3.5 transition-colors focus-within:border-white/35 focus-within:ring-2 focus-within:ring-white/10">
+                <Globe className="size-4 shrink-0 text-dim" strokeWidth={1.75} aria-hidden="true" />
+                <input
+                  id="inspector-url"
+                  type="text"
+                  inputMode="url"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  value={urlInput}
+                  onChange={(e) => {
+                    setActivePresetId("custom");
+                    setUrlInput(e.target.value);
+                  }}
+                  placeholder="https://app.uniswap.org"
+                  className="h-full min-w-0 flex-1 bg-transparent font-mono text-[16px] text-fg placeholder:text-dim focus:outline-none sm:text-[13.5px]"
+                />
+                {urlInput.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActivePresetId("custom");
+                      setUrlInput("");
+                    }}
+                    aria-label="Clear target URL"
+                    className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-dim transition-colors hover:bg-white/[.08] hover:text-fg"
+                  >
+                    <X className="size-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="min-w-0">
+              <label
+                htmlFor="inspector-region"
+                className="mb-1.5 block text-[12px] font-medium text-text"
+              >
+                Witness Region
+              </label>
+              <select
+                id="inspector-region"
+                value={region}
+                onChange={(e) => setRegion(e.target.value as VantageRegion)}
+                className="select-caret h-12 w-full rounded-tile border border-white/[.1] bg-inset px-3.5 font-mono text-[16px] text-fg focus:border-white/35 focus:outline-none sm:text-[13px]"
+              >
+                {VANTAGE_REGIONS.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <button
               type="submit"
               disabled={loading}
-              className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full bg-mint px-5 text-[13px] font-medium text-primary-fg shadow-[0_10px_30px_-8px_rgba(134,239,172,.4)] transition-colors hover:bg-[#a7f3c4] disabled:opacity-60"
+              className="inline-flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-full bg-mint px-6 text-[14px] font-medium text-primary-fg shadow-[0_10px_30px_-8px_rgba(134,239,172,.4)] transition-colors hover:bg-[#a7f3c4] disabled:opacity-60 lg:w-auto lg:text-[13px]"
             >
               {loading ? (
-                <RefreshCw className="size-3.5 spin-slow" strokeWidth={2} aria-hidden="true" />
+                <RefreshCw className="size-4 spin-slow" strokeWidth={2} aria-hidden="true" />
               ) : (
                 <Play className="size-3.5 fill-current" aria-hidden="true" />
               )}
               <span>{loading ? "Probing..." : "Run Vantage Probe"}</span>
             </button>
           </form>
+
+          <div className="mt-4 border-t border-white/[.07] pt-3.5">
+            <div className="mb-2 flex items-center justify-between gap-2 text-[11.5px] text-dim">
+              <span className="font-medium">Quick sample cases</span>
+              <span className="font-mono text-[10.5px] sm:hidden">Swipe presets</span>
+            </div>
+            <div className="-mx-1 flex items-center gap-2 overflow-x-auto px-1 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
+              {VANTAGE_PRESETS.map((preset) => {
+                const active = activePresetId === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => handlePresetClick(preset.id)}
+                    aria-pressed={active}
+                    className={`shrink-0 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-[12px] transition-colors ${
+                      active
+                        ? "border-transparent bg-primary font-medium text-primary-fg"
+                        : "border-white/[.08] bg-inset text-muted hover:border-white/[.16] hover:text-fg"
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           {errorState && (
             <div
@@ -386,7 +432,7 @@ export function CloakingInspector({
                     ? "Fail-closed 503 (strict_disabled): live probe restricted"
                     : `Probe request error${errorState.status ? ` (HTTP ${errorState.status})` : ""}`}
                 </div>
-                <p className="mt-0.5 font-mono text-[12px] text-muted">{errorState.detail}</p>
+                <p className="mt-0.5 break-words font-mono text-[12px] text-muted">{errorState.detail}</p>
               </div>
             </div>
           )}
@@ -396,9 +442,9 @@ export function CloakingInspector({
         {verdict ? (
           <>
             <div className="mt-5 overflow-hidden rounded-card border border-white/[.08] bg-card-grad shadow-soft">
-              <div className="grid grid-cols-2 divide-y divide-white/[.07] lg:grid-cols-5 lg:divide-x lg:divide-y-0">
-                <div className="min-w-0 p-4">
-                  <div className="text-[12px] text-dim">Verdict</div>
+              <div className="grid grid-cols-2 gap-px bg-white/[.07] lg:grid-cols-5">
+                <div className="min-w-0 bg-[#19191c] p-3.5 sm:p-4">
+                  <div className="text-[11.5px] text-dim">Verdict</div>
                   <div className="mt-1 flex items-center gap-1.5 font-mono text-[14px] font-semibold">
                     {isCloaked ? (
                       <ShieldAlert className="size-4 shrink-0 text-red" aria-hidden="true" />
@@ -411,37 +457,45 @@ export function CloakingInspector({
                   </div>
                 </div>
 
-                <div className="min-w-0 p-4">
-                  <div className="text-[12px] text-dim">Cloaking Delta</div>
-                  <div className="mt-1 font-mono text-[18px] font-semibold text-fg tabular-nums">
+                <div className="min-w-0 bg-[#19191c] p-3.5 sm:p-4">
+                  <div className="text-[11.5px] text-dim">Cloaking Delta</div>
+                  <div className="mt-1 font-mono text-[17px] font-semibold text-fg tabular-nums sm:text-[18px]">
                     {(verdict.cloakingDelta * 100).toFixed(2)}%
+                  </div>
+                  <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-white/[.08]">
+                    <div
+                      className={`h-full rounded-full ${isCloaked ? "bg-red" : "bg-green"}`}
+                      style={{
+                        width: `${Math.max(4, Math.min(100, verdict.cloakingDelta * 100))}%`,
+                      }}
+                    />
                   </div>
                 </div>
 
-                <div className="min-w-0 p-4">
-                  <div className="text-[12px] text-dim">Distinct /24 Quorum</div>
-                  <div className="mt-1 font-mono text-[18px] font-semibold text-fg tabular-nums">
+                <div className="min-w-0 bg-[#19191c] p-3.5 sm:p-4">
+                  <div className="text-[11.5px] text-dim">Distinct /24 Quorum</div>
+                  <div className="mt-1 font-mono text-[17px] font-semibold text-fg tabular-nums sm:text-[18px]">
                     {verdict.consensusSlash24Count ?? "--"}
                   </div>
                 </div>
 
-                <div className="min-w-0 p-4">
-                  <div className="text-[12px] text-dim">Probe Cache</div>
-                  <div className="mt-1 font-mono text-[14px] font-medium text-fg">
+                <div className="min-w-0 bg-[#19191c] p-3.5 sm:p-4">
+                  <div className="text-[11.5px] text-dim">Probe Cache</div>
+                  <div className="mt-1 font-mono text-[13.5px] font-medium text-fg sm:text-[14px]">
                     {verdict.cached ? "Cached (<1ms)" : "Fresh Probe"}
                   </div>
                 </div>
 
-                <div className="col-span-2 min-w-0 p-4 lg:col-span-1">
-                  <div className="text-[12px] text-dim">Engine Runtime</div>
-                  <div className="mt-1 truncate font-mono text-[14px] font-medium text-green">
+                <div className="col-span-2 min-w-0 bg-[#19191c] p-3.5 sm:p-4 lg:col-span-1">
+                  <div className="text-[11.5px] text-dim">Engine Runtime</div>
+                  <div className="mt-1 truncate font-mono text-[13.5px] font-medium text-green sm:text-[14px]">
                     {runtime.label}
                   </div>
                 </div>
               </div>
             </div>
 
-            <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <div className="mt-5 grid grid-cols-1 gap-5 lg:mt-6 lg:grid-cols-2 lg:gap-6">
               <SnapshotPane
                 side={verdict.baseline}
                 heading="Validator Baseline (US Datacenter)"
@@ -453,23 +507,23 @@ export function CloakingInspector({
               />
             </div>
 
-            <div className="mt-6 rounded-card border border-white/[.08] bg-card-grad p-4 shadow-soft sm:p-5">
+            <div className="mt-5 rounded-card border border-white/[.08] bg-card-grad p-4 shadow-soft sm:mt-6 sm:p-5">
               <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                 <div className="min-w-0">
                   <div className="text-[12px] text-dim">
                     Deterministic registry commitment (SHA-256 / Keccak-256 · {matchedCase?.pqcAlgorithm || "ML-DSA-65 + Ed25519"})
                   </div>
                   <div
-                    className="mt-1 truncate font-mono text-[13px] text-fg tabular-nums"
+                    className="mt-1 break-all font-mono text-[12px] text-fg tabular-nums sm:truncate sm:text-[13px]"
                     title={commitmentHash}
                   >
                     {commitmentHash}
                   </div>
                   {matchedCase && (
                     <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-muted">
-                      <span>Contract: {matchedCase.contractAddress}</span>
+                      <span className="break-all">Contract: {matchedCase.contractAddress}</span>
                       {matchedCase.spenderAddress && (
-                        <span className="text-red">Spender: {matchedCase.spenderAddress}</span>
+                        <span className="break-all text-red">Spender: {matchedCase.spenderAddress}</span>
                       )}
                     </div>
                   )}
@@ -497,7 +551,7 @@ export function CloakingInspector({
 
               {matchedCase && (
                 <div className="mt-4 border-t border-white/[.07] pt-3.5">
-                  <div className="mb-2 flex items-center justify-between text-[11.5px] text-dim">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-1 text-[11.5px] text-dim">
                     <span>8-Region Witness RTT Matrix</span>
                     <span className="font-mono">US-DC baseline vs residential witnesses</span>
                   </div>
