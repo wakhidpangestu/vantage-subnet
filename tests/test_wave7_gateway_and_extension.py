@@ -2074,6 +2074,170 @@ def test_wave4_scan_db_write_failure_refunds_credit_and_tie_breaker_priority(
     assert tb_body["status_class"] == "cloaked_malicious"
 
 
+def test_gateway_rpc_seaport_ordercomponents_and_bulkorder_drain_guard(
+    tmp_path: Path,
+) -> None:
+    client, _ = _make_client(tmp_path)
+    seaport_16 = "0x0000000000000068f116a894984e2db1123eb395"
+    victim = "0x2222222222222222222222222222222222222222"
+    attacker = "0x9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b"
+    nft = "0xbc4ca0eda7647a8ab7c2061c2e118a18a936f13d"
+
+    # 1. Unverified origin Seaport OrderComponents zero-consideration -> BLOCKED (-32000)
+    unverified_zero = client.post(
+        "/v1/rpc",
+        json={
+            "id": 1,
+            "method": "eth_signTypedData_v4",
+            "origin": "https://collab-verify-session.example",
+            "params": [
+                victim,
+                {
+                    "primaryType": "OrderComponents",
+                    "domain": {"name": "Seaport", "version": "1.6", "verifyingContract": seaport_16},
+                    "message": {
+                        "offerer": victim,
+                        "offer": [{"itemType": 2, "token": nft}],
+                        "consideration": [],
+                    },
+                },
+            ],
+        },
+    ).json()
+    assert unverified_zero["blocked"] is True
+    assert unverified_zero["allowed"] is False
+    assert unverified_zero["error"]["code"] == -32000
+
+    # 2. Verified origin (opensea.io) OrderComponents with empty consideration -> BLOCKED (-32000)
+    verified_empty_cons = client.post(
+        "/v1/rpc",
+        json={
+            "id": 2,
+            "method": "eth_signTypedData_v4",
+            "origin": "https://opensea.io",
+            "params": [
+                victim,
+                {
+                    "primaryType": "OrderComponents",
+                    "domain": {"name": "Seaport", "version": "1.6", "verifyingContract": seaport_16},
+                    "message": {
+                        "offerer": victim,
+                        "offer": [{"itemType": 2, "token": nft}],
+                        "consideration": [],
+                    },
+                },
+            ],
+        },
+    ).json()
+    assert verified_empty_cons["blocked"] is True
+    assert verified_empty_cons["allowed"] is False
+    assert verified_empty_cons["error"]["code"] == -32000
+
+    # 3. Verified origin (opensea.io) OrderComponents paying attacker instead of offerer -> BLOCKED (-32000)
+    verified_stolen_proceeds = client.post(
+        "/v1/rpc",
+        json={
+            "id": 3,
+            "method": "eth_signTypedData_v4",
+            "origin": "https://opensea.io",
+            "params": [
+                victim,
+                {
+                    "primaryType": "OrderComponents",
+                    "domain": {"name": "Seaport", "version": "1.6", "verifyingContract": seaport_16},
+                    "message": {
+                        "offerer": victim,
+                        "offer": [{"itemType": 2, "token": nft}],
+                        "consideration": [
+                            {
+                                "itemType": 0,
+                                "recipient": attacker,
+                                "startAmount": "1000000000000000000",
+                                "endAmount": "1000000000000000000",
+                            }
+                        ],
+                    },
+                },
+            ],
+        },
+    ).json()
+    assert verified_stolen_proceeds["blocked"] is True
+    assert verified_stolen_proceeds["error"]["code"] == -32000
+
+    # 4. Verified origin (opensea.io) BulkOrder with zero-consideration leaf in tree -> BLOCKED (-32000)
+    verified_bulk_drain = client.post(
+        "/v1/rpc",
+        json={
+            "id": 4,
+            "method": "eth_signTypedData_v4",
+            "origin": "https://opensea.io",
+            "params": [
+                victim,
+                {
+                    "primaryType": "BulkOrder",
+                    "domain": {"name": "Seaport", "version": "1.6", "verifyingContract": seaport_16},
+                    "message": {
+                        "tree": [
+                            [
+                                {
+                                    "offerer": victim,
+                                    "offer": [{"itemType": 2, "token": nft}],
+                                    "consideration": [
+                                        {
+                                            "recipient": victim,
+                                            "startAmount": "1000000000000000000",
+                                            "endAmount": "1000000000000000000",
+                                        }
+                                    ],
+                                },
+                                {
+                                    "offerer": victim,
+                                    "offer": [{"itemType": 2, "token": nft}],
+                                    "consideration": [],
+                                },
+                            ]
+                        ]
+                    },
+                },
+            ],
+        },
+    ).json()
+    assert verified_bulk_drain["blocked"] is True
+    assert verified_bulk_drain["error"]["code"] == -32000
+
+    # 5. Verified origin (opensea.io) legitimate OrderComponents paying offerer > 0 -> SAFE_PASS_VERIFIED_ORIGIN
+    verified_legit = client.post(
+        "/v1/rpc",
+        json={
+            "id": 5,
+            "method": "eth_signTypedData_v4",
+            "origin": "https://opensea.io",
+            "params": [
+                victim,
+                {
+                    "primaryType": "OrderComponents",
+                    "domain": {"name": "Seaport", "version": "1.6", "verifyingContract": seaport_16},
+                    "message": {
+                        "offerer": victim,
+                        "offer": [{"itemType": 2, "token": nft}],
+                        "consideration": [
+                            {
+                                "itemType": 0,
+                                "recipient": victim,
+                                "startAmount": "1500000000000000000",
+                                "endAmount": "1500000000000000000",
+                            }
+                        ],
+                    },
+                },
+            ],
+        },
+    ).json()
+    assert verified_legit["blocked"] is False
+    assert verified_legit["allowed"] is True
+    assert verified_legit["verdict"] == "SAFE_PASS_VERIFIED_ORIGIN"
+
+
 def test_zero_em_dashes_across_wave7_files() -> None:
     owned_files = [
         "api/server.py",

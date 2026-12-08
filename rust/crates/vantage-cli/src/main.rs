@@ -1,6 +1,6 @@
 //! Single-binary CLI entrypoint for Vantage Rust Engine (`vantage.exe`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -28,7 +28,10 @@ use vantage_services::cluster::{run_cluster, ClusterConfig};
 use vantage_services::egress_witness::{witness_router, WitnessConfig};
 use vantage_services::gateway::{gateway_router, parse_miner_endpoint_binding, GatewayConfig};
 use vantage_services::miner::{miner_router, MinerConfig};
-use vantage_services::relay::{relay_router, run_relay_worker, RelayConfig, DEFAULT_PULL_WAIT_MS};
+use vantage_services::relay::{
+    build_relay_http_client, enqueue_via_relay, relay_router, run_relay_worker, RelayConfig,
+    DEFAULT_PULL_WAIT_MS,
+};
 use vantage_services::validator::{query_http_miners_async_with_keypair, BaseValidator};
 
 #[derive(Parser, Debug)]
@@ -112,6 +115,8 @@ enum Commands {
         validator_hotkeys: Vec<String>,
         #[arg(long, env = "VANTAGE_RELAY_MINER_HOTKEYS", value_delimiter = ',')]
         miner_hotkeys: Vec<String>,
+        #[arg(long, env = "VANTAGE_RELAY_MINER_UID_BINDINGS", value_delimiter = ',')]
+        miner_uid_bindings: Vec<String>,
         #[arg(long, env = "VANTAGE_RELAY_VALIDATOR_HMAC_SECRET")]
         validator_hmac_secret: Option<String>,
         #[arg(long, env = "VANTAGE_RELAY_MINER_HMAC_SECRET")]
@@ -127,6 +132,8 @@ enum Commands {
         target_region: String,
         #[arg(long, value_delimiter = ',', default_value = "http://127.0.0.1:8091")]
         miners: Vec<String>,
+        #[arg(long, env = "VANTAGE_RELAY_URL")]
+        relay_url: Option<String>,
         #[arg(long)]
         state_path: Option<PathBuf>,
         #[arg(long, env = "VANTAGE_HMAC_SECRET")]
@@ -647,6 +654,32 @@ struct ParsedCliMinerTarget {
     expected_hotkey: Option<String>,
 }
 
+fn parse_miner_uid_bindings(raw_bindings: &[String]) -> Result<HashMap<String, i64>, String> {
+    let mut out = HashMap::new();
+    for raw in raw_bindings {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Some((hk_raw, uid_raw)) = trimmed.split_once('=') else {
+            return Err(format!(
+                "invalid --miner-uid-bindings entry '{trimmed}' (expected HK=UID)"
+            ));
+        };
+        let hk = hk_raw.trim();
+        let uid: i64 = uid_raw.trim().parse().map_err(|_| {
+            format!("invalid uid in --miner-uid-bindings entry '{trimmed}' (expected integer)")
+        })?;
+        if hk.is_empty() || uid < 0 {
+            return Err(format!(
+                "invalid --miner-uid-bindings entry '{trimmed}' (non-empty hotkey and uid >= 0 required)"
+            ));
+        }
+        out.insert(hk.to_string(), uid);
+    }
+    Ok(out)
+}
+
 fn parse_cli_validator_miners(raw_miners: &[String]) -> Result<Vec<ParsedCliMinerTarget>, String> {
     let mut out = Vec::new();
     for raw in raw_miners {
@@ -840,10 +873,18 @@ async fn main() {
             port,
             validator_hotkeys,
             miner_hotkeys,
+            miner_uid_bindings,
             validator_hmac_secret,
             miner_hmac_secret,
             allow_open,
         } => {
+            let parsed_uid_bindings = match parse_miner_uid_bindings(&miner_uid_bindings) {
+                Ok(m) => m,
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
+            };
             let addr = resolve_bind_addr(&host, port).await;
             let listener = TcpListener::bind(addr).await.expect("bind relay");
             let val_hk: BTreeSet<String> = validator_hotkeys
@@ -851,11 +892,14 @@ async fn main() {
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty())
                 .collect();
-            let miner_hk: BTreeSet<String> = miner_hotkeys
+            let mut miner_hk: BTreeSet<String> = miner_hotkeys
                 .into_iter()
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty())
                 .collect();
+            for hk in parsed_uid_bindings.keys() {
+                miner_hk.insert(hk.clone());
+            }
             let cfg = RelayConfig {
                 allow_open,
                 validator_allowed_hotkeys: if val_hk.is_empty() {
@@ -868,6 +912,7 @@ async fn main() {
                 } else {
                     Some(miner_hk)
                 },
+                miner_uid_bindings: parsed_uid_bindings,
                 validator_hmac_secret: validator_hmac_secret
                     .map(|s| s.trim().to_string())
                     .filter(|s| !s.is_empty())
@@ -890,6 +935,7 @@ async fn main() {
             target_url,
             target_region,
             miners,
+            relay_url,
             state_path,
             hmac_secret,
             caller_seed,
@@ -913,6 +959,9 @@ async fn main() {
                 },
                 None => None,
             };
+            let clean_relay_url = relay_url
+                .map(|s| s.trim().trim_end_matches('/').to_string())
+                .filter(|s| !s.is_empty());
             let parsed_miners = match parse_cli_validator_miners(&miners) {
                 Ok(m) => m,
                 Err(e) => {
@@ -950,37 +999,104 @@ async fn main() {
             let caller_hk_clean = caller_hotkey
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty());
+            let relay_client = clean_relay_url
+                .as_ref()
+                .map(|_| build_relay_http_client(20).expect("build relay validator HTTP client"));
             loop {
                 let fetched = safe_fetch(&target_url, None, 5.0, 5, &[]).await;
                 let (bh, bs) = match fetched {
                     Ok(r) if r.status_code > 0 => (Some(r.text()), Some(i64::from(r.status_code))),
                     _ => (None, None),
                 };
-                let syn = val.build_challenge(
-                    &target_url,
-                    &target_region,
-                    "tier2_browser",
-                    Some("live_probe"),
-                    bh,
-                    bs,
-                );
-                let resps = query_http_miners_async_with_keypair(
-                    &syn,
-                    &endpoints,
-                    all_bound_uids.as_deref(),
-                    None,
-                    caller_keypair.as_ref(),
-                    val.hmac_secret.as_deref(),
-                    caller_hk_clean.as_deref(),
-                )
-                .await;
-                let syns: Vec<VantageProbeSynapse> =
-                    resps.iter().map(|(_, r, _)| r.clone()).collect();
-                let lats: Vec<f64> = resps.iter().map(|(_, _, l)| *l).collect();
-                let bound_resp_uids: Option<Vec<i64>> = resps
-                    .iter()
-                    .map(|(idx, _, _)| parsed_miners.get(*idx).and_then(|m| m.uid))
-                    .collect::<Option<Vec<_>>>();
+                let (syns, lats, bound_resp_uids) = if let (Some(r_url), Some(r_client)) =
+                    (clean_relay_url.as_deref(), relay_client.as_ref())
+                {
+                    let targets: Vec<Option<i64>> = match all_bound_uids.as_ref() {
+                        Some(uids) if !uids.is_empty() => uids.iter().copied().map(Some).collect(),
+                        _ => vec![None],
+                    };
+                    let mut out_syns = Vec::new();
+                    let mut out_lats = Vec::new();
+                    let mut out_uids = Vec::new();
+                    let mut all_have_uids = true;
+                    for target_uid in targets {
+                        let syn = val.build_challenge(
+                            &target_url,
+                            &target_region,
+                            "tier2_browser",
+                            Some("live_probe"),
+                            bh.clone(),
+                            bs,
+                        );
+                        let t0 = Instant::now();
+                        match enqueue_via_relay(
+                            r_client,
+                            r_url,
+                            &syn,
+                            target_uid,
+                            Some(&target_region),
+                            None,
+                            caller_keypair.as_ref(),
+                            val.hmac_secret.as_deref(),
+                            caller_hk_clean.as_deref(),
+                        )
+                        .await
+                        {
+                            Ok(resp) => {
+                                let lat_ms = t0.elapsed().as_secs_f64() * 1000.0;
+                                if let Some(u) = target_uid.or(resp.miner_uid) {
+                                    out_uids.push(u);
+                                } else {
+                                    all_have_uids = false;
+                                }
+                                out_syns.push(resp);
+                                out_lats.push(lat_ms);
+                            }
+                            Err(e) => {
+                                tracing::warn!(
+                                    "relay challenge failed for uid {:?}: {e}",
+                                    target_uid
+                                );
+                            }
+                        }
+                    }
+                    (
+                        out_syns,
+                        out_lats,
+                        if all_have_uids && !out_uids.is_empty() {
+                            Some(out_uids)
+                        } else {
+                            None
+                        },
+                    )
+                } else {
+                    let syn = val.build_challenge(
+                        &target_url,
+                        &target_region,
+                        "tier2_browser",
+                        Some("live_probe"),
+                        bh,
+                        bs,
+                    );
+                    let resps = query_http_miners_async_with_keypair(
+                        &syn,
+                        &endpoints,
+                        all_bound_uids.as_deref(),
+                        None,
+                        caller_keypair.as_ref(),
+                        val.hmac_secret.as_deref(),
+                        caller_hk_clean.as_deref(),
+                    )
+                    .await;
+                    let syns: Vec<VantageProbeSynapse> =
+                        resps.iter().map(|(_, r, _)| r.clone()).collect();
+                    let lats: Vec<f64> = resps.iter().map(|(_, _, l)| *l).collect();
+                    let bound_resp_uids: Option<Vec<i64>> = resps
+                        .iter()
+                        .map(|(idx, _, _)| parsed_miners.get(*idx).and_then(|m| m.uid))
+                        .collect::<Option<Vec<_>>>();
+                    (syns, lats, bound_resp_uids)
+                };
                 let failed = BTreeSet::new();
                 let weights = if !syns.is_empty() {
                     val.evaluate_step(
@@ -1137,6 +1253,8 @@ mod tests {
             &hk,
             "--miner-hotkeys",
             &hk,
+            "--miner-uid-bindings",
+            &format!("{hk}=7"),
         ])
         .expect("cli parse relay");
         match relay_cli.command {
@@ -1144,15 +1262,35 @@ mod tests {
                 port,
                 validator_hotkeys,
                 miner_hotkeys,
+                miner_uid_bindings,
                 allow_open,
                 ..
             } => {
                 assert_eq!(port, 8099);
                 assert_eq!(validator_hotkeys, vec![hk.clone()]);
                 assert_eq!(miner_hotkeys, vec![hk.clone()]);
+                let parsed_bindings = parse_miner_uid_bindings(&miner_uid_bindings).unwrap();
+                assert_eq!(parsed_bindings.get(&hk), Some(&7));
                 assert!(!allow_open);
             }
             _ => panic!("expected Relay command"),
+        }
+
+        let val_relay_cli = Cli::try_parse_from([
+            "vantage",
+            "validator",
+            "--target-url",
+            "https://example.com",
+            "--relay-url",
+            "http://127.0.0.1:8099",
+            "--once",
+        ])
+        .expect("cli parse validator with relay-url");
+        match val_relay_cli.command {
+            Commands::Validator { relay_url, .. } => {
+                assert_eq!(relay_url.as_deref(), Some("http://127.0.0.1:8099"));
+            }
+            _ => panic!("expected Validator command"),
         }
 
         let miner_relay_cli = Cli::try_parse_from([

@@ -215,9 +215,14 @@ def test_full_merged_wave7_cluster_e2e(tmp_path: Path, monkeypatch: pytest.Monke
             assert snap["5"]["sybil_factor"] == 0.5
 
             # Standalone BaseValidator sync populated /v1/feed directly in vantage_e2e.db
+            # Each region had 1 unique /24 prefix without runtime witness -> single_miner_uncorroborated
             feed_after_val = client.get("/v1/feed").json()
             assert feed_after_val["count"] >= 1
-            assert feed_after_val["feed_provenance"] == "validator_consensus"
+            assert feed_after_val["feed_provenance"] == "single_host_canary"
+            assert all(
+                item["execution_mode"] == "single_miner_uncorroborated"
+                for item in feed_after_val["items"]
+            )
 
             # Verify /v1/telemetry reads persisted state cleanly
             tel = client.get("/v1/telemetry").json()
@@ -380,7 +385,11 @@ def test_full_merged_wave7_cluster_e2e(tmp_path: Path, monkeypatch: pytest.Monke
 
             feed_final = client.get("/v1/feed").json()
             assert feed_final["count"] >= 3
-            assert feed_final["feed_provenance"] == "validator_consensus"
+            assert feed_final["feed_provenance"] in ("validator_consensus", "mixed")
+            assert any(
+                item["execution_mode"] == "validator_consensus"
+                for item in feed_final["items"]
+            )
             feed_urls = {item["sanitized_url"] for item in feed_final["items"]}
             assert f"{canary_base}/permit2-kit" in feed_urls
             assert f"{canary_base}/seaport-kit" in feed_urls

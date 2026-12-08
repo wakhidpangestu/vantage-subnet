@@ -931,3 +931,31 @@ def test_browser_pool_live_chromium_reuses_and_recycles() -> None:
     assert stats["recycle_count"] == 1
     assert stats["total_contexts_issued"] == 4
     assert stats["active_contexts"] == 0
+
+
+def test_browser_pool_pending_waiters_decremented_on_cancellation() -> None:
+    from subnet.prober.browser_prober import BrowserPool
+
+    async def _run() -> int:
+        pool = BrowserPool(max_concurrency=1)
+        pool._ensure_loop_primitives()
+        assert pool._sem is not None
+        await pool._sem.acquire()
+        waiter_started = asyncio.Event()
+
+        async def _waiter() -> None:
+            waiter_started.set()
+            async with pool.acquire_context():
+                pass
+
+        task = asyncio.create_task(_waiter())
+        await waiter_started.wait()
+        await asyncio.sleep(0.02)
+        assert pool._pending_waiters == 1
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        pool._sem.release()
+        return pool._pending_waiters
+
+    assert asyncio.run(_run()) == 0

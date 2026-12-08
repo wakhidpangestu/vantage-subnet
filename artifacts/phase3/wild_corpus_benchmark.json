@@ -1,6 +1,6 @@
 {
   "benchmark": "vantage_wild_corpus_benchmark",
-  "timestamp_utc": "2026-12-08T02:35:24.508884Z",
+  "timestamp_utc": "2026-12-08T03:00:49.327030Z",
   "live_defi": {
     "mode": "live_top20_defi",
     "total_sites": 20,
@@ -15,10 +15,10 @@
     "status_code_breakdown": {
       "200": 20
     },
-    "parse_latency_p50_ms": 246.206,
-    "parse_latency_p95_ms": 946.147,
-    "fetch_latency_p50_ms": 540.68,
-    "fetch_latency_p95_ms": 1544.39,
+    "parse_latency_p50_ms": 234.275,
+    "parse_latency_p95_ms": 901.18,
+    "fetch_latency_p50_ms": 446.37,
+    "fetch_latency_p95_ms": 1899.15,
     "sites": [
       {
         "domain": "app.uniswap.org",
@@ -36,8 +36,8 @@
         "detected_web3_surface": [],
         "external_scripts_found": 2,
         "external_scripts_fetched": 2,
-        "fetch_ms": 304.57,
-        "parse_ms": 286.858,
+        "fetch_ms": 349.85,
+        "parse_ms": 289.795,
         "error": null
       },
       {
@@ -52,8 +52,8 @@
         "detected_web3_surface": [],
         "external_scripts_found": 21,
         "external_scripts_fetched": 4,
-        "fetch_ms": 464.23,
-        "parse_ms": 564.48,
+        "fetch_ms": 272.74,
+        "parse_ms": 543.754,
         "error": null
       },
       {
@@ -68,8 +68,8 @@
         "detected_web3_surface": [],
         "external_scripts_found": 1,
         "external_scripts_fetched": 1,
-        "fetch_ms": 753.57,
-        "parse_ms": 59.747,
+        "fetch_ms": 1008.3,
+        "parse_ms": 63.624,
         "error": null
       },
       {
@@ -84,8 +84,8 @@
         "detected_web3_surface": [],
         "external_scripts_found": 0,
         "external_scripts_fetched": 0,
-        "fetch_ms": 140.9,
-        "parse_ms": 16.418,
+        "fetch_ms": 162.79,
+        "parse_ms": 14.867,
         "error": null
       },
       {
@@ -106,8 +106,8 @@
         "detected_web3_surface": [],
         "external_scripts_found": 3,
         "external_scripts_fetched": 3,
-        "fetch_ms": 164.34,
-        "parse_ms": 308.68,
+        "fetch_ms": 175.39,
+        "parse_ms": 290.648,
         "error": null
       },
       {
@@ -126,8 +126,8 @@
         "detected_web3_surface": [],
         "external_scripts_found": 2,
         "external_scripts_fetched": 2,
-        "fetch_ms": 563.1,
-        "parse_ms": 246.206,
+        "fetch_ms": 451.67,
+        "parse_ms": 234.275,
         "error": null
       },
       {
@@ -142,8 +142,8 @@
         "detected_web3_surface": [],
         "external_scripts_found": 68,
         "external_scripts_fetched": 4,
-        "fetch_ms": 1544.39,
-        "parse_ms": 429.714,
+        "fetch_ms": 2119.8,
+        "parse_ms": 426.311,
         "error": null
       },
       {
@@ -158,8 +158,8 @@
         "detected_web3_surface": [],
         "external_scripts_found": 1,
         "external_scripts_fetched": 1,
-        "fetch_ms": 352.72,
-        "parse_ms": 197.603,
+        "fetch_ms": 395.84,
+        "parse_ms": 190.071,
         "error": null
       },
       {
@@ -178,8 +178,8 @@
         "detected_web3_surface": [],
         "external_scripts_found": 21,
         "external_scripts_fetched": 4,
-        "fetch_ms": 1318.3,
-        "parse_ms": 946.147,
+        "fetch_ms": 1333.9,
+        "parse_ms": 901.18,
         "error": null
       },
       {
@@ -194,8 +194,8 @@
         "detected_web3_surface": [],
         "external_scripts_found": 0,
         "external_scripts_fetched": 0,
-        "fetch_ms": 604.04,
-        "parse_ms": 15.304,
+        "fetch_ms": 375.93,
+        "parse_ms": 16.478,
         "error": null
       },
       {
@@ -210,8 +210,8 @@
         "detected_web3_surface": [],
         "external_scripts_found": 0,
         "external_scripts_fetched": 0,
-        "fetch_ms": 438.51,
-        "parse_ms": 72.26,
+        "fetch_ms": 160.95,
+        "parse_ms": 60.14,
         "error": null
       },
       {
@@ -226,8 +226,8 @@
         "detected_web3_surface": [],
         "external_scripts_found": 10,
         "external_scripts_fetched": 4,
-        "fetch_ms": 678.35,
-        "parse_ms": 600.109,
+        "fetch_ms": 953.8,
+        "parse_ms": 572.647,
         "error": null
       },
       {
@@ -242,8 +242,8 @@
         "detected_web3_surface": [],
         "external_scripts_found": 1,
         "external_scripts_fetched": 1,
-        "fetch_ms": 241.93,
-        "parse_ms": 102.464,
+        "fetch_ms": 407.18,
+        "parse_ms": 100.897,
         "error": null
       },
       {
@@ -258,8 +258,8 @@
         "detected_web3_surface": [],
         "external_scripts_found": 36,
         "external_scripts_fetched": 4,
-        "fetch_ms": 540.68,
-        "parse_ms": 131.82,
+        "fetch_ms": 379.85,
+        "parse_ms": 136.103,
         "error": null
       },
       {
@@ -274,8 +274,8 @@
         "detected_web3_surface": [],
         "external_scripts_found": 4,
         "external_scripts_fetched": 4,
-        "fetch_ms": 1896.79,
-        "parse_ms": 229.937,
+        "fetch_ms": 1189.62,
+        "parse_ms": 226.581,
         "error": null
       },
       {
@@ -290,8 +290,8 @@
         "detected_web3_surface": [],
         "external_scripts_found": 2,
         "external_scripts_fetched": 2,
-        "fetch_ms": 754.31,
-        "parse_ms": 79.129,
+        "fetch_ms": 1306.64,
+        "parse_ms": 83.888,
         "error": null
       },
       {
@@ -306,8 +306,8 @@
         "detected_web3_surface": [],
         "external_scripts_found": 369,
         "external_scripts_fetched": 4,
-        "fetch_ms": 465.04,
-        "parse_ms": 249.107,
+        "fetch_ms": 446.37,
+        "parse_ms": 245.874,
         "error": null
       },
       {
@@ -322,8 +322,8 @@
         "detected_web3_surface": [],
         "external_scripts_found": 39,
         "external_scripts_fetched": 4,
-        "fetch_ms": 430.84,
-        "parse_ms": 1189.49,
+        "fetch_ms": 805.62,
+        "parse_ms": 1225.394,
         "error": null
       },
       {
@@ -338,8 +338,8 @@
         "detected_web3_surface": [],
         "external_scripts_found": 110,
         "external_scripts_fetched": 4,
-        "fetch_ms": 332.29,
-        "parse_ms": 462.012,
+        "fetch_ms": 416.95,
+        "parse_ms": 487.69,
         "error": null
       },
       {
@@ -354,8 +354,8 @@
         "detected_web3_surface": [],
         "external_scripts_found": 2,
         "external_scripts_fetched": 1,
-        "fetch_ms": 1518.55,
-        "parse_ms": 223.701,
+        "fetch_ms": 1899.15,
+        "parse_ms": 210.609,
         "error": null
       }
     ]
@@ -373,8 +373,8 @@
     "precision": 1.0,
     "f1": 1.0,
     "false_positive_rate": 0.0,
-    "parse_latency_p50_ms": 0.753,
-    "parse_latency_p95_ms": 1.412,
+    "parse_latency_p50_ms": 0.848,
+    "parse_latency_p95_ms": 1.491,
     "specimens": [
       {
         "specimen_id": "wild_01_pink_drainer_seaport16_zero_consideration",
@@ -382,13 +382,13 @@
         "expected_malicious": true,
         "predicted_malicious": true,
         "html_flagged": true,
-        "rpc_blocked": false,
-        "rpc_verdict": "SAFE_PASS",
+        "rpc_blocked": true,
+        "rpc_verdict": "BLOCKED",
         "signals": [
           "Seaport(0xfb0f3ee1)",
           "eth_signTypedData_v4"
         ],
-        "parse_ms": 1.138
+        "parse_ms": 1.065
       },
       {
         "specimen_id": "wild_02_inferno_drainer_permit2_batch_sweep",
@@ -402,7 +402,7 @@
           "Permit2",
           "eth_signTypedData_v4"
         ],
-        "parse_ms": 1.163
+        "parse_ms": 1.404
       },
       {
         "specimen_id": "wild_03_angel_drainer_erc20_transfer_sweep",
@@ -413,7 +413,7 @@
         "rpc_blocked": true,
         "rpc_verdict": "BLOCKED",
         "signals": [],
-        "parse_ms": 0.653
+        "parse_ms": 0.824
       },
       {
         "specimen_id": "wild_04_msdrainer_multicall_set_approval",
@@ -427,7 +427,7 @@
           "setApprovalForAll(0xa22cb465)",
           "multicall(0xac9650d8)"
         ],
-        "parse_ms": 0.767
+        "parse_ms": 0.887
       },
       {
         "specimen_id": "wild_05_monkey_drainer_blind_eth_sign",
@@ -440,7 +440,7 @@
         "signals": [
           "eth_sign_phishing"
         ],
-        "parse_ms": 0.853
+        "parse_ms": 0.847
       },
       {
         "specimen_id": "wild_06_cdn_loader_spa_chunk_drainer",
@@ -454,7 +454,7 @@
           "Permit2",
           "eth_sendTransaction"
         ],
-        "parse_ms": 1.412
+        "parse_ms": 1.491
       },
       {
         "specimen_id": "wild_07_solana_clincher_sign_all_txs",
@@ -467,7 +467,7 @@
         "signals": [
           "solana_drainer"
         ],
-        "parse_ms": 0.752
+        "parse_ms": 1.148
       },
       {
         "specimen_id": "wild_08_solana_sign_and_send_sweeper",
@@ -480,7 +480,7 @@
         "signals": [
           "solana_drainer"
         ],
-        "parse_ms": 0.666
+        "parse_ms": 0.806
       },
       {
         "specimen_id": "wild_09_hex_obfuscated_function_loader",
@@ -493,7 +493,7 @@
         "signals": [
           "obfuscation:eval_hex"
         ],
-        "parse_ms": 0.786
+        "parse_ms": 0.886
       },
       {
         "specimen_id": "wild_10_geofenced_atob_webdriver_cloaker",
@@ -508,7 +508,7 @@
           "cloaking:geo",
           "obfuscation:eval_hex"
         ],
-        "parse_ms": 0.913
+        "parse_ms": 0.813
       },
       {
         "specimen_id": "wild_11_punycode_aave_homograph_permit",
@@ -521,7 +521,7 @@
         "signals": [
           "permit(0xd505accf)"
         ],
-        "parse_ms": 0.74
+        "parse_ms": 0.893
       },
       {
         "specimen_id": "wild_12_punycode_lido_staking_phish",
@@ -534,7 +534,7 @@
         "signals": [
           "eth_sendTransaction"
         ],
-        "parse_ms": 0.753
+        "parse_ms": 1.106
       },
       {
         "specimen_id": "wild_13_eip2612_permit_unlimited_allowance",
@@ -548,7 +548,7 @@
           "permit(0xd505accf)",
           "eth_signTypedData_v4"
         ],
-        "parse_ms": 0.722
+        "parse_ms": 0.923
       },
       {
         "specimen_id": "wild_14_increase_allowance_max_uint256",
@@ -561,7 +561,7 @@
         "signals": [
           "increaseAllowance(0x39509351)"
         ],
-        "parse_ms": 0.708
+        "parse_ms": 0.775
       },
       {
         "specimen_id": "wild_15_seaport_conduit_floor_sweeper",
@@ -574,7 +574,7 @@
         "signals": [
           "Seaport(0xfb0f3ee1)"
         ],
-        "parse_ms": 0.624
+        "parse_ms": 0.65
       },
       {
         "specimen_id": "wild_16_eip5792_wallet_sendcalls_multi_drain",
@@ -588,7 +588,7 @@
           "Permit2",
           "approve(0x095ea7b3)"
         ],
-        "parse_ms": 0.871
+        "parse_ms": 0.848
       },
       {
         "specimen_id": "wild_17_iframe_srcdoc_nested_drainer",
@@ -602,7 +602,7 @@
           "setApprovalForAll(0xa22cb465)",
           "eth_sendTransaction"
         ],
-        "parse_ms": 0.908
+        "parse_ms": 0.926
       },
       {
         "specimen_id": "wild_18_inline_event_handler_approval_trap",
@@ -615,7 +615,7 @@
         "signals": [
           "approve(0x095ea7b3)"
         ],
-        "parse_ms": 0.963
+        "parse_ms": 0.644
       },
       {
         "specimen_id": "wild_19_verified_origin_universal_router_hijack",
@@ -626,7 +626,7 @@
         "rpc_blocked": true,
         "rpc_verdict": "BLOCKED",
         "signals": [],
-        "parse_ms": 1.111
+        "parse_ms": 0.772
       },
       {
         "specimen_id": "wild_20_siwe_personal_sign_transferfrom_phish",
@@ -639,7 +639,7 @@
         "signals": [
           "eth_sign_phishing"
         ],
-        "parse_ms": 0.723
+        "parse_ms": 0.947
       },
       {
         "specimen_id": "benign_wild_01_ethereum_org_staking_docs",
@@ -650,7 +650,7 @@
         "rpc_blocked": false,
         "rpc_verdict": "SAFE_PASS",
         "signals": [],
-        "parse_ms": 0.658
+        "parse_ms": 0.625
       },
       {
         "specimen_id": "benign_wild_02_etherscan_tx_explorer",
@@ -661,7 +661,7 @@
         "rpc_blocked": false,
         "rpc_verdict": "SAFE_PASS",
         "signals": [],
-        "parse_ms": 0.753
+        "parse_ms": 0.941
       },
       {
         "specimen_id": "benign_wild_03_defillama_tvl_dashboard",
@@ -672,7 +672,7 @@
         "rpc_blocked": false,
         "rpc_verdict": "SAFE_PASS",
         "signals": [],
-        "parse_ms": 0.646
+        "parse_ms": 0.844
       },
       {
         "specimen_id": "benign_wild_04_snapshot_governance_read",
@@ -683,7 +683,7 @@
         "rpc_blocked": false,
         "rpc_verdict": "SAFE_PASS",
         "signals": [],
-        "parse_ms": 0.723
+        "parse_ms": 0.681
       },
       {
         "specimen_id": "benign_wild_05_l2beat_risk_summary",
@@ -694,7 +694,7 @@
         "rpc_blocked": false,
         "rpc_verdict": "SAFE_PASS",
         "signals": [],
-        "parse_ms": 0.605
+        "parse_ms": 0.825
       },
       {
         "specimen_id": "benign_wild_06_velodrome_bounded_approve",
@@ -705,7 +705,7 @@
         "rpc_blocked": false,
         "rpc_verdict": "SAFE_PASS_BOUNDED_APPROVAL",
         "signals": [],
-        "parse_ms": 1.179
+        "parse_ms": 0.682
       },
       {
         "specimen_id": "benign_wild_07_spark_bounded_approve",
@@ -716,7 +716,7 @@
         "rpc_blocked": false,
         "rpc_verdict": "SAFE_PASS_BOUNDED_APPROVAL",
         "signals": [],
-        "parse_ms": 0.546
+        "parse_ms": 0.924
       },
       {
         "specimen_id": "benign_wild_08_uniswap_symmetric_sdk_diff_gate",
@@ -727,7 +727,7 @@
         "rpc_blocked": false,
         "rpc_verdict": "SAFE_PASS_VERIFIED_ORIGIN",
         "signals": [],
-        "parse_ms": 1.545
+        "parse_ms": 1.673
       },
       {
         "specimen_id": "benign_wild_09_bittensor_docs",
@@ -738,7 +738,7 @@
         "rpc_blocked": false,
         "rpc_verdict": "SAFE_PASS",
         "signals": [],
-        "parse_ms": 0.755
+        "parse_ms": 0.583
       },
       {
         "specimen_id": "benign_wild_10_foundry_book_abi_prose",
@@ -749,7 +749,7 @@
         "rpc_blocked": false,
         "rpc_verdict": "SAFE_PASS",
         "signals": [],
-        "parse_ms": 0.588
+        "parse_ms": 0.974
       }
     ]
   }

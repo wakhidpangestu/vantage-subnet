@@ -61,7 +61,7 @@ Comprehensive prototype dossier is ready in [docs/proposal-checkpoint-2.md](../p
 - [ ] **Project Description\*** (max 300 chars): Concise pitch within 300 chars (288 chars ready in `submission-answers.md`)
 - [ ] **Project URL\*** (max 300 chars): Live dashboard / docs URL
 - [ ] **Wallet Address\*** (max 300 chars): Non-custodial USDC wallet address for prize payout
-- [ ] **Anything else you'd like us to know? (Optional)** (max 300 chars): Scope disclosures & 6-job CI summary (297 chars ready in `submission-answers.md`)
+- [ ] **Anything else you'd like us to know? (Optional)** (max 300 chars): Scope disclosures & 6-job CI summary (277 chars ready in `submission-answers.md`)
 - [ ] **Testnet NetUID** (max 300 chars): Live Bittensor Testnet NetUID + included `set_weights` proof (required for Track 1)
 - [ ] **Demo & Pitch Video Link\*** (max 300 chars): 2-3 minute walkthrough + pitch video link
 

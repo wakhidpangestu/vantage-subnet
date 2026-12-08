@@ -545,17 +545,22 @@ pub fn extract_signal_window(js: &str, max_chars: usize) -> String {
     if total_chars <= max_chars {
         return js.to_string();
     }
-    let mut earliest_byte: Option<usize> = None;
-    for group in drainer_patterns().iter().chain(cloaking_patterns().iter()) {
-        for pat in &group.patterns {
-            if let Some(m) = pat.find(js) {
-                earliest_byte = Some(match earliest_byte {
-                    Some(prev) => prev.min(m.start()),
-                    None => m.start(),
-                });
+    let find_earliest = |groups: &[PatternGroup]| -> Option<usize> {
+        let mut earliest: Option<usize> = None;
+        for group in groups {
+            for pat in &group.patterns {
+                if let Some(m) = pat.find(js) {
+                    earliest = Some(match earliest {
+                        Some(prev) => prev.min(m.start()),
+                        None => m.start(),
+                    });
+                }
             }
         }
-    }
+        earliest
+    };
+    let earliest_byte =
+        find_earliest(drainer_patterns()).or_else(|| find_earliest(cloaking_patterns()));
     let Some(byte_off) = earliest_byte else {
         return js.chars().take(max_chars).collect();
     };

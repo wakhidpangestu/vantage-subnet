@@ -1041,8 +1041,8 @@ metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (w
           <tbody>
             <tr>
               <td><strong>python</strong></td>
-              <td>299 collected pytest tests (288 core + 11 parity) + 73-case DeFi/drainer + 30-case held-out wild drainer corpus (20/20 recall, F1 1.0)</td>
-              <td><span class="badge badge-ok">299 + WILD</span></td>
+              <td>303 collected pytest tests (292 core + 11 parity) + 73-case DeFi/drainer + 30-case held-out wild drainer corpus (20/20 recall, F1 1.0)</td>
+              <td><span class="badge badge-ok">303 + WILD</span></td>
             </tr>
             <tr>
               <td><strong>bittensor-v11</strong></td>
@@ -1051,13 +1051,13 @@ metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (w
             </tr>
             <tr>
               <td><strong>browser-prober</strong></td>
-              <td>Playwright BrowserPool (15/15) + live Chrome MV3 Chromium E2E (tests/test_extension_e2e.py; 0 skipped)</td>
-              <td><span class="badge badge-ok">16/16 (0 SKIP)</span></td>
+              <td>Playwright BrowserPool (16/16) + live Chrome MV3 Chromium E2E (tests/test_extension_e2e.py; 0 skipped)</td>
+              <td><span class="badge badge-ok">17/17 (0 SKIP)</span></td>
             </tr>
             <tr>
               <td><strong>rust</strong></td>
-              <td>cargo test --workspace (40 core + 47 services incl. CGNAT relay + 1 cli = 88/88) + 11/11 parity + bench</td>
-              <td><span class="badge badge-ok">88/88 + 11/11</span></td>
+              <td>cargo test --workspace (41 core + 49 services incl. CGNAT relay + 1 cli = 91/91) + 11/11 parity + bench</td>
+              <td><span class="badge badge-ok">91/91 + 11/11</span></td>
             </tr>
             <tr>
               <td><strong>foundry</strong></td>

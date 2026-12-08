@@ -9,8 +9,9 @@ live local Vantage gateway (`/v1/check`, `/v1/rpc`), injects a mock EIP-1193
      `inpage.js -> content.js -> background.js -> /v1/rpc` (code 4001 / -32000)
      and NEVER reach the underlying mock wallet provider, while rendering the
      Vantage warning banner in the page DOM.
-  2. Legitimate `eth_chainId` and bounded ERC-20 approval (`0x095ea7b3` for
-     100 USDC) pass cleanly through the extension to the mock wallet provider.
+  2. Legitimate `eth_chainId` and clean router swap transaction
+     (`SAFE_SWAP_CALLDATA`, `0x12aa3caf...`) pass cleanly through the extension
+     to the mock wallet provider.
 """
 
 from __future__ import annotations
@@ -272,7 +273,7 @@ def test_chrome_mv3_extension_blocks_drainers_and_allows_safe_defi_e2e(tmp_path:
                     }"""
                 )
 
-                # 2. Visit legitimate DeFi page and verify eth_chainId + bounded approval pass through
+                # 2. Visit legitimate DeFi page and verify eth_chainId + clean swap pass through
                 legit_page = await context.new_page()
                 await legit_page.goto(legit_url, wait_until="domcontentloaded", timeout=15_000)
                 await legit_page.wait_for_timeout(300)

@@ -134,6 +134,13 @@ VERIFIED_ERC20_TRANSFER_MSG = (
     "Unexpected ERC20 transfer to non-canonical address (possible drain)"
 )
 VERIFIED_SWEEP_MSG = "Unexpected asset transfer / sweep on DeFi origin"
+SEAPORT_1_5_ADDRESS = "0x00000000000000adc04c56bf30ac9d3c0aaf14dc"
+SEAPORT_1_6_ADDRESS = "0x0000000000000068f116a894984e2db1123eb395"
+ZERO_EVM_ADDRESS = "0x0000000000000000000000000000000000000000"
+SEAPORT_TYPED_DATA_MSG = "Seaport typed-data order signature detected"
+SEAPORT_ZERO_CONSIDERATION_MSG = (
+    "Seaport zero-consideration / stolen-proceeds typed-data order (possible NFT drain)"
+)
 SIMULATION_REVERT_MSG = "Upstream eth_call simulation reverted (possible trap or hijack)"
 SIMULATION_RPC_TIMEOUT_S = 2.0
 SIMULATION_RPC_MAX_BYTES = 64 * 1024
@@ -2696,6 +2703,68 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             for v in value:
                 _collect_typed_data_spenders(v, out, depth + 1)
 
+    def _collect_seaport_orders(
+        value: Any,
+        in_tree: bool,
+        out: List[tuple[Dict[str, Any], bool]],
+        depth: int = 0,
+    ) -> None:
+        if depth > 16:
+            return
+        if isinstance(value, list):
+            for item in value:
+                _collect_seaport_orders(item, in_tree, out, depth + 1)
+        elif isinstance(value, dict):
+            tree = value.get("tree")
+            if isinstance(tree, list):
+                _collect_seaport_orders(tree, True, out, depth + 1)
+            elif any(k in value for k in ("offerer", "consideration", "offer")):
+                out.append((value, in_tree))
+
+    def _is_empty_seaport_tree_padding(order: Dict[str, Any]) -> bool:
+        if _normalize_evm_addr(order.get("offerer")) != ZERO_EVM_ADDRESS:
+            return False
+        offer = order.get("offer")
+        cons = order.get("consideration")
+        offer_empty = not isinstance(offer, list) or len(offer) == 0
+        cons_empty = not isinstance(cons, list) or len(cons) == 0
+        return offer_empty and cons_empty
+
+    def _seaport_order_is_zero_consideration(order: Dict[str, Any], value_nonzero_fn: Any) -> bool:
+        offerer = _normalize_evm_addr(order.get("offerer"))
+        if offerer is None or offerer == ZERO_EVM_ADDRESS:
+            return True
+        consideration = order.get("consideration")
+        if not isinstance(consideration, list):
+            return True
+        for entry in consideration:
+            if not isinstance(entry, dict):
+                continue
+            if _normalize_evm_addr(entry.get("recipient")) != offerer:
+                continue
+            if value_nonzero_fn(entry.get("startAmount")) or value_nonzero_fn(entry.get("endAmount")):
+                return False
+        return True
+
+    def _seaport_typed_message_is_drain(msg_val: Any, value_nonzero_fn: Any) -> bool:
+        if not isinstance(msg_val, (dict, list)):
+            return True
+        extracted: List[tuple[Dict[str, Any], bool]] = []
+        _collect_seaport_orders(msg_val, False, extracted, 0)
+        if not extracted:
+            return True
+        active_orders = [
+            order
+            for order, in_tree in extracted
+            if not (in_tree and _is_empty_seaport_tree_padding(order))
+        ]
+        if not active_orders:
+            return True
+        return any(
+            _seaport_order_is_zero_consideration(order, value_nonzero_fn)
+            for order in active_orders
+        )
+
     def _inspect_rpc_payload_detailed(method: str, params: Any) -> Dict[str, List[str]]:
         hard_reasons: List[str] = []
         unverified_block_reasons: List[str] = []
@@ -2944,6 +3013,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                         f"Permit typed-data signature ({primary_raw})",
                     )
                 is_permit2_domain = False
+                is_seaport_domain = False
                 domain_obj = typed.get("domain")
                 if isinstance(domain_obj, dict):
                     verifying = str(domain_obj.get("verifyingContract") or "").strip().lower()
@@ -2954,7 +3024,19 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                             unverified_block_reasons,
                             "Permit2 typed-data signature target detected",
                         )
+                    if (
+                        verifying in (SEAPORT_1_5_ADDRESS, SEAPORT_1_6_ADDRESS)
+                        or "seaport" in domain_name
+                    ):
+                        is_seaport_domain = True
+                is_seaport_typed = (
+                    primary_lower in ("ordercomponents", "bulkorder") or is_seaport_domain
+                )
                 msg_val = typed.get("message")
+                if is_seaport_typed:
+                    _push_unique(unverified_block_reasons, SEAPORT_TYPED_DATA_MSG)
+                    if _seaport_typed_message_is_drain(msg_val, _tx_value_is_nonzero):
+                        _push_unique(verified_hijack_reasons, SEAPORT_ZERO_CONSIDERATION_MSG)
                 permit_ctx = is_permit_primary or is_permit2_domain
                 if primary_lower in (
                     "permittransferfrom",

@@ -30,6 +30,8 @@ use vantage_core::protocol::{
 use crate::miner::{handle_synapse, MinerConfig};
 
 pub const MAX_PENDING_PER_MINER: usize = 64;
+pub const MAX_TOTAL_IN_FLIGHT: usize = 4096;
+pub const MAX_NOTIFIER_BUCKETS: usize = 4096;
 pub const MAX_RELAY_BODY_BYTES: usize = 512 * 1024;
 pub const MAX_ENQUEUE_DEADLINE_MS: u64 = 15_000;
 pub const MIN_ENQUEUE_DEADLINE_MS: u64 = 100;
@@ -41,6 +43,7 @@ pub struct RelayConfig {
     pub allow_open: bool,
     pub validator_allowed_hotkeys: Option<BTreeSet<String>>,
     pub miner_allowed_hotkeys: Option<BTreeSet<String>>,
+    pub miner_uid_bindings: HashMap<String, i64>,
     pub validator_hmac_secret: Option<Vec<u8>>,
     pub miner_hmac_secret: Option<Vec<u8>>,
     pub max_pending_per_miner: usize,
@@ -52,6 +55,7 @@ impl Default for RelayConfig {
             allow_open: false,
             validator_allowed_hotkeys: None,
             miner_allowed_hotkeys: None,
+            miner_uid_bindings: HashMap::new(),
             validator_hmac_secret: None,
             miner_hmac_secret: None,
             max_pending_per_miner: MAX_PENDING_PER_MINER,
@@ -129,20 +133,43 @@ impl RelayBroker {
             q.retain(|task| task.expires_at > now && self.in_flight.contains_key(&task.task_id));
         }
         self.region_queues.retain(|_, q| !q.is_empty());
-    }
-
-    fn notifier_for_uid(&mut self, uid: i64) -> Arc<Notify> {
         self.uid_notifiers
-            .entry(uid)
-            .or_insert_with(|| Arc::new(Notify::new()))
-            .clone()
+            .retain(|uid, n| self.uid_queues.contains_key(uid) || Arc::strong_count(n) > 1);
+        self.region_notifiers
+            .retain(|reg, n| self.region_queues.contains_key(reg) || Arc::strong_count(n) > 1);
     }
 
-    fn notifier_for_region(&mut self, region: &str) -> Arc<Notify> {
-        self.region_notifiers
-            .entry(region.to_string())
-            .or_insert_with(|| Arc::new(Notify::new()))
-            .clone()
+    fn notifier_for_uid(&mut self, uid: i64) -> Result<Arc<Notify>, (StatusCode, Json<Value>)> {
+        if let Some(existing) = self.uid_notifiers.get(&uid) {
+            return Ok(existing.clone());
+        }
+        if self.uid_notifiers.len() >= MAX_NOTIFIER_BUCKETS {
+            return Err((
+                StatusCode::TOO_MANY_REQUESTS,
+                Json(json!({"detail": "relay uid notifier bucket limit reached"})),
+            ));
+        }
+        let n = Arc::new(Notify::new());
+        self.uid_notifiers.insert(uid, n.clone());
+        Ok(n)
+    }
+
+    fn notifier_for_region(
+        &mut self,
+        region: &str,
+    ) -> Result<Arc<Notify>, (StatusCode, Json<Value>)> {
+        if let Some(existing) = self.region_notifiers.get(region) {
+            return Ok(existing.clone());
+        }
+        if self.region_notifiers.len() >= MAX_NOTIFIER_BUCKETS {
+            return Err((
+                StatusCode::TOO_MANY_REQUESTS,
+                Json(json!({"detail": "relay region notifier bucket limit reached"})),
+            ));
+        }
+        let n = Arc::new(Notify::new());
+        self.region_notifiers.insert(region.to_string(), n.clone());
+        Ok(n)
     }
 
     fn try_claim(&mut self, uid: i64, region: &str, hotkey: &str) -> Option<PendingTask> {
@@ -347,7 +374,7 @@ fn verify_caller_signature(
 }
 
 async fn relay_health(State(state): State<RelayState>) -> Json<Value> {
-    let (pending_uid_tasks, pending_region_tasks, in_flight) = {
+    let (pending_uid_tasks, pending_region_tasks, in_flight, uid_buckets, region_buckets) = {
         let mut guard = state
             .broker
             .lock()
@@ -355,7 +382,13 @@ async fn relay_health(State(state): State<RelayState>) -> Json<Value> {
         guard.purge_expired(Instant::now());
         let uid_cnt: usize = guard.uid_queues.values().map(VecDeque::len).sum();
         let reg_cnt: usize = guard.region_queues.values().map(VecDeque::len).sum();
-        (uid_cnt, reg_cnt, guard.in_flight.len())
+        (
+            uid_cnt,
+            reg_cnt,
+            guard.in_flight.len(),
+            guard.uid_notifiers.len(),
+            guard.region_notifiers.len(),
+        )
     };
     Json(json!({
         "status": "ok",
@@ -365,6 +398,8 @@ async fn relay_health(State(state): State<RelayState>) -> Json<Value> {
         "pending_uid_tasks": pending_uid_tasks,
         "pending_region_tasks": pending_region_tasks,
         "in_flight": in_flight,
+        "uid_notifier_buckets": uid_buckets,
+        "region_notifier_buckets": region_buckets,
     }))
 }
 
@@ -446,6 +481,13 @@ async fn relay_enqueue(
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         guard.purge_expired(now);
 
+        if guard.in_flight.len() >= MAX_TOTAL_IN_FLIGHT {
+            return Err((
+                StatusCode::TOO_MANY_REQUESTS,
+                Json(json!({"detail": "relay in-flight capacity reached"})),
+            ));
+        }
+
         if guard.in_flight.contains_key(&task_id) {
             return Err((
                 StatusCode::CONFLICT,
@@ -469,7 +511,7 @@ async fn relay_enqueue(
                 ));
             }
             q.push_back(task);
-            guard.notifier_for_uid(uid)
+            guard.uid_notifiers.get(&uid).cloned()
         } else {
             let q = guard
                 .region_queues
@@ -482,7 +524,7 @@ async fn relay_enqueue(
                 ));
             }
             q.push_back(task);
-            guard.notifier_for_region(&target_region)
+            guard.region_notifiers.get(&target_region).cloned()
         };
 
         guard.in_flight.insert(
@@ -497,7 +539,9 @@ async fn relay_enqueue(
         notifier
     };
 
-    notify_target.notify_one();
+    if let Some(target) = notify_target {
+        target.notify_one();
+    }
 
     match tokio::time::timeout(Duration::from_millis(deadline_ms), rx).await {
         Ok(Ok(signed_synapse)) => Ok(Json(signed_synapse)),
@@ -542,7 +586,7 @@ async fn relay_pull(
     let caller_hotkey = if state.cfg.allow_open {
         header_value(&headers, HDR_HOTKEY)
     } else {
-        verify_caller_signature(
+        let hk = verify_caller_signature(
             &headers,
             &req.nonce,
             state.cfg.miner_allowed_hotkeys.as_ref(),
@@ -551,7 +595,16 @@ async fn relay_pull(
             |hotkey, ts| {
                 canonical_relay_pull_payload(req.uid, &region, wait_ms, &req.nonce, hotkey, ts)
             },
-        )?
+        )?;
+        if !state.cfg.miner_uid_bindings.is_empty()
+            && state.cfg.miner_uid_bindings.get(&hk) != Some(&req.uid)
+        {
+            return Err((
+                StatusCode::FORBIDDEN,
+                Json(json!({"detail": "Caller hotkey is not bound to requested miner uid"})),
+            ));
+        }
+        hk
     };
 
     let deadline = Instant::now() + Duration::from_millis(wait_ms);
@@ -564,11 +617,11 @@ async fn relay_pull(
             if let Some(task) = guard.try_claim(req.uid, &region, &caller_hotkey) {
                 (Some(task), None, None)
             } else {
-                let u_n = guard.notifier_for_uid(req.uid);
+                let u_n = guard.notifier_for_uid(req.uid)?;
                 let r_n = if region.is_empty() {
                     None
                 } else {
-                    Some(guard.notifier_for_region(&region))
+                    Some(guard.notifier_for_region(&region)?)
                 };
                 (None, Some(u_n), r_n)
             }
@@ -586,28 +639,39 @@ async fn relay_pull(
 
         let now = Instant::now();
         if wait_ms == 0 || now >= deadline {
+            drop(uid_notify);
+            drop(reg_notify);
+            let mut guard = state
+                .broker
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard.purge_expired(Instant::now());
             return Ok((StatusCode::NO_CONTENT, Json(Value::Null)));
         }
         let remaining = deadline.saturating_duration_since(now);
         let u_notify = uid_notify.expect("uid notify");
-        match reg_notify {
+        let timed_out = match reg_notify {
             Some(r_notify) => {
                 tokio::select! {
-                    _ = u_notify.notified() => {}
-                    _ = r_notify.notified() => {}
-                    _ = tokio::time::sleep(remaining) => {
-                        return Ok((StatusCode::NO_CONTENT, Json(Value::Null)));
-                    }
+                    _ = u_notify.notified() => false,
+                    _ = r_notify.notified() => false,
+                    _ = tokio::time::sleep(remaining) => true,
                 }
             }
             None => {
                 tokio::select! {
-                    _ = u_notify.notified() => {}
-                    _ = tokio::time::sleep(remaining) => {
-                        return Ok((StatusCode::NO_CONTENT, Json(Value::Null)));
-                    }
+                    _ = u_notify.notified() => false,
+                    _ = tokio::time::sleep(remaining) => true,
                 }
             }
+        };
+        if timed_out {
+            let mut guard = state
+                .broker
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard.purge_expired(Instant::now());
+            return Ok((StatusCode::NO_CONTENT, Json(Value::Null)));
         }
     }
 }
@@ -649,7 +713,7 @@ async fn relay_submit(
     let caller_hotkey = if state.cfg.allow_open {
         header_value(&headers, HDR_HOTKEY)
     } else {
-        verify_caller_signature(
+        let hk = verify_caller_signature(
             &headers,
             &req.nonce,
             state.cfg.miner_allowed_hotkeys.as_ref(),
@@ -665,7 +729,16 @@ async fn relay_submit(
                     ts,
                 )
             },
-        )?
+        )?;
+        if !state.cfg.miner_uid_bindings.is_empty()
+            && state.cfg.miner_uid_bindings.get(&hk) != Some(&req.uid)
+        {
+            return Err((
+                StatusCode::FORBIDDEN,
+                Json(json!({"detail": "Caller hotkey is not bound to requested miner uid"})),
+            ));
+        }
+        hk
     };
 
     let sender = {
@@ -697,6 +770,7 @@ async fn relay_submit(
             }
         }
         let mut removed = guard.in_flight.remove(&task_id).expect("in_flight entry");
+        guard.purge_expired(Instant::now());
         removed.tx.take()
     };
 
@@ -761,6 +835,16 @@ fn sign_outbound_headers(
         }
     }
     None
+}
+
+/// Build a proxy-bypassing HTTP client suitable for validator relay calls.
+pub fn build_relay_http_client(timeout_secs: u64) -> Result<Client, String> {
+    Client::builder()
+        .no_proxy()
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(timeout_secs.max(1)))
+        .build()
+        .map_err(|e| format!("failed to build relay HTTP client: {e}"))
 }
 
 /// Validator helper: enqueue a `VantageProbeSynapse` challenge via `/relay/enqueue`

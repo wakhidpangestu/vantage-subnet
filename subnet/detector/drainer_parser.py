@@ -373,14 +373,20 @@ def extract_signal_window(js: str, max_chars: int) -> str:
         return ""
     if len(js) <= max_chars:
         return js
-    earliest: Optional[int] = None
-    for patterns in (*DRAINER_PATTERNS.values(), *CLOAKING_PATTERNS.values()):
-        for pat in patterns:
-            m = pat.search(js)
-            if m is not None:
-                pos = m.start()
-                if earliest is None or pos < earliest:
-                    earliest = pos
+    def _find_earliest(groups: Sequence[Tuple[Pattern[str], ...]]) -> Optional[int]:
+        pos_min: Optional[int] = None
+        for patterns in groups:
+            for pat in patterns:
+                m = pat.search(js)
+                if m is not None:
+                    pos = m.start()
+                    if pos_min is None or pos < pos_min:
+                        pos_min = pos
+        return pos_min
+
+    earliest = _find_earliest(tuple(DRAINER_PATTERNS.values()))
+    if earliest is None:
+        earliest = _find_earliest(tuple(CLOAKING_PATTERNS.values()))
     if earliest is None:
         return js[:max_chars]
     lead_budget = max_chars // 4

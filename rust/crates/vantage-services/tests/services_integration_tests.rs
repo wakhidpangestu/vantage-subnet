@@ -982,14 +982,34 @@ async fn test_validator_sqlite_sync_and_17_field_snapshot() {
     }
 
     let conn = rusqlite::Connection::open(&db_path).unwrap();
-    let count: i64 = conn
+    let single_count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM scans WHERE execution_mode = 'single_miner_uncorroborated' AND is_cloaked = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(single_count, 1);
+
+    // Corroborated >=2 distinct /24 prefixes promotes execution_mode to validator_consensus
+    let mut syn2 = syns[0].clone();
+    syn2.miner_uid = Some(2);
+    let mut obs2 = obs[0].clone();
+    obs2.uid = 2;
+    obs2.ip_prefix_hash = Some("pref2".to_string());
+    val.sync_verified_cloaked_findings_to_sqlite(
+        &db_path,
+        &[syns[0].clone(), syn2],
+        &[obs[0].clone(), obs2],
+    );
+    let consensus_count: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM scans WHERE execution_mode = 'validator_consensus' AND is_cloaked = 1",
             [],
             |r| r.get(0),
         )
         .unwrap();
-    assert_eq!(count, 1);
+    assert_eq!(consensus_count, 1);
 
     mh.abort();
     canary_handle.abort();
@@ -5528,6 +5548,328 @@ async fn test_cgnat_relay_end_to_end_authenticated_worker_scores_geo_one() {
         &BTreeSet::new(),
     );
     assert!((weights[&7] - 1.0).abs() < 1e-6);
+
+    relay_handle.abort();
+    canary_handle.abort();
+}
+
+#[tokio::test]
+async fn test_gateway_rpc_seaport_ordercomponents_and_bulkorder_drain_guard() {
+    let dir = temp_dir_path("vantage_rpc_seaport_typed");
+    let cfg = GatewayConfig {
+        db_path: dir.join("seaport_typed.db"),
+        ..Default::default()
+    };
+    init_db(&cfg.db_path).unwrap();
+    let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
+    let base = format!("http://127.0.0.1:{port}");
+    let client = Client::new();
+
+    let seaport_16 = "0x0000000000000068f116a894984e2db1123eb395";
+    let victim = "0x2222222222222222222222222222222222222222";
+    let attacker = "0x9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b";
+    let nft = "0xbc4ca0eda7647a8ab7c2061c2e118a18a936f13d";
+
+    // 1. Unverified origin OrderComponents zero-consideration -> BLOCKED (-32000)
+    let unverified_zero: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 1,
+            "method": "eth_signTypedData_v4",
+            "origin": "https://collab-verify-session.example",
+            "params": [
+                victim,
+                {
+                    "primaryType": "OrderComponents",
+                    "domain": {"name": "Seaport", "version": "1.6", "verifyingContract": seaport_16},
+                    "message": {
+                        "offerer": victim,
+                        "offer": [{"itemType": 2, "token": nft}],
+                        "consideration": []
+                    }
+                }
+            ]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(unverified_zero["blocked"], true);
+    assert_eq!(unverified_zero["allowed"], false);
+    assert_eq!(unverified_zero["error"]["code"], -32000);
+
+    // 2. Verified origin (opensea.io) OrderComponents with empty consideration -> BLOCKED (-32000)
+    let verified_empty: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 2,
+            "method": "eth_signTypedData_v4",
+            "origin": "https://opensea.io",
+            "params": [
+                victim,
+                {
+                    "primaryType": "OrderComponents",
+                    "domain": {"name": "Seaport", "version": "1.6", "verifyingContract": seaport_16},
+                    "message": {
+                        "offerer": victim,
+                        "offer": [{"itemType": 2, "token": nft}],
+                        "consideration": []
+                    }
+                }
+            ]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(verified_empty["blocked"], true);
+    assert_eq!(verified_empty["error"]["code"], -32000);
+
+    // 3. Verified origin (opensea.io) OrderComponents paying attacker -> BLOCKED (-32000)
+    let verified_stolen: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 3,
+            "method": "eth_signTypedData_v4",
+            "origin": "https://opensea.io",
+            "params": [
+                victim,
+                {
+                    "primaryType": "OrderComponents",
+                    "domain": {"name": "Seaport", "version": "1.6", "verifyingContract": seaport_16},
+                    "message": {
+                        "offerer": victim,
+                        "offer": [{"itemType": 2, "token": nft}],
+                        "consideration": [
+                            {"recipient": attacker, "startAmount": "1000000000000000000", "endAmount": "1000000000000000000"}
+                        ]
+                    }
+                }
+            ]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(verified_stolen["blocked"], true);
+    assert_eq!(verified_stolen["error"]["code"], -32000);
+
+    // 4. Verified origin (opensea.io) BulkOrder with zero-consideration leaf -> BLOCKED (-32000)
+    let verified_bulk: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 4,
+            "method": "eth_signTypedData_v4",
+            "origin": "https://opensea.io",
+            "params": [
+                victim,
+                {
+                    "primaryType": "BulkOrder",
+                    "domain": {"name": "Seaport", "version": "1.6", "verifyingContract": seaport_16},
+                    "message": {
+                        "tree": [[
+                            {
+                                "offerer": victim,
+                                "offer": [{"itemType": 2, "token": nft}],
+                                "consideration": [{"recipient": victim, "startAmount": "1000000000000000000", "endAmount": "1000000000000000000"}]
+                            },
+                            {
+                                "offerer": victim,
+                                "offer": [{"itemType": 2, "token": nft}],
+                                "consideration": []
+                            }
+                        ]]
+                    }
+                }
+            ]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(verified_bulk["blocked"], true);
+    assert_eq!(verified_bulk["error"]["code"], -32000);
+
+    // 5. Verified origin (opensea.io) legitimate OrderComponents paying offerer -> SAFE_PASS_VERIFIED_ORIGIN
+    let verified_legit: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 5,
+            "method": "eth_signTypedData_v4",
+            "origin": "https://opensea.io",
+            "params": [
+                victim,
+                {
+                    "primaryType": "OrderComponents",
+                    "domain": {"name": "Seaport", "version": "1.6", "verifyingContract": seaport_16},
+                    "message": {
+                        "offerer": victim,
+                        "offer": [{"itemType": 2, "token": nft}],
+                        "consideration": [
+                            {"recipient": victim, "startAmount": "1500000000000000000", "endAmount": "1500000000000000000"}
+                        ]
+                    }
+                }
+            ]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(verified_legit["blocked"], false);
+    assert_eq!(verified_legit["allowed"], true);
+    assert_eq!(verified_legit["verdict"], "SAFE_PASS_VERIFIED_ORIGIN");
+
+    handle.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_cgnat_relay_uid_hotkey_binding_and_notifier_bucket_eviction() {
+    use std::collections::HashMap;
+    use vantage_services::relay::{
+        canonical_relay_pull_payload, enqueue_via_relay, relay_router, run_relay_worker_once,
+        RelayConfig,
+    };
+
+    let val_kp = HybridKeypair::from_seed([0x61u8; 32]);
+    let miner_a_kp = HybridKeypair::from_seed([0x62u8; 32]);
+    let miner_b_kp = HybridKeypair::from_seed([0x63u8; 32]);
+    let val_hk = val_kp.ed25519_hotkey();
+    let miner_a_hk = miner_a_kp.ed25519_hotkey();
+    let miner_b_hk = miner_b_kp.ed25519_hotkey();
+
+    let mut bindings = HashMap::new();
+    bindings.insert(miner_a_hk.clone(), 11);
+    bindings.insert(miner_b_hk.clone(), 12);
+
+    let relay_cfg = RelayConfig {
+        allow_open: false,
+        validator_allowed_hotkeys: Some([val_hk.clone()].into_iter().collect()),
+        miner_allowed_hotkeys: Some(
+            [miner_a_hk.clone(), miner_b_hk.clone()]
+                .into_iter()
+                .collect(),
+        ),
+        miner_uid_bindings: bindings,
+        ..Default::default()
+    };
+    let (relay_port, relay_handle) = spawn_test_server(relay_router(relay_cfg)).await;
+    let relay_url = format!("http://127.0.0.1:{relay_port}");
+    let (canary_port, canary_handle) =
+        spawn_test_server(canary_router(Some("rust-bind-sec".to_string()))).await;
+
+    let client = Client::builder().no_proxy().build().unwrap();
+
+    // 1. Allowlisted Miner B attempting /relay/pull for Miner A's uid=11 -> 403 Forbidden
+    let ts_ms = chrono::Utc::now().timestamp_millis();
+    let nonce = "bindcheck_rust_1";
+    let pull_msg = canonical_relay_pull_payload(11, "APAC-ID", 0, nonce, &miner_b_hk, ts_ms);
+    let sig_b = miner_b_kp.sign_raw_ed25519_hex(&pull_msg);
+    let forbid_resp = client
+        .post(format!("{relay_url}/relay/pull"))
+        .header("X-Vantage-Hotkey", &miner_b_hk)
+        .header("X-Vantage-Signature", &sig_b)
+        .header("X-Vantage-Timestamp", ts_ms.to_string())
+        .header("X-Vantage-Nonce", nonce)
+        .json(&json!({"uid": 11, "region": "APAC-ID", "wait_ms": 0, "nonce": nonce}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(forbid_resp.status().as_u16(), 403);
+
+    // 2. Timeout pull creates and then evicts empty notifier buckets
+    let nonce2 = "bindcheck_rust_2";
+    let ts2 = chrono::Utc::now().timestamp_millis();
+    let msg2 = canonical_relay_pull_payload(11, "APAC-ID", 80, nonce2, &miner_a_hk, ts2);
+    let sig_a = miner_a_kp.sign_raw_ed25519_hex(&msg2);
+    let empty_pull = client
+        .post(format!("{relay_url}/relay/pull"))
+        .header("X-Vantage-Hotkey", &miner_a_hk)
+        .header("X-Vantage-Signature", &sig_a)
+        .header("X-Vantage-Timestamp", ts2.to_string())
+        .header("X-Vantage-Nonce", nonce2)
+        .json(&json!({"uid": 11, "region": "APAC-ID", "wait_ms": 80, "nonce": nonce2}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(empty_pull.status().as_u16(), 204);
+
+    let health_after_timeout: Value = client
+        .get(format!("{relay_url}/health"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(health_after_timeout["uid_notifier_buckets"], 0);
+    assert_eq!(health_after_timeout["region_notifier_buckets"], 0);
+
+    // 3. Complete task via bound Miner A and confirm in_flight + notifier buckets return to 0
+    let mut val = BaseValidator::new("live_probe", 5.0, None, None, true);
+    let syn = val.build_challenge(
+        &format!("http://127.0.0.1:{canary_port}/permit2-kit"),
+        "APAC-ID",
+        "tier1_fast",
+        Some("live_probe"),
+        Some("<html><body><p>Clean</p></body></html>".to_string()),
+        Some(200),
+    );
+    let miner_cfg = MinerConfig {
+        uid: 11,
+        region: "APAC-ID".to_string(),
+        asn: "AS7713".to_string(),
+        asn_tier: "residential".to_string(),
+        ip_prefix_hash: "pref_rust_11".to_string(),
+        keypair: Some(Arc::new(miner_a_kp)),
+        hotkey: Some(miner_a_hk),
+        allow_loopback_ports: vec![canary_port],
+        allow_open: false,
+        ..Default::default()
+    };
+    let w_client = client.clone();
+    let w_url = relay_url.clone();
+    let w_task = tokio::spawn(async move {
+        run_relay_worker_once(&w_client, &miner_cfg, &w_url, 2500, None).await
+    });
+    let resp = enqueue_via_relay(
+        &client,
+        &relay_url,
+        &syn,
+        Some(11),
+        Some("APAC-ID"),
+        Some(5000),
+        Some(&val_kp),
+        None,
+        Some(&val_hk),
+    )
+    .await
+    .expect("bound miner relay response");
+    assert!(w_task.await.unwrap().unwrap().is_some());
+    assert_eq!(resp.miner_uid, Some(11));
+
+    let health_done: Value = client
+        .get(format!("{relay_url}/health"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(health_done["in_flight"], 0);
+    assert_eq!(health_done["uid_notifier_buckets"], 0);
+    assert_eq!(health_done["region_notifier_buckets"], 0);
 
     relay_handle.abort();
     canary_handle.abort();

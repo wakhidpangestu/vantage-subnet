@@ -264,6 +264,13 @@ impl BaseValidator {
                 }
             });
 
+            let execution_mode = if mal_count == 1 && clean_count == 0 && !grp.any_runtime_attested
+            {
+                "single_miner_uncorroborated".to_string()
+            } else {
+                "validator_consensus".to_string()
+            };
+
             rows.push(vec![
                 domain,
                 sanitized_url,
@@ -274,7 +281,7 @@ impl BaseValidator {
                 regional_json.to_string(),
                 ev_hash,
                 "validator_consensus+http_prober".to_string(),
-                "validator_consensus".to_string(),
+                execution_mode,
                 now_iso.clone(),
             ]);
             numeric_rows.push((1, round_4(cloaking_delta), risk_score));

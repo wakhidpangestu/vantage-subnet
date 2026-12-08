@@ -1038,6 +1038,7 @@ class BaseValidator:
         witness_rtt_pubkeys: Optional[Dict[str, str]] = None,
         rtt_witness_secret: Optional[bytes | str] = None,
         asn_db_path: Optional[str | Path] = None,
+        relay_url: Optional[str] = None,
     ) -> None:
         self.task_type = task_type
         self.domain_cooldown_s = domain_cooldown_s
@@ -1056,6 +1057,11 @@ class BaseValidator:
         self.rtt_witness_secret: Optional[bytes | str] = rtt_witness_secret
         self.rtt_replay_cache = RttReplayCache()
         self.asn_db_path = str(asn_db_path) if asn_db_path is not None else None
+        self.relay_url = (
+            relay_url.strip().rstrip("/")
+            if isinstance(relay_url, str) and relay_url.strip()
+            else None
+        )
         self._verified_regions: Dict[int, str] = dict(verified_regions or {})
         self.region_claim_status: Dict[int, str] = {}
         self._observed_prefixes: Dict[int, str] = {}
@@ -2181,6 +2187,11 @@ class BaseValidator:
                         },
                     }
                 )
+                execution_mode = (
+                    "single_miner_uncorroborated"
+                    if (mal_count == 1 and clean_count == 0 and not grp["any_runtime_attested"])
+                    else "validator_consensus"
+                )
                 rows_to_upsert.append(
                     (
                         domain,
@@ -2196,7 +2207,7 @@ class BaseValidator:
                         evidence_hash,
                         "validator_consensus+http_prober",
                         0,
-                        "validator_consensus",
+                        execution_mode,
                         now_iso,
                         now_iso,
                     )
@@ -2665,6 +2676,7 @@ def run_validator_step(
     canary_expected_dom_hash: Optional[str] = None,
     canary_beacon_secret: Optional[str] = None,
     cohort_uids: Optional[Sequence[int]] = None,
+    relay_url: Optional[str] = None,
 ) -> Tuple[List[VantageProbeSynapse], Dict[int, float]]:
     """Run one validation cycle over Bittensor v11 Subtensor metagraph or HTTP endpoints."""
     if not force_probe and not validator.can_probe_target(target_url):
@@ -2873,15 +2885,72 @@ def run_validator_step(
         validator._save_state()
         return responses, weights
 
-    target_endpoints = list(endpoints or [])
-    req_uids = [b[0] for b in endpoint_bindings] if endpoint_bindings is not None else None
-    responses, obs_latencies = query_http_miners(
-        challenge,
-        target_endpoints,
-        endpoint_uids=req_uids,
-        client=client,
-        signer_keypair=_validator_signer_keypair(wallet),
+    eff_relay_url = (
+        relay_url.strip().rstrip("/")
+        if isinstance(relay_url, str) and relay_url.strip()
+        else getattr(validator, "relay_url", None)
     )
+    if eff_relay_url:
+        from subnet.relay import enqueue_relay_challenge
+
+        signer_kp = _validator_signer_keypair(wallet)
+        eff_task_type = task_type or validator.task_type
+        responses = []
+        obs_latencies = []
+        if endpoint_bindings is not None and len(endpoint_bindings) > 0:
+            for idx_b, (target_uid, _hk) in enumerate(endpoint_bindings):
+                sub_chal = (
+                    challenge
+                    if idx_b == 0
+                    else validator.build_challenge(
+                        target_url=target_url,
+                        target_region=target_region,
+                        probe_tier=probe_tier,
+                        task_type=eff_task_type,
+                        payload=payload,
+                    )
+                )
+                t0 = time.perf_counter()
+                try:
+                    resp = enqueue_relay_challenge(
+                        eff_relay_url,
+                        sub_chal,
+                        target_uid=target_uid,
+                        target_region=target_region,
+                        keypair=signer_kp,
+                        hmac_secret=validator.hmac_secret,
+                        client=client,
+                    )
+                    responses.append(resp)
+                    obs_latencies.append(round((time.perf_counter() - t0) * 1000.0, 2))
+                except Exception:
+                    continue
+        else:
+            t0 = time.perf_counter()
+            try:
+                resp = enqueue_relay_challenge(
+                    eff_relay_url,
+                    challenge,
+                    target_uid=None,
+                    target_region=target_region,
+                    keypair=signer_kp,
+                    hmac_secret=validator.hmac_secret,
+                    client=client,
+                )
+                responses.append(resp)
+                obs_latencies.append(round((time.perf_counter() - t0) * 1000.0, 2))
+            except Exception:
+                pass
+    else:
+        target_endpoints = list(endpoints or [])
+        req_uids = [b[0] for b in endpoint_bindings] if endpoint_bindings is not None else None
+        responses, obs_latencies = query_http_miners(
+            challenge,
+            target_endpoints,
+            endpoint_uids=req_uids,
+            client=client,
+            signer_keypair=_validator_signer_keypair(wallet),
+        )
     if endpoint_bindings is not None:
         hk_map = dict(endpoint_bindings)
         bindings = [

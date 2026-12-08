@@ -1669,6 +1669,25 @@ def test_miner_tier1_external_same_origin_script_detection() -> None:
     assert handled.result["external_scripts_inspected"] == 1
 
 
+def test_extract_signal_window_drainer_first_beats_webdriver_padding_evasion() -> None:
+    from subnet.detector.drainer_parser import analyze_script_js, extract_signal_window
+
+    padding = "const benign = 1;\n" * 4800
+    js = (
+        "if (navigator.webdriver) { console.log('ok'); }\n"
+        f"{padding}\n"
+        "const p = 'Permit2'; window.ethereum.request({method:'eth_signTypedData_v4'});"
+    )
+    assert len(js) > 85_000
+    window = extract_signal_window(js, 16_384)
+    assert len(window) <= 16_384
+    assert "Permit2" in window
+    analysis = analyze_script_js(window)
+    assert analysis.is_malicious is True
+    assert "Permit2" in analysis.signals
+    assert "eth_signTypedData_v4" in analysis.signals
+
+
 def test_wave3a_miner_tier1_external_third_party_cdn_script_detection(monkeypatch) -> None:
     from subnet.miner import _resolve_external_scripts
 
@@ -1730,3 +1749,22 @@ def test_wave3a_miner_tier1_external_third_party_cdn_script_detection(monkeypatc
     assert "Permit2" in handled.drainer_signals
     assert "eth_sendTransaction" in handled.drainer_signals
     assert handled.result["external_scripts_inspected"] == 1
+
+
+def test_extract_signal_window_drainer_first_beats_webdriver_padding_evasion() -> None:
+    from subnet.detector.drainer_parser import analyze_script_js, extract_signal_window
+
+    padding = "const benign = 1;\n" * 4800
+    js = (
+        "if (navigator.webdriver) { console.log('ok'); }\n"
+        f"{padding}\n"
+        "const p = 'Permit2'; window.ethereum.request({method:'eth_signTypedData_v4'});"
+    )
+    assert len(js) > 85_000
+    window = extract_signal_window(js, 16_384)
+    assert len(window) <= 16_384
+    assert "Permit2" in window
+    analysis = analyze_script_js(window)
+    assert analysis.is_malicious is True
+    assert "Permit2" in analysis.signals
+    assert "eth_signTypedData_v4" in analysis.signals

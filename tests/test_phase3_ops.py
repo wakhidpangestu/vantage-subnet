@@ -943,3 +943,162 @@ def test_cgnat_relay_python_worker_end_to_end_scores_geo_one() -> None:
         canary_srv.should_exit = True
         relay_th.join(timeout=3.0)
         canary_th.join(timeout=3.0)
+
+
+def test_cgnat_relay_uid_binding_body_cap_validation_and_bucket_eviction() -> None:
+    """Verify Python relay rejects mismatched uid<->hotkey (403), >512KiB body (413), bad uid (422), and cleans empty buckets."""
+    import socket
+    import threading
+    import time
+    from types import SimpleNamespace
+    import httpx
+    import uvicorn
+    from scripts.canary_server import create_canary_app
+    from subnet.ed25519_pure import Ed25519Keypair
+    from subnet.miner import BaseMiner
+    from subnet.relay import (
+        MAX_RELAY_BODY_BYTES,
+        RelayPullWorker,
+        create_relay_app,
+        sign_relay_pull,
+    )
+    from subnet.validator import BaseValidator, run_validator_step
+
+    def _free_port() -> int:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            return int(s.getsockname()[1])
+
+    def _start_uvicorn(app, port: int):
+        config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
+        server = uvicorn.Server(config)
+        thread = threading.Thread(target=server.run, daemon=True)
+        thread.start()
+        deadline = time.monotonic() + 5.0
+        while not server.started and time.monotonic() < deadline:
+            time.sleep(0.02)
+        return server, thread
+
+    val_kp = Ed25519Keypair.from_seed(bytes([0x41]) * 32)
+    miner_a_kp = Ed25519Keypair.from_seed(bytes([0x42]) * 32)
+    miner_b_kp = Ed25519Keypair.from_seed(bytes([0x43]) * 32)
+
+    relay_port = _free_port()
+    relay_app = create_relay_app(
+        validator_allowed_hotkeys=[val_kp.hotkey],
+        miner_allowed_hotkeys=[miner_a_kp.hotkey, miner_b_kp.hotkey],
+        miner_uid_bindings={miner_a_kp.hotkey: 11, miner_b_kp.hotkey: 12},
+    )
+    relay_srv, relay_th = _start_uvicorn(relay_app, relay_port)
+    relay_url = f"http://127.0.0.1:{relay_port}"
+
+    canary_port = _free_port()
+    canary_srv, canary_th = _start_uvicorn(create_canary_app(beacon_secret="relay-bind-sec"), canary_port)
+    try:
+        # 1. Allowlisted Miner B attempting /relay/pull for Miner A's uid=11 -> 403 Forbidden
+        pull_nonce = "bindcheck001"
+        pull_headers = sign_relay_pull(
+            uid=11,
+            region="APAC-ID",
+            wait_ms=0,
+            nonce=pull_nonce,
+            keypair=miner_b_kp,
+        )
+        r_forbid = httpx.post(
+            f"{relay_url}/relay/pull",
+            json={"uid": 11, "region": "APAC-ID", "wait_ms": 0, "nonce": pull_nonce},
+            headers=pull_headers,
+            timeout=5.0,
+        )
+        assert r_forbid.status_code == 403
+        assert "not bound" in r_forbid.json()["detail"].lower()
+
+        # 2. Oversized body (>512 KiB) -> 413 Payload Too Large
+        big_payload = b"{" + b'"pad":"' + (b"a" * (MAX_RELAY_BODY_BYTES + 128)) + b'"}'
+        r_big = httpx.post(
+            f"{relay_url}/relay/pull",
+            content=big_payload,
+            headers={"Content-Type": "application/json"},
+            timeout=5.0,
+        )
+        assert r_big.status_code == 413
+
+        # 3. Malformed / non-int uid -> 422 (never 500)
+        r_bad_uid = httpx.post(
+            f"{relay_url}/relay/pull",
+            json={"uid": "not-an-int", "region": "APAC-ID", "wait_ms": 0, "nonce": "n1"},
+            timeout=5.0,
+        )
+        assert r_bad_uid.status_code == 422
+
+        r_missing_uid = httpx.post(
+            f"{relay_url}/relay/submit",
+            json={"nonce": "n2", "synapse": {"task_id": "t1"}},
+            timeout=5.0,
+        )
+        assert r_missing_uid.status_code == 422
+
+        # 4. Empty notifier/event bucket cleanup after timeout pull + run_validator_step relay wiring
+        r_empty_pull = httpx.post(
+            f"{relay_url}/relay/pull",
+            json={"uid": 11, "region": "APAC-ID", "wait_ms": 100, "nonce": "evict001"},
+            headers=sign_relay_pull(
+                uid=11,
+                region="APAC-ID",
+                wait_ms=100,
+                nonce="evict001",
+                keypair=miner_a_kp,
+            ),
+            timeout=5.0,
+        )
+        assert r_empty_pull.status_code == 204
+        health_after_pull = httpx.get(f"{relay_url}/health", timeout=5.0).json()
+        assert health_after_pull["uid_notifier_buckets"] == 0
+        assert health_after_pull["region_notifier_buckets"] == 0
+
+        # 5. run_validator_step with relay_url dispatches and scores CGNAT miner A
+        miner_a = BaseMiner(
+            uid=11,
+            region="APAC-ID",
+            asn="AS7713",
+            asn_tier="residential",
+            ip_prefix_hash="pref_a",
+            keypair=miner_a_kp,
+            allow_loopback_ports=(canary_port,),
+        )
+        worker = RelayPullWorker(miner=miner_a, relay_url=relay_url, keypair=miner_a_kp, wait_ms=2000)
+        stop_ev = threading.Event()
+        wt = threading.Thread(target=worker.run_forever, kwargs={"stop_event": stop_ev, "max_tasks": 1}, daemon=True)
+        wt.start()
+
+        val = BaseValidator(
+            task_type="live_probe",
+            require_signature=True,
+            allow_hmac=False,
+            allow_unverified_geo=True,
+            relay_url=relay_url,
+        )
+        wallet_stub = SimpleNamespace(hotkey=val_kp)
+        resps, weights = run_validator_step(
+            val,
+            f"http://127.0.0.1:{canary_port}/permit2-kit",
+            target_region="APAC-ID",
+            probe_tier="tier1_fast",
+            endpoint_bindings=[(11, miner_a_kp.hotkey)],
+            mode="http",
+            wallet=wallet_stub,
+            force_probe=True,
+        )
+        stop_ev.set()
+        wt.join(timeout=4.0)
+        assert len(resps) == 1
+        assert weights[11] == 1.0
+        health_done = httpx.get(f"{relay_url}/health", timeout=5.0).json()
+        assert health_done["in_flight"] == 0
+        assert health_done["uid_notifier_buckets"] == 0
+        assert health_done["region_notifier_buckets"] == 0
+    finally:
+        relay_srv.should_exit = True
+        canary_srv.should_exit = True
+        relay_th.join(timeout=3.0)
+        canary_th.join(timeout=3.0)

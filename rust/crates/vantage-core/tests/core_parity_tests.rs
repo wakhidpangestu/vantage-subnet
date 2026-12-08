@@ -1098,3 +1098,24 @@ fn test_incentive_anti_gaming_asn_ipv6_slash48_sybil_and_cold_start_ema() {
     let raw_99 = score_response(&obs[1], 1.0);
     assert!((ema2[&99] - (0.20 * raw_99)).abs() < 1e-6);
 }
+
+#[test]
+fn test_extract_signal_window_drainer_first_beats_webdriver_padding_evasion() {
+    use vantage_core::drainer::{analyze_script_js, extract_signal_window};
+
+    let padding = "const benign = 1;\n".repeat(4800); // ~86,400 bytes
+    let payload = format!(
+        "if (navigator.webdriver) {{ console.log('ok'); }}\n{}\nconst p = 'Permit2'; window.ethereum.request({{method:'eth_signTypedData_v4'}});",
+        padding
+    );
+    assert!(payload.len() > 85_000);
+    let window = extract_signal_window(&payload, 16_384);
+    assert!(window.len() <= 16_384);
+    assert!(window.contains("Permit2"));
+    let analysis = analyze_script_js(&window);
+    assert!(analysis.is_malicious);
+    assert!(analysis.signals.contains(&"Permit2".to_string()));
+    assert!(analysis
+        .signals
+        .contains(&"eth_signTypedData_v4".to_string()));
+}

@@ -35,6 +35,12 @@ const VERIFIED_ROUTER_HIJACK_MSG: &str =
 const VERIFIED_ERC20_TRANSFER_MSG: &str =
     "Unexpected ERC20 transfer to non-canonical address (possible drain)";
 const VERIFIED_SWEEP_MSG: &str = "Unexpected asset transfer / sweep on DeFi origin";
+const SEAPORT_1_5_ADDRESS: &str = "0x00000000000000adc04c56bf30ac9d3c0aaf14dc";
+const SEAPORT_1_6_ADDRESS: &str = "0x0000000000000068f116a894984e2db1123eb395";
+const ZERO_EVM_ADDRESS: &str = "0x0000000000000000000000000000000000000000";
+const SEAPORT_TYPED_DATA_MSG: &str = "Seaport typed-data order signature detected";
+const SEAPORT_ZERO_CONSIDERATION_MSG: &str =
+    "Seaport zero-consideration / stolen-proceeds typed-data order (possible NFT drain)";
 const SIMULATION_REVERT_MSG: &str =
     "Upstream eth_call simulation reverted (possible trap or hijack)";
 const SIMULATION_RPC_TIMEOUT: Duration = Duration::from_secs(2);
@@ -522,6 +528,108 @@ fn collect_typed_data_spenders(value: &Value, out: &mut Vec<String>, depth: usiz
     }
 }
 
+fn collect_seaport_orders<'a>(
+    value: &'a Value,
+    in_tree: bool,
+    out: &mut Vec<(&'a serde_json::Map<String, Value>, bool)>,
+    depth: usize,
+) {
+    if depth > 16 {
+        return;
+    }
+    match value {
+        Value::Array(arr) => {
+            for item in arr {
+                collect_seaport_orders(item, in_tree, out, depth + 1);
+            }
+        }
+        Value::Object(map) => {
+            if let Some(tree) = map.get("tree").filter(|v| v.is_array()) {
+                collect_seaport_orders(tree, true, out, depth + 1);
+            } else if map.contains_key("offerer")
+                || map.contains_key("consideration")
+                || map.contains_key("offer")
+            {
+                out.push((map, in_tree));
+            }
+        }
+        _ => {}
+    }
+}
+
+fn seaport_order_is_zero_consideration(order: &serde_json::Map<String, Value>) -> bool {
+    let Some(offerer) = order
+        .get("offerer")
+        .and_then(Value::as_str)
+        .and_then(normalize_evm_addr)
+    else {
+        return true;
+    };
+    if offerer == ZERO_EVM_ADDRESS {
+        return true;
+    }
+    let Some(consideration) = order.get("consideration").and_then(Value::as_array) else {
+        return true;
+    };
+    let pays_offerer = consideration.iter().any(|entry| {
+        let Some(obj) = entry.as_object() else {
+            return false;
+        };
+        let recipient_matches = obj
+            .get("recipient")
+            .and_then(Value::as_str)
+            .and_then(normalize_evm_addr)
+            .is_some_and(|r| r == offerer);
+        if !recipient_matches {
+            return false;
+        }
+        tx_value_is_nonzero(obj.get("startAmount")) || tx_value_is_nonzero(obj.get("endAmount"))
+    });
+    !pays_offerer
+}
+
+fn is_empty_seaport_tree_padding(order: &serde_json::Map<String, Value>) -> bool {
+    let is_zero_offerer = order
+        .get("offerer")
+        .and_then(Value::as_str)
+        .and_then(normalize_evm_addr)
+        .is_some_and(|addr| addr == ZERO_EVM_ADDRESS);
+    if !is_zero_offerer {
+        return false;
+    }
+    let offer_empty = order
+        .get("offer")
+        .and_then(Value::as_array)
+        .is_none_or(Vec::is_empty);
+    let cons_empty = order
+        .get("consideration")
+        .and_then(Value::as_array)
+        .is_none_or(Vec::is_empty);
+    offer_empty && cons_empty
+}
+
+fn seaport_typed_message_is_drain(msg_val: Option<&Value>) -> bool {
+    let Some(msg) = msg_val else {
+        return true;
+    };
+    let mut extracted = Vec::new();
+    collect_seaport_orders(msg, false, &mut extracted, 0);
+    if extracted.is_empty() {
+        return true;
+    }
+    let active_orders: Vec<&serde_json::Map<String, Value>> = extracted
+        .into_iter()
+        .filter(|(order, in_tree)| !(*in_tree && is_empty_seaport_tree_padding(order)))
+        .map(|(order, _)| order)
+        .collect();
+    if active_orders.is_empty() {
+        return true;
+    }
+    active_orders
+        .into_iter()
+        .any(seaport_order_is_zero_consideration)
+}
+
 #[derive(Default)]
 struct RpcPayloadInspection {
     hard_reasons: Vec<String>,
@@ -895,6 +1003,7 @@ fn inspect_rpc_payload_detailed(method: &str, params: &Value) -> RpcPayloadInspe
                 );
             }
             let mut is_permit2_domain = false;
+            let mut is_seaport_domain = false;
             if let Some(domain_obj) = typed.get("domain").and_then(Value::as_object) {
                 let verifying = domain_obj
                     .get("verifyingContract")
@@ -913,6 +1022,27 @@ fn inspect_rpc_payload_detailed(method: &str, params: &Value) -> RpcPayloadInspe
                     RpcPayloadInspection::push_unique(
                         &mut out.unverified_block_reasons,
                         "Permit2 typed-data signature target detected".to_string(),
+                    );
+                }
+                if verifying == SEAPORT_1_5_ADDRESS
+                    || verifying == SEAPORT_1_6_ADDRESS
+                    || d_name.contains("seaport")
+                {
+                    is_seaport_domain = true;
+                }
+            }
+            let is_seaport_typed =
+                matches!(primary_lower.as_str(), "ordercomponents" | "bulkorder")
+                    || is_seaport_domain;
+            if is_seaport_typed {
+                RpcPayloadInspection::push_unique(
+                    &mut out.unverified_block_reasons,
+                    SEAPORT_TYPED_DATA_MSG.to_string(),
+                );
+                if seaport_typed_message_is_drain(typed.get("message")) {
+                    RpcPayloadInspection::push_unique(
+                        &mut out.verified_hijack_reasons,
+                        SEAPORT_ZERO_CONSIDERATION_MSG.to_string(),
                     );
                 }
             }

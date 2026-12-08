@@ -41,10 +41,52 @@ from subnet.miner import BaseMiner
 from subnet.protocol import VantageProbeSynapse
 
 MAX_PENDING_PER_MINER = 64
+MAX_TOTAL_IN_FLIGHT = 4096
+MAX_NOTIFIER_BUCKETS = 4096
+MAX_RELAY_BODY_BYTES = 512 * 1024
 MAX_ENQUEUE_DEADLINE_MS = 15_000
 MIN_ENQUEUE_DEADLINE_MS = 100
 MAX_PULL_WAIT_MS = 5_000
 DEFAULT_PULL_WAIT_MS = 3_000
+
+
+async def _read_bounded_relay_json(request: Request) -> Dict[str, Any]:
+    raw_cl = request.headers.get("content-length")
+    if raw_cl is not None:
+        try:
+            if int(raw_cl) > MAX_RELAY_BODY_BYTES:
+                raise HTTPException(status_code=413, detail="request body too large")
+        except ValueError:
+            pass
+    chunks = bytearray()
+    async for chunk in request.stream():
+        if len(chunks) + len(chunk) > MAX_RELAY_BODY_BYTES:
+            raise HTTPException(status_code=413, detail="request body too large")
+        chunks.extend(chunk)
+    try:
+        parsed = json.loads(bytes(chunks).decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=f"invalid json body: {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise HTTPException(status_code=422, detail="json object body required")
+    return parsed
+
+
+def _parse_relay_int(
+    body: Dict[str, Any],
+    key: str,
+    *,
+    required: bool = True,
+    default: Optional[int] = None,
+) -> Optional[int]:
+    if key not in body or body[key] is None:
+        if required:
+            raise HTTPException(status_code=422, detail=f"{key} is required")
+        return default
+    val = body[key]
+    if isinstance(val, bool) or not isinstance(val, int):
+        raise HTTPException(status_code=422, detail=f"{key} must be an integer")
+    return int(val)
 
 
 def canonical_relay_pull_payload(
@@ -443,6 +485,7 @@ def create_relay_app(
     allow_open: bool = False,
     validator_allowed_hotkeys: Optional[Iterable[str]] = None,
     miner_allowed_hotkeys: Optional[Iterable[str]] = None,
+    miner_uid_bindings: Optional[Dict[str, int]] = None,
     validator_hmac_secret: Optional[bytes | str] = None,
     miner_hmac_secret: Optional[bytes | str] = None,
     max_pending_per_miner: int = MAX_PENDING_PER_MINER,
@@ -451,6 +494,11 @@ def create_relay_app(
     app = FastAPI(title="Vantage CGNAT Relay")
     val_hk = set(validator_allowed_hotkeys) if validator_allowed_hotkeys else None
     miner_hk = set(miner_allowed_hotkeys) if miner_allowed_hotkeys else None
+    uid_bindings: Dict[str, int] = (
+        {str(k).strip(): int(v) for k, v in miner_uid_bindings.items() if str(k).strip()}
+        if miner_uid_bindings
+        else {}
+    )
     val_sec = (
         validator_hmac_secret.encode("utf-8")
         if isinstance(validator_hmac_secret, str)
@@ -468,6 +516,8 @@ def create_relay_app(
     in_flight: Dict[str, _PyInFlight] = {}
     uid_events: Dict[int, asyncio.Event] = {}
     region_events: Dict[str, asyncio.Event] = {}
+    uid_waiters: Dict[int, int] = {}
+    region_waiters: Dict[str, int] = {}
     val_nonces: Dict[Tuple[str, str], int] = {}
     miner_nonces: Dict[Tuple[str, str], int] = {}
 
@@ -476,12 +526,24 @@ def create_relay_app(
         expired = [tid for tid, entry in in_flight.items() if entry.expires_at <= now]
         for tid in expired:
             in_flight.pop(tid, None)
-        for q in uid_queues.values():
+        for u_key in list(uid_queues.keys()):
+            q = uid_queues[u_key]
             while q and (q[0].expires_at <= now or q[0].task_id not in in_flight):
                 q.popleft()
-        for q in region_queues.values():
+            if not q:
+                uid_queues.pop(u_key, None)
+        for r_key in list(region_queues.keys()):
+            q = region_queues[r_key]
             while q and (q[0].expires_at <= now or q[0].task_id not in in_flight):
                 q.popleft()
+            if not q:
+                region_queues.pop(r_key, None)
+        for u_key in list(uid_events.keys()):
+            if u_key not in uid_queues and uid_waiters.get(u_key, 0) <= 0:
+                uid_events.pop(u_key, None)
+        for r_key in list(region_events.keys()):
+            if r_key not in region_queues and region_waiters.get(r_key, 0) <= 0:
+                region_events.pop(r_key, None)
 
     def _try_claim(uid: int, region: str, hotkey: str) -> Optional[_PyPendingTask]:
         _purge()
@@ -511,15 +573,20 @@ def create_relay_app(
             "pending_uid_tasks": sum(len(q) for q in uid_queues.values()),
             "pending_region_tasks": sum(len(q) for q in region_queues.values()),
             "in_flight": len(in_flight),
+            "uid_notifier_buckets": len(uid_events),
+            "region_notifier_buckets": len(region_events),
         }
 
     @app.post("/relay/enqueue")
     async def enqueue(request: Request) -> Dict[str, Any]:
-        body = await request.json()
+        body = await _read_bounded_relay_json(request)
         syn_dict = body.get("synapse")
         if not isinstance(syn_dict, dict):
             raise HTTPException(status_code=422, detail="synapse object required")
-        syn = VantageProbeSynapse.from_dict(syn_dict)
+        try:
+            syn = VantageProbeSynapse.from_dict(syn_dict)
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail=f"invalid synapse: {exc}") from exc
 
         if not allow_open:
             pd = payload_digest(syn.payload)
@@ -543,17 +610,19 @@ def create_relay_app(
                 ),
             )
 
-        target_uid = body.get("target_uid")
+        target_uid = _parse_relay_int(body, "target_uid", required=False)
         target_region = str(body.get("target_region") or syn.target_region or "").strip().upper()
         if target_uid is None and not target_region:
             raise HTTPException(status_code=422, detail="target_uid or target_region is required")
 
-        raw_dl = body.get("deadline_ms")
+        raw_dl = _parse_relay_int(body, "deadline_ms", required=False)
         deadline_ms = max(
             MIN_ENQUEUE_DEADLINE_MS,
             min(int(raw_dl if raw_dl is not None else syn.deadline_ms), MAX_ENQUEUE_DEADLINE_MS),
         )
         _purge()
+        if len(in_flight) >= MAX_TOTAL_IN_FLIGHT:
+            raise HTTPException(status_code=429, detail="relay in-flight capacity reached")
         if syn.task_id in in_flight:
             raise HTTPException(status_code=409, detail="duplicate task_id already in flight")
 
@@ -594,10 +663,12 @@ def create_relay_app(
 
     @app.post("/relay/pull")
     async def pull(request: Request) -> Any:
-        body = await request.json()
-        uid = int(body["uid"])
+        body = await _read_bounded_relay_json(request)
+        uid = _parse_relay_int(body, "uid", required=True)
+        assert uid is not None
         region = str(body.get("region") or "").strip().upper()
-        wait_ms = max(0, min(int(body.get("wait_ms", DEFAULT_PULL_WAIT_MS)), MAX_PULL_WAIT_MS))
+        wait_raw = _parse_relay_int(body, "wait_ms", required=False, default=DEFAULT_PULL_WAIT_MS)
+        wait_ms = max(0, min(int(wait_raw if wait_raw is not None else DEFAULT_PULL_WAIT_MS), MAX_PULL_WAIT_MS))
         nonce = str(body.get("nonce") or "")
 
         if allow_open:
@@ -618,6 +689,11 @@ def create_relay_app(
                     timestamp_ms=ts,
                 ),
             )
+            if uid_bindings and uid_bindings.get(caller_hk) != uid:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Caller hotkey is not bound to requested miner uid",
+                )
 
         deadline = time.monotonic() + (wait_ms / 1000.0)
         while True:
@@ -626,13 +702,20 @@ def create_relay_app(
                 return {"task_id": task.task_id, "synapse": task.synapse_dict}
             remaining = deadline - time.monotonic()
             if wait_ms <= 0 or remaining <= 0:
+                _purge()
                 return Response(status_code=204)
+            if uid not in uid_events and len(uid_events) >= MAX_NOTIFIER_BUCKETS:
+                raise HTTPException(status_code=429, detail="relay uid notifier bucket limit reached")
+            if region and region not in region_events and len(region_events) >= MAX_NOTIFIER_BUCKETS:
+                raise HTTPException(status_code=429, detail="relay region notifier bucket limit reached")
             u_ev = uid_events.setdefault(uid, asyncio.Event())
             u_ev.clear()
+            uid_waiters[uid] = uid_waiters.get(uid, 0) + 1
             waiters = [asyncio.create_task(u_ev.wait())]
             if region:
                 r_ev = region_events.setdefault(region, asyncio.Event())
                 r_ev.clear()
+                region_waiters[region] = region_waiters.get(region, 0) + 1
                 waiters.append(asyncio.create_task(r_ev.wait()))
             try:
                 _, pending = await asyncio.wait(
@@ -645,11 +728,25 @@ def create_relay_app(
             except Exception:
                 for w in waiters:
                     w.cancel()
+            finally:
+                rem_u = uid_waiters.get(uid, 1) - 1
+                if rem_u <= 0:
+                    uid_waiters.pop(uid, None)
+                else:
+                    uid_waiters[uid] = rem_u
+                if region:
+                    rem_r = region_waiters.get(region, 1) - 1
+                    if rem_r <= 0:
+                        region_waiters.pop(region, None)
+                    else:
+                        region_waiters[region] = rem_r
+                _purge()
 
     @app.post("/relay/submit")
     async def submit(request: Request) -> Dict[str, Any]:
-        body = await request.json()
-        uid = int(body["uid"])
+        body = await _read_bounded_relay_json(request)
+        uid = _parse_relay_int(body, "uid", required=True)
+        assert uid is not None
         nonce = str(body.get("nonce") or "")
         syn_dict = body.get("synapse")
         if not isinstance(syn_dict, dict):
@@ -657,8 +754,12 @@ def create_relay_app(
         task_id = str(syn_dict.get("task_id") or "").strip()
         if not task_id:
             raise HTTPException(status_code=422, detail="synapse.task_id is required")
-        if syn_dict.get("miner_uid") is not None and int(syn_dict["miner_uid"]) != uid:
-            raise HTTPException(status_code=403, detail="synapse.miner_uid does not match submit uid")
+        raw_miner_uid = syn_dict.get("miner_uid")
+        if raw_miner_uid is not None:
+            if isinstance(raw_miner_uid, bool) or not isinstance(raw_miner_uid, int):
+                raise HTTPException(status_code=422, detail="synapse.miner_uid must be an integer")
+            if raw_miner_uid != uid:
+                raise HTTPException(status_code=403, detail="synapse.miner_uid does not match submit uid")
         ev_hash = str(syn_dict.get("evidence_hash") or "")
 
         if allow_open:
@@ -679,6 +780,11 @@ def create_relay_app(
                     timestamp_ms=ts,
                 ),
             )
+            if uid_bindings and uid_bindings.get(caller_hk) != uid:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Caller hotkey is not bound to requested miner uid",
+                )
 
         _purge()
         entry = in_flight.get(task_id)
@@ -689,6 +795,7 @@ def create_relay_app(
         if not allow_open and entry.claimed_by_hotkey and entry.claimed_by_hotkey != caller_hk:
             raise HTTPException(status_code=403, detail="task_id is not owned by this miner hotkey")
         in_flight.pop(task_id, None)
+        _purge()
         if entry.future.done():
             raise HTTPException(status_code=409, detail="task_id already fulfilled")
         entry.future.set_result(syn_dict)

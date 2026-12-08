@@ -479,8 +479,10 @@ class BrowserPool:
         assert self._sem is not None and self._lock is not None
 
         self._pending_waiters += 1
-        await self._sem.acquire()
-        self._pending_waiters -= 1
+        try:
+            await self._sem.acquire()
+        finally:
+            self._pending_waiters -= 1
         managed: Optional[_ManagedBrowser] = None
         context: Any = None
         try:
