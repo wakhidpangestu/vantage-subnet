@@ -192,14 +192,11 @@ def _short_hash(val: str, head: int = 12, tail: int = 8) -> str:
 
 def _vantage_svg(size: int = 26) -> str:
     return (
-        f'<svg width="{size}" height="{size}" viewBox="0 0 32 32" fill="none" '
+        f'<svg width="{size}" height="{size}" viewBox="0 0 80 80" fill="none" '
         'xmlns="http://www.w3.org/2000/svg">'
-        '<path d="M3.1 7.0C2.65 5.95 3.15 5.25 4.25 5.0L9.15 3.95C9.85 3.8 10.35 4.15 '
-        "10.65 4.85L16.0 17.55L21.35 4.85C21.65 4.15 22.15 3.8 22.85 3.95L27.75 5.0C28.85 "
-        "5.25 29.35 5.95 28.9 7.0C26.45 13.15 22.65 20.45 18.1 26.85C17.2 28.1 14.8 28.1 "
-        '13.9 26.85C9.35 20.45 5.55 13.15 3.1 7.0Z" fill="#0F172A"/>'
-        '<path d="M12.95 5.15H15.15L16.0 7.55L16.85 5.15H19.05L16.0 12.65L12.95 5.15Z" '
-        'fill="#2563EB"/>'
+        '<path d="M14 22L31 56Q36 66 42 56L55 34" stroke="#0F172A" stroke-width="11" '
+        'stroke-linecap="round" stroke-linejoin="round"/>'
+        '<circle cx="64.5" cy="18.2" r="6.2" fill="#FF451A"/>'
         "</svg>"
     )
 
@@ -383,10 +380,11 @@ def build_html_document(
     .hero-brand {
       display: inline-flex;
       align-items: center;
-      gap: 10px;
-      font-size: 13pt;
+      gap: 8px;
+      font-size: 14pt;
       font-weight: 700;
-      letter-spacing: -0.02em;
+      line-height: 1;
+      letter-spacing: -0.04em;
     }
     .pill-row { display: flex; gap: 6px; flex-wrap: wrap; }
     .pill {
@@ -589,7 +587,7 @@ def build_html_document(
       <div class="content">
         <div class="hero-banner">
           <div class="hero-top">
-            <div class="hero-brand">{_vantage_svg(28)}<span>Vantage</span></div>
+            <div class="hero-brand">{_vantage_svg(28)}<span>vantage</span></div>
             <div class="pill-row">
               <span class="pill pill-accent">NETUID {escape(str(netuid))} LIVE</span>
               <span class="pill">TRACK 1: BUILD A SUBNET</span>
