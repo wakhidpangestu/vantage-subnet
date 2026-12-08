@@ -895,7 +895,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                             </span>
                           </div>
                           <div className="mt-2 font-mono text-[11.5px] text-dim">
-                            block 8606802 · reveal_round 34607588
+                            block 8616375 · 6 UIDs · CRv3 34646471
                           </div>
                         </div>
                       </div>
@@ -920,7 +920,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                           </span>
                         </div>
                         <div className="mt-2 space-y-1 font-mono text-[11.5px] text-dim">
-                          <div>VantageThreatRegistry.sol</div>
+                          <div>VantageThreatRegistry · 0x44B0...6C42 (945)</div>
                           <div>
                             gateway:{" "}
                             {gatewayStatus === "online"

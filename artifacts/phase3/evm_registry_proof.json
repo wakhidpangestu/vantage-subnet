@@ -1,0 +1,54 @@
+{
+  "status": "succeeded",
+  "network": "subtensor_evm_testnet",
+  "chain_id": 945,
+  "rpc_url": "https://test.chain.opentensor.ai",
+  "contract_name": "VantageThreatRegistry",
+  "contract_address": "0x44B01f2A29Ad7a0c7396686bBD56aB25c3346C42",
+  "deployer_address": "0x618505bD733aBb61F8144F66FebbB5c306940471",
+  "fund_evm_key_receipt": {
+    "extrinsic_id": "8616292-0007",
+    "block_hash": "0xd0282ffd38857ea1f4911b293202dc42b6ddb706fd635d8c25a015794dc35dfc",
+    "amount_tao": 0.25
+  },
+  "deploy_transaction": {
+    "tx_hash": "0x429acecff3e434f04052891735445d948cdcfd7518ebb5f337c477ca6c2f0c58",
+    "block_number": 8616296,
+    "gas_used": 3329435,
+    "status": "0x1"
+  },
+  "set_attester_transaction": {
+    "tx_hash": "0x65e7958eaa7396b5c6fcb96071a317ed82b0ee3a12a2d301acef13d0a5ee5915",
+    "block_number": 8616297,
+    "status": "0x1"
+  },
+  "anchor_report_transaction": {
+    "tx_hash": "0x260c98375b2be5307445af68dec9b6c6d3b6b9f62b3452a3694fd63ba4757c65",
+    "block_number": 8616299,
+    "gas_used": 278019,
+    "status": "0x1",
+    "target_domain": "arb-airdrop-claim.example",
+    "domain_hash": "0xb7f5fef665275a98dc6692aa554917ecf7d650a5a4a65ef51860b17a7110374c",
+    "evidence_hash": "0x29de8e3bb5cdd9b13ed2f5a03d66bdca37269806489c4ec735c8031cf45848df",
+    "cloaking_delta_bps": 9200,
+    "target_region": "APAC-ID",
+    "anchored_report_ids": [
+      "0xc76db7c292ecfdbeb926da484726c11fcdfff194736786e541c684dee4c7bc2d"
+    ]
+  },
+  "live_verification": {
+    "cast_call_output": [
+      "true",
+      "0xc76db7c292ecfdbeb926da484726c11fcdfff194736786e541c684dee4c7bc2d",
+      "9200",
+      "1796737884 [1.796e9]"
+    ],
+    "python_registry_client": {
+      "flagged": true,
+      "latest_report_id": "0xc76db7c292ecfdbeb926da484726c11fcdfff194736786e541c684dee4c7bc2d",
+      "cloaking_delta_bps": 9200,
+      "timestamp": 1796737884,
+      "domain_hash": "0xb7f5fef665275a98dc6692aa554917ecf7d650a5a4a65ef51860b17a7110374c"
+    }
+  }
+}

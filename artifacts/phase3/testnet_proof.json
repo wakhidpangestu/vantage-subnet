@@ -6,21 +6,138 @@
   "endpoint": "wss://test.finney.opentensor.ai:443",
   "netuid": 682,
   "subnet_name": "Vantage",
-  "block_number": 8606802,
-  "metagraph_verified_block": 8606805,
-  "neuron_count": 1,
+  "block_number": 8616387,
+  "metagraph_verified_block": 8616387,
+  "neuron_count": 6,
   "owner_coldkey_ss58": "5FWWN9pvuSCcta7a9HtuFNWPvD7JTCmqU3nfoyZeNVq8yzxQ",
   "validator_hotkey_ss58": "5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq",
+  "distinct_coldkeys_count": 4,
+  "distinct_hotkeys_count": 6,
+  "distinct_coldkeys": [
+    "5Ca1uHkUFSAf8pxeCEnMa84PsSDtSx5U5Rbxg51zRKrmCT3u",
+    "5EfJTPSeYFCSbqPU25Hxn1T2gbUWBit1qG13bwLwy27sTfS1",
+    "5FWWN9pvuSCcta7a9HtuFNWPvD7JTCmqU3nfoyZeNVq8yzxQ",
+    "5GNNDknvaE4kCASvmV2hribP6KvSTHZ6qAkXz4CxGukZKnf6"
+  ],
+  "distinct_hotkeys": [
+    "5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq",
+    "5FvErcTzsCnD16NZZFGFwnV1mBWYLeJH5KVecSAPhN3fpwf9",
+    "5G6ttbtwr3mWDtgE1QJTgBgmYEX9mmviwzYmCQZXoeGQkP22",
+    "5GqHkNazZZYh9QGKGwsryciCMACgXPFmUBx6cyGQepQP1B82",
+    "5HDku9dz9En1C3E9EdmhAEta2gopQzF3Q89DE3EGdF4Q1gjL",
+    "5HgBmYKmAVtxAzgikW1YW1zyHbbv7ZbNgzkZR5FL6eNhy1g3"
+  ],
+  "neurons": [
+    {
+      "uid": 0,
+      "coldkey": "5FWWN9pvuSCcta7a9HtuFNWPvD7JTCmqU3nfoyZeNVq8yzxQ",
+      "hotkey": "5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq",
+      "alpha_stake": 7655.602436,
+      "tao_stake": 407027.261753,
+      "total_stake": 14982.093117,
+      "validator_permit": true,
+      "active": true,
+      "last_update": 8616375
+    },
+    {
+      "uid": 1,
+      "coldkey": "5Ca1uHkUFSAf8pxeCEnMa84PsSDtSx5U5Rbxg51zRKrmCT3u",
+      "hotkey": "5GqHkNazZZYh9QGKGwsryciCMACgXPFmUBx6cyGQepQP1B82",
+      "alpha_stake": 397.988223,
+      "tao_stake": 0.0,
+      "total_stake": 397.988223,
+      "validator_permit": true,
+      "active": true,
+      "last_update": 8616333
+    },
+    {
+      "uid": 2,
+      "coldkey": "5FWWN9pvuSCcta7a9HtuFNWPvD7JTCmqU3nfoyZeNVq8yzxQ",
+      "hotkey": "5HDku9dz9En1C3E9EdmhAEta2gopQzF3Q89DE3EGdF4Q1gjL",
+      "alpha_stake": 0.0,
+      "tao_stake": 0.0,
+      "total_stake": 0.0,
+      "validator_permit": false,
+      "active": true,
+      "last_update": 8616242
+    },
+    {
+      "uid": 3,
+      "coldkey": "5FWWN9pvuSCcta7a9HtuFNWPvD7JTCmqU3nfoyZeNVq8yzxQ",
+      "hotkey": "5HgBmYKmAVtxAzgikW1YW1zyHbbv7ZbNgzkZR5FL6eNhy1g3",
+      "alpha_stake": 0.0,
+      "tao_stake": 0.0,
+      "total_stake": 0.0,
+      "validator_permit": false,
+      "active": true,
+      "last_update": 8616246
+    },
+    {
+      "uid": 4,
+      "coldkey": "5EfJTPSeYFCSbqPU25Hxn1T2gbUWBit1qG13bwLwy27sTfS1",
+      "hotkey": "5FvErcTzsCnD16NZZFGFwnV1mBWYLeJH5KVecSAPhN3fpwf9",
+      "alpha_stake": 0.0,
+      "tao_stake": 0.0,
+      "total_stake": 0.0,
+      "validator_permit": false,
+      "active": true,
+      "last_update": 8616250
+    },
+    {
+      "uid": 5,
+      "coldkey": "5GNNDknvaE4kCASvmV2hribP6KvSTHZ6qAkXz4CxGukZKnf6",
+      "hotkey": "5G6ttbtwr3mWDtgE1QJTgBgmYEX9mmviwzYmCQZXoeGQkP22",
+      "alpha_stake": 0.0,
+      "tao_stake": 0.0,
+      "total_stake": 0.0,
+      "validator_permit": false,
+      "active": true,
+      "last_update": 8616254
+    }
+  ],
   "commit_reveal_weights_enabled": true,
   "commit_reveal_period": 1,
-  "reveal_round": 34607588,
   "weights_rate_limit": 100,
+  "reveal_round": 34646471,
+  "validator_last_update_block": 8616375,
   "weight_included": true,
   "weight_finalized": true,
-  "extrinsic_hash": "8606802-0006",
-  "block_hash": "0xe750f6387a7474ad10b74e9df4e9ec10698825f321611703e54fabe5768ecea4",
-  "validator_last_update_block": 8606802,
-  "live_testnet_verified": true,
+  "extrinsic_hash": "8616375-0006",
+  "block_hash": "0xfd303c3b055052ac8d58cca4f6802bcfbff0438416af7626fad6d5ac49b39b29",
+  "dual_validator_commits": [
+    {
+      "validator_role": "validator_1",
+      "validator_uid": 0,
+      "validator_hotkey": "5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq",
+      "extrinsic_id": "8616375-0006",
+      "block_hash": "0xfd303c3b055052ac8d58cca4f6802bcfbff0438416af7626fad6d5ac49b39b29",
+      "block_number": 8616375,
+      "reveal_round": 34646471,
+      "status": "crv3_committed",
+      "weights": {
+        "2": 0.337467,
+        "3": 0.334359,
+        "4": 0.328174,
+        "5": 0.0
+      }
+    },
+    {
+      "validator_role": "validator_2",
+      "validator_uid": 1,
+      "validator_hotkey": "5GqHkNazZZYh9QGKGwsryciCMACgXPFmUBx6cyGQepQP1B82",
+      "extrinsic_id": "8616333-0008",
+      "block_hash": "0x4f81d2f8033ae939b0cf47fb20716973e421dcbb6ff06c710e0786dd06413b12",
+      "block_number": 8616333,
+      "reveal_round": 34645029,
+      "status": "crv3_committed",
+      "weights": {
+        "2": 0.334488,
+        "3": 0.334488,
+        "4": 0.331024,
+        "5": 0.0
+      }
+    }
+  ],
   "onchain_lifecycle_receipts": {
     "subnet_registration": {
       "block_number": 8606585,
@@ -49,13 +166,101 @@
       "mev_shielded": true
     },
     "crv3_weights_commit": {
-      "block_number": 8606802,
-      "extrinsic_id": "8606802-0006",
-      "block_hash": "0xe750f6387a7474ad10b74e9df4e9ec10698825f321611703e54fabe5768ecea4",
-      "uids": [0],
-      "weights": [1.0],
-      "reveal_round": 34607588
-    }
+      "block_number": 8616375,
+      "extrinsic_id": "8616375-0006",
+      "block_hash": "0xfd303c3b055052ac8d58cca4f6802bcfbff0438416af7626fad6d5ac49b39b29",
+      "uids": [
+        2,
+        3,
+        4
+      ],
+      "weights": [
+        0.337467,
+        0.334359,
+        0.328174
+      ],
+      "adversary_uid_5_weight": 0.0,
+      "reveal_round": 34646471
+    },
+    "validator_2_registration": {
+      "uid": 1,
+      "wallet": "validator/default",
+      "block_number": 8616231,
+      "extrinsic_id": "8616231-0007",
+      "block_hash": "0x445ca64c86be958297338daac569d152e3f13dd464d4ca2e2c94d505194bd53e"
+    },
+    "validator_2_stake": {
+      "uid": 1,
+      "block_number": 8616238,
+      "extrinsic_id": "8616238-0006",
+      "block_hash": "0xca9e02b0482acb7165639ffd4cbcebdc022ea07b621cc72b00199451fc292b86",
+      "staked_tao": 0.4
+    },
+    "multi_uid_miner_registrations": [
+      {
+        "uid": 2,
+        "role": "APAC-ID residential",
+        "wallet": "dev_coldkey/miner_apac",
+        "extrinsic_id": "8616242-0007",
+        "block_hash": "0x5bf4b5e9d6ddd09cf7bce3e0455b49de867f098c0ccbad44a46036f84ca0ff10"
+      },
+      {
+        "uid": 3,
+        "role": "EU-DE residential",
+        "wallet": "dev_coldkey/miner_eu",
+        "extrinsic_id": "8616246-0007",
+        "block_hash": "0x6e291f2b350cc4afeeec36fb58320331a67684f0325b7928536101a42adfe3a4"
+      },
+      {
+        "uid": 4,
+        "role": "LATAM-BR residential",
+        "wallet": "miner/default",
+        "extrinsic_id": "8616250-0007",
+        "block_hash": "0x27a6abbf973c7ff9cce555ed2343595b318e9bd745caa24b022852b550fdee88"
+      },
+      {
+        "uid": 5,
+        "role": "US-DC canary-failing adversary",
+        "wallet": "vantage_miner/default",
+        "extrinsic_id": "8616254-0007",
+        "block_hash": "0x0760b1c70b609dbd95d0bc8b6e34dc2d32247ee505bec8dd11b5fef6da56f03b"
+      }
+    ],
+    "dual_validator_crv3_commits": [
+      {
+        "validator_role": "validator_1",
+        "validator_uid": 0,
+        "validator_hotkey": "5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq",
+        "extrinsic_id": "8616375-0006",
+        "block_hash": "0xfd303c3b055052ac8d58cca4f6802bcfbff0438416af7626fad6d5ac49b39b29",
+        "block_number": 8616375,
+        "reveal_round": 34646471,
+        "status": "crv3_committed",
+        "weights": {
+          "2": 0.337467,
+          "3": 0.334359,
+          "4": 0.328174,
+          "5": 0.0
+        }
+      },
+      {
+        "validator_role": "validator_2",
+        "validator_uid": 1,
+        "validator_hotkey": "5GqHkNazZZYh9QGKGwsryciCMACgXPFmUBx6cyGQepQP1B82",
+        "extrinsic_id": "8616333-0008",
+        "block_hash": "0x4f81d2f8033ae939b0cf47fb20716973e421dcbb6ff06c710e0786dd06413b12",
+        "block_number": 8616333,
+        "reveal_round": 34645029,
+        "status": "crv3_committed",
+        "weights": {
+          "2": 0.334488,
+          "3": 0.334488,
+          "4": 0.331024,
+          "5": 0.0
+        }
+      }
+    ]
   },
-  "timestamp_utc": "2026-12-07T06:12:00Z"
+  "live_testnet_verified": true,
+  "timestamp_utc": "2026-12-08T14:09:09.764531+00:00"
 }

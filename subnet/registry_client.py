@@ -270,26 +270,34 @@ class EvmRegistryClient:
         self.timeout = max(0.05, float(timeout))
         self.allow_loopback_ports = tuple(int(p) for p in allow_loopback_ports)
 
+    def _post_extensions(self, clean_url: str) -> Optional[Dict[str, Any]]:
+        parsed = urllib.parse.urlsplit(clean_url)
+        if parsed.scheme == "https" and parsed.hostname:
+            return {"sni_hostname": parsed.hostname}
+        return None
+
     def _post_sync(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         clean_url, pinned_ip = _validate_rpc_target(self.rpc_url, self.allow_loopback_ports)
         target_url, headers = _pin_rpc_request_url(clean_url, pinned_ip)
+        extensions = self._post_extensions(clean_url)
         with httpx.Client(
             timeout=self.timeout,
             follow_redirects=False,
             trust_env=False,
         ) as client:
-            resp = client.post(target_url, json=payload, headers=headers)
+            resp = client.post(target_url, json=payload, headers=headers, extensions=extensions)
         return _parse_rpc_json_response(resp)
 
     async def _post_async(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         clean_url, pinned_ip = _validate_rpc_target(self.rpc_url, self.allow_loopback_ports)
         target_url, headers = _pin_rpc_request_url(clean_url, pinned_ip)
+        extensions = self._post_extensions(clean_url)
         async with httpx.AsyncClient(
             timeout=self.timeout,
             follow_redirects=False,
             trust_env=False,
         ) as client:
-            resp = await client.post(target_url, json=payload, headers=headers)
+            resp = await client.post(target_url, json=payload, headers=headers, extensions=extensions)
         return _parse_rpc_json_response(resp)
 
     def query_is_domain_flagged(self, domain: str) -> OnchainFlagStatus:

@@ -23,10 +23,10 @@ import { PipelineGraph } from "@/components/motion/PipelineGraph";
 
 const VERIFIED_LIVE_ITEMS = [
   "Hybrid PQC + PBQC Relativistic RTT + Blinded Nullifier: Ed25519 + blinded_prefix_nullifier active by default in witness servers, with opt-in NIST FIPS 204 ML-DSA-65 (VANTAGE_WITNESS_PQC_ENABLED=1) and opt-in 200 km/ms PBQC RTT attestation (--require-rtt) parity-tested in vantage-services and egress_witness_server.py.",
-  "Live Bittensor Finney Testnet NetUID 682 bootstrap proof (block 8606802, extrinsic 8606802-0006, reveal_round 34607588, weight_finalized: true, neuron_count: 1 bootstrap validator self-weight; multi-region expansion pending Gate 3 VPS provisioning).",
+  "Live Bittensor Finney Testnet NetUID 682 multi-UID dual-validator CRv3 proof (neuron_count: 6 across 4 coldkeys / 6 hotkeys; Validator #1 8616375-0006 at block 8616375 [reveal_round 34646471] + Validator #2 8616333-0008 at block 8616333 [reveal_round 34645029], both holding validator_permit: true).",
   "Live Docker UID 10001 Browser Sandbox (18 iptables + 16 ip6tables OUTPUT lines = 17 IPv4 + 15 IPv6 active rules blocking metadata/RFC1918/NAT64/Teredo/6to4 + randomized per-session zero-key EIP-6963 sentinel 0xf729269Db8F6A2D16C954E07F574C7C04c2cC24B).",
   "CGNAT Outbound Pull Relay (vantage relay, vantage miner --relay-url, subnet/relay.py with strict miner_uid_bindings, E2E geo_score = 1.0), opt-in EVM JSON-RPC lookup / eth_call (VANTAGE_EVM_RPC_URL + VANTAGE_REGISTRY_ADDRESS / VANTAGE_SIMULATION_RPC_URL), and opt-in Tier-2 Playwright BrowserPool (6.81 probes/s [2.38x], 360.94 ms p50, 607.23 MB peak RSS [-53.5%], 0 context leaks).",
-  "Empirical Corpus & CI Matrix: Live Top-20 DeFi (20/20 HTTP 200, 234.28 ms p50 / 901.18 ms p95, 0/9 verified-DeFi FPR, 3/20 raw static-SDK FPR) + 20/20 held-out wild drainer recall (F1 = 1.0), upgraded MV3 extension (8 regions, EVM + Solana, live Chromium E2E), 31/31 Foundry tests, and 433 total CI tests across 6 jobs.",
+  "Empirical Corpus & CI Matrix: Live Top-20 DeFi (20/20 HTTP 200, 110 external JS, 240.40 ms p50 / 2,609.96 ms p95, 0/20 [0.0%] live DeFi FPR) + 20/20 held-out wild drainer recall (F1 = 1.0), Subtensor EVM Testnet VantageThreatRegistry (0x44B01f2A29Ad7a0c7396686bBD56aB25c3346C42, Chain ID 945), upgraded MV3 extension (8 regions, EVM + Solana, live Chromium E2E), 31/31 Foundry tests, and 441 total CI tests across 6 jobs.",
 ];
 
 const PHASE4_ROADMAP_ITEMS = [

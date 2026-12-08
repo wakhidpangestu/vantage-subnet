@@ -15,7 +15,7 @@
 <p align="center">
   <a href="https://github.com/wakhidpangestu/vantage-subnet/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/Bittensor-NetUID%20682%20(CRv3%20%2B%20Yuma3)-FF451A?style=flat-square" alt="Bittensor NetUID 682" /></a>
   <img src="https://img.shields.io/badge/Engine-Rust%20%2B%20Python%20Option%20A-18181B?style=flat-square" alt="Option A Rust + Python" />
-  <img src="https://img.shields.io/badge/CI%20Tests-433%20Passing%20(6%20Jobs)-16A34A?style=flat-square" alt="433 CI Tests" />
+  <img src="https://img.shields.io/badge/CI%20Tests-441%20Passing%20(6%20Jobs)-16A34A?style=flat-square" alt="441 CI Tests" />
   <img src="https://img.shields.io/badge/PQC-Ed25519%20%2B%20ML--DSA--65-2563EB?style=flat-square" alt="Hybrid PQC ML-DSA-65" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-6B7280?style=flat-square" alt="MIT License" /></a>
 </p>
@@ -167,7 +167,7 @@ flowchart LR
    - Isolated Playwright Chromium `BrowserPool` (`max_concurrency = 4`, automatic recycle after `32` contexts) injects a read-only zero-key EIP-6963/EIP-1193 sentinel and Solana stub inside a non-root **UID `10001`** Docker container with `18` `iptables` + `16` `ip6tables` `OUTPUT` firewall lines blocking metadata and RFC1918 egress.
 4. **Chrome MV3 Extension & Optional EVM Registry (`extension/`, `contracts/`, `web/`):**
    - `extension/` intercepts EVM (`eth_sendTransaction`, `eth_signTypedData_v4`, `eth_sign`, `personal_sign`, `wallet_sendCalls`, `wallet_requestPermissions`, `wallet_addEthereumChain`, `wallet_watchAsset`) and Solana (`signTransaction`, `signAllTransactions`, `signAndSendTransaction`, `signMessage`) across `EIP-6963`, `window.ethereum`, Phantom, Rabby, OKX, Coinbase, and Solflare via `MessageChannel` + `bridgeSecret`-verified `postMessage`.
-   - `contracts/src/VantageThreatRegistry.sol` stores deterministic Keccak-256 commitments (`domainHash`, `evidenceHash`, `cloakingDeltaBps`, `targetRegion`) for O(1) `isDomainFlagged` verification while Bittensor Subtensor remains the sole source of consensus truth.
+   - `contracts/src/VantageThreatRegistry.sol` is deployed live on **Subtensor EVM Testnet (`Chain ID 945`, `https://test.chain.opentensor.ai`)** at `0x44B01f2A29Ad7a0c7396686bBD56aB25c3346C42` (deploy tx `0x429acecff3e434f04052891735445d948cdcfd7518ebb5f337c477ca6c2f0c58`, block `8616296`; `anchorReport` tx `0x260c98375b2be5307445af68dec9b6c6d3b6b9f62b3452a3694fd63ba4757c65`, block `8616299`; verified via `cast call isDomainFlagged` and `EvmRegistryClient` in [`artifacts/phase3/evm_registry_proof.json`](artifacts/phase3/evm_registry_proof.json)) while Bittensor Subtensor remains the sole source of consensus truth.
 
 ---
 
@@ -180,7 +180,7 @@ flowchart LR
 ### 1. Single-Binary Rust Cluster & Benchmark (`rust/`)
 
 ```bash
-# Run Rust workspace unit & integration tests (92/92)
+# Run Rust workspace unit & integration tests (96/96)
 cargo test --manifest-path rust/Cargo.toml --workspace
 
 # Launch the full local cluster (canary :8090, 5 miners :8091..8095, validator loop, gateway :8080, web :3000)
@@ -281,13 +281,13 @@ vantage-subnet/
 
 ## Verification & Benchmarks
 
-### 6-Job GitHub Actions CI Matrix (`433` Total Automated Tests)
+### 6-Job GitHub Actions CI Matrix (`441` Total Automated Tests)
 
 | CI Job | Scope & Commands | Verified Count |
 | :--- | :--- | :--- |
-| **`rust`** | `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --workspace` (`41` core + `50` services + `1` cli), `vantage bench`, `tests/core/test_rust_parity.py` (`0` skips) | `92` Cargo + `11` Parity |
-| **`python`** | `pytest -v --ignore=tests/core/test_rust_parity.py` (`281` passed + `14` executed zero-skip in dedicated jobs; `306` unique collected Python tests total incl. parity), zero em-dash & drift guards | `306` Unique Python |
-| **`bittensor-v11`** | `test_detector_and_chain.py -k bittensor` + `test_wave7_protocol_and_yuma.py` on `bittensor==11.3.8` (`0` skips enforced) | `36` Passed (`0` skips) |
+| **`rust`** | `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --workspace` (`41` core + `54` services + `1` cli), `vantage bench`, `tests/core/test_rust_parity.py` (`0` skips) | `96` Cargo + `11` Parity |
+| **`python`** | `pytest -v --ignore=tests/core/test_rust_parity.py` (`299` collected; `308` passed + `2` `bittensor-v11` tests run zero-skip in dedicated job; `310` unique Python tests total incl. parity), zero em-dash & drift guards | `310` Unique Python |
+| **`bittensor-v11`** | `test_detector_and_chain.py -k bittensor` (`2`) + `test_wave7_protocol_and_yuma.py` (`34`) on `bittensor==11.3.7` / `11.3.8` (`0` skips enforced) | `36` Passed (`0` skips) |
 | **`browser-prober`** | `test_browser_prober.py` (`16`) + live Chrome MV3 Chromium E2E `test_extension_e2e.py` (`1`) on Playwright `1.65.3` (`0` skips enforced) | `17` Passed (`0` skips) |
 | **`web`** | `pnpm --dir web install --frozen-lockfile`, `pnpm test`, `tsc --noEmit`, `next build` | `4/4` Passed |
 | **`foundry`** | `forge build && forge test -vv --gas-report` (`30` unit/fuzz + `1` invariant) | `31/31` Passed |
@@ -296,7 +296,7 @@ vantage-subnet/
 
 - **Rust Release Hot Path (`vantage bench`, 2,000 iterations, Linux CI commit `3069bbb` / run `47533770650`):** `drainer_analyze_html` `30.68 us` (`32,592.25 ops/s`), `registry_compute_report_id` `2.37 us` (`421,775.42 ops/s`), `reward_yuma_consensus_4epoch` `95.86 us` (`10,431.64 ops/s`), `pqc_hybrid_sign_verify` `1,645.64 us` (`607.67 ops/s`). Local Windows release baseline: `51.58 us` / `3.65 us` / `204.85 us`.
 - **Playwright `BrowserPool` ([`artifacts/phase3/browser_pool_benchmark.json`](artifacts/phase3/browser_pool_benchmark.json)):** `2.38x` throughput (`6.81` vs `2.87 probes/s`), `3.73x` lower p50 latency (`360.94 ms` vs `1,346.45 ms`), `53.5%` lower peak RAM (`607.23 MB` vs `1,305.32 MB`), `0` context leaks, `100%` accuracy across 24 concurrent probes.
-- **Live Top-20 DeFi + Held-Out Wild Drainer Corpus ([`artifacts/phase3/wild_corpus_benchmark.json`](artifacts/phase3/wild_corpus_benchmark.json)):** `20/20` Top-20 DeFi HTTP 200 fetches (`0` WAF blocks, `234.28 ms` p50 / `901.18 ms` p95 parse, `0/9` verified-DeFi FPR, honest `3/20` [`15%`] raw static-SDK FPR on unallowlisted SPAs Pendle/CoW Swap/PancakeSwap before multi-region diff-cloaking), paired with `20/20` (`100%`) held-out wild drainer recall, `0/10` benign FP, and `F1 = 1.0` (plus `73`-case DeFi/drainer benchmark `F1 = 1.0`).
+- **Live Top-20 DeFi + Held-Out Wild Drainer Corpus ([`artifacts/phase3/wild_corpus_benchmark.json`](artifacts/phase3/wild_corpus_benchmark.json)):** `20/20` Top-20 DeFi HTTP 200 fetches (`0` WAF blocks, `110` external JS bundles, `240.40 ms` p50 / `2,609.96 ms` p95 parse, **`0/20` (`0.0%`) live DeFi false positives**, `9/20` raw Web3 signal sites before multi-region diff-cloaking), paired with `20/20` (`100%`) held-out wild drainer recall, `0/10` benign FP, and `F1 = 1.0` (plus `73`-case DeFi/drainer benchmark `F1 = 1.0`).
 
 ---
 
@@ -305,7 +305,7 @@ vantage-subnet/
 Tracked via `scripts/ops/checkpoint2_readiness.py` (`VERIFIED_LOCAL: VERIFIED`, `PHASE3_EXTERNAL: 2/4 verified, 2 pending, 0 failed`):
 
 1. **Gate 1 - Live Docker Sandbox Runtime (`VERIFIED`, Dec 7, 2026 `19:32 UTC`):** Non-root `UID 10001`, `18` `iptables` + `16` `ip6tables` `OUTPUT` lines (`17` IPv4 + `15` IPv6 active rules blocking metadata, RFC1918, NAT64, Teredo, 6to4, ULA, and UDP/DNS), and hardened Profile B EIP-6963 sentinel (`0xf729269Db8F6A2D16C954E07F574C7C04c2cC24B`, zero keys) verified in [`artifacts/phase3/docker_sandbox_proof.json`](artifacts/phase3/docker_sandbox_proof.json).
-2. **Gate 2 - Live Bittensor Finney Testnet `NetUID 682` (`VERIFIED`):** Registered `NetUID 682` (`Vantage`) on `wss://test.finney.opentensor.ai:443` (`block 8606585` / `8606585-0006`), on-chain identity (`8606593-0005`), enabled CRv3 + Yuma3 (`8606594-0007`), `0.2 tTAO` stake (`8606609-0007`), and finalized bootstrap `set_weights` (`block 8606802`, extrinsic `8606802-0006`, `reveal_round: 34607588`, `neuron_count: 1` bootstrap self-weight; archived in [`artifacts/phase3/testnet_proof.json`](artifacts/phase3/testnet_proof.json)).
+2. **Gate 2 - Live Bittensor Finney Testnet `NetUID 682` (`VERIFIED`):** Registered `NetUID 682` (`Vantage`) on `wss://test.finney.opentensor.ai:443` (`block 8606585` / `8606585-0006`), on-chain identity (`8606593-0005`), enabled CRv3 + Yuma3 (`8606594-0007`), scaled to **`6` active neurons (`4` distinct coldkeys, `6` distinct hotkeys; `UID 0` & `UID 1` both holding `validator_permit: true` after `0.40 tTAO` Validator #2 stake `8616238-0006`)**, and finalized **dual-validator differentiated CRv3 commits** over `UID 2, 3, 4` (with adversary `UID 5 = 0.0`): Validator #1 `UID 0` (`8616375-0006`, `block 8616375`, `reveal_round: 34646471`) and Validator #2 `UID 1` (`8616333-0008`, `block 8616333`, `reveal_round: 34645029`), archived in [`artifacts/phase3/testnet_proof.json`](artifacts/phase3/testnet_proof.json), alongside live `VantageThreatRegistry.sol` deployment on **Subtensor EVM Testnet (`Chain ID 945`)** at `0x44B01f2A29Ad7a0c7396686bBD56aB25c3346C42` ([`artifacts/phase3/evm_registry_proof.json`](artifacts/phase3/evm_registry_proof.json)).
 3. **Gate 3 - 2-3 Physically Separate Geographic Egress Hosts (`PENDING_EXTERNAL`):** Provisioning 2 to 3 physically distinct VPS/residential hosts running `scripts/servers/egress_witness_server.py` and regional miners (`egress_verified = true`, `multi_region_independent = true`).
 4. **Gate 4 - Public Web Dashboard & Gateway URL (`PENDING_EXTERNAL`):** Hosting `web/` and the Rust gateway over public HTTPS and validating with `--dashboard-url https://...`.
 

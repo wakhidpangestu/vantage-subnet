@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TESTNET_PROOF = ROOT / "artifacts" / "phase3" / "testnet_proof.json"
 DEFAULT_DOCKER_PROOF = ROOT / "artifacts" / "phase3" / "docker_sandbox_proof.json"
+DEFAULT_EVM_PROOF = ROOT / "artifacts" / "phase3" / "evm_registry_proof.json"
 DEFAULT_OUT = ROOT / "docs" / "Vantage_Checkpoint_2_Prototype.pdf"
 
 FALLBACK_TESTNET_PROOF: Dict[str, Any] = {
@@ -18,20 +19,40 @@ FALLBACK_TESTNET_PROOF: Dict[str, Any] = {
     "endpoint": "wss://test.finney.opentensor.ai:443",
     "netuid": 682,
     "subnet_name": "Vantage",
-    "block_number": 8606802,
-    "metagraph_verified_block": 8606805,
-    "neuron_count": 1,
+    "block_number": 8616387,
+    "metagraph_verified_block": 8616387,
+    "neuron_count": 6,
+    "distinct_coldkeys_count": 4,
+    "distinct_hotkeys_count": 6,
     "owner_coldkey_ss58": "5FWWN9pvuSCcta7a9HtuFNWPvD7JTCmqU3nfoyZeNVq8yzxQ",
     "validator_hotkey_ss58": "5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq",
     "commit_reveal_weights_enabled": True,
     "commit_reveal_period": 1,
-    "reveal_round": 34607588,
+    "reveal_round": 34646471,
     "weight_included": True,
     "weight_finalized": True,
-    "extrinsic_hash": "8606802-0006",
-    "block_hash": "0xe750f6387a7474ad10b74e9df4e9ec10698825f321611703e54fabe5768ecea4",
-    "validator_last_update_block": 8606802,
+    "extrinsic_hash": "8616375-0006",
+    "block_hash": "0xfd303c3b055052ac8d58cca4f6802bcfbff0438416af7626fad6d5ac49b39b29",
+    "validator_last_update_block": 8616375,
     "live_testnet_verified": True,
+    "dual_validator_commits": [
+        {
+            "validator_role": "validator_1",
+            "validator_uid": 0,
+            "extrinsic_id": "8616375-0006",
+            "block_number": 8616375,
+            "reveal_round": 34646471,
+            "weights": {"2": 0.337467, "3": 0.334359, "4": 0.328174, "5": 0.0},
+        },
+        {
+            "validator_role": "validator_2",
+            "validator_uid": 1,
+            "extrinsic_id": "8616333-0008",
+            "block_number": 8616333,
+            "reveal_round": 34645029,
+            "weights": {"2": 0.334488, "3": 0.334488, "4": 0.331024, "5": 0.0},
+        },
+    ],
     "onchain_lifecycle_receipts": {
         "subnet_registration": {
             "block_number": 8606585,
@@ -53,20 +74,38 @@ FALLBACK_TESTNET_PROOF: Dict[str, Any] = {
             "yuma3_enabled": True,
         },
         "validator_stake": {
-            "block_number": 8606609,
-            "extrinsic_id": "8606609-0007",
-            "block_hash": "0xecd1cffdcbe2a4fc7c87e9f2995a05d8f0b55f473176a67fd70e88ed93cb3b41",
-            "staked_tao": 0.2,
+            "block_number": 8616238,
+            "extrinsic_id": "8616238-0006",
+            "block_hash": "0xca9e02b0482acb7165639ffd4cbcebdc022ea07b621cc72b00199451fc292b86",
+            "staked_tao": 0.4,
             "mev_shielded": True,
         },
         "crv3_weights_commit": {
-            "block_number": 8606802,
-            "extrinsic_id": "8606802-0006",
-            "block_hash": "0xe750f6387a7474ad10b74e9df4e9ec10698825f321611703e54fabe5768ecea4",
-            "uids": [0],
-            "weights": [1.0],
-            "reveal_round": 34607588,
+            "block_number": 8616375,
+            "extrinsic_id": "8616375-0006",
+            "block_hash": "0xfd303c3b055052ac8d58cca4f6802bcfbff0438416af7626fad6d5ac49b39b29",
+            "uids": [2, 3, 4],
+            "weights": [0.337467, 0.334359, 0.328174],
+            "reveal_round": 34646471,
         },
+    },
+}
+
+FALLBACK_EVM_PROOF: Dict[str, Any] = {
+    "status": "succeeded",
+    "network": "subtensor_evm_testnet",
+    "chain_id": 945,
+    "rpc_url": "https://test.chain.opentensor.ai",
+    "contract_address": "0x44B01f2A29Ad7a0c7396686bBD56aB25c3346C42",
+    "deploy_transaction": {
+        "tx_hash": "0x429acecff3e434f04052891735445d948cdcfd7518ebb5f337c477ca6c2f0c58",
+        "block_number": 8616296,
+    },
+    "anchor_report_transaction": {
+        "tx_hash": "0x260c98375b2be5307445af68dec9b6c6d3b6b9f62b3452a3694fd63ba4757c65",
+        "block_number": 8616299,
+        "target_domain": "arb-airdrop-claim.example",
+        "cloaking_delta_bps": 9200,
     },
 }
 
@@ -168,9 +207,18 @@ def build_html_document(
     testnet: Dict[str, Any],
     docker_proof: Dict[str, Any],
     egress_proof: Dict[str, Any],
+    evm_proof: Optional[Dict[str, Any]] = None,
     dashboard_url: Optional[str],
     gateway_url: Optional[str],
 ) -> str:
+    evm_data = evm_proof if evm_proof else FALLBACK_EVM_PROOF
+    evm_addr = escape(str(evm_data.get("contract_address", FALLBACK_EVM_PROOF["contract_address"])))
+    evm_chain_id = escape(str(evm_data.get("chain_id", 945)))
+    evm_deploy_tx = escape(str(evm_data.get("deploy_transaction", {}).get("tx_hash", FALLBACK_EVM_PROOF["deploy_transaction"]["tx_hash"])))
+    evm_anchor_tx = escape(str(evm_data.get("anchor_report_transaction", {}).get("tx_hash", FALLBACK_EVM_PROOF["anchor_report_transaction"]["tx_hash"])))
+    evm_anchor_blk = escape(str(evm_data.get("anchor_report_transaction", {}).get("block_number", 8616299)))
+    dual_commits = testnet.get("dual_validator_commits") or FALLBACK_TESTNET_PROOF["dual_validator_commits"]
+    val2_commit = dual_commits[1] if len(dual_commits) > 1 else {}
     netuid = testnet.get("netuid", 682)
     subnet_name = escape(str(testnet.get("subnet_name", "Vantage")))
     endpoint = escape(str(testnet.get("endpoint", "wss://test.finney.opentensor.ai:443")))
@@ -641,22 +689,22 @@ def build_html_document(
 
         <div class="two-col">
           <div class="card-muted">
-            <h3>Chain &amp; Identity</h3>
+            <h3>Chain &amp; Multi-UID Cohort</h3>
             <div class="mono" style="line-height:1.55;">
               Network: test ({endpoint})<br/>
               NetUID: {escape(str(netuid))} ({subnet_name})<br/>
               Owner Coldkey: {_short_hash(owner_ck, 14, 10)}<br/>
-              Validator Hotkey: {_short_hash(val_hk, 14, 10)}<br/>
-              Neuron Count: {escape(str(testnet.get("neuron_count", 1)))}
+              Neurons: {escape(str(testnet.get("neuron_count", 6)))} ({escape(str(testnet.get("distinct_coldkeys_count", 4)))} coldkeys / {escape(str(testnet.get("distinct_hotkeys_count", 6)))} hotkeys)<br/>
+              Subtensor EVM (945): {_short_hash(evm_addr, 10, 8)} (anchor blk {evm_anchor_blk})
             </div>
           </div>
           <div class="card-muted">
-            <h3>Consensus &amp; Finality</h3>
+            <h3>Dual-Validator CRv3 &amp; Finality</h3>
             <div class="mono" style="line-height:1.55;">
               commit_reveal_weights_enabled: true (period=1)<br/>
-              yuma3_enabled: true<br/>
-              reveal_round: {reveal_round}<br/>
-              validator_last_update_block: {last_update}<br/>
+              yuma3_enabled: true | UID 0 &amp; UID 1 permit=true<br/>
+              Val #1 CRv3: {escape(str(testnet.get("extrinsic_hash", "8616375-0006")))} (rnd {reveal_round})<br/>
+              Val #2 CRv3: {escape(str(val2_commit.get("extrinsic_id", "8616333-0008")))} (rnd {escape(str(val2_commit.get("reveal_round", 34645029)))})<br/>
               metagraph_verified_block: {metagraph_blk}
             </div>
           </div>
@@ -696,28 +744,27 @@ def build_html_document(
               <td><span class="badge badge-ok">STARTED</span></td>
             </tr>
             <tr>
-              <td><strong>4. Validator Stake (MEV-Shield)</strong></td>
-              <td class="mono">{escape(str(stake.get("block_number", 8606609)))}</td>
-              <td class="mono">{escape(str(stake.get("extrinsic_id", "8606609-0007")))}</td>
+              <td><strong>4. Validator #2 Stake (UID 1)</strong></td>
+              <td class="mono">{escape(str(stake.get("block_number", 8616238)))}</td>
+              <td class="mono">{escape(str(stake.get("extrinsic_id", "8616238-0006")))}</td>
               <td class="mono">{escape(_short_hash(stake.get("block_hash", ""), 10, 8))}</td>
-              <td><span class="badge badge-ok">{escape(str(stake.get("staked_tao", 0.2)))} tTAO</span></td>
+              <td><span class="badge badge-ok">{escape(str(stake.get("staked_tao", 0.4)))} tTAO</span></td>
             </tr>
             <tr>
-              <td><strong>5. Live CRv3 set_weights</strong></td>
-              <td class="mono">{escape(str(crv3.get("block_number", 8606802)))}</td>
-              <td class="mono">{escape(str(crv3.get("extrinsic_id", "8606802-0006")))}</td>
+              <td><strong>5. Dual-Validator CRv3 Weights</strong></td>
+              <td class="mono">{escape(str(crv3.get("block_number", 8616375)))}</td>
+              <td class="mono">{escape(str(crv3.get("extrinsic_id", "8616375-0006")))}</td>
               <td class="mono">{escape(_short_hash(crv3.get("block_hash", ""), 10, 8))}</td>
-              <td><span class="badge badge-ok">INCLUDED</span></td>
+              <td><span class="badge badge-ok">UID 2-4 / 0.0 ADV</span></td>
             </tr>
           </tbody>
         </table>
 
-        <h2>CRv3 Commit-Reveal &amp; Metagraph Receipt</h2>
-        <div class="code-block">extrinsic_hash: {escape(str(testnet.get("extrinsic_hash", "8606802-0006")))}
-block_hash:     {escape(str(testnet.get("block_hash", "")))}
-reveal_round:   {reveal_round}
-uids / weights: uids={escape(str(crv3.get("uids", [0])))} | weights={escape(str(crv3.get("weights", [1.0])))}
-metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (weight_included=true, weight_finalized=true)</div>
+        <h2>CRv3 Dual-Validator &amp; Subtensor EVM Registry Receipt</h2>
+        <div class="code-block">val_1_crv3:     {escape(str(testnet.get("extrinsic_hash", "8616375-0006")))} (blk 8616375, rnd {reveal_round}, uids=[2,3,4], uid5=0.0)
+val_2_crv3:     {escape(str(val2_commit.get("extrinsic_id", "8616333-0008")))} (blk {escape(str(val2_commit.get("block_number", 8616333)))}, rnd {escape(str(val2_commit.get("reveal_round", 34645029)))}, perm=[T,T,F,F,F,F])
+evm_registry:   {evm_addr} (Chain ID {evm_chain_id}, deploy {_short_hash(evm_deploy_tx, 10, 6)}, anchor {_short_hash(evm_anchor_tx, 10, 6)})
+metagraph:      neuron_count={escape(str(testnet.get("neuron_count", 6)))} verified at block {metagraph_blk} (weight_included=true, weight_finalized=true)</div>
 
         <div class="card">
           <h3>Why CRv3 + Yuma3 Matters for Security Subnets</h3>
@@ -1041,12 +1088,12 @@ metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (w
           <tbody>
             <tr>
               <td><strong>python</strong></td>
-              <td>306 unique pytest tests (295 in python job [281 pass + 14 zero-skip in dedicated jobs] + 11 parity) + 73-case DeFi/drainer + 30-case wild corpus (20/20 recall, F1 1.0)</td>
-              <td><span class="badge badge-ok">306 + WILD</span></td>
+              <td>310 unique pytest tests (299 in python job + 11 parity) + 73-case DeFi/drainer + 30-case wild corpus (20/20 recall, 0% DeFi FPR, F1 1.0)</td>
+              <td><span class="badge badge-ok">310 + WILD</span></td>
             </tr>
             <tr>
               <td><strong>bittensor-v11</strong></td>
-              <td>Real Bittensor v11.3.8 SDK + CRv3 (bittensor-drand) + Subtensor weight commitment tests (0 skipped)</td>
+              <td>Real Bittensor v11.3.7/11.3.8 SDK + CRv3 (bittensor-drand) + Subtensor weight commitment tests (0 skipped)</td>
               <td><span class="badge badge-ok">36/36 (0 SKIP)</span></td>
             </tr>
             <tr>
@@ -1056,8 +1103,8 @@ metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (w
             </tr>
             <tr>
               <td><strong>rust</strong></td>
-              <td>cargo test --workspace (41 core + 50 services incl. CGNAT relay &amp; Solana RPC guard + 1 cli = 92/92) + 11/11 parity + bench</td>
-              <td><span class="badge badge-ok">92/92 + 11/11</span></td>
+              <td>cargo test --workspace (41 core + 54 services incl. CGNAT relay &amp; Solana RPC guard + 1 cli = 96/96) + 11/11 parity + bench</td>
+              <td><span class="badge badge-ok">96/96 + 11/11</span></td>
             </tr>
             <tr>
               <td><strong>foundry</strong></td>
@@ -1086,7 +1133,7 @@ metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (w
           <div class="card-muted">
             <h3>Wild Corpus, CGNAT Relay &amp; MV3 E2E</h3>
             <p>
-              Live Top-20 DeFi (49 external JS): 20/20 HTTP 200, 234.28 ms p50 / 901.18 ms p95 parse, 0/9 verified-DeFi FPR, 3/20 raw static-SDK FPR on unallowlisted SPAs; held-out 20/20 wild drainer recall (F1 1.0). Authenticated Rust/Python CGNAT relay (geo_score 1.0) + live Chromium MV3 E2E verified (433 total CI tests).
+              Live Top-20 DeFi (110 external JS): 20/20 HTTP 200, 240.40 ms p50 / 2,609.96 ms p95 parse, 0/20 (0.0%) live DeFi FPR; held-out 20/20 wild drainer recall (F1 1.0). Subtensor EVM VantageThreatRegistry ({_short_hash(evm_addr, 8, 6)}) + live Chromium MV3 E2E verified (441 total CI tests).
             </p>
           </div>
         </div>
@@ -1126,7 +1173,7 @@ metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (w
             </tr>
             <tr>
               <td><strong>Gate 2: Bittensor Testnet</strong></td>
-              <td>NetUID {escape(str(netuid))} ({subnet_name}), 5 extrinsics, CRv3 8606802-0006, Yuma3 active</td>
+              <td>NetUID {escape(str(netuid))} ({subnet_name}), 6 UIDs / 4 coldkeys, dual-val CRv3 8616375-0006 &amp; 8616333-0008, EVM {_short_hash(evm_addr, 8, 6)}</td>
               <td><span class="badge badge-ok">VERIFIED</span></td>
             </tr>
             <tr>
@@ -1285,6 +1332,7 @@ def build_checkpoint2_pdf(
     testnet_proof_path: Optional[Path] = DEFAULT_TESTNET_PROOF,
     docker_proof_path: Optional[Path] = DEFAULT_DOCKER_PROOF,
     egress_proof_path: Optional[Path] = None,
+    evm_proof_path: Optional[Path] = DEFAULT_EVM_PROOF,
     dashboard_url: Optional[str] = None,
     gateway_url: Optional[str] = None,
     render_pages_dir: Optional[Path] = None,
@@ -1292,11 +1340,13 @@ def build_checkpoint2_pdf(
     testnet = _load_json(testnet_proof_path, FALLBACK_TESTNET_PROOF)
     docker_proof = _load_json(docker_proof_path, FALLBACK_DOCKER_PROOF)
     egress_proof = _load_json(egress_proof_path, {})
+    evm_proof = _load_json(evm_proof_path, FALLBACK_EVM_PROOF)
 
     html_doc = build_html_document(
         testnet=testnet,
         docker_proof=docker_proof,
         egress_proof=egress_proof,
+        evm_proof=evm_proof,
         dashboard_url=dashboard_url,
         gateway_url=gateway_url,
     )

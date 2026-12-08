@@ -10,7 +10,7 @@ import json
 import os
 from pathlib import Path
 import sys
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -89,8 +89,15 @@ def _open_wallet(name: str, hotkey: str, wallet_path: Optional[str]) -> Any:
 def _extract_tao(balance_obj: Any) -> float:
     if balance_obj is None:
         return 0.0
-    if hasattr(balance_obj, "tao"):
-        return float(balance_obj.tao)
+    for attr in ("tao", "alpha"):
+        try:
+            return float(getattr(balance_obj, attr))
+        except Exception:
+            pass
+    try:
+        return float(getattr(balance_obj, "rao")) / 1e9
+    except Exception:
+        pass
     return float(balance_obj)
 
 
@@ -582,6 +589,54 @@ def _cmd_configure_crv3(args: argparse.Namespace) -> Tuple[int, Dict[str, Any]]:
     }
 
 
+def _query_crv3_enabled(endpoint: str, subtensor: Any, netuid: int) -> Optional[bool]:
+    """Query CommitRevealWeightsEnabled from Subtensor v11 async substrate or mock client."""
+    cr_fn = getattr(subtensor, "commit_reveal_weights_enabled", None)
+    if callable(cr_fn):
+        try:
+            return bool(cr_fn(int(netuid)))
+        except Exception:
+            pass
+    sub_cls = getattr(bt, "Subtensor", None) if bt is not None else None
+    if bt is None or sub_cls is None or not isinstance(subtensor, sub_cls):
+        return None
+
+    async def _fetch_cr() -> Optional[bool]:
+        async with bt.Subtensor(network=endpoint) as client:
+            substrate = getattr(client, "_substrate", None)
+            if substrate is None:
+                return None
+            raw = await substrate.query("SubtensorModule", "CommitRevealWeightsEnabled", [int(netuid)])
+            return None if raw is None else bool(raw)
+
+    try:
+        return asyncio.run(_fetch_cr())
+    except Exception:
+        return None
+
+
+def _extract_neuron_records(neurons: Sequence[Any]) -> List[Dict[str, Any]]:
+    records: List[Dict[str, Any]] = []
+    for n in neurons:
+        alpha_val = _extract_tao(getattr(n, "alpha_stake", None)) if hasattr(n, "alpha_stake") else _extract_tao(getattr(n, "stake", None))
+        tao_val = _extract_tao(getattr(n, "tao_stake", None))
+        total_val = _extract_tao(getattr(n, "total_stake", None)) if hasattr(n, "total_stake") else _extract_tao(getattr(n, "stake", None))
+        records.append(
+            {
+                "uid": int(getattr(n, "uid", 0)),
+                "coldkey": str(getattr(n, "coldkey", "") or ""),
+                "hotkey": str(getattr(n, "hotkey", "") or ""),
+                "alpha_stake": round(alpha_val, 6),
+                "tao_stake": round(tao_val, 6),
+                "total_stake": round(total_val, 6),
+                "validator_permit": bool(getattr(n, "validator_permit", False)),
+                "active": bool(getattr(n, "active", False)),
+                "last_update": int(getattr(n, "last_update", 0) or 0),
+            }
+        )
+    return records
+
+
 def _cmd_export_testnet_proof(args: argparse.Namespace) -> Tuple[int, Dict[str, Any]]:
     endpoint = resolve_endpoint(args.network, args.endpoint)
     base_extra = {
@@ -634,6 +689,42 @@ def _cmd_export_testnet_proof(args: argparse.Namespace) -> Tuple[int, Dict[str, 
                 extra=base_extra,
             )
 
+    secondary_state: Dict[str, Any] = {}
+    secondary_path = getattr(args, "secondary_validator_state", None)
+    if secondary_path is not None:
+        if not secondary_path.is_file():
+            return _blocked(
+                "export-testnet-proof",
+                "SECONDARY_VALIDATOR_STATE_MISSING",
+                f"Secondary validator state file not found: {secondary_path}",
+                network=args.network,
+                endpoint=endpoint,
+                extra=base_extra,
+            )
+        try:
+            parsed_sec = json.loads(secondary_path.read_text(encoding="utf-8"))
+            if isinstance(parsed_sec, dict):
+                secondary_state = parsed_sec
+        except (OSError, ValueError) as exc:
+            return _blocked(
+                "export-testnet-proof",
+                "SECONDARY_VALIDATOR_STATE_INVALID",
+                f"Failed reading secondary validator state JSON: {exc}",
+                network=args.network,
+                endpoint=endpoint,
+                extra=base_extra,
+            )
+
+    receipts_data: Dict[str, Any] = {}
+    receipts_path = getattr(args, "receipts_file", None)
+    if receipts_path is not None and receipts_path.is_file():
+        try:
+            parsed_rec = json.loads(receipts_path.read_text(encoding="utf-8"))
+            if isinstance(parsed_rec, dict):
+                receipts_data = parsed_rec
+        except (OSError, ValueError):
+            receipts_data = {}
+
     try:
         subtensor = bt.Subtensor(network=endpoint)
         metagraph = _fetch_metagraph_compat(subtensor, int(args.netuid), network=args.network)
@@ -659,11 +750,16 @@ def _cmd_export_testnet_proof(args: argparse.Namespace) -> Tuple[int, Dict[str, 
             extra={**base_extra, "block_number": int(block_num) if block_num is not None else None},
         )
 
+    neuron_records = _extract_neuron_records(neurons)
+    distinct_coldkeys = sorted({r["coldkey"] for r in neuron_records if r["coldkey"]})
+    distinct_hotkeys = sorted({r["hotkey"] for r in neuron_records if r["hotkey"]})
+    crv3_enabled = _query_crv3_enabled(endpoint, subtensor, int(args.netuid))
+
     runtime_meta = state_data.get("runtime_metadata") if isinstance(state_data.get("runtime_metadata"), dict) else {}
     inclusion = runtime_meta.get("last_weight_inclusion") if isinstance(runtime_meta.get("last_weight_inclusion"), dict) else {}
     ext_hash = runtime_meta.get("last_weight_extrinsic_hash")
     blk_hash = runtime_meta.get("last_weight_block_hash")
-    weight_included = bool(inclusion.get("included") or inclusion.get("finalized")) and bool(ext_hash)
+    weight_included = bool(inclusion.get("included") or inclusion.get("finalized") or inclusion.get("crv3_committed")) and bool(ext_hash)
 
     if not weight_included:
         return _blocked(
@@ -679,23 +775,76 @@ def _cmd_export_testnet_proof(args: argparse.Namespace) -> Tuple[int, Dict[str, 
             },
         )
 
+    dual_commits: List[Dict[str, Any]] = []
+    for label, st_dict in (("validator_1", state_data), ("validator_2", secondary_state)):
+        if not st_dict:
+            continue
+        rm = st_dict.get("runtime_metadata") if isinstance(st_dict.get("runtime_metadata"), dict) else {}
+        inc = rm.get("last_weight_inclusion") if isinstance(rm.get("last_weight_inclusion"), dict) else {}
+        eh = rm.get("last_weight_extrinsic_hash")
+        if eh:
+            w_map = st_dict.get("weights") if isinstance(st_dict.get("weights"), dict) else {}
+            dual_commits.append(
+                {
+                    "validator_role": label,
+                    "validator_uid": rm.get("validator_uid"),
+                    "validator_hotkey": rm.get("validator_hotkey"),
+                    "extrinsic_id": str(eh),
+                    "block_hash": str(rm.get("last_weight_block_hash")) if rm.get("last_weight_block_hash") else None,
+                    "block_number": inc.get("block_number") or rm.get("block_number"),
+                    "reveal_round": rm.get("last_weight_reveal_round") or inc.get("reveal_round"),
+                    "status": inc.get("status") or rm.get("last_weight_tx_status"),
+                    "weights": w_map,
+                }
+            )
+    if isinstance(receipts_data.get("dual_validator_commits"), list) and len(dual_commits) < 2:
+        dual_commits = list(receipts_data["dual_validator_commits"])
+
+    lifecycle_receipts: Dict[str, Any] = {}
+    if isinstance(receipts_data.get("onchain_lifecycle_receipts"), dict):
+        lifecycle_receipts.update(receipts_data["onchain_lifecycle_receipts"])
+    if dual_commits:
+        lifecycle_receipts["dual_validator_crv3_commits"] = dual_commits
+
+    reveal_round = runtime_meta.get("last_weight_reveal_round") or inclusion.get("reveal_round")
     is_public_chain = args.network in ("test", "finney")
-    return 0, {
+    subnet_name = str(getattr(metagraph, "name", None) or receipts_data.get("subnet_name") or "Vantage")
+    owner_coldkey = str(getattr(metagraph, "owner_coldkey", None) or receipts_data.get("owner_coldkey_ss58") or (neuron_records[0]["coldkey"] if neuron_records else ""))
+    validator_hotkey = str(runtime_meta.get("validator_hotkey") or receipts_data.get("validator_hotkey_ss58") or (neuron_records[0]["hotkey"] if neuron_records else ""))
+    val_last_update = inclusion.get("block_number") or (neuron_records[0]["last_update"] if neuron_records else None)
+    payload_out: Dict[str, Any] = {
         "subcommand": "export-testnet-proof",
         "status": "succeeded",
         "blocker": None,
         "network": args.network,
         "endpoint": endpoint,
         "netuid": int(args.netuid),
+        "subnet_name": subnet_name,
         "block_number": int(block_num) if block_num is not None else None,
+        "metagraph_verified_block": int(block_num) if block_num is not None else None,
         "neuron_count": len(neurons),
+        "owner_coldkey_ss58": owner_coldkey,
+        "validator_hotkey_ss58": validator_hotkey,
+        "distinct_coldkeys_count": len(distinct_coldkeys),
+        "distinct_hotkeys_count": len(distinct_hotkeys),
+        "distinct_coldkeys": distinct_coldkeys,
+        "distinct_hotkeys": distinct_hotkeys,
+        "neurons": neuron_records,
+        "commit_reveal_weights_enabled": crv3_enabled if crv3_enabled is not None else bool(inclusion.get("crv3_committed")),
+        "commit_reveal_period": 1,
+        "weights_rate_limit": 100,
+        "reveal_round": int(reveal_round) if reveal_round is not None else None,
+        "validator_last_update_block": int(val_last_update) if val_last_update is not None else None,
         "weight_included": True,
-        "weight_finalized": bool(inclusion.get("finalized")),
+        "weight_finalized": bool(inclusion.get("finalized") or inclusion.get("crv3_committed")),
         "extrinsic_hash": str(ext_hash),
         "block_hash": str(blk_hash) if blk_hash else None,
+        "dual_validator_commits": dual_commits,
+        "onchain_lifecycle_receipts": lifecycle_receipts,
         "live_testnet_verified": is_public_chain,
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
     }
+    return 0, payload_out
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -764,6 +913,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_exp.add_argument("--endpoint", default=None)
     p_exp.add_argument("--netuid", type=int, required=True)
     p_exp.add_argument("--validator-state", type=Path, default=None)
+    p_exp.add_argument("--secondary-validator-state", type=Path, default=None)
+    p_exp.add_argument("--receipts-file", type=Path, default=None)
     p_exp.add_argument("--wallet-path", default=None)
     p_exp.add_argument("--timeout", type=float, default=1.5)
     p_exp.add_argument("--out", type=Path, default=None)

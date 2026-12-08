@@ -390,6 +390,15 @@ def test_checkpoint2_readiness_separates_local_vs_external(
                 "network": "test",
                 "netuid": 99,
                 "block_number": 8607000,
+                "neuron_count": 6,
+                "neurons": [
+                    {"uid": 0, "hotkey": "5Hk0"},
+                    {"uid": 1, "hotkey": "5Hk1"},
+                    {"uid": 2, "hotkey": "5Hk2"},
+                    {"uid": 3, "hotkey": "5Hk3"},
+                    {"uid": 4, "hotkey": "5Hk4"},
+                    {"uid": 5, "hotkey": "5Hk5"},
+                ],
                 "weight_included": True,
                 "extrinsic_hash": "0xabc123",
             }
@@ -502,6 +511,32 @@ def test_checkpoint2_readiness_separates_local_vs_external(
     )
     assert code_pref == 2
     assert rep_pref["PHASE3_EXTERNAL"]["gates"]["multi_region_egress_proof"]["status"] == "FAILED"
+
+    # Single-UID self-vote proof (neuron_count < 4 or < 4 distinct hotkeys) must fail closed
+    testnet_single = tmp_path / "testnet_single.json"
+    testnet_single.write_text(
+        json.dumps(
+            {
+                "status": "succeeded",
+                "live_testnet_verified": True,
+                "network": "test",
+                "netuid": 682,
+                "block_number": 8606802,
+                "neuron_count": 1,
+                "neurons": [{"uid": 0, "hotkey": "5OnlyOne"}],
+                "weight_included": True,
+                "extrinsic_hash": "8606802-0006",
+            }
+        ),
+        encoding="utf-8",
+    )
+    code_single, rep_single = evaluate_checkpoint2_readiness(
+        repo_root=ROOT,
+        testnet_proof=testnet_single,
+        strict_external=False,
+    )
+    assert code_single == 2
+    assert rep_single["PHASE3_EXTERNAL"]["gates"]["testnet_live_proof"]["status"] == "FAILED"
 
     # validate_dashboard_url probes both / and /api/gateway/health
     from scripts.ops.checkpoint2_readiness import validate_dashboard_url

@@ -50,6 +50,7 @@ artifacts/phase3/*
 !artifacts/phase3/egress_proof.json
 !artifacts/phase3/browser_pool_benchmark.json
 !artifacts/phase3/wild_corpus_benchmark.json
+!artifacts/phase3/evm_registry_proof.json
 web/artifacts/
 
 # Quarantine
