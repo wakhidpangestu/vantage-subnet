@@ -494,3 +494,104 @@ def test_rust_parity_structural_dom_and_anti_gaming(rust_parity_payload: Dict[st
     rust_ema = {int(k): float(v) for k, v in rust_parity_payload["cold_start_ema_vectors"].items()}
     assert rust_ema[1] == pytest.approx(py_ema[1], abs=1e-6)
     assert rust_ema[99] == pytest.approx(py_ema[99], abs=1e-6)
+
+
+def test_rust_witness_output_verifies_in_python_with_and_without_epoch_id() -> None:
+    import socket
+    import time
+    import httpx
+    from scripts.egress_witness_server import sign_witness_request
+    from subnet.validator import verify_egress_witness
+
+    rust_bin = _resolve_rust_binary()
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        port = int(s.getsockname()[1])
+
+    env = dict(os.environ)
+    env["VANTAGE_WITNESS_SECRET"] = "cross-lang-witness-secret"
+    env["VANTAGE_CALLER_HMAC_SECRET"] = "cross-lang-caller-secret"
+    env["VANTAGE_WITNESS_EPOCH_SALT"] = "cross-lang-epoch-salt"
+    env["VANTAGE_TRUST_X_FORWARDED_FOR"] = "1"
+    env["VANTAGE_WITNESS_REGION"] = "APAC-ID"
+
+    proc = subprocess.Popen(
+        [str(rust_bin), "witness", "--host", "127.0.0.1", "--port", str(port)],
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        base = f"http://127.0.0.1:{port}"
+        deadline = time.monotonic() + 8.0
+        ready = False
+        while time.monotonic() < deadline:
+            try:
+                r = httpx.get(f"{base}/health", timeout=0.5)
+                if r.status_code == 200:
+                    ready = True
+                    break
+            except Exception:
+                time.sleep(0.1)
+        assert ready, "Rust vantage witness failed to become ready"
+
+        # 1. epoch_id omitted (None) -> Python verify_egress_witness succeeds
+        req_none = sign_witness_request(
+            uid=15,
+            hotkey="hk-rust-py-1",
+            nonce="rust-py-none",
+            secret="cross-lang-caller-secret",
+        )
+        r_none = httpx.post(
+            f"{base}/witness",
+            json=req_none,
+            headers={"X-Forwarded-For": "114.124.200.12"},
+            timeout=2.0,
+        )
+        assert r_none.status_code == 200, r_none.text
+        att_none = r_none.json()["attestation"]
+        assert "blinded_prefix_nullifier" not in att_none
+        assert (
+            verify_egress_witness(
+                att_none,
+                uid=15,
+                expected_hotkey="hk-rust-py-1",
+                nonce="rust-py-none",
+                witness_secret="cross-lang-witness-secret",
+            )
+            == "114.124.200.12"
+        )
+
+        # 2. epoch_id=42 -> Python verify_egress_witness succeeds with blinded_prefix_nullifier
+        req_ep = sign_witness_request(
+            uid=15,
+            hotkey="hk-rust-py-1",
+            nonce="rust-py-ep42",
+            secret="cross-lang-caller-secret",
+        )
+        req_ep["epoch_id"] = 42
+        r_ep = httpx.post(
+            f"{base}/witness",
+            json=req_ep,
+            headers={"X-Forwarded-For": "114.124.200.12"},
+            timeout=2.0,
+        )
+        assert r_ep.status_code == 200, r_ep.text
+        att_ep = r_ep.json()["attestation"]
+        assert att_ep.get("blinded_prefix_nullifier")
+        assert (
+            verify_egress_witness(
+                att_ep,
+                uid=15,
+                expected_hotkey="hk-rust-py-1",
+                nonce="rust-py-ep42",
+                witness_secret="cross-lang-witness-secret",
+            )
+            == "114.124.200.12"
+        )
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=3.0)
+        except subprocess.TimeoutExpired:
+            proc.kill()

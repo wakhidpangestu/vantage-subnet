@@ -1386,3 +1386,298 @@ def test_egress_witness_python_rtt_challenge_and_blinded_nullifier_parity() -> N
             headers={"X-Forwarded-For": first_active[1]},
         )
         assert chk_resp.status_code == 200
+
+
+def test_wave4_python_validator_pbqc_rtt_parity() -> None:
+    import time
+    from subnet.ed25519_pure import Ed25519Keypair
+    from subnet.miner import BaseMiner
+    from subnet.protocol import VantageProbeSynapse
+    from subnet.reward import passes_hard_gate
+    from subnet.validator import (
+        KNOWN_REGIONS,
+        BaseValidator,
+        canonical_rtt_attestation_bytes,
+        has_anchor_for_macro_region,
+        lookup_anchor_coord,
+        lookup_region_centroid,
+    )
+
+    assert len(KNOWN_REGIONS) == 8
+    assert lookup_anchor_coord("APAC-VN") is not None
+    assert lookup_region_centroid("EU-GB") is not None
+    assert has_anchor_for_macro_region("APAC-ID") is True
+    assert has_anchor_for_macro_region("AF-ZA") is False
+
+    kp_miner = Ed25519Keypair.from_seed(b"\x51" * 32)
+    kp_sg_anchor = Ed25519Keypair.from_seed(b"\x52" * 32)
+    kp_us_anchor = Ed25519Keypair.from_seed(b"\x53" * 32)
+    clean_html = "<html><head><title>Portal</title></head><body><p>Clean</p></body></html>"
+
+    val = BaseValidator(
+        require_rtt_attestation=True,
+        witness_rtt_pubkeys={
+            "anchor-apac-sg": kp_sg_anchor.public_key_hex,
+            "anchor-us-dc": kp_us_anchor.public_key_hex,
+        },
+    )
+    val.mark_geo_verified(1, "APAC-ID")
+    miner = BaseMiner(uid=1, region="APAC-ID", keypair=kp_miner)
+    now_ms = int(time.time() * 1000)
+
+    def _build_signed_resp(rtt_extra: dict) -> VantageProbeSynapse:
+        chal = val.build_challenge(
+            "https://rtt-parity.example/",
+            target_region="APAC-ID",
+            probe_tier="tier1_fast",
+            payload={"baseline_html": clean_html, "baseline_status": 200},
+        )
+        return miner.handle(
+            VantageProbeSynapse.from_dict(chal.to_dict()),
+            worker_fn=lambda _s: {
+                "dom_hash": analyze_html(clean_html).dom_hash,
+                "status_class": "clean",
+                "drainer_signals": [],
+                "cloaking_delta": 0.0,
+                "status_code": 200,
+                "redirect_chain": [],
+                "evidence_html": clean_html,
+                "rpc_calls": [],
+                **rtt_extra,
+            },
+        )
+
+    # 1. Honest same-macro RTT (APAC-SG -> APAC-ID at 24.0 ms) -> geo_score == 1.0
+    honest_att = {
+        "anchor_id": "anchor-apac-sg",
+        "miner_uid": 1,
+        "hotkey": kp_miner.hotkey,
+        "nonce": "rtt-nonce-honest-1",
+        "observed_rtt_ms": 24.0,
+        "measured_at_ms": now_ms,
+    }
+    honest_sig = kp_sg_anchor.sign(canonical_rtt_attestation_bytes(honest_att)).hex()
+    resp_honest = _build_signed_resp(
+        {"rtt_attestation": honest_att, "rtt_ed25519_signature": honest_sig}
+    )
+    obs_honest = val.default_scorer(resp_honest, expected_uid=1, expected_hotkey=kp_miner.hotkey)
+    assert obs_honest.evidence_valid is True
+    assert obs_honest.geo_score == pytest.approx(1.0)
+    assert passes_hard_gate(obs_honest) is True
+
+    # 2. Replay of the exact same nonce -> geo_score == 0.0 (fails hard gate)
+    resp_replay = _build_signed_resp(
+        {"rtt_attestation": honest_att, "rtt_ed25519_signature": honest_sig}
+    )
+    obs_replay = val.default_scorer(resp_replay, expected_uid=1, expected_hotkey=kp_miner.hotkey)
+    assert obs_replay.geo_score == 0.0
+    assert passes_hard_gate(obs_replay) is False
+
+    # 3. Cross-macro anchor + artificial sleep (US-DC -> APAC-ID at 165.0 ms) -> geo_score == 0.25
+    cross_att = {
+        "anchor_id": "anchor-us-dc",
+        "miner_uid": 1,
+        "hotkey": kp_miner.hotkey,
+        "nonce": "rtt-nonce-cross-2",
+        "observed_rtt_ms": 165.0,
+        "measured_at_ms": now_ms,
+    }
+    cross_sig = kp_us_anchor.sign(canonical_rtt_attestation_bytes(cross_att)).hex()
+    resp_cross = _build_signed_resp(
+        {"rtt_attestation": cross_att, "rtt_ed25519_signature": cross_sig}
+    )
+    obs_cross = val.default_scorer(resp_cross, expected_uid=1, expected_hotkey=kp_miner.hotkey)
+    assert obs_cross.geo_score == pytest.approx(0.25)
+    assert passes_hard_gate(obs_cross) is False
+
+    # 4. Stripped rtt_attestation when require_rtt_attestation=True -> geo_score == 0.0 (fails closed)
+    resp_stripped = _build_signed_resp({})
+    obs_stripped = val.default_scorer(resp_stripped, expected_uid=1, expected_hotkey=kp_miner.hotkey)
+    assert obs_stripped.geo_score == 0.0
+    assert passes_hard_gate(obs_stripped) is False
+
+    # 5. Compatibility check: witness_secret alone without require_rtt_attestation/rtt_witness_secret/witness_rtt_pubkeys
+    #    does NOT reject non-RTT fixtures.
+    compat_val = BaseValidator(witness_secret="canary-only-secret")
+    compat_val.mark_geo_verified(1, "APAC-ID")
+    chal_c = compat_val.build_challenge(
+        "https://compat-no-rtt.example/",
+        target_region="APAC-ID",
+        probe_tier="tier1_fast",
+        payload={"baseline_html": clean_html, "baseline_status": 200},
+    )
+    resp_c = miner.handle(
+        VantageProbeSynapse.from_dict(chal_c.to_dict()),
+        worker_fn=lambda _s: {
+            "dom_hash": analyze_html(clean_html).dom_hash,
+            "status_class": "clean",
+            "drainer_signals": [],
+            "cloaking_delta": 0.0,
+            "status_code": 200,
+            "redirect_chain": [],
+            "evidence_html": clean_html,
+            "rpc_calls": [],
+        },
+    )
+    obs_c = compat_val.default_scorer(resp_c, expected_uid=1, expected_hotkey=kp_miner.hotkey)
+    assert obs_c.geo_score == pytest.approx(1.0)
+
+
+def test_wave4_egress_witness_nullifier_parity_and_runtime_witness_wiring(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import hashlib as _hashlib
+    import hmac as _hmac
+    import time
+    from api.server import _load_validator_for_consensus
+    from subnet.ed25519_pure import Ed25519Keypair
+    from subnet.miner import BaseMiner
+    from subnet.protocol import VantageProbeSynapse
+    from subnet.validator import (
+        BaseValidator,
+        compute_ip_prefix_hash,
+        sign_runtime_witness,
+        verify_egress_witness,
+        verify_runtime_witness,
+    )
+
+    # 1. Cross-language verify_egress_witness parity for epoch_id=None vs epoch_id=42
+    wit_secret = "parity-egress-secret"
+    ts_f = round(time.time(), 3)
+    body_none = {
+        "uid": 7,
+        "hotkey": "hk-parity",
+        "nonce": "nonce-none",
+        "egress_ip": "114.124.200.12",
+        "observed_at_ts": ts_f,
+    }
+    msg_none = json.dumps(body_none, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    att_none = {
+        **body_none,
+        "sig_scheme": "hmac",
+        "signature": _hmac.new(wit_secret.encode("utf-8"), msg_none, _hashlib.sha256).hexdigest(),
+    }
+    assert (
+        verify_egress_witness(
+            att_none,
+            uid=7,
+            expected_hotkey="hk-parity",
+            nonce="nonce-none",
+            witness_secret=wit_secret,
+        )
+        == "114.124.200.12"
+    )
+
+    body_ep = {**body_none, "nonce": "nonce-ep42", "blinded_prefix_nullifier": "ab" * 32}
+    msg_ep = json.dumps(body_ep, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    att_ep = {
+        **body_ep,
+        "sig_scheme": "hmac",
+        "signature": _hmac.new(wit_secret.encode("utf-8"), msg_ep, _hashlib.sha256).hexdigest(),
+    }
+    assert (
+        verify_egress_witness(
+            att_ep,
+            uid=7,
+            expected_hotkey="hk-parity",
+            nonce="nonce-ep42",
+            witness_secret=wit_secret,
+        )
+        == "114.124.200.12"
+    )
+
+    # 2. Gateway _load_validator_for_consensus hydrates VANTAGE_RUNTIME_WITNESS_SECRET & PUBKEYS
+    rw_kp = Ed25519Keypair.from_seed(b"\x71" * 32)
+    monkeypatch.setenv("VANTAGE_RUNTIME_WITNESS_SECRET", "rw-hmac-secret-1")
+    monkeypatch.setenv(
+        "VANTAGE_RUNTIME_WITNESS_PUBKEYS",
+        json.dumps({"sandbox-1": rw_kp.public_key_hex}),
+    )
+    val_gw, _ = _load_validator_for_consensus(hmac_secret="probe-hmac")
+    assert val_gw.witness_secret == "rw-hmac-secret-1"
+    assert val_gw.witness_pubkeys.get("sandbox-1") == rw_kp.public_key_hex
+
+    syn = VantageProbeSynapse(
+        task_id="rw-task-1",
+        task_type="live_probe",
+        target_url="https://example.org/",
+        nonce="rw-nonce-1",
+        miner_uid=1,
+        dom_hash="d" * 64,
+    )
+    rpc_calls = [{"method": "eth_sendTransaction", "params": []}]
+    att_hmac = sign_runtime_witness(
+        task_id=syn.task_id,
+        nonce=syn.nonce,
+        uid=1,
+        dom_hash=syn.dom_hash,
+        rpc_calls=rpc_calls,
+        witness_secret="rw-hmac-secret-1",
+    )
+    assert verify_runtime_witness(
+        syn,
+        {"rpc_calls": rpc_calls, "runtime_witness_attestation": att_hmac},
+        witness_secret=val_gw.witness_secret,
+        witness_pubkeys=val_gw.witness_pubkeys,
+    )
+    att_ed = sign_runtime_witness(
+        task_id=syn.task_id,
+        nonce=syn.nonce,
+        uid=1,
+        dom_hash=syn.dom_hash,
+        rpc_calls=rpc_calls,
+        witness_keypair=rw_kp,
+    )
+    assert verify_runtime_witness(
+        syn,
+        {"rpc_calls": rpc_calls, "runtime_witness_attestation": att_ed},
+        witness_secret=val_gw.witness_secret,
+        witness_pubkeys=val_gw.witness_pubkeys,
+    )
+
+    # 3. Cluster-style distinct task_ids for same (target_url, region) still trigger 0.15 outlier cap
+    clean_html = "<html><head><title>Portal</title></head><body><p>Clean</p></body></html>"
+    rogue_html = (
+        "<html><head><title>Claim</title></head><body>"
+        "<script>const p='Permit2'; window.ethereum.request({method:'eth_sendTransaction'});</script>"
+        "</body></html>"
+    )
+    val = BaseValidator(hmac_secret="cluster-py-outlier")
+    resps = []
+    bindings = []
+    for uid, ip, is_rogue in (
+        (1, "1.1.1.10", False),
+        (2, "8.8.8.20", False),
+        (3, "9.9.9.30", False),
+        (4, "4.2.2.40", True),
+    ):
+        pref = compute_ip_prefix_hash(ip)
+        val.mark_geo_verified(uid, "APAC-ID")
+        val._observed_prefixes[uid] = pref
+        chal = val.build_challenge(
+            "https://cluster-shared-url.example/",
+            target_region="APAC-ID",
+            payload={"baseline_html": clean_html, "baseline_status": 200},
+        )
+        m = BaseMiner(uid=uid, region="APAC-ID", ip_prefix_hash=pref, hmac_secret="cluster-py-outlier")
+        html = rogue_html if is_rogue else clean_html
+        resp = m.handle(
+            VantageProbeSynapse.from_dict(chal.to_dict()),
+            worker_fn=lambda _s, _h=html: {
+                "dom_hash": analyze_html(_h).dom_hash,
+                "status_class": "cloaked_malicious" if "Permit2" in _h else "clean",
+                "drainer_signals": ["Permit2", "eth_sendTransaction"] if "Permit2" in _h else [],
+                "cloaking_delta": 0.9 if "Permit2" in _h else 0.0,
+                "status_code": 200,
+                "redirect_chain": [],
+                "evidence_html": _h,
+                "rpc_calls": [],
+            },
+        )
+        resps.append(resp)
+        bindings.append((uid, None))
+
+    val.evaluate_step(resps, expected_bindings=bindings, active_uids=[1, 2, 3, 4])
+    tel = val.get_miner_telemetry_snapshot()
+    assert tel["4"]["correctness"] == pytest.approx(0.15)
+    assert "consensus_outlier_unattested_malicious" in tel["4"].get("telemetry_flags", [])

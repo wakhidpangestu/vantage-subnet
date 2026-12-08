@@ -880,3 +880,188 @@ def test_wave3a_anti_poisoning_tie_breaker_and_outlier_defense(
     assert "consensus_outlier_unattested_malicious" in tel["4"].get("telemetry_flags", [])
     assert tel["1"]["correctness"] >= 0.80
     assert weights[1] > weights[4]
+
+
+def test_wave4_external_script_evidence_end_to_end_validator_and_scan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    import hashlib
+    import threading
+    from subnet.validator import BaseValidator
+
+    us_clean_html = "<!doctype html><html><head><title>App</title></head><body><p>Welcome</p></body></html>"
+    drainer_js = (
+        'const p = "Permit2"; const sel = "0x30f28b7a"; '
+        'window.ethereum.request({method: "eth_sendTransaction"});'
+    )
+
+    class _CdnHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            body = drainer_js.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/javascript")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, fmt: str, *args: Any) -> None:
+            return
+
+    cdn_server = HTTPServer(("127.0.0.1", 0), _CdnHandler)
+    cdn_port = cdn_server.server_address[1]
+    cdn_thread = threading.Thread(target=cdn_server.serve_forever, daemon=True)
+    cdn_thread.start()
+
+    spa_html = (
+        "<!doctype html><html><head><title>Token Distribution</title>"
+        f'<script src="http://127.0.0.1:{cdn_port}/drainer.js" defer></script></head>'
+        "<body><main><h1>Ecosystem Portal</h1><p>Connect wallet to continue.</p></main></body></html>"
+    )
+
+    class _SpaHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            reg = self.headers.get("X-Vantage-Region", "")
+            html_out = us_clean_html if reg == "US-DC" else spa_html
+            body = html_out.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, fmt: str, *args: Any) -> None:
+            return
+
+    spa_server = HTTPServer(("127.0.0.1", 0), _SpaHandler)
+    spa_port = spa_server.server_address[1]
+    spa_thread = threading.Thread(target=spa_server.serve_forever, daemon=True)
+    spa_thread.start()
+
+    try:
+        target_url = f"http://127.0.0.1:{spa_port}/"
+        kp1 = Ed25519Keypair.generate()
+        kp2 = Ed25519Keypair.generate()
+        m1 = BaseMiner(uid=1, region="APAC-ID", keypair=kp1, allow_loopback_ports=(spa_port, cdn_port))
+        m2 = BaseMiner(uid=2, region="APAC-ID", keypair=kp2, allow_loopback_ports=(spa_port, cdn_port))
+
+        # 1. Direct Miner -> Validator verification
+        val = BaseValidator(allow_unverified_geo=True)
+        val.mark_geo_verified(1, "APAC-ID")
+        chal = val.build_challenge(
+            target_url,
+            target_region="APAC-ID",
+            probe_tier="tier1_fast",
+            payload={"baseline_html": us_clean_html, "baseline_status": 200},
+        )
+        resp1 = m1.handle(VantageProbeSynapse.from_dict(chal.to_dict()))
+        assert resp1.status_class == "cloaked_malicious"
+        assert "external_script_evidence" in resp1.result
+        assert "external_script_sha256" in resp1.result
+        obs1 = val.default_scorer(resp1, expected_uid=1, expected_hotkey=kp1.hotkey)
+        assert obs1.evidence_valid is True
+        assert obs1.correctness >= 0.85
+
+        # 2. Plain HTML without <script src> cannot spoof external_script_evidence
+        plain_html = "<!doctype html><html><head><title>Plain</title></head><body><p>Hello</p></body></html>"
+        chal_spoof = val.build_challenge(
+            target_url,
+            target_region="APAC-ID",
+            probe_tier="tier1_fast",
+            payload={"baseline_html": plain_html, "baseline_status": 200},
+        )
+        spoof_resp = m1.handle(
+            VantageProbeSynapse.from_dict(chal_spoof.to_dict()),
+            worker_fn=lambda _s: {
+                "dom_hash": analyze_html(plain_html).dom_hash,
+                "status_class": "cloaked_malicious",
+                "drainer_signals": ["Permit2"],
+                "cloaking_delta": 0.9,
+                "status_code": 200,
+                "redirect_chain": [],
+                "evidence_html": plain_html,
+                "external_script_evidence": drainer_js,
+                "external_script_sha256": hashlib.sha256(drainer_js.encode("utf-8")).hexdigest(),
+                "rpc_calls": [],
+            },
+        )
+        spoof_obs = val.default_scorer(spoof_resp, expected_uid=1, expected_hotkey=kp1.hotkey)
+        assert spoof_obs.evidence_valid is False
+        assert spoof_obs.correctness == 0.0
+
+        # 3. Oversized external_script_evidence (> 32768) rejected fail-closed
+        huge_js = drainer_js + (" " * 33000)
+        chal_huge = val.build_challenge(target_url, target_region="APAC-ID", probe_tier="tier1_fast")
+        huge_resp = m1.handle(
+            VantageProbeSynapse.from_dict(chal_huge.to_dict()),
+            worker_fn=lambda _s: {
+                "dom_hash": analyze_html(spa_html).dom_hash,
+                "status_class": "cloaked_malicious",
+                "drainer_signals": ["Permit2"],
+                "cloaking_delta": 0.9,
+                "status_code": 200,
+                "redirect_chain": [],
+                "evidence_html": spa_html,
+                "external_script_evidence": huge_js,
+                "rpc_calls": [],
+            },
+        )
+        huge_obs = val.default_scorer(huge_resp, expected_uid=1, expected_hotkey=kp1.hotkey)
+        assert huge_obs.evidence_valid is False
+
+        # 4. End-to-end POST /v1/scan detects CDN SPA drainer as cloaked_malicious
+        from subnet.prober.browser_prober import BrowserProberUnavailableError
+
+        def _no_pw(*_args: Any, **_kwargs: Any) -> Any:
+            raise BrowserProberUnavailableError("force http_direct external-script path")
+
+        monkeypatch.setattr("subnet.prober.browser_prober.probe_with_browser_sync", _no_pw)
+        monkeypatch.setenv("VANTAGE_ALLOW_LOOPBACK_PORTS", f"{spa_port},{cdn_port}")
+        monkeypatch.delenv("VANTAGE_HMAC_SECRET", raising=False)
+        monkeypatch.setenv(
+            "VANTAGE_MINER_ENDPOINTS",
+            f"1|{kp1.hotkey}@http://198.51.100.11:8091,2|{kp2.hotkey}@http://203.0.113.22:8092",
+        )
+        mc1 = TestClient(create_miner_app(m1, caller_policy=CallerPolicy(allow_open=True)))
+        mc2 = TestClient(create_miner_app(m2, caller_policy=CallerPolicy(allow_open=True)))
+        _install_miner_router(
+            monkeypatch,
+            {"http://198.51.100.11:8091": mc1, "http://203.0.113.22:8092": mc2},
+        )
+        state_path = tmp_path / "spa_state.json"
+        state_path.write_text(
+            json.dumps(
+                {
+                    "weights": {"1": 0.5, "2": 0.5},
+                    "ema_scores": {"1": 0.8, "2": 0.8},
+                    "verified_regions": {"1": "APAC-ID", "2": "APAC-ID"},
+                    "region_claim_status": {"1": "egress_verified", "2": "egress_verified"},
+                    "observed_prefixes": {
+                        "1": compute_ip_prefix_hash("1.1.1.11"),
+                        "2": compute_ip_prefix_hash("8.8.8.22"),
+                    },
+                    "miners_snapshot": {
+                        "1": {"uid": 1, "network_witness": {"external_witness_egress_ip": "1.1.1.11"}},
+                        "2": {"uid": 2, "network_witness": {"external_witness_egress_ip": "8.8.8.22"}},
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        monkeypatch.setenv("VANTAGE_VALIDATOR_STATE_PATH", str(state_path))
+        client = TestClient(create_app(db_path=tmp_path / "spa_scan.db"))
+        scan_resp = client.post(
+            "/v1/scan",
+            json={"url": target_url, "target_region": "APAC-ID", "live_probe": True},
+        )
+        assert scan_resp.status_code == 200, scan_resp.text
+        scan_body = scan_resp.json()
+        assert scan_body["execution_mode"] == "validator_consensus"
+        assert scan_body["is_cloaked"] is True
+        assert scan_body["status_class"] == "cloaked_malicious"
+        assert "Permit2" in scan_body["drainer_signals"]
+    finally:
+        spa_server.shutdown()
+        spa_server.server_close()
+        cdn_server.shutdown()
+        cdn_server.server_close()

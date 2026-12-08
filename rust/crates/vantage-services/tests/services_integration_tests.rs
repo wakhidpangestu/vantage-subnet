@@ -15,9 +15,9 @@ use vantage_core::pqc::{
 };
 use vantage_core::prober::safe_fetch;
 use vantage_core::protocol::{
-    canonical_json_bytes, canonical_request_payload, compute_evidence_hash, hmac_sha256_hex,
-    payload_digest, sign_synapse, VantageProbeSynapse, HDR_HOTKEY, HDR_NONCE, HDR_SIGNATURE,
-    HDR_TIMESTAMP,
+    canonical_json_bytes, canonical_request_payload, compute_evidence_hash, compute_ip_prefix_hash,
+    hmac_sha256_hex, payload_digest, sha256_hex, sign_synapse, sign_synapse_hybrid,
+    VantageProbeSynapse, HDR_HOTKEY, HDR_NONCE, HDR_SIGNATURE, HDR_TIMESTAMP,
 };
 use vantage_core::reward::passes_hard_gate;
 use vantage_services::canary::canary_router;
@@ -25,7 +25,7 @@ use vantage_services::egress_witness::{
     canonical_rtt_attestation_bytes, canonical_witness_request_bytes, witness_router, WitnessConfig,
 };
 use vantage_services::gateway::{gateway_router, init_db, GatewayConfig, MinerEndpointBinding};
-use vantage_services::miner::{miner_router, MinerConfig};
+use vantage_services::miner::{handle_synapse, miner_router, MinerConfig};
 use vantage_services::validator::{
     query_http_miners_async, query_http_miners_async_with_keypair, BaseValidator,
     SharedValidatorState,
@@ -4084,7 +4084,7 @@ async fn test_wave3b_verified_origin_hijacks_simulation_hook_and_xff_priority() 
         .unwrap();
     assert_eq!(r_sweep["blocked"], true);
 
-    // 4. Simulation hook reports revert on 0xdead calldata
+    // 4. Simulation hook reports revert on 0xdead calldata AND hard-blocks (-32000)
     let r_rev: Value = client
         .post(format!("{base}/v1/rpc"))
         .json(&json!({
@@ -4101,6 +4101,109 @@ async fn test_wave3b_verified_origin_hijacks_simulation_hook_and_xff_priority() 
         .unwrap();
     assert_eq!(r_rev["simulation"]["mode"], "upstream_eth_call");
     assert_eq!(r_rev["simulation"]["reverted"], true);
+    assert_eq!(r_rev["blocked"], true);
+    assert_eq!(r_rev["error"]["code"], -32000);
+
+    // 4b. Wave 4 verified-origin Permit2.permit (0x2b67b570), multicall (0xac9650d8), and non-canonical permitTransferFrom target
+    let r_p2_perm_eoa: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 91,
+            "origin": "https://app.uniswap.org",
+            "method": "eth_sendTransaction",
+            "params": [{
+                "to": "0x000000000022d473030f116ddee9f6b43ac78ba3",
+                "data": format!("0x2b67b570{owner_pad}{owner_pad}{w_amt}{w_amt}{w_zero}{eoa_pad}{w_amt}"),
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(r_p2_perm_eoa["blocked"], true);
+    assert_eq!(r_p2_perm_eoa["error"]["code"], -32000);
+
+    let r_p2_perm_canon: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 92,
+            "origin": "https://app.uniswap.org",
+            "method": "eth_sendTransaction",
+            "params": [{
+                "to": "0x000000000022d473030f116ddee9f6b43ac78ba3",
+                "data": format!("0x2b67b570{owner_pad}{owner_pad}{w_amt}{w_amt}{w_zero}{uni_pad}{w_amt}"),
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(r_p2_perm_canon["blocked"], false);
+    assert_eq!(r_p2_perm_canon["verdict"], "SAFE_PASS_VERIFIED_ORIGIN");
+
+    let r_mc_bad: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 93,
+            "origin": "https://app.uniswap.org",
+            "method": "eth_sendTransaction",
+            "params": [{
+                "to": "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+                "data": "0xac9650d80000",
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(r_mc_bad["blocked"], true);
+    assert_eq!(r_mc_bad["error"]["code"], -32000);
+
+    let r_mc_ok: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 94,
+            "origin": "https://app.uniswap.org",
+            "method": "eth_sendTransaction",
+            "params": [{
+                "to": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
+                "data": "0xac9650d80000",
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(r_mc_ok["blocked"], false);
+    assert_eq!(r_mc_ok["verdict"], "SAFE_PASS_VERIFIED_ORIGIN");
+
+    let r_p2_bad_to: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 95,
+            "origin": "https://app.uniswap.org",
+            "method": "eth_sendTransaction",
+            "params": [{
+                "to": "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+                "data": format!("0x30f28b7a{owner_pad}{w_amt}{w_zero}{w_amt}{uni_pad}{w_amt}{owner_pad}"),
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(r_p2_bad_to["blocked"], true);
+    assert_eq!(r_p2_bad_to["error"]["code"], -32000);
 
     // 5. X-Forwarded-For priority over spoofed X-Real-IP
     for idx in 0..2 {
@@ -4154,4 +4257,348 @@ async fn test_wave3b_verified_origin_hijacks_simulation_hook_and_xff_priority() 
     h2.abort();
     handle.abort();
     rpc_handle.abort();
+}
+
+#[tokio::test]
+async fn test_wave4_external_script_evidence_end_to_end_validator_and_scan() {
+    let drainer_js = r#"const p = "Permit2"; const s = "0x30f28b7a"; window.ethereum.request({method:"eth_sendTransaction"});"#;
+    let cdn_app = axum::Router::new().route(
+        "/drainer.js",
+        axum::routing::get(move || async move { drainer_js }),
+    );
+    let (cdn_port, cdn_handle) = spawn_test_server(cdn_app).await;
+
+    let us_clean_html =
+        "<!doctype html><html><head><title>App</title></head><body><p>Clean US</p></body></html>";
+    let spa_html = format!(
+        r#"<!doctype html><html><head><title>Token Portal</title><script src="http://127.0.0.1:{cdn_port}/drainer.js" defer></script></head><body><main><h1>Portal</h1></main></body></html>"#
+    );
+    let spa_html_clone = spa_html.clone();
+    let spa_app = axum::Router::new().route(
+        "/",
+        axum::routing::get(move |headers: axum::http::HeaderMap| {
+            let spa_body = spa_html_clone.clone();
+            async move {
+                let reg = headers
+                    .get("x-vantage-region")
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("");
+                if reg == "US-DC" {
+                    us_clean_html.to_string()
+                } else {
+                    spa_body
+                }
+            }
+        }),
+    );
+    let (spa_port, spa_handle) = spawn_test_server(spa_app).await;
+
+    let target_url = format!("http://127.0.0.1:{spa_port}/");
+    let kp1 = Arc::new(HybridKeypair::from_seed([0x61u8; 32]));
+    let kp2 = Arc::new(HybridKeypair::from_seed([0x62u8; 32]));
+    let m1_cfg = MinerConfig {
+        uid: 1,
+        region: "APAC-ID".to_string(),
+        ip_prefix_hash: compute_ip_prefix_hash("1.1.1.10").unwrap(),
+        keypair: Some(kp1.clone()),
+        hotkey: Some(kp1.ed25519_hotkey()),
+        allow_loopback_ports: vec![spa_port, cdn_port],
+        allow_open: true,
+        ..Default::default()
+    };
+    let m2_cfg = MinerConfig {
+        uid: 2,
+        region: "APAC-ID".to_string(),
+        ip_prefix_hash: compute_ip_prefix_hash("8.8.8.20").unwrap(),
+        keypair: Some(kp2.clone()),
+        hotkey: Some(kp2.ed25519_hotkey()),
+        allow_loopback_ports: vec![spa_port, cdn_port],
+        allow_open: true,
+        ..Default::default()
+    };
+
+    // 1. Direct Miner -> Validator verification
+    let mut val = BaseValidator::new("live_probe", 600.0, None, None, true);
+    val.verified_regions.insert(1, "APAC-ID".to_string());
+    val.miner_hotkeys.insert(1, kp1.ed25519_hotkey());
+    val.miner_hybrid_pubkeys.insert(1, kp1.public_key());
+    let chal = val.build_challenge(
+        &target_url,
+        "APAC-ID",
+        "tier1_fast",
+        Some("live_probe"),
+        Some(us_clean_html.to_string()),
+        Some(200),
+    );
+    let resp1 = handle_synapse(&m1_cfg, chal).await;
+    assert_eq!(resp1.status_class, "cloaked_malicious");
+    assert!(resp1.result["external_script_evidence"].as_str().is_some());
+    assert!(resp1.result["external_script_sha256"].as_str().is_some());
+
+    let obs1 = val.default_scorer_with_identity(
+        &resp1,
+        Some(1),
+        Some(&kp1.ed25519_hotkey()),
+        Some(&kp1.public_key()),
+        Some(false),
+        Some(50.0),
+        true,
+    );
+    assert!(obs1.evidence_valid);
+    assert!(
+        obs1.correctness >= 0.85,
+        "expected >= 0.85, got {}",
+        obs1.correctness
+    );
+
+    // 2. Plain HTML without <script src> cannot spoof external_script_evidence
+    let plain_html =
+        "<!doctype html><html><head><title>Plain</title></head><body><p>Clean</p></body></html>";
+    let mut spoof_syn = val.build_challenge(
+        &target_url,
+        "APAC-ID",
+        "tier1_fast",
+        Some("live_probe"),
+        Some(plain_html.to_string()),
+        Some(200),
+    );
+    let plain_analysis = vantage_core::drainer::analyze_html(plain_html);
+    spoof_syn.miner_uid = Some(1);
+    spoof_syn.claimed_region = Some("APAC-ID".to_string());
+    spoof_syn.dom_hash = Some(plain_analysis.dom_hash);
+    spoof_syn.status_class = "cloaked_malicious".to_string();
+    spoof_syn.drainer_signals = vec!["Permit2".to_string()];
+    spoof_syn.cloaking_delta = 0.9;
+    spoof_syn.result = json!({
+        "status_code": 200,
+        "evidence_html": plain_html,
+        "external_script_evidence": drainer_js,
+        "external_script_sha256": sha256_hex(drainer_js.as_bytes()),
+    });
+    spoof_syn.evidence_hash = Some(compute_evidence_hash(&spoof_syn));
+    spoof_syn.signer_hotkey = Some(kp1.ed25519_hotkey());
+    sign_synapse_hybrid(&mut spoof_syn, &kp1).unwrap();
+    let spoof_obs = val.default_scorer_with_identity(
+        &spoof_syn,
+        Some(1),
+        Some(&kp1.ed25519_hotkey()),
+        Some(&kp1.public_key()),
+        Some(false),
+        Some(50.0),
+        true,
+    );
+    assert!(!spoof_obs.evidence_valid);
+    assert_eq!(spoof_obs.correctness, 0.0);
+
+    // 3. End-to-end /v1/scan detects CDN SPA drainer via consensus miners
+    let (m1_port, m1_handle) = spawn_test_server(miner_router(m1_cfg)).await;
+    let (m2_port, m2_handle) = spawn_test_server(miner_router(m2_cfg)).await;
+
+    let tmp = temp_dir_path("wave4_spa");
+    let state_path = tmp.join("validator_state.json");
+    std::fs::create_dir_all(&tmp).unwrap();
+    std::fs::write(
+        &state_path,
+        serde_json::to_string_pretty(&json!({
+            "weights": {"1": 0.5, "2": 0.5},
+            "verified_regions": {"1": "APAC-ID", "2": "APAC-ID"},
+            "region_claim_status": {"1": "egress_verified", "2": "egress_verified"},
+            "observed_prefixes": {
+                "1": compute_ip_prefix_hash("1.1.1.10").unwrap(),
+                "2": compute_ip_prefix_hash("8.8.8.20").unwrap(),
+            },
+            "miners_snapshot": {
+                "1": {"uid": 1, "network_witness": {"external_witness_egress_ip": "1.1.1.10"}},
+                "2": {"uid": 2, "network_witness": {"external_witness_egress_ip": "8.8.8.20"}},
+            }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    let gw_cfg = GatewayConfig {
+        db_path: tmp.join("spa_gw.db"),
+        validator_state_path: Some(state_path),
+        miner_bindings: vec![
+            MinerEndpointBinding {
+                uid: 1,
+                endpoint: format!("http://127.0.0.1:{m1_port}"),
+                expected_hotkey: Some(kp1.ed25519_hotkey()),
+                expected_hybrid_pubkey: Some(kp1.public_key()),
+            },
+            MinerEndpointBinding {
+                uid: 2,
+                endpoint: format!("http://127.0.0.1:{m2_port}"),
+                expected_hotkey: Some(kp2.ed25519_hotkey()),
+                expected_hybrid_pubkey: Some(kp2.public_key()),
+            },
+        ],
+        allow_loopback_ports: vec![spa_port, cdn_port],
+        ..Default::default()
+    };
+    let (gw_port, gw_handle) = spawn_test_server(gateway_router(gw_cfg)).await;
+    let client = Client::new();
+    let scan_res: Value = client
+        .post(format!("http://127.0.0.1:{gw_port}/v1/scan"))
+        .json(&json!({
+            "url": target_url,
+            "target_region": "APAC-ID",
+            "live_probe": true,
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(scan_res["execution_mode"], "validator_consensus");
+    assert_eq!(scan_res["is_cloaked"], true);
+    assert_eq!(scan_res["status_class"], "cloaked_malicious");
+    let sigs = scan_res["drainer_signals"].as_array().unwrap();
+    assert!(sigs.iter().any(|v| v.as_str() == Some("Permit2")));
+
+    gw_handle.abort();
+    m1_handle.abort();
+    m2_handle.abort();
+    spa_handle.abort();
+    cdn_handle.abort();
+}
+
+#[tokio::test]
+async fn test_wave4_witness_nullifier_parity_runtime_wiring_and_cluster_outlier_grouping() {
+    // 1. /witness omits blinded_prefix_nullifier from signed canonical body when epoch_id is None,
+    //    and includes it when epoch_id is Some(42) (matching Python verify_egress_witness 1:1).
+    let wit_secret = b"wave4-witness-hmac-secret";
+    let caller_secret = b"wave4-caller-hmac-secret";
+    let wit_cfg = WitnessConfig {
+        witness_secret: Some(wit_secret.to_vec()),
+        caller_hmac_secret: Some(caller_secret.to_vec()),
+        trust_x_forwarded_for: true,
+        region: "APAC-ID".to_string(),
+        epoch_salt: Some(b"wave4-epoch-salt".to_vec()),
+        ..Default::default()
+    };
+    let (wit_port, wit_handle) = spawn_test_server(witness_router(wit_cfg)).await;
+    let client = Client::new();
+    let ts = chrono::Utc::now().timestamp_millis();
+
+    let msg_none = canonical_witness_request_bytes(7, "hk-parity", "nonce-none", ts);
+    let sig_none = hmac_sha256_hex(caller_secret, &msg_none).unwrap();
+    let resp_none: Value = client
+        .post(format!("http://127.0.0.1:{wit_port}/witness"))
+        .header("X-Forwarded-For", "114.124.200.12")
+        .json(&json!({
+            "uid": 7,
+            "hotkey": "hk-parity",
+            "nonce": "nonce-none",
+            "timestamp_ms": ts,
+            "sig_scheme": "hmac",
+            "signature": sig_none,
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(resp_none["attestation"]
+        .get("blinded_prefix_nullifier")
+        .is_none());
+    let expected_body_none = canonical_json_bytes(&json!({
+        "uid": 7,
+        "hotkey": "hk-parity",
+        "nonce": "nonce-none",
+        "egress_ip": "114.124.200.12",
+        "observed_at_ts": resp_none["observed_at_ts"],
+    }));
+    let expected_sig_none = hmac_sha256_hex(wit_secret, &expected_body_none).unwrap();
+    assert_eq!(
+        resp_none["signature"].as_str(),
+        Some(expected_sig_none.as_str())
+    );
+
+    let msg_ep = canonical_witness_request_bytes(7, "hk-parity", "nonce-ep42", ts);
+    let sig_ep = hmac_sha256_hex(caller_secret, &msg_ep).unwrap();
+    let resp_ep: Value = client
+        .post(format!("http://127.0.0.1:{wit_port}/witness"))
+        .header("X-Forwarded-For", "114.124.200.12")
+        .json(&json!({
+            "uid": 7,
+            "hotkey": "hk-parity",
+            "nonce": "nonce-ep42",
+            "timestamp_ms": ts,
+            "sig_scheme": "hmac",
+            "signature": sig_ep,
+            "epoch_id": 42,
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let bpn = resp_ep["blinded_prefix_nullifier"].as_str().unwrap();
+    assert!(!bpn.is_empty());
+    let expected_body_ep = canonical_json_bytes(&json!({
+        "uid": 7,
+        "hotkey": "hk-parity",
+        "nonce": "nonce-ep42",
+        "egress_ip": "114.124.200.12",
+        "observed_at_ts": resp_ep["observed_at_ts"],
+        "blinded_prefix_nullifier": bpn,
+    }));
+    let expected_sig_ep = hmac_sha256_hex(wit_secret, &expected_body_ep).unwrap();
+    assert_eq!(
+        resp_ep["signature"].as_str(),
+        Some(expected_sig_ep.as_str())
+    );
+    wit_handle.abort();
+
+    // 2. Cluster-style distinct task_ids for the same (target_url, region) still trigger 0.15 outlier cap
+    let clean_html =
+        "<!doctype html><html><head><title>Portal</title></head><body><p>Clean</p></body></html>";
+    let rogue_html = "<!doctype html><html><head><title>Claim</title></head><body><script>const p='Permit2'; window.ethereum.request({method:'eth_sendTransaction'});</script></body></html>";
+    let hmac_sec = b"cluster-outlier-sec";
+    let mut val = BaseValidator::new("live_probe", 600.0, None, Some(hmac_sec.to_vec()), true);
+    let mut resps = Vec::new();
+    let mut bindings = Vec::new();
+    for (uid, ip, is_rogue) in [
+        (1, "1.1.1.10", false),
+        (2, "8.8.8.20", false),
+        (3, "9.9.9.30", false),
+        (4, "4.2.2.40", true),
+    ] {
+        let pref = compute_ip_prefix_hash(ip).unwrap();
+        val.verified_regions.insert(uid, "APAC-ID".to_string());
+        val.observed_prefixes.insert(uid, pref.clone());
+        // Issue a distinct challenge (distinct task_id) per miner for the same URL + region
+        let mut chal = val.build_challenge(
+            "https://shared-cluster-target.example/",
+            "APAC-ID",
+            "tier1_fast",
+            Some("live_probe"),
+            Some(clean_html.to_string()),
+            Some(200),
+        );
+        chal.payload = json!({
+            "html": if is_rogue { rogue_html } else { clean_html },
+            "status_code": 200,
+        });
+        let mcfg = MinerConfig {
+            uid,
+            region: "APAC-ID".to_string(),
+            ip_prefix_hash: pref,
+            hmac_secret: Some(hmac_sec.to_vec()),
+            ..Default::default()
+        };
+        resps.push(handle_synapse(&mcfg, chal).await);
+        bindings.push(uid);
+    }
+    let failed = BTreeSet::new();
+    val.evaluate_step(&resps, Some(&bindings), Some(&bindings), None, &failed);
+    let rogue_tel = val.miner_telemetry.get(&4).unwrap();
+    assert_eq!(rogue_tel.correctness, Some(0.15));
+    assert!(rogue_tel
+        .telemetry_flags
+        .contains(&"consensus_outlier_unattested_malicious".to_string()));
 }

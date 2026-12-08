@@ -1,6 +1,7 @@
 """Validator core for Bittensor v11 / HTTP probing, challenge binding, canary verification, and EMA pruning."""
 
 import asyncio
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -25,7 +26,8 @@ import httpx
 
 from subnet import reward as reward_mod
 from subnet.asn_verifier import classify_miner_asn_tier
-from subnet.detector.drainer_parser import analyze_html, compute_cloaking_delta
+from subnet.detector.drainer_parser import analyze_html, analyze_script_js, compute_cloaking_delta
+from subnet.ed25519_pure import verify_ed25519_pk_hex
 from subnet.miner import fetch_url_compat
 from subnet.prober.browser_prober import MUTATING_RPC_METHODS
 from subnet.auth import sign_request
@@ -52,6 +54,7 @@ _EXECUTABLE_HTML_RE = re.compile(r"<script\b|\bon[a-z]+\s*=", re.IGNORECASE)
 _EVIDENCE_BASELINE_MAX_CHARS = 65536
 MAX_MINER_HTTP_BODY_BYTES = 512 * 1024
 MAX_EVIDENCE_HTML_CHARS = 65536
+MAX_EXTERNAL_SCRIPT_EVIDENCE_VALIDATOR_CHARS = 32768
 MAX_RPC_CALLS = 64
 MAX_DRAINER_SIGNALS = 32
 MAX_REDIRECT_CHAIN = 16
@@ -59,6 +62,230 @@ MAX_RESULT_DEPTH = 8
 MAX_WITNESS_AGE_S = 300.0
 MAX_ISSUED_CHALLENGES = 512
 MAX_UNVERIFIED_RPC_CLAIMS = 512
+
+C_FIBER_KM_PER_MS = 200.0
+FIBER_MEANDER_FACTOR = 1.35
+RESIDENTIAL_JITTER_BUDGET_MS = 45.0
+SUPERLUMINAL_TOLERANCE = 0.95
+EARTH_RADIUS_KM = 6371.0
+MAX_RTT_CLOCK_SKEW_MS = 60_000
+MAX_RTT_AGE_MS = 600_000
+
+KNOWN_REGIONS: Tuple[Tuple[str, str, float, float, float], ...] = (
+    ("anchor-apac-id", "APAC-ID", -6.21, 106.85, 350.0),
+    ("anchor-apac-sg", "APAC-SG", 1.35, 103.82, 150.0),
+    ("anchor-apac-vn", "APAC-VN", 10.82, 106.63, 350.0),
+    ("anchor-eu-de", "EU-DE", 50.11, 8.68, 400.0),
+    ("anchor-eu-gb", "EU-GB", 51.51, -0.13, 250.0),
+    ("anchor-us-dc", "US-DC", 38.90, -77.04, 400.0),
+    ("anchor-us-east", "US-EAST", 39.04, -77.49, 450.0),
+    ("anchor-latam-br", "LATAM-BR", -23.55, -46.63, 500.0),
+)
+
+
+def lookup_anchor_coord(anchor_or_region: str) -> Optional[Dict[str, Any]]:
+    key = (anchor_or_region or "").strip().lower()
+    for aid, reg, lat, lon, _ in KNOWN_REGIONS:
+        if key == aid.lower() or key == reg.lower():
+            return {"anchor_id": aid, "region": reg, "lat": lat, "lon": lon}
+    return None
+
+
+def lookup_region_centroid(region: str) -> Optional[Dict[str, Any]]:
+    key = (region or "").strip().lower()
+    for _, reg, lat, lon, rad in KNOWN_REGIONS:
+        if key == reg.lower():
+            return {
+                "region": reg,
+                "centroid_lat": lat,
+                "centroid_lon": lon,
+                "radius_km": rad,
+            }
+    return None
+
+
+def _macro_region(region: str) -> str:
+    trimmed = (region or "").strip()
+    return trimmed.split("-", 1)[0].upper() if trimmed else ""
+
+
+def has_anchor_for_macro_region(region: str) -> bool:
+    target_macro = _macro_region(region)
+    return bool(target_macro) and any(
+        _macro_region(reg) == target_macro for _, reg, _, _, _ in KNOWN_REGIONS
+    )
+
+
+def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    lat1_r, lon1_r = math.radians(lat1), math.radians(lon1)
+    lat2_r, lon2_r = math.radians(lat2), math.radians(lon2)
+    dlat = lat2_r - lat1_r
+    dlon = lon2_r - lon1_r
+    a = (math.sin(dlat / 2.0) ** 2) + math.cos(lat1_r) * math.cos(lat2_r) * (math.sin(dlon / 2.0) ** 2)
+    c = 2.0 * math.asin(math.sqrt(min(1.0, max(0.0, a))))
+    return EARTH_RADIUS_KM * c
+
+
+def _round_3(val: float) -> float:
+    if not math.isfinite(val):
+        return 0.0
+    r = round(val, 3)
+    return 0.0 if r == 0.0 else r
+
+
+def evaluate_relativistic_rtt(
+    anchor: Dict[str, Any],
+    claimed: Dict[str, Any],
+    observed_rtt_ms: float,
+) -> Dict[str, Any]:
+    """Evaluate PBQC relativistic RTT bounds matching Rust vantage_core::geo_rtt."""
+    lat1 = float(anchor["lat"])
+    lon1 = float(anchor["lon"])
+    lat2 = float(claimed["centroid_lat"])
+    lon2 = float(claimed["centroid_lon"])
+    rad_km = float(claimed["radius_km"])
+    if (
+        not math.isfinite(observed_rtt_ms)
+        or observed_rtt_ms < 0.0
+        or not all(math.isfinite(x) for x in (lat1, lon1, lat2, lon2, rad_km))
+        or rad_km < 0.0
+    ):
+        return {
+            "passed": False,
+            "min_physical_rtt_ms": 0.0,
+            "max_regional_rtt_ms": 0.0,
+            "implied_max_radius_km": 0.0,
+            "relay_suspected": False,
+            "confidence": 0.0,
+            "reason": "invalid_rtt_measurement",
+        }
+
+    d_km = haversine_km(lat1, lon1, lat2, lon2)
+    min_physical_rtt_ms = _round_3((2.0 * max(0.0, d_km - rad_km)) / C_FIBER_KM_PER_MS)
+    max_regional_rtt_ms = _round_3(
+        (2.0 * (d_km + rad_km) * FIBER_MEANDER_FACTOR) / C_FIBER_KM_PER_MS
+        + RESIDENTIAL_JITTER_BUDGET_MS
+    )
+    implied_max_radius_km = _round_3((observed_rtt_ms * C_FIBER_KM_PER_MS) / 2.0)
+
+    if observed_rtt_ms < min_physical_rtt_ms * SUPERLUMINAL_TOLERANCE:
+        return {
+            "passed": False,
+            "min_physical_rtt_ms": min_physical_rtt_ms,
+            "max_regional_rtt_ms": max_regional_rtt_ms,
+            "implied_max_radius_km": implied_max_radius_km,
+            "relay_suspected": False,
+            "confidence": 0.0,
+            "reason": "superluminal_rtt_violation",
+        }
+
+    same_macro = _macro_region(str(anchor["region"])) == _macro_region(str(claimed["region"]))
+    if (same_macro or d_km <= 3500.0) and observed_rtt_ms > max_regional_rtt_ms:
+        return {
+            "passed": False,
+            "min_physical_rtt_ms": min_physical_rtt_ms,
+            "max_regional_rtt_ms": max_regional_rtt_ms,
+            "implied_max_radius_km": implied_max_radius_km,
+            "relay_suspected": True,
+            "confidence": 0.40,
+            "reason": "cross_continent_relay_suspected",
+        }
+
+    if not same_macro and d_km > 3500.0:
+        if observed_rtt_ms > max_regional_rtt_ms:
+            return {
+                "passed": False,
+                "min_physical_rtt_ms": min_physical_rtt_ms,
+                "max_regional_rtt_ms": max_regional_rtt_ms,
+                "implied_max_radius_km": implied_max_radius_km,
+                "relay_suspected": True,
+                "confidence": 0.40,
+                "reason": "cross_continent_relay_suspected",
+            }
+        if has_anchor_for_macro_region(str(claimed["region"])):
+            return {
+                "passed": False,
+                "min_physical_rtt_ms": min_physical_rtt_ms,
+                "max_regional_rtt_ms": max_regional_rtt_ms,
+                "implied_max_radius_km": implied_max_radius_km,
+                "relay_suspected": True,
+                "confidence": 0.25,
+                "reason": "cross_macro_anchor_insufficient_for_region_proof",
+            }
+
+    return {
+        "passed": True,
+        "min_physical_rtt_ms": min_physical_rtt_ms,
+        "max_regional_rtt_ms": max_regional_rtt_ms,
+        "implied_max_radius_km": implied_max_radius_km,
+        "relay_suspected": False,
+        "confidence": 1.0,
+        "reason": "rtt_within_light_cone",
+    }
+
+
+def canonical_rtt_attestation_bytes(attestation: Dict[str, Any]) -> bytes:
+    """Serialize an RTT attestation dict into canonical UTF-8 JSON bytes matching Rust."""
+    return json.dumps(
+        attestation, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+    ).encode("utf-8")
+
+
+def verify_rtt_attestation(
+    attestation: Dict[str, Any],
+    *,
+    signature: Optional[str] = None,
+    ed25519_signature: Optional[str] = None,
+    witness_secret: Optional[bytes | str] = None,
+    witness_ed25519_pk_hex: Optional[str] = None,
+) -> bool:
+    """Verify Ed25519 or HMAC signature over canonical RTT attestation bytes."""
+    msg = canonical_rtt_attestation_bytes(attestation)
+    if witness_ed25519_pk_hex:
+        sig_to_check = (ed25519_signature or signature or "").strip()
+        return bool(sig_to_check) and verify_ed25519_pk_hex(
+            witness_ed25519_pk_hex.strip(), msg, sig_to_check
+        )
+    if witness_secret is not None and signature:
+        sec_bytes = (
+            witness_secret.encode("utf-8")
+            if isinstance(witness_secret, str)
+            else bytes(witness_secret)
+        )
+        if sec_bytes:
+            expected = hmac.new(sec_bytes, msg, hashlib.sha256).hexdigest()
+            return hmac.compare_digest(expected, signature.strip())
+    return False
+
+
+class RttReplayCache:
+    """Bounded TTL cache rejecting replayed (anchor_id, nonce) RTT attestations."""
+
+    def __init__(self, max_entries: int = 4096, ttl_ms: int = MAX_RTT_AGE_MS) -> None:
+        self.max_entries = max(1, int(max_entries))
+        self.ttl_ms = max(1, int(ttl_ms))
+        self._entries: "OrderedDict[Tuple[str, str], int]" = OrderedDict()
+
+    def check_and_consume(
+        self,
+        anchor_id: str,
+        nonce: str,
+        now_ms: Optional[int] = None,
+    ) -> bool:
+        key = (anchor_id.strip(), nonce.strip())
+        if not key[0] or not key[1]:
+            return False
+        ts_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
+        cutoff = ts_ms - self.ttl_ms
+        expired = [k for k, seen_ms in self._entries.items() if seen_ms < cutoff]
+        for k in expired:
+            self._entries.pop(k, None)
+        if key in self._entries:
+            return False
+        while len(self._entries) >= self.max_entries:
+            self._entries.popitem(last=False)
+        self._entries[key] = ts_ms
+        return True
 
 
 _SENSITIVE_FEED_QUERY_PARAMS = frozenset(
@@ -221,6 +448,10 @@ def _result_payload_within_bounds(resp: VantageProbeSynapse, result_map: Dict[st
     if evidence_html is not None:
         if not isinstance(evidence_html, str) or len(evidence_html) > MAX_EVIDENCE_HTML_CHARS:
             return False
+    ext_script_ev = result_map.get("external_script_evidence")
+    if ext_script_ev is not None:
+        if not isinstance(ext_script_ev, str) or len(ext_script_ev) > MAX_EXTERNAL_SCRIPT_EVIDENCE_VALIDATOR_CHARS:
+            return False
     raw_signals = resp.drainer_signals
     if not isinstance(raw_signals, list) or len(raw_signals) > MAX_DRAINER_SIGNALS:
         return False
@@ -370,9 +601,10 @@ def verify_runtime_witness(
     *,
     witness_secret: Optional[bytes | str] = None,
     witness_keypair: Any = None,
+    witness_pubkeys: Optional[Dict[str, str]] = None,
 ) -> bool:
     """Verify cryptographic runtime RPC witness binding task_id, nonce, uid, dom_hash, and rpc_calls."""
-    if witness_secret is None and witness_keypair is None:
+    if witness_secret is None and witness_keypair is None and not witness_pubkeys:
         return False
     att = result_map.get("runtime_witness_attestation")
     if not isinstance(att, dict):
@@ -399,11 +631,19 @@ def verify_runtime_witness(
         }
     )
     scheme = att.get("sig_scheme")
-    if scheme == "keypair" and witness_keypair is not None:
-        try:
-            return bool(witness_keypair.verify(msg, bytes.fromhex(sig_val)))
-        except Exception:
-            return False
+    if scheme in ("keypair", "ed25519"):
+        if witness_keypair is not None:
+            try:
+                if bool(witness_keypair.verify(msg, bytes.fromhex(sig_val))):
+                    return True
+            except Exception:
+                pass
+        if witness_pubkeys:
+            for pk_hex in witness_pubkeys.values():
+                if isinstance(pk_hex, str) and pk_hex.strip():
+                    if verify_ed25519_pk_hex(pk_hex.strip(), msg, sig_val.strip()):
+                        return True
+        return False
     if scheme == "hmac" and witness_secret is not None:
         sec_bytes = witness_secret.encode("utf-8") if isinstance(witness_secret, str) else bytes(witness_secret)
         expected_sig = hmac.new(sec_bytes, msg, hashlib.sha256).hexdigest()
@@ -669,6 +909,10 @@ class BaseValidator:
         require_verifiable_evidence: bool = True,
         witness_secret: Optional[bytes | str] = None,
         witness_keypair: Any = None,
+        witness_pubkeys: Optional[Dict[str, str]] = None,
+        require_rtt_attestation: bool = False,
+        witness_rtt_pubkeys: Optional[Dict[str, str]] = None,
+        rtt_witness_secret: Optional[bytes | str] = None,
         asn_db_path: Optional[str | Path] = None,
     ) -> None:
         self.task_type = task_type
@@ -682,6 +926,11 @@ class BaseValidator:
         self.require_verifiable_evidence = require_verifiable_evidence
         self.witness_secret = witness_secret
         self.witness_keypair = witness_keypair
+        self.witness_pubkeys: Dict[str, str] = dict(witness_pubkeys or {})
+        self.require_rtt_attestation = bool(require_rtt_attestation)
+        self.witness_rtt_pubkeys: Dict[str, str] = dict(witness_rtt_pubkeys or {})
+        self.rtt_witness_secret: Optional[bytes | str] = rtt_witness_secret
+        self.rtt_replay_cache = RttReplayCache()
         self.asn_db_path = str(asn_db_path) if asn_db_path is not None else None
         self._verified_regions: Dict[int, str] = dict(verified_regions or {})
         self.region_claim_status: Dict[int, str] = {}
@@ -710,6 +959,148 @@ class BaseValidator:
         self._load_state()
         for uid in self._verified_regions:
             self.region_claim_status.setdefault(uid, "canary_beacon_passed")
+
+    def strict_rtt_required(self) -> bool:
+        return bool(
+            self.require_rtt_attestation
+            or self.witness_rtt_pubkeys
+            or self.rtt_witness_secret is not None
+        )
+
+    def _verify_result_rtt_attestation(
+        self,
+        result_map: Dict[str, Any],
+        *,
+        bound_uid: int,
+        expected_hotkey: Optional[str],
+        syn_signer_hotkey: Optional[str],
+    ) -> Optional[Dict[str, Any]]:
+        if bound_uid < 0:
+            return None
+        att_val = result_map.get("rtt_attestation")
+        if not isinstance(att_val, dict):
+            return None
+        raw_att = att_val.get("attestation") if isinstance(att_val.get("attestation"), dict) else att_val
+        if not isinstance(raw_att, dict):
+            return None
+
+        anchor_id = str(raw_att.get("anchor_id") or "").strip()
+        nonce = str(raw_att.get("nonce") or "").strip()
+        if not anchor_id or not nonce:
+            return None
+        try:
+            att_uid = int(raw_att["miner_uid"])
+            observed_rtt_ms = float(raw_att["observed_rtt_ms"])
+            measured_at_ms = int(raw_att["measured_at_ms"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        if isinstance(raw_att.get("miner_uid"), bool) or isinstance(raw_att.get("measured_at_ms"), bool):
+            return None
+        if att_uid != bound_uid or not math.isfinite(observed_rtt_ms):
+            return None
+
+        eff_hk = (expected_hotkey or syn_signer_hotkey or "").strip()
+        raw_att_hk = raw_att.get("hotkey")
+        if eff_hk:
+            att_hk = str(raw_att_hk or "").strip()
+            if not att_hk or not hmac.compare_digest(att_hk, eff_hk):
+                return None
+
+        val_ip = self._resolve_miner_observed_ip(bound_uid)
+        raw_att_ip = raw_att.get("observed_ip")
+        if val_ip is not None:
+            att_ip = str(raw_att_ip or "").strip()
+            if not att_ip:
+                return None
+            norm_att_ip = _normalize_ip_str(att_ip)
+            norm_val_ip = _normalize_ip_str(val_ip)
+            if norm_att_ip is not None and norm_val_ip is not None:
+                if norm_att_ip != norm_val_ip:
+                    return None
+            elif att_ip != val_ip:
+                return None
+
+        now_ms = int(time.time() * 1000)
+        if measured_at_ms > now_ms + MAX_RTT_CLOCK_SKEW_MS or (now_ms - measured_at_ms) > MAX_RTT_AGE_MS:
+            return None
+
+        clean_att: Dict[str, Any] = {
+            "anchor_id": anchor_id,
+            "miner_uid": att_uid,
+            "nonce": nonce,
+            "observed_rtt_ms": observed_rtt_ms,
+            "measured_at_ms": measured_at_ms,
+        }
+        if raw_att_hk is not None:
+            clean_att["hotkey"] = str(raw_att_hk)
+        if raw_att_ip is not None:
+            clean_att["observed_ip"] = str(raw_att_ip)
+
+        hmac_sig = (
+            result_map.get("rtt_signature")
+            or result_map.get("rtt_attestation_signature")
+            or att_val.get("signature")
+        )
+        ed25519_sig = (
+            result_map.get("rtt_ed25519_signature")
+            or result_map.get("rtt_attestation_ed25519_signature")
+            or att_val.get("ed25519_signature")
+        )
+        if ed25519_sig is None:
+            hsig = (
+                result_map.get("rtt_hybrid_signature")
+                or result_map.get("rtt_attestation_hybrid_signature")
+                or att_val.get("hybrid_signature")
+            )
+            if isinstance(hsig, dict):
+                ed25519_sig = hsig.get("ed25519_sig_hex")
+
+        trusted_pk = self.witness_rtt_pubkeys.get(anchor_id)
+        trusted_sec = (
+            self.rtt_witness_secret if self.rtt_witness_secret is not None else self.witness_secret
+        )
+        if not verify_rtt_attestation(
+            clean_att,
+            signature=str(hmac_sig) if isinstance(hmac_sig, str) else None,
+            ed25519_signature=str(ed25519_sig) if isinstance(ed25519_sig, str) else None,
+            witness_secret=trusted_sec,
+            witness_ed25519_pk_hex=trusted_pk,
+        ):
+            return None
+        if not self.rtt_replay_cache.check_and_consume(anchor_id, nonce, now_ms=now_ms):
+            return None
+        return clean_att
+
+    def _evaluate_witness_rtt(
+        self,
+        *,
+        bound_uid: int,
+        expected_hotkey: Optional[str],
+        syn_signer_hotkey: Optional[str],
+        result_map: Dict[str, Any],
+        claimed_region: str,
+    ) -> Optional[Tuple[Dict[str, Any], Dict[str, Any]]]:
+        submitted_att = "rtt_attestation" in result_map
+        if not submitted_att and not self.strict_rtt_required():
+            return None
+        verified_att = self._verify_result_rtt_attestation(
+            result_map,
+            bound_uid=bound_uid,
+            expected_hotkey=expected_hotkey,
+            syn_signer_hotkey=syn_signer_hotkey,
+        )
+        if verified_att is None:
+            return None
+        centroid = lookup_region_centroid(claimed_region)
+        anchor = lookup_anchor_coord(str(verified_att["anchor_id"]))
+        if centroid is None or anchor is None:
+            return None
+        verdict = evaluate_relativistic_rtt(
+            anchor,
+            centroid,
+            float(verified_att["observed_rtt_ms"]),
+        )
+        return verified_att, verdict
 
     def _resolve_miner_observed_ip(self, uid_int: int) -> Optional[str]:
         """Resolve observed miner IP from external witness IP or metagraph axon IP."""
@@ -1262,15 +1653,37 @@ class BaseValidator:
         claimed = (resp.claimed_region or "").strip()
         target = resp.target_region.strip()
         if claimed and claimed == target and self._verified_regions.get(bound_uid) == claimed:
-            geo_score = 1.0
+            base_geo_score = 1.0
         elif self.allow_unverified_geo and claimed and claimed == target:
-            geo_score = 0.75
+            base_geo_score = 0.75
         else:
-            geo_score = 0.50
+            base_geo_score = 0.50
 
         result_map = resp.result if isinstance(resp.result, dict) else {}
         if not _result_payload_within_bounds(resp, result_map):
             return _fail_obs(float(auth_deadline), claimed or target)
+
+        reg_name = claimed or target
+        submitted_rtt = "rtt_attestation" in result_map
+        if submitted_rtt or self.strict_rtt_required():
+            rtt_eval = self._evaluate_witness_rtt(
+                bound_uid=bound_uid,
+                expected_hotkey=expected_hotkey,
+                syn_signer_hotkey=resp.signer_hotkey,
+                result_map=result_map,
+                claimed_region=reg_name,
+            )
+            if rtt_eval is None:
+                geo_score = 0.0
+            else:
+                _, rtt_verdict = rtt_eval
+                conf = float(rtt_verdict["confidence"])
+                if rtt_verdict["passed"]:
+                    geo_score = round(min(1.0, max(0.0, base_geo_score * conf)), 6)
+                else:
+                    geo_score = round(min(0.65, max(0.0, base_geo_score * conf)), 6)
+        else:
+            geo_score = base_geo_score
 
         evidence_html = result_map.get("evidence_html")
         has_evidence_html = isinstance(evidence_html, str) and bool(evidence_html.strip())
@@ -1335,6 +1748,7 @@ class BaseValidator:
                     result_map,
                     witness_secret=self.witness_secret,
                     witness_keypair=self.witness_keypair,
+                    witness_pubkeys=self.witness_pubkeys,
                 )
             )
             if unverified_rpc_claims and not runtime_attested:
@@ -1348,6 +1762,22 @@ class BaseValidator:
             for sig in rpc_signals:
                 if sig not in combined_signals:
                     combined_signals.append(sig)
+            eff_risk_score = analysis.risk_score
+            eff_is_malicious = analysis.is_malicious
+            if analysis.external_scripts:
+                ext_js = result_map.get("external_script_evidence")
+                if isinstance(ext_js, str) and ext_js.strip():
+                    claimed_sha = result_map.get("external_script_sha256")
+                    if isinstance(claimed_sha, str) and claimed_sha.strip():
+                        actual_sha = hashlib.sha256(ext_js.encode("utf-8", errors="replace")).hexdigest()
+                        if not hmac.compare_digest(claimed_sha.strip(), actual_sha):
+                            return _fail_obs(float(auth_deadline), claimed or target)
+                    ext_analysis = analyze_script_js(ext_js)
+                    for sig in ext_analysis.signals:
+                        if sig not in combined_signals:
+                            combined_signals.append(sig)
+                    eff_risk_score = max(eff_risk_score, ext_analysis.risk_score)
+                    eff_is_malicious = eff_is_malicious or ext_analysis.is_malicious
 
             http_status = _safe_http_status(result_map)
             issued = self._issued_challenges.get(resp.task_id) or {}
@@ -1368,14 +1798,14 @@ class BaseValidator:
                 if not combined_signals:
                     return _fail_obs(float(auth_deadline), claimed or target)
                 rpc_risk = round(min(1.0, 0.35 * len(rpc_signals)), 6)
-                val_risk = max(analysis.risk_score, rpc_risk)
+                val_risk = max(eff_risk_score, rpc_risk)
                 correctness = max(0.0, min(1.0, max(val_delta, val_risk, 0.85)))
             else:
                 has_drainer_claim = any(
                     not str(s).startswith(("cloaking:", "obfuscation:"))
                     for s in resp.drainer_signals
                 )
-                if analysis.is_malicious or rpc_signals or has_drainer_claim or http_status not in VALID_CLEAN_HTTP_STATUS:
+                if eff_is_malicious or rpc_signals or has_drainer_claim or http_status not in VALID_CLEAN_HTTP_STATUS:
                     return _fail_obs(float(auth_deadline), claimed or target)
                 correctness = 0.80 if val_delta == 0.0 else max(0.0, min(1.0, 0.80 - val_delta))
         else:
@@ -1722,13 +2152,31 @@ class BaseValidator:
             normalized_observations.append(obs)
         observations = normalized_observations
 
-        # Epoch-level consensus outlier defense: unattested minority cloaked_malicious vs >=2/3 clean
+        # Epoch-level consensus outlier defense: unattested minority cloaked_malicious vs >=2/3 clean.
+        # Group by (target_url, region) using _issued_challenges[task_id] so multi-miner probes of
+        # the same target in the same epoch are evaluated jointly even across distinct task_ids.
         outlier_flags_by_uid: Dict[int, List[str]] = {}
         task_groups: Dict[str, List[int]] = {}
         for idx, (resp, obs) in enumerate(zip(responses, observations)):
             tid = str(resp.task_id or "").strip()
             if tid and obs.uid >= 0 and obs.evidence_valid:
-                task_groups.setdefault(tid, []).append(idx)
+                issued_rec = self._issued_challenges.get(tid)
+                if isinstance(issued_rec, dict) and issued_rec.get("target_url"):
+                    norm_url = str(issued_rec["target_url"]).strip()
+                    norm_reg = str(
+                        obs.region
+                        or resp.claimed_region
+                        or issued_rec.get("target_region")
+                        or ""
+                    ).strip().upper()
+                    group_key = f"url:{norm_url}|reg:{norm_reg}"
+                else:
+                    norm_url = str(resp.target_url or "").strip()
+                    norm_reg = str(
+                        obs.region or resp.claimed_region or resp.target_region or ""
+                    ).strip().upper()
+                    group_key = f"url:{norm_url}|reg:{norm_reg}" if (norm_url and norm_reg) else tid
+                task_groups.setdefault(group_key, []).append(idx)
 
         for tid, idxs in task_groups.items():
             def _prefix_of(i: int) -> Optional[str]:
@@ -1772,6 +2220,7 @@ class BaseValidator:
                     rmap,
                     witness_secret=self.witness_secret,
                     witness_keypair=self.witness_keypair,
+                    witness_pubkeys=self.witness_pubkeys,
                 )
                 if not runtime_attested:
                     observations[i] = replace(

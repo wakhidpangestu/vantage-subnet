@@ -210,14 +210,32 @@ async fn run_validator_epoch(
         }
     }
 
-    // 2. Multi-region live probe batch evaluated jointly for /24 Sybil decay + 0.25x DC tier
+    // 2. Multi-region live probe batch evaluated jointly for /24 Sybil decay + 0.25x DC tier.
+    // Group miners probing the same (target_url, region) under a shared challenge so
+    // epoch-level multi-miner consensus outlier defense applies cleanly in cluster mode.
     let mut baseline_cache: HashMap<String, (Option<String>, Option<i64>)> = HashMap::new();
     let mut batch_responses: Vec<VantageProbeSynapse> = Vec::new();
     let mut batch_bindings: Vec<i64> = Vec::new();
     let mut batch_latencies: Vec<f64> = Vec::new();
 
+    let mut group_order: Vec<(String, String)> = Vec::new();
+    let mut grouped_miners: HashMap<(String, String), Vec<(i64, String)>> = HashMap::new();
     for (spec, ep) in DEFAULT_MINER_SPECS.iter().zip(miner_endpoints.iter()) {
         let target_url = format!("{canary_base}{}", spec.preferred_route);
+        let key = (target_url, spec.region.to_string());
+        if !grouped_miners.contains_key(&key) {
+            group_order.push(key.clone());
+        }
+        grouped_miners
+            .entry(key)
+            .or_default()
+            .push((spec.uid, ep.clone()));
+    }
+
+    for (target_url, region) in group_order {
+        let Some(members) = grouped_miners.get(&(target_url.clone(), region.clone())) else {
+            continue;
+        };
         if !baseline_cache.contains_key(&target_url) {
             let mut hdrs = std::collections::BTreeMap::new();
             hdrs.insert("X-Vantage-Region".to_string(), "US-DC".to_string());
@@ -236,26 +254,30 @@ async fn run_validator_epoch(
             .unwrap_or((None, None));
         let challenge = validator.build_challenge(
             &target_url,
-            spec.region,
+            &region,
             "tier1_fast",
             Some("live_probe"),
             base_html,
             base_status,
         );
+        let group_uids: Vec<i64> = members.iter().map(|(uid, _)| *uid).collect();
+        let group_eps: Vec<String> = members.iter().map(|(_, ep)| ep.clone()).collect();
         let resps = query_http_miners_async_with_keypair(
             &challenge,
-            std::slice::from_ref(ep),
-            Some(&[spec.uid]),
+            &group_eps,
+            Some(&group_uids),
             Some(5.0),
             caller_keypair,
             validator.hmac_secret.as_deref(),
             None,
         )
         .await;
-        if let Some((_, resp, lat)) = resps.into_iter().next() {
-            batch_responses.push(resp);
-            batch_bindings.push(spec.uid);
-            batch_latencies.push(lat);
+        for (idx, resp, lat) in resps {
+            if let Some(&(uid, _)) = members.get(idx) {
+                batch_responses.push(resp);
+                batch_bindings.push(uid);
+                batch_latencies.push(lat);
+            }
         }
     }
 

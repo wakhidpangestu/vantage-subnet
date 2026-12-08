@@ -13,19 +13,19 @@ use serde_json::{json, Value};
 use tracing::error;
 
 use vantage_core::asn_verifier::is_globally_routable_ip;
-use vantage_core::drainer::{analyze_html, compute_cloaking_delta};
+use vantage_core::drainer::{analyze_html, analyze_script_js, compute_cloaking_delta};
 use vantage_core::prober::{
     has_punycode_label, is_canary_target, safe_fetch, sanitize_target_url, DEFAULT_MAX_REDIRECTS,
     DEFAULT_TIMEOUT_S,
 };
-use vantage_core::protocol::{compute_ip_prefix_hash, sha256_hex};
+use vantage_core::protocol::{compute_ip_prefix_hash, constant_time_eq_str, sha256_hex};
 use vantage_core::registry::build_registry_commitment;
 use vantage_core::VantageError;
 
 use crate::miner::EVIDENCE_HTML_MAX_CHARS;
 use crate::validator::{
     compute_gateway_evidence_hash, load_validator_state_from, query_http_miners_async_with_keypair,
-    BaseValidator, NetworkWitness,
+    BaseValidator, NetworkWitness, MAX_EXTERNAL_SCRIPT_EVIDENCE_VALIDATOR_CHARS,
 };
 
 use super::auth::{check_sliding_bucket, client_ip_str, validate_api_key};
@@ -284,6 +284,22 @@ pub(crate) async fn run_consensus_probe(
         BaseValidator::new("live_probe", 600.0, None, cfg.hmac_secret.clone(), true);
     validator.require_signature = true;
     validator.allow_hmac = !cfg.production_mode && cfg.hmac_secret.is_some();
+    validator.witness_secret = cfg.runtime_witness_secret.clone().or_else(|| {
+        std::env::var("VANTAGE_RUNTIME_WITNESS_SECRET")
+            .ok()
+            .or_else(|| std::env::var("VANTAGE_WITNESS_SECRET").ok())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.into_bytes())
+    });
+    validator.witness_hybrid_pubkeys = if !cfg.runtime_witness_pubkeys.is_empty() {
+        cfg.runtime_witness_pubkeys.clone()
+    } else {
+        std::env::var("VANTAGE_RUNTIME_WITNESS_PUBKEYS")
+            .ok()
+            .map(|raw| super::parse_runtime_witness_pubkeys(&raw))
+            .unwrap_or_default()
+    };
 
     let val_state_opt = load_validator_state_from(
         cfg.shared_validator_state.as_ref(),
@@ -479,6 +495,38 @@ pub(crate) async fn run_consensus_probe(
             .and_then(Value::as_i64)
             .unwrap_or(200);
         let reg_analysis = analyze_html(&reg_html);
+        let mut reg_signals = reg_analysis.signals.clone();
+        let mut reg_risk = reg_analysis.risk_score;
+        let mut reg_malicious = reg_analysis.is_malicious;
+        if !reg_analysis.external_scripts.is_empty() {
+            if let Some(ext_js) = result_map
+                .get("external_script_evidence")
+                .and_then(Value::as_str)
+                .filter(|s| {
+                    !s.trim().is_empty() && s.len() <= MAX_EXTERNAL_SCRIPT_EVIDENCE_VALIDATOR_CHARS
+                })
+            {
+                let sha_ok = match result_map
+                    .get("external_script_sha256")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    Some(claimed) => constant_time_eq_str(claimed, &sha256_hex(ext_js.as_bytes())),
+                    None => true,
+                };
+                if sha_ok {
+                    let ext_analysis = analyze_script_js(ext_js);
+                    for sig in ext_analysis.signals {
+                        if !reg_signals.contains(&sig) {
+                            reg_signals.push(sig);
+                        }
+                    }
+                    reg_risk = reg_risk.max(ext_analysis.risk_score);
+                    reg_malicious = reg_malicious || ext_analysis.is_malicious;
+                }
+            }
+        }
         let result_body_sha256 = result_map
             .get("body_sha256")
             .and_then(Value::as_str)
@@ -495,16 +543,15 @@ pub(crate) async fn run_consensus_probe(
             resp.cloaking_delta
         };
 
-        let reg_malicious = reg_analysis.is_malicious;
         let (m_cloaked, m_delta, m_status_class, m_risk) = if reg_status >= 400 && !reg_malicious {
             let sc = if is_waf_status(reg_status) {
                 "waf_blocked"
             } else {
                 "clean"
             };
-            (false, 0.0, sc.to_string(), reg_analysis.risk_score)
+            (false, 0.0, sc.to_string(), reg_risk)
         } else {
-            let has_signals = !reg_analysis.signals.is_empty();
+            let has_signals = !reg_signals.is_empty();
             let genuine_div = has_signals
                 && delta >= CLOAKING_DELTA_THRESHOLD
                 && reg_status < 400
@@ -521,14 +568,14 @@ pub(crate) async fn run_consensus_probe(
                 "clean"
             };
             let r = if cloaked {
-                reg_analysis.risk_score.max(round_4(d))
+                reg_risk.max(round_4(d))
             } else {
-                reg_analysis.risk_score
+                reg_risk
             };
             (cloaked, d, sc.to_string(), r)
         };
 
-        let mut item_signals = reg_analysis.signals.clone();
+        let mut item_signals = reg_signals;
         for sig in &resp.drainer_signals {
             if !item_signals.contains(sig) && m_cloaked {
                 item_signals.push(sig.clone());
@@ -571,8 +618,7 @@ pub(crate) async fn run_consensus_probe(
         let tls_matched_baseline = match (base_tls, miner_tls) {
             (Some(bt), Some(mt)) => bt == mt,
             (Some(_), None) => false,
-            (None, Some(_)) => true,
-            (None, None) => base_ip.is_some() && miner_ip == base_ip,
+            (None, _) => base_ip.is_some() && miner_ip == base_ip,
         };
         let runtime_attested = crate::validator::verify_runtime_witness(
             &resp,
@@ -633,8 +679,8 @@ pub(crate) async fn run_consensus_probe(
                 .count();
             (
                 prefs.len(),
-                idxs.len(),
                 attested_or_tls_verified_count,
+                idxs.len(),
                 usize::from(cls == "clean"),
             )
         })

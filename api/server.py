@@ -32,7 +32,7 @@ from starlette.concurrency import run_in_threadpool
 from api.pricing import get_pricing_telemetry
 from api.registry_bridge import build_registry_commitment
 from subnet.asn_verifier import is_globally_routable_ip
-from subnet.detector.drainer_parser import analyze_html, compute_cloaking_delta
+from subnet.detector.drainer_parser import analyze_html, analyze_script_js, compute_cloaking_delta
 from subnet.ed25519_pure import Ed25519Keypair
 from subnet.miner import EVIDENCE_HTML_MAX_CHARS
 from subnet.reward import (
@@ -45,6 +45,7 @@ from subnet.reward import (
     score_response,
 )
 from subnet.validator import (
+    MAX_EXTERNAL_SCRIPT_EVIDENCE_VALIDATOR_CHARS,
     BaseValidator,
     MinerEndpointBinding,
     _normalise_weight_vector,
@@ -133,7 +134,11 @@ PERMIT2_ADDRESS = "0x000000000022d473030f116ddee9f6b43ac78ba3"
 VERIFIED_HIJACK_MSG = (
     "Suspicious non-canonical unlimited spender on verified origin (possible frontend hijack)"
 )
+VERIFIED_MULTICALL_HIJACK_MSG = (
+    "Non-canonical multicall target on verified origin (possible frontend hijack)"
+)
 VERIFIED_SWEEP_MSG = "Unexpected asset transfer / sweep on DeFi origin"
+SIMULATION_REVERT_MSG = "Upstream eth_call simulation reverted (possible trap or hijack)"
 SIMULATION_RPC_TIMEOUT_S = 2.0
 SIMULATION_RPC_MAX_BYTES = 64 * 1024
 CANONICAL_NATIVE_ETH_TARGETS = frozenset(
@@ -165,7 +170,9 @@ DANGEROUS_SELECTORS: Dict[str, str] = {
     "0x39509351": "ERC20 increaseAllowance",
     "0xa22cb465": "setApprovalForAll",
     "0xd505accf": "ERC20 permit",
+    "0x2b67b570": "Permit2 permit",
     "0x30f28b7a": "Permit2 permitTransferFrom",
+    "0xac9650d8": "multicall",
     "0xfb0f3ee1": "Seaport fulfillBasicOrder",
     "0xb3a34c4c": "Seaport fulfillOrder",
     "0x3593564c": "UniversalRouter execute",
@@ -1330,11 +1337,41 @@ def resolve_verified_miner_prefix(
     return expected_prefix
 
 
+def _parse_runtime_witness_pubkeys(raw: str) -> Dict[str, str]:
+    cleaned = (raw or "").strip()
+    if not cleaned:
+        return {}
+    try:
+        parsed = json.loads(cleaned)
+    except ValueError:
+        return {}
+    if not isinstance(parsed, dict):
+        return {}
+    out: Dict[str, str] = {}
+    for k, v in parsed.items():
+        key = str(k).strip()
+        if not key:
+            continue
+        if isinstance(v, str) and v.strip():
+            out[key] = v.strip()
+        elif isinstance(v, dict):
+            ed_hex = v.get("ed25519_pk_hex")
+            if isinstance(ed_hex, str) and ed_hex.strip():
+                out[key] = ed_hex.strip()
+    return out
+
+
 def _load_validator_for_consensus(hmac_secret: Optional[str]) -> Tuple[BaseValidator, Optional[Path]]:
     """Build a BaseValidator seeded from VANTAGE_VALIDATOR_STATE_PATH if present and valid."""
     raw_path = os.getenv("VANTAGE_VALIDATOR_STATE_PATH", "").strip()
     state_path = Path(raw_path) if raw_path else None
     allow_hmac_cfg = bool(hmac_secret) and not _env_truthy("VANTAGE_PRODUCTION_MODE")
+    raw_rw_secret = (
+        os.getenv("VANTAGE_RUNTIME_WITNESS_SECRET", "").strip()
+        or os.getenv("VANTAGE_WITNESS_SECRET", "").strip()
+    )
+    rw_secret: Optional[str] = raw_rw_secret if raw_rw_secret else None
+    rw_pubkeys = _parse_runtime_witness_pubkeys(os.getenv("VANTAGE_RUNTIME_WITNESS_PUBKEYS", ""))
     val = BaseValidator(
         task_type="live_probe",
         state_path=None,
@@ -1342,6 +1379,8 @@ def _load_validator_for_consensus(hmac_secret: Optional[str]) -> Tuple[BaseValid
         require_signature=True,
         allow_hmac=allow_hmac_cfg,
         allow_unverified_geo=True,
+        witness_secret=rw_secret,
+        witness_pubkeys=rw_pubkeys,
     )
     if state_path is not None and state_path.is_file():
         try:
@@ -1610,6 +1649,28 @@ async def _run_consensus_probe(
         raw_status = result_map.get("status_code", 200)
         reg_status = int(raw_status) if not isinstance(raw_status, bool) and raw_status is not None else 200
         reg_analysis = analyze_html(reg_html)
+        reg_signals = list(reg_analysis.signals)
+        reg_risk = float(reg_analysis.risk_score)
+        reg_malicious = bool(reg_analysis.is_malicious)
+        if reg_analysis.external_scripts:
+            ext_js = result_map.get("external_script_evidence")
+            if (
+                isinstance(ext_js, str)
+                and ext_js.strip()
+                and len(ext_js) <= MAX_EXTERNAL_SCRIPT_EVIDENCE_VALIDATOR_CHARS
+            ):
+                claimed_sha = result_map.get("external_script_sha256")
+                sha_ok = True
+                if isinstance(claimed_sha, str) and claimed_sha.strip():
+                    actual_sha = hashlib.sha256(ext_js.encode("utf-8", errors="replace")).hexdigest()
+                    sha_ok = hmac.compare_digest(claimed_sha.strip(), actual_sha)
+                if sha_ok:
+                    ext_analysis = analyze_script_js(ext_js)
+                    for sig in ext_analysis.signals:
+                        if sig not in reg_signals:
+                            reg_signals.append(sig)
+                    reg_risk = max(reg_risk, float(ext_analysis.risk_score))
+                    reg_malicious = reg_malicious or bool(ext_analysis.is_malicious)
         result_body_sha256 = str(result_map.get("body_sha256") or "")
         miner_dom_hash = str(resp.dom_hash or "")
         same_full_body = (
@@ -1623,21 +1684,20 @@ async def _run_consensus_probe(
             delta = float(compute_cloaking_delta(base_prefix, reg_html, base_status=base_status, reg_status=reg_status))
         else:
             delta = float(resp.cloaking_delta or 0.0)
-        reg_malicious = bool(reg_analysis.is_malicious)
         if reg_status >= 400 and not reg_malicious:
             m_cloaked = False
             m_delta = 0.0
             m_status_class = "waf_blocked" if reg_status in WAF_STATUS_CODES else "clean"
-            m_risk = float(reg_analysis.risk_score)
+            m_risk = reg_risk
         else:
-            has_signals = bool(reg_analysis.signals)
+            has_signals = bool(reg_signals)
             genuine_div = has_signals and delta >= CLOAKING_DELTA_THRESHOLD and reg_status < 400 and base_status < 400
             m_cloaked = bool(reg_malicious or genuine_div)
             m_delta = 0.0 if (not m_cloaked and base_status >= 400) else delta
             m_status_class = "cloaked_malicious" if m_cloaked else "clean"
-            m_risk = max(float(reg_analysis.risk_score), round(m_delta, 4)) if m_cloaked else float(reg_analysis.risk_score)
+            m_risk = max(reg_risk, round(m_delta, 4)) if m_cloaked else reg_risk
 
-        item_signals = list(reg_analysis.signals)
+        item_signals = list(reg_signals)
         for sig in (resp.drainer_signals or []):
             if sig and sig not in item_signals and m_cloaked:
                 item_signals.append(sig)
@@ -1651,8 +1711,6 @@ async def _run_consensus_probe(
         miner_ip = str(result_map.get("resolved_target_ip") or "").strip()
         if us_tls_cert:
             tls_matched_baseline = bool(miner_tls and us_tls_cert == miner_tls)
-        elif miner_tls:
-            tls_matched_baseline = True
         else:
             tls_matched_baseline = bool(us_resolved_ip and miner_ip == us_resolved_ip)
         runtime_attested = verify_runtime_witness(
@@ -1660,6 +1718,7 @@ async def _run_consensus_probe(
             result_map,
             witness_secret=validator.witness_secret,
             witness_keypair=validator.witness_keypair,
+            witness_pubkeys=validator.witness_pubkeys,
         )
         verified_responses.append(resp)
         verified_latencies.append(obs_lat)
@@ -1701,12 +1760,12 @@ async def _run_consensus_probe(
         class_groups.items(),
         key=lambda kv: (
             len(kv[1]["prefixes"]),
-            len(kv[1]["items"]),
             sum(
                 1
                 for it in kv[1]["items"]
                 if it.get("runtime_attested") or it.get("tls_matched_baseline")
             ),
+            len(kv[1]["items"]),
             1 if kv[0] == "clean" else 0,
         ),
     )
@@ -2709,11 +2768,37 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                                 unverified_block_reasons,
                                 "Unlimited uint256 approval detected in calldata",
                             )
+                    elif selector == "0x2b67b570":
+                        _push_unique(
+                            unverified_block_reasons,
+                            "Dangerous selector 0x2b67b570 (Permit2 permit)",
+                        )
+                        if to_addr and to_addr not in CANONICAL_PROTOCOL_SPENDERS:
+                            _push_unique(verified_hijack_reasons, VERIFIED_HIJACK_MSG)
+                        has_spender_word = len(rest) >= 392 and _is_hex_ascii(rest[:392])
+                        if has_spender_word:
+                            spender = f"0x{rest[352:392]}"
+                            if spender not in CANONICAL_PROTOCOL_SPENDERS:
+                                _push_unique(verified_hijack_reasons, VERIFIED_HIJACK_MSG)
+                        if UINT256_MAX_HEX in tail:
+                            _push_unique(
+                                unverified_block_reasons,
+                                "Unlimited uint256 approval detected in calldata",
+                            )
+                    elif selector == "0xac9650d8":
+                        _push_unique(
+                            unverified_block_reasons,
+                            "Dangerous selector 0xac9650d8 (multicall)",
+                        )
+                        if not to_addr or to_addr not in CANONICAL_PROTOCOL_SPENDERS:
+                            _push_unique(verified_hijack_reasons, VERIFIED_MULTICALL_HIJACK_MSG)
                     elif selector == "0x30f28b7a":
                         _push_unique(
                             unverified_block_reasons,
                             "Dangerous selector 0x30f28b7a (Permit2 permitTransferFrom)",
                         )
+                        if not to_addr or to_addr not in CANONICAL_PROTOCOL_SPENDERS:
+                            _push_unique(verified_hijack_reasons, VERIFIED_HIJACK_MSG)
                         has_transfer_to = len(rest) >= 328 and _is_hex_ascii(rest[:328])
                         if has_transfer_to:
                             recipient = f"0x{rest[288:328]}"
@@ -2799,6 +2884,15 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                         )
                 msg_val = typed.get("message")
                 permit_ctx = is_permit_primary or is_permit2_domain
+                if primary_lower in (
+                    "permittransferfrom",
+                    "permitbatchtransferfrom",
+                    "permitwitnesstransferfrom",
+                ):
+                    tf_spenders: List[str] = []
+                    _collect_typed_data_spenders(msg_val, tf_spenders)
+                    if any(s not in CANONICAL_PROTOCOL_SPENDERS for s in tf_spenders):
+                        _push_unique(verified_hijack_reasons, VERIFIED_HIJACK_MSG)
                 if _value_is_unlimited_amount(msg_val, permit_ctx):
                     _push_unique(
                         unverified_block_reasons,
@@ -3009,50 +3103,59 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 "geo_verified": bool(verdict.get("geo_verified", False)),
             }
 
-        with get_conn() as conn:
-            with _immediate_txn(conn):
-                conn.execute(
-                    """
-                    INSERT INTO scans (
-                        domain, sanitized_url, target_region, is_cloaked, status_class,
-                        cloaking_delta, risk_score, drainer_signals, us_dc_json, regional_json,
-                        evidence_hash, probe_source, is_simulated, execution_mode,
-                        scan_count, first_seen_at, last_seen_at
+        try:
+            with get_conn() as conn:
+                with _immediate_txn(conn):
+                    conn.execute(
+                        """
+                        INSERT INTO scans (
+                            domain, sanitized_url, target_region, is_cloaked, status_class,
+                            cloaking_delta, risk_score, drainer_signals, us_dc_json, regional_json,
+                            evidence_hash, probe_source, is_simulated, execution_mode,
+                            scan_count, first_seen_at, last_seen_at
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+                        ON CONFLICT(sanitized_url, target_region, execution_mode) DO UPDATE SET
+                            is_cloaked = excluded.is_cloaked,
+                            status_class = excluded.status_class,
+                            cloaking_delta = excluded.cloaking_delta,
+                            risk_score = excluded.risk_score,
+                            drainer_signals = excluded.drainer_signals,
+                            us_dc_json = excluded.us_dc_json,
+                            regional_json = excluded.regional_json,
+                            evidence_hash = excluded.evidence_hash,
+                            probe_source = excluded.probe_source,
+                            is_simulated = excluded.is_simulated,
+                            scan_count = scans.scan_count + 1,
+                            last_seen_at = excluded.last_seen_at
+                        """,
+                        (
+                            domain,
+                            sanitized_url,
+                            req.target_region,
+                            int(bool(verdict["is_cloaked"])),
+                            verdict["status_class"],
+                            float(verdict["cloaking_delta"]),
+                            float(verdict["risk_score"]),
+                            json.dumps(verdict["drainer_signals"]),
+                            json.dumps(verdict["baseline_us_dc"]),
+                            json.dumps(reg_vantage_db),
+                            verdict["evidence_hash"],
+                            verdict["probe_source"],
+                            is_simulated_int,
+                            execution_mode,
+                            now_iso,
+                            now_iso,
+                        ),
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
-                    ON CONFLICT(sanitized_url, target_region, execution_mode) DO UPDATE SET
-                        is_cloaked = excluded.is_cloaked,
-                        status_class = excluded.status_class,
-                        cloaking_delta = excluded.cloaking_delta,
-                        risk_score = excluded.risk_score,
-                        drainer_signals = excluded.drainer_signals,
-                        us_dc_json = excluded.us_dc_json,
-                        regional_json = excluded.regional_json,
-                        evidence_hash = excluded.evidence_hash,
-                        probe_source = excluded.probe_source,
-                        is_simulated = excluded.is_simulated,
-                        scan_count = scans.scan_count + 1,
-                        last_seen_at = excluded.last_seen_at
-                    """,
-                    (
-                        domain,
-                        sanitized_url,
-                        req.target_region,
-                        int(bool(verdict["is_cloaked"])),
-                        verdict["status_class"],
-                        float(verdict["cloaking_delta"]),
-                        float(verdict["risk_score"]),
-                        json.dumps(verdict["drainer_signals"]),
-                        json.dumps(verdict["baseline_us_dc"]),
-                        json.dumps(reg_vantage_db),
-                        verdict["evidence_hash"],
-                        verdict["probe_source"],
-                        is_simulated_int,
-                        execution_mode,
-                        now_iso,
-                        now_iso,
-                    ),
-                )
+        except Exception as exc:
+            try:
+                with get_conn() as refund_conn:
+                    _refund_credit(refund_conn, metering_key_hash, _utc_now_iso())
+            except Exception:
+                pass
+            _logger.error("Failed to persist scan row: %s", exc)
+            raise HTTPException(status_code=500, detail="Database error") from exc
 
         return _format_scan_response(
             domain=domain,
@@ -3602,6 +3705,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     reasons.append(msg)
 
         simulation = await _maybe_run_eth_call_simulation(req.method, req.params)
+        if simulation.get("reverted") is True and SIMULATION_REVERT_MSG not in reasons:
+            reasons.append(SIMULATION_REVERT_MSG)
 
         if reasons:
             return {

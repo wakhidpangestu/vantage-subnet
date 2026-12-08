@@ -7,7 +7,7 @@ pub mod guard;
 pub mod scan;
 pub mod telemetry;
 
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -105,6 +105,8 @@ pub struct GatewayConfig {
     pub endpoint_config_errors: Vec<String>,
     pub hmac_secret: Option<Vec<u8>>,
     pub caller_keypair: Option<Arc<HybridKeypair>>,
+    pub runtime_witness_secret: Option<Vec<u8>>,
+    pub runtime_witness_pubkeys: BTreeMap<String, HybridPublicKey>,
     pub scan_cache_ttl_s: i64,
     pub clean_scan_cache_ttl_s: i64,
     pub netuid: Option<i64>,
@@ -134,6 +136,8 @@ impl Default for GatewayConfig {
             endpoint_config_errors: Vec::new(),
             hmac_secret: None,
             caller_keypair: None,
+            runtime_witness_secret: None,
+            runtime_witness_pubkeys: BTreeMap::new(),
             scan_cache_ttl_s: LIVE_SCAN_CACHE_TTL_S,
             clean_scan_cache_ttl_s: CLEAN_SCAN_CACHE_TTL_S,
             netuid: None,
@@ -164,6 +168,40 @@ fn normalize_endpoint_url(raw: &str) -> Result<String, String> {
         ));
     }
     Ok(clean)
+}
+
+pub fn parse_runtime_witness_pubkeys(raw: &str) -> BTreeMap<String, HybridPublicKey> {
+    let mut out = BTreeMap::new();
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return out;
+    }
+    let Ok(Value::Object(map)) = serde_json::from_str::<Value>(trimmed) else {
+        return out;
+    };
+    for (k, v) in map {
+        let key = k.trim().to_string();
+        if key.is_empty() {
+            continue;
+        }
+        if let Ok(pk) = serde_json::from_value::<HybridPublicKey>(v.clone()) {
+            if !pk.ed25519_pk_hex.trim().is_empty() {
+                out.insert(key, pk);
+                continue;
+            }
+        }
+        if let Some(ed_hex) = v.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+            out.insert(
+                key.clone(),
+                HybridPublicKey {
+                    key_id: key,
+                    ed25519_pk_hex: ed_hex.to_string(),
+                    mldsa65_pk_hex: String::new(),
+                },
+            );
+        }
+    }
+    out
 }
 
 pub fn parse_miner_endpoint_binding(raw: &str) -> Result<MinerEndpointBinding, String> {
@@ -497,6 +535,18 @@ impl GatewayConfig {
                 }
             });
 
+        let runtime_witness_secret = std::env::var("VANTAGE_RUNTIME_WITNESS_SECRET")
+            .ok()
+            .or_else(|| std::env::var("VANTAGE_WITNESS_SECRET").ok())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.into_bytes());
+
+        let runtime_witness_pubkeys = std::env::var("VANTAGE_RUNTIME_WITNESS_PUBKEYS")
+            .ok()
+            .map(|raw| parse_runtime_witness_pubkeys(&raw))
+            .unwrap_or_default();
+
         let scan_cache_ttl_s = std::env::var("VANTAGE_SCAN_CACHE_TTL_S")
             .ok()
             .and_then(|s| s.trim().parse::<i64>().ok())
@@ -588,6 +638,8 @@ impl GatewayConfig {
             endpoint_config_errors,
             hmac_secret,
             caller_keypair,
+            runtime_witness_secret,
+            runtime_witness_pubkeys,
             scan_cache_ttl_s,
             clean_scan_cache_ttl_s,
             netuid,

@@ -1746,6 +1746,85 @@ def test_wave3b_verified_origin_hijacks_simulation_hook_proxy_ip_and_state_prese
         assert r_sim_rev["simulation"]["mode"] == "upstream_eth_call"
         assert r_sim_rev["simulation"]["reverted"] is True
         assert "execution reverted" in r_sim_rev["simulation"]["error_message"]
+        assert r_sim_rev["blocked"] is True
+        assert r_sim_rev["error"]["code"] == -32000
+        assert any("eth_call simulation reverted" in r for r in r_sim_rev["reasons"])
+
+        # 2b. Wave 4 verified-origin Permit2.permit (0x2b67b570), multicall (0xac9650d8), and non-canonical permitTransferFrom target
+        p2_permit_eoa = client.post(
+            "/v1/rpc",
+            json={
+                "id": 112,
+                "origin": "https://app.uniswap.org",
+                "method": "eth_sendTransaction",
+                "params": [
+                    {
+                        "to": "0x000000000022d473030f116ddee9f6b43ac78ba3",
+                        "data": f"0x2b67b570{owner_pad}{w0_tok}{w1_amt}{w3_dl}{w2_nonce}{eoa_pad}{w3_dl}",
+                    }
+                ],
+            },
+        ).json()
+        assert p2_permit_eoa["blocked"] is True
+        assert p2_permit_eoa["error"]["code"] == -32000
+
+        p2_permit_canon = client.post(
+            "/v1/rpc",
+            json={
+                "id": 113,
+                "origin": "https://app.uniswap.org",
+                "method": "eth_sendTransaction",
+                "params": [
+                    {
+                        "to": "0x000000000022d473030f116ddee9f6b43ac78ba3",
+                        "data": f"0x2b67b570{owner_pad}{w0_tok}{w1_amt}{w3_dl}{w2_nonce}{uni_router_pad}{w3_dl}",
+                    }
+                ],
+            },
+        ).json()
+        assert p2_permit_canon["blocked"] is False
+        assert p2_permit_canon["verdict"] == "SAFE_PASS_VERIFIED_ORIGIN"
+
+        mc_bad = client.post(
+            "/v1/rpc",
+            json={
+                "id": 114,
+                "origin": "https://app.uniswap.org",
+                "method": "eth_sendTransaction",
+                "params": [{"to": "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef", "data": "0xac9650d80000"}],
+            },
+        ).json()
+        assert mc_bad["blocked"] is True
+        assert mc_bad["error"]["code"] == -32000
+
+        mc_canon = client.post(
+            "/v1/rpc",
+            json={
+                "id": 115,
+                "origin": "https://app.uniswap.org",
+                "method": "eth_sendTransaction",
+                "params": [{"to": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45", "data": "0xac9650d80000"}],
+            },
+        ).json()
+        assert mc_canon["blocked"] is False
+        assert mc_canon["verdict"] == "SAFE_PASS_VERIFIED_ORIGIN"
+
+        p2_bad_to = client.post(
+            "/v1/rpc",
+            json={
+                "id": 116,
+                "origin": "https://app.uniswap.org",
+                "method": "eth_sendTransaction",
+                "params": [
+                    {
+                        "to": "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+                        "data": f"0x30f28b7a{w0_tok}{w1_amt}{w2_nonce}{w3_dl}{uni_router_pad}{w1_amt}{owner_pad}",
+                    }
+                ],
+            },
+        ).json()
+        assert p2_bad_to["blocked"] is True
+        assert p2_bad_to["error"]["code"] == -32000
     finally:
         server.shutdown()
         server.server_close()
@@ -1819,6 +1898,156 @@ def test_wave3b_verified_origin_hijacks_simulation_hook_proxy_ip_and_state_prese
     assert after_state["canary_failures"] == {"99": 2}
     assert after_state["weights"] == {"1": 0.6, "2": 0.4, "99": 0.0}
     assert after_state["ema_scores"] == {"1": 0.9, "2": 0.7, "99": 0.1}
+
+
+def test_wave4_scan_db_write_failure_refunds_credit_and_tie_breaker_priority(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sqlite3
+    from types import SimpleNamespace
+    import api.server as api_server
+    from subnet.auth import CallerPolicy
+    from subnet.detector.drainer_parser import analyze_html
+    from subnet.ed25519_pure import Ed25519Keypair
+    from subnet.miner import BaseMiner, create_miner_app
+    from subnet.validator import compute_ip_prefix_hash
+
+    # 1. SQLite write failure on INSERT INTO scans refunds the reserved credit before returning 500
+    db_path = tmp_path / "refund_on_write_err.db"
+    client = TestClient(create_app(db_path=db_path))
+    ok_res = client.post(
+        "/v1/scan",
+        json={"url": "https://refund-init.example/", "target_region": "APAC-ID", "live_probe": False},
+    )
+    assert ok_res.status_code == 200
+    assert ok_res.json()["metering"]["credits_used"] == 1
+
+    # Add a SQLite trigger that forces INSERT INTO scans to fail on a specific domain
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute(
+            """
+            CREATE TRIGGER fail_insert_scan
+            BEFORE INSERT ON scans
+            WHEN NEW.domain = 'fail-write.example'
+            BEGIN
+                SELECT RAISE(ABORT, 'simulated_disk_full');
+            END;
+            """
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    err_res = client.post(
+        "/v1/scan",
+        json={"url": "https://fail-write.example/", "target_region": "APAC-ID", "live_probe": False},
+    )
+    assert err_res.status_code == 500
+
+    # Credit MUST have been refunded back to 1 used
+    conn = sqlite3.connect(str(db_path))
+    try:
+        used = conn.execute("SELECT credits_used FROM api_metering").fetchone()[0]
+    finally:
+        conn.close()
+    assert used == 1
+
+    # 2. Tie-breaker priority: 1 TLS-verified miner on 1 /24 outweighs 2 unverified Sybils on 1 /24
+    #    (and base_tls=None does NOT treat spoofed miner_tls as verified when IP mismatches).
+    clean_html = "<html><head><title>Portal</title></head><body><p>Clean</p></body></html>"
+    rogue_html = (
+        "<html><head><title>Claim</title></head><body>"
+        "<script>const p='Permit2'; window.ethereum.request({method:'eth_sendTransaction'});</script>"
+        "</body></html>"
+    )
+    kp1 = Ed25519Keypair.generate()
+    kp2 = Ed25519Keypair.generate()
+    kp3 = Ed25519Keypair.generate()
+    m1 = BaseMiner(uid=1, region="APAC-ID", keypair=kp1)
+    m2 = BaseMiner(uid=2, region="APAC-ID", keypair=kp2)
+    m3 = BaseMiner(uid=3, region="APAC-ID", keypair=kp3)
+
+    def _mk_worker(html: str, tls: str | None, ip: str | None):
+        def _w(_syn):
+            a = analyze_html(html)
+            return {
+                "dom_hash": a.dom_hash,
+                "status_class": "cloaked_malicious" if a.is_malicious else "clean",
+                "drainer_signals": list(a.signals),
+                "cloaking_delta": 0.9 if a.is_malicious else 0.0,
+                "status_code": 200,
+                "redirect_chain": [],
+                "evidence_html": html,
+                "rpc_calls": [],
+                "tls_cert_sha256": tls,
+                "resolved_target_ip": ip,
+            }
+        return _w
+
+    # 1 honest TLS-verified cloaked miner on prefix A vs 2 unverified Sybils on prefix B
+    # Baseline has tls_cert_sha256="aa"*32; honest matches TLS, Sybils do not.
+    async def _us_fetch_tls(url: str, headers=None, allow_loopback_ports=(), **kwargs):
+        return SimpleNamespace(
+            text=clean_html,
+            status_code=200,
+            body_sha256="us-body",
+            tls_cert_sha256="aa" * 32,
+            resolved_target_ip="93.184.216.34",
+            dns_answers=["93.184.216.34"],
+            probe_timestamp_utc="2026-12-08T00:00:00Z",
+            latency_ms=10.0,
+        )
+
+    monkeypatch.setattr("subnet.prober.http_prober.safe_fetch", _us_fetch_tls)
+    app1 = create_miner_app(m1, worker_fn=_mk_worker(rogue_html, "aa" * 32, "93.184.216.34"), caller_policy=CallerPolicy(allow_open=True))
+    app2 = create_miner_app(m2, worker_fn=_mk_worker(clean_html, "bb" * 32, "93.184.216.34"), caller_policy=CallerPolicy(allow_open=True))
+    app3 = create_miner_app(m3, worker_fn=_mk_worker(clean_html, "bb" * 32, "93.184.216.34"), caller_policy=CallerPolicy(allow_open=True))
+    _install_miner_router(
+        monkeypatch,
+        {
+            "http://198.51.100.1:8091": TestClient(app1),
+            "http://203.0.113.2:8092": TestClient(app2),
+            "http://203.0.113.3:8093": TestClient(app3),
+        },
+    )
+    monkeypatch.delenv("VANTAGE_HMAC_SECRET", raising=False)
+    monkeypatch.setenv(
+        "VANTAGE_MINER_ENDPOINTS",
+        f"1|{kp1.hotkey}@http://198.51.100.1:8091,2|{kp2.hotkey}@http://203.0.113.2:8092,3|{kp3.hotkey}@http://203.0.113.3:8093",
+    )
+    tb_state = tmp_path / "tb_state.json"
+    tb_state.write_text(
+        json.dumps(
+            {
+                "weights": {"1": 0.4, "2": 0.3, "3": 0.3},
+                "verified_regions": {"1": "APAC-ID", "2": "APAC-ID", "3": "APAC-ID"},
+                "region_claim_status": {"1": "egress_verified", "2": "egress_verified", "3": "egress_verified"},
+                "observed_prefixes": {
+                    "1": compute_ip_prefix_hash("1.1.1.10"),
+                    "2": compute_ip_prefix_hash("8.8.8.20"),
+                    "3": compute_ip_prefix_hash("8.8.8.21"),
+                },
+                "miners_snapshot": {
+                    "1": {"uid": 1, "network_witness": {"external_witness_egress_ip": "1.1.1.10"}},
+                    "2": {"uid": 2, "network_witness": {"external_witness_egress_ip": "8.8.8.20"}},
+                    "3": {"uid": 3, "network_witness": {"external_witness_egress_ip": "8.8.8.21"}},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("VANTAGE_VALIDATOR_STATE_PATH", str(tb_state))
+    tb_client = TestClient(create_app(db_path=tmp_path / "tb_priority.db"))
+    tb_res = tb_client.post(
+        "/v1/scan",
+        json={"url": "https://tls-tiebreak.example/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    assert tb_res.status_code == 200, tb_res.text
+    tb_body = tb_res.json()
+    assert tb_body["execution_mode"] == "validator_consensus"
+    assert tb_body["is_cloaked"] is True
+    assert tb_body["status_class"] == "cloaked_malicious"
 
 
 def test_zero_em_dashes_across_wave7_files() -> None:

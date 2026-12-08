@@ -48,6 +48,7 @@ MAX_THIRD_PARTY_SCRIPTS_INSPECTED = 2
 MAX_EXTERNAL_SCRIPT_BYTES = 131_072
 EXTERNAL_SCRIPT_TIMEOUT_S = 2.0
 EXTERNAL_SCRIPT_MAX_REDIRECTS = 2
+MAX_EXTERNAL_SCRIPT_EVIDENCE_CHARS = 16384
 _BENIGN_CDN_HOSTS = frozenset(
     {
         "googletagmanager.com",
@@ -574,6 +575,8 @@ class BaseMiner:
         eff_risk_score = analysis.risk_score
         eff_is_malicious = analysis.is_malicious
         external_scripts_inspected = 0
+        external_script_evidence: Optional[str] = None
+        external_script_sha256: Optional[str] = None
 
         if is_http_direct and not analysis.is_malicious and analysis.external_scripts:
             script_urls = _resolve_external_scripts(
@@ -605,7 +608,14 @@ class BaseMiner:
                     raw_bytes = js_text.encode("utf-8", errors="replace")[:MAX_EXTERNAL_SCRIPT_BYTES]
                     combined_js_parts.append(raw_bytes.decode("utf-8", errors="replace"))
             if combined_js_parts:
-                ext_analysis = analyze_script_js("\n".join(combined_js_parts))
+                combined_js = "\n".join(combined_js_parts)
+                ext_analysis = analyze_script_js(combined_js)
+                if ext_analysis.signals:
+                    snippet = combined_js[:MAX_EXTERNAL_SCRIPT_EVIDENCE_CHARS]
+                    external_script_evidence = snippet
+                    external_script_sha256 = hashlib.sha256(
+                        snippet.encode("utf-8", errors="replace")
+                    ).hexdigest()
                 for sig in ext_analysis.signals:
                     if sig not in merged_signals:
                         merged_signals.append(sig)
@@ -643,6 +653,9 @@ class BaseMiner:
             "external_scripts_inspected": external_scripts_inspected,
             **witness_meta,
         }
+        if external_script_evidence is not None and external_script_sha256 is not None:
+            out["external_script_evidence"] = external_script_evidence
+            out["external_script_sha256"] = external_script_sha256
         if probe_dom_hash:
             out["body_sha256"] = probe_dom_hash
         self._attach_beacon_token(out, html)

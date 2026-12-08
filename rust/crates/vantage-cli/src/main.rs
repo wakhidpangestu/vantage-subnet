@@ -106,6 +106,14 @@ enum Commands {
         hmac_secret: Option<String>,
         #[arg(long, env = "VANTAGE_VALIDATOR_CALLER_SEED_HEX")]
         caller_seed: Option<String>,
+        #[arg(long, env = "VANTAGE_CALLER_HOTKEY")]
+        caller_hotkey: Option<String>,
+        #[arg(long, env = "VANTAGE_WITNESS_SECRET")]
+        witness_secret: Option<String>,
+        #[arg(long, default_value_t = false)]
+        require_rtt: bool,
+        #[arg(long, default_value_t = false)]
+        strict_geo: bool,
         #[arg(long, default_value_t = false)]
         once: bool,
         #[arg(long, default_value_t = 30)]
@@ -134,7 +142,7 @@ enum Commands {
             num_args = 0..=1,
             default_missing_value = "true"
         )]
-        trust_x_forwarded_for: Option<bool>,
+        trust_x_forwarded_for: Option<String>,
         #[arg(long, env = "VANTAGE_ASN_DB_PATH")]
         asn_db_path: Option<String>,
     },
@@ -783,6 +791,10 @@ async fn main() {
             state_path,
             hmac_secret,
             caller_seed,
+            caller_hotkey,
+            witness_secret,
+            require_rtt,
+            strict_geo,
             once,
             interval,
         } => {
@@ -816,13 +828,21 @@ async fn main() {
                 600.0,
                 state_path,
                 hmac_secret.map(|s| s.into_bytes()),
-                true,
+                !strict_geo,
             );
+            val.witness_secret = witness_secret
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .map(|s| s.into_bytes());
+            val.require_rtt_attestation = require_rtt;
             for target in &parsed_miners {
                 if let (Some(uid), Some(ref hk)) = (target.uid, &target.expected_hotkey) {
                     val.miner_hotkeys.insert(uid, hk.clone());
                 }
             }
+            let caller_hk_clean = caller_hotkey
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
             loop {
                 let fetched = safe_fetch(&target_url, None, 5.0, 5, &[]).await;
                 let (bh, bs) = match fetched {
@@ -844,7 +864,7 @@ async fn main() {
                     None,
                     caller_keypair.as_ref(),
                     val.hmac_secret.as_deref(),
-                    None,
+                    caller_hk_clean.as_deref(),
                 )
                 .await;
                 let syns: Vec<VantageProbeSynapse> =
@@ -909,6 +929,8 @@ async fn main() {
             let cfg = WitnessConfig {
                 region: region.unwrap_or(base_cfg.region),
                 trust_x_forwarded_for: trust_x_forwarded_for
+                    .as_deref()
+                    .map(|v| matches!(v.trim().to_lowercase().as_str(), "1" | "true" | "yes"))
                     .unwrap_or(base_cfg.trust_x_forwarded_for),
                 asn_db_path: asn_db_path.or(base_cfg.asn_db_path),
                 ..base_cfg
@@ -964,6 +986,12 @@ mod tests {
             "https://example.com",
             "--caller-seed",
             &"11".repeat(32),
+            "--caller-hotkey",
+            &hk,
+            "--witness-secret",
+            "wit-sec-cli",
+            "--require-rtt",
+            "--strict-geo",
             "--miners",
             &format!("1|{hk}@http://127.0.0.1:8091"),
             "--once",
@@ -972,11 +1000,19 @@ mod tests {
         match cli.command {
             Commands::Validator {
                 caller_seed,
+                caller_hotkey,
+                witness_secret,
+                require_rtt,
+                strict_geo,
                 miners,
                 once,
                 ..
             } => {
                 assert_eq!(caller_seed.as_deref(), Some("11".repeat(32).as_str()));
+                assert_eq!(caller_hotkey.as_deref(), Some(hk.as_str()));
+                assert_eq!(witness_secret.as_deref(), Some("wit-sec-cli"));
+                assert!(require_rtt);
+                assert!(strict_geo);
                 assert_eq!(miners.len(), 1);
                 assert!(once);
             }

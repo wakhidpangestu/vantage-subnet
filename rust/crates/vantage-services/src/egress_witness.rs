@@ -628,14 +628,18 @@ async fn issue_witness(
     };
 
     let observed_at_ts = now_ms as f64 / 1000.0;
-    let att_body = json!({
+    let mut att_body = json!({
         "uid": req.uid,
         "hotkey": clean_hk,
         "nonce": clean_nonce,
         "egress_ip": observed_ip,
         "observed_at_ts": observed_at_ts,
-        "blinded_prefix_nullifier": blinded_prefix_nullifier,
     });
+    if let Some(ref bpn) = blinded_prefix_nullifier {
+        if let Some(obj) = att_body.as_object_mut() {
+            obj.insert("blinded_prefix_nullifier".to_string(), json!(bpn));
+        }
+    }
     let att_bytes = canonical_json_bytes(&att_body);
 
     let hmac_sig = match state.cfg.witness_secret {

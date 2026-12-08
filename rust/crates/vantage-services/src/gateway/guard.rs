@@ -28,7 +28,11 @@ const UINT159_MIN_DEC: &str = "730750818665451459101842416358141509827966271488"
 const UINT160_MAX_HEX: &str = "ffffffffffffffffffffffffffffffffffffffff";
 const VERIFIED_HIJACK_MSG: &str =
     "Suspicious non-canonical unlimited spender on verified origin (possible frontend hijack)";
+const VERIFIED_MULTICALL_HIJACK_MSG: &str =
+    "Non-canonical multicall target on verified origin (possible frontend hijack)";
 const VERIFIED_SWEEP_MSG: &str = "Unexpected asset transfer / sweep on DeFi origin";
+const SIMULATION_REVERT_MSG: &str =
+    "Upstream eth_call simulation reverted (possible trap or hijack)";
 const SIMULATION_RPC_TIMEOUT: Duration = Duration::from_secs(2);
 const SIMULATION_RPC_MAX_BYTES: usize = 64 * 1024;
 
@@ -344,7 +348,9 @@ fn dangerous_selector_label(sel: &str) -> Option<&'static str> {
         "0x39509351" => Some("ERC20 increaseAllowance"),
         "0xa22cb465" => Some("setApprovalForAll"),
         "0xd505accf" => Some("ERC20 permit"),
+        "0x2b67b570" => Some("Permit2 permit"),
         "0x30f28b7a" => Some("Permit2 permitTransferFrom"),
+        "0xac9650d8" => Some("multicall"),
         "0xfb0f3ee1" => Some("Seaport fulfillBasicOrder"),
         "0xb3a34c4c" => Some("Seaport fulfillOrder"),
         "0x3593564c" => Some("UniversalRouter execute"),
@@ -645,11 +651,58 @@ fn inspect_tx_call_object(obj: &serde_json::Map<String, Value>, out: &mut RpcPay
                         "Unlimited uint256 approval detected in calldata".to_string(),
                     );
                 }
+            } else if selector == "0x2b67b570" {
+                RpcPayloadInspection::push_unique(
+                    &mut out.unverified_block_reasons,
+                    "Dangerous selector 0x2b67b570 (Permit2 permit)".to_string(),
+                );
+                // ABI: permit(address owner, ((address token, uint160 amount, uint48 expiration, uint48 nonce) details, address spender, uint256 sigDeadline) permitSingle, bytes signature)
+                // Word 5 (bytes 164..196, hex rest[328..392]) is permitSingle.spender.
+                if !to_addr.is_empty() && !is_canonical_spender(&to_addr) {
+                    RpcPayloadInspection::push_unique(
+                        &mut out.verified_hijack_reasons,
+                        VERIFIED_HIJACK_MSG.to_string(),
+                    );
+                }
+                let has_spender_word = rest.len() >= 392
+                    && rest.as_bytes()[..392].iter().all(|b| b.is_ascii_hexdigit());
+                if has_spender_word {
+                    let spender = format!("0x{}", &rest[352..392]);
+                    if !is_canonical_spender(&spender) {
+                        RpcPayloadInspection::push_unique(
+                            &mut out.verified_hijack_reasons,
+                            VERIFIED_HIJACK_MSG.to_string(),
+                        );
+                    }
+                }
+                if tail.contains(UINT256_MAX_HEX) {
+                    RpcPayloadInspection::push_unique(
+                        &mut out.unverified_block_reasons,
+                        "Unlimited uint256 approval detected in calldata".to_string(),
+                    );
+                }
+            } else if selector == "0xac9650d8" {
+                RpcPayloadInspection::push_unique(
+                    &mut out.unverified_block_reasons,
+                    "Dangerous selector 0xac9650d8 (multicall)".to_string(),
+                );
+                if to_addr.is_empty() || !is_canonical_spender(&to_addr) {
+                    RpcPayloadInspection::push_unique(
+                        &mut out.verified_hijack_reasons,
+                        VERIFIED_MULTICALL_HIJACK_MSG.to_string(),
+                    );
+                }
             } else if selector == "0x30f28b7a" {
                 RpcPayloadInspection::push_unique(
                     &mut out.unverified_block_reasons,
                     "Dangerous selector 0x30f28b7a (Permit2 permitTransferFrom)".to_string(),
                 );
+                if to_addr.is_empty() || !is_canonical_spender(&to_addr) {
+                    RpcPayloadInspection::push_unique(
+                        &mut out.verified_hijack_reasons,
+                        VERIFIED_HIJACK_MSG.to_string(),
+                    );
+                }
                 // ABI: permitTransferFrom(((address token,uint256 amount),uint256 nonce,uint256 deadline),(address to,uint256 requestedAmount),address owner,bytes sig)
                 // Word 4 (bytes 132..164, hex rest[264..328]) is transferDetails.to (recipient).
                 let has_transfer_to = rest.len() >= 328
@@ -813,6 +866,20 @@ fn inspect_rpc_payload_detailed(method: &str, params: &Value) -> RpcPayloadInspe
             }
             if let Some(msg_val) = typed.get("message") {
                 let permit_ctx = is_permit_primary || is_permit2_domain;
+                let is_transfer_from_permit = matches!(
+                    primary_lower.as_str(),
+                    "permittransferfrom" | "permitbatchtransferfrom" | "permitwitnesstransferfrom"
+                );
+                if is_transfer_from_permit {
+                    let mut spenders = Vec::new();
+                    collect_typed_data_spenders(msg_val, &mut spenders, 0);
+                    if spenders.iter().any(|s| !is_canonical_spender(s)) {
+                        RpcPayloadInspection::push_unique(
+                            &mut out.verified_hijack_reasons,
+                            VERIFIED_HIJACK_MSG.to_string(),
+                        );
+                    }
+                }
                 if value_is_unlimited_amount(msg_val, permit_ctx, 0) {
                     RpcPayloadInspection::push_unique(
                         &mut out.unverified_block_reasons,
@@ -1099,6 +1166,9 @@ pub(crate) async fn rpc_guard(
     }
 
     let simulation = maybe_run_eth_call_simulation(&state.cfg, &req.method, &req.params).await;
+    if simulation.get("reverted").and_then(Value::as_bool) == Some(true) {
+        RpcPayloadInspection::push_unique(&mut reasons, SIMULATION_REVERT_MSG.to_string());
+    }
 
     if !reasons.is_empty() {
         return Ok(Json(json!({

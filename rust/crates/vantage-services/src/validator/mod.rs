@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use vantage_core::asn_verifier::classify_miner_asn_tier;
-use vantage_core::drainer::{analyze_html, compute_cloaking_delta};
+use vantage_core::drainer::{analyze_html, analyze_script_js, compute_cloaking_delta};
 use vantage_core::geo_rtt::{
     evaluate_relativistic_rtt, lookup_anchor_coord, lookup_region_centroid, GeoRttVerdict,
     RttAttestation,
@@ -47,6 +47,7 @@ pub use state::load_validator_state_from;
 pub const MAX_ISSUED_CHALLENGES: usize = 512;
 pub const MAX_MINER_HTTP_BODY_BYTES: usize = 512 * 1024;
 pub const MAX_EVIDENCE_HTML_CHARS: usize = 65536;
+pub const MAX_EXTERNAL_SCRIPT_EVIDENCE_VALIDATOR_CHARS: usize = 32768;
 
 pub type SharedValidatorState = Arc<RwLock<Option<Value>>>;
 
@@ -949,6 +950,7 @@ impl BaseValidator {
             result_map,
             &reg_name,
         );
+        let submitted_rtt = result_map.is_some_and(|m| m.contains_key("rtt_attestation"));
         let geo_score = match rtt_eval {
             Some((_, ref verdict)) if verdict.passed => {
                 round_6((base_geo_score * verdict.confidence).clamp(0.0, 1.0))
@@ -956,7 +958,7 @@ impl BaseValidator {
             Some((_, ref verdict)) => {
                 round_6((base_geo_score * verdict.confidence).clamp(0.0, 0.65))
             }
-            None if self.strict_rtt_required() => 0.0,
+            None if submitted_rtt || self.strict_rtt_required() => 0.0,
             None => base_geo_score,
         };
 
@@ -965,6 +967,17 @@ impl BaseValidator {
             .and_then(Value::as_str)
             .unwrap_or("");
         let has_evidence_html = !evidence_html.trim().is_empty();
+
+        if let Some(ext_ev_val) = result_map.and_then(|m| m.get("external_script_evidence")) {
+            if !ext_ev_val.is_null() {
+                let Some(ext_s) = ext_ev_val.as_str() else {
+                    return (fail_obs(deadline as f64, reg_name), rtt_eval);
+                };
+                if ext_s.len() > MAX_EXTERNAL_SCRIPT_EVIDENCE_VALIDATOR_CHARS {
+                    return (fail_obs(deadline as f64, reg_name), rtt_eval);
+                }
+            }
+        }
 
         if resp.status_class == "waf_blocked" {
             let http_status = result_map
@@ -1024,6 +1037,36 @@ impl BaseValidator {
                 return (fail_obs(deadline as f64, reg_name), rtt_eval);
             }
             let s_dom_hash = Some(analysis.structural_dom_hash.clone());
+            let mut combined_signals = analysis.signals.clone();
+            let mut eff_risk_score = analysis.risk_score;
+            let mut eff_is_malicious = analysis.is_malicious;
+            if !analysis.external_scripts.is_empty() {
+                if let Some(ext_js) = result_map
+                    .and_then(|m| m.get("external_script_evidence"))
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
+                {
+                    if let Some(claimed_sha) = result_map
+                        .and_then(|m| m.get("external_script_sha256"))
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
+                        let actual_sha = sha256_hex(ext_js.as_bytes());
+                        if !constant_time_eq_str(claimed_sha, &actual_sha) {
+                            return (fail_obs(deadline as f64, reg_name), rtt_eval);
+                        }
+                    }
+                    let ext_analysis = analyze_script_js(ext_js);
+                    for sig in ext_analysis.signals {
+                        if !combined_signals.contains(&sig) {
+                            combined_signals.push(sig);
+                        }
+                    }
+                    eff_risk_score = eff_risk_score.max(ext_analysis.risk_score);
+                    eff_is_malicious = eff_is_malicious || ext_analysis.is_malicious;
+                }
+            }
             let http_status = result_map
                 .and_then(|m| m.get("status_code"))
                 .and_then(Value::as_i64)
@@ -1044,16 +1087,16 @@ impl BaseValidator {
             };
 
             let corr = if resp.status_class == "cloaked_malicious" {
-                if analysis.signals.is_empty() {
+                if combined_signals.is_empty() {
                     return (fail_obs(deadline as f64, reg_name), rtt_eval);
                 }
-                val_delta.max(analysis.risk_score).max(0.85).clamp(0.0, 1.0)
+                val_delta.max(eff_risk_score).max(0.85).clamp(0.0, 1.0)
             } else {
                 let has_drainer_claim = resp
                     .drainer_signals
                     .iter()
                     .any(|s| !s.starts_with("cloaking:") && !s.starts_with("obfuscation:"));
-                if analysis.is_malicious
+                if eff_is_malicious
                     || has_drainer_claim
                     || !VALID_CLEAN_HTTP_STATUS.contains(&http_status)
                 {
@@ -1153,13 +1196,40 @@ impl BaseValidator {
             obs.asn_tier = eff_tier;
         }
 
-        // Epoch-level consensus outlier defense: unattested minority cloaked_malicious against >=2/3 clean consensus
+        // Epoch-level consensus outlier defense: unattested minority cloaked_malicious against >=2/3 clean consensus.
+        // Group by (target_url, region) using issued_challenges[task_id] so multi-miner probes of the same
+        // target in the same epoch are evaluated jointly even when issued separate task_ids (e.g. cluster mode).
         let mut outlier_flags_by_uid: BTreeMap<i64, Vec<String>> = BTreeMap::new();
         let mut task_groups: HashMap<String, Vec<usize>> = HashMap::new();
         for (idx, (resp, obs)) in responses.iter().zip(observations.iter()).enumerate() {
             let tid = resp.task_id.trim();
             if !tid.is_empty() && obs.uid >= 0 && obs.evidence_valid {
-                task_groups.entry(tid.to_string()).or_default().push(idx);
+                let group_key = if let Some(issued) = self.issued_challenges.get(tid) {
+                    let norm_url = issued.target_url.trim();
+                    let norm_reg = obs
+                        .region
+                        .as_deref()
+                        .or(resp.claimed_region.as_deref())
+                        .unwrap_or(&issued.target_region)
+                        .trim()
+                        .to_uppercase();
+                    format!("url:{norm_url}|reg:{norm_reg}")
+                } else {
+                    let norm_url = resp.target_url.trim();
+                    let norm_reg = obs
+                        .region
+                        .as_deref()
+                        .or(resp.claimed_region.as_deref())
+                        .unwrap_or(&resp.target_region)
+                        .trim()
+                        .to_uppercase();
+                    if !norm_url.is_empty() && !norm_reg.is_empty() {
+                        format!("url:{norm_url}|reg:{norm_reg}")
+                    } else {
+                        tid.to_string()
+                    }
+                };
+                task_groups.entry(group_key).or_default().push(idx);
             }
         }
         for (tid, idxs) in task_groups {

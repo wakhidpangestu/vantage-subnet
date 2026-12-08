@@ -32,6 +32,7 @@ pub const MAX_THIRD_PARTY_SCRIPTS_INSPECTED: usize = 2;
 pub const MAX_EXTERNAL_SCRIPT_BYTES: usize = 131_072;
 pub const EXTERNAL_SCRIPT_TIMEOUT_S: f64 = 2.0;
 pub const EXTERNAL_SCRIPT_MAX_REDIRECTS: usize = 2;
+pub const MAX_EXTERNAL_SCRIPT_EVIDENCE_CHARS: usize = 16384;
 
 #[derive(Debug, Clone)]
 pub struct MinerConfig {
@@ -554,6 +555,7 @@ pub async fn handle_synapse(
         let mut eff_risk_score = analysis.risk_score;
         let mut eff_is_malicious = analysis.is_malicious;
         let mut external_scripts_inspected = 0usize;
+        let mut external_script_evidence: Option<(String, String)> = None;
 
         if is_http_direct && !analysis.is_malicious && !analysis.external_scripts.is_empty() {
             let script_urls = resolve_external_scripts(
@@ -600,6 +602,14 @@ pub async fn handle_synapse(
             }
             if !combined_js.is_empty() {
                 let ext_analysis = analyze_script_js(&combined_js);
+                if !ext_analysis.signals.is_empty() {
+                    let snippet: String = combined_js
+                        .chars()
+                        .take(MAX_EXTERNAL_SCRIPT_EVIDENCE_CHARS)
+                        .collect();
+                    let snippet_sha = sha256_hex(snippet.as_bytes());
+                    external_script_evidence = Some((snippet, snippet_sha));
+                }
                 for sig in ext_analysis.signals {
                     if !merged_signals.contains(&sig) {
                         merged_signals.push(sig);
@@ -662,6 +672,18 @@ pub async fn handle_synapse(
         if !probe_dom_hash.is_empty() {
             if let Some(obj) = out.as_object_mut() {
                 obj.insert("body_sha256".to_string(), Value::String(probe_dom_hash));
+            }
+        }
+        if let Some((snippet, snippet_sha)) = external_script_evidence {
+            if let Some(obj) = out.as_object_mut() {
+                obj.insert(
+                    "external_script_evidence".to_string(),
+                    Value::String(snippet),
+                );
+                obj.insert(
+                    "external_script_sha256".to_string(),
+                    Value::String(snippet_sha),
+                );
             }
         }
         if let Some(token) = extract_vantage_beacon(&html) {
