@@ -77,7 +77,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
           },
           {
             lead: "Not an unverified claim set.",
-            text: "Checkpoint #2 delivers live Finney NetUID 682 bootstrap CRv3 proof (block 8606802, extrinsic 8606802-0006, neuron_count: 1), pure-Rust vantage-rs execution, wired FIPS 204 ML-DSA-65 + PBQC RTT + blinded_prefix_nullifier, CGNAT outbound relay, BrowserPool (-53.5% peak RSS), Docker UID 10001 sandbox (18 iptables + 16 ip6tables OUTPUT lines), 31/31 Foundry tests, and 431 CI tests across 6 jobs. Gate 3 (physical multi-region VPS ring), Gate 4 (public HTTPS hosting), 4-leaf TranscriptCommitment wire-up, MPC-TLSNotary, zkVM STARKs, and x402 billing remain separated on the roadmap.",
+            text: "Checkpoint #2 delivers live Finney NetUID 682 bootstrap CRv3 proof (block 8606802, extrinsic 8606802-0006, neuron_count: 1), pure-Rust vantage-rs execution, wired FIPS 204 ML-DSA-65 + PBQC RTT + blinded_prefix_nullifier, CGNAT outbound relay, BrowserPool (-53.5% peak RSS), Docker UID 10001 sandbox (18 iptables + 16 ip6tables OUTPUT lines), 31/31 Foundry tests, and 433 CI tests across 6 jobs. Gate 3 (physical multi-region VPS ring), Gate 4 (public HTTPS hosting), 4-leaf TranscriptCommitment wire-up, MPC-TLSNotary, zkVM STARKs, and x402 billing remain separated on the roadmap.",
           },
         ],
       },
@@ -128,6 +128,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
     group: "Start here",
     title: "Architecture overview",
     lead: "End-to-end execution from SSRF-pinned origin fetch and CGNAT pull relay to Yuma CRv3 weights and EVM registry commitments.",
+    aliases: ["architecture"],
     blocks: [
       {
         paragraphs: [
@@ -388,6 +389,7 @@ function isDomainFlagged(bytes32 domainHash)
             { label: "Permit2 Signatures", value: "0x30f28b7a + EIP-712", note: "PermitSingle / PermitBatch / PermitTransferFrom / Witness", tone: "red" },
             { label: "Seaport Orders & BulkOrder", value: "0xfb0f3ee1 + OrderComponents", note: "Seaport 1.5/1.6 OrderComponents & BulkOrder zero-consideration guard", tone: "red" },
             { label: "Routers & Preflight eth_call", value: "0x3593564c / 0x5ae401dc", note: "Non-canonical UniversalRouter/SwapRouter02 + optional eth_call sim", tone: "yellow" },
+            { label: "Solana Pre-Sign RPC Guard", value: "signAllTransactions+", note: "Blocks unverified signAllTransactions/signAndSendTransaction + SetAuthority/Assign/CloseAccount cues; passes verified jup.ag/raydium.io/orca.so/marinade.finance/tensor.trade/magiceden.io", tone: "red" },
           ],
         },
       },
@@ -414,7 +416,7 @@ function isDomainFlagged(bytes32 domainHash)
     id: "benchmarks",
     group: "Runtime & Tools",
     title: "Benchmarks, Wild Corpus & CI",
-    lead: "Measured Rust vs Python speedups, Playwright BrowserPool RAM, Live Top-20 DeFi + 20 wild drainers, and 431 CI tests.",
+    lead: "Measured Rust vs Python speedups, Playwright BrowserPool RAM, Live Top-20 DeFi + 20 wild drainers, and 433 CI tests.",
     blocks: [
       {
         paragraphs: [
@@ -443,12 +445,12 @@ function isDomainFlagged(bytes32 domainHash)
         },
       },
       {
-        heading: "6-Job Zero-Skip GitHub Actions CI Matrix (431 Total Automated Tests)",
+        heading: "6-Job Zero-Skip GitHub Actions CI Matrix (433 Total Automated Tests)",
         metrics: {
           caption: "Authoritative 6-job CI matrix with 0 skipped enforced on rust/parity, bittensor-v11, browser-prober, and foundry.",
           rows: [
-            { label: "rust", value: "91/91 Cargo + 11/11 parity", note: "41 core + 49 services (incl. CGNAT relay & Seaport) + 1 cli + fmt + clippy + bench", tone: "green" },
-            { label: "python", value: "305 unique (294 job + 11 parity)", note: "280 passed + 14 skipped tests run zero-skip in dedicated jobs + 73-case + 30-case wild + zero em-dash", tone: "green" },
+            { label: "rust", value: "92/92 Cargo + 11/11 parity", note: "41 core + 50 services (incl. CGNAT relay, Seaport, & Solana RPC guard) + 1 cli + fmt + clippy + bench", tone: "green" },
+            { label: "python", value: "306 unique (295 job + 11 parity)", note: "281 passed + 14 skipped tests run zero-skip in dedicated jobs + 73-case + 30-case wild + zero em-dash", tone: "green" },
             { label: "bittensor-v11", value: "36/36 (0 skip)", note: "Real bittensor==11.3.8 SDK, CRv3 bittensor-drand, and Subtensor weight proofs", tone: "green" },
             { label: "browser-prober", value: "17/17 (0 skip)", note: "16 BrowserPool/sandbox tests + 1 live Chrome MV3 Chromium E2E test", tone: "green" },
             { label: "foundry", value: "31/31 (0 skip)", note: "30 unit/fuzz + 1 invariant test on VantageThreatRegistry.sol", tone: "green" },

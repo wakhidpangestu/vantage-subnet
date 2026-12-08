@@ -5874,3 +5874,230 @@ async fn test_cgnat_relay_uid_hotkey_binding_and_notifier_bucket_eviction() {
     relay_handle.abort();
     canary_handle.abort();
 }
+
+#[tokio::test]
+async fn test_gateway_rpc_solana_presign_guard() {
+    let dir = temp_dir_path("vantage_rpc_solana_guard");
+    let cfg = GatewayConfig {
+        db_path: dir.join("solana_guard.db"),
+        ..Default::default()
+    };
+    init_db(&cfg.db_path).unwrap();
+    {
+        let conn = rusqlite::Connection::open(&cfg.db_path).unwrap();
+        conn.execute(
+            "INSERT INTO scans (
+                domain, sanitized_url, target_region, is_cloaked, status_class,
+                cloaking_delta, risk_score, drainer_signals, us_dc_json, regional_json, evidence_hash,
+                probe_source, execution_mode, is_simulated, first_seen_at, last_seen_at, scan_count
+            ) VALUES (?1, ?2, ?3, 1, 'cloaked_malicious', 0.94, 0.95, ?4, '{}', '{}', ?5, 'http_prober', 'validator_consensus', 0, '2026-12-08T00:00:00Z', '2026-12-08T00:00:00Z', 1)",
+            rusqlite::params![
+                "cloaked-sol.example",
+                "https://cloaked-sol.example/",
+                "APAC-SG",
+                "[\"solana_drainer\"]",
+                "ab".repeat(32)
+            ],
+        )
+        .unwrap();
+    }
+    let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
+    let base = format!("http://127.0.0.1:{port}");
+    let client = Client::new();
+
+    // 1. solana_signAllTransactions and solana:signAllTransactions on unverified origin -> BLOCKED (-32000)
+    for method in ["solana_signAllTransactions", "solana:signAllTransactions"] {
+        let res: Value = client
+            .post(format!("{base}/v1/rpc"))
+            .json(&json!({
+                "id": 1,
+                "method": method,
+                "origin": "https://sol-claim.example",
+                "params": [{"transactions": ["tx1", "tx2"]}]
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(res["allowed"], false, "expected {method} to be blocked");
+        assert_eq!(res["blocked"], true, "expected {method} to be blocked");
+        assert_eq!(res["verdict"], "BLOCKED");
+        assert_eq!(res["error"]["code"], -32000);
+    }
+
+    // 2. solana_signAndSendTransaction and solana:signAndSendTransaction on unverified origin -> BLOCKED (-32000)
+    for method in [
+        "solana_signAndSendTransaction",
+        "solana:signAndSendTransaction",
+    ] {
+        let res: Value = client
+            .post(format!("{base}/v1/rpc"))
+            .json(&json!({
+                "id": 2,
+                "method": method,
+                "origin": "https://sol-claim.example",
+                "params": [{"transaction": "base64tx"}]
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(res["allowed"], false, "expected {method} to be blocked");
+        assert_eq!(res["blocked"], true, "expected {method} to be blocked");
+        assert_eq!(res["verdict"], "BLOCKED");
+        assert_eq!(res["error"]["code"], -32000);
+    }
+
+    // 3. solana_signTransaction on verified Solana DeFi origins -> SAFE_PASS_VERIFIED_ORIGIN
+    for origin in [
+        "https://jup.ag",
+        "https://raydium.io",
+        "https://orca.so",
+        "https://marinade.finance",
+        "https://tensor.trade",
+        "https://magiceden.io",
+    ] {
+        let res: Value = client
+            .post(format!("{base}/v1/rpc"))
+            .json(&json!({
+                "id": 3,
+                "method": "solana_signTransaction",
+                "origin": origin,
+                "params": [{"transaction": "swap_tx_payload"}]
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(res["allowed"], true, "expected {origin} to pass");
+        assert_eq!(res["blocked"], false, "expected {origin} to pass");
+        assert_eq!(res["verdict"], "SAFE_PASS_VERIFIED_ORIGIN");
+    }
+
+    // 4. Verified origin with explicit SetAuthority drain marker -> BLOCKED (-32000)
+    let verified_hijack: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 4,
+            "method": "solana_signTransaction",
+            "origin": "https://jup.ag",
+            "params": [{"instructions": ["SetAuthority"]}]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(verified_hijack["allowed"], false);
+    assert_eq!(verified_hijack["blocked"], true);
+    assert_eq!(verified_hijack["error"]["code"], -32000);
+
+    // 5. Unknown origin solana_signTransaction with SetAuthority cue -> BLOCKED (-32000)
+    let unverified_drain: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 5,
+            "method": "solana_signTransaction",
+            "origin": "https://sol-claim.example",
+            "params": [{"instructions": ["SetAuthority"]}]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(unverified_drain["allowed"], false);
+    assert_eq!(unverified_drain["blocked"], true);
+    assert_eq!(unverified_drain["error"]["code"], -32000);
+
+    // 6. Unknown origin clean solana_signTransaction -> WARNING / allowed: true
+    let unverified_warn: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 6,
+            "method": "solana:signTransaction",
+            "origin": "https://unknown-sol.example",
+            "params": [{"transaction": "opaque_single_tx"}]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(unverified_warn["allowed"], true);
+    assert_eq!(unverified_warn["blocked"], false);
+    assert_eq!(unverified_warn["verdict"], "WARNING");
+    assert!(!unverified_warn["warnings"].as_array().unwrap().is_empty());
+
+    // 7. Unknown origin solana_signMessage phishing cue -> BLOCKED (-32000); clean -> WARNING
+    let msg_phish: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 7,
+            "method": "solana_signMessage",
+            "origin": "https://sol-claim.example",
+            "params": [{"message": "Enter your recovery phrase to claim airdrop"}]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(msg_phish["allowed"], false);
+    assert_eq!(msg_phish["blocked"], true);
+    assert_eq!(msg_phish["error"]["code"], -32000);
+
+    let msg_warn: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 8,
+            "method": "solana:signMessage",
+            "origin": "https://unknown-sol.example",
+            "params": [{"message": "Sign in to Solana forum nonce 42"}]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(msg_warn["allowed"], true);
+    assert_eq!(msg_warn["blocked"], false);
+    assert_eq!(msg_warn["verdict"], "WARNING");
+
+    // 8. Flagged cloaked origin + Solana method -> BLOCKED (-32000) citing origin and method
+    let cloaked_sol: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 9,
+            "method": "solana_signTransaction",
+            "origin": "https://cloaked-sol.example",
+            "region": "APAC-SG",
+            "params": [{"transaction": "opaque_tx"}]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(cloaked_sol["allowed"], false);
+    assert_eq!(cloaked_sol["blocked"], true);
+    assert_eq!(cloaked_sol["error"]["code"], -32000);
+    let cloaked_msg = cloaked_sol["error"]["message"].as_str().unwrap();
+    assert!(cloaked_msg.contains("cloaked-sol.example"));
+    assert!(cloaked_msg.contains("solana_signTransaction"));
+
+    handle.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}

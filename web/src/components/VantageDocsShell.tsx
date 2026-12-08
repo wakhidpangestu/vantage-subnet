@@ -20,7 +20,7 @@ const VERIFIED_LIVE_ITEMS = [
   "Live Bittensor Finney Testnet NetUID 682 bootstrap proof (block 8606802, extrinsic 8606802-0006, reveal_round 34607588, weight_finalized: true, neuron_count: 1 bootstrap validator self-weight; multi-region expansion pending Gate 3 VPS provisioning).",
   "Live Docker UID 10001 Browser Sandbox (18 iptables + 16 ip6tables OUTPUT lines = 17 IPv4 + 15 IPv6 active rules blocking metadata/RFC1918/NAT64/Teredo/6to4 + randomized per-session zero-key EIP-6963 sentinel 0xf729269Db8F6A2D16C954E07F574C7C04c2cC24B).",
   "CGNAT Outbound Pull Relay (vantage relay, vantage miner --relay-url, subnet/relay.py with strict miner_uid_bindings, E2E geo_score = 1.0) + Playwright BrowserPool (6.81 probes/s [2.38x], 360.94 ms p50, 607.23 MB peak RSS [-53.5%], 0 context leaks).",
-  "Empirical Corpus & CI Matrix: Live Top-20 DeFi (20/20 HTTP 200, 234.28 ms p50 / 901.18 ms p95, 0/9 verified-DeFi FPR, 3/20 raw static-SDK FPR) + 20/20 held-out wild drainer recall (F1 = 1.0), upgraded MV3 extension (8 regions, EVM + Solana, live Chromium E2E), 31/31 Foundry tests, and 431 total CI tests across 6 jobs.",
+  "Empirical Corpus & CI Matrix: Live Top-20 DeFi (20/20 HTTP 200, 234.28 ms p50 / 901.18 ms p95, 0/9 verified-DeFi FPR, 3/20 raw static-SDK FPR) + 20/20 held-out wild drainer recall (F1 = 1.0), upgraded MV3 extension (8 regions, EVM + Solana, live Chromium E2E), 31/31 Foundry tests, and 433 total CI tests across 6 jobs.",
 ];
 
 const PHASE4_ROADMAP_ITEMS = [
@@ -31,13 +31,16 @@ const PHASE4_ROADMAP_ITEMS = [
   "External physical multi-region VPS witness ring (Gate 3 PENDING_EXTERNAL), public HTTPS hosting (Gate 4 PENDING_EXTERNAL), and live x402 commercial billing (live_billing_enabled: false).",
 ];
 
-function resolvePageFromHash(hash: string): string {
+function resolvePageFromHash(hash: string, fallbackId: string = DOC_PAGES[0].id): string {
+  const safeFallback = DOC_PAGES.some((p) => p.id === fallbackId)
+    ? fallbackId
+    : DOC_PAGES[0].id;
   const clean = hash.replace(/^#/, "").trim().toLowerCase();
-  if (!clean) return DOC_PAGES[0].id;
+  if (!clean) return safeFallback;
   const direct = DOC_PAGES.find(
     (p) => p.id === clean || p.aliases?.includes(clean),
   );
-  return direct ? direct.id : DOC_PAGES[0].id;
+  return direct ? direct.id : safeFallback;
 }
 
 function DocsNavList({
@@ -131,12 +134,19 @@ function SearchTrigger({ onOpen }: { onOpen: () => void }) {
   );
 }
 
-export function VantageDocsShell() {
+export function VantageDocsShell({
+  defaultPageId = DOC_PAGES[0].id,
+}: {
+  defaultPageId?: string;
+} = {}) {
   const health = useHealth();
   const { telemetry } = useLiveData(0);
   const runtime = resolveEngineRuntime(health?.engine ?? telemetry?.engine);
 
-  const [activeId, setActiveId] = useState<string>(DOC_PAGES[0].id);
+  const resolvedDefault = DOC_PAGES.some((p) => p.id === defaultPageId)
+    ? defaultPageId
+    : DOC_PAGES[0].id;
+  const [activeId, setActiveId] = useState<string>(resolvedDefault);
   const [economics, setEconomics] = useState<EconomicsSummary>(FALLBACK_ECONOMICS);
   const [query, setQuery] = useState("");
   const [hitIdx, setHitIdx] = useState(0);
@@ -147,11 +157,11 @@ export function VantageDocsShell() {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    setActiveId(resolvePageFromHash(window.location.hash));
-    const onHash = () => setActiveId(resolvePageFromHash(window.location.hash));
+    setActiveId(resolvePageFromHash(window.location.hash, resolvedDefault));
+    const onHash = () => setActiveId(resolvePageFromHash(window.location.hash, resolvedDefault));
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
-  }, []);
+  }, [resolvedDefault]);
 
   useEffect(() => {
     const controller = new AbortController();

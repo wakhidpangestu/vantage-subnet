@@ -77,7 +77,7 @@ const PERMIT_PRIMARY_TYPES: [&str; 6] = [
     "permitwitnesstransferfrom",
 ];
 
-const VERIFIED_DEFI_ORIGINS: [&str; 14] = [
+const VERIFIED_DEFI_ORIGINS: [&str; 18] = [
     "app.uniswap.org",
     "uniswap.org",
     "opensea.io",
@@ -92,6 +92,10 @@ const VERIFIED_DEFI_ORIGINS: [&str; 14] = [
     "app.safe.global",
     "jup.ag",
     "raydium.io",
+    "orca.so",
+    "marinade.finance",
+    "tensor.trade",
+    "magiceden.io",
 ];
 
 fn normalize_origin_host_token(raw: &str) -> String {
@@ -636,6 +640,261 @@ struct RpcPayloadInspection {
     unverified_block_reasons: Vec<String>,
     verified_hijack_reasons: Vec<String>,
     bounded_warnings: Vec<String>,
+    solana_warnings: Vec<String>,
+}
+
+fn canonical_solana_method(method: &str) -> Option<&'static str> {
+    match method.trim().to_lowercase().as_str() {
+        "solana_signalltransactions" | "solana:signalltransactions" => {
+            Some("solana_signAllTransactions")
+        }
+        "solana_signandsendtransaction" | "solana:signandsendtransaction" => {
+            Some("solana_signAndSendTransaction")
+        }
+        "solana_signtransaction" | "solana:signtransaction" => Some("solana_signTransaction"),
+        "solana_signmessage" | "solana:signmessage" => Some("solana_signMessage"),
+        _ => None,
+    }
+}
+
+fn decode_ascii_hex_if_printable(raw: &str) -> Option<String> {
+    let hex_part = raw
+        .trim()
+        .strip_prefix("0x")
+        .or_else(|| raw.trim().strip_prefix("0X"))?;
+    if hex_part.is_empty() || hex_part.len() % 2 != 0 || hex_part.len() > 8192 {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(hex_part.len() / 2);
+    for chunk in hex_part.as_bytes().as_chunks::<2>().0 {
+        let pair = std::str::from_utf8(chunk).ok()?;
+        let byte = u8::from_str_radix(pair, 16).ok()?;
+        bytes.push(byte);
+    }
+    let text = String::from_utf8(bytes).ok()?;
+    if text
+        .chars()
+        .all(|c| !c.is_control() || matches!(c, '\n' | '\r' | '\t'))
+    {
+        Some(text)
+    } else {
+        None
+    }
+}
+
+fn collect_solana_text_fragments(value: &Value, out: &mut Vec<String>, depth: usize) {
+    if depth > 16 || out.len() >= 256 {
+        return;
+    }
+    match value {
+        Value::String(s) => {
+            let trimmed = s.trim();
+            if !trimmed.is_empty() {
+                out.push(trimmed.to_lowercase());
+                if let Some(decoded) = decode_ascii_hex_if_printable(trimmed) {
+                    out.push(decoded.to_lowercase());
+                }
+            }
+        }
+        Value::Array(arr) => {
+            for item in arr {
+                collect_solana_text_fragments(item, out, depth + 1);
+            }
+        }
+        Value::Object(map) => {
+            for (k, v) in map {
+                let k_trim = k.trim();
+                if !k_trim.is_empty() {
+                    out.push(k_trim.to_lowercase());
+                }
+                collect_solana_text_fragments(v, out, depth + 1);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn has_solana_transactions_array_gt_1(value: &Value, depth: usize) -> bool {
+    if depth > 16 {
+        return false;
+    }
+    match value {
+        Value::Object(map) => map.iter().any(|(k, v)| {
+            (k.trim().eq_ignore_ascii_case("transactions")
+                && v.as_array().is_some_and(|arr| arr.len() > 1))
+                || has_solana_transactions_array_gt_1(v, depth + 1)
+        }),
+        Value::Array(arr) => arr
+            .iter()
+            .any(|v| has_solana_transactions_array_gt_1(v, depth + 1)),
+        _ => false,
+    }
+}
+
+fn contains_token_boundary(haystack_lower: &str, token_lower: &str) -> bool {
+    let mut start = 0;
+    while let Some(rel_idx) = haystack_lower[start..].find(token_lower) {
+        let idx = start + rel_idx;
+        let end = idx + token_lower.len();
+        let left_ok = haystack_lower[..idx]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !c.is_ascii_alphanumeric());
+        let right_ok = haystack_lower[end..]
+            .chars()
+            .next()
+            .is_none_or(|c| !c.is_ascii_alphanumeric());
+        if left_ok && right_ok {
+            return true;
+        }
+        start = idx + token_lower.len().max(1);
+    }
+    false
+}
+
+fn find_matching_solana_cue<'a>(fragments: &[String], cues: &[(&'a str, bool)]) -> Option<&'a str> {
+    for &(cue_lower, require_boundary) in cues {
+        let matched = fragments.iter().any(|frag| {
+            if require_boundary {
+                contains_token_boundary(frag, cue_lower)
+            } else {
+                frag.contains(cue_lower)
+            }
+        });
+        if matched {
+            return Some(cue_lower);
+        }
+    }
+    None
+}
+
+fn inspect_solana_payload(solana_method: &str, params: &Value, out: &mut RpcPayloadInspection) {
+    let mut fragments = Vec::new();
+    collect_solana_text_fragments(params, &mut fragments, 0);
+
+    const VERIFIED_DRAIN_MARKERS: [(&str, bool); 6] = [
+        ("setauthority", false),
+        ("set_authority", false),
+        ("closeaccount", false),
+        ("close_account", false),
+        ("assign", true),
+        ("drain", false),
+    ];
+    const TX_UNVERIFIED_CUES: [(&str, bool); 12] = [
+        ("setauthority", false),
+        ("set_authority", false),
+        ("closeaccount", false),
+        ("close_account", false),
+        ("assign", true),
+        ("approve", true),
+        ("approvechecked", false),
+        ("transferchecked", false),
+        ("transfer_checked", false),
+        ("batch", true),
+        ("drain", false),
+        ("sweep", true),
+    ];
+    const MSG_VERIFIED_PHISHING_CUES: [(&str, bool); 6] = [
+        ("seed phrase", false),
+        ("recovery phrase", false),
+        ("private key", false),
+        ("setauthority", false),
+        ("set_authority", false),
+        ("drain", false),
+    ];
+    const MSG_UNVERIFIED_CUES: [(&str, bool); 8] = [
+        ("seed phrase", false),
+        ("recovery phrase", false),
+        ("private key", false),
+        ("claim airdrop", false),
+        ("verify wallet", false),
+        ("setauthority", false),
+        ("set_authority", false),
+        ("drain", false),
+    ];
+
+    match solana_method {
+        "solana_signAllTransactions" => {
+            if let Some(cue) = find_matching_solana_cue(&fragments, &VERIFIED_DRAIN_MARKERS) {
+                RpcPayloadInspection::push_unique(
+                    &mut out.verified_hijack_reasons,
+                    format!(
+                        "Suspicious Solana drain marker ({cue}) in {solana_method} on verified origin (possible frontend hijack)"
+                    ),
+                );
+            }
+            RpcPayloadInspection::push_unique(
+                &mut out.unverified_block_reasons,
+                "Bulk multi-transaction Solana signing (solana_signAllTransactions) blocked on unverified origin".to_string(),
+            );
+        }
+        "solana_signAndSendTransaction" => {
+            if let Some(cue) = find_matching_solana_cue(&fragments, &VERIFIED_DRAIN_MARKERS) {
+                RpcPayloadInspection::push_unique(
+                    &mut out.verified_hijack_reasons,
+                    format!(
+                        "Suspicious Solana drain marker ({cue}) in {solana_method} on verified origin (possible frontend hijack)"
+                    ),
+                );
+            }
+            RpcPayloadInspection::push_unique(
+                &mut out.unverified_block_reasons,
+                "Direct Solana sign-and-send (solana_signAndSendTransaction) blocked on unverified origin".to_string(),
+            );
+        }
+        "solana_signTransaction" => {
+            if let Some(cue) = find_matching_solana_cue(&fragments, &VERIFIED_DRAIN_MARKERS) {
+                RpcPayloadInspection::push_unique(
+                    &mut out.verified_hijack_reasons,
+                    format!(
+                        "Suspicious Solana drain marker ({cue}) in {solana_method} on verified origin (possible frontend hijack)"
+                    ),
+                );
+            }
+            if has_solana_transactions_array_gt_1(params, 0) {
+                RpcPayloadInspection::push_unique(
+                    &mut out.unverified_block_reasons,
+                    "Multi-transaction Solana batch (transactions length > 1) blocked on unverified origin (solana_signTransaction)".to_string(),
+                );
+            } else if let Some(cue) = find_matching_solana_cue(&fragments, &TX_UNVERIFIED_CUES) {
+                RpcPayloadInspection::push_unique(
+                    &mut out.unverified_block_reasons,
+                    format!(
+                        "High-risk Solana instruction cue ({cue}) blocked on unverified origin (solana_signTransaction)"
+                    ),
+                );
+            } else {
+                RpcPayloadInspection::push_unique(
+                    &mut out.solana_warnings,
+                    "Unverified origin requesting solana_signTransaction; verify transaction instructions and authority changes before signing".to_string(),
+                );
+            }
+        }
+        "solana_signMessage" => {
+            if let Some(cue) = find_matching_solana_cue(&fragments, &MSG_VERIFIED_PHISHING_CUES) {
+                RpcPayloadInspection::push_unique(
+                    &mut out.verified_hijack_reasons,
+                    format!(
+                        "Suspicious Solana phishing/drain cue ({cue}) in {solana_method} on verified origin (possible frontend hijack)"
+                    ),
+                );
+            }
+            if let Some(cue) = find_matching_solana_cue(&fragments, &MSG_UNVERIFIED_CUES) {
+                RpcPayloadInspection::push_unique(
+                    &mut out.unverified_block_reasons,
+                    format!(
+                        "High-risk Solana message cue ({cue}) blocked on unverified origin (solana_signMessage)"
+                    ),
+                );
+            } else {
+                RpcPayloadInspection::push_unique(
+                    &mut out.solana_warnings,
+                    "Unverified origin requesting solana_signMessage; verify off-chain message contents before signing".to_string(),
+                );
+            }
+        }
+        _ => {}
+    }
 }
 
 impl RpcPayloadInspection {
@@ -1082,6 +1341,10 @@ fn inspect_rpc_payload_detailed(method: &str, params: &Value) -> RpcPayloadInspe
         }
     }
 
+    if let Some(sol_method) = canonical_solana_method(&method_lower) {
+        inspect_solana_payload(sol_method, params, &mut out);
+    }
+
     out
 }
 
@@ -1293,7 +1556,13 @@ pub(crate) async fn rpc_guard(
                     if origin_check.get("verdict").and_then(Value::as_str)
                         == Some("BLOCKED_CLOAKED_DRAINER")
                     {
-                        reasons.push(format!("Origin flagged as cloaked drainer ({dom})"));
+                        if let Some(sol_method) = canonical_solana_method(&req.method) {
+                            reasons.push(format!(
+                                "Origin flagged as cloaked drainer ({dom}) for Solana {sol_method}"
+                            ));
+                        } else {
+                            reasons.push(format!("Origin flagged as cloaked drainer ({dom})"));
+                        }
                     } else if is_puny {
                         reasons.push(format!("Origin uses punycode homograph ({dom})"));
                     }
@@ -1318,6 +1587,7 @@ pub(crate) async fn rpc_guard(
     }
 
     let inspection = inspect_rpc_payload_detailed(&req.method, &req.params);
+    let mut solana_warnings = Vec::new();
     for r in inspection.hard_reasons {
         RpcPayloadInspection::push_unique(&mut reasons, r);
     }
@@ -1338,12 +1608,18 @@ pub(crate) async fn rpc_guard(
         for w in inspection.bounded_warnings {
             RpcPayloadInspection::push_unique(&mut warnings, w);
         }
+        for w in inspection.solana_warnings {
+            RpcPayloadInspection::push_unique(&mut solana_warnings, w);
+        }
     } else {
         for r in inspection.unverified_block_reasons {
             RpcPayloadInspection::push_unique(&mut reasons, r);
         }
         for r in inspection.bounded_warnings {
             RpcPayloadInspection::push_unique(&mut reasons, r);
+        }
+        for w in inspection.solana_warnings {
+            RpcPayloadInspection::push_unique(&mut solana_warnings, w);
         }
     }
 
@@ -1378,6 +1654,19 @@ pub(crate) async fn rpc_guard(
             "verdict": "SAFE_PASS_VERIFIED_ORIGIN",
             "reasons": [],
             "warnings": warnings,
+            "simulation": simulation,
+        })));
+    }
+
+    if !solana_warnings.is_empty() {
+        return Ok(Json(json!({
+            "jsonrpc": "2.0",
+            "id": req.id,
+            "allowed": true,
+            "blocked": false,
+            "verdict": "WARNING",
+            "reasons": [],
+            "warnings": solana_warnings,
             "simulation": simulation,
         })));
     }

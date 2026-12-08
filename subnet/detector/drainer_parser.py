@@ -29,6 +29,10 @@ VERIFIED_DEFI_ORIGINS = frozenset(
         "app.safe.global",
         "jup.ag",
         "raydium.io",
+        "orca.so",
+        "marinade.finance",
+        "tensor.trade",
+        "magiceden.io",
     }
 )
 

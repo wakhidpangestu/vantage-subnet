@@ -136,10 +136,14 @@ export function extractLiveRpcGuardFields(rpcJson, checkJson) {
   const reportId = rawReport ? String(rawReport) : null;
   const verdict =
     typeof rpcJson.verdict === "string" ? rpcJson.verdict : blocked ? "BLOCKED" : "SAFE_PASS";
+  const warnings = Array.isArray(rpcJson.warnings)
+    ? rpcJson.warnings.map((w) => String(w))
+    : [];
 
   return {
     blocked,
     reasons,
+    warnings,
     flagged,
     cloakingDelta,
     evidenceHash,

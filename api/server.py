@@ -199,6 +199,56 @@ PERMIT_PRIMARY_TYPES = frozenset(
         "permitwitnesstransferfrom",
     }
 )
+SOLANA_METHOD_ALIASES: Dict[str, str] = {
+    "solana_signalltransactions": "solana_signAllTransactions",
+    "solana:signalltransactions": "solana_signAllTransactions",
+    "solana_signandsendtransaction": "solana_signAndSendTransaction",
+    "solana:signandsendtransaction": "solana_signAndSendTransaction",
+    "solana_signtransaction": "solana_signTransaction",
+    "solana:signtransaction": "solana_signTransaction",
+    "solana_signmessage": "solana_signMessage",
+    "solana:signmessage": "solana_signMessage",
+}
+_SOLANA_VERIFIED_DRAIN_MARKERS: Tuple[Tuple[str, bool], ...] = (
+    ("setauthority", False),
+    ("set_authority", False),
+    ("closeaccount", False),
+    ("close_account", False),
+    ("assign", True),
+    ("drain", False),
+)
+_SOLANA_TX_UNVERIFIED_CUES: Tuple[Tuple[str, bool], ...] = (
+    ("setauthority", False),
+    ("set_authority", False),
+    ("closeaccount", False),
+    ("close_account", False),
+    ("assign", True),
+    ("approve", True),
+    ("approvechecked", False),
+    ("transferchecked", False),
+    ("transfer_checked", False),
+    ("batch", True),
+    ("drain", False),
+    ("sweep", True),
+)
+_SOLANA_MSG_VERIFIED_PHISHING_CUES: Tuple[Tuple[str, bool], ...] = (
+    ("seed phrase", False),
+    ("recovery phrase", False),
+    ("private key", False),
+    ("setauthority", False),
+    ("set_authority", False),
+    ("drain", False),
+)
+_SOLANA_MSG_UNVERIFIED_CUES: Tuple[Tuple[str, bool], ...] = (
+    ("seed phrase", False),
+    ("recovery phrase", False),
+    ("private key", False),
+    ("claim airdrop", False),
+    ("verify wallet", False),
+    ("setauthority", False),
+    ("set_authority", False),
+    ("drain", False),
+)
 
 _TELEMETRY_COHORT: List[Tuple[str, MinerObservation]] = [
     (
@@ -2765,11 +2815,90 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             for order in active_orders
         )
 
+    def _canonical_solana_method(method: str) -> Optional[str]:
+        return SOLANA_METHOD_ALIASES.get(method.strip().lower())
+
+    def _decode_ascii_hex_if_printable(raw: str) -> Optional[str]:
+        cleaned = raw.strip()
+        if not (cleaned.startswith("0x") or cleaned.startswith("0X")):
+            return None
+        hex_part = cleaned[2:]
+        if not hex_part or len(hex_part) % 2 != 0 or len(hex_part) > 8192:
+            return None
+        try:
+            text = bytes.fromhex(hex_part).decode("utf-8")
+        except ValueError:
+            return None
+        if all((not c.isprintable() and c in ("\n", "\r", "\t")) or (ord(c) >= 32 and ord(c) != 127) for c in text):
+            return text
+        return None
+
+    def _collect_solana_text_fragments(value: Any, out: List[str], depth: int = 0) -> None:
+        if depth > 16 or len(out) >= 256:
+            return
+        if isinstance(value, str):
+            trimmed = value.strip()
+            if trimmed:
+                out.append(trimmed.lower())
+                decoded = _decode_ascii_hex_if_printable(trimmed)
+                if decoded is not None:
+                    out.append(decoded.lower())
+        elif isinstance(value, list):
+            for item in value:
+                _collect_solana_text_fragments(item, out, depth + 1)
+        elif isinstance(value, dict):
+            for k, v in value.items():
+                k_trim = str(k).strip()
+                if k_trim:
+                    out.append(k_trim.lower())
+                _collect_solana_text_fragments(v, out, depth + 1)
+
+    def _has_solana_transactions_array_gt_1(value: Any, depth: int = 0) -> bool:
+        if depth > 16:
+            return False
+        if isinstance(value, dict):
+            for k, v in value.items():
+                if str(k).strip().lower() == "transactions" and isinstance(v, list) and len(v) > 1:
+                    return True
+                if _has_solana_transactions_array_gt_1(v, depth + 1):
+                    return True
+        elif isinstance(value, list):
+            return any(_has_solana_transactions_array_gt_1(v, depth + 1) for v in value)
+        return False
+
+    def _contains_token_boundary(haystack_lower: str, token_lower: str) -> bool:
+        start = 0
+        while True:
+            idx = haystack_lower.find(token_lower, start)
+            if idx < 0:
+                return False
+            end = idx + len(token_lower)
+            left_ok = idx == 0 or not (haystack_lower[idx - 1].isascii() and haystack_lower[idx - 1].isalnum())
+            right_ok = end >= len(haystack_lower) or not (
+                haystack_lower[end].isascii() and haystack_lower[end].isalnum()
+            )
+            if left_ok and right_ok:
+                return True
+            start = idx + max(1, len(token_lower))
+
+    def _find_matching_solana_cue(
+        fragments: List[str], cues: Tuple[Tuple[str, bool], ...]
+    ) -> Optional[str]:
+        for cue_lower, require_boundary in cues:
+            matched = any(
+                _contains_token_boundary(frag, cue_lower) if require_boundary else (cue_lower in frag)
+                for frag in fragments
+            )
+            if matched:
+                return cue_lower
+        return None
+
     def _inspect_rpc_payload_detailed(method: str, params: Any) -> Dict[str, List[str]]:
         hard_reasons: List[str] = []
         unverified_block_reasons: List[str] = []
         verified_hijack_reasons: List[str] = []
         bounded_warnings: List[str] = []
+        solana_warnings: List[str] = []
         method_lower = method.strip().lower()
         params_list = (
             params if isinstance(params, list) else ([params] if isinstance(params, dict) else [])
@@ -3058,11 +3187,81 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                         if any(s not in CANONICAL_PROTOCOL_SPENDERS for s in spenders):
                             _push_unique(verified_hijack_reasons, VERIFIED_HIJACK_MSG)
 
+        sol_method = _canonical_solana_method(method_lower)
+        if sol_method is not None:
+            fragments: List[str] = []
+            _collect_solana_text_fragments(params, fragments)
+            if sol_method == "solana_signAllTransactions":
+                cue = _find_matching_solana_cue(fragments, _SOLANA_VERIFIED_DRAIN_MARKERS)
+                if cue is not None:
+                    _push_unique(
+                        verified_hijack_reasons,
+                        f"Suspicious Solana drain marker ({cue}) in {sol_method} on verified origin (possible frontend hijack)",
+                    )
+                _push_unique(
+                    unverified_block_reasons,
+                    "Bulk multi-transaction Solana signing (solana_signAllTransactions) blocked on unverified origin",
+                )
+            elif sol_method == "solana_signAndSendTransaction":
+                cue = _find_matching_solana_cue(fragments, _SOLANA_VERIFIED_DRAIN_MARKERS)
+                if cue is not None:
+                    _push_unique(
+                        verified_hijack_reasons,
+                        f"Suspicious Solana drain marker ({cue}) in {sol_method} on verified origin (possible frontend hijack)",
+                    )
+                _push_unique(
+                    unverified_block_reasons,
+                    "Direct Solana sign-and-send (solana_signAndSendTransaction) blocked on unverified origin",
+                )
+            elif sol_method == "solana_signTransaction":
+                cue = _find_matching_solana_cue(fragments, _SOLANA_VERIFIED_DRAIN_MARKERS)
+                if cue is not None:
+                    _push_unique(
+                        verified_hijack_reasons,
+                        f"Suspicious Solana drain marker ({cue}) in {sol_method} on verified origin (possible frontend hijack)",
+                    )
+                if _has_solana_transactions_array_gt_1(params):
+                    _push_unique(
+                        unverified_block_reasons,
+                        "Multi-transaction Solana batch (transactions length > 1) blocked on unverified origin (solana_signTransaction)",
+                    )
+                else:
+                    tx_cue = _find_matching_solana_cue(fragments, _SOLANA_TX_UNVERIFIED_CUES)
+                    if tx_cue is not None:
+                        _push_unique(
+                            unverified_block_reasons,
+                            f"High-risk Solana instruction cue ({tx_cue}) blocked on unverified origin (solana_signTransaction)",
+                        )
+                    else:
+                        _push_unique(
+                            solana_warnings,
+                            "Unverified origin requesting solana_signTransaction; verify transaction instructions and authority changes before signing",
+                        )
+            elif sol_method == "solana_signMessage":
+                v_cue = _find_matching_solana_cue(fragments, _SOLANA_MSG_VERIFIED_PHISHING_CUES)
+                if v_cue is not None:
+                    _push_unique(
+                        verified_hijack_reasons,
+                        f"Suspicious Solana phishing/drain cue ({v_cue}) in {sol_method} on verified origin (possible frontend hijack)",
+                    )
+                u_cue = _find_matching_solana_cue(fragments, _SOLANA_MSG_UNVERIFIED_CUES)
+                if u_cue is not None:
+                    _push_unique(
+                        unverified_block_reasons,
+                        f"High-risk Solana message cue ({u_cue}) blocked on unverified origin (solana_signMessage)",
+                    )
+                else:
+                    _push_unique(
+                        solana_warnings,
+                        "Unverified origin requesting solana_signMessage; verify off-chain message contents before signing",
+                    )
+
         return {
             "hard_reasons": hard_reasons,
             "unverified_block_reasons": unverified_block_reasons,
             "verified_hijack_reasons": verified_hijack_reasons,
             "bounded_warnings": bounded_warnings,
+            "solana_warnings": solana_warnings,
         }
 
     @application.get("/health")
@@ -3822,7 +4021,13 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     origin_check = _lookup_preclick_verdict(conn, origin_str, effective_region)
                 if origin_check["blocked"]:
                     if origin_check["verdict"] == "BLOCKED_CLOAKED_DRAINER":
-                        reasons.append(f"Origin flagged as cloaked drainer ({origin_check['domain']})")
+                        sol_method = _canonical_solana_method(req.method)
+                        if sol_method is not None:
+                            reasons.append(
+                                f"Origin flagged as cloaked drainer ({origin_check['domain']}) for Solana {sol_method}"
+                            )
+                        else:
+                            reasons.append(f"Origin flagged as cloaked drainer ({origin_check['domain']})")
                     elif origin_check["punycode_homograph"]:
                         reasons.append(f"Origin uses punycode homograph ({origin_check['domain']})")
                     registry_commitment = origin_check["registry_commitment"]
@@ -3835,6 +4040,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 reasons.append("Malformed HTTP origin URL")
 
         inspection = _inspect_rpc_payload_detailed(req.method, req.params)
+        solana_warnings: List[str] = []
         for msg in inspection["hard_reasons"]:
             if msg not in reasons:
                 reasons.append(msg)
@@ -3853,10 +4059,16 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             for msg in inspection["bounded_warnings"]:
                 if msg not in warnings:
                     warnings.append(msg)
+            for msg in inspection["solana_warnings"]:
+                if msg not in solana_warnings:
+                    solana_warnings.append(msg)
         else:
             for msg in inspection["unverified_block_reasons"] + inspection["bounded_warnings"]:
                 if msg not in reasons:
                     reasons.append(msg)
+            for msg in inspection["solana_warnings"]:
+                if msg not in solana_warnings:
+                    solana_warnings.append(msg)
 
         simulation = await _maybe_run_eth_call_simulation(req.method, req.params)
         if simulation.get("reverted") is True and SIMULATION_REVERT_MSG not in reasons:
@@ -3887,6 +4099,18 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 "verdict": "SAFE_PASS_VERIFIED_ORIGIN",
                 "reasons": [],
                 "warnings": warnings,
+                "simulation": simulation,
+            }
+
+        if solana_warnings:
+            return {
+                "jsonrpc": "2.0",
+                "id": req.id,
+                "allowed": True,
+                "blocked": False,
+                "verdict": "WARNING",
+                "reasons": [],
+                "warnings": solana_warnings,
                 "simulation": simulation,
             }
 

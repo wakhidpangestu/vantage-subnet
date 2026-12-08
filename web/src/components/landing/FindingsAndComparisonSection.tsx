@@ -301,7 +301,7 @@ const FAQ_ITEMS = [
   {
     cat: "security",
     q: "What is live today in Checkpoint #2 vs what stays on the Phase 4 roadmap?",
-    a: "Verified live today: Finney Testnet NetUID 682 CRv3 bootstrap proof (block 8606802, extrinsic 8606802-0006, neuron_count: 1), pure-Rust vantage-rs cluster, Hybrid PQC ML-DSA-65 + PBQC RTT + blinded_prefix_nullifier, CGNAT outbound pull relay, Playwright BrowserPool (-53.5% peak RSS), Docker UID 10001 sandbox (18 iptables + 16 ip6tables OUTPUT lines), 31/31 Foundry tests, and 431 CI tests across 6 jobs. Pending external gates: physical multi-region VPS hosts (Gate 3), public HTTPS hosting (Gate 4), and Phase 4 4-leaf TranscriptCommitment wire-up / MPC-TLSNotary / zkVM STARK proofs.",
+    a: "Verified live today: Finney Testnet NetUID 682 CRv3 bootstrap proof (block 8606802, extrinsic 8606802-0006, neuron_count: 1), pure-Rust vantage-rs cluster, Hybrid PQC ML-DSA-65 + PBQC RTT + blinded_prefix_nullifier, CGNAT outbound pull relay, Playwright BrowserPool (-53.5% peak RSS), Docker UID 10001 sandbox (18 iptables + 16 ip6tables OUTPUT lines), 31/31 Foundry tests, and 433 CI tests across 6 jobs. Pending external gates: physical multi-region VPS hosts (Gate 3), public HTTPS hosting (Gate 4), and Phase 4 4-leaf TranscriptCommitment wire-up / MPC-TLSNotary / zkVM STARK proofs.",
   },
   {
     cat: "integration",

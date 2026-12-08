@@ -875,7 +875,7 @@ metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (w
             <h3>Rust Hot Path (rust/crates/*)</h3>
             <ul>
               <li><strong>vantage-core:</strong> Pure-Rust Hard Gate, 5-factor scoring, /24 Sybil 1/k decay, equivocation 0.0, EMA (alpha=0.20), ^1.5 sharpening, u16 quantization (sum=65535), prose-safe OnceLock drainer parser, Arc ASN verifier, tiny-keccak commitments, plus pure-Rust PQC (ML-DSA-65), PBQC RTT, and zkTLS Merkle modules.</li>
-              <li><strong>vantage-services:</strong> Modularized gateway/ (incl. Seaport OrderComponents/BulkOrder, ERC20.transfer, SwapRouter02), validator/, CGNAT relay.rs, egress_witness (/witness + wired blinded_prefix_nullifier + /rtt-challenge/init &amp; /complete), and rusqlite WAL BEGIN IMMEDIATE.</li>
+              <li><strong>vantage-services:</strong> Modularized gateway/ (incl. Seaport OrderComponents/BulkOrder, ERC20.transfer, SwapRouter02, and 1:1 Solana pre-sign RPC guard), validator/, CGNAT relay.rs, egress_witness (/witness + wired blinded_prefix_nullifier + /rtt-challenge/init &amp; /complete), and rusqlite WAL BEGIN IMMEDIATE.</li>
               <li><strong>vantage-cli:</strong> Single binary (vantage cluster, relay, miner --relay-url, validator --relay-url, witness, bench).</li>
             </ul>
           </div>
@@ -1041,8 +1041,8 @@ metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (w
           <tbody>
             <tr>
               <td><strong>python</strong></td>
-              <td>305 unique pytest tests (294 in python job [280 pass + 14 zero-skip in dedicated jobs] + 11 parity) + 73-case DeFi/drainer + 30-case wild corpus (20/20 recall, F1 1.0)</td>
-              <td><span class="badge badge-ok">305 + WILD</span></td>
+              <td>306 unique pytest tests (295 in python job [281 pass + 14 zero-skip in dedicated jobs] + 11 parity) + 73-case DeFi/drainer + 30-case wild corpus (20/20 recall, F1 1.0)</td>
+              <td><span class="badge badge-ok">306 + WILD</span></td>
             </tr>
             <tr>
               <td><strong>bittensor-v11</strong></td>
@@ -1056,8 +1056,8 @@ metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (w
             </tr>
             <tr>
               <td><strong>rust</strong></td>
-              <td>cargo test --workspace (41 core + 49 services incl. CGNAT relay + 1 cli = 91/91) + 11/11 parity + bench</td>
-              <td><span class="badge badge-ok">91/91 + 11/11</span></td>
+              <td>cargo test --workspace (41 core + 50 services incl. CGNAT relay &amp; Solana RPC guard + 1 cli = 92/92) + 11/11 parity + bench</td>
+              <td><span class="badge badge-ok">92/92 + 11/11</span></td>
             </tr>
             <tr>
               <td><strong>foundry</strong></td>
@@ -1086,7 +1086,7 @@ metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (w
           <div class="card-muted">
             <h3>Wild Corpus, CGNAT Relay &amp; MV3 E2E</h3>
             <p>
-              Live Top-20 DeFi (49 external JS): 20/20 HTTP 200, 234.28 ms p50 / 901.18 ms p95 parse, 0/9 verified-DeFi FPR, 3/20 raw static-SDK FPR on unallowlisted SPAs; held-out 20/20 wild drainer recall (F1 1.0). Authenticated Rust/Python CGNAT relay (geo_score 1.0) + live Chromium MV3 E2E verified (431 total CI tests).
+              Live Top-20 DeFi (49 external JS): 20/20 HTTP 200, 234.28 ms p50 / 901.18 ms p95 parse, 0/9 verified-DeFi FPR, 3/20 raw static-SDK FPR on unallowlisted SPAs; held-out 20/20 wild drainer recall (F1 1.0). Authenticated Rust/Python CGNAT relay (geo_score 1.0) + live Chromium MV3 E2E verified (433 total CI tests).
             </p>
           </div>
         </div>

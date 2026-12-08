@@ -38,8 +38,12 @@ const VALID_TABS: readonly WorkbenchTab[] = [
 const VALID_REGIONS: readonly VantageRegion[] = [
   "APAC-ID",
   "APAC-SG",
-  "LATAM-BR",
+  "APAC-VN",
   "EU-DE",
+  "EU-GB",
+  "US-DC",
+  "US-EAST",
+  "LATAM-BR",
 ];
 
 const WORKBENCH_TABS: {
@@ -55,6 +59,7 @@ const WORKBENCH_TABS: {
 ];
 
 function parseTabParam(raw: string | null): WorkbenchTab {
+  if (raw === "yuma") return "simulator";
   if (raw && (VALID_TABS as readonly string[]).includes(raw)) {
     return raw as WorkbenchTab;
   }

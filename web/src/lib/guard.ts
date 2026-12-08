@@ -37,7 +37,7 @@ export interface GuardEvaluationResult {
   };
 }
 
-const AGENT_FROM = "0x71C7656EC7ab88b098defB751B7401B5f6d8976F";
+const AGENT_FROM = "0xf729269Db8F6A2D16C954E07F574C7C04c2cC24B";
 
 export const GUARD_PRESETS: GuardPreset[] = [
   {
@@ -101,6 +101,20 @@ export const GUARD_PRESETS: GuardPreset[] = [
     ],
   },
   {
+    id: "solana-batch-drain",
+    label: "Solana.signAllTransactions",
+    originUrl: "https://sol-claim.example",
+    region: "APAC-SG",
+    method: "solana_signAllTransactions",
+    selectorLabel: "Solana batch SetAuthority / CloseAccount drain",
+    params: [
+      {
+        transactions: ["tx_authority_sweep_1", "tx_close_account_2"],
+        instructions: ["SetAuthority", "CloseAccount"],
+      },
+    ],
+  },
+  {
     id: "safe-swap",
     label: "Safe Swap (Clean Baseline)",
     originUrl: "http://127.0.0.1:8090/clean",
@@ -125,6 +139,10 @@ export const RPC_METHODS = [
   "eth_sign",
   "eth_requestAccounts",
   "eth_call",
+  "solana_signAllTransactions",
+  "solana_signAndSendTransaction",
+  "solana_signTransaction",
+  "solana_signMessage",
 ];
 
 const MUTATING_METHODS = new Set([
@@ -133,7 +151,29 @@ const MUTATING_METHODS = new Set([
   "eth_sendTransaction",
   "personal_sign",
   "eth_sign",
+  "solana_signAllTransactions",
+  "solana_signAndSendTransaction",
+  "solana_signTransaction",
+  "solana_signMessage",
+  "solana:signAllTransactions",
+  "solana:signAndSendTransaction",
+  "solana:signTransaction",
+  "solana:signMessage",
 ]);
+
+function isSolanaMutatingMethod(method: string): boolean {
+  const lower = method.trim().toLowerCase();
+  return (
+    lower === "solana_signalltransactions" ||
+    lower === "solana:signalltransactions" ||
+    lower === "solana_signandsendtransaction" ||
+    lower === "solana:signandsendtransaction" ||
+    lower === "solana_signtransaction" ||
+    lower === "solana:signtransaction" ||
+    lower === "solana_signmessage" ||
+    lower === "solana:signmessage"
+  );
+}
 
 function deterministicHex32(seed: string): string {
   let h1 = 0x811c9dc5;
@@ -172,13 +212,30 @@ function buildPreview(
   },
 ): GuardEvaluationResult {
   const lower = originUrl.toLowerCase();
-  const isCleanUrl =
-    lower.endsWith("/clean") ||
-    lower.includes("/clean?") ||
+  const isVerifiedOrigin =
     lower.includes("uniswap.org") ||
     lower.includes("ethereum.org") ||
     lower.includes("aave.com") ||
-    lower.includes("safe.global");
+    lower.includes("safe.global") ||
+    lower.includes("jup.ag") ||
+    lower.includes("raydium.io") ||
+    lower.includes("orca.so") ||
+    lower.includes("marinade.finance") ||
+    lower.includes("tensor.trade") ||
+    lower.includes("magiceden.io");
+  const isCleanUrl =
+    lower.endsWith("/clean") ||
+    lower.includes("/clean?") ||
+    isVerifiedOrigin;
+
+  const solanaMutating = isSolanaMutatingMethod(method);
+  const methodLower = method.trim().toLowerCase();
+  const solanaHardBlock =
+    !isVerifiedOrigin &&
+    (methodLower === "solana_signalltransactions" ||
+      methodLower === "solana:signalltransactions" ||
+      methodLower === "solana_signandsendtransaction" ||
+      methodLower === "solana:signandsendtransaction");
 
   const flagged = scan ? scan.isCloaked : !isCleanUrl;
   const delta = scan ? scan.cloakingDelta : flagged ? 0.94 : 0.0;
@@ -188,7 +245,12 @@ function buildPreview(
     ? scan?.reportId || deterministicHex32(`report:${domainHash}:${evidenceHash}:${region}`)
     : null;
   const deltaBps = Math.round(delta * 10000);
-  const blocked = flagged && (MUTATING_METHODS.has(method) || method.startsWith("eth_signTypedData"));
+  const blocked =
+    solanaHardBlock ||
+    (flagged &&
+      (MUTATING_METHODS.has(method) ||
+        method.startsWith("eth_signTypedData") ||
+        solanaMutating));
 
   const rpcResponse: Record<string, unknown> = blocked
     ? {
@@ -309,7 +371,9 @@ export async function evaluateGuard(
         targetRegion: region,
         reason: parsed.blocked
           ? parsed.rpcErrorMessage ?? `Blocked ${method} with JSON-RPC -32000`
-          : "Origin cleared pre-sign verification on /v1/rpc",
+          : parsed.verdict === "WARNING" && parsed.warnings.length > 0
+            ? parsed.warnings[0]
+            : "Origin cleared pre-sign verification on /v1/rpc",
       },
     };
   }

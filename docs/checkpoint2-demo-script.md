@@ -37,7 +37,7 @@
   ```bash
   python -c "import json; d=json.load(open('artifacts/phase3/testnet_proof.json')); print('NetUID:', d['netuid'], d['subnet_name'], 'CRv3:', d['commit_reveal_weights_enabled'], 'Extrinsic:', d['extrinsic_hash'], 'RevealRound:', d['reveal_round'])"
   ```
-- **On-Screen Action:** Highlight `NetUID 682 (Vantage)`, `extrinsic_hash: 8606802-0006`, `reveal_round: 34607588`, and `validator_last_update_block: 8606802`. Switch briefly to `/workbench?tab=yuma` to show `/24` Sybil `1/k` decay and `u16` quantization (`sum == 65535`).
+- **On-Screen Action:** Highlight `NetUID 682 (Vantage)`, `extrinsic_hash: 8606802-0006`, `reveal_round: 34607588`, and `validator_last_update_block: 8606802`. Switch briefly to `/workbench?tab=simulator` to show `/24` Sybil `1/k` decay and `u16` quantization (`sum == 65535`).
 - **Voiceover:**
   > "Vantage is live on the public Bittensor Finney Testnet as NetUID 682. Our validator enforces ASN tier multipliers, 1.0x for residential and 0.25x for datacenter, plus 1/k Sybil decay per /24 subnet. Weights are committed via Commit-Reveal v3 at reveal round 34607588 and scored with Yuma3 so copy-validators cannot free-ride."
 

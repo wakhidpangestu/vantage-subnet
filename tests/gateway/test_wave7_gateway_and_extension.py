@@ -2306,10 +2306,11 @@ def test_extension_security_upgrades_and_popup_features(tmp_path: Path, monkeypa
     ):
         ok_sol = client.post(
             "/v1/rpc",
-            json={"id": 1, "method": sol_method, "params": [{"tx": "base64"}], "origin": "https://clean-sol.example"},
+            json={"id": 1, "method": sol_method, "params": [{"tx": "base64"}], "origin": "https://jup.ag"},
         )
         assert ok_sol.status_code == 200
         assert ok_sol.json()["blocked"] is False
+        assert ok_sol.json()["verdict"] == "SAFE_PASS_VERIFIED_ORIGIN"
 
         blk_sol = client.post(
             "/v1/rpc",
@@ -2827,6 +2828,180 @@ function makeWindow(hrefVal, opts) {
         ],
         check=True,
     )
+
+
+def test_post_v1_rpc_solana_presign_guard_parity(tmp_path: Path) -> None:
+    client, db_path = _make_client(tmp_path, "solana_guard.db")
+    # Seed DB via /v1/check so SQLite tables exist, then insert a cloaked Solana origin
+    client.get("/v1/check", params={"url": "https://seed.example"})
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute(
+            """
+            INSERT INTO scans (
+                domain, sanitized_url, target_region, is_cloaked, status_class,
+                cloaking_delta, risk_score, drainer_signals, us_dc_json, regional_json, evidence_hash,
+                probe_source, execution_mode, is_simulated, first_seen_at, last_seen_at, scan_count
+            ) VALUES (?, ?, ?, 1, 'cloaked_malicious', 0.94, 0.95, ?, '{}', '{}', ?, 'http_prober', 'validator_consensus', 0, '2026-12-08T00:00:00Z', '2026-12-08T00:00:00Z', 1)
+            """,
+            (
+                "cloaked-sol.example",
+                "https://cloaked-sol.example/",
+                "APAC-SG",
+                json.dumps(["solana_drainer"]),
+                "ab" * 32,
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    # 1. solana_signAllTransactions and solana:signAllTransactions on unverified origin -> BLOCKED (-32000)
+    for method in ("solana_signAllTransactions", "solana:signAllTransactions"):
+        res = client.post(
+            "/v1/rpc",
+            json={
+                "id": 1,
+                "method": method,
+                "origin": "https://sol-claim.example",
+                "params": [{"transactions": ["tx1", "tx2"]}],
+            },
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["allowed"] is False
+        assert body["blocked"] is True
+        assert body["verdict"] == "BLOCKED"
+        assert body["error"]["code"] == -32000
+
+    # 2. solana_signAndSendTransaction and solana:signAndSendTransaction on unverified origin -> BLOCKED (-32000)
+    for method in ("solana_signAndSendTransaction", "solana:signAndSendTransaction"):
+        res = client.post(
+            "/v1/rpc",
+            json={
+                "id": 2,
+                "method": method,
+                "origin": "https://sol-claim.example",
+                "params": [{"transaction": "base64tx"}],
+            },
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["allowed"] is False
+        assert body["blocked"] is True
+        assert body["verdict"] == "BLOCKED"
+        assert body["error"]["code"] == -32000
+
+    # 3. solana_signTransaction on verified Solana DeFi origins -> SAFE_PASS_VERIFIED_ORIGIN
+    for origin in (
+        "https://jup.ag",
+        "https://raydium.io",
+        "https://orca.so",
+        "https://marinade.finance",
+        "https://tensor.trade",
+        "https://magiceden.io",
+    ):
+        res = client.post(
+            "/v1/rpc",
+            json={
+                "id": 3,
+                "method": "solana_signTransaction",
+                "origin": origin,
+                "params": [{"transaction": "swap_tx_payload"}],
+            },
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["allowed"] is True
+        assert body["blocked"] is False
+        assert body["verdict"] == "SAFE_PASS_VERIFIED_ORIGIN"
+
+    # 4. Verified origin with SetAuthority marker -> BLOCKED (-32000)
+    verified_hijack = client.post(
+        "/v1/rpc",
+        json={
+            "id": 4,
+            "method": "solana_signTransaction",
+            "origin": "https://jup.ag",
+            "params": [{"instructions": ["SetAuthority"]}],
+        },
+    ).json()
+    assert verified_hijack["allowed"] is False
+    assert verified_hijack["blocked"] is True
+    assert verified_hijack["error"]["code"] == -32000
+
+    # 5. Unknown origin solana_signTransaction with SetAuthority cue -> BLOCKED (-32000)
+    unverified_drain = client.post(
+        "/v1/rpc",
+        json={
+            "id": 5,
+            "method": "solana_signTransaction",
+            "origin": "https://sol-claim.example",
+            "params": [{"instructions": ["SetAuthority"]}],
+        },
+    ).json()
+    assert unverified_drain["allowed"] is False
+    assert unverified_drain["blocked"] is True
+    assert unverified_drain["error"]["code"] == -32000
+
+    # 6. Unknown origin clean solana_signTransaction -> WARNING / allowed: True
+    unverified_warn = client.post(
+        "/v1/rpc",
+        json={
+            "id": 6,
+            "method": "solana:signTransaction",
+            "origin": "https://unknown-sol.example",
+            "params": [{"transaction": "opaque_single_tx"}],
+        },
+    ).json()
+    assert unverified_warn["allowed"] is True
+    assert unverified_warn["blocked"] is False
+    assert unverified_warn["verdict"] == "WARNING"
+    assert len(unverified_warn["warnings"]) >= 1
+
+    # 7. Unknown origin solana_signMessage phishing cue -> BLOCKED (-32000); clean -> WARNING
+    msg_phish = client.post(
+        "/v1/rpc",
+        json={
+            "id": 7,
+            "method": "solana_signMessage",
+            "origin": "https://sol-claim.example",
+            "params": [{"message": "Enter your recovery phrase to claim airdrop"}],
+        },
+    ).json()
+    assert msg_phish["allowed"] is False
+    assert msg_phish["blocked"] is True
+    assert msg_phish["error"]["code"] == -32000
+
+    msg_warn = client.post(
+        "/v1/rpc",
+        json={
+            "id": 8,
+            "method": "solana:signMessage",
+            "origin": "https://unknown-sol.example",
+            "params": [{"message": "Sign in to Solana forum nonce 42"}],
+        },
+    ).json()
+    assert msg_warn["allowed"] is True
+    assert msg_warn["blocked"] is False
+    assert msg_warn["verdict"] == "WARNING"
+
+    # 8. Flagged cloaked origin + Solana method -> BLOCKED (-32000) citing origin and method
+    cloaked_sol = client.post(
+        "/v1/rpc",
+        json={
+            "id": 9,
+            "method": "solana_signTransaction",
+            "origin": "https://cloaked-sol.example",
+            "region": "APAC-SG",
+            "params": [{"transaction": "opaque_tx"}],
+        },
+    ).json()
+    assert cloaked_sol["allowed"] is False
+    assert cloaked_sol["blocked"] is True
+    assert cloaked_sol["error"]["code"] == -32000
+    assert "cloaked-sol.example" in cloaked_sol["error"]["message"]
+    assert "solana_signTransaction" in cloaked_sol["error"]["message"]
 
 
 def test_zero_em_dashes_across_wave7_files() -> None:

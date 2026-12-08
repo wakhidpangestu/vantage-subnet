@@ -79,9 +79,9 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
             Intercept cloaked signatures before the wallet prompt
           </h1>
           <p className="mt-2 text-[14px] leading-relaxed text-muted">
-            Test POST /v1/rpc and GET /v1/check with Permit2, Seaport, ERC-20 approval, and
-            verified clean payloads. Dangerous signing calls on flagged origins return deterministic
-            JSON-RPC -32000 blocks.
+            Test POST /v1/rpc and GET /v1/check with Permit2, Seaport, ERC-20 approval, Solana
+            signing, and verified clean payloads. Dangerous signing calls on flagged or unverified
+            origins return deterministic JSON-RPC -32000 blocks.
           </p>
         </div>
 
@@ -206,7 +206,11 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                           result.blocked ? "text-red" : "text-green"
                         }`}
                       >
-                        {result.blocked ? "BLOCKED (-32000)" : "SAFE_PASS"}
+                        {result.blocked
+                          ? "BLOCKED (-32000)"
+                          : result.verdict === "WARNING"
+                            ? "WARNING"
+                            : "SAFE_PASS"}
                       </div>
                       <div className="mt-0.5 text-[12.5px] text-fg/85">{result.check.reason}</div>
                     </div>
@@ -253,8 +257,8 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                 />
 
                 <p className="mt-4 text-[14px] leading-relaxed text-muted">
-                  Wraps EIP-1193 and EIP-6963 wallet providers in the browser before signing
-                  prompts appear, routing mutating calls through your local Vantage gateway.
+                  Wraps EIP-1193, EIP-6963, and Solana wallet providers in the browser before
+                  signing prompts appear, routing mutating calls through your local Vantage gateway.
                 </p>
 
                 <ul className="mt-5 space-y-2.5 border-t border-white/[.07] pt-4 text-[13px] text-fg">

@@ -192,7 +192,7 @@ export function VantageNav(_props: VantageNavProps) {
                         ? (e) => handleSectionClick(e, item.key, item.sectionId)
                         : undefined
                     }
-                    className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] no-underline transition-colors ${
+                    className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1.5 text-[12.5px] no-underline transition-colors lg:px-3.5 lg:text-[13px] ${
                       item.active
                         ? "bg-white/[0.11] text-[#FF5A33] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]"
                         : "text-white/65 hover:text-white/90"
@@ -209,7 +209,7 @@ export function VantageNav(_props: VantageNavProps) {
                 href="https://github.com/wakhidpangestu/vantage-subnet"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] text-white/65 no-underline transition-colors hover:text-white/90"
+                className="flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1.5 text-[12.5px] text-white/65 no-underline transition-colors hover:text-white/90 lg:px-3.5 lg:text-[13px]"
               >
                 <GitHubGlyph className="size-3.5 shrink-0" />
                 <span>GitHub</span>
@@ -217,31 +217,50 @@ export function VantageNav(_props: VantageNavProps) {
             </li>
           </ul>
 
-          {/* Desktop right-side CTAs: Install extension + Launch app (hidden on mobile where the split Liquid Glass dock carries Launch App) */}
-          <div className="hidden shrink-0 items-center gap-2 md:flex">
-            <div className="hidden lg:flex">
-              <button
-                type="button"
-                onClick={() => setInstallOpen(true)}
-                aria-haspopup="dialog"
-                aria-expanded={installOpen}
-                className="hdr-pill cursor-pointer"
-              >
-                <img
-                  src="/logos/tools/chrome.svg"
-                  alt=""
-                  width={15}
-                  height={15}
-                  aria-hidden="true"
-                  className="size-[15px] shrink-0"
-                />
-                <span>Install extension</span>
-              </button>
-            </div>
+          {/* Mobile top-right Install extension CTA */}
+          <div className="flex shrink-0 items-center md:hidden">
+            <button
+              type="button"
+              onClick={() => setInstallOpen(true)}
+              aria-haspopup="dialog"
+              aria-expanded={installOpen}
+              className="hdr-pill sm cursor-pointer"
+            >
+              <img
+                src="/logos/tools/chrome.svg"
+                alt=""
+                width={14}
+                height={14}
+                aria-hidden="true"
+                className="size-[14px] shrink-0"
+              />
+              <span>Install extension</span>
+            </button>
+          </div>
+
+          {/* Desktop/Tablet right-side CTAs: Install extension + Launch app */}
+          <div className="hidden shrink-0 items-center gap-1.5 md:flex lg:gap-2">
+            <button
+              type="button"
+              onClick={() => setInstallOpen(true)}
+              aria-haspopup="dialog"
+              aria-expanded={installOpen}
+              className="hdr-pill cursor-pointer md:!px-3 md:text-[12.5px] lg:!px-[14px] lg:text-[13px]"
+            >
+              <img
+                src="/logos/tools/chrome.svg"
+                alt=""
+                width={15}
+                height={15}
+                aria-hidden="true"
+                className="size-[15px] shrink-0"
+              />
+              <span>Install extension</span>
+            </button>
             <Link
               href="/workbench?tab=inspector"
               aria-current={activeKey === "launch" ? "page" : undefined}
-              className={`group hdr-pill no-underline ${
+              className={`group hdr-pill no-underline md:!px-3 md:text-[12.5px] lg:!px-[14px] lg:text-[13px] ${
                 activeKey === "launch" ? "hdr-pill-orange font-medium" : "lit"
               }`}
             >

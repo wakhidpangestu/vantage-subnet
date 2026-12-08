@@ -4,5 +4,5 @@ import React from "react";
 import { VantageDocsShell } from "@/components/VantageDocsShell";
 
 export default function ArchitecturePage() {
-  return <VantageDocsShell />;
+  return <VantageDocsShell defaultPageId="pipeline" />;
 }
