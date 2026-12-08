@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronRight } from "lucide-react";
+import { SfChevronRightIcon } from "@/components/AppleIcons";
 import type { HealthReadout } from "@/lib/use-live-data";
 import { VantageLogo, VantageMark } from "@/components/brand/VantageLogo";
 import { InstallExtensionModal } from "@/components/InstallExtensionModal";
@@ -364,9 +364,8 @@ export function VantageNav(_props: VantageNavProps) {
                 }`}
               />
               <span>Launch app</span>
-              <ChevronRight
+              <SfChevronRightIcon
                 className={`size-3 ${activeKey === "launch" ? "text-[#0B0B0D]/80" : "text-dim"}`}
-                strokeWidth={2.2}
                 aria-hidden="true"
               />
             </Link>

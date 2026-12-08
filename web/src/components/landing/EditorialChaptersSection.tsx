@@ -1,7 +1,14 @@
 "use client";
 
 import React, { useCallback, useRef, useState } from "react";
-import { Activity, Lock, ShieldAlert, ShieldCheck, Waypoints, Check } from "lucide-react";
+import {
+  SfActivityIcon,
+  SfCheckIcon,
+  SfGuardShieldIcon,
+  SfLockIcon,
+  SfShieldCheckIcon,
+  SfWaypointsIcon,
+} from "@/components/AppleIcons";
 import { MOTION_MQ, useStage } from "@/components/motion/SmoothScroll";
 
 const LETTER_TILTS = [-14, 9, -6, 12, -10, 16];
@@ -33,7 +40,7 @@ function CornerGlyph({
       aria-hidden="true"
       className={`absolute z-10 grid size-11 place-items-center rounded-full border border-white/[.1] bg-card-grad text-muted shadow-soft md:size-14 ${positionClass}`}
     >
-      <Icon className="size-5 md:size-6" strokeWidth={1.6} />
+      <Icon className="size-5 md:size-6" />
       {alertDot && <span className="absolute top-1 right-1 size-2 rounded-full bg-red" />}
     </span>
   );
@@ -168,8 +175,8 @@ export function EditorialChaptersSection() {
         </div>
 
         <div data-lp="visual" className="relative min-w-0 space-y-4">
-          <CornerGlyph icon={Activity} positionClass="-top-6 left-2 md:-top-10 md:-left-4" />
-          <CornerGlyph icon={Waypoints} positionClass="-bottom-6 right-2 md:-right-4 md:-bottom-10" />
+          <CornerGlyph icon={SfActivityIcon} positionClass="-top-6 left-2 md:-top-10 md:-left-4" />
+          <CornerGlyph icon={SfWaypointsIcon} positionClass="-bottom-6 right-2 md:-right-4 md:-bottom-10" />
 
           {/* Top Compact Trace Card */}
           <div className="rounded-card border border-white/[.08] bg-[#131315] p-4 shadow-soft">
@@ -282,8 +289,8 @@ export function EditorialChaptersSection() {
         </div>
 
         <div data-lp="visual" className="relative min-w-0">
-          <CornerGlyph icon={Lock} positionClass="-top-6 right-2 md:-top-10 md:-right-4" />
-          <CornerGlyph icon={ShieldCheck} positionClass="-bottom-6 left-2 md:-bottom-10 md:-left-4" />
+          <CornerGlyph icon={SfLockIcon} positionClass="-top-6 right-2 md:-top-10 md:-right-4" />
+          <CornerGlyph icon={SfShieldCheckIcon} positionClass="-bottom-6 left-2 md:-bottom-10 md:-left-4" />
 
           <div className="overflow-hidden rounded-card border border-white/[.08] bg-[#131315] shadow-soft">
             <div className="flex items-center gap-2 border-b border-white/[.06] px-4 py-2.5">
@@ -358,11 +365,11 @@ export function EditorialChaptersSection() {
 
         <div data-lp="visual" className="relative mx-auto w-full max-w-[1040px] min-w-0">
           <CornerGlyph
-            icon={ShieldAlert}
+            icon={SfGuardShieldIcon}
             positionClass="-top-6 left-2 md:-top-10 md:-left-4"
             alertDot
           />
-          <CornerGlyph icon={Check} positionClass="-bottom-6 right-2 md:-right-4 md:-bottom-10" />
+          <CornerGlyph icon={SfCheckIcon} positionClass="-bottom-6 right-2 md:-right-4 md:-bottom-10" />
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {/* Card 1: Source Calldata Highlight */}
@@ -464,7 +471,7 @@ export function EditorialChaptersSection() {
             {/* Card 4: Quick Search Card */}
             <div className="rounded-card border border-white/[.08] bg-card-grad p-5 shadow-soft">
               <div className="flex items-center gap-2 rounded-tile border border-white/[.07] bg-inset px-3 py-2">
-                <ShieldCheck className="size-4 text-dim" aria-hidden="true" />
+                <SfShieldCheckIcon className="size-4 text-dim" aria-hidden="true" />
                 <input
                   aria-label="Quick search vectors"
                   type="text"

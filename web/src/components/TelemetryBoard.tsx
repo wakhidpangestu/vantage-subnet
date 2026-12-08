@@ -2,13 +2,14 @@
 
 import React, { useMemo, useState } from "react";
 import {
-  AlertTriangle,
-  ChevronDown,
-  ChevronUp,
-  Download,
-  ExternalLink,
-  RefreshCw,
-} from "lucide-react";
+  SfAlertTriangleIcon,
+  SfChevronDownIcon,
+  SfChevronUpIcon,
+  SfDownloadIcon,
+  SfExternalLinkIcon,
+  SfRadioIcon,
+  SfRefreshIcon,
+} from "@/components/AppleIcons";
 import type { FeedPayload, TelemetryPayload, VantageRegion } from "@/lib/types";
 import { VANTAGE_REGIONS, formatLatencyMs, resolveEngineRuntime } from "@/lib/vantage-data";
 import { SignalMap } from "@/components/motion/SignalMap";
@@ -102,6 +103,14 @@ export function TelemetryBoard({
               and per-miner NetworkWitness attestations directly from GET /v1/telemetry.
             </p>
 
+            <div className="mt-3 flex items-start gap-2 rounded-inner border border-white/[.08] bg-[#131315] px-3 py-2.5 text-[12px] leading-relaxed text-fg/85">
+              <SfRadioIcon className="mt-0.5 size-4 shrink-0 text-green" aria-hidden="true" />
+              <span>
+                Independent home nodes worldwide verify every site so attackers cannot fake clean
+                scans from one region.
+              </span>
+            </div>
+
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <button
                 type="button"
@@ -109,9 +118,8 @@ export function TelemetryBoard({
                 disabled={refreshing}
                 className="hdr-pill sm disabled:opacity-60"
               >
-                <RefreshCw
+                <SfRefreshIcon
                   className={`size-3.5 ${refreshing ? "spin-slow" : ""}`}
-                  strokeWidth={1.8}
                   aria-hidden="true"
                 />
                 <span>{refreshing ? "Refreshing..." : "Refresh Telemetry"}</span>
@@ -149,7 +157,7 @@ export function TelemetryBoard({
             role="alert"
             className="flex items-start gap-2.5 rounded-inner border border-red/35 bg-[#2a1719] p-4 text-[13px]"
           >
-            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-red" strokeWidth={1.8} aria-hidden="true" />
+            <SfAlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-red" aria-hidden="true" />
             <div className="min-w-0">
               <div className="font-medium text-red">
                 Telemetry unavailable (HTTP 503 strict_disabled)
@@ -267,9 +275,9 @@ export function TelemetryBoard({
                     >
                       <span>Witness</span>
                       {isOpen ? (
-                        <ChevronUp className="size-3.5 text-dim" aria-hidden="true" />
+                        <SfChevronUpIcon className="size-3.5 text-dim" aria-hidden="true" />
                       ) : (
-                        <ChevronDown className="size-3.5 text-dim" aria-hidden="true" />
+                        <SfChevronDownIcon className="size-3.5 text-dim" aria-hidden="true" />
                       )}
                     </button>
                   </div>
@@ -397,9 +405,9 @@ export function TelemetryBoard({
                           >
                             <span>Witness</span>
                             {isOpen ? (
-                              <ChevronUp className="size-3.5 text-dim" aria-hidden="true" />
+                              <SfChevronUpIcon className="size-3.5 text-dim" aria-hidden="true" />
                             ) : (
-                              <ChevronDown className="size-3.5 text-dim" aria-hidden="true" />
+                              <SfChevronDownIcon className="size-3.5 text-dim" aria-hidden="true" />
                             )}
                           </button>
                         </td>
@@ -470,7 +478,7 @@ export function TelemetryBoard({
                 </p>
               </div>
               <button type="button" onClick={handleExportJson} className="hdr-pill sm shrink-0 sm:hidden">
-                <Download className="size-3.5 text-dim" aria-hidden="true" />
+                <SfDownloadIcon className="size-3.5 text-dim" aria-hidden="true" />
                 <span>Export</span>
               </button>
             </div>
@@ -496,7 +504,7 @@ export function TelemetryBoard({
               })}
 
               <button type="button" onClick={handleExportJson} className="hdr-pill sm ml-1 hidden sm:inline-flex">
-                <Download className="size-3.5 text-dim" aria-hidden="true" />
+                <SfDownloadIcon className="size-3.5 text-dim" aria-hidden="true" />
                 <span>Export JSON</span>
               </button>
             </div>
@@ -543,7 +551,7 @@ export function TelemetryBoard({
                       className="inline-flex shrink-0 items-center gap-1 font-medium text-fg transition-colors hover:text-mint"
                     >
                       <span>Inspect</span>
-                      <ExternalLink className="size-3" aria-hidden="true" />
+                      <SfExternalLinkIcon className="size-3" aria-hidden="true" />
                     </button>
                   )}
                 </div>

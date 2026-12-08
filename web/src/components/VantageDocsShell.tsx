@@ -2,7 +2,13 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, ChevronDown, Clock, List, X } from "lucide-react";
+import {
+  SfCheckCircleIcon,
+  SfChevronDownIcon,
+  SfClockIcon,
+  SfListIcon,
+  SfXIcon,
+} from "@/components/AppleIcons";
 import { useHealth, useLiveData } from "@/lib/use-live-data";
 import { resolveEngineRuntime } from "@/lib/vantage-data";
 import {
@@ -268,7 +274,7 @@ export function VantageDocsShell({
             className="flex h-11 w-full cursor-pointer items-center justify-between gap-3 rounded-tile border border-border bg-inner-grad px-3.5 text-left text-[13.5px] transition-colors hover:border-border-strong"
           >
             <span className="flex min-w-0 items-center gap-2">
-              <List className="size-4 flex-none text-dim" strokeWidth={1.7} aria-hidden="true" />
+              <SfListIcon className="size-4 flex-none text-dim" aria-hidden="true" />
               <span className="shrink-0 text-dim">Contents</span>
               <span aria-hidden="true" className="text-white/25">
                 /
@@ -277,7 +283,7 @@ export function VantageDocsShell({
             </span>
             <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/[.08] bg-white/[.04] px-2 py-0.5 text-[11.5px] text-muted">
               <span>Menu</span>
-              <ChevronDown className="size-3.5 text-dim" strokeWidth={1.8} aria-hidden="true" />
+              <SfChevronDownIcon className="size-3.5 text-dim" aria-hidden="true" />
             </span>
           </button>
         </div>
@@ -442,7 +448,7 @@ export function VantageDocsShell({
                           <ul className="mt-3 space-y-2.5 text-[13px] leading-relaxed text-body">
                             {VERIFIED_LIVE_ITEMS.map((item) => (
                               <li key={item} className="flex items-start gap-2">
-                                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-green" aria-hidden="true" />
+                                <SfCheckCircleIcon className="mt-0.5 size-4 shrink-0 text-green" aria-hidden="true" />
                                 <span>{item}</span>
                               </li>
                             ))}
@@ -460,7 +466,7 @@ export function VantageDocsShell({
                           <ul className="mt-3 space-y-2.5 text-[13px] leading-relaxed text-muted">
                             {PHASE4_ROADMAP_ITEMS.map((item) => (
                               <li key={item} className="flex items-start gap-2">
-                                <Clock className="mt-0.5 size-4 shrink-0 text-yellow" aria-hidden="true" />
+                                <SfClockIcon className="mt-0.5 size-4 shrink-0 text-yellow" aria-hidden="true" />
                                 <span>{item}</span>
                               </li>
                             ))}
@@ -551,7 +557,7 @@ export function VantageDocsShell({
                 aria-label="Close docs menu"
                 className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full border border-white/[.1] bg-white/[.05] text-muted transition-colors hover:text-fg"
               >
-                <X className="size-4" strokeWidth={1.8} aria-hidden="true" />
+                <SfXIcon className="size-4" aria-hidden="true" />
               </button>
             </div>
             <div className="flex flex-col gap-5 overflow-y-auto overscroll-contain px-2.5 py-4 pb-6">

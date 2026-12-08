@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "framer-motion";
-import { Pause, Play } from "lucide-react";
+import { SfPauseIcon, SfPlayIcon } from "@/components/AppleIcons";
 
 interface PipelineStage {
   code: string;
@@ -138,12 +138,12 @@ export function PipelineGraph() {
         >
           {autoPlay ? (
             <>
-              <Pause className="size-3 text-green" strokeWidth={1.8} aria-hidden="true" />
+              <SfPauseIcon className="size-3 text-green" aria-hidden="true" />
               <span>Auto-step</span>
             </>
           ) : (
             <>
-              <Play className="size-3 text-green" strokeWidth={1.8} aria-hidden="true" />
+              <SfPlayIcon className="size-3 text-green" aria-hidden="true" />
               <span>Paused</span>
             </>
           )}

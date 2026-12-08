@@ -3,7 +3,13 @@
 import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { Check, Copy, Download, ExternalLink, X } from "lucide-react";
+import {
+  SfCheckIcon,
+  SfCopyIcon,
+  SfDownloadIcon,
+  SfExternalLinkIcon,
+  SfXIcon,
+} from "@/components/AppleIcons";
 
 interface InstallExtensionModalProps {
   open: boolean;
@@ -85,7 +91,7 @@ export function InstallExtensionModal({ open, onClose }: InstallExtensionModalPr
             aria-label="Close install extension dialog"
             className="grid size-7 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-white/[.08] hover:text-fg"
           >
-            <X className="size-4" strokeWidth={1.85} aria-hidden="true" />
+            <SfXIcon className="size-4" aria-hidden="true" />
           </button>
         </div>
 
@@ -113,7 +119,7 @@ export function InstallExtensionModal({ open, onClose }: InstallExtensionModalPr
             download="vantage-guard-mv3.zip"
             className="hdr-pill hdr-pill-orange flex-1 justify-center font-medium no-underline"
           >
-            <Download className="size-3.5 shrink-0" strokeWidth={2.2} aria-hidden="true" />
+            <SfDownloadIcon className="size-3.5 shrink-0" aria-hidden="true" />
             <span>Download MV3 .zip</span>
           </a>
           <Link
@@ -122,7 +128,7 @@ export function InstallExtensionModal({ open, onClose }: InstallExtensionModalPr
             className="hdr-pill justify-center no-underline"
           >
             <span>MV3 docs</span>
-            <ExternalLink className="size-3 shrink-0 text-dim" strokeWidth={2} aria-hidden="true" />
+            <SfExternalLinkIcon className="size-3 shrink-0 text-dim" aria-hidden="true" />
           </Link>
         </div>
 
@@ -151,12 +157,12 @@ export function InstallExtensionModal({ open, onClose }: InstallExtensionModalPr
               >
                 {copied ? (
                   <>
-                    <Check className="size-3 text-emerald-400" strokeWidth={2.2} aria-hidden="true" />
+                    <SfCheckIcon className="size-3 text-emerald-400" aria-hidden="true" />
                     <span>Copied</span>
                   </>
                 ) : (
                   <>
-                    <Copy className="size-3" strokeWidth={2} aria-hidden="true" />
+                    <SfCopyIcon className="size-3" aria-hidden="true" />
                     <span>Copy</span>
                   </>
                 )}

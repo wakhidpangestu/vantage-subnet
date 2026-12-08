@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useReducedMotion } from "framer-motion";
-import { Filter, Radio } from "lucide-react";
+import { SfFilterIcon, SfRadioIcon } from "@/components/AppleIcons";
 import type { FeedPayload, TelemetryPayload, VantageRegion } from "@/lib/types";
 import { formatLatencyMs } from "@/lib/vantage-data";
 
@@ -998,7 +998,7 @@ export function SignalMap({
       {/* Top Interactive Node Switcher & Live Arc Status */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-white/[.07] bg-[#131315] px-4 py-3 sm:gap-3 sm:px-5 sm:py-3.5">
         <div className="flex min-w-0 items-center gap-2">
-          <Radio className="size-4 shrink-0 text-green" strokeWidth={1.6} aria-hidden="true" />
+          <SfRadioIcon className="size-4 shrink-0 text-green" aria-hidden="true" />
           <span className="truncate text-[13px] font-medium text-fg">
             Geo-Vantage 3D Signal Globe
           </span>
@@ -1125,7 +1125,7 @@ export function SignalMap({
               }}
               className="hdr-pill sm max-w-full font-mono text-[11px]"
             >
-              <Filter className="size-3 shrink-0 text-dim" strokeWidth={1.6} aria-hidden="true" />
+              <SfFilterIcon className="size-3 shrink-0 text-dim" aria-hidden="true" />
               <span className="truncate">
                 {activeRegionFilter === activeMeta.id
                   ? "Show All Feed"

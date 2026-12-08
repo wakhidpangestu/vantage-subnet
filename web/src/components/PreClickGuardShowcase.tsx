@@ -1,7 +1,15 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Globe, Play, RefreshCw, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import {
+  SfCheckIcon,
+  SfGuardShieldIcon,
+  SfPlayIcon,
+  SfRefreshIcon,
+  SfShieldCheckIcon,
+  SfTelemetryGlobeIcon,
+  SfXIcon,
+} from "@/components/AppleIcons";
 import type { VantageRegion } from "@/lib/types";
 import {
   GUARD_PRESETS,
@@ -89,6 +97,9 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
         <div className="mt-4 grid grid-cols-1 gap-5 sm:mt-6 lg:grid-cols-12 lg:gap-6">
           {/* Left Column: User-First Interactive RPC Tester */}
           <div className="min-w-0 rounded-card border border-white/[.08] bg-card-grad p-4 shadow-soft sm:p-6 lg:col-span-7">
+            <p className="mb-3.5 text-[12.5px] leading-relaxed text-dim">
+              Test how Vantage blocks a malicious wallet prompt before MetaMask or Phantom ever pops up.
+            </p>
             <form onSubmit={handleSubmit} className="space-y-3">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="min-w-0 sm:col-span-2">
@@ -96,7 +107,7 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                     dApp Origin URL
                   </label>
                   <div className="mt-1.5 flex h-12 min-w-0 items-center gap-2 rounded-tile border border-white/[.1] bg-field px-3.5 transition-colors focus-within:border-white/35 focus-within:ring-2 focus-within:ring-white/10">
-                    <Globe className="size-4 shrink-0 text-dim" strokeWidth={1.75} aria-hidden="true" />
+                    <SfTelemetryGlobeIcon className="size-4 shrink-0 text-dim" aria-hidden="true" />
                     <input
                       id="guard-origin"
                       type="text"
@@ -122,7 +133,7 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                         aria-label="Clear origin URL"
                         className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-dim transition-colors hover:bg-white/[.08] hover:text-fg"
                       >
-                        <X className="size-3.5" aria-hidden="true" />
+                        <SfXIcon className="size-3.5" aria-hidden="true" />
                       </button>
                     )}
                   </div>
@@ -176,9 +187,9 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                   className="inline-flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-full bg-mint px-6 text-[14px] font-medium text-primary-fg shadow-[0_10px_30px_-8px_rgba(134,239,172,.4)] transition-colors hover:bg-[#a7f3c4] disabled:opacity-60 sm:w-auto sm:text-[13px]"
                 >
                   {loading ? (
-                    <RefreshCw className="size-4 spin-slow" strokeWidth={2} aria-hidden="true" />
+                    <SfRefreshIcon className="size-4 spin-slow" aria-hidden="true" />
                   ) : (
-                    <Play className="size-3.5 fill-current" aria-hidden="true" />
+                    <SfPlayIcon className="size-3.5" aria-hidden="true" />
                   )}
                   <span>{loading ? "Checking..." : "Evaluate Guard"}</span>
                 </button>
@@ -221,26 +232,37 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                       : "border-green/35 bg-[#16261c]"
                   }`}
                 >
-                  <div className="flex min-w-0 items-center gap-2.5">
+                  <div className="flex min-w-0 items-start gap-2.5">
                     {result.blocked ? (
-                      <ShieldAlert className="size-5 shrink-0 text-red" aria-hidden="true" />
+                      <SfGuardShieldIcon className="mt-0.5 size-5 shrink-0 text-red" aria-hidden="true" />
                     ) : (
-                      <ShieldCheck className="size-5 shrink-0 text-green" aria-hidden="true" />
+                      <SfShieldCheckIcon className="mt-0.5 size-5 shrink-0 text-green" aria-hidden="true" />
                     )}
                     <div className="min-w-0">
-                      <div
-                        data-testid="guard-verdict"
-                        className={`font-mono text-[14px] font-semibold ${
-                          result.blocked ? "text-red" : "text-green"
-                        }`}
-                      >
-                        {result.blocked
-                          ? "BLOCKED (-32000)"
-                          : result.verdict === "WARNING"
-                            ? "WARNING"
-                            : "SAFE_PASS"}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className={`text-[14px] font-medium ${result.blocked ? "text-red" : "text-green"}`}>
+                          {result.blocked
+                            ? "Blocked before wallet popup opened"
+                            : result.verdict === "WARNING"
+                              ? "Flagged for manual review"
+                              : "Allowed: safe origin verified"}
+                        </span>
+                        <span
+                          data-testid="guard-verdict"
+                          className={`rounded-chip border px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                            result.blocked
+                              ? "border-red/40 bg-red/10 text-red"
+                              : "border-green/35 bg-green/10 text-green"
+                          }`}
+                        >
+                          {result.blocked
+                            ? "BLOCKED (-32000)"
+                            : result.verdict === "WARNING"
+                              ? "WARNING"
+                              : "SAFE_PASS"}
+                        </span>
                       </div>
-                      <div className="mt-0.5 break-words text-[12.5px] text-fg/85">
+                      <div className="mt-1 break-words text-[12.5px] text-fg/85">
                         {result.check.reason}
                       </div>
                     </div>
@@ -298,14 +320,14 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
 
                 <ul className="mt-5 space-y-2.5 border-t border-white/[.07] pt-4 text-[13px] text-fg">
                   <li className="flex items-start gap-2.5">
-                    <Check className="mt-0.5 size-4 shrink-0 text-green" aria-hidden="true" />
+                    <SfCheckIcon className="mt-0.5 size-4 shrink-0 text-green" aria-hidden="true" />
                     <span>
                       Open <code className="font-mono text-[12px]">chrome://extensions</code> and
                       enable Developer Mode.
                     </span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check className="mt-0.5 size-4 shrink-0 text-green" aria-hidden="true" />
+                    <SfCheckIcon className="mt-0.5 size-4 shrink-0 text-green" aria-hidden="true" />
                     <span>
                       Select Load Unpacked and choose the{" "}
                       <code className="font-mono text-[12px]">extension/</code> folder in this
@@ -313,7 +335,7 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                     </span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check className="mt-0.5 size-4 shrink-0 text-green" aria-hidden="true" />
+                    <SfCheckIcon className="mt-0.5 size-4 shrink-0 text-green" aria-hidden="true" />
                     <span>
                       Point the popup gateway URL to{" "}
                       <code className="break-words font-mono text-[12px]">

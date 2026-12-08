@@ -4,7 +4,12 @@ import React, { Suspense, useCallback, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Globe, Layers, ShieldAlert, SlidersHorizontal } from "lucide-react";
+import {
+  SfGuardShieldIcon,
+  SfInspectorIcon,
+  SfSimulatorSlidersIcon,
+  SfTelemetryGlobeIcon,
+} from "@/components/AppleIcons";
 import type { ExternalProbeTarget, ScanVerdict, VantageRegion } from "@/lib/types";
 import { useHealth, useLiveData } from "@/lib/use-live-data";
 import { resolveEngineRuntime } from "@/lib/vantage-data";
@@ -53,10 +58,10 @@ const WORKBENCH_TABS: {
   endpoint: string;
   icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
 }[] = [
-  { id: "inspector", label: "Inspector", shortLabel: "Inspector", endpoint: "POST /v1/scan", icon: Layers },
-  { id: "telemetry", label: "Telemetry", shortLabel: "Telemetry", endpoint: "GET /v1/telemetry", icon: Globe },
-  { id: "simulator", label: "Simulator", shortLabel: "Simulator", endpoint: "POST /v1/simulate", icon: SlidersHorizontal },
-  { id: "guard", label: "RPC Guard", shortLabel: "Guard", endpoint: "POST /v1/rpc", icon: ShieldAlert },
+  { id: "inspector", label: "Inspector", shortLabel: "Inspector", endpoint: "POST /v1/scan", icon: SfInspectorIcon },
+  { id: "telemetry", label: "Telemetry", shortLabel: "Telemetry", endpoint: "GET /v1/telemetry", icon: SfTelemetryGlobeIcon },
+  { id: "simulator", label: "Simulator", shortLabel: "Simulator", endpoint: "POST /v1/simulate", icon: SfSimulatorSlidersIcon },
+  { id: "guard", label: "RPC Guard", shortLabel: "Guard", endpoint: "POST /v1/rpc", icon: SfGuardShieldIcon },
 ];
 
 function parseTabParam(raw: string | null): WorkbenchTab {
@@ -183,7 +188,7 @@ function WorkbenchShell() {
                           : "text-muted hover:bg-white/[.04] hover:text-fg"
                       }`}
                     >
-                      <Icon className="size-[15px] shrink-0 md:size-3.5" strokeWidth={1.85} aria-hidden="true" />
+                      <Icon className="size-[16px] shrink-0 md:size-[15px]" aria-hidden="true" />
                       <span className="truncate md:hidden">{tab.shortLabel}</span>
                       <span className="hidden md:inline">{tab.label}</span>
                     </button>
