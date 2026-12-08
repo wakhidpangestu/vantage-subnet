@@ -49,13 +49,14 @@ const VALID_REGIONS: readonly VantageRegion[] = [
 const WORKBENCH_TABS: {
   id: WorkbenchTab;
   label: string;
+  shortLabel: string;
   endpoint: string;
   icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
 }[] = [
-  { id: "inspector", label: "Inspector", endpoint: "POST /v1/scan", icon: Layers },
-  { id: "telemetry", label: "Telemetry", endpoint: "GET /v1/telemetry", icon: Globe },
-  { id: "simulator", label: "Simulator", endpoint: "POST /v1/simulate", icon: SlidersHorizontal },
-  { id: "guard", label: "RPC Guard", endpoint: "POST /v1/rpc", icon: ShieldAlert },
+  { id: "inspector", label: "Inspector", shortLabel: "Inspector", endpoint: "POST /v1/scan", icon: Layers },
+  { id: "telemetry", label: "Telemetry", shortLabel: "Telemetry", endpoint: "GET /v1/telemetry", icon: Globe },
+  { id: "simulator", label: "Simulator", shortLabel: "Simulator", endpoint: "POST /v1/simulate", icon: SlidersHorizontal },
+  { id: "guard", label: "RPC Guard", shortLabel: "Guard", endpoint: "POST /v1/rpc", icon: ShieldAlert },
 ];
 
 function parseTabParam(raw: string | null): WorkbenchTab {
@@ -152,16 +153,16 @@ function WorkbenchShell() {
     <div className="relative min-h-screen dot-grid-veil text-fg">
       <VantageNav health={health} engineLabel={runtime.rawEngine} />
 
-      <main id="main-content" data-tone="workbench" className="pb-16">
+      <main id="main-content" data-tone="workbench" className="pb-32 md:pb-16">
         {/* Top App Strip Bar */}
         <section className="border-b border-white/[.07] bg-[#0b0b0d]/90">
-          <div className="mx-auto max-w-[1240px] px-4 py-4 md:px-6">
-            <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
-              {/* Left 4-Mode Tactile Pill Bar matching Trace / Atlas / Explore / Exploits */}
+          <div className="mx-auto max-w-[1240px] px-4 py-2.5 md:px-6 md:py-3.5">
+            <div className="flex flex-col justify-between gap-2.5 lg:flex-row lg:items-center lg:gap-4">
+              {/* Left 4-Mode Apple-Style Segmented Control */}
               <div
                 role="tablist"
                 aria-label="Workbench modules"
-                className="flex items-center gap-1.5 overflow-x-auto"
+                className="grid w-full grid-cols-4 gap-1 rounded-[14px] border border-white/[.08] bg-[#141417] p-1 md:inline-flex md:w-auto md:items-center md:gap-1 md:rounded-full"
               >
                 {WORKBENCH_TABS.map((tab) => {
                   const Icon = tab.icon;
@@ -176,38 +177,59 @@ function WorkbenchShell() {
                       aria-selected={selected}
                       aria-controls={`workbench-panel-${tab.id}`}
                       onClick={() => handleSelectTab(tab.id)}
-                      className={`inline-flex shrink-0 items-center gap-2 rounded-tile px-3.5 py-2 text-[13px] transition-colors ${
+                      className={`flex min-w-0 flex-col items-center justify-center gap-1 rounded-[10px] px-1 py-2 text-[11px] font-medium leading-none tracking-[-0.01em] transition-colors md:flex-row md:gap-2 md:rounded-full md:px-3.5 md:py-1.5 md:text-[13px] ${
                         selected
-                          ? "bg-primary font-medium text-primary-fg shadow-soft"
-                          : "border border-white/[.07] bg-inset text-muted hover:bg-hover hover:text-fg"
+                          ? "bg-primary text-primary-fg shadow-soft"
+                          : "text-muted hover:bg-white/[.04] hover:text-fg"
                       }`}
                     >
-                      <Icon className="size-3.5 shrink-0" strokeWidth={1.8} aria-hidden="true" />
-                      <span>{tab.label}</span>
+                      <Icon className="size-[15px] shrink-0 md:size-3.5" strokeWidth={1.85} aria-hidden="true" />
+                      <span className="truncate md:hidden">{tab.shortLabel}</span>
+                      <span className="hidden md:inline">{tab.label}</span>
                     </button>
                   );
                 })}
               </div>
 
-              {/* Right Live Viewing Telemetry Pills */}
-              <div className="flex shrink-0 flex-wrap items-center gap-2 font-mono text-[12px] tabular-nums whitespace-nowrap lg:min-w-[460px] lg:flex-nowrap lg:justify-end">
-                <span className="hdr-pill sm">
+              {/* Right Compact Live Telemetry Status Bar */}
+              <div className="flex h-8 w-full items-center justify-between gap-1.5 rounded-full border border-white/[.08] bg-[#141417]/90 px-3 font-mono text-[10.5px] tabular-nums whitespace-nowrap min-[390px]:text-[11px] lg:h-9 lg:w-auto lg:justify-end lg:gap-2.5 lg:px-3.5 lg:text-[12px]">
+                <span className="inline-flex min-w-0 items-center gap-1.5">
                   <span
-                    className={`size-1.5 rounded-full ${
-                      health ? "bg-green shadow-[0_0_8px_var(--green)]" : "bg-yellow"
+                    className={`size-1.5 shrink-0 rounded-full ${
+                      health ? "animate-pulse bg-green shadow-[0_0_8px_var(--green)]" : "bg-yellow"
                     }`}
+                    aria-hidden="true"
                   />
-                  <span className="text-muted">Viewing</span>
-                  <span className="min-w-[116px] text-fg">{runtime.label}</span>
+                  <span className="truncate font-medium text-fg md:hidden">
+                    {runtime.isRust
+                      ? "Rust Axum"
+                      : runtime.label === "Gateway Endpoint"
+                        ? "Gateway"
+                        : runtime.label}
+                  </span>
+                  <span className="hidden truncate font-medium text-fg md:inline">
+                    {runtime.label}
+                  </span>
                 </span>
-                <span className="hdr-pill sm">
-                  <span className="text-muted">Miners</span>
-                  <span className="min-w-[18px] text-right text-fg">{activeMiners > 0 ? activeMiners : "--"}</span>
+                <span aria-hidden="true" className="text-white/20">
+                  ·
                 </span>
-                <span className="hdr-pill sm min-w-[96px] justify-center">{epochLabel}</span>
-                <span className="hdr-pill sm">
-                  <span className="text-muted">Flagged</span>
-                  <span className="min-w-[14px] text-right text-red">{flaggedCount}</span>
+                <span className="shrink-0 text-muted">
+                  <span className="font-medium text-fg">{activeMiners > 0 ? activeMiners : "--"}</span>{" "}
+                  Miners
+                </span>
+                <span aria-hidden="true" className="text-white/20">
+                  ·
+                </span>
+                <span className="shrink-0 text-muted">{epochLabel}</span>
+                <span aria-hidden="true" className="text-white/20">
+                  ·
+                </span>
+                <span className="shrink-0 text-muted">
+                  <span className={`font-medium ${flaggedCount > 0 ? "text-red" : "text-green"}`}>
+                    {flaggedCount}
+                  </span>{" "}
+                  Flagged
                 </span>
               </div>
             </div>
@@ -215,7 +237,7 @@ function WorkbenchShell() {
         </section>
 
         {/* Active Workbench Panel */}
-        <div className="pt-8">
+        <div className="pt-5 md:pt-7">
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={activeTab}
@@ -272,16 +294,16 @@ function WorkbenchFallback() {
   return (
     <div className="relative min-h-screen dot-grid-veil text-fg">
       <VantageNav health={undefined} engineLabel="vantage-rs" />
-      <main id="main-content" data-tone="workbench" className="pb-16">
+      <main id="main-content" data-tone="workbench" className="pb-32 md:pb-16">
         <section className="border-b border-white/[.07] bg-[#0b0b0d]/90">
-          <div className="mx-auto max-w-[1240px] px-4 py-4 md:px-6">
-            <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
-              <div className="h-[36px]" />
-              <div className="h-[32px] lg:min-w-[460px]" />
+          <div className="mx-auto max-w-[1240px] px-4 py-2.5 md:px-6 md:py-3.5">
+            <div className="flex flex-col justify-between gap-2.5 lg:flex-row lg:items-center lg:gap-4">
+              <div className="h-[52px] rounded-[14px] bg-[#141417] md:h-[38px] md:w-[440px] md:rounded-full" />
+              <div className="h-8 rounded-full bg-[#141417] lg:h-9 lg:w-[420px]" />
             </div>
           </div>
         </section>
-        <div className="pt-8">
+        <div className="pt-5 md:pt-7">
           <div className="mx-auto max-w-[1240px] px-4 pb-8 md:px-6">
             <div className="h-[74px]" />
             <div className="mt-6 h-[116px] rounded-card border border-white/[.08] bg-card-grad/60" />

@@ -150,18 +150,18 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
       className={embedded ? "scroll-mt-24 pb-8" : "scroll-mt-24 pb-16"}
     >
       <div className="mx-auto max-w-[1240px] px-4 md:px-6">
-        <div className="grid grid-cols-1 gap-7 lg:grid-cols-12 lg:items-start">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start lg:gap-7">
           {/* Left Column: Controls & Scenarios */}
           <div className="min-w-0 lg:col-span-5">
-            <h1 className="text-[26px] leading-[1.12] font-medium tracking-[-0.025em] text-fg sm:text-[30px]">
+            <h1 className="text-[22px] leading-[1.15] font-medium tracking-[-0.025em] text-fg sm:text-[30px]">
               Stress-test Yuma CRv3 weight math live
             </h1>
-            <p className="mt-2 text-[14px] leading-relaxed text-muted">
+            <p className="mt-1.5 text-[13px] leading-relaxed text-muted sm:text-[14px]">
               {activePreset.summary}
             </p>
 
             {/* 4 Scenario Presets */}
-            <div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div className="mt-4 grid grid-cols-2 gap-2">
               {SIMULATOR_PRESETS.map((preset) => {
                 const active = presetId === preset.id;
                 return (
@@ -170,30 +170,34 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
                     type="button"
                     onClick={() => applyPreset(preset.id)}
                     aria-pressed={active}
-                    className={`rounded-inner border px-3.5 py-2.5 text-left transition-colors ${
+                    className={`min-w-0 rounded-inner border px-3 py-2.5 text-left transition-colors ${
                       active
                         ? "border-white/25 bg-card-grad text-fg shadow-soft"
                         : "border-white/[.07] bg-inset text-muted hover:border-white/[.14] hover:text-fg"
                     }`}
                   >
-                    <div className="text-[13px] font-medium">{preset.label}</div>
-                    <div className="mt-0.5 font-mono text-[11px] text-dim">{preset.tag}</div>
+                    <div className="truncate text-[12.5px] font-medium sm:text-[13px]">
+                      {preset.label}
+                    </div>
+                    <div className="mt-0.5 truncate font-mono text-[10.5px] text-dim sm:text-[11px]">
+                      {preset.tag}
+                    </div>
                   </button>
                 );
               })}
             </div>
 
             {/* Interactive Controls */}
-            <div className="lab-card mt-5">
+            <div className="lab-card mt-4 sm:mt-5">
               <div className="lab-body">
                 <div className="lab-inner space-y-4">
                   <div className="flex items-center gap-2 text-[13px] font-medium text-fg">
-                    <SlidersHorizontal className="size-4 text-green" strokeWidth={1.8} aria-hidden="true" />
+                    <SlidersHorizontal className="size-4 shrink-0 text-green" strokeWidth={1.8} aria-hidden="true" />
                     <span>Adversary Parameters (Subject UID #5+)</span>
                   </div>
 
                   <div>
-                    <div className="flex items-center justify-between text-[12px]">
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-[12px]">
                       <label htmlFor="sim-clones" className="text-muted">
                         Shared /24 Sybil clones
                       </label>
@@ -213,12 +217,12 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
                         setPresetId("custom");
                         setSybilClones(Number(e.target.value));
                       }}
-                      className="mt-2 w-full accent-[#4ade80]"
+                      className="mt-2 h-6 w-full cursor-pointer accent-[#4ade80]"
                     />
                   </div>
 
                   <div>
-                    <div className="flex items-center justify-between text-[12px]">
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-[12px]">
                       <label htmlFor="sim-latency" className="text-muted">
                         Subject probe latency
                       </label>
@@ -237,11 +241,11 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
                         setPresetId("custom");
                         setLatencyMs(Number(e.target.value));
                       }}
-                      className="mt-2 w-full accent-[#4ade80]"
+                      className="mt-2 h-6 w-full cursor-pointer accent-[#4ade80]"
                     />
                   </div>
 
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1.45fr_1fr_1fr]">
                     <select
                       aria-label="Subject ASN tier"
                       value={subjectTier}
@@ -249,44 +253,46 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
                         setPresetId("custom");
                         setSubjectTier(e.target.value as SimAsnTier);
                       }}
-                      className="select-caret h-9 rounded-tile border border-white/[.08] bg-field px-2.5 font-mono text-[12px] text-fg"
+                      className="select-caret h-11 rounded-tile border border-white/[.08] bg-field px-3 font-mono text-[16px] text-fg sm:h-10 sm:px-2.5 sm:text-[12px]"
                     >
                       <option value="residential">residential (1.0x)</option>
                       <option value="mobile">mobile (1.0x)</option>
                       <option value="datacenter">datacenter (0.25x)</option>
                     </select>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPresetId("custom");
-                        setCanaryPassed((prev) => !prev);
-                      }}
-                      aria-pressed={!canaryPassed}
-                      className={`h-9 rounded-tile border px-2.5 font-mono text-[12px] font-medium transition-colors ${
-                        canaryPassed
-                          ? "border-white/[.08] bg-field text-fg hover:bg-hover"
-                          : "border-red/50 bg-[#2a1719] text-red"
-                      }`}
-                    >
-                      Canary: {canaryPassed ? "PASS" : "SLASH 0"}
-                    </button>
+                    <div className="grid grid-cols-2 gap-2 sm:contents">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPresetId("custom");
+                          setCanaryPassed((prev) => !prev);
+                        }}
+                        aria-pressed={!canaryPassed}
+                        className={`h-11 rounded-tile border px-2.5 font-mono text-[12px] font-medium transition-colors sm:h-10 ${
+                          canaryPassed
+                            ? "border-white/[.08] bg-field text-fg hover:bg-hover"
+                            : "border-red/50 bg-[#2a1719] text-red"
+                        }`}
+                      >
+                        Canary: {canaryPassed ? "PASS" : "SLASH 0"}
+                      </button>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPresetId("custom");
-                        setWafBlocked((prev) => !prev);
-                      }}
-                      aria-pressed={wafBlocked}
-                      className={`h-9 rounded-tile border px-2.5 font-mono text-[12px] font-medium transition-colors ${
-                        wafBlocked
-                          ? "border-yellow/45 bg-yellow/[.1] text-yellow"
-                          : "border-white/[.08] bg-field text-fg hover:bg-hover"
-                      }`}
-                    >
-                      WAF: {wafBlocked ? "0.30x" : "200 OK"}
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPresetId("custom");
+                          setWafBlocked((prev) => !prev);
+                        }}
+                        aria-pressed={wafBlocked}
+                        className={`h-11 rounded-tile border px-2.5 font-mono text-[12px] font-medium transition-colors sm:h-10 ${
+                          wafBlocked
+                            ? "border-yellow/45 bg-yellow/[.1] text-yellow"
+                            : "border-white/[.08] bg-field text-fg hover:bg-hover"
+                        }`}
+                      >
+                        WAF: {wafBlocked ? "0.30x" : "200 OK"}
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -295,10 +301,10 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
 
           {/* Right Column: Weight Distribution Card */}
           <div className="min-w-0 lg:col-span-7">
-            <div className="rounded-card border border-white/[.08] bg-card-grad p-5 shadow-soft sm:p-7">
+            <div className="rounded-card border border-white/[.08] bg-card-grad p-4 shadow-soft sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[.07] pb-4">
                 <div className="min-w-0">
-                  <h2 className="text-[18px] font-medium tracking-tight text-fg">
+                  <h2 className="text-[17px] font-medium tracking-tight text-fg sm:text-[18px]">
                     Normalized Epoch Weight Distribution
                   </h2>
                   <div className="mt-1 font-mono text-[12px] text-dim tabular-nums">
@@ -313,7 +319,7 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
                 </span>
               </div>
 
-              <div className="mt-6 space-y-4">
+              <div className="mt-4 space-y-3 sm:mt-6 sm:space-y-4">
                 {mergedRows.map((row) => {
                   const pct = Math.max(0, Math.min(100, row.effectiveWeight * 100));
                   const isPenalized =

@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, ChevronRight, Layers, LayoutGrid } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import type { HealthReadout } from "@/lib/use-live-data";
 import { VantageLogo, VantageMark } from "@/components/brand/VantageLogo";
 import { InstallExtensionModal } from "@/components/InstallExtensionModal";
@@ -15,6 +15,66 @@ interface VantageNavProps {
 }
 
 type NavActiveKey = "product" | "how" | "docs" | "launch";
+
+function ProductSfIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="currentColor">
+      <rect x="2.75" y="2.75" width="8.25" height="8.25" rx="2.6" />
+      <rect x="13" y="2.75" width="8.25" height="8.25" rx="2.6" fillOpacity="0.48" />
+      <rect x="2.75" y="13" width="8.25" height="8.25" rx="2.6" />
+      <rect x="13" y="13" width="8.25" height="8.25" rx="2.6" />
+    </svg>
+  );
+}
+
+function HowItWorksSfIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="none">
+      <path
+        d="M10.55 4.15Q12 3.4 13.45 4.15L18.75 6.8Q20.2 7.52 18.75 8.25L13.45 10.9Q12 11.65 10.55 10.9L5.25 8.25Q3.8 7.52 5.25 6.8Z"
+        fill="currentColor"
+      />
+      <path
+        d="M4.35 11.55L11.2 14.98Q12 15.38 12.8 14.98L19.65 11.55"
+        stroke="currentColor"
+        strokeOpacity="0.65"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M4.35 15.7L11.2 19.13Q12 19.53 12.8 19.13L19.65 15.7"
+        stroke="currentColor"
+        strokeOpacity="0.38"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function DocsSfIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="none">
+      <path
+        d="M2.9 6.1C2.9 5.05 3.85 4.35 4.9 4.55C7.4 5.02 9.48 5.65 10.72 6.32C11.12 6.53 11.3 6.85 11.3 7.32V17.48C11.3 18.02 10.8 18.36 10.28 18.14C8.76 17.48 6.72 17.02 4.35 16.92C3.52 16.88 2.9 16.22 2.9 15.38V6.1Z"
+        fill="currentColor"
+      />
+      <path
+        d="M21.1 6.1C21.1 5.05 20.15 4.35 19.1 4.55C16.6 5.02 14.52 5.65 13.28 6.32C12.88 6.53 12.7 6.85 12.7 7.32V17.48C12.7 18.02 13.2 18.36 13.72 18.14C15.24 17.48 17.28 17.02 19.65 16.92C20.48 16.88 21.1 16.22 21.1 15.38V6.1Z"
+        fill="currentColor"
+      />
+      <path
+        d="M3.4 19.1C6.55 19.2 9.35 19.72 11.35 20.55C11.77 20.72 12.23 20.72 12.65 20.55C14.65 19.72 17.45 19.2 20.6 19.1"
+        stroke="currentColor"
+        strokeOpacity="0.48"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
 
 function GitHubGlyph({ className = "size-3.5" }: { className?: string }) {
   return (
@@ -141,7 +201,7 @@ export function VantageNav(_props: VantageNavProps) {
       sectionId: "product",
       label: "Product",
       active: isHome && activeKey === "product",
-      Icon: LayoutGrid,
+      Icon: ProductSfIcon,
     },
     {
       id: "how-it-works",
@@ -150,7 +210,7 @@ export function VantageNav(_props: VantageNavProps) {
       sectionId: "how-it-works",
       label: "How it works",
       active: isHome && activeKey === "how",
-      Icon: Layers,
+      Icon: HowItWorksSfIcon,
     },
     {
       id: "docs",
@@ -159,7 +219,7 @@ export function VantageNav(_props: VantageNavProps) {
       sectionId: null,
       label: "Docs",
       active: activeKey === "docs",
-      Icon: BookOpen,
+      Icon: DocsSfIcon,
     },
   ] as const;
 
@@ -198,7 +258,7 @@ export function VantageNav(_props: VantageNavProps) {
                         : "text-white/65 hover:text-white/90"
                     }`}
                   >
-                    <Icon className="size-3.5 shrink-0" strokeWidth={1.85} aria-hidden="true" />
+                    <Icon className="size-[15px] shrink-0" />
                     <span>{item.label}</span>
                   </Link>
                 </li>
@@ -211,7 +271,7 @@ export function VantageNav(_props: VantageNavProps) {
                 rel="noopener noreferrer"
                 className="flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1.5 text-[12.5px] text-white/65 no-underline transition-colors hover:text-white/90 lg:px-3.5 lg:text-[13px]"
               >
-                <GitHubGlyph className="size-3.5 shrink-0" />
+                <GitHubGlyph className="size-[14px] shrink-0" />
                 <span>GitHub</span>
               </a>
             </li>
@@ -328,7 +388,7 @@ export function VantageNav(_props: VantageNavProps) {
                     : "text-white/65 hover:text-white/90"
                 }`}
               >
-                <Icon className="size-4 shrink-0" strokeWidth={1.85} aria-hidden="true" />
+                <Icon className="size-[18px] shrink-0" />
                 <span className="whitespace-nowrap text-[10px] font-medium leading-none tracking-[-0.01em]">
                   {item.label}
                 </span>
@@ -342,7 +402,7 @@ export function VantageNav(_props: VantageNavProps) {
             rel="noopener noreferrer"
             className="flex h-[48px] flex-col items-center justify-center gap-1 rounded-full px-1 text-white/65 no-underline transition-colors hover:text-white/90"
           >
-            <GitHubGlyph className="size-4 shrink-0" />
+            <GitHubGlyph className="size-[17px] shrink-0" />
             <span className="whitespace-nowrap text-[10px] font-medium leading-none tracking-[-0.01em]">
               GitHub
             </span>
