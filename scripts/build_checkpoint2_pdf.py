@@ -1041,8 +1041,8 @@ metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (w
           <tbody>
             <tr>
               <td><strong>python</strong></td>
-              <td>294 collected pytest tests (283 core + 11 parity) + 73-case DeFi/drainer benchmark (FPR 0.0, Recall 1.0)</td>
-              <td><span class="badge badge-ok">294 + 73-CASE</span></td>
+              <td>299 collected pytest tests (288 core + 11 parity) + 73-case DeFi/drainer + 30-case held-out wild drainer corpus (20/20 recall, F1 1.0)</td>
+              <td><span class="badge badge-ok">299 + WILD</span></td>
             </tr>
             <tr>
               <td><strong>bittensor-v11</strong></td>
@@ -1051,13 +1051,13 @@ metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (w
             </tr>
             <tr>
               <td><strong>browser-prober</strong></td>
-              <td>Headless Chromium Profile B EIP-1193/EIP-6963 sentinel &amp; request interception tests (0 skipped)</td>
-              <td><span class="badge badge-ok">13/13 (0 SKIP)</span></td>
+              <td>Playwright BrowserPool (15/15) + live Chrome MV3 Chromium E2E (tests/test_extension_e2e.py; 0 skipped)</td>
+              <td><span class="badge badge-ok">16/16 (0 SKIP)</span></td>
             </tr>
             <tr>
               <td><strong>rust</strong></td>
-              <td>cargo test --workspace (40 core + 46 services + 1 cli = 87/87) + 11/11 Python-Rust parity + release bench</td>
-              <td><span class="badge badge-ok">87/87 + 11/11</span></td>
+              <td>cargo test --workspace (40 core + 47 services incl. CGNAT relay + 1 cli = 88/88) + 11/11 parity + bench</td>
+              <td><span class="badge badge-ok">88/88 + 11/11</span></td>
             </tr>
             <tr>
               <td><strong>foundry</strong></td>
@@ -1072,22 +1072,21 @@ metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (w
           </tbody>
         </table>
 
-        <h2>Release Benchmark (vantage bench: Core + Hybrid PQC)</h2>
+        <h2>Release &amp; Empirical Benchmarks (Rust + BrowserPool + Wild DeFi)</h2>
         <div class="two-col">
           <div class="card-muted">
-            <h3>Throughput &amp; Latency</h3>
-            <div class="mono" style="line-height:1.55;">
+            <h3>Rust Hot Path &amp; BrowserPool RAM</h3>
+            <div class="mono" style="line-height:1.5;">
               Linux CI: drainer 30.68 us | reg 2.37 us | yuma 95.86 us<br/>
-              Win Release: drainer 64.93 us | reg 4.22 us | yuma 262.84 us<br/>
-              pqc_hybrid_sign_verify: 1645.64 us (607.67 ops/s, 200/200)
+              pqc_hybrid_sign_verify: 1645.64 us (607.67 ops/s)<br/>
+              BrowserPool (24x4): 6.81 probes/s (2.38x), 360.9 ms p50<br/>
+              Peak RSS: 607.2 MB vs 1305.3 MB cold (-53.5%, 0 leaks)
             </div>
           </div>
           <div class="card-muted">
-            <h3>Parity &amp; Determinism</h3>
+            <h3>Wild Corpus, CGNAT Relay &amp; MV3 E2E</h3>
             <p>
-              Rust <span class="mono">vantage parity-json</span> vectors match Python
-              <span class="mono">subnet/</span> and Solidity <span class="mono">VantageThreatRegistry.sol</span>
-              Keccak-256 report IDs bit-for-bit across all 5 cross-language test vectors.
+              Live Top-20 DeFi (49 external JS): 20/20 HTTP 200, 0/9 verified-DeFi FPR, 3/20 raw static-SDK FPR on unallowlisted SPAs; held-out 20/20 wild drainer recall (F1 1.0). Authenticated Rust/Python CGNAT relay (geo_score 1.0) + live Chromium MV3 E2E verified.
             </p>
           </div>
         </div>

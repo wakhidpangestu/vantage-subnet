@@ -160,11 +160,11 @@ jobs:
       - name: Install Playwright Chromium
         run: playwright install --with-deps chromium
 
-      - name: Run browser prober tests
+      - name: Run browser prober and Chrome MV3 extension E2E tests
         run: |
           set -o pipefail
           mkdir -p artifacts
-          pytest -v -rs tests/test_browser_prober.py --junitxml=artifacts/browser-pytest.xml 2>&1 | tee artifacts/browser-pytest.log
+          pytest -v -rs tests/test_browser_prober.py tests/test_extension_e2e.py --junitxml=artifacts/browser-pytest.xml 2>&1 | tee artifacts/browser-pytest.log
 
       - name: Enforce zero skipped browser tests
         run: |

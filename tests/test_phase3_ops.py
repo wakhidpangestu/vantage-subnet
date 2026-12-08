@@ -791,3 +791,155 @@ def test_submission_docs_and_pdf_builder_ci_drift_guard() -> None:
         for token in forbidden_tokens:
             assert token not in text, f"Stale/forbidden token {token!r} found in {rel}"
         assert "Jan 16, 2027" in text, f"Expected official Reward Announcement date 'Jan 16, 2027' in {rel}"
+
+
+def test_cgnat_relay_python_worker_end_to_end_scores_geo_one() -> None:
+    """E2E CGNAT outbound pull worker: validator -> /relay/enqueue -> worker /relay/pull -> /relay/submit -> geo_score=1.0."""
+    import socket
+    import threading
+    import time
+
+    import uvicorn
+
+    from scripts.canary_server import create_canary_app
+    from subnet.ed25519_pure import Ed25519Keypair
+    from subnet.miner import BaseMiner
+    from subnet.relay import RelayPullWorker, create_relay_app, enqueue_relay_challenge
+    from subnet.validator import BaseValidator
+
+    def _free_port() -> int:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            return int(s.getsockname()[1])
+
+    def _start_uvicorn(app, port: int):
+        config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
+        server = uvicorn.Server(config)
+        thread = threading.Thread(target=server.run, daemon=True)
+        thread.start()
+        deadline = time.monotonic() + 5.0
+        while not server.started and time.monotonic() < deadline:
+            time.sleep(0.02)
+        return server, thread
+
+    beacon_secret = "py-cgnat-beacon-sec"
+    val_kp = Ed25519Keypair.from_seed(bytes([0x51] * 32))
+    miner_kp = Ed25519Keypair.from_seed(bytes([0x62] * 32))
+
+    canary_port = _free_port()
+    relay_port = _free_port()
+    canary_srv, canary_th = _start_uvicorn(create_canary_app(beacon_secret=beacon_secret), canary_port)
+    relay_app = create_relay_app(
+        allow_open=False,
+        validator_allowed_hotkeys=[val_kp.hotkey],
+        miner_allowed_hotkeys=[miner_kp.hotkey],
+    )
+    relay_srv, relay_th = _start_uvicorn(relay_app, relay_port)
+    relay_url = f"http://127.0.0.1:{relay_port}"
+
+    try:
+        miner = BaseMiner(
+            uid=11,
+            region="APAC-ID",
+            asn="AS7713",
+            asn_tier="residential",
+            ip_prefix_hash="pref_cgnat_py_11",
+            keypair=miner_kp,
+            allow_loopback_ports=(canary_port,),
+        )
+        worker = RelayPullWorker(miner=miner, relay_url=relay_url, keypair=miner_kp, wait_ms=2500)
+
+        validator = BaseValidator(
+            task_type="live_probe",
+            allow_hmac=False,
+            allow_unverified_geo=False,
+        )
+
+        # 1. Unauthenticated /relay/enqueue must fail closed with 401
+        unauth_syn = validator.build_challenge(
+            target_url=f"http://127.0.0.1:{canary_port}/",
+            target_region="APAC-ID",
+            probe_tier="tier1_fast",
+            task_type="canary",
+        )
+        unauth = httpx.post(
+            f"{relay_url}/relay/enqueue",
+            json={"target_uid": 11, "deadline_ms": 1000, "synapse": unauth_syn.to_dict()},
+            timeout=5.0,
+        )
+        assert unauth.status_code == 401
+
+        # 2. Canary witness through CGNAT outbound pull worker
+        canary_syn = validator.build_challenge(
+            target_url=f"http://127.0.0.1:{canary_port}/",
+            target_region="APAC-ID",
+            probe_tier="tier1_fast",
+            task_type="canary",
+        )
+        stop_ev = threading.Event()
+        worker_errors: list[Exception] = []
+
+        def _run_worker(count: int) -> None:
+            try:
+                worker.run_forever(stop_event=stop_ev, max_tasks=count)
+            except Exception as exc:  # pragma: no cover
+                worker_errors.append(exc)
+
+        w_thread = threading.Thread(target=_run_worker, args=(2,), daemon=True)
+        w_thread.start()
+
+        canary_resp = enqueue_relay_challenge(
+            relay_url,
+            canary_syn,
+            target_uid=11,
+            target_region="APAC-ID",
+            deadline_ms=5000,
+            keypair=val_kp,
+        )
+        assert validator.verify_canary_witness(
+            11,
+            canary_resp,
+            beacon_secret=beacon_secret,
+            expected_hotkey=miner_kp.hotkey,
+        ) is True
+
+        # 3. Live cloaked drainer probe through CGNAT outbound pull worker
+        live_syn = validator.build_challenge(
+            target_url=f"http://127.0.0.1:{canary_port}/permit2-kit",
+            target_region="APAC-ID",
+            probe_tier="tier1_fast",
+            task_type="live_probe",
+            payload={
+                "baseline_html": "<html><head><title>Clean</title></head><body><p>Docs</p></body></html>",
+                "baseline_status": 200,
+            },
+        )
+        live_resp = enqueue_relay_challenge(
+            relay_url,
+            live_syn,
+            target_uid=11,
+            target_region="APAC-ID",
+            deadline_ms=5000,
+            keypair=val_kp,
+        )
+        stop_ev.set()
+        w_thread.join(timeout=5.0)
+        assert not worker_errors
+        assert live_resp.miner_uid == 11
+        assert live_resp.status_class == "cloaked_malicious"
+        assert live_resp.signer_hotkey == miner_kp.hotkey
+        assert live_resp.signature is not None
+
+        obs = validator.default_scorer(
+            live_resp,
+            expected_uid=11,
+            expected_hotkey=miner_kp.hotkey,
+            observed_latency_ms=30.0,
+        )
+        assert obs.geo_score == 1.0
+        assert obs.correctness > 0.9
+    finally:
+        relay_srv.should_exit = True
+        canary_srv.should_exit = True
+        relay_th.join(timeout=3.0)
+        canary_th.join(timeout=3.0)

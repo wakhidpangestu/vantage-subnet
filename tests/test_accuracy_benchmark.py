@@ -57,3 +57,30 @@ def test_73_case_defi_drainer_accuracy_benchmark() -> None:
     assert adv_28["html_flagged"] is True
     assert adv_28["rpc_blocked"] is False
     assert "Permit2" in adv_28["signals"]
+
+
+def test_heldout_wild_drainer_corpus_offline_regression() -> None:
+    """Deterministic offline CI gate on the 20 held-out wild drainer kits + 10 benign pages."""
+    from scripts.benchmark_wild_corpus import (
+        TOP_20_LIVE_DEFI_DOMAINS,
+        build_heldout_wild_corpus,
+        run_heldout_drainer_benchmark,
+    )
+
+    assert len(TOP_20_LIVE_DEFI_DOMAINS) == 20
+    assert len(set(TOP_20_LIVE_DEFI_DOMAINS)) == 20
+
+    synth_ids = {c.case_id for c in build_benchmark_corpus()}
+    wild_corpus = build_heldout_wild_corpus()
+    wild_ids = {s.specimen_id for s in wild_corpus}
+    assert len(wild_corpus) == 30
+    assert wild_ids.isdisjoint(synth_ids)
+
+    report = run_heldout_drainer_benchmark()
+    assert report["wild_drainer_specimens"] == 20
+    assert report["heldout_benign_specimens"] == 10
+    assert report["false_positives"] == 0
+    assert report["false_positive_rate"] == 0.0
+    assert report["recall"] == 1.0
+    assert report["precision"] == 1.0
+    assert report["f1"] == 1.0

@@ -48,6 +48,8 @@ artifacts/phase3/*
 !artifacts/phase3/testnet_proof.json
 !artifacts/phase3/docker_sandbox_proof.json
 !artifacts/phase3/egress_proof.json
+!artifacts/phase3/browser_pool_benchmark.json
+!artifacts/phase3/wild_corpus_benchmark.json
 web/artifacts/
 
 # Quarantine

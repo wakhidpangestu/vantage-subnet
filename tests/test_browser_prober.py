@@ -778,3 +778,156 @@ def test_wave3a_tier2_browser_wires_playwright_with_strict_and_fallback_modes(
     handled_fb = miner.handle(VantageProbeSynapse.from_dict(syn.to_dict()))
     assert handled_fb.status_class == "clean"
     assert handled_fb.result["sandbox_mode"] == "http_direct_fallback"
+
+
+def test_browser_pool_reuses_and_recycles_chromium_and_bounds_concurrency(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Offline deterministic test proving BrowserPool reuses Chromium, bounds concurrency, and recycles."""
+    from subnet.prober.browser_prober import BrowserPool
+
+    launch_counter = {"launches": 0, "browser_closes": 0, "context_opens": 0, "context_closes": 0}
+    concurrency_tracker = {"current": 0, "peak": 0}
+
+    class _FakeResponse:
+        status = 200
+
+    class _FakePage:
+        url = "https://pool-test.example/"
+        main_frame = object()
+
+        def on(self, event: str, handler: object) -> None:
+            return
+
+        async def expose_function(self, name: str, handler: object) -> None:
+            return
+
+        async def add_init_script(self, script: str) -> None:
+            return
+
+        async def route(self, pattern: str, handler: object) -> None:
+            return
+
+        async def goto(self, url: str, **kwargs: object) -> _FakeResponse:
+            await asyncio.sleep(0.01)
+            return _FakeResponse()
+
+        async def wait_for_timeout(self, ms: int) -> None:
+            return
+
+        async def content(self) -> str:
+            return "<html><title>Pool OK</title><body>ok</body></html>"
+
+        async def evaluate(self, expr: str) -> list[object]:
+            return []
+
+        async def close(self) -> None:
+            return
+
+    class _FakeContext:
+        def __init__(self) -> None:
+            self.pages = [_FakePage()]
+            launch_counter["context_opens"] += 1
+            concurrency_tracker["current"] += 1
+            concurrency_tracker["peak"] = max(
+                concurrency_tracker["peak"], concurrency_tracker["current"]
+            )
+
+        async def new_page(self) -> _FakePage:
+            return self.pages[0]
+
+        async def close(self) -> None:
+            launch_counter["context_closes"] += 1
+            concurrency_tracker["current"] -= 1
+
+    class _FakeBrowser:
+        def __init__(self) -> None:
+            self.connected = True
+
+        def is_connected(self) -> bool:
+            return self.connected
+
+        async def new_context(self, **kwargs: object) -> _FakeContext:
+            return _FakeContext()
+
+        async def close(self) -> None:
+            self.connected = False
+            launch_counter["browser_closes"] += 1
+
+    class _FakeChromium:
+        async def launch(self, **kwargs: object) -> _FakeBrowser:
+            launch_counter["launches"] += 1
+            return _FakeBrowser()
+
+    class _FakePwInstance:
+        chromium = _FakeChromium()
+
+        async def stop(self) -> None:
+            return
+
+    class _FakeAsyncPlaywright:
+        async def start(self) -> _FakePwInstance:
+            return _FakePwInstance()
+
+    monkeypatch.setattr("subnet.prober.browser_prober._import_async_playwright", lambda: _FakeAsyncPlaywright)
+    monkeypatch.setattr("subnet.prober.browser_prober.validate_public_host", lambda *a, **kw: ["93.184.216.34"])
+
+    async def _run() -> Dict[str, object]:
+        async with BrowserPool(max_concurrency=2, recycle_after=3) as pool:
+            results = await asyncio.gather(
+                *[
+                    probe_with_browser("https://pool-test.example/", settle_ms=0, pool=pool)
+                    for _ in range(7)
+                ]
+            )
+            assert len(results) == 7
+            assert all(r["status_code"] == 200 for r in results)
+            return pool.stats
+
+    stats = asyncio.run(_run())
+    # 7 contexts with recycle_after=3 -> launches at ctx #1, #4, #7 => exactly 3 launches, 2 recycles
+    assert launch_counter["launches"] == 3
+    assert stats["launch_count"] == 3
+    assert stats["recycle_count"] == 2
+    assert stats["total_contexts_issued"] == 7
+    assert stats["active_contexts"] == 0
+    assert launch_counter["context_opens"] == 7
+    assert launch_counter["context_closes"] == 7
+    assert launch_counter["browser_closes"] == 3
+    assert concurrency_tracker["peak"] <= 2
+
+
+@pytest.mark.skipif(not HAS_PLAYWRIGHT, reason="playwright Chromium runtime not installed")
+def test_browser_pool_live_chromium_reuses_and_recycles() -> None:
+    """Live Chromium BrowserPool test verifying reuse across contexts and clean recycle."""
+    from subnet.prober.browser_prober import BrowserPool
+
+    with _serve_routes({"/spa": _SPA_DRAINER_HTML}) as (port, base_url):
+        target_url = f"{base_url}/spa"
+
+        async def _run() -> tuple[list[Dict[str, object]], Dict[str, object]]:
+            async with BrowserPool(max_concurrency=2, recycle_after=3) as pool:
+                results = await asyncio.gather(
+                    *[
+                        probe_with_browser(
+                            target_url,
+                            settle_ms=100,
+                            allow_loopback_ports=(port,),
+                            pool=pool,
+                        )
+                        for _ in range(4)
+                    ]
+                )
+                return list(results), pool.stats
+
+        results, stats = asyncio.run(_run())
+
+    assert len(results) == 4
+    for r in results:
+        assert r["status_code"] == 200
+        assert "eth_signTypedData_v4" in r["drainer_signals"]
+    # 4 probes with recycle_after=3 => 2 launches, 1 recycle, 0 leaked active contexts
+    assert stats["launch_count"] == 2
+    assert stats["recycle_count"] == 1
+    assert stats["total_contexts_issued"] == 4
+    assert stats["active_contexts"] == 0

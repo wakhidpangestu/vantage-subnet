@@ -2,7 +2,10 @@
 
 from subnet.prober.browser_prober import (
     READONLY_WALLET_ADDRESS,
+    BrowserPool,
     BrowserProberUnavailableError,
+    close_default_browser_pool,
+    get_default_browser_pool,
     probe_with_browser,
     probe_with_browser_sync,
 )
@@ -18,12 +21,15 @@ from subnet.prober.http_prober import (
 
 __all__ = [
     "ALLOWED_SCHEMES",
+    "BrowserPool",
     "BrowserProberUnavailableError",
     "MAX_BODY_BYTES",
     "ProbeResult",
     "READONLY_WALLET_ADDRESS",
     "SSRFBlockedError",
     "TooManyRedirectsError",
+    "close_default_browser_pool",
+    "get_default_browser_pool",
     "probe_with_browser",
     "probe_with_browser_sync",
     "safe_fetch",

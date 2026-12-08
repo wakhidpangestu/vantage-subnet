@@ -28,6 +28,7 @@ use vantage_services::cluster::{run_cluster, ClusterConfig};
 use vantage_services::egress_witness::{witness_router, WitnessConfig};
 use vantage_services::gateway::{gateway_router, parse_miner_endpoint_binding, GatewayConfig};
 use vantage_services::miner::{miner_router, MinerConfig};
+use vantage_services::relay::{relay_router, run_relay_worker, RelayConfig, DEFAULT_PULL_WAIT_MS};
 use vantage_services::validator::{query_http_miners_async_with_keypair, BaseValidator};
 
 #[derive(Parser, Debug)]
@@ -89,6 +90,32 @@ enum Commands {
         keypair_seed: Option<String>,
         #[arg(long, default_value_t = false)]
         allow_local_canary: bool,
+        #[arg(long, default_value_t = false)]
+        allow_open: bool,
+        /// Optional outbound CGNAT relay URL (runs outbound pull-worker instead of binding inbound TCP)
+        #[arg(long, env = "VANTAGE_RELAY_URL")]
+        relay_url: Option<String>,
+        /// Long-poll wait duration in milliseconds when running in CGNAT relay worker mode
+        #[arg(long, default_value_t = DEFAULT_PULL_WAIT_MS)]
+        relay_wait_ms: u64,
+        /// Optional HMAC secret used to authenticate miner pull/submit calls to the CGNAT relay
+        #[arg(long, env = "VANTAGE_RELAY_MINER_HMAC_SECRET")]
+        relay_hmac_secret: Option<String>,
+    },
+    /// Run standalone CGNAT Outbound Relay service for home-lab miners behind ISP NAT
+    Relay {
+        #[arg(long, default_value = "127.0.0.1")]
+        host: String,
+        #[arg(long, default_value_t = 8098)]
+        port: u16,
+        #[arg(long, env = "VANTAGE_RELAY_VALIDATOR_HOTKEYS", value_delimiter = ',')]
+        validator_hotkeys: Vec<String>,
+        #[arg(long, env = "VANTAGE_RELAY_MINER_HOTKEYS", value_delimiter = ',')]
+        miner_hotkeys: Vec<String>,
+        #[arg(long, env = "VANTAGE_RELAY_VALIDATOR_HMAC_SECRET")]
+        validator_hmac_secret: Option<String>,
+        #[arg(long, env = "VANTAGE_RELAY_MINER_HMAC_SECRET")]
+        miner_hmac_secret: Option<String>,
         #[arg(long, default_value_t = false)]
         allow_open: bool,
     },
@@ -730,9 +757,10 @@ async fn main() {
             keypair_seed,
             allow_local_canary,
             allow_open,
+            relay_url,
+            relay_wait_ms,
+            relay_hmac_secret,
         } => {
-            let addr = resolve_bind_addr(&host, port).await;
-            let listener = TcpListener::bind(addr).await.expect("bind miner");
             let mut allow_ports = Vec::new();
             if allow_local_canary {
                 allow_ports.push(8090);
@@ -776,13 +804,87 @@ async fn main() {
                 allow_open,
                 ..Default::default()
             };
-            let app = miner_router(cfg).into_make_service_with_connect_info::<SocketAddr>();
+            if let Some(clean_relay_url) = relay_url
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+            {
+                let relay_sec = relay_hmac_secret
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .map(String::into_bytes);
+                let worker_fut =
+                    run_relay_worker(cfg, clean_relay_url, relay_wait_ms, relay_sec, None);
+                tokio::select! {
+                    res = worker_fut => {
+                        if let Err(e) = res {
+                            eprintln!("relay worker error: {e}");
+                            std::process::exit(1);
+                        }
+                    }
+                    _ = tokio::signal::ctrl_c() => {}
+                }
+            } else {
+                let addr = resolve_bind_addr(&host, port).await;
+                let listener = TcpListener::bind(addr).await.expect("bind miner");
+                let app = miner_router(cfg).into_make_service_with_connect_info::<SocketAddr>();
+                axum::serve(listener, app)
+                    .with_graceful_shutdown(async {
+                        let _ = tokio::signal::ctrl_c().await;
+                    })
+                    .await
+                    .expect("miner serve");
+            }
+        }
+        Commands::Relay {
+            host,
+            port,
+            validator_hotkeys,
+            miner_hotkeys,
+            validator_hmac_secret,
+            miner_hmac_secret,
+            allow_open,
+        } => {
+            let addr = resolve_bind_addr(&host, port).await;
+            let listener = TcpListener::bind(addr).await.expect("bind relay");
+            let val_hk: BTreeSet<String> = validator_hotkeys
+                .into_iter()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+            let miner_hk: BTreeSet<String> = miner_hotkeys
+                .into_iter()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+            let cfg = RelayConfig {
+                allow_open,
+                validator_allowed_hotkeys: if val_hk.is_empty() {
+                    None
+                } else {
+                    Some(val_hk)
+                },
+                miner_allowed_hotkeys: if miner_hk.is_empty() {
+                    None
+                } else {
+                    Some(miner_hk)
+                },
+                validator_hmac_secret: validator_hmac_secret
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .map(String::into_bytes),
+                miner_hmac_secret: miner_hmac_secret
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .map(String::into_bytes),
+                ..Default::default()
+            };
+            let app = relay_router(cfg).into_make_service_with_connect_info::<SocketAddr>();
             axum::serve(listener, app)
                 .with_graceful_shutdown(async {
                     let _ = tokio::signal::ctrl_c().await;
                 })
                 .await
-                .expect("miner serve");
+                .expect("relay serve");
         }
         Commands::Validator {
             target_url,
@@ -1022,6 +1124,62 @@ mod tests {
                 assert!(once);
             }
             _ => panic!("expected Validator command"),
+        }
+
+        let relay_cli = Cli::try_parse_from([
+            "vantage",
+            "relay",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "8099",
+            "--validator-hotkeys",
+            &hk,
+            "--miner-hotkeys",
+            &hk,
+        ])
+        .expect("cli parse relay");
+        match relay_cli.command {
+            Commands::Relay {
+                port,
+                validator_hotkeys,
+                miner_hotkeys,
+                allow_open,
+                ..
+            } => {
+                assert_eq!(port, 8099);
+                assert_eq!(validator_hotkeys, vec![hk.clone()]);
+                assert_eq!(miner_hotkeys, vec![hk.clone()]);
+                assert!(!allow_open);
+            }
+            _ => panic!("expected Relay command"),
+        }
+
+        let miner_relay_cli = Cli::try_parse_from([
+            "vantage",
+            "miner",
+            "--uid",
+            "7",
+            "--region",
+            "APAC-ID",
+            "--relay-url",
+            "http://127.0.0.1:8099",
+            "--relay-wait-ms",
+            "1500",
+        ])
+        .expect("cli parse miner with relay-url");
+        match miner_relay_cli.command {
+            Commands::Miner {
+                uid,
+                relay_url,
+                relay_wait_ms,
+                ..
+            } => {
+                assert_eq!(uid, 7);
+                assert_eq!(relay_url.as_deref(), Some("http://127.0.0.1:8099"));
+                assert_eq!(relay_wait_ms, 1500);
+            }
+            _ => panic!("expected Miner command"),
         }
     }
 }

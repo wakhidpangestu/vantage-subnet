@@ -1,0 +1,58 @@
+{
+  "benchmark": "vantage_playwright_browser_pool",
+  "timestamp_utc": "2026-12-08T02:33:32.158932Z",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python_version": "3.15.1",
+  "total_probes": 24,
+  "concurrency": 4,
+  "recycle_after": 32,
+  "settle_ms": 120,
+  "pooled": {
+    "mode": "browser_pool",
+    "probes_total": 24,
+    "concurrency": 4,
+    "recycle_after": 32,
+    "wall_time_s": 3.522,
+    "throughput_probes_per_sec": 6.81,
+    "latency_p50_ms": 360.94,
+    "latency_p95_ms": 1415.13,
+    "latency_mean_ms": 526.11,
+    "peak_rss_mb": 607.23,
+    "drainer_detected": 12,
+    "benign_clean": 12,
+    "errors": 0,
+    "pool_stats": {
+      "max_concurrency": 4,
+      "recycle_after": 32,
+      "launch_count": 1,
+      "recycle_count": 0,
+      "total_contexts_issued": 24,
+      "active_contexts": 0,
+      "retired_browsers_pending": 0
+    },
+    "context_leaks": 0
+  },
+  "cold_baseline": {
+    "mode": "cold_single_launch",
+    "probes_total": 24,
+    "concurrency": 4,
+    "wall_time_s": 8.368,
+    "throughput_probes_per_sec": 2.87,
+    "latency_p50_ms": 1346.45,
+    "latency_p95_ms": 1457.33,
+    "latency_mean_ms": 1338.73,
+    "peak_rss_mb": 1305.32,
+    "drainer_detected": 12,
+    "benign_clean": 12,
+    "errors": 0,
+    "chromium_launches": 24
+  },
+  "comparison": {
+    "throughput_speedup_x": 2.38,
+    "p50_latency_speedup_x": 3.73,
+    "peak_rss_delta_mb": 698.09,
+    "peak_rss_reduction_pct": 53.48,
+    "zero_context_leaks": true,
+    "accuracy_100pct": true
+  }
+}

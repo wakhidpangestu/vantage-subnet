@@ -5340,3 +5340,195 @@ async fn test_wave5a_miner_smart_slice_mandatory_all_match_urls_and_rpc_blind_sp
     cdn_handle.abort();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn test_cgnat_relay_end_to_end_authenticated_worker_scores_geo_one() {
+    use vantage_core::pqc::HybridKeypair;
+    use vantage_services::relay::{
+        enqueue_via_relay, relay_router, run_relay_worker_once, RelayConfig,
+    };
+
+    let beacon_secret = "cgnat-relay-beacon-sec";
+    let (canary_port, canary_handle) =
+        spawn_test_server(canary_router(Some(beacon_secret.to_string()))).await;
+
+    let val_kp = HybridKeypair::from_seed([0x31u8; 32]);
+    let miner_kp = Arc::new(HybridKeypair::from_seed([0x42u8; 32]));
+    let val_hk = val_kp.ed25519_hotkey();
+    let miner_hk = miner_kp.ed25519_hotkey();
+
+    let relay_cfg = RelayConfig {
+        allow_open: false,
+        validator_allowed_hotkeys: Some(BTreeSet::from([val_hk.clone()])),
+        miner_allowed_hotkeys: Some(BTreeSet::from([miner_hk.clone()])),
+        ..Default::default()
+    };
+    let (relay_port, relay_handle) = spawn_test_server(relay_router(relay_cfg)).await;
+    let relay_url = format!("http://127.0.0.1:{relay_port}");
+
+    let miner_cfg = MinerConfig {
+        uid: 7,
+        region: "APAC-ID".to_string(),
+        asn: "AS7713".to_string(),
+        asn_tier: "residential".to_string(),
+        ip_prefix_hash: "pref_cgnat_id_7".to_string(),
+        keypair: Some(miner_kp.clone()),
+        hotkey: Some(miner_hk.clone()),
+        allow_loopback_ports: vec![canary_port],
+        allow_open: false,
+        ..Default::default()
+    };
+
+    let mut validator = BaseValidator::new("live_probe", 5.0, None, None, false);
+    validator.allow_hmac = false;
+    validator.miner_hotkeys.insert(7, miner_hk.clone());
+    validator
+        .miner_hybrid_pubkeys
+        .insert(7, miner_kp.public_key());
+
+    let client = Client::new();
+
+    // 1. Unauthenticated /relay/enqueue must fail closed with 401
+    let unauth_syn = validator.build_challenge(
+        &format!("http://127.0.0.1:{canary_port}/"),
+        "APAC-ID",
+        "tier1_fast",
+        Some("canary"),
+        None,
+        None,
+    );
+    let unauth_resp = client
+        .post(format!("{relay_url}/relay/enqueue"))
+        .json(&json!({
+            "target_uid": 7,
+            "deadline_ms": 1500,
+            "synapse": unauth_syn,
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unauth_resp.status(), 401);
+
+    // 2. Timeout when no CGNAT worker pulls returns 504 Gateway Timeout
+    let timeout_syn = validator.build_challenge(
+        &format!("http://127.0.0.1:{canary_port}/"),
+        "APAC-ID",
+        "tier1_fast",
+        Some("canary"),
+        None,
+        None,
+    );
+    let timeout_err = enqueue_via_relay(
+        &client,
+        &relay_url,
+        &timeout_syn,
+        Some(99),
+        Some("APAC-ID"),
+        Some(200),
+        Some(&val_kp),
+        None,
+        Some(&val_hk),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        timeout_err.contains("504"),
+        "expected 504, got: {timeout_err}"
+    );
+
+    // 3. Full E2E Canary witness via CGNAT outbound pull worker (no inbound TCP on miner!)
+    let canary_syn = validator.build_challenge(
+        &format!("http://127.0.0.1:{canary_port}/"),
+        "APAC-ID",
+        "tier1_fast",
+        Some("canary"),
+        None,
+        None,
+    );
+    let worker_client = client.clone();
+    let worker_cfg = miner_cfg.clone();
+    let worker_relay_url = relay_url.clone();
+    let worker_task = tokio::spawn(async move {
+        run_relay_worker_once(&worker_client, &worker_cfg, &worker_relay_url, 3000, None).await
+    });
+
+    let canary_resp = enqueue_via_relay(
+        &client,
+        &relay_url,
+        &canary_syn,
+        Some(7),
+        Some("APAC-ID"),
+        Some(5000),
+        Some(&val_kp),
+        None,
+        Some(&val_hk),
+    )
+    .await
+    .expect("canary relay response");
+    let worker_handled = worker_task.await.unwrap().expect("worker ok");
+    assert!(worker_handled.is_some());
+    assert!(validator.verify_canary_witness(7, &canary_resp, beacon_secret));
+
+    // 4. Full E2E Live cloaked drainer probe via CGNAT outbound pull worker
+    let live_syn = validator.build_challenge(
+        &format!("http://127.0.0.1:{canary_port}/permit2-kit"),
+        "APAC-ID",
+        "tier1_fast",
+        Some("live_probe"),
+        Some("<html><head><title>Clean</title></head><body><p>Docs</p></body></html>".to_string()),
+        Some(200),
+    );
+    let worker_client2 = client.clone();
+    let worker_cfg2 = miner_cfg.clone();
+    let worker_relay_url2 = relay_url.clone();
+    let worker_task2 = tokio::spawn(async move {
+        run_relay_worker_once(
+            &worker_client2,
+            &worker_cfg2,
+            &worker_relay_url2,
+            3000,
+            None,
+        )
+        .await
+    });
+
+    let live_resp = enqueue_via_relay(
+        &client,
+        &relay_url,
+        &live_syn,
+        Some(7),
+        Some("APAC-ID"),
+        Some(5000),
+        Some(&val_kp),
+        None,
+        Some(&val_hk),
+    )
+    .await
+    .expect("live relay response");
+    let worker_handled2 = worker_task2.await.unwrap().expect("worker2 ok");
+    assert!(worker_handled2.is_some());
+
+    assert_eq!(live_resp.miner_uid, Some(7));
+    assert_eq!(live_resp.status_class, "cloaked_malicious");
+    assert!(live_resp.hybrid_signature.is_some());
+    assert!(live_resp
+        .result
+        .get("evidence_html")
+        .and_then(Value::as_str)
+        .is_some_and(|s| !s.is_empty()));
+
+    let obs = validator.default_scorer(&live_resp, Some(7), Some(25.0), true);
+    assert_eq!(obs.geo_score, 1.0);
+    assert!(obs.correctness > 0.9);
+    let weights = validator.evaluate_step(
+        &[live_resp],
+        Some(&[7]),
+        Some(&[7]),
+        Some(&[25.0]),
+        &BTreeSet::new(),
+    );
+    assert!((weights[&7] - 1.0).abs() < 1e-6);
+
+    relay_handle.abort();
+    canary_handle.abort();
+}

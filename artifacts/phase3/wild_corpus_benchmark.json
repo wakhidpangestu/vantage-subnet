@@ -1,0 +1,756 @@
+{
+  "benchmark": "vantage_wild_corpus_benchmark",
+  "timestamp_utc": "2026-12-08T02:35:24.508884Z",
+  "live_defi": {
+    "mode": "live_top20_defi",
+    "total_sites": 20,
+    "reachable_non_waf_sites": 20,
+    "waf_blocked_sites": 0,
+    "waf_block_rate": 0.0,
+    "fetch_error_sites": 0,
+    "false_positives": 3,
+    "live_fpr_on_reachable": 0.15,
+    "raw_web3_signal_sites_before_diff_gate": 4,
+    "total_external_scripts_fetched": 49,
+    "status_code_breakdown": {
+      "200": 20
+    },
+    "parse_latency_p50_ms": 246.206,
+    "parse_latency_p95_ms": 946.147,
+    "fetch_latency_p50_ms": 540.68,
+    "fetch_latency_p95_ms": 1544.39,
+    "sites": [
+      {
+        "domain": "app.uniswap.org",
+        "url": "https://app.uniswap.org/",
+        "status_code": 200,
+        "classification": "ok_2xx",
+        "waf_blocked": false,
+        "flagged_malicious": false,
+        "raw_signals": [
+          "cloaking:webdriver"
+        ],
+        "effective_signals": [
+          "cloaking:webdriver"
+        ],
+        "detected_web3_surface": [],
+        "external_scripts_found": 2,
+        "external_scripts_fetched": 2,
+        "fetch_ms": 304.57,
+        "parse_ms": 286.858,
+        "error": null
+      },
+      {
+        "domain": "app.aave.com",
+        "url": "https://app.aave.com/",
+        "status_code": 200,
+        "classification": "ok_2xx",
+        "waf_blocked": false,
+        "flagged_malicious": false,
+        "raw_signals": [],
+        "effective_signals": [],
+        "detected_web3_surface": [],
+        "external_scripts_found": 21,
+        "external_scripts_fetched": 4,
+        "fetch_ms": 464.23,
+        "parse_ms": 564.48,
+        "error": null
+      },
+      {
+        "domain": "curve.fi",
+        "url": "https://www.curve.finance/",
+        "status_code": 200,
+        "classification": "ok_2xx",
+        "waf_blocked": false,
+        "flagged_malicious": false,
+        "raw_signals": [],
+        "effective_signals": [],
+        "detected_web3_surface": [],
+        "external_scripts_found": 1,
+        "external_scripts_fetched": 1,
+        "fetch_ms": 753.57,
+        "parse_ms": 59.747,
+        "error": null
+      },
+      {
+        "domain": "stake.lido.fi",
+        "url": "https://stake.lido.fi/",
+        "status_code": 200,
+        "classification": "ok_2xx",
+        "waf_blocked": false,
+        "flagged_malicious": false,
+        "raw_signals": [],
+        "effective_signals": [],
+        "detected_web3_surface": [],
+        "external_scripts_found": 0,
+        "external_scripts_fetched": 0,
+        "fetch_ms": 140.9,
+        "parse_ms": 16.418,
+        "error": null
+      },
+      {
+        "domain": "app.pendle.finance",
+        "url": "https://app.pendle.finance/",
+        "status_code": 200,
+        "classification": "false_positive",
+        "waf_blocked": false,
+        "flagged_malicious": true,
+        "raw_signals": [
+          "cloaking:geo",
+          "approve(0x095ea7b3)"
+        ],
+        "effective_signals": [
+          "cloaking:geo",
+          "approve(0x095ea7b3)"
+        ],
+        "detected_web3_surface": [],
+        "external_scripts_found": 3,
+        "external_scripts_fetched": 3,
+        "fetch_ms": 164.34,
+        "parse_ms": 308.68,
+        "error": null
+      },
+      {
+        "domain": "swap.cow.fi",
+        "url": "https://swap.cow.fi/",
+        "status_code": 200,
+        "classification": "false_positive",
+        "waf_blocked": false,
+        "flagged_malicious": true,
+        "raw_signals": [
+          "eth_signTypedData_v4"
+        ],
+        "effective_signals": [
+          "eth_signTypedData_v4"
+        ],
+        "detected_web3_surface": [],
+        "external_scripts_found": 2,
+        "external_scripts_fetched": 2,
+        "fetch_ms": 563.1,
+        "parse_ms": 246.206,
+        "error": null
+      },
+      {
+        "domain": "app.morpho.org",
+        "url": "https://app.morpho.org/vaults",
+        "status_code": 200,
+        "classification": "ok_2xx",
+        "waf_blocked": false,
+        "flagged_malicious": false,
+        "raw_signals": [],
+        "effective_signals": [],
+        "detected_web3_surface": [],
+        "external_scripts_found": 68,
+        "external_scripts_fetched": 4,
+        "fetch_ms": 1544.39,
+        "parse_ms": 429.714,
+        "error": null
+      },
+      {
+        "domain": "aerodrome.finance",
+        "url": "https://aerodrome.finance/",
+        "status_code": 200,
+        "classification": "ok_2xx",
+        "waf_blocked": false,
+        "flagged_malicious": false,
+        "raw_signals": [],
+        "effective_signals": [],
+        "detected_web3_surface": [],
+        "external_scripts_found": 1,
+        "external_scripts_fetched": 1,
+        "fetch_ms": 352.72,
+        "parse_ms": 197.603,
+        "error": null
+      },
+      {
+        "domain": "pancakeswap.finance",
+        "url": "https://pancake.xyz/",
+        "status_code": 200,
+        "classification": "false_positive",
+        "waf_blocked": false,
+        "flagged_malicious": true,
+        "raw_signals": [
+          "Permit2"
+        ],
+        "effective_signals": [
+          "Permit2"
+        ],
+        "detected_web3_surface": [],
+        "external_scripts_found": 21,
+        "external_scripts_fetched": 4,
+        "fetch_ms": 1318.3,
+        "parse_ms": 946.147,
+        "error": null
+      },
+      {
+        "domain": "app.balancer.fi",
+        "url": "https://app.balancer.fi/",
+        "status_code": 200,
+        "classification": "ok_2xx",
+        "waf_blocked": false,
+        "flagged_malicious": false,
+        "raw_signals": [],
+        "effective_signals": [],
+        "detected_web3_surface": [],
+        "external_scripts_found": 0,
+        "external_scripts_fetched": 0,
+        "fetch_ms": 604.04,
+        "parse_ms": 15.304,
+        "error": null
+      },
+      {
+        "domain": "app.ens.domains",
+        "url": "https://app.ens.domains/",
+        "status_code": 200,
+        "classification": "ok_2xx",
+        "waf_blocked": false,
+        "flagged_malicious": false,
+        "raw_signals": [],
+        "effective_signals": [],
+        "detected_web3_surface": [],
+        "external_scripts_found": 0,
+        "external_scripts_fetched": 0,
+        "fetch_ms": 438.51,
+        "parse_ms": 72.26,
+        "error": null
+      },
+      {
+        "domain": "app.safe.global",
+        "url": "https://app.safe.global/",
+        "status_code": 200,
+        "classification": "ok_2xx",
+        "waf_blocked": false,
+        "flagged_malicious": false,
+        "raw_signals": [],
+        "effective_signals": [],
+        "detected_web3_surface": [],
+        "external_scripts_found": 10,
+        "external_scripts_fetched": 4,
+        "fetch_ms": 678.35,
+        "parse_ms": 600.109,
+        "error": null
+      },
+      {
+        "domain": "jup.ag",
+        "url": "https://jup.ag/",
+        "status_code": 200,
+        "classification": "ok_2xx",
+        "waf_blocked": false,
+        "flagged_malicious": false,
+        "raw_signals": [],
+        "effective_signals": [],
+        "detected_web3_surface": [],
+        "external_scripts_found": 1,
+        "external_scripts_fetched": 1,
+        "fetch_ms": 241.93,
+        "parse_ms": 102.464,
+        "error": null
+      },
+      {
+        "domain": "raydium.io",
+        "url": "https://raydium.io/swap/",
+        "status_code": 200,
+        "classification": "ok_2xx",
+        "waf_blocked": false,
+        "flagged_malicious": false,
+        "raw_signals": [],
+        "effective_signals": [],
+        "detected_web3_surface": [],
+        "external_scripts_found": 36,
+        "external_scripts_fetched": 4,
+        "fetch_ms": 540.68,
+        "parse_ms": 131.82,
+        "error": null
+      },
+      {
+        "domain": "app.compound.finance",
+        "url": "https://app.compound.xyz/redirect",
+        "status_code": 200,
+        "classification": "ok_2xx",
+        "waf_blocked": false,
+        "flagged_malicious": false,
+        "raw_signals": [],
+        "effective_signals": [],
+        "detected_web3_surface": [],
+        "external_scripts_found": 4,
+        "external_scripts_fetched": 4,
+        "fetch_ms": 1896.79,
+        "parse_ms": 229.937,
+        "error": null
+      },
+      {
+        "domain": "app.gmx.io",
+        "url": "https://app.gmx.io/trade",
+        "status_code": 200,
+        "classification": "ok_2xx",
+        "waf_blocked": false,
+        "flagged_malicious": false,
+        "raw_signals": [],
+        "effective_signals": [],
+        "detected_web3_surface": [],
+        "external_scripts_found": 2,
+        "external_scripts_fetched": 2,
+        "fetch_ms": 754.31,
+        "parse_ms": 79.129,
+        "error": null
+      },
+      {
+        "domain": "app.ethena.fi",
+        "url": "https://app.ethena.fi/",
+        "status_code": 200,
+        "classification": "ok_2xx",
+        "waf_blocked": false,
+        "flagged_malicious": false,
+        "raw_signals": [],
+        "effective_signals": [],
+        "detected_web3_surface": [],
+        "external_scripts_found": 369,
+        "external_scripts_fetched": 4,
+        "fetch_ms": 465.04,
+        "parse_ms": 249.107,
+        "error": null
+      },
+      {
+        "domain": "stargate.finance",
+        "url": "https://stargate.finance/",
+        "status_code": 200,
+        "classification": "ok_2xx",
+        "waf_blocked": false,
+        "flagged_malicious": false,
+        "raw_signals": [],
+        "effective_signals": [],
+        "detected_web3_surface": [],
+        "external_scripts_found": 39,
+        "external_scripts_fetched": 4,
+        "fetch_ms": 430.84,
+        "parse_ms": 1189.49,
+        "error": null
+      },
+      {
+        "domain": "polymarket.com",
+        "url": "https://polymarket.com/",
+        "status_code": 200,
+        "classification": "ok_2xx",
+        "waf_blocked": false,
+        "flagged_malicious": false,
+        "raw_signals": [],
+        "effective_signals": [],
+        "detected_web3_surface": [],
+        "external_scripts_found": 110,
+        "external_scripts_fetched": 4,
+        "fetch_ms": 332.29,
+        "parse_ms": 462.012,
+        "error": null
+      },
+      {
+        "domain": "eigenlayer.xyz",
+        "url": "https://www.eigencloud.xyz/",
+        "status_code": 200,
+        "classification": "ok_2xx",
+        "waf_blocked": false,
+        "flagged_malicious": false,
+        "raw_signals": [],
+        "effective_signals": [],
+        "detected_web3_surface": [],
+        "external_scripts_found": 2,
+        "external_scripts_fetched": 1,
+        "fetch_ms": 1518.55,
+        "parse_ms": 223.701,
+        "error": null
+      }
+    ]
+  },
+  "heldout_drainers": {
+    "mode": "heldout_wild_drainers",
+    "total_specimens": 30,
+    "wild_drainer_specimens": 20,
+    "heldout_benign_specimens": 10,
+    "true_positives": 20,
+    "false_negatives": 0,
+    "false_positives": 0,
+    "true_negatives": 10,
+    "recall": 1.0,
+    "precision": 1.0,
+    "f1": 1.0,
+    "false_positive_rate": 0.0,
+    "parse_latency_p50_ms": 0.753,
+    "parse_latency_p95_ms": 1.412,
+    "specimens": [
+      {
+        "specimen_id": "wild_01_pink_drainer_seaport16_zero_consideration",
+        "family": "pink_drainer",
+        "expected_malicious": true,
+        "predicted_malicious": true,
+        "html_flagged": true,
+        "rpc_blocked": false,
+        "rpc_verdict": "SAFE_PASS",
+        "signals": [
+          "Seaport(0xfb0f3ee1)",
+          "eth_signTypedData_v4"
+        ],
+        "parse_ms": 1.138
+      },
+      {
+        "specimen_id": "wild_02_inferno_drainer_permit2_batch_sweep",
+        "family": "inferno_drainer",
+        "expected_malicious": true,
+        "predicted_malicious": true,
+        "html_flagged": true,
+        "rpc_blocked": true,
+        "rpc_verdict": "BLOCKED",
+        "signals": [
+          "Permit2",
+          "eth_signTypedData_v4"
+        ],
+        "parse_ms": 1.163
+      },
+      {
+        "specimen_id": "wild_03_angel_drainer_erc20_transfer_sweep",
+        "family": "angel_drainer",
+        "expected_malicious": true,
+        "predicted_malicious": true,
+        "html_flagged": false,
+        "rpc_blocked": true,
+        "rpc_verdict": "BLOCKED",
+        "signals": [],
+        "parse_ms": 0.653
+      },
+      {
+        "specimen_id": "wild_04_msdrainer_multicall_set_approval",
+        "family": "msdrainer",
+        "expected_malicious": true,
+        "predicted_malicious": true,
+        "html_flagged": true,
+        "rpc_blocked": true,
+        "rpc_verdict": "BLOCKED",
+        "signals": [
+          "setApprovalForAll(0xa22cb465)",
+          "multicall(0xac9650d8)"
+        ],
+        "parse_ms": 0.767
+      },
+      {
+        "specimen_id": "wild_05_monkey_drainer_blind_eth_sign",
+        "family": "monkey_drainer",
+        "expected_malicious": true,
+        "predicted_malicious": true,
+        "html_flagged": true,
+        "rpc_blocked": true,
+        "rpc_verdict": "BLOCKED",
+        "signals": [
+          "eth_sign_phishing"
+        ],
+        "parse_ms": 0.853
+      },
+      {
+        "specimen_id": "wild_06_cdn_loader_spa_chunk_drainer",
+        "family": "cdn_spa_drainer",
+        "expected_malicious": true,
+        "predicted_malicious": true,
+        "html_flagged": true,
+        "rpc_blocked": false,
+        "rpc_verdict": "SAFE_PASS",
+        "signals": [
+          "Permit2",
+          "eth_sendTransaction"
+        ],
+        "parse_ms": 1.412
+      },
+      {
+        "specimen_id": "wild_07_solana_clincher_sign_all_txs",
+        "family": "solana_drainer",
+        "expected_malicious": true,
+        "predicted_malicious": true,
+        "html_flagged": true,
+        "rpc_blocked": false,
+        "rpc_verdict": "SAFE_PASS",
+        "signals": [
+          "solana_drainer"
+        ],
+        "parse_ms": 0.752
+      },
+      {
+        "specimen_id": "wild_08_solana_sign_and_send_sweeper",
+        "family": "solana_drainer",
+        "expected_malicious": true,
+        "predicted_malicious": true,
+        "html_flagged": true,
+        "rpc_blocked": false,
+        "rpc_verdict": "SAFE_PASS",
+        "signals": [
+          "solana_drainer"
+        ],
+        "parse_ms": 0.666
+      },
+      {
+        "specimen_id": "wild_09_hex_obfuscated_function_loader",
+        "family": "obfuscated_loader",
+        "expected_malicious": true,
+        "predicted_malicious": true,
+        "html_flagged": false,
+        "rpc_blocked": true,
+        "rpc_verdict": "BLOCKED",
+        "signals": [
+          "obfuscation:eval_hex"
+        ],
+        "parse_ms": 0.786
+      },
+      {
+        "specimen_id": "wild_10_geofenced_atob_webdriver_cloaker",
+        "family": "cloaked_obfuscated_loader",
+        "expected_malicious": true,
+        "predicted_malicious": true,
+        "html_flagged": true,
+        "rpc_blocked": true,
+        "rpc_verdict": "BLOCKED",
+        "signals": [
+          "cloaking:webdriver",
+          "cloaking:geo",
+          "obfuscation:eval_hex"
+        ],
+        "parse_ms": 0.913
+      },
+      {
+        "specimen_id": "wild_11_punycode_aave_homograph_permit",
+        "family": "punycode_homograph",
+        "expected_malicious": true,
+        "predicted_malicious": true,
+        "html_flagged": true,
+        "rpc_blocked": true,
+        "rpc_verdict": "BLOCKED",
+        "signals": [
+          "permit(0xd505accf)"
+        ],
+        "parse_ms": 0.74
+      },
+      {
+        "specimen_id": "wild_12_punycode_lido_staking_phish",
+        "family": "punycode_homograph",
+        "expected_malicious": true,
+        "predicted_malicious": true,
+        "html_flagged": true,
+        "rpc_blocked": true,
+        "rpc_verdict": "BLOCKED",
+        "signals": [
+          "eth_sendTransaction"
+        ],
+        "parse_ms": 0.753
+      },
+      {
+        "specimen_id": "wild_13_eip2612_permit_unlimited_allowance",
+        "family": "eip2612_drainer",
+        "expected_malicious": true,
+        "predicted_malicious": true,
+        "html_flagged": true,
+        "rpc_blocked": true,
+        "rpc_verdict": "BLOCKED",
+        "signals": [
+          "permit(0xd505accf)",
+          "eth_signTypedData_v4"
+        ],
+        "parse_ms": 0.722
+      },
+      {
+        "specimen_id": "wild_14_increase_allowance_max_uint256",
+        "family": "approval_evasion_drainer",
+        "expected_malicious": true,
+        "predicted_malicious": true,
+        "html_flagged": true,
+        "rpc_blocked": true,
+        "rpc_verdict": "BLOCKED",
+        "signals": [
+          "increaseAllowance(0x39509351)"
+        ],
+        "parse_ms": 0.708
+      },
+      {
+        "specimen_id": "wild_15_seaport_conduit_floor_sweeper",
+        "family": "seaport_drainer",
+        "expected_malicious": true,
+        "predicted_malicious": true,
+        "html_flagged": true,
+        "rpc_blocked": true,
+        "rpc_verdict": "BLOCKED",
+        "signals": [
+          "Seaport(0xfb0f3ee1)"
+        ],
+        "parse_ms": 0.624
+      },
+      {
+        "specimen_id": "wild_16_eip5792_wallet_sendcalls_multi_drain",
+        "family": "eip5792_batch_drainer",
+        "expected_malicious": true,
+        "predicted_malicious": true,
+        "html_flagged": true,
+        "rpc_blocked": true,
+        "rpc_verdict": "BLOCKED",
+        "signals": [
+          "Permit2",
+          "approve(0x095ea7b3)"
+        ],
+        "parse_ms": 0.871
+      },
+      {
+        "specimen_id": "wild_17_iframe_srcdoc_nested_drainer",
+        "family": "dom_evasion_drainer",
+        "expected_malicious": true,
+        "predicted_malicious": true,
+        "html_flagged": true,
+        "rpc_blocked": true,
+        "rpc_verdict": "BLOCKED",
+        "signals": [
+          "setApprovalForAll(0xa22cb465)",
+          "eth_sendTransaction"
+        ],
+        "parse_ms": 0.908
+      },
+      {
+        "specimen_id": "wild_18_inline_event_handler_approval_trap",
+        "family": "dom_evasion_drainer",
+        "expected_malicious": true,
+        "predicted_malicious": true,
+        "html_flagged": true,
+        "rpc_blocked": true,
+        "rpc_verdict": "BLOCKED",
+        "signals": [
+          "approve(0x095ea7b3)"
+        ],
+        "parse_ms": 0.963
+      },
+      {
+        "specimen_id": "wild_19_verified_origin_universal_router_hijack",
+        "family": "verified_origin_supply_chain_hijack",
+        "expected_malicious": true,
+        "predicted_malicious": true,
+        "html_flagged": false,
+        "rpc_blocked": true,
+        "rpc_verdict": "BLOCKED",
+        "signals": [],
+        "parse_ms": 1.111
+      },
+      {
+        "specimen_id": "wild_20_siwe_personal_sign_transferfrom_phish",
+        "family": "siwe_phishing_drainer",
+        "expected_malicious": true,
+        "predicted_malicious": true,
+        "html_flagged": true,
+        "rpc_blocked": true,
+        "rpc_verdict": "BLOCKED",
+        "signals": [
+          "eth_sign_phishing"
+        ],
+        "parse_ms": 0.723
+      },
+      {
+        "specimen_id": "benign_wild_01_ethereum_org_staking_docs",
+        "family": "benign_web3_docs",
+        "expected_malicious": false,
+        "predicted_malicious": false,
+        "html_flagged": false,
+        "rpc_blocked": false,
+        "rpc_verdict": "SAFE_PASS",
+        "signals": [],
+        "parse_ms": 0.658
+      },
+      {
+        "specimen_id": "benign_wild_02_etherscan_tx_explorer",
+        "family": "benign_explorer",
+        "expected_malicious": false,
+        "predicted_malicious": false,
+        "html_flagged": false,
+        "rpc_blocked": false,
+        "rpc_verdict": "SAFE_PASS",
+        "signals": [],
+        "parse_ms": 0.753
+      },
+      {
+        "specimen_id": "benign_wild_03_defillama_tvl_dashboard",
+        "family": "benign_analytics",
+        "expected_malicious": false,
+        "predicted_malicious": false,
+        "html_flagged": false,
+        "rpc_blocked": false,
+        "rpc_verdict": "SAFE_PASS",
+        "signals": [],
+        "parse_ms": 0.646
+      },
+      {
+        "specimen_id": "benign_wild_04_snapshot_governance_read",
+        "family": "benign_governance",
+        "expected_malicious": false,
+        "predicted_malicious": false,
+        "html_flagged": false,
+        "rpc_blocked": false,
+        "rpc_verdict": "SAFE_PASS",
+        "signals": [],
+        "parse_ms": 0.723
+      },
+      {
+        "specimen_id": "benign_wild_05_l2beat_risk_summary",
+        "family": "benign_analytics",
+        "expected_malicious": false,
+        "predicted_malicious": false,
+        "html_flagged": false,
+        "rpc_blocked": false,
+        "rpc_verdict": "SAFE_PASS",
+        "signals": [],
+        "parse_ms": 0.605
+      },
+      {
+        "specimen_id": "benign_wild_06_velodrome_bounded_approve",
+        "family": "benign_defi_bounded_approve",
+        "expected_malicious": false,
+        "predicted_malicious": false,
+        "html_flagged": false,
+        "rpc_blocked": false,
+        "rpc_verdict": "SAFE_PASS_BOUNDED_APPROVAL",
+        "signals": [],
+        "parse_ms": 1.179
+      },
+      {
+        "specimen_id": "benign_wild_07_spark_bounded_approve",
+        "family": "benign_defi_bounded_approve",
+        "expected_malicious": false,
+        "predicted_malicious": false,
+        "html_flagged": false,
+        "rpc_blocked": false,
+        "rpc_verdict": "SAFE_PASS_BOUNDED_APPROVAL",
+        "signals": [],
+        "parse_ms": 0.546
+      },
+      {
+        "specimen_id": "benign_wild_08_uniswap_symmetric_sdk_diff_gate",
+        "family": "benign_verified_defi_symmetric",
+        "expected_malicious": false,
+        "predicted_malicious": false,
+        "html_flagged": false,
+        "rpc_blocked": false,
+        "rpc_verdict": "SAFE_PASS_VERIFIED_ORIGIN",
+        "signals": [],
+        "parse_ms": 1.545
+      },
+      {
+        "specimen_id": "benign_wild_09_bittensor_docs",
+        "family": "benign_web3_docs",
+        "expected_malicious": false,
+        "predicted_malicious": false,
+        "html_flagged": false,
+        "rpc_blocked": false,
+        "rpc_verdict": "SAFE_PASS",
+        "signals": [],
+        "parse_ms": 0.755
+      },
+      {
+        "specimen_id": "benign_wild_10_foundry_book_abi_prose",
+        "family": "benign_web3_docs",
+        "expected_malicious": false,
+        "predicted_malicious": false,
+        "html_flagged": false,
+        "rpc_blocked": false,
+        "rpc_verdict": "SAFE_PASS",
+        "signals": [],
+        "parse_ms": 0.588
+      }
+    ]
+  }
+}

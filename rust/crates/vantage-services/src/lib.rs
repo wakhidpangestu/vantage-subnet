@@ -6,4 +6,5 @@ pub mod cluster;
 pub mod egress_witness;
 pub mod gateway;
 pub mod miner;
+pub mod relay;
 pub mod validator;
