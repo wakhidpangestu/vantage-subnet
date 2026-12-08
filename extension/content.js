@@ -5,7 +5,126 @@
   const CONTENT_SOURCE = "vantage-guard-content";
   const BANNER_ID = "vantage-guard-warning-banner";
 
-  function renderWarningBanner(titleText, detailText) {
+  const SELECTOR_LABELS = {
+    "0x095ea7b3": "ERC20 approve",
+    "0x39509351": "ERC20 increaseAllowance",
+    "0xa22cb465": "setApprovalForAll",
+    "0xd505accf": "ERC20 permit",
+    "0x2b67b570": "Permit2 permit",
+    "0x30f28b7a": "Permit2 permitTransferFrom",
+    "0xac9650d8": "multicall",
+    "0x5ae401dc": "multicall",
+    "0xfb0f3ee1": "Seaport fulfillBasicOrder",
+    "0xb3a34c4c": "Seaport fulfillOrder",
+    "0x3593564c": "UniversalRouter execute",
+    "0xa9059cbb": "ERC20 transfer",
+    "0x23b872dd": "ERC20 transferFrom",
+    "0x42842e0e": "ERC721 safeTransferFrom",
+    "0xb88d4fde": "ERC721 safeTransferFrom(data)"
+  };
+
+  function extractRpcSummary(safePayload) {
+    const method =
+      safePayload && typeof safePayload.method === "string" ? safePayload.method : "unknown";
+    const methodLower = method.toLowerCase();
+    const params = safePayload ? safePayload.params : [];
+    const paramsArr = Array.isArray(params) ? params : params && typeof params === "object" ? [params] : [];
+
+    let toAddr = "";
+    let actionSummary = "";
+
+    if (
+      methodLower === "eth_sendtransaction" ||
+      methodLower === "eth_signtransaction" ||
+      methodLower === "wallet_sendcalls"
+    ) {
+      let txObj = paramsArr[0] && typeof paramsArr[0] === "object" ? paramsArr[0] : null;
+      if (methodLower === "wallet_sendcalls" && txObj && Array.isArray(txObj.calls) && txObj.calls[0]) {
+        txObj = txObj.calls[0];
+      }
+      if (txObj && typeof txObj === "object") {
+        if (typeof txObj.to === "string" && txObj.to.trim()) {
+          toAddr = txObj.to.trim();
+        }
+        const rawData =
+          typeof txObj.data === "string"
+            ? txObj.data
+            : typeof txObj.input === "string"
+              ? txObj.input
+              : "";
+        const normData = rawData.trim().toLowerCase();
+        if (normData.startsWith("0x") && normData.length >= 10) {
+          const selector = normData.slice(0, 10);
+          const label = SELECTOR_LABELS[selector];
+          actionSummary = label ? label + " (" + selector + ")" : "Contract call (" + selector + ")";
+        } else if (txObj.value) {
+          actionSummary = "Native asset transfer";
+        }
+      }
+    } else if (methodLower.startsWith("eth_signtypeddata")) {
+      let typed = paramsArr[1] !== undefined ? paramsArr[1] : paramsArr[0];
+      if (typeof typed === "string") {
+        try {
+          typed = JSON.parse(typed);
+        } catch (_err) {
+          typed = null;
+        }
+      }
+      if (typed && typeof typed === "object") {
+        const primary = typeof typed.primaryType === "string" ? typed.primaryType : "";
+        const domainName =
+          typed.domain && typeof typed.domain.name === "string" ? typed.domain.name : "";
+        const verifying =
+          typed.domain && typeof typed.domain.verifyingContract === "string"
+            ? typed.domain.verifyingContract
+            : "";
+        if (primary && domainName) {
+          actionSummary = primary + " (" + domainName + ")";
+        } else if (primary) {
+          actionSummary = primary;
+        }
+        if (verifying) {
+          toAddr = verifying;
+        }
+      }
+    } else if (methodLower === "eth_sign") {
+      actionSummary = "Blind raw hash signature";
+    } else if (methodLower === "personal_sign") {
+      actionSummary = "Personal message signature";
+    } else if (methodLower === "wallet_requestpermissions") {
+      actionSummary = "Wallet permissions request";
+    } else if (methodLower.startsWith("solana_")) {
+      actionSummary =
+        methodLower === "solana_signmessage"
+          ? "Solana message signature"
+          : "Solana transaction signature";
+    }
+
+    return {
+      method: method,
+      action: actionSummary,
+      to: toAddr
+    };
+  }
+
+  function appendBannerLine(parent, text, color, marginTop) {
+    if (!text) {
+      return;
+    }
+    const line = document.createElement("div");
+    line.textContent = text;
+    if (color) {
+      line.style.color = color;
+    }
+    if (marginTop) {
+      line.style.marginTop = marginTop;
+    }
+    line.style.fontSize = "12px";
+    line.style.wordBreak = "break-word";
+    parent.appendChild(line);
+  }
+
+  function renderWarningBanner(titleText, detailInput) {
     if (!document.documentElement) {
       return;
     }
@@ -46,14 +165,36 @@
     badge.textContent = titleText;
     badge.style.fontWeight = "700";
     badge.style.color = "#F97316";
-    badge.style.marginBottom = "2px";
-
-    const detail = document.createElement("div");
-    detail.textContent = detailText;
-    detail.style.color = "#FAF7F2";
-
+    badge.style.marginBottom = "4px";
     contentWrap.appendChild(badge);
-    contentWrap.appendChild(detail);
+
+    if (typeof detailInput === "string") {
+      appendBannerLine(contentWrap, detailInput, "#FAF7F2", "0");
+    } else if (detailInput && typeof detailInput === "object") {
+      const metaParts = [];
+      if (detailInput.method) {
+        metaParts.push("Method: " + detailInput.method);
+      }
+      if (detailInput.action) {
+        metaParts.push("Action: " + detailInput.action);
+      }
+      if (detailInput.to) {
+        metaParts.push("To: " + detailInput.to);
+      }
+      if (metaParts.length > 0) {
+        appendBannerLine(contentWrap, metaParts.join(" | "), "#E4E4E7", "2px");
+      }
+
+      const reasons = Array.isArray(detailInput.reasons) ? detailInput.reasons : [];
+      if (reasons.length > 0) {
+        appendBannerLine(contentWrap, "Reasons: " + reasons.join("; "), "#FAF7F2", "4px");
+      }
+
+      const warnings = Array.isArray(detailInput.warnings) ? detailInput.warnings : [];
+      if (warnings.length > 0) {
+        appendBannerLine(contentWrap, "Warnings: " + warnings.join("; "), "#FCD34D", "3px");
+      }
+    }
 
     const closeBtn = document.createElement("button");
     closeBtn.type = "button";
@@ -168,11 +309,19 @@
               }
             };
         if (result.blocked === true) {
-          const reasonList =
+          const summary = extractRpcSummary(safePayload);
+          const reasons =
             Array.isArray(result.reasons) && result.reasons.length > 0
-              ? result.reasons.join("; ")
-              : "Dangerous wallet request blocked before signing.";
-          renderWarningBanner("Vantage Pre-Sign RPC Guard Blocked Request", reasonList);
+              ? result.reasons
+              : ["Dangerous wallet request blocked before signing."];
+          const warnings = Array.isArray(result.warnings) ? result.warnings : [];
+          renderWarningBanner("Vantage Pre-Sign RPC Guard Blocked Request", {
+            method: summary.method,
+            action: summary.action,
+            to: summary.to,
+            reasons: reasons,
+            warnings: warnings
+          });
         }
         replyFn({
           source: CONTENT_SOURCE,
@@ -228,7 +377,13 @@
     }
 
     // Fallback secret channel when MessageChannel is unavailable; never active once bridgePort is locked.
-    if (!bridgePort && bridgeSecret && msg.type === "VANTAGE_RPC_CHECK") {
+    if (
+      !bridgePort &&
+      bridgeSecret &&
+      msg.type === "VANTAGE_RPC_CHECK" &&
+      typeof msg.bridgeSecret === "string" &&
+      msg.bridgeSecret === bridgeSecret
+    ) {
       const postTargetOrigin =
         window.location && window.location.origin && window.location.origin !== "null"
           ? window.location.origin
@@ -244,5 +399,13 @@
 
   window.addEventListener("message", onWindowMessage, true);
 
-  runPreClickCheck();
+  let isTopFrame = false;
+  try {
+    isTopFrame = typeof window.top === "undefined" || window === window.top;
+  } catch (_err) {
+    isTopFrame = false;
+  }
+  if (isTopFrame) {
+    runPreClickCheck();
+  }
 })();

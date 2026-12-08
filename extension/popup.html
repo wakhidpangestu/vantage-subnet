@@ -34,13 +34,16 @@
           <span class="brand-sub">NetUID 682 · Guard</span>
         </div>
       </div>
-      <span id="status-pill" class="pill pill-neutral" role="status" aria-live="polite">UNSCANNED</span>
+      <div class="header-pills">
+        <span id="health-pill" class="pill pill-neutral" role="status" aria-live="polite">GW: ...</span>
+        <span id="status-pill" class="pill pill-neutral" role="status" aria-live="polite">UNSCANNED</span>
+      </div>
     </header>
 
     <section class="plate" aria-label="Active tab verification">
       <div class="plate-head">
         <span class="section-title">Active Origin</span>
-        <span class="mono-meta">EIP-1193 / 6963</span>
+        <span class="mono-meta">EVM / Solana</span>
       </div>
       <div id="tab-url" class="url">Checking current page...</div>
       <div class="metrics">
@@ -58,6 +61,13 @@
         </div>
       </div>
       <div id="signals-wrap" class="signals" aria-live="polite"></div>
+      <div id="override-bar" class="override-bar">
+        <span id="override-status" class="override-status">Origin override: inactive</span>
+        <div class="override-actions">
+          <button id="override-btn" type="button" class="btn-mini">Allow 5m</button>
+          <button id="revoke-override-btn" type="button" class="btn-mini btn-mini-danger" hidden>Revoke</button>
+        </div>
+      </div>
     </section>
 
     <section class="plate" aria-label="Pre-sign selector alerts">
@@ -70,6 +80,16 @@
       </ul>
     </section>
 
+    <section class="plate" aria-label="Recent guard activity">
+      <div class="plate-head">
+        <span class="section-title">Recent Activity</span>
+        <button id="clear-history-btn" type="button" class="btn-mini">Clear</button>
+      </div>
+      <ul id="history-list" class="history">
+        <li class="muted">No guard activity recorded yet.</li>
+      </ul>
+    </section>
+
     <section class="plate controls" aria-label="Gateway settings">
       <div class="field-grid">
         <div class="field">
@@ -77,8 +97,12 @@
           <select id="region-select">
             <option value="APAC-ID">APAC-ID</option>
             <option value="APAC-SG">APAC-SG</option>
-            <option value="LATAM-BR">LATAM-BR</option>
+            <option value="APAC-VN">APAC-VN</option>
             <option value="EU-DE">EU-DE</option>
+            <option value="EU-GB">EU-GB</option>
+            <option value="US-DC">US-DC</option>
+            <option value="US-EAST">US-EAST</option>
+            <option value="LATAM-BR">LATAM-BR</option>
           </select>
         </div>
         <div class="field">
@@ -87,8 +111,15 @@
         </div>
         <div class="field">
           <label for="api-key">Gateway API Key (optional)</label>
-          <input id="api-key" type="password" placeholder="X-API-Key for production gateways" autocomplete="off" />
+          <input id="api-key" type="password" placeholder="X-API-Key for HTTPS or localhost" autocomplete="off" />
         </div>
+        <label class="toggle-row" for="fail-closed-toggle">
+          <input id="fail-closed-toggle" type="checkbox" checked />
+          <span>Fail-Closed RPC Policy (block mutating calls if gateway offline)</span>
+        </label>
+        <p id="fail-open-warning" class="policy-warning" hidden>
+          Warning: Fail-Open allows signing requests when the gateway is unreachable.
+        </p>
       </div>
       <div class="actions">
         <button id="scan-btn" type="button" class="btn-primary">Run Live Scan</button>

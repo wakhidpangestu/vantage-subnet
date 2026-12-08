@@ -1,8 +1,20 @@
 const DEFAULT_SETTINGS = {
   apiBaseUrl: "http://127.0.0.1:8080",
   region: "APAC-ID",
-  apiKey: ""
+  apiKey: "",
+  failClosed: true
 };
+
+const CANONICAL_REGIONS = new Set([
+  "APAC-ID",
+  "APAC-SG",
+  "APAC-VN",
+  "EU-DE",
+  "EU-GB",
+  "US-DC",
+  "US-EAST",
+  "LATAM-BR"
+]);
 
 const SENSITIVE_QUERY_PARAMS = new Set([
   "access_token",
@@ -26,8 +38,16 @@ const SENSITIVE_QUERY_PARAMS = new Set([
 
 const CACHE_TTL_MS = 60_000;
 const MAX_CACHE_ENTRIES = 500;
+const MAX_HISTORY_ENTRIES = 20;
+const OVERRIDE_TTL_MS = 5 * 60 * 1000;
+const CHECK_TIMEOUT_MS = 5000;
+const RPC_TIMEOUT_MS = 8000;
+const HEALTH_TIMEOUT_MS = 3000;
+const SCAN_TIMEOUT_MS = 15000;
+
 const verdictCache = new Map();
 const tabState = new Map();
+let historyWriteQueue = Promise.resolve();
 
 function normalizeBaseUrl(rawUrl) {
   const cleaned = String(rawUrl || DEFAULT_SETTINGS.apiBaseUrl).trim().replace(/\/+$/, "");
@@ -35,6 +55,39 @@ function normalizeBaseUrl(rawUrl) {
     return cleaned;
   }
   return DEFAULT_SETTINGS.apiBaseUrl;
+}
+
+function normalizeRegion(rawRegion) {
+  const candidate = String(rawRegion || DEFAULT_SETTINGS.region).trim().toUpperCase();
+  if (CANONICAL_REGIONS.has(candidate)) {
+    return candidate;
+  }
+  return DEFAULT_SETTINGS.region;
+}
+
+function isLoopbackHostname(hostname) {
+  const h = String(hostname || "").trim().toLowerCase();
+  return h === "localhost" || h === "127.0.0.1" || h === "[::1]" || h === "::1";
+}
+
+function validateGatewaySecurity(settings) {
+  if (!settings || !settings.apiKey) {
+    return null;
+  }
+  let parsed;
+  try {
+    parsed = new URL(settings.apiBaseUrl);
+  } catch (_err) {
+    return "Invalid Gateway URL";
+  }
+  if (parsed.protocol === "http:" && !isLoopbackHostname(parsed.hostname)) {
+    return (
+      "Security error: refusing to send X-API-Key over plaintext HTTP to non-loopback host (" +
+      parsed.hostname +
+      "). Use HTTPS or localhost."
+    );
+  }
+  return null;
 }
 
 function sanitizePageUrl(rawUrl) {
@@ -72,33 +125,97 @@ function sanitizeOriginUrl(rawOrigin) {
   }
 }
 
+function canonicalizeOriginKey(rawUrlOrOrigin) {
+  if (typeof rawUrlOrOrigin !== "string" || !rawUrlOrOrigin.trim()) {
+    return null;
+  }
+  try {
+    const parsed = new URL(rawUrlOrOrigin.trim());
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+    return parsed.origin;
+  } catch (_err) {
+    return null;
+  }
+}
+
 async function getSettings() {
-  const stored = await chrome.storage.local.get(["apiBaseUrl", "region", "apiKey"]);
+  const stored = await chrome.storage.local.get([
+    "apiBaseUrl",
+    "region",
+    "apiKey",
+    "failClosed"
+  ]);
   return {
     apiBaseUrl: normalizeBaseUrl(stored.apiBaseUrl),
-    region: String(stored.region || DEFAULT_SETTINGS.region).trim().toUpperCase() || DEFAULT_SETTINGS.region,
-    apiKey: String(stored.apiKey || "").trim()
+    region: normalizeRegion(stored.region),
+    apiKey: String(stored.apiKey || "").trim(),
+    failClosed: stored.failClosed !== false
   };
 }
 
 function buildGatewayHeaders(settings, extraHeaders) {
   const headers = Object.assign({}, extraHeaders || {});
   if (settings && settings.apiKey) {
+    const secErr = validateGatewaySecurity(settings);
+    if (secErr) {
+      throw new Error(secErr);
+    }
     headers["X-API-Key"] = settings.apiKey;
   }
   return headers;
+}
+
+async function fetchWithTimeout(url, options, timeoutMs) {
+  const canAbort = typeof AbortController !== "undefined" && typeof setTimeout === "function";
+  if (!canAbort) {
+    return fetch(url, options);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    try {
+      controller.abort();
+    } catch (_err) {
+      // Ignore abort errors
+    }
+  }, timeoutMs);
+  try {
+    return await fetch(url, Object.assign({}, options || {}, { signal: controller.signal }));
+  } finally {
+    if (typeof clearTimeout === "function") {
+      clearTimeout(timer);
+    }
+  }
 }
 
 function setBadge(tabId, status) {
   if (typeof tabId !== "number" || tabId < 0) {
     return;
   }
+  if (!chrome || !chrome.action || typeof chrome.action.setBadgeText !== "function") {
+    return;
+  }
+  const setBg =
+    typeof chrome.action.setBadgeBackgroundColor === "function"
+      ? chrome.action.setBadgeBackgroundColor.bind(chrome.action)
+      : function () {};
+
   if (status === "RISK") {
     chrome.action.setBadgeText({ tabId, text: "RISK" });
-    chrome.action.setBadgeBackgroundColor({ tabId, color: "#F97316" });
+    setBg({ tabId, color: "#F97316" });
+  } else if (status === "BLK") {
+    chrome.action.setBadgeText({ tabId, text: "BLK" });
+    setBg({ tabId, color: "#DC2626" });
   } else if (status === "SAFE") {
     chrome.action.setBadgeText({ tabId, text: "SAFE" });
-    chrome.action.setBadgeBackgroundColor({ tabId, color: "#16A34A" });
+    setBg({ tabId, color: "#16A34A" });
+  } else if (status === "?") {
+    chrome.action.setBadgeText({ tabId, text: "?" });
+    setBg({ tabId, color: "#6B7280" });
+  } else if (status === "OFF") {
+    chrome.action.setBadgeText({ tabId, text: "OFF" });
+    setBg({ tabId, color: "#CA8A04" });
   } else {
     chrome.action.setBadgeText({ tabId, text: "" });
   }
@@ -113,9 +230,81 @@ function recordTabUpdate(tabId, patch) {
   tabState.set(tabId, next);
 }
 
+async function getGuardHistory() {
+  try {
+    const stored = await chrome.storage.local.get(["guardHistory"]);
+    return Array.isArray(stored.guardHistory) ? stored.guardHistory : [];
+  } catch (_err) {
+    return [];
+  }
+}
+
+function appendGuardHistory(entry) {
+  historyWriteQueue = historyWriteQueue
+    .then(async () => {
+      const existing = await getGuardHistory();
+      const item = {
+        timestamp: new Date().toISOString(),
+        origin: entry.origin || "",
+        method: entry.method || "",
+        verdict: entry.verdict || "",
+        reason: entry.reason || ""
+      };
+      const next = [item, ...existing].slice(0, MAX_HISTORY_ENTRIES);
+      await chrome.storage.local.set({ guardHistory: next });
+      return next;
+    })
+    .catch(() => []);
+  return historyWriteQueue;
+}
+
+async function getOriginOverrides() {
+  try {
+    const stored = await chrome.storage.local.get(["originOverrides"]);
+    const raw = stored && stored.originOverrides;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return {};
+    }
+    const now = Date.now();
+    const active = {};
+    let pruned = false;
+    for (const key of Object.keys(raw)) {
+      const entry = raw[key];
+      if (entry && typeof entry.expiresAt === "number" && entry.expiresAt > now) {
+        active[key] = entry;
+      } else {
+        pruned = true;
+      }
+    }
+    if (pruned) {
+      await chrome.storage.local.set({ originOverrides: active });
+    }
+    return active;
+  } catch (_err) {
+    return {};
+  }
+}
+
+async function getActiveOverrideForOrigin(rawUrlOrOrigin) {
+  const originKey = canonicalizeOriginKey(rawUrlOrOrigin);
+  if (!originKey) {
+    return null;
+  }
+  const overrides = await getOriginOverrides();
+  const entry = overrides[originKey];
+  if (entry && typeof entry.expiresAt === "number" && entry.expiresAt > Date.now()) {
+    return entry;
+  }
+  return null;
+}
+
 async function checkUrlVerdict(url, forceRefresh) {
   const safeUrl = sanitizePageUrl(url);
   const settings = await getSettings();
+  const secErr = validateGatewaySecurity(settings);
+  if (secErr) {
+    throw new Error(secErr);
+  }
   const cacheKey = `${settings.apiBaseUrl}|${settings.region}|${safeUrl}`;
   const now = Date.now();
 
@@ -128,10 +317,14 @@ async function checkUrlVerdict(url, forceRefresh) {
   }
 
   const endpoint = `${settings.apiBaseUrl}/v1/check?url=${encodeURIComponent(safeUrl)}&region=${encodeURIComponent(settings.region)}`;
-  const resp = await fetch(endpoint, {
-    method: "GET",
-    headers: buildGatewayHeaders(settings)
-  });
+  const resp = await fetchWithTimeout(
+    endpoint,
+    {
+      method: "GET",
+      headers: buildGatewayHeaders(settings)
+    },
+    CHECK_TIMEOUT_MS
+  );
   if (!resp.ok) {
     throw new Error(`Gateway check returned HTTP ${resp.status}`);
   }
@@ -146,10 +339,66 @@ async function checkUrlVerdict(url, forceRefresh) {
   return data;
 }
 
+async function checkGatewayHealth() {
+  const settings = await getSettings();
+  const secErr = validateGatewaySecurity(settings);
+  if (secErr) {
+    return {
+      online: false,
+      status: "insecure",
+      engine: null,
+      latencyMs: null,
+      error: secErr
+    };
+  }
+  const started = Date.now();
+  try {
+    const resp = await fetchWithTimeout(
+      `${settings.apiBaseUrl}/health`,
+      {
+        method: "GET",
+        headers: buildGatewayHeaders(settings)
+      },
+      HEALTH_TIMEOUT_MS
+    );
+    const latencyMs = Math.max(0, Date.now() - started);
+    if (!resp.ok) {
+      return {
+        online: false,
+        status: `http_${resp.status}`,
+        engine: null,
+        latencyMs,
+        error: `Health returned HTTP ${resp.status}`
+      };
+    }
+    const body = await resp.json();
+    return {
+      online: true,
+      status: body && body.status ? String(body.status) : "ok",
+      engine: (body && (body.engine || body.mode)) || "vantage",
+      latencyMs,
+      error: null
+    };
+  } catch (err) {
+    return {
+      online: false,
+      status: "offline",
+      engine: null,
+      latencyMs: null,
+      error: err && err.message ? err.message : "Gateway unreachable"
+    };
+  }
+}
+
 async function guardRpcPayload(payload, tabId) {
   const settings = await getSettings();
+  const secErr = validateGatewaySecurity(settings);
+  if (secErr) {
+    throw new Error(secErr);
+  }
   const src = payload && typeof payload === "object" ? payload : {};
   const safeOrigin = sanitizeOriginUrl(src.origin);
+  const originKey = canonicalizeOriginKey(safeOrigin || src.origin);
   const body = {
     id: src.id !== undefined ? src.id : 1,
     method: typeof src.method === "string" ? src.method : "",
@@ -158,27 +407,92 @@ async function guardRpcPayload(payload, tabId) {
     region: settings.region,
     target_region: settings.region
   };
-  const resp = await fetch(`${settings.apiBaseUrl}/v1/rpc`, {
-    method: "POST",
-    headers: buildGatewayHeaders(settings, { "Content-Type": "application/json" }),
-    body: JSON.stringify(body)
-  });
-  if (!resp.ok) {
-    throw new Error(`Gateway RPC guard returned HTTP ${resp.status}`);
-  }
-  const data = await resp.json();
-  if (data.blocked === true && typeof tabId === "number" && tabId >= 0) {
-    const prev = tabState.get(tabId) || { alerts: [] };
-    const nextAlerts = [
-      {
+
+  if (originKey) {
+    const activeOverride = await getActiveOverrideForOrigin(originKey);
+    if (activeOverride) {
+      await appendGuardHistory({
+        origin: originKey,
         method: body.method || "unknown",
-        reasons: Array.isArray(data.reasons) ? data.reasons : [],
-        ts: new Date().toISOString()
+        verdict: "OVERRIDDEN",
+        reason: "Temporary 5m origin override active"
+      });
+      return {
+        jsonrpc: "2.0",
+        id: body.id,
+        allowed: true,
+        blocked: false,
+        overridden: true,
+        verdict: "OVERRIDDEN",
+        reasons: [],
+        warnings: ["Allowed via temporary user origin override"]
+      };
+    }
+  }
+
+  let resp;
+  try {
+    resp = await fetchWithTimeout(
+      `${settings.apiBaseUrl}/v1/rpc`,
+      {
+        method: "POST",
+        headers: buildGatewayHeaders(settings, { "Content-Type": "application/json" }),
+        body: JSON.stringify(body)
       },
-      ...(prev.alerts || [])
-    ].slice(0, 10);
-    recordTabUpdate(tabId, { alerts: nextAlerts, lastRpcVerdict: data });
-    setBadge(tabId, "RISK");
+      RPC_TIMEOUT_MS
+    );
+    if (!resp.ok) {
+      throw new Error(`Gateway RPC guard returned HTTP ${resp.status}`);
+    }
+  } catch (err) {
+    const errMsg = err && err.message ? err.message : "Gateway unreachable";
+    await appendGuardHistory({
+      origin: originKey || safeOrigin || "",
+      method: body.method || "unknown",
+      verdict: settings.failClosed ? "FAIL_CLOSED_BLOCK" : "FAIL_OPEN_ALLOW",
+      reason: errMsg
+    });
+    if (typeof tabId === "number" && tabId >= 0) {
+      recordTabUpdate(tabId, { badgeStatus: "OFF", gatewayError: errMsg });
+      setBadge(tabId, "OFF");
+    }
+    if (!settings.failClosed) {
+      return {
+        jsonrpc: "2.0",
+        id: body.id,
+        allowed: true,
+        blocked: false,
+        failOpen: true,
+        verdict: "FAIL_OPEN_ALLOW",
+        reasons: [],
+        warnings: ["Gateway unreachable; allowed under Fail-Open policy"]
+      };
+    }
+    throw err;
+  }
+
+  const data = await resp.json();
+  if (data.blocked === true) {
+    const reasons = Array.isArray(data.reasons) ? data.reasons : [];
+    await appendGuardHistory({
+      origin: originKey || safeOrigin || "",
+      method: body.method || "unknown",
+      verdict: data.verdict || "BLOCKED",
+      reason: reasons.join("; ") || "Blocked by Vantage Pre-Sign RPC Guard"
+    });
+    if (typeof tabId === "number" && tabId >= 0) {
+      const prev = tabState.get(tabId) || { alerts: [] };
+      const nextAlerts = [
+        {
+          method: body.method || "unknown",
+          reasons,
+          ts: new Date().toISOString()
+        },
+        ...(prev.alerts || [])
+      ].slice(0, 10);
+      recordTabUpdate(tabId, { alerts: nextAlerts, lastRpcVerdict: data, badgeStatus: "BLK" });
+      setBadge(tabId, "BLK");
+    }
   }
   return data;
 }
@@ -186,16 +500,24 @@ async function guardRpcPayload(payload, tabId) {
 async function triggerLiveScan(url, liveProbe) {
   const safeUrl = sanitizePageUrl(url);
   const settings = await getSettings();
-  const resp = await fetch(`${settings.apiBaseUrl}/v1/scan`, {
-    method: "POST",
-    headers: buildGatewayHeaders(settings, { "Content-Type": "application/json" }),
-    body: JSON.stringify({
-      url: safeUrl,
-      target_region: settings.region,
-      live_probe: Boolean(liveProbe),
-      force_refresh: true
-    })
-  });
+  const secErr = validateGatewaySecurity(settings);
+  if (secErr) {
+    throw new Error(secErr);
+  }
+  const resp = await fetchWithTimeout(
+    `${settings.apiBaseUrl}/v1/scan`,
+    {
+      method: "POST",
+      headers: buildGatewayHeaders(settings, { "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        url: safeUrl,
+        target_region: settings.region,
+        live_probe: Boolean(liveProbe),
+        force_refresh: true
+      })
+    },
+    SCAN_TIMEOUT_MS
+  );
   if (!resp.ok) {
     const text = await resp.text();
     throw new Error(text || `Scan returned HTTP ${resp.status}`);
@@ -208,7 +530,7 @@ async function triggerLiveScan(url, liveProbe) {
 
 function badgeStatusForCheck(data) {
   if (!data) {
-    return "";
+    return "?";
   }
   if (data.blocked === true) {
     return "RISK";
@@ -216,27 +538,100 @@ function badgeStatusForCheck(data) {
   if (data.verdict === "SAFE_PASS" || data.cached === true) {
     return "SAFE";
   }
-  return "";
+  return "?";
 }
 
-chrome.tabs.onRemoved.addListener((tabId) => {
-  tabState.delete(tabId);
-});
+if (chrome && chrome.tabs && chrome.tabs.onRemoved && typeof chrome.tabs.onRemoved.addListener === "function") {
+  chrome.tabs.onRemoved.addListener((tabId) => {
+    tabState.delete(tabId);
+  });
+}
+
+if (chrome && chrome.tabs && chrome.tabs.onActivated && typeof chrome.tabs.onActivated.addListener === "function") {
+  chrome.tabs.onActivated.addListener((activeInfo) => {
+    if (!activeInfo || typeof activeInfo.tabId !== "number") {
+      return;
+    }
+    const state = tabState.get(activeInfo.tabId);
+    if (state && state.badgeStatus) {
+      setBadge(activeInfo.tabId, state.badgeStatus);
+    } else if (state && state.check) {
+      setBadge(activeInfo.tabId, badgeStatusForCheck(state.check));
+    } else {
+      setBadge(activeInfo.tabId, "?");
+    }
+  });
+}
+
+if (chrome && chrome.tabs && chrome.tabs.onUpdated && typeof chrome.tabs.onUpdated.addListener === "function") {
+  chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+    if (typeof tabId !== "number" || tabId < 0) {
+      return;
+    }
+    if (changeInfo && changeInfo.status === "loading" && changeInfo.url) {
+      const prev = tabState.get(tabId);
+      if (!prev || prev.url !== changeInfo.url) {
+        tabState.delete(tabId);
+        setBadge(tabId, "?");
+      }
+      return;
+    }
+    if (changeInfo && changeInfo.status === "complete" && tab && tab.url) {
+      if (tab.url.startsWith("http://") || tab.url.startsWith("https://")) {
+        checkUrlVerdict(tab.url, false)
+          .then((data) => {
+            const status = badgeStatusForCheck(data);
+            recordTabUpdate(tabId, {
+              url: sanitizePageUrl(tab.url),
+              check: data,
+              badgeStatus: status
+            });
+            setBadge(tabId, status);
+          })
+          .catch(() => {
+            setBadge(tabId, "OFF");
+          });
+      } else {
+        setBadge(tabId, "");
+      }
+    }
+  });
+}
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   const hasSenderTab = Boolean(sender && sender.tab);
+  const isSubframe = Boolean(sender && typeof sender.frameId === "number" && sender.frameId !== 0);
   const tabId = hasSenderTab ? sender.tab.id : message && message.tabId;
 
   if (message && message.type === "VANTAGE_CHECK_URL") {
     checkUrlVerdict(message.url, Boolean(message.forceRefresh))
-      .then((data) => {
-        if (typeof tabId === "number" && tabId >= 0) {
-          recordTabUpdate(tabId, { url: sanitizePageUrl(message.url), check: data });
-          setBadge(tabId, badgeStatusForCheck(data));
+      .then(async (data) => {
+        if (!isSubframe) {
+          const status = badgeStatusForCheck(data);
+          if (typeof tabId === "number" && tabId >= 0) {
+            recordTabUpdate(tabId, {
+              url: sanitizePageUrl(message.url),
+              check: data,
+              badgeStatus: status
+            });
+            setBadge(tabId, status);
+          }
+          if (data && data.blocked === true) {
+            const signals = Array.isArray(data.drainer_signals) ? data.drainer_signals : [];
+            await appendGuardHistory({
+              origin: canonicalizeOriginKey(message.url) || sanitizePageUrl(message.url),
+              method: "URL_CHECK",
+              verdict: data.verdict || "RISK",
+              reason: signals.join(", ") || "URL threat detected"
+            });
+          }
         }
         sendResponse({ ok: true, data });
       })
       .catch((err) => {
+        if (!isSubframe && typeof tabId === "number" && tabId >= 0) {
+          setBadge(tabId, "OFF");
+        }
         sendResponse({ ok: false, error: err.message });
       });
     return true;
@@ -249,6 +644,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message && message.type === "VANTAGE_GET_HEALTH") {
+    checkGatewayHealth()
+      .then((health) => sendResponse(Object.assign({ ok: true, health }, health)))
+      .catch((err) =>
+        sendResponse({
+          ok: true,
+          online: false,
+          status: "offline",
+          engine: null,
+          latencyMs: null,
+          error: err && err.message ? err.message : "Health check failed"
+        })
+      );
+    return true;
+  }
+
   if (message && message.type === "VANTAGE_POPUP_STATUS") {
     if (hasSenderTab) {
       sendResponse({ ok: false, error: "Forbidden: VANTAGE_POPUP_STATUS is popup-only" });
@@ -258,22 +669,39 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const settings = await getSettings();
       const targetTabId = typeof (message && message.tabId) === "number" ? message.tabId : tabId;
       let state = (typeof targetTabId === "number" && tabState.get(targetTabId)) || { alerts: [] };
-      if (message.url && (message.url.startsWith("http://") || message.url.startsWith("https://"))) {
+      const secErr = validateGatewaySecurity(settings);
+      if (secErr) {
+        state = Object.assign({}, state, { gatewayError: secErr });
+      } else if (
+        message.url &&
+        (message.url.startsWith("http://") || message.url.startsWith("https://"))
+      ) {
         try {
           const safeUrl = sanitizePageUrl(message.url);
           const checkData = await checkUrlVerdict(safeUrl, false);
+          const status = badgeStatusForCheck(checkData);
           if (typeof targetTabId === "number" && targetTabId >= 0) {
-            recordTabUpdate(targetTabId, { url: safeUrl, check: checkData });
-            setBadge(targetTabId, badgeStatusForCheck(checkData));
+            recordTabUpdate(targetTabId, {
+              url: safeUrl,
+              check: checkData,
+              badgeStatus: status,
+              gatewayError: null
+            });
+            setBadge(targetTabId, status);
             state = tabState.get(targetTabId) || state;
           } else {
-            state = Object.assign({}, state, { url: safeUrl, check: checkData });
+            state = Object.assign({}, state, { url: safeUrl, check: checkData, gatewayError: null });
           }
         } catch (err) {
           state = Object.assign({}, state, { gatewayError: err.message });
+          if (typeof targetTabId === "number" && targetTabId >= 0) {
+            setBadge(targetTabId, "OFF");
+          }
         }
       }
-      sendResponse({ ok: true, settings, state });
+      const guardHistory = await getGuardHistory();
+      const activeOverride = message.url ? await getActiveOverrideForOrigin(message.url) : null;
+      sendResponse({ ok: true, settings, state, guardHistory, activeOverride });
     })();
     return true;
   }
@@ -284,30 +712,41 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return false;
     }
     triggerLiveScan(message.url, message.liveProbe !== false)
-      .then((scanData) => {
+      .then(async (scanData) => {
+        const mappedCheck = {
+          blocked: Boolean(scanData.is_cloaked || scanData.punycode_homograph),
+          verdict: scanData.is_cloaked
+            ? "BLOCKED_CLOAKED_DRAINER"
+            : scanData.punycode_homograph
+              ? "BLOCKED_PUNYCODE_HOMOGRAPH"
+              : "SAFE_PASS",
+          risk_score: scanData.risk_score,
+          cloaking_delta: scanData.cloaking_delta,
+          drainer_signals: scanData.drainer_signals || [],
+          evidence_hash: scanData.evidence_hash,
+          registry_commitment: scanData.registry_commitment || null,
+          punycode_homograph: Boolean(scanData.punycode_homograph),
+          execution_mode: scanData.execution_mode,
+          cached: Boolean(scanData.cached)
+        };
+        const status = mappedCheck.blocked ? "RISK" : "SAFE";
         if (typeof tabId === "number" && tabId >= 0) {
-          const mappedCheck = {
-            blocked: Boolean(scanData.is_cloaked || scanData.punycode_homograph),
-            verdict: scanData.is_cloaked
-              ? "BLOCKED_CLOAKED_DRAINER"
-              : scanData.punycode_homograph
-                ? "BLOCKED_PUNYCODE_HOMOGRAPH"
-                : "SAFE_PASS",
-            risk_score: scanData.risk_score,
-            cloaking_delta: scanData.cloaking_delta,
-            drainer_signals: scanData.drainer_signals || [],
-            evidence_hash: scanData.evidence_hash,
-            registry_commitment: scanData.registry_commitment || null,
-            punycode_homograph: Boolean(scanData.punycode_homograph),
-            execution_mode: scanData.execution_mode,
-            cached: Boolean(scanData.cached)
-          };
           recordTabUpdate(tabId, {
             url: sanitizePageUrl(message.url),
             check: mappedCheck,
-            lastScan: scanData
+            lastScan: scanData,
+            badgeStatus: status,
+            gatewayError: null
           });
-          setBadge(tabId, mappedCheck.blocked ? "RISK" : "SAFE");
+          setBadge(tabId, status);
+        }
+        if (mappedCheck.blocked) {
+          await appendGuardHistory({
+            origin: canonicalizeOriginKey(message.url) || sanitizePageUrl(message.url),
+            method: "LIVE_SCAN",
+            verdict: mappedCheck.verdict,
+            reason: mappedCheck.drainer_signals.join(", ") || "Cloaked drainer detected"
+          });
         }
         sendResponse({ ok: true, data: scanData });
       })
@@ -324,15 +763,82 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
     const nextSettings = {
       apiBaseUrl: normalizeBaseUrl(message.apiBaseUrl),
-      region:
-        String(message.region || DEFAULT_SETTINGS.region).trim().toUpperCase() ||
-        DEFAULT_SETTINGS.region,
-      apiKey: typeof message.apiKey === "string" ? message.apiKey.trim() : ""
+      region: normalizeRegion(message.region),
+      apiKey: typeof message.apiKey === "string" ? message.apiKey.trim() : "",
+      failClosed: message.failClosed !== false
     };
+    const secErr = validateGatewaySecurity(nextSettings);
+    if (secErr) {
+      sendResponse({ ok: false, error: secErr });
+      return false;
+    }
     chrome.storage.local.set(nextSettings).then(() => {
       verdictCache.clear();
       sendResponse({ ok: true, settings: nextSettings });
     });
+    return true;
+  }
+
+  if (message && message.type === "VANTAGE_SET_OVERRIDE") {
+    if (hasSenderTab) {
+      sendResponse({ ok: false, error: "Forbidden: VANTAGE_SET_OVERRIDE is popup-only" });
+      return false;
+    }
+    const originKey = canonicalizeOriginKey(message.origin || message.url);
+    if (!originKey) {
+      sendResponse({ ok: false, error: "Valid http(s) origin is required" });
+      return false;
+    }
+    (async () => {
+      const overrides = await getOriginOverrides();
+      const now = Date.now();
+      const entry = {
+        origin: originKey,
+        createdAt: now,
+        expiresAt: now + OVERRIDE_TTL_MS
+      };
+      overrides[originKey] = entry;
+      await chrome.storage.local.set({ originOverrides: overrides });
+      sendResponse({ ok: true, override: entry });
+    })();
+    return true;
+  }
+
+  if (message && message.type === "VANTAGE_CLEAR_OVERRIDE") {
+    if (hasSenderTab) {
+      sendResponse({ ok: false, error: "Forbidden: VANTAGE_CLEAR_OVERRIDE is popup-only" });
+      return false;
+    }
+    (async () => {
+      const rawOrigin = message.origin || message.url;
+      if (rawOrigin) {
+        const originKey = canonicalizeOriginKey(rawOrigin);
+        const overrides = await getOriginOverrides();
+        if (originKey && overrides[originKey]) {
+          delete overrides[originKey];
+          await chrome.storage.local.set({ originOverrides: overrides });
+        }
+      } else {
+        await chrome.storage.local.set({ originOverrides: {} });
+      }
+      sendResponse({ ok: true });
+    })();
+    return true;
+  }
+
+  if (message && message.type === "VANTAGE_CLEAR_HISTORY") {
+    if (hasSenderTab) {
+      sendResponse({ ok: false, error: "Forbidden: VANTAGE_CLEAR_HISTORY is popup-only" });
+      return false;
+    }
+    historyWriteQueue = historyWriteQueue
+      .then(async () => {
+        await chrome.storage.local.set({ guardHistory: [] });
+        sendResponse({ ok: true, guardHistory: [] });
+      })
+      .catch((err) => {
+        sendResponse({ ok: false, error: err && err.message ? err.message : "Failed to clear history" });
+      });
     return true;
   }
 

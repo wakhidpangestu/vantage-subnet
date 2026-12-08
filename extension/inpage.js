@@ -7,6 +7,7 @@
 
   // Cache pristine built-ins at document_start before page scripts can mutate prototypes.
   const setHas = Set.prototype.has;
+  const setAdd = Set.prototype.add;
   const mapGet = Map.prototype.get;
   const mapSet = Map.prototype.set;
   const mapDelete = Map.prototype.delete;
@@ -31,6 +32,7 @@
   const strStartsWith = String.prototype.startsWith;
   const isArray = Array.isArray;
   const arrayJoin = Array.prototype.join;
+  const arraySlice = Array.prototype.slice;
   const objDefineProperty = Object.defineProperty;
   const objGetOwnPropDesc = Object.getOwnPropertyDescriptor;
   const objIsExtensible = Object.isExtensible;
@@ -38,9 +40,12 @@
   const objCreate = Object.create;
   const objGetProto = Object.getPrototypeOf;
   const objFreeze = Object.freeze;
+  const objKeys = Object.keys;
+  const hasOwnProp = Object.prototype.hasOwnProperty;
   const reflectGet = Reflect.get;
   const reflectSet = Reflect.set;
   const reflectHas = Reflect.has;
+  const reflectApply = Reflect.apply;
   const PromiseCtor = Promise;
   const ErrorCtor = Error;
   const EventCtor = typeof Event === "function" ? Event : null;
@@ -64,7 +69,12 @@
     "personal_sign",
     "wallet_sendcalls",
     "wallet_addethereumchain",
-    "wallet_watchasset"
+    "wallet_watchasset",
+    "wallet_requestpermissions",
+    "solana_signtransaction",
+    "solana_signalltransactions",
+    "solana_signandsendtransaction",
+    "solana_signmessage"
   ]);
 
   const MUTATING_METHODS = new Set([
@@ -79,10 +89,29 @@
     "personal_sign",
     "wallet_sendcalls",
     "wallet_addethereumchain",
-    "wallet_watchasset"
+    "wallet_watchasset",
+    "wallet_requestpermissions",
+    "solana_signtransaction",
+    "solana_signalltransactions",
+    "solana_signandsendtransaction",
+    "solana_signmessage"
   ]);
 
+  const SOLANA_METHOD_MAP = {
+    signTransaction: "solana_signTransaction",
+    signAllTransactions: "solana_signAllTransactions",
+    signAndSendTransaction: "solana_signAndSendTransaction",
+    signMessage: "solana_signMessage"
+  };
+
+  const EVM_GLOBAL_NAMES = ["ethereum", "rabby", "okxwallet", "coinbaseWalletExtension"];
+  const SOLANA_GLOBAL_NAMES = ["solana", "solflare"];
+
   const wrappedProviders = new WeakSet();
+  const wrappedSolanaProviders = new WeakSet();
+  const hookedGlobals = new Set();
+  const hookedPhantomSubProps = new WeakSet();
+  const globalShadowValues = objCreate(null);
   const pendingRequests = new Map();
   let nextReqSeq = 1;
 
@@ -180,7 +209,7 @@
           return;
         }
         const msg = event.data;
-        if (msg.bridgeSecret !== fallbackSecret) {
+        if (typeof msg.bridgeSecret !== "string" || msg.bridgeSecret !== fallbackSecret) {
           return;
         }
         handleRpcResultData(msg);
@@ -240,6 +269,37 @@
       }
       throw _jsonErr;
     }
+  }
+
+  function summarizeSolanaArg(arg, depth) {
+    if (arg === null || arg === undefined) {
+      return null;
+    }
+    if (typeof arg === "string" || typeof arg === "number" || typeof arg === "boolean") {
+      return arg;
+    }
+    if (typeof Uint8Array === "function" && arg instanceof Uint8Array) {
+      return { type: "Uint8Array", byteLength: arg.byteLength };
+    }
+    if (depth > 2) {
+      return "[Object]";
+    }
+    if (isArray(arg)) {
+      const out = [];
+      const maxLen = arg.length > 8 ? 8 : arg.length;
+      for (let i = 0; i < maxLen; i += 1) {
+        out.push(summarizeSolanaArg(arg[i], depth + 1));
+      }
+      return out;
+    }
+    if (typeof arg === "object") {
+      try {
+        return jsonParse(jsonStringify(arg));
+      } catch (_err) {
+        return { type: "SolanaObject" };
+      }
+    }
+    return String(typeof arg);
   }
 
   function snapshotRpcArgs(rawArgs) {
@@ -303,6 +363,9 @@
         if (bridgePortPost) {
           bridgePortPost(outbound);
         } else if (postWinMessage) {
+          if (fallbackSecret) {
+            outbound.bridgeSecret = fallbackSecret;
+          }
           postWinMessage(outbound, "*");
         } else {
           if (timer !== null && clearTimeoutFn) {
@@ -389,7 +452,7 @@
     return Boolean(method && isGuardedMethod(method));
   }
 
-  function createProviderProxy(targetProvider, handlers) {
+  function createProviderProxy(targetProvider, handlers, trackingSet) {
     try {
       // Use a fresh mutable shadow target so ES6 Proxy invariants allow overriding
       // non-configurable, non-writable properties on frozen providers.
@@ -398,67 +461,41 @@
           ? objGetProto(targetProvider)
           : Object.prototype;
       const shadow = objCreate(proto);
-      if (handlers.request) {
-        objDefineProperty(shadow, "request", {
-          value: handlers.request,
-          configurable: true,
-          writable: true,
-          enumerable: true
-        });
-      }
-      if (handlers.send) {
-        objDefineProperty(shadow, "send", {
-          value: handlers.send,
-          configurable: true,
-          writable: true,
-          enumerable: true
-        });
-      }
-      if (handlers.sendAsync) {
-        objDefineProperty(shadow, "sendAsync", {
-          value: handlers.sendAsync,
-          configurable: true,
-          writable: true,
-          enumerable: true
-        });
+      const handlerKeys = objKeys(handlers);
+      for (let i = 0; i < handlerKeys.length; i += 1) {
+        const key = handlerKeys[i];
+        if (handlers[key]) {
+          objDefineProperty(shadow, key, {
+            value: handlers[key],
+            configurable: true,
+            writable: true,
+            enumerable: true
+          });
+        }
       }
       const proxy = new Proxy(shadow, {
         get: function (_target, prop) {
-          if (prop === "request" && handlers.request) {
-            return handlers.request;
-          }
-          if (prop === "send" && handlers.send) {
-            return handlers.send;
-          }
-          if (prop === "sendAsync" && handlers.sendAsync) {
-            return handlers.sendAsync;
+          if (typeof prop === "string" && hasOwnProp.call(handlers, prop) && handlers[prop]) {
+            return handlers[prop];
           }
           const value = reflectGet(targetProvider, prop, targetProvider);
           return typeof value === "function" ? value.bind(targetProvider) : value;
         },
         set: function (_target, prop, value) {
-          if (
-            (prop === "request" && handlers.request) ||
-            (prop === "send" && handlers.send) ||
-            (prop === "sendAsync" && handlers.sendAsync)
-          ) {
+          if (typeof prop === "string" && hasOwnProp.call(handlers, prop) && handlers[prop]) {
             return false;
           }
           return reflectSet(targetProvider, prop, value, targetProvider);
         },
         has: function (_target, prop) {
-          if (
-            (prop === "request" && handlers.request) ||
-            (prop === "send" && handlers.send) ||
-            (prop === "sendAsync" && handlers.sendAsync)
-          ) {
+          if (typeof prop === "string" && hasOwnProp.call(handlers, prop) && handlers[prop]) {
             return true;
           }
           return reflectHas(targetProvider, prop);
         }
       });
-      weakSetAdd.call(wrappedProviders, targetProvider);
-      weakSetAdd.call(wrappedProviders, proxy);
+      weakSetAdd.call(trackingSet, targetProvider);
+      weakSetAdd.call(trackingSet, proxy);
       return proxy;
     } catch (_proxyErr) {
       return targetProvider;
@@ -492,11 +529,58 @@
     return false;
   }
 
+  function installHandlers(provider, handlers, trackingSet) {
+    let directOk = true;
+    const handlerKeys = objKeys(handlers);
+    for (let i = 0; i < handlerKeys.length; i += 1) {
+      const key = handlerKeys[i];
+      if (handlers[key] && !tryInstallMethod(provider, key, handlers[key])) {
+        directOk = false;
+        break;
+      }
+    }
+    if (directOk) {
+      weakSetAdd.call(trackingSet, provider);
+      return provider;
+    }
+    return createProviderProxy(provider, handlers, trackingSet);
+  }
+
+  function wrapProviderList(list, parentProvider) {
+    if (!isArray(list)) {
+      return;
+    }
+    for (let i = 0; i < list.length; i += 1) {
+      const sub = list[i];
+      if (!sub || sub === parentProvider || (typeof sub !== "object" && typeof sub !== "function")) {
+        continue;
+      }
+      if (weakSetHas.call(wrappedProviders, sub)) {
+        continue;
+      }
+      const wrappedSub = wrapProvider(sub);
+      if (wrappedSub !== sub && !objIsFrozen(list)) {
+        try {
+          list[i] = wrappedSub;
+        } catch (_arrErr) {
+          // Ignore non-writable provider array slot
+        }
+      }
+    }
+  }
+
   function wrapProvider(provider) {
     if (!provider || (typeof provider !== "object" && typeof provider !== "function")) {
       return provider;
     }
     if (weakSetHas.call(wrappedProviders, provider)) {
+      try {
+        if (isArray(provider.providers)) {
+          wrapProviderList(provider.providers, provider);
+        }
+      } catch (_err) {
+        // Ignore getter errors
+      }
       return provider;
     }
 
@@ -504,6 +588,13 @@
     const hasSend = typeof provider.send === "function";
     const hasSendAsync = typeof provider.sendAsync === "function";
     if (!hasRequest && !hasSend && !hasSendAsync) {
+      try {
+        if (isArray(provider.providers)) {
+          wrapProviderList(provider.providers, provider);
+        }
+      } catch (_err) {
+        // Ignore getter errors
+      }
       return provider;
     }
 
@@ -617,90 +708,131 @@
       };
     }
 
-    let directOk = true;
-    if (handlers.request && !tryInstallMethod(provider, "request", handlers.request)) {
-      directOk = false;
-    }
-    if (directOk && handlers.send && !tryInstallMethod(provider, "send", handlers.send)) {
-      directOk = false;
-    }
-    if (
-      directOk &&
-      handlers.sendAsync &&
-      !tryInstallMethod(provider, "sendAsync", handlers.sendAsync)
-    ) {
-      directOk = false;
+    const resultProvider = installHandlers(provider, handlers, wrappedProviders);
+
+    try {
+      if (isArray(provider.providers)) {
+        wrapProviderList(provider.providers, provider);
+      }
+    } catch (_err) {
+      // Ignore getter errors
     }
 
-    if (directOk) {
-      weakSetAdd.call(wrappedProviders, provider);
+    return resultProvider;
+  }
+
+  function wrapSolanaProvider(provider) {
+    if (!provider || (typeof provider !== "object" && typeof provider !== "function")) {
+      return provider;
+    }
+    if (weakSetHas.call(wrappedSolanaProviders, provider)) {
       return provider;
     }
 
-    return createProviderProxy(provider, handlers);
+    const handlers = {};
+    let hasSolanaMethod = false;
+    const solMethodKeys = objKeys(SOLANA_METHOD_MAP);
+    for (let i = 0; i < solMethodKeys.length; i += 1) {
+      const propName = solMethodKeys[i];
+      if (typeof provider[propName] === "function") {
+        hasSolanaMethod = true;
+        const originalFn = provider[propName].bind(provider);
+        const rpcName = SOLANA_METHOD_MAP[propName];
+        handlers[propName] = async function () {
+          const rawArgs = arraySlice.call(arguments);
+          const safeParams = summarizeSolanaArg(rawArgs, 0);
+          await verifyPayloadAllowed({
+            method: rpcName,
+            params: isArray(safeParams) ? safeParams : [safeParams]
+          });
+          return reflectApply(originalFn, provider, rawArgs);
+        };
+      }
+    }
+
+    if (!hasSolanaMethod) {
+      return provider;
+    }
+
+    if (typeof provider.request === "function" && !weakSetHas.call(wrappedProviders, provider)) {
+      const originalRequest = provider.request.bind(provider);
+      handlers.request = async function (args) {
+        const safeArgs = snapshotRpcArgs(args);
+        await verifyPayloadAllowed(safeArgs);
+        return originalRequest(safeArgs);
+      };
+    }
+
+    return installHandlers(provider, handlers, wrappedSolanaProviders);
   }
 
-  let currentEthereum;
-  let ethereumHookInstalled = false;
-
-  function installEthereumHook() {
-    if (ethereumHookInstalled) {
+  function installGlobalProviderHook(propName, wrapperFn) {
+    if (setHas.call(hookedGlobals, propName)) {
       return;
     }
-    const winDesc = objGetOwnPropDesc(window, "ethereum");
+    const winDesc = objGetOwnPropDesc(window, propName);
     if (winDesc && winDesc.configurable === false) {
       return;
     }
     try {
-      objDefineProperty(window, "ethereum", {
+      objDefineProperty(window, propName, {
         configurable: true,
         enumerable: true,
         get: function () {
-          return currentEthereum;
+          return globalShadowValues[propName];
         },
         set: function (val) {
-          currentEthereum = wrapProvider(val);
+          globalShadowValues[propName] = wrapperFn(val);
         }
       });
-      ethereumHookInstalled = true;
+      setAdd.call(hookedGlobals, propName);
     } catch (_err) {
-      // Host page locked window.ethereum; rely on EIP-6963 and polling fallback.
+      // Host page locked property; rely on polling fallback.
     }
   }
 
-  function ensureEthereumWrapped() {
-    let eth;
+  function ensureGlobalProviderWrapped(propName, wrapperFn, trackingSet) {
+    let prov;
     try {
-      eth = window.ethereum;
+      prov = window[propName];
     } catch (_err) {
       return false;
     }
-    if (!eth) {
-      if (!ethereumHookInstalled) {
-        installEthereumHook();
+    if (!prov) {
+      if (!setHas.call(hookedGlobals, propName)) {
+        installGlobalProviderHook(propName, wrapperFn);
       }
       return false;
     }
-    if (weakSetHas.call(wrappedProviders, eth)) {
+    if (weakSetHas.call(trackingSet, prov)) {
+      if (wrapperFn === wrapProvider) {
+        try {
+          if (isArray(prov.providers)) {
+            wrapProviderList(prov.providers, prov);
+          }
+        } catch (_err) {
+          // Ignore getter errors
+        }
+      }
       return true;
     }
-    const wrapped = wrapProvider(eth);
-    if (wrapped !== eth) {
-      const winDesc = objGetOwnPropDesc(window, "ethereum");
+    const wrapped = wrapperFn(prov);
+    if (wrapped !== prov) {
+      const winDesc = objGetOwnPropDesc(window, propName);
       if (!winDesc || winDesc.configurable !== false) {
         try {
-          currentEthereum = wrapped;
-          objDefineProperty(window, "ethereum", {
+          globalShadowValues[propName] = wrapped;
+          objDefineProperty(window, propName, {
             configurable: true,
             enumerable: true,
             get: function () {
-              return currentEthereum;
+              return globalShadowValues[propName];
             },
             set: function (val) {
-              currentEthereum = wrapProvider(val);
+              globalShadowValues[propName] = wrapperFn(val);
             }
           });
-          ethereumHookInstalled = true;
+          setAdd.call(hookedGlobals, propName);
           return true;
         } catch (_defineErr) {
           return false;
@@ -711,11 +843,114 @@
     return true;
   }
 
-  if (window.ethereum) {
-    ensureEthereumWrapped();
-  } else {
-    installEthereumHook();
+  function ensurePhantomSubPropWrapped(phantomObj, subKey, wrapperFn, trackingSet) {
+    let val;
+    try {
+      val = phantomObj[subKey];
+    } catch (_err) {
+      return;
+    }
+    if (!val || weakSetHas.call(trackingSet, val)) {
+      return;
+    }
+    const wrapped = wrapperFn(val);
+    if (wrapped !== val && !objIsFrozen(phantomObj)) {
+      const desc = objGetOwnPropDesc(phantomObj, subKey);
+      if (!desc || desc.configurable !== false) {
+        try {
+          objDefineProperty(phantomObj, subKey, {
+            value: wrapped,
+            configurable: true,
+            writable: true,
+            enumerable: desc ? Boolean(desc.enumerable) : true
+          });
+        } catch (_err) {
+          // Ignore non-writable phantom sub-property
+        }
+      }
+    }
   }
+
+  function wrapPhantomNamespace(phantomObj) {
+    if (!phantomObj || typeof phantomObj !== "object") {
+      return phantomObj;
+    }
+    ensurePhantomSubPropWrapped(phantomObj, "ethereum", wrapProvider, wrappedProviders);
+    ensurePhantomSubPropWrapped(phantomObj, "solana", wrapSolanaProvider, wrappedSolanaProviders);
+    if (!weakSetHas.call(hookedPhantomSubProps, phantomObj) && objIsExtensible(phantomObj)) {
+      weakSetAdd.call(hookedPhantomSubProps, phantomObj);
+      try {
+        if (!phantomObj.ethereum) {
+          let ethVal;
+          const desc = objGetOwnPropDesc(phantomObj, "ethereum");
+          if (!desc || desc.configurable !== false) {
+            objDefineProperty(phantomObj, "ethereum", {
+              configurable: true,
+              enumerable: true,
+              get: function () {
+                return ethVal;
+              },
+              set: function (v) {
+                ethVal = wrapProvider(v);
+              }
+            });
+          }
+        }
+      } catch (_err) {
+        // Ignore
+      }
+      try {
+        if (!phantomObj.solana) {
+          let solVal;
+          const desc = objGetOwnPropDesc(phantomObj, "solana");
+          if (!desc || desc.configurable !== false) {
+            objDefineProperty(phantomObj, "solana", {
+              configurable: true,
+              enumerable: true,
+              get: function () {
+                return solVal;
+              },
+              set: function (v) {
+                solVal = wrapSolanaProvider(v);
+              }
+            });
+          }
+        }
+      } catch (_err) {
+        // Ignore
+      }
+    }
+    return phantomObj;
+  }
+
+  function ensurePhantomWrapped() {
+    let ph;
+    try {
+      ph = window.phantom;
+    } catch (_err) {
+      return false;
+    }
+    if (!ph) {
+      installGlobalProviderHook("phantom", wrapPhantomNamespace);
+      return false;
+    }
+    wrapPhantomNamespace(ph);
+    return true;
+  }
+
+  function ensureAllProvidersWrapped() {
+    const ethWrapped = ensureGlobalProviderWrapped("ethereum", wrapProvider, wrappedProviders);
+    for (let i = 1; i < EVM_GLOBAL_NAMES.length; i += 1) {
+      ensureGlobalProviderWrapped(EVM_GLOBAL_NAMES[i], wrapProvider, wrappedProviders);
+    }
+    for (let i = 0; i < SOLANA_GLOBAL_NAMES.length; i += 1) {
+      ensureGlobalProviderWrapped(SOLANA_GLOBAL_NAMES[i], wrapSolanaProvider, wrappedSolanaProviders);
+    }
+    ensurePhantomWrapped();
+    return ethWrapped;
+  }
+
+  ensureAllProvidersWrapped();
 
   const POLL_INTERVAL_MS = 50;
   const MAX_POLL_MS = 10000;
@@ -727,6 +962,7 @@
   if (setIntervalFn) {
     const pollTimer = setIntervalFn(function () {
       const elapsed = dateNow() - pollStartMs;
+      const wrappedOk = ensureAllProvidersWrapped();
       let currentEth;
       try {
         currentEth = window.ethereum;
@@ -734,18 +970,11 @@
         currentEth = undefined;
       }
       if (currentEth) {
-        const wrappedOk = ensureEthereumWrapped();
-        let afterEth;
-        try {
-          afterEth = window.ethereum;
-        } catch (_err) {
-          afterEth = currentEth;
-        }
-        if (wrappedOk && afterEth === lastSeenEth) {
+        if (wrappedOk && currentEth === lastSeenEth) {
           stableWrappedTicks += 1;
         } else {
           stableWrappedTicks = wrappedOk ? 1 : 0;
-          lastSeenEth = afterEth;
+          lastSeenEth = currentEth;
         }
         if (stableWrappedTicks >= STABLE_TICKS_TO_STOP && clearIntervalFn) {
           clearIntervalFn(pollTimer);

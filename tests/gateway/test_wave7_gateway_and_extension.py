@@ -2238,6 +2238,597 @@ def test_gateway_rpc_seaport_ordercomponents_and_bulkorder_drain_guard(
     assert verified_legit["verdict"] == "SAFE_PASS_VERIFIED_ORIGIN"
 
 
+def test_extension_zip_sync_and_canonical_regions() -> None:
+    import hashlib
+    import re
+    import zipfile
+
+    ext_dir = ROOT / "extension"
+    zip_path = ROOT / "web" / "public" / "vantage-guard-mv3.zip"
+    assert zip_path.is_file(), "Missing web/public/vantage-guard-mv3.zip"
+
+    junk_names = {".ds_store", "thumbs.db", "desktop.ini"}
+    expected_files = sorted(
+        p.relative_to(ext_dir).as_posix()
+        for p in ext_dir.rglob("*")
+        if p.is_file() and p.name.lower() not in junk_names and "__pycache__" not in p.parts
+    )
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        zip_names = zf.namelist()
+        assert zip_names == sorted(zip_names), "Zip entries must be deterministically sorted"
+        assert zip_names == expected_files, f"Zip mismatch: {zip_names} vs {expected_files}"
+        for rel in expected_files:
+            disk_hash = hashlib.sha256((ext_dir / rel).read_bytes()).hexdigest()
+            zip_hash = hashlib.sha256(zf.read(rel)).hexdigest()
+            assert disk_hash == zip_hash, f"SHA-256 mismatch for {rel}"
+
+    canonical_regions = [
+        "APAC-ID",
+        "APAC-SG",
+        "APAC-VN",
+        "EU-DE",
+        "EU-GB",
+        "US-DC",
+        "US-EAST",
+        "LATAM-BR",
+    ]
+    popup_html = (ext_dir / "popup.html").read_text(encoding="utf-8")
+    options = re.findall(r'<option\s+value="([^"]+)"', popup_html)
+    assert options == canonical_regions
+
+
+def test_extension_security_upgrades_and_popup_features(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    node_exe = shutil.which("node")
+    if not node_exe:
+        pytest.skip("Node.js is required for MV3 VM security harness")
+
+    # Verify gateway /v1/rpc handles Solana methods cleanly (pass clean origin, block cloaked origin)
+    clean_html = "<html><body><p>Clean</p></body></html>"
+    cloaked_html = "<html><body><script>const p='Permit2'; eth_sendTransaction({});</script></body></html>"
+
+    async def _fetch(url: str, headers=None, allow_loopback_ports=(), **kwargs):
+        hdrs = headers or {}
+        is_us = hdrs.get("X-Vantage-Region") == "US-DC" or str(hdrs.get("Accept-Language", "")).startswith("en-US")
+        body = clean_html if is_us else cloaked_html
+        return SimpleNamespace(text=body, status_code=200)
+
+    monkeypatch.setattr("subnet.prober.http_prober.safe_fetch", _fetch)
+    client, _ = _make_client(tmp_path / "solana_rpc")
+    client.post(
+        "/v1/scan",
+        json={"url": "https://cloaked-sol.example/", "target_region": "APAC-ID", "live_probe": True},
+    )
+    for sol_method in (
+        "solana_signTransaction",
+        "solana_signAllTransactions",
+        "solana_signAndSendTransaction",
+        "solana_signMessage",
+    ):
+        ok_sol = client.post(
+            "/v1/rpc",
+            json={"id": 1, "method": sol_method, "params": [{"tx": "base64"}], "origin": "https://clean-sol.example"},
+        )
+        assert ok_sol.status_code == 200
+        assert ok_sol.json()["blocked"] is False
+
+        blk_sol = client.post(
+            "/v1/rpc",
+            json={"id": 2, "method": sol_method, "params": [{"tx": "base64"}], "origin": "https://cloaked-sol.example"},
+        )
+        assert blk_sol.status_code == 200
+        assert blk_sol.json()["blocked"] is True
+        assert blk_sol.json()["error"]["code"] == -32000
+
+    ext_dir = ROOT / "extension"
+    harness_js = r"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+
+const inpageCode = fs.readFileSync(process.argv[1], "utf8");
+const contentCode = fs.readFileSync(process.argv[2], "utf8");
+const bgCode = fs.readFileSync(process.argv[3], "utf8");
+const popupCode = fs.readFileSync(process.argv[4], "utf8");
+
+function makeBgHarness(fetchImpl, initialStore) {
+  const store = Object.assign({ apiBaseUrl: "https://gateway.sslip.io", region: "APAC-ID" }, initialStore || {});
+  const msgListeners = [];
+  const badges = [];
+  const activatedListeners = [];
+  const updatedListeners = [];
+  const bgCtx = {
+    URL,
+    Date,
+    Map,
+    Set,
+    Array,
+    Object,
+    String,
+    Boolean,
+    Number,
+    Error,
+    JSON,
+    Promise,
+    AbortController: typeof AbortController !== "undefined" ? AbortController : undefined,
+    setTimeout,
+    clearTimeout,
+    encodeURIComponent,
+    fetch: fetchImpl,
+    chrome: {
+      storage: {
+        local: {
+          async get(keys) {
+            const out = {};
+            for (const k of keys) out[k] = store[k];
+            return out;
+          },
+          async set(patch) {
+            Object.assign(store, patch);
+          }
+        }
+      },
+      action: {
+        setBadgeText(v) { badges.push(v); },
+        setBadgeBackgroundColor() {}
+      },
+      tabs: {
+        onRemoved: { addListener() {} },
+        onActivated: { addListener(fn) { activatedListeners.push(fn); } },
+        onUpdated: { addListener(fn) { updatedListeners.push(fn); } }
+      },
+      runtime: {
+        onMessage: {
+          addListener(fn) { msgListeners.push(fn); }
+        }
+      }
+    }
+  };
+  vm.runInNewContext(bgCode, bgCtx);
+  function sendRuntimeMsg(msg, sender) {
+    return new Promise((resolve) => {
+      let responded = false;
+      let keepOpen = false;
+      for (const fn of msgListeners) {
+        const ret = fn(msg, sender || {}, (resp) => {
+          responded = true;
+          resolve(resp);
+        });
+        if (ret === true) keepOpen = true;
+      }
+      if (!keepOpen && !responded) resolve(undefined);
+    });
+  }
+  return { store, badges, activatedListeners, updatedListeners, sendRuntimeMsg };
+}
+
+function makeWindow(hrefVal, opts) {
+  const options = opts || {};
+  const listeners = new Map();
+  const parsed = new URL(hrefVal);
+  const win = {
+    location: { origin: parsed.origin, href: hrefVal },
+    Event: class Event { constructor(type) { this.type = type; } },
+    CustomEvent: class CustomEvent { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
+    setTimeout,
+    clearTimeout,
+    setInterval() { return 1; },
+    clearInterval() {},
+    Date,
+    Uint8Array,
+    addEventListener(type, fn, capture) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push({ fn, capture: Boolean(capture) });
+    },
+    removeEventListener(type, fn, capture) {
+      const list = listeners.get(type) || [];
+      listeners.set(type, list.filter((it) => it.fn !== fn || it.capture !== Boolean(capture)));
+    },
+    dispatchEvent(ev) {
+      const list = (listeners.get(ev.type) || []).slice().sort((a, b) => Number(b.capture) - Number(a.capture));
+      let stopped = false;
+      ev.stopImmediatePropagation = () => { stopped = true; };
+      for (const item of list) {
+        if (stopped) break;
+        item.fn(ev);
+      }
+      return true;
+    },
+    postMessage(data, _origin, transfer) {
+      queueMicrotask(() => {
+        const list = (listeners.get("message") || []).slice().sort((a, b) => Number(b.capture) - Number(a.capture));
+        let stopped = false;
+        const ev = {
+          type: "message",
+          source: win,
+          data,
+          ports: Array.isArray(transfer) ? transfer : [],
+          stopImmediatePropagation() { stopped = true; }
+        };
+        for (const item of list) {
+          if (stopped) break;
+          item.fn(ev);
+        }
+      });
+    }
+  };
+  win.window = win;
+  win.top = options.isSubframe ? { otherTop: true } : win;
+  return win;
+}
+
+(async () => {
+  // 1. Subframe VANTAGE_CHECK_URL (sender.frameId = 3) cannot overwrite top-frame RISK badge/state
+  const bg1 = makeBgHarness(async (url) => {
+    const u = String(url);
+    if (u.includes("evil.example")) {
+      return { ok: true, status: 200, async json() { return { blocked: true, verdict: "BLOCKED_CLOAKED_DRAINER", drainer_signals: ["Permit2"] }; } };
+    }
+    return { ok: true, status: 200, async json() { return { blocked: false, verdict: "SAFE_PASS", cached: true }; } };
+  });
+  await bg1.sendRuntimeMsg(
+    { type: "VANTAGE_CHECK_URL", url: "https://evil.example/claim" },
+    { tab: { id: 42 }, frameId: 0 }
+  );
+  assert.strictEqual(bg1.badges[bg1.badges.length - 1].text, "RISK");
+
+  const badgesBeforeSubframe = bg1.badges.length;
+  const subRes = await bg1.sendRuntimeMsg(
+    { type: "VANTAGE_CHECK_URL", url: "https://clean-iframe.example/widget" },
+    { tab: { id: 42 }, frameId: 3 }
+  );
+  assert.strictEqual(subRes.ok, true);
+  assert.strictEqual(bg1.badges.length, badgesBeforeSubframe, "Subframe must not mutate badge");
+
+  const popupStatusAfterSubframe = await bg1.sendRuntimeMsg(
+    { type: "VANTAGE_POPUP_STATUS", tabId: 42 },
+    {}
+  );
+  assert.strictEqual(popupStatusAfterSubframe.state.check.blocked, true);
+  assert.strictEqual(popupStatusAfterSubframe.state.url, "https://evil.example/claim");
+
+  // content.js subframe does NOT call runPreClickCheck() when window !== window.top
+  const subWin = makeWindow("https://clean-iframe.example/", { isSubframe: true });
+  const contentCalls = [];
+  vm.runInNewContext(contentCode, {
+    window: subWin,
+    document: { documentElement: { appendChild() {} }, getElementById() { return null; }, createElement() { return { style: {}, setAttribute() {}, appendChild() {}, addEventListener() {} }; } },
+    chrome: { runtime: { lastError: null, sendMessage(m, cb) { contentCalls.push(m.type); if (cb) cb({ ok: true, data: { blocked: false } }); } } }
+  });
+  assert.strictEqual(contentCalls.includes("VANTAGE_CHECK_URL"), false);
+
+  // 2. Fallback postMessage rejects mismatched bridgeSecret and accepts matching bridgeSecret
+  const fbWin = makeWindow("https://fallback.example/app");
+  // MessageChannel intentionally undefined to test fallback path
+  const fbContentCalls = [];
+  const fbContentCtx = {
+    window: fbWin,
+    document: { documentElement: { appendChild() {} }, getElementById() { return null; }, createElement() { return { style: {}, setAttribute() {}, appendChild() {}, addEventListener() {} }; } },
+    chrome: {
+      runtime: {
+        lastError: null,
+        sendMessage(m, cb) {
+          fbContentCalls.push(m);
+          if (m.type === "VANTAGE_CHECK_URL") cb({ ok: true, data: { blocked: false } });
+          if (m.type === "VANTAGE_RPC_GUARD") cb({ ok: true, data: { blocked: false, allowed: true, verdict: "SAFE_PASS" } });
+        }
+      }
+    }
+  };
+  fbWin.ethereum = Object.freeze({ async request() { return "0xfb_ok"; } });
+  const fbInpageCtx = Object.assign({}, fbWin, { window: fbWin, top: fbWin });
+  vm.runInNewContext(inpageCode, fbInpageCtx);
+  vm.runInNewContext(contentCode, fbContentCtx);
+  await new Promise((r) => setTimeout(r, 15));
+
+  // Spoofed VANTAGE_RPC_CHECK without valid bridgeSecret must be ignored
+  const beforeRpcCalls = fbContentCalls.filter((c) => c.type === "VANTAGE_RPC_GUARD").length;
+  fbWin.postMessage({
+    source: "vantage-guard-inpage",
+    type: "VANTAGE_RPC_CHECK",
+    requestId: "spoof_1",
+    bridgeSecret: "wrong_secret_123",
+    payload: { method: "eth_sendTransaction", params: [] }
+  }, "*");
+  fbWin.postMessage({
+    source: "vantage-guard-inpage",
+    type: "VANTAGE_RPC_CHECK",
+    requestId: "spoof_2",
+    payload: { method: "eth_sendTransaction", params: [] }
+  }, "*");
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(fbContentCalls.filter((c) => c.type === "VANTAGE_RPC_GUARD").length, beforeRpcCalls);
+
+  // Real call from wrapped provider includes valid bridgeSecret on fallback path
+  const fbRes = await fbWin.ethereum.request({ method: "eth_sendTransaction", params: [{ to: "0x1", data: "0x" }] });
+  assert.strictEqual(fbRes, "0xfb_ok");
+  assert.strictEqual(fbContentCalls.filter((c) => c.type === "VANTAGE_RPC_GUARD").length, beforeRpcCalls + 1);
+
+  // 3. All 8 canonical regions accepted by background.js
+  for (const reg of ["APAC-ID", "APAC-SG", "APAC-VN", "EU-DE", "EU-GB", "US-DC", "US-EAST", "LATAM-BR"]) {
+    const saveReg = await bg1.sendRuntimeMsg({ type: "VANTAGE_SAVE_SETTINGS", apiBaseUrl: "https://gateway.sslip.io", region: reg }, {});
+    assert.strictEqual(saveReg.ok, true);
+    assert.strictEqual(saveReg.settings.region, reg);
+  }
+
+  // 4. Plaintext non-loopback http:// with non-empty apiKey rejected without transmitting X-API-Key
+  let remoteFetchCount = 0;
+  const bgHttpKey = makeBgHarness(
+    async () => { remoteFetchCount += 1; return { ok: true, status: 200, async json() { return {}; } }; },
+    { apiBaseUrl: "http://remote-gateway.example:8080", apiKey: "super-secret-key" }
+  );
+  const saveInsecure = await bgHttpKey.sendRuntimeMsg(
+    { type: "VANTAGE_SAVE_SETTINGS", apiBaseUrl: "http://remote-gateway.example:8080", region: "APAC-ID", apiKey: "super-secret-key" },
+    {}
+  );
+  assert.strictEqual(saveInsecure.ok, false);
+  assert.match(saveInsecure.error, /plaintext HTTP|Security error/i);
+
+  const chkInsecure = await bgHttpKey.sendRuntimeMsg({ type: "VANTAGE_CHECK_URL", url: "https://dapp.example" }, { tab: { id: 1 } });
+  assert.strictEqual(chkInsecure.ok, false);
+  assert.strictEqual(remoteFetchCount, 0, "X-API-Key must NEVER be transmitted over plaintext non-loopback HTTP");
+
+  const healthInsecure = await bgHttpKey.sendRuntimeMsg({ type: "VANTAGE_GET_HEALTH" }, {});
+  assert.strictEqual(healthInsecure.online, false);
+  assert.strictEqual(healthInsecure.status, "insecure");
+  assert.strictEqual(remoteFetchCount, 0);
+
+  // Loopback http://127.0.0.1 with apiKey IS allowed + VANTAGE_GET_HEALTH returns engine/latencyMs
+  const bgLoopback = makeBgHarness(
+    async () => ({ ok: true, status: 200, async json() { return { status: "ok", engine: "vantage-rs" }; } }),
+    { apiBaseUrl: "http://127.0.0.1:8080", apiKey: "local-key" }
+  );
+  const healthOk = await bgLoopback.sendRuntimeMsg({ type: "VANTAGE_GET_HEALTH" }, {});
+  assert.strictEqual(healthOk.online, true);
+  assert.strictEqual(healthOk.engine, "vantage-rs");
+  assert.strictEqual(typeof healthOk.latencyMs, "number");
+
+  // 5. failClosed: false allows when gateway is unreachable, while default failClosed: true blocks
+  const bgDownDefault = makeBgHarness(async () => { throw new Error("ECONNREFUSED"); });
+  const rpcDefaultFail = await bgDownDefault.sendRuntimeMsg(
+    { type: "VANTAGE_RPC_GUARD", payload: { method: "eth_sendTransaction", params: [{ to: "0x1", data: "0x" }], origin: "https://dapp.example" } },
+    { tab: { id: 2 } }
+  );
+  assert.strictEqual(rpcDefaultFail.ok, false);
+
+  const bgFailOpen = makeBgHarness(
+    async () => { throw new Error("ECONNREFUSED"); },
+    { failClosed: false }
+  );
+  const rpcFailOpen = await bgFailOpen.sendRuntimeMsg(
+    { type: "VANTAGE_RPC_GUARD", payload: { method: "eth_sendTransaction", params: [{ to: "0x1", data: "0x" }], origin: "https://dapp.example" } },
+    { tab: { id: 2 } }
+  );
+  assert.strictEqual(rpcFailOpen.ok, true);
+  assert.strictEqual(rpcFailOpen.data.allowed, true);
+  assert.strictEqual(rpcFailOpen.data.blocked, false);
+  assert.strictEqual(rpcFailOpen.data.failOpen, true);
+
+  // 6. VANTAGE_SET_OVERRIDE / VANTAGE_CLEAR_OVERRIDE / VANTAGE_CLEAR_HISTORY security + 5m TTL + guardHistory
+  let rpcServerCalls = 0;
+  const bgOvr = makeBgHarness(async () => {
+    rpcServerCalls += 1;
+    return { ok: true, status: 200, async json() { return { blocked: true, reasons: ["Cloaked origin"] }; } };
+  });
+  const ovrFromTab = await bgOvr.sendRuntimeMsg(
+    { type: "VANTAGE_SET_OVERRIDE", origin: "https://dapp.example" },
+    { tab: { id: 5 } }
+  );
+  assert.strictEqual(ovrFromTab.ok, false);
+  assert.match(ovrFromTab.error, /Forbidden/i);
+
+  const clrFromTab = await bgOvr.sendRuntimeMsg(
+    { type: "VANTAGE_CLEAR_OVERRIDE", origin: "https://dapp.example" },
+    { tab: { id: 5 } }
+  );
+  assert.strictEqual(clrFromTab.ok, false);
+
+  const ovrPopup = await bgOvr.sendRuntimeMsg(
+    { type: "VANTAGE_SET_OVERRIDE", origin: "https://dapp.example/swap" },
+    {}
+  );
+  assert.strictEqual(ovrPopup.ok, true);
+  assert.strictEqual(ovrPopup.override.origin, "https://dapp.example");
+  const ttlMs = ovrPopup.override.expiresAt - ovrPopup.override.createdAt;
+  assert.strictEqual(ttlMs, 5 * 60 * 1000);
+
+  const rpcWhileOverridden = await bgOvr.sendRuntimeMsg(
+    { type: "VANTAGE_RPC_GUARD", payload: { method: "eth_sendTransaction", params: [], origin: "https://dapp.example/claim" } },
+    { tab: { id: 5 } }
+  );
+  assert.strictEqual(rpcWhileOverridden.ok, true);
+  assert.strictEqual(rpcWhileOverridden.data.allowed, true);
+  assert.strictEqual(rpcWhileOverridden.data.overridden, true);
+  assert.strictEqual(rpcServerCalls, 0);
+  assert.ok(Array.isArray(bgOvr.store.guardHistory) && bgOvr.store.guardHistory.length === 1);
+  assert.strictEqual(bgOvr.store.guardHistory[0].verdict, "OVERRIDDEN");
+
+  await bgOvr.sendRuntimeMsg({ type: "VANTAGE_CLEAR_OVERRIDE", origin: "https://dapp.example" }, {});
+  const rpcAfterClear = await bgOvr.sendRuntimeMsg(
+    { type: "VANTAGE_RPC_GUARD", payload: { method: "eth_sendTransaction", params: [], origin: "https://dapp.example" } },
+    { tab: { id: 5 } }
+  );
+  assert.strictEqual(rpcAfterClear.data.blocked, true);
+  assert.strictEqual(rpcServerCalls, 1);
+
+  const clrHist = await bgOvr.sendRuntimeMsg({ type: "VANTAGE_CLEAR_HISTORY" }, {});
+  assert.strictEqual(clrHist.ok, true);
+  assert.strictEqual(bgOvr.store.guardHistory.length, 0);
+
+  // 7. Multi-provider (ethereum.providers[], rabby, okxwallet, coinbaseWalletExtension, phantom.ethereum), wallet_requestPermissions, and Solana providers
+  const { MessageChannel } = require("worker_threads");
+  const mwWin = makeWindow("https://multiwallet.example/app");
+  mwWin.MessageChannel = MessageChannel;
+  const subProv1 = Object.freeze({ isMetaMask: true, async request(a) { return "sub1:" + a.method; } });
+  const subProv2 = { isRabby: true, async request(a) { return "sub2:" + a.method; } };
+  mwWin.ethereum = { providers: [subProv1, subProv2], async request(a) { return "eth:" + a.method; } };
+  mwWin.rabby = Object.freeze({ async request(a) { return "rabby:" + a.method; } });
+  mwWin.okxwallet = { async request(a) { return "okx:" + a.method; } };
+  mwWin.coinbaseWalletExtension = { async request(a) { return "cb:" + a.method; } };
+  const solCalls = [];
+  mwWin.solana = Object.freeze({
+    async signTransaction(tx) { solCalls.push({ kind: "signTransaction", tx }); return "sig_tx"; },
+    async signAllTransactions(txs) { solCalls.push({ kind: "signAllTransactions", count: txs.length }); return ["sig_all"]; },
+    async signAndSendTransaction(tx) { solCalls.push({ kind: "signAndSendTransaction", tx }); return { signature: "sig_send" }; },
+    async signMessage(msg) { solCalls.push({ kind: "signMessage", len: msg.length }); return { signature: new Uint8Array([1]) }; }
+  });
+  mwWin.phantom = {
+    ethereum: Object.freeze({ async request(a) { return "ph_eth:" + a.method; } }),
+    solana: { async signTransaction(tx) { return "ph_sol"; } }
+  };
+  mwWin.solflare = { async signMessage(m) { return "sf_sol"; } };
+
+  let mwBlockMode = true;
+  const mwSeenMethods = [];
+  const mwDoc = {
+    documentElement: { appendChild() {} },
+    getElementById() { return null; },
+    createElement() { return { style: {}, setAttribute() {}, appendChild() {}, addEventListener() {} }; }
+  };
+  const mwContentCtx = {
+    window: mwWin,
+    document: mwDoc,
+    chrome: {
+      runtime: {
+        lastError: null,
+        sendMessage(m, cb) {
+          if (m.type === "VANTAGE_CHECK_URL") cb({ ok: true, data: { blocked: false } });
+          if (m.type === "VANTAGE_RPC_GUARD") {
+            mwSeenMethods.push(m.payload.method);
+            if (mwBlockMode) {
+              cb({ ok: true, data: { blocked: true, reasons: ["Blocked in multi-wallet test"] } });
+            } else {
+              cb({ ok: true, data: { blocked: false, allowed: true, verdict: "SAFE_PASS" } });
+            }
+          }
+        }
+      }
+    }
+  };
+  vm.createContext(mwWin);
+  vm.runInContext(inpageCode, mwWin);
+  vm.runInNewContext(contentCode, mwContentCtx);
+  await new Promise((r) => setTimeout(r, 15));
+
+  // Blocked mode intercepts ethereum.providers[], wallet globals, wallet_requestPermissions, and Solana
+  await assert.rejects(() => mwWin.ethereum.providers[0].request({ method: "eth_sendTransaction", params: [] }), (e) => e && e.code === 4001);
+  await assert.rejects(() => mwWin.ethereum.providers[1].request({ method: "wallet_requestPermissions", params: [{ eth_accounts: {} }] }), (e) => e && e.code === 4001);
+  await assert.rejects(() => mwWin.rabby.request({ method: "eth_sign", params: [] }), (e) => e && e.code === 4001);
+  await assert.rejects(() => mwWin.okxwallet.request({ method: "personal_sign", params: [] }), (e) => e && e.code === 4001);
+  await assert.rejects(() => mwWin.coinbaseWalletExtension.request({ method: "eth_sendTransaction", params: [] }), (e) => e && e.code === 4001);
+  await assert.rejects(() => mwWin.phantom.ethereum.request({ method: "eth_sendTransaction", params: [] }), (e) => e && e.code === 4001);
+  await assert.rejects(() => mwWin.solana.signTransaction({ feePayer: "abc" }), (e) => e && e.code === 4001);
+  await assert.rejects(() => mwWin.solana.signAllTransactions([{ a: 1 }]), (e) => e && e.code === 4001);
+  await assert.rejects(() => mwWin.solana.signAndSendTransaction({ a: 1 }), (e) => e && e.code === 4001);
+  await assert.rejects(() => mwWin.solana.signMessage(new Uint8Array([1, 2, 3])), (e) => e && e.code === 4001);
+  await assert.rejects(() => mwWin.phantom.solana.signTransaction({ a: 1 }), (e) => e && e.code === 4001);
+  await assert.rejects(() => mwWin.solflare.signMessage(new Uint8Array([4])), (e) => e && e.code === 4001);
+  assert.strictEqual(solCalls.length, 0);
+
+  // Allowed mode passes through to Solana & EVM providers cleanly
+  mwBlockMode = false;
+  assert.strictEqual(await mwWin.solana.signTransaction({ feePayer: "clean" }), "sig_tx");
+  assert.strictEqual(await mwWin.ethereum.providers[1].request({ method: "wallet_requestPermissions", params: [{ eth_accounts: {} }] }), "sub2:wallet_requestPermissions");
+  assert.strictEqual(solCalls.length, 1);
+  assert.ok(mwSeenMethods.includes("solana_signTransaction"));
+  assert.ok(mwSeenMethods.includes("wallet_requestPermissions"));
+
+  // 8. popup.js renders SAFE for uncached SAFE_PASS verdict + handles health, history, override, failClosed toggle
+  function makeMockEl(id) {
+    return {
+      id,
+      textContent: "",
+      className: "",
+      value: "",
+      checked: true,
+      hidden: false,
+      disabled: false,
+      firstChild: null,
+      children: [],
+      listeners: {},
+      appendChild(c) { this.children.push(c); if (!this.firstChild) this.firstChild = c; },
+      removeChild(c) { this.children = this.children.filter((x) => x !== c); this.firstChild = this.children[0] || null; },
+      addEventListener(t, fn) { this.listeners[t] = fn; }
+    };
+  }
+  const elements = {};
+  for (const id of [
+    "health-pill", "status-pill", "tab-url", "risk-score", "cloaking-delta", "exec-mode",
+    "signals-wrap", "alerts-list", "history-list", "clear-history-btn", "override-status",
+    "override-btn", "revoke-override-btn", "region-select", "gateway-url", "api-key",
+    "fail-closed-toggle", "fail-open-warning", "scan-btn", "save-btn", "feedback"
+  ]) {
+    elements[id] = makeMockEl(id);
+  }
+  const popupCtx = {
+    Date,
+    Number,
+    String,
+    Boolean,
+    Array,
+    setInterval() { return 1; },
+    clearInterval() {},
+    window: { addEventListener() {} },
+    document: {
+      getElementById(id) { return elements[id] || null; },
+      createElement(tag) { return makeMockEl(tag); }
+    },
+    chrome: {
+      tabs: {
+        async query() { return [{ id: 10, url: "https://clean-uncached.example/" }]; }
+      },
+      runtime: {
+        lastError: null,
+        sendMessage(msg, cb) {
+          if (msg.type === "VANTAGE_GET_HEALTH") {
+            cb({ ok: true, online: true, status: "ok", engine: "vantage-rs", latencyMs: 7 });
+            return;
+          }
+          if (msg.type === "VANTAGE_POPUP_STATUS") {
+            cb({
+              ok: true,
+              settings: { apiBaseUrl: "http://127.0.0.1:8080", region: "EU-GB", apiKey: "", failClosed: true },
+              state: {
+                url: "https://clean-uncached.example/",
+                check: { blocked: false, cached: false, verdict: "SAFE_PASS", risk_score: 0.0, cloaking_delta: 0.0, execution_mode: "validator_consensus" },
+                alerts: []
+              },
+              guardHistory: [{ timestamp: "2026-12-08T10:00:00.000Z", origin: "https://evil.example", method: "eth_sign", verdict: "BLOCKED", reason: "Blind raw message signing" }],
+              activeOverride: null
+            });
+          }
+        }
+      }
+    }
+  };
+  vm.runInNewContext(popupCode, popupCtx);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(elements["status-pill"].textContent, "SAFE");
+  assert.strictEqual(elements["status-pill"].className, "pill pill-safe");
+  assert.match(elements["health-pill"].textContent, /vantage-rs/i);
+  assert.strictEqual(elements["region-select"].value, "EU-GB");
+  assert.strictEqual(elements["history-list"].children.length, 1);
+})().then(
+  () => process.exit(0),
+  (err) => {
+    console.error(err);
+    process.exit(1);
+  }
+);
+"""
+    subprocess.run(
+        [
+            node_exe,
+            "-e",
+            harness_js,
+            str(ext_dir / "inpage.js"),
+            str(ext_dir / "content.js"),
+            str(ext_dir / "background.js"),
+            str(ext_dir / "popup.js"),
+        ],
+        check=True,
+    )
+
+
 def test_zero_em_dashes_across_wave7_files() -> None:
     owned_files = [
         "api/server.py",

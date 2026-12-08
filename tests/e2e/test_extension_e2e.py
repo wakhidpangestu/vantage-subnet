@@ -129,7 +129,18 @@ def _mock_wallet_page_html(title: str) -> str:
     }}
   }};
   // Assigning window.ethereum triggers Vantage inpage.js property setter wrapper immediately.
+  rawProvider.providers = [Object.freeze({{
+    isMetaMask: true,
+    request: rawProvider.request
+  }})];
   window.ethereum = rawProvider;
+  window.solana = Object.freeze({{
+    isPhantom: true,
+    signTransaction: async (tx) => {{
+      window.__walletReceivedCalls.push({{ method: "solana_signTransaction", params: [tx] }});
+      return "mock_solana_sig";
+    }}
+  }});
 }})();
 </script>
 </body>
@@ -265,13 +276,37 @@ def test_chrome_mv3_extension_blocks_drainers_and_allows_safe_defi_e2e(tmp_path:
                     [PERMIT2_ADDR, USDC_ADDR, ATTACKER_EOA, UINT160_MAX_DEC],
                 )
 
-                drainer_wallet_calls = await drainer_page.evaluate("() => window.__walletReceivedCalls")
                 drainer_banner_text = await drainer_page.evaluate(
                     """() => {
                       const el = document.getElementById("vantage-guard-warning-banner");
                       return el ? el.textContent : "";
                     }"""
                 )
+
+                provider_list_sign_res = await drainer_page.evaluate(
+                    """async () => {
+                      try {
+                        const out = await window.ethereum.providers[0].request({
+                          method: "eth_sign",
+                          params: [
+                            "0x1111111111111111111111111111111111111111",
+                            "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+                          ]
+                        });
+                        return { rejected: false, result: out };
+                      } catch (err) {
+                        return {
+                          rejected: true,
+                          code: err && err.code,
+                          message: err && err.message,
+                          vantageBlocked: Boolean(err && err.data && err.data.vantageBlocked),
+                          reasons: (err && err.data && err.data.reasons) || []
+                        };
+                      }
+                    }"""
+                )
+
+                drainer_wallet_calls = await drainer_page.evaluate("() => window.__walletReceivedCalls")
 
                 # 2. Visit legitimate DeFi page and verify eth_chainId + clean swap pass through
                 legit_page = await context.new_page()
@@ -294,6 +329,21 @@ def test_chrome_mv3_extension_blocks_drainers_and_allows_safe_defi_e2e(tmp_path:
                     }""",
                     [ROUTER_ADDR, SAFE_SWAP_CALLDATA],
                 )
+                solana_sign_res = await legit_page.evaluate(
+                    """async () => {
+                      const out = await window.solana.signTransaction({ feePayer: "11111111111111111111111111111111" });
+                      return { ok: true, result: out };
+                    }"""
+                )
+                perms_res = await legit_page.evaluate(
+                    """async () => {
+                      const out = await window.ethereum.request({
+                        method: "wallet_requestPermissions",
+                        params: [{ eth_accounts: {} }]
+                      });
+                      return { ok: true, result: out };
+                    }"""
+                )
                 legit_wallet_calls = await legit_page.evaluate("() => window.__walletReceivedCalls")
                 legit_banner_present = await legit_page.evaluate(
                     '() => Boolean(document.getElementById("vantage-guard-warning-banner"))'
@@ -303,10 +353,13 @@ def test_chrome_mv3_extension_blocks_drainers_and_allows_safe_defi_e2e(tmp_path:
                     "eth_sign": eth_sign_res,
                     "erc20_transfer": erc20_transfer_res,
                     "permit2": permit2_res,
+                    "provider_list_sign": provider_list_sign_res,
                     "drainer_wallet_calls": drainer_wallet_calls,
                     "drainer_banner_text": drainer_banner_text,
                     "chain_id": chain_id_res,
                     "safe_swap": safe_swap_res,
+                    "solana_sign": solana_sign_res,
+                    "perms": perms_res,
                     "legit_wallet_calls": legit_wallet_calls,
                     "legit_banner_present": legit_banner_present,
                 }
@@ -320,8 +373,8 @@ def test_chrome_mv3_extension_blocks_drainers_and_allows_safe_defi_e2e(tmp_path:
     ):
         outcome = asyncio.run(_run_e2e(gateway_url, drainer_url, legit_url))
 
-    # Assertions: all 3 drainer signing requests blocked before ever reaching mock wallet
-    for key in ("eth_sign", "erc20_transfer", "permit2"):
+    # Assertions: all 4 drainer signing requests blocked before ever reaching mock wallet
+    for key in ("eth_sign", "erc20_transfer", "permit2", "provider_list_sign"):
         res = outcome[key]
         assert res["rejected"] is True, f"Expected {key} to be rejected: {res}"
         assert res["code"] in (-32000, 4001), f"Unexpected error code for {key}: {res}"
@@ -332,12 +385,18 @@ def test_chrome_mv3_extension_blocks_drainers_and_allows_safe_defi_e2e(tmp_path:
         f"Mock wallet must NEVER receive blocked drainer calls: {outcome['drainer_wallet_calls']}"
     )
     assert "Vantage Pre-Sign RPC Guard Blocked Request" in outcome["drainer_banner_text"]
+    assert "Method: eth_signTypedData_v4" in outcome["drainer_banner_text"]
+    assert "PermitSingle (Permit2)" in outcome["drainer_banner_text"]
 
-    # Assertions: legitimate eth_chainId and clean swap tx pass cleanly through extension to mock wallet
+    # Assertions: legitimate eth_chainId, clean swap tx, Solana signTransaction, and wallet_requestPermissions pass
     assert outcome["chain_id"] == {"ok": True, "result": "0x1"}
     assert outcome["safe_swap"] == {"ok": True, "result": "0xlegit_tx_hash_0001"}
+    assert outcome["solana_sign"] == {"ok": True, "result": "mock_solana_sig"}
+    assert outcome["perms"] == {"ok": True, "result": "0xsigned_by_mock_wallet"}
     assert [c["method"] for c in outcome["legit_wallet_calls"]] == [
         "eth_chainId",
         "eth_sendTransaction",
+        "solana_signTransaction",
+        "wallet_requestPermissions",
     ]
     assert outcome["legit_banner_present"] is False
