@@ -15,7 +15,34 @@ services:
       - no-new-privileges:true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m
-    volumes:
+      vantage-local-witness:
+    profiles:
+      - local-witness
+    build:
+      context: ../..
+      dockerfile: deploy/egress-witness/Dockerfile
+    image: vantage-egress-witness:latest
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    environment:
+      - RUST_LOG=${RUST_LOG:-info}
+      - VANTAGE_WITNESS_REGION=${VANTAGE_WITNESS_REGION:-LOCAL-VPS}
+      - VANTAGE_WITNESS_SECRET=${VANTAGE_WITNESS_SECRET:?set VANTAGE_WITNESS_SECRET for local-witness profile}
+      - VANTAGE_CALLER_HMAC_SECRET=${VANTAGE_CALLER_HMAC_SECRET:?set VANTAGE_CALLER_HMAC_SECRET for local-witness profile}
+      - VANTAGE_WITNESS_PQC_ENABLED=${VANTAGE_WITNESS_PQC_ENABLED:-1}
+      - VANTAGE_TRUST_X_FORWARDED_FOR=${VANTAGE_TRUST_X_FORWARDED_FOR:-0}
+      - VANTAGE_ALLOWED_HOTKEYS=${VANTAGE_ALLOWED_HOTKEYS:-}
+    expose:
+      - "8096"
+
+volumes:
       - vantage_gateway_data:/var/lib/vantage
     environment:
       - RUST_LOG=${RUST_LOG:-info}
@@ -25,8 +52,13 @@ services:
       - VANTAGE_TRUST_REVERSE_PROXY=1
       - VANTAGE_DISABLE_SYNTHETIC_FALLBACK=${VANTAGE_DISABLE_SYNTHETIC_FALLBACK:-1}
       - VANTAGE_ALLOW_LOCAL_CANARY=${VANTAGE_ALLOW_LOCAL_CANARY:-0}
+      - VANTAGE_WITNESS_PQC_ENABLED=${VANTAGE_WITNESS_PQC_ENABLED:-1}
+      - VANTAGE_REQUIRE_RTT_ATTESTATION=${VANTAGE_REQUIRE_RTT_ATTESTATION:-1}
       - VANTAGE_MINER_ENDPOINTS=${VANTAGE_MINER_ENDPOINTS:-}
       - VANTAGE_MINER_BINDINGS=${VANTAGE_MINER_BINDINGS:-}
+      - VANTAGE_WITNESS_URLS=${VANTAGE_WITNESS_URLS:-}
+      - VANTAGE_EVM_RPC_URL=${VANTAGE_EVM_RPC_URL:-}
+      - VANTAGE_REGISTRY_ADDRESS=${VANTAGE_REGISTRY_ADDRESS:-}
       - VANTAGE_HMAC_SECRET=${VANTAGE_HMAC_SECRET:-}
       - VANTAGE_VALIDATOR_CALLER_SEED_HEX=${VANTAGE_VALIDATOR_CALLER_SEED_HEX:-}
       - VANTAGE_VERIFIED_ORIGINS=${VANTAGE_VERIFIED_ORIGINS:-}
@@ -57,10 +89,64 @@ services:
     environment:
       - VANTAGE_PUBLIC_HOST=${VANTAGE_PUBLIC_HOST:?set VANTAGE_PUBLIC_HOST}
       - VANTAGE_UPSTREAM=vantage-gateway:8080
-    volumes:
+      vantage-local-witness:
+    profiles:
+      - local-witness
+    build:
+      context: ../..
+      dockerfile: deploy/egress-witness/Dockerfile
+    image: vantage-egress-witness:latest
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    environment:
+      - RUST_LOG=${RUST_LOG:-info}
+      - VANTAGE_WITNESS_REGION=${VANTAGE_WITNESS_REGION:-LOCAL-VPS}
+      - VANTAGE_WITNESS_SECRET=${VANTAGE_WITNESS_SECRET:?set VANTAGE_WITNESS_SECRET for local-witness profile}
+      - VANTAGE_CALLER_HMAC_SECRET=${VANTAGE_CALLER_HMAC_SECRET:?set VANTAGE_CALLER_HMAC_SECRET for local-witness profile}
+      - VANTAGE_WITNESS_PQC_ENABLED=${VANTAGE_WITNESS_PQC_ENABLED:-1}
+      - VANTAGE_TRUST_X_FORWARDED_FOR=${VANTAGE_TRUST_X_FORWARDED_FOR:-0}
+      - VANTAGE_ALLOWED_HOTKEYS=${VANTAGE_ALLOWED_HOTKEYS:-}
+    expose:
+      - "8096"
+
+volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+
+  vantage-local-witness:
+    profiles:
+      - local-witness
+    build:
+      context: ../..
+      dockerfile: deploy/egress-witness/Dockerfile
+    image: vantage-egress-witness:latest
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    environment:
+      - RUST_LOG=${RUST_LOG:-info}
+      - VANTAGE_WITNESS_REGION=${VANTAGE_WITNESS_REGION:-LOCAL-VPS}
+      - VANTAGE_WITNESS_SECRET=${VANTAGE_WITNESS_SECRET:?set VANTAGE_WITNESS_SECRET for local-witness profile}
+      - VANTAGE_CALLER_HMAC_SECRET=${VANTAGE_CALLER_HMAC_SECRET:?set VANTAGE_CALLER_HMAC_SECRET for local-witness profile}
+      - VANTAGE_WITNESS_PQC_ENABLED=${VANTAGE_WITNESS_PQC_ENABLED:-1}
+      - VANTAGE_TRUST_X_FORWARDED_FOR=${VANTAGE_TRUST_X_FORWARDED_FOR:-0}
+      - VANTAGE_ALLOWED_HOTKEYS=${VANTAGE_ALLOWED_HOTKEYS:-}
+    expose:
+      - "8096"
 
 volumes:
   vantage_gateway_data:

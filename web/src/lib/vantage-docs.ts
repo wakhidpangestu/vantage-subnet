@@ -77,7 +77,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
           },
           {
             lead: "Not an unverified claim set.",
-            text: "Checkpoint #2 delivers live Finney NetUID 682 bootstrap CRv3 proof (block 8606802, extrinsic 8606802-0006, neuron_count: 1), pure-Rust vantage-rs execution, wired FIPS 204 ML-DSA-65 + PBQC RTT + blinded_prefix_nullifier, CGNAT outbound relay, BrowserPool (-53.5% peak RSS), Docker UID 10001 sandbox (18 iptables + 16 ip6tables OUTPUT lines), 31/31 Foundry tests, and 433 CI tests across 6 jobs. Gate 3 (physical multi-region VPS ring), Gate 4 (public HTTPS hosting), 4-leaf TranscriptCommitment wire-up, MPC-TLSNotary, zkVM STARKs, and x402 billing remain separated on the roadmap.",
+            text: "Checkpoint #2 delivers live Finney NetUID 682 bootstrap CRv3 proof (block 8606802, extrinsic 8606802-0006, neuron_count: 1), pure-Rust vantage-rs default Tier-1 gateway + Ed25519 witness + blinded_prefix_nullifier + CGNAT outbound relay, opt-in NIST FIPS 204 ML-DSA-65 (VANTAGE_WITNESS_PQC_ENABLED=1), opt-in PBQC RTT (--require-rtt), opt-in EVM VantageThreatRegistry.sol JSON-RPC lookup (VANTAGE_EVM_RPC_URL + VANTAGE_REGISTRY_ADDRESS), opt-in Playwright Tier-2 BrowserPool (-53.5% peak RSS), Docker UID 10001 sandbox (18 iptables + 16 ip6tables OUTPUT lines), 31/31 Foundry tests, and 433 CI tests across 6 jobs. Gate 3 (physical multi-region VPS ring), Gate 4 (public HTTPS hosting), 4-leaf TranscriptCommitment wire-up, MPC-TLSNotary, zkVM STARKs, and x402 billing remain separated on the roadmap.",
           },
         ],
       },
@@ -92,7 +92,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
       {
         heading: "1. Connect or boot the Vantage gateway",
         paragraphs: [
-          "Configure your Vercel or browser dashboard against a deployed HTTPS gateway via VANTAGE_GATEWAY_URL / VANTAGE_API_URL (e.g. https://gateway.vantage-subnet.io), or boot the single-binary Rust engine (vantage-rs) locally via vantage cluster to serve the HTTP gateway, cloaking inspector API, Yuma CRv3 simulator, and SQLite WAL cache.",
+          "Configure your Next.js / Vercel dashboard via VANTAGE_GATEWAY_URL (default http://127.0.0.1:8080 for local cluster, or your deployed HTTPS gateway URL), and boot the single-binary Rust engine (vantage-rs) locally via vantage cluster to serve the HTTP gateway, cloaking inspector API, Yuma CRv3 simulator, and SQLite WAL cache.",
         ],
         codeBlock: {
           title: "Terminal · Run Rust cluster",
@@ -109,7 +109,8 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
         codeBlock: {
           title: "POST /v1/scan",
           language: "bash",
-          code: `curl -X POST https://gateway.vantage-subnet.io/v1/scan \\
+          code: `export VANTAGE_GATEWAY_URL="\${VANTAGE_GATEWAY_URL:-http://127.0.0.1:8080}"
+curl -X POST "$VANTAGE_GATEWAY_URL/v1/scan" \\
   -H "Content-Type: application/json" \\
   -d '{"url":"https://arb-airdrop-claim.xyz/permit2","target_region":"LATAM-BR"}'`,
           caption: "Returns cloaking_delta (quarantines at >= 0.45 gateway / 0.50 miner), decoded EVM selectors, evidence_hash, and verdict.",
@@ -118,7 +119,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
       {
         heading: "3. Load & configure the Chrome MV3 extension",
         paragraphs: [
-          "Open chrome://extensions, enable Developer Mode, and click Load unpacked pointing at extension/ (or unzip vantage-guard-mv3.zip). Click the Vantage Guard icon, confirm your HTTPS Gateway URL (e.g. https://gateway.vantage-subnet.io, with a one-click local dev toggle), add an optional X-API-Key (HTTPS or loopback only), and select one of the 8 canonical regions. Mutating EVM and Solana requests on flagged origins or decoded drain vectors are blocked before the wallet prompt opens.",
+          "Open chrome://extensions, enable Developer Mode, and click Load unpacked pointing at extension/ (or unzip vantage-guard-mv3.zip). The extension defaults to http://127.0.0.1:8080 with advisory fail-open (so wallets never brick when no local cluster is running), or you can set a deployed HTTPS Gateway URL, add an optional X-API-Key (HTTPS or loopback only), enable Strict Fail-Closed Mode if desired, and select any of the 8 canonical regions.",
         ],
       },
     ],
@@ -248,7 +249,7 @@ if (same_macro || d_km <= 3500.0) && rtt_ms > max_regional_rtt_ms {
       {
         heading: "Hybrid PQC & Wired Blinded Nullifier",
         paragraphs: [
-          "Egress witness attestations combine Ed25519 + pure-Rust NIST FIPS 204 ML-DSA-65 (fips204 crate, CTX_WITNESS_V1 / CTX_EVIDENCE_V1) with PBQC relativistic RTT challenges in vantage-services. Unlinkable epoch-scoped blinded_prefix_nullifier tokens (HMAC-SHA256 over prefix_cidr|epoch_id) are wired and parity-tested across Rust egress_witness.rs and Python scripts/servers/egress_witness_server.py. The 4-leaf TranscriptCommitment Merkle tree is unit-tested in vantage-core and scheduled for Phase 4 runtime wire-up.",
+          "Egress witness attestations support Ed25519 by default and opt-in hybrid NIST FIPS 204 ML-DSA-65 (fips204 crate, CTX_WITNESS_V1 / CTX_EVIDENCE_V1 when VANTAGE_WITNESS_PQC_ENABLED=1 is set) alongside opt-in PBQC relativistic RTT challenges (--require-rtt) in vantage-services. Unlinkable epoch-scoped blinded_prefix_nullifier tokens (HMAC-SHA256 over prefix_cidr|epoch_id) are wired and parity-tested across Rust egress_witness.rs and Python scripts/servers/egress_witness_server.py. The 4-leaf TranscriptCommitment Merkle tree is unit-tested in vantage-core and scheduled for Phase 4 runtime wire-up.",
         ],
       },
       {
@@ -339,7 +340,7 @@ function isDomainFlagged(bytes32 domainHash)
     blocks: [
       {
         paragraphs: [
-          "Vantage isolates Bittensor v11 Python RPC and Playwright browser work from the latency-critical Rust HTTP gateway. The Next.js /api/gateway proxy strictly allowlists 8 (method, path) pairs with a 256 KiB body cap, manual redirects, and server-side credential injection.",
+          "Vantage isolates Bittensor v11 Python RPC and Playwright browser work from the latency-critical Rust HTTP gateway. The Next.js /api/gateway proxy strictly allowlists 9 (method, path) pairs (including GET /v1/network/health) with a 256 KiB body cap, manual redirects, and server-side credential injection.",
         ],
         metrics: {
           caption: "Gateway endpoints served by vantage-rs on port 8080 plus CGNAT relay endpoints.",
@@ -402,7 +403,7 @@ function isDomainFlagged(bytes32 domainHash)
           },
           {
             lead: "8 Regions, Health Pill & Fail-Closed Policy:",
-            text: "Popup configures Gateway URL, all 8 canonical regions, live Gateway Health pill (GET /health), Fail-Closed / Fail-Open toggle, persisted 20-entry Guard History with Clear button, and X-API-Key HTTPS transport protection (refuses plaintext non-loopback http://).",
+            text: "Popup configures Gateway URL (default http://127.0.0.1:8080), all 8 canonical regions, live Gateway Health pill (GET /health), advisory Fail-Open default with 1-click Strict Fail-Closed toggle, persisted 20-entry Guard History with Clear button, and X-API-Key HTTPS transport protection (refuses plaintext non-loopback http://).",
           },
           {
             lead: "Top-Frame Isolation, Decoded Banner & Popup-Only 5m Override:",

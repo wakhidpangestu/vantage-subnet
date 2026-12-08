@@ -351,7 +351,7 @@ export function VantageFooter({
                     ))}
                 </div>
                 <p className="relative mt-8 font-mono text-[12px] text-dim">
-                  https://gateway.vantage-subnet.io · NetUID 682
+                  Vantage Gateway ($VANTAGE_GATEWAY_URL · default http://127.0.0.1:8080) · NetUID 682
                 </p>
               </div>
             </div>

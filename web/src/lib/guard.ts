@@ -16,7 +16,7 @@ export interface GuardPreset {
 export type GuardSource =
   | "live_rpc_gateway"
   | "scan_backed_mirror"
-  | "verified_case_corpus"
+  | "offline_reference_replay"
   | "local_guard_preview";
 
 export interface GuardEvaluationResult {
@@ -175,7 +175,9 @@ function buildPreview(
         method.startsWith("eth_signTypedData") ||
         solanaMutating));
   const resolvedSource: GuardSource =
-    source === "local_guard_preview" && matchedCase ? "verified_case_corpus" : source;
+    source === "local_guard_preview" && matchedCase ? "offline_reference_replay" : source;
+  const isOfflineReplay =
+    resolvedSource === "offline_reference_replay" || resolvedSource === "local_guard_preview";
   const reasons = blocked
     ? matchedCase?.rpcReasons.length
       ? matchedCase.rpcReasons
@@ -194,6 +196,13 @@ function buildPreview(
           message: `Vantage Pre-Click Guard: ${reasons[0]} (${region})`,
         },
         reasons,
+        ...(isOfflineReplay
+          ? {
+              is_simulated: true,
+              execution_mode: "offline_reference_replay",
+              verdict_disclaimer: "OFFLINE_REFERENCE_REPLAY_GATEWAY_UNREACHABLE",
+            }
+          : {}),
         ...(matchedCase
           ? {
               registry_commitment: {
@@ -212,6 +221,13 @@ function buildPreview(
         allowed: true,
         blocked: false,
         verdict: "SAFE_PASS",
+        ...(isOfflineReplay
+          ? {
+              is_simulated: true,
+              execution_mode: "offline_reference_replay",
+              verdict_disclaimer: "OFFLINE_REFERENCE_REPLAY_GATEWAY_UNREACHABLE",
+            }
+          : {}),
         result: { method, origin: originUrl, target_region: region, is_domain_flagged: flagged },
       };
 
@@ -322,33 +338,30 @@ export async function evaluateGuard(
     };
   }
 
-  // Pre-merge gateways without /v1/rpc: consult the live scan only for non-malicious-preset origins.
-  const matchedPreset = findRealCaseByUrl(origin);
-  if (!matchedPreset || !matchedPreset.isMalicious) {
-    try {
-      const scanController = new AbortController();
-      const scanTimer = setTimeout(() => scanController.abort(), 5000);
-      const scanRes = await fetch(getGatewayUrl("/v1/scan"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: origin, target_region: region, live_probe: true }),
-        signal: scanController.signal,
+  // Pre-merge gateways without /v1/rpc: consult the live /v1/scan endpoint before offline fallback.
+  try {
+    const scanController = new AbortController();
+    const scanTimer = setTimeout(() => scanController.abort(), 5000);
+    const scanRes = await fetch(getGatewayUrl("/v1/scan"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: origin, target_region: region, live_probe: true }),
+      signal: scanController.signal,
+    });
+    clearTimeout(scanTimer);
+    if (scanRes.ok) {
+      const scan = asRecord(await scanRes.json());
+      const commitment = asRecord(scan.registry_commitment);
+      return buildPreview(origin, region, method, "scan_backed_mirror", rpcRequest, performance.now() - startedAt, {
+        isCloaked: Boolean(scan.is_cloaked),
+        cloakingDelta: Number(scan.cloaking_delta ?? 0),
+        evidenceHash: String(scan.evidence_hash ?? "--"),
+        domainHash: commitment.domain_hash ? String(commitment.domain_hash) : null,
+        reportId: commitment.report_id ? String(commitment.report_id) : null,
       });
-      clearTimeout(scanTimer);
-      if (scanRes.ok) {
-        const scan = asRecord(await scanRes.json());
-        const commitment = asRecord(scan.registry_commitment);
-        return buildPreview(origin, region, method, "scan_backed_mirror", rpcRequest, performance.now() - startedAt, {
-          isCloaked: Boolean(scan.is_cloaked),
-          cloakingDelta: Number(scan.cloaking_delta ?? 0),
-          evidenceHash: String(scan.evidence_hash ?? "--"),
-          domainHash: commitment.domain_hash ? String(commitment.domain_hash) : null,
-          reportId: commitment.report_id ? String(commitment.report_id) : null,
-        });
-      }
-    } catch {
-      // Fall through to the verified real-case corpus / preview.
     }
+  } catch {
+    // Fall through to honest offline reference replay.
   }
 
   return buildPreview(origin, region, method, "local_guard_preview", rpcRequest, performance.now() - startedAt);

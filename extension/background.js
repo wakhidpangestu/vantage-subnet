@@ -1,8 +1,8 @@
 const DEFAULT_SETTINGS = {
-  apiBaseUrl: "https://gateway.vantage-subnet.io",
+  apiBaseUrl: "http://127.0.0.1:8080",
   region: "APAC-ID",
   apiKey: "",
-  failClosed: true
+  failClosed: false
 };
 
 const CANONICAL_REGIONS = new Set([
@@ -151,7 +151,7 @@ async function getSettings() {
     apiBaseUrl: normalizeBaseUrl(stored.apiBaseUrl),
     region: normalizeRegion(stored.region),
     apiKey: String(stored.apiKey || "").trim(),
-    failClosed: stored.failClosed !== false
+    failClosed: typeof stored.failClosed === "boolean" ? stored.failClosed : DEFAULT_SETTINGS.failClosed
   };
 }
 
@@ -445,7 +445,11 @@ async function guardRpcPayload(payload, tabId) {
       throw new Error(`Gateway RPC guard returned HTTP ${resp.status}`);
     }
   } catch (err) {
-    const errMsg = err && err.message ? err.message : "Gateway unreachable";
+    const rawMsg = err && err.message ? err.message : "Gateway unreachable";
+    const errMsg =
+      "Gateway unreachable: start local vantage cluster on :8080 or set HTTPS gateway URL (" +
+      rawMsg +
+      ")";
     await appendGuardHistory({
       origin: originKey || safeOrigin || "",
       method: body.method || "unknown",
@@ -465,7 +469,7 @@ async function guardRpcPayload(payload, tabId) {
         failOpen: true,
         verdict: "FAIL_OPEN_ALLOW",
         reasons: [],
-        warnings: ["Gateway unreachable; allowed under Fail-Open policy"]
+        warnings: ["Gateway unreachable: start local vantage cluster on :8080 or set HTTPS gateway URL"]
       };
     }
     throw err;
@@ -692,8 +696,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           } else {
             state = Object.assign({}, state, { url: safeUrl, check: checkData, gatewayError: null });
           }
-        } catch (err) {
-          state = Object.assign({}, state, { gatewayError: err.message });
+        } catch (_err) {
+          state = Object.assign({}, state, {
+            gatewayError: "Gateway unreachable: start local vantage cluster on :8080 or set HTTPS gateway URL"
+          });
           if (typeof targetTabId === "number" && targetTabId >= 0) {
             setBadge(targetTabId, "OFF");
           }
@@ -765,7 +771,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       apiBaseUrl: normalizeBaseUrl(message.apiBaseUrl),
       region: normalizeRegion(message.region),
       apiKey: typeof message.apiKey === "string" ? message.apiKey.trim() : "",
-      failClosed: message.failClosed !== false
+      failClosed:
+        typeof message.failClosed === "boolean" ? message.failClosed : DEFAULT_SETTINGS.failClosed
     };
     const secErr = validateGatewaySecurity(nextSettings);
     if (secErr) {

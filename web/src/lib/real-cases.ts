@@ -1,6 +1,5 @@
 import type {
   DecodedSelector,
-  RegionCoverageStat,
   ScanVerdict,
   ThreatFeedItem,
   VantagePreset,
@@ -455,11 +454,11 @@ export function buildRealCaseScanVerdict(
       targetRegion: region,
       isFlagged: record.isMalicious,
     },
-    probeSource: "vantage_case_corpus",
-    executionMode: "verified_case_corpus",
-    isSimulated: false,
-    verdictDisclaimer: "VERIFIED_REAL_CASE_CORPUS_REFERENCE",
-    mode: "subnet",
+    probeSource: "offline_reference_replay",
+    executionMode: "offline_reference_replay",
+    isSimulated: true,
+    verdictDisclaimer: "OFFLINE_REFERENCE_REPLAY_GATEWAY_UNREACHABLE",
+    mode: "demo",
     checkedAt: new Date().toISOString(),
     baseline: {
       profile: "Profile A: Validator Baseline",
@@ -512,17 +511,6 @@ export const REAL_CASE_FEED_ITEMS: ThreatFeedItem[] = REAL_CASE_RECORDS.filter(
   distinctSlash24: c.consensusSlash24Count,
   scanCount: c.consensusSlash24Count + 2,
   detectedAgo: idx === 0 ? "18s ago" : idx === 1 ? "2m ago" : "6m ago",
-  anchoredOnChain: true,
-  isSimulated: false,
+  anchoredOnChain: false,
+  isSimulated: true,
 }));
-
-export const CANONICAL_REGION_COVERAGE: RegionCoverageStat[] = [
-  { region: "APAC-ID", activeMiners: 18, distinctSlash24: 15, medianLatencyMs: 1380, cloakedObserved: 41 },
-  { region: "APAC-SG", activeMiners: 14, distinctSlash24: 12, medianLatencyMs: 1120, cloakedObserved: 29 },
-  { region: "APAC-VN", activeMiners: 9, distinctSlash24: 8, medianLatencyMs: 1290, cloakedObserved: 22 },
-  { region: "EU-DE", activeMiners: 16, distinctSlash24: 13, medianLatencyMs: 960, cloakedObserved: 19 },
-  { region: "EU-GB", activeMiners: 12, distinctSlash24: 10, medianLatencyMs: 1010, cloakedObserved: 15 },
-  { region: "US-DC", activeMiners: 8, distinctSlash24: 6, medianLatencyMs: 182, cloakedObserved: 0 },
-  { region: "US-EAST", activeMiners: 10, distinctSlash24: 8, medianLatencyMs: 318, cloakedObserved: 7 },
-  { region: "LATAM-BR", activeMiners: 11, distinctSlash24: 9, medianLatencyMs: 1460, cloakedObserved: 34 },
-];

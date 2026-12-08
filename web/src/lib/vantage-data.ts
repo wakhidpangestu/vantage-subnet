@@ -23,7 +23,6 @@ import {
   pickNonEmptyString as pickNonEmptyStringHelper,
 } from "./vantage-contracts.mjs";
 import {
-  CANONICAL_REGION_COVERAGE,
   REAL_CASE_FEED_ITEMS,
   REAL_CASE_PRESETS,
   REAL_CASE_RECORDS,
@@ -70,144 +69,6 @@ const CANONICAL_REGION_ORDER: readonly string[] = [
   "US-EAST",
   "LATAM-BR",
 ];
-
-const DEMO_MINERS: MinerTelemetryRow[] = [
-  {
-    uid: 1,
-    label: "honest_residential_id_a",
-    region: "APAC-ID",
-    asnTier: "residential",
-    tierMultiplier: 1.0,
-    ipPrefixHash: "pref_id_101",
-    hardGatePassed: true,
-    hardGateReason: "All 4 gates passed",
-    canaryPassed: true,
-    sybilFactor: 1.0,
-    latencyMs: 1400,
-    correctness: 0.96,
-    geoScore: 0.95,
-    emaScore: 0.912,
-    yumaWeight: 0.371248,
-    statusClass: "ok",
-    networkWitness: null,
-  },
-  {
-    uid: 2,
-    label: "honest_residential_sg_b",
-    region: "APAC-SG",
-    asnTier: "residential",
-    tierMultiplier: 1.0,
-    ipPrefixHash: "pref_sg_202",
-    hardGatePassed: true,
-    hardGateReason: "All 4 gates passed",
-    canaryPassed: true,
-    sybilFactor: 1.0,
-    latencyMs: 1900,
-    correctness: 0.96,
-    geoScore: 0.92,
-    emaScore: 0.884,
-    yumaWeight: 0.320415,
-    statusClass: "ok",
-    networkWitness: null,
-  },
-  {
-    uid: 3,
-    label: "sybil_clone_1_slash24",
-    region: "LATAM-BR",
-    asnTier: "residential",
-    tierMultiplier: 1.0,
-    ipPrefixHash: "pref_sybil_99",
-    hardGatePassed: true,
-    hardGateReason: "Shared /24 cluster (1/2)",
-    canaryPassed: true,
-    sybilFactor: 0.5,
-    latencyMs: 1200,
-    correctness: 0.96,
-    geoScore: 0.9,
-    emaScore: 0.448,
-    yumaWeight: 0.114982,
-    statusClass: "ok",
-    networkWitness: null,
-  },
-  {
-    uid: 4,
-    label: "sybil_clone_2_slash24",
-    region: "LATAM-BR",
-    asnTier: "residential",
-    tierMultiplier: 1.0,
-    ipPrefixHash: "pref_sybil_99",
-    hardGatePassed: true,
-    hardGateReason: "Shared /24 cluster (1/2)",
-    canaryPassed: true,
-    sybilFactor: 0.5,
-    latencyMs: 1210,
-    correctness: 0.96,
-    geoScore: 0.9,
-    emaScore: 0.447,
-    yumaWeight: 0.114911,
-    statusClass: "ok",
-    networkWitness: null,
-  },
-  {
-    uid: 5,
-    label: "vps_datacenter_eu",
-    region: "EU-DE",
-    asnTier: "datacenter",
-    tierMultiplier: 0.25,
-    ipPrefixHash: "pref_vps_55",
-    hardGatePassed: true,
-    hardGateReason: "0.25x datacenter tier",
-    canaryPassed: true,
-    sybilFactor: 1.0,
-    latencyMs: 350,
-    correctness: 0.95,
-    geoScore: 0.8,
-    emaScore: 0.221,
-    yumaWeight: 0.042814,
-    statusClass: "ok",
-    networkWitness: null,
-  },
-  {
-    uid: 6,
-    label: "waf_blocked_residential",
-    region: "APAC-ID",
-    asnTier: "residential",
-    tierMultiplier: 1.0,
-    ipPrefixHash: "pref_id_309",
-    hardGatePassed: true,
-    hardGateReason: "WAF partial (0.30x)",
-    canaryPassed: true,
-    sybilFactor: 1.0,
-    latencyMs: 1800,
-    correctness: 0.0,
-    geoScore: 0.9,
-    emaScore: 0.3,
-    yumaWeight: 0.03563,
-    statusClass: "waf_blocked",
-    networkWitness: null,
-  },
-  {
-    uid: 7,
-    label: "canary_trap_spoofer",
-    region: "APAC-SG",
-    asnTier: "residential",
-    tierMultiplier: 1.0,
-    ipPrefixHash: "pref_sg_404",
-    hardGatePassed: false,
-    hardGateReason: "Failed rotating canary",
-    canaryPassed: false,
-    sybilFactor: 1.0,
-    latencyMs: 900,
-    correctness: 1.0,
-    geoScore: 0.95,
-    emaScore: 0.0,
-    yumaWeight: 0.0,
-    statusClass: "canary_slashed",
-    networkWitness: null,
-  },
-];
-
-const DEMO_REGIONS: RegionCoverageStat[] = CANONICAL_REGION_COVERAGE;
 
 const DEMO_FEED: ThreatFeedItem[] = REAL_CASE_FEED_ITEMS;
 
@@ -314,11 +175,11 @@ export function buildDemoScan(targetUrl: string, region: VantageRegion): ScanVer
         targetRegion: region,
         isFlagged: false,
       },
-      probeSource: "vantage_case_corpus",
-      executionMode: "verified_case_corpus",
-      isSimulated: false,
-      verdictDisclaimer: "VERIFIED_REAL_CASE_CORPUS_REFERENCE",
-      mode: "subnet",
+      probeSource: "offline_reference_replay",
+      executionMode: "offline_reference_replay",
+      isSimulated: true,
+      verdictDisclaimer: "OFFLINE_REFERENCE_REPLAY_GATEWAY_UNREACHABLE",
+      mode: "demo",
       checkedAt: new Date().toISOString(),
       baseline: {
         profile: "Profile A: Validator Baseline",
@@ -695,10 +556,6 @@ export async function runScanWithFallback(
 ): Promise<ScanVerdict> {
   const normalizedUrl = normalizeTargetUrlInput(targetUrl);
   const matchedCase = findRealCaseByUrl(normalizedUrl);
-  // Never send unsolicited live HTTP probes to external threat preset domains on initial load or preset click.
-  if (matchedCase && matchedCase.isMalicious && !options.forceLive) {
-    return buildRealCaseScanVerdict(matchedCase, region);
-  }
   const liveProbe = options.liveProbe ?? true;
   const forceRefresh = options.forceRefresh ?? false;
 
@@ -719,7 +576,7 @@ export async function runScanWithFallback(
     clearTimeout(timer);
 
     if (!res.ok) {
-      if (matchedCase && (res.status >= 500 || res.status === 404)) {
+      if (matchedCase && res.status !== 503 && (res.status >= 500 || res.status === 404)) {
         return buildRealCaseScanVerdict(matchedCase, region);
       }
       const detail = await parseErrorDetail(res);
@@ -886,11 +743,11 @@ export async function runScanWithFallback(
       checkedAt: new Date().toISOString(),
     };
   } catch (err) {
-    if (matchedCase) {
-      return buildRealCaseScanVerdict(matchedCase, region);
-    }
     if (err instanceof ScanUnavailableError) {
       throw err;
+    }
+    if (matchedCase) {
+      return buildRealCaseScanVerdict(matchedCase, region);
     }
     const isAbort = err instanceof Error && err.name === "AbortError";
     const scanEndpoint = getGatewayUrl("/v1/scan");
@@ -954,11 +811,8 @@ function aggregateRegionCoverage(
   miners: MinerTelemetryRow[],
   executionMode: TelemetryExecutionMode
 ): RegionCoverageStat[] {
-  if (executionMode === "strict_disabled") {
+  if (executionMode === "strict_disabled" || executionMode === "offline_demo") {
     return [];
-  }
-  if (executionMode === "offline_demo") {
-    return DEMO_REGIONS;
   }
 
   const statByRegion = new Map<string, Record<string, unknown>>();
@@ -985,7 +839,7 @@ function aggregateRegionCoverage(
   const sortedRegions = Array.from(regionSet).sort(compareRegionsDeterministic);
 
   if (sortedRegions.length === 0) {
-    return executionMode === "synthetic_cohort" && miners.length === 0 ? DEMO_REGIONS : [];
+    return [];
   }
 
   return sortedRegions.map((region) => {
@@ -1146,8 +1000,8 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
     globalCooldownSec: 600,
     canaryRatioPct: null,
     totalApiCreditsUsed: null,
-    miners: DEMO_MINERS,
-    regions: DEMO_REGIONS,
+    miners: [],
+    regions: [],
     mode: "demo",
     executionMode: "offline_demo",
     chainVerificationStatus: "offline_demo",
@@ -1155,7 +1009,7 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
     onchainConfirmed: false,
     chainSynced: false,
     simulatedScanCount: 0,
-    errorDetail: null,
+    errorDetail: "Gateway unreachable",
   };
 
   let res: Response;
@@ -1170,6 +1024,10 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
     clearTimeout(timer);
   } catch {
     // Strictly reserved for true network/connection/timeout failures
+    return offlineFallback;
+  }
+
+  if (res.status === 502 || res.status === 504) {
     return offlineFallback;
   }
 
@@ -1392,8 +1250,8 @@ export async function fetchFeedWithFallback(): Promise<FeedPayload> {
     mode: "demo",
     isOfflineFallback: true,
     isStrictDisabled: false,
-    errorDetail: null,
-    feedProvenance: "offline_demo",
+    errorDetail: "Gateway unreachable",
+    feedProvenance: "offline_reference_replay",
   };
 
   let res: Response;
@@ -1407,6 +1265,10 @@ export async function fetchFeedWithFallback(): Promise<FeedPayload> {
     });
     clearTimeout(timer);
   } catch {
+    return offlineFallback;
+  }
+
+  if (res.status === 502 || res.status === 504) {
     return offlineFallback;
   }
 

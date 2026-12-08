@@ -102,8 +102,9 @@ const ASK_SURFACE_CARDS: AskSurfaceCard[] = [
       "Verify TLS peer-cert SHA-256 matches across baseline and witness hops",
       "Quarantine origin at -32000 when gateway cloaking delta >= 0.45 (0.50 miner)",
     ],
-    snippet: `// POST /v1/scan verification
-curl -X POST https://gateway.vantage-subnet.io/v1/scan \\
+    snippet: `// POST /v1/scan verification (default local cluster: http://127.0.0.1:8080)
+VANTAGE_GATEWAY_URL="\${VANTAGE_GATEWAY_URL:-http://127.0.0.1:8080}"
+curl -X POST "$VANTAGE_GATEWAY_URL/v1/scan" \\
   -H "Content-Type: application/json" \\
   -d '{"url":"https://arb-airdrop-claim.xyz/permit2","target_region":"LATAM-BR"}'`,
   },
@@ -129,8 +130,9 @@ curl -X POST https://gateway.vantage-subnet.io/v1/scan \\
       "Cap datacenter/cloud ASNs at 0.25x vs 1.0x residential tier",
       "Confirm normalized u16 weight vector sums strictly to 65535",
     ],
-    snippet: `// POST /v1/simulate Sybil /24 decay check
-curl -X POST https://gateway.vantage-subnet.io/v1/simulate \\
+    snippet: `// POST /v1/simulate Sybil /24 decay check (default local cluster: http://127.0.0.1:8080)
+VANTAGE_GATEWAY_URL="\${VANTAGE_GATEWAY_URL:-http://127.0.0.1:8080}"
+curl -X POST "$VANTAGE_GATEWAY_URL/v1/simulate" \\
   -H "Content-Type: application/json" \\
   -d '{"scenario":"sybil_slash24","miners":5}'`,
   },
@@ -156,8 +158,9 @@ curl -X POST https://gateway.vantage-subnet.io/v1/simulate \\
       "Strip sensitive query parameters and hash fragments before egress",
       "Return deterministic JSON-RPC -32000 error before wallet UI opens",
     ],
-    snippet: `// POST /v1/rpc pre-click firewall
-curl -X POST https://gateway.vantage-subnet.io/v1/rpc \\
+    snippet: `// POST /v1/rpc pre-click firewall (default local cluster: http://127.0.0.1:8080)
+VANTAGE_GATEWAY_URL="\${VANTAGE_GATEWAY_URL:-http://127.0.0.1:8080}"
+curl -X POST "$VANTAGE_GATEWAY_URL/v1/rpc" \\
   -H "Content-Type: application/json" \\
   -d '{"method":"eth_signTypedData_v4","origin":"https://arb-airdrop-claim.xyz/permit2"}'`,
   },
@@ -304,8 +307,8 @@ const FAQ_ITEMS = [
   },
   {
     cat: "security",
-    q: "What is live today in Checkpoint #2 vs what stays on the Phase 4 roadmap?",
-    a: "Verified live today: Finney Testnet NetUID 682 CRv3 bootstrap proof (block 8606802, extrinsic 8606802-0006, neuron_count: 1), pure-Rust vantage-rs cluster, Hybrid PQC ML-DSA-65 + PBQC RTT + blinded_prefix_nullifier, CGNAT outbound pull relay, Playwright BrowserPool (-53.5% peak RSS), Docker UID 10001 sandbox (18 iptables + 16 ip6tables OUTPUT lines), 31/31 Foundry tests, and 433 CI tests across 6 jobs. Pending external gates: physical multi-region VPS hosts (Gate 3), public HTTPS hosting (Gate 4), and Phase 4 4-leaf TranscriptCommitment wire-up / MPC-TLSNotary / zkVM STARK proofs.",
+    q: "What is live by default vs opt-in in Checkpoint #2, and what stays on the roadmap?",
+    a: "Active by default in vantage cluster: Finney Testnet NetUID 682 CRv3 bootstrap proof (block 8606802, extrinsic 8606802-0006, neuron_count: 1), pure-Rust vantage-rs Axum gateway + Tier-1 DNS-pinned HTTP probing + Keccak commitment generation + Ed25519 witness signing + blinded_prefix_nullifier, CGNAT outbound pull relay, Docker UID 10001 sandbox (18 iptables + 16 ip6tables OUTPUT lines), 31/31 Foundry tests, and 433 CI tests across 6 jobs. Opt-in via flags/env: PBQC RTT attestation (--require-rtt), NIST FIPS 204 ML-DSA-65 witness signing (VANTAGE_WITNESS_PQC_ENABLED=1), live EVM VantageThreatRegistry.sol JSON-RPC lookups / eth_call (VANTAGE_EVM_RPC_URL + VANTAGE_REGISTRY_ADDRESS / VANTAGE_SIMULATION_RPC_URL), and Playwright Tier-2 Chromium bridge (BrowserPool, -53.5% peak RSS). Pending external gates: physical multi-region VPS hosts (Gate 3), public HTTPS hosting (Gate 4), and Phase 4 4-leaf TranscriptCommitment wire-up / MPC-TLSNotary / zkVM STARKs.",
   },
   {
     cat: "integration",

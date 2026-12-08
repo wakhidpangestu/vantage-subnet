@@ -14,12 +14,13 @@ import {
   parseRegistryCommitmentContract,
 } from "../src/lib/vantage-contracts.mjs";
 
-test("gateway proxy allowlists strictly the 8 (method, path) pairs", () => {
-  assert.equal(ALLOWED_GATEWAY_ROUTES.size, 8);
+test("gateway proxy allowlists strictly the 9 (method, path) pairs", () => {
+  assert.equal(ALLOWED_GATEWAY_ROUTES.size, 9);
   const base = "https://gateway.example.com";
 
   for (const [method, segments] of [
     ["GET", ["health"]],
+    ["GET", ["v1", "network", "health"]],
     ["POST", ["v1", "scan"]],
     ["GET", ["v1", "check"]],
     ["POST", ["v1", "rpc"]],

@@ -97,12 +97,27 @@ function WorkbenchShell() {
   const { telemetry, feed, refreshing, reload } = useLiveData(refreshTrigger);
 
   const runtime = resolveEngineRuntime(health?.engine ?? telemetry?.engine);
-  const activeMiners = telemetry?.miners.length ?? 0;
+  const gatewayStatus =
+    health === undefined ? "connecting" : health === null ? "offline" : "online";
+  const activeMinersDisplay =
+    health === undefined
+      ? "--"
+      : health === null
+        ? "0"
+        : String(
+            telemetry && telemetry.executionMode !== "offline_demo"
+              ? telemetry.miners.length
+              : (health.minerCount ?? 0),
+          );
+  const resolvedEpoch = telemetry?.epoch ?? health?.epoch ?? null;
   const epochLabel =
-    telemetry?.epoch !== null && telemetry?.epoch !== undefined
-      ? `Epoch #${telemetry.epoch}`
-      : "Epoch --";
-  const flaggedCount = feed?.items.length ?? 0;
+    resolvedEpoch !== null && resolvedEpoch !== undefined ? `Epoch #${resolvedEpoch}` : "Epoch --";
+  const flaggedCount =
+    health === undefined || !feed
+      ? null
+      : health === null || feed.isOfflineFallback
+        ? 0
+        : feed.items.length;
 
   const inspectorKeySeed = useMemo(() => {
     if (externalTarget) return externalTarget;
@@ -206,21 +221,29 @@ function WorkbenchShell() {
                     aria-hidden="true"
                   />
                   <span className="truncate font-medium text-fg md:hidden">
-                    {runtime.isRust
-                      ? "Rust Axum"
-                      : runtime.label === "Gateway Endpoint"
-                        ? "Gateway"
-                        : runtime.label}
+                    {gatewayStatus === "offline"
+                      ? "Gateway offline"
+                      : gatewayStatus === "connecting"
+                        ? "Connecting..."
+                        : runtime.isRust
+                          ? "Rust Axum"
+                          : runtime.label === "Gateway Endpoint"
+                            ? "Gateway"
+                            : runtime.label}
                   </span>
                   <span className="hidden truncate font-medium text-fg md:inline">
-                    {runtime.label}
+                    {gatewayStatus === "offline"
+                      ? "Gateway offline"
+                      : gatewayStatus === "connecting"
+                        ? "Connecting..."
+                        : runtime.label}
                   </span>
                 </span>
                 <span aria-hidden="true" className="text-white/20">
                   ·
                 </span>
                 <span className="shrink-0 text-muted">
-                  <span className="font-medium text-fg">{activeMiners > 0 ? activeMiners : "--"}</span>{" "}
+                  <span className="font-medium text-fg">{activeMinersDisplay}</span>{" "}
                   Miners
                 </span>
                 <span aria-hidden="true" className="text-white/20">
@@ -231,8 +254,8 @@ function WorkbenchShell() {
                   ·
                 </span>
                 <span className="shrink-0 text-muted">
-                  <span className={`font-medium ${flaggedCount > 0 ? "text-red" : "text-green"}`}>
-                    {flaggedCount}
+                  <span className={`font-medium ${flaggedCount && flaggedCount > 0 ? "text-red" : "text-green"}`}>
+                    {flaggedCount === null ? "--" : flaggedCount}
                   </span>{" "}
                   Flagged
                 </span>

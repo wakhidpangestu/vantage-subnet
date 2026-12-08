@@ -15,6 +15,7 @@ import {
   ScanUnavailableError,
   VANTAGE_REGIONS,
   formatLatencyMs,
+  resolveEngineRuntime,
   runScanWithFallback,
 } from "@/lib/vantage-data";
 import { REAL_CASE_RECORDS } from "@/lib/real-cases";
@@ -70,11 +71,14 @@ function shortFingerprint(value?: string | null): string {
   return `${value.slice(0, 8)}..${value.slice(-6)}`;
 }
 
+const DEFAULT_HERO_PRESET =
+  HERO_DISPATCH_PRESETS.find((p) => p.id === "uniswap-clean") ?? HERO_DISPATCH_PRESETS[0];
+
 export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
   const [canvasView, setCanvasView] = useState<"graph" | "scenarios">("scenarios");
-  const [urlInput, setUrlInput] = useState(HERO_DISPATCH_PRESETS[0].url);
-  const [region, setRegion] = useState<VantageRegion>(HERO_DISPATCH_PRESETS[0].region);
-  const [activePresetId, setActivePresetId] = useState<string>(HERO_DISPATCH_PRESETS[0].id);
+  const [urlInput, setUrlInput] = useState(DEFAULT_HERO_PRESET.url);
+  const [region, setRegion] = useState<VantageRegion>(DEFAULT_HERO_PRESET.region);
+  const [activePresetId, setActivePresetId] = useState<string>(DEFAULT_HERO_PRESET.id);
   const [verdict, setVerdict] = useState<ScanVerdict | null>(null);
   const [loading, setLoading] = useState(false);
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
@@ -155,7 +159,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
   }, []);
 
   useEffect(() => {
-    void runDispatch(HERO_DISPATCH_PRESETS[0].url, HERO_DISPATCH_PRESETS[0].region);
+    void runDispatch(DEFAULT_HERO_PRESET.url, DEFAULT_HERO_PRESET.region);
   }, [runDispatch]);
 
   const measureWires = useCallback(() => {
@@ -239,9 +243,28 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
 
   const isCloaked = verdict?.verdict === "CLOAKED_DRAINER";
   const deltaPct = verdict ? Math.round(verdict.cloakingDelta * 100) : 0;
-  const activeMiners = telemetry?.miners.length ?? 5;
-  const flaggedCount = feed?.items.length ?? 3;
-  const gatewayOnline = Boolean(health);
+  const isOfflineReplay = Boolean(
+    verdict && (verdict.isSimulated || verdict.executionMode === "offline_reference_replay"),
+  );
+  const scanRuntime = resolveEngineRuntime(verdict?.engine ?? health?.engine);
+  const gatewayStatus =
+    health === undefined ? "connecting" : health === null ? "offline" : "online";
+  const activeMinersDisplay =
+    health === undefined
+      ? "--"
+      : health === null
+        ? "0"
+        : String(
+            telemetry && telemetry.executionMode !== "offline_demo"
+              ? telemetry.miners.length
+              : (health.minerCount ?? 0),
+          );
+  const flaggedCountDisplay =
+    health === undefined || !feed
+      ? "--"
+      : health === null || feed.isOfflineFallback
+        ? "0"
+        : String(feed.items.length);
 
   const workbenchHref = `/workbench?${new URLSearchParams({
     tab: "inspector",
@@ -622,9 +645,25 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                         </div>
 
                         <div className="lab-prow">
-                          <span className="lab-pin">
-                            <span className="truncate text-[11.5px] text-dim">
-                              {verdict?.probeSource || (loading ? "probing..." : "vantage-rs")}
+                          <span className="lab-pin min-w-0">
+                            <span
+                              className={`truncate text-[11.5px] ${
+                                verdict
+                                  ? isOfflineReplay
+                                    ? "text-yellow"
+                                    : "text-green"
+                                  : "text-dim"
+                              }`}
+                            >
+                              {loading
+                                ? "probing..."
+                                : verdict
+                                  ? isOfflineReplay
+                                    ? "Offline Reference Replay (Gateway Unreachable)"
+                                    : `${scanRuntime.isRust ? "Live Rust Gateway" : "Live Gateway"} (POST /v1/scan)`
+                                  : gatewayStatus === "offline"
+                                    ? "Gateway offline"
+                                    : "Connecting..."}
                             </span>
                           </span>
                           <span className="lab-pout font-mono text-[11.5px]">
@@ -706,9 +745,21 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                         />
                         <span className="kdot" />
                         <b>Consensus &amp; PQC</b>
-                        <span className="lab-badge pass">
+                        <span
+                          className={`lab-badge ${
+                            gatewayStatus === "offline"
+                              ? "warn"
+                              : gatewayStatus === "connecting"
+                                ? "dim"
+                                : "pass"
+                          }`}
+                        >
                           <i />
-                          Pass
+                          {gatewayStatus === "offline"
+                            ? "Offline"
+                            : gatewayStatus === "connecting"
+                              ? "..."
+                              : "Pass"}
                         </span>
                       </div>
                       <div className="lab-body run-pass">
@@ -729,7 +780,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                           </div>
                           <div className="lab-prow mt-1">
                             <span className="font-mono text-[11px] text-dim">
-                              Miners {activeMiners} · Flagged {flaggedCount}
+                              Miners {activeMinersDisplay} · Flagged {flaggedCountDisplay}
                             </span>
                             <span className="lab-pout">
                               <em>held</em>
@@ -870,7 +921,14 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                         </div>
                         <div className="mt-2 space-y-1 font-mono text-[11.5px] text-dim">
                           <div>VantageThreatRegistry.sol</div>
-                          <div>gateway: {gatewayOnline ? "online" : "standby"}</div>
+                          <div>
+                            gateway:{" "}
+                            {gatewayStatus === "online"
+                              ? "online"
+                              : gatewayStatus === "offline"
+                                ? "Gateway offline"
+                                : "Connecting..."}
+                          </div>
                         </div>
                       </div>
                     </div>

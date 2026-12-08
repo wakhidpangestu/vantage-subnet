@@ -14,15 +14,23 @@ WITNESS_SECRET=""
 CALLER_SECRET=""
 DOMAIN=""
 PORT=""
-NETUID="682"
+NETUID="${VANTAGE_NETUID:-682}"
 API_KEYS="${VANTAGE_API_KEYS:-}"
 CORS_ORIGINS="${VANTAGE_CORS_ORIGINS:-}"
+MINER_ENDPOINTS="${VANTAGE_MINER_ENDPOINTS:-}"
+MINER_BINDINGS="${VANTAGE_MINER_BINDINGS:-}"
+WITNESS_URLS="${VANTAGE_WITNESS_URLS:-}"
+WITNESS_PQC_ENABLED="${VANTAGE_WITNESS_PQC_ENABLED:-1}"
+REQUIRE_RTT_ATTESTATION="${VANTAGE_REQUIRE_RTT_ATTESTATION:-1}"
+EVM_RPC_URL="${VANTAGE_EVM_RPC_URL:-}"
+REGISTRY_ADDRESS="${VANTAGE_REGISTRY_ADDRESS:-}"
+WITH_LOCAL_WITNESS="${VANTAGE_WITH_LOCAL_WITNESS:-0}"
 
 usage() {
   cat <<'EOF'
 Usage:
-  bootstrap-ubuntu.sh --mode witness --region <REGION> --secret <WITNESS_SECRET> --caller-secret <CALLER_SECRET> [--domain <HOST>] [--port 8790]
-  bootstrap-ubuntu.sh --mode gateway --api-keys <CSV> --cors-origins <CSV> [--domain <HOST>] [--netuid 682]
+  bootstrap-ubuntu.sh --mode witness --region <REGION> --secret <WITNESS_SECRET> --caller-secret <CALLER_SECRET> [--domain <HOST>] [--port 8096]
+  bootstrap-ubuntu.sh --mode gateway --api-keys <CSV> --cors-origins <CSV> [--miner-endpoints <CSV> | --witness-urls <CSV> | --with-local-witness] [--domain <HOST>] [--netuid 682]
 EOF
 }
 
@@ -63,6 +71,30 @@ while [[ $# -gt 0 ]]; do
     --cors-origins)
       CORS_ORIGINS="${2:-}"
       shift 2
+      ;;
+    --miner-endpoints)
+      MINER_ENDPOINTS="${2:-}"
+      shift 2
+      ;;
+    --miner-bindings)
+      MINER_BINDINGS="${2:-}"
+      shift 2
+      ;;
+    --witness-urls)
+      WITNESS_URLS="${2:-}"
+      shift 2
+      ;;
+    --evm-rpc-url)
+      EVM_RPC_URL="${2:-}"
+      shift 2
+      ;;
+    --registry-address)
+      REGISTRY_ADDRESS="${2:-}"
+      shift 2
+      ;;
+    --with-local-witness)
+      WITH_LOCAL_WITNESS="1"
+      shift 1
       ;;
     --dir)
       INSTALL_DIR="${2:-/opt/vantage-subnet}"
@@ -121,6 +153,11 @@ else
   fi
   if [[ ",${CORS_ORIGINS}," == *",*,"* || "${CORS_ORIGINS}" == *"*"* ]]; then
     echo "Error: --mode gateway forbids wildcard '*' in --cors-origins." >&2
+    exit 1
+  fi
+  if [[ -z "${MINER_ENDPOINTS// }" && -z "${MINER_BINDINGS// }" && -z "${WITNESS_URLS// }" && "$WITH_LOCAL_WITNESS" != "1" ]]; then
+    echo "Error: --mode gateway sets VANTAGE_DISABLE_SYNTHETIC_FALLBACK=1 and requires configured miner or witness endpoints so the gateway does not drop to single_host_canary." >&2
+    echo "Pass --miner-endpoints <uid|hotkey@url,...> or --witness-urls <url,...> (or export VANTAGE_MINER_ENDPOINTS / VANTAGE_WITNESS_URLS), or pass --with-local-witness to start the optional local-witness Compose service." >&2
     exit 1
   fi
 fi
@@ -248,6 +285,21 @@ EOF
   echo "  python -m scripts.ops.verify_multi_region_egress --ssh-ring \"${REGION}=root@${PUBLIC_IP:-<IP>}:${PORT},...\" --uid 1 --hotkey <MINER_SS58> --out artifacts/phase3/egress_proof.json"
 else
   ENV_FILE="${INSTALL_DIR}/deploy/vps/.env"
+  COMPOSE_ARGS=(--env-file "$ENV_FILE" -f deploy/vps/docker-compose.gateway.yml)
+  LOCAL_WITNESS_SECRET="${VANTAGE_WITNESS_SECRET:-}"
+  LOCAL_CALLER_SECRET="${VANTAGE_CALLER_HMAC_SECRET:-}"
+  if [[ "$WITH_LOCAL_WITNESS" == "1" ]]; then
+    COMPOSE_ARGS+=(--profile local-witness)
+    if [[ -z "${WITNESS_URLS// }" ]]; then
+      WITNESS_URLS="http://vantage-local-witness:8096"
+    fi
+    if [[ -z "${LOCAL_WITNESS_SECRET// }" ]]; then
+      LOCAL_WITNESS_SECRET="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+    fi
+    if [[ -z "${LOCAL_CALLER_SECRET// }" ]]; then
+      LOCAL_CALLER_SECRET="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+    fi
+  fi
   cat > "$ENV_FILE" <<EOF
 VANTAGE_PRODUCTION_MODE=1
 VANTAGE_PUBLIC_HOST=${DOMAIN}
@@ -255,8 +307,16 @@ VANTAGE_NETUID=${NETUID}
 VANTAGE_TRUST_REVERSE_PROXY=1
 VANTAGE_DISABLE_SYNTHETIC_FALLBACK=1
 VANTAGE_ALLOW_LOCAL_CANARY=0
-VANTAGE_MINER_ENDPOINTS=${VANTAGE_MINER_ENDPOINTS:-}
-VANTAGE_MINER_BINDINGS=${VANTAGE_MINER_BINDINGS:-}
+VANTAGE_WITNESS_PQC_ENABLED=${WITNESS_PQC_ENABLED}
+VANTAGE_REQUIRE_RTT_ATTESTATION=${REQUIRE_RTT_ATTESTATION}
+VANTAGE_MINER_ENDPOINTS=${MINER_ENDPOINTS}
+VANTAGE_MINER_BINDINGS=${MINER_BINDINGS}
+VANTAGE_WITNESS_URLS=${WITNESS_URLS}
+VANTAGE_EVM_RPC_URL=${EVM_RPC_URL}
+VANTAGE_REGISTRY_ADDRESS=${REGISTRY_ADDRESS}
+VANTAGE_WITNESS_REGION=${VANTAGE_WITNESS_REGION:-LOCAL-VPS}
+VANTAGE_WITNESS_SECRET=${LOCAL_WITNESS_SECRET}
+VANTAGE_CALLER_HMAC_SECRET=${LOCAL_CALLER_SECRET}
 VANTAGE_HMAC_SECRET=${VANTAGE_HMAC_SECRET:-}
 VANTAGE_VALIDATOR_CALLER_SEED_HEX=${VANTAGE_VALIDATOR_CALLER_SEED_HEX:-}
 VANTAGE_VERIFIED_ORIGINS=${VANTAGE_VERIFIED_ORIGINS:-}
@@ -266,7 +326,7 @@ VANTAGE_CORS_ORIGINS=${CORS_ORIGINS}
 EOF
   chmod 600 "$ENV_FILE"
 
-  $DOCKER_CMD compose --env-file "$ENV_FILE" -f deploy/vps/docker-compose.gateway.yml up -d --build
+  $DOCKER_CMD compose "${COMPOSE_ARGS[@]}" up -d --build
 
   echo "Waiting for HTTPS certificate and gateway /health on https://${DOMAIN}/health ..."
   HEALTH_OK="0"
