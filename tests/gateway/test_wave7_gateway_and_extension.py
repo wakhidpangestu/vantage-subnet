@@ -2583,26 +2583,65 @@ function makeWindow(hrefVal, opts) {
   assert.strictEqual(healthOk.engine, "vantage-rs");
   assert.strictEqual(typeof healthOk.latencyMs, "number");
 
-  // 5. failClosed: false allows when gateway is unreachable, while default failClosed: true blocks
+  // 5. Default out-of-the-box advisory mode (failClosed: false) does NOT brick wallets when gateway is unreachable,
+  //    while explicit strict mode (failClosed: true) blocks mutating RPC calls with -32000 and ok: false.
   const bgDownDefault = makeBgHarness(async () => { throw new Error("ECONNREFUSED"); });
-  const rpcDefaultFail = await bgDownDefault.sendRuntimeMsg(
+  const rpcDefaultFailOpen = await bgDownDefault.sendRuntimeMsg(
     { type: "VANTAGE_RPC_GUARD", payload: { method: "eth_sendTransaction", params: [{ to: "0x1", data: "0x" }], origin: "https://dapp.example" } },
     { tab: { id: 2 } }
   );
-  assert.strictEqual(rpcDefaultFail.ok, false);
+  assert.strictEqual(rpcDefaultFailOpen.ok, true);
+  assert.strictEqual(rpcDefaultFailOpen.data.allowed, true);
+  assert.strictEqual(rpcDefaultFailOpen.data.blocked, false);
+  assert.strictEqual(rpcDefaultFailOpen.data.failOpen, true);
+  assert.strictEqual(rpcDefaultFailOpen.data.verdict, "FAIL_OPEN_ALLOW");
+  assert.ok(Array.isArray(rpcDefaultFailOpen.data.warnings) && rpcDefaultFailOpen.data.warnings.length >= 1);
+  assert.strictEqual(bgDownDefault.badges[bgDownDefault.badges.length - 1].text, "OFF");
+  const defaultDownStatus = await bgDownDefault.sendRuntimeMsg({ type: "VANTAGE_POPUP_STATUS", tabId: 2 }, {});
+  assert.strictEqual(defaultDownStatus.settings.failClosed, false);
+  assert.match(defaultDownStatus.state.gatewayError, /Gateway unreachable/i);
+  assert.strictEqual(defaultDownStatus.guardHistory[0].verdict, "FAIL_OPEN_ALLOW");
 
-  const bgFailOpen = makeBgHarness(
+  const bgStrictFailClosed = makeBgHarness(
     async () => { throw new Error("ECONNREFUSED"); },
-    { failClosed: false }
+    { failClosed: true }
   );
-  const rpcFailOpen = await bgFailOpen.sendRuntimeMsg(
+  const rpcStrictFail = await bgStrictFailClosed.sendRuntimeMsg(
     { type: "VANTAGE_RPC_GUARD", payload: { method: "eth_sendTransaction", params: [{ to: "0x1", data: "0x" }], origin: "https://dapp.example" } },
     { tab: { id: 2 } }
   );
-  assert.strictEqual(rpcFailOpen.ok, true);
-  assert.strictEqual(rpcFailOpen.data.allowed, true);
-  assert.strictEqual(rpcFailOpen.data.blocked, false);
-  assert.strictEqual(rpcFailOpen.data.failOpen, true);
+  assert.strictEqual(rpcStrictFail.ok, false);
+  assert.strictEqual(bgStrictFailClosed.badges[bgStrictFailClosed.badges.length - 1].text, "OFF");
+  const strictDownStatus = await bgStrictFailClosed.sendRuntimeMsg({ type: "VANTAGE_POPUP_STATUS", tabId: 2 }, {});
+  assert.strictEqual(strictDownStatus.settings.failClosed, true);
+  assert.strictEqual(strictDownStatus.guardHistory[0].verdict, "FAIL_CLOSED_BLOCK");
+
+  // Wire inpage -> content -> background to verify -32000 strict block vs non-bricking advisory pass
+  async function runProviderThroughBg(bgHarness) {
+    const pWin = makeWindow("https://wallet-flow.example/app");
+    pWin.ethereum = Object.freeze({ async request(args) { return "tx:" + args.method; } });
+    const pContentCtx = {
+      window: pWin,
+      document: { documentElement: { appendChild() {} }, getElementById() { return null; }, createElement() { return { style: {}, setAttribute() {}, appendChild() {}, addEventListener() {} }; } },
+      chrome: {
+        runtime: {
+          lastError: null,
+          sendMessage(m, cb) {
+            bgHarness.sendRuntimeMsg(m, { tab: { id: 12 }, frameId: 0 }).then((res) => cb(res));
+          }
+        }
+      }
+    };
+    vm.runInNewContext(inpageCode, Object.assign({}, pWin, { window: pWin, top: pWin }));
+    vm.runInNewContext(contentCode, pContentCtx);
+    await new Promise((r) => setTimeout(r, 15));
+    return pWin.ethereum.request({ method: "eth_sendTransaction", params: [{ to: "0x1", data: "0x" }] });
+  }
+  assert.strictEqual(await runProviderThroughBg(bgDownDefault), "tx:eth_sendTransaction");
+  await assert.rejects(
+    runProviderThroughBg(bgStrictFailClosed),
+    (err) => err && err.code === -32000
+  );
 
   // 6. VANTAGE_SET_OVERRIDE / VANTAGE_CLEAR_OVERRIDE / VANTAGE_CLEAR_HISTORY security + 5m TTL + guardHistory
   let rpcServerCalls = 0;

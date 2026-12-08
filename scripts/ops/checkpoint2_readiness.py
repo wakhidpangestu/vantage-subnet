@@ -125,7 +125,7 @@ def _load_json_artifact(path: Path) -> Tuple[Optional[Dict[str, Any]], Optional[
 
 
 def validate_testnet_proof(path: Optional[Path]) -> Dict[str, Any]:
-    """Validate Testnet NetUID + CRv3 + included weight proof artifact."""
+    """Validate Testnet NetUID + multi-UID + CRv3 + included weight proof artifact."""
     if path is None:
         return {
             "status": "PENDING_EXTERNAL",
@@ -137,6 +137,26 @@ def validate_testnet_proof(path: Optional[Path]) -> Dict[str, Any]:
 
     netuid = data.get("netuid")
     ext_hash = str(data.get("extrinsic_hash") or "").strip()
+    neuron_count = data.get("neuron_count")
+    neurons = data.get("neurons")
+    distinct_hotkeys: set[str] = set()
+    if isinstance(neurons, list):
+        for entry in neurons:
+            if isinstance(entry, dict):
+                hk = str(entry.get("hotkey") or "").strip()
+                if hk:
+                    distinct_hotkeys.add(hk)
+    if not distinct_hotkeys and isinstance(data.get("distinct_hotkeys"), list):
+        for hk in data["distinct_hotkeys"]:
+            hk_str = str(hk or "").strip()
+            if hk_str:
+                distinct_hotkeys.add(hk_str)
+
+    multi_uid_ok = (
+        isinstance(neuron_count, int)
+        and neuron_count >= 4
+        and len(distinct_hotkeys) >= 4
+    )
     valid = (
         data.get("status") == "succeeded"
         and data.get("live_testnet_verified") is True
@@ -145,11 +165,18 @@ def validate_testnet_proof(path: Optional[Path]) -> Dict[str, Any]:
         and netuid > 0
         and data.get("weight_included") is True
         and bool(ext_hash)
+        and multi_uid_ok
     )
     if not valid:
+        detail = f"Testnet proof failed validation (blocker={data.get('blocker')})"
+        if not multi_uid_ok:
+            detail = (
+                f"Testnet proof rejected: requires neuron_count >= 4 and >= 4 distinct hotkeys "
+                f"(got neuron_count={neuron_count}, distinct_hotkeys={len(distinct_hotkeys)})"
+            )
         return {
             "status": "FAILED",
-            "detail": f"Testnet proof failed validation (blocker={data.get('blocker')})",
+            "detail": detail,
             "path": str(path),
         }
     return {
@@ -157,6 +184,8 @@ def validate_testnet_proof(path: Optional[Path]) -> Dict[str, Any]:
         "network": data.get("network"),
         "netuid": netuid,
         "block_number": data.get("block_number"),
+        "neuron_count": neuron_count,
+        "distinct_hotkeys_count": len(distinct_hotkeys),
         "extrinsic_hash": ext_hash,
         "path": str(path),
     }
