@@ -1,8 +1,8 @@
 # HackQuest Ready-to-Use Submission Answers (Vantage)
 
-Copy-paste pack for **Checkpoint #1 Project Proposal (Nov 30 - Dec 9, 2026 23:59 UTC+8 / 22:59 WIB)**, **Checkpoint #2 Working Prototype (Dec 13 - Dec 22, 2026 23:59 UTC+8 / 22:59 WIB)**, and the **Final Submission Form (Jan 10 - Jan 12, 2027 23:59 UTC+8 / 22:59 WIB)**.
+Copy-paste pack for **Checkpoint #1 Project Proposal (Nov 30 - Dec 9, 2026 12:30 UTC / 19:30 WIB / 20:30 UTC+8 Typeform cutoff; HackQuest portal window Dec 9, 2026 23:59 UTC+8 / 22:59 WIB)**, **Checkpoint #2 Working Prototype (Dec 13 - Dec 22, 2026 23:59 UTC+8 / 22:59 WIB)**, and the **Final Submission Form (Jan 10 - Jan 12, 2027 23:59 UTC+8 / 22:59 WIB)**.
 
-- **Checkpoint #1 Typeform:** `https://xsxo494365r.typeform.com/to/xCL8Loac` (full standalone proposal in [docs/submission/proposal-checkpoint-1.md](proposal-checkpoint-1.md))
+- **Checkpoint #1 Typeform:** `https://xsxo494365r.typeform.com/to/xCL8Loac` (PDF dossier: [docs/submission/Vantage_Checkpoint_1_Proposal.pdf](Vantage_Checkpoint_1_Proposal.pdf), Markdown mirror: [docs/submission/proposal-checkpoint-1.md](proposal-checkpoint-1.md))
 - **Checkpoint #2 Typeform:** `https://xsxo494365r.typeform.com/to/tUCKuQgw` (full working prototype dossier in [docs/submission/proposal-checkpoint-2.md](proposal-checkpoint-2.md))
 - **Track 1 (Build a Subnet) Prize Pool:** `$11,000` (`$7,000` 1st + Bitstarter Incubation Slot, `$2,000` 2nd, `$1,000` 3rd, `10x $100` Community)
 
@@ -15,7 +15,7 @@ Copy-paste pack for **Checkpoint #1 Project Proposal (Nov 30 - Dec 9, 2026 23:59
 | Hackathon Window | Nov 27, 2026 00:00 - Jan 12, 2027 23:59 | Nov 26 23:00 - Jan 12, 2027 22:59 WIB |
 | Phase 1 Registrations Open | Nov 27, 2026 00:00 - Nov 27, 2026 23:59 | Nov 27, 2026 22:59 WIB |
 | Phase 2 Ideation & Technical Exploration | Nov 30, 2026 00:00 - Dec 4, 2026 23:59 | Dec 4, 2026 22:59 WIB |
-| **Checkpoint #1 Project Proposal** | Nov 30, 2026 - **Dec 9, 2026 23:59** | **Dec 9, 2026 22:59 WIB** |
+| **Checkpoint #1 Project Proposal** | Nov 30, 2026 - **Dec 9, 2026 20:30 UTC+8** (`12:30 UTC` Typeform cutoff; HackQuest portal `23:59 UTC+8`) | **Dec 9, 2026 19:30 WIB** (`22:59 WIB` portal) |
 | Phase 3 Core Building Sprint | Dec 7, 2026 00:00 - Dec 18, 2026 23:59 | Dec 6 23:00 - Dec 18, 2026 22:59 WIB |
 | **Checkpoint #2 Working Prototype** | Dec 13, 2026 - **Dec 22, 2026 23:59** | **Dec 22, 2026 22:59 WIB** |
 | Holiday Break | Dec 23, 2026 - Jan 3, 2027 | Jan 3, 2027 22:59 WIB |
@@ -33,7 +33,7 @@ Copy-paste pack for **Checkpoint #1 Project Proposal (Nov 30 - Dec 9, 2026 23:59
 - **Your Name\*:** `Wakhid Pangestu`
 - **Project Name\*:** `Vantage`
 - **Telegram Account\*:** `[FILL: @your_telegram]`
-- **E-mail Address\*:** `[FILL: your_email]`
+- **E-mail Address\*:** `wakhidpangestu1@gmail.com`
 - **GitHub Repository Link\*:** `https://github.com/wakhidpangestu/vantage-subnet`
 - **Project Description\* (288 / 300 chars):**
   `Vantage is a Bittensor Track 1 subnet catching geo-cloaked Web3 drainers missed by US scanners. A single-binary Rust runtime powers sub-ms /v1/check & /v1/rpc pre-click firewalling, backed by thin Python Bittensor v11 CRv3 consensus, Hard Gate /24 rewards, and isolated Playwright probes.`
@@ -48,7 +48,7 @@ Copy-paste pack for **Checkpoint #1 Project Proposal (Nov 30 - Dec 9, 2026 23:59
 
 ## Part 2: Checkpoint #1 Typeform Copy-Paste (7 Questions on `xCL8Loac`)
 
-> The Checkpoint #1 Typeform (`xCL8Loac`) asks 7 questions: `1. Your Name`, `2. Project Name`, `3. Your Telegram Account`, `4. Your E-mail Address`, `5. Project Description`, `6. Selected Track`, and `7. Doc Link (proposed solution, technical architecture, Bittensor integration plan, and initial roadmap)`. Question 7 links to `docs/submission/Vantage_Checkpoint_1_Proposal.pdf` (with [docs/submission/proposal-checkpoint-1.md](proposal-checkpoint-1.md) as its synced Markdown mirror). Below are both the Q1-Q6 form entries and the Q7 dossier sections for quick reference.
+> The Checkpoint #1 Typeform (`xCL8Loac`) closes **Dec 9, 2026 at 12:30 PM UTC (`19:30 WIB` / `20:30 UTC+8`)** per official Typeform reminder (alongside the HackQuest portal schedule ending `23:59 UTC+8 / 22:59 WIB`). It asks 7 questions: `1. Your Name`, `2. Project Name`, `3. Your Telegram Account`, `4. Your E-mail Address`, `5. Project Description`, `6. Selected Track`, and `7. Doc Link (proposed solution, technical architecture, Bittensor integration plan, and initial roadmap)`. Question 7 links to `https://github.com/wakhidpangestu/vantage-subnet/blob/main/docs/submission/Vantage_Checkpoint_1_Proposal.pdf` (with [docs/submission/proposal-checkpoint-1.md](proposal-checkpoint-1.md) as its synced Markdown mirror). Below are both the Q1-Q6 form entries and the Q7 dossier sections for quick reference.
 
 ### 1. Your Name
 `Wakhid Pangestu`
@@ -60,7 +60,7 @@ Copy-paste pack for **Checkpoint #1 Project Proposal (Nov 30 - Dec 9, 2026 23:59
 `[FILL: @your_telegram]`
 
 ### 4. Your E-mail Address
-`[FILL: your_email]`
+`wakhidpangestu1@gmail.com`
 
 ### 5. Project Description
 Vantage is a Bittensor Track 1 subnet pairing decentralized residential geo-vantage consensus with a single-binary Rust pre-click firewall to stop geo-cloaked Web3 wallet drainers before a signing prompt ever appears. Modern Web3 phishing kits and wallet drainers use geo-fencing, datacenter ASN blacklists, and browser/wallet fingerprinting to serve benign pages to US datacenter scanners while delivering active drainer payloads (`Permit`, `Permit2`, `setApprovalForAll`, `approve`, `Seaport`, `UniversalRouter`, `eth_sendTransaction`, `eth_signTypedData_v4`, Solana `signAllTransactions`) to residential users in APAC, LATAM, and EU. As a pre-click complement to post-connect simulators like Blockaid and Blowfish, Vantage combines a native Rust hot path (`vantage` single-binary cluster for sub-millisecond local/in-process `/v1/check` and `/v1/rpc` firewalling) with a thin Python Bittensor v11 (`11.3.8`) CRv3 and Playwright Chromium EIP-6963 discovery bridge (5-12s async regional verification) plus Chrome MV3 guard (`extension/`).
@@ -69,6 +69,7 @@ Vantage is a Bittensor Track 1 subnet pairing decentralized residential geo-vant
 `Track 1: Build a Subnet`
 
 ### 7. Doc Link Summary (Proposed Solution, Architecture, Bittensor Integration & Roadmap)
+**Q7 Doc Link:** `https://github.com/wakhidpangestu/vantage-subnet/blob/main/docs/submission/Vantage_Checkpoint_1_Proposal.pdf` (synced Markdown mirror: `docs/submission/proposal-checkpoint-1.md`)
 
 #### Proposed Solution
 Centralized security scanners and commercial proxy pools are trivially fingerprinted and blacklisted by modern drainer kits. Vantage uses Bittensor's decentralized residential ASN diversity and Yuma Consensus to make geo-cloaking detectable and economically verifiable:
@@ -93,7 +94,7 @@ Vantage pairs its Rust-first hot path (`vantage` binary) with a thin **Bittensor
 
 #### Initial Roadmap
 - **Completed (Phase 1-2, Nov 27 - Dec 4, 2026 UTC+8):** Core subnet protocol, fail-closed auth, ASN verifier, modern drainer signatures, anti-SSRF HTTP + Playwright EIP-6963 sandbox probers, Yuma + CRv3 simulator, consensus gateway + `/v1/check` + `/v1/rpc` + `/v1/simulate`, Chrome MV3 Pre-Click Guard, Solidity registry, 4-route Next.js 16 App Router UI (`/` overview, `/workbench` 4-tab live workspace, `/architecture` interactive architecture & FAQ, `/docs` documentation hub), and Option A Rust-first hybrid architecture.
-- **Checkpoint #1 (Nov 30 - Dec 9, 2026 23:59 UTC+8 / 22:59 WIB):** Submit Proposal (`xCL8Loac`).
+- **Checkpoint #1 (Nov 30 - Dec 9, 2026 12:30 UTC / 19:30 WIB / 20:30 UTC+8 Typeform cutoff; 23:59 UTC+8 portal):** Submit Proposal (`xCL8Loac`).
 - **Phase 3 Core Sprint (`2/4` Gates Verified):** Gate 1 (Docker UID `10001` sandbox proof) and Gate 2 (Finney Testnet `NetUID 682` 6-UID dual-validator CRv3 proof at `block 8616539`: Validator #2 `8616333-0008` revealed on-chain at round `34645029` and Validator #1 `8616375-0006` committed for round `34646471`, plus Subtensor EVM Testnet `0x44B01f2A29Ad7a0c7396686bBD56aB25c3346C42`) are `VERIFIED`; Gate 3 (2-3 physical regional egress hosts) and Gate 4 (public HTTPS dashboard URL) remain `PENDING_EXTERNAL`.
 - **Checkpoint #2 (Dec 13 - Dec 22, 2026 23:59 UTC+8 / 22:59 WIB):** Submit Working Prototype (`tUCKuQgw`) with live Testnet NetUID 682 and multi-region cloaking diff.
 - **Holiday Break (Dec 23, 2026 - Jan 3, 2027 UTC+8):** Passive Testnet uptime monitoring.
