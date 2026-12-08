@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, Clock } from "lucide-react";
+import { CheckCircle2, ChevronDown, Clock, List, X } from "lucide-react";
 import { useHealth, useLiveData } from "@/lib/use-live-data";
 import { resolveEngineRuntime } from "@/lib/vantage-data";
 import {
@@ -150,10 +150,10 @@ export function VantageDocsShell({
   const [economics, setEconomics] = useState<EconomicsSummary>(FALLBACK_ECONOMICS);
   const [query, setQuery] = useState("");
   const [hitIdx, setHitIdx] = useState(0);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const mobileDetailsRef = useRef<HTMLDetailsElement | null>(null);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -172,6 +172,7 @@ export function VantageDocsShell({
   }, []);
 
   const openSearch = useCallback(() => {
+    setMobileMenuOpen(false);
     setQuery("");
     setHitIdx(0);
     const dlg = dialogRef.current;
@@ -188,6 +189,10 @@ export function VantageDocsShell({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && mobileMenuOpen) {
+        setMobileMenuOpen(false);
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         if (dialogRef.current?.open) closeSearch();
@@ -196,11 +201,11 @@ export function VantageDocsShell({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [openSearch, closeSearch]);
+  }, [openSearch, closeSearch, mobileMenuOpen]);
 
   const selectPage = useCallback((id: string) => {
     setActiveId(id);
-    if (mobileDetailsRef.current) mobileDetailsRef.current.open = false;
+    setMobileMenuOpen(false);
     if (typeof window !== "undefined") {
       window.history.replaceState(null, "", `#${id}`);
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -241,7 +246,7 @@ export function VantageDocsShell({
 
       <div
         data-tone="architecture"
-        className="mx-auto flex max-w-[1240px] flex-col px-4 pt-10 md:px-6 lg:flex-row lg:gap-14"
+        className="mx-auto flex max-w-[1240px] flex-col px-4 pt-5 md:px-6 md:pt-8 lg:flex-row lg:gap-14 lg:pt-10"
       >
         {/* Left Sticky Docs Sidebar */}
         <aside className="sticky top-6 hidden max-h-[calc(100dvh-48px)] w-[260px] flex-none flex-col gap-5 overflow-y-auto pb-6 lg:flex">
@@ -250,24 +255,36 @@ export function VantageDocsShell({
           <DocsBottomLinks />
         </aside>
 
-        {/* Mobile Docs Search + Collapsible Menu */}
-        <div className="mb-3 lg:hidden">
+        {/* Mobile Docs Search + Compact Contents Bar */}
+        <div className="mb-5 flex flex-col gap-2.5 lg:hidden">
           <SearchTrigger onOpen={openSearch} />
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            aria-expanded={mobileMenuOpen}
+            aria-controls="docs-mobile-drawer"
+            aria-haspopup="dialog"
+            data-testid="docs-mobile-contents-trigger"
+            className="flex h-11 w-full cursor-pointer items-center justify-between gap-3 rounded-tile border border-border bg-inner-grad px-3.5 text-left text-[13.5px] transition-colors hover:border-border-strong"
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <List className="size-4 flex-none text-dim" strokeWidth={1.7} aria-hidden="true" />
+              <span className="shrink-0 text-dim">Contents</span>
+              <span aria-hidden="true" className="text-white/25">
+                /
+              </span>
+              <span className="truncate font-medium text-fg">{page.title}</span>
+            </span>
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/[.08] bg-white/[.04] px-2 py-0.5 text-[11.5px] text-muted">
+              <span>Menu</span>
+              <ChevronDown className="size-3.5 text-dim" strokeWidth={1.8} aria-hidden="true" />
+            </span>
+          </button>
         </div>
-        <details
-          ref={mobileDetailsRef}
-          className="mb-6 rounded-inner border border-border bg-inner-grad lg:hidden"
-        >
-          <summary className="cursor-pointer px-4 py-3 text-[14px] text-fg">Docs menu</summary>
-          <div className="flex flex-col gap-5 border-t border-border px-2 py-4">
-            <DocsNavList activeId={page.id} onSelect={selectPage} />
-            <DocsBottomLinks />
-          </div>
-        </details>
 
         {/* Central Editorial Article Column */}
-        <main id="main-content" className="min-w-0 flex-1">
-          <article className="min-w-0 max-w-[720px] pb-16">
+        <main id="main-content" className="min-w-0 flex-1 scroll-mt-24">
+          <article className="min-w-0 max-w-[720px] pb-24 md:pb-16">
             <h1 className="text-[clamp(28px,3vw,36px)] leading-tight font-medium tracking-[-0.02em] text-fg">
               {page.title}
             </h1>
@@ -505,6 +522,45 @@ export function VantageDocsShell({
       </div>
 
       <VantageFooter engineLabel={runtime.label} showCta={false} />
+
+      {/* Mobile Docs Contents Overlay Drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-[60] flex items-start justify-center p-3 pt-[max(14px,env(safe-area-inset-top))] lg:hidden">
+          <div
+            aria-hidden="true"
+            onClick={() => setMobileMenuOpen(false)}
+            className="fixed inset-0 bg-black/75 backdrop-blur-sm"
+          />
+          <div
+            id="docs-mobile-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Docs navigation"
+            className="relative z-10 flex max-h-[calc(100dvh-28px)] w-full max-w-[440px] flex-col overflow-hidden rounded-[22px] border border-white/[.12] bg-[#0e0e11]/95 shadow-[0_24px_80px_rgba(0,0,0,0.85)] backdrop-blur-xl"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-white/[.08] px-4 py-3.5">
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium tracking-[0.06em] text-dim uppercase">
+                  Docs Contents
+                </div>
+                <div className="truncate text-[14px] font-medium text-fg">{page.title}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                aria-label="Close docs menu"
+                className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full border border-white/[.1] bg-white/[.05] text-muted transition-colors hover:text-fg"
+              >
+                <X className="size-4" strokeWidth={1.8} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="flex flex-col gap-5 overflow-y-auto overscroll-contain px-2.5 py-4 pb-6">
+              <DocsNavList activeId={page.id} onSelect={selectPage} />
+              <DocsBottomLinks />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Interactive ⌘K Docs Search Dialog */}
       <dialog

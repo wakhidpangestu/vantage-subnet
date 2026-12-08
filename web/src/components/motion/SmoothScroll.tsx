@@ -249,6 +249,7 @@ export function loadGsap(): Promise<{ gsap: GsapApi; ScrollTrigger: ScrollTrigge
             window.requestAnimationFrame(() => {
               lenisSingleton?.resize();
               onAfterRefresh?.();
+              window.dispatchEvent(new CustomEvent("vantage:layout-refresh"));
             });
           });
           registered = true;

@@ -15,6 +15,7 @@ interface VantageNavProps {
 }
 
 type NavActiveKey = "product" | "how" | "docs" | "launch";
+type HomeSection = "product" | "how";
 
 function ProductSfIcon({ className = "size-4" }: { className?: string }) {
   return (
@@ -86,15 +87,15 @@ function GitHubGlyph({ className = "size-3.5" }: { className?: string }) {
 
 export function VantageNav(_props: VantageNavProps) {
   const pathname = usePathname();
-  const [homeSection, setHomeSection] = useState<"product" | "how">("product");
+  const [homeSection, setHomeSection] = useState<HomeSection | null>("product");
   const [installOpen, setInstallOpen] = useState(false);
-  const navLockRef = useRef<{ key: "product" | "how"; until: number; startedAt: number } | null>(null);
+  const navLockRef = useRef<{ key: HomeSection; until: number; startedAt: number } | null>(null);
 
   const isHome = pathname === "/";
   const isWorkbench = pathname.startsWith("/workbench");
   const isDocs = pathname.startsWith("/docs") || pathname.startsWith("/architecture");
 
-  const activeKey: NavActiveKey = isWorkbench
+  const activeKey: NavActiveKey | null = isWorkbench
     ? "launch"
     : isDocs
       ? "docs"
@@ -106,18 +107,8 @@ export function VantageNav(_props: VantageNavProps) {
       return;
     }
 
-    const initialHash = window.location.hash;
-    if (initialHash === "#how-it-works") {
-      const now = performance.now();
-      navLockRef.current = { key: "how", until: now + 1400, startedAt: now };
-      setHomeSection("how");
-    } else if (initialHash === "#product") {
-      const now = performance.now();
-      navLockRef.current = { key: "product", until: now + 1400, startedAt: now };
-      setHomeSection("product");
-    }
-
     let rafId = 0;
+    let lockTimer = 0;
 
     const evaluateSection = () => {
       rafId = 0;
@@ -131,10 +122,20 @@ export function VantageNav(_props: VantageNavProps) {
 
       const howEl = document.getElementById("how-it-works");
       if (!howEl) return;
-      const howTarget = howEl.closest<HTMLElement>(".pin-spacer") ?? howEl;
-      const rect = howTarget.getBoundingClientRect();
+      const howSpacer =
+        howEl.closest<HTMLElement>(".pin-spacer") ??
+        howEl.querySelector<HTMLElement>(":scope > .pin-spacer");
+      const rect = (howSpacer ?? howEl).getBoundingClientRect();
       const threshold = Math.max(160, Math.round(window.innerHeight * 0.35));
-      const next: "product" | "how" = rect.top <= threshold ? "how" : "product";
+
+      let next: HomeSection | null;
+      if (rect.top > threshold) {
+        next = "product";
+      } else if (rect.bottom > threshold) {
+        next = "how";
+      } else {
+        next = null;
+      }
       setHomeSection((prev) => (prev === next ? prev : next));
     };
 
@@ -143,9 +144,35 @@ export function VantageNav(_props: VantageNavProps) {
       rafId = window.requestAnimationFrame(evaluateSection);
     };
 
+    const setNavLock = (key: HomeSection, durationMs: number) => {
+      const now = performance.now();
+      navLockRef.current = { key, until: now + durationMs, startedAt: now };
+      setHomeSection(key);
+      if (lockTimer) window.clearTimeout(lockTimer);
+      lockTimer = window.setTimeout(() => {
+        lockTimer = 0;
+        if (navLockRef.current && performance.now() >= navLockRef.current.until) {
+          navLockRef.current = null;
+        }
+        scheduleEval();
+      }, durationMs + 20);
+    };
+
+    const initialHash = window.location.hash;
+    if (initialHash === "#how-it-works") {
+      setNavLock("how", 1400);
+    } else if (initialHash === "#product") {
+      setNavLock("product", 1400);
+    }
+
     const onManualInput = () => {
       if (navLockRef.current && performance.now() - navLockRef.current.startedAt > 150) {
         navLockRef.current = null;
+        if (lockTimer) {
+          window.clearTimeout(lockTimer);
+          lockTimer = 0;
+        }
+        scheduleEval();
       }
     };
 
@@ -153,15 +180,14 @@ export function VantageNav(_props: VantageNavProps) {
       const customEv = ev as CustomEvent<{ id?: string }>;
       const id = customEv.detail?.id;
       if (id === "how-it-works") {
-        const now = performance.now();
-        navLockRef.current = { key: "how", until: now + 1250, startedAt: now };
-        setHomeSection("how");
+        setNavLock("how", 1250);
       } else if (id === "product") {
-        const now = performance.now();
-        navLockRef.current = { key: "product", until: now + 1250, startedAt: now };
-        setHomeSection("product");
+        setNavLock("product", 1250);
       }
     };
+
+    const ro = new ResizeObserver(scheduleEval);
+    ro.observe(document.body);
 
     evaluateSection();
     window.addEventListener("scroll", scheduleEval, { passive: true });
@@ -169,14 +195,18 @@ export function VantageNav(_props: VantageNavProps) {
     window.addEventListener("wheel", onManualInput, { passive: true });
     window.addEventListener("touchstart", onManualInput, { passive: true });
     window.addEventListener("vantage:section-navigate", onSectionNavigate);
+    window.addEventListener("vantage:layout-refresh", scheduleEval);
 
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
+      if (lockTimer) window.clearTimeout(lockTimer);
+      ro.disconnect();
       window.removeEventListener("scroll", scheduleEval);
       window.removeEventListener("resize", scheduleEval);
       window.removeEventListener("wheel", onManualInput);
       window.removeEventListener("touchstart", onManualInput);
       window.removeEventListener("vantage:section-navigate", onSectionNavigate);
+      window.removeEventListener("vantage:layout-refresh", scheduleEval);
     };
   }, [isHome]);
 
@@ -277,26 +307,28 @@ export function VantageNav(_props: VantageNavProps) {
             </li>
           </ul>
 
-          {/* Mobile top-right Install extension CTA */}
-          <div className="flex shrink-0 items-center md:hidden">
-            <button
-              type="button"
-              onClick={() => setInstallOpen(true)}
-              aria-haspopup="dialog"
-              aria-expanded={installOpen}
-              className="hdr-pill sm cursor-pointer"
-            >
-              <img
-                src="/logos/tools/chrome.svg"
-                alt=""
-                width={14}
-                height={14}
-                aria-hidden="true"
-                className="size-[14px] shrink-0"
-              />
-              <span>Install extension</span>
-            </button>
-          </div>
+          {/* Mobile top-right Install extension CTA (hidden on mobile homepage) */}
+          {!isHome && (
+            <div className="flex shrink-0 items-center md:hidden">
+              <button
+                type="button"
+                onClick={() => setInstallOpen(true)}
+                aria-haspopup="dialog"
+                aria-expanded={installOpen}
+                className="hdr-pill sm cursor-pointer"
+              >
+                <img
+                  src="/logos/tools/chrome.svg"
+                  alt=""
+                  width={14}
+                  height={14}
+                  aria-hidden="true"
+                  className="size-[14px] shrink-0"
+                />
+                <span>Install extension</span>
+              </button>
+            </div>
+          )}
 
           {/* Desktop/Tablet right-side CTAs: Install extension + Launch app */}
           <div className="hidden shrink-0 items-center gap-1.5 md:flex lg:gap-2">
