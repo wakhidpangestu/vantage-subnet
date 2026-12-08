@@ -338,6 +338,24 @@
   padding-right: 30px;
 }
 
+.vantage-select-popover {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+
+.vantage-select-popover::-webkit-scrollbar {
+  width: 6px;
+}
+
+.vantage-select-popover::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.vantage-select-popover::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 9999px;
+}
+
 /* === Specular Pill Buttons === */
 .hdr-pill {
   height: 36px;

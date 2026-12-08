@@ -19,8 +19,8 @@ FALLBACK_TESTNET_PROOF: Dict[str, Any] = {
     "endpoint": "wss://test.finney.opentensor.ai:443",
     "netuid": 682,
     "subnet_name": "Vantage",
-    "block_number": 8616387,
-    "metagraph_verified_block": 8616387,
+    "block_number": 8616539,
+    "metagraph_verified_block": 8616539,
     "neuron_count": 6,
     "distinct_coldkeys_count": 4,
     "distinct_hotkeys_count": 6,
@@ -42,6 +42,7 @@ FALLBACK_TESTNET_PROOF: Dict[str, Any] = {
             "extrinsic_id": "8616375-0006",
             "block_number": 8616375,
             "reveal_round": 34646471,
+            "status": "crv3_committed_reveal_pending",
             "weights": {"2": 0.337467, "3": 0.334359, "4": 0.328174, "5": 0.0},
         },
         {
@@ -50,6 +51,7 @@ FALLBACK_TESTNET_PROOF: Dict[str, Any] = {
             "extrinsic_id": "8616333-0008",
             "block_number": 8616333,
             "reveal_round": 34645029,
+            "status": "crv3_revealed_onchain",
             "weights": {"2": 0.334488, "3": 0.334488, "4": 0.331024, "5": 0.0},
         },
     ],
@@ -218,15 +220,33 @@ def build_html_document(
     evm_anchor_tx = escape(str(evm_data.get("anchor_report_transaction", {}).get("tx_hash", FALLBACK_EVM_PROOF["anchor_report_transaction"]["tx_hash"])))
     evm_anchor_blk = escape(str(evm_data.get("anchor_report_transaction", {}).get("block_number", 8616299)))
     dual_commits = testnet.get("dual_validator_commits") or FALLBACK_TESTNET_PROOF["dual_validator_commits"]
+    val1_commit = dual_commits[0] if len(dual_commits) > 0 else {}
     val2_commit = dual_commits[1] if len(dual_commits) > 1 else {}
     netuid = testnet.get("netuid", 682)
     subnet_name = escape(str(testnet.get("subnet_name", "Vantage")))
     endpoint = escape(str(testnet.get("endpoint", "wss://test.finney.opentensor.ai:443")))
     owner_ck = escape(str(testnet.get("owner_coldkey_ss58", "")))
     val_hk = escape(str(testnet.get("validator_hotkey_ss58", "")))
-    reveal_round = escape(str(testnet.get("reveal_round", 34607588)))
-    last_update = escape(str(testnet.get("validator_last_update_block", 8606802)))
-    metagraph_blk = escape(str(testnet.get("metagraph_verified_block", 8606805)))
+    reveal_round = escape(str(testnet.get("reveal_round", FALLBACK_TESTNET_PROOF["reveal_round"])))
+    last_update = escape(str(testnet.get("validator_last_update_block", FALLBACK_TESTNET_PROOF["validator_last_update_block"])))
+    metagraph_blk = escape(str(testnet.get("metagraph_verified_block", FALLBACK_TESTNET_PROOF["metagraph_verified_block"])))
+    val1_status = str(val1_commit.get("status", "crv3_committed_reveal_pending"))
+    val2_status = str(val2_commit.get("status", "crv3_revealed_onchain"))
+    val1_status_label = (
+        "crv3_revealed_onchain"
+        if val1_status == "crv3_revealed_onchain"
+        else f"crv3_committed (commit finalized; reveal pending rnd {reveal_round})"
+    )
+    val2_rev_weights = val2_commit.get("revealed_onchain_weights")
+    val2_status_label = (
+        f"crv3_revealed_onchain weights={val2_rev_weights}"
+        if val2_status == "crv3_revealed_onchain" and val2_rev_weights
+        else (
+            "crv3_revealed_onchain"
+            if val2_status == "crv3_revealed_onchain"
+            else f"crv3_committed (commit finalized; reveal pending rnd {val2_commit.get('reveal_round', 34645029)})"
+        )
+    )
     receipts = testnet.get("onchain_lifecycle_receipts", {})
 
     reg = receipts.get("subnet_registration", {})
@@ -761,10 +781,10 @@ def build_html_document(
         </table>
 
         <h2>CRv3 Dual-Validator &amp; Subtensor EVM Registry Receipt</h2>
-        <div class="code-block">val_1_crv3:     {escape(str(testnet.get("extrinsic_hash", "8616375-0006")))} (blk 8616375, rnd {reveal_round}, uids=[2,3,4], uid5=0.0)
-val_2_crv3:     {escape(str(val2_commit.get("extrinsic_id", "8616333-0008")))} (blk {escape(str(val2_commit.get("block_number", 8616333)))}, rnd {escape(str(val2_commit.get("reveal_round", 34645029)))}, perm=[T,T,F,F,F,F])
+        <div class="code-block">val_1_crv3:     {escape(str(testnet.get("extrinsic_hash", "8616375-0006")))} ({escape(val1_status_label)})
+val_2_crv3:     {escape(str(val2_commit.get("extrinsic_id", "8616333-0008")))} ({escape(val2_status_label)})
 evm_registry:   {evm_addr} (Chain ID {evm_chain_id}, deploy {_short_hash(evm_deploy_tx, 10, 6)}, anchor {_short_hash(evm_anchor_tx, 10, 6)})
-metagraph:      neuron_count={escape(str(testnet.get("neuron_count", 6)))} verified at block {metagraph_blk} (weight_included=true, weight_finalized=true)</div>
+metagraph:      neuron_count={escape(str(testnet.get("neuron_count", 6)))} ({escape(str(testnet.get("distinct_coldkeys_count", 4)))} coldkeys / {escape(str(testnet.get("distinct_hotkeys_count", 6)))} hotkeys) verified at block {metagraph_blk}</div>
 
         <div class="card">
           <h3>Why CRv3 + Yuma3 Matters for Security Subnets</h3>
@@ -1088,8 +1108,8 @@ metagraph:      neuron_count={escape(str(testnet.get("neuron_count", 6)))} verif
           <tbody>
             <tr>
               <td><strong>python</strong></td>
-              <td>310 unique pytest tests (299 in python job + 11 parity) + 73-case DeFi/drainer + 30-case wild corpus (20/20 recall, 0% DeFi FPR, F1 1.0)</td>
-              <td><span class="badge badge-ok">310 + WILD</span></td>
+              <td>311 unique pytest tests (300 in python job + 11 parity) + 73-case DeFi/drainer + 30-case wild corpus (20/20 recall, 0% DeFi FPR, F1 1.0)</td>
+              <td><span class="badge badge-ok">311 + WILD</span></td>
             </tr>
             <tr>
               <td><strong>bittensor-v11</strong></td>
@@ -1103,8 +1123,8 @@ metagraph:      neuron_count={escape(str(testnet.get("neuron_count", 6)))} verif
             </tr>
             <tr>
               <td><strong>rust</strong></td>
-              <td>cargo test --workspace (41 core + 54 services incl. CGNAT relay &amp; Solana RPC guard + 1 cli = 96/96) + 11/11 parity + bench</td>
-              <td><span class="badge badge-ok">96/96 + 11/11</span></td>
+              <td>cargo test --workspace (41 core + 55 services incl. CGNAT relay, Solana RPC &amp; symmetric DeFi + 1 cli = 97/97) + 11/11 parity + bench</td>
+              <td><span class="badge badge-ok">97/97 + 11/11</span></td>
             </tr>
             <tr>
               <td><strong>foundry</strong></td>
@@ -1133,7 +1153,7 @@ metagraph:      neuron_count={escape(str(testnet.get("neuron_count", 6)))} verif
           <div class="card-muted">
             <h3>Wild Corpus, CGNAT Relay &amp; MV3 E2E</h3>
             <p>
-              Live Top-20 DeFi (110 external JS): 20/20 HTTP 200, 240.40 ms p50 / 2,609.96 ms p95 parse, 0/20 (0.0%) live DeFi FPR; held-out 20/20 wild drainer recall (F1 1.0). Subtensor EVM VantageThreatRegistry ({_short_hash(evm_addr, 8, 6)}) + live Chromium MV3 E2E verified (441 total CI tests).
+              Live Top-20 DeFi (110 external JS): 20/20 HTTP 200, 240.40 ms p50 / 2,609.96 ms p95 parse, 0/20 (0.0%) live DeFi FPR; held-out 20/20 wild drainer recall (F1 1.0). Subtensor EVM VantageThreatRegistry ({_short_hash(evm_addr, 8, 6)}) + live Chromium MV3 E2E verified (443 total CI tests).
             </p>
           </div>
         </div>
@@ -1388,7 +1408,7 @@ def build_checkpoint2_pdf(
                 [
                     "Vantage - Checkpoint #2 Working Prototype Dossier (Track 1: Build a Subnet)",
                     f"Live Bittensor Testnet: NetUID {netuid} ({testnet.get('subnet_name', 'Vantage')})",
-                    f"CRv3 Reveal Round: {testnet.get('reveal_round', 34607588)} | Extrinsic: {testnet.get('extrinsic_hash', '8606802-0006')}",
+                    f"CRv3 Reveal Round: {testnet.get('reveal_round', FALLBACK_TESTNET_PROOF['reveal_round'])} | Extrinsic: {testnet.get('extrinsic_hash', FALLBACK_TESTNET_PROOF['extrinsic_hash'])}",
                     f"Docker Sandbox: UID {docker_proof.get('runtime_uid', '10001')} | EIP-6963 {fallback_sentinel}",
                 ],
                 [

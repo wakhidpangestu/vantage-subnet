@@ -743,7 +743,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--network", choices=("local", "test"), default="local", help="Target Bittensor network.")
     parser.add_argument("--endpoint", default=None, help="Explicit Substrate WebSocket RPC endpoint.")
-    parser.add_argument("--netuid", type=int, default=1, help="Target subnet netuid.")
+    parser.add_argument("--netuid", type=int, default=682, help="Target subnet netuid.")
     parser.add_argument("--validator-wallet", default="vantage_validator", help="Validator coldkey wallet name.")
     parser.add_argument("--validator-hotkey", default="default", help="Validator hotkey name.")
     parser.add_argument("--miner-wallet", default="vantage_miner", help="Miner coldkey wallet name.")

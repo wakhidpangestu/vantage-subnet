@@ -38,8 +38,8 @@ from subnet.detector.drainer_parser import (
     analyze_html,
     analyze_script_js,
     compute_cloaking_delta,
-    has_hard_malicious_signal,
     inspect_router_marketplace_calldata,
+    is_symmetric_static_web3_surface,
     is_verified_defi_origin,
 )
 from subnet.ed25519_pure import Ed25519Keypair
@@ -1430,11 +1430,11 @@ def _load_validator_for_consensus(hmac_secret: Optional[str]) -> Tuple[BaseValid
     raw_path = os.getenv("VANTAGE_VALIDATOR_STATE_PATH", "").strip()
     state_path = Path(raw_path) if raw_path else None
     allow_hmac_cfg = bool(hmac_secret) and not _env_truthy("VANTAGE_PRODUCTION_MODE")
-    raw_rw_secret = (
-        os.getenv("VANTAGE_RUNTIME_WITNESS_SECRET", "").strip()
-        or os.getenv("VANTAGE_WITNESS_SECRET", "").strip()
-    )
+    raw_rw_only = os.getenv("VANTAGE_RUNTIME_WITNESS_SECRET", "").strip()
+    raw_w_only = os.getenv("VANTAGE_WITNESS_SECRET", "").strip()
+    raw_rw_secret = raw_rw_only or raw_w_only
     rw_secret: Optional[str] = raw_rw_secret if raw_rw_secret else None
+    runtime_only_secret: Optional[str] = raw_rw_only if raw_rw_only else None
     rw_pubkeys = _parse_runtime_witness_pubkeys(os.getenv("VANTAGE_RUNTIME_WITNESS_PUBKEYS", ""))
     val = BaseValidator(
         task_type="live_probe",
@@ -1445,6 +1445,7 @@ def _load_validator_for_consensus(hmac_secret: Optional[str]) -> Tuple[BaseValid
         allow_unverified_geo=True,
         witness_secret=rw_secret,
         witness_pubkeys=rw_pubkeys,
+        runtime_witness_secret=runtime_only_secret,
     )
     if state_path is not None and state_path.is_file():
         try:
@@ -1748,18 +1749,16 @@ async def _run_consensus_probe(
             if isinstance(raw_web3_surface, list)
             else []
         )
-        is_static_web3_surface = (
-            _is_verified_defi_origin(domain)
-            and (
-                same_full_body
-                or (
-                    delta == 0.0
-                    and base_status == reg_status
-                    and base_analysis.external_scripts == reg_analysis.external_scripts
-                )
-            )
-            and bool(reg_signals)
-            and not has_hard_malicious_signal(reg_signals)
+        is_static_web3_surface = is_symmetric_static_web3_surface(
+            domain,
+            sanitized_url,
+            same_full_body=same_full_body,
+            delta=delta,
+            base_status=base_status,
+            reg_status=reg_status,
+            base_external_scripts=base_analysis.external_scripts,
+            reg_external_scripts=reg_analysis.external_scripts,
+            signals=reg_signals,
         )
         if is_static_web3_surface:
             for sig in reg_signals:
@@ -1800,7 +1799,11 @@ async def _run_consensus_probe(
         runtime_attested = verify_runtime_witness(
             resp,
             result_map,
-            witness_secret=validator.witness_secret,
+            witness_secret=(
+                validator.runtime_witness_secret
+                if validator.runtime_witness_secret is not None
+                else validator.witness_secret
+            ),
             witness_keypair=validator.witness_keypair,
             witness_pubkeys=validator.witness_pubkeys,
         )
@@ -2126,18 +2129,16 @@ async def _run_diff_probe(
         reg_risk = float(reg_analysis.risk_score)
         reg_malicious = bool(reg_analysis.is_malicious)
         detected_web3_surface: List[str] = []
-        is_static_web3_surface = (
-            _is_verified_defi_origin(domain)
-            and (
-                same_full_body
-                or (
-                    cloaking_delta == 0.0
-                    and base_status == reg_status
-                    and base_analysis.external_scripts == reg_analysis.external_scripts
-                )
-            )
-            and bool(signals)
-            and not has_hard_malicious_signal(signals)
+        is_static_web3_surface = is_symmetric_static_web3_surface(
+            domain,
+            sanitized_url,
+            same_full_body=same_full_body,
+            delta=cloaking_delta,
+            base_status=base_status,
+            reg_status=reg_status,
+            base_external_scripts=base_analysis.external_scripts,
+            reg_external_scripts=reg_analysis.external_scripts,
+            signals=signals,
         )
         if is_static_web3_surface:
             detected_web3_surface = list(signals)

@@ -28,6 +28,7 @@ import {
   runScanWithFallback,
 } from "@/lib/vantage-data";
 import { findRealCaseByUrl } from "@/lib/real-cases";
+import { VantageSelect } from "@/components/VantageSelect";
 
 interface CloakingInspectorProps {
   onModeDetected?: (mode: ApiMode) => void;
@@ -406,18 +407,16 @@ export function CloakingInspector({
               >
                 Witness Region
               </label>
-              <select
+              <VantageSelect
                 id="inspector-region"
+                ariaLabel="Witness Region"
                 value={region}
-                onChange={(e) => setRegion(e.target.value as VantageRegion)}
-                className="select-caret h-12 w-full rounded-tile border border-white/[.1] bg-inset px-3.5 font-mono text-[16px] text-fg focus:border-white/35 focus:outline-none sm:text-[13px]"
-              >
-                {VANTAGE_REGIONS.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setRegion(val as VantageRegion)}
+                options={VANTAGE_REGIONS.map((item) => ({
+                  value: item.id,
+                  label: item.label,
+                }))}
+              />
             </div>
 
             <button
@@ -636,10 +635,10 @@ export function CloakingInspector({
                 </div>
               </div>
 
-              {matchedCase && (
+              {matchedCase && verdict.isSimulated === true ? (
                 <div className="mt-4 border-t border-white/[.07] pt-3.5">
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-1 text-[11.5px] text-dim">
-                    <span>8-Region Witness RTT Matrix</span>
+                    <span>8-Region Reference RTT Matrix (Offline Replay)</span>
                     <span className="font-mono">US-DC baseline vs residential witnesses</span>
                   </div>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
@@ -667,7 +666,36 @@ export function CloakingInspector({
                     })}
                   </div>
                 </div>
-              )}
+              ) : !verdict.isSimulated ? (
+                <div className="mt-4 border-t border-white/[.07] pt-3.5">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-1 text-[11.5px] text-dim">
+                    <span>Live Probe Witness Latency</span>
+                    <span className="font-mono">
+                      {verdict.executionMode || "gateway_live"} · {verdict.probeSource || "http_prober"}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <div className="rounded-inner border border-white/[.06] bg-[#0b0b0d] px-3 py-2 font-mono text-[11px]">
+                      <div className="flex items-center justify-between gap-2 text-fg">
+                        <span className="font-medium">{verdict.baseline.region} (Baseline)</span>
+                        <span className="text-dim">{formatLatencyMs(verdict.baseline.latencyMs)}</span>
+                      </div>
+                      <div className="mt-0.5 truncate text-[10px] text-dim">
+                        {verdict.baseline.asnLabel} · HTTP {verdict.baseline.httpStatus}
+                      </div>
+                    </div>
+                    <div className="rounded-inner border border-white/25 bg-white/[.06] px-3 py-2 font-mono text-[11px]">
+                      <div className="flex items-center justify-between gap-2 text-fg">
+                        <span className="font-medium">{verdict.regional.region} (Target)</span>
+                        <span className="text-dim">{formatLatencyMs(verdict.regional.latencyMs)}</span>
+                      </div>
+                      <div className="mt-0.5 truncate text-[10px] text-dim">
+                        {verdict.regional.asnLabel} · HTTP {verdict.regional.httpStatus}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
             </div>
           </>
         ) : loading ? (

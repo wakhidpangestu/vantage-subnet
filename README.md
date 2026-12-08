@@ -15,7 +15,7 @@
 <p align="center">
   <a href="https://github.com/wakhidpangestu/vantage-subnet/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/Bittensor-NetUID%20682%20(CRv3%20%2B%20Yuma3)-FF451A?style=flat-square" alt="Bittensor NetUID 682" /></a>
   <img src="https://img.shields.io/badge/Engine-Rust%20%2B%20Python%20Option%20A-18181B?style=flat-square" alt="Option A Rust + Python" />
-  <img src="https://img.shields.io/badge/CI%20Tests-441%20Passing%20(6%20Jobs)-16A34A?style=flat-square" alt="441 CI Tests" />
+  <img src="https://img.shields.io/badge/CI%20Tests-443%20Passing%20(6%20Jobs)-16A34A?style=flat-square" alt="443 CI Tests" />
   <img src="https://img.shields.io/badge/PQC-Ed25519%20%2B%20ML--DSA--65-2563EB?style=flat-square" alt="Hybrid PQC ML-DSA-65" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-6B7280?style=flat-square" alt="MIT License" /></a>
 </p>
@@ -180,7 +180,7 @@ flowchart LR
 ### 1. Single-Binary Rust Cluster & Benchmark (`rust/`)
 
 ```bash
-# Run Rust workspace unit & integration tests (96/96)
+# Run Rust workspace unit & integration tests (97/97)
 cargo test --manifest-path rust/Cargo.toml --workspace
 
 # Launch the full local cluster (canary :8090, 5 miners :8091..8095, validator loop, gateway :8080, web :3000)
@@ -281,12 +281,12 @@ vantage-subnet/
 
 ## Verification & Benchmarks
 
-### 6-Job GitHub Actions CI Matrix (`441` Total Automated Tests)
+### 6-Job GitHub Actions CI Matrix (`443` Total Automated Tests)
 
 | CI Job | Scope & Commands | Verified Count |
 | :--- | :--- | :--- |
-| **`rust`** | `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --workspace` (`41` core + `54` services + `1` cli), `vantage bench`, `tests/core/test_rust_parity.py` (`0` skips) | `96` Cargo + `11` Parity |
-| **`python`** | `pytest -v --ignore=tests/core/test_rust_parity.py` (`299` collected; `308` passed + `2` `bittensor-v11` tests run zero-skip in dedicated job; `310` unique Python tests total incl. parity), zero em-dash & drift guards | `310` Unique Python |
+| **`rust`** | `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --workspace` (`41` core + `55` services + `1` cli), `vantage bench`, `tests/core/test_rust_parity.py` (`0` skips) | `97` Cargo + `11` Parity |
+| **`python`** | `pytest -v --ignore=tests/core/test_rust_parity.py` (`300` collected; `2` `bittensor-v11` + `browser-prober` tests run zero-skip in dedicated jobs; `311` unique Python tests total incl. parity), zero em-dash & drift guards | `311` Unique Python |
 | **`bittensor-v11`** | `test_detector_and_chain.py -k bittensor` (`2`) + `test_wave7_protocol_and_yuma.py` (`34`) on `bittensor==11.3.7` / `11.3.8` (`0` skips enforced) | `36` Passed (`0` skips) |
 | **`browser-prober`** | `test_browser_prober.py` (`16`) + live Chrome MV3 Chromium E2E `test_extension_e2e.py` (`1`) on Playwright `1.65.3` (`0` skips enforced) | `17` Passed (`0` skips) |
 | **`web`** | `pnpm --dir web install --frozen-lockfile`, `pnpm test`, `tsc --noEmit`, `next build` | `4/4` Passed |

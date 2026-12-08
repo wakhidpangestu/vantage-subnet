@@ -33,8 +33,7 @@ from subnet.detector.drainer_parser import (
     analyze_script_js,
     compute_cloaking_delta,
     extract_signal_window,
-    has_hard_malicious_signal,
-    is_verified_defi_origin,
+    is_symmetric_static_web3_surface,
 )
 from subnet.protocol import (
     HAS_BITTENSOR,
@@ -707,13 +706,16 @@ class BaseMiner:
             except ValueError:
                 domain = ""
             base_analysis = analyze_html(base_prefix)
-            is_static_web3_surface = (
-                is_verified_defi_origin(domain)
-                and delta == 0.0
-                and baseline_status == status_code
-                and base_analysis.external_scripts == analysis.external_scripts
-                and bool(merged_signals)
-                and not has_hard_malicious_signal(merged_signals)
+            is_static_web3_surface = is_symmetric_static_web3_surface(
+                domain,
+                synapse.target_url,
+                same_full_body=False,
+                delta=delta,
+                base_status=baseline_status,
+                reg_status=status_code,
+                base_external_scripts=base_analysis.external_scripts,
+                reg_external_scripts=analysis.external_scripts,
+                signals=merged_signals,
             )
             if is_static_web3_surface:
                 detected_web3_surface = list(merged_signals)

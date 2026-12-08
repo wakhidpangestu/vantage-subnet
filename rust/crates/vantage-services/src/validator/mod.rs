@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use vantage_core::asn_verifier::classify_miner_asn_tier;
 use vantage_core::drainer::{
-    analyze_html, analyze_script_js, compute_cloaking_delta, has_hard_malicious_signal,
+    analyze_html, analyze_script_js, compute_cloaking_delta, is_symmetric_static_web3_surface,
 };
 use vantage_core::geo_rtt::{
     evaluate_relativistic_rtt, lookup_anchor_coord, lookup_region_centroid, GeoRttVerdict,
@@ -39,7 +39,6 @@ use vantage_core::reward::{
 };
 
 use crate::egress_witness::verify_rtt_attestation;
-use crate::gateway::guard::is_verified_defi_origin_default;
 
 pub use client::{
     query_http_miners_async, query_http_miners_async_with_auth,
@@ -1274,11 +1273,17 @@ impl BaseValidator {
                             base_html.chars().take(MAX_EVIDENCE_HTML_CHARS).collect();
                         let base_analysis = analyze_html(&base_prefix);
                         let b_status = issued.map_or(200, |i| i.baseline_status);
-                        is_verified_defi_origin_default(&domain)
-                            && val_delta == 0.0
-                            && b_status == http_status
-                            && base_analysis.external_scripts == analysis.external_scripts
-                            && !has_hard_malicious_signal(&combined_signals)
+                        is_symmetric_static_web3_surface(
+                            &domain,
+                            &resp.target_url,
+                            false,
+                            val_delta,
+                            b_status,
+                            http_status,
+                            &base_analysis.external_scripts,
+                            &analysis.external_scripts,
+                            &combined_signals,
+                        )
                     });
                 if (eff_is_malicious && !symmetric_verified_defi)
                     || has_drainer_claim

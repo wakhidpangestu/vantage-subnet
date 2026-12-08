@@ -84,14 +84,66 @@ def has_hard_malicious_signal(signals: Sequence[str]) -> bool:
     """Return True when signals include hard obfuscation, eth_sign phishing, or geo-IP evasion.
 
     Standalone browser-detection markers (``cloaking:webdriver``) or Solana wallet adapter
-    methods (``solana_drainer``) on symmetric ``delta == 0.0`` verified DeFi origins are
-    captured in ``detected_web3_surface`` unless paired with obfuscation or eth_sign phishing.
+    methods (``solana_drainer``) on symmetric ``delta == 0.0`` DeFi origins are captured
+    in ``detected_web3_surface`` unless paired with obfuscation or eth_sign phishing.
     """
     return any(
         s == "cloaking:geo"
         or s.startswith("obfuscation:")
         or s == "eth_sign_phishing"
         for s in signals
+    )
+
+
+def _is_canary_url_for_web3_gate(target_url: str) -> bool:
+    cleaned = (target_url or "").strip()
+    if not cleaned:
+        return False
+    try:
+        host = (urlsplit(cleaned).hostname or "").rstrip(".").lower()
+    except ValueError:
+        return False
+    canary_hosts = {
+        h.strip().rstrip(".").lower()
+        for h in os.getenv("VANTAGE_CANARY_HOSTS", "").split(",")
+        if h.strip()
+    }
+    return bool(host and host in canary_hosts)
+
+
+def is_symmetric_static_web3_surface(
+    domain: str,
+    target_url: str,
+    *,
+    same_full_body: bool,
+    delta: float,
+    base_status: int,
+    reg_status: int,
+    base_external_scripts: Sequence[str],
+    reg_external_scripts: Sequence[str],
+    signals: Sequence[str],
+) -> bool:
+    """Return True when a non-canary, non-punycode HTTP <400 frontend serves identical
+    DOM/script responses across US-DC and regional vantage (`delta == 0.0`) with only
+    standard Web3 wallet SDK surface signals.
+    """
+    norm_domain = (domain or "").strip().rstrip(".").lower()
+    has_punycode = any(lbl.startswith("xn--") for lbl in norm_domain.split(".") if lbl)
+    if (
+        not signals
+        or has_hard_malicious_signal(signals)
+        or has_punycode
+        or _is_canary_url_for_web3_gate(target_url)
+        or not (0 <= int(reg_status) < 400)
+    ):
+        return False
+    return bool(
+        same_full_body
+        or (
+            delta == 0.0
+            and int(base_status) == int(reg_status)
+            and list(base_external_scripts) == list(reg_external_scripts)
+        )
     )
 
 _NON_EXECUTABLE_SCRIPT_TYPES = frozenset({

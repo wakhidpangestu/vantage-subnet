@@ -18,10 +18,12 @@ use uuid::Uuid;
 
 use vantage_core::drainer::{
     analyze_html, analyze_script_js, compute_cloaking_delta, extract_signal_window,
-    has_hard_malicious_signal,
+    is_symmetric_static_web3_surface,
 };
 use vantage_core::geo_rtt::{lookup_anchor_coord, RttAttestation};
-use vantage_core::pqc::{parse_ed25519_hotkey, verify_ed25519_pk_hex, HybridKeypair, CTX_WITNESS_V1};
+use vantage_core::pqc::{
+    parse_ed25519_hotkey, verify_ed25519_pk_hex, HybridKeypair, CTX_WITNESS_V1,
+};
 use vantage_core::prober::{
     is_canary_target, safe_fetch, sanitize_target_url, DEFAULT_MAX_REDIRECTS,
 };
@@ -32,7 +34,6 @@ use vantage_core::protocol::{
 };
 
 use crate::egress_witness::canonical_rtt_attestation_bytes;
-use crate::gateway::guard::is_verified_defi_origin_default;
 
 pub const EVIDENCE_HTML_MAX_CHARS: usize = 65536;
 pub const MAX_PROBE_REQUEST_BYTES: usize = 256 * 1024;
@@ -500,7 +501,9 @@ async fn try_playwright_bridge_probe(
     let client = reqwest::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
-        .timeout(std::time::Duration::from_secs_f64(timeout_s.clamp(1.0, 25.0)))
+        .timeout(std::time::Duration::from_secs_f64(
+            timeout_s.clamp(1.0, 25.0),
+        ))
         .build()
         .ok()?;
     let resp = client
@@ -845,12 +848,17 @@ pub async fn handle_synapse(
                     .map(|(_, dom, _)| dom)
                     .unwrap_or_default();
                 let base_analysis = analyze_html(&base_prefix);
-                let is_static_web3_surface = is_verified_defi_origin_default(&domain)
-                    && d == 0.0
-                    && baseline_status == i64::from(status_code)
-                    && base_analysis.external_scripts == analysis.external_scripts
-                    && !merged_signals.is_empty()
-                    && !has_hard_malicious_signal(&merged_signals);
+                let is_static_web3_surface = is_symmetric_static_web3_surface(
+                    &domain,
+                    &synapse.target_url,
+                    false,
+                    d,
+                    baseline_status,
+                    i64::from(status_code),
+                    &base_analysis.external_scripts,
+                    &analysis.external_scripts,
+                    &merged_signals,
+                );
                 if is_static_web3_surface {
                     detected_web3_surface = merged_signals.clone();
                     merged_signals.clear();
@@ -944,7 +952,7 @@ pub async fn handle_synapse(
             miner_uid: cfg.uid as u64,
             hotkey: miner_hk,
             nonce: sha256_hex(Uuid::new_v4().as_bytes())[..24].to_string(),
-            observed_rtt_ms: 12.0,
+            observed_rtt_ms: elapsed_ms.max(0.001),
             measured_at_ms: Utc::now().timestamp_millis(),
             observed_ip: None,
         };

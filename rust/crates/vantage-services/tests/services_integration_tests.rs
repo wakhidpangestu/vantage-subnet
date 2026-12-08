@@ -6154,12 +6154,16 @@ fn build_seaport_fulfill_order_calldata(offerer: &str, third_party_recipient: &s
     out.extend_from_slice(&abi_word_u64_test(64));
     out.extend_from_slice(&abi_word_u64_test(0));
     out.extend_from_slice(&abi_word_addr_test(offerer));
-    out.extend_from_slice(&abi_word_addr_test("0x0000000000000000000000000000000000000000"));
+    out.extend_from_slice(&abi_word_addr_test(
+        "0x0000000000000000000000000000000000000000",
+    ));
     out.extend_from_slice(&abi_word_u64_test(128));
     out.extend_from_slice(&abi_word_u64_test(128));
     out.extend_from_slice(&abi_word_u64_test(1));
     out.extend_from_slice(&abi_word_u64_test(1));
-    out.extend_from_slice(&abi_word_addr_test("0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"));
+    out.extend_from_slice(&abi_word_addr_test(
+        "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+    ));
     out.extend_from_slice(&abi_word_u64_test(0));
     out.extend_from_slice(&abi_word_u64_test(500));
     out.extend_from_slice(&abi_word_u64_test(500));
@@ -6194,13 +6198,7 @@ async fn test_wave_a_cluster_default_netuid_682_and_signed_rtt_canary_blinding()
     let (m_port, m_h) = spawn_test_server(miner_router(m_cfg)).await;
 
     let dir = temp_dir_path("wave_a_cluster_rtt");
-    let mut val = BaseValidator::new(
-        "live_probe",
-        600.0,
-        Some(dir.join("val.json")),
-        None,
-        true,
-    );
+    let mut val = BaseValidator::new("live_probe", 600.0, Some(dir.join("val.json")), None, true);
     val.require_rtt_attestation = true;
     val.miner_hotkeys.insert(1, miner_kp.ed25519_hotkey());
     val.miner_hybrid_pubkeys.insert(1, miner_kp.public_key());
@@ -6225,13 +6223,8 @@ async fn test_wave_a_cluster_default_netuid_682_and_signed_rtt_canary_blinding()
     assert_ne!(can_syn.task_type, "canary");
 
     let ep = format!("http://127.0.0.1:{m_port}");
-    let can_resps = query_http_miners_async(
-        &can_syn,
-        std::slice::from_ref(&ep),
-        Some(&[1]),
-        Some(10.0),
-    )
-    .await;
+    let can_resps =
+        query_http_miners_async(&can_syn, std::slice::from_ref(&ep), Some(&[1]), Some(10.0)).await;
     assert_eq!(can_resps.len(), 1);
     assert!(val.verify_canary_witness(1, &can_resps[0].1, "bsec"));
 
@@ -6243,13 +6236,7 @@ async fn test_wave_a_cluster_default_netuid_682_and_signed_rtt_canary_blinding()
         Some("<html><head><title>Safe</title></head><body><p>Clean</p></body></html>".to_string()),
         Some(200),
     );
-    let live_resps = query_http_miners_async(
-        &live_syn,
-        &[ep],
-        Some(&[1]),
-        Some(10.0),
-    )
-    .await;
+    let live_resps = query_http_miners_async(&live_syn, &[ep], Some(&[1]), Some(10.0)).await;
     assert_eq!(live_resps.len(), 1);
 
     let failed = BTreeSet::new();
@@ -6506,7 +6493,9 @@ async fn test_wave_a_rpc_universal_router_seaport_calldata_sendcalls_fail_closed
 
     // 6. GET /v1/check on UNKNOWN_UNSCANNED HTTPS domain queues background auto-scan once
     let chk1: Value = client
-        .get(format!("{base}/v1/check?url=https://autoscan-target.example/"))
+        .get(format!(
+            "{base}/v1/check?url=https://autoscan-target.example/"
+        ))
         .send()
         .await
         .unwrap()
@@ -6516,7 +6505,9 @@ async fn test_wave_a_rpc_universal_router_seaport_calldata_sendcalls_fail_closed
     assert_eq!(chk1["verdict"], "UNKNOWN_UNSCANNED");
     assert_eq!(chk1["auto_scan_queued"], true);
     let chk2: Value = client
-        .get(format!("{base}/v1/check?url=https://autoscan-target.example/"))
+        .get(format!(
+            "{base}/v1/check?url=https://autoscan-target.example/"
+        ))
         .send()
         .await
         .unwrap()
@@ -6569,14 +6560,12 @@ async fn test_wave_a_evm_registry_calldata_client_and_gateway_integration() {
         DEFAULT_EVM_RPC_TIMEOUT,
     };
 
-    let report_cd = encode_anchor_report_calldata(
-        &[0x11u8; 32],
-        &[0x22u8; 32],
-        8500,
-        "APAC-ID",
-    )
-    .unwrap();
-    assert_eq!(&report_cd[0..4], &function_selector("anchorReport(bytes32,bytes32,uint16,string)"));
+    let report_cd =
+        encode_anchor_report_calldata(&[0x11u8; 32], &[0x22u8; 32], 8500, "APAC-ID").unwrap();
+    assert_eq!(
+        &report_cd[0..4],
+        &function_selector("anchorReport(bytes32,bytes32,uint16,string)")
+    );
 
     let quorum_params = AnchorQuorumParams {
         domain_hash: [0x11u8; 32],
@@ -6586,19 +6575,23 @@ async fn test_wave_a_evm_registry_calldata_client_and_gateway_integration() {
         subtensor_netuid: 682,
         subtensor_block: 123_456,
         target_region: "APAC-ID".to_string(),
-        evidence_uri: "ipfs://bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi".to_string(),
+        evidence_uri: "ipfs://bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi"
+            .to_string(),
     };
-    let quorum_cd = encode_anchor_quorum_report_calldata(
-        &quorum_params,
-        &[vec![0xaa; 65], vec![0xbb; 65]],
-    )
-    .unwrap();
+    let quorum_cd =
+        encode_anchor_quorum_report_calldata(&quorum_params, &[vec![0xaa; 65], vec![0xbb; 65]])
+            .unwrap();
     assert_eq!(hex::encode(&quorum_cd[0..4]), "c31f7a60");
 
-    let flagged_hash_hex = format!("0x{}", hex::encode(compute_domain_hash("flagged-onchain.example").unwrap()));
+    let flagged_hash_hex = format!(
+        "0x{}",
+        hex::encode(compute_domain_hash("flagged-onchain.example").unwrap())
+    );
     let topic0 = format!(
         "0x{}",
-        hex::encode(keccak256(b"ReportAnchored(bytes32,bytes32,bytes32,uint16,string,address,uint40)"))
+        hex::encode(keccak256(
+            b"ReportAnchored(bytes32,bytes32,bytes32,uint16,string,address,uint40)"
+        ))
     );
     let expected_rid = format!("0x{}", "44".repeat(32));
     let expected_rid_resp = expected_rid.clone();
@@ -6684,7 +6677,9 @@ async fn test_wave_a_evm_registry_calldata_client_and_gateway_integration() {
     let base = format!("http://127.0.0.1:{gw_port}");
 
     let chk_flagged: Value = client
-        .get(format!("{base}/v1/check?url=https://flagged-onchain.example/claim"))
+        .get(format!(
+            "{base}/v1/check?url=https://flagged-onchain.example/claim"
+        ))
         .send()
         .await
         .unwrap()
@@ -6716,3 +6711,234 @@ async fn test_wave_a_evm_registry_calldata_client_and_gateway_integration() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[tokio::test]
+async fn test_wave_d_symmetric_unlisted_defi_not_flagged_and_cloaked_flagged() {
+    use vantage_core::drainer::is_symmetric_static_web3_surface;
+
+    let defi_html = "<html><head><title>New DEX</title><script src=\"/assets/app.js\"></script></head><body><script>const p='Permit2'; window.ethereum.request({method:'eth_sendTransaction'});</script></body></html>";
+    let clean_html = "<html><head><title>Docs</title></head><body><p>Welcome to our protocol docs.</p></body></html>";
+    let base_a = vantage_core::drainer::analyze_html(defi_html);
+    let clean_a = vantage_core::drainer::analyze_html(clean_html);
+    assert!(!base_a.signals.is_empty());
+
+    // 1. Unlisted symmetric clean DeFi frontend (delta == 0.0, identical scripts, no hard malicious signal)
+    assert!(is_symmetric_static_web3_surface(
+        "new-defi-dex.example",
+        "https://new-defi-dex.example/",
+        true,
+        0.0,
+        200,
+        200,
+        &base_a.external_scripts,
+        &base_a.external_scripts,
+        &base_a.signals,
+    ));
+
+    // 2. Geo-cloaked drainer (clean decoy in US-DC, Permit2 in APAC-ID -> delta > 0)
+    let delta = vantage_core::drainer::compute_cloaking_delta(clean_html, defi_html, 200, 200);
+    assert!(delta >= 0.5);
+    assert!(!is_symmetric_static_web3_surface(
+        "cloaked-drainer.example",
+        "https://cloaked-drainer.example/",
+        false,
+        delta,
+        200,
+        200,
+        &clean_a.external_scripts,
+        &base_a.external_scripts,
+        &base_a.signals,
+    ));
+
+    // 3. Punycode homograph and hard malicious signals are NEVER exempted even if symmetric
+    assert!(!is_symmetric_static_web3_surface(
+        "xn--unswap-f1a.example",
+        "https://xn--unswap-f1a.example/",
+        true,
+        0.0,
+        200,
+        200,
+        &base_a.external_scripts,
+        &base_a.external_scripts,
+        &base_a.signals,
+    ));
+    let hard_sigs = vec!["eth_sign_phishing".to_string()];
+    assert!(!is_symmetric_static_web3_surface(
+        "new-defi-dex.example",
+        "https://new-defi-dex.example/",
+        true,
+        0.0,
+        200,
+        200,
+        &base_a.external_scripts,
+        &base_a.external_scripts,
+        &hard_sigs,
+    ));
+
+    // 4. End-to-end miner + validator consensus: unlisted symmetric Permit2 site stays clean,
+    //    while geo-cloaked Permit2 site flags cloaked_malicious.
+    let dir = temp_dir_path("vantage_sym_unlisted");
+    let db_path = dir.join("sym.db");
+    init_db(&db_path).unwrap();
+
+    let sym_html_srv = defi_html.to_string();
+    let sym_app = axum::Router::new().route(
+        "/",
+        axum::routing::get(move || {
+            let h = sym_html_srv.clone();
+            async move { axum::response::Html(h) }
+        }),
+    );
+    let (sym_port, sym_h) = spawn_test_server(sym_app).await;
+
+    let clk_clean = clean_html.to_string();
+    let clk_drainer = defi_html.to_string();
+    let clk_app = axum::Router::new().route(
+        "/",
+        axum::routing::get(move |headers: axum::http::HeaderMap| {
+            let clean = clk_clean.clone();
+            let drainer = clk_drainer.clone();
+            async move {
+                let is_us = headers
+                    .get("x-vantage-region")
+                    .and_then(|v| v.to_str().ok())
+                    .is_some_and(|s| s.eq_ignore_ascii_case("US-DC"))
+                    || headers
+                        .get("accept-language")
+                        .and_then(|v| v.to_str().ok())
+                        .is_some_and(|s| s.starts_with("en-US"));
+                axum::response::Html(if is_us { clean } else { drainer })
+            }
+        }),
+    );
+    let (clk_port, clk_h) = spawn_test_server(clk_app).await;
+
+    let kp = Arc::new(HybridKeypair::from_seed([0x61u8; 32]));
+    let m_cfg = MinerConfig {
+        uid: 1,
+        region: "APAC-ID".to_string(),
+        asn: "AS7713".to_string(),
+        asn_tier: "residential".to_string(),
+        ip_prefix_hash: "pref_sym_1".to_string(),
+        keypair: Some(kp.clone()),
+        hotkey: Some(kp.ed25519_hotkey()),
+        allow_loopback_ports: vec![sym_port, clk_port],
+        allow_open: true,
+        witness_secret: Some(b"wit-sym".to_vec()),
+        ..MinerConfig::default()
+    };
+    let (m_port, m_h) = spawn_test_server(miner_router(m_cfg)).await;
+    let m_ep = format!("http://127.0.0.1:{m_port}");
+
+    // Verify gateway /v1/scan (single-host live_probe=true) treats unlisted symmetric DeFi as clean
+    let gw_cfg = GatewayConfig {
+        db_path,
+        allow_loopback_ports: vec![sym_port, clk_port],
+        ..GatewayConfig::default()
+    };
+    let (gw_port, gw_h) = spawn_test_server(gateway_router(gw_cfg)).await;
+    let client = Client::new();
+
+    let sym_scan: Value = client
+        .post(format!("http://127.0.0.1:{gw_port}/v1/scan"))
+        .json(&json!({
+            "url": format!("http://127.0.0.1:{sym_port}/"),
+            "target_region": "APAC-ID",
+            "live_probe": true
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(sym_scan["is_cloaked"], false);
+    assert_eq!(sym_scan["status_class"], "clean");
+    assert_eq!(sym_scan["cloaking_delta"], 0.0);
+    assert!(
+        sym_scan["diff"]["regional_vantage"]["detected_web3_surface"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|v| v == "Permit2"))
+    );
+
+    let clk_scan: Value = client
+        .post(format!("http://127.0.0.1:{gw_port}/v1/scan"))
+        .json(&json!({
+            "url": format!("http://127.0.0.1:{clk_port}/"),
+            "target_region": "APAC-ID",
+            "live_probe": true
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(clk_scan["is_cloaked"], true);
+    assert_eq!(clk_scan["status_class"], "cloaked_malicious");
+    assert!(clk_scan["drainer_signals"]
+        .as_array()
+        .is_some_and(|a| a.iter().any(|v| v == "Permit2")));
+
+    let mut val = BaseValidator::new("live_probe", 600.0, None, None, true);
+    val.allow_unverified_geo = true;
+    val.miner_hotkeys.insert(1, kp.ed25519_hotkey());
+    val.miner_hybrid_pubkeys.insert(1, kp.public_key());
+    val.verified_regions.insert(1, "APAC-ID".to_string());
+
+    let mut syn_sym = val.build_challenge(
+        &format!("http://127.0.0.1:{sym_port}/"),
+        "APAC-ID",
+        "tier1_fast",
+        Some("live_probe"),
+        None,
+        None,
+    );
+    syn_sym.payload = json!({"baseline_html": defi_html, "baseline_status": 200});
+    let resps_sym = query_http_miners_async(
+        &syn_sym,
+        std::slice::from_ref(&m_ep),
+        Some(&[1]),
+        Some(10.0),
+    )
+    .await;
+    assert_eq!(resps_sym.len(), 1);
+    let resp_sym = &resps_sym[0].1;
+    assert_eq!(resp_sym.status_class, "clean");
+    assert_eq!(resp_sym.cloaking_delta, 0.0);
+    assert!(resp_sym.result["detected_web3_surface"]
+        .as_array()
+        .is_some_and(|a| a.iter().any(|v| v == "Permit2")));
+
+    // Geo-cloaked challenge: US-DC baseline is clean_html, regional fetch returns defi_html
+    let syn_clk = val.build_challenge(
+        &format!("http://127.0.0.1:{sym_port}/"),
+        "APAC-ID",
+        "tier1_fast",
+        Some("live_probe"),
+        Some(clean_html.to_string()),
+        Some(200),
+    );
+    let resps_clk = query_http_miners_async(
+        &syn_clk,
+        std::slice::from_ref(&m_ep),
+        Some(&[1]),
+        Some(10.0),
+    )
+    .await;
+    assert_eq!(resps_clk.len(), 1);
+    let resp_clk = &resps_clk[0].1;
+    assert_eq!(resp_clk.status_class, "cloaked_malicious");
+    assert!(resp_clk.cloaking_delta >= 0.5);
+    assert!(resp_clk.drainer_signals.iter().any(|s| s == "Permit2"));
+    // Also verify RTT attestation uses measured latency rather than a hardcoded 12.0 placeholder
+    let rtt_ms = resp_clk.result["rtt_attestation"]["observed_rtt_ms"]
+        .as_f64()
+        .unwrap();
+    assert!(rtt_ms > 0.0 && rtt_ms != 12.0);
+
+    gw_h.abort();
+    m_h.abort();
+    clk_h.abort();
+    sym_h.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}

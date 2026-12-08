@@ -74,8 +74,13 @@ pub fn encode_anchor_report_calldata(
     cloaking_delta_bps: u16,
     target_region: &str,
 ) -> Result<Vec<u8>, String> {
-    encode_anchor_report_call(domain_hash, evidence_bytes32, cloaking_delta_bps, target_region)
-        .map_err(|e| e.to_string())
+    encode_anchor_report_call(
+        domain_hash,
+        evidence_bytes32,
+        cloaking_delta_bps,
+        target_region,
+    )
+    .map_err(|e| e.to_string())
 }
 
 /// ABI calldata for `anchorQuorumReport((bytes32,bytes32,bytes32,uint16,uint16,uint64,string,string),bytes[])`.
@@ -145,8 +150,8 @@ async fn post_evm_json_rpc(
     allow_loopback_ports: &[u16],
     timeout: Duration,
 ) -> Result<Value, String> {
-    let parsed_url = reqwest::Url::parse(rpc_url.trim())
-        .map_err(|_| "evm_rpc_invalid_url".to_string())?;
+    let parsed_url =
+        reqwest::Url::parse(rpc_url.trim()).map_err(|_| "evm_rpc_invalid_url".to_string())?;
     if !matches!(parsed_url.scheme(), "http" | "https") {
         return Err("evm_rpc_invalid_scheme".to_string());
     }
