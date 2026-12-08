@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict, deque
+import asyncio
 import copy
 import hashlib
 import hmac
@@ -38,10 +39,12 @@ from subnet.detector.drainer_parser import (
     analyze_script_js,
     compute_cloaking_delta,
     has_hard_malicious_signal,
+    inspect_router_marketplace_calldata,
     is_verified_defi_origin,
 )
 from subnet.ed25519_pure import Ed25519Keypair
 from subnet.miner import EVIDENCE_HTML_MAX_CHARS
+from subnet.registry_client import query_is_domain_flagged_safe_async
 from subnet.reward import (
     VANTAGE_TIER_MULTIPLIERS,
     MinerObservation,
@@ -154,17 +157,23 @@ CANONICAL_PROTOCOL_SPENDERS = frozenset(
     {
         "0x000000000022d473030f116ddee9f6b43ac78ba3",  # Permit2
         "0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad",  # Uniswap UniversalRouter
+        "0x6ff5693b99212da76ad316178a184ab56d299b43",  # Uniswap UniversalRouter v2 / Base
+        "0xef1c6e67703c7bd7107eed8303fbe6ec2554bf6b",  # Uniswap UniversalRouter v1
         "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45",  # Uniswap V3 Router
+        "0x2626664c2603336e57b271c5c0b26f421741e481",  # Uniswap SwapRouter02 Base
+        "0x00000000000001ad428e4906ae43d8f9852d0dd6",  # Seaport 1.4
         "0x00000000000000adc04c56bf30ac9d3c0aaf14dc",  # Seaport 1.5
         "0x0000000000000068f116a894984e2db1123eb395",  # Seaport 1.6
         "0x1111111254eeb25477b68fb85ed929f73a960582",  # 1inch Router v5
         "0x111111125421ca6dc452d289314280a0f8842a65",  # 1inch Router v6
         "0xc92e8bdf79f0507f65a392b0ab4667716bfe0110",  # CoW VaultRelayer
+        "0x9008d19f58aabd9ed0d60971565aa8510560ab41",  # CoW GPv2Settlement
         "0x87870bca3f3fd6335c3f4ce8392d69350b4fa4e2",  # Aave v3 Pool
         "0x888888888889758f76e7103c6cbf23abbf58f946",  # Pendle Router
         "0xcf77a3ba9a5ca399b7c97c74d54e5b1beb874e43",  # Aerodrome Router
         "0xbbbbbbbbbb9cc5e90e3b3af64bdaf62c37eeffcb",  # Morpho Blue
         "0x13f4ea83d0bd40e75c8222255bc855a974568dd4",  # PancakeSwap SmartRouter
+        "0x1b81d678ffb9c0263b24a97847620c99d213eb14",  # PancakeSwap V3 SmartRouter
         "0xba12222222228d8ba445958a75a0704d566bf2c8",  # Balancer Vault
     }
 )
@@ -363,7 +372,7 @@ def _get_cors_origins() -> List[str]:
     return origins or ["*"]
 
 
-def get_health_status(netuid: Optional[int] = 0, mode: str = "vantage") -> Dict[str, object]:
+def get_health_status(netuid: Optional[int] = 682, mode: str = "vantage") -> Dict[str, object]:
     """Return current subnet gateway health payload."""
     return {
         "status": "ok",
@@ -3074,6 +3083,12 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                         )
                         if not to_addr or to_addr not in CANONICAL_PROTOCOL_SPENDERS:
                             _push_unique(verified_hijack_reasons, VERIFIED_ROUTER_HIJACK_MSG)
+                        from_addr = str(item.get("from") or "").strip().lower()
+                        for decoded_msg in inspect_router_marketplace_calldata(
+                            selector, tail, from_addr, CANONICAL_PROTOCOL_SPENDERS
+                        ):
+                            _push_unique(verified_hijack_reasons, decoded_msg)
+                            _push_unique(unverified_block_reasons, decoded_msg)
                         if UINT256_MAX_HEX in tail:
                             _push_unique(
                                 unverified_block_reasons,
@@ -3870,8 +3885,123 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             payload["validator_runtime"] = validator_runtime
         return payload
 
+    auto_scan_inflight: Dict[Tuple[str, str], float] = {}
+    auto_scan_rate: Deque[float] = deque()
+
+    async def _run_background_autoscan(
+        sanitized_url: str,
+        domain: str,
+        norm_region: str,
+    ) -> None:
+        try:
+            verdict = await _run_diff_probe(
+                sanitized_url,
+                domain,
+                norm_region,
+                live_probe=True,
+            )
+            probe_source_str = str(verdict.get("probe_source") or "")
+            if verdict.get("execution_mode") == "validator_consensus":
+                execution_mode = "validator_consensus"
+                is_simulated_int = 0
+            elif probe_source_str.startswith("http_prober"):
+                execution_mode = "single_host_canary"
+                is_simulated_int = 0
+            else:
+                return
+            reg_vantage_db = copy.deepcopy(verdict.get("regional_vantage") or {})
+            if execution_mode == "validator_consensus":
+                reg_vantage_db["_consensus"] = {
+                    "challenge_nonce": verdict.get("challenge_nonce"),
+                    "consensus_slash24_count": int(verdict.get("consensus_slash24_count", 0)),
+                    "miner_observations_count": verdict.get("miner_observations_count"),
+                    "multi_region_independent": bool(verdict.get("multi_region_independent", False)),
+                    "geo_verified": bool(verdict.get("geo_verified", False)),
+                }
+            now_iso = _utc_now_iso()
+            with get_conn() as conn:
+                with _immediate_txn(conn):
+                    conn.execute(
+                        """
+                        INSERT INTO scans (
+                            domain, sanitized_url, target_region, is_cloaked, status_class,
+                            cloaking_delta, risk_score, drainer_signals, us_dc_json, regional_json,
+                            evidence_hash, probe_source, is_simulated, execution_mode,
+                            scan_count, first_seen_at, last_seen_at
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+                        ON CONFLICT(sanitized_url, target_region, execution_mode) DO UPDATE SET
+                            is_cloaked = excluded.is_cloaked,
+                            status_class = excluded.status_class,
+                            cloaking_delta = excluded.cloaking_delta,
+                            risk_score = excluded.risk_score,
+                            drainer_signals = excluded.drainer_signals,
+                            us_dc_json = excluded.us_dc_json,
+                            regional_json = excluded.regional_json,
+                            evidence_hash = excluded.evidence_hash,
+                            probe_source = excluded.probe_source,
+                            is_simulated = excluded.is_simulated,
+                            scan_count = scans.scan_count + 1,
+                            last_seen_at = excluded.last_seen_at
+                        """,
+                        (
+                            domain,
+                            sanitized_url,
+                            norm_region,
+                            int(bool(verdict.get("is_cloaked"))),
+                            str(verdict.get("status_class") or "CLEAN"),
+                            float(verdict.get("cloaking_delta") or 0.0),
+                            float(verdict.get("risk_score") or 0.0),
+                            json.dumps(verdict.get("drainer_signals") or []),
+                            json.dumps(verdict.get("baseline_us_dc") or {}),
+                            json.dumps(reg_vantage_db),
+                            str(verdict.get("evidence_hash") or ""),
+                            probe_source_str,
+                            is_simulated_int,
+                            execution_mode,
+                            now_iso,
+                            now_iso,
+                        ),
+                    )
+        except Exception as exc:
+            _logger.debug("Background auto-scan skipped for %s: %s", sanitized_url, exc)
+
+    def _maybe_enqueue_background_autoscan(
+        sanitized_url: str,
+        domain: str,
+        norm_region: str,
+    ) -> bool:
+        if not sanitized_url.lower().startswith("https://"):
+            return False
+        has_miners = bool(
+            os.getenv("VANTAGE_MINER_ENDPOINTS", "").strip()
+            or os.getenv("VANTAGE_MINER_BINDINGS", "").strip()
+        )
+        if not has_miners:
+            return False
+        now_ts = time.monotonic()
+        cutoff = now_ts - 60.0
+        key = (sanitized_url, norm_region)
+        with rate_lock:
+            expired = [k for k, ts in auto_scan_inflight.items() if ts <= cutoff]
+            for k in expired:
+                auto_scan_inflight.pop(k, None)
+            if key in auto_scan_inflight:
+                return False
+            while auto_scan_rate and auto_scan_rate[0] <= cutoff:
+                auto_scan_rate.popleft()
+            if len(auto_scan_rate) >= 30:
+                return False
+            auto_scan_inflight[key] = now_ts
+            auto_scan_rate.append(now_ts)
+        try:
+            asyncio.create_task(_run_background_autoscan(sanitized_url, domain, norm_region))
+            return True
+        except RuntimeError:
+            return False
+
     @application.get("/v1/check")
-    def check_url(
+    async def check_url(
         request: Request,
         url: str = Query(..., min_length=1, max_length=2048),
         region: Optional[str] = Query(default=None, min_length=2, max_length=24),
@@ -3884,25 +4014,68 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         with get_conn() as conn:
-            return _lookup_preclick_verdict(conn, url, norm_region)
+            res = _lookup_preclick_verdict(conn, url, norm_region)
+        if not res.get("blocked"):
+            onchain = await query_is_domain_flagged_safe_async(
+                str(res.get("domain") or ""),
+                allow_loopback_ports=_allowed_loopback_ports(),
+            )
+            if onchain is not None and onchain.flagged:
+                delta = float(onchain.cloaking_delta_bps) / 10000.0
+                res["blocked"] = True
+                res["verdict"] = "BLOCKED_ONCHAIN_REGISTRY"
+                res["risk_score"] = max(delta, 0.85)
+                res["cloaking_delta"] = delta
+                res["execution_mode"] = "onchain_evm_registry"
+                res["onchain_registry"] = {
+                    "flagged": onchain.flagged,
+                    "latest_report_id": onchain.latest_report_id,
+                    "cloaking_delta_bps": onchain.cloaking_delta_bps,
+                    "timestamp": onchain.timestamp,
+                    "domain_hash": onchain.domain_hash,
+                }
+                return res
+        if res.get("verdict") == "UNKNOWN_UNSCANNED":
+            if _maybe_enqueue_background_autoscan(
+                str(res.get("sanitized_url") or ""),
+                str(res.get("domain") or ""),
+                norm_region,
+            ):
+                res["auto_scan_queued"] = True
+        return res
 
     async def _maybe_run_eth_call_simulation(method: str, params: Any) -> Dict[str, Any]:
         default_static: Dict[str, Any] = {"mode": "static_only", "reverted": False}
         sim_url = os.getenv("VANTAGE_SIMULATION_RPC_URL", "").strip()
-        if not sim_url or method.strip().lower() != "eth_sendtransaction":
+        fail_closed = _env_truthy("VANTAGE_SIMULATION_FAIL_CLOSED")
+        method_low = method.strip().lower()
+        if not sim_url or method_low not in ("eth_sendtransaction", "wallet_sendcalls"):
             return default_static
-        tx_obj = (
-            params[0]
-            if isinstance(params, list) and params and isinstance(params[0], dict)
-            else (params if isinstance(params, dict) else None)
-        )
-        if tx_obj is None:
+
+        call_objs_raw: List[Dict[str, Any]] = []
+        if method_low == "eth_sendtransaction":
+            tx_obj = (
+                params[0]
+                if isinstance(params, list) and params and isinstance(params[0], dict)
+                else (params if isinstance(params, dict) else None)
+            )
+            if tx_obj is not None:
+                call_objs_raw.append(tx_obj)
+        else:
+            p_list = params if isinstance(params, list) else ([params] if isinstance(params, dict) else [])
+            for item in p_list:
+                if isinstance(item, dict) and isinstance(item.get("calls"), list):
+                    for c in item["calls"][:16]:
+                        if isinstance(c, dict):
+                            call_objs_raw.append(c)
+        if not call_objs_raw:
             return default_static
         prober = _import_optional(("subnet.prober.http_prober", "http_prober"))
         if prober is None or not hasattr(prober, "validate_public_host_async"):
             return {
                 "mode": "static_only",
                 "reverted": False,
+                "fail_closed": fail_closed,
                 "error": "simulation_rpc_blocked_by_ssrf_policy",
             }
         try:
@@ -3916,15 +4089,9 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             return {
                 "mode": "static_only",
                 "reverted": False,
+                "fail_closed": fail_closed,
                 "error": "simulation_rpc_blocked_by_ssrf_policy",
             }
-
-        call_obj: Dict[str, str] = {}
-        for field in ("from", "to", "data", "input", "value", "gas"):
-            val = tx_obj.get(field)
-            if isinstance(val, str):
-                key = "data" if (field == "input" and "data" not in call_obj) else field
-                call_obj[key] = val
 
         parsed = urlsplit(sim_url)
         pinned_url = prober._pin_url(parsed, pinned_ips[0])
@@ -3938,69 +4105,87 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             import httpx
 
             started = time.monotonic()
+            last_ret: Optional[str] = None
             async with httpx.AsyncClient(
                 trust_env=False,
                 follow_redirects=False,
                 timeout=SIMULATION_RPC_TIMEOUT_S,
             ) as sim_client:
-                async with sim_client.stream(
-                    "POST",
-                    pinned_url,
-                    json={
-                        "jsonrpc": "2.0",
-                        "id": 1,
-                        "method": "eth_call",
-                        "params": [call_obj, "latest"],
-                    },
-                    headers=req_headers,
-                    extensions=extensions or None,
-                ) as sim_resp:
-                    chunks = bytearray()
-                    async for chunk in sim_resp.aiter_bytes():
-                        if len(chunks) + len(chunk) > SIMULATION_RPC_MAX_BYTES:
-                            return {
-                                "mode": "upstream_eth_call",
-                                "reverted": False,
-                                "error": "upstream_rpc_response_too_large",
-                            }
-                        chunks.extend(chunk)
+                for idx_c, tx_obj in enumerate(call_objs_raw):
+                    call_obj: Dict[str, str] = {}
+                    for field in ("from", "to", "data", "input", "value", "gas"):
+                        val = tx_obj.get(field)
+                        if isinstance(val, str):
+                            key = "data" if (field == "input" and "data" not in call_obj) else field
+                            call_obj[key] = val
+                    async with sim_client.stream(
+                        "POST",
+                        pinned_url,
+                        json={
+                            "jsonrpc": "2.0",
+                            "id": idx_c + 1,
+                            "method": "eth_call",
+                            "params": [call_obj, "latest"],
+                        },
+                        headers=req_headers,
+                        extensions=extensions or None,
+                    ) as sim_resp:
+                        chunks = bytearray()
+                        async for chunk in sim_resp.aiter_bytes():
+                            if len(chunks) + len(chunk) > SIMULATION_RPC_MAX_BYTES:
+                                return {
+                                    "mode": "upstream_eth_call",
+                                    "reverted": False,
+                                    "fail_closed": fail_closed,
+                                    "error": "upstream_rpc_response_too_large",
+                                }
+                            chunks.extend(chunk)
+                    try:
+                        parsed_body = json.loads(bytes(chunks).decode("utf-8"))
+                    except (ValueError, UnicodeDecodeError):
+                        return {
+                            "mode": "upstream_eth_call",
+                            "reverted": False,
+                            "fail_closed": fail_closed,
+                            "latency_ms": round((time.monotonic() - started) * 1000.0, 2),
+                            "error": "upstream_rpc_invalid_json",
+                        }
+                    if isinstance(parsed_body, dict) and parsed_body.get("error") is not None:
+                        err_obj = parsed_body.get("error")
+                        err_msg = (
+                            str(err_obj.get("message") or "execution reverted")[:160]
+                            if isinstance(err_obj, dict)
+                            else str(err_obj)[:160]
+                        )
+                        out_rev: Dict[str, Any] = {
+                            "mode": "upstream_eth_call",
+                            "reverted": True,
+                            "error_message": err_msg,
+                            "latency_ms": round((time.monotonic() - started) * 1000.0, 2),
+                        }
+                        if method_low == "wallet_sendcalls":
+                            out_rev["failed_call_index"] = idx_c
+                        return out_rev
+                    ret_val = parsed_body.get("result") if isinstance(parsed_body, dict) else None
+                    last_ret = str(ret_val)[:138] if isinstance(ret_val, str) else None
             latency_ms = round((time.monotonic() - started) * 1000.0, 2)
         except Exception:
             return {
                 "mode": "upstream_eth_call",
                 "reverted": False,
+                "fail_closed": fail_closed,
                 "error": "upstream_rpc_unavailable",
             }
 
-        try:
-            parsed_body = json.loads(bytes(chunks).decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
-            return {
-                "mode": "upstream_eth_call",
-                "reverted": False,
-                "latency_ms": latency_ms,
-                "error": "upstream_rpc_invalid_json",
-            }
-        if isinstance(parsed_body, dict) and parsed_body.get("error") is not None:
-            err_obj = parsed_body.get("error")
-            err_msg = (
-                str(err_obj.get("message") or "execution reverted")[:160]
-                if isinstance(err_obj, dict)
-                else str(err_obj)[:160]
-            )
-            return {
-                "mode": "upstream_eth_call",
-                "reverted": True,
-                "error_message": err_msg,
-                "latency_ms": latency_ms,
-            }
-        ret_val = parsed_body.get("result") if isinstance(parsed_body, dict) else None
-        return {
+        out_ok: Dict[str, Any] = {
             "mode": "upstream_eth_call",
             "reverted": False,
-            "return_data": str(ret_val)[:138] if isinstance(ret_val, str) else None,
+            "return_data": last_ret,
             "latency_ms": latency_ms,
         }
+        if method_low == "wallet_sendcalls":
+            out_ok["calls_simulated"] = len(call_objs_raw)
+        return out_ok
 
     @application.post("/v1/rpc")
     async def rpc_guard(req: RpcGuardRequest, request: Request) -> Dict[str, Any]:
@@ -4031,11 +4216,27 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     elif origin_check["punycode_homograph"]:
                         reasons.append(f"Origin uses punycode homograph ({origin_check['domain']})")
                     registry_commitment = origin_check["registry_commitment"]
-                elif is_https_origin and not origin_check.get("punycode_homograph"):
-                    if _is_verified_defi_origin(str(origin_check.get("domain") or "")):
-                        origin_is_verified_https = True
-                    else:
-                        origin_is_clean_https = True
+                else:
+                    onchain = await query_is_domain_flagged_safe_async(
+                        str(origin_check.get("domain") or ""),
+                        allow_loopback_ports=_allowed_loopback_ports(),
+                    )
+                    if onchain is not None and onchain.flagged:
+                        reasons.append(
+                            f"Origin flagged onchain in VantageThreatRegistry ({origin_check['domain']})"
+                        )
+                        registry_commitment = {
+                            "flagged": onchain.flagged,
+                            "latest_report_id": onchain.latest_report_id,
+                            "cloaking_delta_bps": onchain.cloaking_delta_bps,
+                            "timestamp": onchain.timestamp,
+                            "domain_hash": onchain.domain_hash,
+                        }
+                    elif is_https_origin and not origin_check.get("punycode_homograph"):
+                        if _is_verified_defi_origin(str(origin_check.get("domain") or "")):
+                            origin_is_verified_https = True
+                        else:
+                            origin_is_clean_https = True
             except ValueError:
                 reasons.append("Malformed HTTP origin URL")
 
@@ -4073,6 +4274,10 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         simulation = await _maybe_run_eth_call_simulation(req.method, req.params)
         if simulation.get("reverted") is True and SIMULATION_REVERT_MSG not in reasons:
             reasons.append(SIMULATION_REVERT_MSG)
+        if simulation.get("fail_closed") is True and simulation.get("error"):
+            fc_msg = f"Upstream eth_call simulation unavailable (fail-closed): {simulation['error']}"
+            if fc_msg not in reasons:
+                reasons.append(fc_msg)
 
         if reasons:
             return {

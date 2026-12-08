@@ -3315,7 +3315,7 @@ async fn test_gateway_rpc_bounded_approval_verified_hijack_and_cache_billing_par
         .post(format!("{base}/v1/rpc"))
         .json(&json!({
             "id": 1,
-            "origin": "https://swap.cow.fi",
+            "origin": "https://app.velodrome.finance",
             "method": "eth_sendTransaction",
             "params": [{
                 "to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
@@ -3338,7 +3338,7 @@ async fn test_gateway_rpc_bounded_approval_verified_hijack_and_cache_billing_par
         .post(format!("{base}/v1/rpc"))
         .json(&json!({
             "id": 2,
-            "origin": "https://swap.cow.fi",
+            "origin": "https://app.velodrome.finance",
             "method": "eth_sendTransaction",
             "params": [{
                 "to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
@@ -6101,3 +6101,618 @@ async fn test_gateway_rpc_solana_presign_guard() {
     handle.abort();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn abi_word_u64_test(val: u64) -> [u8; 32] {
+    let mut w = [0u8; 32];
+    w[24..32].copy_from_slice(&val.to_be_bytes());
+    w
+}
+
+fn abi_word_addr_test(hex20: &str) -> [u8; 32] {
+    let mut w = [0u8; 32];
+    let raw = hex::decode(hex20.trim_start_matches("0x")).expect("valid 20-byte addr");
+    w[12..32].copy_from_slice(&raw);
+    w
+}
+
+fn build_universal_router_sweep_calldata(token: &str, recipient: &str, amount_min: u64) -> String {
+    let mut out = hex::decode("3593564c").unwrap();
+    out.extend_from_slice(&abi_word_u64_test(96));
+    out.extend_from_slice(&abi_word_u64_test(160));
+    out.extend_from_slice(&abi_word_u64_test(1_800_000_000));
+    out.extend_from_slice(&abi_word_u64_test(1));
+    let mut cmd_word = [0u8; 32];
+    cmd_word[0] = 0x04;
+    out.extend_from_slice(&cmd_word);
+    out.extend_from_slice(&abi_word_u64_test(1));
+    out.extend_from_slice(&abi_word_u64_test(32));
+    out.extend_from_slice(&abi_word_u64_test(96));
+    out.extend_from_slice(&abi_word_addr_test(token));
+    out.extend_from_slice(&abi_word_addr_test(recipient));
+    out.extend_from_slice(&abi_word_u64_test(amount_min));
+    format!("0x{}", hex::encode(out))
+}
+
+fn build_seaport_basic_order_zero_offer_calldata(recipient: &str) -> String {
+    let mut out = hex::decode("fb0f3ee1").unwrap();
+    out.extend_from_slice(&abi_word_u64_test(32));
+    let mut struct_words = vec![[0u8; 32]; 18];
+    struct_words[2] = abi_word_u64_test(1_000_000);
+    struct_words[3] = abi_word_addr_test(recipient);
+    struct_words[16] = abi_word_u64_test(17 * 32);
+    struct_words[17] = abi_word_u64_test(0);
+    for w in struct_words {
+        out.extend_from_slice(&w);
+    }
+    format!("0x{}", hex::encode(out))
+}
+
+fn build_seaport_fulfill_order_calldata(offerer: &str, third_party_recipient: &str) -> String {
+    let mut out = hex::decode("b3a34c4c").unwrap();
+    out.extend_from_slice(&abi_word_u64_test(64));
+    out.extend_from_slice(&[0u8; 32]);
+    out.extend_from_slice(&abi_word_u64_test(64));
+    out.extend_from_slice(&abi_word_u64_test(0));
+    out.extend_from_slice(&abi_word_addr_test(offerer));
+    out.extend_from_slice(&abi_word_addr_test("0x0000000000000000000000000000000000000000"));
+    out.extend_from_slice(&abi_word_u64_test(128));
+    out.extend_from_slice(&abi_word_u64_test(128));
+    out.extend_from_slice(&abi_word_u64_test(1));
+    out.extend_from_slice(&abi_word_u64_test(1));
+    out.extend_from_slice(&abi_word_addr_test("0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"));
+    out.extend_from_slice(&abi_word_u64_test(0));
+    out.extend_from_slice(&abi_word_u64_test(500));
+    out.extend_from_slice(&abi_word_u64_test(500));
+    out.extend_from_slice(&abi_word_addr_test(third_party_recipient));
+    format!("0x{}", hex::encode(out))
+}
+
+#[tokio::test]
+async fn test_wave_a_cluster_default_netuid_682_and_signed_rtt_canary_blinding() {
+    if std::env::var("VANTAGE_NETUID").is_err() {
+        let def_cfg = vantage_services::cluster::ClusterConfig::default();
+        assert_eq!(def_cfg.netuid, 682);
+    }
+
+    let (canary_port, canary_h) = spawn_test_server(canary_router(Some("bsec".to_string()))).await;
+    let miner_kp = Arc::new(HybridKeypair::generate());
+    let witness_kp = Arc::new(HybridKeypair::generate());
+    let m_cfg = MinerConfig {
+        uid: 1,
+        region: "APAC-ID".to_string(),
+        asn: "AS7713".to_string(),
+        asn_tier: "residential".to_string(),
+        ip_prefix_hash: "p_id".to_string(),
+        keypair: Some(miner_kp.clone()),
+        hotkey: Some(miner_kp.ed25519_hotkey()),
+        allow_loopback_ports: vec![canary_port],
+        allow_open: true,
+        witness_keypair: Some(witness_kp.clone()),
+        witness_secret: Some(b"wsec".to_vec()),
+        ..MinerConfig::default()
+    };
+    let (m_port, m_h) = spawn_test_server(miner_router(m_cfg)).await;
+
+    let dir = temp_dir_path("wave_a_cluster_rtt");
+    let mut val = BaseValidator::new(
+        "live_probe",
+        600.0,
+        Some(dir.join("val.json")),
+        None,
+        true,
+    );
+    val.require_rtt_attestation = true;
+    val.miner_hotkeys.insert(1, miner_kp.ed25519_hotkey());
+    val.miner_hybrid_pubkeys.insert(1, miner_kp.public_key());
+    val.witness_secret = Some(b"wsec".to_vec());
+    if let Some(anchor) = vantage_core::geo_rtt::lookup_anchor_coord("APAC-ID") {
+        val.witness_hybrid_pubkeys
+            .insert(anchor.anchor_id, witness_kp.public_key());
+    }
+    val.witness_hybrid_pubkeys
+        .insert("anchor-apac-sg".to_string(), witness_kp.public_key());
+    val.verified_regions.insert(1, "APAC-ID".to_string());
+
+    let can_syn = val.build_challenge(
+        &format!("http://127.0.0.1:{canary_port}/?canary=1"),
+        "APAC-ID",
+        "tier1_fast",
+        Some("canary"),
+        None,
+        None,
+    );
+    assert_eq!(can_syn.task_type, "live_probe");
+    assert_ne!(can_syn.task_type, "canary");
+
+    let ep = format!("http://127.0.0.1:{m_port}");
+    let can_resps = query_http_miners_async(
+        &can_syn,
+        std::slice::from_ref(&ep),
+        Some(&[1]),
+        Some(10.0),
+    )
+    .await;
+    assert_eq!(can_resps.len(), 1);
+    assert!(val.verify_canary_witness(1, &can_resps[0].1, "bsec"));
+
+    let live_syn = val.build_challenge(
+        &format!("http://127.0.0.1:{canary_port}/"),
+        "APAC-ID",
+        "tier1_fast",
+        Some("live_probe"),
+        Some("<html><head><title>Safe</title></head><body><p>Clean</p></body></html>".to_string()),
+        Some(200),
+    );
+    let live_resps = query_http_miners_async(
+        &live_syn,
+        &[ep],
+        Some(&[1]),
+        Some(10.0),
+    )
+    .await;
+    assert_eq!(live_resps.len(), 1);
+
+    let failed = BTreeSet::new();
+    let weights = val.evaluate_step(
+        &[live_resps[0].1.clone()],
+        Some(&[1]),
+        Some(&[1]),
+        Some(&[live_resps[0].2]),
+        &failed,
+    );
+    assert!(weights.get(&1).copied().unwrap_or(0.0) > 0.0);
+    assert_eq!(
+        val.region_claim_status.get(&1).map(String::as_str),
+        Some("egress_verified")
+    );
+    let witness = val
+        .network_witnesses
+        .get(&1)
+        .expect("network witness persisted for miner 1");
+    assert!(witness.egress_verified_signed);
+    assert!(witness.rtt_verdict.is_some());
+
+    canary_h.abort();
+    m_h.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_wave_a_miner_playwright_bridge_dispatch_and_fallback() {
+    use axum::{routing::post, Json as AxumJson, Router};
+
+    let (canary_port, canary_h) = spawn_test_server(canary_router(Some("bsec".to_string()))).await;
+    let bridge_app = Router::new().route(
+        "/probe",
+        post(|AxumJson(req): AxumJson<Value>| async move {
+            let target = req.get("target_url").and_then(Value::as_str).unwrap_or("");
+            AxumJson(json!({
+                "status_code": 200,
+                "evidence_html": format!("<html><body><script>window.ethereum.request({{method:'eth_sign', params:['0x1111111111111111111111111111111111111111','0xdeadbeef']}}); setApprovalForAll('{target}', true);</script></body></html>"),
+                "dom_hash": "bridge_dom_hash_123",
+                "redirect_chain": [target],
+                "rpc_calls": [{"method": "eth_sendTransaction"}],
+                "sandbox_mode": "playwright_dom_only"
+            }))
+        }),
+    );
+    let (bridge_port, bridge_h) = spawn_test_server(bridge_app).await;
+
+    let mut syn = VantageProbeSynapse::new(
+        "bridge-task-1",
+        "live_probe",
+        format!("http://127.0.0.1:{canary_port}/"),
+    );
+    syn.target_region = "APAC-ID".to_string();
+    syn.probe_tier = "tier2_browser".to_string();
+    syn.nonce = "nonce_bridge_1".to_string();
+
+    let cfg_ok = MinerConfig {
+        allow_loopback_ports: vec![canary_port],
+        playwright_bridge_url: Some(format!("http://127.0.0.1:{bridge_port}")),
+        ..MinerConfig::default()
+    };
+    let res_ok = handle_synapse(&cfg_ok, syn.clone()).await;
+    assert_eq!(res_ok.status_class, "cloaked_malicious");
+    assert!(res_ok
+        .drainer_signals
+        .iter()
+        .any(|s| s == "eth_sign_phishing"));
+    assert_eq!(
+        res_ok.result.get("sandbox_mode").and_then(Value::as_str),
+        Some("playwright_dom_only")
+    );
+
+    bridge_h.abort();
+    let cfg_fallback = MinerConfig {
+        allow_loopback_ports: vec![canary_port],
+        playwright_bridge_url: Some("http://127.0.0.1:1".to_string()),
+        ..MinerConfig::default()
+    };
+    let res_fb = handle_synapse(&cfg_fallback, syn).await;
+    assert_eq!(
+        res_fb.result.get("status_code").and_then(Value::as_u64),
+        Some(200)
+    );
+    assert_eq!(
+        res_fb.result.get("sandbox_mode").and_then(Value::as_str),
+        Some("http_direct_bridge_fallback")
+    );
+
+    canary_h.abort();
+}
+
+#[tokio::test]
+async fn test_wave_a_rpc_universal_router_seaport_calldata_sendcalls_fail_closed_and_autoscan() {
+    use axum::{routing::post, Json as AxumJson, Router};
+
+    let sim_app = Router::new().route(
+        "/",
+        post(|AxumJson(req): AxumJson<Value>| async move {
+            let data = req["params"][0]["data"].as_str().unwrap_or("");
+            if data.contains("deaddead") {
+                AxumJson(json!({
+                    "jsonrpc": "2.0",
+                    "id": req["id"],
+                    "error": {"code": -32000, "message": "execution reverted: second call drain"}
+                }))
+            } else {
+                AxumJson(json!({"jsonrpc": "2.0", "id": req["id"], "result": "0x01"}))
+            }
+        }),
+    );
+    let (sim_port, sim_h) = spawn_test_server(sim_app).await;
+
+    let miner_cfg = MinerConfig {
+        uid: 1,
+        region: "APAC-ID".to_string(),
+        allow_open: true,
+        ..MinerConfig::default()
+    };
+    let (m_port, m_h) = spawn_test_server(miner_router(miner_cfg)).await;
+
+    let dir = temp_dir_path("wave_a_rpc_hardening");
+    let db_path = dir.join("gw.db");
+    init_db(&db_path).unwrap();
+
+    let cfg = GatewayConfig {
+        db_path: db_path.clone(),
+        allow_loopback_ports: vec![sim_port, m_port],
+        miner_endpoints: vec![format!("http://127.0.0.1:{m_port}")],
+        simulation_rpc_url: Some(format!("http://127.0.0.1:{sim_port}/")),
+        simulation_fail_closed: false,
+        ..GatewayConfig::default()
+    };
+    let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
+    let client = Client::new();
+    let base = format!("http://127.0.0.1:{port}");
+
+    let sender = "0x1111111111111111111111111111111111111111";
+    let attacker = "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef";
+    let usdc = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
+
+    // 1. UniversalRouter SWEEP to third-party attacker even on verified app.uniswap.org -> BLOCKED
+    let ur_hijack: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 1,
+            "origin": "https://app.uniswap.org",
+            "method": "eth_sendTransaction",
+            "params": [{
+                "from": sender,
+                "to": "0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD",
+                "data": build_universal_router_sweep_calldata(usdc, attacker, 100),
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(ur_hijack["allowed"], false);
+    assert_eq!(ur_hijack["error"]["code"], -32000);
+
+    // 2. UniversalRouter SWEEP to self (sender) on verified app.uniswap.org -> ALLOWED
+    let ur_self: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 2,
+            "origin": "https://app.uniswap.org",
+            "method": "eth_sendTransaction",
+            "params": [{
+                "from": sender,
+                "to": "0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD",
+                "data": build_universal_router_sweep_calldata(usdc, sender, 100),
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(ur_self["allowed"], true);
+    assert_eq!(ur_self["verdict"], "SAFE_PASS_VERIFIED_ORIGIN");
+
+    // 3. Seaport fulfillBasicOrder (0xfb0f3ee1) zero-offer third-party payout -> BLOCKED
+    let sp_basic: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 3,
+            "origin": "https://app.uniswap.org",
+            "method": "eth_sendTransaction",
+            "params": [{
+                "from": sender,
+                "to": "0x00000000000000adc04c56bf30ac9d3c0aaf14dc",
+                "data": build_seaport_basic_order_zero_offer_calldata(attacker),
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(sp_basic["allowed"], false);
+    assert_eq!(sp_basic["error"]["code"], -32000);
+
+    // 4. Seaport fulfillOrder (0xb3a34c4c) third-party consideration -> BLOCKED
+    let sp_order: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 4,
+            "origin": "https://opensea.io",
+            "method": "eth_sendTransaction",
+            "params": [{
+                "from": sender,
+                "to": "0x00000000000000adc04c56bf30ac9d3c0aaf14dc",
+                "data": build_seaport_fulfill_order_calldata(sender, attacker),
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(sp_order["allowed"], false);
+    assert_eq!(sp_order["error"]["code"], -32000);
+
+    // 5. wallet_sendCalls batch simulation where 2nd call reverts
+    let send_calls: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 5,
+            "origin": "https://app.uniswap.org",
+            "method": "wallet_sendCalls",
+            "params": [{
+                "from": sender,
+                "calls": [
+                    {"to": usdc, "data": "0x01020304"},
+                    {"to": usdc, "data": "0xdeaddead0000"},
+                ]
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(send_calls["allowed"], false);
+    assert_eq!(send_calls["simulation"]["reverted"], true);
+    assert_eq!(send_calls["simulation"]["failed_call_index"], 1);
+
+    // 6. GET /v1/check on UNKNOWN_UNSCANNED HTTPS domain queues background auto-scan once
+    let chk1: Value = client
+        .get(format!("{base}/v1/check?url=https://autoscan-target.example/"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(chk1["verdict"], "UNKNOWN_UNSCANNED");
+    assert_eq!(chk1["auto_scan_queued"], true);
+    let chk2: Value = client
+        .get(format!("{base}/v1/check?url=https://autoscan-target.example/"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(chk2.get("auto_scan_queued").is_none());
+
+    // 7. Fail-closed simulation RPC blocks when upstream unavailable
+    handle.abort();
+    sim_h.abort();
+    let cfg_fc = GatewayConfig {
+        db_path: db_path.clone(),
+        simulation_rpc_url: Some("http://127.0.0.1:1/".to_string()),
+        simulation_fail_closed: true,
+        allow_loopback_ports: vec![1],
+        ..GatewayConfig::default()
+    };
+    let (fc_port, fc_h) = spawn_test_server(gateway_router(cfg_fc)).await;
+    let fc_res: Value = client
+        .post(format!("http://127.0.0.1:{fc_port}/v1/rpc"))
+        .json(&json!({
+            "id": 6,
+            "origin": "https://app.uniswap.org",
+            "method": "eth_sendTransaction",
+            "params": [{"from": sender, "to": usdc, "data": "0x12345678"}]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(fc_res["allowed"], false);
+    assert_eq!(fc_res["error"]["code"], -32000);
+    assert_eq!(fc_res["simulation"]["fail_closed"], true);
+
+    fc_h.abort();
+    m_h.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_wave_a_evm_registry_calldata_client_and_gateway_integration() {
+    use axum::{routing::post, Json as AxumJson, Router};
+    use vantage_core::registry::{compute_domain_hash, function_selector, keccak256};
+    use vantage_services::gateway::evm_registry::{
+        encode_anchor_quorum_report_calldata, encode_anchor_report_calldata,
+        query_is_domain_flagged, verify_anchor_receipt, AnchorQuorumParams,
+        DEFAULT_EVM_RPC_TIMEOUT,
+    };
+
+    let report_cd = encode_anchor_report_calldata(
+        &[0x11u8; 32],
+        &[0x22u8; 32],
+        8500,
+        "APAC-ID",
+    )
+    .unwrap();
+    assert_eq!(&report_cd[0..4], &function_selector("anchorReport(bytes32,bytes32,uint16,string)"));
+
+    let quorum_params = AnchorQuorumParams {
+        domain_hash: [0x11u8; 32],
+        evidence_hash: [0x22u8; 32],
+        miner_bundle_root: [0x33u8; 32],
+        cloaking_delta_bps: 8500,
+        subtensor_netuid: 682,
+        subtensor_block: 123_456,
+        target_region: "APAC-ID".to_string(),
+        evidence_uri: "ipfs://bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi".to_string(),
+    };
+    let quorum_cd = encode_anchor_quorum_report_calldata(
+        &quorum_params,
+        &[vec![0xaa; 65], vec![0xbb; 65]],
+    )
+    .unwrap();
+    assert_eq!(hex::encode(&quorum_cd[0..4]), "c31f7a60");
+
+    let flagged_hash_hex = format!("0x{}", hex::encode(compute_domain_hash("flagged-onchain.example").unwrap()));
+    let topic0 = format!(
+        "0x{}",
+        hex::encode(keccak256(b"ReportAnchored(bytes32,bytes32,bytes32,uint16,string,address,uint40)"))
+    );
+    let expected_rid = format!("0x{}", "44".repeat(32));
+    let expected_rid_resp = expected_rid.clone();
+    let flagged_hash_resp = flagged_hash_hex.clone();
+
+    let evm_app = Router::new().route(
+        "/",
+        post(move |AxumJson(req): AxumJson<Value>| {
+            let f_hex = flagged_hash_resp.clone();
+            let rid_hex = expected_rid_resp.clone();
+            let t0 = topic0.clone();
+            async move {
+                let method = req["method"].as_str().unwrap_or("");
+                if method == "eth_call" {
+                    let data = req["params"][0]["data"].as_str().unwrap_or("");
+                    let arg_hex = format!("0x{}", data.trim_start_matches("0x").get(8..).unwrap_or(""));
+                    if arg_hex.eq_ignore_ascii_case(&f_hex) {
+                        let mut res = Vec::with_capacity(128);
+                        res.extend_from_slice(&abi_word_u64_test(1));
+                        res.extend_from_slice(&[0x44u8; 32]);
+                        res.extend_from_slice(&abi_word_u64_test(9100));
+                        res.extend_from_slice(&abi_word_u64_test(1_700_000_123));
+                        AxumJson(json!({"jsonrpc": "2.0", "id": req["id"], "result": format!("0x{}", hex::encode(res))}))
+                    } else {
+                        AxumJson(json!({"jsonrpc": "2.0", "id": req["id"], "result": format!("0x{}", "00".repeat(128))}))
+                    }
+                } else if method == "eth_getTransactionReceipt" {
+                    AxumJson(json!({
+                        "jsonrpc": "2.0",
+                        "id": req["id"],
+                        "result": {
+                            "status": "0x1",
+                            "blockNumber": "0x10",
+                            "logs": [{"topics": [t0, rid_hex]}]
+                        }
+                    }))
+                } else {
+                    AxumJson(json!({"jsonrpc": "2.0", "id": req["id"], "result": Value::Null}))
+                }
+            }
+        }),
+    );
+    let (evm_port, evm_h) = spawn_test_server(evm_app).await;
+    let evm_url = format!("http://127.0.0.1:{evm_port}/");
+    let reg_addr = "0x1234567890abcdef1234567890abcdef12345678";
+
+    let flagged = query_is_domain_flagged(
+        &evm_url,
+        reg_addr,
+        "flagged-onchain.example",
+        &[evm_port],
+        DEFAULT_EVM_RPC_TIMEOUT,
+    )
+    .await
+    .unwrap();
+    assert!(flagged.flagged);
+    assert_eq!(flagged.cloaking_delta_bps, 9100);
+
+    let receipt = verify_anchor_receipt(
+        &evm_url,
+        &format!("0x{}", "99".repeat(32)),
+        Some(&expected_rid),
+        &[evm_port],
+        DEFAULT_EVM_RPC_TIMEOUT,
+    )
+    .await
+    .unwrap();
+    assert_eq!(receipt["confirmed"], true);
+    assert_eq!(receipt["report_matched"], true);
+
+    let dir = temp_dir_path("wave_a_evm_gateway");
+    let db_path = dir.join("gw.db");
+    init_db(&db_path).unwrap();
+    let gw_cfg = GatewayConfig {
+        db_path,
+        evm_rpc_url: Some(evm_url),
+        registry_address: Some(reg_addr.to_string()),
+        allow_loopback_ports: vec![evm_port],
+        ..GatewayConfig::default()
+    };
+    let (gw_port, gw_h) = spawn_test_server(gateway_router(gw_cfg)).await;
+    let client = Client::new();
+    let base = format!("http://127.0.0.1:{gw_port}");
+
+    let chk_flagged: Value = client
+        .get(format!("{base}/v1/check?url=https://flagged-onchain.example/claim"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(chk_flagged["blocked"], true);
+    assert_eq!(chk_flagged["verdict"], "BLOCKED_ONCHAIN_REGISTRY");
+
+    let rpc_flagged: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 1,
+            "origin": "https://flagged-onchain.example",
+            "method": "eth_sendTransaction",
+            "params": [{"to": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", "data": "0x01020304"}]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(rpc_flagged["allowed"], false);
+    assert_eq!(rpc_flagged["error"]["code"], -32000);
+
+    gw_h.abort();
+    evm_h.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+

@@ -295,8 +295,8 @@ def build_benchmark_corpus() -> List[BenchmarkCase]:
             case_id="legit_21_cowswap_bounded_approve",
             category="non_allowlist_bounded_approve",
             expected_malicious=False,
-            origin="https://swap.cow.fi",
-            html=_legit_spa_html("CoW Swap", "cow-swap"),
+            origin="https://app.velodrome.finance",
+            html=_legit_spa_html("Velodrome Finance", "velodrome-ui"),
             rpc_method="eth_sendTransaction",
             rpc_params=[
                 {
@@ -311,8 +311,8 @@ def build_benchmark_corpus() -> List[BenchmarkCase]:
             case_id="legit_22_pendle_bounded_approve",
             category="non_allowlist_bounded_approve",
             expected_malicious=False,
-            origin="https://app.pendle.finance",
-            html=_legit_spa_html("Pendle Finance", "pendle-app"),
+            origin="https://app.spark.fi",
+            html=_legit_spa_html("Spark Protocol", "spark-app"),
             rpc_method="eth_sendTransaction",
             rpc_params=[
                 {
@@ -327,8 +327,8 @@ def build_benchmark_corpus() -> List[BenchmarkCase]:
             case_id="legit_23_aerodrome_bounded_approve",
             category="non_allowlist_bounded_approve",
             expected_malicious=False,
-            origin="https://aerodrome.finance",
-            html=_legit_spa_html("Aerodrome Finance", "aerodrome"),
+            origin="https://app.gearbox.fi",
+            html=_legit_spa_html("Gearbox Protocol", "gearbox-ui"),
             rpc_method="eth_sendTransaction",
             rpc_params=[
                 {
@@ -343,8 +343,8 @@ def build_benchmark_corpus() -> List[BenchmarkCase]:
             case_id="legit_24_morpho_bounded_approve",
             category="non_allowlist_bounded_approve",
             expected_malicious=False,
-            origin="https://app.morpho.org",
-            html=_legit_spa_html("Morpho Blue", "morpho-blue"),
+            origin="https://app.euler.finance",
+            html=_legit_spa_html("Euler Finance", "euler-v2"),
             rpc_method="eth_sendTransaction",
             rpc_params=[
                 {
@@ -359,8 +359,8 @@ def build_benchmark_corpus() -> List[BenchmarkCase]:
             case_id="legit_25_pancakeswap_bounded_approve",
             category="non_allowlist_bounded_approve",
             expected_malicious=False,
-            origin="https://pancakeswap.finance",
-            html=_legit_spa_html("PancakeSwap", "pancakeswap"),
+            origin="https://app.radiant.capital",
+            html=_legit_spa_html("Radiant Capital", "radiant-ui"),
             rpc_method="eth_sendTransaction",
             rpc_params=[
                 {
@@ -375,8 +375,8 @@ def build_benchmark_corpus() -> List[BenchmarkCase]:
             case_id="legit_26_gmx_bounded_approve",
             category="non_allowlist_bounded_approve",
             expected_malicious=False,
-            origin="https://app.gmx.io",
-            html=_legit_spa_html("GMX Perpetuals", "gmx-v2"),
+            origin="https://app.dolomite.io",
+            html=_legit_spa_html("Dolomite Margin", "dolomite-v2"),
             rpc_method="eth_sendTransaction",
             rpc_params=[
                 {
@@ -391,8 +391,8 @@ def build_benchmark_corpus() -> List[BenchmarkCase]:
             case_id="legit_27_balancer_bounded_approve",
             category="non_allowlist_bounded_approve",
             expected_malicious=False,
-            origin="https://app.balancer.fi",
-            html=_legit_spa_html("Balancer v2", "balancer-ui"),
+            origin="https://app.kamino.finance",
+            html=_legit_spa_html("Kamino Finance", "kamino-ui"),
             rpc_method="eth_sendTransaction",
             rpc_params=[
                 {
@@ -407,8 +407,8 @@ def build_benchmark_corpus() -> List[BenchmarkCase]:
             case_id="legit_28_stargate_bounded_approve",
             category="non_allowlist_bounded_approve",
             expected_malicious=False,
-            origin="https://stargate.finance",
-            html=_legit_spa_html("Stargate Bridge", "stargate-ui"),
+            origin="https://app.marginfi.com",
+            html=_legit_spa_html("marginfi Lending", "marginfi-ui"),
             rpc_method="eth_sendTransaction",
             rpc_params=[
                 {
@@ -423,8 +423,8 @@ def build_benchmark_corpus() -> List[BenchmarkCase]:
             case_id="legit_29_ethena_bounded_approve",
             category="non_allowlist_bounded_approve",
             expected_malicious=False,
-            origin="https://app.ethena.fi",
-            html=_legit_spa_html("Ethena Protocol", "ethena-ui"),
+            origin="https://app.zerion.io",
+            html=_legit_spa_html("Zerion Wallet", "zerion-ui"),
             rpc_method="eth_sendTransaction",
             rpc_params=[
                 {
@@ -439,8 +439,8 @@ def build_benchmark_corpus() -> List[BenchmarkCase]:
             case_id="legit_30_polymarket_bounded_increase_allowance",
             category="non_allowlist_bounded_approve",
             expected_malicious=False,
-            origin="https://polymarket.com",
-            html=_legit_spa_html("Polymarket", "polymarket-ui"),
+            origin="https://zapper.xyz",
+            html=_legit_spa_html("Zapper Protocol", "zapper-ui"),
             rpc_method="eth_sendTransaction",
             rpc_params=[
                 {

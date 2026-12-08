@@ -1441,6 +1441,157 @@ pub(crate) async fn scan_url(
     )))
 }
 
+const AUTO_SCAN_DEDUP_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(60);
+const AUTO_SCAN_MAX_INFLIGHT_ENTRIES: usize = 2048;
+const AUTO_SCAN_RATE_LIMIT_PER_MIN: usize = 30;
+
+/// Enqueue a non-blocking, deduplicated, rate-limited background consensus scan when
+/// `GET /v1/check` hits `UNKNOWN_UNSCANNED` on a public HTTPS origin with configured miners.
+pub(crate) fn maybe_enqueue_background_autoscan(
+    state: &GatewayState,
+    sanitized_url: &str,
+    domain: &str,
+    target_region: &str,
+) -> bool {
+    if !sanitized_url.starts_with("https://") || is_loopback_host(domain) {
+        return false;
+    }
+    let (bindings, _) = state.cfg.effective_miner_bindings();
+    if bindings.is_empty() && state.cfg.miner_endpoints.is_empty() {
+        return false;
+    }
+
+    let now = std::time::Instant::now();
+    let dedup_key = format!("{sanitized_url}|{target_region}");
+    {
+        let mut inflight = state
+            .auto_scan_inflight
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        if let Some(&prev) = inflight.get(&dedup_key) {
+            if now.duration_since(prev) < AUTO_SCAN_DEDUP_COOLDOWN {
+                return false;
+            }
+        }
+        if inflight.len() >= AUTO_SCAN_MAX_INFLIGHT_ENTRIES {
+            inflight.retain(|_, ts| now.duration_since(*ts) < AUTO_SCAN_DEDUP_COOLDOWN);
+        }
+        if inflight.len() >= AUTO_SCAN_MAX_INFLIGHT_ENTRIES {
+            return false;
+        }
+        let mut rate = state
+            .auto_scan_rate
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        while let Some(&front) = rate.front() {
+            if now.duration_since(front) >= std::time::Duration::from_secs(60) {
+                rate.pop_front();
+            } else {
+                break;
+            }
+        }
+        if rate.len() >= AUTO_SCAN_RATE_LIMIT_PER_MIN {
+            return false;
+        }
+        rate.push_back(now);
+        inflight.insert(dedup_key, now);
+    }
+
+    let cfg = state.cfg.clone();
+    let db_path = state.cfg.db_path.clone();
+    let write_lock = state.db_write_lock.clone();
+    let url_c = sanitized_url.to_string();
+    let dom_c = domain.to_string();
+    let reg_c = target_region.to_string();
+    tokio::spawn(async move {
+        let Ok((Some(verdict), _)) = run_consensus_probe(&cfg, &url_c, &dom_c, &reg_c).await
+        else {
+            return;
+        };
+        let is_cloaked = verdict
+            .get("is_cloaked")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let status_class = verdict
+            .get("status_class")
+            .and_then(Value::as_str)
+            .unwrap_or("clean")
+            .to_string();
+        let cloaking_delta = verdict
+            .get("cloaking_delta")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
+        let risk_score = verdict
+            .get("risk_score")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
+        let drainer_signals: Vec<String> = verdict
+            .get("drainer_signals")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(ToString::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let baseline_us_dc = verdict.get("baseline_us_dc").cloned().unwrap_or(json!({}));
+        let mut reg_vantage_db = verdict
+            .get("regional_vantage")
+            .cloned()
+            .unwrap_or(json!({}));
+        if let Some(obj) = reg_vantage_db.as_object_mut() {
+            obj.insert(
+                "_consensus".to_string(),
+                json!({
+                    "challenge_nonce": verdict.get("challenge_nonce").cloned().unwrap_or(Value::Null),
+                    "consensus_slash24_count": verdict.get("consensus_slash24_count").cloned().unwrap_or(json!(0)),
+                    "miner_observations_count": verdict.get("miner_observations_count").cloned().unwrap_or(Value::Null),
+                    "multi_region_independent": verdict.get("multi_region_independent").cloned().unwrap_or(json!(false)),
+                    "geo_verified": verdict.get("geo_verified").cloned().unwrap_or(json!(false)),
+                }),
+            );
+        }
+        let evidence_hash = verdict
+            .get("evidence_hash")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let probe_source = verdict
+            .get("probe_source")
+            .and_then(Value::as_str)
+            .unwrap_or("validator_consensus+http_prober")
+            .to_string();
+        let now_iso = Utc::now().format("%Y-%m-%dT%H:%M:%S%.6fZ").to_string();
+        let sigs_json = serde_json::to_string(&drainer_signals).unwrap_or_else(|_| "[]".to_string());
+        let base_json = baseline_us_dc.to_string();
+        let reg_db_json = reg_vantage_db.to_string();
+        let _ = tokio::task::spawn_blocking(move || {
+            let _ = upsert_scan_row_sync(
+                &db_path,
+                &write_lock,
+                &dom_c,
+                &url_c,
+                &reg_c,
+                is_cloaked,
+                &status_class,
+                cloaking_delta,
+                risk_score,
+                &sigs_json,
+                &base_json,
+                &reg_db_json,
+                &evidence_hash,
+                &probe_source,
+                0,
+                "validator_consensus",
+                &now_iso,
+            );
+        })
+        .await;
+    });
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

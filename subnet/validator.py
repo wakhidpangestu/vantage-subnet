@@ -389,6 +389,154 @@ def _normalise_weight_vector(weights: list[float], *, scale: int = 65535) -> lis
     return [min(scale, max(0, value)) for value in floors]
 
 
+def _extract_reveal_round(tx_res: Any) -> Optional[int]:
+    """Extract drand reveal_round from a Bittensor v11 CRv3 ExtrinsicResult or mock response."""
+    raw = getattr(tx_res, "reveal_round", None)
+    if raw is None:
+        for attr in ("data", "extras"):
+            mapping = getattr(tx_res, attr, None)
+            if isinstance(mapping, dict) and mapping.get("reveal_round") is not None:
+                raw = mapping.get("reveal_round")
+                break
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def _extract_block_number(tx_res: Any, runtime_metadata: Dict[str, Any]) -> Optional[int]:
+    """Extract block_number from ExtrinsicResult, extrinsic_id ('block-idx'), or runtime_metadata."""
+    raw = getattr(tx_res, "block_number", None)
+    if raw is None:
+        data = getattr(tx_res, "data", None)
+        if isinstance(data, dict):
+            raw = data.get("block_number")
+    if raw is None:
+        ext_id = getattr(tx_res, "extrinsic_id", None) or getattr(tx_res, "extrinsic_hash", None)
+        if isinstance(ext_id, str) and "-" in ext_id:
+            head = ext_id.split("-", 1)[0].strip()
+            if head.isdigit():
+                raw = int(head)
+    if raw is None:
+        raw = runtime_metadata.get("block_number")
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+class _Crv3UnsupportedError(RuntimeError):
+    """Raised when the active Bittensor client exposes no CRv3 commit interface."""
+
+
+def _is_commit_reveal_error(msg: str) -> bool:
+    low = (msg or "").lower()
+    return any(tok in low for tok in ("commit/reveal", "commit_reveal", "commitreveal", "commit-reveal"))
+
+
+def _submit_crv3_timelocked_weights(
+    *,
+    subtensor: Any,
+    wallet: Any,
+    netuid: int,
+    nonzero_weights: Dict[int, float],
+    network: str = "test",
+) -> Tuple[Any, Optional[int]]:
+    """Encrypt and submit validator weights via Bittensor v11 CRv3 timelocked commit."""
+    if bt is None:
+        raise _Crv3UnsupportedError("bittensor is not installed")
+
+    dests = sorted(int(uid) for uid in nonzero_weights)
+    weight_map = {uid: float(nonzero_weights[uid]) for uid in dests}
+
+    commit_intent_cls = getattr(bt, "CommitWeights", None)
+    if commit_intent_cls is not None and hasattr(subtensor, "execute"):
+        intent = commit_intent_cls(netuid=int(netuid), weights=weight_map)
+        tx_res = subtensor.execute(intent, wallet)
+        if hasattr(tx_res, "raise_for_failure"):
+            tx_res.raise_for_failure()
+        elif getattr(tx_res, "success", True) is False:
+            raise RuntimeError(str(getattr(tx_res, "error", "CommitWeights failed")))
+        return tx_res, _extract_reveal_round(tx_res)
+
+    calls_mod = getattr(bt, "calls", None)
+    subtensor_mod = getattr(calls_mod, "SubtensorModule", None) if calls_mod is not None else None
+    timelock_mod = getattr(bt, "timelock", None)
+    commit_fn = (
+        getattr(subtensor_mod, "commit_timelocked_weights", None)
+        if subtensor_mod is not None
+        else None
+    )
+    mech_commit_fn = (
+        getattr(subtensor_mod, "commit_timelocked_mechanism_weights", None)
+        if subtensor_mod is not None
+        else None
+    )
+    if (
+        hasattr(subtensor, "submit_call")
+        and callable(getattr(timelock_mod, "encrypt", None))
+        and (callable(commit_fn) or callable(mech_commit_fn))
+    ):
+        q_weights = _normalise_weight_vector([nonzero_weights[uid] for uid in dests])
+        payload_bytes = json.dumps(
+            {
+                "netuid": int(netuid),
+                "dests": dests,
+                "weights": q_weights,
+                "version_key": 0,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        sealed = timelock_mod.encrypt(payload_bytes, reveal_in="30s")
+        raw_commit = getattr(sealed, "encrypted", None)
+        if raw_commit is None:
+            raw_commit = getattr(sealed, "ciphertext", None)
+        if raw_commit is None:
+            raw_commit = bytes(sealed)
+        commit_bytes = bytes(raw_commit)
+        reveal_round = int(getattr(sealed, "reveal_round", 0))
+        if callable(commit_fn):
+            raw_call = commit_fn(
+                netuid=int(netuid),
+                commit=commit_bytes,
+                reveal_round=reveal_round,
+                commit_reveal_version=4,
+            )
+        else:
+            raw_call = mech_commit_fn(
+                netuid=int(netuid),
+                mecid=0,
+                commit=commit_bytes,
+                reveal_round=reveal_round,
+                commit_reveal_version=4,
+            )
+        tx_res = subtensor.submit_call(raw_call, wallet, signer="hotkey", shielded=False)
+        if getattr(tx_res, "success", True) is False and not hasattr(tx_res, "raise_for_failure"):
+            raise RuntimeError(str(getattr(tx_res, "error", "commit_timelocked_weights failed")))
+        if hasattr(tx_res, "raise_for_failure"):
+            tx_res.raise_for_failure()
+        return tx_res, _extract_reveal_round(tx_res) or reveal_round
+
+    shared_client_fn = getattr(bt, "_shared_client", None)
+    if commit_intent_cls is not None and callable(shared_client_fn):
+        intent = commit_intent_cls(netuid=int(netuid), weights=weight_map)
+        tx_res = shared_client_fn(network).execute(intent, wallet)
+        if hasattr(tx_res, "raise_for_failure"):
+            tx_res.raise_for_failure()
+        elif getattr(tx_res, "success", True) is False:
+            raise RuntimeError(str(getattr(tx_res, "error", "CommitWeights failed")))
+        return tx_res, _extract_reveal_round(tx_res)
+
+    raise _Crv3UnsupportedError(
+        "commit_reveal_weights_enabled is True, but Bittensor client lacks CRv3 commit API"
+    )
+
+
 def _resolve_inclusion_status(
     *,
     subtensor: Any,
@@ -2668,7 +2816,7 @@ def run_validator_step(
     mode: str = "auto",
     wallet: Any = None,
     subtensor: Any = None,
-    netuid: int = 1,
+    netuid: int = 682,
     network: str = "test",
     client: Optional[httpx.Client] = None,
     force_probe: bool = False,
@@ -2793,72 +2941,135 @@ def run_validator_step(
         )
         nonzero = {uid: w for uid, w in weights.items() if w > 0.0}
         if nonzero:
-            try:
-                tx_res = bt.set_weights(
-                    netuid,
-                    weights,
-                    wallet=wallet,
-                    network=network,
-                )
-            except Exception as exc:
-                err_text = f"{type(exc).__name__}: {exc}"
-                cr_check = getattr(subtensor, "commit_reveal_weights_enabled", None)
-                cr_enabled = bool(cr_check(netuid)) if callable(cr_check) else False
-                if cr_enabled:
-                    validator.runtime_metadata["last_weight_tx_status"] = "commit_reveal_required"
-                    validator.runtime_metadata["last_weight_inclusion"] = {
-                        "status": "commit_reveal_required",
-                        "submitted": False,
-                        "included": False,
-                        "finalized": False,
-                        "detail": "commit_reveal_weights_enabled is True on subtensor",
-                    }
-                    validator._save_state()
+            cr_check = getattr(subtensor, "commit_reveal_weights_enabled", None)
+            cr_enabled = bool(cr_check(netuid)) if callable(cr_check) else False
+            crv3_committed = False
+            crv3_reveal_round: Optional[int] = None
+
+            def _record_crv3_required_and_raise(detail: str, cause: Exception) -> None:
+                validator.runtime_metadata["last_weight_tx_status"] = "commit_reveal_required"
+                validator.runtime_metadata["last_weight_inclusion"] = {
+                    "status": "commit_reveal_required",
+                    "submitted": False,
+                    "included": False,
+                    "finalized": False,
+                    "detail": detail,
+                }
+                validator._save_state()
+                raise cause
+
+            def _try_crv3_commit(trigger_exc: Optional[Exception] = None, detail: str = "") -> Tuple[Any, Optional[int]]:
+                try:
+                    return _submit_crv3_timelocked_weights(
+                        subtensor=subtensor,
+                        wallet=wallet,
+                        netuid=int(netuid),
+                        nonzero_weights=nonzero,
+                        network=network,
+                    )
+                except _Crv3UnsupportedError as unsup_exc:
+                    if trigger_exc is not None:
+                        _record_crv3_required_and_raise(
+                            detail or "commit_reveal_weights_enabled is True on subtensor",
+                            trigger_exc,
+                        )
+                    _record_crv3_required_and_raise(
+                        detail or str(unsup_exc),
+                        unsup_exc,
+                    )
                     raise
-                is_schema_mismatch = (
-                    "StorageFunctionNotFound" in err_text
-                    and hasattr(subtensor, "submit_call")
-                    and hasattr(bt, "calls")
-                )
-                if not is_schema_mismatch:
-                    if "rate limit" in err_text.lower() or "toofast" in err_text.lower() or "too soon" in err_text.lower():
-                        validator.runtime_metadata["last_weight_tx_status"] = f"rate_limited:{type(exc).__name__}"
+                except Exception as cr_exc:
+                    cr_err = f"{type(cr_exc).__name__}: {cr_exc}"
+                    if "rate limit" in cr_err.lower() or "toofast" in cr_err.lower() or "too soon" in cr_err.lower():
+                        validator.runtime_metadata["last_weight_tx_status"] = f"rate_limited:{type(cr_exc).__name__}"
                     else:
-                        validator.runtime_metadata["last_weight_tx_status"] = f"error:{type(exc).__name__}"
+                        validator.runtime_metadata["last_weight_tx_status"] = f"error:{type(cr_exc).__name__}"
                     validator._save_state()
                     raise
-                dests = sorted(int(uid) for uid in nonzero)
-                # Normalise explicitly so the integer vector sums to the chain's expected total.
-                # The previous per-value `max(1, round(w*65535))` could round a vanishing weight
-                # up to 1 and leave the vector un-normalised.
-                q_weights = _normalise_weight_vector([nonzero[uid] for uid in dests])
-                raw_call = bt.calls.SubtensorModule.set_weights(
-                    netuid=int(netuid),
-                    dests=dests,
-                    weights=q_weights,
-                    version_key=0,
+
+            if cr_enabled:
+                tx_res, crv3_reveal_round = _try_crv3_commit(
+                    detail="commit_reveal_weights_enabled is True on subtensor"
                 )
-                tx_res = subtensor.submit_call(raw_call, wallet, signer="hotkey", shielded=False)
-                if not getattr(tx_res, "success", False):
-                    err_msg = str(getattr(tx_res, "error", "") or "")
-                    if "commit/reveal" in err_msg.lower():
-                        validator.runtime_metadata["last_weight_tx_status"] = "commit_reveal_required"
-                        validator.runtime_metadata["last_weight_inclusion"] = {
-                            "status": "commit_reveal_required",
-                            "submitted": False,
-                            "included": False,
-                            "finalized": False,
-                            "detail": err_msg,
-                        }
-                        validator._save_state()
-                if hasattr(tx_res, "raise_for_failure"):
-                    try:
-                        tx_res.raise_for_failure()
-                    except Exception as raw_exc:
-                        if validator.runtime_metadata.get("last_weight_tx_status") != "commit_reveal_required":
-                            validator.runtime_metadata["last_weight_tx_status"] = f"error:{type(raw_exc).__name__}"
+                crv3_committed = True
+            else:
+                try:
+                    tx_res = bt.set_weights(
+                        netuid,
+                        weights,
+                        wallet=wallet,
+                        network=network,
+                    )
+                    crv3_reveal_round = _extract_reveal_round(tx_res)
+                    if crv3_reveal_round is not None:
+                        crv3_committed = True
+                except Exception as exc:
+                    err_text = f"{type(exc).__name__}: {exc}"
+                    cr_after = bool(cr_check(netuid)) if callable(cr_check) else False
+                    if cr_after or _is_commit_reveal_error(err_text):
+                        tx_res, crv3_reveal_round = _try_crv3_commit(
+                            trigger_exc=exc,
+                            detail=err_text,
+                        )
+                        crv3_committed = True
+                    else:
+                        is_schema_mismatch = (
+                            "StorageFunctionNotFound" in err_text
+                            and hasattr(subtensor, "submit_call")
+                            and hasattr(bt, "calls")
+                        )
+                        if not is_schema_mismatch:
+                            if "rate limit" in err_text.lower() or "toofast" in err_text.lower() or "too soon" in err_text.lower():
+                                validator.runtime_metadata["last_weight_tx_status"] = f"rate_limited:{type(exc).__name__}"
+                            else:
+                                validator.runtime_metadata["last_weight_tx_status"] = f"error:{type(exc).__name__}"
                             validator._save_state()
-                        raise
+                            raise
+                        dests = sorted(int(uid) for uid in nonzero)
+                        # Normalise explicitly so the integer vector sums to the chain's expected total.
+                        # The previous per-value `max(1, round(w*65535))` could round a vanishing weight
+                        # up to 1 and leave the vector un-normalised.
+                        q_weights = _normalise_weight_vector([nonzero[uid] for uid in dests])
+                        raw_call = bt.calls.SubtensorModule.set_weights(
+                            netuid=int(netuid),
+                            dests=dests,
+                            weights=q_weights,
+                            version_key=0,
+                        )
+                        tx_res = subtensor.submit_call(raw_call, wallet, signer="hotkey", shielded=False)
+                        if not getattr(tx_res, "success", False):
+                            err_msg = str(getattr(tx_res, "error", "") or "")
+                            if _is_commit_reveal_error(err_msg):
+                                try:
+                                    tx_res, crv3_reveal_round = _submit_crv3_timelocked_weights(
+                                        subtensor=subtensor,
+                                        wallet=wallet,
+                                        netuid=int(netuid),
+                                        nonzero_weights=nonzero,
+                                        network=network,
+                                    )
+                                    crv3_committed = True
+                                except _Crv3UnsupportedError:
+                                    validator.runtime_metadata["last_weight_tx_status"] = "commit_reveal_required"
+                                    validator.runtime_metadata["last_weight_inclusion"] = {
+                                        "status": "commit_reveal_required",
+                                        "submitted": False,
+                                        "included": False,
+                                        "finalized": False,
+                                        "detail": err_msg,
+                                    }
+                                    validator._save_state()
+                                    if hasattr(tx_res, "raise_for_failure"):
+                                        tx_res.raise_for_failure()
+                                    raise RuntimeError(err_msg)
+                        if not crv3_committed and hasattr(tx_res, "raise_for_failure"):
+                            try:
+                                tx_res.raise_for_failure()
+                            except Exception as raw_exc:
+                                if validator.runtime_metadata.get("last_weight_tx_status") != "commit_reveal_required":
+                                    validator.runtime_metadata["last_weight_tx_status"] = f"error:{type(raw_exc).__name__}"
+                                    validator._save_state()
+                                raise
             # Keep the two identifiers distinct. `submitted` means the transaction was accepted
             # for inclusion; it does NOT mean it was included or finalised. Collapsing an
             # extrinsic hash and a block hash into one `tx_hash` also made it impossible to tell
@@ -2868,6 +3079,7 @@ def run_validator_step(
                 or getattr(tx_res, "extrinsic_hash", None)
             )
             block_hash = getattr(tx_res, "block_hash", None)
+            block_num_val = _extract_block_number(tx_res, validator.runtime_metadata)
             validator.runtime_metadata["last_weight_extrinsic_hash"] = (
                 str(extrinsic_hash) if extrinsic_hash else None)
             validator.runtime_metadata["last_weight_block_hash"] = (
@@ -2878,7 +3090,16 @@ def run_validator_step(
                 tx_res=tx_res,
                 block_hash=block_hash,
             )
-            validator.runtime_metadata["last_weight_tx_status"] = inclusion["status"]
+            if crv3_committed:
+                inclusion["status"] = "crv3_committed"
+                inclusion["crv3_committed"] = True
+                inclusion["reveal_round"] = crv3_reveal_round
+                inclusion["extrinsic_id"] = str(extrinsic_hash) if extrinsic_hash else None
+                inclusion["block_number"] = block_num_val
+                validator.runtime_metadata["last_weight_tx_status"] = "crv3_committed"
+                validator.runtime_metadata["last_weight_reveal_round"] = crv3_reveal_round
+            else:
+                validator.runtime_metadata["last_weight_tx_status"] = inclusion["status"]
             validator.runtime_metadata["last_weight_inclusion"] = inclusion
         else:
             validator.runtime_metadata["last_weight_tx_status"] = "skipped_zero_weights"

@@ -374,6 +374,10 @@ impl BaseValidator {
         meta.insert("canary_ratio_pct".to_string(), json!(0.0));
 
         let allow_hmac = hmac_secret.is_some();
+        let require_rtt_attestation = std::env::var("VANTAGE_REQUIRE_RTT_ATTESTATION")
+            .ok()
+            .map(|v| matches!(v.trim().to_lowercase().as_str(), "1" | "true" | "yes"))
+            .unwrap_or(false);
         let mut val = Self {
             task_type: task_type.into(),
             domain_cooldown_s,
@@ -389,7 +393,7 @@ impl BaseValidator {
             witness_hybrid_pubkeys: BTreeMap::new(),
             runtime_witness_secret: None,
             runtime_witness_hybrid_pubkeys: BTreeMap::new(),
-            require_rtt_attestation: false,
+            require_rtt_attestation,
             rtt_replay_cache: ReplayCache::with_defaults(),
             verified_regions: BTreeMap::new(),
             region_claim_status: BTreeMap::new(),
@@ -857,14 +861,41 @@ impl BaseValidator {
             }
         }
 
-        let claim_status = "canary_beacon_passed".to_string();
-        let witness = NetworkWitness::from_result_map(
+        let eff_hk = self.miner_hotkeys.get(&uid).map(String::as_str);
+        let rtt_eval = self.evaluate_witness_rtt(
+            uid,
+            eff_hk,
+            resp.signer_hotkey.as_deref(),
+            self.network_witnesses.get(&uid),
+            result_map,
+            claimed,
+        );
+        if self.strict_rtt_required() && rtt_eval.is_none() {
+            return false;
+        }
+        let mut signed_witness = false;
+        let mut claim_status = "canary_beacon_passed".to_string();
+        let mut witness = NetworkWitness::from_result_map(
             result_map,
             self.network_witnesses.get(&uid),
             self.axon_observed_ips.get(&uid).map(String::as_str),
             None,
-            Some(false),
+            None,
         );
+        if let Some((verified_att, verdict)) = rtt_eval {
+            if let Some(att) = verified_att {
+                witness.rtt_attestation = Some(att);
+                witness.rtt_verdict = Some(verdict);
+                signed_witness = true;
+            } else if witness.rtt_verdict.is_none() {
+                witness.rtt_verdict = Some(verdict);
+            }
+        }
+        if signed_witness {
+            witness.egress_verified_signed = true;
+            witness.egress_binding_basis = "signed_egress_attestation".to_string();
+            claim_status = "egress_verified".to_string();
+        }
         self.network_witnesses.insert(uid, witness.clone());
 
         let (eff_tier, asn_source) = classify_miner_asn_tier(
@@ -1486,12 +1517,22 @@ impl BaseValidator {
                 .clone()
                 .or_else(|| self.verified_regions.get(&obs.uid).cloned())
                 .unwrap_or_else(|| "unobserved".to_string());
+            let mut verified_signed_rtt = false;
             if let Some((verified_att, v)) = rtt_eval {
                 if let Some(att) = verified_att {
                     witness.rtt_attestation = Some(att);
                     witness.rtt_verdict = Some(v);
+                    verified_signed_rtt = true;
                 } else if witness.rtt_verdict.is_none() {
                     witness.rtt_verdict = Some(v);
+                }
+            }
+            if verified_signed_rtt {
+                witness.egress_verified_signed = true;
+                witness.egress_binding_basis = "signed_egress_attestation".to_string();
+                if canary_ok && self.verified_regions.contains_key(&obs.uid) {
+                    self.region_claim_status
+                        .insert(obs.uid, "egress_verified".to_string());
                 }
             }
             self.network_witnesses.insert(obs.uid, witness.clone());

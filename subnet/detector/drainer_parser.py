@@ -22,7 +22,9 @@ VERIFIED_DEFI_ORIGINS = frozenset(
         "app.1inch.io",
         "blur.io",
         "app.compound.finance",
+        "app.compound.xyz",
         "app.curve.fi",
+        "curve.fi",
         "stake.lido.fi",
         "lido.fi",
         "app.ens.domains",
@@ -33,6 +35,20 @@ VERIFIED_DEFI_ORIGINS = frozenset(
         "marinade.finance",
         "tensor.trade",
         "magiceden.io",
+        "app.pendle.finance",
+        "swap.cow.fi",
+        "pancakeswap.finance",
+        "pancake.xyz",
+        "app.morpho.org",
+        "aerodrome.finance",
+        "app.balancer.fi",
+        "app.gmx.io",
+        "app.ethena.fi",
+        "stargate.finance",
+        "app.eigenlayer.xyz",
+        "eigenlayer.xyz",
+        "app.hyperliquid.xyz",
+        "polymarket.com",
     }
 )
 
@@ -65,11 +81,16 @@ def is_verified_defi_origin(domain: str) -> bool:
 
 
 def has_hard_malicious_signal(signals: Sequence[str]) -> bool:
-    """Return True when signals include cloaking, obfuscation, eth_sign phishing, or Solana drainers."""
+    """Return True when signals include hard obfuscation, eth_sign phishing, or geo-IP evasion.
+
+    Standalone browser-detection markers (``cloaking:webdriver``) or Solana wallet adapter
+    methods (``solana_drainer``) on symmetric ``delta == 0.0`` verified DeFi origins are
+    captured in ``detected_web3_surface`` unless paired with obfuscation or eth_sign phishing.
+    """
     return any(
-        s.startswith("cloaking:")
+        s == "cloaking:geo"
         or s.startswith("obfuscation:")
-        or s in ("eth_sign_phishing", "solana_drainer")
+        or s == "eth_sign_phishing"
         for s in signals
     )
 
@@ -173,9 +194,8 @@ CLOAKING_PATTERNS: Dict[str, Tuple[Pattern[str], ...]] = {
         re.compile(r"\b(?:puppeteer|playwright)\b", re.IGNORECASE),
     ),
     "cloaking:geo": (
-        re.compile(r"resolvedOptions\s*\(\s*\)\s*\.timeZone"),
         re.compile(r"\bcf-ipcountry\b", re.IGNORECASE),
-        re.compile(r"\b(?:geoip|ipapi\.co|ipinfo\.io|country_code|is_datacenter)\b", re.IGNORECASE),
+        re.compile(r"\b(?:geoip|ipapi\.co|ipinfo\.io|is_datacenter)\b", re.IGNORECASE),
     ),
     "obfuscation:eval_hex": (
         re.compile(
@@ -515,3 +535,189 @@ def compute_cloaking_delta(
 
     delta = (0.55 * text_diff) + (0.30 * struct_diff) + (0.15 * status_diff) + signal_boost
     return round(min(1.0, max(0.0, delta)), 6)
+
+
+_ZERO_EVM_ADDRESS = "0x0000000000000000000000000000000000000000"
+_UR_MSG_SENDER = "0x0000000000000000000000000000000000000001"
+_UR_ADDRESS_THIS = "0x0000000000000000000000000000000000000002"
+
+
+def _abi_read_u256(data: bytes, byte_offset: int) -> Optional[int]:
+    if byte_offset < 0 or byte_offset + 32 > len(data):
+        return None
+    return int.from_bytes(data[byte_offset : byte_offset + 32], "big")
+
+
+def _abi_read_address(data: bytes, byte_offset: int) -> Optional[str]:
+    if byte_offset < 0 or byte_offset + 32 > len(data):
+        return None
+    return "0x" + data[byte_offset + 12 : byte_offset + 32].hex()
+
+
+def _abi_read_bytes(data: bytes, byte_offset: int, max_bytes: int = 16384) -> Optional[bytes]:
+    length = _abi_read_u256(data, byte_offset)
+    if length is None or length > max_bytes or byte_offset + 32 + length > len(data):
+        return None
+    return data[byte_offset + 32 : byte_offset + 32 + length]
+
+
+def _is_trusted_router_recipient(
+    addr: str,
+    from_addr: str,
+    canonical_spenders: Sequence[str] | Set[str] | frozenset[str],
+) -> bool:
+    norm = addr.lower()
+    if norm in (_ZERO_EVM_ADDRESS, _UR_MSG_SENDER, _UR_ADDRESS_THIS):
+        return True
+    if from_addr and norm == from_addr:
+        return True
+    return norm in canonical_spenders
+
+
+def inspect_router_marketplace_calldata(
+    selector: str,
+    params_hex: str,
+    from_addr: str,
+    canonical_spenders: Sequence[str] | Set[str] | frozenset[str],
+) -> List[str]:
+    """Decode UniversalRouter (`0x3593564c`) and Seaport (`0xfb0f3ee1`/`0xb3a34c4c`) calldata recipients.
+
+    Returns human-readable hijack reason strings whenever decoded calldata routes assets
+    to an unverified third-party recipient or specifies zero consideration.
+    """
+    clean_hex = (params_hex or "").strip().lower()
+    if len(clean_hex) < 64 or len(clean_hex) % 2 != 0:
+        return []
+    try:
+        data = bytes.fromhex(clean_hex)
+    except ValueError:
+        return []
+
+    norm_from = (from_addr or "").strip().lower()
+    reasons: List[str] = []
+
+    if selector == "0x3593564c":
+        cmd_off = _abi_read_u256(data, 0)
+        inputs_off = _abi_read_u256(data, 32)
+        if cmd_off is None or inputs_off is None:
+            return []
+        commands = _abi_read_bytes(data, cmd_off, max_bytes=64)
+        inputs_len = _abi_read_u256(data, inputs_off)
+        if commands is None or inputs_len is None or inputs_len > 64:
+            return []
+        array_base = inputs_off + 32
+        for idx in range(min(len(commands), inputs_len)):
+            elem_rel = _abi_read_u256(data, array_base + idx * 32)
+            if elem_rel is None:
+                continue
+            elem_bytes = _abi_read_bytes(data, array_base + elem_rel, max_bytes=8192)
+            if elem_bytes is None:
+                continue
+            cmd = commands[idx] & 0x3F
+            recipient: Optional[str] = None
+            if cmd in (0x04, 0x05, 0x06, 0x02):
+                # SWEEP(0x04), TRANSFER(0x05), PAY_PORTION(0x06), PERMIT2_TRANSFER_FROM(0x02): word 1 is recipient
+                recipient = _abi_read_address(elem_bytes, 32)
+            elif cmd in (0x00, 0x01, 0x08, 0x09, 0x0B, 0x0C):
+                # Swaps / WRAP_ETH / UNWRAP_WETH: word 0 is recipient
+                recipient = _abi_read_address(elem_bytes, 0)
+            if (
+                recipient is not None
+                and recipient != _ZERO_EVM_ADDRESS
+                and not _is_trusted_router_recipient(recipient, norm_from, canonical_spenders)
+            ):
+                msg = (
+                    f"UniversalRouter calldata command 0x{cmd:02x} routes assets to "
+                    f"unverified third-party recipient {recipient}"
+                )
+                if msg not in reasons:
+                    reasons.append(msg)
+        return reasons
+
+    if selector == "0xfb0f3ee1":
+        # fulfillBasicOrder(BasicOrderParameters parameters)
+        base = _abi_read_u256(data, 0)
+        if base is None or base + 17 * 32 > len(data):
+            return []
+        cons_amount = _abi_read_u256(data, base + 2 * 32)
+        offerer = _abi_read_address(data, base + 3 * 32)
+        offer_token = _abi_read_address(data, base + 5 * 32)
+        offer_amount = _abi_read_u256(data, base + 7 * 32)
+        addl_rel = _abi_read_u256(data, base + 16 * 32)
+        if cons_amount == 0:
+            reasons.append("Seaport fulfillBasicOrder calldata specifies zero considerationAmount")
+        if offer_token == _ZERO_EVM_ADDRESS and offer_amount == 0:
+            if offerer and not _is_trusted_router_recipient(offerer, norm_from, canonical_spenders):
+                reasons.append(
+                    f"Seaport fulfillBasicOrder calldata routes consideration to third-party {offerer} with zero offer"
+                )
+        if addl_rel is not None:
+            arr_base = base + addl_rel
+            arr_len = _abi_read_u256(data, arr_base)
+            if arr_len is not None and arr_len <= 32:
+                for j in range(arr_len):
+                    amt = _abi_read_u256(data, arr_base + 32 + j * 64)
+                    rec = _abi_read_address(data, arr_base + 32 + j * 64 + 32)
+                    if (
+                        amt
+                        and amt > 0
+                        and rec is not None
+                        and rec != _ZERO_EVM_ADDRESS
+                        and not _is_trusted_router_recipient(rec, norm_from, canonical_spenders)
+                    ):
+                        msg = (
+                            f"Seaport fulfillBasicOrder calldata routes additionalRecipient payout "
+                            f"to unverified third-party {rec}"
+                        )
+                        if msg not in reasons:
+                            reasons.append(msg)
+        return reasons
+
+    if selector == "0xb3a34c4c":
+        # fulfillOrder((OrderParameters parameters, bytes signature) order, bytes32 fulfillerConduitKey)
+        order_base = _abi_read_u256(data, 0)
+        if order_base is None:
+            return []
+        op_rel = _abi_read_u256(data, order_base)
+        if op_rel is None:
+            return []
+        op_base = order_base + op_rel
+        if op_base + 4 * 32 > len(data):
+            return []
+        offerer = _abi_read_address(data, op_base)
+        cons_rel = _abi_read_u256(data, op_base + 3 * 32)
+        if cons_rel is None:
+            return []
+        cons_base = op_base + cons_rel
+        cons_len = _abi_read_u256(data, cons_base)
+        if cons_len is None or cons_len > 32:
+            return []
+        if cons_len == 0:
+            reasons.append("Seaport fulfillOrder calldata specifies empty consideration")
+            return reasons
+        nonzero_recipients: List[str] = []
+        for j in range(cons_len):
+            item_base = cons_base + 32 + j * 192
+            start_amt = _abi_read_u256(data, item_base + 3 * 32)
+            end_amt = _abi_read_u256(data, item_base + 4 * 32)
+            rec = _abi_read_address(data, item_base + 5 * 32)
+            if rec is None:
+                continue
+            if (start_amt or 0) > 0 or (end_amt or 0) > 0:
+                nonzero_recipients.append(rec)
+                if (
+                    rec != _ZERO_EVM_ADDRESS
+                    and rec != offerer
+                    and not _is_trusted_router_recipient(rec, norm_from, canonical_spenders)
+                ):
+                    msg = (
+                        f"Seaport fulfillOrder calldata consideration routes payout to "
+                        f"unverified third-party {rec}"
+                    )
+                    if msg not in reasons:
+                        reasons.append(msg)
+        if not nonzero_recipients:
+            reasons.append("Seaport fulfillOrder calldata has zero consideration amounts")
+        return reasons
+
+    return reasons

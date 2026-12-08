@@ -97,8 +97,39 @@ pub struct ClusterConfig {
     pub cors_origins: Vec<String>,
 }
 
+fn load_dotenv_if_present() {
+    let Ok(contents) = std::fs::read_to_string(".env") else {
+        return;
+    };
+    for raw_line in contents.lines() {
+        let mut line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if let Some(stripped) = line.strip_prefix("export ") {
+            line = stripped.trim();
+        }
+        let Some((raw_key, raw_val)) = line.split_once('=') else {
+            continue;
+        };
+        let key = raw_key.trim();
+        if key.is_empty() || std::env::var_os(key).is_some() {
+            continue;
+        }
+        let mut val = raw_val.trim();
+        if val.len() >= 2
+            && ((val.starts_with('"') && val.ends_with('"'))
+                || (val.starts_with('\'') && val.ends_with('\'')))
+        {
+            val = &val[1..val.len() - 1];
+        }
+        std::env::set_var(key, val);
+    }
+}
+
 impl Default for ClusterConfig {
     fn default() -> Self {
+        load_dotenv_if_present();
         let hmac_secret = std::env::var("VANTAGE_HMAC_SECRET")
             .ok()
             .filter(|s| !s.trim().is_empty())
@@ -110,7 +141,7 @@ impl Default for ClusterConfig {
         let netuid = std::env::var("VANTAGE_NETUID")
             .ok()
             .and_then(|s| s.trim().parse::<i64>().ok())
-            .unwrap_or(1);
+            .unwrap_or(682);
         let state_path = std::env::var("VANTAGE_VALIDATOR_STATE_PATH")
             .ok()
             .filter(|s| !s.trim().is_empty())
@@ -186,6 +217,8 @@ async fn run_validator_epoch(
             None,
             None,
         );
+        // Canary challenges must always be masked on the wire so miners see a standard probe.
+        debug_assert_ne!(can_syn.task_type, "canary");
         let resps = query_http_miners_async_with_keypair(
             &can_syn,
             std::slice::from_ref(ep),
@@ -399,11 +432,33 @@ pub async fn run_cluster(cfg: ClusterConfig) -> Result<(), String> {
         }
     });
 
-    // 3. Spawn 5 Regional Miners with distinct per-miner Ed25519 + ML-DSA-65 keypairs
-    // and dedicated validator caller Ed25519 auth (no open anonymous miner endpoints).
+    // 3. Spawn 5 Regional Miners with distinct per-miner Ed25519 + ML-DSA-65 keypairs,
+    // dedicated validator caller Ed25519 auth, and local signed PQC witness + RTT receipts.
     let validator_kp = Arc::new(HybridKeypair::generate());
     let mut allowed_callers = BTreeSet::new();
     allowed_callers.insert(validator_kp.ed25519_hotkey());
+
+    let pqc_enabled = std::env::var("VANTAGE_WITNESS_PQC_ENABLED")
+        .ok()
+        .map(|v| !matches!(v.trim().to_lowercase().as_str(), "0" | "false" | "no"))
+        .unwrap_or(true);
+    let witness_kp: Option<Arc<HybridKeypair>> = if pqc_enabled {
+        let kp = std::env::var("VANTAGE_WITNESS_PQC_SEED_HEX")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .and_then(|hex_seed| HybridKeypair::from_seed_hex(&hex_seed).ok())
+            .unwrap_or_else(HybridKeypair::generate);
+        Some(Arc::new(kp))
+    } else {
+        None
+    };
+    let witness_secret = Some(
+        std::env::var("VANTAGE_WITNESS_SECRET")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "vantage-local-witness-secret".to_string())
+            .into_bytes(),
+    );
 
     let mut miner_bindings = Vec::with_capacity(DEFAULT_MINER_SPECS.len());
     for ((spec, _port, listener), ep) in miner_listeners.into_iter().zip(miner_endpoints.iter()) {
@@ -428,6 +483,8 @@ pub async fn run_cluster(cfg: ClusterConfig) -> Result<(), String> {
             allow_loopback_ports: vec![cfg.canary_port],
             allow_open: false,
             allowed_hotkeys: Some(allowed_callers.clone()),
+            witness_keypair: witness_kp.clone(),
+            witness_secret: witness_secret.clone(),
             ..Default::default()
         };
         let app = miner_router(miner_cfg).into_make_service_with_connect_info::<SocketAddr>();
@@ -451,6 +508,28 @@ pub async fn run_cluster(cfg: ClusterConfig) -> Result<(), String> {
         BaseValidator::new("live_probe", 5.0, Some(cfg.state_path.clone()), None, false);
     validator.require_signature = true;
     validator.allow_hmac = false;
+    validator.require_rtt_attestation = std::env::var("VANTAGE_REQUIRE_RTT_ATTESTATION")
+        .ok()
+        .map(|v| !matches!(v.trim().to_lowercase().as_str(), "0" | "false" | "no"))
+        .unwrap_or(true);
+    validator.witness_secret = witness_secret.clone();
+    if let Some(ref wkp) = witness_kp {
+        let wpk = wkp.public_key();
+        for anchor_id in [
+            "anchor-apac-id",
+            "anchor-apac-sg",
+            "anchor-apac-vn",
+            "anchor-eu-de",
+            "anchor-eu-gb",
+            "anchor-us-dc",
+            "anchor-us-east",
+            "anchor-latam-br",
+        ] {
+            validator
+                .witness_hybrid_pubkeys
+                .insert(anchor_id.to_string(), wpk.clone());
+        }
+    }
     for binding in &miner_bindings {
         if let Some(ref hk) = binding.expected_hotkey {
             validator.miner_hotkeys.insert(binding.uid, hk.clone());
