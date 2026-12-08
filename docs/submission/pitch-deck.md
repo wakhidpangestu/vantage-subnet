@@ -65,7 +65,7 @@
 ---
 
 ## Slide 8: Live Telemetry, Single-Binary Launch & Demo Flow
-- **Single-Binary `vantage` Launch (`vantage cluster` / `START.bat`):**
+- **Single-Binary `vantage` Launch (`vantage cluster` + `pnpm --dir web dev`):**
   - One command launches the canary server (`:8090`: `/`, `/permit2-kit`, `/seaport-kit`, `/clean`), 5 regional miners (`APAC-ID`, `LATAM-BR`, `APAC-SG` Sybil pair, `EU-DE` `AS24940`), validator loop, gateway `:8080`, and Next.js 16 `:3000`.
 - **4-Route Next.js 16 App Router UI (`web/` via `/api/gateway/[...path]`):**
   1. `/`: Tight overview, expanded Hero workbench with dual-series Quorum Activity chart, geometric pillar emblems, plain-English 4-step `How It Works` flow, 3-role guide, and Blockaid/Blowfish/ScamSniffer matrix.

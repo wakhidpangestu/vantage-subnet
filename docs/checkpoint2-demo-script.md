@@ -3,7 +3,7 @@
 **Target Duration:** 2 minutes 45 seconds (1080p, 30fps, clean terminal + browser split or quick cuts)  
 **Prep Time:** < 15 minutes  
 **Pre-Flight Setup:**
-1. Run `START.bat` (or `vantage cluster` + `npm --prefix web run dev`) so Gateway `:8080` and Next.js `:3000` are live.
+1. Run `vantage cluster` (or `cargo run --manifest-path rust/Cargo.toml -p vantage-cli -- cluster`) and `pnpm --dir web dev` so Gateway `:8080` and Next.js `:3000` are live.
 2. Load `extension/` as an unpacked Chrome MV3 extension (`chrome://extensions`).
 3. Open 3 clean windows/tabs:
    - Browser Tab 1: `http://localhost:3000` (Vantage Overview & Hero)

@@ -91,15 +91,18 @@ pip install "bittensor==11.3.8"
 pytest -v
 ```
 
-### 3. Next.js 16 Dashboard & Windows One-Click Launch
+### 3. Next.js 16 Dashboard & Local Cluster Launch
 
 ```bash
-# Start Next.js 16 Web UI
+# Terminal 1: Start the Rust single-binary cluster (canary :8090, miners :8091..8095, gateway :8080)
+cargo run --manifest-path rust/Cargo.toml -p vantage-cli -- cluster
+
+# Terminal 2: Start Next.js 16 Web UI (:3000)
 pnpm --dir web install --frozen-lockfile
 pnpm --dir web dev
 ```
 
-**Windows One-Click Launch:** Double-click the one-click Windows cluster launcher `START.bat` to launch the local subnet cluster (`rust\target\release\vantage.exe cluster --no-web`; canary `:8090`, 5 regional miners `:8091..8095`, validator state loop, API gateway `:8080`, and Next.js `:3000`) and automatically install missing `web/node_modules`, then run `STOP.bat` to stop all processes cleanly. Cross-platform single-binary launcher: `vantage cluster` (or `cargo run --manifest-path rust/Cargo.toml -p vantage-cli -- cluster`).
+Cross-platform single-binary launcher: `vantage cluster` (or `cargo run --manifest-path rust/Cargo.toml -p vantage-cli -- cluster`), stopped cleanly with `Ctrl+C`.
 
 ### 4. Deployment Targets (Vercel, VPS / Docker, Testnet & Chrome MV3)
 
@@ -134,7 +137,6 @@ Bittensor-Hackathon/
 ├── docs/                # Core architecture, incentive design, economics, demo script & Checkpoint #2 PDF
 │   └── submission/      # Checkpoint #1/#2 dossiers, compliance, pitch deck, GTM & roadmap
 ├── .github/workflows/   # 6-job CI matrix (rust, python, bittensor-v11, browser-prober, web, foundry)
-├── START.bat / STOP.bat # Windows cluster launchers
 ├── SECURITY.md          # Defensive probing AUP, Rust/Python anti-SSRF rules & advisory disclaimer
 ├── .env.example         # Documented environment variables for local, VPS, witness, testnet, and Vercel
 └── pyproject.toml       # Python package & pytest configuration
