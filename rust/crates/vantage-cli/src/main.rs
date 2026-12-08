@@ -830,10 +830,15 @@ async fn main() {
                 hmac_secret.map(|s| s.into_bytes()),
                 !strict_geo,
             );
-            val.witness_secret = witness_secret
+            let clean_witness_secret = witness_secret
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty())
                 .map(|s| s.into_bytes());
+            if require_rtt {
+                val.witness_secret = clean_witness_secret;
+            } else {
+                val.runtime_witness_secret = clean_witness_secret;
+            }
             val.require_rtt_attestation = require_rtt;
             for target in &parsed_miners {
                 if let (Some(uid), Some(ref hk)) = (target.uid, &target.expected_hotkey) {

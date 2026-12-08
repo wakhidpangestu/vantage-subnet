@@ -1809,6 +1809,30 @@ def test_wave3b_verified_origin_hijacks_simulation_hook_proxy_ip_and_state_prese
         assert mc_canon["blocked"] is False
         assert mc_canon["verdict"] == "SAFE_PASS_VERIFIED_ORIGIN"
 
+        mc2_bad = client.post(
+            "/v1/rpc",
+            json={
+                "id": 1151,
+                "origin": "https://app.uniswap.org",
+                "method": "eth_sendTransaction",
+                "params": [{"to": "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef", "data": "0x5ae401dc0000"}],
+            },
+        ).json()
+        assert mc2_bad["blocked"] is True
+        assert mc2_bad["error"]["code"] == -32000
+
+        mc2_canon = client.post(
+            "/v1/rpc",
+            json={
+                "id": 1152,
+                "origin": "https://app.uniswap.org",
+                "method": "eth_sendTransaction",
+                "params": [{"to": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45", "data": "0x5ae401dc0000"}],
+            },
+        ).json()
+        assert mc2_canon["blocked"] is False
+        assert mc2_canon["verdict"] == "SAFE_PASS_VERIFIED_ORIGIN"
+
         p2_bad_to = client.post(
             "/v1/rpc",
             json={

@@ -595,3 +595,210 @@ def test_rust_witness_output_verifies_in_python_with_and_without_epoch_id() -> N
             proc.wait(timeout=3.0)
         except subprocess.TimeoutExpired:
             proc.kill()
+
+
+def test_rust_hybrid_rtt_attestation_verifies_in_python_validator() -> None:
+    import socket
+    import time
+    import httpx
+    from scripts.egress_witness_server import sign_witness_request
+    from subnet.miner import BaseMiner
+    from subnet.validator import (
+        CTX_WITNESS_V1,
+        BaseValidator,
+        domain_bind_ed25519_msg,
+        verify_rtt_attestation,
+    )
+
+    rust_bin = _resolve_rust_binary()
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        port = int(s.getsockname()[1])
+
+    env = dict(os.environ)
+    env["VANTAGE_WITNESS_PQC_SEED_HEX"] = "33" * 32
+    env["VANTAGE_CALLER_HMAC_SECRET"] = "cross-lang-rtt-caller-secret"
+    env["VANTAGE_TRUST_X_FORWARDED_FOR"] = "1"
+    env["VANTAGE_WITNESS_REGION"] = "APAC-ID"
+
+    proc = subprocess.Popen(
+        [str(rust_bin), "witness", "--host", "127.0.0.1", "--port", str(port)],
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        base = f"http://127.0.0.1:{port}"
+        deadline = time.monotonic() + 8.0
+        ready = False
+        while time.monotonic() < deadline:
+            try:
+                r = httpx.get(f"{base}/health", timeout=0.5)
+                if r.status_code == 200:
+                    ready = True
+                    break
+            except Exception:
+                time.sleep(0.1)
+        assert ready, "Rust vantage witness failed to become ready"
+
+        init_req = sign_witness_request(
+            uid=15,
+            hotkey="hk-rust-py-rtt",
+            nonce="rtt-init-nonce-1",
+            secret="cross-lang-rtt-caller-secret",
+        )
+        r_init = httpx.post(
+            f"{base}/rtt-challenge/init",
+            json=init_req,
+            headers={"X-Forwarded-For": "114.124.200.12"},
+            timeout=2.0,
+        )
+        assert r_init.status_code == 200, r_init.text
+        rtt_nonce = r_init.json()["nonce"]
+
+        comp_req = sign_witness_request(
+            uid=15,
+            hotkey="hk-rust-py-rtt",
+            nonce=rtt_nonce,
+            secret="cross-lang-rtt-caller-secret",
+        )
+        comp_req["claimed_region"] = "APAC-ID"
+        r_comp = httpx.post(
+            f"{base}/rtt-challenge/complete",
+            json=comp_req,
+            headers={"X-Forwarded-For": "114.124.200.12"},
+            timeout=2.0,
+        )
+        assert r_comp.status_code == 200, r_comp.text
+        body = r_comp.json()
+        att = body["attestation"]
+        hsig = body["hybrid_signature"]
+        hpk = body["hybrid_public_key"]
+
+        # Domain-bound (CTX_WITNESS_V1) Ed25519 signature inside hybrid_signature verifies True
+        assert (
+            verify_rtt_attestation(
+                att,
+                hybrid_ed25519_signature=hsig["ed25519_sig_hex"],
+                witness_ed25519_pk_hex=hpk["ed25519_pk_hex"],
+            )
+            is True
+        )
+        # Wrong-context (raw msg without CTX_WITNESS_V1) must fail
+        assert (
+            verify_rtt_attestation(
+                att,
+                ed25519_signature=hsig["ed25519_sig_hex"],
+                witness_ed25519_pk_hex=hpk["ed25519_pk_hex"],
+            )
+            is False
+        )
+        # Tampered signature or wrong domain context digest fails
+        bad_sig = ("00" if hsig["ed25519_sig_hex"][:2] != "00" else "ff") + hsig["ed25519_sig_hex"][2:]
+        assert (
+            verify_rtt_attestation(
+                att,
+                hybrid_ed25519_signature=bad_sig,
+                witness_ed25519_pk_hex=hpk["ed25519_pk_hex"],
+            )
+            is False
+        )
+        assert domain_bind_ed25519_msg(b"abc", CTX_WITNESS_V1) != domain_bind_ed25519_msg(
+            b"abc", b"wrong.ctx"
+        )
+
+        # End-to-end BaseValidator.default_scorer validates Rust HybridKeypair RTT attestation (geo_score == 1.0)
+        kp_miner = Ed25519Keypair.generate()
+        miner = BaseMiner(uid=15, region="APAC-ID", keypair=kp_miner)
+        val = BaseValidator(allow_unverified_geo=True)
+        val.mark_geo_verified(15, "APAC-ID")
+        val.witness_rtt_pubkeys[att["anchor_id"]] = hpk["ed25519_pk_hex"]
+        val._axon_observed_ips[15] = "114.124.200.12"
+
+        clean_html = "<!doctype html><html><head><title>App</title></head><body><p>Clean</p></body></html>"
+        dom_hash = analyze_html(clean_html).dom_hash
+        chal = val.build_challenge("https://example.org/", target_region="APAC-ID", probe_tier="tier1_fast")
+        att_for_miner = dict(att)
+        att_for_miner["hotkey"] = kp_miner.hotkey
+        # Re-sign attestation bound to miner hotkey via second RTT challenge
+        init_req2 = sign_witness_request(
+            uid=15,
+            hotkey=kp_miner.hotkey,
+            nonce="rtt-init-nonce-2",
+            secret="cross-lang-rtt-caller-secret",
+        )
+        r_init2 = httpx.post(
+            f"{base}/rtt-challenge/init",
+            json=init_req2,
+            headers={"X-Forwarded-For": "114.124.200.12"},
+            timeout=2.0,
+        )
+        assert r_init2.status_code == 200, r_init2.text
+        rtt_nonce2 = r_init2.json()["nonce"]
+        comp_req2 = sign_witness_request(
+            uid=15,
+            hotkey=kp_miner.hotkey,
+            nonce=rtt_nonce2,
+            secret="cross-lang-rtt-caller-secret",
+        )
+        comp_req2["claimed_region"] = "APAC-ID"
+        r_comp2 = httpx.post(
+            f"{base}/rtt-challenge/complete",
+            json=comp_req2,
+            headers={"X-Forwarded-For": "114.124.200.12"},
+            timeout=2.0,
+        )
+        assert r_comp2.status_code == 200, r_comp2.text
+        body2 = r_comp2.json()
+        att2 = body2["attestation"]
+        hsig2 = body2["hybrid_signature"]
+
+        resp = miner.handle(
+            VantageProbeSynapse.from_dict(chal.to_dict()),
+            worker_fn=lambda _s: {
+                "dom_hash": dom_hash,
+                "status_class": "clean",
+                "drainer_signals": [],
+                "cloaking_delta": 0.0,
+                "status_code": 200,
+                "redirect_chain": [],
+                "evidence_html": clean_html,
+                "rpc_calls": [],
+                "rtt_attestation": att2,
+                "rtt_hybrid_signature": hsig2,
+            },
+        )
+        obs = val.default_scorer(resp, expected_uid=15, expected_hotkey=kp_miner.hotkey)
+        assert obs.evidence_valid is True
+        assert obs.geo_score == 1.0
+
+        # Tampered hybrid_signature in BaseValidator yields geo_score == 0.0
+        chal_bad = val.build_challenge("https://example.org/", target_region="APAC-ID", probe_tier="tier1_fast")
+        bad_hsig2 = {
+            "ed25519_sig_hex": ("00" if hsig2["ed25519_sig_hex"][:2] != "00" else "ff")
+            + hsig2["ed25519_sig_hex"][2:],
+            "mldsa65_sig_hex": hsig2["mldsa65_sig_hex"],
+        }
+        resp_bad = miner.handle(
+            VantageProbeSynapse.from_dict(chal_bad.to_dict()),
+            worker_fn=lambda _s: {
+                "dom_hash": dom_hash,
+                "status_class": "clean",
+                "drainer_signals": [],
+                "cloaking_delta": 0.0,
+                "status_code": 200,
+                "redirect_chain": [],
+                "evidence_html": clean_html,
+                "rpc_calls": [],
+                "rtt_attestation": att2,
+                "rtt_hybrid_signature": bad_hsig2,
+            },
+        )
+        obs_bad = val.default_scorer(resp_bad, expected_uid=15, expected_hotkey=kp_miner.hotkey)
+        assert obs_bad.geo_score == 0.0
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=3.0)
+        except subprocess.TimeoutExpired:
+            proc.kill()

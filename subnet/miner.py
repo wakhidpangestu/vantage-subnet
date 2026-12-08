@@ -577,6 +577,7 @@ class BaseMiner:
         external_scripts_inspected = 0
         external_script_evidence: Optional[str] = None
         external_script_sha256: Optional[str] = None
+        external_script_urls: List[str] = []
 
         if is_http_direct and not analysis.is_malicious and analysis.external_scripts:
             script_urls = _resolve_external_scripts(
@@ -585,6 +586,7 @@ class BaseMiner:
                 allow_loopback_ports=self.allow_loopback_ports,
             )
             combined_js_parts: List[str] = []
+            fetched_urls: List[str] = []
             script_timeout_s = max(0.5, min(timeout_s, EXTERNAL_SCRIPT_TIMEOUT_S))
             base_script_headers = {
                 "Accept-Language": probe_headers.get("Accept-Language", "en-US,en;q=0.9"),
@@ -605,6 +607,7 @@ class BaseMiner:
                 )
                 if not js_err and 200 <= js_status < 400 and js_text:
                     external_scripts_inspected += 1
+                    fetched_urls.append(script_url)
                     raw_bytes = js_text.encode("utf-8", errors="replace")[:MAX_EXTERNAL_SCRIPT_BYTES]
                     combined_js_parts.append(raw_bytes.decode("utf-8", errors="replace"))
             if combined_js_parts:
@@ -616,6 +619,7 @@ class BaseMiner:
                     external_script_sha256 = hashlib.sha256(
                         snippet.encode("utf-8", errors="replace")
                     ).hexdigest()
+                    external_script_urls = fetched_urls
                 for sig in ext_analysis.signals:
                     if sig not in merged_signals:
                         merged_signals.append(sig)
@@ -656,6 +660,7 @@ class BaseMiner:
         if external_script_evidence is not None and external_script_sha256 is not None:
             out["external_script_evidence"] = external_script_evidence
             out["external_script_sha256"] = external_script_sha256
+            out["external_script_urls"] = external_script_urls
         if probe_dom_hash:
             out["body_sha256"] = probe_dom_hash
         self._attach_beacon_token(out, html)

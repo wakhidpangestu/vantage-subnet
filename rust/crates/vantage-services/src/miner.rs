@@ -555,7 +555,7 @@ pub async fn handle_synapse(
         let mut eff_risk_score = analysis.risk_score;
         let mut eff_is_malicious = analysis.is_malicious;
         let mut external_scripts_inspected = 0usize;
-        let mut external_script_evidence: Option<(String, String)> = None;
+        let mut external_script_evidence: Option<(String, String, Vec<String>)> = None;
 
         if is_http_direct && !analysis.is_malicious && !analysis.external_scripts.is_empty() {
             let script_urls = resolve_external_scripts(
@@ -564,6 +564,7 @@ pub async fn handle_synapse(
                 &cfg.allow_loopback_ports,
             );
             let mut combined_js = String::new();
+            let mut fetched_urls: Vec<String> = Vec::new();
             let script_timeout_s = ((synapse.deadline_ms as f64 / 1000.0).clamp(0.5, 30.0))
                 .min(EXTERNAL_SCRIPT_TIMEOUT_S);
             let mut base_script_headers = BTreeMap::new();
@@ -591,6 +592,7 @@ pub async fn handle_synapse(
                 {
                     if (200..400).contains(&js_res.status_code) && !js_res.body.is_empty() {
                         external_scripts_inspected += 1;
+                        fetched_urls.push(script_url.clone());
                         let bound = js_res.body.len().min(MAX_EXTERNAL_SCRIPT_BYTES);
                         let chunk = String::from_utf8_lossy(&js_res.body[..bound]);
                         if !combined_js.is_empty() {
@@ -608,7 +610,7 @@ pub async fn handle_synapse(
                         .take(MAX_EXTERNAL_SCRIPT_EVIDENCE_CHARS)
                         .collect();
                     let snippet_sha = sha256_hex(snippet.as_bytes());
-                    external_script_evidence = Some((snippet, snippet_sha));
+                    external_script_evidence = Some((snippet, snippet_sha, fetched_urls));
                 }
                 for sig in ext_analysis.signals {
                     if !merged_signals.contains(&sig) {
@@ -674,7 +676,7 @@ pub async fn handle_synapse(
                 obj.insert("body_sha256".to_string(), Value::String(probe_dom_hash));
             }
         }
-        if let Some((snippet, snippet_sha)) = external_script_evidence {
+        if let Some((snippet, snippet_sha, urls)) = external_script_evidence {
             if let Some(obj) = out.as_object_mut() {
                 obj.insert(
                     "external_script_evidence".to_string(),
@@ -684,6 +686,7 @@ pub async fn handle_synapse(
                     "external_script_sha256".to_string(),
                     Value::String(snippet_sha),
                 );
+                obj.insert("external_script_urls".to_string(), json!(urls));
             }
         }
         if let Some(token) = extract_vantage_beacon(&html) {

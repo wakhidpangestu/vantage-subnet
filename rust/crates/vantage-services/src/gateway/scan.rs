@@ -25,7 +25,7 @@ use vantage_core::VantageError;
 use crate::miner::EVIDENCE_HTML_MAX_CHARS;
 use crate::validator::{
     compute_gateway_evidence_hash, load_validator_state_from, query_http_miners_async_with_keypair,
-    BaseValidator, NetworkWitness, MAX_EXTERNAL_SCRIPT_EVIDENCE_VALIDATOR_CHARS,
+    verify_runtime_witness, BaseValidator, NetworkWitness,
 };
 
 use super::auth::{check_sliding_bucket, client_ip_str, validate_api_key};
@@ -284,7 +284,7 @@ pub(crate) async fn run_consensus_probe(
         BaseValidator::new("live_probe", 600.0, None, cfg.hmac_secret.clone(), true);
     validator.require_signature = true;
     validator.allow_hmac = !cfg.production_mode && cfg.hmac_secret.is_some();
-    validator.witness_secret = cfg.runtime_witness_secret.clone().or_else(|| {
+    validator.runtime_witness_secret = cfg.runtime_witness_secret.clone().or_else(|| {
         std::env::var("VANTAGE_RUNTIME_WITNESS_SECRET")
             .ok()
             .or_else(|| std::env::var("VANTAGE_WITNESS_SECRET").ok())
@@ -292,7 +292,7 @@ pub(crate) async fn run_consensus_probe(
             .filter(|s| !s.is_empty())
             .map(|s| s.into_bytes())
     });
-    validator.witness_hybrid_pubkeys = if !cfg.runtime_witness_pubkeys.is_empty() {
+    validator.runtime_witness_hybrid_pubkeys = if !cfg.runtime_witness_pubkeys.is_empty() {
         cfg.runtime_witness_pubkeys.clone()
     } else {
         std::env::var("VANTAGE_RUNTIME_WITNESS_PUBKEYS")
@@ -503,19 +503,28 @@ pub(crate) async fn run_consensus_probe(
                 .get("external_script_evidence")
                 .and_then(Value::as_str)
                 .filter(|s| {
-                    !s.trim().is_empty() && s.len() <= MAX_EXTERNAL_SCRIPT_EVIDENCE_VALIDATOR_CHARS
+                    !s.trim().is_empty() && BaseValidator::external_script_evidence_within_bounds(s)
                 })
             {
-                let sha_ok = match result_map
+                let sha_ok = result_map
                     .get("external_script_sha256")
                     .and_then(Value::as_str)
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
-                {
-                    Some(claimed) => constant_time_eq_str(claimed, &sha256_hex(ext_js.as_bytes())),
-                    None => true,
-                };
-                if sha_ok {
+                    .is_some_and(|claimed| {
+                        constant_time_eq_str(claimed, &sha256_hex(ext_js.as_bytes()))
+                    });
+                let urls_ok = result_map
+                    .get("external_script_urls")
+                    .filter(|v| !v.is_null())
+                    .is_none_or(|urls_val| {
+                        BaseValidator::external_script_urls_match(
+                            sanitized_url,
+                            &reg_analysis.external_scripts,
+                            urls_val,
+                        )
+                    });
+                if sha_ok && urls_ok {
                     let ext_analysis = analyze_script_js(ext_js);
                     for sig in ext_analysis.signals {
                         if !reg_signals.contains(&sig) {
@@ -620,11 +629,15 @@ pub(crate) async fn run_consensus_probe(
             (Some(_), None) => false,
             (None, _) => base_ip.is_some() && miner_ip == base_ip,
         };
-        let runtime_attested = crate::validator::verify_runtime_witness(
+        let combined_runtime_pubkeys = validator.combined_runtime_witness_pubkeys();
+        let runtime_attested = verify_runtime_witness(
             &resp,
             &result_map,
-            validator.witness_secret.as_deref(),
-            &validator.witness_hybrid_pubkeys,
+            validator
+                .runtime_witness_secret
+                .as_deref()
+                .or(validator.witness_secret.as_deref()),
+            &combined_runtime_pubkeys,
         );
 
         verified_items.push(VerifiedItem {

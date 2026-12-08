@@ -45,9 +45,10 @@ from subnet.reward import (
     score_response,
 )
 from subnet.validator import (
-    MAX_EXTERNAL_SCRIPT_EVIDENCE_VALIDATOR_CHARS,
     BaseValidator,
     MinerEndpointBinding,
+    _external_script_evidence_within_bounds,
+    _external_script_urls_match,
     _normalise_weight_vector,
     compute_ip_prefix_hash,
     query_http_miners,
@@ -173,6 +174,7 @@ DANGEROUS_SELECTORS: Dict[str, str] = {
     "0x2b67b570": "Permit2 permit",
     "0x30f28b7a": "Permit2 permitTransferFrom",
     "0xac9650d8": "multicall",
+    "0x5ae401dc": "multicall",
     "0xfb0f3ee1": "Seaport fulfillBasicOrder",
     "0xb3a34c4c": "Seaport fulfillOrder",
     "0x3593564c": "UniversalRouter execute",
@@ -1657,14 +1659,22 @@ async def _run_consensus_probe(
             if (
                 isinstance(ext_js, str)
                 and ext_js.strip()
-                and len(ext_js) <= MAX_EXTERNAL_SCRIPT_EVIDENCE_VALIDATOR_CHARS
+                and _external_script_evidence_within_bounds(ext_js)
             ):
                 claimed_sha = result_map.get("external_script_sha256")
-                sha_ok = True
+                sha_ok = False
                 if isinstance(claimed_sha, str) and claimed_sha.strip():
                     actual_sha = hashlib.sha256(ext_js.encode("utf-8", errors="replace")).hexdigest()
                     sha_ok = hmac.compare_digest(claimed_sha.strip(), actual_sha)
-                if sha_ok:
+                ext_urls_val = result_map.get("external_script_urls")
+                urls_ok = (
+                    True
+                    if ext_urls_val is None
+                    else _external_script_urls_match(
+                        sanitized_url, reg_analysis.external_scripts, ext_urls_val
+                    )
+                )
+                if sha_ok and urls_ok:
                     ext_analysis = analyze_script_js(ext_js)
                     for sig in ext_analysis.signals:
                         if sig not in reg_signals:
@@ -2785,10 +2795,10 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                                 unverified_block_reasons,
                                 "Unlimited uint256 approval detected in calldata",
                             )
-                    elif selector == "0xac9650d8":
+                    elif selector in ("0xac9650d8", "0x5ae401dc"):
                         _push_unique(
                             unverified_block_reasons,
-                            "Dangerous selector 0xac9650d8 (multicall)",
+                            f"Dangerous selector {selector} (multicall)",
                         )
                         if not to_addr or to_addr not in CANONICAL_PROTOCOL_SPENDERS:
                             _push_unique(verified_hijack_reasons, VERIFIED_MULTICALL_HIJACK_MSG)

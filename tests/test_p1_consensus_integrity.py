@@ -958,9 +958,66 @@ def test_wave4_external_script_evidence_end_to_end_validator_and_scan(
         assert resp1.status_class == "cloaked_malicious"
         assert "external_script_evidence" in resp1.result
         assert "external_script_sha256" in resp1.result
+        assert resp1.result.get("external_script_urls") == [f"http://127.0.0.1:{cdn_port}/drainer.js"]
         obs1 = val.default_scorer(resp1, expected_uid=1, expected_hotkey=kp1.hotkey)
         assert obs1.evidence_valid is True
-        assert obs1.correctness >= 0.85
+        assert obs1.correctness == 0.80
+        from subnet.reward import passes_hard_gate
+
+        assert passes_hard_gate(obs1) is True
+
+        # 1b. Missing external_script_sha256 fails closed
+        chal_no_sha = val.build_challenge(
+            target_url,
+            target_region="APAC-ID",
+            probe_tier="tier1_fast",
+            payload={"baseline_html": us_clean_html, "baseline_status": 200},
+        )
+        no_sha_resp = m1.handle(
+            VantageProbeSynapse.from_dict(chal_no_sha.to_dict()),
+            worker_fn=lambda _s: {
+                "dom_hash": analyze_html(spa_html).dom_hash,
+                "status_class": "cloaked_malicious",
+                "drainer_signals": ["Permit2"],
+                "cloaking_delta": 0.9,
+                "status_code": 200,
+                "redirect_chain": [],
+                "evidence_html": spa_html,
+                "external_script_evidence": drainer_js,
+                "external_script_urls": [f"http://127.0.0.1:{cdn_port}/drainer.js"],
+                "rpc_calls": [],
+            },
+        )
+        no_sha_obs = val.default_scorer(no_sha_resp, expected_uid=1, expected_hotkey=kp1.hotkey)
+        assert no_sha_obs.evidence_valid is False
+        assert no_sha_obs.correctness == 0.0
+
+        # 1c. Mismatched external_script_urls fails closed
+        chal_bad_url = val.build_challenge(
+            target_url,
+            target_region="APAC-ID",
+            probe_tier="tier1_fast",
+            payload={"baseline_html": us_clean_html, "baseline_status": 200},
+        )
+        bad_url_resp = m1.handle(
+            VantageProbeSynapse.from_dict(chal_bad_url.to_dict()),
+            worker_fn=lambda _s: {
+                "dom_hash": analyze_html(spa_html).dom_hash,
+                "status_class": "cloaked_malicious",
+                "drainer_signals": ["Permit2"],
+                "cloaking_delta": 0.9,
+                "status_code": 200,
+                "redirect_chain": [],
+                "evidence_html": spa_html,
+                "external_script_evidence": drainer_js,
+                "external_script_sha256": hashlib.sha256(drainer_js.encode("utf-8")).hexdigest(),
+                "external_script_urls": ["https://attacker.example/spoofed.js"],
+                "rpc_calls": [],
+            },
+        )
+        bad_url_obs = val.default_scorer(bad_url_resp, expected_uid=1, expected_hotkey=kp1.hotkey)
+        assert bad_url_obs.evidence_valid is False
+        assert bad_url_obs.correctness == 0.0
 
         # 2. Plain HTML without <script src> cannot spoof external_script_evidence
         plain_html = "<!doctype html><html><head><title>Plain</title></head><body><p>Hello</p></body></html>"

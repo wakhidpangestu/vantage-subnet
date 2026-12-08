@@ -350,7 +350,7 @@ fn dangerous_selector_label(sel: &str) -> Option<&'static str> {
         "0xd505accf" => Some("ERC20 permit"),
         "0x2b67b570" => Some("Permit2 permit"),
         "0x30f28b7a" => Some("Permit2 permitTransferFrom"),
-        "0xac9650d8" => Some("multicall"),
+        "0xac9650d8" | "0x5ae401dc" => Some("multicall"),
         "0xfb0f3ee1" => Some("Seaport fulfillBasicOrder"),
         "0xb3a34c4c" => Some("Seaport fulfillOrder"),
         "0x3593564c" => Some("UniversalRouter execute"),
@@ -681,10 +681,10 @@ fn inspect_tx_call_object(obj: &serde_json::Map<String, Value>, out: &mut RpcPay
                         "Unlimited uint256 approval detected in calldata".to_string(),
                     );
                 }
-            } else if selector == "0xac9650d8" {
+            } else if matches!(selector.as_str(), "0xac9650d8" | "0x5ae401dc") {
                 RpcPayloadInspection::push_unique(
                     &mut out.unverified_block_reasons,
-                    "Dangerous selector 0xac9650d8 (multicall)".to_string(),
+                    format!("Dangerous selector {selector} (multicall)"),
                 );
                 if to_addr.is_empty() || !is_canonical_spender(&to_addr) {
                     RpcPayloadInspection::push_unique(

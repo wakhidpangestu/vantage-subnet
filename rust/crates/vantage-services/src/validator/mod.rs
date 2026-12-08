@@ -48,6 +48,8 @@ pub const MAX_ISSUED_CHALLENGES: usize = 512;
 pub const MAX_MINER_HTTP_BODY_BYTES: usize = 512 * 1024;
 pub const MAX_EVIDENCE_HTML_CHARS: usize = 65536;
 pub const MAX_EXTERNAL_SCRIPT_EVIDENCE_VALIDATOR_CHARS: usize = 32768;
+pub const MAX_EXTERNAL_SCRIPT_EVIDENCE_VALIDATOR_BYTES: usize = 131_072;
+pub const MAX_EXTERNAL_SCRIPT_URLS: usize = 32;
 
 pub type SharedValidatorState = Arc<RwLock<Option<Value>>>;
 
@@ -324,6 +326,8 @@ pub struct BaseValidator {
     pub asn_db_path: Option<String>,
     pub witness_secret: Option<Vec<u8>>,
     pub witness_hybrid_pubkeys: BTreeMap<String, HybridPublicKey>,
+    pub runtime_witness_secret: Option<Vec<u8>>,
+    pub runtime_witness_hybrid_pubkeys: BTreeMap<String, HybridPublicKey>,
     pub require_rtt_attestation: bool,
     pub rtt_replay_cache: ReplayCache,
     pub verified_regions: BTreeMap<i64, String>,
@@ -378,6 +382,8 @@ impl BaseValidator {
             asn_db_path: std::env::var("VANTAGE_ASN_DB_PATH").ok(),
             witness_secret: None,
             witness_hybrid_pubkeys: BTreeMap::new(),
+            runtime_witness_secret: None,
+            runtime_witness_hybrid_pubkeys: BTreeMap::new(),
             require_rtt_attestation: false,
             rtt_replay_cache: ReplayCache::with_defaults(),
             verified_regions: BTreeMap::new(),
@@ -405,6 +411,82 @@ impl BaseValidator {
         self.require_rtt_attestation
             || !self.witness_hybrid_pubkeys.is_empty()
             || self.witness_secret.is_some()
+    }
+
+    pub fn combined_runtime_witness_pubkeys(&self) -> BTreeMap<String, HybridPublicKey> {
+        let mut combined = BTreeMap::new();
+        for (k, v) in &self.witness_hybrid_pubkeys {
+            combined.insert(format!("rtt:{k}"), v.clone());
+        }
+        for (k, v) in &self.runtime_witness_hybrid_pubkeys {
+            combined.insert(format!("rt:{k}"), v.clone());
+        }
+        combined
+    }
+
+    pub fn verify_runtime_witness_for(
+        &self,
+        resp: &VantageProbeSynapse,
+        result_map: &serde_json::Map<String, Value>,
+    ) -> bool {
+        let combined = self.combined_runtime_witness_pubkeys();
+        verify_runtime_witness(
+            resp,
+            result_map,
+            self.runtime_witness_secret
+                .as_deref()
+                .or(self.witness_secret.as_deref()),
+            &combined,
+        )
+    }
+
+    pub fn external_script_evidence_within_bounds(ext_s: &str) -> bool {
+        ext_s.len() <= MAX_EXTERNAL_SCRIPT_EVIDENCE_VALIDATOR_BYTES
+            && ext_s.chars().count() <= MAX_EXTERNAL_SCRIPT_EVIDENCE_VALIDATOR_CHARS
+    }
+
+    pub fn external_script_urls_match(
+        target_url: &str,
+        html_scripts: &[String],
+        claimed_urls_val: &Value,
+    ) -> bool {
+        let Some(arr) = claimed_urls_val.as_array() else {
+            return false;
+        };
+        if arr.is_empty() || arr.len() > MAX_EXTERNAL_SCRIPT_URLS || html_scripts.is_empty() {
+            return false;
+        }
+        let mut listed: Vec<&str> = Vec::with_capacity(arr.len());
+        for item in arr {
+            let Some(s) = item.as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+                return false;
+            };
+            listed.push(s);
+        }
+        let base_url = reqwest::Url::parse(target_url.trim()).ok();
+        for raw_src in html_scripts {
+            let raw_trimmed = raw_src.trim();
+            if raw_trimmed.is_empty() {
+                continue;
+            }
+            let resolved_opt = base_url.as_ref().and_then(|b| b.join(raw_trimmed).ok());
+            for &claimed in &listed {
+                if claimed == raw_trimmed {
+                    return true;
+                }
+                if let Some(ref resolved) = resolved_opt {
+                    if claimed == resolved.as_str() {
+                        return true;
+                    }
+                    if let Ok(claimed_parsed) = reqwest::Url::parse(claimed) {
+                        if claimed_parsed == *resolved {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        false
     }
 
     pub fn resolve_miner_observed_ip(&self, uid: i64) -> Option<&str> {
@@ -973,7 +1055,18 @@ impl BaseValidator {
                 let Some(ext_s) = ext_ev_val.as_str() else {
                     return (fail_obs(deadline as f64, reg_name), rtt_eval);
                 };
-                if ext_s.len() > MAX_EXTERNAL_SCRIPT_EVIDENCE_VALIDATOR_CHARS {
+                if !Self::external_script_evidence_within_bounds(ext_s) {
+                    return (fail_obs(deadline as f64, reg_name), rtt_eval);
+                }
+            }
+        }
+        if let Some(ext_urls_val) = result_map.and_then(|m| m.get("external_script_urls")) {
+            if !ext_urls_val.is_null() {
+                let Some(arr) = ext_urls_val.as_array() else {
+                    return (fail_obs(deadline as f64, reg_name), rtt_eval);
+                };
+                if arr.len() > MAX_EXTERNAL_SCRIPT_URLS || arr.iter().any(|v| v.as_str().is_none())
+                {
                     return (fail_obs(deadline as f64, reg_name), rtt_eval);
                 }
             }
@@ -1037,26 +1130,40 @@ impl BaseValidator {
                 return (fail_obs(deadline as f64, reg_name), rtt_eval);
             }
             let s_dom_hash = Some(analysis.structural_dom_hash.clone());
+            let runtime_attested =
+                result_map.is_some_and(|m| self.verify_runtime_witness_for(resp, m));
             let mut combined_signals = analysis.signals.clone();
             let mut eff_risk_score = analysis.risk_score;
             let mut eff_is_malicious = analysis.is_malicious;
-            if !analysis.external_scripts.is_empty() {
-                if let Some(ext_js) = result_map
-                    .and_then(|m| m.get("external_script_evidence"))
+            if let Some(ext_js) = result_map
+                .and_then(|m| m.get("external_script_evidence"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+            {
+                let Some(claimed_sha) = result_map
+                    .and_then(|m| m.get("external_script_sha256"))
                     .and_then(Value::as_str)
-                    .filter(|s| !s.trim().is_empty())
-                {
-                    if let Some(claimed_sha) = result_map
-                        .and_then(|m| m.get("external_script_sha256"))
-                        .and_then(Value::as_str)
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                else {
+                    return (fail_obs(deadline as f64, reg_name), rtt_eval);
+                };
+                let actual_sha = sha256_hex(ext_js.as_bytes());
+                if !constant_time_eq_str(claimed_sha, &actual_sha) {
+                    return (fail_obs(deadline as f64, reg_name), rtt_eval);
+                }
+                if let Some(urls_val) = result_map.and_then(|m| m.get("external_script_urls")) {
+                    if !urls_val.is_null()
+                        && !Self::external_script_urls_match(
+                            &resp.target_url,
+                            &analysis.external_scripts,
+                            urls_val,
+                        )
                     {
-                        let actual_sha = sha256_hex(ext_js.as_bytes());
-                        if !constant_time_eq_str(claimed_sha, &actual_sha) {
-                            return (fail_obs(deadline as f64, reg_name), rtt_eval);
-                        }
+                        return (fail_obs(deadline as f64, reg_name), rtt_eval);
                     }
+                }
+                if !analysis.external_scripts.is_empty() {
                     let ext_analysis = analyze_script_js(ext_js);
                     for sig in ext_analysis.signals {
                         if !combined_signals.contains(&sig) {
@@ -1065,6 +1172,16 @@ impl BaseValidator {
                     }
                     eff_risk_score = eff_risk_score.max(ext_analysis.risk_score);
                     eff_is_malicious = eff_is_malicious || ext_analysis.is_malicious;
+                }
+            } else if let Some(urls_val) = result_map.and_then(|m| m.get("external_script_urls")) {
+                if !urls_val.is_null()
+                    && !Self::external_script_urls_match(
+                        &resp.target_url,
+                        &analysis.external_scripts,
+                        urls_val,
+                    )
+                {
+                    return (fail_obs(deadline as f64, reg_name), rtt_eval);
                 }
             }
             let http_status = result_map
@@ -1090,7 +1207,11 @@ impl BaseValidator {
                 if combined_signals.is_empty() {
                     return (fail_obs(deadline as f64, reg_name), rtt_eval);
                 }
-                val_delta.max(eff_risk_score).max(0.85).clamp(0.0, 1.0)
+                let mut c = val_delta.max(eff_risk_score).max(0.85).clamp(0.0, 1.0);
+                if analysis.signals.is_empty() && !runtime_attested {
+                    c = c.min(0.80);
+                }
+                c
             } else {
                 let has_drainer_claim = resp
                     .drainer_signals
@@ -1278,14 +1399,10 @@ impl BaseValidator {
                 if responses[i].status_class != "cloaked_malicious" {
                     continue;
                 }
-                let runtime_attested = responses[i].result.as_object().is_some_and(|m| {
-                    verify_runtime_witness(
-                        &responses[i],
-                        m,
-                        self.witness_secret.as_deref(),
-                        &self.witness_hybrid_pubkeys,
-                    )
-                });
+                let runtime_attested = responses[i]
+                    .result
+                    .as_object()
+                    .is_some_and(|m| self.verify_runtime_witness_for(&responses[i], m));
                 if !runtime_attested {
                     observations[i].correctness = observations[i].correctness.min(0.15);
                     let uid = observations[i].uid;

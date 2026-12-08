@@ -19,7 +19,7 @@ import sqlite3
 import tempfile
 import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
-from urllib.parse import parse_qsl, urlencode, urlparse, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlsplit, urlunsplit
 import uuid
 
 import httpx
@@ -55,6 +55,8 @@ _EVIDENCE_BASELINE_MAX_CHARS = 65536
 MAX_MINER_HTTP_BODY_BYTES = 512 * 1024
 MAX_EVIDENCE_HTML_CHARS = 65536
 MAX_EXTERNAL_SCRIPT_EVIDENCE_VALIDATOR_CHARS = 32768
+MAX_EXTERNAL_SCRIPT_EVIDENCE_VALIDATOR_BYTES = 131072
+MAX_EXTERNAL_SCRIPT_URLS = 32
 MAX_RPC_CALLS = 64
 MAX_DRAINER_SIGNALS = 32
 MAX_REDIRECT_CHAIN = 16
@@ -224,6 +226,14 @@ def evaluate_relativistic_rtt(
     }
 
 
+CTX_WITNESS_V1 = b"vantage.egress_witness.v1"
+
+
+def domain_bind_ed25519_msg(msg: bytes, ctx: bytes = CTX_WITNESS_V1) -> bytes:
+    """Domain-bind an Ed25519 payload matching Rust vantage_core::pqc::domain_bind_ed25519_msg."""
+    return hashlib.sha256(len(ctx).to_bytes(8, "big") + ctx + msg).digest()
+
+
 def canonical_rtt_attestation_bytes(attestation: Dict[str, Any]) -> bytes:
     """Serialize an RTT attestation dict into canonical UTF-8 JSON bytes matching Rust."""
     return json.dumps(
@@ -236,15 +246,22 @@ def verify_rtt_attestation(
     *,
     signature: Optional[str] = None,
     ed25519_signature: Optional[str] = None,
+    hybrid_ed25519_signature: Optional[str] = None,
     witness_secret: Optional[bytes | str] = None,
     witness_ed25519_pk_hex: Optional[str] = None,
 ) -> bool:
-    """Verify Ed25519 or HMAC signature over canonical RTT attestation bytes."""
+    """Verify Ed25519, domain-bound hybrid Ed25519, or HMAC signature over canonical RTT attestation bytes."""
     msg = canonical_rtt_attestation_bytes(attestation)
     if witness_ed25519_pk_hex:
+        pk_hex = witness_ed25519_pk_hex.strip()
+        if hybrid_ed25519_signature is not None:
+            sig_h = hybrid_ed25519_signature.strip()
+            return bool(sig_h) and verify_ed25519_pk_hex(
+                pk_hex, domain_bind_ed25519_msg(msg, CTX_WITNESS_V1), sig_h
+            )
         sig_to_check = (ed25519_signature or signature or "").strip()
         return bool(sig_to_check) and verify_ed25519_pk_hex(
-            witness_ed25519_pk_hex.strip(), msg, sig_to_check
+            pk_hex, msg, sig_to_check
         )
     if witness_secret is not None and signature:
         sec_bytes = (
@@ -440,6 +457,48 @@ def _exceeds_depth(obj: Any, max_depth: int = MAX_RESULT_DEPTH, depth: int = 0) 
     return False
 
 
+def _external_script_evidence_within_bounds(ext_s: str) -> bool:
+    return (
+        len(ext_s) <= MAX_EXTERNAL_SCRIPT_EVIDENCE_VALIDATOR_CHARS
+        and len(ext_s.encode("utf-8", errors="replace")) <= MAX_EXTERNAL_SCRIPT_EVIDENCE_VALIDATOR_BYTES
+    )
+
+
+def _external_script_urls_match(
+    target_url: str,
+    html_scripts: Sequence[str],
+    claimed_urls: Any,
+) -> bool:
+    if not isinstance(claimed_urls, list) or not claimed_urls or len(claimed_urls) > MAX_EXTERNAL_SCRIPT_URLS:
+        return False
+    if not html_scripts:
+        return False
+    listed: List[str] = []
+    for item in claimed_urls:
+        if not isinstance(item, str) or not item.strip():
+            return False
+        listed.append(item.strip())
+    base = (target_url or "").strip()
+    for raw_src in html_scripts:
+        raw_trimmed = (raw_src or "").strip()
+        if not raw_trimmed:
+            continue
+        resolved = urljoin(base, raw_trimmed) if base else ""
+        resolved_parts = urlsplit(resolved) if resolved else None
+        for claimed in listed:
+            if claimed == raw_trimmed:
+                return True
+            if resolved:
+                if claimed == resolved:
+                    return True
+                try:
+                    if resolved_parts is not None and urlsplit(claimed) == resolved_parts:
+                        return True
+                except Exception:
+                    pass
+    return False
+
+
 def _result_payload_within_bounds(resp: VantageProbeSynapse, result_map: Dict[str, Any]) -> bool:
     """Enforce bounded incoming payload structure before expensive parsing."""
     if _exceeds_depth(result_map):
@@ -450,7 +509,15 @@ def _result_payload_within_bounds(resp: VantageProbeSynapse, result_map: Dict[st
             return False
     ext_script_ev = result_map.get("external_script_evidence")
     if ext_script_ev is not None:
-        if not isinstance(ext_script_ev, str) or len(ext_script_ev) > MAX_EXTERNAL_SCRIPT_EVIDENCE_VALIDATOR_CHARS:
+        if not isinstance(ext_script_ev, str) or not _external_script_evidence_within_bounds(ext_script_ev):
+            return False
+    ext_script_urls = result_map.get("external_script_urls")
+    if ext_script_urls is not None:
+        if (
+            not isinstance(ext_script_urls, list)
+            or len(ext_script_urls) > MAX_EXTERNAL_SCRIPT_URLS
+            or any(not isinstance(u, str) for u in ext_script_urls)
+        ):
             return False
     raw_signals = resp.drainer_signals
     if not isinstance(raw_signals, list) or len(raw_signals) > MAX_DRAINER_SIGNALS:
@@ -1046,14 +1113,12 @@ class BaseValidator:
             or result_map.get("rtt_attestation_ed25519_signature")
             or att_val.get("ed25519_signature")
         )
-        if ed25519_sig is None:
-            hsig = (
-                result_map.get("rtt_hybrid_signature")
-                or result_map.get("rtt_attestation_hybrid_signature")
-                or att_val.get("hybrid_signature")
-            )
-            if isinstance(hsig, dict):
-                ed25519_sig = hsig.get("ed25519_sig_hex")
+        hsig = (
+            result_map.get("rtt_hybrid_signature")
+            or result_map.get("rtt_attestation_hybrid_signature")
+            or att_val.get("hybrid_signature")
+        )
+        hybrid_ed25519_sig = hsig.get("ed25519_sig_hex") if isinstance(hsig, dict) else None
 
         trusted_pk = self.witness_rtt_pubkeys.get(anchor_id)
         trusted_sec = (
@@ -1063,6 +1128,9 @@ class BaseValidator:
             clean_att,
             signature=str(hmac_sig) if isinstance(hmac_sig, str) else None,
             ed25519_signature=str(ed25519_sig) if isinstance(ed25519_sig, str) else None,
+            hybrid_ed25519_signature=(
+                str(hybrid_ed25519_sig) if isinstance(hybrid_ed25519_sig, str) else None
+            ),
             witness_secret=trusted_sec,
             witness_ed25519_pk_hex=trusted_pk,
         ):
@@ -1764,20 +1832,30 @@ class BaseValidator:
                     combined_signals.append(sig)
             eff_risk_score = analysis.risk_score
             eff_is_malicious = analysis.is_malicious
-            if analysis.external_scripts:
-                ext_js = result_map.get("external_script_evidence")
-                if isinstance(ext_js, str) and ext_js.strip():
-                    claimed_sha = result_map.get("external_script_sha256")
-                    if isinstance(claimed_sha, str) and claimed_sha.strip():
-                        actual_sha = hashlib.sha256(ext_js.encode("utf-8", errors="replace")).hexdigest()
-                        if not hmac.compare_digest(claimed_sha.strip(), actual_sha):
-                            return _fail_obs(float(auth_deadline), claimed or target)
+            ext_js = result_map.get("external_script_evidence")
+            ext_urls_val = result_map.get("external_script_urls")
+            if isinstance(ext_js, str) and ext_js.strip():
+                claimed_sha = result_map.get("external_script_sha256")
+                if not isinstance(claimed_sha, str) or not claimed_sha.strip():
+                    return _fail_obs(float(auth_deadline), claimed or target)
+                actual_sha = hashlib.sha256(ext_js.encode("utf-8", errors="replace")).hexdigest()
+                if not hmac.compare_digest(claimed_sha.strip(), actual_sha):
+                    return _fail_obs(float(auth_deadline), claimed or target)
+                if ext_urls_val is not None and not _external_script_urls_match(
+                    resp.target_url, analysis.external_scripts, ext_urls_val
+                ):
+                    return _fail_obs(float(auth_deadline), claimed or target)
+                if analysis.external_scripts:
                     ext_analysis = analyze_script_js(ext_js)
                     for sig in ext_analysis.signals:
                         if sig not in combined_signals:
                             combined_signals.append(sig)
                     eff_risk_score = max(eff_risk_score, ext_analysis.risk_score)
                     eff_is_malicious = eff_is_malicious or ext_analysis.is_malicious
+            elif ext_urls_val is not None and not _external_script_urls_match(
+                resp.target_url, analysis.external_scripts, ext_urls_val
+            ):
+                return _fail_obs(float(auth_deadline), claimed or target)
 
             http_status = _safe_http_status(result_map)
             issued = self._issued_challenges.get(resp.task_id) or {}
@@ -1800,6 +1878,8 @@ class BaseValidator:
                 rpc_risk = round(min(1.0, 0.35 * len(rpc_signals)), 6)
                 val_risk = max(eff_risk_score, rpc_risk)
                 correctness = max(0.0, min(1.0, max(val_delta, val_risk, 0.85)))
+                if not analysis.signals and not rpc_signals:
+                    correctness = min(correctness, 0.80)
             else:
                 has_drainer_claim = any(
                     not str(s).startswith(("cloaking:", "obfuscation:"))

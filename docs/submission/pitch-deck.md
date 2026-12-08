@@ -8,9 +8,9 @@
 
 ## Slide 1: Title & Thesis
 - **Hook:** Vantage is a Bittensor Track 1 subnet pairing decentralized residential geo-vantage consensus with a single-binary Rust pre-click firewall to stop geo-cloaked Web3 wallet drainers before a signing prompt ever appears.
-- **Proof 1 - Hybrid Rust-First Runtime & Sub-ms Firewall:** Single-binary `vantage` cluster executes sub-millisecond local/in-process `/v1/check` and `/v1/rpc` pre-click blocking (paired with Chrome MV3 guard & EIP-1193 `-32000` rejection), backed by thin Python Bittensor v11 (`11.3.8`) & isolated Playwright (`1.65.3`) Chromium bridge verified via `300` automated tests (`45` Rust Cargo [27 core + 18 services], `237` Pytest [232 Python + `5` Rust-Python parity], `18` Foundry) across a 6-job CI matrix (0 skipped enforced on `rust`/parity, `bittensor-v11`, `browser-prober`, and `foundry`).
+- **Proof 1 - Hybrid Rust-First Runtime & Sub-ms Firewall:** Single-binary `vantage` cluster executes sub-millisecond local/in-process `/v1/check` and `/v1/rpc` pre-click blocking (paired with Chrome MV3 guard & EIP-1193 `-32000` rejection), backed by thin Python Bittensor v11 (`11.3.8`) & isolated Playwright (`1.65.3`) Chromium bridge verified via `411` automated tests (`85` Rust Cargo [40 core + 44 services + 1 cli], `291` Pytest [`280` core/suite + `11` Rust-Python parity], `31` Foundry [30 unit/fuzz + 1 invariant], `4` Web) plus the `69`-case DeFi/drainer accuracy benchmark (`FPR = 0.0`, `Recall = 1.0`, `F1 = 1.0`) across a 6-job CI matrix (0 skipped enforced on `rust`/parity, `bittensor-v11` [`36`], `browser-prober` [`13`], and `foundry`).
 - **Proof 2 - Adversarial Yuma CRv3 Incentive Math (30% Rubric Core):** Enforces a fail-closed Hard Gate (`0.0`), automated cloud ASN/CIDR downgrade (`1.0x` residential/mobile vs `0.25x` datacenter via `asn_verifier`), prefix-level `/24` Sybil `1/k` decay regardless of `dom_hash`, equivocation rejection (`0.0`), `800ms` latency floor, normalized `u16` weights, and Commit-Reveal v3 (`CRv3`) weight-copying resistance.
-- **Proof 3 - Pre-Click Commercial Wedge with Transparent Scope:** Complements Blockaid/Blowfish with reconciled Model A economics (`$0.35-$0.65` COGS per 1k scans, `80%-85%` gross margin, `$2,250 MRR` BEP, `live_billing_enabled: false`), transparently scheduling funded `tTAO` Testnet NetUID/CRv3 registration, 2-3 physical regional egress hosts, and live Docker firewall logs for Phase 3 (Dec 7-18, 2026 UTC+8).
+- **Proof 3 - Pre-Click Commercial Wedge with Live Testnet & Sandbox Proofs (`2/4` External Gates Verified):** Complements Blockaid/Blowfish with reconciled Model A economics (`$0.35-$0.65` COGS per 1k scans, `80%-85%` gross margin, `$2,250 MRR` BEP, `live_billing_enabled: false`). Gate 1 (live Docker UID `10001` `iptables`/`ip6tables` + Playwright EIP-6963 sandbox proof) and Gate 2 (Bittensor Finney Testnet `NetUID 682` CRv3 `set_weights` `block 8606802` / `8606802-0006`) are `VERIFIED`; Gate 3 (2-3 physical regional egress hosts) and Gate 4 (public HTTPS dashboard URL) remain `PENDING_EXTERNAL`.
 
 ---
 
@@ -67,10 +67,11 @@
 ## Slide 8: Live Telemetry, Single-Binary Launch & Demo Flow
 - **Single-Binary `vantage` Launch (`vantage cluster` / `START.bat`):**
   - One command launches the canary server (`:8090`: `/`, `/permit2-kit`, `/seaport-kit`, `/clean`), 5 regional miners (`APAC-ID`, `LATAM-BR`, `APAC-SG` Sybil pair, `EU-DE` `AS24940`), validator loop, gateway `:8080`, and Next.js 16 `:3000`.
-- **3-Route Next.js 16 App Router UI (`web/` via `/api/gateway/[...path]`):**
+- **4-Route Next.js 16 App Router UI (`web/` via `/api/gateway/[...path]`):**
   1. `/`: Tight overview, expanded Hero workbench with dual-series Quorum Activity chart, geometric pillar emblems, plain-English 4-step `How It Works` flow, 3-role guide, and Blockaid/Blowfish/ScamSniffer matrix.
   2. `/workbench` (4-tab live security workspace synced via `?tab=`): Cloaking Diff Inspector, Dotted 3D Signal Globe + Telemetry + Threat Feed, Yuma CRv3 Simulator (`u16_sum == 65535`), and Pre-Click RPC Guard + CircuitFlash radar (`-32000` blocking demo).
   3. `/architecture`: Interactive 5-stage `PipelineGraph`, Option A stack, wrapped 4-tuple `VantageThreatRegistry.sol`, Model A Unit Economics, live-vs-Phase3 matrix, and 8-question Plain-English & Judge FAQ.
+  4. `/docs`: Interactive documentation hub (plus desktop `Install extension` MV3 `.zip` modal).
 
 ---
 
@@ -79,17 +80,18 @@
   - **Supply:** Zero-GPU Docker/binary miner + `1.0x` residential scarcity rewards across APAC/LATAM/EU.
   - **Demand:** Free `Open Feed` (`GET /v1/feed`, `GET /v1/check`) + MV3 wedge -> 3-5 wallet/RPC design partners -> `Builder` (`$199/mo`), `Growth` (`$999/mo`), `Enterprise` (`$3,500+/mo`) post-Mainnet.
 - **Official Schedule (`UTC+8` / `WIB`):**
-  - **Checkpoint #1 (Dec 6, 2026 23:59 UTC+8 / 22:59 WIB):** Proposal (`xCL8Loac`).
-  - **Phase 3 (Dec 7 - Dec 18, 2026 23:59 UTC+8):** Funded `tTAO` Testnet NetUID + CRv3, 2-3 physical egress hosts running `egress_witness_server.py`, and live Docker sandbox logs.
-  - **Checkpoint #2 (Dec 22, 2026 23:59 UTC+8 / 22:59 WIB):** Working Prototype (`tUCKuQgw`).
-  - **Phase 4 & Final (Jan 2 - Jan 12, 2027 23:59 UTC+8 / 22:59 WIB):** 72h Testnet burn-in, demo video, final submission (Announcement: **Jan 19, 2027 UTC+8**).
+  - **Checkpoint #1 (Nov 30 - Dec 9, 2026 23:59 UTC+8 / 22:59 WIB):** Proposal (`xCL8Loac`).
+  - **Phase 3 (`2/4` Verified):** Gate 1 Docker sandbox (`UID 10001`, `18` `iptables` + `16` `ip6tables` rules, `docker_sandbox_proof.json`) & Gate 2 Finney Testnet `NetUID 682` CRv3 (`block 8606802`, `8606802-0006`, `testnet_proof.json`) verified; Gate 3 (2-3 physical egress hosts) & Gate 4 (public HTTPS dashboard) `PENDING_EXTERNAL`.
+  - **Checkpoint #2 (Dec 13 - Dec 22, 2026 23:59 UTC+8 / 22:59 WIB):** Working Prototype (`tUCKuQgw`).
+  - **Final Submission (Jan 10 - Jan 12, 2027 23:59 UTC+8 / 22:59 WIB):** 72h Testnet burn-in, demo video, final submission (Reward Announcement: **Jan 16, 2027 UTC+8**).
 
 ---
 
 ## Slide 10: Verification & Bitstarter Ask
-- **6-Job CI Matrix (`300` Total Automated Tests):** `.github/workflows/ci.yml` enforces a 6-job CI matrix (0 skipped enforced on dedicated `rust`/parity, `bittensor-v11`, `browser-prober`, and `foundry` jobs): `rust` (`45/45` Cargo tests [27 core + 18 services], Linux CI `vantage bench` `30.68 us` / `2.37 us` / `95.86 us`, and `5/5` parity tests), `python` (`224` core Python tests with `8` optional-extra tests routed to dedicated zero-skip jobs), `bittensor-v11` (`31` passed), `browser-prober` (`11` passed), `web` (`tsc --noEmit` + `next build`), and `foundry` (`18/18`).
-- **Transparent Phase 3 External Prerequisites (3 Remaining Items):**
-  1. Funded `tTAO` public Testnet NetUID + live CRv3 + `ServeAxon`/`set_weights` inclusion proof.
-  2. 2-3 physically separate regional egress hosts running `scripts/egress_witness_server.py`.
-  3. Live Docker daemon `iptables`/`ip6tables` sandbox execution logs (`deploy/sandbox-entrypoint.sh`).
+- **6-Job CI Matrix (`411` Total Automated Tests):** `.github/workflows/ci.yml` enforces a 6-job CI matrix (0 skipped enforced on dedicated `rust`/parity, `bittensor-v11`, `browser-prober`, and `foundry` jobs): `rust` (`85/85` Cargo tests [40 core + 44 services + 1 cli], Linux CI `vantage bench` `30.68 us` / `2.37 us` / `95.86 us`, and `11/11` parity tests), `python` (`291` total Pytest collected [`280` in `python` job + `11` parity] + `69`-case DeFi/drainer benchmark [`FPR = 0.0`, `Recall = 1.0`, `F1 = 1.0`]), `bittensor-v11` (`36` passed), `browser-prober` (`13` passed), `web` (`4/4` `pnpm test`, `tsc --noEmit`, `next build`), and `foundry` (`31/31` [30 unit/fuzz + 1 invariant]).
+- **Phase 3 External Gates (`2/4` Verified, `2/4` Remaining `PENDING_EXTERNAL`):**
+  1. **Gate 1 (`VERIFIED`):** Live Docker daemon `iptables`/`ip6tables` sandbox logs (`artifacts/phase3/docker_sandbox_proof.json`, `UID 10001`, `18` IPv4 + `16` IPv6 lines, `stealth_globals_hidden: true`).
+  2. **Gate 2 (`VERIFIED`):** Funded `tTAO` Finney Testnet `NetUID 682` (`Vantage`) + CRv3 `set_weights` (`block 8606802`, `8606802-0006`, `reveal_round: 34607588`, `artifacts/phase3/testnet_proof.json`).
+  3. **Gate 3 (`PENDING_EXTERNAL`):** 2-3 physically separate regional egress hosts running `scripts/egress_witness_server.py`.
+  4. **Gate 4 (`PENDING_EXTERNAL`):** Public HTTPS web dashboard & gateway deployment (`web/` + `vantage`).
 - **Bitstarter & Track 1 Ask:** Track 1 1st-place support & Bitstarter incubation to fund Mainnet NetUID registration, onboard 25+ residential miners across APAC/LATAM/EU, and convert 3-5 wallet/RPC design partners onto the pre-click feed.
