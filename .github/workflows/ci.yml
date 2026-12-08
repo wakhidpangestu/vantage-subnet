@@ -59,15 +59,15 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p artifacts
-          pytest -v --ignore=tests/test_rust_parity.py --junitxml=artifacts/pytest-results.xml | tee artifacts/pytest.log
+          pytest -v --ignore=tests/core/test_rust_parity.py --junitxml=artifacts/pytest-results.xml | tee artifacts/pytest.log
 
       - name: Run canary local demo, incentive simulation, and audit bundle export
         run: |
           set -o pipefail
           mkdir -p artifacts
-          python scripts/run_local_demo.py | tee artifacts/local-demo.log
-          python scripts/run_local_sim.py | tee artifacts/local-sim.log
-          python scripts/export_audit_bundle.py | tee artifacts/audit-bundle.json
+          python scripts/ops/run_local_demo.py | tee artifacts/local-demo.log
+          python scripts/ops/run_local_sim.py | tee artifacts/local-sim.log
+          python scripts/ops/export_audit_bundle.py | tee artifacts/audit-bundle.json
 
       - name: Upload Python test artifacts
         if: always()
@@ -100,8 +100,8 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p artifacts
-          pytest -v -rs tests/test_detector_and_chain.py -k bittensor --junitxml=artifacts/bt-chain-pytest.xml 2>&1 | tee artifacts/bt-chain-pytest.log
-          pytest -v -rs tests/test_wave7_protocol_and_yuma.py --junitxml=artifacts/wave7-protocol-pytest.xml 2>&1 | tee artifacts/wave7-protocol-pytest.log
+          pytest -v -rs tests/core/test_detector_and_chain.py -k bittensor --junitxml=artifacts/bt-chain-pytest.xml 2>&1 | tee artifacts/bt-chain-pytest.log
+          pytest -v -rs tests/e2e/test_wave7_protocol_and_yuma.py --junitxml=artifacts/wave7-protocol-pytest.xml 2>&1 | tee artifacts/wave7-protocol-pytest.log
 
       - name: Enforce zero skipped bittensor-v11 tests
         run: |
@@ -164,7 +164,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p artifacts
-          pytest -v -rs tests/test_browser_prober.py tests/test_extension_e2e.py --junitxml=artifacts/browser-pytest.xml 2>&1 | tee artifacts/browser-pytest.log
+          pytest -v -rs tests/e2e/test_browser_prober.py tests/e2e/test_extension_e2e.py --junitxml=artifacts/browser-pytest.xml 2>&1 | tee artifacts/browser-pytest.log
 
       - name: Enforce zero skipped browser tests
         run: |
@@ -322,7 +322,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p rust/artifacts
-          pytest -v -rs tests/test_rust_parity.py --junitxml=rust/artifacts/rust-parity-pytest.xml 2>&1 | tee rust/artifacts/rust-parity-pytest.log
+          pytest -v -rs tests/core/test_rust_parity.py --junitxml=rust/artifacts/rust-parity-pytest.xml 2>&1 | tee rust/artifacts/rust-parity-pytest.log
 
       - name: Enforce zero skipped Rust parity tests
         run: |

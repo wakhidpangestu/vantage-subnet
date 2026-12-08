@@ -37,11 +37,11 @@ Ready-to-paste content is in [docs/submission/proposal-checkpoint-1.md](proposal
 
 ## Checkpoint #2 Working Prototype (`tUCKuQgw`, Due Dec 22, 2026 23:59 UTC+8 / 22:59 WIB)
 
-Comprehensive prototype dossier is ready in [docs/proposal-checkpoint-2.md](../proposal-checkpoint-2.md) and [docs/submission/pitch-deck.md](pitch-deck.md):
+Comprehensive prototype dossier is ready in [docs/submission/proposal-checkpoint-2.md](proposal-checkpoint-2.md) and [docs/submission/pitch-deck.md](pitch-deck.md):
 
 - [x] Working local cluster & Rust benchmark verified (`vantage.exe cluster` / `START.bat`, `validator_consensus`, 5 regional miners, `/permit2-kit`, `/seaport-kit`, `/clean`, Linux CI `vantage bench`: `30.68 us` / `2.37 us` / `95.86 us`; local Windows baseline `51.58 us` / `3.65 us` / `204.85 us`)
 - [x] Live Bittensor Testnet NetUID 682 + CRv3 (`bittensor-drand`) + finalized `set_weights` bootstrap proof (`artifacts/phase3/testnet_proof.json`, `block 8606802`, `extrinsic 8606802-0006`, `reveal_round: 34607588`)
-- [ ] 2-3 physical multi-region egress hosts running `scripts/egress_witness_server.py` (Gate 3)
+- [ ] 2-3 physical multi-region egress hosts running `scripts/servers/egress_witness_server.py` (Gate 3)
 - [x] Live Docker browser sandbox firewall runtime proof (`artifacts/phase3/docker_sandbox_proof.json`, non-root `UID 10001`, `18 iptables + 16 ip6tables` `OUTPUT` lines, `stealth_globals_hidden: true`)
 - [ ] Public dashboard / API URL and Chrome MV3 extension demo (Gate 4)
 

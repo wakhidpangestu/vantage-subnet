@@ -245,7 +245,7 @@ EOF
   echo "Witness ready in region ${REGION}: ${WITNESS_URL}"
   echo "Note: Witness mode serves direct HTTP on port ${PORT}; place Caddy or a TLS reverse proxy in front of 127.0.0.1:${PORT} for HTTPS."
   echo "Next command (run from your workstation after deploying 2-3 regions):"
-  echo "  python -m scripts.verify_multi_region_egress --ssh-ring \"${REGION}=root@${PUBLIC_IP:-<IP>}:${PORT},...\" --uid 1 --hotkey <MINER_SS58> --out artifacts/phase3/egress_proof.json"
+  echo "  python -m scripts.ops.verify_multi_region_egress --ssh-ring \"${REGION}=root@${PUBLIC_IP:-<IP>}:${PORT},...\" --uid 1 --hotkey <MINER_SS58> --out artifacts/phase3/egress_proof.json"
 else
   ENV_FILE="${INSTALL_DIR}/deploy/vps/.env"
   cat > "$ENV_FILE" <<EOF
@@ -288,5 +288,5 @@ EOF
   echo ""
   echo "Gateway ready at: https://${DOMAIN}"
   echo "Set VANTAGE_GATEWAY_URL=https://${DOMAIN} in Vercel (Root Directory = web), then verify:"
-  echo "  python -m scripts.checkpoint2_readiness --testnet-proof artifacts/phase3/testnet_proof.json --docker-proof artifacts/phase3/docker_sandbox_proof.json --egress-proof artifacts/phase3/egress_proof.json --dashboard-url https://<your-vercel-app>.vercel.app"
+  echo "  python -m scripts.ops.checkpoint2_readiness --testnet-proof artifacts/phase3/testnet_proof.json --docker-proof artifacts/phase3/docker_sandbox_proof.json --egress-proof artifacts/phase3/egress_proof.json --dashboard-url https://<your-vercel-app>.vercel.app"
 fi

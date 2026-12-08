@@ -31,7 +31,7 @@ Because an egress witness attests the **caller's TCP peer IP**, each regional VP
 ```bash
 export VANTAGE_WITNESS_SECRET="<WITNESS_SIGNING_SECRET>"
 export VANTAGE_CALLER_HMAC_SECRET="<CALLER_HMAC_SECRET>"
-python -m scripts.verify_multi_region_egress \
+python -m scripts.ops.verify_multi_region_egress \
   --ssh-ring "APAC-SG=root@<SGP1_IP>:8790,EU-DE=root@<FRA1_IP>:8790,US-NY=root@<NYC1_IP>:8790" \
   --uid 1 \
   --hotkey 5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq \
@@ -42,12 +42,12 @@ python -m scripts.verify_multi_region_egress \
 
 ```bash
 # On SGP1 (calling FRA1 witness):
-cd /opt/vantage-subnet && python3 -m scripts.verify_multi_region_egress --request-one --region APAC-SG \
+cd /opt/vantage-subnet && python3 -m scripts.ops.verify_multi_region_egress --request-one --region APAC-SG \
   --witness-url "http://<FRA1_IP>:8790" --uid 1 \
   --hotkey 5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq --caller-secret "<CALLER_HMAC_SECRET>"
 
 # Locally verify all 3 collected JSON lines into artifacts/phase3/egress_proof.json:
-python -m scripts.verify_multi_region_egress \
+python -m scripts.ops.verify_multi_region_egress \
   --verify-attestations peer_attestations.jsonl \
   --witness-secret "<WITNESS_SIGNING_SECRET>" \
   --out artifacts/phase3/egress_proof.json
@@ -77,7 +77,7 @@ curl -fsSL https://raw.githubusercontent.com/wakhidpangestu/vantage-subnet/main/
 4. Deploy and run the full Checkpoint #2 readiness audit:
 
 ```bash
-python -m scripts.checkpoint2_readiness \
+python -m scripts.ops.checkpoint2_readiness \
   --testnet-proof artifacts/phase3/testnet_proof.json \
   --docker-proof artifacts/phase3/docker_sandbox_proof.json \
   --egress-proof artifacts/phase3/egress_proof.json \

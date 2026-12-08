@@ -66,7 +66,7 @@ Repeat for `--name vantage-witness-fra --region fra` (`VANTAGE_WITNESS_REGION=EU
 From your operator machine (with public egress, or from each regional miner host):
 
 ```bash
-python -m scripts.verify_multi_region_egress \
+python -m scripts.ops.verify_multi_region_egress \
   --witnesses "APAC-SG=https://witness-sin.example,EU-DE=https://witness-fra.example,LATAM-BR=https://witness-gru.example" \
   --uid 1 \
   --hotkey 5YourMinerHotkeyHere \

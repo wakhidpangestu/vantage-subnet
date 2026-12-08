@@ -35,7 +35,7 @@
 ## Slide 4: Multi-Region Cloaking Verification & Sandbox Security
 - **Prose-Safe Static + Dynamic Detection:** `vantage-core` / `drainer_parser.py` + ephemeral Profile B Playwright Chromium (`browser_prober.py`) with a read-only EIP-1193/EIP-6963 sentinel (randomized per-session address) and Solana stub, zero private keys, and `page.route` SSRF/method blocking.
 - **Rust + Python Anti-SSRF & Constant-Time Auth:** `reqwest`+`rustls` DNS pre-resolution & IP pinning, manual redirect checks, and `subtle` constant-time HMAC / API-key verification.
-- **Container Egress Firewall & Witnesses:** `deploy/sandbox-entrypoint.sh` enforces IPv4 `iptables` + IPv6 `ip6tables` rules (`VANTAGE_REQUIRE_BROWSER_SANDBOX=1` requires `VANTAGE_SANDBOX_ACTIVE=1` + root-owned marker file) before dropping to UID `10001`. `scripts/egress_witness_server.py` separates `canary_beacon_passed` from physical `egress_verified`.
+- **Container Egress Firewall & Witnesses:** `deploy/sandbox-entrypoint.sh` enforces IPv4 `iptables` + IPv6 `ip6tables` rules (`VANTAGE_REQUIRE_BROWSER_SANDBOX=1` requires `VANTAGE_SANDBOX_ACTIVE=1` + root-owned marker file) before dropping to UID `10001`. `scripts/servers/egress_witness_server.py` separates `canary_beacon_passed` from physical `egress_verified`.
 
 ---
 
@@ -92,6 +92,6 @@
 - **Phase 3 External Gates (`2/4` Verified, `2/4` Remaining `PENDING_EXTERNAL`):**
   1. **Gate 1 (`VERIFIED`):** Live Docker daemon `iptables`/`ip6tables` sandbox logs (`artifacts/phase3/docker_sandbox_proof.json`, `UID 10001`, `18` IPv4 + `16` IPv6 lines, `stealth_globals_hidden: true`).
   2. **Gate 2 (`VERIFIED`):** Funded `tTAO` Finney Testnet `NetUID 682` (`Vantage`) + CRv3 `set_weights` (`block 8606802`, `8606802-0006`, `reveal_round: 34607588`, `artifacts/phase3/testnet_proof.json`).
-  3. **Gate 3 (`PENDING_EXTERNAL`):** 2-3 physically separate regional egress hosts running `scripts/egress_witness_server.py`.
+  3. **Gate 3 (`PENDING_EXTERNAL`):** 2-3 physically separate regional egress hosts running `scripts/servers/egress_witness_server.py`.
   4. **Gate 4 (`PENDING_EXTERNAL`):** Public HTTPS web dashboard & gateway deployment (`web/` + `vantage`).
 - **Bitstarter & Track 1 Ask:** Track 1 1st-place support & Bitstarter incubation to fund Mainnet NetUID registration, onboard 25+ residential miners across APAC/LATAM/EU, and convert 3-5 wallet/RPC design partners onto the pre-click feed.

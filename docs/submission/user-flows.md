@@ -13,7 +13,7 @@ This document separates the **Option A Hybrid Local Cluster & Sandbox Flow** (Ru
 4. **Evidence Binding & Signing:** Packages `evidence_html`, `dom_hash`, `drainer_signals`, `cloaking_delta`, `network_witness`, and optional `runtime_witness_attestation`, computes canonical SHA-256 `evidence_hash`, and signs with its sr25519 hotkey (`bt.sp_core.Keypair`).
 
 ### Target Phase 3/4 Live Testnet Addition
-- Miner announces a public routable IP via `bt.ServeAxon` on the live Testnet NetUID (loopback/TEST-NET IPs fail closed) and obtains cryptographic external egress witness attestations from `scripts/egress_witness_server.py` so `egress_verified = true`.
+- Miner announces a public routable IP via `bt.ServeAxon` on the live Testnet NetUID (loopback/TEST-NET IPs fail closed) and obtains cryptographic external egress witness attestations from `scripts/servers/egress_witness_server.py` so `egress_verified = true`.
 
 ---
 
@@ -30,7 +30,7 @@ This document separates the **Option A Hybrid Local Cluster & Sandbox Flow** (Ru
 4. **WAL Sync & Weight Commit:** Commits verified cloaked findings into SQLite WAL via `BEGIN IMMEDIATE` (`rusqlite` `bundled` in `vantage-services` / `VANTAGE_DB_PATH` sync), derives deterministic Keccak-256 commitments via `tiny-keccak`, and calls `bt.set_weights` in Bittensor mode, recording explicit `submitted` vs `included` vs `finalized` status.
 
 ### Target Phase 3/4 Live Testnet Addition
-- Pulls active neurons from live public Testnet via `bt.metagraph.fetch`, mixes rotating neutral-origin canaries into challenge batches, resolves witnessed egress IPs via `scripts/egress_witness_server.py`, and commits weights under Commit-Reveal v3 (`CRv3` / `bittensor-drand`) configured via `scripts/testnet_ops.py configure-crv3`.
+- Pulls active neurons from live public Testnet via `bt.metagraph.fetch`, mixes rotating neutral-origin canaries into challenge batches, resolves witnessed egress IPs via `scripts/servers/egress_witness_server.py`, and commits weights under Commit-Reveal v3 (`CRv3` / `bittensor-drand`) configured via `scripts/ops/testnet_ops.py configure-crv3`.
 
 ---
 

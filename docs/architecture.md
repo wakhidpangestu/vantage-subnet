@@ -64,15 +64,15 @@ Vantage is a Bittensor Track 1 subnet for asynchronous geo-vantage threat discov
 ### Local Cluster, Egress Witness & Testnet Ops Harnesses (`vantage-cli`, `scripts/`)
 
 - **`vantage cluster` (`rust/crates/vantage-cli`):** One-command 5-miner cluster orchestration (`canary :8090`, 5 miners `:8091..8095`, validator loop, API `:8080`, web `:3000`).
-- **`scripts/canary_server.py`:** Deterministic canary (`/`, `/permit2-kit`, `/seaport-kit`, `/clean` across `US-DC`, `APAC-ID`, `APAC-SG`, `LATAM-BR`, `EU-DE`).
-- **`scripts/egress_witness_server.py`:** Standalone regional egress witness microservice issuing replay-protected cryptographic egress IP attestations (`POST /witness`).
-- **`scripts/testnet_ops.py`, `scripts/run_subtensor_localnet_proof.py`, `scripts/prove_bittensor_runtime.py`:** Operational CLIs for Testnet preflight, wallet creation, NetUID registration, CRv3 configuration, and proof export (failing closed when unreachable or unfunded).
+- **`scripts/servers/canary_server.py`:** Deterministic canary (`/`, `/permit2-kit`, `/seaport-kit`, `/clean` across `US-DC`, `APAC-ID`, `APAC-SG`, `LATAM-BR`, `EU-DE`).
+- **`scripts/servers/egress_witness_server.py`:** Standalone regional egress witness microservice issuing replay-protected cryptographic egress IP attestations (`POST /witness`).
+- **`scripts/ops/testnet_ops.py`, `scripts/ops/run_subtensor_localnet_proof.py`, `scripts/ops/prove_bittensor_runtime.py`:** Operational CLIs for Testnet preflight, wallet creation, NetUID registration, CRv3 configuration, and proof export (failing closed when unreachable or unfunded).
 
 ### Phase 3 / Phase 4 External Gate Status (`2/4` Verified, `2/4` Pending External)
 
 1. **Verified - Gate 1 Live Docker Sandbox Execution (`artifacts/phase3/docker_sandbox_proof.json`):** `deploy/docker-compose.browser-sandbox.yml` + `deploy/sandbox-entrypoint.sh` verified with non-root `UID 10001`, `18` `iptables` + `16` `ip6tables` `OUTPUT` lines, blocked metadata/RFC1918 egress, and Playwright EIP-6963 sentinel (`0xf729269Db8F6A2D16C954E07F574C7C04c2cC24B`).
 2. **Verified - Gate 2 Finney Testnet NetUID 682 Bootstrap (`artifacts/phase3/testnet_proof.json`):** Registered `NetUID 682` (`Vantage`), enabled CRv3 (`commit_reveal_weights_enabled: true`, `yuma3_enabled: true`), and finalized bootstrap `set_weights` (`block 8606802`, extrinsic `8606802-0006`, `neuron_count: 1` bootstrap validator self-weight).
-3. **Pending External - Gate 3 Physical Multi-Region Egress Hosts:** Deploying `scripts/egress_witness_server.py` and regional miners across 2-3 physically separate VPS/residential hosts (`egress_verified = true`, `multi_region_independent = true`) and expanding NetUID 682 beyond `neuron_count: 1`.
+3. **Pending External - Gate 3 Physical Multi-Region Egress Hosts:** Deploying `scripts/servers/egress_witness_server.py` and regional miners across 2-3 physically separate VPS/residential hosts (`egress_verified = true`, `multi_region_independent = true`) and expanding NetUID 682 beyond `neuron_count: 1`.
 4. **Pending External - Gate 4 Public Web Dashboard & Gateway URL:** Deploying `web/` + gateway over public HTTPS.
 5. **Core Library Primitives (Unit-Tested, Phase 4 Wire-Up):** `TranscriptCommitment` (4-leaf Transcript Merkle) and `compute_blinded_prefix_nullifier` are unit-tested in `vantage-core` and scheduled for Phase 4 runtime wire-up alongside MPC-TLSNotary / zkVM STARK escalation.
 

@@ -55,7 +55,7 @@
 - **Visual Cue:** Terminal showing `checkpoint2_readiness.py` + `deploy/vps/bootstrap-ubuntu.sh` + `/architecture` tab.
 - **Terminal Command:**
   ```bash
-  python -m scripts.checkpoint2_readiness --testnet-proof artifacts/phase3/testnet_proof.json --docker-proof artifacts/phase3/docker_sandbox_proof.json
+  python -m scripts.ops.checkpoint2_readiness --testnet-proof artifacts/phase3/testnet_proof.json --docker-proof artifacts/phase3/docker_sandbox_proof.json
   ```
 - **On-Screen Action:** Show `VERIFIED_LOCAL: VERIFIED`, `zero_em_dashes: VERIFIED`, `PHASE3_EXTERNAL: 2/4 VERIFIED`, and our 1-command Ubuntu 24.04 VPS bootstrapper ready for multi-region witnesses and public HTTPS deployment.
 - **Voiceover:**
