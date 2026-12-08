@@ -13,7 +13,9 @@ use serde_json::{json, Value};
 use tracing::error;
 
 use vantage_core::asn_verifier::is_globally_routable_ip;
-use vantage_core::drainer::{analyze_html, analyze_script_js, compute_cloaking_delta};
+use vantage_core::drainer::{
+    analyze_html, analyze_script_js, compute_cloaking_delta, has_hard_malicious_signal,
+};
 use vantage_core::prober::{
     has_punycode_label, is_canary_target, safe_fetch, sanitize_target_url, DEFAULT_MAX_REDIRECTS,
     DEFAULT_TIMEOUT_S,
@@ -32,7 +34,7 @@ use super::auth::{check_sliding_bucket, client_ip_str, validate_api_key};
 use super::db::{
     refund_credit_sync, reserve_scan_or_cache_sync, upsert_scan_row_sync, ReserveOutcome,
 };
-use super::guard::is_loopback_host;
+use super::guard::{is_loopback_host, is_verified_defi_origin};
 use super::{
     api_err, join_err, normalize_region, round_2, round_4, ApiErr, GatewayConfig, GatewayState,
     MinerEndpointBinding, CLOAKING_DELTA_THRESHOLD,
@@ -436,6 +438,7 @@ pub(crate) async fn run_consensus_probe(
         delta: f64,
         risk: f64,
         signals: Vec<String>,
+        detected_web3_surface: Vec<String>,
         result_map: serde_json::Map<String, Value>,
         latency_ms: f64,
         tls_matched_baseline: bool,
@@ -517,7 +520,7 @@ pub(crate) async fn run_consensus_probe(
                 let urls_ok = result_map
                     .get("external_script_urls")
                     .filter(|v| !v.is_null())
-                    .is_none_or(|urls_val| {
+                    .is_some_and(|urls_val| {
                         BaseValidator::external_script_urls_match(
                             sanitized_url,
                             &reg_analysis.external_scripts,
@@ -551,6 +554,34 @@ pub(crate) async fn run_consensus_probe(
         } else {
             resp.cloaking_delta
         };
+
+        let mut detected_web3_surface: Vec<String> = result_map
+            .get("detected_web3_surface")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(ToString::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let is_static_web3_surface = is_verified_defi_origin(domain, &cfg.verified_origins)
+            && (same_full_body
+                || (delta == 0.0
+                    && base_status == reg_status
+                    && base_analysis.external_scripts == reg_analysis.external_scripts))
+            && !reg_signals.is_empty()
+            && !has_hard_malicious_signal(&reg_signals);
+        if is_static_web3_surface {
+            for sig in &reg_signals {
+                if !detected_web3_surface.contains(sig) {
+                    detected_web3_surface.push(sig.clone());
+                }
+            }
+            reg_signals.clear();
+            reg_risk = 0.0;
+            reg_malicious = false;
+        }
 
         let (m_cloaked, m_delta, m_status_class, m_risk) = if reg_status >= 400 && !reg_malicious {
             let sc = if is_waf_status(reg_status) {
@@ -659,6 +690,7 @@ pub(crate) async fn run_consensus_probe(
             delta: m_delta,
             risk: m_risk,
             signals: item_signals,
+            detected_web3_surface,
             result_map,
             latency_ms: rep_lat,
             tls_matched_baseline,
@@ -764,10 +796,16 @@ pub(crate) async fn run_consensus_probe(
             .min(1.0),
     );
     let mut agg_signals = Vec::new();
+    let mut agg_web3_surface = Vec::new();
     for &i in &winning_idxs {
         for sig in &verified_items[i].signals {
             if !agg_signals.contains(sig) {
                 agg_signals.push(sig.clone());
+            }
+        }
+        for sig in &verified_items[i].detected_web3_surface {
+            if !agg_web3_surface.contains(sig) {
+                agg_web3_surface.push(sig.clone());
             }
         }
     }
@@ -822,6 +860,9 @@ pub(crate) async fn run_consensus_probe(
         "latency_ms": round_2(rep.latency_ms),
     });
     if let Some(obj) = reg_vantage.as_object_mut() {
+        if !agg_web3_surface.is_empty() {
+            obj.insert("detected_web3_surface".to_string(), json!(agg_web3_surface));
+        }
         for k in [
             "probe_timestamp_utc",
             "resolved_target_ip",
@@ -970,8 +1011,23 @@ pub(crate) async fn run_diff_probe(
     } else {
         compute_cloaking_delta(&base_html, &reg_html, base_status, reg_status)
     };
-    let signals = reg_analysis.signals.clone();
-    let reg_malicious = reg_analysis.is_malicious;
+    let mut signals = reg_analysis.signals.clone();
+    let mut reg_risk = reg_analysis.risk_score;
+    let mut reg_malicious = reg_analysis.is_malicious;
+    let mut detected_web3_surface: Vec<String> = Vec::new();
+    let is_static_web3_surface = is_verified_defi_origin(domain, &cfg.verified_origins)
+        && (same_full_body
+            || (cloaking_delta == 0.0
+                && base_status == reg_status
+                && base_analysis.external_scripts == reg_analysis.external_scripts))
+        && !signals.is_empty()
+        && !has_hard_malicious_signal(&signals);
+    if is_static_web3_surface {
+        detected_web3_surface = signals.clone();
+        signals.clear();
+        reg_risk = 0.0;
+        reg_malicious = false;
+    }
 
     let (is_cloaked, status_class) = if reg_status >= 400 && !reg_malicious {
         cloaking_delta = 0.0;
@@ -984,7 +1040,7 @@ pub(crate) async fn run_diff_probe(
             },
         )
     } else {
-        let genuine_div = !reg_analysis.signals.is_empty()
+        let genuine_div = !signals.is_empty()
             && cloaking_delta >= CLOAKING_DELTA_THRESHOLD
             && reg_status < 400
             && base_status < 400;
@@ -1003,9 +1059,9 @@ pub(crate) async fn run_diff_probe(
     };
 
     let risk_score = if is_cloaked {
-        reg_analysis.risk_score.max(round_4(cloaking_delta))
+        reg_risk.max(round_4(cloaking_delta))
     } else {
-        reg_analysis.risk_score
+        reg_risk
     };
     let base_status_class = if base_analysis.is_malicious {
         "cloaked_malicious"
@@ -1063,6 +1119,14 @@ pub(crate) async fn run_diff_probe(
         "dom_snippet": reg_html.chars().take(220).collect::<String>(),
         "drainer_signals": signals,
     });
+    if !detected_web3_surface.is_empty() {
+        if let Some(obj) = regional_vantage.as_object_mut() {
+            obj.insert(
+                "detected_web3_surface".to_string(),
+                json!(detected_web3_surface),
+            );
+        }
+    }
     if let Some(ref reg_res) = reg_res_opt {
         if let Some(obj) = regional_vantage.as_object_mut() {
             obj.insert(

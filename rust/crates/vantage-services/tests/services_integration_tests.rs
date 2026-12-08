@@ -4975,3 +4975,368 @@ async fn test_p1_runtime_witness_secret_does_not_enable_strict_rtt_or_slash_non_
     miner2_handle.abort();
     target_handle.abort();
 }
+
+#[tokio::test]
+async fn test_wave5a_sqlite_consensus_poisoning_quorum_and_verified_defi_gate() {
+    let dir = temp_dir_path("wave5a_p0_poison");
+    let db_path = dir.join("poison.db");
+    init_db(&db_path).unwrap();
+
+    let clean_html = "<!doctype html><html><head><title>Uniswap Interface</title></head><body><main><h1>Swap</h1></main></body></html>";
+    let rogue_html = "<!doctype html><html><head><title>Uniswap Airdrop</title></head><body><script>const p='Permit2'; window.ethereum.request({method:'eth_sendTransaction'});</script></body></html>";
+    let hmac_sec = b"wave5a-p0-hmac";
+    let mut val = BaseValidator::new("live_probe", 600.0, None, Some(hmac_sec.to_vec()), true);
+
+    let mut resps = Vec::new();
+    let mut bindings = Vec::new();
+    for (uid, ip, is_rogue) in [
+        (1, "1.1.1.10", false),
+        (2, "8.8.8.20", false),
+        (3, "9.9.9.30", false),
+        (4, "4.2.2.40", false),
+        (5, "5.5.5.50", true),
+    ] {
+        let pref = compute_ip_prefix_hash(ip).unwrap();
+        val.verified_regions.insert(uid, "APAC-ID".to_string());
+        val.observed_prefixes.insert(uid, pref.clone());
+        let mut chal = val.build_challenge(
+            "https://app.uniswap.org/",
+            "APAC-ID",
+            "tier1_fast",
+            Some("live_probe"),
+            Some(clean_html.to_string()),
+            Some(200),
+        );
+        chal.payload = json!({
+            "html": if is_rogue { rogue_html } else { clean_html },
+            "status_code": 200,
+        });
+        let mcfg = MinerConfig {
+            uid,
+            region: "APAC-ID".to_string(),
+            ip_prefix_hash: pref,
+            hmac_secret: Some(hmac_sec.to_vec()),
+            ..Default::default()
+        };
+        resps.push(handle_synapse(&mcfg, chal).await);
+        bindings.push(uid);
+    }
+
+    let failed = BTreeSet::new();
+    val.evaluate_step(&resps, Some(&bindings), Some(&bindings), None, &failed);
+    assert_eq!(val.last_step_observations.len(), 5);
+    assert_eq!(val.last_step_observations[4].correctness, 0.15);
+
+    // Sync using last_step_observations: rogue miner MUST NOT poison SQLite scans
+    val.sync_verified_cloaked_findings_to_sqlite(&db_path, &resps, &val.last_step_observations);
+
+    // Even if a single unattested rogue miner probed app.uniswap.org alone (0 clean peers),
+    // verified DeFi origin protection requires >= 2 /24 prefixes OR cryptographic runtime_attested.
+    let single_rogue_obs = val.default_scorer(&resps[4], Some(5), Some(40.0), true);
+    assert!(single_rogue_obs.correctness >= 0.50);
+    val.sync_verified_cloaked_findings_to_sqlite(
+        &db_path,
+        std::slice::from_ref(&resps[4]),
+        &[single_rogue_obs],
+    );
+
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    let poisoned_count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM scans WHERE domain = 'app.uniswap.org' AND is_cloaked = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(poisoned_count, 0);
+
+    // Verify GET /v1/check and POST /v1/rpc do NOT block app.uniswap.org
+    let gw_cfg = GatewayConfig {
+        db_path: db_path.clone(),
+        ..Default::default()
+    };
+    let (gw_port, gw_handle) = spawn_test_server(gateway_router(gw_cfg)).await;
+    let client = Client::new();
+    let base = format!("http://127.0.0.1:{gw_port}");
+
+    let chk: Value = client
+        .get(format!(
+            "{base}/v1/check?url=https://app.uniswap.org/&region=APAC-ID"
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(chk["blocked"], false);
+
+    let rpc_ok: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 1,
+            "method": "eth_sendTransaction",
+            "origin": "https://app.uniswap.org",
+            "params": [{
+                "to": "0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD",
+                "data": "0x3593564c00000001"
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(rpc_ok["blocked"], false);
+    assert_eq!(rpc_ok["verdict"], "SAFE_PASS_VERIFIED_ORIGIN");
+
+    gw_handle.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_wave5a_miner_smart_slice_mandatory_all_match_urls_and_rpc_blind_spots() {
+    use axum::{routing::get, Router};
+
+    // 1. 25 KB benign vendor script #1 + malicious drainer script #2
+    let vendor_js = format!("/* react-vendor */ const v = '{}';", "a".repeat(25_000));
+    let drainer_js = "const p = 'Permit2'; const sel = '0x30f28b7a'; window.ethereum.request({method:'eth_sendTransaction'});";
+    let vendor_clone = vendor_js.clone();
+    let drainer_clone = drainer_js.to_string();
+    let cdn_app = Router::new()
+        .route(
+            "/vendor.js",
+            get(move || async move { vendor_clone.clone() }),
+        )
+        .route(
+            "/drainer.js",
+            get(move || async move { drainer_clone.clone() }),
+        );
+    let (cdn_port, cdn_handle) = spawn_test_server(cdn_app).await;
+
+    let spa_html = format!(
+        "<!doctype html><html><head><title>App</title>\
+        <script src=\"http://127.0.0.1:{cdn_port}/vendor.js\"></script>\
+        <script src=\"http://127.0.0.1:{cdn_port}/drainer.js\"></script>\
+        </head><body><main><h1>Portal</h1></main></body></html>"
+    );
+    let spa_clone = spa_html.clone();
+    let spa_app = Router::new().route("/", get(move || async move { spa_clone.clone() }));
+    let (spa_port, spa_handle) = spawn_test_server(spa_app).await;
+
+    let kp = Arc::new(HybridKeypair::from_seed([0x61u8; 32]));
+    let mcfg = MinerConfig {
+        uid: 1,
+        region: "APAC-ID".to_string(),
+        keypair: Some(kp.clone()),
+        hotkey: Some(kp.ed25519_hotkey()),
+        allow_loopback_ports: vec![spa_port, cdn_port],
+        ..Default::default()
+    };
+
+    let mut val = BaseValidator::new("live_probe", 600.0, None, None, true);
+    val.verified_regions.insert(1, "APAC-ID".to_string());
+    val.miner_hotkeys.insert(1, kp.ed25519_hotkey());
+    val.miner_hybrid_pubkeys.insert(1, kp.public_key());
+
+    let target_url = format!("http://127.0.0.1:{spa_port}/");
+    let chal = val.build_challenge(
+        &target_url,
+        "APAC-ID",
+        "tier1_fast",
+        Some("live_probe"),
+        Some("<!doctype html><html><body>Clean</body></html>".to_string()),
+        Some(200),
+    );
+    let resp = handle_synapse(&mcfg, chal).await;
+    assert_eq!(resp.status_class, "cloaked_malicious");
+    let ev = resp.result["external_script_evidence"].as_str().unwrap();
+    assert!(ev.contains("Permit2"));
+    assert!(!ev.contains("react-vendor"));
+    assert_eq!(
+        resp.result["external_script_urls"],
+        json!([format!("http://127.0.0.1:{cdn_port}/drainer.js")])
+    );
+    let obs = val.default_scorer_with_identity(
+        &resp,
+        Some(1),
+        Some(&kp.ed25519_hotkey()),
+        Some(&kp.public_key()),
+        Some(false),
+        Some(50.0),
+        true,
+    );
+    assert!(obs.evidence_valid);
+    assert_eq!(obs.correctness, 0.80);
+    assert!(passes_hard_gate(&obs));
+
+    // 2. Mandatory ALL-match external_script_urls: omitting OR mixing 1 valid + 1 spoofed fails closed
+    let analysis = vantage_core::drainer::analyze_html(&spa_html);
+    let mut missing_urls_syn = val.build_challenge(
+        &target_url,
+        "APAC-ID",
+        "tier1_fast",
+        Some("live_probe"),
+        None,
+        None,
+    );
+    missing_urls_syn.miner_uid = Some(1);
+    missing_urls_syn.claimed_region = Some("APAC-ID".to_string());
+    missing_urls_syn.dom_hash = Some(analysis.dom_hash.clone());
+    missing_urls_syn.status_class = "cloaked_malicious".to_string();
+    missing_urls_syn.drainer_signals = vec!["Permit2".to_string()];
+    missing_urls_syn.result = json!({
+        "status_code": 200,
+        "evidence_html": spa_html,
+        "external_script_evidence": drainer_js,
+        "external_script_sha256": sha256_hex(drainer_js.as_bytes()),
+        "rpc_calls": [],
+    });
+    missing_urls_syn.evidence_hash = Some(compute_evidence_hash(&missing_urls_syn));
+    missing_urls_syn.signer_hotkey = Some(kp.ed25519_hotkey());
+    sign_synapse_hybrid(&mut missing_urls_syn, &kp).unwrap();
+    let miss_obs = val.default_scorer_with_identity(
+        &missing_urls_syn,
+        Some(1),
+        Some(&kp.ed25519_hotkey()),
+        Some(&kp.public_key()),
+        Some(false),
+        Some(50.0),
+        true,
+    );
+    assert!(!miss_obs.evidence_valid);
+
+    let mut mixed_urls_syn = val.build_challenge(
+        &target_url,
+        "APAC-ID",
+        "tier1_fast",
+        Some("live_probe"),
+        None,
+        None,
+    );
+    mixed_urls_syn.miner_uid = Some(1);
+    mixed_urls_syn.claimed_region = Some("APAC-ID".to_string());
+    mixed_urls_syn.dom_hash = Some(analysis.dom_hash);
+    mixed_urls_syn.status_class = "cloaked_malicious".to_string();
+    mixed_urls_syn.drainer_signals = vec!["Permit2".to_string()];
+    mixed_urls_syn.result = json!({
+        "status_code": 200,
+        "evidence_html": spa_html,
+        "external_script_evidence": drainer_js,
+        "external_script_sha256": sha256_hex(drainer_js.as_bytes()),
+        "external_script_urls": [
+            format!("http://127.0.0.1:{cdn_port}/drainer.js"),
+            "https://attacker.example/spoofed.js"
+        ],
+        "rpc_calls": [],
+    });
+    mixed_urls_syn.evidence_hash = Some(compute_evidence_hash(&mixed_urls_syn));
+    mixed_urls_syn.signer_hotkey = Some(kp.ed25519_hotkey());
+    sign_synapse_hybrid(&mut mixed_urls_syn, &kp).unwrap();
+    let mixed_obs = val.default_scorer_with_identity(
+        &mixed_urls_syn,
+        Some(1),
+        Some(&kp.ed25519_hotkey()),
+        Some(&kp.public_key()),
+        Some(false),
+        Some(50.0),
+        true,
+    );
+    assert!(!mixed_obs.evidence_valid);
+
+    // 3. /v1/rpc blind spots: ERC20.transfer (0xa9059cbb) + non-canonical UniversalRouter/Seaport
+    let dir = temp_dir_path("wave5a_rpc");
+    let gw_cfg = GatewayConfig {
+        db_path: dir.join("rpc.db"),
+        ..Default::default()
+    };
+    let (gw_port, gw_handle) = spawn_test_server(gateway_router(gw_cfg)).await;
+    let client = Client::new();
+    let base = format!("http://127.0.0.1:{gw_port}");
+
+    let erc20_transfer: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 101,
+            "method": "eth_sendTransaction",
+            "origin": "https://app.uniswap.org",
+            "params": [{
+                "to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+                "data": "0xa9059cbb000000000000000000000000deadbeefdeadbeefdeadbeefdeadbeefdeadbeef000000000000000000000000000000000000000000000000000000003b9aca00"
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(erc20_transfer["blocked"], true);
+    assert_eq!(erc20_transfer["error"]["code"], -32000);
+
+    let bad_ur: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 102,
+            "method": "eth_sendTransaction",
+            "origin": "https://app.uniswap.org",
+            "params": [{
+                "to": "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+                "data": "0x3593564c00000001"
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(bad_ur["blocked"], true);
+    assert_eq!(bad_ur["error"]["code"], -32000);
+
+    let bad_seaport: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 103,
+            "method": "eth_sendTransaction",
+            "origin": "https://opensea.io",
+            "params": [{
+                "to": "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+                "data": "0xfb0f3ee100000001"
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(bad_seaport["blocked"], true);
+    assert_eq!(bad_seaport["error"]["code"], -32000);
+
+    let good_seaport: Value = client
+        .post(format!("{base}/v1/rpc"))
+        .json(&json!({
+            "id": 104,
+            "method": "eth_sendTransaction",
+            "origin": "https://opensea.io",
+            "params": [{
+                "to": "0x00000000000000ADc04C56Bf30aC9d3c0aAF14dC",
+                "data": "0xfb0f3ee100000001"
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(good_seaport["blocked"], false);
+    assert_eq!(good_seaport["verdict"], "SAFE_PASS_VERIFIED_ORIGIN");
+
+    gw_handle.abort();
+    spa_handle.abort();
+    cdn_handle.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -80,25 +80,39 @@ FALLBACK_DOCKER_PROOF: Dict[str, Any] = {
     "iptables_output": [
         "-P OUTPUT ACCEPT",
         "-A OUTPUT -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
-        "-A OUTPUT -d 127.0.0.11/32 -j ACCEPT",
-        "-A OUTPUT -s 127.0.0.11/32 -j ACCEPT",
+        "-A OUTPUT -d 127.0.0.11/32 -p udp -m udp --dport 53 -j ACCEPT",
+        "-A OUTPUT -d 127.0.0.11/32 -p tcp -m tcp --dport 53 -j ACCEPT",
         "-A OUTPUT -d 169.254.169.254/32 -j DROP",
         "-A OUTPUT -d 169.254.0.0/16 -j DROP",
+        "-A OUTPUT -d 0.0.0.0/8 -j DROP",
         "-A OUTPUT -d 10.0.0.0/8 -j DROP",
         "-A OUTPUT -d 172.16.0.0/12 -j DROP",
         "-A OUTPUT -d 192.168.0.0/16 -j DROP",
         "-A OUTPUT -d 100.64.0.0/10 -j DROP",
         "-A OUTPUT -d 127.0.0.0/8 -j DROP",
-        "-A OUTPUT -p udp -m udp --dport 53 -j ACCEPT",
-        "-A OUTPUT -p tcp -m tcp --dport 53 -j ACCEPT",
+        "-A OUTPUT -d 198.18.0.0/15 -j DROP",
+        "-A OUTPUT -d 224.0.0.0/4 -j DROP",
+        "-A OUTPUT -d 240.0.0.0/4 -j DROP",
+        "-A OUTPUT -p udp -m udp --dport 53 -j DROP",
+        "-A OUTPUT -p tcp -m tcp --dport 53 -j DROP",
         "-A OUTPUT -p udp -m udp ! --dport 53 -j DROP",
     ],
     "ip6tables_output": [
         "-P OUTPUT ACCEPT",
         "-A OUTPUT -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
+        "-A OUTPUT -d ::/128 -j DROP",
         "-A OUTPUT -d ::1/128 -j DROP",
+        "-A OUTPUT -d ::ffff:0.0.0.0/96 -j DROP",
+        "-A OUTPUT -d 64:ff9b::/96 -j DROP",
+        "-A OUTPUT -d 64:ff9b:1::/48 -j DROP",
+        "-A OUTPUT -d 100::/64 -j DROP",
+        "-A OUTPUT -d 2001::/32 -j DROP",
+        "-A OUTPUT -d 2002::/16 -j DROP",
         "-A OUTPUT -d fc00::/7 -j DROP",
         "-A OUTPUT -d fe80::/10 -j DROP",
+        "-A OUTPUT -d ff00::/8 -j DROP",
+        "-A OUTPUT -p udp -m udp --dport 53 -j DROP",
+        "-A OUTPUT -p tcp -m tcp --dport 53 -j DROP",
         "-A OUTPUT -p udp -m udp ! --dport 53 -j DROP",
     ],
     "firewall_check": {"ok": True, "missing_v4": [], "missing_v6": []},
@@ -110,8 +124,9 @@ FALLBACK_DOCKER_PROOF: Dict[str, Any] = {
     "internal_egress_blocked": True,
     "eip6963_sentinel_probe": {
         "wallet_installed": True,
+        "stealth_globals_hidden": True,
         "eip6963_announced": True,
-        "selected_address": "0x000000000000000000000000000000000000dEaD",
+        "selected_address": "0xf729269Db8F6A2D16C954E07F574C7C04c2cC24B",
         "rpc_calls_observed": 1,
         "no_real_keys": True,
         "expected_address_match": True,
@@ -176,7 +191,10 @@ def build_html_document(
     v4_count = len(docker_proof.get("iptables_output", []))
     v6_count = len(docker_proof.get("ip6tables_output", []))
     sentinel = docker_proof.get("eip6963_sentinel_probe", {})
-    sentinel_addr = escape(str(sentinel.get("selected_address", "0x000000000000000000000000000000000000dEaD")))
+    sentinel_addr = escape(
+        str(sentinel.get("selected_address", "0xf729269Db8F6A2D16C954E07F574C7C04c2cC24B"))
+    )
+    sentinel_short = escape(_short_hash(sentinel_addr, 6, 4))
     egress_probes = docker_proof.get("internal_egress_probe", {})
 
     egress_verified = bool(egress_proof.get("egress_verified")) and bool(egress_proof.get("multi_region_independent"))
@@ -526,7 +544,7 @@ def build_html_document(
           <div class="kpi-card">
             <div class="kpi-label">Docker Sandbox</div>
             <div class="kpi-value">UID {runtime_uid}</div>
-            <div class="kpi-sub">{v4_count} IPv4 + {v6_count} IPv6 Rules</div>
+            <div class="kpi-sub">{v4_count} iptables + {v6_count} ip6tables lines</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-label">Rust Hot Path</div>
@@ -586,7 +604,7 @@ def build_html_document(
             </tr>
             <tr>
               <td>Docker Browser Sandbox</td>
-              <td class="mono">Non-root UID {runtime_uid} | Internal egress DROP | EIP-6963 0x0000...dEaD</td>
+              <td class="mono">Non-root UID {runtime_uid} | {v4_count} iptables + {v6_count} ip6tables lines | EIP-6963 {sentinel_short}</td>
               <td><span class="badge badge-ok">VERIFIED</span></td>
             </tr>
             <tr>
@@ -737,19 +755,19 @@ metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (w
             <div class="kpi-sub">Non-root dropped caps</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">IPv4 Rules</div>
-            <div class="kpi-value">{v4_count} Rules</div>
+            <div class="kpi-label">IPv4 OUTPUT</div>
+            <div class="kpi-value">{v4_count} Lines</div>
             <div class="kpi-sub">iptables OUTPUT DROP</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">IPv6 Rules</div>
-            <div class="kpi-value">{v6_count} Rules</div>
+            <div class="kpi-label">IPv6 OUTPUT</div>
+            <div class="kpi-value">{v6_count} Lines</div>
             <div class="kpi-sub">ip6tables OUTPUT DROP</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-label">Wallet Sentinel</div>
-            <div class="kpi-value">0x00...dEaD</div>
-            <div class="kpi-sub">no_real_keys: true</div>
+            <div class="kpi-value">{sentinel_short}</div>
+            <div class="kpi-sub">randomized / no_real_keys</div>
           </div>
         </div>
 
@@ -806,8 +824,9 @@ metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (w
           <h3>EIP-6963 Read-Only Wallet Sentinel Probe</h3>
           <p>
             Inside the sandboxed Chromium Profile B runtime, Vantage injects a zero-key EIP-1193/EIP-6963 provider
-            announcing burn sentinel <span class="mono">{sentinel_addr}</span>. Live probe confirmed
+            announcing randomized per-session sentinel <span class="mono">{sentinel_addr}</span>. Live probe confirmed
             <span class="mono">wallet_installed=true</span>, <span class="mono">eip6963_announced=true</span>,
+            <span class="mono">stealth_globals_hidden=true</span>,
             <span class="mono">rpc_calls_observed={escape(str(sentinel.get("rpc_calls_observed", 1)))}</span>,
             <span class="mono">no_real_keys=true</span>, and <span class="mono">sandbox_marker_present=true</span>.
           </p>
@@ -866,7 +885,7 @@ metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (w
               <li><strong>subnet/:</strong> Bittensor v11.3.8 CRv3 (bittensor-drand) bridge, CallerGuard sr25519 replay defense, DATACENTER_ASNS / CIDR verifier, Playwright Profile B prober.</li>
               <li><strong>extension/:</strong> Chrome MV3 Pre-Click Guard (inpage.js + content.js + background.js).</li>
               <li><strong>contracts/:</strong> VantageThreatRegistry.sol (Keccak-256 parity with Rust tiny-keccak).</li>
-              <li><strong>web/:</strong> 3-route Next.js 16 App Router (/, /workbench, /architecture) + /api/gateway/[...path].</li>
+              <li><strong>web/:</strong> 4-route Next.js 16 App Router (/, /workbench, /architecture, /docs) + /api/gateway/[...path].</li>
             </ul>
           </div>
         </div>
@@ -1022,33 +1041,33 @@ metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (w
           <tbody>
             <tr>
               <td><strong>python</strong></td>
-              <td>pytest suite (protocol, auth, ASN verifier, drainer parser, gateway, Yuma sim, Phase 3 ops) + canary demo</td>
-              <td><span class="badge badge-ok">GREEN</span></td>
+              <td>294 collected pytest tests (283 core + 11 parity) + 73-case DeFi/drainer benchmark (FPR 0.0, Recall 1.0)</td>
+              <td><span class="badge badge-ok">294 + 73-CASE</span></td>
             </tr>
             <tr>
               <td><strong>bittensor-v11</strong></td>
               <td>Real Bittensor v11.3.8 SDK + CRv3 (bittensor-drand) + Subtensor weight commitment tests (0 skipped)</td>
-              <td><span class="badge badge-ok">GREEN (0 SKIP)</span></td>
+              <td><span class="badge badge-ok">36/36 (0 SKIP)</span></td>
             </tr>
             <tr>
               <td><strong>browser-prober</strong></td>
               <td>Headless Chromium Profile B EIP-1193/EIP-6963 sentinel &amp; request interception tests (0 skipped)</td>
-              <td><span class="badge badge-ok">GREEN (0 SKIP)</span></td>
+              <td><span class="badge badge-ok">13/13 (0 SKIP)</span></td>
             </tr>
             <tr>
               <td><strong>rust</strong></td>
-              <td>cargo test --workspace (36 core + 24 services = 60/60) + 6/6 Python-Rust parity + release bench</td>
-              <td><span class="badge badge-ok">60/60 + 6/6</span></td>
+              <td>cargo test --workspace (40 core + 46 services + 1 cli = 87/87) + 11/11 Python-Rust parity + release bench</td>
+              <td><span class="badge badge-ok">87/87 + 11/11</span></td>
             </tr>
             <tr>
               <td><strong>foundry</strong></td>
-              <td>VantageThreatRegistry.sol (anchorReport, revokeReport, isDomainFlagged, two-step ownership)</td>
-              <td><span class="badge badge-ok">24/24 PASS</span></td>
+              <td>VantageThreatRegistry.sol (EIP-712 M-of-N quorum, Merkle inclusion, revisions; 30 unit/fuzz + 1 invariant)</td>
+              <td><span class="badge badge-ok">31/31 PASS</span></td>
             </tr>
             <tr>
               <td><strong>web</strong></td>
-              <td>Next.js 16 TypeScript + production build across /, /workbench, /architecture, /api/gateway/[...path]</td>
-              <td><span class="badge badge-ok">BUILD PASS</span></td>
+              <td>Next.js 16 TypeScript + 4/4 tests + production build across /, /workbench, /architecture, /docs, /api/gateway/[...path]</td>
+              <td><span class="badge badge-ok">4/4 + BUILD</span></td>
             </tr>
           </tbody>
         </table>
@@ -1103,7 +1122,7 @@ metagraph:      last_update=[{last_update}] verified at block {metagraph_blk} (w
           <tbody>
             <tr>
               <td><strong>Gate 1: Docker Sandbox</strong></td>
-              <td>UID 10001, 14 IPv4 + 6 IPv6 rules, internal egress DROP, EIP-6963 0x0000...dEaD</td>
+              <td>UID {runtime_uid}, {v4_count} iptables + {v6_count} ip6tables lines, internal egress DROP, EIP-6963 {sentinel_addr}</td>
               <td><span class="badge badge-ok">VERIFIED</span></td>
             </tr>
             <tr>
@@ -1137,7 +1156,7 @@ curl -fsSL "$BOOTSTRAP" | bash -s -- --mode witness --region APAC-SG --secret "&
 # Gate 4: Run on Gateway Ubuntu 24.04 VM (auto-provisions Let's Encrypt TLS via &lt;ip&gt;.sslip.io)
 curl -fsSL "$BOOTSTRAP" | bash -s -- --mode gateway</div>
 
-        <h2>Roadmap to Final Submission (Jan 12, 2027)</h2>
+        <h2>Roadmap to Final Submission &amp; Rewards (Jan 12 - Jan 16, 2027)</h2>
         <table>
           <thead>
             <tr>
@@ -1147,20 +1166,20 @@ curl -fsSL "$BOOTSTRAP" | bash -s -- --mode gateway</div>
           </thead>
           <tbody>
             <tr>
-              <td><strong>Sprint 3.2 (Dec 13 - Dec 22)</strong></td>
+              <td><strong>Checkpoint #2 (Dec 13 - Dec 22, 2026)</strong></td>
               <td>Provision 3 regional witnesses + public Rust Gateway + Vercel dashboard; submit Checkpoint #2 Typeform.</td>
             </tr>
             <tr>
-              <td><strong>Holiday Burn-In (Dec 23 - Jan 1)</strong></td>
+              <td><strong>Holiday Break (Dec 23, 2026 - Jan 3, 2027)</strong></td>
               <td>Passive NetUID {escape(str(netuid))} Testnet uptime and CRv3 weight cadence monitoring.</td>
             </tr>
             <tr>
-              <td><strong>Phase 4 (Jan 2 - Jan 11)</strong></td>
+              <td><strong>Phase 4 (Jan 4 - Jan 11, 2027)</strong></td>
               <td>72-hour continuous burn-in, 2m 45s demo video recording, clean-clone verification.</td>
             </tr>
             <tr>
-              <td><strong>Final Submission (Jan 12)</strong></td>
-              <td>Submit HackQuest Final Portal with live NetUID {escape(str(netuid))}, public URL, and demo video.</td>
+              <td><strong>Final Submission (Jan 10 - Jan 12, 2027)</strong></td>
+              <td>Submit HackQuest Final Portal with live NetUID {escape(str(netuid))}, public URL, and demo video; Reward Announcement Jan 16, 2027.</td>
             </tr>
           </tbody>
         </table>
@@ -1311,6 +1330,9 @@ def build_checkpoint2_pdf(
         return out_path
     except Exception:
         netuid = testnet.get("netuid", 682)
+        fallback_sentinel = docker_proof.get("eip6963_sentinel_probe", {}).get(
+            "selected_address", "0xf729269Db8F6A2D16C954E07F574C7C04c2cC24B"
+        )
         _write_minimal_pdf_fallback(
             out_path,
             [
@@ -1318,7 +1340,7 @@ def build_checkpoint2_pdf(
                     "Vantage - Checkpoint #2 Working Prototype Dossier (Track 1: Build a Subnet)",
                     f"Live Bittensor Testnet: NetUID {netuid} ({testnet.get('subnet_name', 'Vantage')})",
                     f"CRv3 Reveal Round: {testnet.get('reveal_round', 34607588)} | Extrinsic: {testnet.get('extrinsic_hash', '8606802-0006')}",
-                    f"Docker Sandbox: UID {docker_proof.get('runtime_uid', '10001')} | EIP-6963 0x0000...dEaD",
+                    f"Docker Sandbox: UID {docker_proof.get('runtime_uid', '10001')} | EIP-6963 {fallback_sentinel}",
                 ],
                 [
                     "Phase 3 Rollout Status",

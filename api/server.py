@@ -32,7 +32,14 @@ from starlette.concurrency import run_in_threadpool
 from api.pricing import get_pricing_telemetry
 from api.registry_bridge import build_registry_commitment
 from subnet.asn_verifier import is_globally_routable_ip
-from subnet.detector.drainer_parser import analyze_html, analyze_script_js, compute_cloaking_delta
+from subnet.detector.drainer_parser import (
+    VERIFIED_DEFI_ORIGINS,
+    analyze_html,
+    analyze_script_js,
+    compute_cloaking_delta,
+    has_hard_malicious_signal,
+    is_verified_defi_origin,
+)
 from subnet.ed25519_pure import Ed25519Keypair
 from subnet.miner import EVIDENCE_HTML_MAX_CHARS
 from subnet.reward import (
@@ -89,24 +96,6 @@ CLOAKING_KEYWORDS = (
     "canary-cloak",
 )
 BLOCKED_HOSTS = frozenset({"169.254.169.254", "metadata.google.internal"})
-VERIFIED_DEFI_ORIGINS = frozenset(
-    {
-        "app.uniswap.org",
-        "uniswap.org",
-        "opensea.io",
-        "app.aave.com",
-        "app.1inch.io",
-        "blur.io",
-        "app.compound.finance",
-        "app.curve.fi",
-        "stake.lido.fi",
-        "lido.fi",
-        "app.ens.domains",
-        "app.safe.global",
-        "jup.ag",
-        "raydium.io",
-    }
-)
 REGION_RE = re.compile(r"^[A-Z0-9-]{2,24}$")
 DEFAULT_API_CREDITS = 1000
 MAX_RATE_BUCKETS = 4096
@@ -137,6 +126,12 @@ VERIFIED_HIJACK_MSG = (
 )
 VERIFIED_MULTICALL_HIJACK_MSG = (
     "Non-canonical multicall target on verified origin (possible frontend hijack)"
+)
+VERIFIED_ROUTER_HIJACK_MSG = (
+    "Non-canonical router/marketplace target on verified origin (possible frontend hijack)"
+)
+VERIFIED_ERC20_TRANSFER_MSG = (
+    "Unexpected ERC20 transfer to non-canonical address (possible drain)"
 )
 VERIFIED_SWEEP_MSG = "Unexpected asset transfer / sweep on DeFi origin"
 SIMULATION_REVERT_MSG = "Upstream eth_call simulation reverted (possible trap or hijack)"
@@ -178,6 +173,7 @@ DANGEROUS_SELECTORS: Dict[str, str] = {
     "0xfb0f3ee1": "Seaport fulfillBasicOrder",
     "0xb3a34c4c": "Seaport fulfillOrder",
     "0x3593564c": "UniversalRouter execute",
+    "0xa9059cbb": "ERC20 transfer",
     "0x23b872dd": "ERC20 transferFrom",
     "0x42842e0e": "ERC721 safeTransferFrom",
     "0xb88d4fde": "ERC721 safeTransferFrom(data)",
@@ -1507,17 +1503,7 @@ def _normalize_verified_origin_host(raw: str) -> str:
 
 
 def _is_verified_defi_origin(domain: str) -> bool:
-    norm = (domain or "").strip().rstrip(".").lower()
-    if not norm:
-        return False
-    if norm in VERIFIED_DEFI_ORIGINS:
-        return True
-    extra = {
-        _normalize_verified_origin_host(part)
-        for part in os.getenv("VANTAGE_VERIFIED_ORIGINS", "").split(",")
-        if part.strip()
-    }
-    return norm in extra
+    return is_verified_defi_origin(domain)
 
 
 def _load_validator_caller_keypair() -> Optional[Ed25519Keypair]:
@@ -1667,12 +1653,8 @@ async def _run_consensus_probe(
                     actual_sha = hashlib.sha256(ext_js.encode("utf-8", errors="replace")).hexdigest()
                     sha_ok = hmac.compare_digest(claimed_sha.strip(), actual_sha)
                 ext_urls_val = result_map.get("external_script_urls")
-                urls_ok = (
-                    True
-                    if ext_urls_val is None
-                    else _external_script_urls_match(
-                        sanitized_url, reg_analysis.external_scripts, ext_urls_val
-                    )
+                urls_ok = ext_urls_val is not None and _external_script_urls_match(
+                    sanitized_url, reg_analysis.external_scripts, ext_urls_val
                 )
                 if sha_ok and urls_ok:
                     ext_analysis = analyze_script_js(ext_js)
@@ -1694,6 +1676,32 @@ async def _run_consensus_probe(
             delta = float(compute_cloaking_delta(base_prefix, reg_html, base_status=base_status, reg_status=reg_status))
         else:
             delta = float(resp.cloaking_delta or 0.0)
+        raw_web3_surface = result_map.get("detected_web3_surface")
+        detected_web3_surface: List[str] = (
+            [str(s) for s in raw_web3_surface if isinstance(s, str)]
+            if isinstance(raw_web3_surface, list)
+            else []
+        )
+        is_static_web3_surface = (
+            _is_verified_defi_origin(domain)
+            and (
+                same_full_body
+                or (
+                    delta == 0.0
+                    and base_status == reg_status
+                    and base_analysis.external_scripts == reg_analysis.external_scripts
+                )
+            )
+            and bool(reg_signals)
+            and not has_hard_malicious_signal(reg_signals)
+        )
+        if is_static_web3_surface:
+            for sig in reg_signals:
+                if sig not in detected_web3_surface:
+                    detected_web3_surface.append(sig)
+            reg_signals = []
+            reg_risk = 0.0
+            reg_malicious = False
         if reg_status >= 400 and not reg_malicious:
             m_cloaked = False
             m_delta = 0.0
@@ -1750,6 +1758,7 @@ async def _run_consensus_probe(
                 "delta": m_delta,
                 "risk": m_risk,
                 "signals": item_signals,
+                "detected_web3_surface": detected_web3_surface,
                 "result_map": result_map,
                 "tls_matched_baseline": tls_matched_baseline,
                 "runtime_attested": runtime_attested,
@@ -1826,10 +1835,14 @@ async def _run_consensus_probe(
     cloaking_delta = round(sum(it["delta"] for it in winning_items) / len(winning_items), 4)
     risk_score = round(min(1.0, max(it["risk"] for it in winning_items)), 4)
     agg_signals: List[str] = []
+    agg_web3_surface: List[str] = []
     for it in winning_items:
         for sig in it["signals"]:
             if sig not in agg_signals:
                 agg_signals.append(sig)
+        for sig in it.get("detected_web3_surface", []):
+            if sig not in agg_web3_surface:
+                agg_web3_surface.append(sig)
 
     rep_res = rep["result_map"]
     rep_lat = rep_res.get("latency_ms")
@@ -1867,6 +1880,8 @@ async def _run_consensus_probe(
         "dom_snippet": rep["reg_html"][:220],
         "drainer_signals": agg_signals,
     }
+    if agg_web3_surface:
+        regional_vantage["detected_web3_surface"] = agg_web3_surface
     for witness_key in ("probe_timestamp_utc", "resolved_target_ip", "dns_answers", "tls_cert_sha256"):
         if witness_key in rep_res and rep_res[witness_key]:
             regional_vantage[witness_key] = rep_res[witness_key]
@@ -2042,7 +2057,27 @@ async def _run_diff_probe(
             else float(delta_fn(base_html, reg_html, base_status=base_status, reg_status=reg_status))
         )
         signals = list(reg_analysis.signals)
+        reg_risk = float(reg_analysis.risk_score)
         reg_malicious = bool(reg_analysis.is_malicious)
+        detected_web3_surface: List[str] = []
+        is_static_web3_surface = (
+            _is_verified_defi_origin(domain)
+            and (
+                same_full_body
+                or (
+                    cloaking_delta == 0.0
+                    and base_status == reg_status
+                    and base_analysis.external_scripts == reg_analysis.external_scripts
+                )
+            )
+            and bool(signals)
+            and not has_hard_malicious_signal(signals)
+        )
+        if is_static_web3_surface:
+            detected_web3_surface = list(signals)
+            signals = []
+            reg_risk = 0.0
+            reg_malicious = False
         if reg_status >= 400 and not reg_malicious:
             # An HTTP error or WAF block page is not evidence of cloaking. A 403/429/503 is
             # classified waf_blocked and must never reach the cloaked feed.
@@ -2051,7 +2086,7 @@ async def _run_diff_probe(
             status_class = "waf_blocked" if reg_status in WAF_STATUS_CODES else "clean"
         else:
             genuine_divergence = (
-                bool(reg_analysis.signals)
+                bool(signals)
                 and cloaking_delta >= CLOAKING_DELTA_THRESHOLD
                 and reg_status < 400
                 and base_status < 400
@@ -2061,7 +2096,7 @@ async def _run_diff_probe(
                 # The US-DC baseline was itself blocked, so the delta is not meaningful.
                 cloaking_delta = 0.0
             status_class = "cloaked_malicious" if is_cloaked else "clean"
-        risk_score = max(float(reg_analysis.risk_score), round(cloaking_delta, 4)) if is_cloaked else float(reg_analysis.risk_score)
+        risk_score = max(reg_risk, round(cloaking_delta, 4)) if is_cloaked else reg_risk
         if base_analysis.is_malicious:
             base_status_class = "cloaked_malicious"
         elif base_status in WAF_STATUS_CODES:
@@ -2117,6 +2152,8 @@ async def _run_diff_probe(
         "drainer_signals": signals,
         **_extract_witness_fields(reg_res),
     }
+    if has_parser and detected_web3_surface:
+        regional_vantage["detected_web3_surface"] = detected_web3_surface
     return {
         "is_cloaked": is_cloaked,
         "status_class": status_class,
@@ -2814,6 +2851,31 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                             recipient = f"0x{rest[288:328]}"
                             if recipient not in CANONICAL_PROTOCOL_SPENDERS:
                                 _push_unique(verified_hijack_reasons, VERIFIED_HIJACK_MSG)
+                        if UINT256_MAX_HEX in tail:
+                            _push_unique(
+                                unverified_block_reasons,
+                                "Unlimited uint256 approval detected in calldata",
+                            )
+                    elif selector == "0xa9059cbb":
+                        _push_unique(
+                            unverified_block_reasons,
+                            "Dangerous selector 0xa9059cbb (ERC20 transfer)",
+                        )
+                        has_recipient = len(rest) >= 72 and _is_hex_ascii(rest[:72])
+                        if has_recipient:
+                            recipient = f"0x{rest[32:72]}"
+                            if recipient not in CANONICAL_PROTOCOL_SPENDERS:
+                                _push_unique(verified_hijack_reasons, VERIFIED_ERC20_TRANSFER_MSG)
+                        else:
+                            _push_unique(verified_hijack_reasons, VERIFIED_ERC20_TRANSFER_MSG)
+                    elif selector in ("0x3593564c", "0xfb0f3ee1", "0xb3a34c4c"):
+                        label = DANGEROUS_SELECTORS.get(selector, "router/marketplace call")
+                        _push_unique(
+                            unverified_block_reasons,
+                            f"Dangerous selector {selector} ({label})",
+                        )
+                        if not to_addr or to_addr not in CANONICAL_PROTOCOL_SPENDERS:
+                            _push_unique(verified_hijack_reasons, VERIFIED_ROUTER_HIJACK_MSG)
                         if UINT256_MAX_HEX in tail:
                             _push_unique(
                                 unverified_block_reasons,

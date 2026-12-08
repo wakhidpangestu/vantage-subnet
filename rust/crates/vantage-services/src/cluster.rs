@@ -290,22 +290,9 @@ async fn run_validator_epoch(
             &failed_canary_uids,
         )
     } else {
+        validator.last_step_observations.clear();
         validator.weights.clone()
     };
-
-    let obs_for_db: Vec<_> = batch_responses
-        .iter()
-        .zip(batch_bindings.iter())
-        .zip(batch_latencies.iter())
-        .map(|((resp, &uid), &lat)| {
-            validator.default_scorer(
-                resp,
-                Some(uid),
-                Some(lat),
-                !failed_canary_uids.contains(&uid),
-            )
-        })
-        .collect();
 
     let total_probes = (canary_checked + batch_responses.len()).max(1);
     let ratio = ((canary_checked as f64 / total_probes as f64) * 1000.0).round() / 10.0;
@@ -313,7 +300,11 @@ async fn run_validator_epoch(
         .runtime_metadata
         .insert("canary_ratio_pct".to_string(), serde_json::json!(ratio));
     validator.save_state();
-    validator.sync_verified_cloaked_findings_to_sqlite(db_path, &batch_responses, &obs_for_db);
+    validator.sync_verified_cloaked_findings_to_sqlite(
+        db_path,
+        &batch_responses,
+        &validator.last_step_observations,
+    );
 
     let ep = validator
         .runtime_metadata

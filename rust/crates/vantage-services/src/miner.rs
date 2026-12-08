@@ -15,14 +15,21 @@ use chrono::Utc;
 use scraper::{Html, Selector};
 use serde_json::{json, Value};
 
-use vantage_core::drainer::{analyze_html, analyze_script_js, compute_cloaking_delta};
+use vantage_core::drainer::{
+    analyze_html, analyze_script_js, compute_cloaking_delta, extract_signal_window,
+    has_hard_malicious_signal,
+};
 use vantage_core::pqc::{parse_ed25519_hotkey, verify_ed25519_pk_hex, HybridKeypair};
-use vantage_core::prober::{is_canary_target, safe_fetch, DEFAULT_MAX_REDIRECTS};
+use vantage_core::prober::{
+    is_canary_target, safe_fetch, sanitize_target_url, DEFAULT_MAX_REDIRECTS,
+};
 use vantage_core::protocol::{
     canonical_request_payload, compute_evidence_hash, constant_time_eq_str, hmac_sha256_hex,
     payload_digest, sha256_hex, sign_synapse, sign_synapse_hybrid, ReplayCache,
     VantageProbeSynapse, HDR_HOTKEY, HDR_NONCE, HDR_SIGNATURE, HDR_TIMESTAMP, MAX_CLOCK_SKEW_MS,
 };
+
+use crate::gateway::guard::is_verified_defi_origin_default;
 
 pub const EVIDENCE_HTML_MAX_CHARS: usize = 65536;
 pub const MAX_PROBE_REQUEST_BYTES: usize = 256 * 1024;
@@ -563,8 +570,7 @@ pub async fn handle_synapse(
                 &analysis.external_scripts,
                 &cfg.allow_loopback_ports,
             );
-            let mut combined_js = String::new();
-            let mut fetched_urls: Vec<String> = Vec::new();
+            let mut matched_scripts: Vec<(String, String)> = Vec::new();
             let script_timeout_s = ((synapse.deadline_ms as f64 / 1000.0).clamp(0.5, 30.0))
                 .min(EXTERNAL_SCRIPT_TIMEOUT_S);
             let mut base_script_headers = BTreeMap::new();
@@ -592,50 +598,98 @@ pub async fn handle_synapse(
                 {
                     if (200..400).contains(&js_res.status_code) && !js_res.body.is_empty() {
                         external_scripts_inspected += 1;
-                        fetched_urls.push(script_url.clone());
                         let bound = js_res.body.len().min(MAX_EXTERNAL_SCRIPT_BYTES);
-                        let chunk = String::from_utf8_lossy(&js_res.body[..bound]);
-                        if !combined_js.is_empty() {
-                            combined_js.push('\n');
+                        let chunk = String::from_utf8_lossy(&js_res.body[..bound]).into_owned();
+                        let per_script_analysis = analyze_script_js(&chunk);
+                        if !per_script_analysis.signals.is_empty() {
+                            matched_scripts.push((script_url, chunk));
                         }
-                        combined_js.push_str(&chunk);
                     }
                 }
             }
-            if !combined_js.is_empty() {
-                let ext_analysis = analyze_script_js(&combined_js);
-                if !ext_analysis.signals.is_empty() {
-                    let snippet: String = combined_js
+            if !matched_scripts.is_empty() {
+                let mut matched_urls: Vec<String> =
+                    matched_scripts.iter().map(|(u, _)| u.clone()).collect();
+                let sep_chars = matched_scripts.len().saturating_sub(1);
+                let total_chars: usize = matched_scripts
+                    .iter()
+                    .map(|(_, s)| s.chars().count())
+                    .sum::<usize>()
+                    + sep_chars;
+                let mut snippet = if total_chars <= MAX_EXTERNAL_SCRIPT_EVIDENCE_CHARS {
+                    matched_scripts
+                        .iter()
+                        .map(|(_, s)| s.as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                } else {
+                    let per_budget = MAX_EXTERNAL_SCRIPT_EVIDENCE_CHARS.saturating_sub(sep_chars)
+                        / matched_scripts.len().max(1);
+                    matched_scripts
+                        .iter()
+                        .map(|(_, s)| extract_signal_window(s, per_budget.max(256)))
+                        .collect::<Vec<_>>()
+                        .join("\n")
                         .chars()
                         .take(MAX_EXTERNAL_SCRIPT_EVIDENCE_CHARS)
-                        .collect();
+                        .collect()
+                };
+                let mut ext_analysis = analyze_script_js(&snippet);
+                if ext_analysis.signals.is_empty() {
+                    snippet = extract_signal_window(
+                        &matched_scripts[0].1,
+                        MAX_EXTERNAL_SCRIPT_EVIDENCE_CHARS,
+                    );
+                    matched_urls = vec![matched_scripts[0].0.clone()];
+                    ext_analysis = analyze_script_js(&snippet);
+                }
+                if !ext_analysis.signals.is_empty() {
                     let snippet_sha = sha256_hex(snippet.as_bytes());
-                    external_script_evidence = Some((snippet, snippet_sha, fetched_urls));
-                }
-                for sig in ext_analysis.signals {
-                    if !merged_signals.contains(&sig) {
-                        merged_signals.push(sig);
+                    external_script_evidence = Some((snippet, snippet_sha, matched_urls));
+                    for sig in ext_analysis.signals {
+                        if !merged_signals.contains(&sig) {
+                            merged_signals.push(sig);
+                        }
                     }
+                    if ext_analysis.risk_score > 0.0 {
+                        eff_risk_score = ((eff_risk_score + ext_analysis.risk_score) * 1_000_000.0)
+                            .round()
+                            .clamp(0.0, 1_000_000.0)
+                            / 1_000_000.0;
+                    }
+                    eff_is_malicious = eff_is_malicious || ext_analysis.is_malicious;
                 }
-                if ext_analysis.risk_score > 0.0 {
-                    eff_risk_score = ((eff_risk_score + ext_analysis.risk_score) * 1_000_000.0)
-                        .round()
-                        .clamp(0.0, 1_000_000.0)
-                        / 1_000_000.0;
-                }
-                eff_is_malicious = eff_is_malicious || ext_analysis.is_malicious;
             }
         }
 
+        let mut detected_web3_surface: Vec<String> = Vec::new();
         let delta = match baseline_html {
             Some(ref base) => {
                 let base_prefix: String = base.chars().take(EVIDENCE_HTML_MAX_CHARS).collect();
-                compute_cloaking_delta(
+                let d = compute_cloaking_delta(
                     &base_prefix,
                     &evidence_html,
                     baseline_status,
                     i64::from(status_code),
-                )
+                );
+                let domain = sanitize_target_url(&synapse.target_url)
+                    .map(|(_, dom, _)| dom)
+                    .unwrap_or_default();
+                let base_analysis = analyze_html(&base_prefix);
+                let is_static_web3_surface = is_verified_defi_origin_default(&domain)
+                    && d == 0.0
+                    && baseline_status == i64::from(status_code)
+                    && base_analysis.external_scripts == analysis.external_scripts
+                    && !merged_signals.is_empty()
+                    && !has_hard_malicious_signal(&merged_signals);
+                if is_static_web3_surface {
+                    detected_web3_surface = merged_signals.clone();
+                    merged_signals.clear();
+                    eff_risk_score = 0.0;
+                    eff_is_malicious = false;
+                    external_script_evidence = None;
+                }
+                d
             }
             None => {
                 if eff_is_malicious {
@@ -671,6 +725,14 @@ pub async fn handle_synapse(
             "tls_cert_sha256": witness_meta["tls_cert_sha256"],
             "sandbox_mode": witness_meta["sandbox_mode"],
         });
+        if !detected_web3_surface.is_empty() {
+            if let Some(obj) = out.as_object_mut() {
+                obj.insert(
+                    "detected_web3_surface".to_string(),
+                    json!(detected_web3_surface),
+                );
+            }
+        }
         if !probe_dom_hash.is_empty() {
             if let Some(obj) = out.as_object_mut() {
                 obj.insert("body_sha256".to_string(), Value::String(probe_dom_hash));

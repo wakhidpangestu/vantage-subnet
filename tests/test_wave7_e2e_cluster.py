@@ -319,7 +319,7 @@ def test_full_merged_wave7_cluster_e2e(tmp_path: Path, monkeypatch: pytest.Monke
                     "params": [
                         {
                             "to": "0x1111111111111111111111111111111111111111",
-                            "data": "0xa9059cbb" + ("0" * 64),
+                            "data": "0x12aa3caf" + ("0" * 64),
                         }
                     ],
                     "origin": "https://safe-dex.example",

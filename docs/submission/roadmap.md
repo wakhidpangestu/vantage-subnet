@@ -14,8 +14,8 @@ All dates and cutoffs follow the official **2026 Bittensor Global Hackathon** sc
 | **Checkpoint #1: Project Proposal** | Nov 30, 2026 - **Dec 9, 2026 23:59** | **Dec 9, 2026 22:59 WIB** | **Current Gate** (`https://xsxo494365r.typeform.com/to/xCL8Loac`) |
 | **Phase 3: Core Building Sprint** | Dec 7, 2026 00:00 - Dec 18, 2026 23:59 | Dec 6 23:00 - Dec 18, 2026 22:59 WIB | In Progress (`2/4` Verified, `2/4` `PENDING_EXTERNAL`) |
 | **Checkpoint #2: Working Prototype** | Dec 13, 2026 - **Dec 22, 2026 23:59** | **Dec 22, 2026 22:59 WIB** | Dossier Ready (`https://xsxo494365r.typeform.com/to/tUCKuQgw`) |
-| **Holiday Break** | Dec 23, 2026 - Jan 1, 2027 | Jan 1, 2027 22:59 WIB | Passive Testnet Monitoring |
-| **Phase 4: Testing, Iteration & Finalization** | Jan 2, 2027 - Jan 11, 2027 | Jan 11, 2027 22:59 WIB | Upcoming |
+| **Holiday Break** | Dec 23, 2026 - Jan 3, 2027 | Jan 3, 2027 22:59 WIB | Passive Testnet Monitoring |
+| **Phase 4: Testing, Iteration & Finalization** | Jan 4, 2027 - Jan 11, 2027 | Jan 11, 2027 22:59 WIB | Upcoming |
 | **Final Submission** | Jan 10, 2027 - **Jan 12, 2027 23:59** | **Jan 12, 2027 22:59 WIB** | Target submit by **18:00 WIB** |
 | **Reward Announcement** | **Jan 16, 2027 UTC+8** | **Jan 16, 2027 22:59 WIB** | Judging Results |
 
@@ -29,7 +29,7 @@ Vantage pairs an **Option A Hybrid Rust-First Runtime** (`rust/crates/vantage-co
 - **Anti-SSRF Probers & Modern Drainer Detector (`subnet/prober/`, `subnet/detector/`, `deploy/`):** Async read-only `http_prober.py` (IDNA punycode normalization, DNS pre-resolution, IP pinning, SNI preservation, manual `<=5` redirects, 2 MiB cap, `network_witness`), isolated `browser_prober.py` (Playwright headless Chromium Profile B, read-only EIP-1193/EIP-6963 sentinel with randomized per-session address, Solana provider stub, `page.route` SSRF/method blocking), IPv4+IPv6 `deploy/sandbox-entrypoint.sh` firewall (`VANTAGE_SANDBOX_ACTIVE=1` + root-owned marker file), and prose-safe `drainer_parser.py`.
 - **Hard Gate Incentive Engine & Yuma CRv3 Simulator (`vantage-core`, `subnet/reward.py`, `simulator/yuma_sim.py`):** 5-factor formula, `1.0x`/`0.25x` Vantage Tier Multipliers (unknown tiers fail closed `0.0`), prefix-level `/24` Sybil `1/k` decay regardless of `dom_hash`, prefix equivocation rejection (`0.0`), cross-`/24` consensus (`1.0` vs `0.50`), WAF partial credit (`0.30`), `800ms` latency floor, canary EMA reset (`0.0`), `u16` quantization (`sum == 65535`), signed runtime/egress witness verification, and multi-validator Yuma + Commit-Reveal v3 (`CRv3`) simulation.
 - **Pre-Click MV3 Guard, Optional Registry & Web UI (`extension/`, `contracts/`, `web/`, `scripts/`):** Chrome MV3 Pre-Click Guard (`extension/`), Foundry-tested `VantageThreatRegistry.sol`, 4-route Next.js 16 App Router UI (`/`, `/workbench`, `/architecture`, `/docs` backed by `/api/gateway/[...path]`), `scripts/canary_server.py`, `scripts/egress_witness_server.py`, `scripts/testnet_ops.py`, and `START.bat`/`STOP.bat`.
-- **6-Job CI Matrix (`.github/workflows/ci.yml`, `411` Total Automated Tests):** `rust` (`cargo fmt --check`, `cargo clippy -- -D warnings`, `85/85` `cargo test --workspace` [40 core + 44 services + 1 cli], Linux CI `vantage bench`, and `11/11` `tests/test_rust_parity.py` with `0` skips), `python` (`291` Python tests collected across core + dedicated jobs [`280` in `python` job + `11` parity], `69`-case DeFi/drainer benchmark [`FPR = 0.0`, `Recall = 1.0`, `F1 = 1.0`], demo/sim/audit export, and zero-em-dash check), `bittensor-v11` (`36` passed, `0` skips enforced), `browser-prober` (`13` passed, `0` skips enforced), `web` (`4/4` `pnpm test`, `tsc --noEmit` + `next build`), and `foundry` (`31` passed [30 unit/fuzz + 1 invariant] on `forge build && forge test`, `0` skips).
+- **6-Job CI Matrix (`.github/workflows/ci.yml`, `416` Total Automated Tests):** `rust` (`cargo fmt --check`, `cargo clippy -- -D warnings`, `87/87` `cargo test --workspace` [40 core + 46 services + 1 cli], Linux CI `vantage bench`, and `11/11` `tests/test_rust_parity.py` with `0` skips), `python` (`294` Python tests collected across core + dedicated jobs [`283` in `python` job + `11` parity], `73`-case DeFi/drainer benchmark [`FPR = 0.0`, `Recall = 1.0`, `F1 = 1.0`], demo/sim/audit export, and zero-em-dash check), `bittensor-v11` (`36` passed, `0` skips enforced), `browser-prober` (`13` passed, `0` skips enforced), `web` (`4/4` `pnpm test`, `tsc --noEmit` + `next build`), and `foundry` (`31` passed [30 unit/fuzz + 1 invariant] on `forge build && forge test`, `0` skips).
 
 ---
 
@@ -61,16 +61,16 @@ Vantage pairs an **Option A Hybrid Rust-First Runtime** (`rust/crates/vantage-co
 
 ---
 
-## Holiday Break (Dec 23, 2026 - Jan 1, 2027 UTC+8)
+## Holiday Break (Dec 23, 2026 - Jan 3, 2027 UTC+8)
 
 - Passive Testnet uptime monitoring for the validator and physical regional miners.
 - Expand safe geo-cloaking canary fixtures and log epoch weight stability without risky architectural changes.
 
 ---
 
-## Phase 4: Testing, Iteration & Finalization (Jan 2 - Jan 11, 2027 UTC+8)
+## Phase 4: Testing, Iteration & Finalization (Jan 4 - Jan 11, 2027 UTC+8)
 
-- **Jan 2 - Jan 6:** Execute a 72-hour continuous Testnet burn-in and verify multi-validator Yuma + CRv3 weight convergence.
+- **Jan 4 - Jan 6:** Execute a 72-hour continuous Testnet burn-in and verify multi-validator Yuma + CRv3 weight convergence.
 - **Jan 7 (Hard Code Freeze):** Freeze codebase; verify clean-clone setup (`cargo test --workspace`, `pytest -v`, `bittensor-v11`, Chromium `browser-prober`, `pnpm build`, `forge test`, secret scan).
 - **Jan 8 - Jan 10:** Record a crisp 2-3 minute Demo & Pitch Video showcasing live Testnet NetUID, multi-region cloaking diff, Hard Gate + Yuma CRv3 weights, `vantage cluster`, and MV3 Pre-Click Guard interception.
 - **Jan 11:** Audit all public URLs, repository README links, Testnet NetUID explorer references, and `docs/submission/submission-checklist.md` character limits.

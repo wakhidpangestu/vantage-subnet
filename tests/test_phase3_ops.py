@@ -764,3 +764,30 @@ def test_cross_region_peer_ring_attestation_verification() -> None:
     code_dup, rep_dup = verify_attestation_records([r1, r2_dup], witness_secret=w_sec, min_regions=2)
     assert code_dup == 2
     assert rep_dup["blocker"] == "DUPLICATE_EGRESS_IP"
+
+
+def test_submission_docs_and_pdf_builder_ci_drift_guard() -> None:
+    """CI drift guard preventing stale sentinels, outdated test/rule counts, and wrong HackQuest dates."""
+    guarded_files = (
+        "scripts/build_checkpoint2_pdf.py",
+        "docs/submission/gtm-pitch.md",
+        "docs/submission/roadmap.md",
+        "docs/submission/submission-answers.md",
+        "docs/submission/submission-checklist.md",
+    )
+    forbidden_tokens = (
+        "0x000...dEaD",
+        "0x0000...dEaD",
+        "0x00...dEaD",
+        "0x000000000000000000000000000000000000dEaD",
+        "60/60",
+        "14 IPv4 + 6 IPv6",
+        "Jan 19",
+        "Dec 6, 2026",
+        "\u2014",
+    )
+    for rel in guarded_files:
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        for token in forbidden_tokens:
+            assert token not in text, f"Stale/forbidden token {token!r} found in {rel}"
+        assert "Jan 16, 2027" in text, f"Expected official Reward Announcement date 'Jan 16, 2027' in {rel}"

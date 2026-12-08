@@ -11,17 +11,17 @@ Official deadlines are in **UTC+8** (`00:00 UTC+8 = 23:00 WIB prev day`, `23:59 
 | **Hackathon Window** | Nov 27, 2026 00:00 - Jan 12, 2027 23:59 | Jan 12, 2027 22:59 WIB | Full 2026 Bittensor Global Hackathon window |
 | **Phase 1: Registrations Open** | Nov 27, 2026 00:00 - Nov 27, 2026 23:59 | Nov 27, 2026 22:59 WIB | Track 1 registration completed |
 | **Phase 2: Ideation & Technical Exploration** | Nov 30, 2026 00:00 - Dec 4, 2026 23:59 | Dec 4, 2026 22:59 WIB | Architecture, incentive math, Bittensor v11 + Option A Rust-first design |
-| **Checkpoint #1: Project Proposal** | Nov 30, 2026 - **Dec 6, 2026 23:59** | **Dec 6, 2026 22:59 WIB** | Typeform: `https://xsxo494365r.typeform.com/to/xCL8Loac` |
+| **Checkpoint #1: Project Proposal** | Nov 30, 2026 - **Dec 9, 2026 23:59** | **Dec 9, 2026 22:59 WIB** | Typeform: `https://xsxo494365r.typeform.com/to/xCL8Loac` |
 | **Phase 3: Core Building Sprint** | Dec 7, 2026 00:00 - Dec 18, 2026 23:59 | Dec 18, 2026 22:59 WIB | Live Testnet NetUID + CRv3, 2-3 physical egress hosts, Docker firewall run |
 | **Checkpoint #2: Working Prototype** | Dec 13, 2026 - **Dec 22, 2026 23:59** | **Dec 22, 2026 22:59 WIB** | Typeform: `https://xsxo494365r.typeform.com/to/tUCKuQgw` |
-| **Holiday Break** | Dec 23, 2026 - Jan 1, 2027 | Jan 1, 2027 22:59 WIB | Passive Testnet uptime monitoring |
-| **Phase 4: Testing, Iteration & Finalization** | Jan 2, 2027 - Jan 11, 2027 | Jan 11, 2027 22:59 WIB | 72-hour burn-in, Demo Video, clean-clone check (`cargo test --workspace` + `pytest -v`) |
+| **Holiday Break** | Dec 23, 2026 - Jan 3, 2027 | Jan 3, 2027 22:59 WIB | Passive Testnet uptime monitoring |
+| **Phase 4: Testing, Iteration & Finalization** | Jan 4, 2027 - Jan 11, 2027 | Jan 11, 2027 22:59 WIB | 72-hour burn-in, Demo Video, clean-clone check (`cargo test --workspace` + `pytest -v`) |
 | **Final Submission** | Jan 10, 2027 - **Jan 12, 2027 23:59** | **Jan 12, 2027 22:59 WIB** | HackQuest Portal (target submit by 18:00 WIB) |
-| **Winner Announcement** | **Jan 19, 2027 UTC+8** | **Jan 19, 2027 22:59 WIB** | Track 1 Pool: `$11,000` (`$7k` 1st + Bitstarter, `$2k` 2nd, `$1k` 3rd, `10x $100`) |
+| **Reward Announcement** | **Jan 16, 2027 UTC+8** | **Jan 16, 2027 22:59 WIB** | Track 1 Pool: `$11,000` (`$7k` 1st + Bitstarter, `$2k` 2nd, `$1k` 3rd, `10x $100`) |
 
 ---
 
-## Checkpoint #1 Typeform Questions (`xCL8Loac`, Due Dec 6, 2026 23:59 UTC+8 / 22:59 WIB)
+## Checkpoint #1 Typeform Questions (`xCL8Loac`, Due Dec 9, 2026 23:59 UTC+8 / 22:59 WIB)
 
 Ready-to-paste content is in [docs/submission/proposal-checkpoint-1.md](proposal-checkpoint-1.md) (Q7 PDF at [docs/submission/Vantage_Checkpoint_1_Proposal.pdf](Vantage_Checkpoint_1_Proposal.pdf)) and [docs/submission/submission-answers.md](submission-answers.md):
 

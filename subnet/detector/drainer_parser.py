@@ -4,12 +4,70 @@ from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 import hashlib
 import json
+import os
 import re
-from typing import Dict, List, Pattern, Set, Tuple
+from typing import Dict, List, Optional, Pattern, Sequence, Set, Tuple
+from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
 
 PERMIT2_ADDRESS = "0x000000000022d473030f116ddee9f6b43ac78ba3"
+
+VERIFIED_DEFI_ORIGINS = frozenset(
+    {
+        "app.uniswap.org",
+        "uniswap.org",
+        "opensea.io",
+        "app.aave.com",
+        "app.1inch.io",
+        "blur.io",
+        "app.compound.finance",
+        "app.curve.fi",
+        "stake.lido.fi",
+        "lido.fi",
+        "app.ens.domains",
+        "app.safe.global",
+        "jup.ag",
+        "raydium.io",
+    }
+)
+
+
+def _normalize_verified_origin_token(raw: str) -> str:
+    cleaned = (raw or "").strip().lower()
+    if not cleaned:
+        return ""
+    if "://" in cleaned:
+        try:
+            return (urlsplit(cleaned).hostname or "").rstrip(".").lower()
+        except ValueError:
+            return ""
+    return cleaned.rstrip("/").rstrip(".")
+
+
+def is_verified_defi_origin(domain: str) -> bool:
+    """Return True if domain is in VERIFIED_DEFI_ORIGINS or VANTAGE_VERIFIED_ORIGINS."""
+    norm = (domain or "").strip().rstrip(".").lower()
+    if not norm:
+        return False
+    if norm in VERIFIED_DEFI_ORIGINS:
+        return True
+    extra = {
+        _normalize_verified_origin_token(part)
+        for part in os.getenv("VANTAGE_VERIFIED_ORIGINS", "").split(",")
+        if part.strip()
+    }
+    return norm in extra
+
+
+def has_hard_malicious_signal(signals: Sequence[str]) -> bool:
+    """Return True when signals include cloaking, obfuscation, eth_sign phishing, or Solana drainers."""
+    return any(
+        s.startswith("cloaking:")
+        or s.startswith("obfuscation:")
+        or s in ("eth_sign_phishing", "solana_drainer")
+        for s in signals
+    )
 
 _NON_EXECUTABLE_SCRIPT_TYPES = frozenset({
     "application/json",
@@ -306,6 +364,30 @@ def _analyze_code_surface(
     is_malicious = has_drainer or risk_score >= 0.40
     classification_basis = "executable_js_or_canary" if (signals or selectors) else "benign_or_prose_only"
     return signals, selectors, cloaking_markers, risk_score, is_malicious, classification_basis
+
+
+def extract_signal_window(js: str, max_chars: int) -> str:
+    """Extract a bounded window (<= max_chars) around the first matched drainer/cloaking signal."""
+    _validate_html(js, "js")
+    if max_chars <= 0 or not js:
+        return ""
+    if len(js) <= max_chars:
+        return js
+    earliest: Optional[int] = None
+    for patterns in (*DRAINER_PATTERNS.values(), *CLOAKING_PATTERNS.values()):
+        for pat in patterns:
+            m = pat.search(js)
+            if m is not None:
+                pos = m.start()
+                if earliest is None or pos < earliest:
+                    earliest = pos
+    if earliest is None:
+        return js[:max_chars]
+    lead_budget = max_chars // 4
+    start = max(0, earliest - lead_budget)
+    if start + max_chars > len(js):
+        start = max(0, len(js) - max_chars)
+    return js[start : start + max_chars]
 
 
 def analyze_script_js(js: str) -> DrainerAnalysis:

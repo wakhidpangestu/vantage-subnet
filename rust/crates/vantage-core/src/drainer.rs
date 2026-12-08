@@ -525,6 +525,49 @@ fn analyze_code_surface(
     )
 }
 
+/// Return true when signals include hard malicious indicators that never appear on benign static DeFi SDKs.
+pub fn has_hard_malicious_signal(signals: &[String]) -> bool {
+    signals.iter().any(|s| {
+        s.starts_with("cloaking:")
+            || s.starts_with("obfuscation:")
+            || s == "eth_sign_phishing"
+            || s == "solana_drainer"
+    })
+}
+
+/// Extract a bounded UTF-8 character window (at most `max_chars` chars) centered around the first
+/// matched drainer/cloaking signal so large benign vendor prefixes cannot push signals out of bounds.
+pub fn extract_signal_window(js: &str, max_chars: usize) -> String {
+    if max_chars == 0 || js.is_empty() {
+        return String::new();
+    }
+    let total_chars = js.chars().count();
+    if total_chars <= max_chars {
+        return js.to_string();
+    }
+    let mut earliest_byte: Option<usize> = None;
+    for group in drainer_patterns().iter().chain(cloaking_patterns().iter()) {
+        for pat in &group.patterns {
+            if let Some(m) = pat.find(js) {
+                earliest_byte = Some(match earliest_byte {
+                    Some(prev) => prev.min(m.start()),
+                    None => m.start(),
+                });
+            }
+        }
+    }
+    let Some(byte_off) = earliest_byte else {
+        return js.chars().take(max_chars).collect();
+    };
+    let match_char_idx = js[..byte_off].chars().count();
+    let lead_budget = max_chars / 4;
+    let mut start_char = match_char_idx.saturating_sub(lead_budget);
+    if start_char + max_chars > total_chars {
+        start_char = total_chars.saturating_sub(max_chars);
+    }
+    js.chars().skip(start_char).take(max_chars).collect()
+}
+
 /// Inspect raw external JavaScript content for EVM drainer and cloaking indicators.
 pub fn analyze_script_js(js: &str) -> DrainerAnalysis {
     let dom_hash = sha256_hex(js.as_bytes());

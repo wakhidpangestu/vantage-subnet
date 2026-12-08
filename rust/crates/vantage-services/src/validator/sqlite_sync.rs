@@ -1,6 +1,6 @@
 //! SQLite WAL persistence for verified validator cloaked findings and gateway evidence hashes.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::Duration;
 
@@ -13,7 +13,11 @@ use vantage_core::prober::sanitize_target_url;
 use vantage_core::protocol::{canonical_json_bytes, sha256_hex, VantageProbeSynapse};
 use vantage_core::reward::{passes_hard_gate, MinerObservation};
 
+use crate::gateway::guard::is_verified_defi_origin_default;
+
 use super::{round_4, BaseValidator, MAX_EVIDENCE_HTML_CHARS};
+
+const MIN_QUORUM_MALICIOUS_CORRECTNESS: f64 = 0.50;
 
 /// Bit-identical gateway `evidence_hash`: lowercase 64-char SHA-256 hex of compact JSON
 /// with keys sorted alphabetically (`regional_dom_hash`, `sanitized_url`, `signals`, `target_region`, `us_dom_hash`).
@@ -35,7 +39,8 @@ pub fn compute_gateway_evidence_hash(
 }
 
 impl BaseValidator {
-    /// Persist confirmed cloaked verdicts to SQLite WAL (`scans` table) using `BEGIN IMMEDIATE`.
+    /// Persist confirmed cloaked verdicts to SQLite WAL (`scans` table) using `BEGIN IMMEDIATE`,
+    /// enforcing strict /24 quorum majority, outlier correctness gating, and verified DeFi origin protection.
     pub fn sync_verified_cloaked_findings_to_sqlite(
         &self,
         db_path: &Path,
@@ -45,11 +50,18 @@ impl BaseValidator {
         if !db_path.is_file() {
             return;
         }
-        let now_iso = Utc::now().to_rfc3339();
-        let mut rows: Vec<Vec<String>> = Vec::new();
-        let mut numeric_rows: Vec<(i64, f64, f64)> = Vec::new();
 
-        for (resp, obs) in responses.iter().zip(observations.iter()) {
+        struct QuorumGroup {
+            domain: String,
+            malicious_prefixes: BTreeSet<String>,
+            clean_prefixes: BTreeSet<String>,
+            any_runtime_attested: bool,
+            total_valid_obs: usize,
+            malicious_candidates: Vec<(usize, bool)>,
+        }
+
+        let mut groups: BTreeMap<(String, String), QuorumGroup> = BTreeMap::new();
+        for (idx, (resp, obs)) in responses.iter().zip(observations.iter()).enumerate() {
             let issued = self.issued_challenges.get(&resp.task_id);
             let is_canary = resp.task_type.trim() == "canary"
                 || issued.is_some_and(|i| i.task_type == "canary");
@@ -58,7 +70,6 @@ impl BaseValidator {
                 || !obs.canary_passed
                 || !passes_hard_gate(obs)
                 || is_canary
-                || resp.status_class != "cloaked_malicious"
             {
                 continue;
             }
@@ -72,6 +83,81 @@ impl BaseValidator {
                 .unwrap_or(&resp.target_region)
                 .trim()
                 .to_uppercase();
+            let prefix_key = self
+                .observed_prefixes
+                .get(&obs.uid)
+                .map(String::as_str)
+                .or(obs.ip_prefix_hash.as_deref())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string)
+                .unwrap_or_else(|| format!("uid:{}", obs.uid));
+
+            let grp = groups
+                .entry((sanitized_url, target_region))
+                .or_insert_with(|| QuorumGroup {
+                    domain: domain.clone(),
+                    malicious_prefixes: BTreeSet::new(),
+                    clean_prefixes: BTreeSet::new(),
+                    any_runtime_attested: false,
+                    total_valid_obs: 0,
+                    malicious_candidates: Vec::new(),
+                });
+            grp.total_valid_obs += 1;
+
+            if resp.status_class == "cloaked_malicious" {
+                if obs.correctness < MIN_QUORUM_MALICIOUS_CORRECTNESS {
+                    continue;
+                }
+                let runtime_attested = resp
+                    .result
+                    .as_object()
+                    .is_some_and(|m| self.verify_runtime_witness_for(resp, m));
+                grp.malicious_prefixes.insert(prefix_key);
+                if runtime_attested {
+                    grp.any_runtime_attested = true;
+                }
+                grp.malicious_candidates.push((idx, runtime_attested));
+            } else if resp.status_class == "clean" {
+                grp.clean_prefixes.insert(prefix_key);
+            }
+        }
+
+        let now_iso = Utc::now().to_rfc3339();
+        let mut rows: Vec<Vec<String>> = Vec::new();
+        let mut numeric_rows: Vec<(i64, f64, f64)> = Vec::new();
+
+        for ((sanitized_url, target_region), grp) in groups {
+            let mal_count = grp.malicious_prefixes.len();
+            let clean_count = grp.clean_prefixes.len();
+            if mal_count == 0 || mal_count <= clean_count {
+                continue;
+            }
+            if is_verified_defi_origin_default(&grp.domain)
+                && mal_count < 2
+                && !grp.any_runtime_attested
+            {
+                continue;
+            }
+
+            let Some(&(best_idx, _)) =
+                grp.malicious_candidates
+                    .iter()
+                    .max_by(|&&(i1, a1), &&(i2, a2)| {
+                        let c1 = observations[i1].correctness;
+                        let c2 = observations[i2].correctness;
+                        a1.cmp(&a2).then_with(|| c1.total_cmp(&c2))
+                    })
+            else {
+                continue;
+            };
+            let resp = &responses[best_idx];
+            let obs = &observations[best_idx];
+            if obs.correctness < MIN_QUORUM_MALICIOUS_CORRECTNESS {
+                continue;
+            }
+            let issued = self.issued_challenges.get(&resp.task_id);
+            let domain = grp.domain;
             let result_map = resp.result.as_object();
             let evidence_html = result_map
                 .and_then(|m| m.get("evidence_html"))
@@ -160,22 +246,6 @@ impl BaseValidator {
                 "drainer_signals": base_analysis.map(|a| a.signals).unwrap_or_default(),
             });
 
-            let valid_obs: Vec<&MinerObservation> = observations
-                .iter()
-                .filter(|o| o.evidence_valid && o.canary_passed && passes_hard_gate(o))
-                .collect();
-            let slash24_count = valid_obs
-                .iter()
-                .map(|o| {
-                    o.ip_prefix_hash
-                        .as_deref()
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or("__unverified__")
-                        .to_string()
-                })
-                .collect::<BTreeSet<_>>()
-                .len();
-
             let regional_json = json!({
                 "region": target_region,
                 "asn_tier": obs.asn_tier,
@@ -187,8 +257,8 @@ impl BaseValidator {
                 "drainer_signals": signals,
                 "_consensus": {
                     "challenge_nonce": resp.nonce,
-                    "consensus_slash24_count": slash24_count,
-                    "miner_observations_count": valid_obs.len(),
+                    "consensus_slash24_count": mal_count,
+                    "miner_observations_count": grp.total_valid_obs,
                     "multi_region_independent": false,
                     "geo_verified": self.region_claim_status.get(&obs.uid).is_some_and(|s| s == "egress_verified"),
                 }

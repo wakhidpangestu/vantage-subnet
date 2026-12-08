@@ -224,6 +224,14 @@ def evaluate_relativistic_rtt(
     }
 
 
+CTX_WITNESS_V1 = b"vantage.egress_witness.v1"
+
+
+def domain_bind_ed25519_msg(msg: bytes, ctx: bytes = CTX_WITNESS_V1) -> bytes:
+    """Domain-bind an Ed25519 payload matching Rust vantage_core::pqc::domain_bind_ed25519_msg."""
+    return hashlib.sha256(len(ctx).to_bytes(8, "big") + ctx + msg).digest()
+
+
 def canonical_rtt_attestation_bytes(attestation: Dict[str, Any]) -> bytes:
     """Serialize an RTT attestation dict into canonical UTF-8 JSON bytes matching Rust."""
     return json.dumps(
@@ -236,15 +244,22 @@ def verify_rtt_attestation(
     *,
     signature: Optional[str] = None,
     ed25519_signature: Optional[str] = None,
+    hybrid_ed25519_signature: Optional[str] = None,
     witness_secret: Optional[bytes | str] = None,
     witness_ed25519_pk_hex: Optional[str] = None,
 ) -> bool:
-    """Verify HMAC or Ed25519 signature over a canonical RTT attestation."""
+    """Verify Ed25519, domain-bound hybrid Ed25519 (CTX_WITNESS_V1), or HMAC signature over RTT attestation bytes."""
     msg = canonical_rtt_attestation_bytes(attestation)
     if witness_ed25519_pk_hex:
+        pk_hex = witness_ed25519_pk_hex.strip()
+        if hybrid_ed25519_signature is not None:
+            sig_h = hybrid_ed25519_signature.strip()
+            return bool(sig_h) and verify_ed25519_pk_hex(
+                pk_hex, domain_bind_ed25519_msg(msg, CTX_WITNESS_V1), sig_h
+            )
         sig_to_check = (ed25519_signature or signature or "").strip()
         return bool(sig_to_check) and verify_ed25519_pk_hex(
-            witness_ed25519_pk_hex.strip(), msg, sig_to_check
+            pk_hex, msg, sig_to_check
         )
     if witness_secret is not None and signature:
         sec_bytes = (

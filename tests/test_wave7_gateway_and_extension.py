@@ -550,7 +550,7 @@ def test_post_v1_rpc_blocks_flagged_origin_and_passes_safe_tx(
         json={
             "id": 8,
             "method": "eth_sendTransaction",
-            "params": [{"to": "0x1111111111111111111111111111111111111111", "data": "0xa9059cbb" + ("0" * 64)}],
+            "params": [{"to": "0x1111111111111111111111111111111111111111", "data": "0x12aa3caf" + ("0" * 64)}],
             "origin": "https://safe-dex.example",
         },
     )

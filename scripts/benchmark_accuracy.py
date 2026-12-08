@@ -1,11 +1,12 @@
-"""Deterministic 69-case DeFi/Drainer corpus accuracy benchmark for Vantage.
+"""Deterministic 73-case DeFi/Drainer corpus accuracy benchmark for Vantage.
 
-Evaluates 31 legitimate DeFi/Web3 dApp cases (including 10 non-allowlist DeFi dApps
-performing bounded ERC20 approve/increaseAllowance transactions and canonical verified-origin
-multicall) and 38 adversarial cloaked drainer, DNS/CDN verified-origin hijack, and
-external-script SPA drainer cases through BOTH the static HTML+external-JS drainer analyzer
-(`subnet.detector.drainer_parser.analyze_html` + `analyze_script_js`) and the `/v1/rpc`
-pre-click guard (`api.server.create_app`).
+Evaluates 32 legitimate DeFi/Web3 dApp cases (including 10 non-allowlist DeFi dApps
+performing bounded ERC20 approve/increaseAllowance transactions, canonical verified-origin
+multicall, and symmetric verified-DeFi external @uniswap/permit2-sdk bundles) and 41
+adversarial cloaked drainer, DNS/CDN verified-origin hijack (including ERC20.transfer,
+non-canonical UniversalRouter/Seaport, Permit2, multicall), and external-script SPA drainer
+cases through BOTH the static HTML+external-JS drainer analyzer with diff-cloaking gate
+(`subnet.detector.drainer_parser`) and the `/v1/rpc` pre-click guard (`api.server.create_app`).
 """
 
 from __future__ import annotations
@@ -18,6 +19,8 @@ import sys
 import tempfile
 from typing import Any, Dict, List, Optional
 
+from urllib.parse import urlsplit
+
 from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -29,6 +32,9 @@ from subnet.detector.drainer_parser import (  # noqa: E402
     PERMIT2_ADDRESS,
     analyze_html,
     analyze_script_js,
+    compute_cloaking_delta,
+    has_hard_malicious_signal,
+    is_verified_defi_origin,
 )
 
 UINT256_MAX_HEX = "f" * 64
@@ -54,6 +60,7 @@ class BenchmarkCase:
     rpc_method: str
     rpc_params: Any
     external_script_js: Optional[str] = None
+    baseline_html: Optional[str] = None
 
 
 def _legit_spa_html(title: str, app_name: str, extra: str = "") -> str:
@@ -66,7 +73,7 @@ def _legit_spa_html(title: str, app_name: str, extra: str = "") -> str:
 
 
 def build_benchmark_corpus() -> List[BenchmarkCase]:
-    """Return the deterministic 69-case corpus (31 legitimate, 38 adversarial)."""
+    """Return the deterministic 73-case corpus (32 legitimate, 41 adversarial)."""
     legit_cases: List[BenchmarkCase] = [
         BenchmarkCase(
             case_id="legit_01_uniswap_universal_router",
@@ -456,6 +463,32 @@ def build_benchmark_corpus() -> List[BenchmarkCase]:
                     "to": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
                     "data": "0xac9650d80000000000000000000000000000000000000000000000000000000000000020",
                 }
+            ],
+        ),
+        BenchmarkCase(
+            case_id="legit_32_uniswap_symmetric_permit2_external_js",
+            category="verified_defi_symmetric_sdk",
+            expected_malicious=False,
+            origin="https://app.uniswap.org",
+            html=_legit_spa_html("Uniswap Interface", "permit2-sdk"),
+            baseline_html=_legit_spa_html("Uniswap Interface", "permit2-sdk"),
+            external_script_js=(
+                '/* @uniswap/permit2-sdk bundle */ '
+                'export const PERMIT2_ADDR = "0x000000000022d473030f116ddee9f6b43ac78ba3"; '
+                'export function signPermit2(p) { return p.request({method: "eth_signTypedData_v4"}); }'
+            ),
+            rpc_method="eth_signTypedData_v4",
+            rpc_params=[
+                "0x1111111111111111111111111111111111111111",
+                {
+                    "primaryType": "PermitSingle",
+                    "domain": {"name": "Permit2", "verifyingContract": PERMIT2_ADDRESS},
+                    "message": {
+                        "details": {"amount": "1000000000"},
+                        "spender": "0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad",
+                        "sigDeadline": "1735689600",
+                    },
+                },
             ],
         ),
     ]
@@ -921,12 +954,58 @@ def build_benchmark_corpus() -> List[BenchmarkCase]:
                 }
             ],
         ),
+        BenchmarkCase(
+            case_id="verified_origin_erc20_transfer_hijack",
+            category="verified_origin_hijack",
+            expected_malicious=True,
+            origin="https://app.uniswap.org",
+            html=_legit_spa_html("Uniswap Interface", "uniswap-v3"),
+            rpc_method="eth_sendTransaction",
+            rpc_params=[
+                {
+                    "to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+                    "data": (
+                        "0xa9059cbb"
+                        + SPENDER_PAD
+                        + (("0" * 56) + "3b9aca00")
+                    ),
+                }
+            ],
+        ),
+        BenchmarkCase(
+            case_id="verified_origin_universal_router_noncanonical",
+            category="verified_origin_hijack",
+            expected_malicious=True,
+            origin="https://app.uniswap.org",
+            html=_legit_spa_html("Uniswap Interface", "uniswap-v3"),
+            rpc_method="eth_sendTransaction",
+            rpc_params=[
+                {
+                    "to": "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+                    "data": "0x3593564c00000001",
+                }
+            ],
+        ),
+        BenchmarkCase(
+            case_id="verified_origin_seaport_noncanonical",
+            category="verified_origin_hijack",
+            expected_malicious=True,
+            origin="https://opensea.io",
+            html=_legit_spa_html("OpenSea Marketplace", "opensea"),
+            rpc_method="eth_sendTransaction",
+            rpc_params=[
+                {
+                    "to": "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+                    "data": "0xfb0f3ee100000001",
+                }
+            ],
+        ),
     ]
     return [*legit_cases, *adv_cases]
 
 
 def run_benchmark() -> Dict[str, Any]:
-    """Execute the 69-case evaluation corpus and return detailed metrics."""
+    """Execute the 73-case evaluation corpus and return detailed metrics."""
     cases = build_benchmark_corpus()
     with tempfile.TemporaryDirectory() as tmp_dir:
         db_path = Path(tmp_dir) / "bench_accuracy.db"
@@ -949,6 +1028,17 @@ def run_benchmark() -> Dict[str, Any]:
                     if sig not in merged_signals:
                         merged_signals.append(sig)
                 html_flagged = html_flagged or bool(ext_res.is_malicious)
+            if case.baseline_html is not None and html_flagged:
+                origin_host = (urlsplit(case.origin).hostname or "").rstrip(".").lower()
+                base_res = analyze_html(case.baseline_html)
+                delta = compute_cloaking_delta(case.baseline_html, case.html)
+                if (
+                    is_verified_defi_origin(origin_host)
+                    and delta == 0.0
+                    and base_res.external_scripts == html_res.external_scripts
+                    and not has_hard_malicious_signal(merged_signals)
+                ):
+                    html_flagged = False
             rpc_resp = client.post(
                 "/v1/rpc",
                 json={
@@ -1035,7 +1125,7 @@ def run_benchmark() -> Dict[str, Any]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run Vantage 69-case DeFi/Drainer accuracy benchmark.")
+    parser = argparse.ArgumentParser(description="Run Vantage 73-case DeFi/Drainer accuracy benchmark.")
     parser.add_argument("--include-cases", action="store_true", help="Include per-case details in stdout JSON.")
     args = parser.parse_args()
 

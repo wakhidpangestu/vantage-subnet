@@ -32,6 +32,9 @@ from subnet.detector.drainer_parser import (
     analyze_html,
     analyze_script_js,
     compute_cloaking_delta,
+    extract_signal_window,
+    has_hard_malicious_signal,
+    is_verified_defi_origin,
 )
 from subnet.protocol import (
     HAS_BITTENSOR,
@@ -585,8 +588,7 @@ class BaseMiner:
                 analysis.external_scripts,
                 allow_loopback_ports=self.allow_loopback_ports,
             )
-            combined_js_parts: List[str] = []
-            fetched_urls: List[str] = []
+            matched_scripts: List[Tuple[str, str]] = []
             script_timeout_s = max(0.5, min(timeout_s, EXTERNAL_SCRIPT_TIMEOUT_S))
             base_script_headers = {
                 "Accept-Language": probe_headers.get("Accept-Language", "en-US,en;q=0.9"),
@@ -607,33 +609,75 @@ class BaseMiner:
                 )
                 if not js_err and 200 <= js_status < 400 and js_text:
                     external_scripts_inspected += 1
-                    fetched_urls.append(script_url)
                     raw_bytes = js_text.encode("utf-8", errors="replace")[:MAX_EXTERNAL_SCRIPT_BYTES]
-                    combined_js_parts.append(raw_bytes.decode("utf-8", errors="replace"))
-            if combined_js_parts:
-                combined_js = "\n".join(combined_js_parts)
-                ext_analysis = analyze_script_js(combined_js)
+                    chunk = raw_bytes.decode("utf-8", errors="replace")
+                    per_script_analysis = analyze_script_js(chunk)
+                    if per_script_analysis.signals:
+                        matched_scripts.append((script_url, chunk))
+            if matched_scripts:
+                matched_urls = [u for u, _ in matched_scripts]
+                sep_chars = max(0, len(matched_scripts) - 1)
+                total_chars = sum(len(s) for _, s in matched_scripts) + sep_chars
+                if total_chars <= MAX_EXTERNAL_SCRIPT_EVIDENCE_CHARS:
+                    snippet = "\n".join(s for _, s in matched_scripts)
+                else:
+                    per_budget = max(
+                        256,
+                        (MAX_EXTERNAL_SCRIPT_EVIDENCE_CHARS - sep_chars) // max(1, len(matched_scripts)),
+                    )
+                    snippet = "\n".join(
+                        extract_signal_window(s, per_budget) for _, s in matched_scripts
+                    )[:MAX_EXTERNAL_SCRIPT_EVIDENCE_CHARS]
+                ext_analysis = analyze_script_js(snippet)
+                if not ext_analysis.signals:
+                    snippet = extract_signal_window(
+                        matched_scripts[0][1], MAX_EXTERNAL_SCRIPT_EVIDENCE_CHARS
+                    )
+                    matched_urls = [matched_scripts[0][0]]
+                    ext_analysis = analyze_script_js(snippet)
                 if ext_analysis.signals:
-                    snippet = combined_js[:MAX_EXTERNAL_SCRIPT_EVIDENCE_CHARS]
                     external_script_evidence = snippet
                     external_script_sha256 = hashlib.sha256(
                         snippet.encode("utf-8", errors="replace")
                     ).hexdigest()
-                    external_script_urls = fetched_urls
-                for sig in ext_analysis.signals:
-                    if sig not in merged_signals:
-                        merged_signals.append(sig)
-                if ext_analysis.risk_score > 0.0:
-                    eff_risk_score = round(min(1.0, max(0.0, eff_risk_score + ext_analysis.risk_score)), 6)
-                eff_is_malicious = eff_is_malicious or ext_analysis.is_malicious
+                    external_script_urls = matched_urls
+                    for sig in ext_analysis.signals:
+                        if sig not in merged_signals:
+                            merged_signals.append(sig)
+                    if ext_analysis.risk_score > 0.0:
+                        eff_risk_score = round(min(1.0, max(0.0, eff_risk_score + ext_analysis.risk_score)), 6)
+                    eff_is_malicious = eff_is_malicious or ext_analysis.is_malicious
 
+        detected_web3_surface: List[str] = []
         if isinstance(baseline_html, str):
+            base_prefix = baseline_html[:EVIDENCE_HTML_MAX_CHARS]
             delta = compute_cloaking_delta(
-                baseline_html[:EVIDENCE_HTML_MAX_CHARS],
+                base_prefix,
                 evidence_html,
                 base_status=baseline_status,
                 reg_status=status_code,
             )
+            try:
+                domain = (urlsplit(synapse.target_url.strip()).hostname or "").rstrip(".").lower()
+            except ValueError:
+                domain = ""
+            base_analysis = analyze_html(base_prefix)
+            is_static_web3_surface = (
+                is_verified_defi_origin(domain)
+                and delta == 0.0
+                and baseline_status == status_code
+                and base_analysis.external_scripts == analysis.external_scripts
+                and bool(merged_signals)
+                and not has_hard_malicious_signal(merged_signals)
+            )
+            if is_static_web3_surface:
+                detected_web3_surface = list(merged_signals)
+                merged_signals = []
+                eff_risk_score = 0.0
+                eff_is_malicious = False
+                external_script_evidence = None
+                external_script_sha256 = None
+                external_script_urls = []
         else:
             delta = eff_risk_score if eff_is_malicious else 0.0
 
@@ -657,6 +701,8 @@ class BaseMiner:
             "external_scripts_inspected": external_scripts_inspected,
             **witness_meta,
         }
+        if detected_web3_surface:
+            out["detected_web3_surface"] = detected_web3_surface
         if external_script_evidence is not None and external_script_sha256 is not None:
             out["external_script_evidence"] = external_script_evidence
             out["external_script_sha256"] = external_script_sha256

@@ -1122,3 +1122,286 @@ def test_wave4_external_script_evidence_end_to_end_validator_and_scan(
         spa_server.server_close()
         cdn_server.shutdown()
         cdn_server.server_close()
+
+
+def test_wave5a_sqlite_consensus_poisoning_blocked_for_verified_defi(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sqlite3
+    from subnet.validator import BaseValidator
+
+    db_path = tmp_path / "wave5a_poison.db"
+    monkeypatch.setenv("VANTAGE_DB_PATH", str(db_path))
+    app = create_app(db_path=db_path)
+    client = TestClient(app)
+    # Trigger lazy SQLite WAL table initialization
+    assert client.get("/health").status_code == 200
+    assert client.get("/v1/feed").status_code == 200
+
+    clean_html = "<!doctype html><html><head><title>Uniswap</title></head><body><main>Swap</main></body></html>"
+    rogue_html = (
+        "<!doctype html><html><head><title>Uniswap Airdrop</title></head><body>"
+        "<script>const p='Permit2'; window.ethereum.request({method:'eth_sendTransaction'});</script>"
+        "</body></html>"
+    )
+
+    val = BaseValidator(hmac_secret="wave5a-p0-py-sec")
+    resps = []
+    bindings = []
+    for uid, ip, is_rogue in (
+        (1, "1.1.1.10", False),
+        (2, "8.8.8.20", False),
+        (3, "9.9.9.30", False),
+        (4, "4.2.2.40", False),
+        (5, "5.5.5.50", True),
+    ):
+        pref = compute_ip_prefix_hash(ip)
+        val.mark_geo_verified(uid, "APAC-ID")
+        val._observed_prefixes[uid] = pref
+        chal = val.build_challenge(
+            "https://app.uniswap.org/",
+            target_region="APAC-ID",
+            probe_tier="tier1_fast",
+            payload={"baseline_html": clean_html, "baseline_status": 200},
+        )
+        miner = BaseMiner(uid=uid, region="APAC-ID", ip_prefix_hash=pref, hmac_secret="wave5a-p0-py-sec")
+        html = rogue_html if is_rogue else clean_html
+        resps.append(miner.handle(VantageProbeSynapse.from_dict(chal.to_dict()), _cloaked_worker(html)))
+        bindings.append((uid, None))
+
+    val.evaluate_step(resps, expected_bindings=bindings, active_uids=[1, 2, 3, 4, 5])
+    assert len(val.last_step_observations) == 5
+    assert val.last_step_observations[4].correctness == pytest.approx(0.15)
+
+    # Also prove 1 lone unattested rogue miner cannot poison verified DeFi origin
+    lone_obs = val.default_scorer(resps[4], expected_uid=5)
+    assert lone_obs.correctness >= 0.50
+    val._sync_verified_cloaked_findings_to_sqlite([resps[4]], [lone_obs])
+
+    conn = sqlite3.connect(str(db_path))
+    try:
+        cnt = conn.execute(
+            "SELECT COUNT(*) FROM scans WHERE domain = 'app.uniswap.org' AND is_cloaked = 1"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert cnt == 0
+
+    chk = client.get("/v1/check", params={"url": "https://app.uniswap.org/", "region": "APAC-ID"})
+    assert chk.status_code == 200
+    assert chk.json()["blocked"] is False
+
+    rpc_ok = client.post(
+        "/v1/rpc",
+        json={
+            "id": 1,
+            "method": "eth_sendTransaction",
+            "origin": "https://app.uniswap.org",
+            "params": [{"to": "0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD", "data": "0x3593564c00000001"}],
+        },
+    )
+    assert rpc_ok.status_code == 200
+    assert rpc_ok.json()["blocked"] is False
+    assert rpc_ok.json()["verdict"] == "SAFE_PASS_VERIFIED_ORIGIN"
+
+
+def test_wave5a_miner_smart_slice_mandatory_all_urls_and_witness_parity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import hashlib
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    import threading
+    from scripts.egress_witness_server import (
+        CTX_WITNESS_V1 as EW_CTX,
+        canonical_rtt_attestation_bytes,
+        domain_bind_ed25519_msg as ew_domain_bind,
+        verify_rtt_attestation as ew_verify_rtt,
+    )
+    from subnet.validator import (
+        BaseValidator,
+        CTX_WITNESS_V1,
+        _canonical_witness_bytes,
+        domain_bind_ed25519_msg,
+        verify_runtime_witness,
+    )
+
+    vendor_js = "/* vendor-25kb */ const pad = '" + ("v" * 25_000) + "';"
+    drainer_js = (
+        'const p = "Permit2"; const sel = "0x30f28b7a"; '
+        'window.ethereum.request({method: "eth_sendTransaction"});'
+    )
+
+    class _AssetHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            body = (vendor_js if self.path == "/vendor.js" else drainer_js).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/javascript")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, fmt: str, *args) -> None:
+            return
+
+    cdn_srv = HTTPServer(("127.0.0.1", 0), _AssetHandler)
+    cdn_port = cdn_srv.server_address[1]
+    threading.Thread(target=cdn_srv.serve_forever, daemon=True).start()
+
+    spa_html = (
+        "<!doctype html><html><head><title>App</title>"
+        f'<script src="http://127.0.0.1:{cdn_port}/vendor.js"></script>'
+        f'<script src="http://127.0.0.1:{cdn_port}/drainer.js"></script>'
+        "</head><body><main><h1>Portal</h1></main></body></html>"
+    )
+
+    class _PageHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            body = spa_html.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, fmt: str, *args) -> None:
+            return
+
+    spa_srv = HTTPServer(("127.0.0.1", 0), _PageHandler)
+    spa_port = spa_srv.server_address[1]
+    threading.Thread(target=spa_srv.serve_forever, daemon=True).start()
+
+    try:
+        target_url = f"http://127.0.0.1:{spa_port}/"
+        kp = Ed25519Keypair.generate()
+        miner = BaseMiner(uid=1, region="APAC-ID", keypair=kp, allow_loopback_ports=(spa_port, cdn_port))
+        val = BaseValidator(allow_unverified_geo=True)
+        val.mark_geo_verified(1, "APAC-ID")
+
+        # 1. Smart per-script slicing keeps script #2 despite 25 KB benign script #1
+        chal = val.build_challenge(
+            target_url,
+            target_region="APAC-ID",
+            probe_tier="tier1_fast",
+            payload={"baseline_html": "<html><body>Clean</body></html>", "baseline_status": 200},
+        )
+        resp = miner.handle(VantageProbeSynapse.from_dict(chal.to_dict()))
+        assert resp.status_class == "cloaked_malicious"
+        ev = resp.result["external_script_evidence"]
+        assert "Permit2" in ev
+        assert "vendor-25kb" not in ev
+        assert resp.result["external_script_urls"] == [f"http://127.0.0.1:{cdn_port}/drainer.js"]
+        obs = val.default_scorer(resp, expected_uid=1, expected_hotkey=kp.hotkey)
+        assert obs.evidence_valid is True
+        assert obs.correctness == 0.80
+
+        # 2. Missing external_script_urls OR 1 valid + 1 spoofed URL fails closed (ALL-match)
+        chal_miss = val.build_challenge(target_url, target_region="APAC-ID", probe_tier="tier1_fast")
+        miss_resp = miner.handle(
+            VantageProbeSynapse.from_dict(chal_miss.to_dict()),
+            worker_fn=lambda _s: {
+                "dom_hash": analyze_html(spa_html).dom_hash,
+                "status_class": "cloaked_malicious",
+                "drainer_signals": ["Permit2"],
+                "cloaking_delta": 0.9,
+                "status_code": 200,
+                "evidence_html": spa_html,
+                "external_script_evidence": drainer_js,
+                "external_script_sha256": hashlib.sha256(drainer_js.encode("utf-8")).hexdigest(),
+                "rpc_calls": [],
+            },
+        )
+        assert val.default_scorer(miss_resp, expected_uid=1, expected_hotkey=kp.hotkey).evidence_valid is False
+
+        chal_mix = val.build_challenge(target_url, target_region="APAC-ID", probe_tier="tier1_fast")
+        mix_resp = miner.handle(
+            VantageProbeSynapse.from_dict(chal_mix.to_dict()),
+            worker_fn=lambda _s: {
+                "dom_hash": analyze_html(spa_html).dom_hash,
+                "status_class": "cloaked_malicious",
+                "drainer_signals": ["Permit2"],
+                "cloaking_delta": 0.9,
+                "status_code": 200,
+                "evidence_html": spa_html,
+                "external_script_evidence": drainer_js,
+                "external_script_sha256": hashlib.sha256(drainer_js.encode("utf-8")).hexdigest(),
+                "external_script_urls": [
+                    f"http://127.0.0.1:{cdn_port}/drainer.js",
+                    "https://attacker.example/spoofed.js",
+                ],
+                "rpc_calls": [],
+            },
+        )
+        assert val.default_scorer(mix_resp, expected_uid=1, expected_hotkey=kp.hotkey).evidence_valid is False
+
+        # 3. egress_witness_server.verify_rtt_attestation CTX_WITNESS_V1 domain binding
+        wkp = Ed25519Keypair.from_seed(b"\x52" * 32)
+        att = {
+            "anchor_id": "anchor-apac-sg",
+            "miner_uid": 1,
+            "nonce": "rtt-n1",
+            "observed_rtt_ms": 24.0,
+            "measured_at_ms": 1700000000000,
+        }
+        bound_rtt = ew_domain_bind(canonical_rtt_attestation_bytes(att), EW_CTX)
+        hybrid_ed_sig = wkp.sign(bound_rtt).hex()
+        assert ew_verify_rtt(
+            att,
+            hybrid_ed25519_signature=hybrid_ed_sig,
+            witness_ed25519_pk_hex=wkp.public_key_hex,
+        ) is True
+        assert ew_verify_rtt(
+            att,
+            hybrid_ed25519_signature="00" * 64,
+            witness_ed25519_pk_hex=wkp.public_key_hex,
+        ) is False
+
+        # 4. verify_runtime_witness hybrid-ed25519-mldsa65 domain-bound Ed25519 component
+        rpc_calls = [{"method": "eth_sendTransaction", "params": [{"to": "0xdead"}]}]
+        rt_syn = VantageProbeSynapse(
+            task_id="rt-hyb-1",
+            task_type="live_probe",
+            target_url="https://example.org/",
+            nonce="n-hyb-1",
+            miner_uid=1,
+            dom_hash="dom_abc",
+        )
+        rt_body = _canonical_witness_bytes(
+            {
+                "task_id": "rt-hyb-1",
+                "nonce": "n-hyb-1",
+                "uid": 1,
+                "dom_hash": "dom_abc",
+                "rpc_calls": rpc_calls,
+            }
+        )
+        rt_sig_hex = wkp.sign(domain_bind_ed25519_msg(rt_body, CTX_WITNESS_V1)).hex()
+        rt_result = {
+            "rpc_calls": rpc_calls,
+            "runtime_witness_attestation": {
+                "task_id": "rt-hyb-1",
+                "nonce": "n-hyb-1",
+                "uid": 1,
+                "dom_hash": "dom_abc",
+                "rpc_calls": rpc_calls,
+                "sig_scheme": "hybrid-ed25519-mldsa65",
+                "hybrid_signature": {
+                    "ed25519_sig_hex": rt_sig_hex,
+                    "mldsa65_sig_hex": "aa" * 32,
+                },
+            },
+        }
+        assert verify_runtime_witness(
+            rt_syn,
+            rt_result,
+            witness_hybrid_pubkeys={"w1": {"ed25519_pk_hex": wkp.public_key_hex}},
+        ) is True
+        assert verify_runtime_witness(
+            rt_syn,
+            rt_result,
+            witness_pubkeys={"w1": wkp.public_key_hex},
+        ) is True
+    finally:
+        spa_srv.shutdown()
+        spa_srv.server_close()
+        cdn_srv.shutdown()
+        cdn_srv.server_close()

@@ -30,6 +30,10 @@ const VERIFIED_HIJACK_MSG: &str =
     "Suspicious non-canonical unlimited spender on verified origin (possible frontend hijack)";
 const VERIFIED_MULTICALL_HIJACK_MSG: &str =
     "Non-canonical multicall target on verified origin (possible frontend hijack)";
+const VERIFIED_ROUTER_HIJACK_MSG: &str =
+    "Non-canonical router/marketplace target on verified origin (possible frontend hijack)";
+const VERIFIED_ERC20_TRANSFER_MSG: &str =
+    "Unexpected ERC20 transfer to non-canonical address (possible drain)";
 const VERIFIED_SWEEP_MSG: &str = "Unexpected asset transfer / sweep on DeFi origin";
 const SIMULATION_REVERT_MSG: &str =
     "Upstream eth_call simulation reverted (possible trap or hijack)";
@@ -97,7 +101,7 @@ fn normalize_origin_host_token(raw: &str) -> String {
         .to_string()
 }
 
-fn is_verified_defi_origin(domain: &str, cfg_overrides: &BTreeSet<String>) -> bool {
+pub(crate) fn is_verified_defi_origin(domain: &str, cfg_overrides: &BTreeSet<String>) -> bool {
     let norm = domain.trim().trim_end_matches('.').to_lowercase();
     if norm.is_empty() {
         return false;
@@ -119,6 +123,10 @@ fn is_verified_defi_origin(domain: &str, cfg_overrides: &BTreeSet<String>) -> bo
                 .filter(|s| !s.is_empty())
                 .any(|h| h == norm)
         })
+}
+
+pub(crate) fn is_verified_defi_origin_default(domain: &str) -> bool {
+    is_verified_defi_origin(domain, &BTreeSet::new())
 }
 
 pub(crate) fn is_loopback_host(host: &str) -> bool {
@@ -354,6 +362,7 @@ fn dangerous_selector_label(sel: &str) -> Option<&'static str> {
         "0xfb0f3ee1" => Some("Seaport fulfillBasicOrder"),
         "0xb3a34c4c" => Some("Seaport fulfillOrder"),
         "0x3593564c" => Some("UniversalRouter execute"),
+        "0xa9059cbb" => Some("ERC20 transfer"),
         "0x23b872dd" => Some("ERC20 transferFrom"),
         "0x42842e0e" => Some("ERC721 safeTransferFrom"),
         "0xb88d4fde" => Some("ERC721 safeTransferFrom(data)"),
@@ -715,6 +724,49 @@ fn inspect_tx_call_object(obj: &serde_json::Map<String, Value>, out: &mut RpcPay
                             VERIFIED_HIJACK_MSG.to_string(),
                         );
                     }
+                }
+                if tail.contains(UINT256_MAX_HEX) {
+                    RpcPayloadInspection::push_unique(
+                        &mut out.unverified_block_reasons,
+                        "Unlimited uint256 approval detected in calldata".to_string(),
+                    );
+                }
+            } else if selector == "0xa9059cbb" {
+                RpcPayloadInspection::push_unique(
+                    &mut out.unverified_block_reasons,
+                    "Dangerous selector 0xa9059cbb (ERC20 transfer)".to_string(),
+                );
+                let has_recipient =
+                    rest.len() >= 72 && rest.as_bytes()[..72].iter().all(|b| b.is_ascii_hexdigit());
+                if has_recipient {
+                    let recipient = format!("0x{}", &rest[32..72]);
+                    if !is_canonical_spender(&recipient) {
+                        RpcPayloadInspection::push_unique(
+                            &mut out.verified_hijack_reasons,
+                            VERIFIED_ERC20_TRANSFER_MSG.to_string(),
+                        );
+                    }
+                } else {
+                    RpcPayloadInspection::push_unique(
+                        &mut out.verified_hijack_reasons,
+                        VERIFIED_ERC20_TRANSFER_MSG.to_string(),
+                    );
+                }
+            } else if matches!(
+                selector.as_str(),
+                "0x3593564c" | "0xfb0f3ee1" | "0xb3a34c4c"
+            ) {
+                let label =
+                    dangerous_selector_label(&selector).unwrap_or("router/marketplace call");
+                RpcPayloadInspection::push_unique(
+                    &mut out.unverified_block_reasons,
+                    format!("Dangerous selector {selector} ({label})"),
+                );
+                if to_addr.is_empty() || !is_canonical_spender(&to_addr) {
+                    RpcPayloadInspection::push_unique(
+                        &mut out.verified_hijack_reasons,
+                        VERIFIED_ROUTER_HIJACK_MSG.to_string(),
+                    );
                 }
                 if tail.contains(UINT256_MAX_HEX) {
                     RpcPayloadInspection::push_unique(

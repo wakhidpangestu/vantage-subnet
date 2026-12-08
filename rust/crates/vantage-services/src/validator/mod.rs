@@ -16,7 +16,9 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use vantage_core::asn_verifier::classify_miner_asn_tier;
-use vantage_core::drainer::{analyze_html, analyze_script_js, compute_cloaking_delta};
+use vantage_core::drainer::{
+    analyze_html, analyze_script_js, compute_cloaking_delta, has_hard_malicious_signal,
+};
 use vantage_core::geo_rtt::{
     evaluate_relativistic_rtt, lookup_anchor_coord, lookup_region_centroid, GeoRttVerdict,
     RttAttestation,
@@ -25,6 +27,7 @@ use vantage_core::pqc::{
     verify_ed25519_pk_hex, verify_hybrid, HybridPublicKey, HybridSignature, CTX_WITNESS_V1,
     HYBRID_SIG_SCHEME,
 };
+use vantage_core::prober::sanitize_target_url;
 use vantage_core::protocol::{
     canonical_json_bytes, compute_evidence_hash, constant_time_eq_str, hmac_sha256_hex, round_6,
     sha256_hex, verify_synapse_hybrid_with_identity, verify_synapse_signature, ReplayCache,
@@ -36,6 +39,7 @@ use vantage_core::reward::{
 };
 
 use crate::egress_witness::verify_rtt_attestation;
+use crate::gateway::guard::is_verified_defi_origin_default;
 
 pub use client::{
     query_http_miners_async, query_http_miners_async_with_auth,
@@ -344,6 +348,7 @@ pub struct BaseValidator {
     pub counted_challenge_ids: BTreeSet<String>,
     pub ema_scores: BTreeMap<i64, f64>,
     pub weights: BTreeMap<i64, f64>,
+    pub last_step_observations: Vec<MinerObservation>,
     pub runtime_metadata: serde_json::Map<String, Value>,
     pub shared_state: Option<SharedValidatorState>,
 }
@@ -400,6 +405,7 @@ impl BaseValidator {
             counted_challenge_ids: BTreeSet::new(),
             ema_scores: BTreeMap::new(),
             weights: BTreeMap::new(),
+            last_step_observations: Vec::new(),
             runtime_metadata: meta,
             shared_state: None,
         };
@@ -464,29 +470,37 @@ impl BaseValidator {
             listed.push(s);
         }
         let base_url = reqwest::Url::parse(target_url.trim()).ok();
-        for raw_src in html_scripts {
-            let raw_trimmed = raw_src.trim();
-            if raw_trimmed.is_empty() {
-                continue;
-            }
-            let resolved_opt = base_url.as_ref().and_then(|b| b.join(raw_trimmed).ok());
-            for &claimed in &listed {
-                if claimed == raw_trimmed {
+        let normalized_html: Vec<(&str, Option<reqwest::Url>)> = html_scripts
+            .iter()
+            .map(|raw| raw.trim())
+            .filter(|s| !s.is_empty())
+            .map(|raw_trimmed| {
+                let resolved_opt = base_url.as_ref().and_then(|b| b.join(raw_trimmed).ok());
+                (raw_trimmed, resolved_opt)
+            })
+            .collect();
+        if normalized_html.is_empty() {
+            return false;
+        }
+        listed.iter().all(|&claimed| {
+            let claimed_parsed = reqwest::Url::parse(claimed).ok();
+            normalized_html.iter().any(|(raw_trimmed, resolved_opt)| {
+                if claimed == *raw_trimmed {
                     return true;
                 }
                 if let Some(ref resolved) = resolved_opt {
                     if claimed == resolved.as_str() {
                         return true;
                     }
-                    if let Ok(claimed_parsed) = reqwest::Url::parse(claimed) {
-                        if claimed_parsed == *resolved {
+                    if let Some(ref cp) = claimed_parsed {
+                        if cp == resolved {
                             return true;
                         }
                     }
                 }
-            }
-        }
-        false
+                false
+            })
+        })
     }
 
     pub fn resolve_miner_observed_ip(&self, uid: i64) -> Option<&str> {
@@ -1152,16 +1166,18 @@ impl BaseValidator {
                 if !constant_time_eq_str(claimed_sha, &actual_sha) {
                     return (fail_obs(deadline as f64, reg_name), rtt_eval);
                 }
-                if let Some(urls_val) = result_map.and_then(|m| m.get("external_script_urls")) {
-                    if !urls_val.is_null()
-                        && !Self::external_script_urls_match(
-                            &resp.target_url,
-                            &analysis.external_scripts,
-                            urls_val,
-                        )
-                    {
-                        return (fail_obs(deadline as f64, reg_name), rtt_eval);
-                    }
+                let Some(urls_val) = result_map
+                    .and_then(|m| m.get("external_script_urls"))
+                    .filter(|v| !v.is_null())
+                else {
+                    return (fail_obs(deadline as f64, reg_name), rtt_eval);
+                };
+                if !Self::external_script_urls_match(
+                    &resp.target_url,
+                    &analysis.external_scripts,
+                    urls_val,
+                ) {
+                    return (fail_obs(deadline as f64, reg_name), rtt_eval);
                 }
                 if !analysis.external_scripts.is_empty() {
                     let ext_analysis = analyze_script_js(ext_js);
@@ -1217,7 +1233,23 @@ impl BaseValidator {
                     .drainer_signals
                     .iter()
                     .any(|s| !s.starts_with("cloaking:") && !s.starts_with("obfuscation:"));
-                if eff_is_malicious
+                let symmetric_verified_defi = issued
+                    .and_then(|i| i.baseline_html.as_deref())
+                    .is_some_and(|base_html| {
+                        let domain = sanitize_target_url(&resp.target_url)
+                            .map(|(_, d, _)| d)
+                            .unwrap_or_default();
+                        let base_prefix: String =
+                            base_html.chars().take(MAX_EVIDENCE_HTML_CHARS).collect();
+                        let base_analysis = analyze_html(&base_prefix);
+                        let b_status = issued.map_or(200, |i| i.baseline_status);
+                        is_verified_defi_origin_default(&domain)
+                            && val_delta == 0.0
+                            && b_status == http_status
+                            && base_analysis.external_scripts == analysis.external_scripts
+                            && !has_hard_malicious_signal(&combined_signals)
+                    });
+                if (eff_is_malicious && !symmetric_verified_defi)
                     || has_drainer_claim
                     || !VALID_CLEAN_HTTP_STATUS.contains(&http_status)
                 {
@@ -1561,6 +1593,7 @@ impl BaseValidator {
             entry.ema = round_6(self.ema_scores.get(uid).copied().unwrap_or(0.0));
             entry.weight = round_6(self.weights.get(uid).copied().unwrap_or(0.0));
         }
+        self.last_step_observations = observations;
         self.save_state();
         self.weights.clone()
     }

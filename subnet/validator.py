@@ -26,7 +26,13 @@ import httpx
 
 from subnet import reward as reward_mod
 from subnet.asn_verifier import classify_miner_asn_tier
-from subnet.detector.drainer_parser import analyze_html, analyze_script_js, compute_cloaking_delta
+from subnet.detector.drainer_parser import (
+    analyze_html,
+    analyze_script_js,
+    compute_cloaking_delta,
+    has_hard_malicious_signal,
+    is_verified_defi_origin,
+)
 from subnet.ed25519_pure import verify_ed25519_pk_hex
 from subnet.miner import fetch_url_compat
 from subnet.prober.browser_prober import MUTATING_RPC_METHODS
@@ -479,24 +485,33 @@ def _external_script_urls_match(
             return False
         listed.append(item.strip())
     base = (target_url or "").strip()
+    normalized_html: List[Tuple[str, str, Any]] = []
     for raw_src in html_scripts:
         raw_trimmed = (raw_src or "").strip()
         if not raw_trimmed:
             continue
         resolved = urljoin(base, raw_trimmed) if base else ""
         resolved_parts = urlsplit(resolved) if resolved else None
-        for claimed in listed:
+        normalized_html.append((raw_trimmed, resolved, resolved_parts))
+    if not normalized_html:
+        return False
+
+    def _matches_any(claimed: str) -> bool:
+        try:
+            claimed_parts = urlsplit(claimed)
+        except Exception:
+            claimed_parts = None
+        for raw_trimmed, resolved, resolved_parts in normalized_html:
             if claimed == raw_trimmed:
                 return True
             if resolved:
                 if claimed == resolved:
                     return True
-                try:
-                    if resolved_parts is not None and urlsplit(claimed) == resolved_parts:
-                        return True
-                except Exception:
-                    pass
-    return False
+                if resolved_parts is not None and claimed_parts == resolved_parts:
+                    return True
+        return False
+
+    return all(_matches_any(claimed) for claimed in listed)
 
 
 def _result_payload_within_bounds(resp: VantageProbeSynapse, result_map: Dict[str, Any]) -> bool:
@@ -669,24 +684,31 @@ def verify_runtime_witness(
     witness_secret: Optional[bytes | str] = None,
     witness_keypair: Any = None,
     witness_pubkeys: Optional[Dict[str, str]] = None,
+    witness_hybrid_pubkeys: Optional[Dict[str, Any]] = None,
 ) -> bool:
-    """Verify cryptographic runtime RPC witness binding task_id, nonce, uid, dom_hash, and rpc_calls."""
-    if witness_secret is None and witness_keypair is None and not witness_pubkeys:
+    """Verify cryptographic runtime RPC witness binding task_id, nonce, uid, dom_hash, and rpc_calls.
+
+    Supports hmac, keypair/ed25519, and hybrid-ed25519-mldsa65 (note: Python verifies the
+    domain-bound CTX_WITNESS_V1 Ed25519 component while native Rust verifies both Ed25519 + ML-DSA-65).
+    """
+    if (
+        witness_secret is None
+        and witness_keypair is None
+        and not witness_pubkeys
+        and not witness_hybrid_pubkeys
+    ):
         return False
     att = result_map.get("runtime_witness_attestation")
     if not isinstance(att, dict):
         return False
     raw_rpc = result_map.get("rpc_calls")
-    if not isinstance(raw_rpc, list):
+    if not isinstance(raw_rpc, list) or not raw_rpc:
         return False
     if att.get("task_id") != resp.task_id or att.get("nonce") != resp.nonce:
         return False
     if att.get("uid") != resp.miner_uid or att.get("dom_hash") != resp.dom_hash:
         return False
     if att.get("rpc_calls") != raw_rpc:
-        return False
-    sig_val = att.get("signature")
-    if not isinstance(sig_val, str) or not sig_val:
         return False
     msg = _canonical_witness_bytes(
         {
@@ -698,6 +720,43 @@ def verify_runtime_witness(
         }
     )
     scheme = att.get("sig_scheme")
+
+    def _collect_ed25519_pks() -> List[str]:
+        pks: List[str] = []
+        for mapping in (witness_pubkeys, witness_hybrid_pubkeys):
+            if not isinstance(mapping, dict):
+                continue
+            for val in mapping.values():
+                if isinstance(val, str) and val.strip():
+                    pks.append(val.strip())
+                elif isinstance(val, dict):
+                    ed_hex = val.get("ed25519_pk_hex")
+                    if isinstance(ed_hex, str) and ed_hex.strip():
+                        pks.append(ed_hex.strip())
+        return pks
+
+    if scheme == "hybrid-ed25519-mldsa65":
+        # Python verifies the domain-bound (CTX_WITNESS_V1) Ed25519 half of hybrid-ed25519-mldsa65;
+        # native Rust vantage-services verifies both Ed25519 and NIST FIPS 204 ML-DSA-65.
+        hsig = att.get("hybrid_signature")
+        ed_sig_hex = hsig.get("ed25519_sig_hex") if isinstance(hsig, dict) else None
+        if not isinstance(ed_sig_hex, str) or not ed_sig_hex.strip():
+            return False
+        bound_msg = domain_bind_ed25519_msg(msg, CTX_WITNESS_V1)
+        if witness_keypair is not None:
+            try:
+                if bool(witness_keypair.verify(bound_msg, bytes.fromhex(ed_sig_hex.strip()))):
+                    return True
+            except Exception:
+                pass
+        for pk_hex in _collect_ed25519_pks():
+            if verify_ed25519_pk_hex(pk_hex, bound_msg, ed_sig_hex.strip()):
+                return True
+        return False
+
+    sig_val = att.get("signature")
+    if not isinstance(sig_val, str) or not sig_val:
+        return False
     if scheme in ("keypair", "ed25519"):
         if witness_keypair is not None:
             try:
@@ -705,11 +764,9 @@ def verify_runtime_witness(
                     return True
             except Exception:
                 pass
-        if witness_pubkeys:
-            for pk_hex in witness_pubkeys.values():
-                if isinstance(pk_hex, str) and pk_hex.strip():
-                    if verify_ed25519_pk_hex(pk_hex.strip(), msg, sig_val.strip()):
-                        return True
+        for pk_hex in _collect_ed25519_pks():
+            if verify_ed25519_pk_hex(pk_hex, msg, sig_val.strip()):
+                return True
         return False
     if scheme == "hmac" and witness_secret is not None:
         sec_bytes = witness_secret.encode("utf-8") if isinstance(witness_secret, str) else bytes(witness_secret)
@@ -1011,6 +1068,7 @@ class BaseValidator:
         self.ema_alpha = ema_alpha
         self.ema_scores: Dict[int, float] = {}
         self.weights: Dict[int, float] = {}
+        self.last_step_observations: List[MinerObservation] = []
         self.runtime_metadata: Dict[str, Any] = {
             "sdk_version": getattr(bt, "__version__", None) if bt is not None else None,
             "network": None,
@@ -1841,7 +1899,7 @@ class BaseValidator:
                 actual_sha = hashlib.sha256(ext_js.encode("utf-8", errors="replace")).hexdigest()
                 if not hmac.compare_digest(claimed_sha.strip(), actual_sha):
                     return _fail_obs(float(auth_deadline), claimed or target)
-                if ext_urls_val is not None and not _external_script_urls_match(
+                if ext_urls_val is None or not _external_script_urls_match(
                     resp.target_url, analysis.external_scripts, ext_urls_val
                 ):
                     return _fail_obs(float(auth_deadline), claimed or target)
@@ -1885,7 +1943,26 @@ class BaseValidator:
                     not str(s).startswith(("cloaking:", "obfuscation:"))
                     for s in resp.drainer_signals
                 )
-                if eff_is_malicious or rpc_signals or has_drainer_claim or http_status not in VALID_CLEAN_HTTP_STATUS:
+                symmetric_verified_defi = False
+                if isinstance(baseline_html, str):
+                    try:
+                        _, dom_clean = _sanitize_url_for_feed(resp.target_url)
+                    except Exception:
+                        dom_clean = ""
+                    base_analysis = analyze_html(baseline_html[:MAX_EVIDENCE_HTML_CHARS])
+                    symmetric_verified_defi = (
+                        is_verified_defi_origin(dom_clean)
+                        and val_delta == 0.0
+                        and baseline_status == (http_status or 200)
+                        and base_analysis.external_scripts == analysis.external_scripts
+                        and not has_hard_malicious_signal(combined_signals)
+                    )
+                if (
+                    (eff_is_malicious and not symmetric_verified_defi)
+                    or rpc_signals
+                    or has_drainer_claim
+                    or http_status not in VALID_CLEAN_HTTP_STATUS
+                ):
                     return _fail_obs(float(auth_deadline), claimed or target)
                 correctness = 0.80 if val_delta == 0.0 else max(0.0, min(1.0, 0.80 - val_delta))
         else:
@@ -1922,7 +1999,7 @@ class BaseValidator:
         responses: Sequence[VantageProbeSynapse],
         observations: Sequence[MinerObservation],
     ) -> None:
-        """Persist verified cloaked findings into VANTAGE_DB_PATH when its scans table exists."""
+        """Persist verified cloaked findings into VANTAGE_DB_PATH with /24 quorum + outlier gating."""
         raw_db_path = os.getenv("VANTAGE_DB_PATH", "").strip()
         if not raw_db_path:
             return
@@ -1930,8 +2007,8 @@ class BaseValidator:
         if not db_path.is_file():
             return
 
-        candidates: List[Tuple[VantageProbeSynapse, MinerObservation]] = []
-        for resp, obs in zip(responses, observations):
+        groups: Dict[Tuple[str, str], Dict[str, Any]] = {}
+        for idx, (resp, obs) in enumerate(zip(responses, observations)):
             if obs.uid < 0 or not obs.evidence_valid or not obs.canary_passed:
                 continue
             if not reward_mod.passes_hard_gate(obs):
@@ -1939,20 +2016,75 @@ class BaseValidator:
             issued_rec = self._issued_challenges.get(resp.task_id) or {}
             if (resp.task_type or "").strip() == "canary" or issued_rec.get("task_type") == "canary":
                 continue
-            if resp.status_class != "cloaked_malicious":
+            try:
+                sanitized_url, domain = _sanitize_url_for_feed(resp.target_url)
+            except Exception:
                 continue
-            candidates.append((resp, obs))
-        if not candidates:
+            if not domain:
+                continue
+            target_region = (obs.region or resp.claimed_region or resp.target_region or "APAC-ID").strip().upper()
+            raw_pref = self._observed_prefixes.get(int(obs.uid)) or obs.ip_prefix_hash
+            prefix_key = (
+                raw_pref.strip()
+                if isinstance(raw_pref, str) and raw_pref.strip()
+                else f"uid:{obs.uid}"
+            )
+            grp = groups.setdefault(
+                (sanitized_url, target_region),
+                {
+                    "domain": domain,
+                    "malicious_prefixes": set(),
+                    "clean_prefixes": set(),
+                    "any_runtime_attested": False,
+                    "total_valid_obs": 0,
+                    "malicious_candidates": [],
+                },
+            )
+            grp["total_valid_obs"] += 1
+
+            if resp.status_class == "cloaked_malicious":
+                if float(obs.correctness) < 0.50:
+                    continue
+                rmap = resp.result if isinstance(resp.result, dict) else {}
+                runtime_attested = verify_runtime_witness(
+                    resp,
+                    rmap,
+                    witness_secret=self.witness_secret,
+                    witness_keypair=self.witness_keypair,
+                    witness_pubkeys=self.witness_pubkeys,
+                )
+                grp["malicious_prefixes"].add(prefix_key)
+                if runtime_attested:
+                    grp["any_runtime_attested"] = True
+                grp["malicious_candidates"].append((idx, runtime_attested))
+            elif resp.status_class == "clean":
+                grp["clean_prefixes"].add(prefix_key)
+
+        if not groups:
             return
 
         now_iso = datetime.now(timezone.utc).isoformat()
         rows_to_upsert: List[Tuple[Any, ...]] = []
-        for resp, obs in candidates:
+        for (sanitized_url, target_region), grp in groups.items():
+            mal_count = len(grp["malicious_prefixes"])
+            clean_count = len(grp["clean_prefixes"])
+            if mal_count == 0 or mal_count <= clean_count:
+                continue
+            domain = grp["domain"]
+            if is_verified_defi_origin(domain) and mal_count < 2 and not grp["any_runtime_attested"]:
+                continue
+            cands = grp["malicious_candidates"]
+            if not cands:
+                continue
+            best_idx, _ = max(
+                cands,
+                key=lambda item: (1 if item[1] else 0, float(observations[item[0]].correctness)),
+            )
+            resp = responses[best_idx]
+            obs = observations[best_idx]
+            if float(obs.correctness) < 0.50:
+                continue
             try:
-                sanitized_url, domain = _sanitize_url_for_feed(resp.target_url)
-                if not domain:
-                    continue
-                target_region = (obs.region or resp.claimed_region or resp.target_region or "APAC-ID").strip().upper()
                 result_map = resp.result if isinstance(resp.result, dict) else {}
                 evidence_html = str(result_map.get("evidence_html") or "")
                 reg_status = _safe_http_status(result_map) or 200
@@ -2042,18 +2174,8 @@ class BaseValidator:
                         "drainer_signals": signals,
                         "_consensus": {
                             "challenge_nonce": resp.nonce,
-                            "consensus_slash24_count": len(
-                                {
-                                    (o.ip_prefix_hash or "__unverified__")
-                                    for o in observations
-                                    if o.evidence_valid and o.canary_passed and reward_mod.passes_hard_gate(o)
-                                }
-                            ),
-                            "miner_observations_count": sum(
-                                1
-                                for o in observations
-                                if o.evidence_valid and o.canary_passed and reward_mod.passes_hard_gate(o)
-                            ),
+                            "consensus_slash24_count": mal_count,
+                            "miner_observations_count": grp["total_valid_obs"],
                             "multi_region_independent": False,
                             "geo_verified": self.region_claim_status.get(int(obs.uid)) == "egress_verified",
                         },
@@ -2395,6 +2517,7 @@ class BaseValidator:
             for missed_uid in set(int(u) for u in active_uids) - responded_uids:
                 eligible_scores[missed_uid] = 0.0
         self.weights = reward_mod.normalize_weights(eligible_scores)
+        self.last_step_observations = list(observations)
         self._save_state()
         if sync_sqlite:
             self._sync_verified_cloaked_findings_to_sqlite(responses, observations)
