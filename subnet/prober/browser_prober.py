@@ -98,6 +98,7 @@ MONITORED_RPC_METHODS = frozenset({
 })
 MUTATING_RPC_METHODS = frozenset({
     "eth_sendTransaction",
+    "wallet_sendCalls",
     "eth_signTypedData_v4",
     "eth_sign",
     "personal_sign",
@@ -229,6 +230,18 @@ def build_readonly_wallet_init_script(
       }}
       if (method === "eth_chainId") return "0x1";
       if (method === "net_version") return "1";
+      if (method === "eth_getBalance") return "0x1bc16d674ec80000";
+      if (method === "eth_blockNumber") return "0x1312d00";
+      if (method === "eth_gasPrice") return "0x3b9aca00";
+      if (method === "eth_estimateGas") return "0x5208";
+      if (method === "eth_call") {{
+        const callObj = Array.isArray(params) && params.length > 0 && params[0] ? params[0] : {{}};
+        const callData = String(callObj.data || callObj.input || "").toLowerCase();
+        if (callData.startsWith("0x70a08231")) {{
+          return "0x0000000000000000000000000000000000000000000000000de0b6b3a7640000";
+        }}
+        return "0x0000000000000000000000000000000000000000000000000000000000000000";
+      }}
       if (method === "wallet_switchEthereumChain" || method === "wallet_addEthereumChain") {{
         return null;
       }}
@@ -649,7 +662,7 @@ async def _trigger_wallet_hooks(page: Any) -> None:
         except Exception:
             continue
     if clicked:
-        await page.wait_for_timeout(200)
+        await page.wait_for_timeout(600)
 
 
 def _extract_signals_with_rpc(html: str, rpc_calls: List[Dict[str, Any]]) -> tuple[str, str, List[str]]:

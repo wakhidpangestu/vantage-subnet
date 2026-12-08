@@ -144,7 +144,7 @@ enum Commands {
         caller_hotkey: Option<String>,
         #[arg(long, env = "VANTAGE_WITNESS_SECRET")]
         witness_secret: Option<String>,
-        #[arg(long, default_value_t = false)]
+        #[arg(long, env = "VANTAGE_REQUIRE_RTT_ATTESTATION", default_value_t = false)]
         require_rtt: bool,
         #[arg(long, default_value_t = false)]
         strict_geo: bool,

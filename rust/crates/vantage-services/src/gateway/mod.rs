@@ -3,6 +3,7 @@
 
 pub mod auth;
 pub mod db;
+pub mod evm_registry;
 pub mod guard;
 pub mod scan;
 pub mod telemetry;
@@ -122,6 +123,9 @@ pub struct GatewayConfig {
     pub trust_reverse_proxy: bool,
     pub trusted_proxies: Vec<IpNet>,
     pub simulation_rpc_url: Option<String>,
+    pub simulation_fail_closed: bool,
+    pub evm_rpc_url: Option<String>,
+    pub registry_address: Option<String>,
     pub production_mode: bool,
 }
 
@@ -153,6 +157,9 @@ impl Default for GatewayConfig {
             trust_reverse_proxy: false,
             trusted_proxies: Vec::new(),
             simulation_rpc_url: None,
+            simulation_fail_closed: false,
+            evm_rpc_url: None,
+            registry_address: None,
             production_mode: false,
         }
     }
@@ -628,6 +635,14 @@ impl GatewayConfig {
             .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
+        let evm_rpc_url = std::env::var("VANTAGE_EVM_RPC_URL")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let registry_address = std::env::var("VANTAGE_REGISTRY_ADDRESS")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
 
         Self {
             db_path,
@@ -655,6 +670,9 @@ impl GatewayConfig {
             trust_reverse_proxy: env_truthy("VANTAGE_TRUST_REVERSE_PROXY"),
             trusted_proxies,
             simulation_rpc_url,
+            simulation_fail_closed: env_truthy("VANTAGE_SIMULATION_FAIL_CLOSED"),
+            evm_rpc_url,
+            registry_address,
             production_mode: env_truthy("VANTAGE_PRODUCTION_MODE"),
         }
     }
@@ -667,6 +685,8 @@ pub struct GatewayState {
     pub(crate) rate_buckets: Arc<Mutex<HashMap<String, VecDeque<Instant>>>>,
     pub(crate) host_rate_buckets: Arc<Mutex<HashMap<String, VecDeque<Instant>>>>,
     pub(crate) read_rate_buckets: Arc<Mutex<HashMap<String, VecDeque<Instant>>>>,
+    pub(crate) auto_scan_inflight: Arc<Mutex<HashMap<String, Instant>>>,
+    pub(crate) auto_scan_rate: Arc<Mutex<VecDeque<Instant>>>,
 }
 
 impl GatewayState {
@@ -680,6 +700,8 @@ impl GatewayState {
             rate_buckets: Arc::new(Mutex::new(HashMap::new())),
             host_rate_buckets: Arc::new(Mutex::new(HashMap::new())),
             read_rate_buckets: Arc::new(Mutex::new(HashMap::new())),
+            auto_scan_inflight: Arc::new(Mutex::new(HashMap::new())),
+            auto_scan_rate: Arc::new(Mutex::new(VecDeque::new())),
         })
     }
 

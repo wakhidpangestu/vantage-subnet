@@ -51,20 +51,26 @@ const CANONICAL_NATIVE_ETH_TARGETS: [&str; 2] = [
     "0xae7ab96520de3a18e5e111b5eaab095312d7fe84", // Lido stETH
 ];
 
-const CANONICAL_PROTOCOL_SPENDERS: [&str; 14] = [
+const CANONICAL_PROTOCOL_SPENDERS: [&str; 20] = [
     "0x000000000022d473030f116ddee9f6b43ac78ba3", // Permit2
     "0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad", // Uniswap UniversalRouter
+    "0x6ff5693b99212da76ad316178a184ab56d299b43", // Uniswap UniversalRouter v2 / Base
+    "0xef1c6e67703c7bd7107eed8303fbe6ec2554bf6b", // Uniswap UniversalRouter v1
     "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45", // Uniswap V3 Router
+    "0x2626664c2603336e57b271c5c0b26f421741e481", // Uniswap SwapRouter02 Base
+    "0x00000000000001ad428e4906ae43d8f9852d0dd6", // Seaport 1.4
     "0x00000000000000adc04c56bf30ac9d3c0aaf14dc", // Seaport 1.5
     "0x0000000000000068f116a894984e2db1123eb395", // Seaport 1.6
     "0x1111111254eeb25477b68fb85ed929f73a960582", // 1inch Router v5
     "0x111111125421ca6dc452d289314280a0f8842a65", // 1inch Router v6
     "0xc92e8bdf79f0507f65a392b0ab4667716bfe0110", // CoW VaultRelayer
+    "0x9008d19f58aabd9ed0d60971565aa8510560ab41", // CoW GPv2Settlement
     "0x87870bca3f3fd6335c3f4ce8392d69350b4fa4e2", // Aave v3 Pool
     "0x888888888889758f76e7103c6cbf23abbf58f946", // Pendle Router
     "0xcf77a3ba9a5ca399b7c97c74d54e5b1beb874e43", // Aerodrome Router
     "0xbbbbbbbbbb9cc5e90e3b3af64bdaf62c37eeffcb", // Morpho Blue
     "0x13f4ea83d0bd40e75c8222255bc855a974568dd4", // PancakeSwap SmartRouter
+    "0x1b81d678ffb9c0263b24a97847620c99d213eb14", // PancakeSwap V3 SmartRouter
     "0xba12222222228d8ba445958a75a0704d566bf2c8", // Balancer Vault
 ];
 
@@ -77,7 +83,7 @@ const PERMIT_PRIMARY_TYPES: [&str; 6] = [
     "permitwitnesstransferfrom",
 ];
 
-const VERIFIED_DEFI_ORIGINS: [&str; 18] = [
+const VERIFIED_DEFI_ORIGINS: [&str; 34] = [
     "app.uniswap.org",
     "uniswap.org",
     "opensea.io",
@@ -85,7 +91,9 @@ const VERIFIED_DEFI_ORIGINS: [&str; 18] = [
     "app.1inch.io",
     "blur.io",
     "app.compound.finance",
+    "app.compound.xyz",
     "app.curve.fi",
+    "curve.fi",
     "stake.lido.fi",
     "lido.fi",
     "app.ens.domains",
@@ -96,6 +104,20 @@ const VERIFIED_DEFI_ORIGINS: [&str; 18] = [
     "marinade.finance",
     "tensor.trade",
     "magiceden.io",
+    "app.pendle.finance",
+    "swap.cow.fi",
+    "pancakeswap.finance",
+    "pancake.xyz",
+    "app.morpho.org",
+    "aerodrome.finance",
+    "app.balancer.fi",
+    "app.gmx.io",
+    "app.ethena.fi",
+    "stargate.finance",
+    "app.eigenlayer.xyz",
+    "eigenlayer.xyz",
+    "app.hyperliquid.xyz",
+    "polymarket.com",
 ];
 
 fn normalize_origin_host_token(raw: &str) -> String {
@@ -328,15 +350,71 @@ pub(crate) async fn check_url(
 
     let db_path = state.cfg.db_path.clone();
     let url_c = q.url.clone();
-    let res = tokio::task::spawn_blocking(move || -> Result<Value, ApiErr> {
+    let norm_region_c = norm_region.clone();
+    let mut res = tokio::task::spawn_blocking(move || -> Result<Value, ApiErr> {
         let conn = open_read_conn(&db_path).map_err(|e| db_err("check_url_open", e))?;
-        lookup_preclick_verdict_sync(&conn, &url_c, &norm_region).map_err(|err| match err {
+        lookup_preclick_verdict_sync(&conn, &url_c, &norm_region_c).map_err(|err| match err {
             LookupErr::Validation(msg) => api_err(StatusCode::UNPROCESSABLE_ENTITY, msg),
             LookupErr::Db(e) => db_err("check_url_query", e),
         })
     })
     .await
     .map_err(|e| join_err("check_url", e))??;
+
+    let is_blocked = res.get("blocked").and_then(Value::as_bool) == Some(true);
+    let domain = res
+        .get("domain")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let sanitized_url = res
+        .get("sanitized_url")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+
+    if !is_blocked && !domain.is_empty() {
+        if let (Some(ref rpc_url), Some(ref reg_addr)) =
+            (&state.cfg.evm_rpc_url, &state.cfg.registry_address)
+        {
+            if let Ok(onchain) = super::evm_registry::query_is_domain_flagged(
+                rpc_url,
+                reg_addr,
+                &domain,
+                &state.cfg.allow_loopback_ports,
+                super::evm_registry::DEFAULT_EVM_RPC_TIMEOUT,
+            )
+            .await
+            {
+                if onchain.flagged {
+                    let delta = f64::from(onchain.cloaking_delta_bps) / 10_000.0;
+                    if let Some(obj) = res.as_object_mut() {
+                        obj.insert("blocked".to_string(), json!(true));
+                        obj.insert("verdict".to_string(), json!("BLOCKED_ONCHAIN_REGISTRY"));
+                        obj.insert("risk_score".to_string(), json!(delta.max(0.85)));
+                        obj.insert("cloaking_delta".to_string(), json!(delta));
+                        obj.insert("execution_mode".to_string(), json!("onchain_evm_registry"));
+                        obj.insert("onchain_registry".to_string(), json!(onchain));
+                    }
+                    return Ok(Json(res));
+                }
+            }
+        }
+    }
+
+    if res.get("verdict").and_then(Value::as_str) == Some("UNKNOWN_UNSCANNED") {
+        let queued = super::scan::maybe_enqueue_background_autoscan(
+            &state,
+            &sanitized_url,
+            &domain,
+            &norm_region,
+        );
+        if queued {
+            if let Some(obj) = res.as_object_mut() {
+                obj.insert("auto_scan_queued".to_string(), json!(true));
+            }
+        }
+    }
 
     Ok(Json(res))
 }
@@ -905,6 +983,222 @@ impl RpcPayloadInspection {
     }
 }
 
+const UR_MSG_SENDER: &str = "0x0000000000000000000000000000000000000001";
+const UR_ADDRESS_THIS: &str = "0x0000000000000000000000000000000000000002";
+
+fn abi_read_u256_usize(data: &[u8], byte_offset: usize) -> Option<usize> {
+    let slice = data.get(byte_offset..byte_offset.checked_add(32)?)?;
+    if slice[..24].iter().any(|&b| b != 0) {
+        return None;
+    }
+    let mut buf = [0u8; 8];
+    buf.copy_from_slice(&slice[24..32]);
+    usize::try_from(u64::from_be_bytes(buf)).ok()
+}
+
+fn abi_word_is_zero(data: &[u8], byte_offset: usize) -> Option<bool> {
+    let slice = data.get(byte_offset..byte_offset.checked_add(32)?)?;
+    Some(slice.iter().all(|&b| b == 0))
+}
+
+fn abi_read_address(data: &[u8], byte_offset: usize) -> Option<String> {
+    let slice = data.get(byte_offset..byte_offset.checked_add(32)?)?;
+    Some(format!("0x{}", hex::encode(&slice[12..32])))
+}
+
+fn abi_read_bytes(data: &[u8], byte_offset: usize, max_bytes: usize) -> Option<&[u8]> {
+    let len = abi_read_u256_usize(data, byte_offset)?;
+    if len > max_bytes {
+        return None;
+    }
+    let start = byte_offset.checked_add(32)?;
+    let end = start.checked_add(len)?;
+    data.get(start..end)
+}
+
+fn is_trusted_router_recipient(addr: &str, from_addr: &str) -> bool {
+    let norm = addr.to_ascii_lowercase();
+    if matches!(
+        norm.as_str(),
+        ZERO_EVM_ADDRESS | UR_MSG_SENDER | UR_ADDRESS_THIS
+    ) {
+        return true;
+    }
+    if !from_addr.is_empty() && norm == from_addr {
+        return true;
+    }
+    is_canonical_spender(&norm)
+}
+
+fn inspect_router_marketplace_calldata(
+    selector: &str,
+    params_hex: &str,
+    from_addr: &str,
+) -> Vec<String> {
+    let clean = params_hex.trim();
+    if clean.len() < 64 || !clean.len().is_multiple_of(2) {
+        return Vec::new();
+    }
+    let Ok(data) = hex::decode(clean) else {
+        return Vec::new();
+    };
+    let norm_from = from_addr.trim().to_ascii_lowercase();
+    let mut reasons = Vec::new();
+
+    if selector == "0x3593564c" {
+        let Some(cmd_off) = abi_read_u256_usize(&data, 0) else {
+            return reasons;
+        };
+        let Some(inputs_off) = abi_read_u256_usize(&data, 32) else {
+            return reasons;
+        };
+        let Some(commands) = abi_read_bytes(&data, cmd_off, 64) else {
+            return reasons;
+        };
+        let Some(inputs_len) = abi_read_u256_usize(&data, inputs_off) else {
+            return reasons;
+        };
+        if inputs_len > 64 {
+            return reasons;
+        }
+        let array_base = inputs_off.saturating_add(32);
+        for (idx, &raw_cmd) in commands.iter().take(inputs_len).enumerate() {
+            let Some(elem_rel) = abi_read_u256_usize(&data, array_base + idx * 32) else {
+                continue;
+            };
+            let Some(elem_bytes) = abi_read_bytes(&data, array_base + elem_rel, 8192) else {
+                continue;
+            };
+            let cmd = raw_cmd & 0x3f;
+            let recipient = match cmd {
+                0x04 | 0x05 | 0x06 | 0x02 => abi_read_address(elem_bytes, 32),
+                0x00 | 0x01 | 0x08 | 0x09 | 0x0b | 0x0c => abi_read_address(elem_bytes, 0),
+                _ => None,
+            };
+            if let Some(rec) = recipient {
+                if rec != ZERO_EVM_ADDRESS && !is_trusted_router_recipient(&rec, &norm_from) {
+                    let msg = format!(
+                        "UniversalRouter calldata command 0x{cmd:02x} routes assets to unverified third-party recipient {rec}"
+                    );
+                    if !reasons.contains(&msg) {
+                        reasons.push(msg);
+                    }
+                }
+            }
+        }
+        return reasons;
+    }
+
+    if selector == "0xfb0f3ee1" {
+        let Some(base) = abi_read_u256_usize(&data, 0) else {
+            return reasons;
+        };
+        if base.saturating_add(17 * 32) > data.len() {
+            return reasons;
+        }
+        let cons_zero = abi_word_is_zero(&data, base + 2 * 32).unwrap_or(false);
+        let offerer = abi_read_address(&data, base + 3 * 32);
+        let offer_token = abi_read_address(&data, base + 5 * 32);
+        let offer_zero = abi_word_is_zero(&data, base + 7 * 32).unwrap_or(false);
+        if cons_zero {
+            reasons.push(
+                "Seaport fulfillBasicOrder calldata specifies zero considerationAmount".to_string(),
+            );
+        }
+        if offer_token.as_deref() == Some(ZERO_EVM_ADDRESS) && offer_zero {
+            if let Some(ref off) = offerer {
+                if !is_trusted_router_recipient(off, &norm_from) {
+                    reasons.push(format!(
+                        "Seaport fulfillBasicOrder calldata routes consideration to third-party {off} with zero offer"
+                    ));
+                }
+            }
+        }
+        if let Some(addl_rel) = abi_read_u256_usize(&data, base + 16 * 32) {
+            let arr_base = base.saturating_add(addl_rel);
+            if let Some(arr_len) = abi_read_u256_usize(&data, arr_base) {
+                if arr_len <= 32 {
+                    for j in 0..arr_len {
+                        let amt_zero = abi_word_is_zero(&data, arr_base + 32 + j * 64).unwrap_or(true);
+                        if !amt_zero {
+                            if let Some(rec) = abi_read_address(&data, arr_base + 32 + j * 64 + 32) {
+                                if rec != ZERO_EVM_ADDRESS
+                                    && !is_trusted_router_recipient(&rec, &norm_from)
+                                {
+                                    let msg = format!(
+                                        "Seaport fulfillBasicOrder calldata routes additionalRecipient payout to unverified third-party {rec}"
+                                    );
+                                    if !reasons.contains(&msg) {
+                                        reasons.push(msg);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return reasons;
+    }
+
+    if selector == "0xb3a34c4c" {
+        let Some(order_base) = abi_read_u256_usize(&data, 0) else {
+            return reasons;
+        };
+        let Some(op_rel) = abi_read_u256_usize(&data, order_base) else {
+            return reasons;
+        };
+        let op_base = order_base.saturating_add(op_rel);
+        if op_base.saturating_add(4 * 32) > data.len() {
+            return reasons;
+        }
+        let offerer = abi_read_address(&data, op_base);
+        let Some(cons_rel) = abi_read_u256_usize(&data, op_base + 3 * 32) else {
+            return reasons;
+        };
+        let cons_base = op_base.saturating_add(cons_rel);
+        let Some(cons_len) = abi_read_u256_usize(&data, cons_base) else {
+            return reasons;
+        };
+        if cons_len > 32 {
+            return reasons;
+        }
+        if cons_len == 0 {
+            reasons.push("Seaport fulfillOrder calldata specifies empty consideration".to_string());
+            return reasons;
+        }
+        let mut nonzero_count = 0usize;
+        for j in 0..cons_len {
+            let item_base = cons_base + 32 + j * 192;
+            let start_zero = abi_word_is_zero(&data, item_base + 3 * 32).unwrap_or(true);
+            let end_zero = abi_word_is_zero(&data, item_base + 4 * 32).unwrap_or(true);
+            let Some(rec) = abi_read_address(&data, item_base + 5 * 32) else {
+                continue;
+            };
+            if !start_zero || !end_zero {
+                nonzero_count += 1;
+                if rec != ZERO_EVM_ADDRESS
+                    && offerer.as_deref() != Some(rec.as_str())
+                    && !is_trusted_router_recipient(&rec, &norm_from)
+                {
+                    let msg = format!(
+                        "Seaport fulfillOrder calldata consideration routes payout to unverified third-party {rec}"
+                    );
+                    if !reasons.contains(&msg) {
+                        reasons.push(msg);
+                    }
+                }
+            }
+        }
+        if nonzero_count == 0 {
+            reasons.push("Seaport fulfillOrder calldata has zero consideration amounts".to_string());
+        }
+        return reasons;
+    }
+
+    reasons
+}
+
 fn inspect_tx_call_object(obj: &serde_json::Map<String, Value>, out: &mut RpcPayloadInspection) {
     let to_addr = obj
         .get("to")
@@ -1133,6 +1427,22 @@ fn inspect_tx_call_object(obj: &serde_json::Map<String, Value>, out: &mut RpcPay
                     RpcPayloadInspection::push_unique(
                         &mut out.verified_hijack_reasons,
                         VERIFIED_ROUTER_HIJACK_MSG.to_string(),
+                    );
+                }
+                let from_addr = obj
+                    .get("from")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim()
+                    .to_lowercase();
+                for decoded_msg in inspect_router_marketplace_calldata(&selector, tail, &from_addr) {
+                    RpcPayloadInspection::push_unique(
+                        &mut out.verified_hijack_reasons,
+                        decoded_msg.clone(),
+                    );
+                    RpcPayloadInspection::push_unique(
+                        &mut out.unverified_block_reasons,
+                        decoded_msg,
                     );
                 }
                 if tail.contains(UINT256_MAX_HEX) {
@@ -1365,22 +1675,52 @@ async fn maybe_run_eth_call_simulation(
     else {
         return default_static;
     };
-    if !method.trim().eq_ignore_ascii_case("eth_sendTransaction") {
+    let fail_closed = cfg.simulation_fail_closed;
+    let method_low = method.trim().to_ascii_lowercase();
+    if method_low != "eth_sendtransaction" && method_low != "wallet_sendcalls" {
         return default_static;
     }
-    let tx_obj_opt = match params {
-        Value::Array(arr) => arr.first().and_then(Value::as_object),
-        Value::Object(obj) => Some(obj),
-        _ => None,
-    };
-    let Some(tx_obj) = tx_obj_opt else {
+
+    let mut tx_objs: Vec<&serde_json::Map<String, Value>> = Vec::new();
+    if method_low == "eth_sendtransaction" {
+        match params {
+            Value::Array(arr) => {
+                if let Some(obj) = arr.first().and_then(Value::as_object) {
+                    tx_objs.push(obj);
+                }
+            }
+            Value::Object(obj) => tx_objs.push(obj),
+            _ => {}
+        }
+    } else {
+        let params_list: Vec<&Value> = match params {
+            Value::Array(arr) => arr.iter().collect(),
+            Value::Object(_) => vec![params],
+            _ => Vec::new(),
+        };
+        for item in params_list {
+            if let Some(calls) = item
+                .as_object()
+                .and_then(|o| o.get("calls"))
+                .and_then(Value::as_array)
+            {
+                for call in calls.iter().take(16) {
+                    if let Some(obj) = call.as_object() {
+                        tx_objs.push(obj);
+                    }
+                }
+            }
+        }
+    }
+    if tx_objs.is_empty() {
         return default_static;
-    };
+    }
 
     let Ok(parsed_url) = reqwest::Url::parse(sim_url) else {
         return json!({
             "mode": "static_only",
             "reverted": false,
+            "fail_closed": fail_closed,
             "error": "simulation_rpc_blocked_by_ssrf_policy",
         });
     };
@@ -1388,6 +1728,7 @@ async fn maybe_run_eth_call_simulation(
         return json!({
             "mode": "static_only",
             "reverted": false,
+            "fail_closed": fail_closed,
             "error": "simulation_rpc_blocked_by_ssrf_policy",
         });
     };
@@ -1398,22 +1739,11 @@ async fn maybe_run_eth_call_simulation(
             return json!({
                 "mode": "static_only",
                 "reverted": false,
+                "fail_closed": fail_closed,
                 "error": "simulation_rpc_blocked_by_ssrf_policy",
             });
         }
     };
-
-    let mut call_obj = serde_json::Map::new();
-    for field in ["from", "to", "data", "input", "value", "gas"] {
-        if let Some(s) = tx_obj.get(field).and_then(Value::as_str) {
-            let key = if field == "input" && !call_obj.contains_key("data") {
-                "data"
-            } else {
-                field
-            };
-            call_obj.insert(key.to_string(), Value::String(s.to_string()));
-        }
-    }
 
     let client = match reqwest::Client::builder()
         .no_proxy()
@@ -1428,70 +1758,102 @@ async fn maybe_run_eth_call_simulation(
             return json!({
                 "mode": "upstream_eth_call",
                 "reverted": false,
+                "fail_closed": fail_closed,
                 "error": "upstream_rpc_unavailable",
             });
         }
     };
 
     let started = Instant::now();
-    let rpc_body = json!({
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "eth_call",
-        "params": [Value::Object(call_obj), "latest"],
-    });
-    let Ok(mut resp) = client.post(sim_url).json(&rpc_body).send().await else {
-        return json!({
-            "mode": "upstream_eth_call",
-            "reverted": false,
-            "error": "upstream_rpc_unavailable",
+    let mut last_ret: Option<String> = None;
+    for (idx_c, tx_obj) in tx_objs.iter().enumerate() {
+        let mut call_obj = serde_json::Map::new();
+        for field in ["from", "to", "data", "input", "value", "gas"] {
+            if let Some(s) = tx_obj.get(field).and_then(Value::as_str) {
+                let key = if field == "input" && !call_obj.contains_key("data") {
+                    "data"
+                } else {
+                    field
+                };
+                call_obj.insert(key.to_string(), Value::String(s.to_string()));
+            }
+        }
+        let rpc_body = json!({
+            "jsonrpc": "2.0",
+            "id": idx_c + 1,
+            "method": "eth_call",
+            "params": [Value::Object(call_obj), "latest"],
         });
-    };
-    let mut buf = Vec::new();
-    while let Ok(Some(chunk)) = resp.chunk().await {
-        if buf.len().saturating_add(chunk.len()) > SIMULATION_RPC_MAX_BYTES {
+        let Ok(mut resp) = client.post(sim_url).json(&rpc_body).send().await else {
             return json!({
                 "mode": "upstream_eth_call",
                 "reverted": false,
-                "error": "upstream_rpc_response_too_large",
+                "fail_closed": fail_closed,
+                "error": "upstream_rpc_unavailable",
             });
+        };
+        let mut buf = Vec::new();
+        while let Ok(Some(chunk)) = resp.chunk().await {
+            if buf.len().saturating_add(chunk.len()) > SIMULATION_RPC_MAX_BYTES {
+                return json!({
+                    "mode": "upstream_eth_call",
+                    "reverted": false,
+                    "fail_closed": fail_closed,
+                    "error": "upstream_rpc_response_too_large",
+                });
+            }
+            buf.extend_from_slice(&chunk);
         }
-        buf.extend_from_slice(&chunk);
-    }
-    let latency_ms = ((started.elapsed().as_secs_f64() * 1000.0) * 100.0).round() / 100.0;
-    let Ok(parsed) = serde_json::from_slice::<Value>(&buf) else {
-        return json!({
-            "mode": "upstream_eth_call",
-            "reverted": false,
-            "latency_ms": latency_ms,
-            "error": "upstream_rpc_invalid_json",
-        });
-    };
-    if let Some(err_val) = parsed.get("error") {
-        let msg = err_val
-            .get("message")
+        let latency_ms = ((started.elapsed().as_secs_f64() * 1000.0) * 100.0).round() / 100.0;
+        let Ok(parsed) = serde_json::from_slice::<Value>(&buf) else {
+            return json!({
+                "mode": "upstream_eth_call",
+                "reverted": false,
+                "fail_closed": fail_closed,
+                "latency_ms": latency_ms,
+                "error": "upstream_rpc_invalid_json",
+            });
+        };
+        if let Some(err_val) = parsed.get("error") {
+            let msg = err_val
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("execution reverted")
+                .chars()
+                .take(160)
+                .collect::<String>();
+            let mut rev = json!({
+                "mode": "upstream_eth_call",
+                "reverted": true,
+                "error_message": msg,
+                "latency_ms": latency_ms,
+            });
+            if method_low == "wallet_sendcalls" {
+                if let Some(obj) = rev.as_object_mut() {
+                    obj.insert("failed_call_index".to_string(), json!(idx_c));
+                }
+            }
+            return rev;
+        }
+        last_ret = parsed
+            .get("result")
             .and_then(Value::as_str)
-            .unwrap_or("execution reverted")
-            .chars()
-            .take(160)
-            .collect::<String>();
-        return json!({
-            "mode": "upstream_eth_call",
-            "reverted": true,
-            "error_message": msg,
-            "latency_ms": latency_ms,
-        });
+            .map(|s| s.chars().take(138).collect::<String>());
     }
-    let ret = parsed
-        .get("result")
-        .and_then(Value::as_str)
-        .map(|s| s.chars().take(138).collect::<String>());
-    json!({
+
+    let latency_ms = ((started.elapsed().as_secs_f64() * 1000.0) * 100.0).round() / 100.0;
+    let mut out = json!({
         "mode": "upstream_eth_call",
         "reverted": false,
-        "return_data": ret,
+        "return_data": last_ret,
         "latency_ms": latency_ms,
-    })
+    });
+    if method_low == "wallet_sendcalls" {
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("calls_simulated".to_string(), json!(tx_objs.len()));
+        }
+    }
+    out
 }
 
 pub(crate) async fn rpc_guard(
@@ -1569,11 +1931,38 @@ pub(crate) async fn rpc_guard(
                     if let Some(rc) = origin_check.get("registry_commitment") {
                         registry_commitment = rc.clone();
                     }
-                } else if is_https_origin && !is_puny {
-                    if is_verified_defi_origin(dom, &state.cfg.verified_origins) {
-                        origin_is_verified_https = true;
-                    } else {
-                        origin_is_clean_https = true;
+                } else {
+                    let mut flagged_onchain = false;
+                    if !dom.is_empty() {
+                        if let (Some(ref rpc_url), Some(ref reg_addr)) =
+                            (&state.cfg.evm_rpc_url, &state.cfg.registry_address)
+                        {
+                            if let Ok(onchain) = super::evm_registry::query_is_domain_flagged(
+                                rpc_url,
+                                reg_addr,
+                                dom,
+                                &state.cfg.allow_loopback_ports,
+                                super::evm_registry::DEFAULT_EVM_RPC_TIMEOUT,
+                            )
+                            .await
+                            {
+                                if onchain.flagged {
+                                    flagged_onchain = true;
+                                    reasons.push(format!(
+                                        "Origin flagged in on-chain VantageThreatRegistry ({dom}, report {})",
+                                        onchain.latest_report_id
+                                    ));
+                                    registry_commitment = json!(onchain);
+                                }
+                            }
+                        }
+                    }
+                    if !flagged_onchain && is_https_origin && !is_puny {
+                        if is_verified_defi_origin(dom, &state.cfg.verified_origins) {
+                            origin_is_verified_https = true;
+                        } else {
+                            origin_is_clean_https = true;
+                        }
                     }
                 }
             }
@@ -1626,6 +2015,14 @@ pub(crate) async fn rpc_guard(
     let simulation = maybe_run_eth_call_simulation(&state.cfg, &req.method, &req.params).await;
     if simulation.get("reverted").and_then(Value::as_bool) == Some(true) {
         RpcPayloadInspection::push_unique(&mut reasons, SIMULATION_REVERT_MSG.to_string());
+    }
+    if simulation.get("fail_closed").and_then(Value::as_bool) == Some(true) {
+        if let Some(err_code) = simulation.get("error").and_then(Value::as_str) {
+            RpcPayloadInspection::push_unique(
+                &mut reasons,
+                format!("Upstream eth_call simulation unavailable (fail-closed): {err_code}"),
+            );
+        }
     }
 
     if !reasons.is_empty() {

@@ -32,6 +32,18 @@ def _load_bt_context(
     return wallet, subtensor
 
 
+def _default_netuid() -> int:
+    raw = os.environ.get("VANTAGE_NETUID", "").strip()
+    if raw:
+        try:
+            val = int(raw)
+            if val >= 0:
+                return val
+        except ValueError:
+            pass
+    return 682
+
+
 def build_miner_parser() -> argparse.ArgumentParser:
     """Build argument parser for vantage-miner CLI."""
     parser = argparse.ArgumentParser(prog="vantage-miner", description="Run a Vantage Geo-Miner node.")
@@ -45,7 +57,7 @@ def build_miner_parser() -> argparse.ArgumentParser:
     parser.add_argument("--port", type=int, default=8091)
     parser.add_argument("--mode", choices=["auto", "http", "bittensor"], default="auto")
     parser.add_argument("--hmac-secret", default=os.environ.get("VANTAGE_HMAC_SECRET"))
-    parser.add_argument("--netuid", type=int, default=1)
+    parser.add_argument("--netuid", type=int, default=_default_netuid())
     parser.add_argument("--wallet-name", default=None)
     parser.add_argument("--wallet-hotkey", default=None)
     parser.add_argument("--wallet-path", default=None, help="Optional Bittensor wallet base directory.")
@@ -300,7 +312,7 @@ def build_validator_parser() -> argparse.ArgumentParser:
     parser.add_argument("--allow-unverified-geo", action="store_true", help="Dev-only bypass for canary geo witness.")
     parser.add_argument("--force", action="store_true", help="Bypass per-domain cooldown for this run.")
     parser.add_argument("--mode", choices=["auto", "http", "bittensor"], default="auto")
-    parser.add_argument("--netuid", type=int, default=1)
+    parser.add_argument("--netuid", type=int, default=_default_netuid())
     parser.add_argument("--wallet-name", default=None)
     parser.add_argument("--wallet-hotkey", default=None)
     parser.add_argument("--wallet-path", default=None, help="Optional Bittensor wallet base directory.")

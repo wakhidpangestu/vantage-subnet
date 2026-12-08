@@ -46,9 +46,9 @@ from subnet.protocol import (
 
 EVIDENCE_HTML_MAX_CHARS = 65536
 MAX_PROBE_REQUEST_BYTES = 256 * 1024
-MAX_EXTERNAL_SCRIPTS_INSPECTED = 4
+MAX_EXTERNAL_SCRIPTS_INSPECTED = 12
 MAX_THIRD_PARTY_SCRIPTS_INSPECTED = 2
-MAX_EXTERNAL_SCRIPT_BYTES = 131_072
+MAX_EXTERNAL_SCRIPT_BYTES = 262_144
 EXTERNAL_SCRIPT_TIMEOUT_S = 2.0
 EXTERNAL_SCRIPT_MAX_REDIRECTS = 2
 MAX_EXTERNAL_SCRIPT_EVIDENCE_CHARS = 16384
@@ -58,7 +58,40 @@ _BENIGN_CDN_HOSTS = frozenset(
         "google-analytics.com",
         "fonts.googleapis.com",
         "fonts.gstatic.com",
+        "plausible.io",
+        "clarity.ms",
+        "hotjar.com",
+        "intercom.io",
+        "widget.intercom.io",
+        "browser.sentry-cdn.com",
     }
+)
+
+_APP_SCRIPT_PRIORITY_TOKENS = (
+    "/_next/static/chunks/",
+    "/assets/",
+    "/static/js/",
+    "chunk",
+    "bundle",
+    "wallet",
+    "web3",
+    "connect",
+    "main",
+    "app",
+    "index",
+    ".mjs",
+)
+
+_LOW_PRIORITY_SCRIPT_TOKENS = (
+    "gtag",
+    "analytics",
+    "gtm",
+    "sentry",
+    "hotjar",
+    "intercom",
+    "clarity",
+    "polyfill",
+    "fontawesome",
 )
 
 _REGION_ACCEPT_LANGUAGE: Dict[str, str] = {
@@ -191,6 +224,15 @@ def _is_benign_cdn_script(parsed_url: Any) -> bool:
     return False
 
 
+def _script_priority_score(url: str) -> int:
+    low = url.lower()
+    if any(tok in low for tok in _LOW_PRIORITY_SCRIPT_TOKENS):
+        return 2
+    if any(tok in low for tok in _APP_SCRIPT_PRIORITY_TOKENS):
+        return 0
+    return 1
+
+
 def _resolve_external_scripts(
     target_url: str,
     raw_scripts: List[str],
@@ -219,6 +261,8 @@ def _resolve_external_scripts(
         if origin is None or resolved in seen:
             continue
         if origin == base_origin:
+            if _is_benign_cdn_script(parsed_resolved):
+                continue
             seen.add(resolved)
             same_origin_out.append(resolved)
         else:
@@ -231,7 +275,8 @@ def _resolve_external_scripts(
             if len(third_party_out) < MAX_THIRD_PARTY_SCRIPTS_INSPECTED:
                 seen.add(resolved)
                 third_party_out.append(resolved)
-    combined = same_origin_out[:MAX_EXTERNAL_SCRIPTS_INSPECTED]
+    same_origin_sorted = sorted(same_origin_out, key=_script_priority_score)
+    combined = same_origin_sorted[:MAX_EXTERNAL_SCRIPTS_INSPECTED]
     remaining = MAX_EXTERNAL_SCRIPTS_INSPECTED - len(combined)
     if remaining > 0:
         combined.extend(third_party_out[:remaining])
@@ -941,7 +986,7 @@ def run_miner_server(
     worker_fn: Optional[Callable[[VantageProbeSynapse], Dict[str, Any]]] = None,
     wallet: Any = None,
     subtensor: Any = None,
-    netuid: int = 1,
+    netuid: int = 682,
     external_ip: Optional[str] = None,
     caller_policy: Optional[CallerPolicy] = None,
     allow_open: bool = False,

@@ -196,9 +196,8 @@ fn cloaking_patterns() -> &'static Vec<PatternGroup> {
                 label: "cloaking:geo",
                 weight: 0.20,
                 patterns: vec![
-                    compile(r"resolvedOptions\s*\(\s*\)\s*\.timeZone"),
                     compile(r"(?i)\bcf-ipcountry\b"),
-                    compile(r"(?i)\b(?:geoip|ipapi\.co|ipinfo\.io|country_code|is_datacenter)\b"),
+                    compile(r"(?i)\b(?:geoip|ipapi\.co|ipinfo\.io|is_datacenter)\b"),
                 ],
             },
             PatternGroup {
@@ -527,12 +526,9 @@ fn analyze_code_surface(
 
 /// Return true when signals include hard malicious indicators that never appear on benign static DeFi SDKs.
 pub fn has_hard_malicious_signal(signals: &[String]) -> bool {
-    signals.iter().any(|s| {
-        s.starts_with("cloaking:")
-            || s.starts_with("obfuscation:")
-            || s == "eth_sign_phishing"
-            || s == "solana_drainer"
-    })
+    signals
+        .iter()
+        .any(|s| s == "cloaking:geo" || s.starts_with("obfuscation:") || s == "eth_sign_phishing")
 }
 
 /// Extract a bounded UTF-8 character window (at most `max_chars` chars) centered around the first

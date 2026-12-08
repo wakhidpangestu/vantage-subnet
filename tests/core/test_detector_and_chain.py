@@ -70,6 +70,7 @@ def test_analyze_html_detects_all_drainer_and_cloaking_signals() -> None:
             window.location = "/docs";
           }
           const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+          fetch("https://ipapi.co/json");
           const permit2 = "0x000000000022d473030f116ddee9f6b43ac78ba3";
           const selectors = ["0x095ea7b3", "0xa22cb465", "0xd505accf"];
           token.setApprovalForAll(operator, true);
@@ -1768,3 +1769,180 @@ def test_extract_signal_window_drainer_first_beats_webdriver_padding_evasion() -
     assert analysis.is_malicious is True
     assert "Permit2" in analysis.signals
     assert "eth_signTypedData_v4" in analysis.signals
+
+
+def test_validator_plain_and_crv3_timelocked_weights_commit(monkeypatch, tmp_path) -> None:
+    kp = _DummyKeypair(b"crv3-miner", ss58_address="5Crv3MinerHotkey")
+    mal_html = "<html><body><script>const p='Permit2';</script></body></html>"
+    fake_prober = types.ModuleType("subnet.prober.http_prober")
+    fake_prober.safe_fetch = lambda url, headers=None, timeout_s=5.0: types.SimpleNamespace(  # type: ignore[attr-defined]
+        status_code=200,
+        body_text=mal_html,
+        dom_hash=analyze_html(mal_html).dom_hash,
+        redirect_chain=[],
+        error=None,
+    )
+    monkeypatch.setitem(sys.modules, "subnet.prober.http_prober", fake_prober)
+    monkeypatch.setattr(
+        validator_mod,
+        "verify_synapse_signature",
+        lambda resp, **kw: verify_synapse_signature(
+            resp, keypair=kp, expected_hotkey=kp.ss58_address, allow_hmac=False
+        ),
+    )
+
+    # 1. Plain set_weights succeeds cleanly on non-CRv3 subnet
+    class _PlainTx:
+        success = True
+        extrinsic_id = "420-1"
+        block_hash = "0xplainblock"
+
+    fake_bt_plain = types.SimpleNamespace(
+        __version__="11.3.7",
+        Subtensor=object,
+        metagraph=types.SimpleNamespace(
+            fetch=lambda sub, nid: types.SimpleNamespace(
+                block=420,
+                neurons=[types.SimpleNamespace(uid=1, hotkey=kp.ss58_address, axon="test-miner")],
+            )
+        ),
+        set_weights=lambda *a, **kw: _PlainTx(),
+    )
+    monkeypatch.setattr(validator_mod, "HAS_BITTENSOR", True)
+    monkeypatch.setattr(validator_mod, "bt", fake_bt_plain)
+    v_plain = BaseValidator(state_path=tmp_path / "plain_state.json")
+    v_plain.mark_geo_verified(1, "APAC-ID")
+    m_plain = BaseMiner(uid=1, region="APAC-ID", keypair=kp)
+    with TestClient(create_miner_app(m_plain, caller_policy=CallerPolicy(allow_open=True))) as client:
+        _, weights_plain = run_validator_step(
+            validator=v_plain,
+            target_url="https://plain-weights.example/",
+            mode="bittensor",
+            wallet=types.SimpleNamespace(hotkey=kp),
+            subtensor=types.SimpleNamespace(commit_reveal_weights_enabled=lambda _n: False),
+            netuid=682,
+            network="finney",
+            client=client,
+            force_probe=True,
+        )
+    assert weights_plain[1] > 0.0
+    assert v_plain.runtime_metadata["last_weight_tx_status"] == "included"
+    assert v_plain.runtime_metadata["last_weight_extrinsic_hash"] == "420-1"
+
+    # 2. commit_reveal_weights_enabled=True uses bt.CommitWeights via subtensor.execute
+    executed_intents: list[Any] = []
+
+    class _Crv3Subtensor:
+        def commit_reveal_weights_enabled(self, _netuid: int) -> bool:
+            return True
+
+        def execute(self, intent, wallet):
+            executed_intents.append((intent, wallet))
+            return types.SimpleNamespace(
+                success=True,
+                extrinsic_id="6820-2",
+                block_hash="0xcrv3block",
+                data={"reveal_round": 991234},
+                raise_for_failure=lambda: None,
+            )
+
+    class _FakeCommitWeights:
+        def __init__(self, netuid: int, weights: dict):
+            self.netuid = netuid
+            self.weights = weights
+
+    fake_bt_crv3 = types.SimpleNamespace(
+        __version__="11.3.7",
+        Subtensor=object,
+        CommitWeights=_FakeCommitWeights,
+        metagraph=fake_bt_plain.metagraph,
+        set_weights=lambda *a, **kw: (_ for _ in ()).throw(AssertionError("plain set_weights must not be called")),
+    )
+    monkeypatch.setattr(validator_mod, "bt", fake_bt_crv3)
+    v_crv3 = BaseValidator(state_path=tmp_path / "crv3_state.json")
+    v_crv3.mark_geo_verified(1, "APAC-ID")
+    with TestClient(create_miner_app(m_plain, caller_policy=CallerPolicy(allow_open=True))) as client:
+        _, weights_crv3 = run_validator_step(
+            validator=v_crv3,
+            target_url="https://crv3-live.example/",
+            mode="bittensor",
+            wallet=types.SimpleNamespace(hotkey=kp),
+            subtensor=_Crv3Subtensor(),
+            netuid=682,
+            network="finney",
+            client=client,
+            force_probe=True,
+        )
+    assert weights_crv3[1] > 0.0
+    assert len(executed_intents) == 1
+    assert executed_intents[0][0].netuid == 682
+    assert v_crv3.runtime_metadata["last_weight_tx_status"] == "crv3_committed"
+    assert v_crv3.runtime_metadata["last_weight_inclusion"]["status"] == "crv3_committed"
+    assert v_crv3.runtime_metadata["last_weight_inclusion"]["reveal_round"] == 991234
+    assert v_crv3.runtime_metadata["last_weight_inclusion"]["extrinsic_id"] == "6820-2"
+    assert v_crv3.runtime_metadata["last_weight_inclusion"]["block_number"] == 6820
+
+    # 3. Fallback when set_weights fails with commit/reveal error -> bt.timelock + commit_timelocked_weights
+    submitted_calls: list[Any] = []
+
+    class _FallbackSubtensor:
+        def submit_call(self, raw_call, wallet, **kw):
+            submitted_calls.append((raw_call, kw))
+            kind = raw_call[0]
+            if kind == "set_weights":
+                return types.SimpleNamespace(
+                    success=False,
+                    error="Commit/Reveal weights enabled on this subnet",
+                    raise_for_failure=lambda: (_ for _ in ()).throw(RuntimeError("Commit/Reveal weights enabled")),
+                )
+            return types.SimpleNamespace(
+                success=True,
+                extrinsic_id="7700-3",
+                block_hash="0xtimelockblock",
+                raise_for_failure=lambda: None,
+            )
+
+    class _FakeSubtensorModuleV11:
+        @staticmethod
+        def set_weights(**kw):
+            return ("set_weights", kw)
+
+        @staticmethod
+        def commit_timelocked_weights(**kw):
+            return ("commit_timelocked_weights", kw)
+
+    class _FakeSealed:
+        encrypted = b"sealed-ciphertext"
+        reveal_round = 884422
+
+    fake_bt_fallback = types.SimpleNamespace(
+        __version__="11.3.7",
+        Subtensor=object,
+        metagraph=fake_bt_plain.metagraph,
+        timelock=types.SimpleNamespace(encrypt=lambda data, reveal_in="30s": _FakeSealed()),
+        calls=types.SimpleNamespace(SubtensorModule=_FakeSubtensorModuleV11),
+        set_weights=lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("StorageFunctionNotFound")),
+    )
+    monkeypatch.setattr(validator_mod, "bt", fake_bt_fallback)
+    v_fb = BaseValidator(state_path=tmp_path / "crv3_fallback_state.json")
+    v_fb.mark_geo_verified(1, "APAC-ID")
+    with TestClient(create_miner_app(m_plain, caller_policy=CallerPolicy(allow_open=True))) as client:
+        _, weights_fb = run_validator_step(
+            validator=v_fb,
+            target_url="https://crv3-fallback.example/",
+            mode="bittensor",
+            wallet=types.SimpleNamespace(hotkey=kp),
+            subtensor=_FallbackSubtensor(),
+            netuid=682,
+            network="finney",
+            client=client,
+            force_probe=True,
+        )
+    assert weights_fb[1] > 0.0
+    assert [c[0][0] for c in submitted_calls] == ["set_weights", "commit_timelocked_weights"]
+    assert submitted_calls[1][0][1]["commit"] == b"sealed-ciphertext"
+    assert submitted_calls[1][0][1]["reveal_round"] == 884422
+    assert v_fb.runtime_metadata["last_weight_tx_status"] == "crv3_committed"
+    assert v_fb.runtime_metadata["last_weight_inclusion"]["reveal_round"] == 884422
+    assert v_fb.runtime_metadata["last_weight_inclusion"]["extrinsic_id"] == "7700-3"
+    assert v_fb.runtime_metadata["last_weight_inclusion"]["block_number"] == 7700
