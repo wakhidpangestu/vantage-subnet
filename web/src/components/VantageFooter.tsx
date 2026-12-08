@@ -351,7 +351,7 @@ export function VantageFooter({
                     ))}
                 </div>
                 <p className="relative mt-8 font-mono text-[12px] text-dim">
-                  vantage cluster --host 127.0.0.1 --port 8080
+                  https://gateway.vantage-subnet.io · NetUID 682
                 </p>
               </div>
             </div>

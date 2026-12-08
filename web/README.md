@@ -6,7 +6,7 @@ Next.js 16 + React 19 + Tailwind CSS v4 frontend for Vantage (Bittensor NetUID 6
 
 - Node.js 22+
 - `pnpm` 9+
-- Vantage Rust cluster (`vantage.exe cluster --no-web` or `deploy/vps/docker-compose.gateway.yml`) or Python FastAPI gateway (`api/server.py`) reachable via `VANTAGE_GATEWAY_URL` (default `http://127.0.0.1:8080`).
+- Vantage Rust cluster (`vantage.exe cluster --no-web` or `deploy/vps/docker-compose.gateway.yml`) or Python FastAPI gateway (`api/server.py`) reachable via `VANTAGE_API_URL` / `VANTAGE_GATEWAY_URL` (HTTPS in production, server-side local dev fallback when unset).
 
 ## Environment Variables
 
@@ -14,9 +14,10 @@ See `web/.env.example`:
 
 | Variable | Default | Scope | Purpose |
 | :--- | :--- | :--- | :--- |
-| `VANTAGE_GATEWAY_URL` | `http://127.0.0.1:8080` | Server-only (Vercel / Node) | Upstream gateway target for `/api/gateway/[...path]` |
+| `VANTAGE_GATEWAY_URL` | `VANTAGE_API_URL` / local dev fallback | Server-only (Vercel / Node) | Primary upstream gateway target for `/api/gateway/[...path]` |
+| `VANTAGE_API_URL` | local dev fallback | Server-only (Vercel / Node) | Production HTTPS gateway target for `/api/gateway/[...path]` |
 | `VANTAGE_API_KEY` | unset | Server-only (Vercel / Node) | Optional `X-API-Key` forwarded when `VANTAGE_REQUIRE_API_KEY=1` |
-| `NEXT_PUBLIC_API_URL` | `http://127.0.0.1:8080` | Fallback / local dev | Fallback gateway URL when `VANTAGE_GATEWAY_URL` is unset |
+| `NEXT_PUBLIC_API_URL` | `/api/gateway` | Fallback / direct mode | Optional gateway URL when `NEXT_PUBLIC_DIRECT_API=1` |
 
 ## Setup & Commands
 

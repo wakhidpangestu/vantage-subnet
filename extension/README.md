@@ -12,7 +12,7 @@
 
 ## Load Unpacked in Chrome / Brave / Edge
 
-1. Start the Vantage cluster (gateway on `http://127.0.0.1:8080`) locally via Rust:
+1. Deploy or connect to your HTTPS Vantage gateway (default `https://gateway.vantage-subnet.io`), or start a local Rust cluster during development:
    ```bash
    vantage cluster
    ```
@@ -20,4 +20,4 @@
 2. Open `chrome://extensions` (or `brave://extensions` / `edge://extensions`).
 3. Enable **Developer mode** in the top right.
 4. Click **Load unpacked** and select the `extension/` directory in this repository (or unzip `web/public/vantage-guard-mv3.zip`).
-5. Click the **Vantage Guard** toolbar icon to confirm the Gateway URL (`http://127.0.0.1:8080`), verify the live Gateway Health pill, and select your target Vantage region.
+5. Click the **Vantage Guard** toolbar icon to confirm the Gateway URL (`https://gateway.vantage-subnet.io`, or click **Use Local :8080** for local development), verify the live Gateway Health pill, and select your target Vantage region.

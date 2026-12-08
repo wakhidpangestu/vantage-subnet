@@ -398,7 +398,7 @@ export function TelemetryBoard({
                       type="button"
                       onClick={() => {
                         onInspectThreat(
-                          item.sanitizedUrl || `http://${item.domain}`,
+                          item.sanitizedUrl || `https://${item.domain}`,
                           item.targetRegion,
                         );
                         if (!embedded) {

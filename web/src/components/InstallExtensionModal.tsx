@@ -178,7 +178,7 @@ export function InstallExtensionModal({ open, onClose }: InstallExtensionModalPr
             </span>
             <span>
               Click the <strong className="font-medium text-fg">Vantage Guard</strong> icon, set Gateway URL (e.g.{" "}
-              <code className="rounded bg-white/[.07] px-1 py-0.5 text-[11px] text-fg">http://127.0.0.1:8080</code>), add optional{" "}
+              <code className="rounded bg-white/[.07] px-1 py-0.5 text-[11px] text-fg">https://gateway.vantage-subnet.io</code> or local dev), add optional{" "}
               <code className="rounded bg-white/[.07] px-1 py-0.5 text-[11px] text-fg">X-API-Key</code> (HTTPS/loopback only), pick one of 8 regions, and verify the green{" "}
               <strong className="font-medium text-fg">Gateway Health</strong> pill.
             </span>

@@ -47,7 +47,11 @@ export function isSafeSegment(seg) {
  * @returns {string}
  */
 export function resolveUpstreamBase(env = process.env) {
-  const raw = env.VANTAGE_GATEWAY_URL || env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8080";
+  const raw =
+    env.VANTAGE_GATEWAY_URL ||
+    env.VANTAGE_API_URL ||
+    env.NEXT_PUBLIC_API_URL ||
+    "http://127.0.0.1:8080";
   return raw.replace(/\/+$/, "");
 }
 
