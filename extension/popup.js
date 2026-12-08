@@ -20,6 +20,7 @@
   const apiKeyInput = document.getElementById("api-key");
   const failClosedToggle = document.getElementById("fail-closed-toggle");
   const failOpenWarning = document.getElementById("fail-open-warning");
+  const gatewayOfflineWarning = document.getElementById("gateway-offline-warning");
   const scanBtn = document.getElementById("scan-btn");
   const saveBtn = document.getElementById("save-btn");
   const feedbackEl = document.getElementById("feedback");
@@ -42,12 +43,21 @@
       const latency = typeof health.latencyMs === "number" ? String(health.latencyMs) + "ms" : "";
       healthPill.textContent = "GW: " + engine + (latency ? " " + latency : "");
       healthPill.className = "pill pill-safe";
+      if (gatewayOfflineWarning) {
+        gatewayOfflineWarning.hidden = true;
+      }
     } else if (health.status === "insecure") {
       healthPill.textContent = "GW: insecure";
       healthPill.className = "pill pill-warn";
+      if (gatewayOfflineWarning) {
+        gatewayOfflineWarning.hidden = false;
+      }
     } else {
       healthPill.textContent = "GW: offline";
-      healthPill.className = "pill pill-risk";
+      healthPill.className = "pill pill-warn";
+      if (gatewayOfflineWarning) {
+        gatewayOfflineWarning.hidden = false;
+      }
     }
   }
 
@@ -219,7 +229,7 @@
     }
     const val = String(gatewayInput.value || "").trim().toLowerCase();
     const isLocal = val.startsWith("http://127.0.0.1") || val.startsWith("http://localhost");
-    localDevBtn.textContent = isLocal ? "Use Prod HTTPS" : "Use Local :8080";
+    localDevBtn.textContent = isLocal ? "Set HTTPS URL" : "Use Local :8080";
   }
 
   function refreshHealth() {
@@ -253,13 +263,13 @@
         }
         const settings = resp.settings || {};
         regionSelect.value = settings.region || "APAC-ID";
-        gatewayInput.value = settings.apiBaseUrl || "https://gateway.vantage-subnet.io";
+        gatewayInput.value = settings.apiBaseUrl || "http://127.0.0.1:8080";
         syncLocalDevToggleLabel();
         if (apiKeyInput) {
           apiKeyInput.value = settings.apiKey || "";
         }
         if (failClosedToggle) {
-          failClosedToggle.checked = settings.failClosed !== false;
+          failClosedToggle.checked = settings.failClosed === true;
           syncFailClosedWarning();
         }
 
@@ -287,13 +297,17 @@
     localDevBtn.addEventListener("click", function () {
       const val = String(gatewayInput.value || "").trim().toLowerCase();
       const isLocal = val.startsWith("http://127.0.0.1") || val.startsWith("http://localhost");
-      gatewayInput.value = isLocal
-        ? "https://gateway.vantage-subnet.io"
-        : "http://127.0.0.1:8080";
+      if (isLocal) {
+        gatewayInput.value = "https://";
+        if (typeof gatewayInput.focus === "function") {
+          gatewayInput.focus();
+        }
+        feedbackEl.textContent = "Enter your deployed HTTPS gateway URL and click Save Settings.";
+      } else {
+        gatewayInput.value = "http://127.0.0.1:8080";
+        feedbackEl.textContent = "Switched to local :8080 gateway. Click Save Settings to apply.";
+      }
       syncLocalDevToggleLabel();
-      feedbackEl.textContent = isLocal
-        ? "Switched to production HTTPS gateway. Click Save Settings to apply."
-        : "Switched to local dev gateway. Click Save Settings to apply.";
     });
   }
 
@@ -304,7 +318,7 @@
         apiBaseUrl: gatewayInput.value,
         region: regionSelect.value,
         apiKey: apiKeyInput ? apiKeyInput.value : "",
-        failClosed: failClosedToggle ? Boolean(failClosedToggle.checked) : true
+        failClosed: failClosedToggle ? Boolean(failClosedToggle.checked) : false
       },
       function (resp) {
         if (chrome.runtime.lastError || !resp || !resp.ok) {

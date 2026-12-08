@@ -3,6 +3,7 @@ export const UPSTREAM_TIMEOUT_MS = 15_000;
 
 export const ALLOWED_GATEWAY_ROUTES = new Set([
   "GET /health",
+  "GET /v1/network/health",
   "POST /v1/scan",
   "GET /v1/check",
   "POST /v1/rpc",
@@ -14,6 +15,7 @@ export const ALLOWED_GATEWAY_ROUTES = new Set([
 
 export const KNOWN_GATEWAY_PATHS = new Set([
   "/health",
+  "/v1/network/health",
   "/v1/scan",
   "/v1/check",
   "/v1/rpc",

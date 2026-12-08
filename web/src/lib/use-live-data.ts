@@ -43,9 +43,18 @@ export interface HealthReadout {
   status: string | null;
   netuid: number | null;
   storage: string | null;
+  minerCount: number | null;
+  epoch: number | null;
+  verifiedGeoCount: number | null;
+  egressVerifiedCount: number | null;
+  executionMode: string | null;
 }
 
-/** Polls GET /health. `null` means the gateway is unreachable; `undefined` means the first request is still pending. */
+function asFiniteOrNull(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/** Polls GET /v1/network/health (falling back to GET /health). `null` means gateway unreachable; `undefined` means initial check pending. */
 export function useHealth(intervalMs = 30000): HealthReadout | null | undefined {
   const [health, setHealth] = useState<HealthReadout | null | undefined>(undefined);
 
@@ -55,15 +64,29 @@ export function useHealth(intervalMs = 30000): HealthReadout | null | undefined 
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 3500);
       try {
-        const res = await fetch(getGatewayUrl("/health"), { signal: controller.signal, cache: "no-store" });
+        let res = await fetch(getGatewayUrl("/v1/network/health"), {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        if (res.status === 404) {
+          res = await fetch(getGatewayUrl("/health"), {
+            signal: controller.signal,
+            cache: "no-store",
+          });
+        }
         if (!res.ok) throw new Error(`health ${res.status}`);
         const data = (await res.json()) as Record<string, unknown>;
         if (cancelled) return;
         setHealth({
           engine: typeof data.engine === "string" ? data.engine : null,
           status: typeof data.status === "string" ? data.status : null,
-          netuid: typeof data.netuid === "number" ? data.netuid : null,
+          netuid: asFiniteOrNull(data.netuid),
           storage: typeof data.storage === "string" ? data.storage : null,
+          minerCount: asFiniteOrNull(data.miner_count),
+          epoch: asFiniteOrNull(data.epoch),
+          verifiedGeoCount: asFiniteOrNull(data.verified_geo_count),
+          egressVerifiedCount: asFiniteOrNull(data.egress_verified_count),
+          executionMode: typeof data.execution_mode === "string" ? data.execution_mode : null,
         });
       } catch {
         if (!cancelled) setHealth(null);

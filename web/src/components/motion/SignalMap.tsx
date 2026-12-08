@@ -344,12 +344,7 @@ export function SignalMap({
         yumaSharePct: number;
       }
     > = {
-      "US-DC": {
-        activeMiners: 1,
-        medianLatencyMs: 184,
-        cloakedThreats: 0,
-        yumaSharePct: 0,
-      },
+      "US-DC": { activeMiners: 0, medianLatencyMs: null, cloakedThreats: 0, yumaSharePct: 0 },
       "US-EAST": { activeMiners: 0, medianLatencyMs: null, cloakedThreats: 0, yumaSharePct: 0 },
       "APAC-ID": { activeMiners: 0, medianLatencyMs: null, cloakedThreats: 0, yumaSharePct: 0 },
       "APAC-SG": { activeMiners: 0, medianLatencyMs: null, cloakedThreats: 0, yumaSharePct: 0 },
@@ -360,6 +355,7 @@ export function SignalMap({
     };
 
     for (const reg of [
+      "US-DC",
       "APAC-ID",
       "APAC-SG",
       "APAC-VN",
@@ -367,10 +363,13 @@ export function SignalMap({
       "EU-GB",
       "US-EAST",
       "LATAM-BR",
-    ] as VantageRegion[]) {
+    ] as SignalNodeId[]) {
       const regMiners = miners.filter((m) => m.region === reg);
       const regStat = regions.find((r) => r.region === reg);
-      const regFeedCount = feedItems.filter((item) => item.targetRegion === reg).length;
+      const regFeedCount =
+        feed && !feed.isOfflineFallback
+          ? feedItems.filter((item) => item.targetRegion === reg).length
+          : 0;
       const regYuma = regMiners.reduce(
         (sum, m) => sum + (Number.isFinite(m.yumaWeight) ? m.yumaWeight : 0),
         0,

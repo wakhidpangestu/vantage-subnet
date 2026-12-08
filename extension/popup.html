@@ -110,18 +110,21 @@
             <label for="gateway-url">Gateway URL</label>
             <button id="local-dev-btn" type="button" class="btn-mini">Use Local :8080</button>
           </div>
-          <input id="gateway-url" type="url" placeholder="https://gateway.vantage-subnet.io" />
+          <input id="gateway-url" type="url" placeholder="http://127.0.0.1:8080" />
         </div>
         <div class="field">
           <label for="api-key">Gateway API Key (optional)</label>
           <input id="api-key" type="password" placeholder="X-API-Key (HTTPS or local dev)" autocomplete="off" />
         </div>
+        <p id="gateway-offline-warning" class="policy-warning" hidden>
+          Gateway unreachable: start local vantage cluster on :8080 or set HTTPS gateway URL.
+        </p>
         <label class="toggle-row" for="fail-closed-toggle">
-          <input id="fail-closed-toggle" type="checkbox" checked />
-          <span>Fail-Closed RPC Policy (block mutating calls if gateway offline)</span>
+          <input id="fail-closed-toggle" type="checkbox" />
+          <span>Strict Fail-Closed Mode (block mutating calls if gateway offline)</span>
         </label>
         <p id="fail-open-warning" class="policy-warning" hidden>
-          Warning: Fail-Open allows signing requests when the gateway is unreachable.
+          Advisory Fail-Open active: wallets stay usable if gateway is unreachable. Enable Strict Fail-Closed above to block offline signing.
         </p>
       </div>
       <div class="actions">

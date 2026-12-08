@@ -61,8 +61,13 @@ On an Ubuntu 24.04 VM (`2 vCPU / 2 GB RAM`, e.g., your `sgp1` VM; ports `80`/`44
 curl -fsSL https://raw.githubusercontent.com/wakhidpangestu/vantage-subnet/main/deploy/vps/bootstrap-ubuntu.sh | bash -s -- \
   --mode gateway \
   --api-keys "<HIGH_ENTROPY_API_KEY_1>,<HIGH_ENTROPY_API_KEY_2>" \
-  --cors-origins "https://<your-vercel-app>.vercel.app"
+  --cors-origins "https://<your-vercel-app>.vercel.app" \
+  --miner-endpoints "1|ed25519:<HEX_PK_1>@https://<MINER_1>,2|ed25519:<HEX_PK_2>@https://<MINER_2>" \
+  --witness-urls "http://<SGP1_IP>:8096,http://<FRA1_IP>:8096"
 ```
+
+- `--mode gateway` fails fast before launching Docker if neither `--miner-endpoints` / `--miner-bindings` / `--witness-urls` nor `--with-local-witness` (optional `--profile local-witness` Compose service) is configured, preventing accidental `single_host_canary` degradation under `VANTAGE_DISABLE_SYNTHETIC_FALLBACK=1`.
+- Gateway Compose passes `VANTAGE_NETUID` (default `682`), `VANTAGE_WITNESS_PQC_ENABLED` (default `1`), `VANTAGE_REQUIRE_RTT_ATTESTATION` (default `1`), `VANTAGE_MINER_ENDPOINTS`, `VANTAGE_WITNESS_URLS`, `VANTAGE_EVM_RPC_URL`, and `VANTAGE_REGISTRY_ADDRESS`.
 
 - Production mode (`VANTAGE_PRODUCTION_MODE=1`) fails closed at startup if `VANTAGE_REQUIRE_API_KEY` is disabled, `VANTAGE_API_KEYS` is empty, `VANTAGE_CORS_ORIGINS` is empty or contains `*`, `VANTAGE_DISABLE_SYNTHETIC_FALLBACK` is disabled, `VANTAGE_ALLOW_LOCAL_CANARY=1`, or any consensus miner in `VANTAGE_MINER_ENDPOINTS` / `VANTAGE_MINER_BINDINGS` lacks an explicit `uid|ed25519:<pubkey>@url` identity binding.
 - If `--domain` is omitted, the script auto-detects the public IPv4 and configures `<ip-with-dashes>.sslip.io` with automatic Let's Encrypt TLS via Caddy.

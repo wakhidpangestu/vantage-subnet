@@ -156,11 +156,13 @@ export function CloakingInspector({
   onScanCompleted,
   embedded = false,
 }: CloakingInspectorProps) {
-  const seedUrl = initialUrl?.trim() || persistedVerdict?.targetUrl || VANTAGE_PRESETS[0].url;
+  const defaultPreset =
+    VANTAGE_PRESETS.find((p) => p.id === "uniswap-clean") ?? VANTAGE_PRESETS[0];
+  const seedUrl = initialUrl?.trim() || persistedVerdict?.targetUrl || defaultPreset.url;
   const seedRegion =
     initialRegion ||
     (persistedVerdict?.regional.region as VantageRegion | undefined) ||
-    VANTAGE_PRESETS[0].region;
+    defaultPreset.region;
   const matchedSeed = VANTAGE_PRESETS.find(
     (p) => p.url === seedUrl && p.region === seedRegion,
   );
@@ -168,7 +170,7 @@ export function CloakingInspector({
   const [urlInput, setUrlInput] = useState(seedUrl);
   const [region, setRegion] = useState<VantageRegion>(seedRegion);
   const [activePresetId, setActivePresetId] = useState<string>(
-    matchedSeed ? matchedSeed.id : initialUrl || persistedVerdict ? "custom" : VANTAGE_PRESETS[0].id,
+    matchedSeed ? matchedSeed.id : initialUrl || persistedVerdict ? "custom" : defaultPreset.id,
   );
   const [verdict, setVerdict] = useState<ScanVerdict | null>(persistedVerdict);
   const [loading, setLoading] = useState(!persistedVerdict);
@@ -277,6 +279,16 @@ export function CloakingInspector({
 
   const runtime = resolveEngineRuntime(verdict?.engine);
   const isCloaked = verdict?.verdict === "CLOAKED_DRAINER";
+  const isOfflineReplay = Boolean(
+    verdict && (verdict.isSimulated || verdict.executionMode === "offline_reference_replay"),
+  );
+  const sourceBadgeLabel = !verdict
+    ? loading
+      ? "Probing..."
+      : "Standby"
+    : isOfflineReplay
+      ? "Offline Reference Replay (Gateway Unreachable)"
+      : `${runtime.isRust ? "Live Rust Gateway" : "Live Gateway"} (POST /v1/scan)`;
   const matchedCase = verdict ? findRealCaseByUrl(verdict.targetUrl) : null;
   const commitmentHash = verdict
     ? verdict.registryCommitment?.reportId ||
@@ -302,12 +314,17 @@ export function CloakingInspector({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-dim lg:shrink-0 lg:justify-end lg:text-[12px]">
-            <span>{runtime.label}</span>
-            <span aria-hidden="true" className="text-white/20">
-              ·
-            </span>
-            <span>
-              {verdict?.probeSource || verdict?.executionMode || (loading ? "probing" : "live_probe")}
+            <span
+              data-testid="inspector-source-badge"
+              className={`rounded-chip border px-2.5 py-0.5 text-[11px] font-medium ${
+                !verdict
+                  ? "border-white/[.08] bg-[#141416] text-dim"
+                  : isOfflineReplay
+                    ? "border-yellow/35 bg-[#292011] text-yellow"
+                    : "border-green/35 bg-[#16261c] text-green"
+              }`}
+            >
+              {sourceBadgeLabel}
             </span>
           </div>
         </div>
@@ -478,11 +495,22 @@ export function CloakingInspector({
               ) : (
                 <SfShieldCheckIcon className="mt-0.5 size-5 shrink-0 text-green" aria-hidden="true" />
               )}
-              <div className="min-w-0">
-                <div className={`text-[13.5px] font-medium sm:text-[14px] ${isCloaked ? "text-red" : "text-green"}`}>
-                  {isCloaked
-                    ? "Safe for bots, dangerous for real users."
-                    : "Consistent view across datacenter and residential nodes."}
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className={`text-[13.5px] font-medium sm:text-[14px] ${isCloaked ? "text-red" : "text-green"}`}>
+                    {isCloaked
+                      ? "Safe for bots, dangerous for real users."
+                      : "Consistent view across datacenter and residential nodes."}
+                  </div>
+                  <span
+                    className={`rounded-chip border px-2 py-0.5 font-mono text-[10.5px] font-medium ${
+                      isOfflineReplay
+                        ? "border-yellow/35 bg-[#292011] text-yellow"
+                        : "border-green/35 bg-[#16261c] text-green"
+                    }`}
+                  >
+                    {sourceBadgeLabel}
+                  </span>
                 </div>
                 <p className="mt-0.5 text-[12.5px] leading-relaxed text-fg/85 sm:text-[13px]">
                   {isCloaked
@@ -543,8 +571,12 @@ export function CloakingInspector({
 
                 <div className="col-span-2 min-w-0 bg-[#19191c] p-3.5 sm:p-4 lg:col-span-1">
                   <div className="text-[11.5px] text-dim">Engine Runtime</div>
-                  <div className="mt-1 truncate font-mono text-[13.5px] font-medium text-green sm:text-[14px]">
-                    {runtime.label}
+                  <div
+                    className={`mt-1 truncate font-mono text-[13.5px] font-medium sm:text-[14px] ${
+                      isOfflineReplay ? "text-yellow" : "text-green"
+                    }`}
+                  >
+                    {isOfflineReplay ? "Offline Replay" : runtime.label}
                   </div>
                 </div>
               </div>

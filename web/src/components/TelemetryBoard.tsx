@@ -125,7 +125,9 @@ export function TelemetryBoard({
                 <span>{refreshing ? "Refreshing..." : "Refresh Telemetry"}</span>
               </button>
               <span className="font-mono text-[11.5px] text-dim tabular-nums sm:text-[12px]">
-                {runtime.label} · {telemetry?.executionMode || "standby"}
+                {telemetry?.executionMode === "offline_demo"
+                  ? "Gateway offline"
+                  : `${runtime.label} · ${telemetry?.executionMode || "Connecting..."}`}
               </span>
             </div>
           </div>
@@ -151,6 +153,23 @@ export function TelemetryBoard({
             </div>
           </div>
         </div>
+
+        {telemetry?.executionMode === "offline_demo" && (
+          <div
+            role="status"
+            className="flex items-start gap-2.5 rounded-inner border border-yellow/35 bg-[#292011] p-4 text-[13px]"
+          >
+            <SfAlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-yellow" aria-hidden="true" />
+            <div className="min-w-0">
+              <div className="font-medium text-yellow">
+                Gateway offline: 0 live miners connected
+              </div>
+              <p className="mt-0.5 font-mono text-[12px] text-muted">
+                Start local vantage cluster on :8080 or configure VANTAGE_GATEWAY_URL to stream live miner telemetry.
+              </p>
+            </div>
+          </div>
+        )}
 
         {telemetry?.executionMode === "strict_disabled" && (
           <div
@@ -474,7 +493,9 @@ export function TelemetryBoard({
                   Verified Cloaked Threat Feed
                 </h2>
                 <p className="mt-0.5 font-mono text-[11.5px] text-dim sm:text-[12px]">
-                  Source: {feed?.feedProvenance || "GET /v1/feed"} ({filteredFeed.length} items)
+                  {feed?.isOfflineFallback
+                    ? `Source: Offline Reference Replay (Gateway Unreachable) (${filteredFeed.length} reference items)`
+                    : `Source: ${feed?.feedProvenance || "GET /v1/feed"} (${filteredFeed.length} items)`}
                 </p>
               </div>
               <button type="button" onClick={handleExportJson} className="hdr-pill sm shrink-0 sm:hidden">

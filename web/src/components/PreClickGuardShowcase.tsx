@@ -267,8 +267,17 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                       </div>
                     </div>
                   </div>
-                  <div className="font-mono text-[11.5px] text-muted tabular-nums sm:text-[12px]">
-                    {result.source} · {formatLatencyMs(result.latencyMs)}
+                  <div
+                    className={`font-mono text-[11.5px] tabular-nums sm:text-[12px] ${
+                      result.source === "live_rpc_gateway" ? "text-green" : "text-yellow"
+                    }`}
+                  >
+                    {result.source === "live_rpc_gateway"
+                      ? "Live Rust Gateway (POST /v1/rpc)"
+                      : result.source === "scan_backed_mirror"
+                        ? "Live Gateway Scan (POST /v1/scan)"
+                        : "Offline Reference Replay (Gateway Unreachable)"}{" "}
+                    · {formatLatencyMs(result.latencyMs)}
                   </div>
                 </div>
 
@@ -337,11 +346,12 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                   <li className="flex items-start gap-2.5">
                     <SfCheckIcon className="mt-0.5 size-4 shrink-0 text-green" aria-hidden="true" />
                     <span>
-                      Point the popup gateway URL to{" "}
+                      Keep default{" "}
                       <code className="break-words font-mono text-[12px]">
-                        https://gateway.vantage-subnet.io
+                        http://127.0.0.1:8080
                       </code>{" "}
-                      (or local dev gateway) and verify live EVM &amp; Solana intercepts.
+                      for local vantage cluster testing (or enter your deployed HTTPS gateway URL)
+                      and toggle Strict Fail-Closed Mode when needed.
                     </span>
                   </li>
                 </ul>
