@@ -69,9 +69,89 @@ pub fn init_db(db_path: &Path) -> rusqlite::Result<()> {
             key_label TEXT NOT NULL,
             credits_limit INTEGER NOT NULL,
             credits_used INTEGER NOT NULL DEFAULT 0,
-            last_used_at TEXT NOT NULL
+            last_used_at TEXT NOT NULL,
+            is_issued INTEGER NOT NULL DEFAULT 0
          );",
     )?;
+    let mut stmt = conn.prepare("PRAGMA table_info(api_metering)")?;
+    let cols = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+    if !cols.iter().any(|c| c == "is_issued") {
+        conn.execute(
+            "ALTER TABLE api_metering ADD COLUMN is_issued INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
+    }
+    Ok(())
+}
+
+pub(crate) fn has_issued_keys(db_path: &Path) -> Result<bool, ApiErr> {
+    let conn = open_read_conn(db_path).map_err(|e| db_err("has_issued_keys_open", e))?;
+    let found: Option<i64> = conn
+        .query_row(
+            "SELECT 1 FROM api_metering WHERE is_issued = 1 LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| db_err("has_issued_keys_query", e))?;
+    Ok(found.is_some())
+}
+
+pub(crate) fn lookup_issued_key(
+    db_path: &Path,
+    key_hash: &str,
+) -> Result<Option<(String, i64, i64, String)>, ApiErr> {
+    let conn = open_read_conn(db_path).map_err(|e| db_err("lookup_issued_key_open", e))?;
+    conn.query_row(
+        "SELECT key_label, credits_limit, credits_used, last_used_at
+         FROM api_metering
+         WHERE api_key_hash = ?1 AND is_issued = 1",
+        params![key_hash],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+    )
+    .optional()
+    .map_err(|e| db_err("lookup_issued_key_query", e))
+}
+
+pub(crate) fn lookup_metering_row(
+    db_path: &Path,
+    key_hash: &str,
+) -> Result<Option<(String, i64, i64, String, i64)>, ApiErr> {
+    let conn = open_read_conn(db_path).map_err(|e| db_err("lookup_metering_open", e))?;
+    conn.query_row(
+        "SELECT key_label, credits_limit, credits_used, last_used_at, is_issued
+         FROM api_metering
+         WHERE api_key_hash = ?1",
+        params![key_hash],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+    )
+    .optional()
+    .map_err(|e| db_err("lookup_metering_query", e))
+}
+
+pub(crate) fn insert_issued_key(
+    db_path: &Path,
+    write_lock: &Mutex<()>,
+    key_hash: &str,
+    key_label: &str,
+    now_iso: &str,
+) -> Result<(), ApiErr> {
+    let _guard = write_lock
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut conn = open_conn(db_path).map_err(|e| db_err("insert_issued_key_open", e))?;
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|e| db_err("insert_issued_key_tx", e))?;
+    tx.execute(
+        "INSERT INTO api_metering (api_key_hash, key_label, credits_limit, credits_used, last_used_at, is_issued)
+         VALUES (?1, ?2, ?3, 0, ?4, 1)",
+        params![key_hash, key_label, DEFAULT_DEMO_CREDITS, now_iso],
+    )
+    .map_err(|e| db_err("insert_issued_key_exec", e))?;
+    tx.commit().map_err(|e| db_err("insert_issued_key_commit", e))?;
     Ok(())
 }
 

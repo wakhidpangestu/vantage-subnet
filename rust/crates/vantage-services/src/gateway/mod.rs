@@ -767,6 +767,8 @@ pub fn gateway_router(cfg: GatewayConfig) -> Router {
         .route("/v1/telemetry", get(telemetry::telemetry))
         .route("/v1/simulate", post(telemetry::simulate_incentives))
         .route("/v1/economics", get(economics))
+        .route("/v1/keys", post(auth::create_demo_key))
+        .route("/v1/keys/me", get(auth::get_my_key))
         .layer(cors)
         .with_state(state)
 }

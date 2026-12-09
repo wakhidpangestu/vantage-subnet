@@ -14,6 +14,7 @@ import logging
 import math
 import os
 import re
+import secrets
 import sqlite3
 import stat as stat_mod
 import threading
@@ -25,7 +26,7 @@ from pathlib import Path
 from typing import Any, Deque, Dict, Iterator, List, Optional, Tuple
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from fastapi import FastAPI, Header, HTTPException, Query, Request
+from fastapi import Body, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from starlette.concurrency import run_in_threadpool
@@ -641,38 +642,93 @@ def _normalize_region(region: str) -> str:
     return value
 
 
-def _validate_api_key(x_api_key: Optional[str]) -> Tuple[str, str, str]:
+def _sanitize_key_label(raw: Optional[str]) -> str:
+    if raw is None:
+        return "demo-app"
+    cleaned = "".join(
+        " " if ch in ("\r", "\n", "\t") else ch
+        for ch in str(raw)
+        if ch in ("\r", "\n", "\t") or (ord(ch) >= 32 and ord(ch) != 127)
+    )
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if not cleaned:
+        return "demo-app"
+    return cleaned[:48]
+
+
+def _validate_api_key(
+    x_api_key: Optional[str],
+    conn: Optional[sqlite3.Connection] = None,
+) -> Tuple[str, str, str]:
     """Return (api_key_hash, masked_label, auth_mode) from X-API-Key header."""
     require_key = _env_truthy("VANTAGE_REQUIRE_API_KEY")
     raw_allowlist = os.getenv("VANTAGE_API_KEYS", "").strip()
     allowed_keys = [k.strip() for k in raw_allowlist.split(",") if k.strip()] if raw_allowlist else []
 
-    if require_key and not allowed_keys:
-        raise HTTPException(
-            status_code=503,
-            detail="API key authentication required but VANTAGE_API_KEYS is not configured",
-        )
-
-    if allowed_keys:
-        if x_api_key is None:
-            raise HTTPException(status_code=401, detail="X-API-Key header required")
+    if x_api_key is not None:
         key = x_api_key.strip()
         if not key or len(key) > 128 or any(ord(ch) < 32 for ch in key):
             raise HTTPException(status_code=400, detail="Invalid X-API-Key header")
-        if not any(hmac.compare_digest(key, candidate) for candidate in allowed_keys):
+
+        if allowed_keys and any(hmac.compare_digest(key, candidate) for candidate in allowed_keys):
+            label = f"{key[:4]}...{key[-4:]}" if len(key) > 8 else "key_***"
+            return _sha256_hex(key), label, "allowlist_api_key"
+
+        if conn is not None:
+            key_hash = _sha256_hex(key)
+            issued_row = conn.execute(
+                "SELECT key_label FROM api_metering WHERE api_key_hash = ? AND is_issued = 1",
+                (key_hash,),
+            ).fetchone()
+            if issued_row is not None:
+                return key_hash, str(issued_row["key_label"]), "issued_demo_key"
+
+        if require_key and not allowed_keys:
+            has_issued = (
+                conn is not None
+                and conn.execute(
+                    "SELECT 1 FROM api_metering WHERE is_issued = 1 LIMIT 1"
+                ).fetchone()
+                is not None
+            )
+            if not has_issued:
+                raise HTTPException(
+                    status_code=503,
+                    detail="API key authentication required but VANTAGE_API_KEYS is not configured",
+                )
             raise HTTPException(status_code=401, detail="Invalid API key")
+
+        if require_key or allowed_keys:
+            raise HTTPException(status_code=401, detail="Invalid API key")
+
         label = f"{key[:4]}...{key[-4:]}" if len(key) > 8 else "key_***"
-        return _sha256_hex(key), label, "allowlist_api_key"
+        return _sha256_hex(key), label, "open_demo_metering"
 
-    if x_api_key is None:
-        return _sha256_hex("public-demo"), "public-demo", "open_demo_metering"
+    if require_key and not allowed_keys:
+        has_issued = (
+            conn is not None
+            and conn.execute(
+                "SELECT 1 FROM api_metering WHERE is_issued = 1 LIMIT 1"
+            ).fetchone()
+            is not None
+        )
+        if not has_issued:
+            raise HTTPException(
+                status_code=503,
+                detail="API key authentication required but VANTAGE_API_KEYS is not configured",
+            )
+        raise HTTPException(status_code=401, detail="X-API-Key header required")
 
-    key = x_api_key.strip()
-    if not key or len(key) > 128 or any(ord(ch) < 32 for ch in key):
-        raise HTTPException(status_code=400, detail="Invalid X-API-Key header")
+    if allowed_keys:
+        raise HTTPException(status_code=401, detail="X-API-Key header required")
 
-    label = f"{key[:4]}...{key[-4:]}" if len(key) > 8 else "key_***"
-    return _sha256_hex(key), label, "open_demo_metering"
+    return _sha256_hex("public-demo"), "public-demo", "open_demo_metering"
+
+
+class DemoKeyRequest(BaseModel):
+    """Input payload for POST /v1/keys self-service demo key issuance."""
+
+    label: Optional[str] = Field(default=None, max_length=64)
 
 
 class ScanRequest(BaseModel):
@@ -908,10 +964,16 @@ def _init_db(db_path: Path) -> None:
                 key_label TEXT NOT NULL,
                 credits_limit INTEGER NOT NULL,
                 credits_used INTEGER NOT NULL DEFAULT 0,
-                last_used_at TEXT NOT NULL
+                last_used_at TEXT NOT NULL,
+                is_issued INTEGER NOT NULL DEFAULT 0
             )
             """
         )
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(api_metering)").fetchall()}
+        if "is_issued" not in cols:
+            conn.execute(
+                "ALTER TABLE api_metering ADD COLUMN is_issued INTEGER NOT NULL DEFAULT 0"
+            )
         conn.commit()
     finally:
         conn.close()
@@ -3334,7 +3396,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         request: Request,
         x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
     ) -> Dict[str, Any]:
-        key_hash, key_label, auth_mode = _validate_api_key(x_api_key)
+        with get_conn() as auth_conn:
+            key_hash, key_label, auth_mode = _validate_api_key(x_api_key, conn=auth_conn)
         client_host = _extract_client_ip(request)
         _enforce_rate_limit(
             f"{key_hash}:{client_host}",
@@ -4441,6 +4504,114 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     def economics(request: Request) -> Dict[str, Any]:
         _enforce_read_rate_limit(request)
         return get_pricing_telemetry()
+
+    @application.post("/v1/keys")
+    def create_demo_key(
+        request: Request,
+        req: Optional[DemoKeyRequest] = Body(default=None),
+    ) -> Dict[str, Any]:
+        raw_limit = os.getenv("VANTAGE_KEY_ISSUE_RATE_LIMIT_PER_MIN", "10").strip()
+        try:
+            issue_limit = int(raw_limit)
+        except ValueError:
+            issue_limit = 10
+        if issue_limit > 0:
+            client_host = _extract_client_ip(request)
+            now_ts = time.monotonic()
+            cutoff = now_ts - 60.0
+            issue_bucket_key = f"key_issue:{client_host}"
+            with rate_lock:
+                existing = _prune_and_check_bucket(
+                    rate_buckets, issue_bucket_key, issue_limit, now_ts, cutoff
+                )
+                _record_bucket(rate_buckets, issue_bucket_key, existing, now_ts)
+
+        raw_key = f"vtk_demo_{secrets.token_hex(12)}"
+        key_hash = _sha256_hex(raw_key)
+        key_label = _sanitize_key_label(req.label if req is not None else None)
+        now_iso = _utc_now_iso()
+
+        with get_conn() as conn:
+            with _immediate_txn(conn):
+                conn.execute(
+                    """
+                    INSERT INTO api_metering (
+                        api_key_hash, key_label, credits_limit, credits_used, last_used_at, is_issued
+                    )
+                    VALUES (?, ?, ?, 0, ?, 1)
+                    """,
+                    (key_hash, key_label, DEFAULT_API_CREDITS, now_iso),
+                )
+
+        return {
+            "api_key": raw_key,
+            "key_prefix": raw_key[:13],
+            "key_label": key_label,
+            "credits": DEFAULT_API_CREDITS,
+            "credits_limit": DEFAULT_API_CREDITS,
+            "credits_used": 0,
+            "credits_remaining": DEFAULT_API_CREDITS,
+            "auth_mode": "issued_demo_key",
+            "billing_status": "demo_metering_not_billing",
+            "billing_note": "demo_metering_not_billing",
+            "created_at": now_iso,
+        }
+
+    @application.get("/v1/keys/me")
+    def get_my_key(
+        request: Request,
+        x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+    ) -> Dict[str, Any]:
+        _enforce_read_rate_limit(request)
+        if x_api_key is None:
+            raise HTTPException(status_code=401, detail="X-API-Key header required")
+        key = x_api_key.strip()
+        if not key or len(key) > 128 or any(ord(ch) < 32 for ch in key):
+            raise HTTPException(status_code=400, detail="Invalid X-API-Key header")
+
+        raw_allowlist = os.getenv("VANTAGE_API_KEYS", "").strip()
+        allowed_keys = (
+            [k.strip() for k in raw_allowlist.split(",") if k.strip()] if raw_allowlist else []
+        )
+        key_hash = _sha256_hex(key)
+
+        with get_conn() as conn:
+            row = conn.execute(
+                """
+                SELECT key_label, credits_limit, credits_used, last_used_at, is_issued
+                FROM api_metering
+                WHERE api_key_hash = ?
+                """,
+                (key_hash,),
+            ).fetchone()
+
+        in_allowlist = bool(
+            allowed_keys and any(hmac.compare_digest(key, candidate) for candidate in allowed_keys)
+        )
+        if in_allowlist:
+            resolved_mode = "allowlist_api_key"
+            resolved_label = f"{key[:4]}...{key[-4:]}" if len(key) > 8 else "key_***"
+        elif row is not None and int(row["is_issued"]) == 1:
+            resolved_mode = "issued_demo_key"
+            resolved_label = str(row["key_label"])
+        else:
+            raise HTTPException(status_code=401, detail="Invalid API key")
+
+        credits_limit = int(row["credits_limit"]) if row is not None else DEFAULT_API_CREDITS
+        credits_used = int(row["credits_used"]) if row is not None else 0
+        last_used_at = str(row["last_used_at"]) if row is not None else None
+
+        return {
+            "authenticated": True,
+            "key_label": resolved_label,
+            "auth_mode": resolved_mode,
+            "credits_limit": credits_limit,
+            "credits_used": credits_used,
+            "credits_remaining": max(0, credits_limit - credits_used),
+            "billing_status": "demo_metering_not_billing",
+            "billing_note": "demo_metering_not_billing",
+            "last_used_at": last_used_at,
+        }
 
     return application
 

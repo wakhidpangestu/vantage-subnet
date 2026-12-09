@@ -18,7 +18,7 @@ export interface DocSectionBlock {
   bullets?: { lead?: string; text: string }[];
   codeBlock?: DocCodeBlock;
   metrics?: { caption: string; rows: DocMetricRow[] };
-  figureKind?: "pipeline" | "economics" | "comparison";
+  figureKind?: "pipeline" | "economics" | "comparison" | "developer_console";
 }
 
 export interface DocPageSpec {
@@ -77,9 +77,74 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
           },
           {
             lead: "Not an unverified claim set.",
-            text: "Checkpoint #2 delivers live Finney NetUID 682 multi-UID dual-validator CRv3 proof (block 8616539, neuron_count: 6 across 4 coldkeys / 6 hotkeys; Validator #2 8616333-0008 revealed on-chain at round 34645029, Validator #1 8616375-0006 committed for round 34646471, both validator_permit: true), live Subtensor EVM Testnet VantageThreatRegistry.sol deployment (Chain ID 945, 0x44B01f2A29Ad7a0c7396686bBD56aB25c3346C42), pure-Rust vantage-rs default Tier-1 gateway + Ed25519 witness + blinded_prefix_nullifier + CGNAT outbound relay, opt-in NIST FIPS 204 ML-DSA-65 (VANTAGE_WITNESS_PQC_ENABLED=1), opt-in PBQC RTT (--require-rtt), opt-in Playwright Tier-2 BrowserPool (-53.5% peak RSS), Docker UID 10001 sandbox (18 iptables + 16 ip6tables OUTPUT lines), 31/31 Foundry tests, and 443 CI tests across 6 jobs. Gate 3 (physical multi-region VPS ring), Gate 4 (public HTTPS hosting), 4-leaf TranscriptCommitment wire-up, MPC-TLSNotary, zkVM STARKs, and x402 billing remain separated on the roadmap.",
+            text: "Checkpoint #2 delivers live Finney NetUID 682 multi-UID dual-validator CRv3 proof (block 8616539, neuron_count: 6 across 4 coldkeys / 6 hotkeys; Validator #2 8616333-0008 revealed on-chain at round 34645029, Validator #1 8616375-0006 committed for round 34646471, both validator_permit: true), live Subtensor EVM Testnet VantageThreatRegistry.sol deployment (Chain ID 945, 0x44B01f2A29Ad7a0c7396686bBD56aB25c3346C42), pure-Rust vantage-rs default Tier-1 gateway + Ed25519 witness + blinded_prefix_nullifier + CGNAT outbound relay, opt-in NIST FIPS 204 ML-DSA-65 (VANTAGE_WITNESS_PQC_ENABLED=1), opt-in PBQC RTT (--require-rtt), opt-in Playwright Tier-2 BrowserPool (-53.5% peak RSS), Docker UID 10001 sandbox (18 iptables + 16 ip6tables OUTPUT lines), 31/31 Foundry tests, and 443 CI tests across 6 jobs. Gate 4 public dashboard is live at https://vantage-subnet.vercel.app; Gate 3 (physical multi-region VPS ring), 4-leaf TranscriptCommitment wire-up, MPC-TLSNotary, zkVM STARKs, and x402 billing remain separated on the roadmap.",
           },
         ],
+      },
+      {
+        heading: "Try It: RPC Guide, Demo API Key & Integrations",
+        paragraphs: [
+          "Generate a scoped 1,000-credit demo API key below and copy live integration snippets for your DEX, backend service, Chrome MV3 wallet extension, or Telegram group bot.",
+        ],
+        figureKind: "developer_console",
+      },
+    ],
+  },
+  {
+    id: "rpc-explainer",
+    group: "Start here",
+    title: "What is RPC & Pre-Sign Guard?",
+    lead: "A plain-English guide to how JSON-RPC calls work and how Vantage stops wallet drainers before a signature popup ever opens.",
+    aliases: ["rpc"],
+    blocks: [
+      {
+        paragraphs: [
+          "Every Web3 website uses an RPC (Remote Procedure Call) connection to ask your wallet or blockchain node to read balances and send transactions. Think of node providers like Alchemy, Infura, or Helius as the phone line to your bank: they faithfully deliver whatever signing request the dApp puts in front of you.",
+          "Vantage is NOT a replacement blockchain node. Instead, Vantage adds a security bouncer right in front of your wallet signing screen using GET /v1/check (page load) and POST /v1/rpc (pre-sign check), returning JSON-RPC error -32000 whenever a site hides Permit2, Seaport, or Solana drainer prompts behind residential-only geo-cloaking.",
+        ],
+      },
+      {
+        heading: "Three-step pre-sign verification",
+        bullets: [
+          {
+            lead: "1. Spot geo-cloaked sites:",
+            text: "Cloud crawlers often see a harmless blog while home ISPs receive wallet drainer scripts. Residential Bittensor NetUID 682 miners compare both views.",
+          },
+          {
+            lead: "2. Decode what the contract really asks:",
+            text: "Before MetaMask, Rabby, or Phantom asks you to approve, Vantage inspects ERC-20 approve, Permit2, Seaport zero-consideration orders, and Solana signAllTransactions payloads.",
+          },
+          {
+            lead: "3. Block before click:",
+            text: "Wallets and dApp frontends halt dangerous prompts with error -32000 so users never sign away assets by mistake.",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: "developer-console",
+    group: "Start here",
+    title: "API Keys & Integrations",
+    lead: "Generate a demo API key (POST /v1/keys) and wire Vantage into DEX frontends, backends, Chrome MV3, or Telegram.",
+    aliases: ["keys", "integrations"],
+    blocks: [
+      {
+        paragraphs: [
+          "Self-service demo keys (vtk_demo_...) start with 1,000 local metering credits (demo_metering_not_billing). Only the SHA-256 hash of each key is persisted in SQLite WAL; raw keys are returned once at creation. When VANTAGE_API_BASE is unset on Vercel, the console issues an explicitly labeled offline_preview key so you can still test snippets cleanly.",
+        ],
+        figureKind: "developer_console",
+      },
+      {
+        heading: "API Key Endpoints",
+        metrics: {
+          caption: "Parity-implemented across Python (api/server.py) and Rust (vantage-services).",
+          rows: [
+            { label: "POST /v1/keys", value: "vtk_demo_...", note: "Issues SHA-256 hashed 1,000-credit demo key with per-IP rate limiting", tone: "green" },
+            { label: "GET /v1/keys/me", value: "X-API-Key", note: "Returns remaining credits and auth_mode (401 on invalid/missing key)", tone: "default" },
+            { label: "POST /api/telegram", value: "Telegram Guard", note: "SSRF-safe webhook & standalone integrations/telegram/bot.py runner", tone: "default" },
+          ],
+        },
       },
     ],
   },

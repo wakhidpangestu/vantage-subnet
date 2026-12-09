@@ -1093,3 +1093,84 @@ def test_stage1_credit_toctou_reverse_proxy_rpc_sendcalls_and_sensitive_params(
         ).status_code
         == 200
     )
+
+
+def test_self_service_demo_key_issuance_and_strict_auth(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import hashlib
+    import re
+    import sqlite3
+
+    monkeypatch.delenv("VANTAGE_API_KEYS", raising=False)
+    monkeypatch.setenv("VANTAGE_REQUIRE_API_KEY", "1")
+    monkeypatch.setenv("VANTAGE_KEY_ISSUE_RATE_LIMIT_PER_MIN", "3")
+    client, db_path = _make_client(tmp_path / "keys")
+
+    # 1. Fail closed with 503 when VANTAGE_REQUIRE_API_KEY=1 and no allowlist or issued keys exist
+    assert client.post("/v1/scan", json={"url": "https://docs.example.org/"}).status_code == 503
+
+    # 2. Issue a demo key via POST /v1/keys with sanitized label
+    issue_res = client.post("/v1/keys", json={"label": "  Uniswap\nRouter  v4  "})
+    assert issue_res.status_code == 200
+    issued = issue_res.json()
+    raw_key = issued["api_key"]
+    assert re.match(r"^vtk_demo_[0-9a-f]{24}$", raw_key)
+    assert issued["key_label"] == "Uniswap Router v4"
+    assert issued["credits"] == 1000
+    assert issued["credits_remaining"] == 1000
+    assert issued["auth_mode"] == "issued_demo_key"
+    assert issued["billing_note"] == "demo_metering_not_billing"
+
+    # 3. Raw key must never be stored in SQLite; only its SHA-256 hash
+    expected_hash = hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
+    conn = sqlite3.connect(str(db_path))
+    row = conn.execute(
+        "SELECT api_key_hash, key_label, credits_limit, credits_used, is_issued FROM api_metering WHERE api_key_hash = ?",
+        (expected_hash,),
+    ).fetchone()
+    all_rows = conn.execute("SELECT api_key_hash, key_label FROM api_metering").fetchall()
+    conn.close()
+    assert row is not None
+    assert row == (expected_hash, "Uniswap Router v4", 1000, 0, 1)
+    assert all(raw_key not in str(r) for r in all_rows)
+
+    # 4. With an issued key in SQLite and VANTAGE_REQUIRE_API_KEY=1:
+    # unknown/missing keys fail closed with 401; issued key authenticates on /v1/scan & /v1/keys/me
+    assert client.post("/v1/scan", json={"url": "https://docs.example.org/"}).status_code == 401
+    assert (
+        client.post(
+            "/v1/scan",
+            json={"url": "https://docs.example.org/"},
+            headers={"X-API-Key": "vtk_demo_invalid_000000000000"},
+        ).status_code
+        == 401
+    )
+    assert client.get("/v1/keys/me", headers={"X-API-Key": "vtk_demo_invalid"}).status_code == 401
+
+    scan_res = client.post(
+        "/v1/scan",
+        json={"url": "https://docs.example.org/", "target_region": "APAC-ID"},
+        headers={"X-API-Key": raw_key},
+    )
+    assert scan_res.status_code == 200
+    metering = scan_res.json()["metering"]
+    assert metering["auth_mode"] == "issued_demo_key"
+    assert metering["key_label"] == "Uniswap Router v4"
+    assert metering["credits_used"] == 1
+    assert metering["credits_remaining"] == 999
+
+    me_res = client.get("/v1/keys/me", headers={"X-API-Key": raw_key})
+    assert me_res.status_code == 200
+    me_body = me_res.json()
+    assert me_body["authenticated"] is True
+    assert me_body["auth_mode"] == "issued_demo_key"
+    assert me_body["credits_used"] == 1
+    assert me_body["credits_remaining"] == 999
+
+    # 5. Abuse guard rate-limits POST /v1/keys creation after limit=3
+    assert client.post("/v1/keys", json={}).status_code == 200
+    assert client.post("/v1/keys", json={}).status_code == 200
+    assert client.post("/v1/keys", json={}).status_code == 429
+

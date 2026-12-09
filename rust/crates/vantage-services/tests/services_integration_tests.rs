@@ -6942,3 +6942,112 @@ async fn test_wave_d_symmetric_unlisted_defi_not_flagged_and_cloaked_flagged() {
     sym_h.abort();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn test_rust_self_service_demo_key_issuance_and_strict_auth() {
+    use rusqlite::Connection;
+    use vantage_core::protocol::sha256_hex;
+
+    let dir = std::env::temp_dir().join(format!("vantage_keys_test_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let db_path = dir.join("gw.db");
+
+    let cfg = GatewayConfig {
+        db_path: db_path.clone(),
+        require_api_key: true,
+        api_keys: Vec::new(),
+        ..Default::default()
+    };
+    let app = gateway_router(cfg);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let gw_h = tokio::spawn(async move {
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .await
+        .unwrap();
+    });
+
+    let client = reqwest::Client::new();
+    let base = format!("http://127.0.0.1:{port}");
+
+    // 1. Fail-closed 503 when require_api_key=true and neither allowlist nor issued keys exist
+    let pre_res = client
+        .post(format!("{base}/v1/scan"))
+        .json(&json!({"url": "https://docs.example.org/"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(pre_res.status(), 503);
+
+    // 2. Issue demo key via POST /v1/keys
+    let issue_res = client
+        .post(format!("{base}/v1/keys"))
+        .json(&json!({"label": "Rust Swap App"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(issue_res.status(), 200);
+    let issued: Value = issue_res.json().await.unwrap();
+    let raw_key = issued["api_key"].as_str().unwrap().to_string();
+    assert!(raw_key.starts_with("vtk_demo_"));
+    assert_eq!(raw_key.len(), "vtk_demo_".len() + 24);
+    assert_eq!(issued["key_label"], "Rust Swap App");
+    assert_eq!(issued["credits"], 1000);
+    assert_eq!(issued["auth_mode"], "issued_demo_key");
+    assert_eq!(issued["billing_note"], "demo_metering_not_billing");
+
+    // 3. Only SHA-256 hash stored in SQLite
+    let expected_hash = sha256_hex(raw_key.as_bytes());
+    let conn = Connection::open(&db_path).unwrap();
+    let row: (String, i64, i64, i64) = conn
+        .query_row(
+            "SELECT key_label, credits_limit, credits_used, is_issued FROM api_metering WHERE api_key_hash = ?1",
+            rusqlite::params![&expected_hash],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .unwrap();
+    drop(conn);
+    assert_eq!(row, ("Rust Swap App".to_string(), 1000, 0, 1));
+
+    // 4. Reject missing/unknown key with 401; accept issued key on /v1/scan and /v1/keys/me
+    let unauth = client
+        .post(format!("{base}/v1/scan"))
+        .json(&json!({"url": "https://docs.example.org/"}))
+        .header("X-API-Key", "wrong-key")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unauth.status(), 401);
+
+    let scan_ok = client
+        .post(format!("{base}/v1/scan"))
+        .json(&json!({"url": "https://docs.example.org/", "target_region": "APAC-ID"}))
+        .header("X-API-Key", &raw_key)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(scan_ok.status(), 200);
+    let scan_body: Value = scan_ok.json().await.unwrap();
+    assert_eq!(scan_body["metering"]["auth_mode"], "issued_demo_key");
+    assert_eq!(scan_body["metering"]["credits_used"], 1);
+    assert_eq!(scan_body["metering"]["credits_remaining"], 999);
+
+    let me_ok = client
+        .get(format!("{base}/v1/keys/me"))
+        .header("X-API-Key", &raw_key)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(me_ok.status(), 200);
+    let me_body: Value = me_ok.json().await.unwrap();
+    assert_eq!(me_body["authenticated"], true);
+    assert_eq!(me_body["credits_remaining"], 999);
+
+    gw_h.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+

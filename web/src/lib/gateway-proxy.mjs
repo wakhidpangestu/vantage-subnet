@@ -1,3 +1,5 @@
+import crypto from "node:crypto";
+
 export const MAX_PROXY_BODY_BYTES = 256 * 1024;
 export const UPSTREAM_TIMEOUT_MS = 15_000;
 
@@ -11,6 +13,8 @@ export const ALLOWED_GATEWAY_ROUTES = new Set([
   "GET /v1/telemetry",
   "POST /v1/simulate",
   "GET /v1/economics",
+  "POST /v1/keys",
+  "GET /v1/keys/me",
 ]);
 
 export const KNOWN_GATEWAY_PATHS = new Set([
@@ -23,6 +27,8 @@ export const KNOWN_GATEWAY_PATHS = new Set([
   "/v1/telemetry",
   "/v1/simulate",
   "/v1/economics",
+  "/v1/keys",
+  "/v1/keys/me",
 ]);
 
 /**
@@ -73,8 +79,9 @@ export function resolveUpstreamBase(env = process.env) {
  * gateways never trigger 502 browser console errors while keeping provenance explicit.
  * @param {string} normalizedPath
  * @param {string} reason
+ * @param {{ requestBody?: Uint8Array }} [extra]
  */
-export function buildOfflineReplayResponse(normalizedPath, reason) {
+export function buildOfflineReplayResponse(normalizedPath, reason, extra = {}) {
   const base = {
     gateway_reachable: false,
     execution_mode: "offline_replay",
@@ -100,6 +107,46 @@ export function buildOfflineReplayResponse(normalizedPath, reason) {
     payload = { ...base, items: [] };
   } else if (normalizedPath === "/v1/economics") {
     payload = { ...base, live_billing_enabled: false };
+  } else if (normalizedPath === "/v1/keys") {
+    let keyLabel = "offline-preview";
+    if (extra.requestBody && extra.requestBody.byteLength > 0) {
+      try {
+        const parsed = JSON.parse(new TextDecoder().decode(extra.requestBody));
+        if (parsed && typeof parsed.label === "string") {
+          const clean = parsed.label.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+          if (clean) keyLabel = clean.slice(0, 48);
+        }
+      } catch {
+        // Ignore malformed preview JSON label
+      }
+    }
+    const previewKey = `vtk_preview_${crypto.randomBytes(12).toString("hex")}`;
+    payload = {
+      ...base,
+      api_key: previewKey,
+      key_prefix: previewKey.slice(0, 16),
+      key_label: keyLabel,
+      credits: 1000,
+      credits_limit: 1000,
+      credits_used: 0,
+      credits_remaining: 1000,
+      auth_mode: "offline_preview",
+      billing_status: "demo_metering_not_billing",
+      billing_note: "demo_metering_not_billing",
+      created_at: new Date().toISOString(),
+    };
+  } else if (normalizedPath === "/v1/keys/me") {
+    payload = {
+      ...base,
+      authenticated: false,
+      key_label: "offline-preview",
+      auth_mode: "offline_preview",
+      credits_limit: 1000,
+      credits_used: 0,
+      credits_remaining: 1000,
+      billing_status: "demo_metering_not_billing",
+      billing_note: "demo_metering_not_billing",
+    };
   }
 
   return {
@@ -261,7 +308,9 @@ export async function proxyGatewayRequest(request, path, options = {}) {
   }
 
   if (!hasConfiguredGateway(env) && !options.fetchImpl && (env.VERCEL || env.NODE_ENV === "production")) {
-    return buildOfflineReplayResponse(target.normalizedPath, "Upstream gateway not configured");
+    return buildOfflineReplayResponse(target.normalizedPath, "Upstream gateway not configured", {
+      requestBody: bodyResult.body,
+    });
   }
 
   const headers = buildUpstreamHeaders(request.headers, env);
@@ -277,7 +326,9 @@ export async function proxyGatewayRequest(request, path, options = {}) {
     });
 
     if (upstreamRes.status === 502 || upstreamRes.status === 504) {
-      return buildOfflineReplayResponse(target.normalizedPath, "Upstream gateway unreachable");
+      return buildOfflineReplayResponse(target.normalizedPath, "Upstream gateway unreachable", {
+        requestBody: bodyResult.body,
+      });
     }
 
     const responseText = await upstreamRes.text();
@@ -287,6 +338,8 @@ export async function proxyGatewayRequest(request, path, options = {}) {
       headers: { ...PROXY_RESPONSE_HEADERS },
     };
   } catch {
-    return buildOfflineReplayResponse(target.normalizedPath, "Upstream gateway unreachable");
+    return buildOfflineReplayResponse(target.normalizedPath, "Upstream gateway unreachable", {
+      requestBody: bodyResult.body,
+    });
   }
 }

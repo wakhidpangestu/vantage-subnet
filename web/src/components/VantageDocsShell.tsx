@@ -20,6 +20,7 @@ import { DOC_GROUPS, DOC_PAGES, type DocPageSpec } from "@/lib/vantage-docs";
 import { VantageNav } from "@/components/VantageNav";
 import { VantageFooter } from "@/components/VantageFooter";
 import { PipelineGraph } from "@/components/motion/PipelineGraph";
+import { DeveloperConsolePanel } from "@/components/DeveloperConsolePanel";
 
 const VERIFIED_LIVE_ITEMS = [
   "Hybrid PQC + PBQC Relativistic RTT + Blinded Nullifier: Ed25519 + blinded_prefix_nullifier active by default in witness servers, with opt-in NIST FIPS 204 ML-DSA-65 (VANTAGE_WITNESS_PQC_ENABLED=1) and opt-in 200 km/ms PBQC RTT attestation (--require-rtt) parity-tested in vantage-services and egress_witness_server.py.",
@@ -34,7 +35,7 @@ const PHASE4_ROADMAP_ITEMS = [
   "Selective MPC-TLSNotary (tlsn) escalation for disputed high-value cloaking verdicts.",
   "zkVM STARK proofs (SP1 / RISC Zero) + Noir /24 set-membership proofs for verifiable consensus.",
   "Permissionless ZK VantageThreatRegistryV2.sol verifier contract removing trusted relayer assumptions.",
-  "External physical multi-region VPS witness ring (Gate 3 PENDING_EXTERNAL), public HTTPS hosting (Gate 4 PENDING_EXTERNAL), and live x402 commercial billing (live_billing_enabled: false).",
+  "Gate 4 web portal and read-only Finney/Chain 945 RPC proxy are live at https://vantage-subnet.vercel.app; remaining external gates: physical multi-region VPS witness ring (Gate 3 PENDING_EXTERNAL) and live x402 commercial billing (live_billing_enabled: false).",
 ];
 
 function resolvePageFromHash(hash: string, fallbackId: string = DOC_PAGES[0].id): string {
@@ -383,6 +384,10 @@ export function VantageDocsShell({
                         Hybrid Rust-first execution pipeline from SSRF-pinned fetch to pre-click -32000 RPC block.
                       </figcaption>
                     </figure>
+                  )}
+
+                  {block.figureKind === "developer_console" && (
+                    <DeveloperConsolePanel />
                   )}
 
                   {block.figureKind === "economics" && (

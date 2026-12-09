@@ -2,6 +2,7 @@
 
 import React, { Suspense, useCallback, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
@@ -291,6 +292,15 @@ function WorkbenchShell() {
                     </span>{" "}
                     Flagged
                   </span>
+                  <span aria-hidden="true" className="hidden text-white/20 sm:inline">
+                    ·
+                  </span>
+                  <Link
+                    href="/docs#developer-console"
+                    className="hidden shrink-0 text-fg no-underline transition-colors hover:text-green sm:inline"
+                  >
+                    API Keys
+                  </Link>
                 </div>
               </div>
             </div>

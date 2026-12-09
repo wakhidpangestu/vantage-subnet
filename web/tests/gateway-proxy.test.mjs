@@ -14,8 +14,8 @@ import {
   parseRegistryCommitmentContract,
 } from "../src/lib/vantage-contracts.mjs";
 
-test("gateway proxy allowlists strictly the 9 (method, path) pairs", () => {
-  assert.equal(ALLOWED_GATEWAY_ROUTES.size, 9);
+test("gateway proxy allowlists strictly the 11 (method, path) pairs", () => {
+  assert.equal(ALLOWED_GATEWAY_ROUTES.size, 11);
   const base = "https://gateway.example.com";
 
   for (const [method, segments] of [
@@ -28,6 +28,8 @@ test("gateway proxy allowlists strictly the 9 (method, path) pairs", () => {
     ["GET", ["v1", "telemetry"]],
     ["POST", ["v1", "simulate"]],
     ["GET", ["v1", "economics"]],
+    ["POST", ["v1", "keys"]],
+    ["GET", ["v1", "keys", "me"]],
   ]) {
     const res = resolveAllowedGatewayTarget(method, segments, "?a=1", base);
     assert.equal(res.ok, true, `${method} /${segments.join("/")} should be allowed`);
@@ -178,6 +180,25 @@ test("gateway proxy enforces 256 KiB cap, manual redirect, timeout, response hea
   });
   assert.equal(seenBaseReqUrl, "https://api.example.test/v1/feed");
   assert.equal(baseRes.status, 200);
+
+  // Offline POST /v1/keys generates explicit offline_preview sample key with zero 502s
+  const offlineKeyReq = new Request("http://localhost:3000/api/gateway/v1/keys", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ label: "Uniswap Integration" }),
+  });
+  const offlineKeyRes = await proxyGatewayRequest(offlineKeyReq, ["v1", "keys"], {
+    env: { NODE_ENV: "production" },
+  });
+  assert.equal(offlineKeyRes.status, 200);
+  assert.equal(offlineKeyRes.headers["x-vantage-gateway-status"], "offline_replay");
+  const offlineKeyBody = JSON.parse(offlineKeyRes.bodyText);
+  assert.equal(offlineKeyBody.gateway_reachable, false);
+  assert.equal(offlineKeyBody.auth_mode, "offline_preview");
+  assert.equal(offlineKeyBody.key_label, "Uniswap Integration");
+  assert.match(offlineKeyBody.api_key, /^vtk_preview_[0-9a-f]{24}$/);
+  assert.equal(offlineKeyBody.credits, 1000);
+  assert.equal(offlineKeyBody.billing_note, "demo_metering_not_billing");
 });
 
 test("live parser contract helpers handle evidence_bytes32, blocked, no FNV hashes, and empty feed provenance", () => {
