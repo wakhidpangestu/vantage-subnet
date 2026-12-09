@@ -987,6 +987,13 @@ def _normalize_ip_str(value: Any) -> Optional[str]:
         return None
 
 
+def _env_flag(name: str, default: bool = False) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
 def _build_network_witness(
     result_map: Optional[Dict[str, Any]] = None,
     *,
@@ -994,6 +1001,8 @@ def _build_network_witness(
     axon_observed_ip: Optional[str] = None,
     external_witness_egress_ip: Optional[str] = None,
     egress_verified_signed: Optional[bool] = None,
+    rtt_attestation: Optional[Dict[str, Any]] = None,
+    rtt_verdict: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Merge miner probe network fields with validator axon and external egress IPs."""
     prev = dict(prior) if isinstance(prior, dict) else {}
@@ -1037,7 +1046,7 @@ def _build_network_witness(
     else:
         binding_basis = "canary_beacon_or_axon_only"
 
-    return {
+    out = {
         "probe_timestamp_utc": _pick_str("probe_timestamp_utc"),
         "resolved_target_ip": resolved_target_ip,
         "dns_answers": dns_answers,
@@ -1049,6 +1058,13 @@ def _build_network_witness(
         "egress_verified_signed": bool(signed_flag),
         "egress_binding_basis": binding_basis,
     }
+    eff_rtt_att = rtt_attestation if isinstance(rtt_attestation, dict) else prev.get("rtt_attestation")
+    eff_rtt_verdict = rtt_verdict if isinstance(rtt_verdict, dict) else prev.get("rtt_verdict")
+    if isinstance(eff_rtt_att, dict):
+        out["rtt_attestation"] = dict(eff_rtt_att)
+    if isinstance(eff_rtt_verdict, dict):
+        out["rtt_verdict"] = dict(eff_rtt_verdict)
+    return out
 
 
 def _extract_axon_host(axon: Any) -> Optional[str]:
@@ -1182,12 +1198,14 @@ class BaseValidator:
         witness_secret: Optional[bytes | str] = None,
         witness_keypair: Any = None,
         witness_pubkeys: Optional[Dict[str, str]] = None,
-        require_rtt_attestation: bool = False,
+        require_rtt_attestation: Optional[bool] = None,
         witness_rtt_pubkeys: Optional[Dict[str, str]] = None,
         rtt_witness_secret: Optional[bytes | str] = None,
         runtime_witness_secret: Optional[bytes | str] = None,
         asn_db_path: Optional[str | Path] = None,
         relay_url: Optional[str] = None,
+        egress_witness_url: Optional[str] = None,
+        allow_uncorroborated_sync: Optional[bool] = None,
     ) -> None:
         self.task_type = task_type
         self.domain_cooldown_s = domain_cooldown_s
@@ -1201,16 +1219,36 @@ class BaseValidator:
         self.witness_secret = witness_secret
         self.witness_keypair = witness_keypair
         self.witness_pubkeys: Dict[str, str] = dict(witness_pubkeys or {})
-        self.require_rtt_attestation = bool(require_rtt_attestation)
+        self.require_rtt_attestation = (
+            bool(require_rtt_attestation)
+            if require_rtt_attestation is not None
+            else (_env_flag("VANTAGE_REQUIRE_RTT") or _env_flag("VANTAGE_REQUIRE_RTT_ATTESTATION"))
+        )
         self.witness_rtt_pubkeys: Dict[str, str] = dict(witness_rtt_pubkeys or {})
         self.rtt_witness_secret: Optional[bytes | str] = rtt_witness_secret
         self.runtime_witness_secret: Optional[bytes | str] = runtime_witness_secret
         self.rtt_replay_cache = RttReplayCache()
+        self._verified_rtt_by_task: "OrderedDict[Tuple[int, str], Tuple[Dict[str, Any], Dict[str, Any]]]" = OrderedDict()
         self.asn_db_path = str(asn_db_path) if asn_db_path is not None else None
         self.relay_url = (
             relay_url.strip().rstrip("/")
             if isinstance(relay_url, str) and relay_url.strip()
             else None
+        )
+        raw_egress_url = (
+            egress_witness_url
+            if egress_witness_url is not None
+            else os.getenv("VANTAGE_EGRESS_WITNESS_URL", "")
+        )
+        self.egress_witness_url: Optional[str] = (
+            raw_egress_url.strip().rstrip("/")
+            if isinstance(raw_egress_url, str) and raw_egress_url.strip()
+            else None
+        )
+        self.allow_uncorroborated_sync: bool = (
+            bool(allow_uncorroborated_sync)
+            if allow_uncorroborated_sync is not None
+            else _env_flag("VANTAGE_ALLOW_UNCORROBORATED_SYNC")
         )
         self._verified_regions: Dict[int, str] = dict(verified_regions or {})
         self.region_claim_status: Dict[int, str] = {}
@@ -1361,10 +1399,28 @@ class BaseValidator:
         syn_signer_hotkey: Optional[str],
         result_map: Dict[str, Any],
         claimed_region: str,
+        task_id: Optional[str] = None,
     ) -> Optional[Tuple[Dict[str, Any], Dict[str, Any]]]:
         submitted_att = "rtt_attestation" in result_map
         if not submitted_att and not self.strict_rtt_required():
             return None
+        clean_tid = str(task_id or "").strip()
+        if clean_tid and submitted_att:
+            cached_eval = self._verified_rtt_by_task.get((int(bound_uid), clean_tid))
+            if cached_eval is not None:
+                cached_att, _ = cached_eval
+                att_val = result_map.get("rtt_attestation")
+                raw_att = (
+                    att_val.get("attestation")
+                    if isinstance(att_val, dict) and isinstance(att_val.get("attestation"), dict)
+                    else att_val
+                )
+                if (
+                    isinstance(raw_att, dict)
+                    and str(raw_att.get("anchor_id") or "").strip() == str(cached_att.get("anchor_id") or "")
+                    and str(raw_att.get("nonce") or "").strip() == str(cached_att.get("nonce") or "")
+                ):
+                    return cached_eval
         verified_att = self._verify_result_rtt_attestation(
             result_map,
             bound_uid=bound_uid,
@@ -1382,6 +1438,10 @@ class BaseValidator:
             centroid,
             float(verified_att["observed_rtt_ms"]),
         )
+        if clean_tid:
+            self._verified_rtt_by_task[(int(bound_uid), clean_tid)] = (verified_att, verdict)
+            while len(self._verified_rtt_by_task) > MAX_ISSUED_CHALLENGES * 2:
+                self._verified_rtt_by_task.popitem(last=False)
         return verified_att, verdict
 
     def _resolve_miner_observed_ip(self, uid_int: int) -> Optional[str]:
@@ -1562,6 +1622,22 @@ class BaseValidator:
         if axon_addr is not None:
             self._axon_observed_ips[uid_int] = str(axon_addr)
 
+        submitted_rtt = "rtt_attestation" in result_map
+        rtt_eval: Optional[Tuple[Dict[str, Any], Dict[str, Any]]] = None
+        if submitted_rtt or self.strict_rtt_required():
+            rtt_eval = self._evaluate_witness_rtt(
+                bound_uid=uid_int,
+                expected_hotkey=expected_hotkey,
+                syn_signer_hotkey=resp.signer_hotkey,
+                result_map=result_map,
+                claimed_region=claimed,
+                task_id=resp.task_id,
+            )
+            if self.strict_rtt_required() and (rtt_eval is None or not bool(rtt_eval[1].get("passed"))):
+                return False
+            if rtt_eval is not None and bool(rtt_eval[1].get("passed")):
+                egress_signed_ok = True
+
         # Bare metagraph axon IP only proves beacon reachability; egress_verified requires
         # validator-supplied external_witness_ip or a cryptographically signed attestation.
         egress_ok = egress_signed_ok or (ext_addr is not None)
@@ -1573,6 +1649,8 @@ class BaseValidator:
             axon_observed_ip=str(axon_addr) if axon_addr is not None else self._axon_observed_ips.get(uid_int),
             external_witness_egress_ip=str(ext_addr) if ext_addr is not None else None,
             egress_verified_signed=egress_signed_ok,
+            rtt_attestation=rtt_eval[0] if rtt_eval is not None else None,
+            rtt_verdict=rtt_eval[1] if rtt_eval is not None else None,
         )
         self._network_witnesses[uid_int] = witness
         eff_tier, asn_source = classify_miner_asn_tier(
@@ -1954,6 +2032,7 @@ class BaseValidator:
                 syn_signer_hotkey=resp.signer_hotkey,
                 result_map=result_map,
                 claimed_region=reg_name,
+                task_id=resp.task_id,
             )
             if rtt_eval is None:
                 geo_score = 0.0
@@ -2104,12 +2183,18 @@ class BaseValidator:
                     for s in resp.drainer_signals
                 )
                 symmetric_verified_defi = False
+                structural_match = False
                 if isinstance(baseline_html, str):
                     try:
                         _, dom_clean = _sanitize_url_for_feed(resp.target_url)
                     except Exception:
                         dom_clean = ""
                     base_analysis = analyze_html(baseline_html[:MAX_EVIDENCE_HTML_CHARS])
+                    structural_match = (
+                        bool(base_analysis.structural_dom_hash)
+                        and base_analysis.structural_dom_hash == analysis.structural_dom_hash
+                        and (baseline_status < 400) == ((http_status or 200) < 400)
+                    )
                     symmetric_verified_defi = is_symmetric_static_web3_surface(
                         dom_clean,
                         resp.target_url,
@@ -2128,7 +2213,11 @@ class BaseValidator:
                     or http_status not in VALID_CLEAN_HTTP_STATUS
                 ):
                     return _fail_obs(float(auth_deadline), claimed or target)
-                correctness = 0.80 if val_delta == 0.0 else max(0.0, min(1.0, 0.80 - val_delta))
+                if isinstance(baseline_html, str):
+                    eff_dyn_delta = 0.0 if (structural_match or symmetric_verified_defi) else val_delta
+                    correctness = max(0.85, min(1.0, round(0.90 - (0.05 * eff_dyn_delta), 6)))
+                else:
+                    correctness = 0.80 if val_delta == 0.0 else max(0.0, min(1.0, 0.80 - val_delta))
         else:
             correctness = 0.0
             if resp.status_class == "cloaked_malicious" and resp.drainer_signals:
@@ -2239,7 +2328,8 @@ class BaseValidator:
             if mal_count == 0 or mal_count <= clean_count:
                 continue
             domain = grp["domain"]
-            if is_verified_defi_origin(domain) and mal_count < 2 and not grp["any_runtime_attested"]:
+            is_uncorroborated = mal_count < 2 and not grp["any_runtime_attested"]
+            if is_uncorroborated and (is_verified_defi_origin(domain) or not self.allow_uncorroborated_sync):
                 continue
             cands = grp["malicious_candidates"]
             if not cands:
@@ -2578,13 +2668,35 @@ class BaseValidator:
                     malicious_prefixes.add(pref)
 
             total_prefs = len(all_prefixes)
-            if total_prefs < 3:
+            if total_prefs == 0:
                 continue
-            has_clean_supermajority = any(
-                len(prefs) * 3 >= total_prefs * 2 for prefs in clean_dom_prefixes.values()
-            )
-            if not has_clean_supermajority or len(malicious_prefixes) * 3 > total_prefs:
-                continue
+            if total_prefs >= 3:
+                has_clean_supermajority = any(
+                    len(prefs) * 3 >= total_prefs * 2 for prefs in clean_dom_prefixes.values()
+                )
+                if not has_clean_supermajority or len(malicious_prefixes) * 3 > total_prefs:
+                    continue
+            elif total_prefs == 2:
+                has_clean_peer = any(len(prefs) >= 1 for prefs in clean_dom_prefixes.values())
+                if not (has_clean_peer and len(malicious_prefixes) == 1):
+                    continue
+            else:
+                if len(malicious_prefixes) != 1:
+                    continue
+                sample_url = ""
+                for i in idxs:
+                    issued_rec = self._issued_challenges.get(str(responses[i].task_id or "").strip())
+                    sample_url = str(
+                        (issued_rec or {}).get("target_url") or responses[i].target_url or ""
+                    ).strip()
+                    if sample_url:
+                        break
+                try:
+                    _, grp_domain = _sanitize_url_for_feed(sample_url) if sample_url else ("", "")
+                except Exception:
+                    grp_domain = ""
+                if not is_verified_defi_origin(grp_domain):
+                    continue
 
             for i in idxs:
                 if responses[i].status_class != "cloaked_malicious":
@@ -2824,6 +2936,106 @@ def query_http_miners(
     return responses, latencies_ms
 
 
+def _extract_result_egress_attestation(result_map: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Extract an optional signed egress witness attestation embedded in miner/relay output."""
+    raw = result_map.get("external_witness_attestation")
+    if not isinstance(raw, dict):
+        raw = result_map.get("egress_witness_attestation")
+    if not isinstance(raw, dict):
+        return None
+    inner = raw.get("attestation")
+    if isinstance(inner, dict):
+        return dict(inner)
+    return dict(raw)
+
+
+def _resolve_external_egress_witness(
+    *,
+    uid: int,
+    hotkey: Optional[str],
+    resp: VantageProbeSynapse,
+    axon_ip: Optional[str] = None,
+    egress_witness_url: Optional[str] = None,
+    explicit_ips: Optional[Dict[int, str]] = None,
+    explicit_attestations: Optional[Dict[int, Dict[str, Any]]] = None,
+    witness_http_client: Optional[httpx.Client] = None,
+) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
+    """Resolve external egress witness IP/attestation from overrides, miner/relay result, or witness URL."""
+    ext_ip: Optional[str] = None
+    if isinstance(explicit_ips, dict) and uid in explicit_ips:
+        ext_ip = _normalize_ip_str(explicit_ips[uid]) or str(explicit_ips[uid]).strip() or None
+
+    ext_att: Optional[Dict[str, Any]] = None
+    if isinstance(explicit_attestations, dict) and isinstance(explicit_attestations.get(uid), dict):
+        ext_att = dict(explicit_attestations[uid])
+    else:
+        result_map = resp.result if isinstance(resp.result, dict) else {}
+        ext_att = _extract_result_egress_attestation(result_map)
+
+    clean_url = (egress_witness_url or "").strip().rstrip("/")
+    if clean_url and (ext_ip is None or ext_att is None):
+        payload = {
+            "uid": int(uid),
+            "hotkey": hotkey or resp.signer_hotkey,
+            "nonce": resp.nonce,
+            "task_id": resp.task_id,
+            "target_url": resp.target_url,
+            "target_region": resp.target_region,
+            "claimed_region": resp.claimed_region,
+            "axon_ip": axon_ip,
+        }
+        try:
+            owns_client = witness_http_client is None
+            http = witness_http_client if witness_http_client is not None else httpx.Client(timeout=3.0)
+            try:
+                w_resp = http.post(clean_url, json=payload)
+                if w_resp.status_code in (404, 405):
+                    w_resp = http.get(
+                        clean_url,
+                        params={
+                            "uid": int(uid),
+                            "nonce": resp.nonce,
+                            "hotkey": hotkey or resp.signer_hotkey or "",
+                            "task_id": resp.task_id,
+                        },
+                    )
+                if w_resp.status_code == 200:
+                    data = w_resp.json()
+                    if isinstance(data, dict):
+                        url_att = (
+                            data.get("external_witness_attestation")
+                            or data.get("egress_witness_attestation")
+                            or data.get("attestation")
+                        )
+                        if isinstance(url_att, dict):
+                            if isinstance(url_att.get("attestation"), dict):
+                                url_att = url_att["attestation"]
+                            if ext_att is None:
+                                ext_att = dict(url_att)
+                        elif "egress_ip" in data and "signature" in data and ext_att is None:
+                            ext_att = dict(data)
+                        raw_url_ip = (
+                            data.get("external_witness_ip")
+                            or data.get("external_witness_egress_ip")
+                            or data.get("egress_ip")
+                            or data.get("observed_ip")
+                        )
+                        if isinstance(raw_url_ip, str) and raw_url_ip.strip() and ext_ip is None:
+                            ext_ip = _normalize_ip_str(raw_url_ip) or raw_url_ip.strip()
+            finally:
+                if owns_client:
+                    http.close()
+        except Exception as exc:
+            logging.getLogger(__name__).warning(
+                "external_egress_witness_lookup_failed uid=%s url=%s err=%s",
+                uid,
+                clean_url,
+                type(exc).__name__,
+            )
+
+    return ext_ip, ext_att
+
+
 def run_validator_step(
     validator: BaseValidator,
     target_url: str,
@@ -2843,6 +3055,10 @@ def run_validator_step(
     canary_beacon_secret: Optional[str] = None,
     cohort_uids: Optional[Sequence[int]] = None,
     relay_url: Optional[str] = None,
+    egress_witness_url: Optional[str] = None,
+    external_witness_ips: Optional[Dict[int, str]] = None,
+    external_witness_attestations: Optional[Dict[int, Dict[str, Any]]] = None,
+    witness_client: Optional[httpx.Client] = None,
 ) -> Tuple[List[VantageProbeSynapse], Dict[int, float]]:
     """Run one validation cycle over Bittensor v11 Subtensor metagraph or HTTP endpoints."""
     if not force_probe and not validator.can_probe_target(target_url):
@@ -2861,6 +3077,12 @@ def run_validator_step(
         probe_tier=probe_tier,
         task_type=task_type or validator.task_type,
         payload=payload,
+    )
+
+    eff_witness_url = (
+        egress_witness_url.strip().rstrip("/")
+        if isinstance(egress_witness_url, str) and egress_witness_url.strip()
+        else (getattr(validator, "egress_witness_url", None) or os.getenv("VANTAGE_EGRESS_WITNESS_URL", "").strip().rstrip("/") or None)
     )
 
     use_bt = mode == "bittensor" or (mode == "auto" and HAS_BITTENSOR and wallet is not None and subtensor is not None)
@@ -2931,13 +3153,26 @@ def run_validator_step(
                 if uid < 0:
                     continue
                 responded_bt_uids.add(uid)
+                axon_ip = bt_observed_ips.get(uid)
+                ext_ip, ext_att = _resolve_external_egress_witness(
+                    uid=uid,
+                    hotkey=hk,
+                    resp=resp,
+                    axon_ip=axon_ip,
+                    egress_witness_url=eff_witness_url,
+                    explicit_ips=external_witness_ips,
+                    explicit_attestations=external_witness_attestations,
+                    witness_http_client=witness_client,
+                )
                 passed = validator.verify_canary_witness(
                     uid,
                     resp,
                     expected_dom_hash=canary_expected_dom_hash,
                     beacon_secret=canary_beacon_secret,
                     expected_hotkey=hk,
-                    observed_ip=bt_observed_ips.get(uid),
+                    observed_ip=axon_ip,
+                    external_witness_ip=ext_ip,
+                    external_witness_attestation=ext_att,
                 )
                 if not passed:
                     failed_canary_uids.add(uid)
@@ -3211,12 +3446,24 @@ def run_validator_step(
             if uid < 0:
                 continue
             responded_http_uids.add(uid)
+            ext_ip, ext_att = _resolve_external_egress_witness(
+                uid=uid,
+                hotkey=hk,
+                resp=resp,
+                axon_ip=validator._axon_observed_ips.get(uid),
+                egress_witness_url=eff_witness_url,
+                explicit_ips=external_witness_ips,
+                explicit_attestations=external_witness_attestations,
+                witness_http_client=witness_client,
+            )
             passed = validator.verify_canary_witness(
                 uid,
                 resp,
                 expected_dom_hash=canary_expected_dom_hash,
                 beacon_secret=canary_beacon_secret,
                 expected_hotkey=hk,
+                external_witness_ip=ext_ip,
+                external_witness_attestation=ext_att,
             )
             if not passed:
                 failed_canary_uids_http.add(uid)

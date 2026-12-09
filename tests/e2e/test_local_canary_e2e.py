@@ -404,10 +404,11 @@ def test_subtensor_localnet_proof_fails_closed_when_unreachable() -> None:
         sock.bind(("127.0.0.1", 0))
         unused_port = int(sock.getsockname()[1])
 
+    script_path = Path(__file__).resolve().parents[2] / "scripts" / "ops" / "run_subtensor_localnet_proof.py"
     proc = subprocess.run(
         [
             sys.executable,
-            "scripts/ops/run_subtensor_localnet_proof.py",
+            str(script_path),
             "--endpoint",
             f"ws://127.0.0.1:{unused_port}",
         ],

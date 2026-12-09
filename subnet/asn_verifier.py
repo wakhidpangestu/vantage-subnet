@@ -205,6 +205,7 @@ DATACENTER_CIDRS: Tuple[Tuple[IPNetwork, str], ...] = tuple(
 )
 
 _DB_CACHE: Dict[str, Tuple[int, Dict[str, str], List[Tuple[IPNetwork, str]]]] = {}
+_BUNDLED_ASN_DB_PATH = Path(__file__).resolve().parent / "data" / "datacenter_asns.json"
 
 
 def normalize_asn(raw_asn: Optional[str]) -> Optional[str]:
@@ -281,18 +282,8 @@ def _ingest_override_entries(
             asn_overrides[norm_asn] = tier
 
 
-def _load_asn_override_db(
-    asn_db_path: Optional[str] = None,
-) -> Tuple[Dict[str, str], List[Tuple[IPNetwork, str]]]:
-    """Load and cache optional JSON ASN/CIDR/IP tier overrides."""
-    raw_path = asn_db_path if asn_db_path is not None else os.getenv("VANTAGE_ASN_DB_PATH")
-    if not isinstance(raw_path, (str, Path)):
-        return {}, []
-    path_str = str(raw_path).strip()
-    if not path_str:
-        return {}, []
-
-    path = Path(path_str)
+def _load_asn_db_file(path: Path) -> Tuple[Dict[str, str], List[Tuple[IPNetwork, str]]]:
+    """Load and mtime-cache a JSON ASN/CIDR/IP override file."""
     if not path.is_file():
         return {}, []
 
@@ -328,6 +319,24 @@ def _load_asn_override_db(
     return asn_overrides, cidr_overrides
 
 
+def _load_bundled_datacenter_db() -> Tuple[Dict[str, str], List[Tuple[IPNetwork, str]]]:
+    """Load the bundled offline cloud/VPS/CDN ASN and CIDR fallback dataset."""
+    return _load_asn_db_file(_BUNDLED_ASN_DB_PATH)
+
+
+def _load_asn_override_db(
+    asn_db_path: Optional[str] = None,
+) -> Tuple[Dict[str, str], List[Tuple[IPNetwork, str]]]:
+    """Load and cache optional JSON ASN/CIDR/IP tier overrides."""
+    raw_path = asn_db_path if asn_db_path is not None else os.getenv("VANTAGE_ASN_DB_PATH")
+    if not isinstance(raw_path, (str, Path)):
+        return {}, []
+    path_str = str(raw_path).strip()
+    if not path_str:
+        return {}, []
+    return _load_asn_db_file(Path(path_str))
+
+
 def _match_cidr_tier(addr: IPAddress, networks: List[Tuple[IPNetwork, str]]) -> Optional[str]:
     for net, tier in networks:
         if addr.version == net.version and addr in net:
@@ -340,7 +349,10 @@ def is_datacenter_ip(observed_ip: Optional[str]) -> bool:
     pub_ip = _parse_public_ip(observed_ip)
     if pub_ip is None:
         return False
-    return any(pub_ip.version == net.version and pub_ip in net for net, _ in DATACENTER_CIDRS)
+    if any(pub_ip.version == net.version and pub_ip in net for net, _ in DATACENTER_CIDRS):
+        return True
+    _, bundled_cidrs = _load_bundled_datacenter_db()
+    return _match_cidr_tier(pub_ip, bundled_cidrs) == "datacenter"
 
 
 def classify_miner_asn_tier(
@@ -361,6 +373,7 @@ def classify_miner_asn_tier(
     pub_ip = _parse_public_ip(observed_ip)
     norm_asn = normalize_asn(claimed_asn)
     asn_overrides, cidr_overrides = _load_asn_override_db(asn_db_path)
+    bundled_asns, bundled_cidrs = _load_bundled_datacenter_db()
 
     db_ip_tier = _match_cidr_tier(pub_ip, cidr_overrides) if pub_ip is not None else None
     db_asn_tier = asn_overrides.get(norm_asn) if norm_asn is not None else None
@@ -368,15 +381,24 @@ def classify_miner_asn_tier(
     if db_ip_tier == "datacenter":
         return "datacenter", "asn_db_ip_datacenter"
 
-    claimed_is_datacenter = db_asn_tier == "datacenter" or norm_asn in DATACENTER_ASNS
+    explicit_asn_dc = db_asn_tier == "datacenter" or norm_asn in DATACENTER_ASNS
+    bundled_asn_dc = (
+        db_asn_tier is None
+        and norm_asn is not None
+        and bundled_asns.get(norm_asn) == "datacenter"
+    )
+    claimed_is_datacenter = explicit_asn_dc or bundled_asn_dc
 
     if db_ip_tier is not None:
         if claimed_is_datacenter:
             return "datacenter", "datacenter_asn_override"
         return db_ip_tier, "asn_db_ip_verified"
 
-    if pub_ip is not None and is_datacenter_ip(str(pub_ip)):
-        return "datacenter", "ip_cidr_override"
+    if pub_ip is not None:
+        if any(pub_ip.version == net.version and pub_ip in net for net, _ in DATACENTER_CIDRS):
+            return "datacenter", "ip_cidr_override"
+        if _match_cidr_tier(pub_ip, bundled_cidrs) == "datacenter":
+            return "datacenter", "ip_cidr_override"
 
     if claimed_is_datacenter:
         return "datacenter", "datacenter_asn_override"

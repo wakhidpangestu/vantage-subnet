@@ -55,12 +55,12 @@ Every API payload and UI surface carries explicit provenance flags:
 | `GET /v1/feed` | Live-Only by Default | `sqlite_gateway` | `feed_provenance` (`validator_consensus`, `single_host_canary`, `synthetic_simulation`, `mixed`) | N/A | Filters `is_simulated = 0` unless `include_simulated=true` is passed; WAF `403`/`429`/`503` and clean scans are excluded. |
 | `GET /v1/telemetry` | Validator State or Cohort Fallback | `onchain_verified`, `persisted_local_validator`, or `synthetic_cohort` | `rpc_verified` (`chain_synced: true`), `unverified_local_metadata` / `offchain_local_state` (`chain_synced: false`), or `synthetic_non_live` | N/A | Distinguishes confirmed included/finalized on-chain weights from local-only validator state and synthetic fallback. |
 
-### 3.1 External Operational Prerequisites (`2/4` Verified, `2/4` Remaining Phase 3 Gates)
+### 3.1 External Operational Prerequisites (`3/4` Verified, `1/4` Remaining Phase 3 Gate)
 
 1. **Live Docker Sandbox Runtime Execution (`VERIFIED`):** Executed `deploy/docker-compose.browser-sandbox.yml` and `deploy/sandbox-entrypoint.sh` live on Docker Engine `29.9.2` (`artifacts/phase3/docker_sandbox_proof.json`, re-captured Dec 7, 2026 `19:32 UTC`), verifying non-root `UID 10001`, `18` `iptables` + `16` `ip6tables` `OUTPUT` lines, blocked metadata/RFC1918 egress, and hardened Playwright Profile B EIP-6963 sentinel (`stealth_globals_hidden: true`, `no_real_keys: true`).
 2. **Funded Bittensor `tTAO` Public Testnet NetUID + Dual-Validator CRv3 (`VERIFIED`):** Registered `NetUID 682` (`Vantage`) on `wss://test.finney.opentensor.ai:443` with CRv3 (`bittensor-drand`) + Yuma3 active (`block 8616539`, `neuron_count: 6` across `4` coldkeys / `6` hotkeys [UIDs 0, 2, 3 share owner coldkey]; Validator #2 `8616333-0008` revealed on-chain at round `34645029`, Validator #1 `8616375-0006` committed for round `34646471`, archived in `artifacts/phase3/testnet_proof.json`) plus Subtensor EVM Testnet `VantageThreatRegistry.sol` (`0x44B01f2A29Ad7a0c7396686bBD56aB25c3346C42`).
 3. **2-3 Physically Separate Multi-Region Egress Hosts (`PENDING_EXTERNAL`):** Deploying regional miners and `scripts/servers/egress_witness_server.py` (or native Rust `vantage witness`) on physical hosts across distinct ASNs (`multi_region_independent = true`, `geo_verified = true`).
-4. **Public Web Dashboard & Gateway HTTPS URL (`PENDING_EXTERNAL`):** Deploying `web/` + gateway publicly over HTTPS and passing `--dashboard-url https://...` to `scripts/ops/checkpoint2_readiness.py`.
+4. **Public Web Dashboard & Gateway HTTPS URL (`VERIFIED`):** Live HTTPS portal deployed at `https://vantage-subnet.vercel.app` (`web/` Next.js 16 App Router UI + `/api/gateway/[...path]` proxy integration).
 
 ## 4. Open-Source License, Hackathon Code Provenance & Scope Boundary
 

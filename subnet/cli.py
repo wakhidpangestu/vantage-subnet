@@ -32,6 +32,13 @@ def _load_bt_context(
     return wallet, subtensor
 
 
+def _env_flag(name: str, default: bool = False) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
 def _default_netuid() -> int:
     raw = os.environ.get("VANTAGE_NETUID", "").strip()
     if raw:
@@ -300,6 +307,27 @@ def build_validator_parser() -> argparse.ArgumentParser:
         help="Validator-side canary beacon secret (never sent to miners).",
     )
     parser.add_argument(
+        "--witness-secret",
+        default=os.environ.get("VANTAGE_WITNESS_SECRET"),
+        help="Shared HMAC secret for verifying external egress/runtime witness attestations.",
+    )
+    parser.add_argument(
+        "--rtt-witness-secret",
+        default=os.environ.get("VANTAGE_RTT_WITNESS_SECRET"),
+        help="Optional dedicated HMAC secret for RTT witness attestations.",
+    )
+    parser.add_argument(
+        "--egress-witness-url",
+        default=os.environ.get("VANTAGE_EGRESS_WITNESS_URL"),
+        help="Optional external egress witness endpoint URL for canary verification.",
+    )
+    parser.add_argument(
+        "--require-rtt",
+        action="store_true",
+        default=_env_flag("VANTAGE_REQUIRE_RTT") or _env_flag("VANTAGE_REQUIRE_RTT_ATTESTATION"),
+        help="Require cryptographically verified RTT witness attestations (fail closed when missing/invalid).",
+    )
+    parser.add_argument(
         "--cohort-uids",
         default=None,
         help="Optional comma- or space-separated miner UIDs to restrict Bittensor probing.",
@@ -360,6 +388,10 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
         require_signature=not args.allow_unsigned,
         allow_hmac=(args.mode != "bittensor" and args.hmac_secret is not None),
         allow_unverified_geo=args.allow_unverified_geo,
+        witness_secret=args.witness_secret,
+        require_rtt_attestation=bool(args.require_rtt),
+        rtt_witness_secret=args.rtt_witness_secret,
+        egress_witness_url=args.egress_witness_url,
     )
     endpoints = _parse_miners(args.miners)
     cohort_uids = _parse_cohort_uids(args.cohort_uids)
@@ -428,6 +460,7 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
                 task_type=step_task_type,
                 canary_beacon_secret=args.canary_beacon_secret,
                 cohort_uids=cohort_uids,
+                egress_witness_url=args.egress_witness_url,
             )
         except Exception as exc:
             if args.once:

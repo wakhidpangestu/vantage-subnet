@@ -214,15 +214,10 @@ def test_full_merged_wave7_cluster_e2e(tmp_path: Path, monkeypatch: pytest.Monke
             assert snap["3"]["sybil_factor"] == 0.5
             assert snap["5"]["sybil_factor"] == 0.5
 
-            # Standalone BaseValidator sync populated /v1/feed directly in vantage_e2e.db
-            # Each region had 1 unique /24 prefix without runtime witness -> single_miner_uncorroborated
+            # Standalone BaseValidator sync must NOT write uncorroborated 1-prefix findings
+            # into /v1/feed by default (prevents single-miner feed poisoning).
             feed_after_val = client.get("/v1/feed").json()
-            assert feed_after_val["count"] >= 1
-            assert feed_after_val["feed_provenance"] == "single_host_canary"
-            assert all(
-                item["execution_mode"] == "single_miner_uncorroborated"
-                for item in feed_after_val["items"]
-            )
+            assert feed_after_val["count"] == 0
 
             # Verify /v1/telemetry reads persisted state cleanly
             tel = client.get("/v1/telemetry").json()
