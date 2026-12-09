@@ -49,6 +49,9 @@ export async function fetchEconomicsWithFallback(signal?: AbortSignal): Promise<
     const res = await fetch(getGatewayUrl("/v1/economics"), { signal, cache: "no-store" });
     if (!res.ok) return FALLBACK_ECONOMICS;
     const raw = (await res.json()) as Record<string, unknown>;
+    if (raw.gateway_reachable === false || raw.execution_mode === "offline_replay") {
+      return FALLBACK_ECONOMICS;
+    }
     const modelA = (raw.model_a ?? {}) as Record<string, unknown>;
     const limits = (raw.gateway_demo_limits ?? {}) as Record<string, unknown>;
     const split = (raw.revenue_split ?? {}) as Record<string, unknown>;

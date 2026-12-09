@@ -394,6 +394,15 @@ export async function runScanWithFallback(
     }
 
     const data = (await res.json()) as Record<string, unknown>;
+    if (data?.gateway_reachable === false || data?.execution_mode === "offline_replay") {
+      if (matchedCase) {
+        return buildRealCaseScanVerdict(matchedCase, region);
+      }
+      throw new ScanUnavailableError("Live gateway is unreachable from this deployment.", {
+        httpStatus: res.status,
+        detail: typeof data.detail === "string" ? data.detail : "Upstream gateway unreachable",
+      });
+    }
     const diff = (data?.diff ?? {}) as Record<string, unknown>;
     const baseSide = (data?.baseline ?? diff?.baseline_us_dc) as Record<string, unknown> | undefined;
     const regSide = (data?.regional ?? diff?.regional_vantage) as Record<string, unknown> | undefined;
@@ -884,7 +893,12 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
 
   try {
     const data = (await res.json()) as Record<string, unknown>;
-    if (!data || !Array.isArray(data.miners)) {
+    if (
+      !data ||
+      data.gateway_reachable === false ||
+      data.execution_mode === "offline_replay" ||
+      !Array.isArray(data.miners)
+    ) {
       return offlineFallback;
     }
 
@@ -1105,6 +1119,12 @@ export async function fetchFeedWithFallback(): Promise<FeedPayload> {
 
   try {
     const data = (await res.json()) as Record<string, unknown> | unknown[];
+    if (
+      !Array.isArray(data) &&
+      (data?.gateway_reachable === false || data?.execution_mode === "offline_replay")
+    ) {
+      return offlineFallback;
+    }
     const rawItems = Array.isArray(data) ? data : (data?.items as unknown);
     if (!Array.isArray(rawItems)) {
       return offlineFallback;

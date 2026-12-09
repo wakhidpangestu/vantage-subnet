@@ -698,9 +698,24 @@
   animation: 0.55s linear infinite lab-flow;
 }
 
+@media (max-width: 639.98px) {
+  .lab-card-head {
+    margin-bottom: 6px;
+  }
+  .lab-inner {
+    padding: 11px 12px;
+  }
+  .lab-row-input {
+    height: 36px;
+  }
+  .lab-prow {
+    height: 26px;
+  }
+}
+
 /* === Radial Hub & ScatterGrow (#product) === */
 .lp-sg {
-  padding: 96px 16px 64px;
+  padding: 40px 16px 28px;
 }
 
 .lp-sg-marks {
@@ -713,7 +728,7 @@
 
 .lp-sg-product {
   max-width: 1180px;
-  margin: 56px auto 0;
+  margin: 28px auto 0;
 }
 
 .lp-shot {
@@ -726,30 +741,38 @@
 }
 
 .lp-hub {
-  --hx: 124px;
-  --hy: 150px;
-  --m: 36px;
-  --c: 28px;
-  --cw: 72px;
-  --oy: 210px;
-  height: 420px;
+  --hx: 116px;
+  --hy: 96px;
+  --m: 32px;
+  --c: 24px;
+  --cw: 64px;
+  --oy: 125px;
+  height: 250px;
   margin: 8px -16px 0;
   position: relative;
   overflow: hidden;
 }
 
 @media (min-width: 768px) {
+  .lp-sg {
+    padding: 72px 16px 56px;
+  }
+  .lp-sg-product {
+    margin: 44px auto 0;
+  }
   .lp-hub {
     --hx: min(340px, 30vw);
     --hy: 210px;
     --m: 48px;
+    --c: 28px;
+    --cw: 72px;
     --oy: 280px;
     height: 580px;
     margin-inline: 0;
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
+@media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
   .lp-sg {
     height: 100vh;
     padding: 0;
@@ -801,15 +824,6 @@
     margin: 0;
     position: absolute;
     inset: 0;
-  }
-}
-
-@media (max-width: 767.98px) and (prefers-reduced-motion: no-preference) {
-  .lp-sg-head {
-    top: 11vh;
-  }
-  .lp-sg-product {
-    inset: 3vh 12px;
   }
 }
 
@@ -1079,16 +1093,16 @@ a:hover > .lp-mark,
 
 /* === RunSentence Section (data-tone="run") === */
 .lp-run {
-  padding: 96px 0 64px;
+  padding: 40px 0 28px;
 }
 
 .lp-run-graph {
   max-width: 1000px;
-  margin: 48px auto 0;
+  margin: 24px auto 0;
   padding-inline: 16px;
 }
 
-@media (prefers-reduced-motion: no-preference) {
+@media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
   .lp-run {
     place-items: center;
     height: 100vh;
@@ -1118,7 +1132,7 @@ a:hover > .lp-mark,
   display: none;
 }
 
-@media (prefers-reduced-motion: no-preference) {
+@media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
   .lp-how-stage {
     height: 100vh;
     display: block;
@@ -1162,24 +1176,49 @@ a:hover > .lp-mark,
 
 /* === FindingsWheel (data-tone="findings") === */
 .lp-wheel {
-  padding: 96px 16px;
+  padding: 40px 16px;
 }
 
 .lp-wheel-ring {
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
   gap: 12px;
-  max-width: 1080px;
-  margin: 48px auto 0;
-  display: grid;
+  margin: 24px -16px 0;
   list-style: none;
-  padding: 0;
+  padding: 0 16px 8px;
+  scrollbar-width: none;
+}
+
+.lp-wheel-ring::-webkit-scrollbar {
+  display: none;
+}
+
+.lp-wheel-card {
+  flex: 0 0 264px;
+  scroll-snap-align: center;
+}
+
+@media (min-width: 768px) {
+  .lp-wheel-ring {
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 12px;
+    max-width: 1080px;
+    margin: 48px auto 0;
+    display: grid;
+    padding: 0;
+    overflow: visible;
+  }
+  .lp-wheel-card {
+    flex: initial;
+  }
 }
 
 .lp-wheel-read {
   display: none;
 }
 
-@media (prefers-reduced-motion: no-preference) {
+@media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
   .lp-wheel {
     clip-path: inset(0);
     height: 100vh;
@@ -1218,32 +1257,6 @@ a:hover > .lp-mark,
     display: block;
     position: absolute;
     top: calc(52vh + 150px);
-  }
-}
-
-@media (max-width: 767.98px) and (prefers-reduced-motion: no-preference) {
-  .lp-wheel-head {
-    top: 10vh;
-  }
-  .lp-wheel-ring {
-    --r: 760px;
-    top: calc(54vh + var(--r));
-  }
-  .lp-wheel-card {
-    width: 224px;
-    height: 164px;
-    top: -82px;
-    left: -112px;
-  }
-  .lp-wheel-read {
-    top: calc(54vh + 112px);
-  }
-  .lp-wheel-read p + p {
-    -webkit-line-clamp: 5;
-    -webkit-box-orient: vertical;
-    font-size: 14px;
-    display: -webkit-box;
-    overflow: hidden;
   }
 }
 
@@ -1591,7 +1604,7 @@ a:hover > .lp-mark,
   display: block;
 }
 
-@media (prefers-reduced-motion: no-preference) {
+@media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
   .lp-cmp-stage {
     flex-direction: column;
     justify-content: center;
@@ -1624,7 +1637,7 @@ a:hover > .lp-mark,
   }
 }
 
-@media (max-width: 1023.98px) and (prefers-reduced-motion: no-preference) {
+@media (min-width: 768px) and (max-width: 1023.98px) and (prefers-reduced-motion: no-preference) {
   .lp-cmp-stage {
     justify-content: flex-start;
     padding-top: 8vh;

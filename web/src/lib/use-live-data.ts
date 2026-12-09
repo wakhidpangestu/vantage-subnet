@@ -77,6 +77,10 @@ export function useHealth(intervalMs = 30000): HealthReadout | null | undefined 
         if (!res.ok) throw new Error(`health ${res.status}`);
         const data = (await res.json()) as Record<string, unknown>;
         if (cancelled) return;
+        if (data.gateway_reachable === false || data.execution_mode === "offline_replay") {
+          setHealth(null);
+          return;
+        }
         setHealth({
           engine: typeof data.engine === "string" ? data.engine : null,
           status: typeof data.status === "string" ? data.status : null,
@@ -103,4 +107,62 @@ export function useHealth(intervalMs = 30000): HealthReadout | null | undefined 
   }, [intervalMs]);
 
   return health;
+}
+
+export interface TestnetStatusReadout {
+  checkedAt: string;
+  finney: {
+    reachable: boolean;
+    network: string;
+    netuid: number;
+    rpcUrl: string;
+    blockNumber: number | null;
+    parentHash: string | null;
+  };
+  evm: {
+    reachable: boolean;
+    chainId: number;
+    network: string;
+    rpcUrl: string;
+    blockNumber: number | null;
+    registryAddress: string;
+    contractDeployed: boolean;
+    attesterCount: number | null;
+    quorumThreshold: number | null;
+    sampleReportFlagged: boolean | null;
+  };
+}
+
+/** Fetches read-only live Finney (NetUID 682) and Subtensor EVM (Chain 945) state from /api/testnet. */
+export function useTestnetStatus(intervalMs = 45000): TestnetStatusReadout | null | undefined {
+  const [status, setStatus] = useState<TestnetStatusReadout | null | undefined>(undefined);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4500);
+      try {
+        const res = await fetch("/api/testnet", {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        if (!res.ok) throw new Error(`testnet ${res.status}`);
+        const data = (await res.json()) as TestnetStatusReadout;
+        if (!cancelled) setStatus(data);
+      } catch {
+        if (!cancelled) setStatus(null);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    void load();
+    const id = intervalMs > 0 ? window.setInterval(() => void load(), intervalMs) : 0;
+    return () => {
+      cancelled = true;
+      if (id) window.clearInterval(id);
+    };
+  }, [intervalMs]);
+
+  return status;
 }

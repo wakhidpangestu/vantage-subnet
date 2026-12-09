@@ -305,6 +305,9 @@ export async function evaluateGuard(
 
   if (rpcRes.status === "fulfilled" && rpcRes.value.ok) {
     const rpcJson = asRecord(await rpcRes.value.json());
+    if (rpcJson.gateway_reachable === false || rpcJson.execution_mode === "offline_replay") {
+      return buildPreview(origin, region, method, "local_guard_preview", rpcRequest, performance.now() - startedAt);
+    }
     const checkJson =
       checkRes.status === "fulfilled" && checkRes.value.ok
         ? asRecord(await checkRes.value.json())
@@ -351,14 +354,16 @@ export async function evaluateGuard(
     clearTimeout(scanTimer);
     if (scanRes.ok) {
       const scan = asRecord(await scanRes.json());
-      const commitment = asRecord(scan.registry_commitment);
-      return buildPreview(origin, region, method, "scan_backed_mirror", rpcRequest, performance.now() - startedAt, {
-        isCloaked: Boolean(scan.is_cloaked),
-        cloakingDelta: Number(scan.cloaking_delta ?? 0),
-        evidenceHash: String(scan.evidence_hash ?? "--"),
-        domainHash: commitment.domain_hash ? String(commitment.domain_hash) : null,
-        reportId: commitment.report_id ? String(commitment.report_id) : null,
-      });
+      if (scan.gateway_reachable !== false && scan.execution_mode !== "offline_replay") {
+        const commitment = asRecord(scan.registry_commitment);
+        return buildPreview(origin, region, method, "scan_backed_mirror", rpcRequest, performance.now() - startedAt, {
+          isCloaked: Boolean(scan.is_cloaked),
+          cloakingDelta: Number(scan.cloaking_delta ?? 0),
+          evidenceHash: String(scan.evidence_hash ?? "--"),
+          domainHash: commitment.domain_hash ? String(commitment.domain_hash) : null,
+          reportId: commitment.report_id ? String(commitment.report_id) : null,
+        });
+      }
     }
   } catch {
     // Fall through to honest offline reference replay.

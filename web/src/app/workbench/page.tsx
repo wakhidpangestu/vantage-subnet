@@ -11,7 +11,7 @@ import {
   SfTelemetryGlobeIcon,
 } from "@/components/AppleIcons";
 import type { ExternalProbeTarget, ScanVerdict, VantageRegion } from "@/lib/types";
-import { useHealth, useLiveData } from "@/lib/use-live-data";
+import { useHealth, useLiveData, useTestnetStatus } from "@/lib/use-live-data";
 import { resolveEngineRuntime } from "@/lib/vantage-data";
 import { VantageNav } from "@/components/VantageNav";
 import { CloakingInspector } from "@/components/CloakingInspector";
@@ -94,6 +94,7 @@ function WorkbenchShell() {
   const reduced = Boolean(useReducedMotion());
 
   const health = useHealth();
+  const testnet = useTestnetStatus();
   const { telemetry, feed, refreshing, reload } = useLiveData(refreshTrigger);
 
   const runtime = resolveEngineRuntime(health?.engine ?? telemetry?.engine);
@@ -211,54 +212,86 @@ function WorkbenchShell() {
                 })}
               </div>
 
-              {/* Right Compact Live Telemetry Status Bar */}
-              <div className="flex h-8 w-full items-center justify-between gap-1.5 rounded-full border border-white/[.08] bg-[#141417]/90 px-3 font-mono text-[10.5px] tabular-nums whitespace-nowrap min-[390px]:text-[11px] lg:h-9 lg:w-auto lg:justify-end lg:gap-2.5 lg:px-3.5 lg:text-[12px]">
-                <span className="inline-flex min-w-0 items-center gap-1.5">
-                  <span
-                    className={`size-1.5 shrink-0 rounded-full ${
-                      health ? "animate-pulse bg-green shadow-[0_0_8px_var(--green)]" : "bg-yellow"
-                    }`}
-                    aria-hidden="true"
-                  />
-                  <span className="truncate font-medium text-fg md:hidden">
-                    {gatewayStatus === "offline"
-                      ? "Gateway offline"
-                      : gatewayStatus === "connecting"
-                        ? "Connecting..."
-                        : runtime.isRust
-                          ? "Rust Axum"
-                          : runtime.label === "Gateway Endpoint"
-                            ? "Gateway"
-                            : runtime.label}
+              {/* Right Compact Live Telemetry Status Strip */}
+              <div className="flex w-full flex-col gap-1.5 lg:w-auto lg:flex-row lg:items-center lg:gap-2">
+                {testnet?.finney.reachable || testnet?.evm.reachable ? (
+                  <div
+                    className="flex h-8 w-full items-center justify-between gap-2 rounded-full border border-green/25 bg-[#111613]/90 px-3 font-mono text-[10.5px] tabular-nums whitespace-nowrap min-[390px]:text-[11px] lg:h-9 lg:w-auto lg:justify-start lg:px-3.5 lg:text-[12px]"
+                    title="Direct read-only RPC status from Bittensor Finney and Subtensor EVM Chain 945"
+                  >
+                    <span className="inline-flex items-center gap-1.5 text-fg">
+                      <span
+                        className="size-1.5 shrink-0 rounded-full bg-green shadow-[0_0_8px_var(--green)]"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        Finney NetUID 682
+                        {testnet?.finney.blockNumber !== null && testnet?.finney.blockNumber !== undefined
+                          ? ` · #${testnet.finney.blockNumber.toLocaleString()}`
+                          : ""}
+                      </span>
+                    </span>
+                    {testnet?.evm.reachable && (
+                      <>
+                        <span aria-hidden="true" className="text-white/20">
+                          ·
+                        </span>
+                        <span className="text-green">
+                          Chain 945 Live
+                        </span>
+                      </>
+                    )}
+                  </div>
+                ) : null}
+
+                <div className="flex h-8 w-full items-center justify-between gap-1.5 rounded-full border border-white/[.08] bg-[#141417]/90 px-3 font-mono text-[10.5px] tabular-nums whitespace-nowrap min-[390px]:text-[11px] lg:h-9 lg:w-auto lg:justify-end lg:gap-2.5 lg:px-3.5 lg:text-[12px]">
+                  <span className="inline-flex min-w-0 items-center gap-1.5">
+                    <span
+                      className={`size-1.5 shrink-0 rounded-full ${
+                        health ? "animate-pulse bg-green shadow-[0_0_8px_var(--green)]" : "bg-yellow"
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate font-medium text-fg md:hidden">
+                      {gatewayStatus === "offline"
+                        ? "Gateway offline"
+                        : gatewayStatus === "connecting"
+                          ? "Connecting..."
+                          : runtime.isRust
+                            ? "Rust Axum"
+                            : runtime.label === "Gateway Endpoint"
+                              ? "Gateway"
+                              : runtime.label}
+                    </span>
+                    <span className="hidden truncate font-medium text-fg md:inline">
+                      {gatewayStatus === "offline"
+                        ? "Gateway offline"
+                        : gatewayStatus === "connecting"
+                          ? "Connecting..."
+                          : runtime.label}
+                    </span>
                   </span>
-                  <span className="hidden truncate font-medium text-fg md:inline">
-                    {gatewayStatus === "offline"
-                      ? "Gateway offline"
-                      : gatewayStatus === "connecting"
-                        ? "Connecting..."
-                        : runtime.label}
+                  <span aria-hidden="true" className="text-white/20">
+                    ·
                   </span>
-                </span>
-                <span aria-hidden="true" className="text-white/20">
-                  ·
-                </span>
-                <span className="shrink-0 text-muted">
-                  <span className="font-medium text-fg">{activeMinersDisplay}</span>{" "}
-                  Miners
-                </span>
-                <span aria-hidden="true" className="text-white/20">
-                  ·
-                </span>
-                <span className="shrink-0 text-muted">{epochLabel}</span>
-                <span aria-hidden="true" className="text-white/20">
-                  ·
-                </span>
-                <span className="shrink-0 text-muted">
-                  <span className={`font-medium ${flaggedCount && flaggedCount > 0 ? "text-red" : "text-green"}`}>
-                    {flaggedCount === null ? "--" : flaggedCount}
-                  </span>{" "}
-                  Flagged
-                </span>
+                  <span className="shrink-0 text-muted">
+                    <span className="font-medium text-fg">{activeMinersDisplay}</span>{" "}
+                    Miners
+                  </span>
+                  <span aria-hidden="true" className="text-white/20">
+                    ·
+                  </span>
+                  <span className="shrink-0 text-muted">{epochLabel}</span>
+                  <span aria-hidden="true" className="text-white/20">
+                    ·
+                  </span>
+                  <span className="shrink-0 text-muted">
+                    <span className={`font-medium ${flaggedCount && flaggedCount > 0 ? "text-red" : "text-green"}`}>
+                      {flaggedCount === null ? "--" : flaggedCount}
+                    </span>{" "}
+                    Flagged
+                  </span>
+                </div>
               </div>
             </div>
           </div>

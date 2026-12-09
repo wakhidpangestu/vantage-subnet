@@ -44,17 +44,72 @@ export function isSafeSegment(seg) {
   return true;
 }
 
+export function hasConfiguredGateway(env = process.env) {
+  const candidates = [
+    env.VANTAGE_API_BASE,
+    env.VANTAGE_GATEWAY_URL,
+    env.VANTAGE_API_URL,
+    env.NEXT_PUBLIC_API_URL,
+  ];
+  return candidates.some((val) => typeof val === "string" && val.trim().length > 0);
+}
+
 /**
  * @param {NodeJS.ProcessEnv} [env]
  * @returns {string}
  */
 export function resolveUpstreamBase(env = process.env) {
   const raw =
-    env.VANTAGE_GATEWAY_URL ||
-    env.VANTAGE_API_URL ||
-    env.NEXT_PUBLIC_API_URL ||
+    env.VANTAGE_API_BASE?.trim() ||
+    env.VANTAGE_GATEWAY_URL?.trim() ||
+    env.VANTAGE_API_URL?.trim() ||
+    env.NEXT_PUBLIC_API_URL?.trim() ||
     "http://127.0.0.1:8080";
   return raw.replace(/\/+$/, "");
+}
+
+/**
+ * Returns a redacted HTTP 200 offline-replay envelope so unconfigured or unreachable
+ * gateways never trigger 502 browser console errors while keeping provenance explicit.
+ * @param {string} normalizedPath
+ * @param {string} reason
+ */
+export function buildOfflineReplayResponse(normalizedPath, reason) {
+  const base = {
+    gateway_reachable: false,
+    execution_mode: "offline_replay",
+    status: "offline",
+    detail: reason,
+  };
+
+  /** @type {Record<string, unknown>} */
+  let payload = base;
+  if (normalizedPath === "/v1/telemetry") {
+    payload = {
+      ...base,
+      miners: [],
+      regions: [],
+      active_miners: 0,
+      total_miners: 0,
+      chain_synced: false,
+      onchain_confirmed: false,
+    };
+  } else if (normalizedPath === "/v1/network/health" || normalizedPath === "/health") {
+    payload = { ...base, engine: null, netuid: 682 };
+  } else if (normalizedPath === "/v1/feed") {
+    payload = { ...base, items: [] };
+  } else if (normalizedPath === "/v1/economics") {
+    payload = { ...base, live_billing_enabled: false };
+  }
+
+  return {
+    status: 200,
+    bodyText: JSON.stringify(payload),
+    headers: {
+      ...PROXY_RESPONSE_HEADERS,
+      "x-vantage-gateway-status": "offline_replay",
+    },
+  };
 }
 
 /**
@@ -205,6 +260,10 @@ export async function proxyGatewayRequest(request, path, options = {}) {
     };
   }
 
+  if (!hasConfiguredGateway(env) && !options.fetchImpl && (env.VERCEL || env.NODE_ENV === "production")) {
+    return buildOfflineReplayResponse(target.normalizedPath, "Upstream gateway not configured");
+  }
+
   const headers = buildUpstreamHeaders(request.headers, env);
 
   try {
@@ -217,6 +276,10 @@ export async function proxyGatewayRequest(request, path, options = {}) {
       signal: AbortSignal.timeout(timeoutMs),
     });
 
+    if (upstreamRes.status === 502 || upstreamRes.status === 504) {
+      return buildOfflineReplayResponse(target.normalizedPath, "Upstream gateway unreachable");
+    }
+
     const responseText = await upstreamRes.text();
     return {
       status: upstreamRes.status,
@@ -224,10 +287,6 @@ export async function proxyGatewayRequest(request, path, options = {}) {
       headers: { ...PROXY_RESPONSE_HEADERS },
     };
   } catch {
-    return {
-      status: 502,
-      bodyText: JSON.stringify({ detail: "Upstream gateway unreachable" }),
-      headers: { ...PROXY_RESPONSE_HEADERS },
-    };
+    return buildOfflineReplayResponse(target.normalizedPath, "Upstream gateway unreachable");
   }
 }

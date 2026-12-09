@@ -7,6 +7,7 @@ import type { ScrollTrigger as ScrollTriggerType } from "gsap/ScrollTrigger";
 import type LenisType from "lenis";
 
 export const MOTION_MQ = "(prefers-reduced-motion: no-preference)";
+export const DESKTOP_MOTION_MQ = "(prefers-reduced-motion: no-preference) and (min-width: 768px)";
 
 type GsapApi = typeof gsapType;
 type ScrollTriggerApi = typeof ScrollTriggerType;

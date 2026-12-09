@@ -9,7 +9,7 @@ import {
   SfShieldCheckIcon,
   SfWaypointsIcon,
 } from "@/components/AppleIcons";
-import { MOTION_MQ, useStage } from "@/components/motion/SmoothScroll";
+import { DESKTOP_MOTION_MQ, useStage } from "@/components/motion/SmoothScroll";
 
 const LETTER_TILTS = [-14, 9, -6, 12, -10, 16];
 
@@ -143,9 +143,9 @@ export function EditorialChaptersSection() {
     }
   }, []);
 
-  useStage(ch1Ref, setupChapter, MOTION_MQ);
-  useStage(ch2Ref, setupChapter, MOTION_MQ);
-  useStage(ch3Ref, setupChapter, MOTION_MQ);
+  useStage(ch1Ref, setupChapter, DESKTOP_MOTION_MQ);
+  useStage(ch2Ref, setupChapter, DESKTOP_MOTION_MQ);
+  useStage(ch3Ref, setupChapter, DESKTOP_MOTION_MQ);
 
   return (
     <section
@@ -158,16 +158,16 @@ export function EditorialChaptersSection() {
         ref={ch1Ref}
         data-lp="word"
         data-layout="left"
-        className="mx-auto grid max-w-[1240px] items-center gap-10 px-4 py-14 md:min-h-[86svh] md:grid-cols-[4fr_7fr] md:gap-14 md:px-6 md:py-20"
+        className="mx-auto grid max-w-[1240px] items-center gap-6 px-4 py-8 md:min-h-[74svh] md:grid-cols-[4fr_7fr] md:gap-12 md:px-6 md:py-14"
       >
         <div data-lp="head">
           <SplitWord
             word="Probe"
-            className="text-[clamp(72px,11vw,168px)] leading-[0.9] font-light tracking-[-0.06em] text-fg"
+            className="text-[clamp(48px,13vw,120px)] leading-[0.9] font-light tracking-[-0.06em] text-fg md:text-[clamp(72px,11vw,168px)]"
           />
           <p
             data-lp="line"
-            className="mt-6 max-w-[420px] text-balance text-[16px] leading-relaxed text-muted md:text-[18px]"
+            className="mt-4 max-w-[420px] text-balance text-[15px] leading-relaxed text-muted md:mt-6 md:text-[18px]"
           >
             Every HTTP redirect, TLS leaf hash, and wallet hook captured across real residential
             exit points.
@@ -273,16 +273,16 @@ export function EditorialChaptersSection() {
         ref={ch2Ref}
         data-lp="word"
         data-layout="right"
-        className="mx-auto grid max-w-[1240px] items-center gap-10 px-4 py-14 md:min-h-[86svh] md:grid-cols-[7fr_4fr] md:gap-14 md:px-6 md:py-20"
+        className="mx-auto grid max-w-[1240px] items-center gap-6 px-4 py-8 md:min-h-[74svh] md:grid-cols-[7fr_4fr] md:gap-12 md:px-6 md:py-14"
       >
         <div data-lp="head" className="md:order-last md:text-right">
           <SplitWord
             word="Verify"
-            className="text-[clamp(72px,11vw,168px)] leading-[0.9] font-light tracking-[-0.06em] text-fg"
+            className="text-[clamp(48px,13vw,120px)] leading-[0.9] font-light tracking-[-0.06em] text-fg md:text-[clamp(72px,11vw,168px)]"
           />
           <p
             data-lp="line"
-            className="mt-6 max-w-[420px] text-balance text-[16px] leading-relaxed text-muted md:ml-auto md:text-[18px]"
+            className="mt-4 max-w-[420px] text-balance text-[15px] leading-relaxed text-muted md:mt-6 md:ml-auto md:text-[18px]"
           >
             Corroborate /24 residential quorums with CRv3 weights and anchor 32-byte proofs on-chain.
           </p>
@@ -348,16 +348,16 @@ export function EditorialChaptersSection() {
         ref={ch3Ref}
         data-lp="word"
         data-layout="top"
-        className="mx-auto grid max-w-[1240px] items-center gap-10 px-4 py-14 md:min-h-[86svh] md:gap-14 md:px-6 md:py-20"
+        className="mx-auto grid max-w-[1240px] items-center gap-6 px-4 py-8 md:min-h-[74svh] md:gap-12 md:px-6 md:py-14"
       >
         <div data-lp="head" className="text-center">
           <SplitWord
             word="Triage"
-            className="text-[clamp(80px,16vw,220px)] leading-[0.9] font-light tracking-[-0.06em] text-fg"
+            className="text-[clamp(52px,15vw,136px)] leading-[0.9] font-light tracking-[-0.06em] text-fg md:text-[clamp(80px,14vw,200px)]"
           />
           <p
             data-lp="line"
-            className="mx-auto mt-6 max-w-[460px] text-balance text-[16px] leading-relaxed text-muted md:text-[18px]"
+            className="mx-auto mt-4 max-w-[460px] text-balance text-[15px] leading-relaxed text-muted md:mt-6 md:text-[18px]"
           >
             Distinct drainer selectors, regional witnesses, and pre-sign blocks unified per origin.
           </p>

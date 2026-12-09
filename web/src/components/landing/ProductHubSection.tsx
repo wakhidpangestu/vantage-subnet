@@ -5,7 +5,7 @@ import Link from "next/link";
 import { SfChevronRightIcon, SfGuardShieldIcon, SfPlayIcon } from "@/components/AppleIcons";
 import { VantageLogo } from "@/components/brand/VantageLogo";
 import { BittensorTauMark, SolidityMark } from "@/components/brand/BrandStackIcons";
-import { MOTION_MQ, useStage } from "@/components/motion/SmoothScroll";
+import { DESKTOP_MOTION_MQ, useStage } from "@/components/motion/SmoothScroll";
 
 const PREVIEW_TABS = [
   {
@@ -196,7 +196,7 @@ export function ProductHubSection() {
       scrollTrigger: {
         trigger: el,
         start: "top top",
-        end: "+=260%",
+        end: "+=160%",
         pin: true,
         scrub: 0.6,
         invalidateOnRefresh: true,
@@ -278,7 +278,7 @@ export function ProductHubSection() {
       .to({}, { duration: 1.2 });
   }, []);
 
-  useStage(sgRef, setupScatterGrow, MOTION_MQ);
+  useStage(sgRef, setupScatterGrow, DESKTOP_MOTION_MQ);
 
   // Section 3: RunSentence pinned GSAP timeline
   const setupRunSentence = useCallback((el: HTMLElement, g: typeof import("gsap").default) => {
@@ -308,7 +308,7 @@ export function ProductHubSection() {
       scrollTrigger: {
         trigger: el,
         start: "top top",
-        end: "+=220%",
+        end: "+=145%",
         pin: true,
         scrub: 0.6,
         invalidateOnRefresh: true,
@@ -331,7 +331,7 @@ export function ProductHubSection() {
       .to({}, { duration: 1 });
   }, []);
 
-  useStage(runRef, setupRunSentence, MOTION_MQ);
+  useStage(runRef, setupRunSentence, DESKTOP_MOTION_MQ);
 
   const currentTab = PREVIEW_TABS[activeTabIdx];
 
@@ -433,7 +433,7 @@ export function ProductHubSection() {
             role="tabpanel"
             data-lp="frame"
             aria-label={`${currentTab.label}: live Vantage workbench preview`}
-            className="lp-shot pointer-events-none relative h-[440px] w-full max-w-[1180px] select-none md:h-[620px]"
+            className="lp-shot pointer-events-none relative h-[320px] w-full max-w-[1180px] select-none md:h-[580px]"
           >
             <div className="pointer-events-auto flex h-full w-full flex-col overflow-hidden rounded-card border border-white/[.09] bg-[#0d0d0f] text-left shadow-[0_30px_80px_-20px_rgba(0,0,0,.9)]">
               {/* macOS Window Top Chrome */}

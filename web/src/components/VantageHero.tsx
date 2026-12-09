@@ -11,6 +11,7 @@ import {
 } from "@/components/AppleIcons";
 import type { FeedPayload, ScanVerdict, TelemetryPayload, VantageRegion } from "@/lib/types";
 import type { HealthReadout } from "@/lib/use-live-data";
+import { useTestnetStatus } from "@/lib/use-live-data";
 import {
   ScanUnavailableError,
   VANTAGE_REGIONS,
@@ -84,6 +85,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
   const [loading, setLoading] = useState(false);
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
   const seqRef = useRef(0);
+  const testnet = useTestnetStatus();
 
   const heroRef = useRef<HTMLElement | null>(null);
   const stageCardRef = useRef<HTMLDivElement | null>(null);
@@ -284,51 +286,83 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
     >
       <div
         data-lp="hero-body"
-        className="relative z-10 mx-auto max-w-[1240px] px-4 pt-7 pb-10 md:px-6 md:pt-9"
+        className="relative z-10 mx-auto max-w-[1240px] px-3.5 pt-4 pb-24 sm:px-4 sm:pt-7 sm:pb-12 md:px-6 md:pt-8"
       >
-        {/* Top Two Credential Chips */}
+        {/* Top Credential Chips */}
         <div
           className="lh-up flex flex-wrap items-center gap-2"
           style={{ "--d": "0.05s" } as React.CSSProperties}
         >
           <Link
             href="/architecture#security"
-            className="inline-flex h-9 items-center gap-2.5 rounded-[8px] border border-white/[.08] bg-[#131315] pr-3.5 pl-1.5 font-mono text-[13.5px] text-muted no-underline transition-colors hover:border-white/[.16]"
+            className="inline-flex h-8 items-center gap-2 rounded-[8px] border border-white/[.08] bg-[#131315] pr-3 pl-1.5 font-mono text-[12px] text-muted no-underline transition-colors hover:border-white/[.16] sm:h-9 sm:gap-2.5 sm:pr-3.5 sm:text-[13.5px]"
           >
-            <span className="grid size-6 place-items-center rounded-[5px] bg-[#0a0a0c] text-white ring-1 ring-white/15">
-              <BittensorTauMark className="lp-breathe size-3.5 text-white" />
+            <span className="grid size-5 place-items-center rounded-[5px] bg-[#0a0a0c] text-white ring-1 ring-white/15 sm:size-6">
+              <BittensorTauMark className="lp-breathe size-3 text-white sm:size-3.5" />
             </span>
-            <span>
-              Live on <span className="text-fg">NetUID 682</span>
+            <span className="inline-flex items-center gap-1.5">
+              {testnet?.finney.reachable && testnet.finney.blockNumber !== null ? (
+                <>
+                  <span
+                    className="size-1.5 rounded-full bg-green shadow-[0_0_8px_var(--green)]"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    Finney <span className="text-fg">NetUID 682</span>{" "}
+                    <span className="text-green">#{testnet.finney.blockNumber.toLocaleString()}</span>
+                  </span>
+                </>
+              ) : (
+                <>
+                  Live on <span className="text-fg">NetUID 682</span>
+                </>
+              )}
             </span>
           </Link>
+
+          {testnet?.evm.reachable && (
+            <Link
+              href="/workbench?tab=guard"
+              title={`Subtensor EVM Chain 945 · Registry ${testnet.evm.registryAddress} · Block #${testnet.evm.blockNumber ?? "--"}`}
+              className="inline-flex h-8 items-center gap-2 rounded-[8px] border border-green/25 bg-[#111613] px-2.5 font-mono text-[12px] text-fg no-underline transition-colors hover:border-green/45 sm:h-9 sm:px-3 sm:text-[13px]"
+            >
+              <span
+                className="size-1.5 rounded-full bg-green shadow-[0_0_8px_var(--green)]"
+                aria-hidden="true"
+              />
+              <span>
+                Chain 945 <span className="text-green">Live</span>
+              </span>
+            </Link>
+          )}
 
           <a
             href="https://github.com/wakhidpangestu/vantage-subnet"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex h-9 items-center gap-2.5 rounded-[8px] border border-white/[.08] bg-[#131315] pr-3.5 pl-1.5 font-mono text-[13.5px] text-muted no-underline transition-colors hover:border-white/[.16]"
+            className="inline-flex h-8 items-center gap-2 rounded-[8px] border border-white/[.08] bg-[#131315] pr-3 pl-1.5 font-mono text-[12px] text-muted no-underline transition-colors hover:border-white/[.16] sm:h-9 sm:gap-2.5 sm:pr-3.5 sm:text-[13.5px]"
           >
-            <span className="grid size-6 place-items-center rounded-[5px] bg-white text-black">
-              <svg viewBox="0 0 16 16" aria-hidden="true" className="size-4" fill="currentColor">
+            <span className="grid size-5 place-items-center rounded-[5px] bg-white text-black sm:size-6">
+              <svg viewBox="0 0 16 16" aria-hidden="true" className="size-3.5 sm:size-4" fill="currentColor">
                 <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z" />
               </svg>
             </span>
             <span>
-              Open source on <span className="text-fg">GitHub</span>
+              <span className="hidden sm:inline">Open source on </span>
+              <span className="text-fg">GitHub</span>
             </span>
           </a>
         </div>
 
         {/* Hero Typography */}
         <h1
-          className="lh-up mt-5 flex items-center gap-3 text-[clamp(22px,2.1vw,30px)] leading-tight font-medium tracking-[-0.02em] text-fg"
+          className="lh-up mt-3 flex items-center gap-3 text-[clamp(20px,2.1vw,30px)] leading-tight font-medium tracking-[-0.02em] text-fg sm:mt-5"
           style={{ "--d": "0.12s" } as React.CSSProperties}
         >
           <span>See what a dApp actually serves before you sign.</span>
         </h1>
         <p
-          className="lh-up mt-1 text-[clamp(16px,1.5vw,20px)] leading-tight text-dim"
+          className="lh-up mt-1 text-[clamp(14px,1.5vw,20px)] leading-tight text-dim sm:text-[clamp(16px,1.5vw,20px)]"
           style={{ "--d": "0.22s" } as React.CSSProperties}
         >
           Geo-vantage probe graphs and pre-click RPC blocks
@@ -336,7 +370,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
 
         {/* Powered by / Built with Row */}
         <div
-          className="lh-up mt-5 flex flex-wrap items-center gap-x-4 gap-y-3 font-mono text-[13px] text-dim"
+          className="lh-up mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 font-mono text-[12px] text-dim sm:mt-5 sm:gap-y-3 sm:text-[13px]"
           style={{ "--d": "0.32s" } as React.CSSProperties}
         >
           <div className="flex items-center gap-3">
@@ -381,7 +415,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
         {/* Hero Signature Interactive .dot-grid Stage Frame */}
         <div
           ref={stageCardRef}
-          className="lh-up relative mt-7 overflow-hidden rounded-[26px] border border-white/[.08] bg-[#0b0b0d] dot-grid p-4 shadow-[0_30px_80px_-20px_rgba(0,0,0,.9)] sm:p-6"
+          className="lh-up relative mt-4 overflow-hidden rounded-[22px] border border-white/[.08] bg-[#0b0b0d] dot-grid p-3 shadow-[0_30px_80px_-20px_rgba(0,0,0,.9)] sm:mt-7 sm:rounded-[26px] sm:p-6"
           style={{ "--d": "0.35s" } as React.CSSProperties}
         >
           <div
@@ -409,7 +443,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
               <div
                 role="tablist"
                 aria-label="Hero stage mode"
-                className="inline-flex rounded-full border border-white/[.08] bg-[#141416] p-1"
+                className="inline-flex rounded-full border border-white/[.08] bg-[#141416] p-0.5 sm:p-1"
               >
                 <button
                   type="button"
@@ -419,7 +453,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                     setUserInteracted(true);
                     setCanvasView("graph");
                   }}
-                  className={`h-8 rounded-full px-4 text-[13px] transition-colors ${
+                  className={`h-7 rounded-full px-3 text-[12px] transition-colors sm:h-8 sm:px-4 sm:text-[13px] ${
                     canvasView === "graph"
                       ? "bg-primary font-medium text-primary-fg"
                       : "text-body hover:text-fg"
@@ -435,7 +469,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                     setUserInteracted(true);
                     setCanvasView("scenarios");
                   }}
-                  className={`h-8 rounded-full px-4 text-[13px] transition-colors ${
+                  className={`h-7 rounded-full px-3 text-[12px] transition-colors sm:h-8 sm:px-4 sm:text-[13px] ${
                     canvasView === "scenarios"
                       ? "bg-primary font-medium text-primary-fg"
                       : "text-body hover:text-fg"
@@ -450,12 +484,13 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
               </span>
             </div>
 
-            <Link href={workbenchHref} className="group hdr-pill lit no-underline">
+            <Link href={workbenchHref} className="group hdr-pill lit shrink-0 no-underline">
               <VantageMark
                 size={14}
                 className="lp-breathe text-white transition-transform duration-500 group-hover:scale-110 motion-reduce:transition-none"
               />
-              <span>Open Workbench</span>
+              <span className="sm:hidden">Workbench</span>
+              <span className="hidden sm:inline">Open Workbench</span>
               <SfChevronRightIcon className="size-3 text-dim" aria-hidden="true" />
             </Link>
           </div>
@@ -470,7 +505,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
           )}
 
           {/* Node-Graph Canvas Area */}
-          <form onSubmit={handleRunSubmit} className="mt-6">
+          <form onSubmit={handleRunSubmit} className="mt-3.5 sm:mt-6">
             <div ref={stageRef} className="relative">
               {/* Desktop cubic Bezier Wires (computed dynamically between .sock dots) */}
               <svg
@@ -923,6 +958,12 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                         <div className="mt-2 space-y-1 font-mono text-[11.5px] text-dim">
                           <div>VantageThreatRegistry · 0x44B0...6C42 (945)</div>
                           <div>
+                            chain 945:{" "}
+                            {testnet?.evm.reachable
+                              ? `Live (#${testnet.evm.blockNumber?.toLocaleString() ?? "--"}, ${testnet.evm.contractDeployed ? "deployed" : "checking"})`
+                              : "Checking RPC..."}
+                          </div>
+                          <div>
                             gateway:{" "}
                             {gatewayStatus === "online"
                               ? "online"
@@ -939,7 +980,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
             </div>
 
             {/* Bottom Floating Action Dock */}
-            <div className="mt-6 flex justify-center">
+            <div className="mt-4 flex justify-center sm:mt-6">
               <div className="inline-flex max-w-full flex-wrap items-center justify-center gap-1 rounded-full border border-white/[.08] bg-[#141416] p-1.5 shadow-float">
                 <button
                   type="submit"

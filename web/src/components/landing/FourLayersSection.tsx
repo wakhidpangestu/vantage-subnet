@@ -7,7 +7,7 @@ import {
   SfGuardShieldIcon,
   SfWaypointsIcon,
 } from "@/components/AppleIcons";
-import { MOTION_MQ, Reveal, scrollToY, useStage } from "@/components/motion/SmoothScroll";
+import { DESKTOP_MOTION_MQ, Reveal, scrollToY, useStage } from "@/components/motion/SmoothScroll";
 
 interface IoPill {
   t: string;
@@ -333,7 +333,7 @@ export function FourLayersSection() {
       scrollTrigger: {
         trigger: stage,
         start: "top top",
-        end: "+=380%",
+        end: "+=220%",
         pin: true,
         scrub: 0.6,
         invalidateOnRefresh: true,
@@ -384,7 +384,7 @@ export function FourLayersSection() {
     };
   }, []);
 
-  useStage(howRef, setupHowItWorks, MOTION_MQ);
+  useStage(howRef, setupHowItWorks, DESKTOP_MOTION_MQ);
 
   function jumpToStep(idx: number) {
     setStepIdx(idx);
@@ -550,19 +550,19 @@ export function FourLayersSection() {
         </div>
       </div>
 
-      {/* Reduced-Motion Fallback: Stacked Reveal Cards */}
-      <div className="lp-how-static mx-auto max-w-[640px] px-4 py-14">
+      {/* Reduced-Motion / Mobile Fallback: Compact Stacked Reveal Cards */}
+      <div className="lp-how-static mx-auto max-w-[640px] px-4 py-8 md:py-12">
         <p className="flex items-center gap-2 text-[13px] text-text">
           <span className="size-1.5 rounded-full bg-white" />
           <span>How vantage works</span>
         </p>
-        <h2 className="mt-4 text-[clamp(30px,3.2vw,44px)] leading-[1.06] font-medium tracking-[-0.025em] text-fg">
+        <h2 className="mt-3 text-[clamp(26px,3.2vw,42px)] leading-[1.06] font-medium tracking-[-0.025em] text-fg">
           Four layers,
           <br />
           <span className="text-white/45">one subnet verdict.</span>
         </h2>
 
-        <ol className="mt-12 flex flex-col gap-16">
+        <ol className="mt-6 flex flex-col gap-7 md:mt-10 md:gap-12">
           {LAYERS.map((layer, idx) => (
             <li key={layer.num}>
               <Reveal>

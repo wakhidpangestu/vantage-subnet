@@ -8,7 +8,7 @@ import {
   SfSparklesIcon,
 } from "@/components/AppleIcons";
 import type { FeedPayload, TelemetryPayload } from "@/lib/types";
-import { MOTION_MQ, Reveal, scrollToY, useStage } from "@/components/motion/SmoothScroll";
+import { DESKTOP_MOTION_MQ, MOTION_MQ, Reveal, scrollToY, useStage } from "@/components/motion/SmoothScroll";
 
 interface VectorCard {
   id: string;
@@ -308,7 +308,7 @@ const FAQ_ITEMS = [
   {
     cat: "security",
     q: "What is live by default vs opt-in in Checkpoint #2, and what stays on the roadmap?",
-    a: "Active by default in vantage cluster: Finney Testnet NetUID 682 multi-UID CRv3 cohort (block 8616539, 6 UIDs / 4 coldkeys / 2 validators; Val #2 8616333-0008 revealed on-chain at round 34645029, Val #1 8616375-0006 committed for round 34646471), pure-Rust vantage-rs Axum gateway + Tier-1 DNS-pinned HTTP probing + Keccak commitment generation + Ed25519 witness signing + blinded_prefix_nullifier, CGNAT outbound pull relay, Docker UID 10001 sandbox (18 iptables + 16 ip6tables OUTPUT rules), 31/31 Foundry tests, and 443 CI tests across 6 jobs. Opt-in via flags/env: PBQC RTT attestation (--require-rtt), NIST FIPS 204 ML-DSA-65 witness signing (VANTAGE_WITNESS_PQC_ENABLED=1), live EVM VantageThreatRegistry.sol JSON-RPC lookups / eth_call (VANTAGE_EVM_RPC_URL + VANTAGE_REGISTRY_ADDRESS / VANTAGE_SIMULATION_RPC_URL), and Playwright Tier-2 Chromium bridge (BrowserPool, -53.5% peak RSS). Pending external gates: physical multi-region VPS hosts (Gate 3), public HTTPS hosting (Gate 4), and Phase 4 4-leaf TranscriptCommitment wire-up / MPC-TLSNotary / zkVM STARKs.",
+    a: "Active by default in vantage cluster: Finney Testnet NetUID 682 multi-UID CRv3 cohort (block 8616539, 6 UIDs / 4 coldkeys / 2 validators; Val #2 8616333-0008 revealed on-chain at round 34645029, Val #1 8616375-0006 committed for round 34646471), pure-Rust vantage-rs Axum gateway + Tier-1 DNS-pinned HTTP probing + Keccak commitment generation + Ed25519 witness signing + blinded_prefix_nullifier, CGNAT outbound pull relay, Docker UID 10001 sandbox (18 iptables + 16 ip6tables OUTPUT rules), 31/31 Foundry tests, and 443 CI tests across 6 jobs. Opt-in via flags/env: PBQC RTT attestation (--require-rtt), NIST FIPS 204 ML-DSA-65 witness signing (VANTAGE_WITNESS_PQC_ENABLED=1), live EVM VantageThreatRegistry.sol JSON-RPC lookups / eth_call (VANTAGE_EVM_RPC_URL + VANTAGE_REGISTRY_ADDRESS / VANTAGE_SIMULATION_RPC_URL), and Playwright Tier-2 Chromium bridge (BrowserPool, -53.5% peak RSS). Gate 4 web dashboard and read-only Finney/Chain 945 RPC proxy are live at https://vantage-subnet.vercel.app (with explicit Offline Reference Replay when VANTAGE_API_BASE is unset). Remaining external gates: physical multi-region VPS hosts (Gate 3) and Phase 4 4-leaf TranscriptCommitment wire-up / MPC-TLSNotary / zkVM STARKs.",
   },
   {
     cat: "integration",
@@ -404,7 +404,7 @@ export function FindingsAndComparisonSection({
       scrollTrigger: {
         trigger: el,
         start: "top top",
-        end: "+=180%",
+        end: "+=125%",
         pin: true,
         scrub: 0.8,
         invalidateOnRefresh: true,
@@ -427,7 +427,7 @@ export function FindingsAndComparisonSection({
       );
   }, []);
 
-  useStage(wheelRef, setupWheel, MOTION_MQ);
+  useStage(wheelRef, setupWheel, DESKTOP_MOTION_MQ);
 
   // Section 7: TestDrift opposing horizontal parallax rows
   const setupDrift = useCallback((el: HTMLElement, g: typeof import("gsap").default) => {
@@ -466,7 +466,7 @@ export function FindingsAndComparisonSection({
       scrollTrigger: {
         trigger: el,
         start: "top top",
-        end: "+=120%",
+        end: "+=90%",
         pin: true,
         invalidateOnRefresh: true,
         onUpdate: (self) => {
@@ -480,7 +480,7 @@ export function FindingsAndComparisonSection({
     return () => setOpen(false);
   }, []);
 
-  useStage(askRef, setupAskStage, MOTION_MQ);
+  useStage(askRef, setupAskStage, DESKTOP_MOTION_MQ);
 
   // Listen to lp-ask event to smoothly open/collapse the prompt answer drawer
   useEffect(() => {
@@ -721,7 +721,7 @@ export function FindingsAndComparisonSection({
       scrollTrigger: {
         trigger: el,
         start: "top top",
-        end: () => `+=${140 * rows.length}%`,
+        end: () => `+=${95 * rows.length}%`,
         pin: true,
         scrub: 1,
         invalidateOnRefresh: true,
@@ -769,8 +769,8 @@ export function FindingsAndComparisonSection({
     });
   }, []);
 
-  useStage(cmpRef, setupCompare, `${MOTION_MQ} and (min-width: 1024px)`);
-  useStage(cmpRef, setupCompare, `${MOTION_MQ} and (max-width: 1023.98px)`);
+  useStage(cmpRef, setupCompare, `${DESKTOP_MOTION_MQ} and (min-width: 1024px)`);
+  useStage(cmpRef, setupCompare, `${DESKTOP_MOTION_MQ} and (min-width: 768px) and (max-width: 1023.98px)`);
 
   const activeVector = VECTOR_CARDS[selectedVectorIdx] ?? VECTOR_CARDS[0];
   const midIdx = (VECTOR_CARDS.length - 1) / 2;
@@ -917,9 +917,9 @@ export function FindingsAndComparisonSection({
         ref={driftRef}
         data-tone="tests"
         aria-label="Verified gates running on Bittensor NetUID 682"
-        className="overflow-hidden py-14 md:py-20"
+        className="overflow-hidden py-8 md:py-14"
       >
-        <p className="mb-8 px-4 text-center font-mono text-[13px] text-dim">
+        <p className="mb-5 px-4 text-center font-mono text-[13px] text-dim md:mb-7">
           verified gates running on Bittensor NetUID 682
         </p>
 
@@ -955,7 +955,7 @@ export function FindingsAndComparisonSection({
         ref={askRef}
         id="ask"
         data-tone="ask"
-        className="relative flex min-h-[100svh] flex-col justify-center overflow-hidden py-12 md:py-16"
+        className="relative flex flex-col justify-center overflow-hidden py-10 md:min-h-[82svh] md:py-14"
       >
         <div aria-hidden="true" className="lp-ask-stage">
           <div className="lp-ask-dots" />
@@ -1202,7 +1202,7 @@ export function FindingsAndComparisonSection({
             </p>
           </div>
 
-          <ol className="lp-cmp-rows mt-10 space-y-6 md:mt-14 md:space-y-8">
+          <ol className="lp-cmp-rows mt-6 space-y-5 md:mt-12 md:space-y-8">
             {COMPARE_ITEMS.map((item, idx) => (
               <li
                 key={item.id}
@@ -1279,7 +1279,7 @@ export function FindingsAndComparisonSection({
       <section
         id="faq"
         data-tone="faq"
-        className="lp-faq mx-auto max-w-[1240px] scroll-mt-24 px-4 py-14 md:px-6 md:py-20"
+        className="lp-faq mx-auto max-w-[1240px] scroll-mt-24 px-4 py-10 md:px-6 md:py-16"
       >
         <Reveal>
           <div className="grid gap-5 md:grid-cols-2 md:items-end md:gap-10">
@@ -1299,7 +1299,7 @@ export function FindingsAndComparisonSection({
           </div>
         </Reveal>
 
-        <div className="mt-10 grid gap-3 md:mt-14 md:grid-cols-[260px_minmax(0,1fr)] md:grid-rows-[auto_1fr] md:gap-4">
+        <div className="mt-6 grid gap-3 md:mt-10 md:grid-cols-[260px_minmax(0,1fr)] md:grid-rows-[auto_1fr] md:gap-4">
           {/* Category Filter Stack */}
           <fieldset className="grid grid-cols-2 gap-1 rounded-[16px] border border-white/[.07] bg-[#0e0e10] p-1.5 md:flex md:flex-col">
             <legend className="sr-only">Filter questions</legend>

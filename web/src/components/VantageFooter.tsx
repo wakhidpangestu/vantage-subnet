@@ -19,7 +19,7 @@ interface VantageFooterProps {
 function FooterColumns({ engineLabel }: { engineLabel: string }) {
   return (
     <>
-      <div className="mx-auto grid max-w-[1240px] gap-10 px-4 py-14 md:grid-cols-[2fr_1fr_1fr] md:px-6">
+      <div className="mx-auto grid max-w-[1240px] gap-8 px-4 py-10 md:grid-cols-[2fr_1fr_1fr] md:gap-10 md:px-6 md:py-14">
         <div>
           <Link href="/" className="inline-flex items-center no-underline">
             <VantageLogo size={24} />
@@ -298,7 +298,7 @@ export function VantageFooter({
         </div>
 
         <div className="relative">
-          <div className="relative mx-auto max-w-[1240px] px-4 pt-24 pb-[300px] md:px-6 md:pt-32 md:pb-[clamp(200px,24vw,340px)]">
+          <div className="relative mx-auto max-w-[1240px] px-4 pt-14 pb-[170px] md:px-6 md:pt-24 md:pb-[clamp(180px,22vw,280px)]">
             <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-[46%] hidden md:block">
               <span className="absolute left-0 h-px w-[18%] bg-gradient-to-r from-transparent to-white/20" />
               <span className="absolute left-[18%] -mt-[4px] -ml-[4px] text-[10px] leading-none text-white/50">

@@ -122,7 +122,7 @@ test("gateway proxy enforces 256 KiB cap, manual redirect, timeout, response hea
   assert.equal(fetchCalled, false);
   assert.equal(streamRes.status, 413);
 
-  // Upstream failure returns 502 with upstream URL and exception details redacted
+  // Upstream failure returns 200 offline_replay envelope with upstream URL and exception details redacted
   const okReq = new Request("http://localhost:3000/api/gateway/health", { method: "GET" });
   let seenFetchInit = null;
   const failRes = await proxyGatewayRequest(okReq, ["health"], {
@@ -134,13 +134,50 @@ test("gateway proxy enforces 256 KiB cap, manual redirect, timeout, response hea
   });
   assert.equal(seenFetchInit.redirect, "manual");
   assert.ok(seenFetchInit.signal instanceof AbortSignal);
-  assert.equal(failRes.status, 502);
+  assert.equal(failRes.status, 200);
   assert.equal(failRes.headers["content-type"], "application/json");
   assert.equal(failRes.headers["cache-control"], "no-store");
   assert.equal(failRes.headers["x-content-type-options"], "nosniff");
+  assert.equal(failRes.headers["x-vantage-gateway-status"], "offline_replay");
   assert.equal(failRes.bodyText.includes("secret-internal.vpc"), false);
   assert.equal(failRes.bodyText.includes("ECONNREFUSED"), false);
-  assert.deepEqual(JSON.parse(failRes.bodyText), { detail: "Upstream gateway unreachable" });
+  assert.deepEqual(JSON.parse(failRes.bodyText), {
+    gateway_reachable: false,
+    execution_mode: "offline_replay",
+    status: "offline",
+    detail: "Upstream gateway unreachable",
+    engine: null,
+    netuid: 682,
+  });
+
+  // Production / Vercel with unset gateway base short-circuits immediately with 200 offline envelope
+  let unsetFetchCalled = false;
+  const unsetReq = new Request("http://localhost:3000/api/gateway/v1/telemetry", {
+    method: "GET",
+  });
+  const unsetRes = await proxyGatewayRequest(unsetReq, ["v1", "telemetry"], {
+    env: { NODE_ENV: "production" },
+  });
+  assert.equal(unsetFetchCalled, false);
+  assert.equal(unsetRes.status, 200);
+  assert.equal(unsetRes.headers["x-vantage-gateway-status"], "offline_replay");
+  const unsetBody = JSON.parse(unsetRes.bodyText);
+  assert.equal(unsetBody.gateway_reachable, false);
+  assert.equal(unsetBody.execution_mode, "offline_replay");
+  assert.deepEqual(unsetBody.miners, []);
+
+  // VANTAGE_API_BASE is respected as primary upstream base
+  let seenBaseReqUrl = "";
+  const baseReq = new Request("http://localhost:3000/api/gateway/v1/feed", { method: "GET" });
+  const baseRes = await proxyGatewayRequest(baseReq, ["v1", "feed"], {
+    env: { VANTAGE_API_BASE: "https://api.example.test/" },
+    fetchImpl: async (url) => {
+      seenBaseReqUrl = String(url);
+      return new Response(JSON.stringify({ items: [] }), { status: 200 });
+    },
+  });
+  assert.equal(seenBaseReqUrl, "https://api.example.test/v1/feed");
+  assert.equal(baseRes.status, 200);
 });
 
 test("live parser contract helpers handle evidence_bytes32, blocked, no FNV hashes, and empty feed provenance", () => {

@@ -120,5 +120,9 @@ export async function postSimulate(
     signal,
   });
   if (!res.ok) return null;
-  return parseSimulateResponse(await res.json(), orderedUids);
+  const raw = (await res.json()) as Record<string, unknown>;
+  if (raw?.gateway_reachable === false || raw?.execution_mode === "offline_replay") {
+    return null;
+  }
+  return parseSimulateResponse(raw, orderedUids);
 }
