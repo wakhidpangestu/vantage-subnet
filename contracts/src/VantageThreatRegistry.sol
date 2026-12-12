@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
+pragma solidity 0.8.24;
 
 /// @title VantageThreatRegistry
 /// @notice On-chain Threat Attestation Registry for anchoring verified
@@ -10,6 +10,14 @@ pragma solidity ^0.8.24;
 ///      EIP-712 validator quorum signatures, Merkle inclusion of miner observations, and
 ///      immutable append-only revision history. Wallets and RPC providers can call
 ///      {isDomainFlagged} for an O(1) pre-sign lookup by domain hash.
+///
+///      v3 adds a per-epoch Merkle threat registry: validators publish one Merkle root per
+///      strictly increasing epoch (single authorized validator via {publishRoot}, or M-of-N
+///      EIP-712 quorum via {publishRootQuorum}). Anyone can call {verifyThreat} with the leaf
+///      fields and a sorted-pair proof to check inclusion against a published root. Leaves are
+///      domain-separated and double-hashed (OpenZeppelin StandardMerkleTree layout) so an
+///      internal node can never be presented as a leaf (second-preimage resistance).
+///      Publication (roots and reports) can be paused in an emergency; reads never pause.
 contract VantageThreatRegistry {
     /// @notice Thrown when the caller lacks permission for the requested action.
     error Unauthorized();
@@ -83,6 +91,36 @@ contract VantageThreatRegistry {
     /// @notice Thrown when a quorum governance action supplies an unexpected nonce.
     error InvalidGovernanceNonce();
 
+    /// @notice Thrown when a publication function is called while the registry is paused.
+    error EnforcedPause();
+
+    /// @notice Thrown when {unpause} is called while the registry is not paused.
+    error ExpectedPause();
+
+    /// @notice Thrown when publishing a root for epoch zero.
+    error InvalidEpoch();
+
+    /// @notice Thrown when publishing a root for an epoch that already has a root.
+    error EpochAlreadyPublished();
+
+    /// @notice Thrown when publishing a root for an epoch lower than {latestEpoch}.
+    error EpochNotMonotonic();
+
+    /// @notice Thrown when an epoch jumps more than MAX_EPOCH_GAP past {latestEpoch}.
+    error EpochGapTooLarge();
+
+    /// @notice Thrown when publishing a Merkle root that was already published for any epoch.
+    error RootAlreadyPublished();
+
+    /// @notice Thrown when querying or revoking an epoch that has no published root.
+    error RootNotFound();
+
+    /// @notice Thrown when revoking an epoch root that was already revoked.
+    error RootAlreadyRevoked();
+
+    /// @notice Thrown when a root is published with a zero leaf count.
+    error InvalidLeafCount();
+
     /// @notice Attested geo-cloaking threat record anchored from subnet consensus.
     /// @param domainHash Keccak-256 hash of the normalized target domain or URL.
     /// @param evidenceHash Keccak-256 or SHA-256 digest of the off-chain differential probe bundle.
@@ -138,6 +176,22 @@ contract VantageThreatRegistry {
         string evidenceUri;
     }
 
+    /// @notice Per-epoch Merkle root of a verified threat batch. Packs into exactly two slots.
+    /// @param root Sorted-pair Merkle root over double-hashed threat leaves (see {computeThreatLeaf}).
+    /// @param leafCount Number of leaves in the batch (informational, must be non-zero).
+    /// @param publishedAt Block timestamp of publication.
+    /// @param signers 1 for single-validator publication, otherwise the quorum signer count.
+    /// @param revoked True if the root was invalidated; {verifyThreat} then returns false.
+    /// @param publisher Transaction sender (the validator, or the relayer for quorum publication).
+    struct EpochRoot {
+        bytes32 root;
+        uint32 leafCount;
+        uint40 publishedAt;
+        uint16 signers;
+        bool revoked;
+        address publisher;
+    }
+
     /// @notice Maximum valid cloaking delta in basis points (100.00%).
     uint16 public constant MAX_DELTA_BPS = 10_000;
 
@@ -155,8 +209,9 @@ contract VantageThreatRegistry {
         0x7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF5D576E7357A4501DDFE92F46681B20A0;
 
     /// @dev EIP-712 domain typehash.
-    bytes32 private constant EIP712_DOMAIN_TYPEHASH =
-        keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
+    bytes32 private constant EIP712_DOMAIN_TYPEHASH = keccak256(
+        "EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"
+    );
 
     /// @dev EIP-712 domain name hash.
     bytes32 private constant NAME_HASH = keccak256("VantageThreatRegistry");
@@ -180,6 +235,21 @@ contract VantageThreatRegistry {
     /// @notice EIP-712 struct typehash for M-of-N quorum configuration updates.
     bytes32 public constant QUORUM_CONFIG_TYPEHASH =
         keccak256("QuorumSetConfig(uint16 threshold,bool strictOnly,uint64 governanceNonce)");
+
+    /// @notice EIP-712 struct typehash for M-of-N quorum epoch root publication.
+    bytes32 public constant PUBLISH_ROOT_TYPEHASH =
+        keccak256("PublishRoot(uint64 epoch,bytes32 root,uint32 leafCount)");
+
+    /// @notice EIP-712 struct typehash for M-of-N quorum epoch root revocation.
+    bytes32 public constant REVOKE_ROOT_TYPEHASH =
+        keccak256("RevokeRoot(uint64 epoch,bytes32 root)");
+
+    /// @notice Domain-separation tag mixed into every threat leaf.
+    bytes32 public constant THREAT_LEAF_TAG = keccak256("VANTAGE_THREAT_LEAF_V1");
+
+    /// @notice Maximum epoch jump allowed between consecutive root publications. Bounds the damage
+    ///         a single compromised publisher can do by jumping {latestEpoch} toward uint64 max.
+    uint64 public constant MAX_EPOCH_GAP = 1_000_000;
 
     /// @notice Contract owner authorized to manage attesters and transfer ownership.
     address public owner;
@@ -230,6 +300,21 @@ contract VantageThreatRegistry {
     ///      allowing O(1) unlink on revocation without unbounded traversal.
     mapping(bytes32 => bytes32) private _prevReportInDomain;
     mapping(bytes32 => bytes32) private _nextReportInDomain;
+
+    /// @notice Highest epoch with a published root (zero before the first publication).
+    /// @dev Packed with {paused} and {guardian} in a single slot so publish reads one slot.
+    uint64 public latestEpoch;
+
+    /// @notice When true, root publication and report anchoring revert. Reads and revocations work.
+    bool public paused;
+
+    /// @notice Optional emergency guardian allowed to {pause} (only the owner can {unpause}).
+    address public guardian;
+
+    /// @notice Epoch of a published root, or zero if the root was never published.
+    mapping(bytes32 => uint64) public rootEpoch;
+
+    mapping(uint64 => EpochRoot) private _epochRoots;
 
     /// @notice Emitted when contract ownership is transferred.
     event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
@@ -283,8 +368,40 @@ contract VantageThreatRegistry {
     /// @notice Emitted when an anchored threat report is revoked.
     event ReportRevoked(bytes32 indexed reportId, address indexed revokedBy);
 
+    /// @notice Emitted when an address joins the validator (attester) set.
+    event ValidatorAdded(address indexed validator);
+
+    /// @notice Emitted when an address leaves the validator (attester) set.
+    event ValidatorRemoved(address indexed validator);
+
+    /// @notice Emitted when a per-epoch threat Merkle root is published.
+    event RootPublished(
+        uint64 indexed epoch,
+        bytes32 indexed root,
+        address indexed publisher,
+        uint32 leafCount,
+        uint16 signers
+    );
+
+    /// @notice Emitted when a published epoch root is revoked.
+    event RootRevoked(uint64 indexed epoch, bytes32 indexed root, address indexed revokedBy);
+
+    /// @notice Emitted when publication is paused.
+    event Paused(address indexed account);
+
+    /// @notice Emitted when publication is unpaused.
+    event Unpaused(address indexed account);
+
+    /// @notice Emitted when the emergency guardian changes.
+    event GuardianUpdated(address indexed previousGuardian, address indexed newGuardian);
+
     modifier onlyOwner() {
         if (msg.sender != owner) revert Unauthorized();
+        _;
+    }
+
+    modifier whenNotPaused() {
+        if (paused) revert EnforcedPause();
         _;
     }
 
@@ -298,7 +415,9 @@ contract VantageThreatRegistry {
     /// @notice Computes the fork-safe EIP-712 domain separator dynamically from block.chainid and address(this).
     function domainSeparator() public view returns (bytes32) {
         return keccak256(
-            abi.encode(EIP712_DOMAIN_TYPEHASH, NAME_HASH, VERSION_HASH, block.chainid, address(this))
+            abi.encode(
+                EIP712_DOMAIN_TYPEHASH, NAME_HASH, VERSION_HASH, block.chainid, address(this)
+            )
         );
     }
 
@@ -329,6 +448,33 @@ contract VantageThreatRegistry {
         _setAttester(attester, allowed);
     }
 
+    /// @notice Sets (or clears with the zero address) the emergency guardian allowed to pause.
+    /// @param newGuardian Guardian address, or address(0) to remove the guardian.
+    function setGuardian(address newGuardian) external onlyOwner {
+        emit GuardianUpdated(guardian, newGuardian);
+        guardian = newGuardian;
+    }
+
+    /// @notice Pauses root publication and report anchoring. Callable by the owner or guardian.
+    function pause() external {
+        if (msg.sender != owner && msg.sender != guardian) revert Unauthorized();
+        if (paused) revert EnforcedPause();
+        paused = true;
+        emit Paused(msg.sender);
+    }
+
+    /// @notice Resumes publication. Owner only, so a compromised guardian cannot flip-flop.
+    function unpause() external onlyOwner {
+        if (!paused) revert ExpectedPause();
+        paused = false;
+        emit Unpaused(msg.sender);
+    }
+
+    /// @notice Returns true when `account` is in the validator (attester) set.
+    function isValidator(address account) external view returns (bool) {
+        return attesters[account];
+    }
+
     /// @notice Permanently disables single-key owner {setAttester}; requires quorum governance to be active.
     function lockAttesterGovernance() external onlyOwner {
         if (!quorumRevokeOnly || !strictQuorumOnly || quorumThreshold < 2) revert QuorumRequired();
@@ -345,9 +491,8 @@ contract VantageThreatRegistry {
     ) external {
         if (attester == address(0)) revert ZeroAddress();
         if (expectedNonce != governanceNonce) revert InvalidGovernanceNonce();
-        bytes32 structHash = keccak256(
-            abi.encode(QUORUM_SET_ATTESTER_TYPEHASH, attester, allowed, expectedNonce)
-        );
+        bytes32 structHash =
+            keccak256(abi.encode(QUORUM_SET_ATTESTER_TYPEHASH, attester, allowed, expectedNonce));
         bytes32 digest = keccak256(abi.encodePacked("\x19\x01", domainSeparator(), structHash));
         uint256 minRequired = quorumThreshold < 2 ? 2 : quorumThreshold;
         _verifyQuorumSignatures(digest, signatures, minRequired);
@@ -359,12 +504,15 @@ contract VantageThreatRegistry {
         if (attester == address(0)) revert ZeroAddress();
         if (attesters[attester] != allowed) {
             if (!allowed) {
-                if ((strictQuorumOnly || quorumRevokeOnly) && attesterCount - 1 < quorumThreshold) {
+                // Any configured quorum (threshold > 1) must stay reachable, in every mode.
+                if (quorumThreshold > 1 && attesterCount - 1 < quorumThreshold) {
                     revert InvalidThreshold();
                 }
                 attesterCount -= 1;
+                emit ValidatorRemoved(attester);
             } else {
                 attesterCount += 1;
+                emit ValidatorAdded(attester);
             }
             attesters[attester] = allowed;
         }
@@ -383,15 +531,12 @@ contract VantageThreatRegistry {
     /// @param threshold Minimum distinct attester signatures required for quorum actions.
     /// @param strictOnly When true, {anchorReport} is disabled and only {anchorQuorumReport} is permitted.
     /// @param signatures Array of 65-byte ECDSA signatures sorted by recovered signer address.
-    function quorumSetQuorumConfig(
-        uint16 threshold,
-        bool strictOnly,
-        bytes[] calldata signatures
-    ) external {
+    function quorumSetQuorumConfig(uint16 threshold, bool strictOnly, bytes[] calldata signatures)
+        external
+    {
         uint64 currentNonce = governanceNonce;
-        bytes32 structHash = keccak256(
-            abi.encode(QUORUM_CONFIG_TYPEHASH, threshold, strictOnly, currentNonce)
-        );
+        bytes32 structHash =
+            keccak256(abi.encode(QUORUM_CONFIG_TYPEHASH, threshold, strictOnly, currentNonce));
         bytes32 digest = keccak256(abi.encodePacked("\x19\x01", domainSeparator(), structHash));
         uint256 minRequired = quorumThreshold < 2 ? 2 : quorumThreshold;
         _verifyQuorumSignatures(digest, signatures, minRequired);
@@ -413,6 +558,8 @@ contract VantageThreatRegistry {
     /// @notice One-way lock that disables unilateral anchoring and unilateral revocation permanently.
     /// @param threshold Minimum distinct validator attester signatures (>= 2 and <= attesterCount).
     function enableQuorumGovernance(uint16 threshold) external onlyOwner {
+        // Once attester governance is locked, threshold changes must go through quorum.
+        if (attesterGovernanceLocked) revert QuorumLocked();
         if (threshold < 2 || threshold > attesterCount) revert InvalidThreshold();
         quorumThreshold = threshold;
         strictQuorumOnly = true;
@@ -432,7 +579,7 @@ contract VantageThreatRegistry {
         bytes32 evidenceHash,
         uint16 cloakingDeltaBps,
         string calldata targetRegion
-    ) external returns (bytes32 reportId) {
+    ) external whenNotPaused returns (bytes32 reportId) {
         if (strictQuorumOnly) revert QuorumRequired();
         if (!attesters[msg.sender]) revert Unauthorized();
         if (domainHash == bytes32(0) || evidenceHash == bytes32(0)) revert ZeroHash();
@@ -485,13 +632,15 @@ contract VantageThreatRegistry {
     /// @param params Structured quorum report payload including Merkle root, Subtensor block, and URI.
     /// @param signatures Array of 65-byte ECDSA signatures (r || s || v) sorted by recovered signer.
     /// @return reportId Deterministic report identifier: keccak256(abi.encode(domainHash, evidenceHash, targetRegion)).
-    function anchorQuorumReport(
-        QuorumAnchorParams calldata params,
-        bytes[] calldata signatures
-    ) external returns (bytes32 reportId) {
+    function anchorQuorumReport(QuorumAnchorParams calldata params, bytes[] calldata signatures)
+        external
+        whenNotPaused
+        returns (bytes32 reportId)
+    {
         _validateQuorumAnchorParams(params);
 
-        reportId = keccak256(abi.encode(params.domainHash, params.evidenceHash, params.targetRegion));
+        reportId =
+            keccak256(abi.encode(params.domainHash, params.evidenceHash, params.targetRegion));
         ThreatReport storage existing = _reports[reportId];
         if (existing.timestamp != 0 && !existing.revoked) revert ReportAlreadyExists();
 
@@ -555,7 +704,9 @@ contract VantageThreatRegistry {
         bytes32 leafHash,
         bytes32[] calldata merkleProof
     ) external view returns (bool) {
-        if (merkleProof.length > MAX_MERKLE_PROOF_DEPTH) revert ProofTooLong();
+        if (merkleProof.length > MAX_MERKLE_PROOF_DEPTH) {
+            revert ProofTooLong();
+        }
         ThreatReport storage rep = _reports[reportId];
         ReportProvenance storage prov = _provenance[reportId];
         if (
@@ -579,6 +730,133 @@ contract VantageThreatRegistry {
         return computed == prov.minerBundleRoot;
     }
 
+    /// @notice Publishes the Merkle root of a verified threat batch for `epoch` (single validator).
+    /// @dev Disabled under strict quorum mode. Epochs must strictly increase; a root can only
+    ///      ever be published once, for one epoch.
+    /// @param epoch Strictly increasing epoch number (> latestEpoch, at most MAX_EPOCH_GAP ahead).
+    /// @param root Sorted-pair Merkle root over leaves built by {computeThreatLeaf}.
+    /// @param leafCount Number of leaves in the batch (non-zero).
+    function publishRoot(uint64 epoch, bytes32 root, uint32 leafCount) external whenNotPaused {
+        if (strictQuorumOnly) revert QuorumRequired();
+        if (!attesters[msg.sender]) revert Unauthorized();
+        _validateRootPublication(epoch, root, leafCount);
+        _storeRoot(epoch, root, leafCount, 1);
+    }
+
+    /// @notice Publishes an epoch root backed by M-of-N EIP-712 validator signatures (any relayer).
+    /// @dev Signatures cover (epoch, root, leafCount) under {domainSeparator}; replay is impossible
+    ///      because epochs strictly increase and roots are unique.
+    /// @param signatures 65-byte ECDSA signatures sorted by strictly ascending signer address.
+    function publishRootQuorum(
+        uint64 epoch,
+        bytes32 root,
+        uint32 leafCount,
+        bytes[] calldata signatures
+    ) external whenNotPaused {
+        _validateRootPublication(epoch, root, leafCount);
+        bytes32 structHash = keccak256(abi.encode(PUBLISH_ROOT_TYPEHASH, epoch, root, leafCount));
+        bytes32 digest = keccak256(abi.encodePacked("\x19\x01", domainSeparator(), structHash));
+        uint256 minRequired = quorumThreshold < 2 ? 2 : quorumThreshold;
+        uint16 signerCount = _verifyQuorumSignatures(digest, signatures, minRequired);
+        _storeRoot(epoch, root, leafCount, signerCount);
+    }
+
+    /// @notice Revokes a published epoch root (owner, single-key mode only).
+    /// @dev Reverts with {QuorumRequired} once {enableQuorumGovernance} has been activated.
+    function revokeRoot(uint64 epoch) external onlyOwner {
+        if (quorumRevokeOnly) revert QuorumRequired();
+        _revokeRoot(epoch);
+    }
+
+    /// @notice Revokes a published epoch root with M-of-N EIP-712 validator signatures.
+    /// @dev Signatures cover (epoch, root); a root can be revoked only once, so no nonce is needed.
+    function revokeRootQuorum(uint64 epoch, bytes[] calldata signatures) external {
+        bytes32 root = _epochRoots[epoch].root;
+        if (root == bytes32(0)) revert RootNotFound();
+        bytes32 structHash = keccak256(abi.encode(REVOKE_ROOT_TYPEHASH, epoch, root));
+        bytes32 digest = keccak256(abi.encodePacked("\x19\x01", domainSeparator(), structHash));
+        uint256 minRequired = quorumThreshold < 2 ? 2 : quorumThreshold;
+        _verifyQuorumSignatures(digest, signatures, minRequired);
+        _revokeRoot(epoch);
+    }
+
+    /// @notice Latest published epoch and its root record (epoch 0 and an empty record if none).
+    function latestRoot() external view returns (uint64 epoch, EpochRoot memory data) {
+        epoch = latestEpoch;
+        data = _epochRoots[epoch];
+    }
+
+    /// @notice Root record for a specific epoch. Reverts with {RootNotFound} if none was published.
+    function getEpochRoot(uint64 epoch) external view returns (EpochRoot memory data) {
+        data = _epochRoots[epoch];
+        if (data.root == bytes32(0)) revert RootNotFound();
+    }
+
+    /// @notice Builds the leaf for a verified threat record.
+    /// @dev leaf = keccak256(bytes.concat(keccak256(abi.encode(THREAT_LEAF_TAG, domainHash,
+    ///      presentationCommitment, regionCode, verdict, epoch)))). Identical to an OpenZeppelin
+    ///      StandardMerkleTree leaf with types [bytes32,bytes32,bytes32,bytes32,uint8,uint64] and
+    ///      THREAT_LEAF_TAG as the first value. The inner hash input is 192 bytes and the outer one
+    ///      32 bytes, so a leaf preimage can never collide with a 64-byte internal node preimage.
+    /// @param domainHash keccak256 of the normalized domain.
+    /// @param presentationCommitment Commitment to the zkTLS presentation backing the verdict.
+    /// @param regionCode Left-aligned ASCII region code, e.g. bytes32("APAC-ID").
+    /// @param verdict Verdict code (off-chain convention: 1 benign, 2 suspicious, 3 malicious).
+    /// @param epoch Epoch whose root commits to this leaf.
+    function computeThreatLeaf(
+        bytes32 domainHash,
+        bytes32 presentationCommitment,
+        bytes32 regionCode,
+        uint8 verdict,
+        uint64 epoch
+    ) public pure returns (bytes32) {
+        return keccak256(
+            bytes.concat(
+                keccak256(
+                    abi.encode(
+                        THREAT_LEAF_TAG,
+                        domainHash,
+                        presentationCommitment,
+                        regionCode,
+                        verdict,
+                        epoch
+                    )
+                )
+            )
+        );
+    }
+
+    /// @notice Public inclusion check for wallets, DEXs and explorers.
+    /// @dev Only leaf fields are accepted (never a raw leaf hash), so internal nodes cannot be
+    ///      replayed as leaves. Returns false (never reverts) for unknown or revoked epochs and
+    ///      for proofs longer than MAX_MERKLE_PROOF_DEPTH.
+    /// @param proof Sorted-pair (commutative keccak256) sibling path from leaf to root.
+    /// @return True when the leaf is included in the non-revoked root published for `epoch`.
+    function verifyThreat(
+        uint64 epoch,
+        bytes32 domainHash,
+        bytes32 presentationCommitment,
+        bytes32 regionCode,
+        uint8 verdict,
+        bytes32[] calldata proof
+    ) external view returns (bool) {
+        EpochRoot storage rec = _epochRoots[epoch];
+        bytes32 root = rec.root;
+        if (root == bytes32(0) || rec.revoked || proof.length > MAX_MERKLE_PROOF_DEPTH) {
+            return false;
+        }
+        bytes32 computed =
+            computeThreatLeaf(domainHash, presentationCommitment, regionCode, verdict, epoch);
+        uint256 len = proof.length;
+        for (uint256 i = 0; i < len;) {
+            computed = _commutativeKeccak(computed, proof[i]);
+            unchecked {
+                ++i;
+            }
+        }
+        return computed == root;
+    }
+
     /// @notice Fetches provenance metadata for an anchored report.
     function getReportProvenance(bytes32 reportId) external view returns (ReportProvenance memory) {
         if (_reports[reportId].timestamp == 0) revert ReportNotFound();
@@ -591,7 +869,9 @@ contract VantageThreatRegistry {
         view
         returns (ReportRevision memory)
     {
-        if (revision == 0 || revision > reportRevisionCount[reportId]) revert RevisionNotFound();
+        if (revision == 0 || revision > reportRevisionCount[reportId]) {
+            revert RevisionNotFound();
+        }
         return _revisions[reportId][revision];
     }
 
@@ -623,6 +903,51 @@ contract VantageThreatRegistry {
         return report;
     }
 
+    function _validateRootPublication(uint64 epoch, bytes32 root, uint32 leafCount) private view {
+        if (root == bytes32(0)) revert ZeroHash();
+        if (leafCount == 0) revert InvalidLeafCount();
+        if (epoch == 0) revert InvalidEpoch();
+        uint64 last = latestEpoch;
+        if (epoch == last) revert EpochAlreadyPublished();
+        if (epoch < last) revert EpochNotMonotonic();
+        if (last != 0 && epoch - last > MAX_EPOCH_GAP) revert EpochGapTooLarge();
+        if (rootEpoch[root] != 0) revert RootAlreadyPublished();
+    }
+
+    function _storeRoot(uint64 epoch, bytes32 root, uint32 leafCount, uint16 signers) private {
+        latestEpoch = epoch;
+        rootEpoch[root] = epoch;
+        _epochRoots[epoch] = EpochRoot({
+            root: root,
+            leafCount: leafCount,
+            // forge-lint: disable-next-line(unsafe-typecast)
+            publishedAt: uint40(block.timestamp),
+            signers: signers,
+            revoked: false,
+            publisher: msg.sender
+        });
+        emit RootPublished(epoch, root, msg.sender, leafCount, signers);
+    }
+
+    function _revokeRoot(uint64 epoch) private {
+        EpochRoot storage rec = _epochRoots[epoch];
+        bytes32 root = rec.root;
+        if (root == bytes32(0)) revert RootNotFound();
+        if (rec.revoked) revert RootAlreadyRevoked();
+        rec.revoked = true;
+        emit RootRevoked(epoch, root, msg.sender);
+    }
+
+    /// @dev OpenZeppelin Hashes.commutativeKeccak256 equivalent using scratch space.
+    function _commutativeKeccak(bytes32 a, bytes32 b) private pure returns (bytes32 value) {
+        if (uint256(a) > uint256(b)) (a, b) = (b, a);
+        assembly ("memory-safe") {
+            mstore(0x00, a)
+            mstore(0x20, b)
+            value := keccak256(0x00, 0x40)
+        }
+    }
+
     function _validateQuorumAnchorParams(QuorumAnchorParams calldata params) private pure {
         if (
             params.domainHash == bytes32(0) || params.evidenceHash == bytes32(0)
@@ -640,10 +965,11 @@ contract VantageThreatRegistry {
         if (_isBlank(bytes(params.evidenceUri))) revert EmptyEvidenceUri();
     }
 
-    function _quorumAnchorDigest(
-        uint32 revision,
-        QuorumAnchorParams calldata params
-    ) private view returns (bytes32) {
+    function _quorumAnchorDigest(uint32 revision, QuorumAnchorParams calldata params)
+        private
+        view
+        returns (bytes32)
+    {
         bytes32 structHash = keccak256(
             abi.encode(
                 QUORUM_ANCHOR_TYPEHASH,
@@ -743,7 +1069,9 @@ contract VantageThreatRegistry {
             msg.sender,
             ts
         );
-        emit ReportRevisionAnchored(reportId, revision, params.cloakingDeltaBps, signerCount, msg.sender);
+        emit ReportRevisionAnchored(
+            reportId, revision, params.cloakingDeltaBps, signerCount, msg.sender
+        );
         emit QuorumReportAnchored(
             reportId,
             revision,
@@ -788,19 +1116,24 @@ contract VantageThreatRegistry {
     function _revokeReport(bytes32 reportId) private {
         ThreatReport storage report = _reports[reportId];
         if (report.timestamp == 0) revert ReportNotFound();
-        if (msg.sender != owner && !(attesters[msg.sender] && msg.sender == report.attester)) {
-            revert Unauthorized();
+        if (msg.sender != owner) {
+            // An attester may only self-revoke reports it anchored alone. A quorum-backed report
+            // (relayed by an attester) needs the owner or a quorum, never a single key.
+            if (
+                !attesters[msg.sender] || msg.sender != report.attester
+                    || _provenance[reportId].quorumSigners > 1
+            ) {
+                revert Unauthorized();
+            }
         }
         if (report.revoked) revert AlreadyRevoked();
 
         _unlinkAndMarkRevoked(reportId, report, msg.sender);
     }
 
-    function _unlinkAndMarkRevoked(
-        bytes32 reportId,
-        ThreatReport storage report,
-        address revoker
-    ) private {
+    function _unlinkAndMarkRevoked(bytes32 reportId, ThreatReport storage report, address revoker)
+        private
+    {
         report.revoked = true;
 
         bytes32 domainHash = report.domainHash;

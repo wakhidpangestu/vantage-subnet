@@ -13,7 +13,7 @@ Vantage runs its core incentive and consensus loop natively on **Bittensor Subte
 
 ## Contract Overview
 
-- `src/VantageThreatRegistry.sol`: Zero-dependency Solidity `^0.8.24` registry preserving full backward compatibility for `anchorReport`, `revokeReport`, `batchRevokeReports`, `isDomainFlagged`, and `getReport`, while adding v2 trustlessness and audit-trail capabilities:
+- `src/VantageThreatRegistry.sol`: Zero-dependency Solidity `0.8.24` (pinned) registry preserving full backward compatibility for `anchorReport`, `revokeReport`, `batchRevokeReports`, `isDomainFlagged`, and `getReport`, while adding v2 trustlessness and audit-trail capabilities:
   - **EIP-712 M-of-N Validator Quorum (`anchorQuorumReport`, `revokeQuorumReport`):** Verifies sorted distinct `attesters` signatures with dynamic `domainSeparator()` (`VantageThreatRegistry` v2), low-`s` ECDSA malleability enforcement (`s <= secp256k1n / 2`), and per-report `revokeNonces` replay protection.
   - **On-Chain Evidence Locator & Merkle Inclusion (`getReportProvenance`, `verifyMinerInclusion`):** Commits `minerBundleRoot`, `subtensorNetuid`, `subtensorBlock`, and `evidenceUri` (`<= 256` bytes) per anchored report, allowing any consumer to verify a specific miner observation leaf against the quorum-signed Merkle root via sorted-pair Keccak-256 verification.
   - **Immutable Append-Only Revision History (`reportRevisionCount`, `getReportRevision`):** Every anchor and revocation appends/updates an immutable `ReportRevision` snapshot (`1..reportRevisionCount[reportId]`), preserving historical scores, roots, URIs, timestamps, and revokers across revoke/re-anchor cycles.
@@ -38,11 +38,99 @@ The gateway computes the exact same values the contract does, with a pure-Python
 
 The `registry_commitment` field returned by `POST /v1/scan`, `GET /v1/check`, and `POST /v1/rpc` is the commitment an attester would anchor for that verdict. Anchoring on-chain remains a separate, attester-gated step.
 
+## v3: Per-epoch Merkle threat registry
+
+Validators publish one Merkle root per strictly increasing epoch. Anyone (wallet, DEX, explorer) checks a threat record against it with a free `eth_call`.
+
+### Leaf format
+
+```
+leaf = keccak256(bytes.concat(keccak256(abi.encode(
+    THREAT_LEAF_TAG,          // keccak256("VANTAGE_THREAT_LEAF_V1")
+    domainHash,               // bytes32, keccak256 of the normalized domain
+    presentationCommitment,   // bytes32, commitment to the zkTLS presentation
+    regionCode,               // bytes32, left-aligned ASCII, e.g. bytes32("APAC-ID")
+    verdict,                  // uint8, 1 benign, 2 suspicious, 3 malicious
+    epoch                     // uint64
+))))
+```
+
+This is the OpenZeppelin `StandardMerkleTree` layout (double hash) with types `[bytes32,bytes32,bytes32,bytes32,uint8,uint64]` and the tag as the first value. Internal nodes use sorted-pair `keccak256(a || b)` (OpenZeppelin `MerkleProof` style), so off-chain trees can be built with `@openzeppelin/merkle-tree`. Because `verifyThreat` only accepts leaf fields (never a raw leaf hash) and the leaf preimage is 192 bytes versus 64 bytes for a node, an internal node can never be passed off as a leaf.
+
+### Hardening summary
+
+| Area | Behavior |
+| --- | --- |
+| Ownership | Two-step: `transferOwnership(nominee)` then `acceptOwnership()` by the nominee. |
+| Validators | `setAttester` (owner) or `quorumSetAttester` (M-of-N, nonce protected). Emits `ValidatorAdded` / `ValidatorRemoved`. A removal that would make a configured quorum unreachable reverts. |
+| Root publication | `publishRoot` (single validator, disabled under strict quorum) or `publishRootQuorum` (M-of-N EIP-712, any relayer). Epoch must be > `latestEpoch` and at most `MAX_EPOCH_GAP` ahead; a root can be published only once across all epochs. |
+| Revocation | `revokeRoot` (owner, before quorum governance) or `revokeRootQuorum`. A revoked root makes `verifyThreat` return false and can never be republished. |
+| Emergency stop | `pause()` by owner or `guardian`, `unpause()` by owner only. Pausing blocks `publishRoot*`, `anchorReport`, `anchorQuorumReport`. All reads and revocations keep working. |
+| Errors and events | Custom errors only; indexed `RootPublished`, `RootRevoked`, `ValidatorAdded`, `ValidatorRemoved`, `OwnershipTransferStarted`, `OwnershipTransferred`, `Paused`, `Unpaused`, `GuardianUpdated`. |
+| Storage | `EpochRoot` packs into 2 slots; `latestEpoch`, `paused`, `guardian` share one slot. No external calls, so no reentrancy surface. |
+
+### ABI summary (v3 additions)
+
+| Function | Kind | Notes |
+| --- | --- | --- |
+| `publishRoot(uint64 epoch, bytes32 root, uint32 leafCount)` | write | validator only |
+| `publishRootQuorum(uint64 epoch, bytes32 root, uint32 leafCount, bytes[] signatures)` | write | EIP-712 `PublishRoot(uint64 epoch,bytes32 root,uint32 leafCount)`, signatures sorted by signer |
+| `revokeRoot(uint64 epoch)` / `revokeRootQuorum(uint64 epoch, bytes[] signatures)` | write | EIP-712 `RevokeRoot(uint64 epoch,bytes32 root)` |
+| `verifyThreat(uint64 epoch, bytes32 domainHash, bytes32 presentationCommitment, bytes32 regionCode, uint8 verdict, bytes32[] proof)` | view | returns bool, never reverts |
+| `computeThreatLeaf(...)` | pure | same field order as above |
+| `latestRoot()` | view | `(uint64 epoch, EpochRoot)` |
+| `getEpochRoot(uint64 epoch)` | view | reverts `RootNotFound` if missing |
+| `latestEpoch()`, `rootEpoch(bytes32)`, `isValidator(address)`, `paused()`, `guardian()`, `pendingOwner()` | view | |
+| `pause()`, `unpause()`, `setGuardian(address)`, `acceptOwnership()` | write | |
+
+`EpochRoot` = `(bytes32 root, uint32 leafCount, uint40 publishedAt, uint16 signers, bool revoked, address publisher)`. The EIP-712 domain is name `VantageThreatRegistry`, version `2`, current `chainid`, contract address.
+
+### How a wallet or DEX verifies a domain
+
+1. Get the leaf fields and proof for the domain from the Vantage API or the validator batch file for an epoch.
+2. Call `verifyThreat(epoch, domainHash, presentationCommitment, regionCode, verdict, proof)` with `eth_call`. `true` means the record is in the non-revoked root that validators published for that epoch.
+3. Use `latestRoot()` to find the newest epoch, or `getEpochRoot(epoch)` for history (explorer view).
+
+```bash
+cast call $REGISTRY "verifyThreat(uint64,bytes32,bytes32,bytes32,uint8,bytes32[])(bool)" \
+  $EPOCH $DOMAIN_HASH $COMMITMENT $REGION 3 "[$P0,$P1]" --rpc-url $RPC_URL
+```
+
 ## Usage (Foundry)
 
 The contract and Foundry test suite are zero-dependency and self-contained (no `forge-std` install required):
 
 ```bash
+forge fmt --check
 forge build
-forge test -vv
+forge test -vvv
+forge test --gas-report
 ```
+
+### Dry-run a deployment
+
+`script/DeployVantageThreatRegistry.s.sol` reads everything from environment variables:
+
+| Variable | Required | Meaning |
+| --- | --- | --- |
+| `DEPLOYER_PRIVATE_KEY` | no | Broadcast key. When unset, use `--account` / `--ledger` on the CLI. |
+| `VANTAGE_VALIDATORS` | no | Comma-separated validator addresses to authorize. |
+| `VANTAGE_GUARDIAN` | no | Emergency guardian allowed to pause. |
+| `VANTAGE_NEW_OWNER` | no | Starts a two-step ownership transfer (for example to a multisig). |
+
+Without `--broadcast` nothing is sent:
+
+```bash
+anvil &
+forge script script/DeployVantageThreatRegistry.s.sol --rpc-url http://127.0.0.1:8545
+```
+
+### Deploy to a testnet (Sepolia / Base Sepolia)
+
+```bash
+export RPC_URL=https://sepolia.base.org        # or your Sepolia RPC
+export VANTAGE_VALIDATORS=0xValidator1,0xValidator2
+forge script script/DeployVantageThreatRegistry.s.sol --rpc-url $RPC_URL --account deployer --broadcast
+```
+
+Keep keys in an encrypted keystore (`cast wallet import deployer --interactive`) or an untracked env file; never commit them.

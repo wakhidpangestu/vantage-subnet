@@ -9,10 +9,14 @@ interface Vm {
     function startPrank(address msgSender) external;
     function stopPrank() external;
     function expectRevert(bytes4 revertData) external;
-    function expectEmit(bool checkTopic1, bool checkTopic2, bool checkTopic3, bool checkData) external;
+    function expectEmit(bool checkTopic1, bool checkTopic2, bool checkTopic3, bool checkData)
+        external;
     function assume(bool condition) external;
     function addr(uint256 privateKey) external pure returns (address);
-    function sign(uint256 privateKey, bytes32 digest) external pure returns (uint8 v, bytes32 r, bytes32 s);
+    function sign(uint256 privateKey, bytes32 digest)
+        external
+        pure
+        returns (uint8 v, bytes32 r, bytes32 s);
 }
 
 abstract contract TestBase {
@@ -263,7 +267,8 @@ contract VantageThreatRegistryTest is TestBase {
     }
 
     function testDomainIndexDefaultsToNotFlagged() public view {
-        (bool flagged, bytes32 latestId, uint16 bps, uint40 ts) = registry.isDomainFlagged(DOMAIN_HASH);
+        (bool flagged, bytes32 latestId, uint16 bps, uint40 ts) =
+            registry.isDomainFlagged(DOMAIN_HASH);
         assertFalse(flagged);
         assertEq(latestId, bytes32(0));
         assertEq(bps, 0);
@@ -277,7 +282,8 @@ contract VantageThreatRegistryTest is TestBase {
         vm.prank(attester);
         bytes32 firstId = registry.anchorReport(DOMAIN_HASH, EVIDENCE_HASH, 8_500, "APAC-ID");
 
-        (bool flagged, bytes32 latestId, uint16 bps, uint40 ts) = registry.isDomainFlagged(DOMAIN_HASH);
+        (bool flagged, bytes32 latestId, uint16 bps, uint40 ts) =
+            registry.isDomainFlagged(DOMAIN_HASH);
         assertTrue(flagged);
         assertEq(latestId, firstId);
         assertEq(bps, 8_500);
@@ -420,7 +426,8 @@ contract VantageThreatRegistryTest is TestBase {
 
         vm.warp(t1);
         vm.prank(attester);
-        bytes32 reportId = registry.anchorReport(domainHash, evidenceHash, boundedBps1, TARGET_REGION);
+        bytes32 reportId =
+            registry.anchorReport(domainHash, evidenceHash, boundedBps1, TARGET_REGION);
 
         vm.prank(attester);
         registry.revokeReport(reportId);
@@ -429,7 +436,8 @@ contract VantageThreatRegistryTest is TestBase {
 
         vm.warp(t2);
         vm.prank(attester);
-        bytes32 reanchoredId = registry.anchorReport(domainHash, evidenceHash, boundedBps2, TARGET_REGION);
+        bytes32 reanchoredId =
+            registry.anchorReport(domainHash, evidenceHash, boundedBps2, TARGET_REGION);
         assertEq(reanchoredId, reportId);
 
         VantageThreatRegistry.ThreatReport memory report = registry.getReport(reportId);
@@ -510,32 +518,33 @@ contract VantageThreatRegistryTest is TestBase {
             : keccak256(abi.encodePacked(bytes1(0x01), b, a));
     }
 
-    function _setAttesterDigest(
-        address attesterAddr,
-        bool allowed,
-        uint64 nonce
-    ) private view returns (bytes32) {
+    function _setAttesterDigest(address attesterAddr, bool allowed, uint64 nonce)
+        private
+        view
+        returns (bytes32)
+    {
         bytes32 structHash = keccak256(
             abi.encode(registry.QUORUM_SET_ATTESTER_TYPEHASH(), attesterAddr, allowed, nonce)
         );
         return keccak256(abi.encodePacked("\x19\x01", registry.domainSeparator(), structHash));
     }
 
-    function _setQuorumConfigDigest(
-        uint16 threshold,
-        bool strictOnly,
-        uint64 nonce
-    ) private view returns (bytes32) {
+    function _setQuorumConfigDigest(uint16 threshold, bool strictOnly, uint64 nonce)
+        private
+        view
+        returns (bytes32)
+    {
         bytes32 structHash = keccak256(
             abi.encode(registry.QUORUM_CONFIG_TYPEHASH(), threshold, strictOnly, nonce)
         );
         return keccak256(abi.encodePacked("\x19\x01", registry.domainSeparator(), structHash));
     }
 
-    function _anchorDigest(
-        uint32 revision,
-        VantageThreatRegistry.QuorumAnchorParams memory params
-    ) private view returns (bytes32) {
+    function _anchorDigest(uint32 revision, VantageThreatRegistry.QuorumAnchorParams memory params)
+        private
+        view
+        returns (bytes32)
+    {
         bytes32 structHash = keccak256(
             abi.encode(
                 registry.QUORUM_ANCHOR_TYPEHASH(),
@@ -553,21 +562,21 @@ contract VantageThreatRegistryTest is TestBase {
         return keccak256(abi.encodePacked("\x19\x01", registry.domainSeparator(), structHash));
     }
 
-    function _revokeDigest(
-        bytes32 reportId,
-        uint32 revision,
-        uint64 nonce
-    ) private view returns (bytes32) {
-        bytes32 structHash = keccak256(
-            abi.encode(registry.QUORUM_REVOKE_TYPEHASH(), reportId, revision, nonce)
-        );
+    function _revokeDigest(bytes32 reportId, uint32 revision, uint64 nonce)
+        private
+        view
+        returns (bytes32)
+    {
+        bytes32 structHash =
+            keccak256(abi.encode(registry.QUORUM_REVOKE_TYPEHASH(), reportId, revision, nonce));
         return keccak256(abi.encodePacked("\x19\x01", registry.domainSeparator(), structHash));
     }
 
-    function _signSorted(
-        uint256[] memory pks,
-        bytes32 digest
-    ) private pure returns (bytes[] memory sigs) {
+    function _signSorted(uint256[] memory pks, bytes32 digest)
+        private
+        pure
+        returns (bytes[] memory sigs)
+    {
         uint256 len = pks.length;
         address[] memory addrs = new address[](len);
         uint256[] memory sortedPks = new uint256[](len);
@@ -600,16 +609,17 @@ contract VantageThreatRegistryTest is TestBase {
         bytes32 node22 = _hashPair(_hashLeaf(leaf2), _hashLeaf(leaf2));
         bytes32 root = _hashPair(_hashPair(_hashLeaf(leaf0), _hashLeaf(leaf1)), node22);
 
-        VantageThreatRegistry.QuorumAnchorParams memory params = VantageThreatRegistry.QuorumAnchorParams({
-            domainHash: DOMAIN_HASH,
-            evidenceHash: EVIDENCE_HASH,
-            minerBundleRoot: root,
-            cloakingDeltaBps: 8_700,
-            subtensorNetuid: 42,
-            subtensorBlock: 4_123_456,
-            targetRegion: TARGET_REGION,
-            evidenceUri: "ipfs://bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi"
-        });
+        VantageThreatRegistry.QuorumAnchorParams memory params =
+            VantageThreatRegistry.QuorumAnchorParams({
+                domainHash: DOMAIN_HASH,
+                evidenceHash: EVIDENCE_HASH,
+                minerBundleRoot: root,
+                cloakingDeltaBps: 8_700,
+                subtensorNetuid: 42,
+                subtensorBlock: 4_123_456,
+                targetRegion: TARGET_REGION,
+                evidenceUri: "ipfs://bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi"
+            });
 
         bytes32 reportId;
         {
@@ -625,7 +635,8 @@ contract VantageThreatRegistryTest is TestBase {
 
         assertEq(reportId, keccak256(abi.encode(DOMAIN_HASH, EVIDENCE_HASH, TARGET_REGION)));
         {
-            (bool flagged, bytes32 latestId, uint16 bps, uint40 ts) = registry.isDomainFlagged(DOMAIN_HASH);
+            (bool flagged, bytes32 latestId, uint16 bps, uint40 ts) =
+                registry.isDomainFlagged(DOMAIN_HASH);
             assertTrue(flagged);
             assertEq(latestId, reportId);
             assertEq(bps, 8_700);
@@ -633,7 +644,8 @@ contract VantageThreatRegistryTest is TestBase {
         }
 
         {
-            VantageThreatRegistry.ReportProvenance memory prov = registry.getReportProvenance(reportId);
+            VantageThreatRegistry.ReportProvenance memory prov =
+                registry.getReportProvenance(reportId);
             assertEq(prov.minerBundleRoot, root);
             assertEq(prov.subtensorBlock, 4_123_456);
             assertEq(prov.subtensorNetuid, 42);
@@ -661,16 +673,17 @@ contract VantageThreatRegistryTest is TestBase {
 
     function testQuorumAnchorRejectsDuplicateUnsortedLowQuorumNonAttesterHighS() public {
         _setupValidators();
-        VantageThreatRegistry.QuorumAnchorParams memory params = VantageThreatRegistry.QuorumAnchorParams({
-            domainHash: DOMAIN_HASH,
-            evidenceHash: EVIDENCE_HASH,
-            minerBundleRoot: keccak256("merkle-root"),
-            cloakingDeltaBps: 8_000,
-            subtensorNetuid: 1,
-            subtensorBlock: 100,
-            targetRegion: TARGET_REGION,
-            evidenceUri: "ipfs://bafy-evidence"
-        });
+        VantageThreatRegistry.QuorumAnchorParams memory params =
+            VantageThreatRegistry.QuorumAnchorParams({
+                domainHash: DOMAIN_HASH,
+                evidenceHash: EVIDENCE_HASH,
+                minerBundleRoot: keccak256("merkle-root"),
+                cloakingDeltaBps: 8_000,
+                subtensorNetuid: 1,
+                subtensorBlock: 100,
+                targetRegion: TARGET_REGION,
+                evidenceUri: "ipfs://bafy-evidence"
+            });
         bytes32 digest = _anchorDigest(1, params);
 
         bytes[] memory oneSig;
@@ -776,16 +789,17 @@ contract VantageThreatRegistryTest is TestBase {
         vm.expectRevert(VantageThreatRegistry.InvalidThreshold.selector);
         registry.setAttester(v1, false);
 
-        VantageThreatRegistry.QuorumAnchorParams memory params = VantageThreatRegistry.QuorumAnchorParams({
-            domainHash: DOMAIN_HASH,
-            evidenceHash: EVIDENCE_HASH,
-            minerBundleRoot: keccak256("root-rev-1"),
-            cloakingDeltaBps: 8_400,
-            subtensorNetuid: 42,
-            subtensorBlock: 500,
-            targetRegion: TARGET_REGION,
-            evidenceUri: "ipfs://bafy-rev-1"
-        });
+        VantageThreatRegistry.QuorumAnchorParams memory params =
+            VantageThreatRegistry.QuorumAnchorParams({
+                domainHash: DOMAIN_HASH,
+                evidenceHash: EVIDENCE_HASH,
+                minerBundleRoot: keccak256("root-rev-1"),
+                cloakingDeltaBps: 8_400,
+                subtensorNetuid: 42,
+                subtensorBlock: 500,
+                targetRegion: TARGET_REGION,
+                evidenceUri: "ipfs://bafy-rev-1"
+            });
         uint256[] memory pks = new uint256[](2);
         pks[0] = VAL_PK_1;
         pks[1] = VAL_PK_2;
@@ -836,37 +850,40 @@ contract VantageThreatRegistryTest is TestBase {
         bytes32 leafB = keccak256("rev-2-leaf");
         bytes32 root1 = _hashLeaf(leafA);
         bytes32 root2 = _hashLeaf(leafB);
-        VantageThreatRegistry.QuorumAnchorParams memory params1 = VantageThreatRegistry.QuorumAnchorParams({
-            domainHash: DOMAIN_HASH,
-            evidenceHash: EVIDENCE_HASH,
-            minerBundleRoot: root1,
-            cloakingDeltaBps: 7_500,
-            subtensorNetuid: 42,
-            subtensorBlock: 100,
-            targetRegion: TARGET_REGION,
-            evidenceUri: "ipfs://bafy-hist-1"
-        });
+        VantageThreatRegistry.QuorumAnchorParams memory params1 =
+            VantageThreatRegistry.QuorumAnchorParams({
+                domainHash: DOMAIN_HASH,
+                evidenceHash: EVIDENCE_HASH,
+                minerBundleRoot: root1,
+                cloakingDeltaBps: 7_500,
+                subtensorNetuid: 42,
+                subtensorBlock: 100,
+                targetRegion: TARGET_REGION,
+                evidenceUri: "ipfs://bafy-hist-1"
+            });
 
         uint256[] memory pks2 = new uint256[](2);
         pks2[0] = VAL_PK_1;
         pks2[1] = VAL_PK_2;
 
         vm.warp(1_735_000_000);
-        bytes32 reportId = registry.anchorQuorumReport(params1, _signSorted(pks2, _anchorDigest(1, params1)));
+        bytes32 reportId =
+            registry.anchorQuorumReport(params1, _signSorted(pks2, _anchorDigest(1, params1)));
 
         vm.warp(1_735_000_100);
         registry.revokeQuorumReport(reportId, _signSorted(pks2, _revokeDigest(reportId, 1, 0)));
 
-        VantageThreatRegistry.QuorumAnchorParams memory params2 = VantageThreatRegistry.QuorumAnchorParams({
-            domainHash: DOMAIN_HASH,
-            evidenceHash: EVIDENCE_HASH,
-            minerBundleRoot: root2,
-            cloakingDeltaBps: 9_200,
-            subtensorNetuid: 42,
-            subtensorBlock: 200,
-            targetRegion: TARGET_REGION,
-            evidenceUri: "ipfs://bafy-hist-2"
-        });
+        VantageThreatRegistry.QuorumAnchorParams memory params2 =
+            VantageThreatRegistry.QuorumAnchorParams({
+                domainHash: DOMAIN_HASH,
+                evidenceHash: EVIDENCE_HASH,
+                minerBundleRoot: root2,
+                cloakingDeltaBps: 9_200,
+                subtensorNetuid: 42,
+                subtensorBlock: 200,
+                targetRegion: TARGET_REGION,
+                evidenceUri: "ipfs://bafy-hist-2"
+            });
         uint256[] memory pks3 = new uint256[](3);
         pks3[0] = VAL_PK_1;
         pks3[1] = VAL_PK_2;
@@ -919,20 +936,22 @@ contract VantageThreatRegistryTest is TestBase {
         bytes32 node1 = _hashLeaf(leaf1);
         bytes32 root = _hashPair(node0, node1);
 
-        VantageThreatRegistry.QuorumAnchorParams memory params = VantageThreatRegistry.QuorumAnchorParams({
-            domainHash: DOMAIN_HASH,
-            evidenceHash: EVIDENCE_HASH,
-            minerBundleRoot: root,
-            cloakingDeltaBps: 8_500,
-            subtensorNetuid: 42,
-            subtensorBlock: 101,
-            targetRegion: TARGET_REGION,
-            evidenceUri: "ipfs://bafy-domain-sep"
-        });
+        VantageThreatRegistry.QuorumAnchorParams memory params =
+            VantageThreatRegistry.QuorumAnchorParams({
+                domainHash: DOMAIN_HASH,
+                evidenceHash: EVIDENCE_HASH,
+                minerBundleRoot: root,
+                cloakingDeltaBps: 8_500,
+                subtensorNetuid: 42,
+                subtensorBlock: 101,
+                targetRegion: TARGET_REGION,
+                evidenceUri: "ipfs://bafy-domain-sep"
+            });
         uint256[] memory pks = new uint256[](2);
         pks[0] = VAL_PK_1;
         pks[1] = VAL_PK_2;
-        bytes32 reportId = registry.anchorQuorumReport(params, _signSorted(pks, _anchorDigest(1, params)));
+        bytes32 reportId =
+            registry.anchorQuorumReport(params, _signSorted(pks, _anchorDigest(1, params)));
 
         // Valid leaf + sibling proof succeeds.
         bytes32[] memory validProof = new bytes32[](1);
@@ -1144,7 +1163,8 @@ contract VantageThreatRegistryInvariantTest is TestBase {
             uint32 actualCount = registry.activeDomainReportCount(domainHash);
             assertEq(uint256(actualCount), expectedCount);
 
-            (bool flagged, bytes32 latestId, uint16 bps, uint40 ts) = registry.isDomainFlagged(domainHash);
+            (bool flagged, bytes32 latestId, uint16 bps, uint40 ts) =
+                registry.isDomainFlagged(domainHash);
             bytes32 storedHead = registry.latestReportByDomain(domainHash);
 
             if (expectedCount == 0) {

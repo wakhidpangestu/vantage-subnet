@@ -13,3 +13,6 @@ runs = 256
 [invariant]
 runs = 64
 depth = 32
+
+[fmt]
+line_length = 100
