@@ -988,26 +988,27 @@ contract VantageThreatRegistryTest is TestBase {
         vm.expectRevert(VantageThreatRegistry.AttesterGovernanceIsLocked.selector);
         registry.setAttester(address(0xBEEF), true);
 
-        // Quorum can add a new attester at governanceNonce == 0.
+        // Every owner governance call bumped the nonce; the quorum signs the current one.
+        uint64 n = registry.governanceNonce();
         address v5 = address(0xCAFE);
         uint256[] memory pks = new uint256[](2);
         pks[0] = VAL_PK_1;
         pks[1] = VAL_PK_2;
-        bytes32 addDigest = _setAttesterDigest(v5, true, 0);
+        bytes32 addDigest = _setAttesterDigest(v5, true, n);
         bytes[] memory addSigs = _signSorted(pks, addDigest);
-        registry.quorumSetAttester(v5, true, 0, addSigs);
+        registry.quorumSetAttester(v5, true, n, addSigs);
         assertTrue(registry.attesters(v5));
-        assertEq(registry.governanceNonce(), 1);
+        assertEq(registry.governanceNonce(), n + 1);
 
-        // Replaying nonce 0 fails.
+        // Replaying the old nonce fails.
         vm.expectRevert(VantageThreatRegistry.InvalidGovernanceNonce.selector);
-        registry.quorumSetAttester(v5, false, 0, addSigs);
+        registry.quorumSetAttester(v5, false, n, addSigs);
 
-        // Quorum can revoke v4 at governanceNonce == 1.
-        bytes32 remDigest = _setAttesterDigest(v4, false, 1);
-        registry.quorumSetAttester(v4, false, 1, _signSorted(pks, remDigest));
+        // Quorum can revoke v4 at the next nonce.
+        bytes32 remDigest = _setAttesterDigest(v4, false, n + 1);
+        registry.quorumSetAttester(v4, false, n + 1, _signSorted(pks, remDigest));
         assertFalse(registry.attesters(v4));
-        assertEq(registry.governanceNonce(), 2);
+        assertEq(registry.governanceNonce(), n + 2);
     }
 
     function testOwnerSetQuorumConfigRevertsAfterLockAndQuorumSetQuorumConfigSucceeds() public {
@@ -1019,35 +1020,36 @@ contract VantageThreatRegistryTest is TestBase {
         vm.expectRevert(VantageThreatRegistry.QuorumLocked.selector);
         registry.setQuorumConfig(3, true);
 
-        // Quorum can raise threshold from 2 to 3 at governanceNonce == 0.
+        // Quorum can raise threshold from 2 to 3 at the current nonce.
+        uint64 n = registry.governanceNonce();
         uint256[] memory pks2 = new uint256[](2);
         pks2[0] = VAL_PK_1;
         pks2[1] = VAL_PK_2;
-        bytes[] memory raiseSigs = _signSorted(pks2, _setQuorumConfigDigest(3, true, 0));
+        bytes[] memory raiseSigs = _signSorted(pks2, _setQuorumConfigDigest(3, true, n));
         registry.quorumSetQuorumConfig(3, true, raiseSigs);
         assertEq(registry.quorumThreshold(), 3);
         assertTrue(registry.strictQuorumOnly());
-        assertEq(registry.governanceNonce(), 1);
+        assertEq(registry.governanceNonce(), n + 1);
 
-        // Replaying old 3-signer nonce-0 signatures fails at governanceNonce == 1.
+        // Replaying old 3-signer signatures for the previous nonce fails.
         uint256[] memory pks3 = new uint256[](3);
         pks3[0] = VAL_PK_1;
         pks3[1] = VAL_PK_2;
         pks3[2] = VAL_PK_3;
-        bytes[] memory staleNonce0Sigs = _signSorted(pks3, _setQuorumConfigDigest(3, true, 0));
+        bytes[] memory staleSigs = _signSorted(pks3, _setQuorumConfigDigest(3, true, n));
         vm.expectRevert(VantageThreatRegistry.Unauthorized.selector);
-        registry.quorumSetQuorumConfig(3, true, staleNonce0Sigs);
+        registry.quorumSetQuorumConfig(3, true, staleSigs);
 
         // Weakening quorum below strict 2-of-N still reverts QuorumLocked even with 3-of-3 quorum signatures.
-        bytes[] memory weakenSigs = _signSorted(pks3, _setQuorumConfigDigest(1, false, 1));
+        bytes[] memory weakenSigs = _signSorted(pks3, _setQuorumConfigDigest(1, false, n + 1));
         vm.expectRevert(VantageThreatRegistry.QuorumLocked.selector);
         registry.quorumSetQuorumConfig(1, false, weakenSigs);
 
-        // Quorum of 3-of-3 can validly adjust threshold back to 2 at governanceNonce == 1.
-        bytes[] memory lowerSigs = _signSorted(pks3, _setQuorumConfigDigest(2, true, 1));
+        // Quorum of 3-of-3 can validly adjust threshold back to 2 at the next nonce.
+        bytes[] memory lowerSigs = _signSorted(pks3, _setQuorumConfigDigest(2, true, n + 1));
         registry.quorumSetQuorumConfig(2, true, lowerSigs);
         assertEq(registry.quorumThreshold(), 2);
-        assertEq(registry.governanceNonce(), 2);
+        assertEq(registry.governanceNonce(), n + 2);
     }
 }
 

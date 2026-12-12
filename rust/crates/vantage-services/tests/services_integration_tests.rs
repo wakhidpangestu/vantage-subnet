@@ -6625,7 +6625,10 @@ async fn test_wave_a_evm_registry_calldata_client_and_gateway_integration() {
                         "result": {
                             "status": "0x1",
                             "blockNumber": "0x10",
-                            "logs": [{"topics": [t0, rid_hex]}]
+                            "logs": [{
+                                "address": "0x1234567890ABCDEF1234567890abcdef12345678",
+                                "topics": [t0, rid_hex]
+                            }]
                         }
                     }))
                 } else {
@@ -6652,6 +6655,7 @@ async fn test_wave_a_evm_registry_calldata_client_and_gateway_integration() {
 
     let receipt = verify_anchor_receipt(
         &evm_url,
+        reg_addr,
         &format!("0x{}", "99".repeat(32)),
         Some(&expected_rid),
         &[evm_port],
@@ -6661,6 +6665,21 @@ async fn test_wave_a_evm_registry_calldata_client_and_gateway_integration() {
     .unwrap();
     assert_eq!(receipt["confirmed"], true);
     assert_eq!(receipt["report_matched"], true);
+
+    // The same ReportAnchored log, checked against a different registry address, must not count:
+    // any contract can emit that topic.
+    let spoofed = verify_anchor_receipt(
+        &evm_url,
+        "0x00000000000000000000000000000000deadbeef",
+        &format!("0x{}", "99".repeat(32)),
+        Some(&expected_rid),
+        &[evm_port],
+        DEFAULT_EVM_RPC_TIMEOUT,
+    )
+    .await
+    .unwrap();
+    assert_eq!(spoofed["confirmed"], false);
+    assert_eq!(spoofed["report_matched"], false);
 
     let dir = temp_dir_path("wave_a_evm_gateway");
     let db_path = dir.join("gw.db");
@@ -7050,4 +7069,3 @@ async fn test_rust_self_service_demo_key_issuance_and_strict_auth() {
     gw_h.abort();
     let _ = std::fs::remove_dir_all(&dir);
 }
-

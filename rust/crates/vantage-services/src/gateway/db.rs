@@ -115,10 +115,13 @@ pub(crate) fn lookup_issued_key(
     .map_err(|e| db_err("lookup_issued_key_query", e))
 }
 
+/// `(key_label, credits_limit, credits_used, last_used_at, is_issued)` for one metering row.
+pub(crate) type MeteringRow = (String, i64, i64, String, i64);
+
 pub(crate) fn lookup_metering_row(
     db_path: &Path,
     key_hash: &str,
-) -> Result<Option<(String, i64, i64, String, i64)>, ApiErr> {
+) -> Result<Option<MeteringRow>, ApiErr> {
     let conn = open_read_conn(db_path).map_err(|e| db_err("lookup_metering_open", e))?;
     conn.query_row(
         "SELECT key_label, credits_limit, credits_used, last_used_at, is_issued
@@ -151,7 +154,8 @@ pub(crate) fn insert_issued_key(
         params![key_hash, key_label, DEFAULT_DEMO_CREDITS, now_iso],
     )
     .map_err(|e| db_err("insert_issued_key_exec", e))?;
-    tx.commit().map_err(|e| db_err("insert_issued_key_commit", e))?;
+    tx.commit()
+        .map_err(|e| db_err("insert_issued_key_commit", e))?;
     Ok(())
 }
 

@@ -245,13 +245,19 @@ pub async fn query_is_domain_flagged(
 }
 
 /// Verify an `anchorReport` / `anchorQuorumReport` transaction receipt via `eth_getTransactionReceipt`.
+///
+/// Only `ReportAnchored` logs emitted by `contract_address` count. Any contract can emit a log
+/// with the same topic, so without the emitter check a transaction to an attacker contract would
+/// read as a confirmed registry anchor.
 pub async fn verify_anchor_receipt(
     rpc_url: &str,
+    contract_address: &str,
     tx_hash: &str,
     expected_report_id: Option<&str>,
     allow_loopback_ports: &[u16],
     timeout: Duration,
 ) -> Result<Value, String> {
+    let registry = normalize_contract_address(contract_address)?;
     let clean_tx = tx_hash.trim();
     let hex_part = clean_tx
         .strip_prefix("0x")
@@ -289,6 +295,13 @@ pub async fn verify_anchor_receipt(
     let mut anchored_report_ids = Vec::new();
     if let Some(logs) = receipt.get("logs").and_then(Value::as_array) {
         for log in logs {
+            let emitter = log
+                .get("address")
+                .and_then(Value::as_str)
+                .map(|s| s.trim().to_ascii_lowercase());
+            if emitter.as_deref() != Some(registry.as_str()) {
+                continue;
+            }
             let Some(topics) = log.get("topics").and_then(Value::as_array) else {
                 continue;
             };

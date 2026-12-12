@@ -1882,7 +1882,10 @@ def test_validator_plain_and_crv3_timelocked_weights_commit(monkeypatch, tmp_pat
     assert v_crv3.runtime_metadata["last_weight_inclusion"]["extrinsic_id"] == "6820-2"
     assert v_crv3.runtime_metadata["last_weight_inclusion"]["block_number"] == 6820
 
-    # 3. Fallback when set_weights fails with commit/reveal error -> bt.timelock + commit_timelocked_weights
+    # 3. No CommitWeights intent: the validator must refuse rather than hand-build a timelock
+    #    commit. A JSON payload sealed for a fixed "30s" is accepted by the commit extrinsic but
+    #    cannot be SCALE-decoded as WeightsTlockPayload at reveal, so the weights would be lost
+    #    while the validator reported "crv3_committed".
     submitted_calls: list[Any] = []
 
     class _FallbackSubtensor:
@@ -1927,22 +1930,19 @@ def test_validator_plain_and_crv3_timelocked_weights_commit(monkeypatch, tmp_pat
     v_fb = BaseValidator(state_path=tmp_path / "crv3_fallback_state.json")
     v_fb.mark_geo_verified(1, "APAC-ID")
     with TestClient(create_miner_app(m_plain, caller_policy=CallerPolicy(allow_open=True))) as client:
-        _, weights_fb = run_validator_step(
-            validator=v_fb,
-            target_url="https://crv3-fallback.example/",
-            mode="bittensor",
-            wallet=types.SimpleNamespace(hotkey=kp),
-            subtensor=_FallbackSubtensor(),
-            netuid=682,
-            network="finney",
-            client=client,
-            force_probe=True,
-        )
-    assert weights_fb[1] > 0.0
-    assert [c[0][0] for c in submitted_calls] == ["set_weights", "commit_timelocked_weights"]
-    assert submitted_calls[1][0][1]["commit"] == b"sealed-ciphertext"
-    assert submitted_calls[1][0][1]["reveal_round"] == 884422
-    assert v_fb.runtime_metadata["last_weight_tx_status"] == "crv3_committed"
-    assert v_fb.runtime_metadata["last_weight_inclusion"]["reveal_round"] == 884422
-    assert v_fb.runtime_metadata["last_weight_inclusion"]["extrinsic_id"] == "7700-3"
-    assert v_fb.runtime_metadata["last_weight_inclusion"]["block_number"] == 7700
+        with pytest.raises(RuntimeError):
+            run_validator_step(
+                validator=v_fb,
+                target_url="https://crv3-fallback.example/",
+                mode="bittensor",
+                wallet=types.SimpleNamespace(hotkey=kp),
+                subtensor=_FallbackSubtensor(),
+                netuid=682,
+                network="finney",
+                client=client,
+                force_probe=True,
+            )
+    # Only the plain set_weights call was attempted; no hand-built timelock commit was sent.
+    assert [c[0][0] for c in submitted_calls] == ["set_weights"]
+    assert v_fb.runtime_metadata["last_weight_tx_status"] == "commit_reveal_required"
+    assert v_fb.runtime_metadata["last_weight_inclusion"]["submitted"] is False

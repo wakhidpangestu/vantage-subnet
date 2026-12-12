@@ -222,7 +222,15 @@ def _parse_flagged_response(parsed: Dict[str, Any], domain_hash: bytes) -> Oncha
 def _parse_receipt_response(
     parsed: Dict[str, Any],
     expected_report_id: Optional[str] = None,
+    *,
+    registry_address: str,
 ) -> Dict[str, Any]:
+    """Decode a receipt, counting only ReportAnchored logs emitted by ``registry_address``.
+
+    Any contract can emit a log with the ReportAnchored topic. Without the emitter check a
+    transaction to an attacker contract would read as a confirmed registry anchor.
+    """
+    registry = normalize_contract_address(registry_address)
     receipt = parsed.get("result")
     if not isinstance(receipt, dict):
         raise RuntimeError("receipt_not_found")
@@ -233,6 +241,8 @@ def _parse_receipt_response(
     if isinstance(logs, list):
         for log in logs:
             if not isinstance(log, dict):
+                continue
+            if str(log.get("address") or "").strip().lower() != registry:
                 continue
             topics = log.get("topics")
             if not isinstance(topics, list) or not topics:
@@ -337,7 +347,11 @@ class EvmRegistryClient:
             "params": [norm_tx],
         }
         parsed = self._post_sync(payload)
-        return _parse_receipt_response(parsed, expected_report_id=expected_report_id)
+        return _parse_receipt_response(
+            parsed,
+            expected_report_id=expected_report_id,
+            registry_address=self.registry_address,
+        )
 
 
 def get_registry_client_from_env(

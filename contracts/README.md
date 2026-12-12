@@ -62,9 +62,10 @@ This is the OpenZeppelin `StandardMerkleTree` layout (double hash) with types `[
 | Area | Behavior |
 | --- | --- |
 | Ownership | Two-step: `transferOwnership(nominee)` then `acceptOwnership()` by the nominee. |
-| Validators | `setAttester` (owner) or `quorumSetAttester` (M-of-N, nonce protected). Emits `ValidatorAdded` / `ValidatorRemoved`. A removal that would make a configured quorum unreachable reverts. |
-| Root publication | `publishRoot` (single validator, disabled under strict quorum) or `publishRootQuorum` (M-of-N EIP-712, any relayer). Epoch must be > `latestEpoch` and at most `MAX_EPOCH_GAP` ahead; a root can be published only once across all epochs. |
-| Revocation | `revokeRoot` (owner, before quorum governance) or `revokeRootQuorum`. A revoked root makes `verifyThreat` return false and can never be republished. |
+| Validators | `setAttester` (owner) or `quorumSetAttester` (M-of-N, nonce protected, only after `enableQuorumGovernance`). Every owner governance call bumps `governanceNonce`, so it cancels pending quorum signatures. Emits `ValidatorAdded` / `ValidatorRemoved`. A removal that would make a configured quorum unreachable reverts. `lockAttesterGovernance` rejects an N-of-N threshold. |
+| Root publication | `publishRoot` (single validator, closed as soon as `quorumThreshold > 1` or strict mode) or `publishRootQuorum` (M-of-N EIP-712, any relayer). Epoch must be > `latestEpoch` and at most `MAX_EPOCH_GAP` (256) ahead, the first root included (measured from 0 or from the owner-set genesis epoch). A root can be published only once across all epochs. The signed `PublishRoot` struct binds `prevEpoch = latestEpoch`, so a relayer cannot land a later signed epoch first. |
+| Genesis epoch | `setGenesisEpoch(epoch)` (owner, once, before the first root) lets real Subtensor epoch numbers be used without letting the first publisher pick any epoch. |
+| Revocation | `revokeRoot` (owner, before quorum governance) or `revokeRootQuorum` (needs `quorumThreshold >= 2`). A revoked root makes `verifyThreat` return false and can never be republished. Revoking the latest root rolls `latestEpoch` back, so the epoch can take a corrected root and a bad far-ahead root stops blocking honest epochs. `batchRevokeReports` skips IDs that were revoked in the meantime. |
 | Emergency stop | `pause()` by owner or `guardian`, `unpause()` by owner only. Pausing blocks `publishRoot*`, `anchorReport`, `anchorQuorumReport`. All reads and revocations keep working. |
 | Errors and events | Custom errors only; indexed `RootPublished`, `RootRevoked`, `ValidatorAdded`, `ValidatorRemoved`, `OwnershipTransferStarted`, `OwnershipTransferred`, `Paused`, `Unpaused`, `GuardianUpdated`. |
 | Storage | `EpochRoot` packs into 2 slots; `latestEpoch`, `paused`, `guardian` share one slot. No external calls, so no reentrancy surface. |
@@ -74,7 +75,7 @@ This is the OpenZeppelin `StandardMerkleTree` layout (double hash) with types `[
 | Function | Kind | Notes |
 | --- | --- | --- |
 | `publishRoot(uint64 epoch, bytes32 root, uint32 leafCount)` | write | validator only |
-| `publishRootQuorum(uint64 epoch, bytes32 root, uint32 leafCount, bytes[] signatures)` | write | EIP-712 `PublishRoot(uint64 epoch,bytes32 root,uint32 leafCount)`, signatures sorted by signer |
+| `publishRootQuorum(uint64 epoch, bytes32 root, uint32 leafCount, bytes[] signatures)` | write | EIP-712 `PublishRoot(uint64 epoch,bytes32 root,uint32 leafCount,uint64 prevEpoch)` with `prevEpoch` = the registry `latestEpoch` when the call lands, signatures sorted by signer |
 | `revokeRoot(uint64 epoch)` / `revokeRootQuorum(uint64 epoch, bytes[] signatures)` | write | EIP-712 `RevokeRoot(uint64 epoch,bytes32 root)` |
 | `verifyThreat(uint64 epoch, bytes32 domainHash, bytes32 presentationCommitment, bytes32 regionCode, uint8 verdict, bytes32[] proof)` | view | returns bool, never reverts |
 | `computeThreatLeaf(...)` | pure | same field order as above |
@@ -95,6 +96,14 @@ This is the OpenZeppelin `StandardMerkleTree` layout (double hash) with types `[
 cast call $REGISTRY "verifyThreat(uint64,bytes32,bytes32,bytes32,uint8,bytes32[])(bool)" \
   $EPOCH $DOMAIN_HASH $COMMITMENT $REGION 3 "[$P0,$P1]" --rpc-url $RPC_URL
 ```
+
+### Off-chain counterpart
+
+`api/threat_merkle.py` builds leaves, the OpenZeppelin-layout tree, proofs, the `PublishRoot` / `RevokeRoot` EIP-712 digests and the calldata for `publishRoot`, `publishRootQuorum` and `verifyThreat`. `testOffchainPythonDigestIsAcceptedOnchain` signs a digest that the Python module produced and the contract accepts it, so the two sides cannot drift apart unnoticed.
+
+### Security review
+
+A 3-pass, 12-agent solidity-auditor scan (pashov/skills v4.2) reviewed `src/` and `script/` at commit `3dcd79b`. It raised 16 findings and 32 leads; every finding is fixed and has a regression test in `test/VantageThreatRegistryAudit.t.sol`. The full report is in [`audit/2026-12-13-solidity-auditor.md`](audit/2026-12-13-solidity-auditor.md). Leads that stay open by design (owner-only pause and unpause, the relayer recorded as publisher, no signature deadline, the newest report as the `isDomainFlagged` head) are listed there.
 
 ## Usage (Foundry)
 
@@ -117,6 +126,8 @@ forge test --gas-report
 | `VANTAGE_VALIDATORS` | no | Comma-separated validator addresses to authorize. |
 | `VANTAGE_GUARDIAN` | no | Emergency guardian allowed to pause. |
 | `VANTAGE_NEW_OWNER` | no | Starts a two-step ownership transfer (for example to a multisig). |
+| `VANTAGE_GENESIS_EPOCH` | no | Last epoch before the first root, for example the current Subtensor epoch. |
+| `VANTAGE_QUORUM_THRESHOLD` | no | `>= 2` calls `enableQuorumGovernance`, so the registry never runs in single-key mode. Recommended for any shared deployment. |
 
 Without `--broadcast` nothing is sent:
 

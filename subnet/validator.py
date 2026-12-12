@@ -463,65 +463,12 @@ def _submit_crv3_timelocked_weights(
             raise RuntimeError(str(getattr(tx_res, "error", "CommitWeights failed")))
         return tx_res, _extract_reveal_round(tx_res)
 
-    calls_mod = getattr(bt, "calls", None)
-    subtensor_mod = getattr(calls_mod, "SubtensorModule", None) if calls_mod is not None else None
-    timelock_mod = getattr(bt, "timelock", None)
-    commit_fn = (
-        getattr(subtensor_mod, "commit_timelocked_weights", None)
-        if subtensor_mod is not None
-        else None
-    )
-    mech_commit_fn = (
-        getattr(subtensor_mod, "commit_timelocked_mechanism_weights", None)
-        if subtensor_mod is not None
-        else None
-    )
-    if (
-        hasattr(subtensor, "submit_call")
-        and callable(getattr(timelock_mod, "encrypt", None))
-        and (callable(commit_fn) or callable(mech_commit_fn))
-    ):
-        q_weights = _normalise_weight_vector([nonzero_weights[uid] for uid in dests])
-        payload_bytes = json.dumps(
-            {
-                "netuid": int(netuid),
-                "dests": dests,
-                "weights": q_weights,
-                "version_key": 0,
-            },
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
-        sealed = timelock_mod.encrypt(payload_bytes, reveal_in="30s")
-        raw_commit = getattr(sealed, "encrypted", None)
-        if raw_commit is None:
-            raw_commit = getattr(sealed, "ciphertext", None)
-        if raw_commit is None:
-            raw_commit = bytes(sealed)
-        commit_bytes = bytes(raw_commit)
-        reveal_round = int(getattr(sealed, "reveal_round", 0))
-        if callable(commit_fn):
-            raw_call = commit_fn(
-                netuid=int(netuid),
-                commit=commit_bytes,
-                reveal_round=reveal_round,
-                commit_reveal_version=4,
-            )
-        else:
-            raw_call = mech_commit_fn(
-                netuid=int(netuid),
-                mecid=0,
-                commit=commit_bytes,
-                reveal_round=reveal_round,
-                commit_reveal_version=4,
-            )
-        tx_res = subtensor.submit_call(raw_call, wallet, signer="hotkey", shielded=False)
-        if getattr(tx_res, "success", True) is False and not hasattr(tx_res, "raise_for_failure"):
-            raise RuntimeError(str(getattr(tx_res, "error", "commit_timelocked_weights failed")))
-        if hasattr(tx_res, "raise_for_failure"):
-            tx_res.raise_for_failure()
-        return tx_res, _extract_reveal_round(tx_res) or reveal_round
-
+    # No hand-built timelock commit here. Subtensor decrypts a timelocked commit at its drand
+    # reveal round and SCALE-decodes it as `WeightsTlockPayload { hotkey, uids, values,
+    # version_key }`, and the reveal round must fall in epoch n+1 of the subnet schedule
+    # (Tempo / RevealPeriodEpochs). A JSON payload sealed for a fixed "30s" passes the commit
+    # extrinsic, then fails to decode at reveal, so the weights are silently dropped while the
+    # validator records "crv3_committed". Only the SDK intent builds that payload correctly.
     shared_client_fn = getattr(bt, "_shared_client", None)
     if commit_intent_cls is not None and callable(shared_client_fn):
         intent = commit_intent_cls(netuid=int(netuid), weights=weight_map)

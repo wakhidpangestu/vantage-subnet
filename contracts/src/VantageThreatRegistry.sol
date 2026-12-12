@@ -121,6 +121,9 @@ contract VantageThreatRegistry {
     /// @notice Thrown when a root is published with a zero leaf count.
     error InvalidLeafCount();
 
+    /// @notice Thrown when the genesis epoch is set after epochs started.
+    error EpochsAlreadyStarted();
+
     /// @notice Attested geo-cloaking threat record anchored from subnet consensus.
     /// @param domainHash Keccak-256 hash of the normalized target domain or URL.
     /// @param evidenceHash Keccak-256 or SHA-256 digest of the off-chain differential probe bundle.
@@ -237,8 +240,10 @@ contract VantageThreatRegistry {
         keccak256("QuorumSetConfig(uint16 threshold,bool strictOnly,uint64 governanceNonce)");
 
     /// @notice EIP-712 struct typehash for M-of-N quorum epoch root publication.
+    /// @dev `prevEpoch` is bound to {latestEpoch} at landing time, so a relayer cannot land a
+    ///      later signed epoch first and strand an earlier signed one.
     bytes32 public constant PUBLISH_ROOT_TYPEHASH =
-        keccak256("PublishRoot(uint64 epoch,bytes32 root,uint32 leafCount)");
+        keccak256("PublishRoot(uint64 epoch,bytes32 root,uint32 leafCount,uint64 prevEpoch)");
 
     /// @notice EIP-712 struct typehash for M-of-N quorum epoch root revocation.
     bytes32 public constant REVOKE_ROOT_TYPEHASH =
@@ -247,9 +252,10 @@ contract VantageThreatRegistry {
     /// @notice Domain-separation tag mixed into every threat leaf.
     bytes32 public constant THREAT_LEAF_TAG = keccak256("VANTAGE_THREAT_LEAF_V1");
 
-    /// @notice Maximum epoch jump allowed between consecutive root publications. Bounds the damage
-    ///         a single compromised publisher can do by jumping {latestEpoch} toward uint64 max.
-    uint64 public constant MAX_EPOCH_GAP = 1_000_000;
+    /// @notice Maximum epoch jump allowed per root publication, the first one included (measured
+    ///         from the genesis epoch). 256 Subtensor tempos is about 12 days of validator
+    ///         downtime, and it bounds how far one bad publication can push {latestEpoch}.
+    uint64 public constant MAX_EPOCH_GAP = 256;
 
     /// @notice Contract owner authorized to manage attesters and transfer ownership.
     address public owner;
@@ -311,10 +317,18 @@ contract VantageThreatRegistry {
     /// @notice Optional emergency guardian allowed to {pause} (only the owner can {unpause}).
     address public guardian;
 
+    /// @notice True once the first root is published or a genesis epoch is set; after that the
+    ///         genesis epoch can no longer change. Shares the {latestEpoch} slot.
+    bool public epochsStarted;
+
     /// @notice Epoch of a published root, or zero if the root was never published.
     mapping(bytes32 => uint64) public rootEpoch;
 
     mapping(uint64 => EpochRoot) private _epochRoots;
+
+    /// @dev {latestEpoch} before the root of each epoch was stored, so revoking the latest root
+    ///      can roll {latestEpoch} back and free that epoch for a corrected root.
+    mapping(uint64 => uint64) private _prevEpochOf;
 
     /// @notice Emitted when contract ownership is transferred.
     event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
@@ -395,6 +409,9 @@ contract VantageThreatRegistry {
     /// @notice Emitted when the emergency guardian changes.
     event GuardianUpdated(address indexed previousGuardian, address indexed newGuardian);
 
+    /// @notice Emitted when the owner sets the genesis epoch before the first root.
+    event GenesisEpochSet(uint64 indexed epoch);
+
     modifier onlyOwner() {
         if (msg.sender != owner) revert Unauthorized();
         _;
@@ -445,6 +462,8 @@ contract VantageThreatRegistry {
     /// @param allowed True to authorize anchoring and quorum signing, false to revoke.
     function setAttester(address attester, bool allowed) external onlyOwner {
         if (attesterGovernanceLocked) revert AttesterGovernanceIsLocked();
+        // An owner decision cancels every pending quorum governance signature set.
+        ++governanceNonce;
         _setAttester(attester, allowed);
     }
 
@@ -470,6 +489,18 @@ contract VantageThreatRegistry {
         emit Unpaused(msg.sender);
     }
 
+    /// @notice Sets the epoch that the first root is measured from (MAX_EPOCH_GAP applies to it).
+    /// @dev Owner only, and only before the first root, so real Subtensor epoch numbers can be
+    ///      used without letting the first publisher pick any epoch.
+    /// @param epoch Last epoch before the first publication, for example the current Subtensor epoch.
+    function setGenesisEpoch(uint64 epoch) external onlyOwner {
+        if (epochsStarted) revert EpochsAlreadyStarted();
+        if (epoch == 0) revert InvalidEpoch();
+        epochsStarted = true;
+        latestEpoch = epoch;
+        emit GenesisEpochSet(epoch);
+    }
+
     /// @notice Returns true when `account` is in the validator (attester) set.
     function isValidator(address account) external view returns (bool) {
         return attesters[account];
@@ -478,6 +509,8 @@ contract VantageThreatRegistry {
     /// @notice Permanently disables single-key owner {setAttester}; requires quorum governance to be active.
     function lockAttesterGovernance() external onlyOwner {
         if (!quorumRevokeOnly || !strictQuorumOnly || quorumThreshold < 2) revert QuorumRequired();
+        // N-of-N would let one silent attester block every write, including its own removal.
+        if (attesterCount <= quorumThreshold) revert InvalidThreshold();
         attesterGovernanceLocked = true;
         emit AttesterGovernanceLocked(msg.sender);
     }
@@ -489,6 +522,9 @@ contract VantageThreatRegistry {
         uint64 expectedNonce,
         bytes[] calldata signatures
     ) external {
+        // Quorum governance starts only after the owner calls enableQuorumGovernance; before that
+        // two attesters must not be able to change the set behind the owner.
+        if (!quorumRevokeOnly) revert QuorumRequired();
         if (attester == address(0)) revert ZeroAddress();
         if (expectedNonce != governanceNonce) revert InvalidGovernanceNonce();
         bytes32 structHash =
@@ -524,6 +560,7 @@ contract VantageThreatRegistry {
     /// @param strictOnly When true, {anchorReport} is disabled and only {anchorQuorumReport} is permitted.
     function setQuorumConfig(uint16 threshold, bool strictOnly) external onlyOwner {
         if (attesterGovernanceLocked) revert QuorumLocked();
+        ++governanceNonce;
         _setQuorumConfig(threshold, strictOnly);
     }
 
@@ -534,6 +571,7 @@ contract VantageThreatRegistry {
     function quorumSetQuorumConfig(uint16 threshold, bool strictOnly, bytes[] calldata signatures)
         external
     {
+        if (!quorumRevokeOnly) revert QuorumRequired();
         uint64 currentNonce = governanceNonce;
         bytes32 structHash =
             keccak256(abi.encode(QUORUM_CONFIG_TYPEHASH, threshold, strictOnly, currentNonce));
@@ -561,6 +599,7 @@ contract VantageThreatRegistry {
         // Once attester governance is locked, threshold changes must go through quorum.
         if (attesterGovernanceLocked) revert QuorumLocked();
         if (threshold < 2 || threshold > attesterCount) revert InvalidThreshold();
+        ++governanceNonce;
         quorumThreshold = threshold;
         strictQuorumOnly = true;
         quorumRevokeOnly = true;
@@ -580,7 +619,9 @@ contract VantageThreatRegistry {
         uint16 cloakingDeltaBps,
         string calldata targetRegion
     ) external whenNotPaused returns (bytes32 reportId) {
-        if (strictQuorumOnly) revert QuorumRequired();
+        // A configured quorum (threshold > 1) closes the single-key path, so one attester cannot
+        // anchor a report ID first and move the revision that pending quorum signatures cover.
+        if (strictQuorumOnly || quorumThreshold > 1) revert QuorumRequired();
         if (!attesters[msg.sender]) revert Unauthorized();
         if (domainHash == bytes32(0) || evidenceHash == bytes32(0)) revert ZeroHash();
         if (cloakingDeltaBps > MAX_DELTA_BPS) revert InvalidDeltaBps();
@@ -667,7 +708,8 @@ contract VantageThreatRegistry {
         if (quorumRevokeOnly) revert QuorumRequired();
         uint256 len = reportIds.length;
         for (uint256 i = 0; i < len;) {
-            _revokeReport(reportIds[i]);
+            // Skip IDs revoked in the meantime, so one front-run revocation cannot revert the batch.
+            if (!_reports[reportIds[i]].revoked) _revokeReport(reportIds[i]);
             unchecked {
                 ++i;
             }
@@ -737,7 +779,9 @@ contract VantageThreatRegistry {
     /// @param root Sorted-pair Merkle root over leaves built by {computeThreatLeaf}.
     /// @param leafCount Number of leaves in the batch (non-zero).
     function publishRoot(uint64 epoch, bytes32 root, uint32 leafCount) external whenNotPaused {
-        if (strictQuorumOnly) revert QuorumRequired();
+        // A configured quorum closes the single-key path, so one attester cannot squat the epoch
+        // or the root that the quorum signed.
+        if (strictQuorumOnly || quorumThreshold > 1) revert QuorumRequired();
         if (!attesters[msg.sender]) revert Unauthorized();
         _validateRootPublication(epoch, root, leafCount);
         _storeRoot(epoch, root, leafCount, 1);
@@ -754,7 +798,9 @@ contract VantageThreatRegistry {
         bytes[] calldata signatures
     ) external whenNotPaused {
         _validateRootPublication(epoch, root, leafCount);
-        bytes32 structHash = keccak256(abi.encode(PUBLISH_ROOT_TYPEHASH, epoch, root, leafCount));
+        // prevEpoch = latestEpoch: signatures for epoch e+1 only verify once epoch e has landed.
+        bytes32 structHash =
+            keccak256(abi.encode(PUBLISH_ROOT_TYPEHASH, epoch, root, leafCount, latestEpoch));
         bytes32 digest = keccak256(abi.encodePacked("\x19\x01", domainSeparator(), structHash));
         uint256 minRequired = quorumThreshold < 2 ? 2 : quorumThreshold;
         uint16 signerCount = _verifyQuorumSignatures(digest, signatures, minRequired);
@@ -771,6 +817,8 @@ contract VantageThreatRegistry {
     /// @notice Revokes a published epoch root with M-of-N EIP-712 validator signatures.
     /// @dev Signatures cover (epoch, root); a root can be revoked only once, so no nonce is needed.
     function revokeRootQuorum(uint64 epoch, bytes[] calldata signatures) external {
+        // In single-key mode root revocation is owner-only; two attesters must not revoke roots.
+        if (quorumThreshold < 2) revert QuorumRequired();
         bytes32 root = _epochRoots[epoch].root;
         if (root == bytes32(0)) revert RootNotFound();
         bytes32 structHash = keccak256(abi.encode(REVOKE_ROOT_TYPEHASH, epoch, root));
@@ -910,12 +958,16 @@ contract VantageThreatRegistry {
         uint64 last = latestEpoch;
         if (epoch == last) revert EpochAlreadyPublished();
         if (epoch < last) revert EpochNotMonotonic();
-        if (last != 0 && epoch - last > MAX_EPOCH_GAP) revert EpochGapTooLarge();
+        // Applies to the first root too (last is 0 or the genesis epoch), so no publisher can
+        // jump latestEpoch to the uint64 maximum.
+        if (epoch - last > MAX_EPOCH_GAP) revert EpochGapTooLarge();
         if (rootEpoch[root] != 0) revert RootAlreadyPublished();
     }
 
     function _storeRoot(uint64 epoch, bytes32 root, uint32 leafCount, uint16 signers) private {
+        _prevEpochOf[epoch] = latestEpoch;
         latestEpoch = epoch;
+        epochsStarted = true;
         rootEpoch[root] = epoch;
         _epochRoots[epoch] = EpochRoot({
             root: root,
@@ -935,6 +987,10 @@ contract VantageThreatRegistry {
         if (root == bytes32(0)) revert RootNotFound();
         if (rec.revoked) revert RootAlreadyRevoked();
         rec.revoked = true;
+        // Revoking the latest root rolls latestEpoch back, so a far-ahead bad root does not keep
+        // blocking honest epochs and the revoked epoch can take a corrected root. The revoked root
+        // stays in rootEpoch, so its old signatures can never republish it.
+        if (epoch == latestEpoch) latestEpoch = _prevEpochOf[epoch];
         emit RootRevoked(epoch, root, msg.sender);
     }
 
@@ -1170,7 +1226,8 @@ contract VantageThreatRegistry {
         uint256 len = raw.length;
         for (uint256 i = 0; i < len;) {
             bytes1 b = raw[i];
-            if (b == 0x20 || (b >= 0x09 && b <= 0x0d)) {
+            // ASCII whitespace and control bytes (NUL included) count as blank.
+            if (b <= 0x20 || b == 0x7f) {
                 unchecked {
                     ++i;
                 }

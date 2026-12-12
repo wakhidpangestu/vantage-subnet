@@ -23,6 +23,8 @@ contract DeployVantageThreatRegistryTest {
         vm.setEnv("VANTAGE_VALIDATORS", "");
         vm.setEnv("VANTAGE_GUARDIAN", "0x0000000000000000000000000000000000000000");
         vm.setEnv("VANTAGE_NEW_OWNER", "0x0000000000000000000000000000000000000000");
+        vm.setEnv("VANTAGE_GENESIS_EPOCH", "0");
+        vm.setEnv("VANTAGE_QUORUM_THRESHOLD", "0");
     }
 
     function testDeployScriptConfiguresValidatorsGuardianAndOwnerNomination() public {
@@ -58,5 +60,16 @@ contract DeployVantageThreatRegistryTest {
         require(minimal.attesterCount() == 0, "no validators");
         require(minimal.guardian() == address(0), "no guardian");
         require(minimal.pendingOwner() == address(0), "no nomination");
+        require(minimal.quorumThreshold() == 1 && !minimal.epochsStarted(), "defaults kept");
+
+        // Hardened deploy: genesis epoch plus quorum governance from the first block.
+        _clearEnv();
+        vm.setEnv("VANTAGE_VALIDATORS", string.concat(vm.toString(v1), ",", vm.toString(v2)));
+        vm.setEnv("VANTAGE_GENESIS_EPOCH", "19000");
+        vm.setEnv("VANTAGE_QUORUM_THRESHOLD", "2");
+        VantageThreatRegistry hardened = new DeployVantageThreatRegistry().run();
+        require(hardened.latestEpoch() == 19_000 && hardened.epochsStarted(), "genesis set");
+        require(hardened.quorumThreshold() == 2, "quorum threshold");
+        require(hardened.strictQuorumOnly() && hardened.quorumRevokeOnly(), "quorum governance on");
     }
 }

@@ -139,8 +139,12 @@ contract VantageThreatRegistryRootsTest is RootsHelpers {
         view
         returns (bytes32)
     {
-        bytes32 structHash =
-            keccak256(abi.encode(registry.PUBLISH_ROOT_TYPEHASH(), epoch, r, leafCount));
+        // prevEpoch is the registry's latestEpoch at the moment the signatures land.
+        bytes32 structHash = keccak256(
+            abi.encode(
+                registry.PUBLISH_ROOT_TYPEHASH(), epoch, r, leafCount, registry.latestEpoch()
+            )
+        );
         return keccak256(abi.encodePacked("\x19\x01", registry.domainSeparator(), structHash));
     }
 
@@ -391,7 +395,7 @@ contract VantageThreatRegistryRootsTest is RootsHelpers {
         assertEq(leaf, 0xf0f7b409452bb860dc35ca80ca8b2be627bdb56fffb912f71694f31078c0de24);
         assertEq(
             registry.PUBLISH_ROOT_TYPEHASH(),
-            0x4181717e902a3dfcc76ee39ec77b0f3bde05f651e3e36fe89c0a613b490b9d56
+            0x446ea3a51388e63c75e6376bc5203878a4c227654ae0a23880d780016bdbc1b1
         );
         assertEq(
             registry.REVOKE_ROOT_TYPEHASH(),
@@ -740,6 +744,9 @@ contract VantageThreatRegistryRootsTest is RootsHelpers {
         bytes32 a = _pair(l[0], l[1]);
         bytes32 b = _pair(l[2], l[3]);
         bytes32 r = _pair(a, b);
+        // Real epochs are large: anchor them with a genesis epoch so the first root stays within
+        // MAX_EPOCH_GAP of it.
+        if (epoch > registry.MAX_EPOCH_GAP()) registry.setGenesisEpoch(epoch - 1);
         vm.prank(publisher);
         registry.publishRoot(epoch, r, 4);
 
@@ -769,10 +776,17 @@ contract VantageThreatRegistryRootsTest is RootsHelpers {
 
     function testFuzz_epochMonotonicity(uint64 first, uint64 second) public {
         vm.assume(first != 0);
+        uint64 gap = registry.MAX_EPOCH_GAP();
+        if (first > gap) {
+            // Without a genesis epoch the first root is bounded too.
+            vm.prank(publisher);
+            vm.expectRevert(VantageThreatRegistry.EpochGapTooLarge.selector);
+            registry.publishRoot(first, keccak256("first"), 1);
+            registry.setGenesisEpoch(first - 1);
+        }
         vm.prank(publisher);
         registry.publishRoot(first, keccak256("first"), 1);
 
-        uint64 gap = registry.MAX_EPOCH_GAP();
         vm.prank(publisher);
         if (second == 0) {
             vm.expectRevert(VantageThreatRegistry.InvalidEpoch.selector);
@@ -818,8 +832,7 @@ contract RootsInvariantHandler {
             : keccak256(abi.encode("root", ++_nonce));
 
         bool expectOk = !registry.paused() && epoch != 0 && epoch > ghostLatest
-            && (ghostLatest == 0 || epoch - ghostLatest <= registry.MAX_EPOCH_GAP())
-            && registry.rootEpoch(root_) == 0;
+            && epoch - ghostLatest <= registry.MAX_EPOCH_GAP() && registry.rootEpoch(root_) == 0;
 
         try registry.publishRoot(epoch, root_, 1) {
             if (!expectOk) mismatch = true;

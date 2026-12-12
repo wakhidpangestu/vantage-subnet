@@ -186,7 +186,8 @@ pub(crate) fn validate_api_key(
         }
 
         if cfg.db_path.exists() {
-            if let Some((issued_label, _, _, _)) = lookup_issued_key(&cfg.db_path, &provided_hash)? {
+            if let Some((issued_label, _, _, _)) = lookup_issued_key(&cfg.db_path, &provided_hash)?
+            {
                 return Ok((provided_hash, issued_label, "issued_demo_key".to_string()));
             }
         }
@@ -222,11 +223,17 @@ pub(crate) fn validate_api_key(
                 "API key authentication required but VANTAGE_API_KEYS is not configured",
             ));
         }
-        return Err(api_err(StatusCode::UNAUTHORIZED, "X-API-Key header required"));
+        return Err(api_err(
+            StatusCode::UNAUTHORIZED,
+            "X-API-Key header required",
+        ));
     }
 
     if !cfg.api_keys.is_empty() {
-        return Err(api_err(StatusCode::UNAUTHORIZED, "X-API-Key header required"));
+        return Err(api_err(
+            StatusCode::UNAUTHORIZED,
+            "X-API-Key header required",
+        ));
     }
 
     Ok((
@@ -261,7 +268,10 @@ pub(crate) async fn create_demo_key(
     }
 
     if body.len() > 4096 {
-        return Err(api_err(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large"));
+        return Err(api_err(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "Request body too large",
+        ));
     }
     let req_label = if body.is_empty() {
         None
@@ -327,7 +337,10 @@ pub(crate) async fn get_my_key(
     }
 
     let Some(raw) = headers.get("x-api-key").and_then(|v| v.to_str().ok()) else {
-        return Err(api_err(StatusCode::UNAUTHORIZED, "X-API-Key header required"));
+        return Err(api_err(
+            StatusCode::UNAUTHORIZED,
+            "X-API-Key header required",
+        ));
     };
     let key = raw.trim();
     if key.is_empty() || key.len() > 128 || key.chars().any(|c| (c as u32) < 32) {

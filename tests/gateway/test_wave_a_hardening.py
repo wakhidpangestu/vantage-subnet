@@ -337,7 +337,12 @@ def test_python_evm_registry_client_and_api_wiring(tmp_path: Path, monkeypatch) 
                     "result": {
                         "status": "0x1",
                         "blockNumber": "0x2a",
-                        "logs": [{"topics": [report_topic0, expected_rid]}],
+                        "logs": [
+                            {
+                                "address": "0x1234567890ABCDEF1234567890abcdef12345678",
+                                "topics": [report_topic0, expected_rid],
+                            }
+                        ],
                     },
                 }
             else:
@@ -376,6 +381,19 @@ def test_python_evm_registry_client_and_api_wiring(tmp_path: Path, monkeypatch) 
         )
         assert receipt["confirmed"] is True
         assert receipt["report_matched"] is True
+
+        # The same ReportAnchored log must not count for a different registry address,
+        # because any contract can emit that topic.
+        other_client = EvmRegistryClient(
+            evm_url,
+            "0x00000000000000000000000000000000deadbeef",
+            allow_loopback_ports=(evm_port,),
+        )
+        spoofed = other_client.verify_transaction_receipt(
+            "0x" + "77" * 32, expected_report_id=expected_rid
+        )
+        assert spoofed["confirmed"] is False
+        assert spoofed["report_matched"] is False
 
         # Timeout handling fails gracefully in safe helper
         monkeypatch.setenv("VANTAGE_EVM_RPC_URL", evm_url)
