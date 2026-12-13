@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 
 use vantage_core::prober::{has_punycode_label, sanitize_target_url, validate_public_host};
 use vantage_core::registry::build_registry_commitment;
+use vantage_core::tier0_sim::{simulate_tier0, Tier0SimulationRequest};
 
 use super::auth::{check_sliding_bucket, client_ip_str};
 use super::db::open_read_conn;
@@ -432,6 +433,10 @@ pub(crate) struct RpcGuardRequest {
     region: Option<String>,
     #[serde(default)]
     target_region: Option<String>,
+    #[serde(default)]
+    claimed_intent: Option<String>,
+    #[serde(default)]
+    known_counterparties: Vec<String>,
 }
 
 fn default_rpc_id() -> Value {
@@ -2016,6 +2021,30 @@ pub(crate) async fn rpc_guard(
         }
     }
 
+    let tier0 = simulate_tier0(&Tier0SimulationRequest {
+        method: req.method.clone(),
+        params: req.params.clone(),
+        origin: req.origin.clone(),
+        claimed_intent: req.claimed_intent.clone(),
+        known_counterparties: req.known_counterparties.clone(),
+    });
+    if tier0.intent_mismatch.detected {
+        RpcPayloadInspection::push_unique(&mut reasons, tier0.intent_mismatch.summary.clone());
+    }
+    if tier0.domainless_firewall.address_poisoning_detected {
+        RpcPayloadInspection::push_unique(
+            &mut reasons,
+            format!(
+                "Address poisoning lookalike detected matching counterparty {}",
+                tier0
+                    .domainless_firewall
+                    .matched_counterparty
+                    .as_deref()
+                    .unwrap_or("unknown")
+            ),
+        );
+    }
+
     let simulation = maybe_run_eth_call_simulation(&state.cfg, &req.method, &req.params).await;
     if simulation.get("reverted").and_then(Value::as_bool) == Some(true) {
         RpcPayloadInspection::push_unique(&mut reasons, SIMULATION_REVERT_MSG.to_string());
@@ -2043,6 +2072,11 @@ pub(crate) async fn rpc_guard(
             "reasons": reasons,
             "registry_commitment": registry_commitment,
             "simulation": simulation,
+            "state_diff": tier0.state_diff,
+            "intent_mismatch": tier0.intent_mismatch,
+            "domainless_firewall": tier0.domainless_firewall,
+            "tier_executed": tier0.tier_executed,
+            "zktls_attestation": Value::Null,
         })));
     }
 
@@ -2056,6 +2090,11 @@ pub(crate) async fn rpc_guard(
             "reasons": [],
             "warnings": warnings,
             "simulation": simulation,
+            "state_diff": tier0.state_diff,
+            "intent_mismatch": tier0.intent_mismatch,
+            "domainless_firewall": tier0.domainless_firewall,
+            "tier_executed": tier0.tier_executed,
+            "zktls_attestation": Value::Null,
         })));
     }
 
@@ -2069,6 +2108,11 @@ pub(crate) async fn rpc_guard(
             "reasons": [],
             "warnings": solana_warnings,
             "simulation": simulation,
+            "state_diff": tier0.state_diff,
+            "intent_mismatch": tier0.intent_mismatch,
+            "domainless_firewall": tier0.domainless_firewall,
+            "tier_executed": tier0.tier_executed,
+            "zktls_attestation": Value::Null,
         })));
     }
 
@@ -2082,6 +2126,11 @@ pub(crate) async fn rpc_guard(
             "reasons": [],
             "warnings": warnings,
             "simulation": simulation,
+            "state_diff": tier0.state_diff,
+            "intent_mismatch": tier0.intent_mismatch,
+            "domainless_firewall": tier0.domainless_firewall,
+            "tier_executed": tier0.tier_executed,
+            "zktls_attestation": Value::Null,
         })));
     }
 
@@ -2093,5 +2142,10 @@ pub(crate) async fn rpc_guard(
         "verdict": "SAFE_PASS",
         "reasons": [],
         "simulation": simulation,
+        "state_diff": tier0.state_diff,
+        "intent_mismatch": tier0.intent_mismatch,
+        "domainless_firewall": tier0.domainless_firewall,
+        "tier_executed": tier0.tier_executed,
+        "zktls_attestation": Value::Null,
     })))
 }

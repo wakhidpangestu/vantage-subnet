@@ -763,6 +763,7 @@ pub fn gateway_router(cfg: GatewayConfig) -> Router {
         .route("/v1/scan", post(scan::scan_url))
         .route("/v1/check", get(guard::check_url))
         .route("/v1/rpc", post(guard::rpc_guard))
+        .route("/v1/guard", post(guard::rpc_guard))
         .route("/v1/feed", get(telemetry::threat_feed))
         .route("/v1/telemetry", get(telemetry::telemetry))
         .route("/v1/simulate", post(telemetry::simulate_incentives))

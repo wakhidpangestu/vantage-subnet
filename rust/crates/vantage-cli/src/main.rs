@@ -23,6 +23,11 @@ use vantage_core::reward::{
     compute_epoch_ema, compute_epoch_weights, compute_sybil_factors, normalise_weight_vector,
     run_yuma_consensus_simulation, MinerObservation, ValidatorProfile, U16_MAX_SCALE,
 };
+use vantage_core::tier0_sim::{simulate_tier0, Tier0SimulationRequest, PERMIT2_CONTRACT};
+use vantage_core::tier1_sandbox::run_tier1_sandbox_probe;
+use vantage_core::zktls::{
+    build_redacted_presentation, verify_redacted_presentation, TlsnBuildParams,
+};
 use vantage_services::canary::canary_router;
 use vantage_services::cluster::{run_cluster, ClusterConfig};
 use vantage_services::egress_witness::{witness_router, WitnessConfig};
@@ -601,6 +606,124 @@ fn run_bench(iterations: usize) -> serde_json::Value {
     }
     let pqc_ms = t3.elapsed().as_secs_f64() * 1000.0;
 
+    // 5. Payload JSON-RPC parse benchmark
+    let raw_rpc_payload = r#"{"jsonrpc":"2.0","id":1,"method":"eth_signTypedData_v4","params":["0xf729269db8f6a2d16c954e07f574c7c04c2cc24b",{"primaryType":"PermitSingle","domain":{"name":"Permit2","verifyingContract":"0x000000000022d473030f116ddee9f6b43ac78ba3"},"message":{"details":{"token":"0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48","amount":"1461501637330902918203684832716283019655932542975"},"spender":"0xbad0000000000000000000000000000000000bad"}}]}"#;
+    let t4 = Instant::now();
+    let mut parse_ok = 0usize;
+    for _ in 0..iterations {
+        if serde_json::from_str::<serde_json::Value>(raw_rpc_payload).is_ok() {
+            parse_ok += 1;
+        }
+    }
+    let parse_ms = t4.elapsed().as_secs_f64() * 1000.0;
+
+    // 6. Tier-0 EVM simulation + state-diff + intent mismatch
+    let evm_req = Tier0SimulationRequest {
+        method: "eth_signTypedData_v4".to_string(),
+        params: json!([
+            "0xf729269db8f6a2d16c954e07f574c7c04c2cc24b",
+            {
+                "primaryType": "PermitSingle",
+                "domain": {
+                    "name": "Permit2",
+                    "verifyingContract": PERMIT2_CONTRACT
+                },
+                "message": {
+                    "details": {
+                        "token": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+                        "amount": "1461501637330902918203684832716283019655932542975"
+                    },
+                    "spender": "0xbad0000000000000000000000000000000000bad"
+                }
+            }
+        ]),
+        origin: Some("https://airdrop-claim.example".to_string()),
+        claimed_intent: Some("Claim Airdrop".to_string()),
+        known_counterparties: vec![],
+    };
+    let t5 = Instant::now();
+    let mut evm_ok = 0usize;
+    for _ in 0..iterations {
+        let res = simulate_tier0(&evm_req);
+        if res.blocked && res.intent_mismatch.detected {
+            evm_ok += 1;
+        }
+    }
+    let tier0_evm_ms = t5.elapsed().as_secs_f64() * 1000.0;
+
+    // 7. Tier-0 Solana simulation + state-diff
+    let sol_req = Tier0SimulationRequest {
+        method: "solana_signAllTransactions".to_string(),
+        params: json!({
+            "transactions": [
+                {
+                    "program": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+                    "instruction": "SetAuthority",
+                    "newAuthority": "DrA1nErAuTh0r1ty111111111111111111111111111"
+                }
+            ]
+        }),
+        origin: Some("https://sol-claim.example".to_string()),
+        claimed_intent: Some("Claim Airdrop".to_string()),
+        known_counterparties: vec![],
+    };
+    let t6 = Instant::now();
+    let mut sol_ok = 0usize;
+    for _ in 0..iterations {
+        let res = simulate_tier0(&sol_req);
+        if res.blocked && res.chain == "solana" {
+            sol_ok += 1;
+        }
+    }
+    let tier0_sol_ms = t6.elapsed().as_secs_f64() * 1000.0;
+
+    // 8. zkTLS .presentation.tlsn + PBQC RTT verification
+    let tlsn_iters = iterations.clamp(1, 200);
+    let tlsn_params = TlsnBuildParams {
+        server_name: "claim-airdrop.example".to_string(),
+        cert_chain_sha256: "ab".repeat(32),
+        leaf_cert_subject: "CN=claim-airdrop.example".to_string(),
+        issuer_cn: "Let's Encrypt R10".to_string(),
+        http_headers: vec![
+            ("Host".to_string(), "claim-airdrop.example".to_string()),
+            ("Cookie".to_string(), "session=redacted-secret".to_string()),
+        ],
+        js_payload_slice: "const p='Permit2'; eth_signTypedData_v4();".to_string(),
+        anchor_id: "anchor-apac-id".to_string(),
+        region: "APAC-ID".to_string(),
+        challenge_nonce: "drand-round-9941820".to_string(),
+        mpc_round_start_ms: 1_765_000_000_000,
+        delta_t_rtt_ms: 14.5,
+        redaction_salt_hex: "0123456789abcdef".to_string(),
+    };
+    let (_, tlsn_raw) = build_redacted_presentation(&tlsn_params, &kp).expect("tlsn bench build");
+    let t7 = Instant::now();
+    let mut tlsn_ok = 0usize;
+    for _ in 0..tlsn_iters {
+        let v = verify_redacted_presentation(
+            &tlsn_raw,
+            "claim-airdrop.example",
+            "drand-round-9941820",
+            &pk,
+        );
+        if v.valid {
+            tlsn_ok += 1;
+        }
+    }
+    let tlsn_ms = t7.elapsed().as_secs_f64() * 1000.0;
+
+    // 9. Tier-1 local AST/feature classifier + zero-key honey-wallet
+    let tier1_sample = r#"<button onclick="claimAirdrop()">Claim Airdrop</button><script>if(!navigator.webdriver && window.ethereum){eval(atob("cGVybWl0Mg=="));const h="\x30\x78\x33\x30\x66\x32\x38\x62\x37\x61";window.ethereum.request({method:"eth_signTypedData_v4"});}</script>"#;
+    let t8 = Instant::now();
+    let mut tier1_ok = 0usize;
+    for _ in 0..iterations {
+        let r = run_tier1_sandbox_probe(tier1_sample, Some(b"bench-seed"));
+        if r.is_malicious {
+            tier1_ok += 1;
+        }
+    }
+    let tier1_ms = t8.elapsed().as_secs_f64() * 1000.0;
+
     let ops = |ms: f64| -> f64 {
         if ms > 0.0 {
             ((iterations as f64 / (ms / 1000.0)) * 100.0).round() / 100.0
@@ -615,6 +738,12 @@ fn run_bench(iterations: usize) -> serde_json::Value {
         0.0
     };
     let pqc_avg_us = (((pqc_ms * 1000.0) / pqc_iters as f64) * 100.0).round() / 100.0;
+    let tlsn_ops = if tlsn_ms > 0.0 {
+        ((tlsn_iters as f64 / (tlsn_ms / 1000.0)) * 100.0).round() / 100.0
+    } else {
+        0.0
+    };
+    let tlsn_avg_us = (((tlsn_ms * 1000.0) / tlsn_iters as f64) * 100.0).round() / 100.0;
 
     json!({
         "engine": "vantage-rs",
@@ -643,6 +772,38 @@ fn run_bench(iterations: usize) -> serde_json::Value {
             "avg_us": pqc_avg_us,
             "ops_per_sec": pqc_ops,
             "verified_count": pqc_ok,
+        },
+        "payload_parse": {
+            "total_ms": (parse_ms * 100.0).round() / 100.0,
+            "avg_us": avg_us(parse_ms),
+            "ops_per_sec": ops(parse_ms),
+            "verified_count": parse_ok,
+        },
+        "tier0_evm_sim": {
+            "total_ms": (tier0_evm_ms * 100.0).round() / 100.0,
+            "avg_us": avg_us(tier0_evm_ms),
+            "ops_per_sec": ops(tier0_evm_ms),
+            "verified_count": evm_ok,
+        },
+        "tier0_solana_sim": {
+            "total_ms": (tier0_sol_ms * 100.0).round() / 100.0,
+            "avg_us": avg_us(tier0_sol_ms),
+            "ops_per_sec": ops(tier0_sol_ms),
+            "verified_count": sol_ok,
+        },
+        "zktls_pbqc_verify": {
+            "iterations": tlsn_iters,
+            "presentation_bytes": tlsn_raw.len(),
+            "total_ms": (tlsn_ms * 100.0).round() / 100.0,
+            "avg_us": tlsn_avg_us,
+            "ops_per_sec": tlsn_ops,
+            "verified_count": tlsn_ok,
+        },
+        "tier1_ast_classifier": {
+            "total_ms": (tier1_ms * 100.0).round() / 100.0,
+            "avg_us": avg_us(tier1_ms),
+            "ops_per_sec": ops(tier1_ms),
+            "verified_count": tier1_ok,
         },
     })
 }
