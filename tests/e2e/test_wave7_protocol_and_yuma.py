@@ -1030,6 +1030,8 @@ def test_testnet_ops_mocked_bittensor_create_wallets_register_crv3_and_export_pr
             "2",
             "--weights-rate-limit",
             "100",
+            "--immunity-period",
+            "5000",
         ]
     )
     cr_out = json.loads(capsys.readouterr().out)

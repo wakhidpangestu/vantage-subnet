@@ -458,21 +458,59 @@ _ADMIN_FALLBACKS: Dict[str, Tuple[str, str]] = {
 }
 
 
+def _apply_hyperparameter(
+    subtensor: Any,
+    wallet: Any,
+    admin_mod: Any,
+    set_hp_intent: Any,
+    netuid: int,
+    param_name: str,
+    value: Any,
+) -> Any:
+    """Submit one owner-signed hyperparameter change (bt.SetHyperparameter, else AdminUtils)."""
+    if set_hp_intent is not None and hasattr(subtensor, "execute"):
+        return _submit_extrinsic_compat(
+            subtensor,
+            wallet,
+            intent_names=("SetHyperparameter",),
+            intent_kwargs={"netuid": netuid, "name": param_name, "value": value},
+        )
+    call_name, value_kw = _ADMIN_FALLBACKS[param_name]
+    builder = getattr(admin_mod, call_name, None) if admin_mod else None
+    if not callable(builder) or not hasattr(subtensor, "submit_call"):
+        raise RuntimeError(f"Subtensor client cannot configure hyperparameter {param_name}")
+    return _submit_extrinsic_compat(
+        subtensor,
+        wallet,
+        raw_call=builder(**{"netuid": netuid, value_kw: value}),
+        signer="coldkey",
+    )
+
+
 def planned_track1_hyperparameters(args: argparse.Namespace) -> Dict[str, Any]:
     """All recommended Track 1 hyperparameters, in submission order."""
     from subnet.protocol import SPEC_VERSION
 
-    immunity = int(args.immunity_period)
-    if immunity < MIN_IMMUNITY_PERIOD:
-        raise ValueError(f"--immunity-period must be >= {MIN_IMMUNITY_PERIOD}, got {immunity}")
+    immunity: Optional[int] = None
+    if args.immunity_period is not None:
+        immunity = int(args.immunity_period)
+        if immunity < MIN_IMMUNITY_PERIOD:
+            raise ValueError(f"--immunity-period must be >= {MIN_IMMUNITY_PERIOD}, got {immunity}")
     hyperparams: Dict[str, Any] = {
         "commit_reveal_weights_enabled": True,
         "commit_reveal_period": int(args.commit_reveal_period),
-        "weights_rate_limit": int(args.weights_rate_limit),
+    }
+    # weights_rate_limit is not owner-settable on bittensor 11.3.11 (root/sudo only), so it is
+    # sent only when explicitly requested.
+    if args.weights_rate_limit is not None:
+        hyperparams["weights_rate_limit"] = int(args.weights_rate_limit)
+    hyperparams.update({
         "yuma3_enabled": True,
         "liquid_alpha_enabled": True,
-        "immunity_period": immunity,
-    }
+    })
+    # Only lower/raise immunity_period when asked; NetUID 682 already runs 5000 (>= 4096).
+    if immunity is not None:
+        hyperparams["immunity_period"] = immunity
     if not getattr(args, "skip_weights_version", False):
         hyperparams["weights_version"] = int(SPEC_VERSION)
     if args.tempo is not None:
@@ -560,31 +598,26 @@ def _cmd_configure_crv3(args: argparse.Namespace) -> Tuple[int, Dict[str, Any]]:
         )
 
     applied: List[Dict[str, Any]] = []
+    failed: List[Dict[str, Any]] = []
     try:
         subtensor = bt.Subtensor(network=endpoint)
         admin_mod = getattr(getattr(bt, "calls", None), "AdminUtils", None)
         set_hp_intent = getattr(bt, "SetHyperparameter", None)
         for param_name, value in hyperparams.items():
-            if set_hp_intent is not None and hasattr(subtensor, "execute"):
-                # bittensor 11.3.11: one owner-signed SetHyperparameter intent per parameter.
-                tx_res = _submit_extrinsic_compat(
-                    subtensor,
-                    wallet,
-                    intent_names=("SetHyperparameter",),
-                    intent_kwargs={"netuid": int(args.netuid), "name": param_name, "value": value},
+            try:
+                tx_res = _apply_hyperparameter(
+                    subtensor, wallet, admin_mod, set_hp_intent, int(args.netuid), param_name, value
                 )
-            else:
-                call_name, value_kw = _ADMIN_FALLBACKS[param_name]
-                builder = getattr(admin_mod, call_name, None) if admin_mod else None
-                if not callable(builder) or not hasattr(subtensor, "submit_call"):
-                    raise RuntimeError(f"Subtensor client cannot configure hyperparameter {param_name}")
-                tx_res = _submit_extrinsic_compat(
-                    subtensor,
-                    wallet,
-                    raw_call=builder(**{"netuid": int(args.netuid), value_kw: value}),
-                    signer="coldkey",
+            except Exception as param_exc:
+                # Keep going: one parameter the chain refuses must not hide the others.
+                failed.append(
+                    {
+                        "parameter": param_name,
+                        "value": value,
+                        "error": f"{type(param_exc).__name__}: {param_exc}",
+                    }
                 )
-
+                continue
             ext_hash = getattr(tx_res, "extrinsic_id", None) or getattr(tx_res, "extrinsic_hash", None)
             blk_hash = getattr(tx_res, "block_hash", None)
             applied.append(
@@ -605,15 +638,16 @@ def _cmd_configure_crv3(args: argparse.Namespace) -> Tuple[int, Dict[str, Any]]:
             extra={"netuid": int(args.netuid), "applied_partial": applied},
         )
 
-    return 0, {
+    return (0 if not failed else 2), {
         "subcommand": "configure-crv3",
-        "status": "succeeded",
-        "blocker": None,
+        "status": "succeeded" if not failed else "partial",
+        "blocker": None if not failed else "HYPERPARAMETER_REJECTED",
         "network": args.network,
         "endpoint": endpoint,
         "netuid": int(args.netuid),
         "hyperparameters": hyperparams,
         "extrinsics": applied,
+        "failed": failed,
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -938,9 +972,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_cr.add_argument("--wallet-hotkey", default="default")
     p_cr.add_argument("--netuid", type=int, required=True)
     p_cr.add_argument("--commit-reveal-period", type=int, default=1)
-    p_cr.add_argument("--weights-rate-limit", type=int, default=100)
+    p_cr.add_argument(
+        "--weights-rate-limit",
+        type=int,
+        default=None,
+        help="Optional; not owner-settable on bittensor 11.3.11 (root/sudo only).",
+    )
     p_cr.add_argument("--tempo", type=int, default=None)
-    p_cr.add_argument("--immunity-period", type=int, default=MIN_IMMUNITY_PERIOD)
+    p_cr.add_argument(
+        "--immunity-period",
+        type=int,
+        default=None,
+        help=f"Optional new immunity_period (must be >= {MIN_IMMUNITY_PERIOD}); unchanged when omitted.",
+    )
     p_cr.add_argument(
         "--skip-weights-version",
         action="store_true",
