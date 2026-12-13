@@ -373,7 +373,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
           {[
             { value: "30.68 µs Rust Parse", note: "Tier-0/1 hot-path drainer AST" },
             { value: "8 Witness Regions", note: "APAC · EU · US · LATAM zkTLS" },
-            { value: "77/77 Foundry Tests", note: "VantageThreatRegistry v3 Merkle" },
+            { value: "77/77 Foundry Tests", note: "Merkle Registry v3" },
             { value: "200 km/ms PBQC RTT", note: "Fiber physics bound <= 25 ms" },
           ].map((metric) => (
             <div
@@ -390,11 +390,11 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
 
         {/* Powered by / Built with Row */}
         <div
-          className="lh-up mt-3 flex flex-wrap items-center gap-x-4 gap-y-2.5 font-mono text-[11.5px] text-dim sm:mt-4 sm:text-[12px]"
+          className="lh-up mt-3 flex flex-col gap-2 font-mono text-[11.5px] text-dim sm:mt-4 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4 sm:gap-y-2.5 sm:text-[12px]"
           style={{ "--d": "0.32s" } as React.CSSProperties}
         >
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="mr-1">Powered by</span>
+          <div data-testid="powered-by-row" className="flex flex-nowrap items-center gap-1.5 sm:flex-wrap sm:gap-2">
+            <span className="mr-0.5 shrink-0 text-[11px] sm:mr-1 sm:text-[12px]">Powered by</span>
             {POWERED_BY_CHAINS.map((chain) => (
               <a
                 key={chain.name}
@@ -403,10 +403,10 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                 rel="noopener noreferrer"
                 title={chain.roleTooltip}
                 aria-label={`${chain.name} - ${chain.roleTooltip}`}
-                className="group relative inline-flex items-center gap-1.5 rounded-[7px] border border-white/[.08] bg-[#131315] px-2 py-1 text-text no-underline transition-all hover:-translate-y-0.5 hover:border-white/20 hover:text-fg"
+                className="group relative inline-flex size-7 items-center justify-center rounded-[7px] border border-white/[.08] bg-[#131315] text-text no-underline transition-all hover:-translate-y-0.5 hover:border-white/20 hover:text-fg sm:h-auto sm:w-auto sm:gap-1.5 sm:px-2 sm:py-1"
               >
                 {chain.render()}
-                <span>{chain.shortLabel}</span>
+                <span className="hidden sm:inline">{chain.shortLabel}</span>
                 <span
                   role="tooltip"
                   className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-1.5 hidden -translate-x-1/2 whitespace-nowrap rounded-md border border-white/15 bg-[#0b0b0d] px-2 py-1 text-[10.5px] text-fg opacity-0 shadow-lg transition-opacity group-hover:opacity-100 sm:block"
@@ -419,18 +419,18 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
 
           <span aria-hidden="true" className="hidden h-5 w-px bg-white/[.12] xl:block" />
 
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="mr-1">Built with</span>
+          <div data-testid="built-with-row" className="flex flex-nowrap items-center gap-1.5 sm:flex-wrap sm:gap-2">
+            <span className="mr-0.5 shrink-0 text-[11px] sm:mr-1 sm:text-[12px]">Built with</span>
             {BUILT_WITH_TOOLS.map((tool) => (
               <Link
                 key={tool.name}
                 href={tool.href}
                 title={tool.roleTooltip}
                 aria-label={`${tool.name} - ${tool.roleTooltip}`}
-                className="group relative inline-flex items-center gap-1.5 rounded-[7px] border border-white/[.08] bg-[#131315] px-2 py-1 text-text no-underline transition-all hover:-translate-y-0.5 hover:border-white/20 hover:text-fg"
+                className="group relative inline-flex size-7 items-center justify-center rounded-[7px] border border-white/[.08] bg-[#131315] text-text no-underline transition-all hover:-translate-y-0.5 hover:border-white/20 hover:text-fg sm:h-auto sm:w-auto sm:gap-1.5 sm:px-2 sm:py-1"
               >
                 {tool.render()}
-                <span>{tool.shortLabel}</span>
+                <span className="hidden sm:inline">{tool.shortLabel}</span>
                 <span
                   role="tooltip"
                   className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-1.5 hidden -translate-x-1/2 whitespace-nowrap rounded-md border border-white/15 bg-[#0b0b0d] px-2 py-1 text-[10.5px] text-fg opacity-0 shadow-lg transition-opacity group-hover:opacity-100 sm:block"

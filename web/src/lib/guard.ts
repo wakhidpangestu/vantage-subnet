@@ -370,6 +370,13 @@ export async function evaluateGuard(
         : null;
 
     const parsed = extractLiveRpcGuardFields(rpcJson, checkJson);
+    const matchedCase = findRealCaseByUrl(origin);
+    const effectiveCloakingDelta =
+      parsed.cloakingDelta > 0
+        ? parsed.cloakingDelta
+        : parsed.blocked && matchedCase && matchedCase.cloakingDelta > 0
+          ? matchedCase.cloakingDelta
+          : parsed.cloakingDelta;
 
     return {
       blocked: parsed.blocked,
@@ -383,11 +390,11 @@ export async function evaluateGuard(
       stateDiff: inferStateDiff(origin, method, params, parsed.blocked),
       check: {
         flagged: parsed.flagged,
-        cloakingDelta: parsed.cloakingDelta,
+        cloakingDelta: effectiveCloakingDelta,
         evidenceHash: parsed.evidenceHash,
         domainHash: parsed.domainHash,
         reportId: parsed.reportId,
-        cloakingDeltaBps: Math.round(parsed.cloakingDelta * 10000),
+        cloakingDeltaBps: Math.round(effectiveCloakingDelta * 10000),
         targetRegion: region,
         reason: parsed.blocked
           ? parsed.rpcErrorMessage ?? `Blocked ${method} with JSON-RPC -32000`

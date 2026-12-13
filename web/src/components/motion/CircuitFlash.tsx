@@ -229,7 +229,9 @@ export function CircuitFlash({
       ctx.fillStyle = activeAccent;
       ctx.fillText(
         mode === "blocked"
-          ? `INTERCEPT // ${reg} // DELTA ${bps} BPS`
+          ? bps > 0
+            ? `INTERCEPT // ${reg} // DELTA ${bps} BPS`
+            : `INTERCEPT // ${reg} // TIER-0 BLOCK`
           : mode === "safe"
             ? `VERIFIED // ${reg} // DELTA ${bps} BPS`
             : `EIP-6963 // ${reg}`,
@@ -344,7 +346,9 @@ export function CircuitFlash({
       {/* Bottom Target Readout Strip */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[.07] bg-[#131315] px-3 py-1.5 font-mono text-[11px] text-dim">
         <span className="truncate text-fg">{targetLabel}</span>
-        <span className="shrink-0 tabular-nums">DELTA_BPS {deltaBps}</span>
+        <span className="shrink-0 tabular-nums">
+          {verdictMode === "blocked" && deltaBps <= 0 ? "TIER-0 BLOCK" : `DELTA_BPS ${deltaBps}`}
+        </span>
       </div>
     </div>
   );
