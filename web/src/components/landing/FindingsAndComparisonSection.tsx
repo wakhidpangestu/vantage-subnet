@@ -318,7 +318,7 @@ const FAQ_ITEMS = [
   {
     cat: "security",
     q: "What is live across Hybrid Rust-First Runtime, NetUID 682, and Chain 945?",
-    a: "Hybrid Rust-First Runtime (vantage cluster binary + thin Python Bittensor v11.3.8 bridge + Foundry): Tier-0 revm 43.0.3 (EVM) + LiteSVM 0.18.4 (Solana) state-diff, Tier-1 rquickjs 0.15 (2 MiB) QuickJS + EIP-6963 honey-wallet + tract-onnx 0.23, Tier-2 UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) + vantage-tlsn (tlsn 0.1.0-beta.1) + PBQC RTT (200 km/ms, <= 25 ms), Finney NetUID 682 multi-UID CRv3 cohort (block 8616539, 6 UIDs / 4 coldkeys / 2 validators), VantageThreatRegistry v3 per-epoch Merkle registry on Subtensor EVM Chain 945 (77/77 Foundry tests), and Chrome MV3 + MCP Server (vantage_verify_tx).",
+    a: "Hybrid Rust-First Runtime (vantage cluster binary + thin Python Bittensor v11.3.11 bridge + Foundry): Tier-0 revm 43.0.3 (EVM) + LiteSVM 0.18.4 (Solana) state-diff, Tier-1 rquickjs 0.15 (2 MiB) QuickJS + EIP-6963 honey-wallet + tract-onnx 0.23, Tier-2 UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) + vantage-tlsn (tlsn 0.1.0-beta.1) + PBQC RTT (200 km/ms, <= 25 ms), Finney NetUID 682 multi-UID CRv3 cohort (block 8616539, 6 UIDs / 4 coldkeys / 2 validators), VantageThreatRegistry v3 per-epoch Merkle registry on Subtensor EVM Chain 945 (77/77 Foundry tests), and Chrome MV3 + MCP Server (vantage_verify_tx).",
   },
   {
     cat: "integration",

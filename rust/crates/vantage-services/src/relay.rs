@@ -447,6 +447,7 @@ async fn relay_enqueue(
                     hotkey,
                     ts,
                     &pd,
+                    "",
                 )
             },
         )?;
@@ -887,6 +888,7 @@ pub async fn enqueue_via_relay(
                 hotkey,
                 timestamp_ms,
                 &pd,
+                "",
             )
         },
     ) {

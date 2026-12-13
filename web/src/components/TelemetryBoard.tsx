@@ -36,7 +36,7 @@ const INVARIANTS = [
   {
     value: "1/k",
     title: "/24 Sybil Decay",
-    detail: "Shared /24 residential clones divide raw score linearly before ^1.5 sharpening.",
+    detail: "Shared /24 residential clones divide raw score linearly before ^2 sharpening.",
   },
   {
     value: "0.25x",

@@ -154,7 +154,7 @@ def test_validator_consensus_bridge_real_miners_and_cache(
     assert body["status_class"] == "cloaked_malicious"
     assert body["consensus_slash24_count"] == 2
     assert body["miner_observations_count"] == 2
-    assert isinstance(body["challenge_nonce"], str) and len(body["challenge_nonce"]) == 16
+    assert isinstance(body["challenge_nonce"], str) and len(body["challenge_nonce"]) == 32  # 128-bit per-miner nonce
     assert body["multi_region_independent"] is True
     assert body["geo_verified"] is False
     assert body["diff"]["baseline_us_dc"]["latency_ms"] == 41.25

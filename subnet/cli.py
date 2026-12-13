@@ -9,7 +9,7 @@ import time
 from typing import Dict, List, Optional, Tuple
 
 from subnet.auth import CallerPolicy
-from subnet.miner import BaseMiner, run_miner_server
+from subnet.miner import BaseMiner, resolve_cheat_fraction, run_miner_server
 from subnet.protocol import HAS_BITTENSOR, bt
 from subnet.validator import BaseValidator, normalize_target_host, run_validator_step
 
@@ -103,7 +103,24 @@ def build_miner_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Dev-only escape hatch allowing unauthenticated /probe requests on local miner demos.",
     )
+    parser.add_argument(
+        "--cheat-fraction",
+        type=_cheat_fraction_arg,
+        default=None,
+        help=(
+            "Evaluation/demo only: fraction in [0.0, 1.0] of probes this miner answers with a "
+            "fabricated clean page instead of a real fetch (deterministic schedule). Default 0.0, "
+            "or VANTAGE_CHEAT_FRACTION / CHEAT_FRACTION."
+        ),
+    )
     return parser
+
+
+def _cheat_fraction_arg(raw: str) -> float:
+    try:
+        return resolve_cheat_fraction(float(raw))
+    except (TypeError, ValueError) as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
 
 
 def miner_main(argv: Optional[List[str]] = None) -> int:
@@ -138,7 +155,11 @@ def miner_main(argv: Optional[List[str]] = None) -> int:
     allow_ports = tuple(ports)
     caller_policy = None
     if args.allowed_validator_hotkey:
-        caller_policy = CallerPolicy(allowed_hotkeys=frozenset(args.allowed_validator_hotkey))
+        # In Bittensor mode an explicit allowlist still requires btauth/1 (sr25519, receiver-bound).
+        caller_policy = CallerPolicy(
+            allowed_hotkeys=frozenset(args.allowed_validator_hotkey),
+            require_btauth=wallet is not None,
+        )
     elif args.allow_open:
         caller_policy = CallerPolicy(allow_open=True)
 
@@ -151,7 +172,13 @@ def miner_main(argv: Optional[List[str]] = None) -> int:
         hmac_secret=args.hmac_secret,
         keypair=keypair,
         allow_loopback_ports=allow_ports,
+        cheat_fraction=args.cheat_fraction,
     )
+    if miner.cheat_fraction > 0.0:
+        print(
+            json.dumps({"warning": "cheat_fraction_enabled", "cheat_fraction": miner.cheat_fraction}),
+            flush=True,
+        )
     run_miner_server(
         miner=miner,
         host=args.host,
@@ -497,3 +524,19 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
         time.sleep(max(1.0, args.interval))
 
     return 0
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    """``python -m subnet.cli {miner|validator} [options]`` (used by the Makefile targets)."""
+    import sys
+
+    args = list(sys.argv[1:] if argv is None else argv)
+    if not args or args[0] not in ("miner", "validator"):
+        print("usage: python -m subnet.cli {miner|validator} [options]", flush=True)
+        return 2
+    role, rest = args[0], args[1:]
+    return miner_main(rest) if role == "miner" else validator_main(rest)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

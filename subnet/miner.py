@@ -7,6 +7,7 @@ import hashlib
 import inspect
 import ipaddress
 import json
+import math
 import os
 import sys
 import threading
@@ -19,12 +20,14 @@ from fastapi import FastAPI, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
 from subnet.auth import (
+    BTAUTH_HDR_HOTKEY,
     HDR_HOTKEY,
     HDR_NONCE,
     HDR_SIGNATURE,
     HDR_TIMESTAMP,
     CallerGuard,
     CallerPolicy,
+    has_btauth_headers,
     header_value,
     payload_digest,
 )
@@ -102,7 +105,67 @@ _REGION_ACCEPT_LANGUAGE: Dict[str, str] = {
 }
 
 
+CANARY_TEST_HOOK_ENV = "VANTAGE_CANARY_TEST_HOOK"
+CHEAT_FRACTION_ENVS = ("VANTAGE_CHEAT_FRACTION", "CHEAT_FRACTION")
+
+
+def canary_test_hook_enabled() -> bool:
+    """Legacy local-test hook: send X-Vantage-Region/X-Vantage-Nonce to known canary hosts.
+
+    Off by default and never enabled in production. A production miner must not be able to
+    tell a canary from an organic target, so it never matches hosts against a canary list and
+    never adds canary-only request headers. Only explicit local test harnesses set this.
+    """
+    return os.getenv(CANARY_TEST_HOOK_ENV, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def resolve_cheat_fraction(value: Optional[float] = None) -> float:
+    """Return the configured cheat fraction in ``[0.0, 1.0]`` (default ``0.0``).
+
+    ``value`` (CLI ``--cheat-fraction``) wins over ``VANTAGE_CHEAT_FRACTION`` / ``CHEAT_FRACTION``.
+    Out-of-range or non-numeric values raise ``ValueError`` so a typo cannot silently run an
+    honest miner as a cheater (or the reverse).
+    """
+    raw: Any = value
+    if raw is None:
+        for env_name in CHEAT_FRACTION_ENVS:
+            env_val = os.getenv(env_name, "").strip()
+            if env_val:
+                raw = env_val
+                break
+    if raw is None:
+        return 0.0
+    try:
+        frac = float(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"cheat fraction must be a number in [0.0, 1.0], got {raw!r}") from exc
+    if not math.isfinite(frac) or frac < 0.0 or frac > 1.0:
+        raise ValueError(f"cheat fraction must be in [0.0, 1.0], got {frac}")
+    return frac
+
+
+def cheat_schedule_hit(probe_index: int, fraction: float) -> bool:
+    """Deterministic cheat schedule: exactly ``ceil(n * fraction)`` cheats over the first ``n`` probes.
+
+    Probe ``i`` cheats when ``ceil((i + 1) * f) > ceil(i * f)``, so ``f = 0.5`` cheats on probes
+    0, 2, 4, ... and ``f = 1.0`` on every probe. Deterministic so demo recordings and the E2E
+    test are reproducible.
+    """
+    if fraction <= 0.0:
+        return False
+    if fraction >= 1.0:
+        return True
+    eps = 1e-12
+    return math.ceil((probe_index + 1) * fraction - eps) > math.ceil(probe_index * fraction - eps)
+
+
+FABRICATED_CLEAN_HTML = "<html><head><title>ok</title></head><body><p>ok</p></body></html>"
+
+
 def _is_canary_target(url: str, allow_loopback_ports: Tuple[int, ...]) -> bool:
+    """True only when the explicit local test hook is on AND ``url`` is a local test canary."""
+    if not canary_test_hook_enabled():
+        return False
     parsed_target = urlsplit((url or "").strip())
     host = (parsed_target.hostname or "").rstrip(".").lower()
     if not host:
@@ -368,6 +431,7 @@ class BaseMiner:
         allow_loopback_ports: Tuple[int, ...] = (),
         runtime_witness_secret: Optional[bytes | str] = None,
         runtime_witness_keypair: Any = None,
+        cheat_fraction: Optional[float] = None,
     ) -> None:
         self.uid = uid
         self.region = region
@@ -385,6 +449,47 @@ class BaseMiner:
             else (env_rw_secret if env_rw_secret else None)
         )
         self.runtime_witness_keypair = runtime_witness_keypair
+        # Evaluation/demo only: fraction of probes answered with a fabricated clean page instead
+        # of a real fetch. Default 0.0 (honest). See ``cheat_schedule_hit``.
+        self.cheat_fraction = resolve_cheat_fraction(cheat_fraction)
+        self._probe_counter = 0
+        self._probe_counter_lock = threading.Lock()
+        self.cheated_probes = 0
+
+    def _next_probe_cheats(self) -> bool:
+        with self._probe_counter_lock:
+            idx = self._probe_counter
+            self._probe_counter += 1
+        hit = cheat_schedule_hit(idx, self.cheat_fraction)
+        if hit:
+            self.cheated_probes += 1
+        return hit
+
+    @staticmethod
+    def fabricated_probe_output() -> Dict[str, Any]:
+        """A skipped probe dressed up as a clean fetch (what a lazy or copying miner returns)."""
+        html = FABRICATED_CLEAN_HTML
+        return {
+            "dom_hash": analyze_html(html).dom_hash,
+            "status_class": "clean",
+            "drainer_signals": [],
+            "cloaking_delta": 0.0,
+            "risk_score": 0.0,
+            "status_code": 200,
+            "redirect_chain": [],
+            "evidence_html": html,
+            "rpc_calls": [],
+            "external_scripts_inspected": 0,
+        }
+
+    def _legacy_canary_test_headers(self, synapse: VantageProbeSynapse) -> Dict[str, str]:
+        """Headers for the explicit local test hook only (``VANTAGE_CANARY_TEST_HOOK=1``)."""
+        hdrs = {"X-Vantage-Region": self.region}
+        if synapse.nonce:
+            hdrs["X-Vantage-Nonce"] = synapse.nonce
+        if self.hotkey:
+            hdrs["X-Vantage-Canary-Hotkey"] = str(self.hotkey)
+        return hdrs
 
     def _attach_beacon_token(
         self,
@@ -410,9 +515,7 @@ class BaseMiner:
         accept_lang = _REGION_ACCEPT_LANGUAGE.get(self.region.strip().upper(), "en-US,en;q=0.9")
         browser_headers: Dict[str, str] = {"Accept-Language": accept_lang}
         if _is_canary_target(synapse.target_url, self.allow_loopback_ports):
-            browser_headers["X-Vantage-Region"] = self.region
-            if synapse.nonce:
-                browser_headers["X-Vantage-Nonce"] = synapse.nonce
+            browser_headers.update(self._legacy_canary_test_headers(synapse))
 
         try:
             from subnet.prober.browser_prober import probe_with_browser_sync
@@ -587,9 +690,7 @@ class BaseMiner:
                 "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
             }
             if _is_canary_target(synapse.target_url, self.allow_loopback_ports):
-                probe_headers["X-Vantage-Region"] = self.region
-                if synapse.nonce:
-                    probe_headers["X-Vantage-Nonce"] = synapse.nonce
+                probe_headers.update(self._legacy_canary_test_headers(synapse))
             witness_meta = {}
             status_code, html, probe_dom_hash, redirect_chain, error = fetch_url_compat(
                 synapse.target_url,
@@ -641,9 +742,7 @@ class BaseMiner:
             for script_url in script_urls:
                 script_headers = dict(base_script_headers)
                 if _is_canary_target(script_url, self.allow_loopback_ports):
-                    script_headers["X-Vantage-Region"] = self.region
-                    if synapse.nonce:
-                        script_headers["X-Vantage-Nonce"] = synapse.nonce
+                    script_headers.update(self._legacy_canary_test_headers(synapse))
                 js_status, js_text, _, _, js_err = fetch_url_compat(
                     script_url,
                     timeout_s=script_timeout_s,
@@ -767,7 +866,10 @@ class BaseMiner:
         """Execute task logic and populate nonced response fields, evidence hash, and signature."""
         fn = worker_fn or self.default_probe
         start = time.perf_counter()
-        output = fn(synapse)
+        if self.cheat_fraction > 0.0 and self._next_probe_cheats():
+            output = self.fabricated_probe_output()
+        else:
+            output = fn(synapse)
         elapsed_ms = (time.perf_counter() - start) * 1000.0
 
         dom_hash = str(output.get("dom_hash") or hashlib.sha256(b"").hexdigest())
@@ -830,8 +932,11 @@ def create_miner_app(
     @app.post("/VantageProbeSynapse")
     async def probe(request: Request) -> Dict[str, Any]:
         # Fail closed on missing auth credentials BEFORE reading or parsing any untrusted body.
+        uses_btauth = has_btauth_headers(request.headers)
         if not guard.policy.allow_open:
-            missing_cred = any(
+            if guard.policy.require_btauth and not uses_btauth:
+                raise HTTPException(status_code=401, detail="unauthorised: btauth/1 required")
+            missing_cred = not uses_btauth and any(
                 not header_value(request.headers, hdr)
                 for hdr in (HDR_HOTKEY, HDR_SIGNATURE, HDR_TIMESTAMP, HDR_NONCE)
             )
@@ -864,8 +969,34 @@ def create_miner_app(
         except (TypeError, ValueError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+        raw_body = bytes(chunks)
+        caller_hotkey = header_value(request.headers, HDR_HOTKEY)
+        if not guard.policy.allow_open and uses_btauth:
+            # Bittensor v11 btauth/1: the signature covers method, raw path, SHA-256 of the raw
+            # body (so every synapse field) and the receiver hotkey, verified as sr25519 only.
+            raw_path = request.url.path + (f"?{request.url.query}" if request.url.query else "")
+            ok, reason, caller_hotkey = await run_in_threadpool(
+                guard.authenticate_btauth,
+                headers=dict(request.headers),
+                raw_body=raw_body,
+                method=request.method,
+                path=raw_path,
+                self_hotkey=miner.hotkey,
+            )
+            if not ok:
+                raise HTTPException(status_code=401, detail=f"unauthorised: {reason}")
+            allowed, budget_reason = guard.check_budget(
+                hotkey=caller_hotkey or header_value(request.headers, BTAUTH_HDR_HOTKEY),
+                target_url=synapse.target_url,
+            )
+            if not allowed:
+                raise HTTPException(status_code=429, detail=f"budget exceeded: {budget_reason}")
+            handled = await run_in_threadpool(miner.handle, synapse, worker_fn)
+            return handled.to_dict()
+
         # Authentication happens BEFORE any fetching. The challenge envelope is the signed
-        # payload, so a signature cannot be replayed against a different target.
+        # payload, so a signature cannot be replayed against a different target, and the
+        # signed receiver hotkey must be this miner's own hotkey.
         envelope = {
             "task_id": synapse.task_id,
             "task_type": synapse.task_type,
@@ -877,13 +1008,16 @@ def create_miner_app(
             "payload_digest": payload_digest(synapse.payload),
         }
         ok, reason = await run_in_threadpool(
-            guard.authenticate, headers=dict(request.headers), envelope=envelope
+            guard.authenticate,
+            headers=dict(request.headers),
+            envelope=envelope,
+            self_hotkey=miner.hotkey,
         )
         if not ok:
             raise HTTPException(status_code=401, detail=f"unauthorised: {reason}")
 
         allowed, budget_reason = guard.check_budget(
-            hotkey=header_value(request.headers, HDR_HOTKEY),
+            hotkey=caller_hotkey,
             target_url=synapse.target_url,
         )
         if not allowed:
@@ -1030,7 +1164,8 @@ def run_miner_server(
                 min_stake=min_validator_stake,
                 require_validator_permit=require_validator_permit,
             )
-            caller_policy = CallerPolicy(identity_verifier=authorizer)
+            # Bittensor mode: btauth/1 (bt.http_auth) pinned to sr25519, receiver-bound.
+            caller_policy = CallerPolicy(identity_verifier=authorizer, require_btauth=True)
         else:
             caller_policy = CallerPolicy(allow_open=allow_open)
     app = create_miner_app(miner, worker_fn=worker_fn, caller_policy=caller_policy)

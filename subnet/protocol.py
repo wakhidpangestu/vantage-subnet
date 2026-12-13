@@ -18,6 +18,50 @@ except ImportError:
     HAS_BITTENSOR = False
     BT_KEYPAIR_CLS = None
 
+class PinnedSr25519PublicKey:
+    """Verify-only public key for an SS58 hotkey with the scheme pinned to sr25519.
+
+    Drop-in for code that expects a ``keypair.verify(message, signature)`` object.
+    """
+
+    def __init__(self, ss58_address: str) -> None:
+        self.ss58_address = str(ss58_address or "").strip()
+
+    def verify(self, message: bytes, signature: bytes | str) -> bool:
+        if isinstance(signature, str):
+            try:
+                signature = bytes.fromhex(signature.removeprefix("0x"))
+            except ValueError:
+                return False
+        return verify_sr25519_ss58(self.ss58_address, message, signature)
+
+
+# Vantage protocol spec version. Sent as ``version_key`` on every weight submission so the chain's
+# ``weights_version`` hyperparameter can reject validators running an outdated scoring rule.
+# Encoding: major * 1000 + minor * 10 + patch (2.1.0 -> 2010). Mirrored in Rust as
+# ``vantage_core::protocol::SPEC_VERSION``.
+SPEC_VERSION = 2010
+
+
+def verify_sr25519_ss58(ss58_address: str, payload: bytes, signature: bytes) -> bool:
+    """Verify an sr25519 signature against an SS58 hotkey with the scheme pinned.
+
+    Uses ``bt.sp_core.verify(..., bt.CRYPTO_SR25519)`` so the signature scheme always comes from
+    our configuration, never from the request. There is deliberately no unpinned
+    ``Keypair(ss58_address=...)`` fallback. Never raises.
+    """
+    if bt is None or not ss58_address:
+        return False
+    sp_core = getattr(bt, "sp_core", None)
+    verify_fn = getattr(sp_core, "verify", None) if sp_core is not None else None
+    crypto_sr25519 = getattr(bt, "CRYPTO_SR25519", None)
+    if verify_fn is None or crypto_sr25519 is None:
+        return False
+    try:
+        return bool(verify_fn(bytes(payload), bytes(signature), ss58_address, crypto_sr25519))
+    except Exception:
+        return False
+
 
 REQUIRED_HASH_FIELDS: Tuple[str, ...] = (
     "task_id",
@@ -178,13 +222,12 @@ def verify_synapse_signature(
         if ed_pk_bytes is not None:
             return verify_ed25519_pk_hex(ed_pk_bytes.hex(), payload, synapse.signature)
 
-    if BT_KEYPAIR_CLS is not None and target_hk:
+    if bt is not None and target_hk:
         try:
             sig_bytes = bytes.fromhex(synapse.signature)
-            kp = BT_KEYPAIR_CLS(ss58_address=target_hk)
-            return bool(kp.verify(payload, sig_bytes))
-        except Exception:
+        except ValueError:
             return False
+        return verify_sr25519_ss58(target_hk, payload, sig_bytes)
 
     # Reject shared HMAC when strict keypair auth is required or when a specific hotkey identity was bound.
     if not allow_hmac or expected_hotkey is not None:

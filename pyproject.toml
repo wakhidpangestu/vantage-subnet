@@ -19,7 +19,7 @@ dependencies = [
 
 [project.optional-dependencies]
 subnet = [
-    "bittensor>=11.3.8,<12.0.0",
+    "bittensor>=11.3.11,<12.0.0",
 ]
 browser = [
     "playwright>=1.65.3",

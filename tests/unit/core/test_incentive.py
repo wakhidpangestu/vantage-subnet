@@ -88,8 +88,9 @@ def test_cross_slash24_consensus_beats_same_slash24_sybil_and_vps() -> None:
         ),
     ]
     weights = run_epoch_simulation(miners)
-    # Distinct honest residential peers earn equal full top weight
-    assert weights[1] == weights[2]
+    # Distinct honest residential peers earn equal full top weight (up to the single 1e-6
+    # integer unit that normalize_weights hands to one of the tied top UIDs as remainder)
+    assert abs(weights[1] - weights[2]) <= 1e-6
     # Honest distinct /24 beats same-/24 Sybil clones
     assert weights[1] > weights[3]
     # Residential node (1.0x) strongly beats datacenter VPS (0.25x) despite VPS lower ping

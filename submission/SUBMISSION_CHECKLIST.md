@@ -40,7 +40,7 @@ Archived in [`submission/PROPOSAL_CHECKPOINT_1.md`](PROPOSAL_CHECKPOINT_1.md) (P
 
 Comprehensive prototype dossier is ready in [`submission/PROPOSAL_CHECKPOINT_2.md`](PROPOSAL_CHECKPOINT_2.md) (PDF: [`submission/Vantage_Checkpoint_2_Prototype.pdf`](Vantage_Checkpoint_2_Prototype.pdf)) and [`submission/PITCH_DECK.md`](PITCH_DECK.md):
 
-- [x] Working local cluster, 3-tier Rust runtime & `Makefile` verified (`make install && make test && make e2e && make test-foundry`; **`624` unique automated tests** across 6 CI jobs: `160` Cargo + `371` unique Python + `77/77` Foundry + `16/16` Web; `0/20` [`0.0%`] live Top-20 DeFi FPR; `20/20` wild drainer recall)
+- [x] Working local cluster, 3-tier Rust runtime & `Makefile` verified (`make install && make test && make e2e && make test-foundry`; **`644` unique automated tests** across 6 CI jobs: `168` Cargo + `383` unique Python + `77/77` Foundry + `16/16` Web; `0/20` [`0.0%`] live Top-20 DeFi FPR; `20/20` wild drainer recall)
 - [x] Formal mechanism spec authored in [`docs/mechanism.md`](../docs/mechanism.md) (verifier-vs-solver asymmetric cost proof, 13-row red-team matrix, `18% / 41% / 41%` emission rationale, Yuma3 collusion proof)
 - [x] Live Bittensor Testnet `NetUID 682` + Multi-UID Dual-Validator CRv3 (`bittensor-drand`) + Subtensor EVM Chain 945 `VantageThreatRegistry.sol` v3 (`artifacts/phase3/testnet_proof.json`, `neuron_count: 6`, dual-validator CRv3 `8616375-0006` & `8616333-0008`, `artifacts/phase3/evm_registry_v3_proof.json`, `0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`)
 - [x] Live Docker browser sandbox firewall runtime proof (`artifacts/phase3/docker_sandbox_proof.json`, non-root `UID 10001`, `18 iptables + 16 ip6tables` `OUTPUT` lines, `stealth_globals_hidden: true`, `0xf729269Db8F6A2D16C954E07F574C7C04c2cC24B`)
@@ -73,7 +73,7 @@ Comprehensive prototype dossier is ready in [`submission/PROPOSAL_CHECKPOINT_2.m
 ## Track 1 Judging Rubric Reference
 
 - **Incentive Mechanism Design:** 30% ([`docs/mechanism.md`](../docs/mechanism.md), [`docs/incentive-design.md`](../docs/incentive-design.md))
-- **Technical Execution:** 25% ([`docs/architecture.md`](../docs/architecture.md), [`Makefile`](../Makefile), `624` CI tests)
+- **Technical Execution:** 25% ([`docs/architecture.md`](../docs/architecture.md), [`Makefile`](../Makefile), `644` CI tests)
 - **Market Relevance & Commercial Potential:** 15% ([`submission/GTM_PITCH.md`](GTM_PITCH.md), [`submission/PITCH_DECK.md`](PITCH_DECK.md))
 - **Suitability for Bittensor:** 10% ([`docs/mechanism.md`](../docs/mechanism.md), Finney `NetUID 682`)
 - **Scalability & Economic Sustainability:** 10% ([`docs/economics.md`](../docs/economics.md))

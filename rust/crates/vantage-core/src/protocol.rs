@@ -35,6 +35,12 @@ pub const HDR_HOTKEY: &str = "X-Vantage-Hotkey";
 pub const HDR_SIGNATURE: &str = "X-Vantage-Signature";
 pub const HDR_TIMESTAMP: &str = "X-Vantage-Timestamp";
 pub const HDR_NONCE: &str = "X-Vantage-Nonce";
+/// Hotkey of the miner a request is addressed to; signed, so a request cannot be relayed to
+/// another miner (mirrors `subnet.auth.HDR_RECEIVER`).
+pub const HDR_RECEIVER: &str = "X-Vantage-Receiver-Hotkey";
+/// Vantage protocol spec version sent as `version_key` with every weight submission
+/// (major * 1000 + minor * 10 + patch; mirrors `subnet.protocol.SPEC_VERSION`).
+pub const SPEC_VERSION: u64 = 2010;
 
 pub const MAX_CLOCK_SKEW_MS: i64 = 60_000;
 pub const DEFAULT_REPLAY_CACHE_MAX_ENTRIES: usize = 65_536;
@@ -458,6 +464,9 @@ pub fn payload_digest(payload: &Value) -> String {
 }
 
 /// Canonical bytes for authenticating an inbound validator-to-miner probe request.
+///
+/// `receiver_hotkey` binds the request to the miner it was issued to (empty when unbound, e.g.
+/// relay enqueue). Byte-identical to Python `subnet.auth.canonical_request_payload`.
 #[allow(clippy::too_many_arguments)]
 pub fn canonical_request_payload(
     task_id: &str,
@@ -470,6 +479,7 @@ pub fn canonical_request_payload(
     caller_hotkey: &str,
     timestamp_ms: i64,
     payload_digest_str: &str,
+    receiver_hotkey: &str,
 ) -> Vec<u8> {
     let body = json!({
         "task_id": task_id,
@@ -482,6 +492,7 @@ pub fn canonical_request_payload(
         "caller_hotkey": caller_hotkey,
         "timestamp_ms": timestamp_ms,
         "payload_digest": payload_digest_str,
+        "receiver_hotkey": receiver_hotkey,
     });
     canonical_json_bytes(&body)
 }

@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use vantage_core::asn_verifier::classify_miner_asn_tier;
+use vantage_core::asymmetric_consensus::{evaluate_asymmetric_consensus, AsymmetricProbeReport};
 use vantage_core::drainer::{
     analyze_html, analyze_script_js, compute_cloaking_delta, is_symmetric_static_web3_surface,
 };
@@ -35,19 +36,24 @@ use vantage_core::protocol::{
 };
 use vantage_core::reward::{
     compute_epoch_ema, compute_sybil_factors, effective_tier_multiplier, normalize_weights,
-    passes_hard_gate, MinerObservation,
+    passes_hard_gate, MinerObservation, WEIGHTS_POWER,
 };
 
 use crate::egress_witness::verify_rtt_attestation;
 
 pub use client::{
     query_http_miners_async, query_http_miners_async_with_auth,
-    query_http_miners_async_with_keypair,
+    query_http_miners_async_with_keypair, query_http_miners_per_miner, MinerDispatch,
 };
 pub use sqlite_sync::compute_gateway_evidence_hash;
 pub use state::load_validator_state_from;
 
 pub const MAX_ISSUED_CHALLENGES: usize = 512;
+/// LRU bound on the per-domain cooldown map (mirrors Python `MAX_LAST_PROBED`).
+pub const MAX_LAST_PROBED: usize = 10_000;
+/// Epochs a miner caught fabricating a canary answer is held at the canary reset
+/// (mirrors Python `CANARY_FABRICATION_PENALTY_EPOCHS`).
+pub const CANARY_FABRICATION_PENALTY_EPOCHS: i64 = 50;
 pub const MAX_MINER_HTTP_BODY_BYTES: usize = 512 * 1024;
 pub const MAX_EVIDENCE_HTML_CHARS: usize = 65536;
 pub const MAX_EXTERNAL_SCRIPT_EVIDENCE_VALIDATOR_CHARS: usize = 32768;
@@ -82,6 +88,27 @@ pub struct ChallengeRecord {
     pub nonce: String,
     pub baseline_html: Option<String>,
     pub baseline_status: i64,
+    /// UID this challenge was issued to; a response from any other UID is rejected.
+    pub miner_uid: Option<i64>,
+    /// Hotkey this challenge was issued to; the response must be signed by it.
+    pub receiver_hotkey: Option<String>,
+    /// The canary origin never received this miner's beacon (not the miner's fault).
+    pub canary_registration_failed: bool,
+}
+
+/// Canary beacon for one `(nonce, region, hotkey)`: `sha256("{nonce}:{region}:{hotkey}:{secret}")`,
+/// or the legacy `sha256("{nonce}:{region}:{secret}")` when no hotkey is known (local HMAC demo).
+/// Mirrors Python `subnet.canary.canary_beacon_token`.
+pub fn canary_beacon_token(
+    nonce: &str,
+    region: &str,
+    hotkey: Option<&str>,
+    secret: &str,
+) -> String {
+    match hotkey.map(str::trim).filter(|h| !h.is_empty()) {
+        Some(hk) => sha256_hex(format!("{nonce}:{region}:{hk}:{secret}").as_bytes()),
+        None => sha256_hex(format!("{nonce}:{region}:{secret}").as_bytes()),
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -386,7 +413,11 @@ pub struct BaseValidator {
     pub region_claim_status: BTreeMap<i64, String>,
     pub observed_prefixes: BTreeMap<i64, String>,
     pub axon_observed_ips: BTreeMap<i64, String>,
+    /// `uid -> hotkey` bound on the metagraph (persisted as `uid_hotkeys`). A different hotkey
+    /// on a known UID resets all of that UID's state (`observe_uid_hotkey`).
     pub miner_hotkeys: BTreeMap<i64, String>,
+    /// `uid -> last epoch` of a canary-fabrication penalty.
+    pub fabrication_penalty: BTreeMap<i64, i64>,
     pub miner_hybrid_pubkeys: BTreeMap<i64, HybridPublicKey>,
     pub network_witnesses: BTreeMap<i64, NetworkWitness>,
     pub miner_telemetry: BTreeMap<i64, MinerTelemetryEntry>,
@@ -461,6 +492,7 @@ impl BaseValidator {
             observed_prefixes: BTreeMap::new(),
             axon_observed_ips: BTreeMap::new(),
             miner_hotkeys: BTreeMap::new(),
+            fabrication_penalty: BTreeMap::new(),
             miner_hybrid_pubkeys: BTreeMap::new(),
             network_witnesses: BTreeMap::new(),
             miner_telemetry: BTreeMap::new(),
@@ -770,8 +802,37 @@ impl BaseValidator {
         baseline_html: Option<String>,
         baseline_status: Option<i64>,
     ) -> VantageProbeSynapse {
-        let nonce_raw = Uuid::new_v4();
-        let nonce: String = sha256_hex(nonce_raw.as_bytes()).chars().take(16).collect();
+        self.build_challenge_for(
+            target_url,
+            target_region,
+            probe_tier,
+            task_type,
+            baseline_html,
+            baseline_status,
+            None,
+            None,
+        )
+    }
+
+    /// One challenge per `(round, miner_uid, hotkey)`: own `task_id`, own 128-bit nonce, bound
+    /// to `miner_uid` / `receiver_hotkey` so no other miner can answer it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn build_challenge_for(
+        &mut self,
+        target_url: &str,
+        target_region: &str,
+        probe_tier: &str,
+        task_type: Option<&str>,
+        baseline_html: Option<String>,
+        baseline_status: Option<i64>,
+        miner_uid: Option<i64>,
+        receiver_hotkey: Option<&str>,
+    ) -> VantageProbeSynapse {
+        // 128-bit nonce (32 hex chars) derived from two random v4 UUIDs.
+        let mut seed = Vec::with_capacity(32);
+        seed.extend_from_slice(Uuid::new_v4().as_bytes());
+        seed.extend_from_slice(Uuid::new_v4().as_bytes());
+        let nonce: String = sha256_hex(&seed).chars().take(32).collect();
         let deadline_ms = if probe_tier == "tier1_fast" {
             5000
         } else {
@@ -796,6 +857,12 @@ impl BaseValidator {
             nonce: nonce.clone(),
             baseline_html: baseline_html.map(|h| h.chars().take(MAX_EVIDENCE_HTML_CHARS).collect()),
             baseline_status: baseline_status.unwrap_or(200),
+            miner_uid,
+            receiver_hotkey: receiver_hotkey
+                .map(str::trim)
+                .filter(|h| !h.is_empty())
+                .map(ToString::to_string),
+            canary_registration_failed: false,
         };
         self.issued_challenges.insert(task_id.clone(), rec);
         self.issued_order.push(task_id.clone());
@@ -832,7 +899,145 @@ impl BaseValidator {
         {
             return None;
         }
+        // Per-miner binding: a challenge issued to one miner is never valid from another.
+        if let Some(bound_uid) = issued.miner_uid {
+            if resp.miner_uid != Some(bound_uid) {
+                return None;
+            }
+        }
+        if let Some(ref bound_hk) = issued.receiver_hotkey {
+            match resp.signer_hotkey.as_deref() {
+                Some(hk) if constant_time_eq_str(hk, bound_hk) => {}
+                _ => return None,
+            }
+        }
         Some(issued.deadline_ms)
+    }
+
+    /// Reset every per-UID trust signal (EMA, weight, geo, prefix, axon IP, witnesses, penalty).
+    fn reset_uid_state(&mut self, uid: i64) {
+        self.ema_scores.remove(&uid);
+        self.weights.remove(&uid);
+        self.verified_regions.remove(&uid);
+        self.region_claim_status.remove(&uid);
+        self.observed_prefixes.remove(&uid);
+        self.axon_observed_ips.remove(&uid);
+        self.network_witnesses.remove(&uid);
+        self.miner_telemetry.remove(&uid);
+        self.miner_hybrid_pubkeys.remove(&uid);
+        self.fabrication_penalty.remove(&uid);
+    }
+
+    /// Record the hotkey bound to `uid`; when it differs from the stored one (a recycled UID),
+    /// reset all of that UID's state before anything is scored. Returns true on reset.
+    /// Mirrors Python `BaseValidator.observe_uid_hotkey`.
+    pub fn observe_uid_hotkey(&mut self, uid: i64, hotkey: &str) -> bool {
+        let hk = hotkey.trim();
+        if hk.is_empty() {
+            return false;
+        }
+        let reset = match self.miner_hotkeys.get(&uid) {
+            Some(prior) if prior == hk => return false,
+            Some(_) => true,
+            None => false,
+        };
+        if reset {
+            self.reset_uid_state(uid);
+            tracing::warn!("uid_hotkey_rotated uid={} state_reset=true", uid);
+        }
+        self.miner_hotkeys.insert(uid, hk.to_string());
+        reset
+    }
+
+    fn current_epoch(&self) -> i64 {
+        self.runtime_metadata
+            .get("epoch_count")
+            .and_then(Value::as_i64)
+            .unwrap_or(0)
+    }
+
+    /// UIDs still serving a canary-fabrication penalty (treated as failing the canary).
+    pub fn fabrication_penalized_uids(&mut self) -> BTreeSet<i64> {
+        let epoch = self.current_epoch();
+        self.fabrication_penalty.retain(|_, until| *until >= epoch);
+        self.fabrication_penalty.keys().copied().collect()
+    }
+
+    /// Drop geo trust after a failed canary; latch the penalty when the miner signed a claim of
+    /// a successful (2xx) fetch it evidently did not perform. Mirrors Python
+    /// `BaseValidator.record_canary_failure`.
+    pub fn record_canary_failure(&mut self, uid: i64, resp: Option<&VantageProbeSynapse>) -> bool {
+        self.verified_regions.remove(&uid);
+        self.region_claim_status
+            .insert(uid, "canary_failed".to_string());
+        let Some(resp) = resp else {
+            return false;
+        };
+        if !matches!(resp.status_class.as_str(), "clean" | "cloaked_malicious") {
+            return false;
+        }
+        let status = resp
+            .result
+            .get("status_code")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        if !(200..300).contains(&status) {
+            return false;
+        }
+        if self
+            .issued_challenges
+            .get(&resp.task_id)
+            .is_some_and(|r| r.canary_registration_failed)
+        {
+            return false;
+        }
+        if !self.verify_response(resp, Some(uid)) {
+            return false;
+        }
+        let until = self.current_epoch() + CANARY_FABRICATION_PENALTY_EPOCHS;
+        self.fabrication_penalty.insert(uid, until);
+        tracing::warn!(
+            "canary_fabrication_penalty uid={} until_epoch={}",
+            uid,
+            until
+        );
+        true
+    }
+
+    /// Per-domain cooldown with an LRU bound of `MAX_LAST_PROBED` hosts.
+    pub fn can_probe_target(&mut self, target_url: &str, now: f64) -> bool {
+        let host = reqwest::Url::parse(target_url.trim())
+            .ok()
+            .and_then(|u| {
+                u.host_str()
+                    .map(|h| h.trim_end_matches('.').to_ascii_lowercase())
+            })
+            .unwrap_or_else(|| target_url.trim().to_ascii_lowercase());
+        if let Some(&last) = self.last_probed.get(&host) {
+            if now - last < self.domain_cooldown_s {
+                return false;
+            }
+        }
+        self.last_probed.insert(host, now);
+        self.bound_last_probed();
+        true
+    }
+
+    /// Evict the least recently probed hosts beyond `MAX_LAST_PROBED`.
+    pub fn bound_last_probed(&mut self) {
+        let excess = self.last_probed.len().saturating_sub(MAX_LAST_PROBED);
+        if excess == 0 {
+            return;
+        }
+        let mut by_age: Vec<(String, f64)> = self
+            .last_probed
+            .iter()
+            .map(|(k, v)| (k.clone(), *v))
+            .collect();
+        by_age.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+        for (host, _) in by_age.into_iter().take(excess) {
+            self.last_probed.remove(&host);
+        }
     }
 
     pub fn verify_response_with_identity(
@@ -913,8 +1118,18 @@ impl BaseValidator {
             .and_then(|m| m.get("beacon_token"))
             .and_then(Value::as_str)
             .unwrap_or("");
+        let beacon_hk = self
+            .miner_hotkeys
+            .get(&uid)
+            .cloned()
+            .or_else(|| {
+                self.issued_challenges
+                    .get(&resp.task_id)
+                    .and_then(|r| r.receiver_hotkey.clone())
+            })
+            .or_else(|| resp.signer_hotkey.clone());
         let expected_tok =
-            sha256_hex(format!("{}:{claimed}:{beacon_secret}", resp.nonce).as_bytes());
+            canary_beacon_token(&resp.nonce, claimed, beacon_hk.as_deref(), beacon_secret);
         if token.is_empty() || !constant_time_eq_str(token, &expected_tok) {
             return false;
         }
@@ -1057,6 +1272,23 @@ impl BaseValidator {
         );
     }
 
+    /// True only for a TLSNotary witness that verified AND matches this challenge.
+    pub fn tlsn_witness_verified(&self, resp: &VantageProbeSynapse) -> bool {
+        if self.tlsn_notary_keys.is_empty() || !resp.target_url.starts_with("https://") {
+            return false;
+        }
+        let has_witness = resp
+            .result
+            .get("tlsn_witness")
+            .and_then(|w| w.get("presentation_b64"))
+            .is_some();
+        if !has_witness {
+            return false;
+        }
+        matches!(self.tlsn_verified.get(&Self::tlsn_key(resp)), Some(Ok(_)))
+            && self.tlsn_evidence_quality(resp) == Ok(1.0)
+    }
+
     /// `Ok(Q_evid)` for the TLSNotary part of a response, `Err` when the witness is forged or
     /// does not match the challenge (the response then fails).
     pub fn tlsn_evidence_quality(&self, resp: &VantageProbeSynapse) -> Result<f64, String> {
@@ -1160,7 +1392,13 @@ impl BaseValidator {
         );
         let asn_verified = asn_source != "miner_claimed_unverified";
         let auth_deadline = self.challenge_constraints_match(resp);
-        let latency_val = observed_latency_ms.unwrap_or_else(|| resp.latency_ms.unwrap_or(0.0));
+        // Only validator-measured latency counts; the miner's self-reported `latency_ms` is never
+        // used. Without a measurement the latency is pinned to the challenge deadline (zero speed
+        // credit), so a fake "1 ms" claim can never raise a score.
+        let deadline_cap = auth_deadline.unwrap_or(resp.deadline_ms) as f64;
+        let latency_val = observed_latency_ms
+            .filter(|v| v.is_finite())
+            .unwrap_or(deadline_cap);
         let region_fallback = resp
             .claimed_region
             .clone()
@@ -1488,6 +1726,9 @@ impl BaseValidator {
         observed_latencies_ms: Option<&[f64]>,
         failed_canary_uids: &BTreeSet<i64>,
     ) -> BTreeMap<i64, f64> {
+        let mut failed_canary_uids: BTreeSet<i64> = failed_canary_uids.clone();
+        failed_canary_uids.extend(self.fabrication_penalized_uids());
+        let failed_canary_uids = &failed_canary_uids;
         let mut observations: Vec<MinerObservation> = Vec::with_capacity(responses.len());
         let mut rtt_evals: Vec<Option<(Option<RttAttestation>, GeoRttVerdict)>> =
             Vec::with_capacity(responses.len());
@@ -1576,6 +1817,25 @@ impl BaseValidator {
                 task_groups.entry(group_key).or_default().push(idx);
             }
         }
+        // Asymmetric "1-vs-N" consensus: a cloaked-malicious report backed by a verified TLSNotary
+        // witness AND a passing signed RTT verdict outranks same-region clean reports
+        // (`vantage_core::asymmetric_consensus`). Find those witnesses first so the unattested
+        // outlier cap below never suppresses them. Mirrors Python `evaluate_step`.
+        let mut asym_witness_idx: BTreeSet<usize> = BTreeSet::new();
+        for (idx, (resp, obs)) in responses.iter().zip(observations.iter()).enumerate() {
+            let rtt_passed = rtt_evals[idx]
+                .as_ref()
+                .is_some_and(|(att, verdict)| att.is_some() && verdict.passed);
+            if obs.uid >= 0
+                && resp.status_class == "cloaked_malicious"
+                && passes_hard_gate(obs)
+                && rtt_passed
+                && self.tlsn_witness_verified(resp)
+            {
+                asym_witness_idx.insert(idx);
+            }
+        }
+
         for (tid, idxs) in task_groups {
             let prefix_of = |i: usize| -> Option<String> {
                 let obs = &observations[i];
@@ -1619,7 +1879,8 @@ impl BaseValidator {
                 continue;
             }
             for &i in &idxs {
-                if responses[i].status_class != "cloaked_malicious" {
+                if responses[i].status_class != "cloaked_malicious" || asym_witness_idx.contains(&i)
+                {
                     continue;
                 }
                 let runtime_attested = responses[i]
@@ -1649,8 +1910,91 @@ impl BaseValidator {
             .map(|o| o.uid)
             .collect();
         let sybil_factors = compute_sybil_factors(&observations);
-        let step_ema = compute_epoch_ema(&observations, Some(&self.ema_scores), self.ema_alpha)
+        let mut step_ema = compute_epoch_ema(&observations, Some(&self.ema_scores), self.ema_alpha)
             .unwrap_or_default();
+
+        if !asym_witness_idx.is_empty() {
+            let mut url_groups: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+            for (idx, (resp, obs)) in responses.iter().zip(observations.iter()).enumerate() {
+                if obs.uid < 0 {
+                    continue;
+                }
+                let url_key = self
+                    .issued_challenges
+                    .get(resp.task_id.trim())
+                    .map(|r| r.target_url.trim().to_string())
+                    .unwrap_or_else(|| resp.target_url.trim().to_string());
+                url_groups.entry(url_key).or_default().push(idx);
+            }
+            let mut asym_summary: Vec<Value> = Vec::new();
+            let has_prev = !self.ema_scores.is_empty();
+            for (url_key, idxs) in url_groups {
+                if !idxs.iter().any(|i| asym_witness_idx.contains(i)) {
+                    continue;
+                }
+                let reports: Vec<AsymmetricProbeReport> = idxs
+                    .iter()
+                    .map(|&i| AsymmetricProbeReport {
+                        observation: observations[i].clone(),
+                        reported_malicious: responses[i].status_class == "cloaked_malicious",
+                        zktls_verified: asym_witness_idx.contains(&i),
+                        pbqc_rtt_passed: asym_witness_idx.contains(&i),
+                        presentation_commitment: None,
+                    })
+                    .collect();
+                let Ok(outcome) = evaluate_asymmetric_consensus(&reports) else {
+                    continue;
+                };
+                if !outcome.threat_convicted {
+                    continue;
+                }
+                for &i in &idxs {
+                    let obs = &observations[i];
+                    if !obs.canary_passed {
+                        continue;
+                    }
+                    let raw = outcome
+                        .raw_scores
+                        .get(&obs.uid)
+                        .copied()
+                        .unwrap_or(0.0)
+                        .clamp(0.0, 1.0);
+                    let prior = match self.ema_scores.get(&obs.uid) {
+                        Some(p) => p.clamp(0.0, 1.0),
+                        None if has_prev => 0.0,
+                        None => raw,
+                    };
+                    step_ema.insert(
+                        obs.uid,
+                        (self.ema_alpha * raw + (1.0 - self.ema_alpha) * prior).clamp(0.0, 1.0),
+                    );
+                }
+                for &uid in &outcome.slashed_liar_uids {
+                    let flags = outlier_flags_by_uid.entry(uid).or_default();
+                    let tag = "asymmetric_consensus_slashed_liar".to_string();
+                    if !flags.contains(&tag) {
+                        flags.push(tag);
+                    }
+                }
+                for &uid in &outcome.verified_witness_uids {
+                    let flags = outlier_flags_by_uid.entry(uid).or_default();
+                    let tag = "asymmetric_consensus_verified_witness".to_string();
+                    if !flags.contains(&tag) {
+                        flags.push(tag);
+                    }
+                }
+                asym_summary.push(json!({
+                    "target_url": url_key,
+                    "convicted_regions": outcome.convicted_regions,
+                    "verified_witness_uids": outcome.verified_witness_uids,
+                    "slashed_liar_uids": outcome.slashed_liar_uids,
+                }));
+            }
+            self.runtime_metadata.insert(
+                "asymmetric_consensus_last_step".to_string(),
+                Value::Array(asym_summary),
+            );
+        }
 
         for ((resp, obs), rtt_eval) in responses.iter().zip(observations.iter()).zip(rtt_evals) {
             if obs.uid < 0 {
@@ -1790,7 +2134,7 @@ impl BaseValidator {
                 }
             }
         }
-        self.weights = normalize_weights(&eligible_scores, 1.5).unwrap_or_default();
+        self.weights = normalize_weights(&eligible_scores, WEIGHTS_POWER).unwrap_or_default();
         for (uid, entry) in &mut self.miner_telemetry {
             entry.ema = round_6(self.ema_scores.get(uid).copied().unwrap_or(0.0));
             entry.weight = round_6(self.weights.get(uid).copied().unwrap_or(0.0));

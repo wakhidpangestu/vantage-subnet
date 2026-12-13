@@ -17,6 +17,7 @@ from api.server import create_app
 from subnet import cli as cli_mod
 from subnet.asn_verifier import classify_miner_asn_tier, is_datacenter_ip
 from subnet.auth import CallerPolicy
+from subnet.canary import CanaryBeaconRegistry, slug_from_path
 from subnet.detector.drainer_parser import analyze_html, compute_cloaking_delta
 from subnet.ed25519_pure import Ed25519Keypair
 from subnet.miner import BaseMiner, create_miner_app
@@ -47,9 +48,15 @@ def test_run_validator_step_external_egress_witness_url_and_embedded_attestation
         keypair=kp_miner,
     )
 
+    # Header-less canary: the validator registers each miner's beacon under an opaque URL slug;
+    # the canary origin serves it for that slug. The miner sends no canary-specific headers.
+    registry = CanaryBeaconRegistry(beacon_secret)
+    seen_headers: list = []
+
     def _canary_fetch(url: str, headers=None, timeout_s: float = 5.0):
-        nonce = (headers or {}).get("X-Vantage-Nonce", "")
-        tok = hashlib.sha256(f"{nonce}:APAC-ID:{beacon_secret}".encode("utf-8")).hexdigest()
+        seen_headers.append(dict(headers or {}))
+        found = registry.lookup(slug_from_path(httpx.URL(url).path))
+        tok = found[0] if found else ""
         html = f'<html><head><meta name="vantage-beacon" content="{tok}"></head><body>Canary</body></html>'
         return types.SimpleNamespace(
             status_code=200,
@@ -62,10 +69,8 @@ def test_run_validator_step_external_egress_witness_url_and_embedded_attestation
     fake_prober = types.ModuleType("subnet.prober.http_prober")
     fake_prober.safe_fetch = _canary_fetch  # type: ignore[attr-defined]
     monkeypatch.setitem(__import__("sys").modules, "subnet.prober.http_prober", fake_prober)
-    monkeypatch.setenv(
-        "VANTAGE_CANARY_HOSTS",
-        "canary-ext-witness.example,canary-embedded-witness.example,canary-bt-mismatch.example",
-    )
+    monkeypatch.delenv("VANTAGE_CANARY_HOSTS", raising=False)
+    monkeypatch.delenv("VANTAGE_CANARY_TEST_HOOK", raising=False)
 
     # 1. External egress witness URL returns signed attestation matching observed IP -> egress_verified
     class _WitnessOkTransport(httpx.BaseTransport):
@@ -95,9 +100,16 @@ def test_run_validator_step_external_egress_witness_url_and_embedded_attestation
             canary_beacon_secret=beacon_secret,
             force_probe=True,
             witness_client=w_client,
+            canary_registry=registry,
         )
     assert len(resps) == 1
     assert val.region_claim_status[11] == "egress_verified"
+    # The canary URL carried a per-miner slug and the miner sent no canary-only headers.
+    assert resps[0].target_url.startswith("https://canary-ext-witness.example/")
+    assert resps[0].target_url != "https://canary-ext-witness.example/"
+    assert seen_headers and all(
+        not str(k).lower().startswith("x-vantage") for h in seen_headers for k in h
+    )
     assert val._network_witnesses[11]["external_witness_egress_ip"] == observed_ip
     assert val._network_witnesses[11]["egress_verified_signed"] is True
     assert weights[11] > 0.0
@@ -129,6 +141,7 @@ def test_run_validator_step_external_egress_witness_url_and_embedded_attestation
             task_type="canary",
             canary_beacon_secret=beacon_secret,
             force_probe=True,
+            canary_registry=registry,
         )
     assert val_embedded.region_claim_status[11] == "egress_verified"
     assert val_embedded._network_witnesses[11]["egress_verified_signed"] is True
@@ -146,7 +159,6 @@ def test_run_validator_step_external_egress_witness_url_and_embedded_attestation
             neurons=[types.SimpleNamespace(uid=11, hotkey=kp_miner.hotkey, axon=f"{observed_ip}:8091")],
         )
         monkeypatch.setattr(bt.metagraph, "fetch", lambda _s, _n: fake_mg)
-        monkeypatch.setattr(bt, "set_weights", lambda *a, **kw: None)
         fake_val_wallet = types.SimpleNamespace(
             hotkey=types.SimpleNamespace(ss58_address="5FakeVal", sign=lambda m: b"\x00" * 64)
         )
@@ -165,6 +177,7 @@ def test_run_validator_step_external_egress_witness_url_and_embedded_attestation
                 canary_beacon_secret=beacon_secret,
                 force_probe=True,
                 witness_client=w_client,
+                canary_registry=registry,
             )
         assert val_bt.region_claim_status[11] == "canary_failed"
         assert val_bt._network_witnesses[11]["axon_matches_egress"] is False

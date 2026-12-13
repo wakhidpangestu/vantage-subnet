@@ -37,7 +37,7 @@ use vantage_services::relay::{
     build_relay_http_client, enqueue_via_relay, relay_router, run_relay_worker, RelayConfig,
     DEFAULT_PULL_WAIT_MS,
 };
-use vantage_services::validator::{query_http_miners_async_with_keypair, BaseValidator};
+use vantage_services::validator::{query_http_miners_per_miner, BaseValidator, MinerDispatch};
 
 #[derive(Parser, Debug)]
 #[command(name = "vantage", version, about = "Vantage Native Rust Subnet Engine")]
@@ -109,6 +109,10 @@ enum Commands {
         /// Optional HMAC secret used to authenticate miner pull/submit calls to the CGNAT relay
         #[arg(long, env = "VANTAGE_RELAY_MINER_HMAC_SECRET")]
         relay_hmac_secret: Option<String>,
+        /// Evaluation/demo only: fraction in [0.0, 1.0] of probes answered with a fabricated
+        /// clean page instead of a real fetch (deterministic schedule). Default 0.0.
+        #[arg(long, env = "VANTAGE_CHEAT_FRACTION", value_parser = parse_cheat_fraction_arg)]
+        cheat_fraction: Option<f64>,
     },
     /// Run standalone CGNAT Outbound Relay service for home-lab miners behind ISP NAT
     Relay {
@@ -245,6 +249,10 @@ enum Commands {
         #[arg(long, default_value_t = 2000)]
         iterations: usize,
     },
+}
+
+fn parse_cheat_fraction_arg(raw: &str) -> Result<f64, String> {
+    vantage_services::miner::parse_cheat_fraction(raw)
 }
 
 fn init_tracing() {
@@ -500,7 +508,42 @@ fn build_parity_json() -> serde_json::Value {
     ];
     let cold_start_ema = compute_epoch_ema(&rotated_obs, Some(&prev_ema), 0.20).unwrap();
 
+    // Stage B: receiver-bound request payload, hotkey-bound canary beacon, spec version,
+    // and the sharpening exponent, pinned byte-for-byte against Python.
+    let request_payload = vantage_core::protocol::canonical_request_payload(
+        "task-parity-1",
+        "live_probe",
+        "https://claim.example/airdrop",
+        "APAC-ID",
+        "tier2_browser",
+        "0123456789abcdef0123456789abcdef",
+        12000,
+        "5CallerHotkey",
+        1_765_000_000_000,
+        &vantage_core::protocol::payload_digest(&json!({"k": "v"})),
+        "5ReceiverHotkey",
+    );
     json!({
+        "stage_b_vectors": {
+            "request_payload_hex": hex::encode(&request_payload),
+            "beacon_hotkey_bound": vantage_services::validator::canary_beacon_token(
+                "0123456789abcdef0123456789abcdef",
+                "APAC-ID",
+                Some("5ReceiverHotkey"),
+                "parity-beacon-secret",
+            ),
+            "beacon_legacy": vantage_services::validator::canary_beacon_token(
+                "0123456789abcdef0123456789abcdef",
+                "APAC-ID",
+                None,
+                "parity-beacon-secret",
+            ),
+            "spec_version": vantage_core::protocol::SPEC_VERSION,
+            "weights_power": vantage_core::reward::WEIGHTS_POWER,
+            "cheat_schedule_05": (0u64..8)
+                .map(|i| vantage_services::miner::cheat_schedule_hit(i, 0.5))
+                .collect::<Vec<bool>>(),
+        },
         "keccak256_empty": keccak256_hex(b""),
         "keccak256_abc": keccak256_hex(b"abc"),
         "ed25519_vector": {
@@ -1007,6 +1050,7 @@ async fn main() {
             relay_url,
             relay_wait_ms,
             relay_hmac_secret,
+            cheat_fraction,
         } => {
             let mut allow_ports = Vec::new();
             if allow_local_canary {
@@ -1051,6 +1095,16 @@ async fn main() {
                 allow_open,
                 ..Default::default()
             };
+            let mut cfg = cfg;
+            if let Some(frac) = cheat_fraction {
+                cfg.cheat_fraction = frac;
+            }
+            if cfg.cheat_fraction > 0.0 {
+                eprintln!(
+                    "{}",
+                    json!({"warning": "cheat_fraction_enabled", "cheat_fraction": cfg.cheat_fraction})
+                );
+            }
             if let Some(clean_relay_url) = relay_url
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty())
@@ -1183,7 +1237,6 @@ async fn main() {
                     std::process::exit(1);
                 }
             };
-            let endpoints: Vec<String> = parsed_miners.iter().map(|m| m.endpoint.clone()).collect();
             let all_bound_uids: Option<Vec<i64>> = parsed_miners
                 .iter()
                 .map(|m| m.uid)
@@ -1207,7 +1260,7 @@ async fn main() {
             val.require_rtt_attestation = require_rtt;
             for target in &parsed_miners {
                 if let (Some(uid), Some(ref hk)) = (target.uid, &target.expected_hotkey) {
-                    val.miner_hotkeys.insert(uid, hk.clone());
+                    val.observe_uid_hotkey(uid, hk);
                 }
             }
             let caller_hk_clean = caller_hotkey
@@ -1234,13 +1287,16 @@ async fn main() {
                     let mut out_uids = Vec::new();
                     let mut all_have_uids = true;
                     for target_uid in targets {
-                        let syn = val.build_challenge(
+                        let target_hk = target_uid.and_then(|u| val.miner_hotkeys.get(&u).cloned());
+                        let syn = val.build_challenge_for(
                             &target_url,
                             &target_region,
                             "tier2_browser",
                             Some("live_probe"),
                             bh.clone(),
                             bs,
+                            target_uid,
+                            target_hk.as_deref(),
                         );
                         let t0 = Instant::now();
                         match enqueue_via_relay(
@@ -1284,18 +1340,31 @@ async fn main() {
                         },
                     )
                 } else {
-                    let syn = val.build_challenge(
-                        &target_url,
-                        &target_region,
-                        "tier2_browser",
-                        Some("live_probe"),
-                        bh,
-                        bs,
-                    );
-                    let resps = query_http_miners_async_with_keypair(
-                        &syn,
-                        &endpoints,
-                        all_bound_uids.as_deref(),
+                    // One challenge per miner (own task_id + 128-bit nonce, bound to its UID and
+                    // hotkey), all dispatched concurrently and signed for each receiver hotkey.
+                    let dispatches: Vec<MinerDispatch> = parsed_miners
+                        .iter()
+                        .map(|m| {
+                            let syn = val.build_challenge_for(
+                                &target_url,
+                                &target_region,
+                                "tier2_browser",
+                                Some("live_probe"),
+                                bh.clone(),
+                                bs,
+                                m.uid,
+                                m.expected_hotkey.as_deref(),
+                            );
+                            MinerDispatch {
+                                endpoint: m.endpoint.clone(),
+                                synapse: syn,
+                                expected_uid: m.uid,
+                                receiver_hotkey: m.expected_hotkey.clone(),
+                            }
+                        })
+                        .collect();
+                    let resps = query_http_miners_per_miner(
+                        &dispatches,
                         None,
                         caller_keypair.as_ref(),
                         val.hmac_secret.as_deref(),

@@ -60,4 +60,4 @@
   ```
 - **On-Screen Action:** Show `VERIFIED_LOCAL: VERIFIED`, `zero_em_dashes: VERIFIED`, `PHASE3_EXTERNAL: 3/4 VERIFIED` (including live Vercel web portal `https://vantage-subnet.vercel.app` and Chain 945 v3 MerkleRegistry `0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`), and our 1-command Ubuntu 24.04 VPS bootstrapper ready for multi-region witnesses.
 - **Voiceover:**
-  > "Our 6-job CI suite is green with 624 unique tests and zero skipped tests on Rust, Bittensor v11, Playwright, and Foundry. Gates 1, 2, and 4 are verified across Docker, Finney NetUID 682, Chain 945 v3, and Vercel, and our 1-command Ubuntu bootstrapper is ready to bring physical multi-region egress witnesses online ahead of Final Submission on January 12, 2027. Vantage: see what scanners miss."
+  > "Our 6-job CI suite is green with 644 unique tests and zero skipped tests on Rust, Bittensor v11, Playwright, and Foundry. Gates 1, 2, and 4 are verified across Docker, Finney NetUID 682, Chain 945 v3, and Vercel, and our 1-command Ubuntu bootstrapper is ready to bring physical multi-region egress witnesses online ahead of Final Submission on January 12, 2027. Vantage: see what scanners miss."

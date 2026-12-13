@@ -364,6 +364,12 @@ fn safe_sharpen(value: f64, power: f64) -> f64 {
     }
 }
 
+/// Sharpening exponent applied to EMA scores before normalization (mirrors Python
+/// `subnet.reward.WEIGHTS_POWER`). A Sybil operator splitting one score `s` across `N`
+/// same-prefix hotkeys gets `s/N` each (`1/k` decay), so its combined weight is
+/// `N * (s/N)^p = s^p * N^(1-p)`: strictly below one honest miner for `p > 1`, and `1/N` at `p = 2`.
+pub const WEIGHTS_POWER: f64 = 2.0;
+
 /// Normalize positive scores with `^sharpen_power` sharpening to exact `1.0` via `1_000_000` integer units.
 pub fn normalize_weights(
     scores: &BTreeMap<i64, f64>,
@@ -545,7 +551,7 @@ pub fn compute_epoch_weights(
     alpha: f64,
 ) -> Result<BTreeMap<i64, f64>> {
     let ema = compute_epoch_ema(observations, previous_ema, alpha)?;
-    normalize_weights(&ema, 1.5)
+    normalize_weights(&ema, WEIGHTS_POWER)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -853,7 +859,7 @@ pub fn run_yuma_consensus_simulation(
 
             let prev = validator_emas.get(&val.uid).and_then(|o| o.as_ref());
             let next_ema = compute_epoch_ema(&perturbed, prev, 0.50)?;
-            let raw_w = normalize_weights(&next_ema, 1.5)?;
+            let raw_w = normalize_weights(&next_ema, WEIGHTS_POWER)?;
             validator_emas.insert(val.uid, Some(next_ema));
             non_copier_weights.insert(val.uid, normalize_simple_vector(&raw_w, &miner_uids));
         }

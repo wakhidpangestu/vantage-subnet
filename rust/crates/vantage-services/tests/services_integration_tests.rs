@@ -17,7 +17,7 @@ use vantage_core::prober::safe_fetch;
 use vantage_core::protocol::{
     canonical_json_bytes, canonical_request_payload, compute_evidence_hash, compute_ip_prefix_hash,
     hmac_sha256_hex, payload_digest, sha256_hex, sign_synapse, sign_synapse_hybrid,
-    VantageProbeSynapse, HDR_HOTKEY, HDR_NONCE, HDR_SIGNATURE, HDR_TIMESTAMP,
+    VantageProbeSynapse, HDR_HOTKEY, HDR_NONCE, HDR_RECEIVER, HDR_SIGNATURE, HDR_TIMESTAMP,
 };
 use vantage_core::reward::passes_hard_gate;
 use vantage_services::canary::canary_router;
@@ -27,8 +27,8 @@ use vantage_services::egress_witness::{
 use vantage_services::gateway::{gateway_router, init_db, GatewayConfig, MinerEndpointBinding};
 use vantage_services::miner::{handle_synapse, miner_router, MinerConfig};
 use vantage_services::validator::{
-    query_http_miners_async, query_http_miners_async_with_keypair, BaseValidator,
-    SharedValidatorState,
+    query_http_miners_async, query_http_miners_async_with_keypair, query_http_miners_per_miner,
+    BaseValidator, MinerDispatch, SharedValidatorState,
 };
 
 fn temp_dir_path(prefix: &str) -> PathBuf {
@@ -157,6 +157,7 @@ async fn test_miner_fail_closed_auth_and_replay_rejection() {
         "hk_val_1",
         ts,
         &pd,
+        "",
     );
     let sig = hmac_sha256_hex(b"caller-sec", &msg).unwrap();
 
@@ -472,6 +473,8 @@ async fn test_gateway_live_consensus_and_fail_closed_ssrf_and_auth() {
             ip_prefix_hash: pref.to_string(),
             hmac_secret: Some(b"hmac-live".to_vec()),
             allow_loopback_ports: vec![canary_port],
+            // Local lab: loopback canary simulates geo-cloaking by region header.
+            canary_test_hook: true,
             allow_open: true,
             ..Default::default()
         };
@@ -898,6 +901,8 @@ async fn test_validator_sqlite_sync_and_17_field_snapshot() {
         ip_prefix_hash: "pref1".to_string(),
         hmac_secret: Some(b"hmac1".to_vec()),
         allow_loopback_ports: vec![canary_port],
+        // Local lab: loopback canary simulates geo-cloaking by region header.
+        canary_test_hook: true,
         allow_open: true,
         ..Default::default()
     };
@@ -1064,6 +1069,8 @@ async fn test_gateway_rpc_target_region_and_clean_path_scoping_f01() {
         ip_prefix_hash: "p_id".to_string(),
         hmac_secret: Some(b"hmac-f01".to_vec()),
         allow_loopback_ports: vec![canary_port],
+        // Local lab: loopback canary simulates geo-cloaking by region header.
+        canary_test_hook: true,
         allow_open: true,
         ..Default::default()
     };
@@ -1234,6 +1241,8 @@ async fn test_single_region_scan_does_not_clobber_multi_region_cluster_telemetry
             ip_prefix_hash: pref.to_string(),
             hmac_secret: Some(hmac_secret.as_bytes().to_vec()),
             allow_loopback_ports: vec![canary_port],
+            // Local lab: loopback canary simulates geo-cloaking by region header.
+            canary_test_hook: true,
             allow_open: true,
             ..Default::default()
         };
@@ -1461,6 +1470,8 @@ async fn test_large_clean_html_identical_no_truncation_false_positive() {
             ip_prefix_hash: pref.to_string(),
             hmac_secret: Some(b"hmac-large".to_vec()),
             allow_loopback_ports: vec![site_port],
+            // Local lab: loopback canary simulates geo-cloaking by region header.
+            canary_test_hook: true,
             allow_open: true,
             ..Default::default()
         };
@@ -2299,6 +2310,8 @@ async fn test_p1_rust_consensus_integrity_hybrid_binding_and_fail_closed() {
         hmac_secret: None,
         keypair: None,
         allow_loopback_ports: vec![canary_port],
+        // Local lab: loopback canary simulates geo-cloaking by region header.
+        canary_test_hook: true,
         allow_open: true,
         ..Default::default()
     };
@@ -2338,6 +2351,8 @@ async fn test_p1_rust_consensus_integrity_hybrid_binding_and_fail_closed() {
         keypair: Some(kp1.clone()),
         hotkey: Some(kp1.ed25519_hotkey()),
         allow_loopback_ports: vec![canary_port],
+        // Local lab: loopback canary simulates geo-cloaking by region header.
+        canary_test_hook: true,
         allow_open: true,
         ..Default::default()
     };
@@ -2348,6 +2363,8 @@ async fn test_p1_rust_consensus_integrity_hybrid_binding_and_fail_closed() {
         keypair: Some(kp2.clone()),
         hotkey: Some(kp2.ed25519_hotkey()),
         allow_loopback_ports: vec![canary_port],
+        // Local lab: loopback canary simulates geo-cloaking by region header.
+        canary_test_hook: true,
         allow_open: true,
         ..Default::default()
     };
@@ -2465,6 +2482,7 @@ async fn test_miner_ed25519_caller_auth_and_replay_rejection() {
     let wrong_kp = HybridKeypair::from_seed([0x72u8; 32]);
     let miner_kp = Arc::new(HybridKeypair::from_seed([0x73u8; 32]));
     let val_hk = val_kp.ed25519_hotkey();
+    let miner_hk = miner_kp.ed25519_hotkey();
 
     let mut allowed = BTreeSet::new();
     allowed.insert(val_hk.clone());
@@ -2501,8 +2519,15 @@ async fn test_miner_ed25519_caller_auth_and_replay_rejection() {
     syn1.nonce = "ed-nonce-1".to_string();
     syn1.payload = json!({"html": "<html><body><p>Clean</p></body></html>", "status_code": 200});
 
-    // 1. Valid Ed25519 keypair caller succeeds with caller_hmac_secret: None
-    let resps = query_http_miners_async_with_keypair(
+    let dispatch1 = vec![MinerDispatch {
+        endpoint: ep1.clone(),
+        synapse: syn1.clone(),
+        expected_uid: Some(1),
+        receiver_hotkey: Some(miner_hk.clone()),
+    }];
+
+    // 0. A request signed without the receiver binding is refused by a miner with a hotkey.
+    let unbound = query_http_miners_async_with_keypair(
         &syn1,
         std::slice::from_ref(&ep1),
         Some(&[1]),
@@ -2512,20 +2537,16 @@ async fn test_miner_ed25519_caller_auth_and_replay_rejection() {
         None,
     )
     .await;
+    assert!(unbound.is_empty());
+
+    // 1. Valid Ed25519 keypair caller succeeds with caller_hmac_secret: None
+    let resps = query_http_miners_per_miner(&dispatch1, Some(5.0), Some(&val_kp), None, None).await;
     assert_eq!(resps.len(), 1);
     assert_eq!(resps[0].1.miner_uid, Some(1));
 
     // 2. Replayed nonce with valid keypair -> 401 (empty vec from client, 401 raw status)
-    let replay_resps = query_http_miners_async_with_keypair(
-        &syn1,
-        std::slice::from_ref(&ep1),
-        Some(&[1]),
-        Some(5.0),
-        Some(&val_kp),
-        None,
-        None,
-    )
-    .await;
+    let replay_resps =
+        query_http_miners_per_miner(&dispatch1, Some(5.0), Some(&val_kp), None, None).await;
     assert!(replay_resps.is_empty());
 
     // 3. Wrong keypair claiming val_hk -> 401
@@ -2560,9 +2581,11 @@ async fn test_miner_ed25519_caller_auth_and_replay_rejection() {
         &wrong_hk,
         ts,
         &pd,
+        &miner_hk,
     );
     let r_wrong_hk = client
         .post(&url1)
+        .header(HDR_RECEIVER, &miner_hk)
         .header(HDR_HOTKEY, &wrong_hk)
         .header(HDR_SIGNATURE, wrong_kp.sign_raw_ed25519_hex(&msg_wrong_hk))
         .header(HDR_TIMESTAMP, ts.to_string())
@@ -2576,6 +2599,7 @@ async fn test_miner_ed25519_caller_auth_and_replay_rejection() {
     // 5. Forged signature under allowed val_hk -> 401
     let r_forged = client
         .post(&url1)
+        .header(HDR_RECEIVER, &miner_hk)
         .header(HDR_HOTKEY, &val_hk)
         .header(HDR_SIGNATURE, "00".repeat(64))
         .header(HDR_TIMESTAMP, ts.to_string())
@@ -2598,10 +2622,12 @@ async fn test_miner_ed25519_caller_auth_and_replay_rejection() {
         &val_hk,
         ts,
         &pd,
+        &miner_hk,
     );
     let hmac_sig = hmac_sha256_hex(b"shared-hmac-secret", &msg_val_hk).unwrap();
     let r_hmac_fallback = client
         .post(&url2)
+        .header(HDR_RECEIVER, &miner_hk)
         .header(HDR_HOTKEY, &val_hk)
         .header(HDR_SIGNATURE, &hmac_sig)
         .header(HDR_TIMESTAMP, ts.to_string())
@@ -3256,6 +3282,8 @@ async fn test_miner_tier1_external_same_origin_script_detection() {
         region: "APAC-ID".to_string(),
         hmac_secret: Some(b"miner-sec".to_vec()),
         allow_loopback_ports: vec![site_port],
+        // Local lab: loopback canary simulates geo-cloaking by region header.
+        canary_test_hook: true,
         allow_open: true,
         ..Default::default()
     };
@@ -3858,6 +3886,8 @@ async fn test_wave3a_miner_tier1_third_party_cdn_external_script_detection() {
         region: "APAC-ID".to_string(),
         hmac_secret: Some(b"miner-sec".to_vec()),
         allow_loopback_ports: vec![site_port, cdn_port],
+        // Local lab: loopback canary simulates geo-cloaking by region header.
+        canary_test_hook: true,
         allow_open: true,
         ..Default::default()
     };
@@ -4363,6 +4393,8 @@ async fn test_wave4_external_script_evidence_end_to_end_validator_and_scan() {
         keypair: Some(kp1.clone()),
         hotkey: Some(kp1.ed25519_hotkey()),
         allow_loopback_ports: vec![spa_port, cdn_port],
+        // Local lab: loopback canary simulates geo-cloaking by region header.
+        canary_test_hook: true,
         allow_open: true,
         ..Default::default()
     };
@@ -4373,6 +4405,8 @@ async fn test_wave4_external_script_evidence_end_to_end_validator_and_scan() {
         keypair: Some(kp2.clone()),
         hotkey: Some(kp2.ed25519_hotkey()),
         allow_loopback_ports: vec![spa_port, cdn_port],
+        // Local lab: loopback canary simulates geo-cloaking by region header.
+        canary_test_hook: true,
         allow_open: true,
         ..Default::default()
     };
@@ -5152,6 +5186,8 @@ async fn test_wave5a_miner_smart_slice_mandatory_all_match_urls_and_rpc_blind_sp
         keypair: Some(kp.clone()),
         hotkey: Some(kp.ed25519_hotkey()),
         allow_loopback_ports: vec![spa_port, cdn_port],
+        // Local lab: loopback canary simulates geo-cloaking by region header.
+        canary_test_hook: true,
         ..Default::default()
     };
 
@@ -5395,6 +5431,8 @@ async fn test_cgnat_relay_end_to_end_authenticated_worker_scores_geo_one() {
         keypair: Some(miner_kp.clone()),
         hotkey: Some(miner_hk.clone()),
         allow_loopback_ports: vec![canary_port],
+        // Local lab: loopback canary simulates geo-cloaking by region header.
+        canary_test_hook: true,
         allow_open: false,
         ..Default::default()
     };
@@ -5835,6 +5873,8 @@ async fn test_cgnat_relay_uid_hotkey_binding_and_notifier_bucket_eviction() {
         keypair: Some(Arc::new(miner_a_kp)),
         hotkey: Some(miner_a_hk),
         allow_loopback_ports: vec![canary_port],
+        // Local lab: loopback canary simulates geo-cloaking by region header.
+        canary_test_hook: true,
         allow_open: false,
         ..Default::default()
     };
@@ -6190,6 +6230,8 @@ async fn test_wave_a_cluster_default_netuid_682_and_signed_rtt_canary_blinding()
         keypair: Some(miner_kp.clone()),
         hotkey: Some(miner_kp.ed25519_hotkey()),
         allow_loopback_ports: vec![canary_port],
+        // Local lab: loopback canary simulates geo-cloaking by region header.
+        canary_test_hook: true,
         allow_open: true,
         witness_keypair: Some(witness_kp.clone()),
         witness_secret: Some(b"wsec".to_vec()),
@@ -6296,6 +6338,8 @@ async fn test_wave_a_miner_playwright_bridge_dispatch_and_fallback() {
 
     let cfg_ok = MinerConfig {
         allow_loopback_ports: vec![canary_port],
+        // Local lab: loopback canary simulates geo-cloaking by region header.
+        canary_test_hook: true,
         playwright_bridge_url: Some(format!("http://127.0.0.1:{bridge_port}")),
         ..MinerConfig::default()
     };
@@ -6313,6 +6357,8 @@ async fn test_wave_a_miner_playwright_bridge_dispatch_and_fallback() {
     bridge_h.abort();
     let cfg_fallback = MinerConfig {
         allow_loopback_ports: vec![canary_port],
+        // Local lab: loopback canary simulates geo-cloaking by region header.
+        canary_test_hook: true,
         playwright_bridge_url: Some("http://127.0.0.1:1".to_string()),
         ..MinerConfig::default()
     };
@@ -6841,6 +6887,8 @@ async fn test_wave_d_symmetric_unlisted_defi_not_flagged_and_cloaked_flagged() {
         keypair: Some(kp.clone()),
         hotkey: Some(kp.ed25519_hotkey()),
         allow_loopback_ports: vec![sym_port, clk_port],
+        // Local lab: loopback canary simulates geo-cloaking by region header.
+        canary_test_hook: true,
         allow_open: true,
         witness_secret: Some(b"wit-sym".to_vec()),
         ..MinerConfig::default()

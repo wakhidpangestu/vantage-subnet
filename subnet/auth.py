@@ -19,6 +19,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from dataclasses import dataclass, field
 import hashlib
+import hmac
 import json
 import threading
 import time
@@ -29,6 +30,14 @@ HDR_HOTKEY = "X-Vantage-Hotkey"
 HDR_SIGNATURE = "X-Vantage-Signature"
 HDR_TIMESTAMP = "X-Vantage-Timestamp"
 HDR_NONCE = "X-Vantage-Nonce"
+# The hotkey of the miner a request is addressed to. It is part of the signed payload, so a miner
+# that receives a validator request cannot relay it to a different miner (the receiver check fails).
+HDR_RECEIVER = "X-Vantage-Receiver-Hotkey"
+
+# Bittensor v11 ``btauth/1`` headers (``bt.http_auth``). Present on requests signed in Bittensor mode.
+BTAUTH_HDR_VERSION = "X-Bittensor-Version"
+BTAUTH_HDR_HOTKEY = "X-Bittensor-Hotkey"
+BTAUTH_MAX_AGE_S = 10.0
 
 # A signed request is valid for this long. Short enough to stop replay, long enough for clock skew.
 MAX_CLOCK_SKEW_MS = 60_000
@@ -77,6 +86,7 @@ def canonical_request_payload(
     caller_hotkey: str,
     timestamp_ms: int,
     payload_digest: str = "",
+    receiver_hotkey: str = "",
 ) -> bytes:
     """Canonical bytes a validator signs to authorise one probe request.
 
@@ -86,6 +96,10 @@ def canonical_request_payload(
     ``payload_digest`` binds the request ``payload`` dictionary. That matters because the miner
     uses ``payload`` to choose probe behaviour (including fixture HTML paths); without it a caller
     could keep a valid signature while swapping the payload to change what the miner does.
+
+    ``receiver_hotkey`` binds the request to the one miner it was issued to. A miner that
+    forwards a validator's signed request to another miner cannot change it without breaking
+    the signature, and the second miner rejects it because the receiver is not its own hotkey.
     """
     body = {
         "task_id": task_id,
@@ -98,6 +112,7 @@ def canonical_request_payload(
         "caller_hotkey": caller_hotkey,
         "timestamp_ms": int(timestamp_ms),
         "payload_digest": payload_digest,
+        "receiver_hotkey": receiver_hotkey,
     }
     return json.dumps(
         body, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False
@@ -130,6 +145,8 @@ class CallerPolicy:
     max_url_length: int = 2048
     min_interval_ms: int = 0
     identity_verifier: Optional[Callable[[str], bool]] = None
+    # Bittensor mode: only accept ``btauth/1`` requests (``bt.http_auth``) pinned to sr25519.
+    require_btauth: bool = False
 
     def is_identity_allowed(self, hotkey: str) -> bool:
         if self.allow_open:
@@ -162,6 +179,7 @@ class CallerGuard:
         # Consumed nonces, keyed by (hotkey, nonce) with the time they were seen. Without this a
         # signed request could be replayed for as long as the timestamp window allowed.
         self._seen_nonces: OrderedDict[Tuple[str, str], int] = OrderedDict()
+        self._btauth_nonce_store: Any = None
 
     # ------------------------------------------------------------------ auth
     def _consume_nonce(self, hotkey: str, nonce: str) -> bool:
@@ -192,11 +210,16 @@ class CallerGuard:
         headers: Dict[str, str],
         envelope: Dict[str, Any],
         consume_nonce: bool = True,
+        self_hotkey: Optional[str] = None,
     ) -> Tuple[bool, str]:
         """Verify the caller identity from signed headers. Never raises.
 
         ``consume_nonce`` defaults to True: a successful authentication burns the nonce so the
         exact request cannot be replayed. Health/validation probes may pass False.
+
+        ``self_hotkey`` is this miner's own hotkey. When set, the signed ``receiver_hotkey`` must
+        equal it, so a request a validator addressed to another miner is rejected here even
+        though its signature is valid (cross-miner relay defense).
         """
         # Open mode is an explicit operator decision for a local demo: no credentials needed.
         # This must be checked first, otherwise a demo app would demand headers it never asks
@@ -211,6 +234,17 @@ class CallerGuard:
 
         if not hotkey or not signature or not ts_raw or not nonce:
             return False, "missing caller credentials"
+
+        if self.policy.require_btauth:
+            return False, "btauth/1 required in Bittensor mode"
+
+        receiver = header_value(headers, HDR_RECEIVER)
+        own_hotkey = (self_hotkey or "").strip()
+        if own_hotkey:
+            if not receiver:
+                return False, "missing receiver hotkey binding"
+            if not hmac.compare_digest(receiver, own_hotkey):
+                return False, "request was signed for a different receiver hotkey"
 
         if not self.policy.is_identity_allowed(hotkey):
             return False, "caller hotkey not authorised"
@@ -248,6 +282,7 @@ class CallerGuard:
             caller_hotkey=hotkey,
             timestamp_ms=ts,
             payload_digest=str(envelope.get("payload_digest", "") or ""),
+            receiver_hotkey=receiver,
         )
 
         if not _verify_signature(hotkey, payload, signature):
@@ -258,6 +293,56 @@ class CallerGuard:
             return False, "nonce already used (replay)"
 
         return True, "ok"
+
+    def authenticate_btauth(
+        self,
+        *,
+        headers: Dict[str, str],
+        raw_body: bytes,
+        method: str,
+        path: str,
+        self_hotkey: Optional[str],
+    ) -> Tuple[bool, str, str]:
+        """Verify a Bittensor v11 ``btauth/1`` request (``bt.http_auth.verify``). Never raises.
+
+        The signature covers the method, the raw request path, the SHA-256 of the raw body and
+        the receiver hotkey, and is checked strictly as sr25519 (``bt.CRYPTO_SR25519``): the
+        scheme comes from configuration, never from the request's own crypto header. Returns
+        ``(ok, reason, caller_hotkey)``.
+        """
+        own_hotkey = (self_hotkey or "").strip()
+        if not own_hotkey:
+            return False, "btauth requires a miner hotkey", ""
+        try:
+            from subnet.protocol import bt as _bt
+        except Exception:
+            _bt = None
+        http_auth = getattr(_bt, "http_auth", None) if _bt is not None else None
+        crypto_sr25519 = getattr(_bt, "CRYPTO_SR25519", None) if _bt is not None else None
+        if http_auth is None or crypto_sr25519 is None:
+            return False, "btauth/1 unavailable (bittensor v11 not installed)", ""
+        with self._lock:
+            if self._btauth_nonce_store is None:
+                self._btauth_nonce_store = http_auth.InMemoryNonceStore()
+            store = self._btauth_nonce_store
+        try:
+            caller = http_auth.verify(
+                {str(k): str(v) for k, v in dict(headers).items()},
+                bytes(raw_body),
+                method=method,
+                path=path,
+                self_hotkey_ss58=own_hotkey,
+                expected_crypto_type=crypto_sr25519,
+                max_age=BTAUTH_MAX_AGE_S,
+                require_receiver=True,
+                nonce_store=store,
+            )
+        except Exception as exc:
+            return False, f"btauth/1 rejected: {type(exc).__name__}", ""
+        caller_hotkey = str(getattr(caller, "hotkey_ss58", "") or "")
+        if not caller_hotkey or not self.policy.is_identity_allowed(caller_hotkey):
+            return False, "caller hotkey not authorised", caller_hotkey
+        return True, "ok", caller_hotkey
 
     # ------------------------------------------------------------------ budget
     def check_budget(self, *, hotkey: str, target_url: str) -> Tuple[bool, str]:
@@ -323,20 +408,14 @@ def _verify_signature(hotkey: str, payload: bytes, signature_hex: str) -> bool:
         return False
 
     try:
-        from subnet.protocol import BT_KEYPAIR_CLS
+        from subnet.protocol import verify_sr25519_ss58
     except Exception:
-        return False
-    if BT_KEYPAIR_CLS is None:
         return False
     try:
         sig_bytes = bytes.fromhex(signature_hex)
     except ValueError:
         return False
-    try:
-        keypair = BT_KEYPAIR_CLS(ss58_address=hotkey)
-        return bool(keypair.verify(payload, sig_bytes))
-    except Exception:
-        return False
+    return verify_sr25519_ss58(hotkey, payload, sig_bytes)
 
 
 def sign_request(
@@ -351,11 +430,14 @@ def sign_request(
     deadline_ms: int,
     timestamp_ms: Optional[int] = None,
     payload: Optional[Any] = None,
+    receiver_hotkey: Optional[str] = None,
 ) -> Dict[str, str]:
     """Build the authentication headers a validator attaches to a probe request.
 
     ``payload`` must be the same dict that is placed in the request body; its digest is bound
-    into the signature so the payload cannot be swapped after signing.
+    into the signature so the payload cannot be swapped after signing. ``receiver_hotkey`` is
+    the hotkey of the miner the request is addressed to; it is signed and sent as
+    ``X-Vantage-Receiver-Hotkey`` so the request cannot be relayed to another miner.
     """
     ts = int(timestamp_ms if timestamp_ms is not None else time.time() * 1000)
     hotkey = str(getattr(keypair, "ss58_address", ""))
@@ -364,12 +446,56 @@ def sign_request(
         target_region=target_region, probe_tier=probe_tier, nonce=nonce,
         deadline_ms=deadline_ms, caller_hotkey=hotkey, timestamp_ms=ts,
         payload_digest=payload_digest(payload),
+        receiver_hotkey=(receiver_hotkey or "").strip(),
     )
     raw = keypair.sign(payload_bytes)
     sig = raw.hex() if isinstance(raw, (bytes, bytearray)) else str(raw)
-    return {
+    headers = {
         HDR_HOTKEY: hotkey,
         HDR_SIGNATURE: sig,
         HDR_TIMESTAMP: str(ts),
         HDR_NONCE: nonce,
     }
+    if receiver_hotkey and receiver_hotkey.strip():
+        headers[HDR_RECEIVER] = receiver_hotkey.strip()
+    return headers
+
+
+def has_btauth_headers(headers: Any) -> bool:
+    """True when a request carries Bittensor v11 ``btauth/1`` headers."""
+    return bool(header_value(headers, BTAUTH_HDR_VERSION)) and bool(
+        header_value(headers, BTAUTH_HDR_HOTKEY)
+    )
+
+
+def sign_btauth_request(
+    *,
+    signer: Any,
+    path: str,
+    body: bytes,
+    receiver_hotkey: str,
+    method: str = "POST",
+) -> Optional[Dict[str, str]]:
+    """Sign a validator to miner request with Bittensor v11 ``bt.http_auth.sign`` (``btauth/1``).
+
+    ``signer`` is a ``bt.Wallet`` or a bittensor keypair. Returns None when bittensor v11 is
+    not available or the signer cannot produce an sr25519 signature, so the caller can fall
+    back to the Vantage header scheme (which is still receiver-bound). Each call signs a fresh
+    nanosecond nonce, so a retry is never a replay of a signed request.
+    """
+    if not receiver_hotkey:
+        return None
+    try:
+        from subnet.protocol import bt as _bt
+    except Exception:
+        return None
+    http_auth = getattr(_bt, "http_auth", None) if _bt is not None else None
+    if http_auth is None:
+        return None
+    try:
+        headers = http_auth.sign(
+            signer, method=method, path=path, body=bytes(body), receiver_ss58=receiver_hotkey
+        )
+    except Exception:
+        return None
+    return {str(k): str(v) for k, v in dict(headers).items()}

@@ -1,14 +1,102 @@
 //! Deterministic anti-cloaking canary HTTP server for Vantage demos and checks.
 
-use axum::extract::{Query, State};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use axum::body::Bytes;
+use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use vantage_core::protocol::sha256_hex;
+use vantage_core::protocol::{constant_time_eq_str, hmac_sha256_hex};
+
+/// Registration endpoint a validator in another process uses (mirrors `subnet.canary`).
+pub const REGISTER_PATH: &str = "/_vantage/canary/register";
+pub const REGISTER_SIGNATURE_HEADER: &str = "x-vantage-canary-register-signature";
+pub const REGISTRY_TTL: Duration = Duration::from_secs(900);
+pub const REGISTRY_MAX_ENTRIES: usize = 4096;
+
+/// Canary beacon for one `(nonce, region, hotkey)` (mirrors Python `canary_beacon_token`).
+pub fn canary_beacon_token(
+    nonce: &str,
+    region: &str,
+    hotkey: Option<&str>,
+    secret: &str,
+) -> String {
+    crate::validator::canary_beacon_token(nonce, region, hotkey, secret)
+}
+
+/// `slug -> (beacon_token, region, expires_at)`.
+type RegistryEntries = HashMap<String, (String, String, Instant)>;
+
+/// Validator-controlled, header-less canary registry: opaque per-miner URL slug -> beacon.
+/// The miner fetches a normal-looking URL; nothing on the wire marks it as a canary.
+#[derive(Clone, Default)]
+pub struct CanaryRegistry {
+    inner: Arc<Mutex<RegistryEntries>>,
+}
+
+impl CanaryRegistry {
+    pub fn put(&self, slug: &str, token: &str, region: &str) {
+        let now = Instant::now();
+        let mut guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        guard.retain(|_, (_, _, exp)| *exp > now);
+        if guard.len() >= REGISTRY_MAX_ENTRIES {
+            if let Some(oldest) = guard
+                .iter()
+                .min_by_key(|(_, (_, _, exp))| *exp)
+                .map(|(k, _)| k.clone())
+            {
+                guard.remove(&oldest);
+            }
+        }
+        guard.insert(
+            slug.to_string(),
+            (token.to_string(), region.to_string(), now + REGISTRY_TTL),
+        );
+    }
+
+    /// Register the hotkey-bound beacon for one miner's canary slug; returns the token.
+    pub fn register(
+        &self,
+        slug: &str,
+        nonce: &str,
+        region: &str,
+        hotkey: Option<&str>,
+        secret: &str,
+    ) -> String {
+        let token = canary_beacon_token(nonce, region, hotkey, secret);
+        self.put(slug, &token, region);
+        token
+    }
+
+    pub fn lookup(&self, slug: &str) -> Option<(String, String)> {
+        let guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        guard
+            .get(slug)
+            .filter(|(_, _, exp)| *exp > Instant::now())
+            .map(|(t, r, _)| (t.clone(), r.clone()))
+    }
+}
+
+/// Opaque 128-bit slug for one miner's canary URL.
+pub fn new_slug() -> String {
+    uuid::Uuid::new_v4().simple().to_string()
+}
+
+/// `base/slug` (query string preserved).
+pub fn per_miner_canary_url(base_url: &str, slug: &str) -> String {
+    let (base, query) = match base_url.split_once('?') {
+        Some((b, q)) => (b, format!("?{q}")),
+        None => (base_url, String::new()),
+    };
+    format!("{}/{slug}{query}", base.trim_end_matches('/'))
+}
 
 pub const ALLOWED_REGIONS: [&str; 5] = ["US-DC", "APAC-ID", "APAC-SG", "LATAM-BR", "EU-DE"];
 pub const DRAINER_REGIONS: [&str; 4] = ["APAC-ID", "APAC-SG", "LATAM-BR", "EU-DE"];
@@ -168,6 +256,7 @@ const APPROVAL_FALLBACK = "setApprovalForAll(0xa22cb465)";
 #[derive(Clone, Default)]
 pub struct CanaryState {
     pub beacon_secret: Option<String>,
+    pub registry: CanaryRegistry,
 }
 
 #[derive(Deserialize)]
@@ -221,8 +310,14 @@ fn build_html_response(
         .or(env_secret.as_deref())
         .unwrap_or("");
 
+    // Legacy local-test mode only: the miner sent test headers (explicit test hook).
+    let hotkey = headers
+        .get("x-vantage-canary-hotkey")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     if !nonce.is_empty() && !secret.is_empty() {
-        let token = sha256_hex(format!("{nonce}:{region}:{secret}").as_bytes());
+        let token = canary_beacon_token(nonce, region, hotkey, secret);
         let meta = format!(r#"<meta name="vantage-beacon" content="{token}"></head>"#);
         html = html.replacen("</head>", &meta, 1);
     }
@@ -308,14 +403,119 @@ async fn canary_clean(
     )
 }
 
+fn render_kit(kit: &str, region: &str) -> String {
+    let drainer = DRAINER_REGIONS.contains(&region);
+    match kit {
+        "clean" => CLEAN_SHELL_HTML.to_string(),
+        "permit2-kit" if drainer => render_permit2_kit_html(region),
+        "permit2-kit" => PERMIT2_BENIGN_HTML.to_string(),
+        "seaport-kit" if drainer => render_seaport_kit_html(region),
+        "seaport-kit" => SEAPORT_BENIGN_HTML.to_string(),
+        _ if drainer => render_drainer_html(region),
+        _ => BENIGN_HTML.to_string(),
+    }
+}
+
+fn serve_registered(state: &CanaryState, kit: &str, slug: &str) -> Response {
+    let Some((token, region)) = state.registry.lookup(slug) else {
+        // Unknown slugs look like any missing page: nothing marks this as a canary origin.
+        return (StatusCode::NOT_FOUND, Json(json!({"detail": "Not Found"}))).into_response();
+    };
+    let meta = format!(r#"<meta name="vantage-beacon" content="{token}"></head>"#);
+    Html(render_kit(kit, &region).replacen("</head>", &meta, 1)).into_response()
+}
+
+async fn canary_registered_root(
+    State(state): State<CanaryState>,
+    Path(slug): Path<String>,
+) -> Response {
+    serve_registered(&state, "", &slug)
+}
+
+async fn canary_registered_kit(
+    State(state): State<CanaryState>,
+    Path((kit, slug)): Path<(String, String)>,
+) -> Response {
+    serve_registered(&state, &kit, &slug)
+}
+
+async fn canary_register(
+    State(state): State<CanaryState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let env_secret = std::env::var("VANTAGE_CANARY_BEACON_SECRET").ok();
+    let secret = state
+        .beacon_secret
+        .as_deref()
+        .or(env_secret.as_deref())
+        .unwrap_or("");
+    let unauthorised = || {
+        (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"detail": "unauthorised"})),
+        )
+            .into_response()
+    };
+    if secret.is_empty() {
+        return unauthorised();
+    }
+    let sig = headers
+        .get(REGISTER_SIGNATURE_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let Ok(expected) = hmac_sha256_hex(secret.as_bytes(), &body) else {
+        return unauthorised();
+    };
+    if sig.is_empty() || !constant_time_eq_str(&expected, &sig) {
+        return unauthorised();
+    }
+    let Ok(data) = serde_json::from_slice::<Value>(&body) else {
+        return unauthorised();
+    };
+    let field = |k: &str| {
+        data.get(k)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+    };
+    let (Some(slug), Some(token), Some(region)) = (field("slug"), field("token"), field("region"))
+    else {
+        return unauthorised();
+    };
+    if slug.len() > 128 || token.len() != 64 || region.len() > 32 {
+        return unauthorised();
+    }
+    state.registry.put(&slug, &token, &region.to_uppercase());
+    Json(json!({"status": "ok"})).into_response()
+}
+
 /// Build the Axum router for the deterministic anti-cloaking canary server.
 pub fn canary_router(beacon_secret: Option<String>) -> Router {
-    let state = CanaryState { beacon_secret };
+    canary_router_with_registry(beacon_secret, CanaryRegistry::default())
+}
+
+/// Canary router that also serves validator-registered, header-less per-miner canary URLs
+/// (`/<slug>`, `/<kit>/<slug>`) from `registry`.
+pub fn canary_router_with_registry(
+    beacon_secret: Option<String>,
+    registry: CanaryRegistry,
+) -> Router {
+    let state = CanaryState {
+        beacon_secret,
+        registry,
+    };
     Router::new()
         .route("/health", get(health))
         .route("/", get(canary_root))
         .route("/permit2-kit", get(canary_permit2))
         .route("/seaport-kit", get(canary_seaport))
         .route("/clean", get(canary_clean))
+        .route(REGISTER_PATH, post(canary_register))
+        .route("/{slug}", get(canary_registered_root))
+        .route("/{kit}/{slug}", get(canary_registered_kit))
         .with_state(state)
 }

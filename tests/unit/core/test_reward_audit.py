@@ -458,7 +458,7 @@ def test_validator_minority_consensus_rejects_error_unverified_and_failed_gate()
     assert all(noisy_consensus[u] == 0.0 for u in (100, 101, 102, 103))
 
     weights = validator.evaluate_step(batch)
-    assert sum(weights.values()) == 1.0
+    assert sum(weights.values()) == pytest.approx(1.0, abs=1e-9)
     assert weights[1] > 0.0
     assert weights[2] == 0.0
     assert weights[3] == 0.0

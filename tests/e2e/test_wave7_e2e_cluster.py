@@ -17,6 +17,7 @@ import uvicorn
 
 from api.server import create_app
 from scripts.servers.canary_server import create_canary_app
+from subnet.canary import RemoteCanaryRegistry, new_slug, per_miner_canary_url
 from subnet.auth import CallerPolicy
 from subnet.miner import BaseMiner, create_miner_app, fetch_url_compat
 from subnet.validator import BaseValidator, query_http_miners
@@ -138,6 +139,9 @@ def test_full_merged_wave7_cluster_e2e(tmp_path: Path, monkeypatch: pytest.Monke
             monkeypatch.setenv("VANTAGE_HMAC_SECRET", hmac_secret)
             monkeypatch.setenv("VANTAGE_CANARY_BEACON_SECRET", beacon_secret)
             monkeypatch.setenv("VANTAGE_ALLOW_LOCAL_CANARY", "1")
+            # Local lab only: geo-cloaking is simulated by region headers to the loopback canary,
+            # which needs the explicit test hook. Production miners never send these headers.
+            monkeypatch.setenv("VANTAGE_CANARY_TEST_HOOK", "1")
             monkeypatch.setenv("VANTAGE_ALLOW_LOOPBACK_PORTS", str(canary_port))
             monkeypatch.setenv(
                 "VANTAGE_MINER_ENDPOINTS",
@@ -163,13 +167,19 @@ def test_full_merged_wave7_cluster_e2e(tmp_path: Path, monkeypatch: pytest.Monke
                 allow_unverified_geo=False,
             )
             failed_canary: set[int] = set()
+            # Header-less canaries: each miner gets its own opaque canary URL and the validator
+            # registers that miner's beacon with the canary origin (HMAC-signed registration).
+            remote_registry = RemoteCanaryRegistry(canary_base, beacon_secret)
             for (uid, region, *_), ep in zip(miner_defs, miner_endpoints):
+                slug = new_slug()
                 c_syn = val.build_challenge(
-                    target_url=f"{canary_base}/",
+                    target_url=per_miner_canary_url(f"{canary_base}/", slug),
                     target_region=region,
                     probe_tier="tier1_fast",
                     task_type="canary",
+                    miner_uid=uid,
                 )
+                remote_registry.register(slug, nonce=c_syn.nonce, region=region, hotkey=None)
                 c_resps, _ = query_http_miners(c_syn, [ep], endpoint_uids=[uid])
                 assert len(c_resps) == 1
                 assert val.verify_canary_witness(uid, c_resps[0], beacon_secret=beacon_secret) is True
@@ -251,7 +261,7 @@ def test_full_merged_wave7_cluster_e2e(tmp_path: Path, monkeypatch: pytest.Monke
                 # Loopback endpoints without validator-verified public egress IPs never inflate /24 counts
                 assert sbody["consensus_slash24_count"] == 0
                 assert sbody["multi_region_independent"] is False  # loopback endpoints
-                assert isinstance(sbody["challenge_nonce"], str) and len(sbody["challenge_nonce"]) == 16
+                assert isinstance(sbody["challenge_nonce"], str) and len(sbody["challenge_nonce"]) == 32
                 assert isinstance(sbody["registry_commitment"], dict)
                 assert sbody["registry_commitment"]["domain_hash"].startswith("0x")
                 if region == "EU-DE":

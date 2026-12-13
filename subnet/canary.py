@@ -1,0 +1,173 @@
+"""Validator-controlled canary beacons that miners cannot tell apart from organic targets.
+
+A canary only works if a miner cannot recognise it. Earlier builds had the miner match the
+target host against a canary host list and add ``X-Vantage-Region`` / ``X-Vantage-Nonce`` so
+the canary origin could compute the beacon: that told every miner exactly which probes were
+canaries. Here the miner does nothing special. The validator gives each miner its own canary
+URL ending in an opaque random path slug and registers the beacon for that slug with the
+validator-controlled canary origin before dispatch. The origin embeds
+``<meta name="vantage-beacon">`` for the slug; the miner just fetches a URL like any other.
+
+The beacon is ``sha256(f"{nonce}:{region}:{hotkey}:{beacon_secret}")`` with a nonce unique per
+``(round, miner_uid, hotkey)``, so a beacon fetched by one miner is useless to any other miner.
+"""
+from __future__ import annotations
+
+from collections import OrderedDict
+import hashlib
+import hmac
+import json
+import secrets
+import threading
+import time
+from typing import Any, Dict, Optional, Tuple
+
+REGISTER_PATH = "/_vantage/canary/register"
+REGISTER_SIGNATURE_HEADER = "X-Vantage-Canary-Register-Signature"
+DEFAULT_TTL_S = 900.0
+DEFAULT_MAX_ENTRIES = 4096
+
+
+def canary_beacon_token(nonce: str, region: str, hotkey: Optional[str], beacon_secret: str) -> str:
+    """``sha256(f"{nonce}:{region}:{hotkey}:{beacon_secret}")``.
+
+    Without a hotkey (local HMAC demo only) the legacy ``sha256(f"{nonce}:{region}:{secret}")``
+    form is used. Mirrored in Rust as ``vantage_services::canary::canary_beacon_token``.
+    """
+    hk = (hotkey or "").strip()
+    material = f"{nonce}:{region}:{hk}:{beacon_secret}" if hk else f"{nonce}:{region}:{beacon_secret}"
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
+def new_slug() -> str:
+    """Opaque 128-bit path slug (hex, so it looks like any content hash in a URL)."""
+    return secrets.token_hex(16)
+
+
+def per_miner_canary_url(base_url: str, slug: str) -> str:
+    base = (base_url or "").strip()
+    query = ""
+    if "?" in base:
+        base, query = base.split("?", 1)
+        query = "?" + query
+    return f"{base.rstrip('/')}/{slug}{query}"
+
+
+def slug_from_path(path: str) -> str:
+    return (path or "").rstrip("/").rsplit("/", 1)[-1]
+
+
+def register_signature(beacon_secret: str, body: bytes) -> str:
+    return hmac.new(beacon_secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
+
+
+class CanaryBeaconRegistry:
+    """In-process, bounded, TTL-expiring map ``slug -> (beacon_token, region)``.
+
+    The validator holds the write side (``register``); the canary origin holds the read side
+    (``lookup``). For a canary origin in another process, use ``RemoteCanaryRegistry`` on the
+    validator and ``create_canary_app(registry=...)`` on the origin.
+    """
+
+    def __init__(
+        self,
+        beacon_secret: str,
+        *,
+        ttl_s: float = DEFAULT_TTL_S,
+        max_entries: int = DEFAULT_MAX_ENTRIES,
+    ) -> None:
+        if not beacon_secret:
+            raise ValueError("canary beacon secret must not be empty")
+        self.beacon_secret = beacon_secret
+        self.ttl_s = float(ttl_s)
+        self.max_entries = int(max_entries)
+        self._lock = threading.Lock()
+        self._entries: "OrderedDict[str, Tuple[str, str, float]]" = OrderedDict()
+
+    def put(self, slug: str, token: str, region: str) -> None:
+        now = time.monotonic()
+        with self._lock:
+            self._entries[slug] = (token, region, now + self.ttl_s)
+            self._entries.move_to_end(slug)
+            while self._entries:
+                oldest_slug, (_, _, exp) = next(iter(self._entries.items()))
+                if exp <= now or len(self._entries) > self.max_entries:
+                    self._entries.pop(oldest_slug, None)
+                else:
+                    break
+
+    def register(self, slug: str, *, nonce: str, region: str, hotkey: Optional[str]) -> str:
+        token = canary_beacon_token(nonce, region, hotkey, self.beacon_secret)
+        self.put(slug, token, region)
+        return token
+
+    def lookup(self, slug: str) -> Optional[Tuple[str, str]]:
+        now = time.monotonic()
+        with self._lock:
+            entry = self._entries.get(slug)
+            if entry is None:
+                return None
+            token, region, exp = entry
+            if exp <= now:
+                self._entries.pop(slug, None)
+                return None
+            return token, region
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._entries)
+
+
+class RemoteCanaryRegistry:
+    """Validator-side client that registers beacons with a canary origin in another process.
+
+    The registration body is HMAC-signed with the shared beacon secret. One POST per slug, no
+    retries: a failed registration just means that miner's canary fails closed this round.
+    """
+
+    def __init__(self, origin_url: str, beacon_secret: str, *, client: Any = None) -> None:
+        if not beacon_secret:
+            raise ValueError("canary beacon secret must not be empty")
+        self.origin_url = origin_url.rstrip("/")
+        self.beacon_secret = beacon_secret
+        self._client = client
+
+    def register(self, slug: str, *, nonce: str, region: str, hotkey: Optional[str]) -> str:
+        import httpx
+
+        token = canary_beacon_token(nonce, region, hotkey, self.beacon_secret)
+        body = json.dumps({"slug": slug, "token": token, "region": region}, sort_keys=True).encode("utf-8")
+        headers = {
+            "Content-Type": "application/json",
+            REGISTER_SIGNATURE_HEADER: register_signature(self.beacon_secret, body),
+        }
+        url = f"{self.origin_url}{REGISTER_PATH}"
+        if self._client is not None:
+            self._client.post(url, content=body, headers=headers).raise_for_status()
+        else:
+            with httpx.Client(timeout=3.0) as http:
+                http.post(url, content=body, headers=headers).raise_for_status()
+        return token
+
+
+def parse_register_request(
+    beacon_secret: str, body: bytes, signature: Optional[str]
+) -> Optional[Dict[str, str]]:
+    """Validate a signed registration on the canary origin. Returns the entry or None."""
+    if not beacon_secret or not signature:
+        return None
+    expected = register_signature(beacon_secret, body)
+    if not hmac.compare_digest(expected, signature.strip()):
+        return None
+    try:
+        data = json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    slug, token, region = data.get("slug"), data.get("token"), data.get("region")
+    if not all(isinstance(v, str) and v.strip() for v in (slug, token, region)):
+        return None
+    if len(slug) > 128 or len(token) != 64 or len(region) > 32:
+        return None
+    return {"slug": slug.strip(), "token": token.strip(), "region": region.strip().upper()}

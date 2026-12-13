@@ -21,7 +21,7 @@ if str(ROOT) not in sys.path:
 
 from scripts.servers.egress_witness_server import sign_witness_request  # noqa: E402
 from subnet.asn_verifier import _parse_public_ip  # noqa: E402
-from subnet.protocol import BT_KEYPAIR_CLS  # noqa: E402
+from subnet.protocol import HAS_BITTENSOR, PinnedSr25519PublicKey  # noqa: E402
 from subnet.validator import compute_ip_prefix_hash, verify_egress_witness  # noqa: E402
 
 
@@ -733,8 +733,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         )
 
     witness_kp = None
-    if args.witness_ss58 and BT_KEYPAIR_CLS is not None:
-        witness_kp = BT_KEYPAIR_CLS(ss58_address=args.witness_ss58.strip())
+    if args.witness_ss58 and HAS_BITTENSOR:
+        witness_kp = PinnedSr25519PublicKey(args.witness_ss58.strip())
 
     if args.request_one:
         code, rec = request_single_witness_attestation(

@@ -850,8 +850,11 @@ def test_submission_docs_and_pdf_builder_ci_drift_guard() -> None:
             assert "Jan 16, 2027" in text, f"Expected official Reward Announcement date 'Jan 16, 2027' in {rel}"
 
 
-def test_cgnat_relay_python_worker_end_to_end_scores_geo_one() -> None:
+def test_cgnat_relay_python_worker_end_to_end_scores_geo_one(monkeypatch: pytest.MonkeyPatch) -> None:
     """E2E CGNAT outbound pull worker: validator -> /relay/enqueue -> worker /relay/pull -> /relay/submit -> geo_score=1.0."""
+    # Local lab only: the live drainer page is region-cloaked by header on the loopback canary,
+    # which needs the explicit test hook. The canary check itself below is header-less.
+    monkeypatch.setenv("VANTAGE_CANARY_TEST_HOOK", "1")
     import socket
     import threading
     import time
@@ -859,6 +862,7 @@ def test_cgnat_relay_python_worker_end_to_end_scores_geo_one() -> None:
     import uvicorn
 
     from scripts.servers.canary_server import create_canary_app
+    from subnet.canary import RemoteCanaryRegistry, new_slug, per_miner_canary_url
     from subnet.ed25519_pure import Ed25519Keypair
     from subnet.miner import BaseMiner
     from subnet.relay import RelayPullWorker, create_relay_app, enqueue_relay_challenge
@@ -926,12 +930,19 @@ def test_cgnat_relay_python_worker_end_to_end_scores_geo_one() -> None:
         )
         assert unauth.status_code == 401
 
-        # 2. Canary witness through CGNAT outbound pull worker
+        # 2. Canary witness through CGNAT outbound pull worker. Header-less canary: the validator
+        #    gives the miner its own opaque canary URL and registers the hotkey-bound beacon.
+        canary_slug = new_slug()
         canary_syn = validator.build_challenge(
-            target_url=f"http://127.0.0.1:{canary_port}/",
+            target_url=per_miner_canary_url(f"http://127.0.0.1:{canary_port}/", canary_slug),
             target_region="APAC-ID",
             probe_tier="tier1_fast",
             task_type="canary",
+            miner_uid=11,
+            receiver_hotkey=miner_kp.hotkey,
+        )
+        RemoteCanaryRegistry(f"http://127.0.0.1:{canary_port}", beacon_secret).register(
+            canary_slug, nonce=canary_syn.nonce, region="APAC-ID", hotkey=miner_kp.hotkey
         )
         stop_ev = threading.Event()
         worker_errors: list[Exception] = []
@@ -1011,6 +1022,7 @@ def test_cgnat_relay_uid_binding_body_cap_validation_and_bucket_eviction() -> No
     import httpx
     import uvicorn
     from scripts.servers.canary_server import create_canary_app
+    from subnet.canary import RemoteCanaryRegistry, new_slug, per_miner_canary_url
     from subnet.ed25519_pure import Ed25519Keypair
     from subnet.miner import BaseMiner
     from subnet.relay import (

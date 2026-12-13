@@ -79,7 +79,7 @@ Within each `(region_key, prefix_key)` per challenge:
 ## 4. Epoch Aggregation, Canary Reset, Weight Quantization & Yuma CRv3
 
 1. **Exponential Moving Average & Cold-Start Ramp-Up (`compute_epoch_ema`):** `EMA_i(t) = 0.20 * S_i(t) + 0.80 * EMA_i(t-1)`. Failing a canary immediately resets `EMA_i(t) = 0.0`. On ongoing epochs (`previous_ema` non-empty, epoch 2+), brand-new or rotated UIDs not in `previous_ema` start from **`prior = 0.0`** (`new_ema = 0.20 * raw`), making post-slash UID rotation unprofitable.
-2. **Power Sharpening & Zero-Total Safety (`normalize_weights`):** Positive EMA scores are sharpened by `score ** 1.5` and normalized over `1_000_000` integer units; if all miners fail, all weights return `0.0`.
+2. **Power Sharpening & Zero-Total Safety (`normalize_weights`):** Positive EMA scores are sharpened by `score ** WEIGHTS_POWER` (`WEIGHTS_POWER = 2.0`, `subnet/reward.py`) and normalized over `1_000_000` integer units; if all miners fail, all weights return `0.0`.
 3. **Normalized `u16` Chain Quantization (`_normalise_weight_vector`):** Float weights map to integer `u16` (`0..65535`, summing to `65535`) via largest-remainder rounding without promoting zero-score miners to `1`.
 4. **Multi-Validator Yuma & Commit-Reveal v3 (`simulator/yuma_sim.py`):**
    - `run_yuma_consensus_simulation` models stake-weighted median clipping against colluding minority validators, and `compare_crv3_weight_copying` verifies that Commit-Reveal v3 (`CRv3` / `bittensor-drand`) eliminates copy-validator alpha capture (`scripts/ops/testnet_ops.py configure-crv3` configures CRv3 on chain).

@@ -1,5 +1,5 @@
 ﻿/**
- * Local mirror of subnet/reward.py (hard gates, /24 Sybil decay, tier caps, ^1.5 sharpening, u16 normalisation).
+ * Local mirror of subnet/reward.py (hard gates, /24 Sybil decay, tier caps, ^2 WEIGHTS_POWER sharpening, u16 normalisation).
  * Used only as an offline fallback and for CRv3 copier comparison; live weights come from POST /v1/simulate.
  */
 
@@ -66,7 +66,8 @@ const WAF_PARTIAL_SCORE = 0.3;
 const UNCORROBORATED_MINORITY_CONSENSUS = 0.5;
 export const WEIGHT_UNITS = 1_000_000;
 export const U16_SCALE = 65535;
-export const SHARPEN_POWER = 1.5;
+// Mirrors subnet/reward.py WEIGHTS_POWER and vantage_core::reward::WEIGHTS_POWER.
+export const SHARPEN_POWER = 2.0;
 
 export const SIMULATOR_PRESETS: SimulatorPreset[] = [
   {
@@ -88,7 +89,7 @@ export const SIMULATOR_PRESETS: SimulatorPreset[] = [
     label: "/24 Sybil Clone Attack",
     tag: "1/k Decay",
     summary:
-      "An operator deploys 4 UIDs behind a single residential /24 subnet. Each clone is multiplied by 1/4 (0.25x), and ^1.5 sharpening compresses their combined share below one honest node.",
+      "An operator deploys 4 UIDs behind a single residential /24 subnet. Each clone is multiplied by 1/4 (0.25x), and ^2 sharpening compresses their combined share to 1/4 of one honest node.",
     sybilClones: 4,
     subjectTier: "residential",
     subjectCanaryPassed: true,
@@ -116,7 +117,7 @@ export const SIMULATOR_PRESETS: SimulatorPreset[] = [
     label: "Datacenter VPS Cap",
     tag: "0.25x Tier",
     summary:
-      "Switching the test miner to a 210ms cloud VPS triggers the 0.25x datacenter tier cap. After ^1.5 sharpening (0.25^1.5 = 0.125), residential miners earn ~8x higher per-node weight.",
+      "Switching the test miner to a 210ms cloud VPS triggers the 0.25x datacenter tier cap. After ^2 sharpening (0.25^2 = 0.0625), residential miners earn ~16x higher per-node weight.",
     sybilClones: 1,
     subjectTier: "datacenter",
     subjectCanaryPassed: true,

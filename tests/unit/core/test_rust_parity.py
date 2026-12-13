@@ -438,6 +438,38 @@ def test_stage1_drainer_idna_abi_and_scoring_parity() -> None:
         canonical_evidence_payload(bad_syn)
 
 
+def test_rust_parity_stage_b_receiver_beacon_spec_and_power(rust_parity_payload: Dict[str, Any]) -> None:
+    """Receiver-bound request bytes, hotkey-bound beacons, SPEC_VERSION, WEIGHTS_POWER, cheat schedule."""
+    from subnet.auth import canonical_request_payload, payload_digest
+    from subnet.canary import canary_beacon_token
+    from subnet.miner import cheat_schedule_hit
+    from subnet.protocol import SPEC_VERSION
+    from subnet.reward import WEIGHTS_POWER
+
+    vec = rust_parity_payload["stage_b_vectors"]
+    py_payload = canonical_request_payload(
+        task_id="task-parity-1",
+        task_type="live_probe",
+        target_url="https://claim.example/airdrop",
+        target_region="APAC-ID",
+        probe_tier="tier2_browser",
+        nonce="0123456789abcdef0123456789abcdef",
+        deadline_ms=12000,
+        caller_hotkey="5CallerHotkey",
+        timestamp_ms=1_765_000_000_000,
+        payload_digest=payload_digest({"k": "v"}),
+        receiver_hotkey="5ReceiverHotkey",
+    )
+    assert vec["request_payload_hex"] == py_payload.hex()
+    nonce = "0123456789abcdef0123456789abcdef"
+    assert vec["beacon_hotkey_bound"] == canary_beacon_token(nonce, "APAC-ID", "5ReceiverHotkey", "parity-beacon-secret")
+    assert vec["beacon_legacy"] == canary_beacon_token(nonce, "APAC-ID", None, "parity-beacon-secret")
+    assert vec["beacon_hotkey_bound"] != vec["beacon_legacy"]
+    assert int(vec["spec_version"]) == SPEC_VERSION
+    assert float(vec["weights_power"]) == WEIGHTS_POWER == 2.0
+    assert vec["cheat_schedule_05"] == [cheat_schedule_hit(i, 0.5) for i in range(8)]
+
+
 def test_rust_parity_ed25519_signature(rust_parity_payload: Dict[str, Any]) -> None:
     vec = rust_parity_payload["ed25519_vector"]
     msg = bytes.fromhex(vec["message_hex"])

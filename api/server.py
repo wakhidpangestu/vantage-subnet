@@ -1562,8 +1562,7 @@ def _load_validator_for_consensus(hmac_secret: Optional[str]) -> Tuple[BaseValid
 
 def _persist_validator_consensus_state(
     state_path: Path,
-    challenge: Any,
-    challenge_record: Dict[str, Any],
+    challenge_records: Dict[str, Dict[str, Any]],
     responses: List[Any],
     obs_latencies: List[Optional[float]],
     hmac_secret: Optional[str],
@@ -1611,7 +1610,8 @@ def _persist_validator_consensus_state(
                 allow_hmac=eff_allow_hmac,
                 allow_unverified_geo=True,
             )
-            val._issued_challenges[challenge.task_id] = dict(challenge_record)
+            for task_id, record in challenge_records.items():
+                val._issued_challenges[task_id] = dict(record)
             val.evaluate_step(
                 responses,
                 expected_bindings=expected_bindings,
@@ -1724,14 +1724,23 @@ async def _run_consensus_probe(
 
     base_html, base_status = us_res.text, int(us_res.status_code)
     production_mode = _env_truthy("VANTAGE_PRODUCTION_MODE")
-    challenge = validator.build_challenge(
-        target_url=sanitized_url,
-        target_region=target_region,
-        probe_tier="tier2_browser",
-        task_type="live_probe",
-        payload={"baseline_html": base_html, "baseline_status": base_status},
-    )
-    challenge_record = dict(validator._issued_challenges[challenge.task_id])
+    # One challenge per bound miner: own task_id, own 128-bit nonce, bound to its UID and
+    # hotkey, so no miner can answer with (or relay) another miner's challenge.
+    per_miner_challenges = [
+        validator.build_challenge(
+            target_url=sanitized_url,
+            target_region=target_region,
+            probe_tier="tier2_browser",
+            task_type="live_probe",
+            payload={"baseline_html": base_html, "baseline_status": base_status},
+            miner_uid=b.uid,
+            receiver_hotkey=b.expected_hotkey,
+        )
+        for b in miner_bindings
+    ]
+    challenge_records = {
+        c.task_id: dict(validator._issued_challenges[c.task_id]) for c in per_miner_challenges
+    }
 
     bound_endpoints = [b.endpoint for b in miner_bindings]
     bound_uids = [b.uid for b in miner_bindings]
@@ -1740,10 +1749,12 @@ async def _run_consensus_probe(
     caller_keypair = _load_validator_caller_keypair()
     responses, obs_latencies = await run_in_threadpool(
         query_http_miners,
-        challenge,
+        None,
         bound_endpoints,
         endpoint_uids=bound_uids,
         signer_keypair=caller_keypair,
+        synapses=per_miner_challenges,
+        receiver_hotkeys=[b.expected_hotkey for b in miner_bindings],
     )
 
     verified_items: List[Dict[str, Any]] = []
@@ -2052,8 +2063,7 @@ async def _run_consensus_probe(
         )
         _persist_validator_consensus_state(
             state_path,
-            challenge,
-            challenge_record,
+            challenge_records,
             verified_responses,
             verified_latencies,
             hmac_secret,
@@ -2079,7 +2089,9 @@ async def _run_consensus_probe(
             ),
             "probe_source": "validator_consensus+http_prober",
             "execution_mode": "validator_consensus",
-            "challenge_nonce": challenge.nonce,
+            "challenge_nonce": (
+                verified_responses[0].nonce if verified_responses else per_miner_challenges[0].nonce
+            ),
             "consensus_slash24_count": consensus_slash24_count,
             "miner_observations_count": len(verified_items),
             "multi_region_independent": multi_region_independent,

@@ -26,8 +26,8 @@ use vantage_core::VantageError;
 
 use crate::miner::EVIDENCE_HTML_MAX_CHARS;
 use crate::validator::{
-    compute_gateway_evidence_hash, load_validator_state_from, query_http_miners_async_with_keypair,
-    verify_runtime_witness, BaseValidator, NetworkWitness,
+    compute_gateway_evidence_hash, load_validator_state_from, query_http_miners_per_miner,
+    verify_runtime_witness, BaseValidator, MinerDispatch, NetworkWitness,
 };
 
 use super::auth::{check_sliding_bucket, client_ip_str, validate_api_key};
@@ -391,37 +391,54 @@ pub(crate) async fn run_consensus_probe(
 
     for b in &bindings {
         if let Some(ref hk) = b.expected_hotkey {
-            validator.miner_hotkeys.insert(b.uid, hk.clone());
+            validator.observe_uid_hotkey(b.uid, hk);
         }
         if let Some(ref pk) = b.expected_hybrid_pubkey {
             validator.miner_hybrid_pubkeys.insert(b.uid, pk.clone());
         }
     }
 
-    let bound_endpoints: Vec<String> = bindings.iter().map(|b| b.endpoint.clone()).collect();
-    let bound_uids: Vec<i64> = bindings.iter().map(|b| b.uid).collect();
     let binding_by_uid: HashMap<i64, &MinerEndpointBinding> =
         bindings.iter().map(|b| (b.uid, b)).collect();
 
-    let challenge = validator.build_challenge(
-        sanitized_url,
-        target_region,
-        "tier2_browser",
-        Some("live_probe"),
-        Some(base_html.clone()),
-        Some(base_status),
-    );
-    let challenge_nonce = challenge.nonce.clone();
-    let results = query_http_miners_async_with_keypair(
-        &challenge,
-        &bound_endpoints,
-        Some(&bound_uids),
+    // One challenge per bound miner (own task_id + 128-bit nonce, bound to its UID and hotkey),
+    // dispatched concurrently and signed for each miner's own receiver hotkey.
+    let dispatches: Vec<MinerDispatch> = bindings
+        .iter()
+        .map(|b| {
+            let syn = validator.build_challenge_for(
+                sanitized_url,
+                target_region,
+                "tier2_browser",
+                Some("live_probe"),
+                Some(base_html.clone()),
+                Some(base_status),
+                Some(b.uid),
+                b.expected_hotkey.as_deref(),
+            );
+            MinerDispatch {
+                endpoint: b.endpoint.clone(),
+                synapse: syn,
+                expected_uid: Some(b.uid),
+                receiver_hotkey: b.expected_hotkey.clone(),
+            }
+        })
+        .collect();
+    let mut challenge_nonce = dispatches
+        .first()
+        .map(|d| d.synapse.nonce.clone())
+        .unwrap_or_default();
+    let results = query_http_miners_per_miner(
+        &dispatches,
         None,
         cfg.caller_keypair.as_deref(),
         cfg.hmac_secret.as_deref(),
         None,
     )
     .await;
+    if let Some((_, first, _)) = results.first() {
+        challenge_nonce = first.nonce.clone();
+    }
 
     struct VerifiedItem {
         uid: Option<i64>,

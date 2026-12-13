@@ -8,7 +8,7 @@
 //! - Miners in the *same* region who falsely reported `CLEAN` when a verified peer
 //!   proved a drainer with valid zkTLS + PBQC RTT are slashed to `0.0`.
 //! - Preserves every existing anti-gaming invariant from `crate::reward`:
-//!   `1/k` `/24` Sybil decay before `^1.5`, `0.25x` datacenter ASN cap vs `1.0x`
+//!   `1/k` `/24` Sybil decay before `^2` (`WEIGHTS_POWER`), `0.25x` datacenter ASN cap vs `1.0x`
 //!   residential, Canary Trap zeroing, and `u16_sum == 65535` quantization.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::Result;
 use crate::reward::{
     compute_consensus_scores, compute_sybil_factors, normalise_weight_vector, normalize_weights,
-    passes_hard_gate, score_response, MinerObservation, U16_MAX_SCALE,
+    passes_hard_gate, score_response, MinerObservation, U16_MAX_SCALE, WEIGHTS_POWER,
 };
 
 /// Miner probe report combining standard observation telemetry with zkTLS/PBQC proof status.
@@ -55,7 +55,7 @@ fn norm_region(obs: &MinerObservation) -> String {
 }
 
 /// Evaluate asymmetric consensus across multi-region probe reports while preserving
-/// `/24` Sybil `1/k` decay before `^1.5`, `0.25x` datacenter cap, Canary zeroing,
+/// `/24` Sybil `1/k` decay before `^2` (`WEIGHTS_POWER`), `0.25x` datacenter cap, Canary zeroing,
 /// and exact `u16_sum == 65535` normalization.
 pub fn evaluate_asymmetric_consensus(
     reports: &[AsymmetricProbeReport],
@@ -132,7 +132,7 @@ pub fn evaluate_asymmetric_consensus(
         raw_scores.insert(uid, score_response(&eff, sf));
     }
 
-    let normalized_weights = normalize_weights(&raw_scores, 1.5)?;
+    let normalized_weights = normalize_weights(&raw_scores, WEIGHTS_POWER)?;
     let ordered_uids: Vec<i64> = normalized_weights.keys().copied().collect();
     let weight_vec: Vec<f64> = ordered_uids
         .iter()
@@ -354,7 +354,7 @@ mod tests {
                 true,
                 true,
             ),
-            // Two Sybil miners sharing same /24 in EU-DE -> 1/2 decay before ^1.5
+            // Two Sybil miners sharing same /24 in EU-DE -> 1/2 decay before ^2 (WEIGHTS_POWER)
             make_report(
                 12,
                 "EU-DE",

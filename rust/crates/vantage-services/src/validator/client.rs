@@ -9,7 +9,7 @@ use tokio::task::JoinSet;
 use vantage_core::pqc::HybridKeypair;
 use vantage_core::protocol::{
     canonical_request_payload, hmac_sha256_hex, payload_digest, VantageProbeSynapse, HDR_HOTKEY,
-    HDR_NONCE, HDR_SIGNATURE, HDR_TIMESTAMP,
+    HDR_NONCE, HDR_RECEIVER, HDR_SIGNATURE, HDR_TIMESTAMP,
 };
 
 use super::MAX_MINER_HTTP_BODY_BYTES;
@@ -78,6 +78,36 @@ pub async fn query_http_miners_async_with_keypair(
     .await
 }
 
+/// One miner's own challenge: endpoint, per-miner synapse (own `task_id` + nonce), expected UID,
+/// and the miner hotkey the request is signed for (`receiver_hotkey`).
+#[derive(Debug, Clone)]
+pub struct MinerDispatch {
+    pub endpoint: String,
+    pub synapse: VantageProbeSynapse,
+    pub expected_uid: Option<i64>,
+    pub receiver_hotkey: Option<String>,
+}
+
+/// Fan out per-miner challenges concurrently (`JoinSet`), each request signed for its own
+/// receiver hotkey. No two miners share a `(task_id, nonce)`, and a reply is accepted only when
+/// it answers that miner's own challenge. Signed requests are never retried.
+pub async fn query_http_miners_per_miner(
+    dispatches: &[MinerDispatch],
+    timeout_s: Option<f64>,
+    caller_keypair: Option<&HybridKeypair>,
+    hmac_secret: Option<&[u8]>,
+    caller_hotkey: Option<&str>,
+) -> Vec<(usize, VantageProbeSynapse, f64)> {
+    dispatch_inner(
+        dispatches,
+        timeout_s,
+        hmac_secret,
+        caller_hotkey,
+        caller_keypair,
+    )
+    .await
+}
+
 async fn query_http_miners_inner(
     synapse: &VantageProbeSynapse,
     endpoints: &[String],
@@ -87,8 +117,96 @@ async fn query_http_miners_inner(
     caller_hotkey: Option<&str>,
     caller_keypair: Option<&HybridKeypair>,
 ) -> Vec<(usize, VantageProbeSynapse, f64)> {
-    let eff_timeout =
-        timeout_s.unwrap_or_else(|| (synapse.deadline_ms as f64 / 1000.0 + 1.0).max(2.0));
+    // Legacy single-challenge form (local tools and tests). Production paths use
+    // `query_http_miners_per_miner` so every miner gets its own challenge.
+    let dispatches: Vec<MinerDispatch> = endpoints
+        .iter()
+        .enumerate()
+        .map(|(idx, ep)| MinerDispatch {
+            endpoint: ep.clone(),
+            synapse: synapse.clone(),
+            expected_uid: endpoint_uids.and_then(|u| u.get(idx).copied()),
+            receiver_hotkey: None,
+        })
+        .collect();
+    dispatch_inner(
+        &dispatches,
+        timeout_s,
+        hmac_secret,
+        caller_hotkey,
+        caller_keypair,
+    )
+    .await
+}
+
+fn sign_dispatch(
+    syn: &VantageProbeSynapse,
+    receiver: &str,
+    hmac_secret: Option<&[u8]>,
+    caller_hotkey: Option<&str>,
+    caller_keypair: Option<&HybridKeypair>,
+) -> Option<(String, String, String, String)> {
+    let ts = Utc::now().timestamp_millis();
+    let pd = payload_digest(&syn.payload);
+    if let Some(kp) = caller_keypair {
+        let default_hotkey = kp.ed25519_hotkey();
+        let hotkey = caller_hotkey
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&default_hotkey)
+            .to_string();
+        let msg = canonical_request_payload(
+            &syn.task_id,
+            &syn.task_type,
+            &syn.target_url,
+            &syn.target_region,
+            &syn.probe_tier,
+            &syn.nonce,
+            syn.deadline_ms,
+            &hotkey,
+            ts,
+            &pd,
+            receiver,
+        );
+        let sig = kp.sign_raw_ed25519_hex(&msg);
+        return Some((hotkey, sig, ts.to_string(), syn.nonce.clone()));
+    }
+    let sec = hmac_secret.filter(|s| !s.is_empty())?;
+    let hotkey = caller_hotkey
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("vantage-validator")
+        .to_string();
+    let msg = canonical_request_payload(
+        &syn.task_id,
+        &syn.task_type,
+        &syn.target_url,
+        &syn.target_region,
+        &syn.probe_tier,
+        &syn.nonce,
+        syn.deadline_ms,
+        &hotkey,
+        ts,
+        &pd,
+        receiver,
+    );
+    let sig = hmac_sha256_hex(sec, &msg).ok()?;
+    Some((hotkey, sig, ts.to_string(), syn.nonce.clone()))
+}
+
+async fn dispatch_inner(
+    dispatches: &[MinerDispatch],
+    timeout_s: Option<f64>,
+    hmac_secret: Option<&[u8]>,
+    caller_hotkey: Option<&str>,
+    caller_keypair: Option<&HybridKeypair>,
+) -> Vec<(usize, VantageProbeSynapse, f64)> {
+    let max_deadline = dispatches
+        .iter()
+        .map(|d| d.synapse.deadline_ms)
+        .max()
+        .unwrap_or(12_000);
+    let eff_timeout = timeout_s.unwrap_or_else(|| (max_deadline as f64 / 1000.0 + 1.0).max(2.0));
     let Ok(client) = Client::builder()
         .no_proxy()
         .connect_timeout(Duration::from_secs(2))
@@ -98,81 +216,44 @@ async fn query_http_miners_inner(
         return Vec::new();
     };
 
-    let auth_headers: Option<(String, String, String, String)> = if let Some(kp) = caller_keypair {
-        let default_hotkey = kp.ed25519_hotkey();
-        let hotkey = caller_hotkey
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or(&default_hotkey)
-            .to_string();
-        let ts = Utc::now().timestamp_millis();
-        let pd = payload_digest(&synapse.payload);
-        let msg = canonical_request_payload(
-            &synapse.task_id,
-            &synapse.task_type,
-            &synapse.target_url,
-            &synapse.target_region,
-            &synapse.probe_tier,
-            &synapse.nonce,
-            synapse.deadline_ms,
-            &hotkey,
-            ts,
-            &pd,
-        );
-        let sig = kp.sign_raw_ed25519_hex(&msg);
-        Some((hotkey, sig, ts.to_string(), synapse.nonce.clone()))
-    } else {
-        hmac_secret.and_then(|sec| {
-            if sec.is_empty() {
-                return None;
-            }
-            let hotkey = caller_hotkey
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .unwrap_or("vantage-validator")
-                .to_string();
-            let ts = Utc::now().timestamp_millis();
-            let pd = payload_digest(&synapse.payload);
-            let msg = canonical_request_payload(
-                &synapse.task_id,
-                &synapse.task_type,
-                &synapse.target_url,
-                &synapse.target_region,
-                &synapse.probe_tier,
-                &synapse.nonce,
-                synapse.deadline_ms,
-                &hotkey,
-                ts,
-                &pd,
-            );
-            let sig = hmac_sha256_hex(sec, &msg).ok()?;
-            Some((hotkey, sig, ts.to_string(), synapse.nonce.clone()))
-        })
-    };
-
     let mut join_set = JoinSet::new();
-    for (idx, ep) in endpoints.iter().enumerate() {
-        let clean = ep.trim().trim_end_matches('/').to_string();
+    for (idx, d) in dispatches.iter().enumerate() {
+        let clean = d.endpoint.trim().trim_end_matches('/').to_string();
         if !clean.starts_with("http://") && !clean.starts_with("https://") {
             continue;
         }
+        let receiver = d
+            .receiver_hotkey
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or("")
+            .to_string();
+        let auth = sign_dispatch(
+            &d.synapse,
+            &receiver,
+            hmac_secret,
+            caller_hotkey,
+            caller_keypair,
+        );
         let url = format!("{clean}/probe");
         let client_clone = client.clone();
-        let syn_clone = synapse.clone();
-        let auth_clone = auth_headers.clone();
-        let exp_uid = endpoint_uids.and_then(|u| u.get(idx).copied());
-        let expected_task_id = synapse.task_id.clone();
-        let expected_nonce = synapse.nonce.clone();
+        let syn_clone = d.synapse.clone();
+        let exp_uid = d.expected_uid;
+        let expected_task_id = d.synapse.task_id.clone();
+        let expected_nonce = d.synapse.nonce.clone();
 
         join_set.spawn(async move {
             let start = Instant::now();
             let mut req = client_clone.post(&url).json(&syn_clone);
-            if let Some((hk, sig, ts, nonce)) = auth_clone {
+            if let Some((hk, sig, ts, nonce)) = auth {
                 req = req
                     .header(HDR_HOTKEY, hk)
                     .header(HDR_SIGNATURE, sig)
                     .header(HDR_TIMESTAMP, ts)
                     .header(HDR_NONCE, nonce);
+                if !receiver.is_empty() {
+                    req = req.header(HDR_RECEIVER, receiver);
+                }
             }
             let mut resp = req.send().await.ok()?;
             if !resp.status().is_success() {

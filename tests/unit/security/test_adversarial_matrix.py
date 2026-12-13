@@ -19,6 +19,7 @@ from subnet.protocol import (
 from subnet.reward import passes_hard_gate, score_response
 from subnet.validator import BaseValidator, run_validator_step
 from subnet.auth import CallerPolicy
+from subnet.canary import CanaryBeaconRegistry, canary_beacon_token, slug_from_path
 
 
 class _Keypair:
@@ -233,7 +234,7 @@ def test_verify_canary_witness_automatically_enables_geo_gate(monkeypatch: pytes
         target_region="APAC-ID",
         task_type="canary",
     )
-    expected_tok = hashlib.sha256(f"{canary_chal.nonce}:APAC-ID:real-beacon-secret".encode("utf-8")).hexdigest()
+    expected_tok = canary_beacon_token(canary_chal.nonce, "APAC-ID", kp.ss58_address, "real-beacon-secret")
     canary_chal.payload = {
         "canary_beacon_secret": "real-beacon-secret",
         "html": f'<html><head><meta name="vantage-beacon" content="{expected_tok}"></head><body>Canary</body></html>',
@@ -267,12 +268,15 @@ def test_verify_canary_witness_automatically_enables_geo_gate(monkeypatch: pytes
     assert score_response(post_obs) > 0.0
 
     # End-to-end run_validator_step(task_type="canary") unlocks geo gate without leaking beacon secret in challenge.
+    # Header-less canary: the beacon is registered per miner under an opaque URL slug.
+    e2e_registry = CanaryBeaconRegistry("e2e-beacon")
+
     def _canary_fake_fetch(url, headers=None, timeout_s=5.0):
-        req_nonce = (headers or {}).get("X-Vantage-Nonce", "")
+        assert not any(str(k).lower().startswith("x-vantage") for k in (headers or {}))
+        found = e2e_registry.lookup(slug_from_path(url.split("?", 1)[0]))
         meta = ""
-        if req_nonce:
-            tok = hashlib.sha256(f"{req_nonce}:APAC-ID:e2e-beacon".encode("utf-8")).hexdigest()
-            meta = f'<head><meta name="vantage-beacon" content="{tok}"></head>'
+        if found:
+            meta = f'<head><meta name="vantage-beacon" content="{found[0]}"></head>'
         return types.SimpleNamespace(
             status_code=200,
             body_text=f"<html>{meta}<body><script>const p='Permit2';</script></body></html>",
@@ -281,7 +285,7 @@ def test_verify_canary_witness_automatically_enables_geo_gate(monkeypatch: pytes
             error=None,
         )
 
-    monkeypatch.setenv("VANTAGE_CANARY_HOSTS", "canary.example")
+    monkeypatch.delenv("VANTAGE_CANARY_TEST_HOOK", raising=False)
     fake_prober = types.ModuleType("subnet.prober.http_prober")
     fake_prober.safe_fetch = _canary_fake_fetch
     monkeypatch.setitem(sys.modules, "subnet.prober.http_prober", fake_prober)
@@ -300,6 +304,7 @@ def test_verify_canary_witness_automatically_enables_geo_gate(monkeypatch: pytes
             task_type="canary",
             canary_beacon_secret="e2e-beacon",
             force_probe=True,
+            canary_registry=e2e_registry,
         )
         assert step_validator._verified_regions[12] == "APAC-ID"
         assert canary_weights == {12: 1.0}
@@ -453,12 +458,13 @@ def test_waf_spoofing_and_oversized_or_deeply_nested_payloads_fail_closed() -> N
 def test_canary_failure_revokes_verified_region_and_resets_ema_to_zero(monkeypatch: pytest.MonkeyPatch) -> None:
     beacon_ok = {"valid": True}
 
+    registry = CanaryBeaconRegistry("real-secret")
+
     def _canary_fetch(url: str, headers=None, timeout_s: float = 5.0):
-        req_nonce = (headers or {}).get("X-Vantage-Nonce", "")
+        found = registry.lookup(slug_from_path(url.split("?", 1)[0]))
         meta = ""
-        if req_nonce:
-            sec = "real-secret" if beacon_ok["valid"] else "wrong-secret"
-            tok = hashlib.sha256(f"{req_nonce}:APAC-ID:{sec}".encode("utf-8")).hexdigest()
+        if found:
+            tok = found[0] if beacon_ok["valid"] else hashlib.sha256(b"wrong-secret").hexdigest()
             meta = f'<head><meta name="vantage-beacon" content="{tok}"></head>'
         return types.SimpleNamespace(
             status_code=200,
@@ -468,7 +474,7 @@ def test_canary_failure_revokes_verified_region_and_resets_ema_to_zero(monkeypat
             error=None,
         )
 
-    monkeypatch.setenv("VANTAGE_CANARY_HOSTS", "canary-reset.example")
+    monkeypatch.delenv("VANTAGE_CANARY_TEST_HOOK", raising=False)
     fake_prober = types.ModuleType("subnet.prober.http_prober")
     fake_prober.safe_fetch = _canary_fetch  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "subnet.prober.http_prober", fake_prober)
@@ -487,6 +493,7 @@ def test_canary_failure_revokes_verified_region_and_resets_ema_to_zero(monkeypat
             task_type="canary",
             canary_beacon_secret="real-secret",
             force_probe=True,
+            canary_registry=registry,
         )
         assert validator._verified_regions[14] == "APAC-ID"
         assert validator.ema_scores[14] > 0.0
@@ -505,6 +512,7 @@ def test_canary_failure_revokes_verified_region_and_resets_ema_to_zero(monkeypat
             task_type="canary",
             canary_beacon_secret="real-secret",
             force_probe=True,
+            canary_registry=registry,
         )
         assert 14 not in validator._verified_regions
         assert validator.region_claim_status[14] == "canary_failed"

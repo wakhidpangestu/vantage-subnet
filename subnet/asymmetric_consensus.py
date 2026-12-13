@@ -6,7 +6,7 @@ Mirrors `rust/crates/vantage-core/src/asymmetric_consensus.rs`:
   consensus + discovery weight to the discovering witness.
 - Miners in the *same* region who falsely reported CLEAN when a verified peer proved a
   drainer with valid zkTLS + PBQC RTT are slashed to `0.0`.
-- Preserves existing `subnet.reward` invariants: `1/k` `/24` Sybil decay before `^1.5`,
+- Preserves existing `subnet.reward` invariants: `1/k` `/24` Sybil decay before `^2` (`WEIGHTS_POWER`),
   `0.25x` datacenter ASN cap vs `1.0x` residential, Canary Trap zeroing, and exact
   `u16_sum == 65535` Bittensor weight vector quantization.
 """
@@ -17,6 +17,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Dict, List, Optional, Sequence
 
 from subnet.reward import (
+    WEIGHTS_POWER,
     MinerObservation,
     compute_consensus_scores,
     compute_sybil_factors,
@@ -146,7 +147,7 @@ def evaluate_asymmetric_consensus(
 
         raw_scores[uid] = score_response(eff_obs, sybil_factor=sf)
 
-    normalized_weights = normalize_weights(raw_scores, sharpen_power=1.5)
+    normalized_weights = normalize_weights(raw_scores, sharpen_power=WEIGHTS_POWER)
     ordered_uids = sorted(normalized_weights.keys())
     float_vec = [normalized_weights[uid] for uid in ordered_uids]
     quant_vec = _normalise_weight_vector(float_vec, scale=U16_MAX_SCALE)

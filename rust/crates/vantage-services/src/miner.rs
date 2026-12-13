@@ -3,6 +3,7 @@
 //! beacon extraction, and signed `VantageProbeSynapse` responses.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -32,7 +33,8 @@ use vantage_core::prober::{
 use vantage_core::protocol::{
     canonical_request_payload, compute_evidence_hash, constant_time_eq_str, hmac_sha256_hex,
     payload_digest, sha256_hex, sign_synapse, sign_synapse_hybrid, ReplayCache,
-    VantageProbeSynapse, HDR_HOTKEY, HDR_NONCE, HDR_SIGNATURE, HDR_TIMESTAMP, MAX_CLOCK_SKEW_MS,
+    VantageProbeSynapse, HDR_HOTKEY, HDR_NONCE, HDR_RECEIVER, HDR_SIGNATURE, HDR_TIMESTAMP,
+    MAX_CLOCK_SKEW_MS,
 };
 
 use crate::egress_witness::canonical_rtt_attestation_bytes;
@@ -71,6 +73,114 @@ pub struct MinerConfig {
     pub tlsn_bin: Option<String>,
     /// The validator's TLSNotary notary (`host:port`).
     pub tlsn_notary_addr: Option<String>,
+    /// Evaluation/demo only: fraction in `[0.0, 1.0]` of probes answered with a fabricated clean
+    /// page instead of a real fetch (deterministic schedule, see `cheat_schedule_hit`).
+    pub cheat_fraction: f64,
+    /// Probe counter driving the deterministic cheat schedule (shared across clones).
+    pub cheat_counter: Arc<AtomicU64>,
+    /// Local lab only (`vantage cluster`): send legacy region/nonce headers to the loopback
+    /// canary so it can simulate geo-cloaking by region. Off by default; also enabled by the
+    /// explicit `VANTAGE_CANARY_TEST_HOOK=1`. Never on for a production miner.
+    pub canary_test_hook: bool,
+}
+
+/// Env vars read for the default cheat fraction (`VANTAGE_CHEAT_FRACTION` wins).
+pub const CHEAT_FRACTION_ENVS: [&str; 2] = ["VANTAGE_CHEAT_FRACTION", "CHEAT_FRACTION"];
+/// Explicit local-test hook that re-enables the legacy canary headers (never on in production).
+pub const CANARY_TEST_HOOK_ENV: &str = "VANTAGE_CANARY_TEST_HOOK";
+/// Page a cheating miner claims it fetched.
+pub const FABRICATED_CLEAN_HTML: &str =
+    "<html><head><title>ok</title></head><body><p>ok</p></body></html>";
+
+/// Parse and range-check a cheat fraction (`0.0..=1.0`). Mirrors Python `resolve_cheat_fraction`.
+pub fn parse_cheat_fraction(raw: &str) -> Result<f64, String> {
+    let v: f64 = raw
+        .trim()
+        .parse()
+        .map_err(|_| format!("cheat fraction must be a number in [0.0, 1.0], got {raw:?}"))?;
+    if !v.is_finite() || !(0.0..=1.0).contains(&v) {
+        return Err(format!("cheat fraction must be in [0.0, 1.0], got {v}"));
+    }
+    Ok(v)
+}
+
+/// Cheat fraction from `VANTAGE_CHEAT_FRACTION` / `CHEAT_FRACTION`, default `0.0`.
+pub fn cheat_fraction_from_env() -> Result<f64, String> {
+    for name in CHEAT_FRACTION_ENVS {
+        if let Ok(raw) = std::env::var(name) {
+            if !raw.trim().is_empty() {
+                return parse_cheat_fraction(&raw);
+            }
+        }
+    }
+    Ok(0.0)
+}
+
+/// Deterministic schedule: probe `i` cheats when `ceil((i + 1) * f) > ceil(i * f)`, so
+/// `f = 0.5` cheats on probes 0, 2, 4, ... Mirrors Python `cheat_schedule_hit`.
+pub fn cheat_schedule_hit(probe_index: u64, fraction: f64) -> bool {
+    if fraction <= 0.0 {
+        return false;
+    }
+    if fraction >= 1.0 {
+        return true;
+    }
+    let eps = 1e-12;
+    let i = probe_index as f64;
+    ((i + 1.0) * fraction - eps).ceil() > (i * fraction - eps).ceil()
+}
+
+/// True only when the explicit local test hook is on.
+pub fn canary_test_hook_enabled() -> bool {
+    std::env::var(CANARY_TEST_HOOK_ENV)
+        .map(|v| {
+            matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        })
+        .unwrap_or(false)
+}
+
+/// Legacy canary headers are sent only under the explicit test hook; a production miner treats
+/// canary and organic targets identically.
+fn legacy_canary_target(cfg: &MinerConfig, url: &str) -> bool {
+    cfg.canary_test_hook && is_canary_target(url, &cfg.allow_loopback_ports)
+}
+
+impl MinerConfig {
+    /// This miner's own hotkey (explicit `hotkey`, else the keypair's ed25519 hotkey).
+    pub fn self_hotkey(&self) -> Option<String> {
+        self.hotkey
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| self.keypair.as_ref().map(|kp| kp.ed25519_hotkey()))
+    }
+
+    fn next_probe_cheats(&self) -> bool {
+        if self.cheat_fraction <= 0.0 {
+            return false;
+        }
+        let idx = self.cheat_counter.fetch_add(1, Ordering::SeqCst);
+        cheat_schedule_hit(idx, self.cheat_fraction)
+    }
+}
+
+/// A skipped probe dressed up as a clean fetch (what a lazy or copying miner returns).
+pub fn fabricated_probe_output() -> Value {
+    let analysis = analyze_html(FABRICATED_CLEAN_HTML);
+    json!({
+        "dom_hash": analysis.dom_hash,
+        "status_class": "clean",
+        "drainer_signals": [],
+        "cloaking_delta": 0.0,
+        "risk_score": 0.0,
+        "status_code": 200,
+        "redirect_chain": [],
+        "evidence_html": FABRICATED_CLEAN_HTML,
+        "rpc_calls": [],
+        "external_scripts_inspected": 0,
+    })
 }
 
 impl Default for MinerConfig {
@@ -105,6 +215,9 @@ impl Default for MinerConfig {
             playwright_bridge_url,
             tlsn_bin,
             tlsn_notary_addr,
+            cheat_fraction: cheat_fraction_from_env().unwrap_or(0.0),
+            cheat_counter: Arc::new(AtomicU64::new(0)),
+            canary_test_hook: canary_test_hook_enabled(),
         }
     }
 }
@@ -193,6 +306,26 @@ fn check_caller_auth(
         ));
     }
 
+    // Receiver binding: a request signed for another miner's hotkey is rejected even with a
+    // valid signature, so Miner A cannot relay a validator request to Miner B.
+    let receiver = header_value(headers, HDR_RECEIVER);
+    if let Some(own) = state.cfg.self_hotkey() {
+        if receiver.is_empty() {
+            return Err((
+                StatusCode::UNAUTHORIZED,
+                Json(json!({"detail": "unauthorised: missing receiver hotkey binding"})),
+            ));
+        }
+        if !constant_time_eq_str(&receiver, &own) {
+            return Err((
+                StatusCode::UNAUTHORIZED,
+                Json(
+                    json!({"detail": "unauthorised: request was signed for a different receiver hotkey"}),
+                ),
+            ));
+        }
+    }
+
     let allowed = state
         .cfg
         .allowed_hotkeys
@@ -238,6 +371,7 @@ fn check_caller_auth(
         &hotkey,
         ts,
         &p_digest,
+        &receiver,
     );
 
     if let Some(pk_bytes) = parse_ed25519_hotkey(&hotkey) {
@@ -678,9 +812,20 @@ async fn try_playwright_bridge_probe(
 /// Execute a probe for the given `VantageProbeSynapse` and sign the miner response.
 pub async fn handle_synapse(
     cfg: &MinerConfig,
-    mut synapse: VantageProbeSynapse,
+    synapse: VantageProbeSynapse,
 ) -> VantageProbeSynapse {
     let start = Instant::now();
+    if cfg.next_probe_cheats() {
+        return finalize_probe(cfg, synapse, fabricated_probe_output(), start, None).await;
+    }
+    probe_and_finalize(cfg, synapse, start).await
+}
+
+async fn probe_and_finalize(
+    cfg: &MinerConfig,
+    synapse: VantageProbeSynapse,
+    start: Instant,
+) -> VantageProbeSynapse {
     let payload_obj = synapse.payload.as_object();
     let baseline_html = payload_obj
         .and_then(|m| m.get("baseline_html"))
@@ -777,10 +922,13 @@ pub async fn handle_synapse(
                 "Accept".to_string(),
                 "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8".to_string(),
             );
-            if is_canary_target(&synapse.target_url, &cfg.allow_loopback_ports) {
+            if legacy_canary_target(cfg, &synapse.target_url) {
                 hdrs.insert("X-Vantage-Region".to_string(), cfg.region.clone());
                 if !synapse.nonce.is_empty() {
                     hdrs.insert("X-Vantage-Nonce".to_string(), synapse.nonce.clone());
+                }
+                if let Some(hk) = cfg.self_hotkey() {
+                    hdrs.insert("X-Vantage-Canary-Hotkey".to_string(), hk);
                 }
             }
             match safe_fetch(
@@ -899,10 +1047,13 @@ pub async fn handle_synapse(
             base_script_headers.insert("Accept".to_string(), "*/*".to_string());
             for script_url in script_urls {
                 let mut script_headers = base_script_headers.clone();
-                if is_canary_target(&script_url, &cfg.allow_loopback_ports) {
+                if legacy_canary_target(cfg, &script_url) {
                     script_headers.insert("X-Vantage-Region".to_string(), cfg.region.clone());
                     if !synapse.nonce.is_empty() {
                         script_headers.insert("X-Vantage-Nonce".to_string(), synapse.nonce.clone());
+                    }
+                    if let Some(hk) = cfg.self_hotkey() {
+                        script_headers.insert("X-Vantage-Canary-Hotkey".to_string(), hk);
                     }
                 }
                 if let Ok(js_res) = safe_fetch(
@@ -1082,6 +1233,16 @@ pub async fn handle_synapse(
         out
     };
 
+    finalize_probe(cfg, synapse, output, start, tlsn_task).await
+}
+
+async fn finalize_probe(
+    cfg: &MinerConfig,
+    mut synapse: VantageProbeSynapse,
+    output: Value,
+    start: Instant,
+    tlsn_task: Option<tokio::task::JoinHandle<Value>>,
+) -> VantageProbeSynapse {
     let elapsed_ms = ((start.elapsed().as_secs_f64() * 1000.0) * 1000.0).round() / 1000.0;
     let mut output = output;
     if cfg.witness_keypair.is_some() || cfg.witness_secret.is_some() {

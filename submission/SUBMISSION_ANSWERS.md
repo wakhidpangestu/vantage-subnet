@@ -41,7 +41,7 @@ Copy-paste pack for **Checkpoint #1 Project Proposal (Completed Dec 9, 2026)**, 
 - **Project URL\*:** `https://vantage-subnet.vercel.app`
 - **Wallet Address\*:** `[To fill on final submit: non-custodial USDC payout address directly in HackQuest form - never commit payout addresses or private keys to git]`
 - **Anything else you'd like us to know? (Optional) (286 / 300 chars):**
-  `Option A ships a Rust 3-tier engine (revm 43, LiteSVM, QuickJS, ONNX, vantage-tlsn), Bittensor v11 CRv3 NetUID 682 (6 UIDs), Chain 945 MerkleRegistry v3 (77/77 Foundry), UID 10001 sandbox, MV3+MCP guard, 624 CI tests, 0% Top-20 DeFi FPR & live Vercel UI. Gate 3 egress hosts pending.`
+  `Option A ships a Rust 3-tier engine (revm 43, LiteSVM, QuickJS, ONNX, vantage-tlsn), Bittensor v11 CRv3 NetUID 682 (6 UIDs), Chain 945 MerkleRegistry v3 (77/77 Foundry), UID 10001 sandbox, MV3+MCP guard, 644 CI tests, 0% Top-20 DeFi FPR & live Vercel UI. Gate 3 egress hosts pending.`
 - **Testnet NetUID:** `682 (Finney Testnet wss://test.finney.opentensor.ai:443, 6 UIDs / 4 coldkeys / 6 hotkeys, Val#1 5FqQGQrk...GyMq & Val#2 5GqHkNaz...1B82 CRv3 commits; Chain 945 v3 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F)` `[To fill on final submit: fresh NetUID 682 block height after Stage B burn-in]`
 - **Demo & Pitch Video Link\*:** `[To fill on final submit: HackQuest pitch/demo URL recorded from submission/DEMO_VIDEO_SCRIPT.md]`
 
@@ -62,7 +62,7 @@ Copy-paste pack for **Checkpoint #1 Project Proposal (Completed Dec 9, 2026)**, 
 
 ### Proposed Solution & Mechanism ([`docs/mechanism.md`](../docs/mechanism.md))
 - **Hard Gate (`passes_hard_gate`):** Fails closed (`0.0`) on invalid `evidence_valid`, `canary_passed == False`, `geo_score < 0.70`, non-finite `NaN`/`Inf`/bool inputs, or latency outside `[0.0, max_latency_ms]`.
-- **5-Factor Weighted Score + ASN Verifier (`score_response`, `subnet/asn_verifier.py`):** Verified `residential`/`mobile` = `1.0x`, unverified claims capped at `0.50x`, `datacenter` overridden to `0.25x` across 26 cloud/VPS ASNs & CIDRs; `/24` IPv4 & `/48` IPv6 Sybil `1/k` decay before `^1.5` sharpening; `800 ms` latency floor; `vantage-tlsn` MPC-TLS `Q_evid` scoring (`1.0` verified / `0.5` missing / fail closed on forged); Yuma3 `kappa = 0.50` collusion clipping (`W_bar_ij = min(W_ij, W_c_j)`) + live Commit-Reveal v3 (`CRv3`).
+- **5-Factor Weighted Score + ASN Verifier (`score_response`, `subnet/asn_verifier.py`):** Verified `residential`/`mobile` = `1.0x`, unverified claims capped at `0.50x`, `datacenter` overridden to `0.25x` across 26 cloud/VPS ASNs & CIDRs; `/24` IPv4 & `/48` IPv6 Sybil `1/k` decay before `^2` sharpening; `800 ms` latency floor; `vantage-tlsn` MPC-TLS `Q_evid` scoring (`1.0` verified / `0.5` missing / fail closed on forged); Yuma3 `kappa = 0.50` collusion clipping (`W_bar_ij = min(W_ij, W_c_j)`) + live Commit-Reveal v3 (`CRv3`).
 - **Concrete First 3 Target Customers ([`submission/GTM_PITCH.md`](GTM_PITCH.md)):**
   1. **Consumer Self-Custody Browser Wallets** (Rabby, Backpack, regional APAC wallets) -> `$999/mo Growth` to `$3,500+/mo Enterprise`.
   2. **Web3 RPC & Transaction Security Infrastructure Providers** (Alchemy, QuickNode, Ankr, complementary pre-click intelligence for Blockaid/Blowfish) -> `$3,500+/mo Enterprise` metered (`$1.00 - $3.00 / 1k`).
@@ -92,7 +92,7 @@ cargo run --manifest-path rust/Cargo.toml -p vantage-cli -- cluster
 pip install -r requirements-dev.txt -e .
 pip install -e ".[browser]"
 playwright install chromium
-pip install "bittensor==11.3.8"
+pip install "bittensor==11.3.11"
 pytest -v
 
 # Next.js 16 Web UI
@@ -119,6 +119,6 @@ In accordance with the **2026 Bittensor Global Hackathon (HackQuest) Submission 
 - **Prior work:** None. All application source code in this repository (`rust/`, `subnet/`, `simulator/`, `api/`, `web/`, `clients/`, `contracts/`, `scripts/`, `tests/`, `docs/`, and `submission/`) is **100% net-new codebase authored during the 2026 Bittensor Global Hackathon** specifically for Track 1 (Build a Subnet). Zero pre-existing proprietary templates, legacy subnet forks, or recycled codebases were imported.
 - **Pre-existing third-party FOSS libraries only:** External dependencies consist exclusively of standard public open-source libraries, crates, and toolchains pinned in `rust/Cargo.lock`, `requirements.lock`, and `web/pnpm-lock.yaml`:
   - **Rust crates:** `tokio`, `axum`, `tower-http`, `reqwest` + `rustls`, `rusqlite` (`bundled`), `revm` (`43.0.3`), `rquickjs` (`0.15`), `litesvm`, `tract-onnx`, `tlsn` (`v0.1.0-beta.1` in `rust/tlsn-witness`), `serde` / `serde_json`, `clap`, `hmac`, `sha2`, `tiny-keccak`, `ed25519-dalek`, `fips204` (NIST FIPS 204 ML-DSA-65), `subtle`, `ipnet`, `idna`, `regex`, `chrono`, `uuid`, `tracing`.
-  - **Python packages:** `bittensor>=11.3.8,<12.0.0` (`bittensor-drand`), `fastapi`, `uvicorn`, `pydantic`, `httpx`, `beautifulsoup4`, `playwright>=1.65.3`, `pytest`.
+  - **Python packages:** `bittensor>=11.3.11,<12.0.0` (`bittensor-drand`), `fastapi`, `uvicorn`, `pydantic`, `httpx`, `beautifulsoup4`, `playwright>=1.65.3`, `pytest`.
   - **Web & smart contract toolchains:** `next` (Next.js 16), `react` (React 19), `tailwindcss`, `lucide-react`, `recharts`, `three` / `cobe`, Foundry (`forge`), OpenZeppelin `StandardMerkleTree` leaf parity, and Solidity `0.8.24`.
 - **License:** Released under the MIT License ([`LICENSE`](../LICENSE)).

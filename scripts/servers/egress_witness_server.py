@@ -34,7 +34,7 @@ import uvicorn  # noqa: E402
 
 from subnet.asn_verifier import classify_miner_asn_tier  # noqa: E402
 from subnet.ed25519_pure import Ed25519Keypair, parse_ed25519_hotkey, verify_ed25519_pk_hex  # noqa: E402
-from subnet.protocol import BT_KEYPAIR_CLS  # noqa: E402
+from subnet.protocol import verify_sr25519_ss58  # noqa: E402
 from subnet.validator import sign_egress_witness  # noqa: E402
 
 MAX_WITNESS_CLOCK_SKEW_MS = 60_000
@@ -350,13 +350,8 @@ def _verify_caller_hotkey_sig(
         except Exception:
             return False
 
-    if BT_KEYPAIR_CLS is None:
-        return False
-    try:
-        kp = BT_KEYPAIR_CLS(ss58_address=hotkey)
-        return bool(kp.verify(msg, sig_bytes))
-    except Exception:
-        return False
+    # Scheme pinned to sr25519 (bt.CRYPTO_SR25519); never an unpinned Keypair(ss58_address=...).
+    return verify_sr25519_ss58(hotkey, msg, sig_bytes)
 
 
 class WitnessRequest(BaseModel):

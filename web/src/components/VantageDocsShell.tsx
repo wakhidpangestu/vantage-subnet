@@ -28,7 +28,7 @@ const VERIFIED_LIVE_ITEMS = [
   "Live Bittensor Finney Testnet NetUID 682 multi-UID dual-validator CRv3 proof (neuron_count: 6 across 4 coldkeys / 6 hotkeys; Validator #1 8616375-0006 at block 8616375 [reveal_round 34646471] + Validator #2 8616333-0008 at block 8616333 [reveal_round 34645029], both holding validator_permit: true).",
   "Hybrid Rust-First 3-Tier Runtime: Tier-0 revm 43.0.3 (EVM) + LiteSVM 0.18.4 (Solana) state-diff, Tier-1 rquickjs 0.15 (2 MiB QuickJS) + EIP-6963 honey-wallet + tract-onnx 0.23 origin signal, and Tier-2 UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible, 18 iptables + 16 ip6tables OUTPUT rules, -53.5% peak RSS).",
   "CGNAT Outbound Pull Relay (vantage relay, vantage miner --relay-url, subnet/relay.py with strict miner_uid_bindings, E2E geo_score = 1.0), Subtensor EVM Testnet VantageThreatRegistry.sol v3 (0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F, Chain ID 945), and MCP Server (vantage_verify_tx).",
-  "Empirical Corpus & CI Matrix: Live Top-20 DeFi (20/20 HTTP 200, 110 external JS, 240.40 ms p50 / 2,609.96 ms p95, 0/20 [0.0%] live DeFi FPR) + 20/20 held-out wild drainer recall (F1 = 1.0), upgraded MV3 extension (8 regions, EVM + Solana, live Chromium E2E), 77/77 Foundry tests, and 624 unique automated tests across 6 CI jobs.",
+  "Empirical Corpus & CI Matrix: Live Top-20 DeFi (20/20 HTTP 200, 110 external JS, 240.40 ms p50 / 2,609.96 ms p95, 0/20 [0.0%] live DeFi FPR) + 20/20 held-out wild drainer recall (F1 = 1.0), upgraded MV3 extension (8 regions, EVM + Solana, live Chromium E2E), 77/77 Foundry tests, and 644 unique automated tests across 6 CI jobs.",
 ];
 
 const PHASE4_ROADMAP_ITEMS = [

@@ -949,6 +949,22 @@ def test_testnet_ops_mocked_bittensor_create_wallets_register_crv3_and_export_pr
         def sudo_set_weights_set_rate_limit(**kw: Any):
             return ("rate_limit", kw)
 
+        @staticmethod
+        def sudo_set_yuma3_enabled(**kw: Any):
+            return ("yuma3", kw)
+
+        @staticmethod
+        def sudo_set_liquid_alpha_enabled(**kw: Any):
+            return ("liquid_alpha", kw)
+
+        @staticmethod
+        def sudo_set_immunity_period(**kw: Any):
+            return ("immunity_period", kw)
+
+        @staticmethod
+        def sudo_set_weights_version_key(**kw: Any):
+            return ("weights_version", kw)
+
     class _FakeSubtensorModule:
         @staticmethod
         def register_network(**kw: Any):
@@ -1017,10 +1033,32 @@ def test_testnet_ops_mocked_bittensor_create_wallets_register_crv3_and_export_pr
         ]
     )
     cr_out = json.loads(capsys.readouterr().out)
-    assert rc_cr == 0
+    assert rc_cr == 0, cr_out
     assert cr_out["status"] == "succeeded"
-    assert len(cr_out["extrinsics"]) == 3
-    assert cr_out["hyperparameters"]["commit_reveal_weights_enabled"] is True
+    from subnet.protocol import SPEC_VERSION
+
+    # All Track 1 hyperparameters, one owner-signed extrinsic each.
+    assert [e["parameter"] for e in cr_out["extrinsics"]] == [
+        "commit_reveal_weights_enabled",
+        "commit_reveal_period",
+        "weights_rate_limit",
+        "yuma3_enabled",
+        "liquid_alpha_enabled",
+        "immunity_period",
+        "weights_version",
+    ]
+    hp = cr_out["hyperparameters"]
+    assert hp["commit_reveal_weights_enabled"] is True
+    assert hp["yuma3_enabled"] is True and hp["liquid_alpha_enabled"] is True
+    assert hp["immunity_period"] >= 4096
+    assert hp["weights_version"] == SPEC_VERSION
+
+    # immunity_period below 4096 is refused before anything is submitted.
+    rc_low = testnet_ops.main(
+        ["configure-crv3", "--network", "test", "--netuid", "12", "--immunity-period", "100"]
+    )
+    low_out = json.loads(capsys.readouterr().out)
+    assert rc_low != 0 and low_out["blocker"] == "INVALID_HYPERPARAMETER"
 
     val_state = tmp_path / "val_state.json"
     val_state.write_text(

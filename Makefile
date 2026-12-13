@@ -92,7 +92,8 @@ hygiene:
 	$(PYTHON) -c 'import subprocess; from pathlib import Path; files = subprocess.check_output(["git", "ls-files"], text=True).splitlines(); em_hits, v10_hits = [], []; exec("for r in files:\n p = Path(r)\n if not p.is_file(): continue\n try: t = p.read_bytes().decode(\"utf-8\")\n except UnicodeDecodeError: continue\n if \"\\u2014\" in t: em_hits.append((r, t.count(\"\\u2014\")))\n if r.endswith(\".py\") and any(k in t for k in (\"bt.wallet(\", \"bt.subtensor(\", \"bt.axon(\", \"bt.dendrite(\")): v10_hits.append(r)\nprint(f\"Hygiene checked {len(files)} tracked files.\")\nassert not em_hits, f\"Em-dash found: {em_hits}\"\nassert not v10_hits, f\"Legacy Bittensor v10 API found: {v10_hits}\"\nprint(\"Hygiene PASS: 0 em-dashes, 0 legacy v10 imports.\")")'
 
 e2e:
-	$(PYTHON) -m pytest tests/e2e -v
+	$(PYTHON) -m pytest -m e2e tests/e2e/test_cheater_miner_e2e.py -v
+	$(PYTHON) -m pytest tests/e2e -v --ignore=tests/e2e/test_cheater_miner_e2e.py
 	@if command -v $(CARGO) >/dev/null 2>&1; then \
 		$(CARGO) run --manifest-path rust/Cargo.toml -p vantage-cli -- --help >/dev/null && echo "Rust CLI smoke check: OK"; \
 	fi

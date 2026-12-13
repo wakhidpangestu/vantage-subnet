@@ -19,6 +19,11 @@ WAF_PARTIAL_SCORE = 0.30
 UNCORROBORATED_MINORITY_CONSENSUS = 0.50
 UNVERIFIED_CLAIM_MULTIPLIER = 0.50
 WEIGHT_UNITS = 1_000_000
+# Sharpening exponent applied to EMA scores before normalization. A Sybil operator that splits
+# one honest score s across N same-prefix hotkeys gets s/N per hotkey (1/k prefix decay), so its
+# combined weight is N * (s/N)^p = s^p * N^(1-p): strictly less than one honest miner for p > 1.
+# p = 2.0 makes that penalty N^-1 (halved at N = 2). Mirrored in Rust as WEIGHTS_POWER.
+WEIGHTS_POWER = 2.0
 _UNVERIFIED_PREFIX_BUCKET = "__unverified_prefix__"
 
 
@@ -269,7 +274,7 @@ def _safe_sharpen(value: float, power: float) -> float:
     return out if math.isfinite(out) else 0.0
 
 
-def normalize_weights(scores: Dict[int, float], sharpen_power: float = 1.5) -> Dict[int, float]:
+def normalize_weights(scores: Dict[int, float], sharpen_power: float = WEIGHTS_POWER) -> Dict[int, float]:
     """Normalize positive scores with sharpening to exact 1.0 via 1_000_000 integer units."""
     if not _is_finite_number(sharpen_power) or sharpen_power <= 0.0:
         raise ValueError("sharpen_power must be finite and > 0.0")

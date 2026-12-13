@@ -658,8 +658,25 @@ def test_python_caller_guard_ed25519_parity_and_probe_header_hygiene(
     can_hdrs = seen_headers[1][1]
     assert not any(k.lower().startswith("x-vantage-") for k in pub_hdrs)
     assert pub_hdrs.get("Accept-Language") == "id-ID,id;q=0.9"
-    assert can_hdrs.get("X-Vantage-Region") == "APAC-ID"
-    assert can_hdrs.get("X-Vantage-Nonce") == "can-nonce"
+    # Production default: a canary target gets exactly the same headers as an organic one, so a
+    # miner cannot tell them apart (no canary host matching, no canary-only headers).
+    assert not any(k.lower().startswith("x-vantage-") for k in can_hdrs)
+    assert can_hdrs == pub_hdrs
+
+    # Only the explicit local test hook re-enables the legacy canary headers.
+    monkeypatch.setenv("VANTAGE_CANARY_TEST_HOOK", "1")
+    miner.handle(
+        VantageProbeSynapse(
+            task_id="t-can-hook",
+            task_type="live_probe",
+            target_url="http://127.0.0.1:8090/",
+            nonce="can-nonce",
+        )
+    )
+    hook_hdrs = seen_headers[2][1]
+    assert hook_hdrs.get("X-Vantage-Region") == "APAC-ID"
+    assert hook_hdrs.get("X-Vantage-Nonce") == "can-nonce"
+    monkeypatch.delenv("VANTAGE_CANARY_TEST_HOOK", raising=False)
 
     # 3. Single-host fallback reports single_host_gateway rather than fake residential
     async def _clean_fetch(url: str, headers=None, allow_loopback_ports=(), **kwargs):

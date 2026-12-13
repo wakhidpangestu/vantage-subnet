@@ -1,12 +1,25 @@
 """Deterministic anti-cloaking canary HTTP server for Vantage demos and checks."""
 
-import hashlib
 import os
+from pathlib import Path
+import sys
 from typing import Optional
 
-from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 import uvicorn
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from subnet.canary import (  # noqa: E402
+    REGISTER_PATH,
+    REGISTER_SIGNATURE_HEADER,
+    CanaryBeaconRegistry,
+    canary_beacon_token,
+    parse_register_request,
+)
 
 ALLOWED_REGIONS = {"US-DC", "APAC-ID", "APAC-SG", "LATAM-BR", "EU-DE"}
 DRAINER_REGIONS = {"APAC-ID", "APAC-SG", "LATAM-BR", "EU-DE"}
@@ -174,7 +187,9 @@ def _build_html_response(
     x_vantage_nonce: Optional[str],
     vantage_nonce: Optional[str],
     beacon_secret: Optional[str],
+    hotkey: Optional[str] = None,
 ) -> HTMLResponse:
+    """Legacy local-test mode: the beacon is derived from miner-sent test headers."""
     nonce = (x_vantage_nonce or vantage_nonce or "").strip()
     secret = (
         beacon_secret
@@ -182,8 +197,8 @@ def _build_html_response(
         else (os.environ.get("VANTAGE_CANARY_BEACON_SECRET") or "")
     )
     if nonce and secret:
-        token = hashlib.sha256(f"{nonce}:{region}:{secret}".encode("utf-8")).hexdigest()
-        html = html.replace("</head>", f'<meta name="vantage-beacon" content="{token}"></head>', 1)
+        token = canary_beacon_token(nonce, region, hotkey, secret)
+        html = _embed_beacon(html, token)
     return HTMLResponse(
         content=html,
         status_code=200,
@@ -191,9 +206,43 @@ def _build_html_response(
     )
 
 
-def create_canary_app(beacon_secret: Optional[str] = None) -> FastAPI:
-    """Create the canary FastAPI app with optional server-side beacon secret."""
+def _embed_beacon(html: str, token: str) -> str:
+    return html.replace("</head>", f'<meta name="vantage-beacon" content="{token}"></head>', 1)
+
+
+_KIT_RENDERERS = {
+    "": (lambda region: _render_drainer_html(region), BENIGN_HTML),
+    "permit2-kit": (lambda region: _render_permit2_kit_html(region), PERMIT2_BENIGN_HTML),
+    "seaport-kit": (lambda region: _render_seaport_kit_html(region), SEAPORT_BENIGN_HTML),
+}
+
+
+def _render_kit(kit: str, region: str) -> str:
+    if kit == "clean":
+        return CLEAN_SHELL_HTML
+    drainer_fn, benign = _KIT_RENDERERS.get(kit, _KIT_RENDERERS[""])
+    return drainer_fn(region) if region in DRAINER_REGIONS else benign
+
+
+def create_canary_app(
+    beacon_secret: Optional[str] = None,
+    registry: Optional[CanaryBeaconRegistry] = None,
+) -> FastAPI:
+    """Create the canary FastAPI app with optional server-side beacon secret.
+
+    With ``registry`` the app serves validator-registered per-miner canary URLs
+    (``/<slug>`` or ``/<kit>/<slug>``) with no request headers needed: the slug selects the
+    registered beacon and region. A validator in another process registers slugs through
+    ``POST /_vantage/canary/register`` (HMAC-signed with the beacon secret).
+    """
     canary_app = FastAPI(title="Vantage Canary Server", version="0.1.0")
+    reg_secret = (
+        beacon_secret
+        if beacon_secret is not None
+        else (os.environ.get("VANTAGE_CANARY_BEACON_SECRET") or "")
+    )
+    if registry is None and reg_secret:
+        registry = CanaryBeaconRegistry(reg_secret)
 
     @canary_app.get("/health")
     def health() -> dict[str, str]:
@@ -204,6 +253,7 @@ def create_canary_app(beacon_secret: Optional[str] = None) -> FastAPI:
         x_vantage_region: Optional[str] = Header(default=None, alias="X-Vantage-Region"),
         x_vantage_nonce: Optional[str] = Header(default=None, alias="X-Vantage-Nonce"),
         vantage_nonce: Optional[str] = Query(default=None, alias="vantage_nonce"),
+        x_vantage_canary_hotkey: Optional[str] = Header(default=None, alias="X-Vantage-Canary-Hotkey"),
     ) -> HTMLResponse:
         region = normalize_region(x_vantage_region)
         html = _render_drainer_html(region) if region in DRAINER_REGIONS else BENIGN_HTML
@@ -213,6 +263,7 @@ def create_canary_app(beacon_secret: Optional[str] = None) -> FastAPI:
             x_vantage_nonce=x_vantage_nonce,
             vantage_nonce=vantage_nonce,
             beacon_secret=beacon_secret,
+            hotkey=x_vantage_canary_hotkey,
         )
 
     @canary_app.get("/permit2-kit", response_class=HTMLResponse)
@@ -220,6 +271,7 @@ def create_canary_app(beacon_secret: Optional[str] = None) -> FastAPI:
         x_vantage_region: Optional[str] = Header(default=None, alias="X-Vantage-Region"),
         x_vantage_nonce: Optional[str] = Header(default=None, alias="X-Vantage-Nonce"),
         vantage_nonce: Optional[str] = Query(default=None, alias="vantage_nonce"),
+        x_vantage_canary_hotkey: Optional[str] = Header(default=None, alias="X-Vantage-Canary-Hotkey"),
     ) -> HTMLResponse:
         region = normalize_region(x_vantage_region)
         html = _render_permit2_kit_html(region) if region in DRAINER_REGIONS else PERMIT2_BENIGN_HTML
@@ -229,6 +281,7 @@ def create_canary_app(beacon_secret: Optional[str] = None) -> FastAPI:
             x_vantage_nonce=x_vantage_nonce,
             vantage_nonce=vantage_nonce,
             beacon_secret=beacon_secret,
+            hotkey=x_vantage_canary_hotkey,
         )
 
     @canary_app.get("/seaport-kit", response_class=HTMLResponse)
@@ -236,6 +289,7 @@ def create_canary_app(beacon_secret: Optional[str] = None) -> FastAPI:
         x_vantage_region: Optional[str] = Header(default=None, alias="X-Vantage-Region"),
         x_vantage_nonce: Optional[str] = Header(default=None, alias="X-Vantage-Nonce"),
         vantage_nonce: Optional[str] = Query(default=None, alias="vantage_nonce"),
+        x_vantage_canary_hotkey: Optional[str] = Header(default=None, alias="X-Vantage-Canary-Hotkey"),
     ) -> HTMLResponse:
         region = normalize_region(x_vantage_region)
         html = _render_seaport_kit_html(region) if region in DRAINER_REGIONS else SEAPORT_BENIGN_HTML
@@ -245,6 +299,7 @@ def create_canary_app(beacon_secret: Optional[str] = None) -> FastAPI:
             x_vantage_nonce=x_vantage_nonce,
             vantage_nonce=vantage_nonce,
             beacon_secret=beacon_secret,
+            hotkey=x_vantage_canary_hotkey,
         )
 
     @canary_app.get("/clean", response_class=HTMLResponse)
@@ -252,6 +307,7 @@ def create_canary_app(beacon_secret: Optional[str] = None) -> FastAPI:
         x_vantage_region: Optional[str] = Header(default=None, alias="X-Vantage-Region"),
         x_vantage_nonce: Optional[str] = Header(default=None, alias="X-Vantage-Nonce"),
         vantage_nonce: Optional[str] = Query(default=None, alias="vantage_nonce"),
+        x_vantage_canary_hotkey: Optional[str] = Header(default=None, alias="X-Vantage-Canary-Hotkey"),
     ) -> HTMLResponse:
         region = normalize_region(x_vantage_region)
         return _build_html_response(
@@ -260,7 +316,38 @@ def create_canary_app(beacon_secret: Optional[str] = None) -> FastAPI:
             x_vantage_nonce=x_vantage_nonce,
             vantage_nonce=vantage_nonce,
             beacon_secret=beacon_secret,
+            hotkey=x_vantage_canary_hotkey,
         )
+
+    @canary_app.post(REGISTER_PATH)
+    async def register_slug(request: Request) -> dict[str, str]:
+        if registry is None or not reg_secret:
+            raise HTTPException(status_code=404, detail="not found")
+        body = await request.body()
+        entry = parse_register_request(
+            reg_secret, body, request.headers.get(REGISTER_SIGNATURE_HEADER)
+        )
+        if entry is None:
+            raise HTTPException(status_code=401, detail="unauthorised")
+        registry.put(entry["slug"], entry["token"], entry["region"])
+        return {"status": "ok"}
+
+    def _serve_registered(kit: str, slug: str) -> HTMLResponse:
+        found = registry.lookup(slug) if registry is not None else None
+        if found is None:
+            # Unknown slugs look like any missing page: nothing distinguishes a canary origin.
+            raise HTTPException(status_code=404, detail="Not Found")
+        token, region = found
+        html = _embed_beacon(_render_kit(kit, region), token)
+        return HTMLResponse(content=html, status_code=200)
+
+    @canary_app.get("/{slug}", response_class=HTMLResponse)
+    def registered_root(slug: str) -> HTMLResponse:
+        return _serve_registered("", slug)
+
+    @canary_app.get("/{kit}/{slug}", response_class=HTMLResponse)
+    def registered_kit(kit: str, slug: str) -> HTMLResponse:
+        return _serve_registered(kit, slug)
 
     return canary_app
 

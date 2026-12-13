@@ -41,6 +41,7 @@ from subnet.validator import (
     run_validator_step,
 )
 from subnet.auth import CallerPolicy
+from subnet.canary import canary_beacon_token
 
 
 class _DummyKeypair:
@@ -380,6 +381,15 @@ def test_cli_validator_once_and_miner_help(monkeypatch, capsys) -> None:
     test_client = TestClient(app)
 
     monkeypatch.setattr(httpx, "Client", lambda *args, **kwargs: test_client)
+    # The validator fans out to miners in parallel over httpx.AsyncClient; route it to the app.
+    real_async_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda *args, **kwargs: real_async_client(
+            transport=httpx.ASGITransport(app=app), timeout=kwargs.get("timeout", 10.0)
+        ),
+    )
 
     rc = validator_main(
         [
@@ -492,16 +502,8 @@ def test_bittensor_v11_validator_step_weights_and_serve_axon(monkeypatch, tmp_pa
             types.SimpleNamespace(uid=8, hotkey=offline_kp.ss58_address, axon=None),
         ]
     )
-    weight_calls: list[dict[str, object]] = []
-
     monkeypatch.setattr(bt.metagraph, "fetch", lambda sub, nid: fake_metagraph)
-    monkeypatch.setattr(
-        bt,
-        "set_weights",
-        lambda nid, weights, *, wallet=None, network="finney", **kw: weight_calls.append(
-            {"netuid": nid, "weights": dict(weights), "wallet": wallet, "network": network}
-        ),
-    )
+    executed.clear()
 
     validator = BaseValidator()
     validator.mark_geo_verified(7, "APAC-ID")
@@ -522,7 +524,18 @@ def test_bittensor_v11_validator_step_weights_and_serve_axon(monkeypatch, tmp_pa
     assert responses[0].miner_uid == 7
     assert weights == {7: 1.0, 8: 0.0}
     assert sum(weights.values()) == pytest.approx(1.0)
-    assert weight_calls == [{"netuid": 1, "weights": {7: 1.0, 8: 0.0}, "wallet": val_wallet, "network": "test"}]
+    # Weights go out as a real bittensor v11 bt.SetWeights intent via client.execute(...),
+    # carrying the protocol SPEC_VERSION as version_key (never a hardcoded 0).
+    from subnet.protocol import SPEC_VERSION
+
+    weight_intents = [(i, w) for i, w in executed if isinstance(i, bt.SetWeights)]
+    assert len(weight_intents) == 1
+    intent, signer_wallet = weight_intents[0]
+    assert signer_wallet is val_wallet
+    assert intent.netuid == 1
+    assert list(intent.uids) == [7]
+    assert list(intent.weights) == pytest.approx([1.0])
+    assert intent.version_key == SPEC_VERSION
 
 
 def test_fetch_metagraph_compat_sync_async_and_v11_fallback(monkeypatch) -> None:
@@ -602,7 +615,7 @@ def test_verify_canary_witness_egress_prefix_and_axon_parsing() -> None:
             target_region="APAC-ID",
             task_type="canary",
         )
-        expected_tok = hashlib.sha256(f"{chal.nonce}:APAC-ID:bsec".encode("utf-8")).hexdigest()
+        expected_tok = canary_beacon_token(chal.nonce, "APAC-ID", kp.ss58_address, "bsec")
         canary_html = f'<html><head><meta name="vantage-beacon" content="{expected_tok}"></head><body>Canary</body></html>'
         chal.payload = {"html": canary_html}
         miner = BaseMiner(uid=5, region="APAC-ID", ip_prefix_hash=ip_prefix_hash, keypair=kp)
@@ -1498,7 +1511,8 @@ def test_validator_strips_baseline_html_caps_maps_and_handles_commit_reveal(monk
         validator.default_scorer(resp, expected_uid=1)
     assert len(validator.runtime_metadata["unverified_rpc_claims"]) == MAX_UNVERIFIED_RPC_CLAIMS
 
-    # Verify commit/reveal error records commit_reveal_required without invoking broken commit_weights.
+    # Verify a commit/reveal rejection with no CommitWeights intent records commit_reveal_required
+    # (no hand-built commit is attempted).
     commit_called = {"flag": False}
 
     class _CommitFailTx:
@@ -1509,18 +1523,16 @@ def test_validator_strips_baseline_html_caps_maps_and_handles_commit_reveal(monk
             raise RuntimeError(self.error)
 
     class _FakeSubtensor:
-        def submit_call(self, call, wallet, **kw):
+        def execute(self, intent, wallet):
+            if getattr(intent, "kind", "") == "commit":
+                commit_called["flag"] = True
             return _CommitFailTx()
 
-    class _FakeSubtensorModule:
-        @staticmethod
-        def set_weights(**kw):
-            return ("set_weights", kw)
+    class _FakeSetWeights:
+        kind = "set"
 
-        @staticmethod
-        def commit_weights(**kw):
-            commit_called["flag"] = True
-            return ("commit_weights", kw)
+        def __init__(self, netuid, uids, weights, version_key=0):
+            self.netuid, self.uids, self.weights, self.version_key = netuid, uids, weights, version_key
 
     kp = _DummyKeypair(b"cr-miner", ss58_address="5CommitRevealMiner")
     mal_html = "<html><body><script>const p='Permit2';</script></body></html>"
@@ -1543,8 +1555,7 @@ def test_validator_strips_baseline_html_caps_maps_and_handles_commit_reveal(monk
                 neurons=[types.SimpleNamespace(uid=1, hotkey=kp.ss58_address, axon="test-miner")],
             )
         ),
-        calls=types.SimpleNamespace(SubtensorModule=_FakeSubtensorModule),
-        set_weights=lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("StorageFunctionNotFound")),
+        SetWeights=_FakeSetWeights,
     )
     monkeypatch.setattr(validator_mod, "HAS_BITTENSOR", True)
     monkeypatch.setattr(validator_mod, "bt", fake_bt)
@@ -1791,22 +1802,41 @@ def test_validator_plain_and_crv3_timelocked_weights_commit(monkeypatch, tmp_pat
         ),
     )
 
-    # 1. Plain set_weights succeeds cleanly on non-CRv3 subnet
+    # 1. Non-CRv3 subnet: client.execute(bt.SetWeights(..., version_key=SPEC_VERSION), wallet)
+    from subnet.protocol import SPEC_VERSION
+
     class _PlainTx:
         success = True
         extrinsic_id = "420-1"
         block_hash = "0xplainblock"
 
+        def raise_for_failure(self) -> None:
+            return None
+
+    plain_intents: list[Any] = []
+
+    class _FakeSetWeights:
+        def __init__(self, netuid, uids, weights, version_key=0):
+            self.netuid, self.uids, self.weights, self.version_key = netuid, uids, weights, version_key
+
+    class _PlainSubtensor:
+        def commit_reveal_weights_enabled(self, _netuid: int) -> bool:
+            return False
+
+        def execute(self, intent, wallet):
+            plain_intents.append(intent)
+            return _PlainTx()
+
     fake_bt_plain = types.SimpleNamespace(
-        __version__="11.3.7",
+        __version__="11.3.11",
         Subtensor=object,
+        SetWeights=_FakeSetWeights,
         metagraph=types.SimpleNamespace(
             fetch=lambda sub, nid: types.SimpleNamespace(
                 block=420,
                 neurons=[types.SimpleNamespace(uid=1, hotkey=kp.ss58_address, axon="test-miner")],
             )
         ),
-        set_weights=lambda *a, **kw: _PlainTx(),
     )
     monkeypatch.setattr(validator_mod, "HAS_BITTENSOR", True)
     monkeypatch.setattr(validator_mod, "bt", fake_bt_plain)
@@ -1819,7 +1849,7 @@ def test_validator_plain_and_crv3_timelocked_weights_commit(monkeypatch, tmp_pat
             target_url="https://plain-weights.example/",
             mode="bittensor",
             wallet=types.SimpleNamespace(hotkey=kp),
-            subtensor=types.SimpleNamespace(commit_reveal_weights_enabled=lambda _n: False),
+            subtensor=_PlainSubtensor(),
             netuid=682,
             network="finney",
             client=client,
@@ -1828,6 +1858,9 @@ def test_validator_plain_and_crv3_timelocked_weights_commit(monkeypatch, tmp_pat
     assert weights_plain[1] > 0.0
     assert v_plain.runtime_metadata["last_weight_tx_status"] == "included"
     assert v_plain.runtime_metadata["last_weight_extrinsic_hash"] == "420-1"
+    assert len(plain_intents) == 1
+    assert plain_intents[0].version_key == SPEC_VERSION
+    assert plain_intents[0].uids == [1] and plain_intents[0].netuid == 682
 
     # 2. commit_reveal_weights_enabled=True uses bt.CommitWeights via subtensor.execute
     executed_intents: list[Any] = []
@@ -1847,16 +1880,18 @@ def test_validator_plain_and_crv3_timelocked_weights_commit(monkeypatch, tmp_pat
             )
 
     class _FakeCommitWeights:
-        def __init__(self, netuid: int, weights: dict):
+        def __init__(self, netuid: int, uids: list, weights: list, version_key: int = 0):
             self.netuid = netuid
+            self.uids = uids
             self.weights = weights
+            self.version_key = version_key
 
     fake_bt_crv3 = types.SimpleNamespace(
-        __version__="11.3.7",
+        __version__="11.3.11",
         Subtensor=object,
         CommitWeights=_FakeCommitWeights,
+        SetWeights=_FakeSetWeights,
         metagraph=fake_bt_plain.metagraph,
-        set_weights=lambda *a, **kw: (_ for _ in ()).throw(AssertionError("plain set_weights must not be called")),
     )
     monkeypatch.setattr(validator_mod, "bt", fake_bt_crv3)
     v_crv3 = BaseValidator(state_path=tmp_path / "crv3_state.json")
@@ -1875,7 +1910,9 @@ def test_validator_plain_and_crv3_timelocked_weights_commit(monkeypatch, tmp_pat
         )
     assert weights_crv3[1] > 0.0
     assert len(executed_intents) == 1
+    assert isinstance(executed_intents[0][0], _FakeCommitWeights)
     assert executed_intents[0][0].netuid == 682
+    assert executed_intents[0][0].version_key == SPEC_VERSION
     assert v_crv3.runtime_metadata["last_weight_tx_status"] == "crv3_committed"
     assert v_crv3.runtime_metadata["last_weight_inclusion"]["status"] == "crv3_committed"
     assert v_crv3.runtime_metadata["last_weight_inclusion"]["reveal_round"] == 991234
@@ -1886,45 +1923,23 @@ def test_validator_plain_and_crv3_timelocked_weights_commit(monkeypatch, tmp_pat
     #    commit. A JSON payload sealed for a fixed "30s" is accepted by the commit extrinsic but
     #    cannot be SCALE-decoded as WeightsTlockPayload at reveal, so the weights would be lost
     #    while the validator reported "crv3_committed".
-    submitted_calls: list[Any] = []
+    fb_intents: list[Any] = []
 
     class _FallbackSubtensor:
-        def submit_call(self, raw_call, wallet, **kw):
-            submitted_calls.append((raw_call, kw))
-            kind = raw_call[0]
-            if kind == "set_weights":
-                return types.SimpleNamespace(
-                    success=False,
-                    error="Commit/Reveal weights enabled on this subnet",
-                    raise_for_failure=lambda: (_ for _ in ()).throw(RuntimeError("Commit/Reveal weights enabled")),
-                )
+        def execute(self, intent, wallet):
+            fb_intents.append(intent)
             return types.SimpleNamespace(
-                success=True,
-                extrinsic_id="7700-3",
-                block_hash="0xtimelockblock",
-                raise_for_failure=lambda: None,
+                success=False,
+                error="Commit/Reveal weights enabled on this subnet",
+                raise_for_failure=lambda: (_ for _ in ()).throw(RuntimeError("Commit/Reveal weights enabled")),
             )
 
-    class _FakeSubtensorModuleV11:
-        @staticmethod
-        def set_weights(**kw):
-            return ("set_weights", kw)
-
-        @staticmethod
-        def commit_timelocked_weights(**kw):
-            return ("commit_timelocked_weights", kw)
-
-    class _FakeSealed:
-        encrypted = b"sealed-ciphertext"
-        reveal_round = 884422
-
     fake_bt_fallback = types.SimpleNamespace(
-        __version__="11.3.7",
+        __version__="11.3.11",
         Subtensor=object,
+        SetWeights=_FakeSetWeights,
         metagraph=fake_bt_plain.metagraph,
-        timelock=types.SimpleNamespace(encrypt=lambda data, reveal_in="30s": _FakeSealed()),
-        calls=types.SimpleNamespace(SubtensorModule=_FakeSubtensorModuleV11),
-        set_weights=lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("StorageFunctionNotFound")),
+        timelock=types.SimpleNamespace(encrypt=lambda data, reveal_in="30s": None),
     )
     monkeypatch.setattr(validator_mod, "bt", fake_bt_fallback)
     v_fb = BaseValidator(state_path=tmp_path / "crv3_fallback_state.json")
@@ -1942,7 +1957,7 @@ def test_validator_plain_and_crv3_timelocked_weights_commit(monkeypatch, tmp_pat
                 client=client,
                 force_probe=True,
             )
-    # Only the plain set_weights call was attempted; no hand-built timelock commit was sent.
-    assert [c[0][0] for c in submitted_calls] == ["set_weights"]
+    # Only the SetWeights intent was attempted; no hand-built timelock commit was sent.
+    assert [type(i).__name__ for i in fb_intents] == ["_FakeSetWeights"]
     assert v_fb.runtime_metadata["last_weight_tx_status"] == "commit_reveal_required"
     assert v_fb.runtime_metadata["last_weight_inclusion"]["submitted"] is False

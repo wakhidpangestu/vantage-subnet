@@ -443,15 +443,67 @@ def _cmd_register_subnet(args: argparse.Namespace) -> Tuple[int, Dict[str, Any]]
     }
 
 
-def _cmd_configure_crv3(args: argparse.Namespace) -> Tuple[int, Dict[str, Any]]:
-    endpoint = resolve_endpoint(args.network, args.endpoint)
-    hyperparams = {
+# Track 1 recommended subnet hyperparameters (names as in bittensor 11.3.11 bt.hyperparams).
+MIN_IMMUNITY_PERIOD = 4096
+# hyperparameter name -> (AdminUtils fallback call, fallback value kwarg)
+_ADMIN_FALLBACKS: Dict[str, Tuple[str, str]] = {
+    "commit_reveal_weights_enabled": ("sudo_set_commit_reveal_weights_enabled", "enabled"),
+    "commit_reveal_period": ("sudo_set_commit_reveal_weights_interval", "interval"),
+    "weights_rate_limit": ("sudo_set_weights_set_rate_limit", "weights_set_rate_limit"),
+    "yuma3_enabled": ("sudo_set_yuma3_enabled", "enabled"),
+    "liquid_alpha_enabled": ("sudo_set_liquid_alpha_enabled", "enabled"),
+    "immunity_period": ("sudo_set_immunity_period", "immunity_period"),
+    "weights_version": ("sudo_set_weights_version_key", "weights_version_key"),
+    "tempo": ("sudo_set_tempo", "tempo"),
+}
+
+
+def planned_track1_hyperparameters(args: argparse.Namespace) -> Dict[str, Any]:
+    """All recommended Track 1 hyperparameters, in submission order."""
+    from subnet.protocol import SPEC_VERSION
+
+    immunity = int(args.immunity_period)
+    if immunity < MIN_IMMUNITY_PERIOD:
+        raise ValueError(f"--immunity-period must be >= {MIN_IMMUNITY_PERIOD}, got {immunity}")
+    hyperparams: Dict[str, Any] = {
         "commit_reveal_weights_enabled": True,
         "commit_reveal_period": int(args.commit_reveal_period),
         "weights_rate_limit": int(args.weights_rate_limit),
+        "yuma3_enabled": True,
+        "liquid_alpha_enabled": True,
+        "immunity_period": immunity,
     }
+    if not getattr(args, "skip_weights_version", False):
+        hyperparams["weights_version"] = int(SPEC_VERSION)
     if args.tempo is not None:
         hyperparams["tempo"] = int(args.tempo)
+    return hyperparams
+
+
+def _cmd_configure_crv3(args: argparse.Namespace) -> Tuple[int, Dict[str, Any]]:
+    endpoint = resolve_endpoint(args.network, args.endpoint)
+    try:
+        hyperparams = planned_track1_hyperparameters(args)
+    except ValueError as exc:
+        return _blocked(
+            "configure-crv3",
+            "INVALID_HYPERPARAMETER",
+            str(exc),
+            network=args.network,
+            endpoint=endpoint,
+            extra={"netuid": int(args.netuid)},
+        )
+    if getattr(args, "dry_run", False):
+        return 0, {
+            "subcommand": "configure-crv3",
+            "status": "dry_run",
+            "blocker": None,
+            "network": args.network,
+            "endpoint": endpoint,
+            "netuid": int(args.netuid),
+            "planned_hyperparameters": hyperparams,
+            "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        }
 
     if not HAS_BITTENSOR or bt is None:
         return _blocked(
@@ -511,57 +563,34 @@ def _cmd_configure_crv3(args: argparse.Namespace) -> Tuple[int, Dict[str, Any]]:
     try:
         subtensor = bt.Subtensor(network=endpoint)
         admin_mod = getattr(getattr(bt, "calls", None), "AdminUtils", None)
-        call_specs: List[Tuple[str, Any, Dict[str, Any]]] = [
-            (
-                "commit_reveal_weights_enabled",
-                getattr(admin_mod, "sudo_set_commit_reveal_weights_enabled", None) if admin_mod else None,
-                {"netuid": int(args.netuid), "enabled": True},
-            ),
-            (
-                "commit_reveal_weights_interval",
-                getattr(admin_mod, "sudo_set_commit_reveal_weights_interval", None) if admin_mod else None,
-                {"netuid": int(args.netuid), "interval": int(args.commit_reveal_period)},
-            ),
-            (
-                "weights_set_rate_limit",
-                getattr(admin_mod, "sudo_set_weights_set_rate_limit", None) if admin_mod else None,
-                {"netuid": int(args.netuid), "weights_set_rate_limit": int(args.weights_rate_limit)},
-            ),
-        ]
-        if args.tempo is not None:
-            call_specs.append(
-                (
-                    "tempo",
-                    getattr(admin_mod, "sudo_set_tempo", None) if admin_mod else None,
-                    {"netuid": int(args.netuid), "tempo": int(args.tempo)},
-                )
-            )
-
-        for param_name, builder, call_kw in call_specs:
-            if callable(builder) and hasattr(subtensor, "submit_call"):
+        set_hp_intent = getattr(bt, "SetHyperparameter", None)
+        for param_name, value in hyperparams.items():
+            if set_hp_intent is not None and hasattr(subtensor, "execute"):
+                # bittensor 11.3.11: one owner-signed SetHyperparameter intent per parameter.
                 tx_res = _submit_extrinsic_compat(
                     subtensor,
                     wallet,
-                    raw_call=builder(**call_kw),
+                    intent_names=("SetHyperparameter",),
+                    intent_kwargs={"netuid": int(args.netuid), "name": param_name, "value": value},
+                )
+            else:
+                call_name, value_kw = _ADMIN_FALLBACKS[param_name]
+                builder = getattr(admin_mod, call_name, None) if admin_mod else None
+                if not callable(builder) or not hasattr(subtensor, "submit_call"):
+                    raise RuntimeError(f"Subtensor client cannot configure hyperparameter {param_name}")
+                tx_res = _submit_extrinsic_compat(
+                    subtensor,
+                    wallet,
+                    raw_call=builder(**{"netuid": int(args.netuid), value_kw: value}),
                     signer="coldkey",
                 )
-            elif hasattr(subtensor, "set_hyperparameter"):
-                tx_res = subtensor.set_hyperparameter(
-                    wallet=wallet,
-                    netuid=int(args.netuid),
-                    parameter=param_name,
-                    value=list(call_kw.values())[-1],
-                )
-                if getattr(tx_res, "success", True) is False:
-                    raise RuntimeError(str(getattr(tx_res, "error", f"{param_name} failed")))
-            else:
-                raise RuntimeError(f"Subtensor client cannot configure hyperparameter {param_name}")
 
             ext_hash = getattr(tx_res, "extrinsic_id", None) or getattr(tx_res, "extrinsic_hash", None)
             blk_hash = getattr(tx_res, "block_hash", None)
             applied.append(
                 {
                     "parameter": param_name,
+                    "value": value,
                     "extrinsic_hash": str(ext_hash) if ext_hash else None,
                     "block_hash": str(blk_hash) if blk_hash else None,
                 }
@@ -895,7 +924,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_reg.add_argument("--timeout", type=float, default=1.5)
     p_reg.add_argument("--out", type=Path, default=None)
 
-    p_cr = sub.add_parser("configure-crv3", help="Enable Commit-Reveal v3 and set rate-limit hyperparameters.")
+    p_cr = sub.add_parser(
+        "configure-crv3",
+        help=(
+            "Apply the Track 1 hyperparameters: commit-reveal v3, yuma3, liquid alpha, "
+            "immunity_period >= 4096, weights_version = SPEC_VERSION, weights rate limit."
+        ),
+    )
     p_cr.add_argument("--network", choices=("local", "test", "finney"), default="test")
     p_cr.add_argument("--endpoint", default=None)
     p_cr.add_argument("--wallet-path", default=None)
@@ -905,6 +940,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_cr.add_argument("--commit-reveal-period", type=int, default=1)
     p_cr.add_argument("--weights-rate-limit", type=int, default=100)
     p_cr.add_argument("--tempo", type=int, default=None)
+    p_cr.add_argument("--immunity-period", type=int, default=MIN_IMMUNITY_PERIOD)
+    p_cr.add_argument(
+        "--skip-weights-version",
+        action="store_true",
+        help="Do not raise weights_version to SPEC_VERSION (e.g. while old validators drain).",
+    )
+    p_cr.add_argument("--dry-run", action="store_true", help="Print the planned hyperparameters only.")
     p_cr.add_argument("--timeout", type=float, default=1.5)
     p_cr.add_argument("--out", type=Path, default=None)
 

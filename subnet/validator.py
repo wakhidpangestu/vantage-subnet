@@ -15,6 +15,7 @@ import math
 import os
 from pathlib import Path
 import re
+import secrets
 import sqlite3
 import tempfile
 import time
@@ -36,9 +37,11 @@ from subnet.detector.drainer_parser import (
 from subnet.ed25519_pure import verify_ed25519_pk_hex
 from subnet.miner import fetch_url_compat
 from subnet.prober.browser_prober import MUTATING_RPC_METHODS
-from subnet.auth import sign_request
+from subnet.auth import sign_btauth_request, sign_request
+from subnet.canary import canary_beacon_token, new_slug, per_miner_canary_url
 from subnet.protocol import (
     HAS_BITTENSOR,
+    SPEC_VERSION,
     VantageProbeSynapse,
     bt,
     compute_evidence_hash,
@@ -74,6 +77,14 @@ MAX_RESULT_DEPTH = 8
 MAX_WITNESS_AGE_S = 300.0
 MAX_ISSUED_CHALLENGES = 512
 MAX_UNVERIFIED_RPC_CLAIMS = 512
+# Bound on the per-domain cooldown map so a long-running validator cannot grow it without limit.
+MAX_LAST_PROBED = 10_000
+# Bounded parallel fan-out to miners (one in-flight signed request per miner, never retried).
+MAX_PARALLEL_MINER_QUERIES = 64
+# A miner that returns a *signed* answer to a canary without the canary's beacon (it claimed a
+# successful fetch it did not do) is provably fabricating. Its (uid, hotkey) is held at the canary
+# reset for this many epochs; a new hotkey on the UID clears it.
+CANARY_FABRICATION_PENALTY_EPOCHS = 50
 
 C_FIBER_KM_PER_MS = 200.0
 FIBER_MEANDER_FACTOR = 1.35
@@ -455,37 +466,55 @@ def _submit_crv3_timelocked_weights(
         raise _Crv3UnsupportedError("bittensor is not installed")
 
     dests = sorted(int(uid) for uid in nonzero_weights)
-    weight_map = {uid: float(nonzero_weights[uid]) for uid in dests}
+    values = [float(nonzero_weights[uid]) for uid in dests]
 
+    # Only the SDK intent builds the timelocked payload correctly. Subtensor decrypts a
+    # timelocked commit at its drand reveal round and SCALE-decodes it as
+    # `WeightsTlockPayload { hotkey, uids, values, version_key }`; a hand-built payload passes
+    # the commit extrinsic and then fails to decode at reveal, silently dropping the weights.
     commit_intent_cls = getattr(bt, "CommitWeights", None)
-    if commit_intent_cls is not None and hasattr(subtensor, "execute"):
-        intent = commit_intent_cls(netuid=int(netuid), weights=weight_map)
-        tx_res = subtensor.execute(intent, wallet)
-        if hasattr(tx_res, "raise_for_failure"):
-            tx_res.raise_for_failure()
-        elif getattr(tx_res, "success", True) is False:
-            raise RuntimeError(str(getattr(tx_res, "error", "CommitWeights failed")))
-        return tx_res, _extract_reveal_round(tx_res)
-
-    # No hand-built timelock commit here. Subtensor decrypts a timelocked commit at its drand
-    # reveal round and SCALE-decodes it as `WeightsTlockPayload { hotkey, uids, values,
-    # version_key }`, and the reveal round must fall in epoch n+1 of the subnet schedule
-    # (Tempo / RevealPeriodEpochs). A JSON payload sealed for a fixed "30s" passes the commit
-    # extrinsic, then fails to decode at reveal, so the weights are silently dropped while the
-    # validator records "crv3_committed". Only the SDK intent builds that payload correctly.
-    shared_client_fn = getattr(bt, "_shared_client", None)
-    if commit_intent_cls is not None and callable(shared_client_fn):
-        intent = commit_intent_cls(netuid=int(netuid), weights=weight_map)
-        tx_res = shared_client_fn(network).execute(intent, wallet)
-        if hasattr(tx_res, "raise_for_failure"):
-            tx_res.raise_for_failure()
-        elif getattr(tx_res, "success", True) is False:
-            raise RuntimeError(str(getattr(tx_res, "error", "CommitWeights failed")))
-        return tx_res, _extract_reveal_round(tx_res)
-
-    raise _Crv3UnsupportedError(
-        "commit_reveal_weights_enabled is True, but Bittensor client lacks CRv3 commit API"
+    if commit_intent_cls is None or not hasattr(subtensor, "execute"):
+        raise _Crv3UnsupportedError(
+            "commit_reveal_weights_enabled is True, but Bittensor client lacks CRv3 commit API"
+        )
+    intent = commit_intent_cls(
+        netuid=int(netuid), uids=dests, weights=values, version_key=SPEC_VERSION
     )
+    tx_res = subtensor.execute(intent, wallet)
+    if hasattr(tx_res, "raise_for_failure"):
+        tx_res.raise_for_failure()
+    elif getattr(tx_res, "success", True) is False:
+        raise RuntimeError(str(getattr(tx_res, "error", "CommitWeights failed")))
+    return tx_res, _extract_reveal_round(tx_res)
+
+
+def _submit_set_weights_v11(
+    *,
+    subtensor: Any,
+    wallet: Any,
+    netuid: int,
+    nonzero_weights: Dict[int, float],
+) -> Tuple[Any, Optional[int]]:
+    """Submit weights with ``client.execute(bt.SetWeights(..., version_key=SPEC_VERSION), wallet)``.
+
+    ``bt.SetWeights`` conforms the vector to the subnet hyperparameters and auto-selects plain
+    ``set_weights`` or a timelocked commit when commit-reveal is on. No private SDK helpers and
+    no top-level module-level weight helper.
+    """
+    if bt is None:
+        raise RuntimeError("bittensor v11+ is not installed")
+    set_intent_cls = getattr(bt, "SetWeights", None)
+    if set_intent_cls is None or not hasattr(subtensor, "execute"):
+        raise RuntimeError("bittensor v11 client with bt.SetWeights intent is required")
+    dests = sorted(int(uid) for uid in nonzero_weights)
+    values = [float(nonzero_weights[uid]) for uid in dests]
+    intent = set_intent_cls(netuid=int(netuid), uids=dests, weights=values, version_key=SPEC_VERSION)
+    tx_res = subtensor.execute(intent, wallet)
+    if hasattr(tx_res, "raise_for_failure"):
+        tx_res.raise_for_failure()
+    elif getattr(tx_res, "success", True) is False:
+        raise RuntimeError(str(getattr(tx_res, "error", "SetWeights failed")))
+    return tx_res, _extract_reveal_round(tx_res)
 
 
 def _resolve_inclusion_status(
@@ -1213,7 +1242,12 @@ class BaseValidator:
         self._axon_observed_ips: Dict[int, str] = {}
         self._network_witnesses: Dict[int, Dict[str, Any]] = {}
         self._miner_telemetry: Dict[int, Dict[str, Any]] = {}
-        self._last_probed: Dict[str, float] = {}
+        self._last_probed: "OrderedDict[str, float]" = OrderedDict()
+        # (uid -> hotkey) last seen on the metagraph. A different hotkey on the same UID is a new
+        # miner: every per-UID trust signal is reset before it can inherit anything.
+        self.uid_hotkeys: Dict[int, str] = {}
+        # uid -> last epoch (inclusive) of the canary-fabrication penalty.
+        self._fabrication_penalty: Dict[int, int] = {}
         self._issued_challenges: Dict[str, Dict[str, Any]] = {}
         self._counted_challenge_ids: Dict[str, str] = {}
         self.ema_alpha = ema_alpha
@@ -1440,6 +1474,107 @@ class BaseValidator:
             round((canary / total) * 100.0, 1) if total > 0 else 0.0
         )
 
+    def _reset_uid_state(self, uid_int: int) -> None:
+        """Forget every per-UID trust signal (EMA, geo, prefix, axon IP, witnesses, penalties)."""
+        self.ema_scores.pop(uid_int, None)
+        self.weights.pop(uid_int, None)
+        self._verified_regions.pop(uid_int, None)
+        self.region_claim_status.pop(uid_int, None)
+        self._observed_prefixes.pop(uid_int, None)
+        self._axon_observed_ips.pop(uid_int, None)
+        self._network_witnesses.pop(uid_int, None)
+        self._miner_telemetry.pop(uid_int, None)
+        self._fabrication_penalty.pop(uid_int, None)
+
+    def observe_uid_hotkey(self, uid: int, hotkey: Optional[str]) -> bool:
+        """Record the hotkey bound to ``uid``; reset all UID state when it changed.
+
+        Returns True when a reset happened. A UID recycled to a new hotkey (deregistration and
+        re-registration, or a slashed miner re-entering) must start from zero: it may not
+        inherit the previous owner's EMA, verified region, prefix, or witnesses.
+        """
+        hk = (hotkey or "").strip()
+        if not hk:
+            return False
+        uid_int = int(uid)
+        prior = self.uid_hotkeys.get(uid_int)
+        if prior == hk:
+            return False
+        reset = prior is not None
+        if reset:
+            self._reset_uid_state(uid_int)
+            logging.getLogger(__name__).warning(
+                "uid_hotkey_rotated uid=%s state_reset=True", uid_int
+            )
+        self.uid_hotkeys[uid_int] = hk
+        return reset
+
+    def sync_uid_hotkeys(self, bindings: Dict[int, Optional[str]]) -> List[int]:
+        """Apply ``observe_uid_hotkey`` for every metagraph ``uid -> hotkey``; return reset UIDs."""
+        reset_uids = [int(uid) for uid, hk in bindings.items() if self.observe_uid_hotkey(uid, hk)]
+        if reset_uids:
+            self._save_state()
+        return reset_uids
+
+    def _current_epoch(self) -> int:
+        return int(self.runtime_metadata.get("epoch_count") or 0)
+
+    def fabrication_penalized_uids(self) -> set[int]:
+        """UIDs still serving a canary-fabrication penalty (treated as failing the canary)."""
+        epoch = self._current_epoch()
+        for uid in [u for u, until in self._fabrication_penalty.items() if until < epoch]:
+            self._fabrication_penalty.pop(uid, None)
+        return set(self._fabrication_penalty)
+
+    def record_canary_failure(
+        self,
+        uid: int,
+        resp: Optional[VantageProbeSynapse],
+        *,
+        expected_hotkey: Optional[str] = None,
+    ) -> bool:
+        """Drop geo trust for a failed canary; latch a penalty when the failure is fabrication.
+
+        A transport error (``status_class == "error"``) or a missing response is not proof of
+        dishonesty. A response that is correctly signed by the miner, claims a successful
+        fetch, and still fails the canary is: the miner asserted content it did not fetch.
+        Returns True when the fabrication penalty was applied.
+        """
+        uid_int = int(uid)
+        self._verified_regions.pop(uid_int, None)
+        self.region_claim_status[uid_int] = "canary_failed"
+        if resp is None or resp.status_class not in ("clean", "cloaked_malicious"):
+            return False
+        if resp.miner_uid is None or int(resp.miner_uid) != uid_int:
+            return False
+        result_map = resp.result if isinstance(resp.result, dict) else {}
+        claimed_status = _safe_http_status(result_map)
+        if not 200 <= claimed_status < 300:
+            return False
+        issued = self._issued_challenges.get(resp.task_id) or {}
+        if issued.get("canary_registration_failed"):
+            # Our canary origin never got this miner's beacon: not the miner's fault.
+            return False
+        if not resp.evidence_hash or not hmac.compare_digest(
+            resp.evidence_hash, compute_evidence_hash(resp)
+        ):
+            return False
+        signed_ok = verify_synapse_signature(
+            resp,
+            secret=self.hmac_secret if self.allow_hmac else None,
+            expected_hotkey=expected_hotkey,
+            allow_hmac=self.allow_hmac and expected_hotkey is None,
+        )
+        if not signed_ok:
+            return False
+        self._fabrication_penalty[uid_int] = self._current_epoch() + CANARY_FABRICATION_PENALTY_EPOCHS
+        logging.getLogger(__name__).warning(
+            "canary_fabrication_penalty uid=%s until_epoch=%s",
+            uid_int,
+            self._fabrication_penalty[uid_int],
+        )
+        return True
+
     def mark_geo_verified(
         self,
         uid: int,
@@ -1492,7 +1627,14 @@ class BaseValidator:
             if not has_beacon:
                 return False
             token = (resp.result or {}).get("beacon_token")
-            expected_tok = hashlib.sha256(f"{resp.nonce}:{claimed}:{beacon_secret}".encode("utf-8")).hexdigest()
+            issued_rec = self._issued_challenges.get(resp.task_id) or {}
+            beacon_hk = (
+                expected_hotkey
+                or issued_rec.get("receiver_hotkey")
+                or resp.signer_hotkey
+                or None
+            )
+            expected_tok = canary_beacon_token(resp.nonce, claimed, beacon_hk, beacon_secret)
             if not isinstance(token, str) or not hmac.compare_digest(token, expected_tok):
                 return False
 
@@ -1689,7 +1831,17 @@ class BaseValidator:
         raw = json.loads(self.state_path.read_text(encoding="utf-8"))
         if not isinstance(raw, dict):
             raise ValueError(f"Validator state file must contain a JSON object: {self.state_path}")
-        self._last_probed = {str(k): float(v) for k, v in raw.get("last_probed", {}).items()}
+        loaded_probed = sorted(
+            ((str(k), float(v)) for k, v in raw.get("last_probed", {}).items()),
+            key=lambda kv: kv[1],
+        )
+        self._last_probed = OrderedDict(loaded_probed[-MAX_LAST_PROBED:])
+        raw_uid_hk = raw.get("uid_hotkeys", {})
+        if isinstance(raw_uid_hk, dict):
+            self.uid_hotkeys = {int(k): str(v) for k, v in raw_uid_hk.items() if str(v).strip()}
+        raw_penalty = raw.get("fabrication_penalty", {})
+        if isinstance(raw_penalty, dict):
+            self._fabrication_penalty = {int(k): int(v) for k, v in raw_penalty.items()}
         self.ema_scores = {int(k): float(v) for k, v in raw.get("ema_scores", {}).items()}
         self.weights = {int(k): float(v) for k, v in raw.get("weights", {}).items()}
         saved_regions = {int(k): str(v) for k, v in raw.get("verified_regions", {}).items()}
@@ -1760,7 +1912,9 @@ class BaseValidator:
         runtime_meta["region_claim_status"] = claim_status_str
         runtime_meta.setdefault("last_weight_tx_status", None)
         payload = {
-            "last_probed": self._last_probed,
+            "last_probed": dict(self._last_probed),
+            "uid_hotkeys": {str(k): v for k, v in self.uid_hotkeys.items()},
+            "fabrication_penalty": {str(k): v for k, v in self._fabrication_penalty.items()},
             "ema_scores": {str(k): v for k, v in self.ema_scores.items()},
             "weights": {str(k): v for k, v in self.weights.items()},
             "verified_regions": verified_regions_str,
@@ -1792,6 +1946,10 @@ class BaseValidator:
         if last is not None and (ts - last) < self.domain_cooldown_s:
             return False
         self._last_probed[host] = ts
+        self._last_probed.move_to_end(host)
+        # LRU bound: evict the least recently probed hosts beyond MAX_LAST_PROBED.
+        while len(self._last_probed) > MAX_LAST_PROBED:
+            self._last_probed.popitem(last=False)
         self._save_state()
         return True
 
@@ -1802,10 +1960,18 @@ class BaseValidator:
         probe_tier: str = "tier2_browser",
         task_type: str | None = None,
         payload: dict | None = None,
+        miner_uid: Optional[int] = None,
+        receiver_hotkey: Optional[str] = None,
     ) -> VantageProbeSynapse:
-        """Create a fresh challenge and record immutable challenge bounds."""
+        """Create a fresh challenge and record immutable challenge bounds.
+
+        Call once per ``(round, miner_uid, hotkey)``: every miner gets its own ``task_id`` and
+        128-bit ``nonce``. When ``miner_uid`` / ``receiver_hotkey`` are given they are recorded
+        with the challenge, so a response carrying this ``(task_id, nonce)`` is only accepted
+        from that miner. Miner B cannot submit an answer it copied from Miner A.
+        """
         normalize_target_host(target_url)
-        nonce = hashlib.sha256(uuid.uuid4().bytes).hexdigest()[:16]
+        nonce = secrets.token_hex(16)
         deadline_ms = 5000 if probe_tier == "tier1_fast" else 12000
         eff_type = task_type or self.task_type
         # Mask canary task type on the wire so miners cannot short-circuit canary probes.
@@ -1819,6 +1985,8 @@ class BaseValidator:
             "task_type": eff_type,
             "wire_task_type": wire_type,
             "nonce": nonce,
+            "miner_uid": int(miner_uid) if miner_uid is not None else None,
+            "receiver_hotkey": (receiver_hotkey or "").strip() or None,
         }
         outbound_payload = dict(payload) if isinstance(payload, dict) else {}
         if isinstance(payload, dict) and isinstance(payload.get("baseline_html"), str):
@@ -1871,6 +2039,17 @@ class BaseValidator:
             or response.probe_tier != issued["probe_tier"]
             or response.task_type != expected_wire_type
             or int(response.deadline_ms) != int(issued["deadline_ms"])
+        ):
+            return None
+        # Per-miner binding: a challenge issued to one miner is never valid from another.
+        bound_uid = issued.get("miner_uid")
+        if bound_uid is not None and (
+            response.miner_uid is None or int(response.miner_uid) != int(bound_uid)
+        ):
+            return None
+        bound_hk = issued.get("receiver_hotkey")
+        if bound_hk and (
+            not response.signer_hotkey or not hmac.compare_digest(str(response.signer_hotkey), str(bound_hk))
         ):
             return None
         return int(issued["deadline_ms"])
@@ -1962,6 +2141,30 @@ class BaseValidator:
         )
         return 1.0 if matched else None
 
+    def tlsn_witness_verified(self, resp: VantageProbeSynapse) -> bool:
+        """True only for a TLSNotary witness that verified AND matches this challenge."""
+        if not self.tlsn_notary_keys or not resp.target_url.startswith("https://"):
+            return False
+        if self._tlsn_presentation(resp) is None:
+            return False
+        verdict = self._tlsn_verified.get(self._tlsn_key(resp))
+        if verdict is None or not verdict[0]:
+            return False
+        matched, _ = tlsn_witness.check_witness(
+            verdict[1],
+            trusted_notary_keys=self.tlsn_notary_keys,
+            target_url=resp.target_url,
+            nonce=resp.nonce,
+            now_unix=tlsn_witness.now_unix(),
+            max_age_s=TLSN_MAX_AGE_S,
+        )
+        return bool(matched)
+
+    def rtt_verdict_passed(self, uid: int, resp: VantageProbeSynapse) -> bool:
+        """True when this response's signed RTT attestation verified and passed the PBQC bound."""
+        cached = self._verified_rtt_by_task.get((int(uid), str(resp.task_id or "").strip()))
+        return bool(cached is not None and cached[1].get("passed"))
+
     def default_scorer(
         self,
         resp: VantageProbeSynapse,
@@ -1984,7 +2187,14 @@ class BaseValidator:
         )
         asn_verified = asn_source != "miner_claimed_unverified"
         auth_deadline = self._challenge_constraints_match(resp)
-        latency_val = float(observed_latency_ms) if observed_latency_ms is not None else float(resp.latency_ms or 0.0)
+        # Only validator-measured latency counts. The miner's self-reported ``resp.latency_ms`` is
+        # never used: without a validator measurement the latency is pinned to the challenge
+        # deadline (zero speed score), so a fake "1 ms" claim can never raise a score.
+        deadline_cap = float(auth_deadline if auth_deadline is not None else resp.deadline_ms)
+        if observed_latency_ms is not None and math.isfinite(float(observed_latency_ms)):
+            latency_val = float(observed_latency_ms)
+        else:
+            latency_val = deadline_cap
 
         def _fail_obs(max_lat: float, region_name: str) -> MinerObservation:
             return MinerObservation(
@@ -2574,10 +2784,20 @@ class BaseValidator:
         """Score responses, prune off-metagraph UIDs, zero offline weights, and persist state."""
         self.prepare_tlsn_witnesses(responses)
         failed_canary_set = {int(u) for u in failed_canary_uids} if failed_canary_uids is not None else set()
+        if observed_latencies_ms is not None and len(observed_latencies_ms) != len(responses):
+            raise ValueError("observed_latencies_ms length must match responses length")
+        latencies: List[Optional[float]] = (
+            list(observed_latencies_ms) if observed_latencies_ms is not None else [None] * len(responses)
+        )
         if expected_bindings is not None:
             if len(expected_bindings) != len(responses):
                 raise ValueError("expected_bindings length must match responses length")
-            latencies = observed_latencies_ms or [None] * len(responses)
+            # A new hotkey on a known UID resets that UID's state BEFORE anything is scored.
+            for exp_uid, exp_hk in expected_bindings:
+                if exp_uid is not None and int(exp_uid) >= 0 and exp_hk:
+                    self.observe_uid_hotkey(int(exp_uid), exp_hk)
+        failed_canary_set |= self.fabrication_penalized_uids()
+        if expected_bindings is not None:
             observations = [
                 self.default_scorer(
                     resp,
@@ -2599,13 +2819,14 @@ class BaseValidator:
                     self.default_scorer(
                         resp,
                         allow_hmac=allow_hmac,
+                        observed_latency_ms=obs_lat,
                         canary_passed=(
                             (int(resp.miner_uid) not in failed_canary_set)
                             if resp.miner_uid is not None
                             else True
                         ),
                     )
-                    for resp in responses
+                    for resp, obs_lat in zip(responses, latencies)
                 ]
 
         self.runtime_metadata["epoch_count"] = int(self.runtime_metadata.get("epoch_count") or 0) + 1
@@ -2658,6 +2879,21 @@ class BaseValidator:
                     ).strip().upper()
                     group_key = f"url:{norm_url}|reg:{norm_reg}" if (norm_url and norm_reg) else tid
                 task_groups.setdefault(group_key, []).append(idx)
+
+        # Asymmetric "1-vs-7" consensus: a cloaked-malicious report backed by a verified
+        # TLSNotary witness AND a passing signed RTT verdict outranks any number of clean reports
+        # from the same region (see subnet/asymmetric_consensus.py). Detect those witnesses first
+        # so the unattested-outlier cap below never suppresses them.
+        asym_witness_idx: set[int] = set()
+        for idx, (resp, obs) in enumerate(zip(responses, observations)):
+            if (
+                obs.uid >= 0
+                and resp.status_class == "cloaked_malicious"
+                and reward_mod.passes_hard_gate(obs)
+                and self.tlsn_witness_verified(resp)
+                and self.rtt_verdict_passed(obs.uid, resp)
+            ):
+                asym_witness_idx.add(idx)
 
         for tid, idxs in task_groups.items():
             def _prefix_of(i: int) -> Optional[str]:
@@ -2715,7 +2951,7 @@ class BaseValidator:
                     continue
 
             for i in idxs:
-                if responses[i].status_class != "cloaked_malicious":
+                if responses[i].status_class != "cloaked_malicious" or i in asym_witness_idx:
                     continue
                 rmap = responses[i].result if isinstance(responses[i].result, dict) else {}
                 runtime_attested = verify_runtime_witness(
@@ -2744,9 +2980,73 @@ class BaseValidator:
                     if "consensus_outlier_unattested_malicious" not in flags:
                         flags.append("consensus_outlier_unattested_malicious")
 
+        asym_raw_overrides: Dict[int, float] = {}
+        if asym_witness_idx:
+            from subnet.asymmetric_consensus import AsymmetricProbeReport, evaluate_asymmetric_consensus
+
+            url_groups: Dict[str, List[int]] = {}
+            for idx, (resp, obs) in enumerate(zip(responses, observations)):
+                if obs.uid < 0:
+                    continue
+                issued_rec = self._issued_challenges.get(str(resp.task_id or "").strip()) or {}
+                url_key = str(issued_rec.get("target_url") or resp.target_url or "").strip()
+                url_groups.setdefault(url_key, []).append(idx)
+            asym_summary: List[Dict[str, Any]] = []
+            for url_key, idxs in url_groups.items():
+                if not any(i in asym_witness_idx for i in idxs):
+                    continue
+                reports = [
+                    AsymmetricProbeReport(
+                        observation=observations[i],
+                        reported_malicious=responses[i].status_class == "cloaked_malicious",
+                        zktls_verified=i in asym_witness_idx,
+                        pbqc_rtt_passed=i in asym_witness_idx,
+                    )
+                    for i in idxs
+                ]
+                outcome = evaluate_asymmetric_consensus(reports)
+                if not outcome.threat_convicted:
+                    continue
+                for i in idxs:
+                    uid_i = int(observations[i].uid)
+                    asym_raw_overrides[uid_i] = float(outcome.raw_scores.get(uid_i, 0.0))
+                for uid_s in outcome.slashed_liar_uids:
+                    flags = outlier_flags_by_uid.setdefault(int(uid_s), [])
+                    if "asymmetric_consensus_slashed_liar" not in flags:
+                        flags.append("asymmetric_consensus_slashed_liar")
+                for uid_w in outcome.verified_witness_uids:
+                    flags = outlier_flags_by_uid.setdefault(int(uid_w), [])
+                    if "asymmetric_consensus_verified_witness" not in flags:
+                        flags.append("asymmetric_consensus_verified_witness")
+                asym_summary.append(
+                    {
+                        "target_url": url_key,
+                        "convicted_regions": list(outcome.convicted_regions),
+                        "verified_witness_uids": list(outcome.verified_witness_uids),
+                        "slashed_liar_uids": list(outcome.slashed_liar_uids),
+                    }
+                )
+            self.runtime_metadata["asymmetric_consensus_last_step"] = asym_summary
+
         responded_uids = {obs.uid for obs in observations if obs.uid >= 0}
         sybil_factors = reward_mod.compute_sybil_factors(observations)
         step_ema = _compute_ema_scores(observations, previous_ema=self.ema_scores, alpha=self.ema_alpha)
+        if asym_raw_overrides:
+            has_prev = bool(self.ema_scores)
+            for obs in observations:
+                uid_o = int(obs.uid)
+                if uid_o not in asym_raw_overrides or not obs.canary_passed:
+                    continue
+                raw_o = reward_mod._finite01(asym_raw_overrides[uid_o])
+                if uid_o in self.ema_scores:
+                    prior_o = reward_mod._finite01(self.ema_scores[uid_o])
+                elif has_prev:
+                    prior_o = 0.0
+                else:
+                    prior_o = raw_o
+                step_ema[uid_o] = reward_mod._finite01(
+                    (self.ema_alpha * raw_o) + ((1.0 - self.ema_alpha) * prior_o)
+                )
 
         for resp, obs in zip(responses, observations):
             if obs.uid < 0:
@@ -2844,111 +3144,222 @@ def _validator_signer_keypair(wallet: Any) -> Any:
     return None
 
 
+def _miner_request_headers(
+    syn: VantageProbeSynapse,
+    *,
+    body: bytes,
+    path: str,
+    receiver_hotkey: Optional[str],
+    signer_keypair: Any,
+    btauth_signer: Any,
+) -> Dict[str, str]:
+    """Auth headers for one miner request, always bound to that miner's hotkey when known.
+
+    Bittensor mode uses ``btauth/1`` (``bt.http_auth.sign``): method, raw path, body SHA-256 and
+    the receiver hotkey are signed with the validator hotkey (sr25519). Otherwise the Vantage
+    header scheme is used, which also signs ``receiver_hotkey``. Each call signs fresh, so a
+    request is never re-sent with an old signature.
+    """
+    headers: Dict[str, str] = {"Content-Type": "application/json"}
+    hk = (receiver_hotkey or "").strip()
+    if btauth_signer is not None and hk:
+        bt_headers = sign_btauth_request(
+            signer=btauth_signer, path=path, body=body, receiver_hotkey=hk
+        )
+        if bt_headers:
+            headers.update(bt_headers)
+            return headers
+    if signer_keypair is None:
+        return headers
+    try:
+        headers.update(
+            sign_request(
+                keypair=signer_keypair,
+                task_id=syn.task_id,
+                task_type=syn.task_type,
+                target_url=syn.target_url,
+                target_region=syn.target_region,
+                probe_tier=syn.probe_tier,
+                nonce=syn.nonce,
+                deadline_ms=syn.deadline_ms,
+                payload=syn.payload,
+                receiver_hotkey=hk or None,
+            )
+        )
+    except Exception:
+        pass
+    return headers
+
+
+def _accept_miner_response(
+    raw: bytes,
+    syn: VantageProbeSynapse,
+    expected_uid: Optional[int],
+) -> Optional[VantageProbeSynapse]:
+    """Parse a miner reply and keep it only if it answers *this miner's* challenge."""
+    if len(raw) > MAX_MINER_HTTP_BODY_BYTES:
+        return None
+    try:
+        parsed = VantageProbeSynapse.from_dict(json.loads(raw.decode("utf-8")))
+    except Exception:
+        return None
+    if parsed.task_id != syn.task_id or parsed.nonce != syn.nonce:
+        return None
+    if expected_uid is not None and parsed.miner_uid != expected_uid:
+        return None
+    return parsed
+
+
+def _content_length_too_large(resp: Any) -> bool:
+    raw_cl = resp.headers.get("content-length") if hasattr(resp, "headers") else None
+    if raw_cl is None:
+        return False
+    try:
+        return int(raw_cl) > MAX_MINER_HTTP_BODY_BYTES
+    except ValueError:
+        return True
+
+
 def query_http_miners(
-    synapse: VantageProbeSynapse,
+    synapse: Optional[VantageProbeSynapse],
     endpoints: Sequence[str],
     timeout_s: Optional[float] = None,
     client: Optional[httpx.Client] = None,
     endpoint_uids: Optional[Sequence[int]] = None,
     signer_keypair: Any = None,
+    *,
+    synapses: Optional[Sequence[VantageProbeSynapse]] = None,
+    receiver_hotkeys: Optional[Sequence[Optional[str]]] = None,
+    btauth_signer: Any = None,
+    async_client: Optional[httpx.AsyncClient] = None,
+    max_concurrency: int = MAX_PARALLEL_MINER_QUERIES,
 ) -> Tuple[List[VantageProbeSynapse], List[Optional[float]]]:
-    """Dispatch challenge to HTTP miner endpoints and measure validator-side latencies.
+    """Dispatch challenges to HTTP miner endpoints and measure validator-side latencies.
 
-    ``signer_keypair`` is the validator hotkey used to authenticate the request. A miner that
-    runs with a production ``CallerPolicy`` rejects unsigned requests, so without this the core
-    canary/probe path cannot work at all.
+    ``synapses`` gives one challenge per endpoint (each with its own ``task_id`` and 128-bit
+    ``nonce`` from ``BaseValidator.build_challenge(miner_uid=..., receiver_hotkey=...)``), so no
+    two miners ever answer the same ``(task_id, nonce)``. ``synapse`` alone is the legacy form
+    that sends one challenge to every endpoint.
+
+    All requests are sent concurrently (``httpx.AsyncClient`` + ``asyncio.gather`` behind a
+    bounded semaphore), so a miner cannot finish first and relay its answer to a miner that has
+    not been queried yet. Signed posts are never retried. When a synchronous ``client`` is
+    injected (tests), requests go out one by one through it.
+
+    ``receiver_hotkeys`` binds each request to its miner's hotkey (``btauth/1`` when
+    ``btauth_signer`` is set, otherwise the receiver-bound Vantage header scheme).
     """
     if endpoint_uids is not None and len(endpoint_uids) != len(endpoints):
         raise ValueError("endpoint_uids length must match endpoints length")
+    if synapses is not None:
+        if len(synapses) != len(endpoints):
+            raise ValueError("synapses length must match endpoints length")
+        per_endpoint = list(synapses)
+    else:
+        if synapse is None:
+            raise ValueError("either synapse or synapses is required")
+        per_endpoint = [synapse] * len(endpoints)
+    if receiver_hotkeys is not None and len(receiver_hotkeys) != len(endpoints):
+        raise ValueError("receiver_hotkeys length must match endpoints length")
 
-    eff_timeout = timeout_s if timeout_s is not None else max(2.0, synapse.deadline_ms / 1000.0 + 1.0)
-    responses: List[VantageProbeSynapse] = []
-    latencies_ms: List[Optional[float]] = []
+    clean_urls: List[str] = []
+    for endpoint in endpoints:
+        clean_url = endpoint.strip().rstrip("/")
+        if not (clean_url.startswith("http://") or clean_url.startswith("https://")):
+            raise ValueError(f"Invalid miner endpoint URL: {endpoint!r}")
+        clean_urls.append(f"{clean_url}/probe")
 
-    def _auth_headers() -> Dict[str, str]:
-        if signer_keypair is None:
-            return {}
-        try:
-            return sign_request(
-                keypair=signer_keypair,
-                task_id=synapse.task_id,
-                task_type=synapse.task_type,
-                target_url=synapse.target_url,
-                target_region=synapse.target_region,
-                probe_tier=synapse.probe_tier,
-                nonce=synapse.nonce,
-                deadline_ms=synapse.deadline_ms,
-                payload=synapse.payload,
-            )
-        except Exception:
-            return {}
+    max_deadline = max((s.deadline_ms for s in per_endpoint), default=12000)
+    eff_timeout = timeout_s if timeout_s is not None else max(2.0, max_deadline / 1000.0 + 1.0)
 
-    def _send(http_client: httpx.Client) -> None:
-        for idx, endpoint in enumerate(endpoints):
-            clean_url = endpoint.strip().rstrip("/")
-            if not (clean_url.startswith("http://") or clean_url.startswith("https://")):
-                raise ValueError(f"Invalid miner endpoint URL: {endpoint!r}")
+    def _prepare(idx: int) -> Tuple[str, bytes, Dict[str, str]]:
+        syn = per_endpoint[idx]
+        body = json.dumps(syn.to_dict(), separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+        hk = receiver_hotkeys[idx] if receiver_hotkeys is not None else None
+        headers = _miner_request_headers(
+            syn,
+            body=body,
+            path=urlsplit(clean_urls[idx]).path or "/probe",
+            receiver_hotkey=hk,
+            signer_keypair=signer_keypair,
+            btauth_signer=btauth_signer,
+        )
+        return clean_urls[idx], body, headers
+
+    def _expected_uid(idx: int) -> Optional[int]:
+        return endpoint_uids[idx] if endpoint_uids is not None else None
+
+    results: List[Optional[Tuple[VantageProbeSynapse, float]]] = [None] * len(endpoints)
+
+    if client is not None:
+        for idx in range(len(endpoints)):
+            url, body, headers = _prepare(idx)
             start = time.perf_counter()
             try:
-                if hasattr(http_client, "stream"):
-                    with http_client.stream(
-                        "POST",
-                        f"{clean_url}/probe",
-                        json=synapse.to_dict(),
-                        headers=_auth_headers(),
-                    ) as resp:
+                if hasattr(client, "stream"):
+                    with client.stream("POST", url, content=body, headers=headers) as resp:
                         resp.raise_for_status()
-                        raw_cl = resp.headers.get("content-length") if hasattr(resp, "headers") else None
-                        if raw_cl is not None:
-                            try:
-                                if int(raw_cl) > MAX_MINER_HTTP_BODY_BYTES:
-                                    continue
-                            except ValueError:
-                                continue
+                        if _content_length_too_large(resp):
+                            continue
                         buf = bytearray()
-                        oversized = False
                         for chunk in resp.iter_bytes():
                             buf.extend(chunk)
                             if len(buf) > MAX_MINER_HTTP_BODY_BYTES:
-                                oversized = True
                                 break
-                        if oversized:
-                            continue
-                        parsed = VantageProbeSynapse.from_dict(json.loads(bytes(buf).decode("utf-8")))
+                        raw = bytes(buf)
                 else:
-                    resp = http_client.post(
-                        f"{clean_url}/probe",
-                        json=synapse.to_dict(),
-                        headers=_auth_headers(),
-                    )
+                    resp = client.post(url, content=body, headers=headers)
                     resp.raise_for_status()
-                    raw_cl = resp.headers.get("content-length") if hasattr(resp, "headers") else None
-                    if raw_cl is not None:
-                        try:
-                            if int(raw_cl) > MAX_MINER_HTTP_BODY_BYTES:
-                                continue
-                        except ValueError:
-                            continue
-                    raw_content = getattr(resp, "content", None)
-                    if isinstance(raw_content, (bytes, bytearray)) and len(raw_content) > MAX_MINER_HTTP_BODY_BYTES:
+                    if _content_length_too_large(resp):
                         continue
-                    parsed = VantageProbeSynapse.from_dict(resp.json())
+                    raw = bytes(getattr(resp, "content", b"") or b"")
             except Exception:
                 continue
             elapsed = round((time.perf_counter() - start) * 1000.0, 3)
-            if parsed.task_id != synapse.task_id or parsed.nonce != synapse.nonce:
-                continue
-            if endpoint_uids is not None and parsed.miner_uid != endpoint_uids[idx]:
-                continue
-            responses.append(parsed)
-            latencies_ms.append(elapsed)
-
-    if client is not None:
-        _send(client)
+            parsed = _accept_miner_response(raw, per_endpoint[idx], _expected_uid(idx))
+            if parsed is not None:
+                results[idx] = (parsed, elapsed)
     else:
-        with httpx.Client(timeout=eff_timeout) as owned_client:
-            _send(owned_client)
+        prepared = [_prepare(idx) for idx in range(len(endpoints))]
 
+        async def _one(
+            http: httpx.AsyncClient, sem: asyncio.Semaphore, idx: int
+        ) -> Optional[Tuple[VantageProbeSynapse, float]]:
+            url, body, headers = prepared[idx]
+            async with sem:
+                start = time.perf_counter()
+                try:
+                    async with http.stream("POST", url, content=body, headers=headers) as resp:
+                        resp.raise_for_status()
+                        if _content_length_too_large(resp):
+                            return None
+                        buf = bytearray()
+                        async for chunk in resp.aiter_bytes():
+                            buf.extend(chunk)
+                            if len(buf) > MAX_MINER_HTTP_BODY_BYTES:
+                                return None
+                except Exception:
+                    return None
+                elapsed = round((time.perf_counter() - start) * 1000.0, 3)
+            parsed = _accept_miner_response(bytes(buf), per_endpoint[idx], _expected_uid(idx))
+            return (parsed, elapsed) if parsed is not None else None
+
+        async def _fan_out() -> List[Optional[Tuple[VantageProbeSynapse, float]]]:
+            sem = asyncio.Semaphore(max(1, int(max_concurrency)))
+            if async_client is not None:
+                return list(await asyncio.gather(*(_one(async_client, sem, i) for i in range(len(prepared)))))
+            async with httpx.AsyncClient(timeout=eff_timeout) as http:
+                return list(await asyncio.gather(*(_one(http, sem, i) for i in range(len(prepared)))))
+
+        if prepared:
+            results = _run_coro_sync(_fan_out)
+
+    responses: List[VantageProbeSynapse] = []
+    latencies_ms: List[Optional[float]] = []
+    for item in results:
+        if item is not None:
+            responses.append(item[0])
+            latencies_ms.append(item[1])
     return responses, latencies_ms
 
 
@@ -3052,6 +3463,201 @@ def _resolve_external_egress_witness(
     return ext_ip, ext_att
 
 
+def _issue_per_miner_challenges(
+    validator: "BaseValidator",
+    *,
+    bindings: Sequence[Tuple[Optional[int], Optional[str]]],
+    target_url: str,
+    target_region: str,
+    probe_tier: str,
+    task_type: str,
+    payload: Dict[str, Any],
+    canary_registry: Any = None,
+) -> List[VantageProbeSynapse]:
+    """One challenge per ``(miner_uid, hotkey)``: own ``task_id``, own 128-bit nonce.
+
+    For canary rounds with a ``canary_registry``, each miner also gets its own canary URL with an
+    opaque slug, and the beacon for that miner's ``(nonce, region, hotkey)`` is registered with
+    the validator-controlled canary origin. The miner sees an ordinary URL and no special
+    headers, so a canary is indistinguishable from an organic probe.
+    """
+    out: List[VantageProbeSynapse] = []
+    for uid, hk in bindings:
+        url = target_url
+        slug: Optional[str] = None
+        if canary_registry is not None and task_type == "canary":
+            slug = new_slug()
+            url = per_miner_canary_url(target_url, slug)
+        syn = validator.build_challenge(
+            target_url=url,
+            target_region=target_region,
+            probe_tier=probe_tier,
+            task_type=task_type,
+            payload=payload,
+            miner_uid=uid,
+            receiver_hotkey=hk,
+        )
+        if slug is not None:
+            try:
+                canary_registry.register(slug, nonce=syn.nonce, region=target_region, hotkey=hk)
+            except Exception as exc:
+                rec = validator._issued_challenges.get(syn.task_id)
+                if isinstance(rec, dict):
+                    rec["canary_registration_failed"] = True
+                logging.getLogger(__name__).warning(
+                    "canary_beacon_register_failed uid=%s err=%s", uid, type(exc).__name__
+                )
+        out.append(syn)
+    return out
+
+
+def _submit_validator_weights(
+    validator: "BaseValidator",
+    *,
+    subtensor: Any,
+    wallet: Any,
+    netuid: int,
+    nonzero: Dict[int, float],
+) -> None:
+    """Submit weights via ``bt.SetWeights`` / ``bt.CommitWeights`` with ``version_key=SPEC_VERSION``."""
+    cr_check = getattr(subtensor, "commit_reveal_weights_enabled", None)
+    try:
+        cr_enabled = bool(cr_check(netuid)) if callable(cr_check) else False
+    except Exception:
+        cr_enabled = False
+
+    def _record_status_and_raise(exc: Exception) -> None:
+        err_text = f"{type(exc).__name__}: {exc}".lower()
+        if "rate limit" in err_text or "toofast" in err_text or "too soon" in err_text:
+            validator.runtime_metadata["last_weight_tx_status"] = f"rate_limited:{type(exc).__name__}"
+        else:
+            validator.runtime_metadata["last_weight_tx_status"] = f"error:{type(exc).__name__}"
+        validator._save_state()
+        raise exc
+
+    def _record_crv3_required_and_raise(detail: str, cause: Exception) -> None:
+        validator.runtime_metadata["last_weight_tx_status"] = "commit_reveal_required"
+        validator.runtime_metadata["last_weight_inclusion"] = {
+            "status": "commit_reveal_required",
+            "submitted": False,
+            "included": False,
+            "finalized": False,
+            "detail": detail,
+        }
+        validator._save_state()
+        raise cause
+
+    def _commit(trigger_exc: Optional[Exception] = None) -> Tuple[Any, Optional[int]]:
+        try:
+            return _submit_crv3_timelocked_weights(
+                subtensor=subtensor, wallet=wallet, netuid=int(netuid), nonzero_weights=nonzero
+            )
+        except _Crv3UnsupportedError as unsup_exc:
+            if trigger_exc is not None:
+                _record_crv3_required_and_raise(str(trigger_exc), trigger_exc)
+            _record_crv3_required_and_raise(str(unsup_exc), unsup_exc)
+            raise
+        except Exception as cr_exc:
+            _record_status_and_raise(cr_exc)
+            raise
+
+    crv3_committed = False
+    if cr_enabled:
+        tx_res, reveal_round = _commit()
+        crv3_committed = True
+    else:
+        try:
+            tx_res, reveal_round = _submit_set_weights_v11(
+                subtensor=subtensor, wallet=wallet, netuid=int(netuid), nonzero_weights=nonzero
+            )
+            crv3_committed = reveal_round is not None
+        except Exception as exc:
+            # A commit-reveal rejection is a different extrinsic, not a retry of the same one.
+            if _is_commit_reveal_error(f"{type(exc).__name__}: {exc}"):
+                tx_res, reveal_round = _commit(trigger_exc=exc)
+                crv3_committed = True
+            else:
+                _record_status_and_raise(exc)
+                raise
+
+    # Keep the two identifiers distinct. `submitted` means the transaction was accepted for
+    # inclusion; it does NOT mean it was included or finalised.
+    extrinsic_hash = getattr(tx_res, "extrinsic_id", None) or getattr(tx_res, "extrinsic_hash", None)
+    block_hash = getattr(tx_res, "block_hash", None)
+    block_num_val = _extract_block_number(tx_res, validator.runtime_metadata)
+    validator.runtime_metadata["last_weight_extrinsic_hash"] = str(extrinsic_hash) if extrinsic_hash else None
+    validator.runtime_metadata["last_weight_block_hash"] = str(block_hash) if block_hash else None
+    validator.runtime_metadata["last_weight_version_key"] = SPEC_VERSION
+    inclusion = _resolve_inclusion_status(subtensor=subtensor, tx_res=tx_res, block_hash=block_hash)
+    if crv3_committed:
+        inclusion["status"] = "crv3_committed"
+        inclusion["crv3_committed"] = True
+        inclusion["reveal_round"] = reveal_round
+        inclusion["extrinsic_id"] = str(extrinsic_hash) if extrinsic_hash else None
+        inclusion["block_number"] = block_num_val
+        validator.runtime_metadata["last_weight_tx_status"] = "crv3_committed"
+        validator.runtime_metadata["last_weight_reveal_round"] = reveal_round
+    else:
+        validator.runtime_metadata["last_weight_tx_status"] = inclusion["status"]
+    validator.runtime_metadata["last_weight_inclusion"] = inclusion
+
+
+def _run_canary_checks(
+    validator: "BaseValidator",
+    *,
+    responses: Sequence[VantageProbeSynapse],
+    bindings: Sequence[Tuple[int, Optional[str]]],
+    dispatched_uids: Sequence[int],
+    observed_ips: Dict[int, Optional[str]],
+    canary_expected_dom_hash: Optional[str],
+    canary_beacon_secret: Optional[str],
+    eff_witness_url: Optional[str],
+    external_witness_ips: Optional[Dict[int, str]],
+    external_witness_attestations: Optional[Dict[int, Dict[str, Any]]],
+    witness_client: Optional[httpx.Client],
+    pass_observed_ip: bool,
+) -> set[int]:
+    """Verify each canary response; silent miners fail too. Returns failed UIDs."""
+    failed: set[int] = set()
+    responded: set[int] = set()
+    for resp, (uid, hk) in zip(responses, bindings):
+        if uid < 0:
+            continue
+        responded.add(uid)
+        axon_ip = observed_ips.get(uid) if pass_observed_ip else validator._axon_observed_ips.get(uid)
+        ext_ip, ext_att = _resolve_external_egress_witness(
+            uid=uid,
+            hotkey=hk,
+            resp=resp,
+            axon_ip=axon_ip,
+            egress_witness_url=eff_witness_url,
+            explicit_ips=external_witness_ips,
+            explicit_attestations=external_witness_attestations,
+            witness_http_client=witness_client,
+        )
+        kwargs: Dict[str, Any] = {}
+        if pass_observed_ip:
+            kwargs["observed_ip"] = axon_ip
+        passed = validator.verify_canary_witness(
+            uid,
+            resp,
+            expected_dom_hash=canary_expected_dom_hash,
+            beacon_secret=canary_beacon_secret,
+            expected_hotkey=hk,
+            external_witness_ip=ext_ip,
+            external_witness_attestation=ext_att,
+            **kwargs,
+        )
+        if not passed:
+            failed.add(uid)
+            validator.record_canary_failure(uid, resp, expected_hotkey=hk)
+    # Silent miners also fail the canary instead of keeping stale geo trust.
+    for silent_uid in set(int(u) for u in dispatched_uids) - responded:
+        failed.add(silent_uid)
+        validator.record_canary_failure(silent_uid, None)
+    return failed
+
+
 def run_validator_step(
     validator: BaseValidator,
     target_url: str,
@@ -3075,8 +3681,14 @@ def run_validator_step(
     external_witness_ips: Optional[Dict[int, str]] = None,
     external_witness_attestations: Optional[Dict[int, Dict[str, Any]]] = None,
     witness_client: Optional[httpx.Client] = None,
+    canary_registry: Any = None,
 ) -> Tuple[List[VantageProbeSynapse], Dict[int, float]]:
-    """Run one validation cycle over Bittensor v11 Subtensor metagraph or HTTP endpoints."""
+    """Run one validation cycle over Bittensor v11 Subtensor metagraph or HTTP endpoints.
+
+    Every miner gets its own challenge (``task_id`` + 128-bit nonce, bound to its UID and
+    hotkey), all miners are queried in parallel, and requests are receiver-bound
+    (``btauth/1`` in Bittensor mode).
+    """
     if not force_probe and not validator.can_probe_target(target_url):
         return [], dict(validator.weights)
 
@@ -3087,19 +3699,26 @@ def run_validator_step(
         payload["baseline_status"] = base_status
     # Keep canary_beacon_secret strictly validator-side; never include it in miner payloads.
 
-    challenge = validator.build_challenge(
-        target_url=target_url,
-        target_region=target_region,
-        probe_tier=probe_tier,
-        task_type=task_type or validator.task_type,
-        payload=payload,
-    )
+    eff_task_type = task_type or validator.task_type
+    is_canary = eff_task_type == "canary"
 
     eff_witness_url = (
         egress_witness_url.strip().rstrip("/")
         if isinstance(egress_witness_url, str) and egress_witness_url.strip()
         else (getattr(validator, "egress_witness_url", None) or os.getenv("VANTAGE_EGRESS_WITNESS_URL", "").strip().rstrip("/") or None)
     )
+
+    def _issue(bind: Sequence[Tuple[Optional[int], Optional[str]]]) -> List[VantageProbeSynapse]:
+        return _issue_per_miner_challenges(
+            validator,
+            bindings=bind,
+            target_url=target_url,
+            target_region=target_region,
+            probe_tier=probe_tier,
+            task_type=eff_task_type,
+            payload=payload,
+            canary_registry=canary_registry,
+        )
 
     use_bt = mode == "bittensor" or (mode == "auto" and HAS_BITTENSOR and wallet is not None and subtensor is not None)
     if use_bt:
@@ -3116,12 +3735,18 @@ def run_validator_step(
                 "network": network,
                 "netuid": int(netuid),
                 "block_number": int(block_raw) if block_raw is not None else None,
+                "spec_version": SPEC_VERSION,
             }
         )
         if metagraph is None or not getattr(metagraph, "neurons", None):
             validator.runtime_metadata["last_weight_tx_status"] = "empty_metagraph"
             validator._save_state()
             return [], {}
+
+        # A new hotkey on a UID resets that UID's EMA, geo, prefix, IP, and witness state now.
+        validator.sync_uid_hotkeys(
+            {int(n.uid): str(getattr(n, "hotkey", "") or "") for n in metagraph.neurons}
+        )
 
         active_uids = [int(n.uid) for n in metagraph.neurons]
         served = [n for n in metagraph.neurons if _extract_axon_host(getattr(n, "axon", None))]
@@ -3151,54 +3776,37 @@ def run_validator_step(
                 validator._observed_prefixes[uid] = compute_ip_prefix_hash(obs_ip)
                 validator._axon_observed_ips[uid] = obs_ip
 
+        per_miner = _issue([(uid, bt_hotkeys.get(uid)) for uid in bt_uids])
         responses, obs_latencies = query_http_miners(
-            challenge,
+            None,
             bt_endpoints,
             endpoint_uids=bt_uids,
             client=client,
             signer_keypair=_validator_signer_keypair(wallet),
+            synapses=per_miner,
+            receiver_hotkeys=[bt_hotkeys.get(uid) for uid in bt_uids],
+            btauth_signer=wallet,
         )
         bindings = [
             (int(r.miner_uid), bt_hotkeys.get(int(r.miner_uid))) if r.miner_uid is not None else (-1, None)
             for r in responses
         ]
         failed_canary_uids: set[int] = set()
-        if (task_type or validator.task_type) == "canary":
-            responded_bt_uids: set[int] = set()
-            for resp, (uid, hk) in zip(responses, bindings):
-                if uid < 0:
-                    continue
-                responded_bt_uids.add(uid)
-                axon_ip = bt_observed_ips.get(uid)
-                ext_ip, ext_att = _resolve_external_egress_witness(
-                    uid=uid,
-                    hotkey=hk,
-                    resp=resp,
-                    axon_ip=axon_ip,
-                    egress_witness_url=eff_witness_url,
-                    explicit_ips=external_witness_ips,
-                    explicit_attestations=external_witness_attestations,
-                    witness_http_client=witness_client,
-                )
-                passed = validator.verify_canary_witness(
-                    uid,
-                    resp,
-                    expected_dom_hash=canary_expected_dom_hash,
-                    beacon_secret=canary_beacon_secret,
-                    expected_hotkey=hk,
-                    observed_ip=axon_ip,
-                    external_witness_ip=ext_ip,
-                    external_witness_attestation=ext_att,
-                )
-                if not passed:
-                    failed_canary_uids.add(uid)
-                    validator._verified_regions.pop(uid, None)
-                    validator.region_claim_status[uid] = "canary_failed"
-            # Silent active UIDs must also fail canary verification instead of keeping stale geo trust.
-            for silent_uid in set(bt_uids) - responded_bt_uids:
-                failed_canary_uids.add(silent_uid)
-                validator._verified_regions.pop(silent_uid, None)
-                validator.region_claim_status[silent_uid] = "canary_failed"
+        if is_canary:
+            failed_canary_uids = _run_canary_checks(
+                validator,
+                responses=responses,
+                bindings=bindings,
+                dispatched_uids=bt_uids,
+                observed_ips=bt_observed_ips,
+                canary_expected_dom_hash=canary_expected_dom_hash,
+                canary_beacon_secret=canary_beacon_secret,
+                eff_witness_url=eff_witness_url,
+                external_witness_ips=external_witness_ips,
+                external_witness_attestations=external_witness_attestations,
+                witness_client=witness_client,
+                pass_observed_ip=True,
+            )
 
         weights = validator.evaluate_step(
             responses,
@@ -3210,166 +3818,9 @@ def run_validator_step(
         )
         nonzero = {uid: w for uid, w in weights.items() if w > 0.0}
         if nonzero:
-            cr_check = getattr(subtensor, "commit_reveal_weights_enabled", None)
-            cr_enabled = bool(cr_check(netuid)) if callable(cr_check) else False
-            crv3_committed = False
-            crv3_reveal_round: Optional[int] = None
-
-            def _record_crv3_required_and_raise(detail: str, cause: Exception) -> None:
-                validator.runtime_metadata["last_weight_tx_status"] = "commit_reveal_required"
-                validator.runtime_metadata["last_weight_inclusion"] = {
-                    "status": "commit_reveal_required",
-                    "submitted": False,
-                    "included": False,
-                    "finalized": False,
-                    "detail": detail,
-                }
-                validator._save_state()
-                raise cause
-
-            def _try_crv3_commit(trigger_exc: Optional[Exception] = None, detail: str = "") -> Tuple[Any, Optional[int]]:
-                try:
-                    return _submit_crv3_timelocked_weights(
-                        subtensor=subtensor,
-                        wallet=wallet,
-                        netuid=int(netuid),
-                        nonzero_weights=nonzero,
-                        network=network,
-                    )
-                except _Crv3UnsupportedError as unsup_exc:
-                    if trigger_exc is not None:
-                        _record_crv3_required_and_raise(
-                            detail or "commit_reveal_weights_enabled is True on subtensor",
-                            trigger_exc,
-                        )
-                    _record_crv3_required_and_raise(
-                        detail or str(unsup_exc),
-                        unsup_exc,
-                    )
-                    raise
-                except Exception as cr_exc:
-                    cr_err = f"{type(cr_exc).__name__}: {cr_exc}"
-                    if "rate limit" in cr_err.lower() or "toofast" in cr_err.lower() or "too soon" in cr_err.lower():
-                        validator.runtime_metadata["last_weight_tx_status"] = f"rate_limited:{type(cr_exc).__name__}"
-                    else:
-                        validator.runtime_metadata["last_weight_tx_status"] = f"error:{type(cr_exc).__name__}"
-                    validator._save_state()
-                    raise
-
-            if cr_enabled:
-                tx_res, crv3_reveal_round = _try_crv3_commit(
-                    detail="commit_reveal_weights_enabled is True on subtensor"
-                )
-                crv3_committed = True
-            else:
-                try:
-                    tx_res = bt.set_weights(
-                        netuid,
-                        weights,
-                        wallet=wallet,
-                        network=network,
-                    )
-                    crv3_reveal_round = _extract_reveal_round(tx_res)
-                    if crv3_reveal_round is not None:
-                        crv3_committed = True
-                except Exception as exc:
-                    err_text = f"{type(exc).__name__}: {exc}"
-                    cr_after = bool(cr_check(netuid)) if callable(cr_check) else False
-                    if cr_after or _is_commit_reveal_error(err_text):
-                        tx_res, crv3_reveal_round = _try_crv3_commit(
-                            trigger_exc=exc,
-                            detail=err_text,
-                        )
-                        crv3_committed = True
-                    else:
-                        is_schema_mismatch = (
-                            "StorageFunctionNotFound" in err_text
-                            and hasattr(subtensor, "submit_call")
-                            and hasattr(bt, "calls")
-                        )
-                        if not is_schema_mismatch:
-                            if "rate limit" in err_text.lower() or "toofast" in err_text.lower() or "too soon" in err_text.lower():
-                                validator.runtime_metadata["last_weight_tx_status"] = f"rate_limited:{type(exc).__name__}"
-                            else:
-                                validator.runtime_metadata["last_weight_tx_status"] = f"error:{type(exc).__name__}"
-                            validator._save_state()
-                            raise
-                        dests = sorted(int(uid) for uid in nonzero)
-                        # Normalise explicitly so the integer vector sums to the chain's expected total.
-                        # The previous per-value `max(1, round(w*65535))` could round a vanishing weight
-                        # up to 1 and leave the vector un-normalised.
-                        q_weights = _normalise_weight_vector([nonzero[uid] for uid in dests])
-                        raw_call = bt.calls.SubtensorModule.set_weights(
-                            netuid=int(netuid),
-                            dests=dests,
-                            weights=q_weights,
-                            version_key=0,
-                        )
-                        tx_res = subtensor.submit_call(raw_call, wallet, signer="hotkey", shielded=False)
-                        if not getattr(tx_res, "success", False):
-                            err_msg = str(getattr(tx_res, "error", "") or "")
-                            if _is_commit_reveal_error(err_msg):
-                                try:
-                                    tx_res, crv3_reveal_round = _submit_crv3_timelocked_weights(
-                                        subtensor=subtensor,
-                                        wallet=wallet,
-                                        netuid=int(netuid),
-                                        nonzero_weights=nonzero,
-                                        network=network,
-                                    )
-                                    crv3_committed = True
-                                except _Crv3UnsupportedError:
-                                    validator.runtime_metadata["last_weight_tx_status"] = "commit_reveal_required"
-                                    validator.runtime_metadata["last_weight_inclusion"] = {
-                                        "status": "commit_reveal_required",
-                                        "submitted": False,
-                                        "included": False,
-                                        "finalized": False,
-                                        "detail": err_msg,
-                                    }
-                                    validator._save_state()
-                                    if hasattr(tx_res, "raise_for_failure"):
-                                        tx_res.raise_for_failure()
-                                    raise RuntimeError(err_msg)
-                        if not crv3_committed and hasattr(tx_res, "raise_for_failure"):
-                            try:
-                                tx_res.raise_for_failure()
-                            except Exception as raw_exc:
-                                if validator.runtime_metadata.get("last_weight_tx_status") != "commit_reveal_required":
-                                    validator.runtime_metadata["last_weight_tx_status"] = f"error:{type(raw_exc).__name__}"
-                                    validator._save_state()
-                                raise
-            # Keep the two identifiers distinct. `submitted` means the transaction was accepted
-            # for inclusion; it does NOT mean it was included or finalised. Collapsing an
-            # extrinsic hash and a block hash into one `tx_hash` also made it impossible to tell
-            # which one a caller was looking at.
-            extrinsic_hash = (
-                getattr(tx_res, "extrinsic_id", None)
-                or getattr(tx_res, "extrinsic_hash", None)
+            _submit_validator_weights(
+                validator, subtensor=subtensor, wallet=wallet, netuid=int(netuid), nonzero=nonzero
             )
-            block_hash = getattr(tx_res, "block_hash", None)
-            block_num_val = _extract_block_number(tx_res, validator.runtime_metadata)
-            validator.runtime_metadata["last_weight_extrinsic_hash"] = (
-                str(extrinsic_hash) if extrinsic_hash else None)
-            validator.runtime_metadata["last_weight_block_hash"] = (
-                str(block_hash) if block_hash else None)
-
-            inclusion = _resolve_inclusion_status(
-                subtensor=subtensor,
-                tx_res=tx_res,
-                block_hash=block_hash,
-            )
-            if crv3_committed:
-                inclusion["status"] = "crv3_committed"
-                inclusion["crv3_committed"] = True
-                inclusion["reveal_round"] = crv3_reveal_round
-                inclusion["extrinsic_id"] = str(extrinsic_hash) if extrinsic_hash else None
-                inclusion["block_number"] = block_num_val
-                validator.runtime_metadata["last_weight_tx_status"] = "crv3_committed"
-                validator.runtime_metadata["last_weight_reveal_round"] = crv3_reveal_round
-            else:
-                validator.runtime_metadata["last_weight_tx_status"] = inclusion["status"]
-            validator.runtime_metadata["last_weight_inclusion"] = inclusion
         else:
             validator.runtime_metadata["last_weight_tx_status"] = "skipped_zero_weights"
         validator._save_state()
@@ -3384,44 +3835,19 @@ def run_validator_step(
         from subnet.relay import enqueue_relay_challenge
 
         signer_kp = _validator_signer_keypair(wallet)
-        eff_task_type = task_type or validator.task_type
         responses = []
         obs_latencies = []
-        if endpoint_bindings is not None and len(endpoint_bindings) > 0:
-            for idx_b, (target_uid, _hk) in enumerate(endpoint_bindings):
-                sub_chal = (
-                    challenge
-                    if idx_b == 0
-                    else validator.build_challenge(
-                        target_url=target_url,
-                        target_region=target_region,
-                        probe_tier=probe_tier,
-                        task_type=eff_task_type,
-                        payload=payload,
-                    )
-                )
-                t0 = time.perf_counter()
-                try:
-                    resp = enqueue_relay_challenge(
-                        eff_relay_url,
-                        sub_chal,
-                        target_uid=target_uid,
-                        target_region=target_region,
-                        keypair=signer_kp,
-                        hmac_secret=validator.hmac_secret,
-                        client=client,
-                    )
-                    responses.append(resp)
-                    obs_latencies.append(round((time.perf_counter() - t0) * 1000.0, 2))
-                except Exception:
-                    continue
-        else:
+        relay_bindings: List[Tuple[Optional[int], Optional[str]]] = (
+            list(endpoint_bindings) if endpoint_bindings else [(None, None)]
+        )
+        relay_challenges = _issue(relay_bindings)
+        for (target_uid, _hk), sub_chal in zip(relay_bindings, relay_challenges):
             t0 = time.perf_counter()
             try:
                 resp = enqueue_relay_challenge(
                     eff_relay_url,
-                    challenge,
-                    target_uid=None,
+                    sub_chal,
+                    target_uid=target_uid,
                     target_region=target_region,
                     keypair=signer_kp,
                     hmac_secret=validator.hmac_secret,
@@ -3430,16 +3856,27 @@ def run_validator_step(
                 responses.append(resp)
                 obs_latencies.append(round((time.perf_counter() - t0) * 1000.0, 2))
             except Exception:
-                pass
+                continue
     else:
         target_endpoints = list(endpoints or [])
+        if endpoint_bindings is not None:
+            if len(endpoint_bindings) != len(target_endpoints):
+                raise ValueError("endpoint_bindings length must match endpoints length")
+            http_bindings: List[Tuple[Optional[int], Optional[str]]] = [
+                (int(uid), hk) for uid, hk in endpoint_bindings
+            ]
+        else:
+            http_bindings = [(None, None)] * len(target_endpoints)
+        per_miner = _issue(http_bindings)
         req_uids = [b[0] for b in endpoint_bindings] if endpoint_bindings is not None else None
         responses, obs_latencies = query_http_miners(
-            challenge,
+            None,
             target_endpoints,
             endpoint_uids=req_uids,
             client=client,
             signer_keypair=_validator_signer_keypair(wallet),
+            synapses=per_miner,
+            receiver_hotkeys=[hk for _, hk in http_bindings],
         )
     if endpoint_bindings is not None:
         hk_map = dict(endpoint_bindings)
@@ -3456,40 +3893,21 @@ def run_validator_step(
         active = None
 
     failed_canary_uids_http: set[int] = set()
-    if (task_type or validator.task_type) == "canary":
-        responded_http_uids: set[int] = set()
-        for resp, (uid, hk) in zip(responses, bindings):
-            if uid < 0:
-                continue
-            responded_http_uids.add(uid)
-            ext_ip, ext_att = _resolve_external_egress_witness(
-                uid=uid,
-                hotkey=hk,
-                resp=resp,
-                axon_ip=validator._axon_observed_ips.get(uid),
-                egress_witness_url=eff_witness_url,
-                explicit_ips=external_witness_ips,
-                explicit_attestations=external_witness_attestations,
-                witness_http_client=witness_client,
-            )
-            passed = validator.verify_canary_witness(
-                uid,
-                resp,
-                expected_dom_hash=canary_expected_dom_hash,
-                beacon_secret=canary_beacon_secret,
-                expected_hotkey=hk,
-                external_witness_ip=ext_ip,
-                external_witness_attestation=ext_att,
-            )
-            if not passed:
-                failed_canary_uids_http.add(uid)
-                validator._verified_regions.pop(uid, None)
-                validator.region_claim_status[uid] = "canary_failed"
-        if active is not None:
-            for silent_uid in set(active) - responded_http_uids:
-                failed_canary_uids_http.add(silent_uid)
-                validator._verified_regions.pop(silent_uid, None)
-                validator.region_claim_status[silent_uid] = "canary_failed"
+    if is_canary:
+        failed_canary_uids_http = _run_canary_checks(
+            validator,
+            responses=responses,
+            bindings=bindings,
+            dispatched_uids=active or [],
+            observed_ips={},
+            canary_expected_dom_hash=canary_expected_dom_hash,
+            canary_beacon_secret=canary_beacon_secret,
+            eff_witness_url=eff_witness_url,
+            external_witness_ips=external_witness_ips,
+            external_witness_attestations=external_witness_attestations,
+            witness_client=witness_client,
+            pass_observed_ip=False,
+        )
 
     weights = (
         validator.evaluate_step(

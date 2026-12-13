@@ -9,8 +9,8 @@
 
 ## Slide 1: Title & Thesis
 - **Hook:** Vantage is a Bittensor Track 1 subnet (**Finney NetUID 682**) pairing decentralized residential geo-vantage consensus with a single-binary Rust 3-tier pre-click firewall to stop geo-cloaked Web3 wallet drainers before a signing prompt ever appears.
-- **Proof 1 - Hybrid Rust-First 3-Tier Runtime (`624` Unique CI Tests):** Single-binary `vantage` engine (`revm 43`, `LiteSVM 0.18`, `QuickJS 2 MiB`, `tract-onnx`, `vantage-tlsn` MPC-TLS) + thin Python Bittensor v11 CRv3 & Playwright `UID 10001` bridge verified across **6 CI jobs (`624` unique automated tests: `160` Cargo + `371` unique Python [incl. `11` parity, `36` `bittensor-v11`, `17` `browser-prober` zero-skip] + `77/77` Foundry + `16/16` Web)**, `0/20` (`0.0%`) live Top-20 DeFi FPR, and `20/20` held-out wild drainer recall (`F1 = 1.0`).
-- **Proof 2 - Adversarial Yuma3 CRv3 Incentive Math (`30%` Rubric Core):** Fail-closed Hard Gate (`0.0`), verified `1.0x` residential/mobile vs `0.25x` datacenter ASN/CIDR override (`0.50x` unverified), `/24` IPv4 & `/48` IPv6 Sybil `1/k` decay before `^1.5` sharpening, `800 ms` latency floor, canary EMA zeroing, `u16_sum == 65535`, and Commit-Reveal v3 (`CRv3`), formally proven in [`docs/mechanism.md`](../docs/mechanism.md).
+- **Proof 1 - Hybrid Rust-First 3-Tier Runtime (`644` Unique CI Tests):** Single-binary `vantage` engine (`revm 43`, `LiteSVM 0.18`, `QuickJS 2 MiB`, `tract-onnx`, `vantage-tlsn` MPC-TLS) + thin Python Bittensor v11 CRv3 & Playwright `UID 10001` bridge verified across **6 CI jobs (`644` unique automated tests: `168` Cargo + `383` unique Python [incl. `12` parity, `37` `bittensor-v11`, `17` `browser-prober` zero-skip] + `77/77` Foundry + `16/16` Web)**, `0/20` (`0.0%`) live Top-20 DeFi FPR, and `20/20` held-out wild drainer recall (`F1 = 1.0`).
+- **Proof 2 - Adversarial Yuma3 CRv3 Incentive Math (`30%` Rubric Core):** Fail-closed Hard Gate (`0.0`), verified `1.0x` residential/mobile vs `0.25x` datacenter ASN/CIDR override (`0.50x` unverified), `/24` IPv4 & `/48` IPv6 Sybil `1/k` decay before `^2` sharpening, `800 ms` latency floor, canary EMA zeroing, `u16_sum == 65535`, and Commit-Reveal v3 (`CRv3`), formally proven in [`docs/mechanism.md`](../docs/mechanism.md).
 - **Proof 3 - Live Testnet, Chain 945 v3 & Public Portal (`3/4` External Gates Verified):** Gate 1 (Docker UID `10001`), Gate 2 (Finney `NetUID 682` 6-UID dual-validator CRv3 + Chain 945 `VantageThreatRegistry` v3 `0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`, `77/77` Foundry), and Gate 4 (`https://vantage-subnet.vercel.app`) are `VERIFIED`; Gate 3 (2-3 physical regional egress hosts) remains `PENDING_EXTERNAL`.
 
 ---
@@ -45,7 +45,7 @@
 ## Slide 5: Incentive Design & Yuma3 CRv3 Anti-Gaming (`30%` Weight)
 - **Fail-Closed Hard Gate (`subnet/reward.py` & `vantage-core`):** Immediate `0.0` on invalid evidence, failed canary, `geo_score < 0.70`, non-finite `NaN`/`Inf`/bool inputs, or bounded latency breach.
 - **5-Factor Score + Tier Multipliers:** Verified `residential`/`mobile` = **`1.0x`**, unverified claims capped at **`0.50x`**, `datacenter` overridden to **`0.25x`** across 26 cloud/VPS ASNs & CIDRs (`subnet/asn_verifier.py`).
-- **Sybil, Collusion & Weight-Copying Immunity:** `/24` IPv4 & `/48` IPv6 `1/k` decay before `^1.5` sharpening, same-prefix equivocation rejection (`0.0`), `800 ms` latency floor, canary EMA reset (`0.0`), Yuma `kappa = 0.50` minority clipping (`W_bar_ij = min(W_ij, W_c_j)`), and live **Commit-Reveal v3 (`CRv3`)** on NetUID 682 (`18%` Owner / `41%` Validators / `41%` Miners). Stage B hardening targets (`btauth/1` receiver binding, per-miner nonces, `(uid, hotkey)` EMA reset, `asymmetric_consensus` validator wiring, `liquid_alpha_enabled=True`) are tracked in [`docs/mechanism.md`](../docs/mechanism.md).
+- **Sybil, Collusion & Weight-Copying Immunity:** `/24` IPv4 & `/48` IPv6 `1/k` decay before `^2` sharpening, same-prefix equivocation rejection (`0.0`), `800 ms` latency floor, canary EMA reset (`0.0`), Yuma `kappa = 0.50` minority clipping (`W_bar_ij = min(W_ij, W_c_j)`), and live **Commit-Reveal v3 (`CRv3`)** on NetUID 682 (`18%` Owner / `41%` Validators / `41%` Miners). Stage B hardening targets (`btauth/1` receiver binding, per-miner nonces, `(uid, hotkey)` EMA reset, `asymmetric_consensus` validator wiring, `liquid_alpha_enabled=True`) are tracked in [`docs/mechanism.md`](../docs/mechanism.md).
 
 ---
 
@@ -88,7 +88,7 @@
 ---
 
 ## Slide 10: Verification Proof & Bitstarter Ask
-- **6-Job CI Matrix (`624` Unique Automated Tests):** `rust` (`160` Cargo + `11` parity), `python` (`371` unique Python), `bittensor-v11` (`36` zero-skip), `browser-prober` (`17` zero-skip incl. live Chromium MV3 E2E), `web` (`16/16` + `tsc` + `next build`), `foundry` (`77/77`).
+- **6-Job CI Matrix (`644` Unique Automated Tests):** `rust` (`168` Cargo + `12` parity), `python` (`383` unique Python), `bittensor-v11` (`37` zero-skip), `browser-prober` (`17` zero-skip incl. live Chromium MV3 E2E), `web` (`16/16` + `tsc` + `next build`), `foundry` (`77/77`).
 - **External Gate Status (`3/4` Verified, `1/4` Pending External):**
   1. **Gate 1 (`VERIFIED`):** Docker `UID 10001` sandbox (`artifacts/phase3/docker_sandbox_proof.json`).
   2. **Gate 2 (`VERIFIED`):** Finney Testnet `NetUID 682` (`6` UIDs, dual-validator CRv3, `artifacts/phase3/testnet_proof.json`) + Chain 945 `VantageThreatRegistry` v3 (`0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`, `artifacts/phase3/evm_registry_v3_proof.json`).

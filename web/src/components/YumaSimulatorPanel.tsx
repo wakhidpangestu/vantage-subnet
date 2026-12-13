@@ -379,7 +379,7 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
                     Normalized Epoch Weight Distribution
                   </h2>
                   <div className="mt-1 font-mono text-[12px] text-dim tabular-nums">
-                    u16_sum: {hasSimulated ? u16Sum : "--"} · sharpening: ^1.5
+                    u16_sum: {hasSimulated ? u16Sum : "--"} · sharpening: ^2
                   </div>
                 </div>
                 <span

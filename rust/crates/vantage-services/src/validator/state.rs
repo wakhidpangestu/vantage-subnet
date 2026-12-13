@@ -66,6 +66,25 @@ impl BaseValidator {
                     self.last_probed.insert(k.clone(), num);
                 }
             }
+            self.bound_last_probed();
+        }
+        if let Some(Value::Object(uh)) = raw.get("uid_hotkeys") {
+            for (k, v) in uh {
+                if let (Ok(uid), Some(hk)) = (k.parse::<i64>(), v.as_str()) {
+                    if !hk.trim().is_empty() {
+                        self.miner_hotkeys
+                            .entry(uid)
+                            .or_insert_with(|| hk.trim().to_string());
+                    }
+                }
+            }
+        }
+        if let Some(Value::Object(fp)) = raw.get("fabrication_penalty") {
+            for (k, v) in fp {
+                if let (Ok(uid), Some(until)) = (k.parse::<i64>(), v.as_i64()) {
+                    self.fabrication_penalty.insert(uid, until);
+                }
+            }
         }
         if let Some(Value::Object(emas)) = raw.get("ema_scores") {
             for (k, v) in emas {
@@ -265,8 +284,20 @@ impl BaseValidator {
             runtime_meta.insert("last_weight_tx_status".to_string(), Value::Null);
         }
 
+        let uid_hotkeys_str: BTreeMap<String, String> = self
+            .miner_hotkeys
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.clone()))
+            .collect();
+        let fabrication_penalty_str: BTreeMap<String, i64> = self
+            .fabrication_penalty
+            .iter()
+            .map(|(k, v)| (k.to_string(), *v))
+            .collect();
         json!({
             "last_probed": self.last_probed,
+            "uid_hotkeys": uid_hotkeys_str,
+            "fabrication_penalty": fabrication_penalty_str,
             "ema_scores": ema_str,
             "weights": weights_str,
             "verified_regions": verified_regions_str,

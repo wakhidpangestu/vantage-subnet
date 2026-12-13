@@ -46,7 +46,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
     blocks: [
       {
         paragraphs: [
-          "Vantage is a decentralized geo-cloaking detection and pre-click wallet firewall subnet built for Bittensor Track 1 (NetUID 682) on a Hybrid Rust-First Runtime (vantage cluster binary + thin Python Bittensor v11.3.8 bridge + Foundry + Next.js 16 + Chrome MV3 + MCP Server). Modern wallet drainers inspect visitor IP reputation and autonomous system numbers: US datacenter security crawlers receive a harmless documentation page, while real users in residential ISPs across APAC, LATAM, and Europe receive Permit2, Seaport OrderComponentsBulkOrder, ERC20.transfer, or Solana signAllTransactions signature traps.",
+          "Vantage is a decentralized geo-cloaking detection and pre-click wallet firewall subnet built for Bittensor Track 1 (NetUID 682) on a Hybrid Rust-First Runtime (vantage cluster binary + thin Python Bittensor v11.3.11 bridge + Foundry + Next.js 16 + Chrome MV3 + MCP Server). Modern wallet drainers inspect visitor IP reputation and autonomous system numbers: US datacenter security crawlers receive a harmless documentation page, while real users in residential ISPs across APAC, LATAM, and Europe receive Permit2, Seaport OrderComponentsBulkOrder, ERC20.transfer, or Solana signAllTransactions signature traps.",
         ],
         figureKind: "pipeline",
       },
@@ -77,7 +77,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
           },
           {
             lead: "Not an unverified claim set.",
-            text: "Hybrid Rust-First Runtime delivers live Finney NetUID 682 multi-UID dual-validator CRv3 proof (block 8616539, neuron_count: 6 across 4 coldkeys / 6 hotkeys; Validator #2 8616333-0008 revealed on-chain at round 34645029, Validator #1 8616375-0006 committed for round 34646471, both validator_permit: true), live Subtensor EVM Testnet VantageThreatRegistry.sol v3 deployment (Chain ID 945, 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F), pure-Rust Tier-0 revm 43.0.3 / LiteSVM 0.18.4 + Tier-1 rquickjs 0.15 (2 MiB) & tract-onnx 0.23 + Tier-2 UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) + vantage-tlsn (tlsn 0.1.0-beta.1, <32 KB .presentation.tlsn) + PBQC RTT (<= 25 ms), CGNAT outbound relay, 77/77 Foundry tests, 624 CI tests, Chrome MV3 extension, and MCP server (vantage_verify_tx).",
+            text: "Hybrid Rust-First Runtime delivers live Finney NetUID 682 multi-UID dual-validator CRv3 proof (block 8616539, neuron_count: 6 across 4 coldkeys / 6 hotkeys; Validator #2 8616333-0008 revealed on-chain at round 34645029, Validator #1 8616375-0006 committed for round 34646471, both validator_permit: true), live Subtensor EVM Testnet VantageThreatRegistry.sol v3 deployment (Chain ID 945, 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F), pure-Rust Tier-0 revm 43.0.3 / LiteSVM 0.18.4 + Tier-1 rquickjs 0.15 (2 MiB) & tract-onnx 0.23 + Tier-2 UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) + vantage-tlsn (tlsn 0.1.0-beta.1, <32 KB .presentation.tlsn) + PBQC RTT (<= 25 ms), CGNAT outbound relay, 77/77 Foundry tests, 644 CI tests, Chrome MV3 extension, and MCP server (vantage_verify_tx).",
           },
         ],
       },
@@ -407,7 +407,7 @@ function verifyThreat(
     blocks: [
       {
         paragraphs: [
-          "Hybrid Rust-First Runtime isolates Bittensor v11.3.8 Python RPC and Tier-2 browser work from the latency-critical Rust HTTP gateway (vantage cluster binary), paired with Foundry contracts, Next.js 16 web UI, Chrome MV3 extension, and MCP server (vantage_verify_tx). The Next.js /api/gateway proxy strictly allowlists 15 (method, path) pairs (including /v1/merkle/latest, /v1/merkle/proof, /v1/witness/tlsn/verify, and /mcp) with a 256 KiB body cap, manual redirects, and server-side credential injection.",
+          "Hybrid Rust-First Runtime isolates Bittensor v11.3.11 Python RPC and Tier-2 browser work from the latency-critical Rust HTTP gateway (vantage cluster binary), paired with Foundry contracts, Next.js 16 web UI, Chrome MV3 extension, and MCP server (vantage_verify_tx). The Next.js /api/gateway proxy strictly allowlists 15 (method, path) pairs (including /v1/merkle/latest, /v1/merkle/proof, /v1/witness/tlsn/verify, and /mcp) with a 256 KiB body cap, manual redirects, and server-side credential injection.",
         ],
         metrics: {
           caption: "Gateway endpoints served by vantage-rs on port 8080 plus CGNAT relay endpoints.",
@@ -494,7 +494,7 @@ function verifyThreat(
     id: "benchmarks",
     group: "Runtime & Tools",
     title: "Benchmarks, Wild Corpus & CI",
-    lead: "Measured Rust vs Python speedups, Playwright BrowserPool RAM, Live Top-20 DeFi + 20 wild drainers, and 624 unique CI tests.",
+    lead: "Measured Rust vs Python speedups, Playwright BrowserPool RAM, Live Top-20 DeFi + 20 wild drainers, and 644 unique CI tests.",
     blocks: [
       {
         paragraphs: [
@@ -523,13 +523,13 @@ function verifyThreat(
         },
       },
       {
-        heading: "6-Job Zero-Skip GitHub Actions CI Matrix (624 Unique Automated Tests)",
+        heading: "6-Job Zero-Skip GitHub Actions CI Matrix (644 Unique Automated Tests)",
         metrics: {
           caption: "Authoritative 6-job CI matrix with 0 skipped enforced on rust/parity, bittensor-v11, browser-prober, and foundry.",
           rows: [
-            { label: "rust", value: "160/160 Cargo + 11/11 parity", note: "63 core + 67 services + 1 cli + 8 revm 43.0.3 + 12 rquickjs 0.15 + 7 LiteSVM 0.18.4 + 2 tract-onnx 0.23 + fmt + clippy + bench", tone: "green" },
-            { label: "python", value: "371 unique (360 job + 11 parity)", note: "360 non-parity + 11 parity (2 bittensor + browser tests run zero-skip in dedicated jobs) + 73-case + 30-case wild + zero em-dash", tone: "green" },
-            { label: "bittensor-v11", value: "36/36 (0 skip)", note: "Real bittensor==11.3.8 SDK, CRv3 bittensor-drand, and Subtensor weight proofs", tone: "green" },
+            { label: "rust", value: "168/168 Cargo + 12/12 parity", note: "63 core + 75 services + 1 cli + 8 revm 43.0.3 + 12 rquickjs 0.15 + 7 LiteSVM 0.18.4 + 2 tract-onnx 0.23 + fmt + clippy + bench", tone: "green" },
+            { label: "python", value: "383 unique (371 job + 12 parity)", note: "371 non-parity + 12 parity (3 bittensor + browser tests run zero-skip in dedicated jobs) + 73-case + 30-case wild + zero em-dash", tone: "green" },
+            { label: "bittensor-v11", value: "37/37 (0 skip)", note: "Real bittensor==11.3.11 SDK, CRv3 bittensor-drand, and Subtensor weight proofs", tone: "green" },
             { label: "browser-prober", value: "17/17 (0 skip)", note: "16 BrowserPool/sandbox tests + 1 live Chrome MV3 Chromium E2E test", tone: "green" },
             { label: "foundry", value: "77/77 (0 skip)", note: "77 unit, fuzz, invariant & 3-pass security audit tests on VantageThreatRegistry.sol v3", tone: "green" },
             { label: "web", value: "16/16 + tsc + next build", note: "pnpm --frozen-lockfile, 16/16 proxy (15 routes), contract, Merkle and Telegram tests", tone: "green" },

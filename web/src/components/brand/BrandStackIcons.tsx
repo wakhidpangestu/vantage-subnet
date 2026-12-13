@@ -241,9 +241,9 @@ export const BUILT_WITH_TOOLS: StackIcon[] = [
     ),
   },
   {
-    name: "Python Bittensor v11.3.8",
+    name: "Python Bittensor v11.3.11",
     shortLabel: "Python",
-    roleTooltip: "Thin Bittensor v11.3.8 SDK + CGNAT bridge",
+    roleTooltip: "Thin Bittensor v11.3.11 SDK + CGNAT bridge",
     href: "/docs#pipeline",
     render: () => (
       <span className="grid size-[18px] place-items-center rounded-[4px] bg-white p-[2px]">

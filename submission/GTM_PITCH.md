@@ -52,7 +52,7 @@ A Bittensor geo-vantage subnet succeeds only when **supply** (geographically div
 
 ### Side A: Supply Bootstrapping (Miners)
 1. **Low-Friction Residential Miner Kit (Zero-GPU Entry):** Single `vantage-rs` binary (`vantage cluster` / `vantage miner`) or `scripts/deploy/docker-compose.browser-sandbox.yml` (`UID 10001` IPv4/IPv6 firewall). Incremental hardware/power/bandwidth cost is `$5 - $15/mo`.
-2. **Region Scarcity & 4x Residential Advantage:** `VANTAGE_TIER_MULTIPLIERS` pays **`1.0x`** for verified residential/mobile ASNs vs **`0.25x`** for datacenter/VPS nodes (`subnet/asn_verifier.py`), while `/24` IPv4 & `/48` IPv6 Sybil decay (`1/k` before `^1.5` sharpening) prevents VPS farms from diluting honest operators.
+2. **Region Scarcity & 4x Residential Advantage:** `VANTAGE_TIER_MULTIPLIERS` pays **`1.0x`** for verified residential/mobile ASNs vs **`0.25x`** for datacenter/VPS nodes (`subnet/asn_verifier.py`), while `/24` IPv4 & `/48` IPv6 Sybil decay (`1/k` before `^2` sharpening) prevents VPS farms from diluting honest operators.
 3. **CGNAT Outbound Pull Relay (Implemented in Rust + Python):** Consumer ISPs (IndiHome, Biznet, 4G/5G CGNAT) block inbound `bt.ServeAxon` ports. Vantage ships an authenticated outbound pull-worker relay (`vantage relay` / `vantage miner --relay-url`, `subnet/relay.py` `RelayPullWorker`), allowing home-lab miners to long-poll `POST /relay/pull` over outbound HTTPS with zero open router ports.
 4. **Community Distribution Channels:** Bittensor miner communities (Discord/Telegram), APAC/LATAM Web3 security guilds, and DePIN/home-lab operators.
 
@@ -80,9 +80,9 @@ A Bittensor geo-vantage subnet succeeds only when **supply** (geographically div
 
 ---
 
-## 6. Scope Honesty Snapshot (`624` CI Tests, `3/4` External Gates Verified)
+## 6. Scope Honesty Snapshot (`644` CI Tests, `3/4` External Gates Verified)
 
-- **Verified Codebase & CI Matrix (`624` Unique Automated Tests across 6 CI Jobs):** `160` Cargo (`63` core + `67` services + `1` cli + `8` revm sim + `12` QuickJS sandbox + `7` LiteSVM + `2` ONNX classifier) + `371` unique Python (`360` non-parity + `11` Rust-Python parity; `36` `bittensor-v11` + `17` `browser-prober` zero-skip in dedicated CI jobs) + `77/77` Foundry (`VantageThreatRegistry` v3) + `16/16` Web tests, plus `0/20` (`0.0%`) live Top-20 DeFi FPR and `20/20` wild drainer recall (`F1 = 1.0`).
+- **Verified Codebase & CI Matrix (`644` Unique Automated Tests across 6 CI Jobs):** `168` Cargo (`63` core + `75` services + `1` cli + `8` revm sim + `12` QuickJS sandbox + `7` LiteSVM + `2` ONNX classifier) + `383` unique Python (`371` non-parity + `12` Rust-Python parity; `37` `bittensor-v11` + `17` `browser-prober` zero-skip in dedicated CI jobs) + `77/77` Foundry (`VantageThreatRegistry` v3) + `16/16` Web tests, plus `0/20` (`0.0%`) live Top-20 DeFi FPR and `20/20` wild drainer recall (`F1 = 1.0`).
 - **Phase 3/4 External Gate Status (`3/4` Verified, `1/4` Pending External):**
   1. **Gate 1 (`VERIFIED`):** Live Docker Sandbox (`UID 10001`, `18 iptables + 16 ip6tables` `OUTPUT` lines, `artifacts/phase3/docker_sandbox_proof.json`).
   2. **Gate 2 (`VERIFIED`):** Finney Testnet `NetUID 682` (`6` UIDs across `4` coldkeys / `6` hotkeys, dual-validator CRv3 `8616375-0006` & `8616333-0008`, `artifacts/phase3/testnet_proof.json`) + Subtensor EVM Chain 945 `VantageThreatRegistry` v3 (`0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`, `77/77` Foundry verified in `artifacts/phase3/evm_registry_v3_proof.json`).

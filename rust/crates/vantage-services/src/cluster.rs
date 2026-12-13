@@ -18,10 +18,16 @@ use vantage_core::pqc::HybridKeypair;
 use vantage_core::prober::safe_fetch;
 use vantage_core::protocol::VantageProbeSynapse;
 
-use crate::canary::canary_router;
+use crate::canary::{canary_router_with_registry, new_slug, per_miner_canary_url, CanaryRegistry};
 use crate::gateway::{gateway_router, init_db, GatewayConfig, MinerEndpointBinding};
 use crate::miner::{miner_router, MinerConfig};
-use crate::validator::{query_http_miners_async_with_keypair, BaseValidator, SharedValidatorState};
+use crate::validator::{
+    query_http_miners_per_miner, BaseValidator, MinerDispatch, SharedValidatorState,
+};
+
+/// Probe tier used for both canary and organic cluster probes, matching the gateway's organic
+/// `/v1/scan` tier so a miner cannot separate canaries by tier.
+pub const CLUSTER_PROBE_TIER: &str = "tier2_browser";
 
 #[derive(Debug, Clone)]
 pub struct ClusterMinerSpec {
@@ -185,6 +191,7 @@ impl Default for ClusterConfig {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_validator_epoch(
     validator: &mut BaseValidator,
     canary_port: u16,
@@ -193,6 +200,7 @@ async fn run_validator_epoch(
     netuid: i64,
     db_path: &Path,
     caller_keypair: Option<&HybridKeypair>,
+    canary_registry: &CanaryRegistry,
 ) {
     let canary_base = format!("http://127.0.0.1:{canary_port}");
     validator
@@ -207,39 +215,64 @@ async fn run_validator_epoch(
     let mut failed_canary_uids = BTreeSet::new();
     let mut canary_checked = 0usize;
 
-    // 1. Rotating canary witness pass per miner region
+    // 1. Rotating canary witness pass: one challenge per miner (own task_id + 128-bit nonce,
+    // bound to its UID and hotkey), its own opaque canary URL with the hotkey-bound beacon
+    // registered on the canary origin, and all miners queried concurrently. Nothing on the wire
+    // distinguishes the canary from an organic probe (same tier, no canary-only headers).
+    let mut canary_dispatches: Vec<MinerDispatch> = Vec::new();
     for (spec, ep) in DEFAULT_MINER_SPECS.iter().zip(miner_endpoints.iter()) {
-        let can_syn = validator.build_challenge(
-            &format!("{canary_base}/"),
+        let hk = validator.miner_hotkeys.get(&spec.uid).cloned();
+        let slug = new_slug();
+        let can_syn = validator.build_challenge_for(
+            &per_miner_canary_url(&format!("{canary_base}/"), &slug),
             spec.region,
-            "tier1_fast",
+            CLUSTER_PROBE_TIER,
             Some("canary"),
             None,
             None,
+            Some(spec.uid),
+            hk.as_deref(),
         );
         // Canary challenges must always be masked on the wire so miners see a standard probe.
         debug_assert_ne!(can_syn.task_type, "canary");
-        let resps = query_http_miners_async_with_keypair(
-            &can_syn,
-            std::slice::from_ref(ep),
-            Some(&[spec.uid]),
-            Some(5.0),
-            caller_keypair,
-            validator.hmac_secret.as_deref(),
-            None,
-        )
-        .await;
-        if let Some((_, resp, _)) = resps.into_iter().next() {
-            canary_checked += 1;
-            if !validator.verify_canary_witness(spec.uid, &resp, beacon_secret) {
-                failed_canary_uids.insert(spec.uid);
-                validator.verified_regions.remove(&spec.uid);
-                validator
-                    .region_claim_status
-                    .insert(spec.uid, "canary_failed".to_string());
-            }
-        } else {
+        canary_registry.register(
+            &slug,
+            &can_syn.nonce,
+            spec.region,
+            hk.as_deref(),
+            beacon_secret,
+        );
+        canary_dispatches.push(MinerDispatch {
+            endpoint: ep.clone(),
+            synapse: can_syn,
+            expected_uid: Some(spec.uid),
+            receiver_hotkey: hk,
+        });
+    }
+    let canary_resps = query_http_miners_per_miner(
+        &canary_dispatches,
+        Some(5.0),
+        caller_keypair,
+        validator.hmac_secret.as_deref(),
+        None,
+    )
+    .await;
+    let mut canary_responded: BTreeSet<i64> = BTreeSet::new();
+    for (idx, resp, _) in canary_resps {
+        let Some(uid) = canary_dispatches.get(idx).and_then(|d| d.expected_uid) else {
+            continue;
+        };
+        canary_checked += 1;
+        canary_responded.insert(uid);
+        if !validator.verify_canary_witness(uid, &resp, beacon_secret) {
+            failed_canary_uids.insert(uid);
+            validator.record_canary_failure(uid, Some(&resp));
+        }
+    }
+    for spec in DEFAULT_MINER_SPECS.iter() {
+        if !canary_responded.contains(&spec.uid) {
             failed_canary_uids.insert(spec.uid);
+            validator.record_canary_failure(spec.uid, None);
         }
     }
 
@@ -307,20 +340,31 @@ async fn run_validator_epoch(
             .get(&target_url)
             .cloned()
             .unwrap_or((None, None));
-        let challenge = validator.build_challenge(
-            &target_url,
-            &region,
-            "tier1_fast",
-            Some("live_probe"),
-            base_html,
-            base_status,
-        );
-        let group_uids: Vec<i64> = members.iter().map(|(uid, _)| *uid).collect();
-        let group_eps: Vec<String> = members.iter().map(|(_, ep)| ep.clone()).collect();
-        let resps = query_http_miners_async_with_keypair(
-            &challenge,
-            &group_eps,
-            Some(&group_uids),
+        // Per-miner challenges even inside one (target, region) group: no shared (task_id, nonce).
+        let dispatches: Vec<MinerDispatch> = members
+            .iter()
+            .map(|(uid, ep)| {
+                let hk = validator.miner_hotkeys.get(uid).cloned();
+                let syn = validator.build_challenge_for(
+                    &target_url,
+                    &region,
+                    CLUSTER_PROBE_TIER,
+                    Some("live_probe"),
+                    base_html.clone(),
+                    base_status,
+                    Some(*uid),
+                    hk.as_deref(),
+                );
+                MinerDispatch {
+                    endpoint: ep.clone(),
+                    synapse: syn,
+                    expected_uid: Some(*uid),
+                    receiver_hotkey: hk,
+                }
+            })
+            .collect();
+        let resps = query_http_miners_per_miner(
+            &dispatches,
             Some(5.0),
             caller_keypair,
             validator.hmac_secret.as_deref(),
@@ -443,8 +487,10 @@ pub async fn run_cluster(cfg: ClusterConfig) -> Result<(), String> {
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let mut join_set = JoinSet::new();
 
-    // 2. Spawn Canary server
-    let canary_app = canary_router(Some(cfg.beacon_secret.clone()));
+    // 2. Spawn Canary server (legacy region routes + header-less per-miner registry routes)
+    let canary_registry = CanaryRegistry::default();
+    let canary_app =
+        canary_router_with_registry(Some(cfg.beacon_secret.clone()), canary_registry.clone());
     let mut canary_rx = shutdown_rx.clone();
     join_set.spawn(async move {
         let srv = axum::serve(canary_listener, canary_app).with_graceful_shutdown(async move {
@@ -508,6 +554,8 @@ pub async fn run_cluster(cfg: ClusterConfig) -> Result<(), String> {
             allowed_hotkeys: Some(allowed_callers.clone()),
             witness_keypair: witness_kp.clone(),
             witness_secret: witness_secret.clone(),
+            // Local lab only: the loopback canary simulates geo-cloaking by region header.
+            canary_test_hook: true,
             ..Default::default()
         };
         let app = miner_router(miner_cfg).into_make_service_with_connect_info::<SocketAddr>();
@@ -555,7 +603,7 @@ pub async fn run_cluster(cfg: ClusterConfig) -> Result<(), String> {
     }
     for binding in &miner_bindings {
         if let Some(ref hk) = binding.expected_hotkey {
-            validator.miner_hotkeys.insert(binding.uid, hk.clone());
+            validator.observe_uid_hotkey(binding.uid, hk);
         }
         if let Some(ref pk) = binding.expected_hybrid_pubkey {
             validator
@@ -573,6 +621,7 @@ pub async fn run_cluster(cfg: ClusterConfig) -> Result<(), String> {
         cfg.netuid,
         &cfg.db_path,
         Some(validator_kp.as_ref()),
+        &canary_registry,
     )
     .await;
 
@@ -611,6 +660,7 @@ pub async fn run_cluster(cfg: ClusterConfig) -> Result<(), String> {
     let netuid = cfg.netuid;
     let db_path = cfg.db_path.clone();
     let epoch_caller_kp = validator_kp.clone();
+    let epoch_registry = canary_registry.clone();
     join_set.spawn(async move {
         let mut ticker = tokio::time::interval(Duration::from_secs(interval_secs));
         ticker.tick().await; // skip immediate tick since initial epoch already ran
@@ -626,6 +676,7 @@ pub async fn run_cluster(cfg: ClusterConfig) -> Result<(), String> {
                         netuid,
                         &db_path,
                         Some(epoch_caller_kp.as_ref()),
+                        &epoch_registry,
                     ).await;
                 }
             }

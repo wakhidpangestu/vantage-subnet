@@ -1,0 +1,679 @@
+//! Stage B protocol hardening (Rust parity with `tests/unit/security/test_stage_b_protocol_hardening.py`
+//! and `tests/unit/core/test_asymmetric_consensus_integration.py`).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use chrono::Utc;
+use reqwest::Client;
+use serde_json::{json, Value};
+use tokio::net::TcpListener;
+
+use vantage_core::geo_rtt::{lookup_anchor_coord, RttAttestation};
+use vantage_core::pqc::HybridKeypair;
+use vantage_core::protocol::{
+    canonical_request_payload, compute_evidence_hash, hmac_sha256_hex, payload_digest,
+    sign_synapse_hybrid, VantageProbeSynapse, HDR_HOTKEY, HDR_NONCE, HDR_RECEIVER, HDR_SIGNATURE,
+    HDR_TIMESTAMP,
+};
+use vantage_core::reward::{
+    compute_epoch_weights, compute_speed_score, normalize_weights, score_response,
+    MinerObservation, WEIGHTS_POWER,
+};
+use vantage_services::canary::{
+    canary_router_with_registry, new_slug, per_miner_canary_url, CanaryRegistry,
+};
+use vantage_services::egress_witness::canonical_rtt_attestation_bytes;
+use vantage_services::miner::{
+    cheat_schedule_hit, handle_synapse, miner_router, parse_cheat_fraction, MinerConfig,
+};
+use vantage_services::validator::{
+    canary_beacon_token, query_http_miners_per_miner, BaseValidator, MinerDispatch, MAX_LAST_PROBED,
+};
+
+const CLEAN_HTML: &str =
+    "<html><head><title>Docs</title></head><body><p>Official documentation.</p></body></html>";
+
+async fn spawn(app: axum::Router) -> (u16, tokio::task::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    let svc = app.into_make_service_with_connect_info::<SocketAddr>();
+    let handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, svc).await;
+    });
+    (port, handle)
+}
+
+fn miner_cfg(uid: i64, kp: &Arc<HybridKeypair>, allowed: &BTreeSet<String>) -> MinerConfig {
+    MinerConfig {
+        uid,
+        region: "APAC-ID".to_string(),
+        keypair: Some(kp.clone()),
+        hotkey: Some(kp.ed25519_hotkey()),
+        allow_open: false,
+        allowed_hotkeys: Some(allowed.clone()),
+        ..Default::default()
+    }
+}
+
+fn fixture(syn: &mut VantageProbeSynapse, html: &str) {
+    syn.payload = json!({"html": html, "status_code": 200});
+}
+
+#[tokio::test]
+async fn test_wrong_receiver_rejected() {
+    let val_kp = HybridKeypair::from_seed([0x31u8; 32]);
+    let kp_a = Arc::new(HybridKeypair::from_seed([0x41u8; 32]));
+    let kp_b = Arc::new(HybridKeypair::from_seed([0x42u8; 32]));
+    let mut allowed = BTreeSet::new();
+    allowed.insert(val_kp.ed25519_hotkey());
+    let (pa, ha) = spawn(miner_router(miner_cfg(1, &kp_a, &allowed))).await;
+    let (pb, hb) = spawn(miner_router(miner_cfg(2, &kp_b, &allowed))).await;
+    let ep_a = format!("http://127.0.0.1:{pa}");
+    let ep_b = format!("http://127.0.0.1:{pb}");
+
+    let mut val = BaseValidator::new("live_probe", 0.0, None, None, true);
+    let mut syn = val.build_challenge_for(
+        "https://docs.example/claim",
+        "APAC-ID",
+        "tier2_browser",
+        Some("live_probe"),
+        None,
+        None,
+        Some(1),
+        Some(&kp_a.ed25519_hotkey()),
+    );
+    fixture(&mut syn, CLEAN_HTML);
+
+    // Signed for Miner A (receiver = A) but delivered to Miner B: B rejects the relay.
+    let relayed = query_http_miners_per_miner(
+        &[MinerDispatch {
+            endpoint: ep_b.clone(),
+            synapse: syn.clone(),
+            expected_uid: None,
+            receiver_hotkey: Some(kp_a.ed25519_hotkey()),
+        }],
+        Some(5.0),
+        Some(&val_kp),
+        None,
+        None,
+    )
+    .await;
+    assert!(
+        relayed.is_empty(),
+        "Miner B must reject a request signed for Miner A"
+    );
+
+    // Rewriting the receiver header breaks the signature (the receiver is signed).
+    let ts = Utc::now().timestamp_millis();
+    let pd = payload_digest(&syn.payload);
+    let msg = canonical_request_payload(
+        &syn.task_id,
+        &syn.task_type,
+        &syn.target_url,
+        &syn.target_region,
+        &syn.probe_tier,
+        &syn.nonce,
+        syn.deadline_ms,
+        &val_kp.ed25519_hotkey(),
+        ts,
+        &pd,
+        &kp_a.ed25519_hotkey(),
+    );
+    let sig = val_kp.sign_raw_ed25519_hex(&msg);
+    let forged = Client::new()
+        .post(format!("{ep_b}/probe"))
+        .header(HDR_HOTKEY, val_kp.ed25519_hotkey())
+        .header(HDR_SIGNATURE, &sig)
+        .header(HDR_TIMESTAMP, ts.to_string())
+        .header(HDR_NONCE, &syn.nonce)
+        .header(HDR_RECEIVER, kp_b.ed25519_hotkey())
+        .json(&syn)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(forged.status(), 401);
+    let body: Value = Client::new()
+        .post(format!("{ep_b}/probe"))
+        .header(HDR_HOTKEY, val_kp.ed25519_hotkey())
+        .header(HDR_SIGNATURE, &sig)
+        .header(HDR_TIMESTAMP, ts.to_string())
+        .header(HDR_NONCE, &syn.nonce)
+        .header(HDR_RECEIVER, kp_a.ed25519_hotkey())
+        .json(&syn)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(body["detail"]
+        .as_str()
+        .unwrap_or("")
+        .contains("different receiver"));
+
+    // The genuine addressee accepts it.
+    let ok = query_http_miners_per_miner(
+        &[MinerDispatch {
+            endpoint: ep_a.clone(),
+            synapse: syn.clone(),
+            expected_uid: Some(1),
+            receiver_hotkey: Some(kp_a.ed25519_hotkey()),
+        }],
+        Some(5.0),
+        Some(&val_kp),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(ok.len(), 1);
+    assert_eq!(ok[0].1.miner_uid, Some(1));
+
+    // Receiver is part of the canonical signed payload.
+    let a = canonical_request_payload("t", "x", "u", "r", "p", "n", 1, "c", 1, "d", "A");
+    let b = canonical_request_payload("t", "x", "u", "r", "p", "n", 1, "c", 1, "d", "B");
+    assert_ne!(a, b);
+    let parsed: Value = serde_json::from_slice(&a).unwrap();
+    assert_eq!(parsed["receiver_hotkey"], "A");
+
+    ha.abort();
+    hb.abort();
+}
+
+#[tokio::test]
+async fn test_answer_from_other_miner_nonce_rejected() {
+    let secret = "copy-beacon-secret";
+    let kp_a = Arc::new(HybridKeypair::from_seed([0x61u8; 32]));
+    let kp_b = Arc::new(HybridKeypair::from_seed([0x62u8; 32]));
+    let hk_a = kp_a.ed25519_hotkey();
+    let hk_b = kp_b.ed25519_hotkey();
+    let mut val = BaseValidator::new("live_probe", 0.0, None, None, true);
+    val.observe_uid_hotkey(1, &hk_a);
+    val.observe_uid_hotkey(2, &hk_b);
+
+    let mut chal_a = val.build_challenge_for(
+        "https://canary.example/a",
+        "APAC-ID",
+        "tier2_browser",
+        Some("canary"),
+        None,
+        None,
+        Some(1),
+        Some(&hk_a),
+    );
+    let mut chal_b = val.build_challenge_for(
+        "https://canary.example/b",
+        "APAC-ID",
+        "tier2_browser",
+        Some("canary"),
+        None,
+        None,
+        Some(2),
+        Some(&hk_b),
+    );
+    assert_ne!(chal_a.nonce, chal_b.nonce);
+    assert_ne!(chal_a.task_id, chal_b.task_id);
+    assert_eq!(chal_a.nonce.len(), 32);
+
+    let tok_a = canary_beacon_token(&chal_a.nonce, "APAC-ID", Some(&hk_a), secret);
+    let html_a = format!(
+        r#"<html><head><meta name="vantage-beacon" content="{tok_a}"></head><body>Canary</body></html>"#
+    );
+    fixture(&mut chal_a, &html_a);
+    let cfg_a = MinerConfig {
+        uid: 1,
+        region: "APAC-ID".to_string(),
+        keypair: Some(kp_a.clone()),
+        hotkey: Some(hk_a.clone()),
+        ..Default::default()
+    };
+    let cfg_b = MinerConfig {
+        uid: 2,
+        region: "APAC-ID".to_string(),
+        keypair: Some(kp_b.clone()),
+        hotkey: Some(hk_b.clone()),
+        ..Default::default()
+    };
+    let resp_a = handle_synapse(&cfg_a, chal_a.clone()).await;
+    assert_eq!(resp_a.result["beacon_token"], tok_a);
+    assert!(val.verify_canary_witness(1, &resp_a, secret));
+
+    // (1) B forwards A's response verbatim.
+    assert!(!val.verify_response_with_identity(&resp_a, Some(2), Some(&hk_b), None, None));
+
+    // (2) B re-stamps A's (task_id, nonce) answer with its own UID and signature.
+    let mut restamped = resp_a.clone();
+    restamped.miner_uid = Some(2);
+    restamped.signer_hotkey = Some(hk_b.clone());
+    restamped.evidence_hash = Some(compute_evidence_hash(&restamped));
+    sign_synapse_hybrid(&mut restamped, &kp_b).unwrap();
+    assert!(!val.verify_response_with_identity(&restamped, Some(2), Some(&hk_b), None, None));
+    assert!(!val.verify_canary_witness(2, &restamped, secret));
+
+    // (3) B answers its OWN challenge but pastes A's evidence_html / dom_hash / beacon_token.
+    fixture(&mut chal_b, &html_a);
+    let copied = handle_synapse(&cfg_b, chal_b.clone()).await;
+    assert_eq!(copied.result["beacon_token"], tok_a);
+    assert!(val.verify_response_with_identity(&copied, Some(2), Some(&hk_b), None, None));
+    assert!(!val.verify_canary_witness(2, &copied, secret));
+    assert_ne!(
+        tok_a,
+        canary_beacon_token(&chal_b.nonce, "APAC-ID", Some(&hk_b), secret)
+    );
+
+    // (4) B pastes A's evidence_hash onto its own answer.
+    let mut pasted = copied.clone();
+    pasted.evidence_hash = resp_a.evidence_hash.clone();
+    assert!(!val.verify_response_with_identity(&pasted, Some(2), Some(&hk_b), None, None));
+
+    // The fabricated canary claim latches B at the canary reset.
+    assert!(val.record_canary_failure(2, Some(&copied)));
+    assert!(val.fabrication_penalized_uids().contains(&2));
+}
+
+#[tokio::test]
+async fn test_new_hotkey_on_uid_resets_score() {
+    let dir = std::env::temp_dir().join(format!("vantage_stage_b_{}", uuid::Uuid::new_v4()));
+    let state_path = dir.join("validator_state.json");
+    let kp_old = Arc::new(HybridKeypair::from_seed([0x71u8; 32]));
+    let kp_new = Arc::new(HybridKeypair::from_seed([0x72u8; 32]));
+
+    let mut val = BaseValidator::new("live_probe", 0.0, Some(state_path.clone()), None, false);
+    assert!(!val.observe_uid_hotkey(1, &kp_old.ed25519_hotkey()));
+    val.verified_regions.insert(1, "APAC-ID".to_string());
+    val.region_claim_status
+        .insert(1, "canary_beacon_passed".to_string());
+    val.ema_scores.insert(1, 0.8);
+    val.ema_scores.insert(2, 0.6);
+    val.observed_prefixes.insert(1, "pref_1".to_string());
+    val.save_state();
+
+    // Persisted and reloaded: the uid -> hotkey binding survives a restart.
+    let reloaded = BaseValidator::new("live_probe", 0.0, Some(state_path.clone()), None, false);
+    assert_eq!(
+        reloaded.miner_hotkeys.get(&1),
+        Some(&kp_old.ed25519_hotkey())
+    );
+
+    // A new hotkey takes UID 1: EMA AND verified region are reset immediately.
+    assert!(val.observe_uid_hotkey(1, &kp_new.ed25519_hotkey()));
+    assert!(!val.ema_scores.contains_key(&1));
+    assert!(!val.verified_regions.contains_key(&1));
+    assert!(!val.region_claim_status.contains_key(&1));
+    assert!(!val.observed_prefixes.contains_key(&1));
+    assert_eq!(val.ema_scores.get(&2), Some(&0.6));
+    assert_eq!(val.miner_hotkeys.get(&1), Some(&kp_new.ed25519_hotkey()));
+
+    // Through scoring: the rotated hotkey earns from zero, with no inherited geo trust.
+    let mut syn = val.build_challenge_for(
+        "https://docs.example/claim",
+        "APAC-ID",
+        "tier2_browser",
+        Some("live_probe"),
+        None,
+        None,
+        Some(1),
+        Some(&kp_new.ed25519_hotkey()),
+    );
+    fixture(&mut syn, CLEAN_HTML);
+    let cfg = MinerConfig {
+        uid: 1,
+        region: "APAC-ID".to_string(),
+        keypair: Some(kp_new.clone()),
+        hotkey: Some(kp_new.ed25519_hotkey()),
+        ..Default::default()
+    };
+    let resp = handle_synapse(&cfg, syn).await;
+    val.evaluate_step(
+        &[resp],
+        Some(&[1]),
+        Some(&[1, 2]),
+        Some(&[900.0]),
+        &BTreeSet::new(),
+    );
+    assert_eq!(val.ema_scores.get(&1).copied().unwrap_or(0.0), 0.0);
+    assert!(!val.verified_regions.contains_key(&1));
+
+    // Same hotkey again is a no-op.
+    assert!(!val.observe_uid_hotkey(1, &kp_new.ed25519_hotkey()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_fake_latency_ignored() {
+    let mut val = BaseValidator::new("live_probe", 0.0, None, Some(b"sec".to_vec()), false);
+    val.verified_regions.insert(1, "APAC-ID".to_string());
+    let cfg = MinerConfig {
+        uid: 1,
+        region: "APAC-ID".to_string(),
+        hmac_secret: Some(b"sec".to_vec()),
+        ..Default::default()
+    };
+    let mut syn = val.build_challenge_for(
+        "https://docs.example/claim",
+        "APAC-ID",
+        "tier2_browser",
+        Some("live_probe"),
+        None,
+        None,
+        Some(1),
+        None,
+    );
+    fixture(&mut syn, CLEAN_HTML);
+    let mut resp = handle_synapse(&cfg, syn).await;
+    resp.latency_ms = Some(1.0); // the miner claims 1 ms
+
+    let observed = val.default_scorer(&resp, Some(1), Some(4500.0), true);
+    assert_eq!(observed.latency_ms, 4500.0);
+
+    let missing = val.default_scorer(&resp, Some(1), None, true);
+    assert_eq!(missing.latency_ms, missing.max_latency_ms);
+    assert_ne!(missing.latency_ms, 1.0);
+    assert_eq!(
+        compute_speed_score(missing.latency_ms, 800.0, missing.max_latency_ms),
+        0.0
+    );
+    let fast = val.default_scorer(&resp, Some(1), Some(500.0), true);
+    assert!(score_response(&missing, 1.0) < score_response(&fast, 1.0));
+    assert!(score_response(&observed, 1.0) < score_response(&fast, 1.0));
+}
+
+#[test]
+fn test_power_sharpens_against_sybils() {
+    assert_eq!(WEIGHTS_POWER, 2.0);
+    let honest = MinerObservation {
+        uid: 1,
+        correctness: 0.95,
+        geo_score: 0.95,
+        ip_prefix_hash: Some("p_honest".to_string()),
+        dom_hash: Some("d".to_string()),
+        ..Default::default()
+    };
+    for n in [2i64, 3, 5, 8] {
+        let mut obs = vec![honest.clone()];
+        for i in 0..n {
+            obs.push(MinerObservation {
+                uid: 100 + i,
+                correctness: 0.95,
+                geo_score: 0.95,
+                ip_prefix_hash: Some("p_sybil".to_string()),
+                dom_hash: Some("d".to_string()),
+                ..Default::default()
+            });
+        }
+        let w = compute_epoch_weights(&obs, None, 0.20).unwrap();
+        let combined: f64 = (0..n).map(|i| w[&(100 + i)]).sum();
+        assert!(
+            combined < w[&1],
+            "n={n} combined={combined} honest={}",
+            w[&1]
+        );
+        let ratio = combined / w[&1];
+        let expected = (n as f64).powf(1.0 - WEIGHTS_POWER);
+        assert!((ratio - expected).abs() <= expected * 1e-3 + 1e-6);
+    }
+    let mut scores = BTreeMap::new();
+    scores.insert(1, 0.8);
+    for i in 0..4 {
+        scores.insert(100 + i, 0.2);
+    }
+    let w2 = normalize_weights(&scores, 2.0).unwrap();
+    let w15 = normalize_weights(&scores, 1.5).unwrap();
+    let s2: f64 = (0..4).map(|i| w2[&(100 + i)]).sum();
+    let s15: f64 = (0..4).map(|i| w15[&(100 + i)]).sum();
+    assert!(s2 < s15);
+}
+
+#[test]
+fn test_last_probed_is_lru_bounded_and_cheat_schedule() {
+    let mut val = BaseValidator::new("live_probe", 0.0, None, None, false);
+    for i in 0..(MAX_LAST_PROBED + 25) {
+        val.last_probed
+            .insert(format!("host-{i:06}.example"), i as f64);
+    }
+    assert!(val.can_probe_target("https://fresh.example/", 1e9));
+    assert_eq!(val.last_probed.len(), MAX_LAST_PROBED);
+    assert!(val.last_probed.contains_key("fresh.example"));
+    assert!(!val.last_probed.contains_key("host-000000.example"));
+
+    // Deterministic cheat schedule (parity with Python cheat_schedule_hit).
+    let hits: Vec<bool> = (0..6).map(|i| cheat_schedule_hit(i, 0.5)).collect();
+    assert_eq!(hits, vec![true, false, true, false, true, false]);
+    assert!((0..10).all(|i| !cheat_schedule_hit(i, 0.0)));
+    assert!((0..10).all(|i| cheat_schedule_hit(i, 1.0)));
+    assert_eq!(parse_cheat_fraction("0.5"), Ok(0.5));
+    assert!(parse_cheat_fraction("1.5").is_err());
+    assert!(parse_cheat_fraction("abc").is_err());
+}
+
+#[tokio::test]
+async fn test_cheater_miner_fraction_05_gets_zero_with_headerless_canary() {
+    let secret = "rs-cheater-beacon";
+    let registry = CanaryRegistry::default();
+    let (canary_port, ch) = spawn(canary_router_with_registry(
+        Some(secret.to_string()),
+        registry.clone(),
+    ))
+    .await;
+    let val_kp = HybridKeypair::from_seed([0x11u8; 32]);
+    let mut allowed = BTreeSet::new();
+    allowed.insert(val_kp.ed25519_hotkey());
+    let kp_h = Arc::new(HybridKeypair::from_seed([0x21u8; 32]));
+    let kp_c = Arc::new(HybridKeypair::from_seed([0x22u8; 32]));
+    let mut cfg_h = miner_cfg(1, &kp_h, &allowed);
+    cfg_h.allow_loopback_ports = vec![canary_port];
+    cfg_h.cheat_fraction = 0.0;
+    let mut cfg_c = miner_cfg(2, &kp_c, &allowed);
+    cfg_c.allow_loopback_ports = vec![canary_port];
+    cfg_c.cheat_fraction = 0.5;
+    cfg_c.ip_prefix_hash = "pref_cheater".to_string();
+    let (ph, hh) = spawn(miner_router(cfg_h)).await;
+    let (pc, hc) = spawn(miner_router(cfg_c)).await;
+    let eps = [
+        (
+            1i64,
+            format!("http://127.0.0.1:{ph}"),
+            kp_h.ed25519_hotkey(),
+        ),
+        (
+            2i64,
+            format!("http://127.0.0.1:{pc}"),
+            kp_c.ed25519_hotkey(),
+        ),
+    ];
+
+    let mut val = BaseValidator::new("live_probe", 0.0, None, None, false);
+    for (uid, _, hk) in &eps {
+        val.observe_uid_hotkey(*uid, hk);
+    }
+    let mut cheater_ema = Vec::new();
+    let mut weights = BTreeMap::new();
+    for _round in 0..4 {
+        let mut dispatches = Vec::new();
+        for (uid, ep, hk) in &eps {
+            let slug = new_slug();
+            let syn = val.build_challenge_for(
+                &per_miner_canary_url(
+                    &format!("http://127.0.0.1:{canary_port}/permit2-kit"),
+                    &slug,
+                ),
+                "APAC-ID",
+                "tier2_browser",
+                Some("canary"),
+                None,
+                None,
+                Some(*uid),
+                Some(hk),
+            );
+            registry.register(&slug, &syn.nonce, "APAC-ID", Some(hk), secret);
+            dispatches.push(MinerDispatch {
+                endpoint: ep.clone(),
+                synapse: syn,
+                expected_uid: Some(*uid),
+                receiver_hotkey: Some(hk.clone()),
+            });
+        }
+        let resps =
+            query_http_miners_per_miner(&dispatches, Some(10.0), Some(&val_kp), None, None).await;
+        assert_eq!(resps.len(), 2);
+        let mut failed = BTreeSet::new();
+        let mut syns = Vec::new();
+        let mut uids = Vec::new();
+        let mut lats = Vec::new();
+        for (idx, resp, lat) in resps {
+            let uid = dispatches[idx].expected_uid.unwrap();
+            if !val.verify_canary_witness(uid, &resp, secret) {
+                failed.insert(uid);
+                val.record_canary_failure(uid, Some(&resp));
+            }
+            syns.push(resp);
+            uids.push(uid);
+            lats.push(lat);
+        }
+        weights = val.evaluate_step(&syns, Some(&uids), Some(&[1, 2]), Some(&lats), &failed);
+        cheater_ema.push(val.ema_scores.get(&2).copied().unwrap_or(0.0));
+    }
+    assert!(val.fabrication_penalized_uids().contains(&2));
+    assert!(cheater_ema.windows(2).all(|w| w[1] <= w[0]));
+    assert_eq!(*cheater_ema.last().unwrap(), 0.0);
+    assert_eq!(weights.get(&2).copied().unwrap_or(0.0), 0.0);
+    assert!(weights.get(&1).copied().unwrap_or(0.0) > 0.9);
+    assert_eq!(
+        val.verified_regions.get(&1).map(String::as_str),
+        Some("APAC-ID")
+    );
+    ch.abort();
+    hh.abort();
+    hc.abort();
+}
+
+#[tokio::test]
+async fn test_evaluate_step_verified_tlsn_whistleblower_overrides_clean_same_region_peers() {
+    const KEY: &str = "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001";
+    let witness_secret = b"rs-rtt-witness-secret".to_vec();
+    let drainer = "<html><head><title>Claim</title></head><body><script>const p='Permit2'; eth_sendTransaction({}); setApprovalForAll(true);</script></body></html>";
+    let target = "https://claim.example/airdrop";
+
+    async fn run(
+        tlsn_ok: bool,
+        witness_secret: &[u8],
+        drainer: &str,
+        target: &str,
+    ) -> (BaseValidator, BTreeMap<i64, f64>) {
+        let mut val = BaseValidator::new("live_probe", 0.0, None, None, false);
+        val.witness_secret = Some(witness_secret.to_vec());
+        val.tlsn_notary_keys = vec![KEY.to_string()];
+        let plan: [(i64, &str, bool); 5] = [
+            (1, "APAC-ID", true),
+            (2, "APAC-ID", false),
+            (3, "APAC-ID", false),
+            (4, "APAC-ID", false),
+            (5, "EU-DE", false),
+        ];
+        let mut resps = Vec::new();
+        for (uid, region, whistle) in plan {
+            let kp = Arc::new(HybridKeypair::from_seed([0x80u8 + uid as u8; 32]));
+            val.observe_uid_hotkey(uid, &kp.ed25519_hotkey());
+            val.verified_regions.insert(uid, region.to_string());
+            let mut syn = val.build_challenge_for(
+                target,
+                region,
+                "tier2_browser",
+                Some("live_probe"),
+                None,
+                None,
+                Some(uid),
+                Some(&kp.ed25519_hotkey()),
+            );
+            let html = if whistle { drainer } else { CLEAN_HTML };
+            fixture(&mut syn, html);
+            let cfg = MinerConfig {
+                uid,
+                region: region.to_string(),
+                keypair: Some(kp.clone()),
+                hotkey: Some(kp.ed25519_hotkey()),
+                ip_prefix_hash: format!("pref_{uid}"),
+                ..Default::default()
+            };
+            let mut resp = handle_synapse(&cfg, syn).await;
+            // Signed RTT attestation from the region's anchor (30 ms: inside the light cone).
+            let att = RttAttestation {
+                anchor_id: lookup_anchor_coord(region).unwrap().anchor_id,
+                miner_uid: uid as u64,
+                hotkey: Some(kp.ed25519_hotkey()),
+                nonce: uuid::Uuid::new_v4().simple().to_string(),
+                observed_rtt_ms: 30.0,
+                measured_at_ms: Utc::now().timestamp_millis(),
+                observed_ip: None,
+            };
+            let sig =
+                hmac_sha256_hex(witness_secret, &canonical_rtt_attestation_bytes(&att)).unwrap();
+            resp.result["rtt_attestation"] = json!(att);
+            resp.result["rtt_signature"] = json!(sig);
+            resp.evidence_hash = Some(compute_evidence_hash(&resp));
+            sign_synapse_hybrid(&mut resp, &kp).unwrap();
+            if whistle {
+                assert_eq!(resp.status_class, "cloaked_malicious");
+                resp.result["tlsn_witness"] = json!({"presentation_b64": "AAAA"});
+                resp.evidence_hash = Some(compute_evidence_hash(&resp));
+                sign_synapse_hybrid(&mut resp, &kp).unwrap();
+                let verified = json!({
+                    "verified": true,
+                    "notary_public_key": KEY,
+                    "server_name": "claim.example",
+                    "connection_time_unix": Utc::now().timestamp() as u64,
+                    "request_revealed": format!("GET /airdrop HTTP/1.1\r\nhost: claim.example\r\nx-vantage-nonce: {}\r\n\r\n", resp.nonce),
+                    "response_body_redacted": false,
+                    "response_body_sha256": "ab",
+                });
+                let key = format!("{}:{}", resp.task_id, uid);
+                val.tlsn_verified.insert(
+                    key,
+                    if tlsn_ok {
+                        Ok(verified)
+                    } else {
+                        Err("verification failed".to_string())
+                    },
+                );
+            } else {
+                assert_eq!(resp.status_class, "clean");
+            }
+            resps.push(resp);
+        }
+        let uids: Vec<i64> = (1..=5).collect();
+        let w = val.evaluate_step(
+            &resps,
+            Some(&uids),
+            Some(&uids),
+            Some(&[900.0; 5]),
+            &BTreeSet::new(),
+        );
+        (val, w)
+    }
+
+    let (val, w) = run(true, &witness_secret, drainer, target).await;
+    let summary = val.runtime_metadata["asymmetric_consensus_last_step"].clone();
+    assert_eq!(summary[0]["convicted_regions"], json!(["APAC-ID"]));
+    assert_eq!(summary[0]["verified_witness_uids"], json!([1]));
+    assert_eq!(summary[0]["slashed_liar_uids"], json!([2, 3, 4]));
+    assert!(w[&1] > 0.0);
+    for liar in [2i64, 3, 4] {
+        assert_eq!(w[&liar], 0.0);
+        assert!(val.miner_telemetry[&liar]
+            .telemetry_flags
+            .contains(&"asymmetric_consensus_slashed_liar".to_string()));
+    }
+    assert!(w[&5] > 0.0, "the EU-DE clean report is not slashed");
+    assert!(w[&1] > w[&5]);
+
+    // A forged witness never slashes honest clean peers.
+    let (val_f, w_f) = run(false, &witness_secret, drainer, target).await;
+    assert!(!val_f
+        .runtime_metadata
+        .contains_key("asymmetric_consensus_last_step"));
+    assert_eq!(w_f[&1], 0.0);
+    for uid in [2i64, 3, 4, 5] {
+        assert!(w_f[&uid] > 0.0);
+    }
+}
