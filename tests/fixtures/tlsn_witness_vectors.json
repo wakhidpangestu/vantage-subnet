@@ -1,0 +1,365 @@
+{
+ "now_unix": 1000030,
+ "max_age_s": 600,
+ "cases": [
+  {
+   "name": "ok",
+   "witness": {
+    "verified": true,
+    "notary_public_key": "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001",
+    "server_name": "app.uniswap.org",
+    "connection_time_unix": 1000000,
+    "request_revealed": "GET /robots.txt HTTP/1.1\r\nhost: app.uniswap.org\r\nX-Vantage-Nonce:  abc123 \r\nuser-agent: XXXX\r\n\r\n",
+    "response_body_redacted": false,
+    "response_body_sha256": "ff"
+   },
+   "target_url": "https://App.Uniswap.org/robots.txt",
+   "nonce": "abc123",
+   "trusted_keys": [
+    "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001"
+   ],
+   "expect_error": null
+  },
+  {
+   "name": "ok_key_case",
+   "witness": {
+    "verified": true,
+    "notary_public_key": "02A48F57E87F9DAA9022E81E42D45DA68C3CD043C63DACE7D3A97C0F2514DB2001",
+    "server_name": "app.uniswap.org",
+    "connection_time_unix": 1000000,
+    "request_revealed": "GET /robots.txt HTTP/1.1\r\nhost: app.uniswap.org\r\nX-Vantage-Nonce:  abc123 \r\nuser-agent: XXXX\r\n\r\n",
+    "response_body_redacted": false,
+    "response_body_sha256": "ff"
+   },
+   "target_url": "https://App.Uniswap.org/robots.txt",
+   "nonce": "abc123",
+   "trusted_keys": [
+    " 02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001 "
+   ],
+   "expect_error": null
+  },
+  {
+   "name": "not_verified",
+   "witness": {
+    "verified": false,
+    "notary_public_key": "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001",
+    "server_name": "app.uniswap.org",
+    "connection_time_unix": 1000000,
+    "request_revealed": "GET /robots.txt HTTP/1.1\r\nhost: app.uniswap.org\r\nX-Vantage-Nonce:  abc123 \r\nuser-agent: XXXX\r\n\r\n",
+    "response_body_redacted": false,
+    "response_body_sha256": "ff"
+   },
+   "target_url": "https://App.Uniswap.org/robots.txt",
+   "nonce": "abc123",
+   "trusted_keys": [
+    "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001"
+   ],
+   "expect_error": "presentation not verified"
+  },
+  {
+   "name": "verified_not_bool",
+   "witness": {
+    "verified": "true",
+    "notary_public_key": "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001",
+    "server_name": "app.uniswap.org",
+    "connection_time_unix": 1000000,
+    "request_revealed": "GET /robots.txt HTTP/1.1\r\nhost: app.uniswap.org\r\nX-Vantage-Nonce:  abc123 \r\nuser-agent: XXXX\r\n\r\n",
+    "response_body_redacted": false,
+    "response_body_sha256": "ff"
+   },
+   "target_url": "https://App.Uniswap.org/robots.txt",
+   "nonce": "abc123",
+   "trusted_keys": [
+    "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001"
+   ],
+   "expect_error": "presentation not verified"
+  },
+  {
+   "name": "untrusted",
+   "witness": {
+    "verified": true,
+    "notary_public_key": "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001",
+    "server_name": "app.uniswap.org",
+    "connection_time_unix": 1000000,
+    "request_revealed": "GET /robots.txt HTTP/1.1\r\nhost: app.uniswap.org\r\nX-Vantage-Nonce:  abc123 \r\nuser-agent: XXXX\r\n\r\n",
+    "response_body_redacted": false,
+    "response_body_sha256": "ff"
+   },
+   "target_url": "https://App.Uniswap.org/robots.txt",
+   "nonce": "abc123",
+   "trusted_keys": [
+    "03abababababababababababababababababababababababababababababababab"
+   ],
+   "expect_error": "notary is not trusted by this validator"
+  },
+  {
+   "name": "short_key",
+   "witness": {
+    "verified": true,
+    "notary_public_key": "02ab",
+    "server_name": "app.uniswap.org",
+    "connection_time_unix": 1000000,
+    "request_revealed": "GET /robots.txt HTTP/1.1\r\nhost: app.uniswap.org\r\nX-Vantage-Nonce:  abc123 \r\nuser-agent: XXXX\r\n\r\n",
+    "response_body_redacted": false,
+    "response_body_sha256": "ff"
+   },
+   "target_url": "https://App.Uniswap.org/robots.txt",
+   "nonce": "abc123",
+   "trusted_keys": [
+    "02ab"
+   ],
+   "expect_error": "notary is not trusted by this validator"
+  },
+  {
+   "name": "http_target",
+   "witness": {
+    "verified": true,
+    "notary_public_key": "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001",
+    "server_name": "app.uniswap.org",
+    "connection_time_unix": 1000000,
+    "request_revealed": "GET /robots.txt HTTP/1.1\r\nhost: app.uniswap.org\r\nX-Vantage-Nonce:  abc123 \r\nuser-agent: XXXX\r\n\r\n",
+    "response_body_redacted": false,
+    "response_body_sha256": "ff"
+   },
+   "target_url": "http://app.uniswap.org/robots.txt",
+   "nonce": "abc123",
+   "trusted_keys": [
+    "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001"
+   ],
+   "expect_error": "target is not an https URL"
+  },
+  {
+   "name": "wrong_host",
+   "witness": {
+    "verified": true,
+    "notary_public_key": "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001",
+    "server_name": "app.uniswap.org",
+    "connection_time_unix": 1000000,
+    "request_revealed": "GET /robots.txt HTTP/1.1\r\nhost: app.uniswap.org\r\nX-Vantage-Nonce:  abc123 \r\nuser-agent: XXXX\r\n\r\n",
+    "response_body_redacted": false,
+    "response_body_sha256": "ff"
+   },
+   "target_url": "https://app.aave.com/robots.txt",
+   "nonce": "abc123",
+   "trusted_keys": [
+    "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001"
+   ],
+   "expect_error": "witness is for app.uniswap.org, challenge is for app.aave.com"
+  },
+  {
+   "name": "wrong_path",
+   "witness": {
+    "verified": true,
+    "notary_public_key": "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001",
+    "server_name": "app.uniswap.org",
+    "connection_time_unix": 1000000,
+    "request_revealed": "GET /robots.txt HTTP/1.1\r\nhost: app.uniswap.org\r\nX-Vantage-Nonce:  abc123 \r\nuser-agent: XXXX\r\n\r\n",
+    "response_body_redacted": false,
+    "response_body_sha256": "ff"
+   },
+   "target_url": "https://app.uniswap.org/",
+   "nonce": "abc123",
+   "trusted_keys": [
+    "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001"
+   ],
+   "expect_error": "witness requested /robots.txt, challenge is /"
+  },
+  {
+   "name": "query_path_ok",
+   "witness": {
+    "verified": true,
+    "notary_public_key": "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001",
+    "server_name": "app.uniswap.org",
+    "connection_time_unix": 1000000,
+    "request_revealed": "GET /?q=1 HTTP/1.1\r\nx-vantage-nonce: abc123\r\n\r\n",
+    "response_body_redacted": false,
+    "response_body_sha256": "ff"
+   },
+   "target_url": "https://app.uniswap.org?q=1#frag",
+   "nonce": "abc123",
+   "trusted_keys": [
+    "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001"
+   ],
+   "expect_error": null
+  },
+  {
+   "name": "wrong_nonce",
+   "witness": {
+    "verified": true,
+    "notary_public_key": "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001",
+    "server_name": "app.uniswap.org",
+    "connection_time_unix": 1000000,
+    "request_revealed": "GET /robots.txt HTTP/1.1\r\nhost: app.uniswap.org\r\nX-Vantage-Nonce:  abc123 \r\nuser-agent: XXXX\r\n\r\n",
+    "response_body_redacted": false,
+    "response_body_sha256": "ff"
+   },
+   "target_url": "https://App.Uniswap.org/robots.txt",
+   "nonce": "zzz",
+   "trusted_keys": [
+    "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001"
+   ],
+   "expect_error": "challenge nonce is not in the notarized request"
+  },
+  {
+   "name": "empty_nonce",
+   "witness": {
+    "verified": true,
+    "notary_public_key": "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001",
+    "server_name": "app.uniswap.org",
+    "connection_time_unix": 1000000,
+    "request_revealed": "GET /robots.txt HTTP/1.1\r\nhost: app.uniswap.org\r\nX-Vantage-Nonce:  abc123 \r\nuser-agent: XXXX\r\n\r\n",
+    "response_body_redacted": false,
+    "response_body_sha256": "ff"
+   },
+   "target_url": "https://App.Uniswap.org/robots.txt",
+   "nonce": "",
+   "trusted_keys": [
+    "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001"
+   ],
+   "expect_error": "challenge nonce is not in the notarized request"
+  },
+  {
+   "name": "nonce_in_request_line_only",
+   "witness": {
+    "verified": true,
+    "notary_public_key": "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001",
+    "server_name": "app.uniswap.org",
+    "connection_time_unix": 1000000,
+    "request_revealed": "GET /robots.txt?x-vantage-nonce:abc123 HTTP/1.1\r\n\r\n",
+    "response_body_redacted": false,
+    "response_body_sha256": "ff"
+   },
+   "target_url": "https://App.Uniswap.org/robots.txt",
+   "nonce": "abc123",
+   "trusted_keys": [
+    "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001"
+   ],
+   "expect_error": "witness requested /robots.txt?x-vantage-nonce:abc123, challenge is /robots.txt"
+  },
+  {
+   "name": "no_time",
+   "witness": {
+    "verified": true,
+    "notary_public_key": "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001",
+    "server_name": "app.uniswap.org",
+    "connection_time_unix": null,
+    "request_revealed": "GET /robots.txt HTTP/1.1\r\nhost: app.uniswap.org\r\nX-Vantage-Nonce:  abc123 \r\nuser-agent: XXXX\r\n\r\n",
+    "response_body_redacted": false,
+    "response_body_sha256": "ff"
+   },
+   "target_url": "https://App.Uniswap.org/robots.txt",
+   "nonce": "abc123",
+   "trusted_keys": [
+    "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001"
+   ],
+   "expect_error": "no connection time"
+  },
+  {
+   "name": "float_time",
+   "witness": {
+    "verified": true,
+    "notary_public_key": "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001",
+    "server_name": "app.uniswap.org",
+    "connection_time_unix": 1000000.5,
+    "request_revealed": "GET /robots.txt HTTP/1.1\r\nhost: app.uniswap.org\r\nX-Vantage-Nonce:  abc123 \r\nuser-agent: XXXX\r\n\r\n",
+    "response_body_redacted": false,
+    "response_body_sha256": "ff"
+   },
+   "target_url": "https://App.Uniswap.org/robots.txt",
+   "nonce": "abc123",
+   "trusted_keys": [
+    "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001"
+   ],
+   "expect_error": "no connection time"
+  },
+  {
+   "name": "stale",
+   "witness": {
+    "verified": true,
+    "notary_public_key": "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001",
+    "server_name": "app.uniswap.org",
+    "connection_time_unix": 1,
+    "request_revealed": "GET /robots.txt HTTP/1.1\r\nhost: app.uniswap.org\r\nX-Vantage-Nonce:  abc123 \r\nuser-agent: XXXX\r\n\r\n",
+    "response_body_redacted": false,
+    "response_body_sha256": "ff"
+   },
+   "target_url": "https://App.Uniswap.org/robots.txt",
+   "nonce": "abc123",
+   "trusted_keys": [
+    "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001"
+   ],
+   "expect_error": "connection time 1 is not fresh (now 1000030)"
+  },
+  {
+   "name": "future",
+   "witness": {
+    "verified": true,
+    "notary_public_key": "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001",
+    "server_name": "app.uniswap.org",
+    "connection_time_unix": 1000091,
+    "request_revealed": "GET /robots.txt HTTP/1.1\r\nhost: app.uniswap.org\r\nX-Vantage-Nonce:  abc123 \r\nuser-agent: XXXX\r\n\r\n",
+    "response_body_redacted": false,
+    "response_body_sha256": "ff"
+   },
+   "target_url": "https://App.Uniswap.org/robots.txt",
+   "nonce": "abc123",
+   "trusted_keys": [
+    "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001"
+   ],
+   "expect_error": "connection time 1000091 is not fresh (now 1000030)"
+  },
+  {
+   "name": "edge_age",
+   "witness": {
+    "verified": true,
+    "notary_public_key": "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001",
+    "server_name": "app.uniswap.org",
+    "connection_time_unix": 999430,
+    "request_revealed": "GET /robots.txt HTTP/1.1\r\nhost: app.uniswap.org\r\nX-Vantage-Nonce:  abc123 \r\nuser-agent: XXXX\r\n\r\n",
+    "response_body_redacted": false,
+    "response_body_sha256": "ff"
+   },
+   "target_url": "https://App.Uniswap.org/robots.txt",
+   "nonce": "abc123",
+   "trusted_keys": [
+    "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001"
+   ],
+   "expect_error": null
+  },
+  {
+   "name": "redacted",
+   "witness": {
+    "verified": true,
+    "notary_public_key": "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001",
+    "server_name": "app.uniswap.org",
+    "connection_time_unix": 1000000,
+    "request_revealed": "GET /robots.txt HTTP/1.1\r\nhost: app.uniswap.org\r\nX-Vantage-Nonce:  abc123 \r\nuser-agent: XXXX\r\n\r\n",
+    "response_body_redacted": true,
+    "response_body_sha256": "ff"
+   },
+   "target_url": "https://App.Uniswap.org/robots.txt",
+   "nonce": "abc123",
+   "trusted_keys": [
+    "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001"
+   ],
+   "expect_error": "response body is redacted"
+  },
+  {
+   "name": "redacted_missing",
+   "witness": {
+    "verified": true,
+    "notary_public_key": "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001",
+    "server_name": "app.uniswap.org",
+    "connection_time_unix": 1000000,
+    "request_revealed": "GET /robots.txt HTTP/1.1\r\nhost: app.uniswap.org\r\nX-Vantage-Nonce:  abc123 \r\nuser-agent: XXXX\r\n\r\n",
+    "response_body_sha256": "ff"
+   },
+   "target_url": "https://App.Uniswap.org/robots.txt",
+   "nonce": "abc123",
+   "trusted_keys": [
+    "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001"
+   ],
+   "expect_error": "response body is redacted"
+  }
+ ]
+}

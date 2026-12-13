@@ -45,6 +45,7 @@ from subnet.protocol import (
     verify_synapse_signature,
 )
 from subnet.reward import MinerObservation
+from subnet import tlsn_witness
 
 VALID_STATUS_CLASSES = frozenset({"clean", "cloaked_malicious", "waf_blocked"})
 VALID_CLEAN_HTTP_STATUS = frozenset({200, 301, 302, 304})
@@ -60,6 +61,9 @@ _EXECUTABLE_HTML_RE = re.compile(r"<script\b|\bon[a-z]+\s*=", re.IGNORECASE)
 _EVIDENCE_BASELINE_MAX_CHARS = 65536
 MAX_MINER_HTTP_BODY_BYTES = 512 * 1024
 MAX_EVIDENCE_HTML_CHARS = 65536
+# Tier-2 TLSNotary witnesses (values match the Rust validator).
+TLSN_MAX_AGE_S = 600
+TLSN_MISSING_EVIDENCE_QUALITY = 0.5
 MAX_EXTERNAL_SCRIPT_EVIDENCE_VALIDATOR_CHARS = 32768
 MAX_EXTERNAL_SCRIPT_EVIDENCE_VALIDATOR_BYTES = 131072
 MAX_EXTERNAL_SCRIPT_URLS = 32
@@ -1177,6 +1181,12 @@ class BaseValidator:
         self.rtt_replay_cache = RttReplayCache()
         self._verified_rtt_by_task: "OrderedDict[Tuple[int, str], Tuple[Dict[str, Any], Dict[str, Any]]]" = OrderedDict()
         self.asn_db_path = str(asn_db_path) if asn_db_path is not None else None
+        # Tier-2 TLSNotary witnesses (same configuration and rules as the Rust validator).
+        self.tlsn_bin: Optional[str] = (os.environ.get("VANTAGE_TLSN_BIN") or "").strip() or None
+        self.tlsn_notary_keys: List[str] = [
+            k.strip().lower() for k in (os.environ.get("VANTAGE_TLSN_NOTARY_KEYS") or "").split(",") if k.strip()
+        ]
+        self._tlsn_verified: Dict[str, Tuple[bool, Any]] = {}
         self.relay_url = (
             relay_url.strip().rstrip("/")
             if isinstance(relay_url, str) and relay_url.strip()
@@ -1899,6 +1909,59 @@ class BaseValidator:
             )
         return True
 
+    @staticmethod
+    def _tlsn_key(resp: VantageProbeSynapse) -> str:
+        return f"{resp.task_id}:{resp.miner_uid if resp.miner_uid is not None else -1}"
+
+    @staticmethod
+    def _tlsn_presentation(resp: VantageProbeSynapse) -> Optional[str]:
+        result = resp.result if isinstance(resp.result, dict) else {}
+        witness = result.get("tlsn_witness")
+        b64 = witness.get("presentation_b64") if isinstance(witness, dict) else None
+        return b64 if isinstance(b64, str) else None
+
+    def prepare_tlsn_witnesses(self, responses: Sequence[VantageProbeSynapse]) -> None:
+        """Run ``vantage-tlsn verify`` on every TLSNotary witness before scoring (no-op when off)."""
+        self._tlsn_verified = {}
+        if not self.tlsn_bin or not self.tlsn_notary_keys:
+            return
+        summary: Dict[str, Any] = {}
+        for resp in responses:
+            b64 = self._tlsn_presentation(resp)
+            if b64 is None:
+                continue
+            ok, out = tlsn_witness.verify_presentation(self.tlsn_bin, b64)
+            self._tlsn_verified[self._tlsn_key(resp)] = (ok, out)
+            summary[self._tlsn_key(resp)] = (
+                {"verified": True, "server_name": out.get("server_name"), "response_body_sha256": out.get("response_body_sha256")}
+                if ok
+                else {"verified": False, "error": out}
+            )
+        self.runtime_metadata["tlsn_witnesses_last_step"] = summary
+
+    def tlsn_evidence_quality(self, resp: VantageProbeSynapse) -> Optional[float]:
+        """Q_evid for the TLSNotary part of a response, or ``None`` when the witness is forged or
+        does not match the challenge (the response then fails). Mirrors the Rust validator."""
+        if not self.tlsn_notary_keys or not resp.target_url.startswith("https://"):
+            return 1.0
+        if self._tlsn_presentation(resp) is None:
+            return TLSN_MISSING_EVIDENCE_QUALITY
+        verdict = self._tlsn_verified.get(self._tlsn_key(resp))
+        if verdict is None:
+            return TLSN_MISSING_EVIDENCE_QUALITY
+        ok, out = verdict
+        if not ok:
+            return None
+        matched, _ = tlsn_witness.check_witness(
+            out,
+            trusted_notary_keys=self.tlsn_notary_keys,
+            target_url=resp.target_url,
+            nonce=resp.nonce,
+            now_unix=tlsn_witness.now_unix(),
+            max_age_s=TLSN_MAX_AGE_S,
+        )
+        return 1.0 if matched else None
+
     def default_scorer(
         self,
         resp: VantageProbeSynapse,
@@ -1969,6 +2032,9 @@ class BaseValidator:
         result_map = resp.result if isinstance(resp.result, dict) else {}
         if not _result_payload_within_bounds(resp, result_map):
             return _fail_obs(float(auth_deadline), claimed or target)
+        tlsn_quality = self.tlsn_evidence_quality(resp)
+        if tlsn_quality is None:
+            return _fail_obs(float(auth_deadline), claimed or target)
 
         reg_name = claimed or target
         submitted_rtt = "rtt_attestation" in result_map
@@ -2024,6 +2090,7 @@ class BaseValidator:
                 ip_prefix_hash=effective_prefix,
                 dom_hash=resp.dom_hash,
                 structural_dom_hash=waf_structural_hash,
+                evidence_quality=tlsn_quality,
                 status_class="waf_blocked",
                 max_latency_ms=float(auth_deadline),
                 region=claimed or target,
@@ -2189,6 +2256,7 @@ class BaseValidator:
             ip_prefix_hash=effective_prefix,
             dom_hash=resp.dom_hash,
             structural_dom_hash=structural_dom_hash,
+            evidence_quality=tlsn_quality,
             status_class="ok",
             max_latency_ms=float(auth_deadline),
             region=claimed or target,
@@ -2504,6 +2572,7 @@ class BaseValidator:
         sync_sqlite: bool = True,
     ) -> Dict[int, float]:
         """Score responses, prune off-metagraph UIDs, zero offline weights, and persist state."""
+        self.prepare_tlsn_witnesses(responses)
         failed_canary_set = {int(u) for u in failed_canary_uids} if failed_canary_uids is not None else set()
         if expected_bindings is not None:
             if len(expected_bindings) != len(responses):

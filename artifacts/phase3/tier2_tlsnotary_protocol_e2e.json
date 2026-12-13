@@ -166,5 +166,5 @@
     "source": "vantage_core::reward::score_response, test validator::tlsn_incentive_tests"
   },
   "reading": "Case a: all 5 witnesses verified and matched the challenge, Q_evid 1.0. Case b: Q_evid 0.5. Case c: the presentations verify cryptographically but are signed by an untrusted notary, so every response fails and all weights are 0. Weights are normalized across miners, so compare cases by Q_evid and status, not by weight; case a ran 5 epochs and b 6. In case c the evidence_quality of 1.0 is the default of a failed observation (the response scores 0 through evidence_valid=false and the hard gate), not a judgement of the witness.",
-  "not_covered": "The Python validator (subnet/) does not verify TLSNotary witnesses yet: it signs and checks the result object but scores Q_evid as before. Miners and validators on one machine, so notary-to-miner network latency is not measured."
+  "not_covered": "This run used the Rust validator. The Python validator applies the same checks and scores (tests/core/test_tlsn_witness.py, including a real presentation verified by the real vantage-tlsn binary) but was not run in this cluster, since it needs a bittensor wallet. The Python miner does not produce witnesses. Miners and validators shared one machine, so notary-to-miner network latency is not measured."
 }

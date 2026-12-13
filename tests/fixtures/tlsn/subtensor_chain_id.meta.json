@@ -1,0 +1,10 @@
+{
+  "what": "Real TLSNotary presentation: POST eth_chainId to https://test.chain.opentensor.ai (Subtensor EVM testnet, chain 945), notarized by a one-off local notary, request carries X-Vantage-Nonce: fixture-nonce-0001.",
+  "notary_public_key": "02860667bd9675b5637fed1e09979b6c6cf2db431e23188ff9f9af31e3af1e9332",
+  "target_url": "https://test.chain.opentensor.ai",
+  "nonce": "fixture-nonce-0001",
+  "connection_time_unix": 1797164545,
+  "response_body_sha256": "9a5e6d355703a48846ebd371faac73b8222c1ea6d11d67f66946f96778773bbe",
+  "response_body": "{\"jsonrpc\":\"2.0\",\"result\":\"0x3b1\",\"id\":1}",
+  "note": "The notary key was created for this fixture only and discarded; it is trusted nowhere."
+}
