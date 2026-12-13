@@ -1765,6 +1765,81 @@ async fn run_revm_fork_simulation(
     Some(revm_outcome_json(&out, &block, calls, latency_ms))
 }
 
+/// Base64 wire transactions in a `solana_sign*` request's params (strings, `{transaction}` or
+/// `{transactions: [...]}`), at most 16.
+fn solana_wire_transactions(params: &Value) -> Vec<String> {
+    fn walk(v: &Value, out: &mut Vec<String>, depth: usize) {
+        if depth > 4 || out.len() >= 16 {
+            return;
+        }
+        match v {
+            Value::String(s) if s.len() >= 100 && s.len() <= 16_384 => {
+                if vantage_svm::decode_transaction(s).is_ok() {
+                    out.push(s.clone());
+                }
+            }
+            Value::Array(a) => a.iter().for_each(|x| walk(x, out, depth + 1)),
+            Value::Object(m) => m.values().for_each(|x| walk(x, out, depth + 1)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(params, &mut out, 0);
+    out
+}
+
+/// Tier 0 for Solana: execute the transactions the page wants signed in LiteSVM, over accounts
+/// forked from `VANTAGE_SOLANA_SIMULATION_RPC_URL`. `None` when not applicable.
+async fn maybe_run_solana_simulation(
+    cfg: &super::GatewayConfig,
+    method: &str,
+    params: &Value,
+) -> Option<Value> {
+    let url = cfg
+        .solana_simulation_rpc_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())?
+        .to_string();
+    canonical_solana_method(&method.trim().to_ascii_lowercase())
+        .filter(|m| *m != "solana_signMessage")?;
+    let wires = solana_wire_transactions(params);
+    if wires.is_empty() {
+        return None;
+    }
+    if validate_public_host(&url, &cfg.allow_loopback_ports)
+        .await
+        .map_or(true, |ips| ips.is_empty())
+    {
+        return Some(
+            json!({"mode": "static_only", "error": "solana_simulation_rpc_blocked_by_ssrf_policy"}),
+        );
+    }
+    let job = tokio::task::spawn_blocking(move || -> Result<Value, String> {
+        let txs: Vec<_> = wires
+            .iter()
+            .map(|w| vantage_svm::decode_transaction(w).map_err(|e| e.to_string()))
+            .collect::<Result<_, _>>()?;
+        // The wallet signs as the fee payer of the first transaction.
+        let user = *txs[0]
+            .message
+            .static_account_keys()
+            .first()
+            .ok_or("transaction has no accounts")?;
+        let rpc = vantage_svm::RpcSource::new(&url).map_err(|e| e.to_string())?;
+        let out = vantage_svm::simulate(&rpc, user, &txs).map_err(|e| e.to_string())?;
+        let mut v = serde_json::to_value(&out).map_err(|e| e.to_string())?;
+        v["mode"] = json!("litesvm_fork");
+        v["rpc_requests"] = json!(rpc.requests.get());
+        Ok(v)
+    });
+    match tokio::time::timeout(Duration::from_secs(10), job).await {
+        Ok(Ok(Ok(v))) => Some(v),
+        Ok(Ok(Err(e))) => Some(json!({"mode": "static_only", "error": format!("litesvm: {e}")})),
+        _ => Some(json!({"mode": "static_only", "error": "litesvm_timeout"})),
+    }
+}
+
 async fn maybe_run_eth_call_simulation(
     cfg: &super::GatewayConfig,
     method: &str,
@@ -2159,7 +2234,28 @@ pub(crate) async fn rpc_guard(
         );
     }
 
-    let simulation = maybe_run_eth_call_simulation(&state.cfg, &req.method, &req.params).await;
+    let solana_sim = maybe_run_solana_simulation(&state.cfg, &req.method, &req.params).await;
+    if let Some(sv) = &solana_sim {
+        if sv.get("block_recommended").and_then(Value::as_bool) == Some(true) {
+            for f in sv
+                .get("findings")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .filter(|f| !f.contains("would fail"))
+            {
+                RpcPayloadInspection::push_unique(
+                    &mut reasons,
+                    format!("Simulated (LiteSVM): {f}"),
+                );
+            }
+        }
+    }
+    let simulation = match solana_sim {
+        Some(v) => v,
+        None => maybe_run_eth_call_simulation(&state.cfg, &req.method, &req.params).await,
+    };
     if simulation.get("reverted").and_then(Value::as_bool) == Some(true) {
         RpcPayloadInspection::push_unique(&mut reasons, SIMULATION_REVERT_MSG.to_string());
     }
@@ -2274,6 +2370,31 @@ pub(crate) async fn rpc_guard(
         "tier_executed": tier0.tier_executed,
         "zktls_attestation": Value::Null,
     })))
+}
+
+#[cfg(test)]
+mod solana_guard_tests {
+    use super::*;
+    use vantage_svm::build::{set_owner, tx};
+
+    #[test]
+    fn finds_wire_transactions_in_common_param_shapes() {
+        let k = |n: u8| solana_address::Address::new_from_array([n; 32]);
+        let wire = vantage_svm::encode_transaction(&tx(k(1), &[set_owner(k(2), k(1), k(3))]));
+        for params in [
+            json!([wire.clone()]),
+            json!([[wire.clone(), wire.clone()]]),
+            json!({"transactions": [wire.clone()]}),
+            json!([{"transaction": wire.clone()}]),
+        ] {
+            let found = solana_wire_transactions(&params);
+            assert!(!found.is_empty(), "{params}");
+            assert!(found.iter().all(|w| *w == wire));
+        }
+        assert!(
+            solana_wire_transactions(&json!(["not a transaction", "x".repeat(200)])).is_empty()
+        );
+    }
 }
 
 #[cfg(test)]

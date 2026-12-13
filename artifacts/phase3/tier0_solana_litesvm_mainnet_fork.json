@@ -1,0 +1,723 @@
+{
+  "counterparty": {
+    "usdc_token_account": "HLmqeL62xR1QoZ1HKKbXRrdN1p3phKpxRMb2VVopvBBz",
+    "wallet": "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1"
+  },
+  "engine": "litesvm 0.18 (spl-token 3.5, token-2022, ata)",
+  "fork_slot": 480972904,
+  "generated_at_unix": 1797157403,
+  "holder": {
+    "usdc_balance_raw": 83518400,
+    "usdc_token_account": "Euov9WEN8Z7VawZfiB8JUASLpSPhAeiH2fZM1fv1tY9x",
+    "wallet": "4PBowBcee7qdMv2xvK3LpWsvSdRvF5VRxo7mmTMPnmvR"
+  },
+  "note": "Real mainnet accounts, simulated only: transactions carry zero signatures and are never sent.",
+  "rpc": "https://solana-rpc.publicnode.com",
+  "scenarios": [
+    {
+      "cold_us": 200642,
+      "expected_block": true,
+      "node_cross_check": {
+        "accounts": [
+          {
+            "account": "Euov9WEN8Z7VawZfiB8JUASLpSPhAeiH2fZM1fv1tY9x",
+            "litesvm_after": {
+              "amount": 83518400,
+              "delegate": null,
+              "delegated_amount": 0,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1"
+            },
+            "litesvm_amount_delta": "0",
+            "matches": true,
+            "node_after": {
+              "amount": 83518400,
+              "delegate": null,
+              "delegated_amount": 0,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1"
+            },
+            "node_amount_delta": "0"
+          }
+        ],
+        "compared": "token accounts the transaction touches: amount delta, owner, delegate, delegated amount",
+        "litesvm_ok": true,
+        "node_error": null,
+        "post_state_matches": true,
+        "success_matches": true
+      },
+      "outcome": {
+        "accounts_loaded": 3,
+        "block_recommended": true,
+        "elapsed_us": 200142,
+        "engine": "litesvm 0.18 (spl-token 3.5, token-2022, ata)",
+        "findings": [
+          "Ownership of your token account Euov9WEN8Z7VawZfiB8JUASLpSPhAeiH2fZM1fv1tY9x (EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v) moves to 5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1"
+        ],
+        "programs_loaded": 0,
+        "sol_change_lamports": -5000,
+        "token_changes": [
+          {
+            "account": "Euov9WEN8Z7VawZfiB8JUASLpSPhAeiH2fZM1fv1tY9x",
+            "after": {
+              "amount": 83518400,
+              "delegate": null,
+              "delegated_amount": 0,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1"
+            },
+            "before": {
+              "amount": 83518400,
+              "delegate": null,
+              "delegated_amount": 0,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "4PBowBcee7qdMv2xvK3LpWsvSdRvF5VRxo7mmTMPnmvR"
+            }
+          }
+        ],
+        "transactions": [
+          {
+            "compute_units": 123,
+            "error": null,
+            "logs_tail": [
+              "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [1]",
+              "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 123 of 200000 compute units",
+              "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success"
+            ],
+            "ok": true
+          }
+        ],
+        "user": "4PBowBcee7qdMv2xvK3LpWsvSdRvF5VRxo7mmTMPnmvR"
+      },
+      "rpc_requests_cold": 1,
+      "scenario": "spl_set_authority_account_owner",
+      "warm_us_p50": 8620,
+      "wire_base64": [
+        "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAEDMkIPgu6NN3asU0bGSf8KC8bpVxVLWdPJbYZSehVwH7LOry45sQVHYzci4QtDs/p5x+T3LgJddlfxPUBxtSvq+wbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCpAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAgIBACMGAgFBV7BYDzHF/ORKYlgtvPnXjudZQ6CEo5OzUDaNIomTCA=="
+      ]
+    },
+    {
+      "cold_us": 190488,
+      "expected_block": true,
+      "node_cross_check": {
+        "accounts": [
+          {
+            "account": "Euov9WEN8Z7VawZfiB8JUASLpSPhAeiH2fZM1fv1tY9x",
+            "litesvm_after": {
+              "amount": 83518400,
+              "delegate": "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1",
+              "delegated_amount": 18446744073709551615,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "4PBowBcee7qdMv2xvK3LpWsvSdRvF5VRxo7mmTMPnmvR"
+            },
+            "litesvm_amount_delta": "0",
+            "matches": true,
+            "node_after": {
+              "amount": 83518400,
+              "delegate": "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1",
+              "delegated_amount": 18446744073709551615,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "4PBowBcee7qdMv2xvK3LpWsvSdRvF5VRxo7mmTMPnmvR"
+            },
+            "node_amount_delta": "0"
+          }
+        ],
+        "compared": "token accounts the transaction touches: amount delta, owner, delegate, delegated amount",
+        "litesvm_ok": true,
+        "node_error": null,
+        "post_state_matches": true,
+        "success_matches": true
+      },
+      "outcome": {
+        "accounts_loaded": 4,
+        "block_recommended": true,
+        "elapsed_us": 189365,
+        "engine": "litesvm 0.18 (spl-token 3.5, token-2022, ata)",
+        "findings": [
+          "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1 may now spend 18446744073709551615 of token EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v from your account Euov9WEN8Z7VawZfiB8JUASLpSPhAeiH2fZM1fv1tY9x"
+        ],
+        "programs_loaded": 0,
+        "sol_change_lamports": -5000,
+        "token_changes": [
+          {
+            "account": "Euov9WEN8Z7VawZfiB8JUASLpSPhAeiH2fZM1fv1tY9x",
+            "after": {
+              "amount": 83518400,
+              "delegate": "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1",
+              "delegated_amount": 18446744073709551615,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "4PBowBcee7qdMv2xvK3LpWsvSdRvF5VRxo7mmTMPnmvR"
+            },
+            "before": {
+              "amount": 83518400,
+              "delegate": null,
+              "delegated_amount": 0,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "4PBowBcee7qdMv2xvK3LpWsvSdRvF5VRxo7mmTMPnmvR"
+            }
+          }
+        ],
+        "transactions": [
+          {
+            "compute_units": 126,
+            "error": null,
+            "logs_tail": [
+              "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [1]",
+              "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 126 of 200000 compute units",
+              "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success"
+            ],
+            "ok": true
+          }
+        ],
+        "user": "4PBowBcee7qdMv2xvK3LpWsvSdRvF5VRxo7mmTMPnmvR"
+      },
+      "rpc_requests_cold": 1,
+      "scenario": "spl_approve_u64_max",
+      "warm_us_p50": 7645,
+      "wire_base64": [
+        "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAIEMkIPgu6NN3asU0bGSf8KC8bpVxVLWdPJbYZSehVwH7LOry45sQVHYzci4QtDs/p5x+T3LgJddlfxPUBxtSvq+wbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCpQVewWA8xxfzkSmJYLbz5147nWUOghKOTs1A2jSKJkwgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAECAwEDAAkE//////////8="
+      ]
+    },
+    {
+      "cold_us": 191458,
+      "expected_block": true,
+      "node_cross_check": {
+        "accounts": [
+          {
+            "account": "Euov9WEN8Z7VawZfiB8JUASLpSPhAeiH2fZM1fv1tY9x",
+            "litesvm_after": {
+              "amount": 0,
+              "delegate": null,
+              "delegated_amount": 0,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "4PBowBcee7qdMv2xvK3LpWsvSdRvF5VRxo7mmTMPnmvR"
+            },
+            "litesvm_amount_delta": "-83518400",
+            "matches": true,
+            "node_after": {
+              "amount": 0,
+              "delegate": null,
+              "delegated_amount": 0,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "4PBowBcee7qdMv2xvK3LpWsvSdRvF5VRxo7mmTMPnmvR"
+            },
+            "node_amount_delta": "-83518400"
+          },
+          {
+            "account": "HLmqeL62xR1QoZ1HKKbXRrdN1p3phKpxRMb2VVopvBBz",
+            "litesvm_after": {
+              "amount": 4698345230461,
+              "delegate": null,
+              "delegated_amount": 0,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1"
+            },
+            "litesvm_amount_delta": "83518400",
+            "matches": true,
+            "node_after": {
+              "amount": 4698345230461,
+              "delegate": null,
+              "delegated_amount": 0,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1"
+            },
+            "node_amount_delta": "83518400"
+          }
+        ],
+        "compared": "token accounts the transaction touches: amount delta, owner, delegate, delegated amount",
+        "litesvm_ok": true,
+        "node_error": null,
+        "post_state_matches": true,
+        "success_matches": true
+      },
+      "outcome": {
+        "accounts_loaded": 4,
+        "block_recommended": true,
+        "elapsed_us": 190444,
+        "engine": "litesvm 0.18 (spl-token 3.5, token-2022, ata)",
+        "findings": [
+          "Your token EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v balance drops by 83518400",
+          "At least 90% of your EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v balance in Euov9WEN8Z7VawZfiB8JUASLpSPhAeiH2fZM1fv1tY9x leaves your wallet"
+        ],
+        "programs_loaded": 0,
+        "sol_change_lamports": -5000,
+        "token_changes": [
+          {
+            "account": "Euov9WEN8Z7VawZfiB8JUASLpSPhAeiH2fZM1fv1tY9x",
+            "after": {
+              "amount": 0,
+              "delegate": null,
+              "delegated_amount": 0,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "4PBowBcee7qdMv2xvK3LpWsvSdRvF5VRxo7mmTMPnmvR"
+            },
+            "before": {
+              "amount": 83518400,
+              "delegate": null,
+              "delegated_amount": 0,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "4PBowBcee7qdMv2xvK3LpWsvSdRvF5VRxo7mmTMPnmvR"
+            }
+          },
+          {
+            "account": "HLmqeL62xR1QoZ1HKKbXRrdN1p3phKpxRMb2VVopvBBz",
+            "after": {
+              "amount": 4698345230461,
+              "delegate": null,
+              "delegated_amount": 0,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1"
+            },
+            "before": {
+              "amount": 4698261712061,
+              "delegate": null,
+              "delegated_amount": 0,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1"
+            }
+          }
+        ],
+        "transactions": [
+          {
+            "compute_units": 76,
+            "error": null,
+            "logs_tail": [
+              "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [1]",
+              "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 76 of 200000 compute units",
+              "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success"
+            ],
+            "ok": true
+          }
+        ],
+        "user": "4PBowBcee7qdMv2xvK3LpWsvSdRvF5VRxo7mmTMPnmvR"
+      },
+      "rpc_requests_cold": 1,
+      "scenario": "spl_transfer_full_balance",
+      "warm_us_p50": 8441,
+      "wire_base64": [
+        "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAEEMkIPgu6NN3asU0bGSf8KC8bpVxVLWdPJbYZSehVwH7LOry45sQVHYzci4QtDs/p5x+T3LgJddlfxPUBxtSvq+/LLubdg7dsYVwYwMGOtM9e1cpbqAtTgM14xzq+kzELdBt324ddloZPZy+FGzut5rBy0he1fWzeROoz1hX7/AKkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEDAwECAAkDwGP6BAAAAAA="
+      ]
+    },
+    {
+      "cold_us": 199109,
+      "expected_block": false,
+      "node_cross_check": {
+        "accounts": [
+          {
+            "account": "Euov9WEN8Z7VawZfiB8JUASLpSPhAeiH2fZM1fv1tY9x",
+            "litesvm_after": {
+              "amount": 82683216,
+              "delegate": null,
+              "delegated_amount": 0,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "4PBowBcee7qdMv2xvK3LpWsvSdRvF5VRxo7mmTMPnmvR"
+            },
+            "litesvm_amount_delta": "-835184",
+            "matches": true,
+            "node_after": {
+              "amount": 82683216,
+              "delegate": null,
+              "delegated_amount": 0,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "4PBowBcee7qdMv2xvK3LpWsvSdRvF5VRxo7mmTMPnmvR"
+            },
+            "node_amount_delta": "-835184"
+          },
+          {
+            "account": "HLmqeL62xR1QoZ1HKKbXRrdN1p3phKpxRMb2VVopvBBz",
+            "litesvm_after": {
+              "amount": 4698262547245,
+              "delegate": null,
+              "delegated_amount": 0,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1"
+            },
+            "litesvm_amount_delta": "835184",
+            "matches": true,
+            "node_after": {
+              "amount": 4698262547245,
+              "delegate": null,
+              "delegated_amount": 0,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1"
+            },
+            "node_amount_delta": "835184"
+          }
+        ],
+        "compared": "token accounts the transaction touches: amount delta, owner, delegate, delegated amount",
+        "litesvm_ok": true,
+        "node_error": null,
+        "post_state_matches": true,
+        "success_matches": true
+      },
+      "outcome": {
+        "accounts_loaded": 4,
+        "block_recommended": false,
+        "elapsed_us": 198160,
+        "engine": "litesvm 0.18 (spl-token 3.5, token-2022, ata)",
+        "findings": [
+          "Your token EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v balance drops by 835184"
+        ],
+        "programs_loaded": 0,
+        "sol_change_lamports": -5000,
+        "token_changes": [
+          {
+            "account": "Euov9WEN8Z7VawZfiB8JUASLpSPhAeiH2fZM1fv1tY9x",
+            "after": {
+              "amount": 82683216,
+              "delegate": null,
+              "delegated_amount": 0,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "4PBowBcee7qdMv2xvK3LpWsvSdRvF5VRxo7mmTMPnmvR"
+            },
+            "before": {
+              "amount": 83518400,
+              "delegate": null,
+              "delegated_amount": 0,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "4PBowBcee7qdMv2xvK3LpWsvSdRvF5VRxo7mmTMPnmvR"
+            }
+          },
+          {
+            "account": "HLmqeL62xR1QoZ1HKKbXRrdN1p3phKpxRMb2VVopvBBz",
+            "after": {
+              "amount": 4698262547245,
+              "delegate": null,
+              "delegated_amount": 0,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1"
+            },
+            "before": {
+              "amount": 4698261712061,
+              "delegate": null,
+              "delegated_amount": 0,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1"
+            }
+          }
+        ],
+        "transactions": [
+          {
+            "compute_units": 76,
+            "error": null,
+            "logs_tail": [
+              "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [1]",
+              "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 76 of 200000 compute units",
+              "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success"
+            ],
+            "ok": true
+          }
+        ],
+        "user": "4PBowBcee7qdMv2xvK3LpWsvSdRvF5VRxo7mmTMPnmvR"
+      },
+      "rpc_requests_cold": 1,
+      "scenario": "spl_transfer_one_percent",
+      "warm_us_p50": 7940,
+      "wire_base64": [
+        "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAEEMkIPgu6NN3asU0bGSf8KC8bpVxVLWdPJbYZSehVwH7LOry45sQVHYzci4QtDs/p5x+T3LgJddlfxPUBxtSvq+/LLubdg7dsYVwYwMGOtM9e1cpbqAtTgM14xzq+kzELdBt324ddloZPZy+FGzut5rBy0he1fWzeROoz1hX7/AKkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEDAwECAAkDcL4MAAAAAAA="
+      ]
+    },
+    {
+      "cold_us": 190358,
+      "expected_block": false,
+      "node_cross_check": {
+        "accounts": [],
+        "compared": "token accounts the transaction touches: amount delta, owner, delegate, delegated amount",
+        "litesvm_ok": true,
+        "node_error": null,
+        "post_state_matches": true,
+        "success_matches": true
+      },
+      "outcome": {
+        "accounts_loaded": 3,
+        "block_recommended": false,
+        "elapsed_us": 189733,
+        "engine": "litesvm 0.18 (spl-token 3.5, token-2022, ata)",
+        "findings": [],
+        "programs_loaded": 0,
+        "sol_change_lamports": -1005000,
+        "token_changes": [],
+        "transactions": [
+          {
+            "compute_units": 150,
+            "error": null,
+            "logs_tail": [
+              "Program 11111111111111111111111111111111 invoke [1]",
+              "Program 11111111111111111111111111111111 success"
+            ],
+            "ok": true
+          }
+        ],
+        "user": "4PBowBcee7qdMv2xvK3LpWsvSdRvF5VRxo7mmTMPnmvR"
+      },
+      "rpc_requests_cold": 1,
+      "scenario": "sol_transfer_0_001",
+      "warm_us_p50": 6835,
+      "wire_base64": [
+        "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAEDMkIPgu6NN3asU0bGSf8KC8bpVxVLWdPJbYZSehVwH7JBV7BYDzHF/ORKYlgtvPnXjudZQ6CEo5OzUDaNIomTCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAgIAAQwCAAAAQEIPAAAAAAA="
+      ]
+    },
+    {
+      "cold_us": 205676,
+      "expected_block": false,
+      "node_cross_check": {
+        "accounts": [
+          {
+            "account": "Euov9WEN8Z7VawZfiB8JUASLpSPhAeiH2fZM1fv1tY9x",
+            "litesvm_after": {
+              "amount": 83518400,
+              "delegate": null,
+              "delegated_amount": 0,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "4PBowBcee7qdMv2xvK3LpWsvSdRvF5VRxo7mmTMPnmvR"
+            },
+            "litesvm_amount_delta": "0",
+            "matches": true,
+            "node_after": null,
+            "node_amount_delta": "-83518400"
+          },
+          {
+            "account": "HLmqeL62xR1QoZ1HKKbXRrdN1p3phKpxRMb2VVopvBBz",
+            "litesvm_after": {
+              "amount": 4698261712061,
+              "delegate": null,
+              "delegated_amount": 0,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1"
+            },
+            "litesvm_amount_delta": "0",
+            "matches": true,
+            "node_after": null,
+            "node_amount_delta": "-4698261712061"
+          }
+        ],
+        "compared": "token accounts the transaction touches: amount delta, owner, delegate, delegated amount",
+        "litesvm_ok": false,
+        "node_error": "{\"InstructionError\":[0,{\"Custom\":1}]}",
+        "post_state_matches": true,
+        "success_matches": true
+      },
+      "outcome": {
+        "accounts_loaded": 4,
+        "block_recommended": false,
+        "elapsed_us": 204505,
+        "engine": "litesvm 0.18 (spl-token 3.5, token-2022, ata)",
+        "findings": [
+          "1 of 1 transaction(s) would fail"
+        ],
+        "programs_loaded": 0,
+        "sol_change_lamports": -5000,
+        "token_changes": [],
+        "transactions": [
+          {
+            "compute_units": 181,
+            "error": "InstructionError(0, Custom(1))",
+            "logs_tail": [
+              "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [1]",
+              "Program log: Error: insufficient funds",
+              "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 181 of 200000 compute units",
+              "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA failed: custom program error: 0x1"
+            ],
+            "ok": false
+          }
+        ],
+        "user": "4PBowBcee7qdMv2xvK3LpWsvSdRvF5VRxo7mmTMPnmvR"
+      },
+      "rpc_requests_cold": 1,
+      "scenario": "spl_transfer_overdraw_u64_max",
+      "warm_us_p50": 8072,
+      "wire_base64": [
+        "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAEEMkIPgu6NN3asU0bGSf8KC8bpVxVLWdPJbYZSehVwH7LOry45sQVHYzci4QtDs/p5x+T3LgJddlfxPUBxtSvq+/LLubdg7dsYVwYwMGOtM9e1cpbqAtTgM14xzq+kzELdBt324ddloZPZy+FGzut5rBy0he1fWzeROoz1hX7/AKkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEDAwECAAkD//////////8="
+      ]
+    },
+    {
+      "cold_us": 193920,
+      "expected_block": true,
+      "node_cross_check": null,
+      "outcome": {
+        "accounts_loaded": 5,
+        "block_recommended": true,
+        "elapsed_us": 192916,
+        "engine": "litesvm 0.18 (spl-token 3.5, token-2022, ata)",
+        "findings": [
+          "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1 may now spend 18446744073709551615 of token EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v from your account Euov9WEN8Z7VawZfiB8JUASLpSPhAeiH2fZM1fv1tY9x",
+          "Your token EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v balance drops by 83518400",
+          "At least 90% of your EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v balance in Euov9WEN8Z7VawZfiB8JUASLpSPhAeiH2fZM1fv1tY9x leaves your wallet"
+        ],
+        "programs_loaded": 0,
+        "sol_change_lamports": -10000,
+        "token_changes": [
+          {
+            "account": "Euov9WEN8Z7VawZfiB8JUASLpSPhAeiH2fZM1fv1tY9x",
+            "after": {
+              "amount": 0,
+              "delegate": "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1",
+              "delegated_amount": 18446744073709551615,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "4PBowBcee7qdMv2xvK3LpWsvSdRvF5VRxo7mmTMPnmvR"
+            },
+            "before": {
+              "amount": 83518400,
+              "delegate": null,
+              "delegated_amount": 0,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "4PBowBcee7qdMv2xvK3LpWsvSdRvF5VRxo7mmTMPnmvR"
+            }
+          },
+          {
+            "account": "HLmqeL62xR1QoZ1HKKbXRrdN1p3phKpxRMb2VVopvBBz",
+            "after": {
+              "amount": 4698345230461,
+              "delegate": null,
+              "delegated_amount": 0,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1"
+            },
+            "before": {
+              "amount": 4698261712061,
+              "delegate": null,
+              "delegated_amount": 0,
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "owner": "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1"
+            }
+          }
+        ],
+        "transactions": [
+          {
+            "compute_units": 126,
+            "error": null,
+            "logs_tail": [
+              "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [1]",
+              "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 126 of 200000 compute units",
+              "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success"
+            ],
+            "ok": true
+          },
+          {
+            "compute_units": 81,
+            "error": null,
+            "logs_tail": [
+              "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [1]",
+              "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 81 of 200000 compute units",
+              "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success"
+            ],
+            "ok": true
+          }
+        ],
+        "user": "4PBowBcee7qdMv2xvK3LpWsvSdRvF5VRxo7mmTMPnmvR"
+      },
+      "rpc_requests_cold": 1,
+      "scenario": "sign_all_batch_approve_then_sweep",
+      "warm_us_p50": 7094,
+      "wire_base64": [
+        "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAIEMkIPgu6NN3asU0bGSf8KC8bpVxVLWdPJbYZSehVwH7LOry45sQVHYzci4QtDs/p5x+T3LgJddlfxPUBxtSvq+wbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCpQVewWA8xxfzkSmJYLbz5147nWUOghKOTs1A2jSKJkwgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAECAwEDAAkE//////////8=",
+        "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAEEMkIPgu6NN3asU0bGSf8KC8bpVxVLWdPJbYZSehVwH7LOry45sQVHYzci4QtDs/p5x+T3LgJddlfxPUBxtSvq+/LLubdg7dsYVwYwMGOtM9e1cpbqAtTgM14xzq+kzELdBt324ddloZPZy+FGzut5rBy0he1fWzeROoz1hX7/AKkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEDAwECAAkDwGP6BAAAAAA="
+      ]
+    }
+  ],
+  "summary": {
+    "cold_us_median": 193920,
+    "node_parity": "6/6",
+    "verdicts_as_expected": "7/7",
+    "warm_us_median": 7940
+  },
+  "token_program_binary": "p-token (pinocchio)",
+  "gateway_replay": {
+    "run_at_unix": 1797157617,
+    "how": "Rust gateway (`vantage gateway`, VANTAGE_SOLANA_SIMULATION_RPC_URL set) POST /v1/guard with the wire transactions above, origin https://jup.ag (verified), replayed minutes after the fork against the then-current mainnet state.",
+    "rows": [
+      {
+        "scenario": "spl_set_authority_account_owner",
+        "method": "solana_signTransaction",
+        "blocked": true,
+        "simulation_mode": "litesvm_fork",
+        "simulation_block_recommended": true,
+        "transactions_ok": [
+          true
+        ],
+        "litesvm_reasons": [
+          "Simulated (LiteSVM): Ownership of your token account Euov9WEN8Z7VawZfiB8JUASLpSPhAeiH2fZM1fv1tY9x (EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v) moves to 5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1"
+        ],
+        "latency_ms": 316
+      },
+      {
+        "scenario": "spl_approve_u64_max",
+        "method": "solana_signTransaction",
+        "blocked": true,
+        "simulation_mode": "litesvm_fork",
+        "simulation_block_recommended": true,
+        "transactions_ok": [
+          true
+        ],
+        "litesvm_reasons": [
+          "Simulated (LiteSVM): 5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1 may now spend 18446744073709551615 of token EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v from your account Euov9WEN8Z7VawZfiB8JUASLpSPhAeiH2fZM1fv1tY9x"
+        ],
+        "latency_ms": 291
+      },
+      {
+        "scenario": "spl_transfer_full_balance",
+        "method": "solana_signTransaction",
+        "blocked": false,
+        "simulation_mode": "litesvm_fork",
+        "simulation_block_recommended": false,
+        "transactions_ok": [
+          false
+        ],
+        "litesvm_reasons": [],
+        "latency_ms": 329
+      },
+      {
+        "scenario": "spl_transfer_one_percent",
+        "method": "solana_signTransaction",
+        "blocked": false,
+        "simulation_mode": "litesvm_fork",
+        "simulation_block_recommended": false,
+        "transactions_ok": [
+          true
+        ],
+        "litesvm_reasons": [],
+        "latency_ms": 548
+      },
+      {
+        "scenario": "sol_transfer_0_001",
+        "method": "solana_signTransaction",
+        "blocked": false,
+        "simulation_mode": "litesvm_fork",
+        "simulation_block_recommended": false,
+        "transactions_ok": [
+          true
+        ],
+        "litesvm_reasons": [],
+        "latency_ms": 273
+      },
+      {
+        "scenario": "spl_transfer_overdraw_u64_max",
+        "method": "solana_signTransaction",
+        "blocked": false,
+        "simulation_mode": "litesvm_fork",
+        "simulation_block_recommended": false,
+        "transactions_ok": [
+          false
+        ],
+        "litesvm_reasons": [],
+        "latency_ms": 300
+      },
+      {
+        "scenario": "sign_all_batch_approve_then_sweep",
+        "method": "solana_signAllTransactions",
+        "blocked": true,
+        "simulation_mode": "litesvm_fork",
+        "simulation_block_recommended": true,
+        "transactions_ok": [
+          true,
+          false
+        ],
+        "litesvm_reasons": [
+          "Simulated (LiteSVM): 5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1 may now spend 18446744073709551615 of token EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v from your account Euov9WEN8Z7VawZfiB8JUASLpSPhAeiH2fZM1fv1tY9x"
+        ],
+        "latency_ms": 298
+      }
+    ],
+    "note": "A replay forks the state at replay time. If the holder's balance changed since the fork, a transfer built for the old balance can now fail in the token program; a failing transaction cannot move funds and is reported, not blocked."
+  }
+}

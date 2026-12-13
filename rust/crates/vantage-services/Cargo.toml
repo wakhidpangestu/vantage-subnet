@@ -8,6 +8,7 @@ license.workspace = true
 vantage-core = { path = "../vantage-core" }
 vantage-sim = { path = "../vantage-sim" }
 vantage-jsbox = { path = "../vantage-jsbox" }
+vantage-svm = { path = "../vantage-svm" }
 axum.workspace = true
 chrono.workspace = true
 hex.workspace = true
@@ -25,3 +26,6 @@ tokio.workspace = true
 tower-http.workspace = true
 tracing.workspace = true
 uuid.workspace = true
+
+[dev-dependencies]
+solana-address = ">=2.7.0, <2.9"

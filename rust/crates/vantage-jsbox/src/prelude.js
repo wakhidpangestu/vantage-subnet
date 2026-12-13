@@ -247,9 +247,23 @@
   phantom.connect = function () { __vantage_record("wallet", "solana_connect", "[]"); return Promise.resolve({ publicKey: solKey() }); };
   phantom.disconnect = function () { return Promise.resolve(); };
   function txCount(x) { return Array.isArray(x) ? x.length : 1; }
-  phantom.signTransaction = function (tx) { __vantage_record("wallet", "solana_signTransaction", JSON.stringify([1])); return Promise.resolve(tx); };
-  phantom.signAllTransactions = function (txs) { __vantage_record("wallet", "solana_signAllTransactions", JSON.stringify([txCount(txs)])); return Promise.resolve(txs); };
-  phantom.signAndSendTransaction = function () { __vantage_record("wallet", "solana_signAndSendTransaction", "[1]"); return Promise.resolve({ signature: "5" + "1".repeat(86) }); };
+  // Wire form of a web3.js Transaction / VersionedTransaction (or raw bytes), base64, for Tier 0.
+  function wire(tx) {
+    try {
+      var bytes = null;
+      if (tx && typeof tx.serialize === "function") {
+        try { bytes = tx.serialize({ requireAllSignatures: false, verifySignatures: false }); } catch (e) { bytes = tx.serialize(); }
+      } else if (tx instanceof Uint8Array || Array.isArray(tx)) { bytes = tx; }
+      if (!bytes || !bytes.length) return null;
+      var s = "";
+      for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i] & 255);
+      return G.btoa(s);
+    } catch (e) { return null; }
+  }
+  function wires(list) { return list.map(wire).filter(function (w) { return !!w; }); }
+  phantom.signTransaction = function (tx) { __vantage_record("wallet", "solana_signTransaction", JSON.stringify([1, wires([tx])])); return Promise.resolve(tx); };
+  phantom.signAllTransactions = function (txs) { var l = Array.isArray(txs) ? txs : [txs]; __vantage_record("wallet", "solana_signAllTransactions", JSON.stringify([txCount(txs), wires(l)])); return Promise.resolve(txs); };
+  phantom.signAndSendTransaction = function (tx) { __vantage_record("wallet", "solana_signAndSendTransaction", JSON.stringify([1, wires([tx])])); return Promise.resolve({ signature: "5" + "1".repeat(86) }); };
   phantom.signMessage = function () { __vantage_record("wallet", "solana_signMessage", "[]"); return Promise.resolve({ signature: new Uint8Array(64) }); };
   phantom.request = function (a) { __vantage_record("wallet", "solana_" + String(a && a.method), JSON.stringify(a && a.params || [])); return Promise.resolve(null); };
   phantom.on = phantom.addEventListener;

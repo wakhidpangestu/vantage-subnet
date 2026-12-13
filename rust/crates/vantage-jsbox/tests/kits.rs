@@ -184,3 +184,14 @@ fn base64(s: &str) -> String {
     }
     out
 }
+
+#[test]
+fn solana_transactions_are_serialized_for_tier0() {
+    // A web3.js-like object: serialize() returns the wire bytes the wallet would sign.
+    let js = r#"
+      const tx = { serialize: () => new Uint8Array([1, 0, 1, 2, 3, 250, 255]) };
+      window.solana.signAllTransactions([tx, tx]);
+    "#;
+    let r = run_page(&page(js), &opts());
+    assert_eq!(r.solana_transactions, vec!["AQABAgP6/w==".to_string(); 2]);
+}

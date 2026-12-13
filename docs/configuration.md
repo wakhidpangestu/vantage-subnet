@@ -67,6 +67,7 @@ or your secret store, never in git.
 | Variable | Used by | Default | Purpose |
 | --- | --- | --- | --- |
 | `VANTAGE_SIMULATION_RPC_URL` | py-gw, rs-gw | empty (static analysis only) | EVM RPC used to `eth_call`-simulate a transaction in `/v1/guard` and `/v1/rpc`. |
+| `VANTAGE_SOLANA_SIMULATION_RPC_URL` | rs-gw | empty (no Solana execution) | Solana JSON-RPC the Rust gateway forks accounts from to execute `solana_signTransaction` / `solana_signAllTransactions` / `solana_signAndSendTransaction` wire transactions in LiteSVM. Must pass the public-host SSRF check. Some public nodes refuse `getMultipleAccounts` above about 10 keys; requests are batched by 10. |
 | `VANTAGE_SIMULATION_FAIL_CLOSED` | py-gw, rs-gw | off | Block the transaction when the simulation RPC cannot be reached. |
 | `VANTAGE_EVM_RPC_URL` | rs-gw, py-subnet | empty | RPC of the chain that hosts `VantageThreatRegistry` (chain 945: `https://test.chain.opentensor.ai`). |
 | `VANTAGE_REGISTRY_ADDRESS` | rs-gw, py-subnet | empty | Registry address. Live chain 945 deployment: `0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`. With both set, `/v1/check` and `/v1/guard` block origins flagged on-chain. |

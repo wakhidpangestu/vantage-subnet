@@ -83,6 +83,8 @@ pub struct JsBoxReport {
     pub wallet_calls: Vec<WalletCall>,
     /// `eth_sendTransaction` objects the page tried to send, ready for Tier-0 simulation.
     pub transactions: Vec<Value>,
+    /// Base64 wire Solana transactions the page asked the wallet to sign, ready for LiteSVM.
+    pub solana_transactions: Vec<String>,
     pub network: Vec<(String, Value)>,
     pub errors: Vec<String>,
     pub findings: Vec<Finding>,
@@ -349,6 +351,15 @@ fn finish(
         .filter(|c| c.method == "eth_sendTransaction")
         .filter_map(|c| c.params.get(0).cloned())
         .collect();
+    let solana_transactions = r
+        .wallet
+        .iter()
+        .filter(|c| c.method.starts_with("solana_sign") && c.method != "solana_signMessage")
+        .filter_map(|c| c.params.get(1).and_then(Value::as_array))
+        .flatten()
+        .filter_map(|w| w.as_str().map(str::to_string))
+        .take(16)
+        .collect();
     let out_of_memory = r
         .errors
         .iter()
@@ -359,6 +370,7 @@ fn finish(
         scripts_run,
         wallet_calls: r.wallet.clone(),
         transactions,
+        solana_transactions,
         network: r.network.clone(),
         errors: r.errors.clone(),
         findings,
@@ -452,7 +464,10 @@ fn analyze_tx(tx: &Value, account: &str, out: &mut Vec<Finding>) {
         }
         _ => {
             let value = tx.get("value").and_then(Value::as_str).unwrap_or("0x0");
-            let nonzero = !value.trim_start_matches("0x").trim_start_matches('0').is_empty();
+            let nonzero = !value
+                .trim_start_matches("0x")
+                .trim_start_matches('0')
+                .is_empty();
             if nonzero {
                 out.push(Finding {
                     severity: Severity::High,

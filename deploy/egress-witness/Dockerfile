@@ -1,6 +1,6 @@
 # Production multi-stage Rust Dockerfile for Vantage Egress Witness (`vantage witness`).
 # Deploy one independent instance per target region (e.g., APAC-SG, EU-DE, LATAM-BR).
-FROM rust:1.92-bookworm AS builder
+FROM rust:1.100-bookworm AS builder
 
 WORKDIR /build/rust
 
@@ -11,14 +11,16 @@ COPY rust/crates/vantage-services/Cargo.toml crates/vantage-services/Cargo.toml
 COPY rust/crates/vantage-cli/Cargo.toml crates/vantage-cli/Cargo.toml
 COPY rust/crates/vantage-sim/Cargo.toml crates/vantage-sim/Cargo.toml
 COPY rust/crates/vantage-jsbox/Cargo.toml crates/vantage-jsbox/Cargo.toml
-RUN mkdir -p crates/vantage-core/src crates/vantage-services/src crates/vantage-cli/src crates/vantage-sim/src crates/vantage-jsbox/src \
+COPY rust/crates/vantage-svm/Cargo.toml crates/vantage-svm/Cargo.toml
+RUN mkdir -p crates/vantage-core/src crates/vantage-services/src crates/vantage-cli/src crates/vantage-sim/src crates/vantage-jsbox/src crates/vantage-svm/src \
     && echo "pub fn _stub() {}" > crates/vantage-core/src/lib.rs \
     && echo "pub fn _stub() {}" > crates/vantage-services/src/lib.rs \
     && echo "pub fn _stub() {}" > crates/vantage-sim/src/lib.rs \
     && echo "pub fn _stub() {}" > crates/vantage-jsbox/src/lib.rs \
+    && echo "pub fn _stub() {}" > crates/vantage-svm/src/lib.rs \
     && echo "fn main() {}" > crates/vantage-cli/src/main.rs \
     && cargo build --release --locked -p vantage-cli --bin vantage \
-    && rm -rf crates/vantage-core/src crates/vantage-services/src crates/vantage-cli/src crates/vantage-sim/src crates/vantage-jsbox/src
+    && rm -rf crates/vantage-core/src crates/vantage-services/src crates/vantage-cli/src crates/vantage-sim/src crates/vantage-jsbox/src crates/vantage-svm/src
 
 COPY rust/crates ./crates
 RUN find crates -name "*.rs" -exec touch {} + \

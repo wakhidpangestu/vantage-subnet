@@ -124,6 +124,8 @@ pub struct GatewayConfig {
     pub trust_reverse_proxy: bool,
     pub trusted_proxies: Vec<IpNet>,
     pub simulation_rpc_url: Option<String>,
+    /// Solana JSON-RPC used to fork accounts for LiteSVM simulation of `solana_sign*` requests.
+    pub solana_simulation_rpc_url: Option<String>,
     pub simulation_fail_closed: bool,
     pub evm_rpc_url: Option<String>,
     pub registry_address: Option<String>,
@@ -158,6 +160,7 @@ impl Default for GatewayConfig {
             trust_reverse_proxy: false,
             trusted_proxies: Vec::new(),
             simulation_rpc_url: None,
+            solana_simulation_rpc_url: None,
             simulation_fail_closed: false,
             evm_rpc_url: None,
             registry_address: None,
@@ -636,6 +639,10 @@ impl GatewayConfig {
             .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
+        let solana_simulation_rpc_url = std::env::var("VANTAGE_SOLANA_SIMULATION_RPC_URL")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
         let evm_rpc_url = std::env::var("VANTAGE_EVM_RPC_URL")
             .ok()
             .map(|s| s.trim().to_string())
@@ -671,6 +678,7 @@ impl GatewayConfig {
             trust_reverse_proxy: env_truthy("VANTAGE_TRUST_REVERSE_PROXY"),
             trusted_proxies,
             simulation_rpc_url,
+            solana_simulation_rpc_url,
             simulation_fail_closed: env_truthy("VANTAGE_SIMULATION_FAIL_CLOSED"),
             evm_rpc_url,
             registry_address,
