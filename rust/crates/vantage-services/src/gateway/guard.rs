@@ -1667,6 +1667,104 @@ fn inspect_rpc_payload_detailed(method: &str, params: &Value) -> RpcPayloadInspe
     out
 }
 
+const REVM_FORK_TOTAL_TIMEOUT: Duration = Duration::from_secs(6);
+const REVM_FORK_REQUEST_TIMEOUT: Duration = Duration::from_secs(3);
+
+fn parse_hex_u256(raw: Option<&str>) -> Option<vantage_sim::revm_reexport::primitives::U256> {
+    use vantage_sim::revm_reexport::primitives::U256;
+    match raw.map(str::trim) {
+        None | Some("") => Some(U256::ZERO),
+        Some(s) => U256::from_str_radix(s.trim_start_matches("0x"), 16).ok(),
+    }
+}
+
+/// Build a revm simulation request from an `eth_sendTransaction` object.
+fn revm_request_from_tx(tx: &serde_json::Map<String, Value>) -> Option<vantage_sim::SimRequest> {
+    use vantage_sim::revm_reexport::primitives::{Address, Bytes};
+    let from = tx.get("from")?.as_str()?.trim().parse::<Address>().ok()?;
+    let to = match tx.get("to").and_then(Value::as_str) {
+        Some(t) if !t.trim().is_empty() => Some(t.trim().parse::<Address>().ok()?),
+        _ => None,
+    };
+    let data_hex = tx
+        .get("data")
+        .or_else(|| tx.get("input"))
+        .and_then(Value::as_str)
+        .unwrap_or("0x");
+    let data = hex::decode(data_hex.trim().trim_start_matches("0x")).ok()?;
+    let value = parse_hex_u256(tx.get("value").and_then(Value::as_str))?;
+    let gas_limit = tx
+        .get("gas")
+        .and_then(Value::as_str)
+        .and_then(|g| u64::from_str_radix(g.trim().trim_start_matches("0x"), 16).ok())
+        .unwrap_or(30_000_000)
+        .clamp(21_000, 30_000_000);
+    Some(vantage_sim::SimRequest {
+        from,
+        to,
+        data: Bytes::from(data),
+        value,
+        gas_limit,
+    })
+}
+
+/// JSON shape of a revm fork simulation inside a guard response.
+pub(crate) fn revm_outcome_json(
+    out: &vantage_sim::SimOutcome,
+    fork_block: &str,
+    rpc_requests: u64,
+    latency_ms: f64,
+) -> Value {
+    json!({
+        "mode": "revm_fork",
+        "engine": out.engine,
+        "reverted": out.status != vantage_sim::SimStatus::Success,
+        "error_message": out.revert_reason,
+        "block_recommended": out.block_recommended,
+        "warnings": out.warnings,
+        "asset_changes": out.asset_changes,
+        "gas_used": out.gas_used,
+        "fork_block": fork_block,
+        "rpc_requests": rpc_requests,
+        "execution_us": out.elapsed_us,
+        "latency_ms": latency_ms,
+    })
+}
+
+async fn run_revm_fork_simulation(
+    sim_url: &str,
+    host: &str,
+    pinned: SocketAddr,
+    tx: &serde_json::Map<String, Value>,
+) -> Option<Value> {
+    use vantage_sim::revm_reexport::primitives::Address;
+    let req = revm_request_from_tx(tx)?;
+    let url = sim_url.to_string();
+    let host = host.to_string();
+    let safe: Vec<Address> = vantage_core::tier0_sim::canonical_safe_spenders()
+        .iter()
+        .filter_map(|a| a.parse::<Address>().ok())
+        .collect();
+    let started = Instant::now();
+    let task = tokio::task::spawn_blocking(move || {
+        let rpc =
+            vantage_sim::RpcDb::new_pinned(&url, None, &host, pinned, REVM_FORK_REQUEST_TIMEOUT)
+                .ok()?;
+        let env = vantage_sim::ForkEnv::from_rpc(&rpc).ok()?;
+        let block = rpc.block_tag().to_string();
+        let mut cache = vantage_sim::revm_reexport::database::CacheDB::new(rpc);
+        let _ = vantage_sim::prefetch_access_list(&mut cache, &req, &[env.coinbase]);
+        let out = vantage_sim::simulate(&mut cache, env, &req, &safe).ok()?;
+        Some((out, block, cache.db.rpc_calls()))
+    });
+    let (out, block, calls) = tokio::time::timeout(REVM_FORK_TOTAL_TIMEOUT, task)
+        .await
+        .ok()?
+        .ok()??;
+    let latency_ms = ((started.elapsed().as_secs_f64() * 1000.0) * 100.0).round() / 100.0;
+    Some(revm_outcome_json(&out, &block, calls, latency_ms))
+}
+
 async fn maybe_run_eth_call_simulation(
     cfg: &super::GatewayConfig,
     method: &str,
@@ -1753,6 +1851,22 @@ async fn maybe_run_eth_call_simulation(
             });
         }
     };
+
+    // Tier-0: execute the pending transaction in revm over a fork of the simulation RPC, so the
+    // verdict rests on what the contracts actually do (emitted Transfer / Approval events), not
+    // only on whether eth_call reverts. Falls back to plain eth_call if the fork cannot be read.
+    if method_low == "eth_sendtransaction" {
+        if let Some(v) = run_revm_fork_simulation(
+            sim_url,
+            host,
+            SocketAddr::new(pinned_ips[0], port),
+            tx_objs[0],
+        )
+        .await
+        {
+            return v;
+        }
+    }
 
     let client = match reqwest::Client::builder()
         .no_proxy()
@@ -2049,6 +2163,18 @@ pub(crate) async fn rpc_guard(
     if simulation.get("reverted").and_then(Value::as_bool) == Some(true) {
         RpcPayloadInspection::push_unique(&mut reasons, SIMULATION_REVERT_MSG.to_string());
     }
+    if simulation.get("block_recommended").and_then(Value::as_bool) == Some(true) {
+        for w in simulation
+            .get("warnings")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .filter(|w| !w.starts_with("Transaction would fail"))
+        {
+            RpcPayloadInspection::push_unique(&mut reasons, format!("Simulated (revm): {w}"));
+        }
+    }
     if simulation.get("fail_closed").and_then(Value::as_bool) == Some(true) {
         if let Some(err_code) = simulation.get("error").and_then(Value::as_str) {
             RpcPayloadInspection::push_unique(
@@ -2148,4 +2274,64 @@ pub(crate) async fn rpc_guard(
         "tier_executed": tier0.tier_executed,
         "zktls_attestation": Value::Null,
     })))
+}
+
+#[cfg(test)]
+mod revm_guard_tests {
+    use super::*;
+
+    #[test]
+    fn tx_object_maps_to_a_revm_request() {
+        let tx = json!({
+            "from": "0x37305b1cd40574e4c5ce33f8e8306be057fd7341",
+            "to": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+            "input": "0x095ea7b3",
+            "value": "0x10",
+            "gas": "0x5208"
+        });
+        let req = revm_request_from_tx(tx.as_object().unwrap()).expect("parsed");
+        assert_eq!(req.data.as_ref(), &[0x09, 0x5e, 0xa7, 0xb3]);
+        assert_eq!(
+            req.value,
+            vantage_sim::revm_reexport::primitives::U256::from(16)
+        );
+        assert_eq!(req.gas_limit, 21_000);
+        assert!(req.to.is_some());
+
+        let deploy =
+            json!({"from": "0x37305b1cd40574e4c5ce33f8e8306be057fd7341", "data": "0x6080"});
+        assert!(revm_request_from_tx(deploy.as_object().unwrap())
+            .unwrap()
+            .to
+            .is_none());
+        let bad = json!({"from": "not-an-address", "to": "0x00"});
+        assert!(revm_request_from_tx(bad.as_object().unwrap()).is_none());
+    }
+
+    #[test]
+    fn revm_outcome_feeds_the_guard_verdict_fields() {
+        let out = vantage_sim::SimOutcome {
+            engine: vantage_sim::ENGINE,
+            status: vantage_sim::SimStatus::Success,
+            gas_used: 55_906,
+            revert_reason: None,
+            output: Default::default(),
+            logs: 1,
+            asset_changes: vec![],
+            warnings: vec!["Unlimited allowance on token 0xa0 granted to 0x7a".to_string()],
+            block_recommended: true,
+            accounts_touched: 3,
+            storage_slots_touched: 4,
+            elapsed_us: 31,
+        };
+        let v = revm_outcome_json(&out, "0x1962ec0", 2, 474.4);
+        assert_eq!(v["mode"], "revm_fork");
+        assert_eq!(v["reverted"], false);
+        assert_eq!(v["block_recommended"], true);
+        assert_eq!(v["rpc_requests"], 2);
+        assert_eq!(
+            v["warnings"][0],
+            "Unlimited allowance on token 0xa0 granted to 0x7a"
+        );
+    }
 }

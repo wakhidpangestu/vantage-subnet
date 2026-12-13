@@ -11,6 +11,7 @@ path = "src/main.rs"
 [dependencies]
 vantage-core = { path = "../vantage-core" }
 vantage-services = { path = "../vantage-services" }
+vantage-sim = { path = "../vantage-sim" }
 axum.workspace = true
 clap.workspace = true
 hex.workspace = true

@@ -139,6 +139,12 @@ fn token_label(addr: &str) -> (String, u32) {
     }
 }
 
+/// Lowercase hex addresses of routers and settlement contracts treated as trusted spenders
+/// (Permit2, Uniswap routers, Seaport, ...).
+pub fn canonical_safe_spenders() -> &'static [&'static str] {
+    &CANONICAL_SAFE_SPENDERS
+}
+
 fn is_canonical_safe_spender(addr: &str) -> bool {
     let norm = addr.trim().to_ascii_lowercase();
     CANONICAL_SAFE_SPENDERS.contains(&norm.as_str())

@@ -1,0 +1,16 @@
+[package]
+name = "vantage-sim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Tier-0 transaction simulation for Vantage: real EVM execution with revm over a lazily forked RPC state."
+
+[dependencies]
+revm.workspace = true
+reqwest = { workspace = true, features = ["blocking"] }
+serde.workspace = true
+serde_json.workspace = true
+hex.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]

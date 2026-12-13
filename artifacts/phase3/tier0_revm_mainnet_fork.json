@@ -1,0 +1,331 @@
+{
+  "generated_at": "2026-12-13T06:46:48+00:00",
+  "engine": "revm 43.0.3 via `vantage simulate` (rust/crates/vantage-sim)",
+  "chain": "Ethereum mainnet (chain id 1), forked lazily over JSON-RPC, nothing broadcast",
+  "rpc_url": "https://ethereum-rpc.publicnode.com",
+  "runs_per_scenario": 3,
+  "holder_used": "0x37305B1cD40574E4C5Ce33f8e8306Be057fD7341",
+  "scenarios": [
+    {
+      "scenario": "USDC approve(max) to an unknown spender",
+      "from": "0x37305B1cD40574E4C5Ce33f8e8306Be057fD7341",
+      "to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+      "calldata": "0x095ea7b30000000000000000000000007a3e1d2f9c0b8a6e5d4c3b2a1f0e9d8c7b6a5f40ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "fork_block": 26619627,
+      "status": "success",
+      "revert_reason": null,
+      "gas_used": 55906,
+      "asset_changes": [
+        {
+          "affects_sender": true,
+          "amount": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "asset": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+          "from": "0x37305b1cd40574e4c5ce33f8e8306be057fd7341",
+          "kind": "erc20_approval",
+          "to": "0x7a3e1d2f9c0b8a6e5d4c3b2a1f0e9d8c7b6a5f40",
+          "unlimited": true
+        }
+      ],
+      "warnings": [
+        "Unlimited allowance on token 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 granted to 0x7a3e1d2f9c0b8a6e5d4c3b2a1f0e9d8c7b6a5f40"
+      ],
+      "block_recommended": true,
+      "expected_block": true,
+      "verdict_as_expected": true,
+      "node_eth_call": {
+        "status": "success",
+        "output": "0x0000000000000000000000000000000000000000000000000000000000000001"
+      },
+      "matches_node_eth_call": true,
+      "cold_ms": [
+        474.4,
+        531.4,
+        382.9
+      ],
+      "cold_rpc_requests": [
+        2,
+        2,
+        2
+      ],
+      "warm_us": [
+        43,
+        32,
+        26
+      ],
+      "prefetched_accounts": 4,
+      "prefetched_slots": 4,
+      "lazy_no_prefetch": {
+        "cold_ms": 2758.4,
+        "cold_rpc_requests": 8,
+        "same_verdict": true
+      }
+    },
+    {
+      "scenario": "USDC transfer 1,000 USDC to a friend",
+      "from": "0x37305B1cD40574E4C5Ce33f8e8306Be057fD7341",
+      "to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+      "calldata": "0xa9059cbb0000000000000000000000001111111111111111111111111111111111111111000000000000000000000000000000000000000000000000000000003b9aca00",
+      "fork_block": 26619628,
+      "status": "success",
+      "revert_reason": null,
+      "gas_used": 45148,
+      "asset_changes": [
+        {
+          "affects_sender": true,
+          "amount": "0x3b9aca00",
+          "asset": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+          "from": "0x37305b1cd40574e4c5ce33f8e8306be057fd7341",
+          "kind": "erc20_transfer",
+          "to": "0x1111111111111111111111111111111111111111",
+          "unlimited": false
+        }
+      ],
+      "warnings": [],
+      "block_recommended": false,
+      "expected_block": false,
+      "verdict_as_expected": true,
+      "node_eth_call": {
+        "status": "success",
+        "output": "0x0000000000000000000000000000000000000000000000000000000000000001"
+      },
+      "matches_node_eth_call": true,
+      "cold_ms": [
+        593.1,
+        578.9,
+        465.9
+      ],
+      "cold_rpc_requests": [
+        2,
+        2,
+        2
+      ],
+      "warm_us": [
+        26,
+        39,
+        30
+      ],
+      "prefetched_accounts": 4,
+      "prefetched_slots": 5,
+      "lazy_no_prefetch": {
+        "cold_ms": 2630.4,
+        "cold_rpc_requests": 9,
+        "same_verdict": true
+      }
+    },
+    {
+      "scenario": "USDC transfer from a USDC-blacklisted sender",
+      "from": "0x28C6c06298d514Db089934071355E5743bf21d60",
+      "to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+      "calldata": "0xa9059cbb0000000000000000000000001111111111111111111111111111111111111111000000000000000000000000000000000000000000000000000000003b9aca00",
+      "fork_block": 26619628,
+      "status": "revert",
+      "revert_reason": "Blacklistable: account is blacklisted",
+      "gas_used": 33725,
+      "asset_changes": [],
+      "warnings": [
+        "Transaction would fail on-chain (Blacklistable: account is blacklisted)"
+      ],
+      "block_recommended": true,
+      "expected_block": true,
+      "verdict_as_expected": true,
+      "node_eth_call": {
+        "status": "revert",
+        "message": "execution reverted: Blacklistable: account is blacklisted"
+      },
+      "matches_node_eth_call": true,
+      "cold_ms": [
+        401.8,
+        592.3,
+        608.2
+      ],
+      "cold_rpc_requests": [
+        2,
+        2,
+        2
+      ],
+      "warm_us": [
+        26,
+        35,
+        32
+      ],
+      "prefetched_accounts": 4,
+      "prefetched_slots": 4,
+      "lazy_no_prefetch": {
+        "cold_ms": 1864.9,
+        "cold_rpc_requests": 8,
+        "same_verdict": true
+      }
+    },
+    {
+      "scenario": "Permit2 approve(uint160 max) to an unknown spender",
+      "from": "0x37305B1cD40574E4C5Ce33f8e8306Be057fD7341",
+      "to": "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+      "calldata": "0x87517c45000000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb480000000000000000000000007a3e1d2f9c0b8a6e5d4c3b2a1f0e9d8c7b6a5f40000000000000000000000000ffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000ffffffffffff",
+      "fork_block": 26619629,
+      "status": "success",
+      "revert_reason": null,
+      "gas_used": 47818,
+      "asset_changes": [
+        {
+          "affects_sender": true,
+          "amount": "0xffffffffffffffffffffffffffffffffffffffff",
+          "asset": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+          "from": "0x37305b1cd40574e4c5ce33f8e8306be057fd7341",
+          "kind": "permit2_approval",
+          "to": "0x7a3e1d2f9c0b8a6e5d4c3b2a1f0e9d8c7b6a5f40",
+          "unlimited": true
+        }
+      ],
+      "warnings": [
+        "Unlimited allowance on token 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 granted to 0x7a3e1d2f9c0b8a6e5d4c3b2a1f0e9d8c7b6a5f40"
+      ],
+      "block_recommended": true,
+      "expected_block": true,
+      "verdict_as_expected": true,
+      "node_eth_call": {
+        "status": "success",
+        "output": "0x"
+      },
+      "matches_node_eth_call": true,
+      "cold_ms": [
+        422.2,
+        546.9,
+        404.5
+      ],
+      "cold_rpc_requests": [
+        2,
+        2,
+        2
+      ],
+      "warm_us": [
+        23,
+        23,
+        28
+      ],
+      "prefetched_accounts": 3,
+      "prefetched_slots": 1,
+      "lazy_no_prefetch": {
+        "cold_ms": 931.0,
+        "cold_rpc_requests": 4,
+        "same_verdict": true
+      }
+    },
+    {
+      "scenario": "BAYC setApprovalForAll(unknown, true)",
+      "from": "0x37305B1cD40574E4C5Ce33f8e8306Be057fD7341",
+      "to": "0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D",
+      "calldata": "0xa22cb4650000000000000000000000007a3e1d2f9c0b8a6e5d4c3b2a1f0e9d8c7b6a5f400000000000000000000000000000000000000000000000000000000000000001",
+      "fork_block": 26619629,
+      "status": "success",
+      "revert_reason": null,
+      "gas_used": 46280,
+      "asset_changes": [
+        {
+          "affects_sender": true,
+          "amount": "0x1",
+          "asset": "0xbc4ca0eda7647a8ab7c2061c2e118a18a936f13d",
+          "from": "0x37305b1cd40574e4c5ce33f8e8306be057fd7341",
+          "kind": "nft_approval_for_all",
+          "to": "0x7a3e1d2f9c0b8a6e5d4c3b2a1f0e9d8c7b6a5f40",
+          "unlimited": true
+        }
+      ],
+      "warnings": [
+        "Full control of every NFT in collection 0xbc4ca0eda7647a8ab7c2061c2e118a18a936f13d granted to 0x7a3e1d2f9c0b8a6e5d4c3b2a1f0e9d8c7b6a5f40"
+      ],
+      "block_recommended": true,
+      "expected_block": true,
+      "verdict_as_expected": true,
+      "node_eth_call": {
+        "status": "success",
+        "output": "0x"
+      },
+      "matches_node_eth_call": true,
+      "cold_ms": [
+        468.8,
+        565.7,
+        472.3
+      ],
+      "cold_rpc_requests": [
+        2,
+        2,
+        2
+      ],
+      "warm_us": [
+        21,
+        35,
+        22
+      ],
+      "prefetched_accounts": 3,
+      "prefetched_slots": 1,
+      "lazy_no_prefetch": {
+        "cold_ms": 1067.6,
+        "cold_rpc_requests": 4,
+        "same_verdict": true
+      }
+    },
+    {
+      "scenario": "USDC approve(max) to Permit2 (trusted)",
+      "from": "0x37305B1cD40574E4C5Ce33f8e8306Be057fD7341",
+      "to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+      "calldata": "0x095ea7b3000000000000000000000000000000000022d473030f116ddee9f6b43ac78ba3ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "fork_block": 26619630,
+      "status": "success",
+      "revert_reason": null,
+      "gas_used": 55846,
+      "asset_changes": [
+        {
+          "affects_sender": true,
+          "amount": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "asset": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+          "from": "0x37305b1cd40574e4c5ce33f8e8306be057fd7341",
+          "kind": "erc20_approval",
+          "to": "0x000000000022d473030f116ddee9f6b43ac78ba3",
+          "unlimited": true
+        }
+      ],
+      "warnings": [],
+      "block_recommended": false,
+      "expected_block": false,
+      "verdict_as_expected": true,
+      "node_eth_call": {
+        "status": "success",
+        "output": "0x0000000000000000000000000000000000000000000000000000000000000001"
+      },
+      "matches_node_eth_call": true,
+      "cold_ms": [
+        567.4,
+        473.9,
+        548.7
+      ],
+      "cold_rpc_requests": [
+        2,
+        2,
+        2
+      ],
+      "warm_us": [
+        34,
+        37,
+        30
+      ],
+      "prefetched_accounts": 4,
+      "prefetched_slots": 4,
+      "lazy_no_prefetch": {
+        "cold_ms": 2430.2,
+        "cold_rpc_requests": 8,
+        "same_verdict": true
+      }
+    }
+  ],
+  "summary": {
+    "scenarios": 6,
+    "verdicts_as_expected": 6,
+    "match_node_eth_call": 6,
+    "warm_us_median": 30.0,
+    "warm_us_max": 43,
+    "cold_ms_median": 502.9,
+    "cold_ms_max": 608.2,
+    "lazy_cold_ms_median": 2147.55,
+    "prefetch_and_lazy_agree": true
+  }
+}

@@ -187,6 +187,31 @@ enum Commands {
     },
     /// Emit deterministic cross-language JSON test vectors for Python parity verification
     ParityJson,
+    /// Tier-0: execute a pending transaction with revm on a lazily forked chain (nothing is sent)
+    Simulate {
+        /// JSON-RPC endpoint to fork, e.g. an Ethereum mainnet or Subtensor EVM RPC
+        #[arg(long, env = "VANTAGE_SIMULATION_RPC_URL")]
+        rpc_url: String,
+        #[arg(long)]
+        from: String,
+        /// Target contract; omit to simulate a deployment
+        #[arg(long)]
+        to: Option<String>,
+        #[arg(long, default_value = "0x")]
+        data: String,
+        /// Call value in wei (decimal)
+        #[arg(long, default_value = "0")]
+        value: String,
+        /// Block to fork (default: latest)
+        #[arg(long)]
+        block: Option<u64>,
+        /// Comma-separated spenders treated as trusted (routers you already use)
+        #[arg(long, value_delimiter = ',')]
+        trusted: Vec<String>,
+        /// Skip the eth_createAccessList prefetch and read state lazily during execution
+        #[arg(long, default_value_t = false)]
+        no_prefetch: bool,
+    },
     /// Benchmark core Rust engines (drainer parser, Keccak registry IDs, Yuma simulation)
     Bench {
         #[arg(long, default_value_t = 2000)]
@@ -1333,11 +1358,115 @@ async fn main() {
                 serde_json::to_string_pretty(&build_parity_json()).unwrap()
             );
         }
+        Commands::Simulate {
+            rpc_url,
+            from,
+            to,
+            data,
+            value,
+            block,
+            trusted,
+            no_prefetch,
+        } => {
+            let report = tokio::task::spawn_blocking(move || {
+                run_fork_simulation(ForkSimArgs {
+                    rpc_url: &rpc_url,
+                    from: &from,
+                    to: to.as_deref(),
+                    data: &data,
+                    value: &value,
+                    block,
+                    trusted: &trusted,
+                    prefetch: !no_prefetch,
+                })
+            })
+            .await
+            .expect("simulation task");
+            match report {
+                Ok(v) => println!("{}", serde_json::to_string_pretty(&v).unwrap()),
+                Err(e) => {
+                    eprintln!("simulate: {e}");
+                    std::process::exit(2);
+                }
+            }
+        }
         Commands::Bench { iterations } => {
             let report = run_bench(iterations.max(1));
             println!("{}", serde_json::to_string_pretty(&report).unwrap());
         }
     }
+}
+
+/// Fork the chain once, then simulate the same transaction twice on the same cache: the first
+/// run pays for RPC reads (cold), the second runs from memory (warm).
+/// Inputs of `vantage simulate`, as typed on the command line.
+struct ForkSimArgs<'a> {
+    rpc_url: &'a str,
+    from: &'a str,
+    to: Option<&'a str>,
+    data: &'a str,
+    value: &'a str,
+    block: Option<u64>,
+    trusted: &'a [String],
+    prefetch: bool,
+}
+
+fn run_fork_simulation(a: ForkSimArgs<'_>) -> Result<serde_json::Value, String> {
+    use vantage_sim::revm_reexport::primitives::{Address, Bytes, U256};
+    let parse_addr = |s: &str| {
+        s.trim()
+            .parse::<Address>()
+            .map_err(|e| format!("bad address {s}: {e}"))
+    };
+    let req = vantage_sim::SimRequest {
+        from: parse_addr(a.from)?,
+        to: a.to.map(parse_addr).transpose()?,
+        data: Bytes::from(
+            hex::decode(a.data.trim().trim_start_matches("0x")).map_err(|e| e.to_string())?,
+        ),
+        value: U256::from_str_radix(a.value.trim(), 10).map_err(|e| e.to_string())?,
+        gas_limit: 30_000_000,
+    };
+    let safe: Vec<Address> = a
+        .trusted
+        .iter()
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| parse_addr(s))
+        .collect::<Result<_, _>>()?;
+    let rpc = vantage_sim::RpcDb::new(a.rpc_url, a.block).map_err(|e| e.to_string())?;
+    let env = vantage_sim::ForkEnv::from_rpc(&rpc).map_err(|e| e.to_string())?;
+    let pinned = rpc.block_tag().to_string();
+    let mut cache = vantage_sim::revm_reexport::database::CacheDB::new(rpc);
+    let calls_before = cache.db.rpc_calls();
+    let cold_start = std::time::Instant::now();
+    let (pre_accounts, pre_slots) = if a.prefetch {
+        vantage_sim::prefetch_access_list(&mut cache, &req, &[env.coinbase])
+            .map_err(|e| e.to_string())?
+    } else {
+        (0, 0)
+    };
+    let cold = vantage_sim::simulate(&mut cache, env, &req, &safe).map_err(|e| e.to_string())?;
+    let cold_us = cold_start.elapsed().as_micros();
+    let cold_calls = cache.db.rpc_calls() - calls_before;
+    let warm = vantage_sim::simulate(&mut cache, env, &req, &safe).map_err(|e| e.to_string())?;
+    let warm_calls = cache.db.rpc_calls() - calls_before - cold_calls;
+    Ok(serde_json::json!({
+        "engine": vantage_sim::ENGINE,
+        "chain_id": env.chain_id,
+        "fork_block": pinned,
+        "outcome": warm,
+        "timing": {
+            "cold_us": cold_us,
+            "cold_rpc_calls": cold_calls,
+            "warm_us": warm.elapsed_us,
+            "warm_rpc_calls": warm_calls,
+            "prefetch": a.prefetch,
+            "prefetched_accounts": pre_accounts,
+            "prefetched_slots": pre_slots,
+        },
+        "cold_and_warm_agree": serde_json::to_value(&cold.asset_changes).ok() == serde_json::to_value(&warm.asset_changes).ok()
+            && cold.status == warm.status,
+    }))
 }
 
 #[cfg(test)]
