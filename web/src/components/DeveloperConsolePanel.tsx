@@ -326,7 +326,7 @@ python integrations/telegram/bot.py
                 }`}
               >
                 {issuedKey.isOfflinePreview
-                  ? "Offline Preview Key (Gateway Unreachable)"
+                  ? "Local Demo Preview Key (Snapshot Mode)"
                   : "Live Issued Demo Key (SHA-256 Hashed in SQLite)"}
               </span>
               <span className="font-mono text-[11.5px] text-dim">

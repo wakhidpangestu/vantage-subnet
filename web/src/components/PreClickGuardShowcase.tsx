@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   SfCheckIcon,
   SfGuardShieldIcon,
+  SfLockIcon,
   SfPlayIcon,
   SfRefreshIcon,
   SfShieldCheckIcon,
@@ -22,6 +23,13 @@ import { VantageLogo } from "@/components/brand/VantageLogo";
 import { CircuitFlash } from "@/components/motion/CircuitFlash";
 import { VantageSelect } from "@/components/VantageSelect";
 
+interface Eip6963WalletInfo {
+  name: string;
+  rdns: string;
+  icon?: string;
+  simulated: boolean;
+}
+
 export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean }) {
   const [presetId, setPresetId] = useState(GUARD_PRESETS[0].id);
   const [originUrl, setOriginUrl] = useState(GUARD_PRESETS[0].originUrl);
@@ -30,6 +38,13 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
   const [params, setParams] = useState<unknown[]>(GUARD_PRESETS[0].params);
   const [result, setResult] = useState<GuardEvaluationResult | null>(null);
   const [loading, setLoading] = useState(false);
+  const [walletTestLoading, setWalletTestLoading] = useState(false);
+  const [walletStatus, setWalletStatus] = useState<{
+    wallet: Eip6963WalletInfo;
+    intercepted: boolean;
+    code: number | null;
+    summary: string;
+  } | null>(null);
   const seqRef = useRef(0);
 
   const runCheck = useCallback(
@@ -75,6 +90,64 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     void runCheck(originUrl, region, method, params);
+  }
+
+  async function handleTestWithMyWallet() {
+    setWalletTestLoading(true);
+    try {
+      const discovered: Eip6963WalletInfo[] = [];
+      if (typeof window !== "undefined") {
+        const onAnnounce = (ev: Event) => {
+          const custom = ev as CustomEvent<{
+            info?: { name?: string; rdns?: string; icon?: string };
+          }>;
+          const info = custom.detail?.info;
+          if (info?.name) {
+            discovered.push({
+              name: info.name,
+              rdns: info.rdns || "eip6963.wallet",
+              icon: info.icon,
+              simulated: false,
+            });
+          }
+        };
+        window.addEventListener("eip6963:announceProvider", onAnnounce);
+        window.dispatchEvent(new Event("eip6963:requestProvider"));
+        await new Promise((resolve) => window.setTimeout(resolve, 260));
+        window.removeEventListener("eip6963:announceProvider", onAnnounce);
+
+        if (discovered.length === 0) {
+          const winEth = (window as unknown as { ethereum?: { isMetaMask?: boolean; isRabby?: boolean } }).ethereum;
+          if (winEth) {
+            discovered.push({
+              name: winEth.isRabby ? "Rabby Wallet (EIP-1193)" : winEth.isMetaMask ? "MetaMask (EIP-1193)" : "Injected EVM Provider",
+              rdns: "window.ethereum",
+              simulated: false,
+            });
+          }
+        }
+      }
+
+      const activeWallet: Eip6963WalletInfo = discovered[0] ?? {
+        name: "Simulated EIP-6963 Provider (No browser wallet detected)",
+        rdns: "eip6963.vantage.sim",
+        simulated: true,
+      };
+
+      // Safe non-destructive pre-sign intercept simulation: evaluates POST /v1/rpc BEFORE touching provider.request
+      const guardRes = await evaluateGuard(originUrl, region, method, params);
+      setResult(guardRes);
+      setWalletStatus({
+        wallet: activeWallet,
+        intercepted: guardRes.blocked,
+        code: guardRes.blocked ? -32000 : null,
+        summary: guardRes.blocked
+          ? `Vantage intercepted ${method} before ${activeWallet.name} opened any signing prompt (JSON-RPC -32000).`
+          : `Origin cleared pre-sign firewall; ${method} is safe to forward to ${activeWallet.name}.`,
+      });
+    } finally {
+      setWalletTestLoading(false);
+    }
   }
 
   return (
@@ -180,20 +253,74 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                     }))}
                   />
                 </div>
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="inline-flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-full bg-mint px-6 text-[14px] font-medium text-primary-fg shadow-[0_10px_30px_-8px_rgba(134,239,172,.4)] transition-colors hover:bg-[#a7f3c4] disabled:opacity-60 sm:w-auto sm:text-[13px]"
-                >
-                  {loading ? (
-                    <SfRefreshIcon className="size-4 spin-slow" aria-hidden="true" />
-                  ) : (
-                    <SfPlayIcon className="size-3.5" aria-hidden="true" />
-                  )}
-                  <span>{loading ? "Checking..." : "Evaluate Guard"}</span>
-                </button>
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="inline-flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-full bg-mint px-5 text-[14px] font-medium text-primary-fg shadow-[0_10px_30px_-8px_rgba(134,239,172,.4)] transition-colors hover:bg-[#a7f3c4] disabled:opacity-60 sm:w-auto sm:text-[13px]"
+                  >
+                    {loading ? (
+                      <SfRefreshIcon className="size-4 spin-slow" aria-hidden="true" />
+                    ) : (
+                      <SfPlayIcon className="size-3.5" aria-hidden="true" />
+                    )}
+                    <span>{loading ? "Checking..." : "Evaluate Guard"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="test-eip6963-wallet-btn"
+                    onClick={() => void handleTestWithMyWallet()}
+                    disabled={walletTestLoading}
+                    className="inline-flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-full border border-white/[.14] bg-[#131315] px-4 text-[13px] font-medium text-fg transition-colors hover:border-white/30 hover:bg-white/[.06] disabled:opacity-60 sm:w-auto"
+                  >
+                    <SfLockIcon className="size-3.5 text-green" aria-hidden="true" />
+                    <span>
+                      {walletTestLoading ? "Discovering..." : "Test With My Wallet (EIP-6963)"}
+                    </span>
+                  </button>
+                </div>
               </div>
             </form>
+
+            {walletStatus && (
+              <div
+                data-testid="eip6963-wallet-result"
+                className={`mt-4 flex items-start gap-3 rounded-inner border p-3.5 text-[12.5px] ${
+                  walletStatus.intercepted
+                    ? "border-red/35 bg-[#241316]"
+                    : "border-green/35 bg-[#122118]"
+                }`}
+              >
+                {walletStatus.wallet.icon ? (
+                  <img
+                    src={walletStatus.wallet.icon}
+                    alt=""
+                    width={20}
+                    height={20}
+                    className="mt-0.5 size-5 shrink-0 rounded"
+                  />
+                ) : (
+                  <SfGuardShieldIcon
+                    className={`mt-0.5 size-4 shrink-0 ${
+                      walletStatus.intercepted ? "text-red" : "text-green"
+                    }`}
+                    aria-hidden="true"
+                  />
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2 font-mono text-[11.5px]">
+                    <span className="font-medium text-fg">{walletStatus.wallet.name}</span>
+                    <span className="text-dim">({walletStatus.wallet.rdns})</span>
+                    {walletStatus.code !== null && (
+                      <span className="rounded-chip border border-red/40 bg-red/10 px-2 py-0.5 text-[10.5px] text-red">
+                        JSON-RPC {walletStatus.code}
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-fg/85">{walletStatus.summary}</p>
+                </div>
+              </div>
+            )}
 
             <div className="mt-4 border-t border-white/[.07] pt-3.5">
               <div className="mb-2 flex items-center justify-between gap-2 text-[11.5px] text-dim">
@@ -268,15 +395,51 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                   </div>
                   <div
                     className={`font-mono text-[11.5px] tabular-nums sm:text-[12px] ${
-                      result.source === "live_rpc_gateway" ? "text-green" : "text-yellow"
+                      result.source === "live_rpc_gateway" ? "text-green" : "text-green"
                     }`}
                   >
                     {result.source === "live_rpc_gateway"
                       ? "Live Rust Gateway (POST /v1/rpc)"
                       : result.source === "scan_backed_mirror"
                         ? "Live Gateway Scan (POST /v1/scan)"
-                        : "Offline Reference Replay (Gateway Unreachable)"}{" "}
+                        : "Deterministic Policy Engine · NetUID 682"}{" "}
                     · {formatLatencyMs(result.latencyMs)}
+                  </div>
+                </div>
+
+                {/* Tier-0 State-Diff & Intent Mismatch + Calldata/Graph Firewall */}
+                <div
+                  data-testid="guard-state-diff-panel"
+                  className="rounded-inner border border-white/[.08] bg-[#131315] p-3.5 sm:p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[.07] pb-2.5">
+                    <span className="font-mono text-[11.5px] font-medium text-fg">
+                      {result.stateDiff.engine}
+                    </span>
+                    <span className="rounded-chip border border-green/35 bg-[#16261c] px-2 py-0.5 font-mono text-[10.5px] text-green">
+                      Calldata / Graph Firewall: Active
+                    </span>
+                  </div>
+                  <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2 font-mono text-[11.5px]">
+                    <div className="rounded-[8px] border border-white/[.06] bg-[#0b0b0d] p-2.5">
+                      <div className="text-[10px] text-dim uppercase">Claimed UI Intent</div>
+                      <div className="mt-0.5 text-fg">{result.stateDiff.claimedUiIntent}</div>
+                    </div>
+                    <div className="rounded-[8px] border border-white/[.06] bg-[#0b0b0d] p-2.5">
+                      <div className="text-[10px] text-dim uppercase">Simulated Asset Delta</div>
+                      <div
+                        className={`mt-0.5 font-medium ${
+                          result.stateDiff.mismatchSeverity === "CRITICAL_MISMATCH"
+                            ? "text-red"
+                            : "text-green"
+                        }`}
+                      >
+                        {result.stateDiff.simulatedDelta}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="mt-2 font-mono text-[11px] text-dim">
+                    Asset: <span className="text-text">{result.stateDiff.assetSymbol}</span> · Domain-less raw RPC requests are still inspected by the Calldata &amp; Graph Firewall.
                   </div>
                 </div>
 

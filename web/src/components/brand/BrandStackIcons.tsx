@@ -1,7 +1,9 @@
 import React from "react";
 
-interface StackIcon {
+export interface StackIcon {
   name: string;
+  shortLabel: string;
+  roleTooltip: string;
   href: string;
   render: () => React.ReactNode;
 }
@@ -35,94 +37,149 @@ export function SolidityMark({ className = "size-7" }: { className?: string }) {
   );
 }
 
+function PythonOfficialMark({ className = "size-4" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 110 110" className={className} aria-hidden="true">
+      <path
+        fill="#3776AB"
+        d="M53.8 4.1c-25.5 0-23.9 11-23.9 11v11.4h24.4v3.4H20.3S4.1 28.1 4.1 53.7c0 25.5 14.1 24.6 14.1 24.6h8.4V66.5s-.5-14.1 13.9-14.1h23.9s13.4.2 13.4-13V17.3s2-13.2-24-13.2zm-13.3 7.6c2.4 0 4.4 2 4.4 4.4s-2 4.4-4.4 4.4-4.4-2-4.4-4.4 2-4.4 4.4-4.4z"
+      />
+      <path
+        fill="#FFD43B"
+        d="M55.5 105.9c25.5 0 23.9-11 23.9-11V83.5H55v-3.4h34s16.2 1.8 16.2-23.8c0-25.5-14.1-24.6-14.1-24.6h-8.4v11.8s.5 14.1-13.9 14.1H44.9s-13.4-.2-13.4 13v22.1s-2 13.2 24 13.2zm13.3-7.6c-2.4 0-4.4-2-4.4-4.4s2-4.4 4.4-4.4 4.4 2 4.4 4.4-2 4.4-4.4 4.4z"
+      />
+    </svg>
+  );
+}
+
+function NextJsOfficialMark({ className = "size-4" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 180 180" className={className} fill="none" aria-hidden="true">
+      <mask id="nextjs_mask" maskUnits="userSpaceOnUse" x="0" y="0" width="180" height="180">
+        <circle cx="90" cy="90" r="90" fill="#fff" />
+      </mask>
+      <g mask="url(#nextjs_mask)">
+        <circle cx="90" cy="90" r="87" fill="#000" stroke="#fff" strokeWidth="6" />
+        <path
+          d="M149.508 157.52L69.142 54H54v71.97h12.114V69.384l73.885 95.461a90.304 90.304 0 0 0 9.509-7.325z"
+          fill="url(#nextjs_grad0)"
+        />
+        <rect x="115" y="54" width="12" height="72" fill="url(#nextjs_grad1)" />
+      </g>
+      <defs>
+        <linearGradient id="nextjs_grad0" x1="109" y1="116.5" x2="144.5" y2="160.5" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#fff" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0" />
+        </linearGradient>
+        <linearGradient id="nextjs_grad1" x1="121" y1="54" x2="120.799" y2="106.875" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#fff" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+    </svg>
+  );
+}
+
 export const POWERED_BY_CHAINS: StackIcon[] = [
   {
     name: "Bittensor NetUID 682",
-    href: "https://bittensor.com",
+    shortLabel: "Bittensor",
+    roleTooltip: "NetUID 682 Finney CRv3 + Yuma3",
+    href: "https://testnet.taostats.io/subnet/682",
     render: () => (
       <img
         src="/logos/chains/bittensor.svg"
         alt=""
-        width={24}
-        height={24}
+        width={18}
+        height={18}
         aria-hidden="true"
         decoding="async"
-        className="block size-6 flex-none rounded-[5px] object-cover ring-1 ring-white/15"
+        className="block size-[18px] flex-none rounded-[4px] object-cover"
       />
     ),
   },
   {
     name: "Ethereum",
+    shortLabel: "Ethereum",
+    roleTooltip: "EIP-712 / Permit2 / Seaport / ERC-20 Guard",
     href: "https://ethereum.org",
     render: () => (
       <img
         src="/logos/chains/ethereum.svg"
         alt=""
-        width={24}
-        height={24}
+        width={18}
+        height={18}
         aria-hidden="true"
         decoding="async"
-        className="block size-6 flex-none rounded-[5px] object-cover ring-1 ring-white/15"
+        className="block size-[18px] flex-none rounded-[4px] object-cover"
       />
     ),
   },
   {
     name: "Arbitrum",
+    shortLabel: "Arbitrum",
+    roleTooltip: "Arbitrum One Permit2 & Calldata Guard",
     href: "https://arbitrum.io",
     render: () => (
       <img
         src="/logos/chains/arbitrum.webp"
         alt=""
-        width={24}
-        height={24}
+        width={18}
+        height={18}
         aria-hidden="true"
         decoding="async"
-        className="block size-6 flex-none rounded-[5px] object-cover ring-1 ring-white/15"
+        className="block size-[18px] flex-none rounded-[4px] object-cover"
       />
     ),
   },
   {
     name: "Base",
+    shortLabel: "Base",
+    roleTooltip: "Base L2 EIP-6963 & Token Approval Guard",
     href: "https://www.base.org",
     render: () => (
       <img
         src="/logos/chains/base.svg"
         alt=""
-        width={24}
-        height={24}
+        width={18}
+        height={18}
         aria-hidden="true"
         decoding="async"
-        className="block size-6 flex-none rounded-[5px] object-cover ring-1 ring-white/15"
+        className="block size-[18px] flex-none rounded-[4px] object-cover"
       />
     ),
   },
   {
     name: "Optimism",
+    shortLabel: "Optimism",
+    roleTooltip: "OP Mainnet Pre-Sign Firewall",
     href: "https://optimism.io",
     render: () => (
       <img
         src="/logos/chains/optimism.svg"
         alt=""
-        width={24}
-        height={24}
+        width={18}
+        height={18}
         aria-hidden="true"
         decoding="async"
-        className="block size-6 flex-none rounded-[5px] object-cover ring-1 ring-white/15"
+        className="block size-[18px] flex-none rounded-[4px] object-cover"
       />
     ),
   },
   {
     name: "Polygon",
+    shortLabel: "Polygon",
+    roleTooltip: "Polygon PoS Pre-Sign Firewall",
     href: "https://polygon.technology",
     render: () => (
       <img
         src="/logos/chains/polygon.svg"
         alt=""
-        width={24}
-        height={24}
+        width={18}
+        height={18}
         aria-hidden="true"
         decoding="async"
-        className="block size-6 flex-none rounded-[5px] object-cover ring-1 ring-white/15"
+        className="block size-[18px] flex-none rounded-[4px] object-cover"
       />
     ),
   },
@@ -131,14 +188,16 @@ export const POWERED_BY_CHAINS: StackIcon[] = [
 export const BUILT_WITH_TOOLS: StackIcon[] = [
   {
     name: "Rust Engine (vantage-rs)",
-    href: "/architecture#runtime",
+    shortLabel: "Rust",
+    roleTooltip: "vantage cluster binary · 30.68 us parse",
+    href: "/docs#runtime",
     render: () => (
-      <span className="grid size-6 place-items-center rounded-[5px] bg-white p-[3px] ring-1 ring-white/15">
+      <span className="grid size-[18px] place-items-center rounded-[4px] bg-white p-[2px]">
         <img
           src="/logos/tools/rust.svg"
           alt=""
-          width={24}
-          height={24}
+          width={14}
+          height={14}
           aria-hidden="true"
           decoding="async"
           className="size-full object-contain"
@@ -147,32 +206,28 @@ export const BUILT_WITH_TOOLS: StackIcon[] = [
     ),
   },
   {
-    name: "Foundry",
-    href: "https://getfoundry.sh",
+    name: "Python Bittensor v11.3.8",
+    shortLabel: "Python",
+    roleTooltip: "Thin Bittensor v11.3.8 SDK + CGNAT bridge",
+    href: "/docs#pipeline",
     render: () => (
-      <span className="grid size-6 place-items-center rounded-[5px] bg-white p-[3px] ring-1 ring-white/15">
-        <img
-          src="/logos/tools/foundry.png"
-          alt=""
-          width={36}
-          height={36}
-          aria-hidden="true"
-          decoding="async"
-          className="size-full object-contain"
-        />
+      <span className="grid size-[18px] place-items-center rounded-[4px] bg-white p-[2px]">
+        <PythonOfficialMark className="size-full" />
       </span>
     ),
   },
   {
-    name: "Solidity",
-    href: "https://soliditylang.org",
+    name: "Solidity 0.8.24",
+    shortLabel: "Solidity",
+    roleTooltip: "VantageThreatRegistry v3 (Chain 945)",
+    href: "/docs#math-registry",
     render: () => (
-      <span className="grid size-6 place-items-center rounded-[5px] bg-white p-[3px] ring-1 ring-white/15">
+      <span className="grid size-[18px] place-items-center rounded-[4px] bg-white p-[2px]">
         <img
           src="/logos/tools/solidity.svg"
           alt=""
-          width={24}
-          height={24}
+          width={14}
+          height={14}
           aria-hidden="true"
           decoding="async"
           className="size-full object-contain"
@@ -181,15 +236,47 @@ export const BUILT_WITH_TOOLS: StackIcon[] = [
     ),
   },
   {
-    name: "Playwright Sandbox + ML-DSA-65",
-    href: "/architecture#security",
+    name: "Foundry (77/77)",
+    shortLabel: "Foundry",
+    roleTooltip: "77/77 zero-skip Solidity unit, fuzz & invariant tests",
+    href: "/docs#math-registry",
     render: () => (
-      <span className="grid size-6 place-items-center rounded-[5px] bg-white p-[2.5px] ring-1 ring-white/15">
+      <span className="grid size-[18px] place-items-center rounded-[4px] bg-white p-[2px]">
+        <img
+          src="/logos/tools/foundry.png"
+          alt=""
+          width={14}
+          height={14}
+          aria-hidden="true"
+          decoding="async"
+          className="size-full object-contain"
+        />
+      </span>
+    ),
+  },
+  {
+    name: "Next.js 16",
+    shortLabel: "Next.js",
+    roleTooltip: "Next.js 16 + React 19 Workbench & API Proxy",
+    href: "/workbench?tab=inspector",
+    render: () => (
+      <span className="grid size-[18px] place-items-center rounded-[4px] bg-white p-[1px]">
+        <NextJsOfficialMark className="size-full" />
+      </span>
+    ),
+  },
+  {
+    name: "Playwright + zkTLS",
+    shortLabel: "Playwright",
+    roleTooltip: "UID 10001 BrowserPool + 8-region zkTLS witnesses",
+    href: "/docs#probing",
+    render: () => (
+      <span className="grid size-[18px] place-items-center rounded-[4px] bg-white p-[2px]">
         <img
           src="/logos/tools/playwright.svg"
           alt=""
-          width={24}
-          height={24}
+          width={14}
+          height={14}
           aria-hidden="true"
           decoding="async"
           className="size-full object-contain"

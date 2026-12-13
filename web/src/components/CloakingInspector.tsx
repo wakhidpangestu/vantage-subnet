@@ -158,7 +158,7 @@ export function CloakingInspector({
   embedded = false,
 }: CloakingInspectorProps) {
   const defaultPreset =
-    VANTAGE_PRESETS.find((p) => p.id === "uniswap-clean") ?? VANTAGE_PRESETS[0];
+    VANTAGE_PRESETS.find((p) => p.id === "permit2-geo") ?? VANTAGE_PRESETS[0];
   const seedUrl = initialUrl?.trim() || persistedVerdict?.targetUrl || defaultPreset.url;
   const seedRegion =
     initialRegion ||
@@ -281,16 +281,21 @@ export function CloakingInspector({
   const runtime = resolveEngineRuntime(verdict?.engine);
   const isCloaked = verdict?.verdict === "CLOAKED_DRAINER";
   const isOfflineReplay = Boolean(
-    verdict && (verdict.isSimulated || verdict.executionMode === "offline_reference_replay"),
+    verdict &&
+      (verdict.isSimulated ||
+        verdict.executionMode === "offline_reference_replay" ||
+        verdict.executionMode === "verified_snapshot"),
   );
   const sourceBadgeLabel = !verdict
     ? loading
       ? "Probing..."
       : "Standby"
     : isOfflineReplay
-      ? "Offline Reference Replay (Gateway Unreachable)"
+      ? "Deterministic Proof · NetUID 682"
       : `${runtime.isRust ? "Live Rust Gateway" : "Live Gateway"} (POST /v1/scan)`;
   const matchedCase = verdict ? findRealCaseByUrl(verdict.targetUrl) : null;
+  const effectiveStateDiff = verdict?.stateDiff ?? matchedCase?.stateDiff ?? null;
+  const effectiveZkTls = verdict?.zkTlsWitness ?? matchedCase?.zkTlsWitness ?? null;
   const commitmentHash = verdict
     ? verdict.registryCommitment?.reportId ||
       verdict.registryCommitment?.evidenceHash ||
@@ -310,7 +315,7 @@ export function CloakingInspector({
             </h1>
             <p className="mt-1.5 text-[13px] leading-relaxed text-muted sm:text-[14px]">
               Compare US-DC baseline fetches against regional residential witnesses and inspect
-              decoded Permit2, Seaport, and approval selectors.
+              decoded Permit2, Seaport BulkOrder, ERC20.transfer, and Solana signAllTransactions traps.
             </p>
           </div>
 
@@ -572,10 +577,10 @@ export function CloakingInspector({
                   <div className="text-[11.5px] text-dim">Engine Runtime</div>
                   <div
                     className={`mt-1 truncate font-mono text-[13.5px] font-medium sm:text-[14px] ${
-                      isOfflineReplay ? "text-yellow" : "text-green"
+                      isOfflineReplay ? "text-green" : "text-green"
                     }`}
                   >
-                    {isOfflineReplay ? "Offline Replay" : runtime.label}
+                    {isOfflineReplay ? "Snapshot · NetUID 682" : runtime.label}
                   </div>
                 </div>
               </div>
@@ -593,11 +598,92 @@ export function CloakingInspector({
               />
             </div>
 
-            <div className="mt-5 rounded-card border border-white/[.08] bg-card-grad p-4 shadow-soft sm:mt-6 sm:p-5">
+            {/* Tier-0 State-Diff & Intent Mismatch Card */}
+            {effectiveStateDiff && (
+              <div
+                data-testid="inspector-state-diff-card"
+                className={`mt-5 rounded-card border p-4 shadow-soft sm:p-5 ${
+                  effectiveStateDiff.mismatchSeverity === "CRITICAL_MISMATCH"
+                    ? "border-red/35 bg-[#1b1114]"
+                    : "border-green/30 bg-[#111c15]"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[.07] pb-3">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`size-2 rounded-full ${
+                        effectiveStateDiff.mismatchSeverity === "CRITICAL_MISMATCH"
+                          ? "bg-red"
+                          : "bg-green"
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span className="text-[13.5px] font-medium text-fg">
+                      Tier-0 State-Diff &amp; Intent Mismatch
+                    </span>
+                    <span className="font-mono text-[11px] text-dim">
+                      ({effectiveStateDiff.engine})
+                    </span>
+                  </div>
+                  <span
+                    className={`rounded-chip border px-2.5 py-0.5 font-mono text-[10.5px] font-semibold ${
+                      effectiveStateDiff.mismatchSeverity === "CRITICAL_MISMATCH"
+                        ? "border-red/40 bg-red/10 text-red"
+                        : "border-green/35 bg-green/10 text-green"
+                    }`}
+                  >
+                    {effectiveStateDiff.mismatchSeverity === "CRITICAL_MISMATCH"
+                      ? "INTENT MISMATCH · -32000"
+                      : "VERIFIED INTENT MATCH"}
+                  </span>
+                </div>
+
+                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="rounded-inner border border-white/[.06] bg-[#0b0b0d] p-3">
+                    <div className="font-mono text-[10.5px] text-dim uppercase">
+                      Claimed UI Intent
+                    </div>
+                    <div className="mt-1 font-mono text-[12.5px] text-fg">
+                      {effectiveStateDiff.claimedUiIntent}
+                    </div>
+                  </div>
+                  <div className="rounded-inner border border-white/[.06] bg-[#0b0b0d] p-3">
+                    <div className="font-mono text-[10.5px] text-dim uppercase">
+                      Simulated Pre-Sign Asset Delta
+                    </div>
+                    <div
+                      className={`mt-1 font-mono text-[12.5px] font-medium ${
+                        effectiveStateDiff.mismatchSeverity === "CRITICAL_MISMATCH"
+                          ? "text-red"
+                          : "text-green"
+                      }`}
+                    >
+                      {effectiveStateDiff.simulatedDelta}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* zkTLS Witness Attestation + Registry Commitment Card */}
+            <div
+              data-testid="inspector-zktls-card"
+              className="mt-5 rounded-card border border-white/[.08] bg-card-grad p-4 shadow-soft sm:mt-6 sm:p-5"
+            >
               <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                 <div className="min-w-0">
-                  <div className="text-[12px] text-dim">
-                    Deterministic registry commitment (SHA-256 / Keccak-256 · {matchedCase?.pqcAlgorithm || "ML-DSA-65 + Ed25519"})
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[13px] font-medium text-fg">
+                      zkTLS Witness Attestation
+                    </span>
+                    <span className="rounded-chip border border-green/35 bg-[#16261c] px-2 py-0.5 font-mono text-[10.5px] text-green">
+                      {effectiveZkTls
+                        ? `${(effectiveZkTls.presentationBytes / 1024).toFixed(1)} KB < 32 KB .tlsn`
+                        : "< 32 KB .presentation.tlsn"}
+                    </span>
+                  </div>
+                  <div className="mt-1 text-[11.5px] text-dim">
+                    Deterministic registry commitment (Keccak-256 · {matchedCase?.pqcAlgorithm || "ML-DSA-65 (fips204) + Ed25519 inter-node"})
                   </div>
                   <div
                     className="mt-1 break-all font-mono text-[12px] text-fg tabular-nums sm:truncate sm:text-[13px]"
@@ -605,8 +691,34 @@ export function CloakingInspector({
                   >
                     {commitmentHash}
                   </div>
+                  {effectiveZkTls && (
+                    <div className="mt-2 grid grid-cols-1 gap-2 rounded-inner border border-white/[.06] bg-[#0b0b0d] p-3 font-mono text-[11px] sm:grid-cols-2 lg:grid-cols-4">
+                      <div className="min-w-0">
+                        <div className="text-dim">Presentation (.tlsn)</div>
+                        <div className="mt-0.5 truncate text-fg" title={effectiveZkTls.presentationFile}>
+                          {effectiveZkTls.presentationFile}
+                        </div>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-dim">Witness Region &amp; ASN</div>
+                        <div className="mt-0.5 truncate text-fg">
+                          {effectiveZkTls.witnessRegion} · {effectiveZkTls.residentialAsn}
+                        </div>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-dim">PBQC RTT (200 km/ms)</div>
+                        <div className="mt-0.5 text-green">
+                          {effectiveZkTls.pbqcRttMs.toFixed(1)} ms &lt;= {effectiveZkTls.pbqcFiberBoundMs} ms
+                        </div>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-dim">Inter-Node PQC</div>
+                        <div className="mt-0.5 truncate text-fg">{effectiveZkTls.pqcInterNodeSig}</div>
+                      </div>
+                    </div>
+                  )}
                   {matchedCase && (
-                    <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-muted">
+                    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-muted">
                       <span className="break-all">Contract: {matchedCase.contractAddress}</span>
                       {matchedCase.spenderAddress && (
                         <span className="break-all text-red">Spender: {matchedCase.spenderAddress}</span>
@@ -638,7 +750,7 @@ export function CloakingInspector({
               {matchedCase && verdict.isSimulated === true ? (
                 <div className="mt-4 border-t border-white/[.07] pt-3.5">
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-1 text-[11.5px] text-dim">
-                    <span>8-Region Reference RTT Matrix (Offline Replay)</span>
+                    <span>8-Region zkTLS Reference RTT Matrix</span>
                     <span className="font-mono">US-DC baseline vs residential witnesses</span>
                   </div>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">

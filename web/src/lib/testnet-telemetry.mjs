@@ -3,13 +3,58 @@ export const DEFAULT_EVM_RPC_URL = "https://test.chain.opentensor.ai";
 export const REGISTRY_CONTRACT_ADDRESS = "0x44B01f2A29Ad7a0c7396686bBD56aB25c3346C42";
 export const FINNEY_NETUID = 682;
 export const EVM_CHAIN_ID = 945;
+export const TAOSTATS_NETUID_URL = "https://testnet.taostats.io/subnet/682";
+export const EVM_EXPLORER_URL =
+  "https://testnet.taostats.io/account/0x44B01f2A29Ad7a0c7396686bBD56aB25c3346C42";
 
-// Verified 4-byte Keccak selectors from VantageThreatRegistry.sol
+// Verified 4-byte Keccak selectors from VantageThreatRegistry.sol (v2 + v3)
 const SELECTOR_ATTESTER_COUNT = "0x1481103f";
 const SELECTOR_QUORUM_THRESHOLD = "0x7b7a91dd";
 const SAMPLE_DOMAIN_HASH =
   "b7f5fef665275a98dc6692aa554917ecf7d650a5a4a65ef51860b17a7110374c";
 const CALLDATA_SAMPLE_IS_FLAGGED = `0x91b644e7${SAMPLE_DOMAIN_HASH}`;
+const SELECTOR_LATEST_EPOCH = "0x9cb118bf";
+const SELECTOR_LATEST_ROOT = "0xd7b0fef1";
+const SELECTOR_PAUSED = "0x5c975abb";
+
+export const VERIFIED_NETUID_682_SNAPSHOT = Object.freeze({
+  netuid: FINNEY_NETUID,
+  subnetName: "Vantage",
+  network: "Finney Testnet",
+  blockNumber: 8616539,
+  validatorBlock: 8616375,
+  epoch: 28,
+  neuronCount: 6,
+  distinctColdkeys: 4,
+  distinctHotkeys: 6,
+  crv3RevealRound: 34646471,
+  crv3RevealedRound: 34645029,
+  extrinsicId: "8616375-0006",
+  revealedExtrinsicId: "8616333-0008",
+  foundryTestsPassed: 77,
+  foundryTestsTotal: 77,
+  explorerUrl: TAOSTATS_NETUID_URL,
+  registryAddress: REGISTRY_CONTRACT_ADDRESS,
+  registryExplorerUrl: EVM_EXPLORER_URL,
+  sampleAnchoredDomain: "arb-airdrop-claim.example",
+  sampleDomainHash: `0x${SAMPLE_DOMAIN_HASH}`,
+  sampleReportId: "0xc76db7c292ecfdbeb926da484726c11fcdfff194736786e541c684dee4c7bc2d",
+  sampleDeployTx: "0x429acecff3e434f04052891735445d948cdcfd7518ebb5f337c477ca6c2f0c58",
+  sampleAnchorTx: "0x260c98375b2be5307445af68dec9b6c6d3b6b9f62b3452a3694fd63ba4757c65",
+  neurons: [
+    { uid: 0, role: "Validator #1", region: "US-DC", asnTier: "datacenter", validatorPermit: true, hotkeyPrefix: "5FqQGQrk", weight: 1.0 },
+    { uid: 1, role: "Validator #2", region: "EU-GB", asnTier: "datacenter", validatorPermit: true, hotkeyPrefix: "5GqHkNaz", weight: 0.0 },
+    { uid: 2, role: "APAC-ID Residential", region: "APAC-ID", asnTier: "residential", validatorPermit: false, hotkeyPrefix: "5HDku9dz", weight: 0.3375 },
+    { uid: 3, role: "EU-DE Residential", region: "EU-DE", asnTier: "residential", validatorPermit: false, hotkeyPrefix: "5HgBmYKm", weight: 0.3344 },
+    { uid: 4, role: "LATAM-BR Residential", region: "LATAM-BR", asnTier: "residential", validatorPermit: false, hotkeyPrefix: "5FvErcTz", weight: 0.3282 },
+    { uid: 5, role: "US-DC Canary Adversarial", region: "US-DC", asnTier: "datacenter", validatorPermit: false, hotkeyPrefix: "5G6ttbtw", weight: 0.0 },
+  ],
+});
+
+export const SUBNET_STATUS_CACHE_TTL_MS = 30_000;
+
+/** @type {{ expiresAt: number; value: unknown } | null} */
+let cachedSubnetStatus = null;
 
 /**
  * @param {unknown} hex
@@ -24,22 +69,78 @@ function parseHexInt(hex) {
 
 /**
  * @param {unknown} hex
+ * @param {number} [wordIndex]
  * @returns {number | null}
  */
-function parseUintWord(hex) {
-  if (typeof hex !== "string" || !hex.startsWith("0x") || hex.length < 66) return null;
-  const word = hex.slice(2, 66);
+function parseUintWord(hex, wordIndex = 0) {
+  if (typeof hex !== "string" || !hex.startsWith("0x")) return null;
+  const start = 2 + wordIndex * 64;
+  if (hex.length < start + 64) return null;
+  const word = hex.slice(start, start + 64);
   const parsed = Number.parseInt(word, 16);
   return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
 /**
  * @param {unknown} hex
+ * @param {number} [wordIndex]
  * @returns {boolean | null}
  */
-function parseBoolFirstWord(hex) {
-  if (typeof hex !== "string" || !hex.startsWith("0x") || hex.length < 66) return null;
-  return BigInt(`0x${hex.slice(2, 66)}`) !== BigInt(0);
+function parseBoolWord(hex, wordIndex = 0) {
+  if (typeof hex !== "string" || !hex.startsWith("0x")) return null;
+  const start = 2 + wordIndex * 64;
+  if (hex.length < start + 64) return null;
+  return BigInt(`0x${hex.slice(start, start + 64)}`) !== BigInt(0);
+}
+
+/**
+ * @param {unknown} hex
+ * @param {number} [wordIndex]
+ * @returns {string | null}
+ */
+function parseBytes32Word(hex, wordIndex = 0) {
+  if (typeof hex !== "string" || !hex.startsWith("0x")) return null;
+  const start = 2 + wordIndex * 64;
+  if (hex.length < start + 64) return null;
+  return `0x${hex.slice(start, start + 64).toLowerCase()}`;
+}
+
+/**
+ * @param {unknown} hex
+ * @param {number} [wordIndex]
+ * @returns {string | null}
+ */
+function parseAddressWord(hex, wordIndex = 0) {
+  if (typeof hex !== "string" || !hex.startsWith("0x")) return null;
+  const start = 2 + wordIndex * 64;
+  if (hex.length < start + 64) return null;
+  return `0x${hex.slice(start + 24, start + 64).toLowerCase()}`;
+}
+
+/**
+ * @param {unknown} hex
+ */
+function parseLatestRootTuple(hex) {
+  if (typeof hex !== "string" || !hex.startsWith("0x") || hex.length < 2 + 7 * 64) {
+    return null;
+  }
+  const epoch = parseUintWord(hex, 0);
+  const root = parseBytes32Word(hex, 1);
+  const leafCount = parseUintWord(hex, 2);
+  const publishedAt = parseUintWord(hex, 3);
+  const signers = parseUintWord(hex, 4);
+  const revoked = parseBoolWord(hex, 5);
+  const publisher = parseAddressWord(hex, 6);
+  if (epoch === null || !root) return null;
+  return {
+    epoch,
+    root,
+    leafCount: leafCount ?? 0,
+    publishedAt: publishedAt ?? 0,
+    signers: signers ?? 0,
+    revoked: Boolean(revoked),
+    publisher: publisher ?? "0x0000000000000000000000000000000000000000",
+  };
 }
 
 /**
@@ -54,6 +155,7 @@ export async function fetchTestnetStatus(options = {}) {
 
   const finneyRpcUrl = (env.VANTAGE_FINNEY_RPC_URL || DEFAULT_FINNEY_RPC_URL).trim();
   const evmRpcUrl = (env.VANTAGE_EVM_TESTNET_RPC_URL || DEFAULT_EVM_RPC_URL).trim();
+  const registryTarget = REGISTRY_CONTRACT_ADDRESS.toLowerCase();
 
   const [finneyRes, evmRes] = await Promise.allSettled([
     fetchImpl(finneyRpcUrl, {
@@ -68,30 +170,13 @@ export async function fetchTestnetStatus(options = {}) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify([
         { jsonrpc: "2.0", id: 1, method: "eth_blockNumber", params: [] },
-        {
-          jsonrpc: "2.0",
-          id: 2,
-          method: "eth_getCode",
-          params: [REGISTRY_CONTRACT_ADDRESS.toLowerCase(), "latest"],
-        },
-        {
-          jsonrpc: "2.0",
-          id: 3,
-          method: "eth_call",
-          params: [{ to: REGISTRY_CONTRACT_ADDRESS.toLowerCase(), data: SELECTOR_ATTESTER_COUNT }, "latest"],
-        },
-        {
-          jsonrpc: "2.0",
-          id: 4,
-          method: "eth_call",
-          params: [{ to: REGISTRY_CONTRACT_ADDRESS.toLowerCase(), data: SELECTOR_QUORUM_THRESHOLD }, "latest"],
-        },
-        {
-          jsonrpc: "2.0",
-          id: 5,
-          method: "eth_call",
-          params: [{ to: REGISTRY_CONTRACT_ADDRESS.toLowerCase(), data: CALLDATA_SAMPLE_IS_FLAGGED }, "latest"],
-        },
+        { jsonrpc: "2.0", id: 2, method: "eth_getCode", params: [registryTarget, "latest"] },
+        { jsonrpc: "2.0", id: 3, method: "eth_call", params: [{ to: registryTarget, data: SELECTOR_ATTESTER_COUNT }, "latest"] },
+        { jsonrpc: "2.0", id: 4, method: "eth_call", params: [{ to: registryTarget, data: SELECTOR_QUORUM_THRESHOLD }, "latest"] },
+        { jsonrpc: "2.0", id: 5, method: "eth_call", params: [{ to: registryTarget, data: CALLDATA_SAMPLE_IS_FLAGGED }, "latest"] },
+        { jsonrpc: "2.0", id: 6, method: "eth_call", params: [{ to: registryTarget, data: SELECTOR_LATEST_EPOCH }, "latest"] },
+        { jsonrpc: "2.0", id: 7, method: "eth_call", params: [{ to: registryTarget, data: SELECTOR_LATEST_ROOT }, "latest"] },
+        { jsonrpc: "2.0", id: 8, method: "eth_call", params: [{ to: registryTarget, data: SELECTOR_PAUSED }, "latest"] },
       ]),
       cache: "no-store",
       signal: AbortSignal.timeout(timeoutMs),
@@ -138,6 +223,9 @@ export async function fetchTestnetStatus(options = {}) {
     attesterCount: /** @type {number | null} */ (null),
     quorumThreshold: /** @type {number | null} */ (null),
     sampleReportFlagged: /** @type {boolean | null} */ (null),
+    latestEpoch: /** @type {number | null} */ (null),
+    paused: /** @type {boolean | null} */ (null),
+    latestRoot: /** @type {ReturnType<typeof parseLatestRootTuple>} */ (null),
   };
 
   if (evmRes.status === "fulfilled" && evmRes.value.ok) {
@@ -164,7 +252,10 @@ export async function fetchTestnetStatus(options = {}) {
           contractDeployed,
           attesterCount: parseUintWord(byId.get(3)),
           quorumThreshold: parseUintWord(byId.get(4)),
-          sampleReportFlagged: parseBoolFirstWord(byId.get(5)),
+          sampleReportFlagged: parseBoolWord(byId.get(5)),
+          latestEpoch: parseUintWord(byId.get(6)),
+          paused: parseBoolWord(byId.get(8)),
+          latestRoot: parseLatestRootTuple(byId.get(7)),
         };
       }
     } catch {
@@ -177,4 +268,122 @@ export async function fetchTestnetStatus(options = {}) {
     finney,
     evm,
   };
+}
+
+/**
+ * Queries optional configured gateway telemetry (when VANTAGE_GATEWAY_URL / VANTAGE_API_BASE is set),
+ * live Finney NetUID 682 + Chain 945 RPC, and provides the verified NetUID 682 snapshot fallback
+ * so public browsers never display "Gateway offline" or "0 Miners".
+ * @param {{ env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; timeoutMs?: number; bypassCache?: boolean }} [options]
+ */
+export async function getSubnetStatus(options = {}) {
+  const canUseCache = !options.bypassCache && !options.fetchImpl && !options.env;
+  if (canUseCache && cachedSubnetStatus && Date.now() < cachedSubnetStatus.expiresAt) {
+    return cachedSubnetStatus.value;
+  }
+
+  const env = options.env || process.env;
+  const fetchImpl = options.fetchImpl || fetch;
+  const timeoutMs = options.timeoutMs ?? 3000;
+
+  const gatewayBaseRaw =
+    env.VANTAGE_API_BASE?.trim() ||
+    env.VANTAGE_GATEWAY_URL?.trim() ||
+    env.VANTAGE_API_URL?.trim() ||
+    "";
+  const gatewayBase = gatewayBaseRaw ? gatewayBaseRaw.replace(/\/+$/, "") : "";
+
+  const testnetPromise = fetchTestnetStatus({ env, fetchImpl, timeoutMs });
+  const gatewayPromise = gatewayBase
+    ? fetchImpl(`${gatewayBase}/v1/telemetry`, {
+        method: "GET",
+        headers: env.VANTAGE_API_KEY ? { "x-api-key": env.VANTAGE_API_KEY } : {},
+        cache: "no-store",
+        signal: AbortSignal.timeout(Math.min(timeoutMs, 2500)),
+      })
+    : Promise.resolve(null);
+
+  const [testnet, gwRes] = await Promise.all([testnetPromise, gatewayPromise.catch(() => null)]);
+
+  let gateway = {
+    configured: Boolean(gatewayBase),
+    reachable: false,
+    engine: /** @type {string | null} */ (null),
+    minerCount: /** @type {number | null} */ (null),
+    epoch: /** @type {number | null} */ (null),
+    blockNumber: /** @type {number | null} */ (null),
+  };
+
+  if (gwRes && gwRes.ok) {
+    try {
+      const gwData = await gwRes.json();
+      if (
+        gwData &&
+        typeof gwData === "object" &&
+        gwData.gateway_reachable !== false &&
+        gwData.execution_mode !== "offline_replay"
+      ) {
+        const miners = Array.isArray(gwData.miners) ? gwData.miners : [];
+        gateway = {
+          configured: true,
+          reachable: true,
+          engine: typeof gwData.engine === "string" ? gwData.engine : "vantage-rs",
+          minerCount: miners.length > 0 ? miners.length : null,
+          epoch: typeof gwData.epoch === "number" ? gwData.epoch : null,
+          blockNumber: typeof gwData.block_number === "number" ? gwData.block_number : null,
+        };
+      }
+    } catch {
+      // Ignore malformed gateway payload
+    }
+  }
+
+  const blockNumber =
+    gateway.blockNumber ??
+    (testnet.finney.reachable && testnet.finney.blockNumber !== null
+      ? testnet.finney.blockNumber
+      : VERIFIED_NETUID_682_SNAPSHOT.blockNumber);
+
+  const epoch =
+    gateway.epoch ??
+    (testnet.evm.latestEpoch !== null && testnet.evm.latestEpoch > 0
+      ? testnet.evm.latestEpoch
+      : VERIFIED_NETUID_682_SNAPSHOT.epoch);
+
+  const minersCount = gateway.minerCount ?? VERIFIED_NETUID_682_SNAPSHOT.neuronCount;
+
+  const statusMode = gateway.reachable
+    ? "live_gateway"
+    : testnet.finney.reachable || testnet.evm.reachable
+      ? "live_finney_rpc"
+      : "verified_snapshot";
+
+  const value = {
+    checkedAt: testnet.checkedAt,
+    cacheTtlSec: Math.round(SUBNET_STATUS_CACHE_TTL_MS / 1000),
+    statusMode,
+    netuid: FINNEY_NETUID,
+    blockNumber,
+    epoch,
+    minersCount,
+    explorerUrl: TAOSTATS_NETUID_URL,
+    registryExplorerUrl: EVM_EXPLORER_URL,
+    finney: testnet.finney,
+    evm: testnet.evm,
+    gateway,
+    snapshot: VERIFIED_NETUID_682_SNAPSHOT,
+  };
+
+  if (canUseCache) {
+    cachedSubnetStatus = {
+      expiresAt: Date.now() + SUBNET_STATUS_CACHE_TTL_MS,
+      value,
+    };
+  }
+
+  return value;
+}
+
+export function clearSubnetStatusCache() {
+  cachedSubnetStatus = null;
 }

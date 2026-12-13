@@ -28,30 +28,30 @@ interface LayerSpec {
 const LAYERS: LayerSpec[] = [
   {
     num: "1",
-    title: "Capture both ASNs",
-    summary: "Fetch from US-DC baseline and regional residential exit nodes.",
+    title: "Tier-0/1 Pre-Sign & Sandbox",
+    summary: "Simulate EVM (revm) / Solana (LiteSVM) state-diffs and 2 MB QuickJS honey-wallets.",
     detail:
-      "Validator pins DNS A/AAAA records and records TLS leaf SHA-256 certificates to stop DNS rebinding while isolating headless Chromium probes under UID 10001.",
+      "Validator pins DNS A/AAAA records, injects a zero-key EIP-6963 honey-wallet, and evaluates local AST/ONNX classifiers in under 3 ms before escalating to UID 10001 browsers.",
     leftPills: [
-      { t: "POST /v1/scan", code: true },
-      { t: "SSRF DNS Pin", code: true },
+      { t: "Tier-0 revm/LiteSVM", code: true },
+      { t: "2 MB QuickJS", code: true },
     ],
-    rightPills: [{ t: "TLS + DOM Diff" }],
+    rightPills: [{ t: "State-Diff + DOM" }],
     icon: SfActivityIcon,
   },
   {
     num: "2",
-    title: "Bound RTT & PQC",
-    summary: "Enforce 200 km/ms relativistic fiber physics and ML-DSA-65 signatures.",
+    title: "8-Region zkTLS & PBQC",
+    summary: "Enforce 200 km/ms PBQC RTT physics (<= 25 ms) and <32 KB zkTLS witness proofs.",
     detail:
-      "Multi-anchor RTT challenges (/rtt-challenge/init + /complete) slash superluminal proxy relays while pure-Rust FIPS 204 fips204 keys sign every witness probe.",
+      "Eight regional miners produce redacted .presentation.tlsn proofs alongside 1-vs-7 asymmetric consensus and ML-DSA-65 (fips204) internal inter-node signing.",
     leftPills: [
+      { t: "8-Region zkTLS", code: true },
       { t: "200 km/ms RTT", code: true },
-      { t: "FIPS 204 PQC", code: true },
     ],
     rightPills: [
-      { t: "geo_score >= 0.7", tone: "ok" },
-      { t: "Blinded Nullifier" },
+      { t: "<32 KB .tlsn", tone: "ok" },
+      { t: "ML-DSA-65 Inter-Node" },
     ],
     icon: SfEyeIcon,
   },
@@ -71,18 +71,18 @@ const LAYERS: LayerSpec[] = [
   },
   {
     num: "4",
-    title: "Quarantine & Triage",
-    summary: "Enforce -32000 pre-click RPC blocks across wallets and APIs.",
+    title: "Quarantine & Merkle v3",
+    summary: "Enforce -32000 pre-click RPC blocks and verify per-epoch Merkle roots.",
     detail:
-      "Corroborated /24 detections commit compact 32-byte keccak256 hashes while blocking Permit2, Seaport fulfillBasicOrder, and setApprovalForAll sub-millisecond.",
+      "Corroborated /24 detections block Permit2, Seaport BulkOrder, ERC20.transfer, and Solana signAllTransactions while anchoring OZ StandardMerkleTree roots (77/77 Foundry tests).",
     leftPills: [
-      { t: "Rust Parser 6.6x", code: true },
-      { t: "Keccak 553x", code: true },
+      { t: "30.68 us Rust", code: true },
+      { t: "77/77 Foundry", code: true },
       { t: "Yuma CRv3 13.3x", code: true },
     ],
     rightPills: [
       { t: "Block -32000", tone: "bad" },
-      { t: "EVM 32B Proof", tone: "ok" },
+      { t: "v3 verifyThreat", tone: "ok" },
     ],
     icon: SfGuardShieldIcon,
   },
@@ -212,17 +212,17 @@ function StepWidget({ idx }: { idx: number }) {
     return (
       <div className="w-full max-w-[600px] rounded-card border border-white/[.08] bg-[#131315] p-4 shadow-soft">
         <div className="flex items-center justify-between border-b border-white/[.06] pb-2.5 font-mono text-[11.5px]">
-          <span className="text-fg">pbqc_rtt_verify + ml_dsa_65</span>
-          <span className="text-green">3.17 ms sign+verify</span>
+          <span className="text-fg">zktls_witness + pbqc_rtt</span>
+          <span className="text-green">8 regions · &lt;32 KB .tlsn</span>
         </div>
         <div className="mt-3 space-y-2.5 font-mono text-[12px]">
           <div className="rounded-inner border border-white/[.06] bg-[#0b0b0d] p-3">
-            <div className="text-blue">POST /rtt-challenge/init -&gt; challenge_nonce</div>
-            <div className="mt-1 text-dim">fiber speed 200 km/ms · meander factor 1.35x</div>
+            <div className="text-blue">POST /rtt-challenge/init -&gt; PBQC RTT &lt;= 25 ms</div>
+            <div className="mt-1 text-dim">fiber speed 200 km/ms · 1-vs-7 asymmetric quorum</div>
           </div>
           <div className="rounded-inner border border-white/[.06] bg-[#0b0b0d] p-3">
-            <div className="text-green">NIST FIPS 204 ML-DSA-65 + Ed25519</div>
-            <div className="mt-1 text-dim">TLS cert SHA-256 + Hybrid PQC witness</div>
+            <div className="text-green">zkTLS .presentation.tlsn + ML-DSA-65 inter-node</div>
+            <div className="mt-1 text-dim">Redacted TLS witness + fips204 internal signing</div>
           </div>
         </div>
       </div>

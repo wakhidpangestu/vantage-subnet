@@ -6,7 +6,6 @@ import { usePathname } from "next/navigation";
 import { SfChevronRightIcon } from "@/components/AppleIcons";
 import type { HealthReadout } from "@/lib/use-live-data";
 import { VantageLogo, VantageMark } from "@/components/brand/VantageLogo";
-import { InstallExtensionModal } from "@/components/InstallExtensionModal";
 import { scrollToSection } from "@/components/motion/SmoothScroll";
 
 interface VantageNavProps {
@@ -88,7 +87,6 @@ function GitHubGlyph({ className = "size-3.5" }: { className?: string }) {
 export function VantageNav(_props: VantageNavProps) {
   const pathname = usePathname();
   const [homeSection, setHomeSection] = useState<HomeSection | null>("product");
-  const [installOpen, setInstallOpen] = useState(false);
   const navLockRef = useRef<{ key: HomeSection; until: number; startedAt: number } | null>(null);
 
   const isHome = pathname === "/";
@@ -310,12 +308,9 @@ export function VantageNav(_props: VantageNavProps) {
           {/* Mobile top-right Install extension CTA (hidden on mobile homepage) */}
           {!isHome && (
             <div className="flex shrink-0 items-center md:hidden">
-              <button
-                type="button"
-                onClick={() => setInstallOpen(true)}
-                aria-haspopup="dialog"
-                aria-expanded={installOpen}
-                className="hdr-pill sm cursor-pointer"
+              <Link
+                href="/docs#chrome-mv3-rpc-guard"
+                className="hdr-pill sm no-underline"
               >
                 <img
                   src="/logos/tools/chrome.svg"
@@ -326,18 +321,21 @@ export function VantageNav(_props: VantageNavProps) {
                   className="size-[14px] shrink-0"
                 />
                 <span>Install extension</span>
-              </button>
+              </Link>
             </div>
           )}
 
           {/* Desktop/Tablet right-side CTAs: Install extension + Launch app */}
           <div className="hidden shrink-0 items-center gap-1.5 md:flex lg:gap-2">
-            <button
-              type="button"
-              onClick={() => setInstallOpen(true)}
-              aria-haspopup="dialog"
-              aria-expanded={installOpen}
-              className="hdr-pill cursor-pointer md:!px-3 md:text-[12.5px] lg:!px-[14px] lg:text-[13px]"
+            <Link
+              href="/docs#chrome-mv3-rpc-guard"
+              onClick={() => {
+                if (typeof window !== "undefined" && pathname === "/docs") {
+                  window.location.hash = "chrome-mv3-rpc-guard";
+                  window.dispatchEvent(new HashChangeEvent("hashchange"));
+                }
+              }}
+              className="hdr-pill no-underline md:!px-3 md:text-[12.5px] lg:!px-[14px] lg:text-[13px]"
             >
               <img
                 src="/logos/tools/chrome.svg"
@@ -348,7 +346,7 @@ export function VantageNav(_props: VantageNavProps) {
                 className="size-[15px] shrink-0"
               />
               <span>Install extension</span>
-            </button>
+            </Link>
             <Link
               href="/workbench?tab=inspector"
               aria-current={activeKey === "launch" ? "page" : undefined}
@@ -458,8 +456,6 @@ export function VantageNav(_props: VantageNavProps) {
           />
         </Link>
       </div>
-
-      <InstallExtensionModal open={installOpen} onClose={() => setInstallOpen(false)} />
     </>
   );
 }

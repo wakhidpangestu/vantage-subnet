@@ -22,9 +22,9 @@ const PREVIEW_TABS = [
     label: "Telemetry",
     route: "/workbench?tab=telemetry",
     breadcrumb: "/workbench · Telemetry",
-    windowTitle: "Miner Quorum & NetworkWitness",
+    windowTitle: "Miner Quorum & zkTLS Witnesses",
     caption:
-      "Audit 1/k /24 Sybil decay, 0.25x datacenter caps, and PQC ML-DSA-65 signed probes live from GET /v1/telemetry.",
+      "Audit 1/k /24 Sybil decay, 0.25x datacenter caps, and 8-region zkTLS witnesses with ML-DSA-65 inter-node signing.",
   },
   {
     id: "globe",
@@ -808,7 +808,7 @@ export function ProductHubSection() {
               <div className="lab-card" style={{ position: "absolute", left: 682, top: 236, width: 262 }}>
                 <div className="lab-card-head">
                   <span className="kdot" />
-                  <b>Witness PQC</b>
+                  <b>zkTLS &amp; Consensus</b>
                   <span className="badge st lab-badge pass">
                     <i />
                     Pass
@@ -819,11 +819,11 @@ export function ProductHubSection() {
                     <div className="lab-prow">
                       <span className="lab-pin">
                         <i className="sock on" style={{ "--c": "var(--green)" } as React.CSSProperties} />
-                        <em>ML-DSA-65</em>
+                        <em>8-Region .tlsn</em>
                       </span>
                       <span className="lab-pout text-fg">NetUID 682</span>
                     </div>
-                    <div className="text-[11px] text-dim">200 km/ms RTT bound held</div>
+                    <div className="text-[11px] text-dim">200 km/ms PBQC · ML-DSA-65 inter-node</div>
                   </div>
                 </div>
               </div>
