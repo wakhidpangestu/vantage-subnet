@@ -370,7 +370,7 @@ if (same_macro || d_km <= 3500.0) && rtt_ms > max_regional_rtt_ms {
     blocks: [
       {
         paragraphs: [
-          "When a /24 residential quorum corroborates cloaking above threshold, validators publish one Merkle root per strictly increasing epoch on Subtensor EVM Testnet (Chain ID 945, contract 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F) via VantageThreatRegistry.sol v3. Wallets, DEXs, and explorers check inclusion via latestRoot(), getEpochRoot(uint64), and free eth_call verifyThreat(...) using the OpenZeppelin StandardMerkleTree double-hash layout.",
+          "When a /24 residential quorum corroborates cloaking above threshold, a validator publishes one Merkle root per strictly increasing epoch (at most 256 epochs ahead) on Subtensor EVM Testnet (Chain ID 945, contract 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F) via VantageThreatRegistry.sol v3, using python -m scripts.ops.publish_epoch_root, which builds the batch from verified scans, sends publishRoot (or publishRootQuorum with M-of-N signatures) and checks every leaf with verifyThreat afterwards. Wallets, DEXs, and explorers check inclusion via latestRoot(), getEpochRoot(uint64), and free eth_call verifyThreat(...) using the OpenZeppelin StandardMerkleTree double-hash layout.",
         ],
         codeBlock: {
           title: "contracts/src/VantageThreatRegistry.sol (v3 Per-Epoch Merkle)",
@@ -492,7 +492,7 @@ function verifyThreat(
     id: "benchmarks",
     group: "Runtime & Tools",
     title: "Benchmarks, Wild Corpus & CI",
-    lead: "Measured Rust vs Python speedups, Playwright BrowserPool RAM, Live Top-20 DeFi + 20 wild drainers, and 443 CI tests.",
+    lead: "Measured Rust vs Python speedups, Playwright BrowserPool RAM, Live Top-20 DeFi + 20 wild drainers, and 582 CI tests.",
     blocks: [
       {
         paragraphs: [
@@ -521,16 +521,16 @@ function verifyThreat(
         },
       },
       {
-        heading: "6-Job Zero-Skip GitHub Actions CI Matrix (443 Total Automated Tests)",
+        heading: "6-Job Zero-Skip GitHub Actions CI Matrix (582 Total Automated Tests)",
         metrics: {
           caption: "Authoritative 6-job CI matrix with 0 skipped enforced on rust/parity, bittensor-v11, browser-prober, and foundry.",
           rows: [
-            { label: "rust", value: "97/97 Cargo + 11/11 parity", note: "41 core + 55 services (incl. CGNAT relay, Seaport, Solana RPC, symmetric DeFi) + 1 cli + fmt + clippy + bench", tone: "green" },
-            { label: "python", value: "311 unique (300 job + 11 parity)", note: "300 non-parity + 11 parity (2 bittensor + browser tests run zero-skip in dedicated jobs) + 73-case + 30-case wild + zero em-dash", tone: "green" },
+            { label: "rust", value: "119/119 Cargo + 11/11 parity", note: "59 core + 59 services (incl. CGNAT relay, Seaport, Solana RPC, symmetric DeFi, v3 Merkle routes) + 1 cli + fmt + clippy + bench", tone: "green" },
+            { label: "python", value: "371 unique (360 job + 11 parity)", note: "360 non-parity + 11 parity (2 bittensor + browser tests run zero-skip in dedicated jobs) + 73-case + 30-case wild + zero em-dash", tone: "green" },
             { label: "bittensor-v11", value: "36/36 (0 skip)", note: "Real bittensor==11.3.7/11.3.8 SDK, CRv3 bittensor-drand, and Subtensor weight proofs", tone: "green" },
             { label: "browser-prober", value: "17/17 (0 skip)", note: "16 BrowserPool/sandbox tests + 1 live Chrome MV3 Chromium E2E test", tone: "green" },
             { label: "foundry", value: "77/77 (0 skip)", note: "77 unit, fuzz, invariant & 3-pass security audit tests on VantageThreatRegistry.sol v3", tone: "green" },
-            { label: "web", value: "4/4 + tsc + next build", note: "pnpm --frozen-lockfile, 4/4 proxy/contract tests, 4 routes", tone: "green" },
+            { label: "web", value: "15/15 + tsc + next build", note: "pnpm --frozen-lockfile, 15/15 proxy, contract, Merkle and Telegram tests", tone: "green" },
           ],
         },
       },

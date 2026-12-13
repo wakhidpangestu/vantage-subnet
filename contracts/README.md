@@ -146,6 +146,16 @@ forge script script/DeployVantageThreatRegistry.s.sol --rpc-url $RPC_URL --accou
 
 Keep keys in an encrypted keystore (`cast wallet import deployer --interactive`) or an untracked env file; never commit them.
 
+### Live deployment
+
+| Network | Address | Deployed | Mode |
+| --- | --- | --- | --- |
+| Subtensor EVM testnet (chain 945) | `0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F` | block 8649830, tx `0xfff052a7e15f0dcc532a4d4091a5e1dece5f2d0277e7fd2b53b4d010cb142f6f` | single attester (threshold 1) |
+
+The on-chain runtime bytecode is byte-identical to `forge inspect VantageThreatRegistry deployedBytecode` from this tree. Proof: [`artifacts/phase3/evm_registry_v3_proof.json`](../artifacts/phase3/evm_registry_v3_proof.json). The earlier pre-audit build at `0x44B01f2A29Ad7a0c7396686bBD56aB25c3346C42` is superseded.
+
+Roots are published with `python -m scripts.ops.publish_epoch_root` (see [`docs/operations.md`](../docs/operations.md)).
+
 ### Deploy to Bittensor EVM (chain 945 testnet)
 
 `forge script` cannot simulate against Subtensor EVM: its blocks carry no `mixHash`, so forge stops with ``prevrandao` not set``. `script/deploy-chain945.ps1` deploys with `forge create` and configures with `cast send` instead, then reads the state back and checks it.

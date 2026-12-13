@@ -15,7 +15,7 @@
 <p align="center">
   <a href="https://github.com/wakhidpangestu/vantage-subnet/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/Bittensor-NetUID%20682%20(CRv3%20%2B%20Yuma3)-FF451A?style=flat-square" alt="Bittensor NetUID 682" /></a>
   <img src="https://img.shields.io/badge/Engine-Hybrid%20Rust--First%203--Tier-18181B?style=flat-square" alt="Hybrid Rust-First 3-Tier Runtime" />
-  <img src="https://img.shields.io/badge/CI%20Tests-559%20Passing%20(6%20Jobs)-16A34A?style=flat-square" alt="559 CI Tests" />
+  <img src="https://img.shields.io/badge/CI%20Tests-582%20Passing%20(6%20Jobs)-16A34A?style=flat-square" alt="582 CI Tests" />
   <img src="https://img.shields.io/badge/Foundry-77%2F77%20v3%20Merkle-0EA5E9?style=flat-square" alt="Foundry 77/77" />
   <img src="https://img.shields.io/badge/PQC-Ed25519%20%2B%20ML--DSA--65-2563EB?style=flat-square" alt="Hybrid PQC ML-DSA-65" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-6B7280?style=flat-square" alt="MIT License" /></a>
@@ -51,7 +51,7 @@ Every timing and test count below is measured directly on the merged codebase vi
 | **Hybrid PQC (`Ed25519 + ML-DSA-65`)** | Rust release (`pqc.rs`, 200 iters) | `730.16 us` | `1,369.56 ops/s` (NIST FIPS 204 inter-node signing) |
 | **Python Tier-0 EVM Sim & MCP RPC** | Python (`api/tier0_guard.py`, `api/mcp_server.py`, 1,000 iters) | `366.74 us` / `383.26 us` | JSON-RPC 2.0 `vantage_verify_tx` & Merkle proof tools |
 | **Python zkTLS + PBQC Verify** | Python (`subnet/zktls_bridge.py`, 1,401 B `< 32 KB`, 100 iters) | `3,785.21 us` | Full Ed25519 notary + Merkle redaction + RTT check |
-| **Automated Test Suite (6 CI Jobs)** | Cargo `112` + Parity `11` + Python `345` + Foundry `77` + Web `14` | **559 Unique Tests** | `0` failures, `0` em-dashes across tracked files |
+| **Automated Test Suite (6 CI Jobs)** | Cargo `119` + Parity `11` + Python `360` + Foundry `77` + Web `15` | **582 Unique Tests** | `0` failures, `0` em-dashes across tracked files |
 
 ### 1-Command Local Verification Suite (For Judges)
 
@@ -195,6 +195,7 @@ flowchart LR
 1. **Native Rust 3-Tier Runtime & Frontier Crypto (`rust/crates/vantage-core`, `vantage-services`, `vantage-cli`):**
    - **3-Tier Pre-Click & Discovery Engine:** `tier0_sim.rs` (`3.19 us` EVM / `3.20 us` Solana local simulation with asset state-diff, claimed-intent mismatch, and domain-less address-poisoning firewall), `tier1_sandbox.rs` (`4.54 us` zero-key EIP-6963 honey-wallet + AST drainer classifier), and `vantage-services` parallel anti-SSRF probing with DNS pre-resolution, IP pinning (manual redirects up to 5 hops, 2 MiB cap), and `BEGIN IMMEDIATE` SQLite WAL persistence.
    - **Physics-Bound zkTLS + PBQC RTT & Inter-Node PQC:** `zktls.rs` verifies redacted TLS presentations strictly bounded to `< 32 KB` (`235.79 us` on `12,023 B`) paired with `geo_rtt.rs` PBQC relativistic RTT physics (`<= 25 ms` / `c_fiber = 200 km/ms`, `1.35` meander factor) and `pqc.rs` hybrid `Ed25519 + NIST FIPS 204 ML-DSA-65` inter-node signing (`730.16 us`).
+     *Scope note:* today a presentation is a TLSNotary-style artifact signed by a Vantage notary key (Ed25519 + ML-DSA-65), with sensitive headers redacted into salted SHA-256 commitments. It is not yet a zero-knowledge proof and does not run MPC-TLS; the `tlsn` MPC-TLS path is on the Phase 4 roadmap below.
    - **Asymmetric Consensus & CGNAT Relay:** `asymmetric_consensus.rs` enforces 1-vs-7 geo-cloaking dominance with same-region liar slashing alongside deterministic `/24` Sybil `1/k` decay and Yuma weight quantization (`u16_sum == 65535`). `relay.rs` enables zero-open-port residential miners behind ISP CGNAT via authenticated outbound pull queues.
 2. **Bittensor v11 Subnet Bridge, Mutator & Tier-2 Browser Sandbox (`subnet/`, `deploy/`, `simulator/`):**
    - Integrates with `bittensor==11.3.8` (`bt.Wallet`, `bt.Subtensor`, `bt.ServeAxon`, `bt.metagraph.fetch`, `bt.set_weights` with Commit-Reveal v3 via `bittensor-drand`), `CallerGuard` fail-closed sr25519/Ed25519 authentication, `subnet/asymmetric_consensus.py` (1-vs-7 + same-region liar slashing), `subnet/zktls_bridge.py` (`< 32 KB` redacted proofs + PBQC RTT), and `subnet/asn_verifier.py` datacenter `0.25x` overrides.
@@ -324,15 +325,15 @@ vantage-subnet/
 
 ## Verification & Benchmarks
 
-### 6-Job GitHub Actions CI Matrix (`559` Total Unique Automated Tests)
+### 6-Job GitHub Actions CI Matrix (`582` Total Unique Automated Tests)
 
 | CI Job | Scope & Commands | Verified Count |
 | :--- | :--- | :--- |
-| **`rust`** | `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --workspace --all-targets` (`55` core + `56` services + `1` cli), `vantage bench`, `tests/core/test_rust_parity.py` (`0` skips) | `112` Cargo + `11` Parity |
-| **`python`** | `pytest -v --ignore=tests/core/test_rust_parity.py` (`345` collected incl. frontier systems, MCP/Merkle API, and `api/threat_merkle.py`; `2` `bittensor-v11` + `browser-prober` tests run zero-skip in dedicated jobs; `356` unique Python tests total incl. parity), zero em-dash & repo hygiene guards | `356` Unique Python |
+| **`rust`** | `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --workspace --all-targets` (`59` core + `59` services + `1` cli), `vantage bench`, `tests/core/test_rust_parity.py` (`0` skips) | `119` Cargo + `11` Parity |
+| **`python`** | `pytest -v --ignore=tests/core/test_rust_parity.py` (`360` collected incl. frontier systems, MCP/Merkle API, `api/threat_merkle.py` and the epoch-root publisher; `2` `bittensor-v11` + `browser-prober` tests run zero-skip in dedicated jobs; `371` unique Python tests total incl. parity), zero em-dash & repo hygiene guards | `371` Unique Python |
 | **`bittensor-v11`** | `test_detector_and_chain.py -k bittensor` (`2`) + `test_wave7_protocol_and_yuma.py` (`34`) on `bittensor==11.3.8` (`0` skips enforced) | `36` Passed (`0` skips) |
 | **`browser-prober`** | `test_browser_prober.py` (`16`) + live Chrome MV3 Chromium E2E `test_extension_e2e.py` (`1`) on Playwright `1.65.3` (`0` skips enforced) | `17` Passed (`0` skips) |
-| **`web`** | `pnpm --dir web install --frozen-lockfile`, `pnpm test` (`14/14` incl. Finney NetUID 682 + Chain 945 v3 Merkle parity), `tsc --noEmit`, `next build` | `14/14` Passed |
+| **`web`** | `pnpm --dir web install --frozen-lockfile`, `pnpm test` (`15/15` incl. Finney NetUID 682 + Chain 945 v3 Merkle parity), `tsc --noEmit`, `next build` | `15/15` Passed |
 | **`foundry`** | `forge build && forge test -vv --gas-report` (`30` core + `1` core invariant + `27` Merkle roots + `2` roots invariants + `16` 3-pass audit + `1` deploy script) | `77/77` Passed |
 
 ### Empirical Benchmarks & Receipts
@@ -360,6 +361,9 @@ Tracked via `scripts/ops/checkpoint2_readiness.py` (`VERIFIED_LOCAL: VERIFIED`, 
 
 ## Documentation Index
 
+- [Operations Runbook](docs/operations.md) : Run the stack, deploy the registry to chain 945, publish epoch roots, move to quorum governance, pre-deployment checklist
+- [Configuration Reference](docs/configuration.md) : Every environment variable the code reads, with defaults and which component uses it
+- [Smart Contract](contracts/README.md) & [Security Review](contracts/audit/2026-12-13-solidity-auditor.md) : `VantageThreatRegistry` v3 API, governance model, live chain 945 deployment and the 3-pass audit report
 - [Architecture](docs/architecture.md) : Option A Rust-first hybrid runtime, crate topology, Playwright EIP-6963 sandbox & Bittensor v11 CRv3 bridge
 - [Incentive Design](docs/incentive-design.md) : Hard Gate, 5-factor `score_response`, `1.0x`/`0.25x` multipliers, prefix-level `/24` Sybil decay, Yuma CRv3 & Threat Model
 - [Economics & Tokenomics](docs/economics.md) : Reconciled Model A (`$2,250 MRR` / `750,000` scans BEP) unit economics and dTAO assumptions

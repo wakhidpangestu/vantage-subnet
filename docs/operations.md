@@ -1,0 +1,136 @@
+# Operations runbook
+
+How to run, deploy and operate Vantage, end to end. Every command here was run on
+2026-12-13 against this branch. Variables are described in [`configuration.md`](configuration.md).
+
+## 1. Verify the whole repository
+
+```bash
+(cd contracts && forge fmt --check && forge test)
+pytest                                   # needs the Python deps from pyproject.toml
+cargo fmt --manifest-path rust/Cargo.toml --all -- --check
+cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
+cargo test --manifest-path rust/Cargo.toml --workspace --all-targets
+pnpm --dir web test && pnpm --dir web exec tsc --noEmit && pnpm --dir web build
+```
+
+Result on this branch: Foundry 77, pytest 371 (11 of them need `bittensor` 11.3.8 or a Playwright
+Chromium and are skipped where those are missing; CI runs them), cargo 119, web 15. Total 582.
+
+## 2. Run the stack locally
+
+| Piece | Command | Port |
+| --- | --- | --- |
+| Rust cluster (canary, 5 miners, validator, gateway) | `vantage cluster --no-web` (or `cargo run --release -p vantage-cli -- cluster --no-web`) | 8080, canary 8090, miners 8091..8095 |
+| Rust gateway alone | `vantage gateway --port 8080` | 8080 |
+| Python gateway (also serves `POST /mcp`) | `uvicorn api.server:app --port 8000` | 8000 |
+| MCP server over stdio | `python -m api.mcp_server` (set `PYTHONPATH` to the repo root when run from elsewhere) | stdio |
+| Web app | `VANTAGE_GATEWAY_URL=http://127.0.0.1:8080 pnpm --dir web dev` | 3000 |
+| Local chain for contract work | `anvil` | 8545 |
+
+Miner and validator authentication uses Ed25519 hotkeys: start the miner with
+`--keypair-seed <hex>` and `--allowed-hotkeys <validator hotkey>`, and the validator with
+`--caller-seed <hex>` and `--miners "uid|<miner hotkey>@http://host:port"`. The miner's
+`--allow-local-canary` only allows the canary on port 8090.
+
+## 3. The on-chain registry (Subtensor EVM, chain 945)
+
+Live deployment (post-audit v3): `0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`, deploy block
+8649830. Proof: [`artifacts/phase3/evm_registry_v3_proof.json`](../artifacts/phase3/evm_registry_v3_proof.json).
+It runs with one attester (threshold 1).
+
+### Deploy a new registry
+
+`forge script` cannot simulate against Subtensor EVM (no `mixHash` in blocks), so use the
+PowerShell script, which uses `forge create` and `cast send`:
+
+```powershell
+cd contracts
+./script/deploy-chain945.ps1 -Validators 0xYourValidator -DryRun
+./script/deploy-chain945.ps1 -Validators 0xYourValidator
+```
+
+The first run imports the deployer key into an encrypted Foundry keystore
+(`~/.foundry/keystores/vantage-deployer`) and asks for its password; the script never prints
+the key. It asks for `YES` before sending. A deployment costs about 4.5M gas (about 0.047 TAO
+at 10 gwei).
+
+The deployer needs testnet TAO on its EVM address. Fund it by sending TAO on Subtensor testnet
+to the address's SS58 mirror (`ss58(blake2_256("evm:" + h160))`, prefix 42).
+
+After a new deployment, update `REGISTRY_CONTRACT_ADDRESS` in
+`web/src/lib/testnet-telemetry.mjs`, `VANTAGE_REGISTRY_ADDRESS` in your gateway environment,
+and the address in `README.md` and `docs/architecture.md`.
+
+### Publish an epoch root
+
+`scripts/ops/publish_epoch_root.py` turns verified scans into an on-chain root:
+
+```bash
+# Build and save the batch, send nothing
+python -m scripts.ops.publish_epoch_root --registry 0x29dD... --gateway http://127.0.0.1:8080 --dry-run
+# Send (single-attester registry); cast asks for the keystore password
+python -m scripts.ops.publish_epoch_root --registry 0x29dD... --gateway http://127.0.0.1:8080 --account vantage-deployer
+```
+
+- The epoch defaults to `latestEpoch + 1`; the script refuses epochs the contract would reject
+  (not increasing, or more than `MAX_EPOCH_GAP` = 256 ahead) and paused registries.
+- Records come from the gateway's `GET /v1/merkle/latest`, which only uses verified,
+  non-simulated scans, or from a JSON file (`--records`).
+- The batch (records, root, proofs, calldata) is saved to `artifacts/roots/epoch-<N>.json`.
+  Keep it: proofs for that epoch must be rebuilt from these exact records, because the gateway
+  database keeps changing. `POST /v1/merkle/proof` with `"records": [...]` rebuilds them.
+- After sending it reads `getEpochRoot` back and runs `verifyThreat` on every leaf.
+
+Quorum registries: run once without `--signature` to get the EIP-712 digest, have each
+validator sign it with `cast wallet sign --no-hash <digest> --account <validator>`, then rerun
+with `--signature ADDRESS:SIGNATURE` for each signer (any order; the script sorts them).
+
+### Move to quorum governance
+
+Once two or more validators have EVM keys:
+
+```bash
+cast send <registry> "setAttester(address,bool)" <validator> true --account vantage-deployer --legacy --rpc-url https://test.chain.opentensor.ai
+cast send <registry> "enableQuorumGovernance(uint16)" 2 --account vantage-deployer --legacy --rpc-url https://test.chain.opentensor.ai
+```
+
+From then on single-key `publishRoot` and `anchorReport` are closed and every root needs
+threshold signatures. Optionally set a guardian that can pause publication:
+`setGuardian(address)`.
+
+## 4. Deploy the gateway
+
+The production image is the Rust gateway (`deploy/vps/Dockerfile.gateway`).
+
+- Single host with TLS: [`deploy/vps/README.md`](../deploy/vps/README.md).
+- Zero-downtime blue-green: [`deploy/BLUE_GREEN.md`](../deploy/BLUE_GREEN.md). Its readiness gate
+  polls `/health`, `/v1/network/health` and `/v1/merkle/latest`; all three are served by the
+  Rust gateway.
+- Web on Vercel: root directory `web`, server-only `VANTAGE_GATEWAY_URL` (and `VANTAGE_API_KEY`
+  when the gateway requires keys).
+
+## 5. Pre-deployment checklist
+
+| Check | Why |
+| --- | --- |
+| `VANTAGE_PRODUCTION_MODE=1` | The gateway then refuses to start without API keys, explicit CORS, synthetic fallback off and bound miner endpoints. |
+| `VANTAGE_CORS_ORIGINS` set to your web origin | Empty means `*`. |
+| `VANTAGE_DISABLE_SYNTHETIC_FALLBACK=1` | No simulated verdicts reach users. |
+| `VANTAGE_EVM_RPC_URL` and `VANTAGE_REGISTRY_ADDRESS` set | `/v1/check` and `/v1/guard` then block origins flagged on-chain. |
+| Own `VANTAGE_CANARY_BEACON_SECRET` | `vantage cluster` otherwise uses a fixed local value. |
+| `VANTAGE_ALLOW_LOOPBACK_PORTS` and `VANTAGE_ALLOW_LOCAL_CANARY` unset | Both are local-development escape hatches in the SSRF guard. |
+| Registry address in the web app matches the deployment | `REGISTRY_CONTRACT_ADDRESS` in `web/src/lib/testnet-telemetry.mjs`. |
+| Readiness endpoints return 200 on the new image | `python -c "from deploy.blue_green_ctl import check_readiness; print(check_readiness('http://127.0.0.1:8080'))"` |
+
+## 6. What the gateways do and do not serve
+
+| Route | Rust gateway | Python gateway |
+| --- | --- | --- |
+| `/health`, `/v1/network/health`, `/v1/scan`, `/v1/check`, `/v1/rpc`, `/v1/guard`, `/v1/feed`, `/v1/telemetry`, `/v1/simulate`, `/v1/economics`, `/v1/keys`, `/v1/keys/me` | yes | yes |
+| `GET /v1/merkle/latest`, `POST /v1/merkle/proof` | yes | yes (identical output) |
+| `POST /mcp` | no (use `python -m api.mcp_server`) | yes |
+
+The web app's `/api/gateway` proxy only forwards the routes the web uses (see
+`ALLOWED_GATEWAY_ROUTES` in `web/src/lib/gateway-proxy.mjs`); the Merkle explorer computes its
+tree in the browser and reads the root from chain 945 directly.
