@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { hasConfiguredGateway } from "@/lib/gateway-proxy.mjs";
 import {
+  CANONICAL_REGIONS,
+  EVM_CHAIN_ID,
+  FINNEY_NETUID,
+  REGISTRY_CONTRACT_ADDRESS,
   handleTelegramUpdate,
   verifyTelegramWebhookSecret,
 } from "@/lib/telegram-guard.mjs";
@@ -19,6 +23,12 @@ export async function GET() {
       bot_configured: botConfigured,
       webhook_secret_configured: secretConfigured,
       gateway_configured: gatewayConfigured,
+      netuid: FINNEY_NETUID,
+      evm_chain_id: EVM_CHAIN_ID,
+      registry_contract: REGISTRY_CONTRACT_ADDRESS,
+      regions: CANONICAL_REGIONS,
+      commands: ["/start", "/help", "/check", "/scan", "/tx", "/rpc", "/merkle", "/status", "/region"],
+      callback_queries_supported: true,
       mode: gatewayConfigured
         ? "Live Gateway Consensus"
         : "Static Heuristic Guard (Gateway Offline)",

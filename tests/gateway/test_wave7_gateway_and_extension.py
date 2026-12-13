@@ -1182,7 +1182,7 @@ function makeBgHarness(fetchImpl) {
   });
   await assert.rejects(
     () => win.ethereum.request({ method: "eth_sendTransaction", params: [{ to: "0x1", data: "0x30f28b7a" }] }),
-    (err) => err && err.code === 4001
+    (err) => err && err.code === -32000 && err.data && err.data.source === "vantage-guard"
   );
   assert.strictEqual(rogueSawMessage, false);
 
@@ -1217,16 +1217,16 @@ function makeBgHarness(fetchImpl) {
   rpcGuardBehavior = "block";
   await assert.rejects(
     () => win.ethereum.request({ method: "wallet_sendCalls", params: [{ calls: [] }] }),
-    (err) => err && err.code === 4001
+    (err) => err && err.code === -32000 && err.data && err.data.source === "vantage-guard"
   );
   await assert.rejects(
     () => win.ethereum.send("eth_sendTransaction", [{ to: "0x1", data: "0x" }]),
-    (err) => err && err.code === 4001
+    (err) => err && err.code === -32000 && err.data && err.data.source === "vantage-guard"
   );
   const sendAsyncErr = await new Promise((resolve) => {
     win.ethereum.sendAsync({ id: 5, method: "personal_sign", params: ["0xdead", "0xabc"] }, (err) => resolve(err));
   });
-  assert.ok(sendAsyncErr && sendAsyncErr.code === 4001);
+  assert.ok(sendAsyncErr && sendAsyncErr.code === -32000 && sendAsyncErr.data && sendAsyncErr.data.source === "vantage-guard");
 
   // Test fail-closed -32000 on bridge error for mutating methods, and content.js allowlisting
   rpcGuardBehavior = "allow";
@@ -2758,19 +2758,19 @@ function makeWindow(hrefVal, opts) {
   vm.runInNewContext(contentCode, mwContentCtx);
   await new Promise((r) => setTimeout(r, 15));
 
-  // Blocked mode intercepts ethereum.providers[], wallet globals, wallet_requestPermissions, and Solana
-  await assert.rejects(() => mwWin.ethereum.providers[0].request({ method: "eth_sendTransaction", params: [] }), (e) => e && e.code === 4001);
-  await assert.rejects(() => mwWin.ethereum.providers[1].request({ method: "wallet_requestPermissions", params: [{ eth_accounts: {} }] }), (e) => e && e.code === 4001);
-  await assert.rejects(() => mwWin.rabby.request({ method: "eth_sign", params: [] }), (e) => e && e.code === 4001);
-  await assert.rejects(() => mwWin.okxwallet.request({ method: "personal_sign", params: [] }), (e) => e && e.code === 4001);
-  await assert.rejects(() => mwWin.coinbaseWalletExtension.request({ method: "eth_sendTransaction", params: [] }), (e) => e && e.code === 4001);
-  await assert.rejects(() => mwWin.phantom.ethereum.request({ method: "eth_sendTransaction", params: [] }), (e) => e && e.code === 4001);
-  await assert.rejects(() => mwWin.solana.signTransaction({ feePayer: "abc" }), (e) => e && e.code === 4001);
-  await assert.rejects(() => mwWin.solana.signAllTransactions([{ a: 1 }]), (e) => e && e.code === 4001);
-  await assert.rejects(() => mwWin.solana.signAndSendTransaction({ a: 1 }), (e) => e && e.code === 4001);
-  await assert.rejects(() => mwWin.solana.signMessage(new Uint8Array([1, 2, 3])), (e) => e && e.code === 4001);
-  await assert.rejects(() => mwWin.phantom.solana.signTransaction({ a: 1 }), (e) => e && e.code === 4001);
-  await assert.rejects(() => mwWin.solflare.signMessage(new Uint8Array([4])), (e) => e && e.code === 4001);
+  // Blocked mode intercepts ethereum.providers[], wallet globals, wallet_requestPermissions, and Solana with -32000
+  await assert.rejects(() => mwWin.ethereum.providers[0].request({ method: "eth_sendTransaction", params: [] }), (e) => e && e.code === -32000);
+  await assert.rejects(() => mwWin.ethereum.providers[1].request({ method: "wallet_requestPermissions", params: [{ eth_accounts: {} }] }), (e) => e && e.code === -32000);
+  await assert.rejects(() => mwWin.rabby.request({ method: "eth_sign", params: [] }), (e) => e && e.code === -32000);
+  await assert.rejects(() => mwWin.okxwallet.request({ method: "personal_sign", params: [] }), (e) => e && e.code === -32000);
+  await assert.rejects(() => mwWin.coinbaseWalletExtension.request({ method: "eth_sendTransaction", params: [] }), (e) => e && e.code === -32000);
+  await assert.rejects(() => mwWin.phantom.ethereum.request({ method: "eth_sendTransaction", params: [] }), (e) => e && e.code === -32000);
+  await assert.rejects(() => mwWin.solana.signTransaction({ feePayer: "abc" }), (e) => e && e.code === -32000);
+  await assert.rejects(() => mwWin.solana.signAllTransactions([{ a: 1 }]), (e) => e && e.code === -32000);
+  await assert.rejects(() => mwWin.solana.signAndSendTransaction({ a: 1 }), (e) => e && e.code === -32000);
+  await assert.rejects(() => mwWin.solana.signMessage(new Uint8Array([1, 2, 3])), (e) => e && e.code === -32000);
+  await assert.rejects(() => mwWin.phantom.solana.signTransaction({ a: 1 }), (e) => e && e.code === -32000);
+  await assert.rejects(() => mwWin.solflare.signMessage(new Uint8Array([4])), (e) => e && e.code === -32000);
   assert.strictEqual(solCalls.length, 0);
 
   // Allowed mode passes through to Solana & EVM providers cleanly
@@ -3106,6 +3106,448 @@ def test_wave_d_symmetric_unlisted_defi_not_cloaked_and_runtime_secret_isolated(
     )
     assert val_iso.witness_secret == "canary-only-secret"
     assert val_iso.runtime_witness_secret == "runtime-only-secret"
+
+
+def test_extension_mv3_v03_upgrades_timeout_solana_b64_rich_verdict_and_popup() -> None:
+    """Verify MV3 v0.3 upgrades: timeout race fail-open, -32000 data, Solana base64 serialization,
+    rich Tier-0/1 banner & popup rendering, Cloak Aperture SVG, no cache_miss flash, quick check 422, key quota."""
+    import re
+
+    ext_dir = ROOT / "extension"
+    manifest = json.loads((ext_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert "EIP-1193" in manifest["description"]
+    assert "EIP-6963" in manifest["description"]
+    assert "Solana" in manifest["description"]
+
+    popup_html = (ext_dir / "popup.html").read_text(encoding="utf-8")
+    # Cloak Aperture SVG replaces old V+dot SVG
+    assert "M14 22L31 56" not in popup_html
+    assert "M40 24.8 L44.9 41.0 L40 57.2 L35.1 41.0 Z" in popup_html
+    assert "ca-orange-rim" in popup_html
+    # No raw cache_miss flash in initial HTML
+    assert ">cache_miss<" not in popup_html
+    # Empty-by-default Quick URL Check input
+    assert 'id="quick-url-input"' in popup_html
+    assert 'value=""' in popup_html
+    # Strict pill, verify key button, and explorer links present
+    assert 'id="strict-pill"' in popup_html
+    assert 'id="verify-key-btn"' in popup_html
+    assert "workbench?tab=inspector" in popup_html
+    assert "test.finney.opentensor.ai" in popup_html
+    assert "VantageThreatRegistry.sol" in popup_html
+
+    # Confirm inpage timeout > background RPC timeout
+    inpage_src = (ext_dir / "inpage.js").read_text(encoding="utf-8")
+    bg_src = (ext_dir / "background.js").read_text(encoding="utf-8")
+    m_in = re.search(r"const\s+RPC_TIMEOUT_MS\s*=\s*(\d+)", inpage_src)
+    m_bg = re.search(r"const\s+RPC_TIMEOUT_MS\s*=\s*(\d+)", bg_src)
+    assert m_in and m_bg
+    assert int(m_in.group(1)) > int(m_bg.group(1)), "inpage RPC_TIMEOUT_MS must exceed background RPC_TIMEOUT_MS"
+
+    node_exe = shutil.which("node")
+    if not node_exe:
+        pytest.skip("Node.js is required for MV3 v0.3 VM harness")
+
+    harness_js = r"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const { MessageChannel } = require("worker_threads");
+
+const inpageCode = fs.readFileSync(process.argv[1], "utf8");
+const contentCode = fs.readFileSync(process.argv[2], "utf8");
+const bgCode = fs.readFileSync(process.argv[3], "utf8");
+const popupCode = fs.readFileSync(process.argv[4], "utf8");
+
+function makeBgHarness(fetchImpl, initialStore) {
+  const store = Object.assign({ apiBaseUrl: "https://gateway.sslip.io", region: "APAC-ID", failClosed: false }, initialStore || {});
+  const msgListeners = [];
+  const bgCtx = {
+    URL, Date, Map, Set, Array, Object, String, Boolean, Number, Error, JSON, Promise,
+    AbortController, setTimeout, clearTimeout, encodeURIComponent,
+    fetch: fetchImpl,
+    chrome: {
+      storage: {
+        local: {
+          async get(keys) { const out = {}; for (const k of keys) out[k] = store[k]; return out; },
+          async set(patch) { Object.assign(store, patch); }
+        }
+      },
+      action: { setBadgeText() {}, setBadgeBackgroundColor() {} },
+      tabs: { onRemoved: { addListener() {} }, onActivated: { addListener() {} }, onUpdated: { addListener() {} } },
+      runtime: { onMessage: { addListener(fn) { msgListeners.push(fn); } } }
+    }
+  };
+  vm.runInNewContext(bgCode, bgCtx);
+  function sendRuntimeMsg(msg, sender) {
+    return new Promise((resolve) => {
+      let responded = false;
+      let keepOpen = false;
+      for (const fn of msgListeners) {
+        const ret = fn(msg, sender || {}, (resp) => { responded = true; resolve(resp); });
+        if (ret === true) keepOpen = true;
+      }
+      if (!keepOpen && !responded) resolve(undefined);
+    });
+  }
+  return { store, sendRuntimeMsg };
+}
+
+function makeWindow(hrefVal) {
+  const listeners = new Map();
+  const parsed = new URL(hrefVal);
+  const win = {
+    location: { origin: parsed.origin, href: hrefVal },
+    MessageChannel,
+    Event: class Event { constructor(type) { this.type = type; } },
+    CustomEvent: class CustomEvent { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
+    setTimeout, clearTimeout,
+    setInterval() { return 1; }, clearInterval() {},
+    Date, Uint8Array,
+    addEventListener(type, fn, capture) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push({ fn, capture: Boolean(capture) });
+    },
+    removeEventListener(type, fn, capture) {
+      const list = listeners.get(type) || [];
+      listeners.set(type, list.filter((it) => it.fn !== fn || it.capture !== Boolean(capture)));
+    },
+    dispatchEvent(ev) {
+      const list = (listeners.get(ev.type) || []).slice().sort((a, b) => Number(b.capture) - Number(a.capture));
+      let stopped = false;
+      ev.stopImmediatePropagation = () => { stopped = true; };
+      for (const item of list) { if (stopped) break; item.fn(ev); }
+      return true;
+    },
+    postMessage(data, _origin, transfer) {
+      queueMicrotask(() => {
+        const list = (listeners.get("message") || []).slice().sort((a, b) => Number(b.capture) - Number(a.capture));
+        let stopped = false;
+        const ev = { type: "message", source: win, data, ports: Array.isArray(transfer) ? transfer : [], stopImmediatePropagation() { stopped = true; } };
+        for (const item of list) { if (stopped) break; item.fn(ev); }
+      });
+    }
+  };
+  win.window = win;
+  win.top = win;
+  return win;
+}
+
+function makeCaptureDoc() {
+  const bannerLines = [];
+  let bannerEl = null;
+  function makeNode(tag) {
+    const node = {
+      tag,
+      id: "",
+      style: {},
+      children: [],
+      firstChild: null,
+      _text: "",
+      get textContent() { return this._text; },
+      set textContent(v) { this._text = String(v); bannerLines.push(String(v)); },
+      setAttribute() {},
+      addEventListener() {},
+      appendChild(c) {
+        this.children.push(c);
+        if (!this.firstChild) this.firstChild = c;
+        if (c.id === "vantage-guard-warning-banner") bannerEl = c;
+      },
+      removeChild(c) {
+        this.children = this.children.filter((x) => x !== c);
+        this.firstChild = this.children[0] || null;
+      }
+    };
+    return node;
+  }
+  return {
+    bannerLines,
+    doc: {
+      documentElement: makeNode("html"),
+      getElementById(id) { return bannerEl && bannerEl.id === id ? bannerEl : null; },
+      createElement(tag) { return makeNode(tag); }
+    }
+  };
+}
+
+(async () => {
+  // 1. Timeout AbortError in background.js fails OPEN cleanly when failClosed=false (inpage does NOT abort early)
+  const bgAbort = makeBgHarness(async () => {
+    const err = new Error("The operation was aborted");
+    err.name = "AbortError";
+    throw err;
+  }, { failClosed: false });
+  const abortWin = makeWindow("https://timeout-failopen.example/app");
+  abortWin.ethereum = Object.freeze({ async request(args) { return "allowed:" + args.method; } });
+  const { doc: abortDoc } = makeCaptureDoc();
+  vm.createContext(abortWin);
+  vm.runInContext(inpageCode, abortWin);
+  vm.runInNewContext(contentCode, {
+    window: abortWin,
+    document: abortDoc,
+    chrome: {
+      runtime: {
+        lastError: null,
+        sendMessage(m, cb) { bgAbort.sendRuntimeMsg(m, { tab: { id: 1 }, frameId: 0 }).then(cb); }
+      }
+    }
+  });
+  await new Promise((r) => setTimeout(r, 15));
+  const failOpenOut = await abortWin.ethereum.request({ method: "eth_sendTransaction", params: [{ to: "0x1", data: "0x" }] });
+  assert.strictEqual(failOpenOut, "allowed:eth_sendTransaction");
+
+  // 2. Solana Transaction, VersionedTransaction, Uint8Array base64 serialization + rich -32000 data + content.js banner
+  const capturedRpcPayloads = [];
+  const solWin = makeWindow("https://sol-dapp.example/claim");
+  solWin.solana = {
+    async signTransaction(tx) { return "signed_single"; },
+    async signAllTransactions(txs) { return ["signed_all"]; },
+    async signMessage(msg) { return { signature: msg }; }
+  };
+  const { doc: solDoc, bannerLines } = makeCaptureDoc();
+  let blockRich = false;
+  vm.createContext(solWin);
+  vm.runInContext(inpageCode, solWin);
+  vm.runInNewContext(contentCode, {
+    window: solWin,
+    document: solDoc,
+    chrome: {
+      runtime: {
+        lastError: null,
+        sendMessage(m, cb) {
+          if (m.type === "VANTAGE_CHECK_URL") { cb({ ok: true, data: { blocked: false } }); return; }
+          if (m.type === "VANTAGE_RPC_GUARD") {
+            capturedRpcPayloads.push(m.payload);
+            if (blockRich) {
+              cb({
+                ok: true,
+                data: {
+                  blocked: true,
+                  verdict: "BLOCKED",
+                  reasons: ["SPL SetAuthority hijack detected"],
+                  tier_executed: "tier0_local_sim",
+                  simulation: { mode: "litesvm", reverted: false },
+                  state_diff: [{ asset: "USDC", delta: "-100% authority transfer", authority: "7xKXtg2CW87d" }],
+                  intent_mismatch: { detected: true, summary: "Claimed airdrop swap, simulated SetAuthority drain" },
+                  domainless_firewall: { address_poisoning_detected: true, matched_counterparty: "7xKX...gAsU" },
+                  registry_commitment: { report_id: "0x71c40928e5a13d84", domain_hash: "0x4e7a2190c3b85f12", cloaking_delta_bps: 9340 }
+                }
+              });
+            } else {
+              cb({ ok: true, data: { blocked: false, allowed: true, verdict: "SAFE_PASS" } });
+            }
+          }
+        }
+      }
+    }
+  });
+  await new Promise((r) => setTimeout(r, 15));
+
+  const legacyTx = {
+    feePayer: { toBase58() { return "FeePayer11111111111111111111111111111111111"; } },
+    recentBlockhash: "Blockhash111",
+    instructions: [{ programId: "Tokenkeg" }],
+    serialize(opts) {
+      assert.strictEqual(opts.requireAllSignatures, false);
+      assert.strictEqual(opts.verifySignatures, false);
+      return new Uint8Array([1, 2, 3, 4]); // AQIDBA==
+    }
+  };
+  const versionedTx = {
+    version: 0,
+    message: { recentBlockhash: "V0Hash", compiledInstructions: [{}, {}] },
+    serialize(opts) {
+      if (opts) throw new Error("VersionedTransaction.serialize takes no args");
+      return new Uint8Array([5, 6, 7]); // BQYH
+    }
+  };
+
+  assert.strictEqual(await solWin.solana.signTransaction(legacyTx), "signed_single");
+  const pSingle = capturedRpcPayloads[capturedRpcPayloads.length - 1];
+  assert.strictEqual(pSingle.method, "solana_signTransaction");
+  assert.strictEqual(pSingle.params[0].serialized_tx_b64, "AQIDBA==");
+  assert.deepStrictEqual(pSingle.params[0].transactions_b64, ["AQIDBA=="]);
+  assert.strictEqual(pSingle.params[0].feePayer, "FeePayer11111111111111111111111111111111111");
+  assert.strictEqual(pSingle.params[0].instructionCount, 1);
+
+  assert.deepStrictEqual(await solWin.solana.signAllTransactions([legacyTx, versionedTx]), ["signed_all"]);
+  const pBatch = capturedRpcPayloads[capturedRpcPayloads.length - 1];
+  assert.strictEqual(pBatch.method, "solana_signAllTransactions");
+  assert.deepStrictEqual(pBatch.params[0].transactions_b64, ["AQIDBA==", "BQYH"]);
+  assert.strictEqual(pBatch.params[0].transactions[1].type, "VersionedTransaction");
+
+  await solWin.solana.signMessage(new Uint8Array([10, 20, 30])); // ChQe
+  const pMsg = capturedRpcPayloads[capturedRpcPayloads.length - 1];
+  assert.strictEqual(pMsg.params[0].serialized_tx_b64, "ChQe");
+
+  // Rich blocked verdict returns -32000 with full data & renders rich banner lines in content.js
+  blockRich = true;
+  await assert.rejects(
+    () => solWin.solana.signTransaction(legacyTx),
+    (err) => {
+      assert.strictEqual(err.code, -32000);
+      assert.strictEqual(err.data.source, "vantage-guard");
+      assert.strictEqual(err.data.verdict, "BLOCKED");
+      assert.strictEqual(err.data.tier_executed, "tier0_local_sim");
+      assert.ok(Array.isArray(err.data.state_diff) && err.data.state_diff.length === 1);
+      assert.strictEqual(err.data.intent_mismatch.detected, true);
+      return true;
+    }
+  );
+  const allBannerText = bannerLines.join("\n");
+  assert.match(allBannerText, /Tier: tier0_local_sim/);
+  assert.match(allBannerText, /Sim: litesvm/);
+  assert.match(allBannerText, /State Diff:.*USDC/);
+  assert.match(allBannerText, /Intent Mismatch:/);
+  assert.match(allBannerText, /Domainless Firewall:/);
+  assert.match(allBannerText, /Registry Commitment:/);
+
+  // 3. background.js VANTAGE_VERIFY_KEY (GET /v1/keys/me) and VANTAGE_QUICK_CHECK HTTP 422 policy handling
+  const bgFeatures = makeBgHarness(async (url) => {
+    const u = String(url);
+    if (u.includes("/v1/keys/me")) {
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return { authenticated: true, key_label: "demo-pro", credits_limit: 1000, credits_used: 12, credits_remaining: 988 };
+        }
+      };
+    }
+    if (u.includes("/v1/check")) {
+      return { ok: true, status: 200, async json() { return { blocked: false, cached: false, verdict: "UNKNOWN_UNSCANNED" }; } };
+    }
+    if (u.includes("/v1/scan")) {
+      return {
+        ok: false,
+        status: 422,
+        async text() { return JSON.stringify({ detail: "DNS resolution failed for nxdomain.example" }); }
+      };
+    }
+    return { ok: true, status: 200, async json() { return {}; } };
+  }, { apiBaseUrl: "https://gateway.sslip.io", apiKey: "vtk_test_key" });
+
+  const keyRes = await bgFeatures.sendRuntimeMsg({ type: "VANTAGE_VERIFY_KEY", apiKey: "vtk_test_key" }, {});
+  assert.strictEqual(keyRes.ok, true);
+  assert.strictEqual(keyRes.authenticated, true);
+  assert.strictEqual(keyRes.credits_remaining, 988);
+
+  const quick422 = await bgFeatures.sendRuntimeMsg({ type: "VANTAGE_QUICK_CHECK", url: "https://nxdomain.example/claim" }, {});
+  assert.strictEqual(quick422.ok, true);
+  assert.strictEqual(quick422.data.policyBlocked, true);
+  assert.strictEqual(quick422.data.httpStatus, 422);
+  assert.match(quick422.data.detail, /DNS resolution failed/);
+
+  // 4. popup.js renders strict pill, rich history metadata, deep links, verify-key, and empty-by-default quick check
+  function makeMockEl(id) {
+    return {
+      id, textContent: "", className: "", value: "", href: "", target: "", rel: "",
+      checked: false, hidden: false, disabled: false, firstChild: null, children: [], listeners: {},
+      appendChild(c) { this.children.push(c); if (!this.firstChild) this.firstChild = c; },
+      removeChild(c) { this.children = this.children.filter((x) => x !== c); this.firstChild = this.children[0] || null; },
+      addEventListener(t, fn) { this.listeners[t] = fn; }
+    };
+  }
+  const elements = {};
+  for (const id of [
+    "strict-pill", "health-pill", "status-pill", "active-workbench-link", "tab-url", "risk-score",
+    "cloaking-delta", "exec-mode", "signals-wrap", "verdict-meta", "quick-url-input", "quick-check-btn",
+    "quick-check-result", "alerts-list", "history-list", "clear-history-btn", "override-status",
+    "override-btn", "revoke-override-btn", "region-select", "gateway-url", "local-dev-btn", "api-key",
+    "verify-key-btn", "key-status", "fail-closed-toggle", "fail-open-warning", "gateway-offline-warning",
+    "scan-btn", "save-btn", "feedback"
+  ]) {
+    elements[id] = makeMockEl(id);
+  }
+  vm.runInNewContext(popupCode, {
+    Date, Number, String, Boolean, Array, encodeURIComponent,
+    setInterval() { return 1; }, clearInterval() {},
+    window: { addEventListener() {} },
+    document: { getElementById(id) { return elements[id] || null; }, createElement(tag) { return makeMockEl(tag); } },
+    chrome: {
+      tabs: { async query() { return [{ id: 10, url: "https://arb-airdrop-claim.xyz/permit2" }]; } },
+      runtime: {
+        lastError: null,
+        sendMessage(msg, cb) {
+          if (msg.type === "VANTAGE_GET_HEALTH") {
+            cb({ ok: true, online: true, status: "ok", engine: "vantage-rs", latencyMs: 5 });
+          } else if (msg.type === "VANTAGE_POPUP_STATUS") {
+            cb({
+              ok: true,
+              settings: { apiBaseUrl: "http://127.0.0.1:8080", region: "APAC-ID", apiKey: "vtk_demo", failClosed: true },
+              state: {
+                url: "https://arb-airdrop-claim.xyz/permit2",
+                check: {
+                  blocked: true,
+                  verdict: "BLOCKED_CLOAKED_DRAINER",
+                  risk_score: 0.95,
+                  cloaking_delta: 0.9,
+                  execution_mode: "cache_miss",
+                  tier_executed: "tier0_local_sim",
+                  simulation: { mode: "revm", reverted: false },
+                  state_diff: [{ asset: "USDC", delta: "-100% allowance" }],
+                  intent_mismatch: { detected: true, summary: "Drains USDC instead of claiming ARB" },
+                  registry_commitment: { report_id: "0x71c40928e5a13d84", cloaking_delta_bps: 8950 }
+                },
+                alerts: []
+              },
+              guardHistory: [{
+                timestamp: "2026-12-13T10:00:00.000Z",
+                origin: "https://arb-airdrop-claim.xyz",
+                method: "eth_signTypedData_v4",
+                verdict: "BLOCKED",
+                reason: "Permit2 spender mismatch",
+                tier_executed: "tier0_local_sim",
+                simulation_mode: "revm",
+                state_diff: [{ asset: "USDC", delta: "-100%" }],
+                intent_mismatch: { detected: true, summary: "Mismatch" },
+                registry_commitment: { report_id: "0x71c40928e5a13d84" }
+              }],
+              activeOverride: null
+            });
+          } else if (msg.type === "VANTAGE_VERIFY_KEY") {
+            cb({ ok: true, authenticated: true, key_label: "demo-key", credits_remaining: 990, credits_limit: 1000 });
+          } else if (msg.type === "VANTAGE_QUICK_CHECK") {
+            cb({ ok: true, data: { sanitizedUrl: "https://nx.example/", policyBlocked: true, httpStatus: 422, detail: "DNS failed" } });
+          }
+        }
+      }
+    }
+  });
+  await new Promise((r) => setTimeout(r, 15));
+
+  assert.strictEqual(elements["strict-pill"].hidden, false);
+  assert.strictEqual(elements["strict-pill"].textContent, "STRICT");
+  assert.strictEqual(elements["exec-mode"].textContent, "unscanned"); // cache_miss normalized cleanly
+  assert.match(elements["active-workbench-link"].href, /workbench\?tab=inspector&url=/);
+  assert.ok(elements["verdict-meta"].children.length >= 4);
+
+  // Trigger Verify Key button
+  elements["verify-key-btn"].listeners.click();
+  assert.match(elements["key-status"].textContent, /Verified: demo-key \(990\/1000 credits left\)/);
+
+  // Trigger Quick URL Check with 422 policy response
+  elements["quick-url-input"].value = "https://nx.example/";
+  elements["quick-check-btn"].listeners.click();
+  assert.strictEqual(elements["quick-check-result"].hidden, false);
+  assert.match(elements["quick-check-result"].children[0].textContent, /POLICY BLOCKED \(HTTP 422\)/);
+})().then(
+  () => process.exit(0),
+  (err) => { console.error(err); process.exit(1); }
+);
+"""
+    subprocess.run(
+        [
+            node_exe,
+            "-e",
+            harness_js,
+            str(ext_dir / "inpage.js"),
+            str(ext_dir / "content.js"),
+            str(ext_dir / "background.js"),
+            str(ext_dir / "popup.js"),
+        ],
+        check=True,
+    )
 
 
 def test_zero_em_dashes_across_wave7_files() -> None:

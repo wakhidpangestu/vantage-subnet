@@ -1,13 +1,25 @@
 (function () {
   "use strict";
 
+  const WORKBENCH_BASE_URL = "https://vantage-subnet.vercel.app/workbench?tab=inspector";
+  const FINNEY_EXPLORER_URL =
+    "https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer/query/8606802";
+  const CHAIN_945_CONTRACT_URL =
+    "https://github.com/wakhidpangestu/vantage-subnet/blob/main/contracts/src/VantageThreatRegistry.sol";
+
+  const strictPill = document.getElementById("strict-pill");
   const healthPill = document.getElementById("health-pill");
   const statusPill = document.getElementById("status-pill");
+  const activeWorkbenchLink = document.getElementById("active-workbench-link");
   const tabUrlEl = document.getElementById("tab-url");
   const riskScoreEl = document.getElementById("risk-score");
   const cloakingDeltaEl = document.getElementById("cloaking-delta");
   const execModeEl = document.getElementById("exec-mode");
   const signalsWrap = document.getElementById("signals-wrap");
+  const verdictMetaEl = document.getElementById("verdict-meta");
+  const quickUrlInput = document.getElementById("quick-url-input");
+  const quickCheckBtn = document.getElementById("quick-check-btn");
+  const quickCheckResult = document.getElementById("quick-check-result");
   const alertsList = document.getElementById("alerts-list");
   const historyList = document.getElementById("history-list");
   const clearHistoryBtn = document.getElementById("clear-history-btn");
@@ -18,6 +30,8 @@
   const gatewayInput = document.getElementById("gateway-url");
   const localDevBtn = document.getElementById("local-dev-btn");
   const apiKeyInput = document.getElementById("api-key");
+  const verifyKeyBtn = document.getElementById("verify-key-btn");
+  const keyStatusEl = document.getElementById("key-status");
   const failClosedToggle = document.getElementById("fail-closed-toggle");
   const failOpenWarning = document.getElementById("fail-open-warning");
   const gatewayOfflineWarning = document.getElementById("gateway-offline-warning");
@@ -28,6 +42,127 @@
   let activeTab = null;
   let activeOverride = null;
   let overrideTimerId = null;
+
+  function clearChildren(el) {
+    if (!el) {
+      return;
+    }
+    while (el.firstChild) {
+      el.removeChild(el.firstChild);
+    }
+  }
+
+  function buildWorkbenchUrl(rawUrl) {
+    if (typeof rawUrl === "string" && (rawUrl.startsWith("http://") || rawUrl.startsWith("https://"))) {
+      return WORKBENCH_BASE_URL + "&url=" + encodeURIComponent(rawUrl);
+    }
+    return WORKBENCH_BASE_URL;
+  }
+
+  function formatDisplayMode(rawMode) {
+    const val = typeof rawMode === "string" ? rawMode.trim() : "";
+    if (!val || val === "cache_miss") {
+      return "unscanned";
+    }
+    return val;
+  }
+
+  function formatStateDiff(stateDiff) {
+    if (!stateDiff) {
+      return "";
+    }
+    if (Array.isArray(stateDiff)) {
+      const parts = [];
+      for (let i = 0; i < Math.min(stateDiff.length, 3); i += 1) {
+        const entry = stateDiff[i];
+        if (!entry) continue;
+        if (typeof entry === "string") {
+          parts.push(entry);
+        } else if (typeof entry === "object") {
+          const seg = [];
+          if (entry.asset || entry.symbol || entry.kind) {
+            seg.push(String(entry.asset || entry.symbol || entry.kind));
+          }
+          if (entry.delta || entry.amount || entry.change) {
+            seg.push(String(entry.delta || entry.amount || entry.change));
+          }
+          if (entry.spender || entry.to || entry.authority) {
+            seg.push("-> " + String(entry.spender || entry.to || entry.authority));
+          }
+          if (entry.summary) {
+            seg.push(String(entry.summary));
+          }
+          if (seg.length > 0) {
+            parts.push(seg.join(" "));
+          }
+        }
+      }
+      return parts.join(" | ");
+    }
+    if (typeof stateDiff === "object") {
+      if (typeof stateDiff.simulatedDelta === "string" && stateDiff.simulatedDelta) {
+        return stateDiff.simulatedDelta;
+      }
+      if (typeof stateDiff.summary === "string" && stateDiff.summary) {
+        return stateDiff.summary;
+      }
+    }
+    return "";
+  }
+
+  function buildRichMetaLines(item) {
+    if (!item || typeof item !== "object") {
+      return [];
+    }
+    const lines = [];
+    const tierParts = [];
+    if (item.tier_executed) {
+      tierParts.push("Tier: " + String(item.tier_executed));
+    }
+    const simMode =
+      item.simulation_mode ||
+      (item.simulation && typeof item.simulation === "object" && item.simulation.mode);
+    if (simMode) {
+      const rev = item.simulation && item.simulation.reverted === true ? " (reverted)" : "";
+      tierParts.push("Sim: " + String(simMode) + rev);
+    }
+    if (tierParts.length > 0) {
+      lines.push({ text: tierParts.join(" | "), tone: "info" });
+    }
+    const diffText = formatStateDiff(item.state_diff);
+    if (diffText) {
+      lines.push({ text: "State Diff: " + diffText, tone: "risk" });
+    }
+    if (item.intent_mismatch && typeof item.intent_mismatch === "object" && item.intent_mismatch.detected) {
+      const msg = item.intent_mismatch.summary || item.intent_mismatch.reason || "Intent mismatch detected";
+      lines.push({ text: "Intent Mismatch: " + String(msg), tone: "warn" });
+    }
+    if (
+      item.domainless_firewall &&
+      typeof item.domainless_firewall === "object" &&
+      item.domainless_firewall.address_poisoning_detected
+    ) {
+      const cp = item.domainless_firewall.matched_counterparty || "counterparty";
+      lines.push({ text: "Domainless Firewall: Address poisoning (" + String(cp) + ")", tone: "risk" });
+    }
+    if (item.registry_commitment && typeof item.registry_commitment === "object") {
+      const rc = item.registry_commitment;
+      const parts = [];
+      if (rc.report_id || rc.latest_report_id) {
+        parts.push("Report " + String(rc.report_id || rc.latest_report_id).slice(0, 14) + "...");
+      }
+      if (rc.domain_hash) {
+        parts.push("Hash " + String(rc.domain_hash).slice(0, 14) + "...");
+      }
+      if (typeof rc.cloaking_delta_bps === "number") {
+        parts.push("Delta " + String((rc.cloaking_delta_bps / 100).toFixed(1)) + "%");
+      }
+      if (parts.length > 0) {
+        lines.push({ text: "Registry: " + parts.join(" | "), tone: "safe" });
+      }
+    }
+    return lines;
+  }
 
   function renderHealth(health) {
     if (!healthPill) {
@@ -65,6 +200,8 @@
     if (!check) {
       statusPill.textContent = "UNSCANNED";
       statusPill.className = "pill pill-neutral";
+      execModeEl.textContent = "unscanned";
+      clearChildren(verdictMetaEl);
       return;
     }
 
@@ -84,11 +221,9 @@
 
     riskScoreEl.textContent = Number(check.risk_score || 0).toFixed(2);
     cloakingDeltaEl.textContent = Number(check.cloaking_delta || 0).toFixed(2);
-    execModeEl.textContent = check.execution_mode || "cache_miss";
+    execModeEl.textContent = formatDisplayMode(check.execution_mode);
 
-    while (signalsWrap.firstChild) {
-      signalsWrap.removeChild(signalsWrap.firstChild);
-    }
+    clearChildren(signalsWrap);
     const signals = Array.isArray(check.drainer_signals) ? check.drainer_signals : [];
     signals.forEach(function (sig) {
       const chip = document.createElement("span");
@@ -96,12 +231,28 @@
       chip.textContent = sig;
       signalsWrap.appendChild(chip);
     });
+
+    if (verdictMetaEl) {
+      clearChildren(verdictMetaEl);
+      const metaLines = buildRichMetaLines(check);
+      metaLines.forEach(function (entry) {
+        const div = document.createElement("div");
+        div.className =
+          entry.tone === "risk"
+            ? "meta-line meta-risk"
+            : entry.tone === "warn"
+              ? "meta-line meta-warn"
+              : entry.tone === "safe"
+                ? "meta-line meta-safe"
+                : "meta-line";
+        div.textContent = entry.text;
+        verdictMetaEl.appendChild(div);
+      });
+    }
   }
 
   function renderAlerts(alerts) {
-    while (alertsList.firstChild) {
-      alertsList.removeChild(alertsList.firstChild);
-    }
+    clearChildren(alertsList);
     if (!Array.isArray(alerts) || alerts.length === 0) {
       const li = document.createElement("li");
       li.className = "muted";
@@ -112,7 +263,17 @@
     alerts.forEach(function (alertItem) {
       const li = document.createElement("li");
       const reasons = Array.isArray(alertItem.reasons) ? alertItem.reasons.join("; ") : "";
-      li.textContent = (alertItem.method || "RPC") + ": " + reasons;
+      const head = document.createElement("div");
+      head.textContent = (alertItem.method || "RPC") + ": " + reasons;
+      li.appendChild(head);
+
+      const metaLines = buildRichMetaLines(alertItem);
+      metaLines.forEach(function (m) {
+        const sub = document.createElement("div");
+        sub.className = "history-sub";
+        sub.textContent = m.text;
+        li.appendChild(sub);
+      });
       alertsList.appendChild(li);
     });
   }
@@ -121,9 +282,7 @@
     if (!historyList) {
       return;
     }
-    while (historyList.firstChild) {
-      historyList.removeChild(historyList.firstChild);
-    }
+    clearChildren(historyList);
     if (!Array.isArray(historyItems) || historyItems.length === 0) {
       const li = document.createElement("li");
       li.className = "muted";
@@ -153,9 +312,126 @@
       if (timeLabel) {
         parts.push(timeLabel);
       }
-      li.textContent = parts.join(" | ") + (reason ? " - " + reason : "");
+      const titleDiv = document.createElement("div");
+      titleDiv.textContent = parts.join(" | ") + (reason ? " - " + reason : "");
+      li.appendChild(titleDiv);
+
+      const metaLines = buildRichMetaLines(item);
+      metaLines.forEach(function (m) {
+        const sub = document.createElement("div");
+        sub.className = "history-sub";
+        sub.textContent = m.text;
+        li.appendChild(sub);
+      });
+
+      if (origin && (origin.startsWith("http://") || origin.startsWith("https://"))) {
+        const linksRow = document.createElement("div");
+        linksRow.className = "history-links";
+
+        const wbLink = document.createElement("a");
+        wbLink.className = "history-link";
+        wbLink.href = buildWorkbenchUrl(origin);
+        wbLink.target = "_blank";
+        wbLink.rel = "noopener noreferrer";
+        wbLink.textContent = "Inspect in Workbench";
+        linksRow.appendChild(wbLink);
+
+        if (item && item.registry_commitment) {
+          const chainLink = document.createElement("a");
+          chainLink.className = "history-link";
+          chainLink.href = CHAIN_945_CONTRACT_URL;
+          chainLink.target = "_blank";
+          chainLink.rel = "noopener noreferrer";
+          chainLink.textContent = "Chain 945 Registry";
+          linksRow.appendChild(chainLink);
+        }
+
+        li.appendChild(linksRow);
+      }
+
       historyList.appendChild(li);
     });
+  }
+
+  function renderQuickResult(data, errText) {
+    if (!quickCheckResult) {
+      return;
+    }
+    clearChildren(quickCheckResult);
+    quickCheckResult.hidden = false;
+
+    if (errText) {
+      quickCheckResult.className = "quick-result quick-warn";
+      const line = document.createElement("div");
+      line.textContent = errText;
+      quickCheckResult.appendChild(line);
+      return;
+    }
+
+    if (!data) {
+      quickCheckResult.hidden = true;
+      return;
+    }
+
+    const isPolicy422 = Boolean(data.policyBlocked || data.httpStatus === 422);
+    const isRisk = !isPolicy422 && Boolean(data.blocked || data.is_cloaked);
+    const isSafe = !isPolicy422 && !isRisk && data.verdict === "SAFE_PASS";
+
+    quickCheckResult.className = isRisk
+      ? "quick-result quick-risk"
+      : isSafe
+        ? "quick-result quick-safe"
+        : "quick-result quick-warn";
+
+    const head = document.createElement("div");
+    if (isPolicy422) {
+      head.textContent = "POLICY BLOCKED (HTTP 422): " + (data.detail || "DNS unresolvable or disallowed URL");
+    } else if (data.targetUnreachable) {
+      head.textContent = "TARGET UNREACHABLE (HTTP " + String(data.httpStatus || 502) + "): " + (data.detail || "Target host could not be fetched");
+    } else {
+      const verdict = data.verdict || (isRisk ? "RISK" : "SAFE_PASS");
+      const deltaPct =
+        typeof data.cloaking_delta === "number" ? " | Delta " + String(Math.round(data.cloaking_delta * 100)) + "%" : "";
+      head.textContent = "Verdict: " + String(verdict) + deltaPct;
+    }
+    quickCheckResult.appendChild(head);
+
+    if (Array.isArray(data.drainer_signals) && data.drainer_signals.length > 0) {
+      const sigLine = document.createElement("div");
+      sigLine.className = "history-sub";
+      sigLine.textContent = "Signals: " + data.drainer_signals.join(", ");
+      quickCheckResult.appendChild(sigLine);
+    }
+
+    const metaLines = buildRichMetaLines(data);
+    metaLines.forEach(function (m) {
+      const sub = document.createElement("div");
+      sub.className = "history-sub";
+      sub.textContent = m.text;
+      quickCheckResult.appendChild(sub);
+    });
+
+    if (data.sanitizedUrl) {
+      const linksRow = document.createElement("div");
+      linksRow.className = "history-links";
+      const wbLink = document.createElement("a");
+      wbLink.className = "history-link";
+      wbLink.href = buildWorkbenchUrl(data.sanitizedUrl);
+      wbLink.target = "_blank";
+      wbLink.rel = "noopener noreferrer";
+      wbLink.textContent = "Open in Workbench Inspector";
+      linksRow.appendChild(wbLink);
+
+      const finneyLink = document.createElement("a");
+      finneyLink.className = "history-link";
+      finneyLink.href = FINNEY_EXPLORER_URL;
+      finneyLink.target = "_blank";
+      finneyLink.rel = "noopener noreferrer";
+      finneyLink.textContent = "NetUID 682";
+      linksRow.appendChild(finneyLink);
+
+      quickCheckResult.appendChild(linksRow);
+    }
   }
 
   function renderOverrideState(overrideObj) {
@@ -217,10 +493,14 @@
   }
 
   function syncFailClosedWarning() {
-    if (!failClosedToggle || !failOpenWarning) {
-      return;
+    const strictOn = Boolean(failClosedToggle && failClosedToggle.checked);
+    if (failOpenWarning) {
+      failOpenWarning.hidden = strictOn;
     }
-    failOpenWarning.hidden = Boolean(failClosedToggle.checked);
+    if (strictPill) {
+      strictPill.hidden = !strictOn;
+      strictPill.textContent = "STRICT";
+    }
   }
 
   function syncLocalDevToggleLabel() {
@@ -247,6 +527,14 @@
     activeTab = tabs[0] || null;
     const url = activeTab && activeTab.url ? activeTab.url : "";
     tabUrlEl.textContent = url || "No active HTTP/HTTPS tab";
+
+    if (activeWorkbenchLink) {
+      const isHttp = url.startsWith("http://") || url.startsWith("https://");
+      activeWorkbenchLink.hidden = !isHttp;
+      if (isHttp) {
+        activeWorkbenchLink.href = buildWorkbenchUrl(url);
+      }
+    }
 
     refreshHealth();
 
@@ -308,6 +596,85 @@
         feedbackEl.textContent = "Switched to local :8080 gateway. Click Save Settings to apply.";
       }
       syncLocalDevToggleLabel();
+    });
+  }
+
+  if (verifyKeyBtn) {
+    verifyKeyBtn.addEventListener("click", function () {
+      const rawKey = apiKeyInput ? String(apiKeyInput.value || "").trim() : "";
+      if (!rawKey) {
+        if (keyStatusEl) {
+          keyStatusEl.hidden = false;
+          keyStatusEl.className = "key-status key-err";
+          keyStatusEl.textContent = "Enter a Gateway API Key first.";
+        }
+        return;
+      }
+      verifyKeyBtn.disabled = true;
+      if (keyStatusEl) {
+        keyStatusEl.hidden = false;
+        keyStatusEl.className = "key-status";
+        keyStatusEl.textContent = "Verifying API key quota...";
+      }
+      chrome.runtime.sendMessage(
+        {
+          type: "VANTAGE_VERIFY_KEY",
+          apiBaseUrl: gatewayInput ? gatewayInput.value : "",
+          apiKey: rawKey
+        },
+        function (resp) {
+          verifyKeyBtn.disabled = false;
+          if (!keyStatusEl) {
+            return;
+          }
+          keyStatusEl.hidden = false;
+          if (chrome.runtime.lastError || !resp || !resp.ok || !resp.authenticated) {
+            keyStatusEl.className = "key-status key-err";
+            keyStatusEl.textContent =
+              "Key invalid: " + ((resp && resp.error) || "unable to authenticate");
+            return;
+          }
+          keyStatusEl.className = "key-status key-ok";
+          const label = resp.key_label ? String(resp.key_label) : "verified";
+          const quota =
+            typeof resp.credits_remaining === "number" && typeof resp.credits_limit === "number"
+              ? " (" + String(resp.credits_remaining) + "/" + String(resp.credits_limit) + " credits left)"
+              : "";
+          keyStatusEl.textContent = "Verified: " + label + quota;
+        }
+      );
+    });
+  }
+
+  if (quickCheckBtn && quickUrlInput) {
+    const runQuickCheck = function () {
+      const raw = String(quickUrlInput.value || "").trim();
+      if (!raw) {
+        renderQuickResult(null, "Type a URL before clicking Check.");
+        return;
+      }
+      quickCheckBtn.disabled = true;
+      renderQuickResult(null, "Checking URL against Vantage gateway...");
+      chrome.runtime.sendMessage(
+        { type: "VANTAGE_QUICK_CHECK", url: raw },
+        function (resp) {
+          quickCheckBtn.disabled = false;
+          if (chrome.runtime.lastError || !resp || !resp.ok) {
+            renderQuickResult(
+              null,
+              "Quick check failed: " + ((resp && resp.error) || "gateway error")
+            );
+            return;
+          }
+          renderQuickResult(resp.data || null, null);
+        }
+      );
+    };
+    quickCheckBtn.addEventListener("click", runQuickCheck);
+    quickUrlInput.addEventListener("keydown", function (ev) {
+      if (ev && ev.key === "Enter") {
+        runQuickCheck();
+      }
     });
   }
 

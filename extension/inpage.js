@@ -3,7 +3,9 @@
 
   const INPAGE_SOURCE = "vantage-guard-inpage";
   const CONTENT_SOURCE = "vantage-guard-content";
-  const RPC_TIMEOUT_MS = 4000;
+  const RPC_TIMEOUT_MS = 10500;
+  const MAX_SOLANA_TX_BYTES = 16384;
+  const BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
   // Cache pristine built-ins at document_start before page scripts can mutate prototypes.
   const setHas = Set.prototype.has;
@@ -246,15 +248,127 @@
     return null;
   }
 
-  function makeRpcError(message, code, reasons, registryCommitment) {
+  function makeRpcError(message, code, detailOrReasons, registryCommitment) {
     const err = new ErrorCtor(message);
     err.code = code;
+    const isDetailObj =
+      detailOrReasons && typeof detailOrReasons === "object" && !isArray(detailOrReasons);
+    const reasons = isDetailObj
+      ? isArray(detailOrReasons.reasons)
+        ? detailOrReasons.reasons
+        : [message]
+      : isArray(detailOrReasons)
+        ? detailOrReasons
+        : [message];
+    const resolvedCommitment =
+      registryCommitment !== undefined
+        ? registryCommitment
+        : isDetailObj
+          ? detailOrReasons.registry_commitment
+          : null;
     err.data = {
+      source: "vantage-guard",
       vantageBlocked: true,
-      reasons: reasons || [],
-      registry_commitment: registryCommitment || null
+      reason: message,
+      reasons: reasons,
+      verdict: isDetailObj && detailOrReasons.verdict ? detailOrReasons.verdict : "BLOCKED",
+      state_diff: isDetailObj && detailOrReasons.state_diff !== undefined ? detailOrReasons.state_diff : null,
+      intent_mismatch:
+        isDetailObj && detailOrReasons.intent_mismatch !== undefined
+          ? detailOrReasons.intent_mismatch
+          : null,
+      tier_executed:
+        isDetailObj && detailOrReasons.tier_executed !== undefined
+          ? detailOrReasons.tier_executed
+          : null,
+      domainless_firewall:
+        isDetailObj && detailOrReasons.domainless_firewall !== undefined
+          ? detailOrReasons.domainless_firewall
+          : null,
+      simulation:
+        isDetailObj && detailOrReasons.simulation !== undefined ? detailOrReasons.simulation : null,
+      registry_commitment: resolvedCommitment || null
     };
     return err;
+  }
+
+  function bytesToBase64(bytes) {
+    if (!bytes || typeof bytes.length !== "number") {
+      return null;
+    }
+    const len = bytes.length;
+    if (len === 0) {
+      return "";
+    }
+    if (len > MAX_SOLANA_TX_BYTES) {
+      return null;
+    }
+    const chunks = [];
+    for (let i = 0; i < len; i += 3) {
+      const b0 = bytes[i] & 0xff;
+      const hasB1 = i + 1 < len;
+      const hasB2 = i + 2 < len;
+      const b1 = hasB1 ? bytes[i + 1] & 0xff : 0;
+      const b2 = hasB2 ? bytes[i + 2] & 0xff : 0;
+      const triplet = (b0 << 16) | (b1 << 8) | b2;
+      chunks.push(
+        BASE64_ALPHABET[(triplet >> 18) & 0x3f] +
+          BASE64_ALPHABET[(triplet >> 12) & 0x3f] +
+          (hasB1 ? BASE64_ALPHABET[(triplet >> 6) & 0x3f] : "=") +
+          (hasB2 ? BASE64_ALPHABET[triplet & 0x3f] : "=")
+      );
+    }
+    return arrayJoin.call(chunks, "");
+  }
+
+  function extractBase58Key(val) {
+    if (!val) {
+      return null;
+    }
+    if (typeof val === "string") {
+      return val;
+    }
+    try {
+      if (typeof val.toBase58 === "function") {
+        const b58 = val.toBase58();
+        if (typeof b58 === "string" && b58) {
+          return b58;
+        }
+      }
+    } catch (_err) {
+      // Ignore toBase58 failure
+    }
+    return null;
+  }
+
+  function trySerializeSolanaTxBytes(txObj) {
+    if (!txObj || typeof txObj !== "object" || typeof txObj.serialize !== "function") {
+      return null;
+    }
+    let raw = null;
+    try {
+      raw = txObj.serialize({ requireAllSignatures: false, verifySignatures: false });
+    } catch (_optErr) {
+      try {
+        raw = txObj.serialize();
+      } catch (_plainErr) {
+        return null;
+      }
+    }
+    if (typeof Uint8Array === "function" && raw instanceof Uint8Array) {
+      return raw;
+    }
+    if (raw && typeof raw.length === "number" && raw.length >= 0 && raw.length <= MAX_SOLANA_TX_BYTES) {
+      try {
+        if (typeof Uint8Array === "function") {
+          return new Uint8Array(raw);
+        }
+        return raw;
+      } catch (_wrapErr) {
+        return null;
+      }
+    }
+    return null;
   }
 
   function snapshotValue(value) {
@@ -279,7 +393,15 @@
       return arg;
     }
     if (typeof Uint8Array === "function" && arg instanceof Uint8Array) {
-      return { type: "Uint8Array", byteLength: arg.byteLength };
+      const b64 = bytesToBase64(arg);
+      const out = {
+        type: "Uint8Array",
+        byteLength: arg.byteLength
+      };
+      if (b64 !== null) {
+        out.serialized_tx_b64 = b64;
+      }
+      return out;
     }
     if (depth > 2) {
       return "[Object]";
@@ -293,6 +415,44 @@
       return out;
     }
     if (typeof arg === "object") {
+      const serializedBytes = trySerializeSolanaTxBytes(arg);
+      if (serializedBytes !== null) {
+        const b64 = bytesToBase64(serializedBytes);
+        const isVersioned = arg.version !== undefined && arg.version !== null;
+        const summary = {
+          type: isVersioned ? "VersionedTransaction" : "Transaction",
+          byteLength: serializedBytes.byteLength !== undefined ? serializedBytes.byteLength : serializedBytes.length
+        };
+        if (b64 !== null) {
+          summary.serialized_tx_b64 = b64;
+        }
+        if (isVersioned) {
+          summary.version = arg.version;
+        }
+        const feePayer = extractBase58Key(arg.feePayer);
+        if (feePayer) {
+          summary.feePayer = feePayer;
+        }
+        if (typeof arg.recentBlockhash === "string" && arg.recentBlockhash) {
+          summary.recentBlockhash = arg.recentBlockhash;
+        } else if (
+          arg.message &&
+          typeof arg.message === "object" &&
+          typeof arg.message.recentBlockhash === "string"
+        ) {
+          summary.recentBlockhash = arg.message.recentBlockhash;
+        }
+        if (isArray(arg.instructions)) {
+          summary.instructionCount = arg.instructions.length;
+        } else if (
+          arg.message &&
+          typeof arg.message === "object" &&
+          isArray(arg.message.compiledInstructions)
+        ) {
+          summary.instructionCount = arg.message.compiledInstructions.length;
+        }
+        return summary;
+      }
       try {
         return jsonParse(jsonStringify(arg));
       } catch (_err) {
@@ -400,7 +560,11 @@
         (check.error && check.error.message) ||
         (isArray(check.reasons) && arrayJoin.call(check.reasons, "; ")) ||
         "Blocked by Vantage Pre-Click Guard";
-      throw makeRpcError(reason, 4001, check.reasons, check.registry_commitment);
+      throw makeRpcError(reason, -32000, check, check.registry_commitment);
+    }
+
+    if (check && check.failOpen === true && check.allowed === true && check.blocked === false) {
+      return;
     }
 
     const failedCheck =
@@ -418,7 +582,7 @@
       throw makeRpcError(
         reason,
         -32000,
-        (check && check.reasons) || [reason],
+        check || [reason],
         check && check.registry_commitment
       );
     }
@@ -740,10 +904,45 @@
         const rpcName = SOLANA_METHOD_MAP[propName];
         handlers[propName] = async function () {
           const rawArgs = arraySlice.call(arguments);
-          const safeParams = summarizeSolanaArg(rawArgs, 0);
+          let payloadParams;
+          if (propName === "signAllTransactions" && isArray(rawArgs[0])) {
+            const summarizedList = summarizeSolanaArg(rawArgs[0], 0);
+            const txB64List = [];
+            if (isArray(summarizedList)) {
+              for (let j = 0; j < summarizedList.length; j += 1) {
+                const entry = summarizedList[j];
+                if (entry && typeof entry === "object" && typeof entry.serialized_tx_b64 === "string") {
+                  txB64List.push(entry.serialized_tx_b64);
+                } else if (typeof entry === "string" && entry.length > 0) {
+                  txB64List.push(entry);
+                }
+              }
+            }
+            const batchObj = {
+              transactions: summarizedList,
+              transactions_b64: txB64List
+            };
+            payloadParams = [batchObj];
+            if (rawArgs.length > 1) {
+              for (let k = 1; k < rawArgs.length; k += 1) {
+                payloadParams.push(summarizeSolanaArg(rawArgs[k], 0));
+              }
+            }
+          } else {
+            const safeParams = summarizeSolanaArg(rawArgs, 0);
+            payloadParams = isArray(safeParams) ? safeParams : [safeParams];
+            if (
+              (propName === "signTransaction" || propName === "signAndSendTransaction") &&
+              payloadParams[0] &&
+              typeof payloadParams[0] === "object" &&
+              typeof payloadParams[0].serialized_tx_b64 === "string"
+            ) {
+              payloadParams[0].transactions_b64 = [payloadParams[0].serialized_tx_b64];
+            }
+          }
           await verifyPayloadAllowed({
             method: rpcName,
-            params: isArray(safeParams) ? safeParams : [safeParams]
+            params: payloadParams
           });
           return reflectApply(originalFn, provider, rawArgs);
         };
