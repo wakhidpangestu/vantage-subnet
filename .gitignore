@@ -1,5 +1,6 @@
 # Rust
 rust/target/
+rust/tlsn-witness/target/
 *.pdb
 
 # Python
@@ -59,6 +60,7 @@ artifacts/phase3/*
 !artifacts/phase3/tier1_quickjs_benchmark.json
 !artifacts/phase3/tier0_solana_litesvm_mainnet_fork.json
 !artifacts/phase3/tier1_domain_classifier.json
+!artifacts/phase3/tier2_tlsnotary_witness.json
 # Published epoch batches: proofs for an epoch are rebuilt from these exact records.
 !artifacts/roots/
 web/artifacts/

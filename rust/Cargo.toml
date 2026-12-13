@@ -1,5 +1,7 @@
 [workspace]
 resolver = "2"
+# Own workspace and lockfile: TLSNotary pulls in a large MPC stack the gateway does not need.
+exclude = ["tlsn-witness"]
 members = [
     "crates/vantage-core",
     "crates/vantage-services",

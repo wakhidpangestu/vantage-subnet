@@ -8,6 +8,7 @@ pub mod guard;
 pub mod merkle;
 pub mod scan;
 pub mod telemetry;
+pub mod witness;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
@@ -126,6 +127,10 @@ pub struct GatewayConfig {
     pub simulation_rpc_url: Option<String>,
     /// Solana JSON-RPC used to fork accounts for LiteSVM simulation of `solana_sign*` requests.
     pub solana_simulation_rpc_url: Option<String>,
+    /// `vantage-tlsn` binary used to verify TLSNotary presentations.
+    pub tlsn_bin: Option<String>,
+    /// Notary (validator) keys whose TLSNotary attestations are accepted.
+    pub tlsn_notary_keys: Vec<String>,
     pub simulation_fail_closed: bool,
     pub evm_rpc_url: Option<String>,
     pub registry_address: Option<String>,
@@ -161,6 +166,8 @@ impl Default for GatewayConfig {
             trusted_proxies: Vec::new(),
             simulation_rpc_url: None,
             solana_simulation_rpc_url: None,
+            tlsn_bin: None,
+            tlsn_notary_keys: Vec::new(),
             simulation_fail_closed: false,
             evm_rpc_url: None,
             registry_address: None,
@@ -643,6 +650,16 @@ impl GatewayConfig {
             .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
+        let tlsn_bin = std::env::var("VANTAGE_TLSN_BIN")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let tlsn_notary_keys: Vec<String> = std::env::var("VANTAGE_TLSN_NOTARY_KEYS")
+            .unwrap_or_default()
+            .split(',')
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+            .collect();
         let evm_rpc_url = std::env::var("VANTAGE_EVM_RPC_URL")
             .ok()
             .map(|s| s.trim().to_string())
@@ -679,6 +696,8 @@ impl GatewayConfig {
             trusted_proxies,
             simulation_rpc_url,
             solana_simulation_rpc_url,
+            tlsn_bin,
+            tlsn_notary_keys,
             simulation_fail_closed: env_truthy("VANTAGE_SIMULATION_FAIL_CLOSED"),
             evm_rpc_url,
             registry_address,
@@ -781,6 +800,7 @@ pub fn gateway_router(cfg: GatewayConfig) -> Router {
         .route("/v1/keys/me", get(auth::get_my_key))
         .route("/v1/merkle/latest", get(merkle::merkle_latest))
         .route("/v1/merkle/proof", post(merkle::merkle_proof))
+        .route("/v1/witness/tlsn/verify", post(witness::tlsn_verify))
         .layer(cors)
         .with_state(state)
 }

@@ -99,6 +99,36 @@ From then on single-key `publishRoot` and `anchorReport` are closed and every ro
 threshold signatures. Optionally set a guardian that can pause publication:
 `setGuardian(address)`.
 
+## 3b. TLSNotary witnesses (Tier 2, MPC-TLS)
+
+`rust/tlsn-witness` is its own Cargo workspace (TLSNotary `tlsn` v0.1.0-beta.1 is a large MPC
+stack the gateway does not link). Build it once:
+
+```bash
+cargo build --release --manifest-path rust/tlsn-witness/Cargo.toml
+```
+
+Roles: the validator runs the notary, the miner proves. The notary key file holds 32 raw bytes;
+keep it outside the repository.
+
+```bash
+# validator: prints {"public_key": ...}
+rust/tlsn-witness/target/release/vantage-tlsn notary --listen 0.0.0.0:7047 --key-file ~/.vantage/notary.key
+# miner: MPC-TLS with the notary against a real TLS 1.2 server
+vantage-tlsn prove --notary <validator>:7047 --url https://test.chain.opentensor.ai --method POST \
+  --body '{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}' --out-prefix out/w1
+vantage-tlsn present --out-prefix out/w1     # hides the User-Agent and Set-Cookie values
+vantage-tlsn verify --presentation out/w1.presentation.tlsn --expect-notary <public_key>
+```
+
+To accept presentations in the Rust gateway, set `VANTAGE_TLSN_BIN` and
+`VANTAGE_TLSN_NOTARY_KEYS`, then `POST /v1/witness/tlsn/verify` with
+`{"presentation_base64": "..."}`. The answer is `valid: true` only for an intact presentation
+signed by a trusted notary. Limits: TLS 1.2 servers only, and `--max-recv` (16 KiB by default)
+must cover the whole response; a larger limit costs more time (about 19 s at 160 KiB in
+`artifacts/phase3/tier2_tlsnotary_witness.json`). Re-measure with
+`python scripts/benchmarks/bench_tier2_tlsnotary.py`.
+
 ## 4. Deploy the gateway
 
 The production image is the Rust gateway (`deploy/vps/Dockerfile.gateway`).

@@ -67,6 +67,8 @@ or your secret store, never in git.
 | Variable | Used by | Default | Purpose |
 | --- | --- | --- | --- |
 | `VANTAGE_SIMULATION_RPC_URL` | py-gw, rs-gw | empty (static analysis only) | EVM RPC used to `eth_call`-simulate a transaction in `/v1/guard` and `/v1/rpc`. |
+| `VANTAGE_TLSN_BIN` | rs-gw | empty (endpoint answers 503) | Path to the `vantage-tlsn` binary (`cargo build --release --manifest-path rust/tlsn-witness/Cargo.toml`) used by `POST /v1/witness/tlsn/verify`. |
+| `VANTAGE_TLSN_NOTARY_KEYS` | rs-gw | empty (endpoint answers 503) | Comma-separated SEC1-compressed secp256k1 notary public keys (hex) whose TLSNotary attestations the gateway accepts. Print a notary's key with `vantage-tlsn notary`. |
 | `VANTAGE_SOLANA_SIMULATION_RPC_URL` | rs-gw | empty (no Solana execution) | Solana JSON-RPC the Rust gateway forks accounts from to execute `solana_signTransaction` / `solana_signAllTransactions` / `solana_signAndSendTransaction` wire transactions in LiteSVM. Must pass the public-host SSRF check. Some public nodes refuse `getMultipleAccounts` above about 10 keys; requests are batched by 10. |
 | `VANTAGE_SIMULATION_FAIL_CLOSED` | py-gw, rs-gw | off | Block the transaction when the simulation RPC cannot be reached. |
 | `VANTAGE_EVM_RPC_URL` | rs-gw, py-subnet | empty | RPC of the chain that hosts `VantageThreatRegistry` (chain 945: `https://test.chain.opentensor.ai`). |

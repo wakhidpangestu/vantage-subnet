@@ -10,6 +10,7 @@ vantage-sim = { path = "../vantage-sim" }
 vantage-jsbox = { path = "../vantage-jsbox" }
 vantage-svm = { path = "../vantage-svm" }
 vantage-ml = { path = "../vantage-ml" }
+base64 = "0.22"
 axum.workspace = true
 chrono.workspace = true
 hex.workspace = true
