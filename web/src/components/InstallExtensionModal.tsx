@@ -123,7 +123,7 @@ export function InstallExtensionModal({ open, onClose }: InstallExtensionModalPr
             <span>Download MV3 .zip</span>
           </a>
           <Link
-            href="/docs#rpc-guard"
+            href="/docs#chrome-mv3-rpc-guard"
             onClick={onClose}
             className="hdr-pill justify-center no-underline"
           >

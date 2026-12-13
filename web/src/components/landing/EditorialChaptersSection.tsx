@@ -248,16 +248,16 @@ export function EditorialChaptersSection() {
                   <div className="lab-inner space-y-1.5 text-[12px]">
                     <div className="flex items-center justify-between">
                       <span className="rounded-[5px] border border-cyan/35 bg-cyan/[.08] px-2 py-0.5 font-mono text-[10.5px] text-cyan">
-                        MERKLE
+                        ZKTLS + MERKLE
                       </span>
-                      <span className="font-mono text-fg">4 leaves</span>
+                      <span className="font-mono text-fg">&lt;32 KB .tlsn</span>
                     </div>
                     <div className="flex justify-between pt-2 font-mono text-[11.5px]">
-                      <span className="text-dim">tls_sha256</span>
-                      <span className="text-fg">pinned</span>
+                      <span className="text-dim">pbqc_rtt</span>
+                      <span className="text-fg">&lt;= 25 ms</span>
                     </div>
                     <div className="flex justify-between font-mono text-[11.5px]">
-                      <span className="text-dim">pqc_sig</span>
+                      <span className="text-dim">inter_node</span>
                       <span className="text-fg">ML-DSA-65</span>
                     </div>
                   </div>
@@ -329,14 +329,10 @@ export function EditorialChaptersSection() {
                 {"\n"}
                 {"  }\n\n"}
                 {"  "}
-                <span className="tok-keyword">function</span> isDomainFlagged(bytes32 domainHash){"\n"}
-                {"    "}
-                <span className="tok-keyword">external view returns</span> (bool flagged, bytes32 reportId)
-                {" {\n"}
-                {"    "}
-                <span className="tok-keyword">return</span> (_latestByDomain[domainHash] != bytes32(0), ...);
-                {"\n"}
-                {"  }\n}"}
+                <span className="tok-keyword">function</span> verifyThreat(uint64 epoch, bytes32 domainHash,{"\n"}
+                {"    "}bytes32 presentationCommitment, bytes32 regionCode, uint8 verdict,{"\n"}
+                {"    "}bytes32[] calldata proof) <span className="tok-keyword">external view returns</span> (bool);{"\n"}
+                {"}"}
               </code>
             </pre>
           </div>
@@ -398,7 +394,7 @@ export function EditorialChaptersSection() {
               </div>
               <div className="mt-1 grid grid-cols-4 items-center gap-2 text-center font-mono text-[12px] text-fg">
                 <div className="rounded-chip bg-raised py-1">Permit2</div>
-                <div>ML-DSA</div>
+                <div>zkTLS</div>
                 <div>0x30f28b</div>
                 <div className="text-red">-32000</div>
               </div>

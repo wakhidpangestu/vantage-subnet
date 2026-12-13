@@ -72,6 +72,27 @@ export interface RegistryCommitmentInfo {
   isFlagged?: boolean | null;
 }
 
+export interface StateDiffPreview {
+  engine: string;
+  claimedUiIntent: string;
+  simulatedDelta: string;
+  mismatchSeverity: "CRITICAL_MISMATCH" | "VERIFIED_MATCH";
+  assetSymbol: string;
+  targetContract: string;
+  spenderOrAuthority: string | null;
+}
+
+export interface ZkTlsWitnessMetadata {
+  presentationFile: string;
+  presentationBytes: number;
+  presentationCommitment: string;
+  witnessRegion: VantageRegion;
+  residentialAsn: string;
+  pbqcRttMs: number;
+  pbqcFiberBoundMs: number;
+  pqcInterNodeSig: string;
+}
+
 export interface ScanVerdict {
   targetUrl: string;
   verdict: "CLOAKED_DRAINER" | "CLEAN_CONSISTENT" | "WAF_CHALLENGE";
@@ -86,6 +107,8 @@ export interface ScanVerdict {
   creditsRemaining?: number | null;
   metering?: ScanMeteringInfo | null;
   registryCommitment?: RegistryCommitmentInfo | null;
+  stateDiff?: StateDiffPreview | null;
+  zkTlsWitness?: ZkTlsWitnessMetadata | null;
   probeSource?: string;
   executionMode?: string;
   engine?: string;

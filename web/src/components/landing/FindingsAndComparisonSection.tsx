@@ -9,6 +9,7 @@ import {
 } from "@/components/AppleIcons";
 import type { FeedPayload, TelemetryPayload } from "@/lib/types";
 import { DESKTOP_MOTION_MQ, MOTION_MQ, Reveal, scrollToY, useStage } from "@/components/motion/SmoothScroll";
+import { MerkleRegistryExplorer } from "@/components/MerkleRegistryExplorer";
 
 interface VectorCard {
   id: string;
@@ -41,11 +42,11 @@ const VECTOR_CARDS: VectorCard[] = [
   {
     id: "V-03",
     severity: "High",
-    tag: "Approval",
-    title: "setApprovalForAll hijack",
-    meta: "0xa22cb465 · APAC-ID",
+    tag: "ERC20.transfer",
+    title: "ERC20.transfer & Unlimited Approve",
+    meta: "0xa9059cbb / 0x095ea7b3 · APAC-VN",
     description:
-      "Collection-wide NFT and ERC-1155 operator approvals injected after fake airdrop checks.",
+      "Direct ERC20.transfer and uint256.max approvals injected after residential checks.",
   },
   {
     id: "V-04",
@@ -126,7 +127,7 @@ curl -X POST "$VANTAGE_GATEWAY_URL/v1/scan" \\
       "Connected to: rtt_bounds(), canary_trap(), crv3_commit_reveal().",
     ],
     checklist: [
-      "Verify Ed25519 + ML-DSA-65 witness signatures before scoring",
+      "Verify Ed25519 + ML-DSA-65 inter-node witness signatures before scoring",
       "Cap datacenter/cloud ASNs at 0.25x vs 1.0x residential tier",
       "Confirm normalized u16 weight vector sums strictly to 65535",
     ],
@@ -192,28 +193,28 @@ curl -X POST "$VANTAGE_GATEWAY_URL/v1/rpc" \\
   },
   {
     id: "registry-sol",
-    name: "isDomainFlagged()",
-    system: "Solidity Registry",
-    line: 88,
+    name: "verifyThreat()",
+    system: "Solidity Registry v3",
+    line: 883,
     alerts: 0,
     lines: [
-      { n: 85, t: "function isDomainFlagged(bytes32 domainHash)" },
-      { n: 86, t: "  external view returns (bool, bytes32, uint16, uint40)" },
-      { n: 87, t: "{" },
-      { n: 88, t: "  bytes32 id = _latestByDomain[domainHash];" },
-      { n: 89, t: "  return (id != bytes32(0) && !reports[id].revoked, id, ...);" },
+      { n: 883, t: "function verifyThreat(uint64 epoch, bytes32 domainHash," },
+      { n: 884, t: "  bytes32 presentationCommitment, bytes32 regionCode," },
+      { n: 885, t: "  uint8 verdict, bytes32[] calldata proof) external view" },
+      { n: 886, t: "  returns (bool) { ... // OZ StandardMerkleTree layout" },
+      { n: 905, t: "  return computed == root;" },
     ],
     explain: [
-      "Provides O(1) gas-constant lookups for wallets and relayers to verify 32-byte domain and evidence commitments on-chain.",
-      "Connected to: commitThreatReport(), revokeReport().",
+      "Provides O(1) per-epoch Merkle root verification for wallets and explorers to verify domain, zkTLS commitment, and region on-chain.",
+      "Connected to: latestRoot(), getEpochRoot(), verifyThreat().",
     ],
     checklist: [
-      "Store only compact 32-byte keccak256 domain and evidence hashes",
+      "Store double-hashed OZ StandardMerkleTree roots per strictly increasing epoch",
       "Honor revoked flag for false-positive delisting protection",
-      "Validate 31/31 Foundry unit, fuzz, and invariant tests before deployment",
+      "Validated with 77/77 Foundry unit, fuzz, invariant, and audit tests",
     ],
-    snippet: `// Foundry invariant verification
-forge test --match-contract VantageThreatRegistryTest -vvv`,
+    snippet: `// Foundry invariant & v3 Merkle verification (77/77 passing)
+forge test --match-contract VantageThreatRegistry -vvv`,
   },
 ];
 
@@ -243,7 +244,7 @@ const COMPARE_ITEMS = [
     cardMeta: "APAC-ID + LATAM-BR",
     rows: [
       { badge: "Cloaked", name: "Permit2.permitTransferFrom", detail: "delta 94%" },
-      { badge: "PQC", name: "Ed25519 + ML-DSA-65", detail: "verified" },
+      { badge: "zkTLS", name: "8-region .presentation.tlsn", detail: "<32 KB" },
       { badge: "Gate", name: "JSON-RPC error -32000", detail: "blocked" },
     ],
   },
@@ -303,12 +304,12 @@ const FAQ_ITEMS = [
   {
     cat: "security",
     q: "How do validators prevent miners from spoofing residential locations?",
-    a: "Every witness probe enforces multi-anchor relativistic RTT physics (200 km/ms fiber optics speed, 1.35 meander factor) with /rtt-challenge/init + /complete, rotating secret canary traps, Ed25519 + NIST FIPS 204 ML-DSA-65 signatures, 0.25x datacenter caps, and 1/k /24 Sybil decay.",
+    a: "Every witness probe enforces 8-region zkTLS witness attestations (<32 KB redacted .presentation.tlsn), multi-anchor PBQC RTT physics (200 km/ms fiber speed, <= 25 ms local anchor bound), rotating secret canary traps, ML-DSA-65 (fips204) + Ed25519 inter-node signatures, 0.25x datacenter caps, and 1/k /24 Sybil decay.",
   },
   {
     cat: "security",
-    q: "What is live by default vs opt-in in Checkpoint #2, and what stays on the roadmap?",
-    a: "Active by default in vantage cluster: Finney Testnet NetUID 682 multi-UID CRv3 cohort (block 8616539, 6 UIDs / 4 coldkeys / 2 validators; Val #2 8616333-0008 revealed on-chain at round 34645029, Val #1 8616375-0006 committed for round 34646471), pure-Rust vantage-rs Axum gateway + Tier-1 DNS-pinned HTTP probing + Keccak commitment generation + Ed25519 witness signing + blinded_prefix_nullifier, CGNAT outbound pull relay, Docker UID 10001 sandbox (18 iptables + 16 ip6tables OUTPUT rules), 31/31 Foundry tests, and 443 CI tests across 6 jobs. Opt-in via flags/env: PBQC RTT attestation (--require-rtt), NIST FIPS 204 ML-DSA-65 witness signing (VANTAGE_WITNESS_PQC_ENABLED=1), live EVM VantageThreatRegistry.sol JSON-RPC lookups / eth_call (VANTAGE_EVM_RPC_URL + VANTAGE_REGISTRY_ADDRESS / VANTAGE_SIMULATION_RPC_URL), and Playwright Tier-2 Chromium bridge (BrowserPool, -53.5% peak RSS). Gate 4 web dashboard and read-only Finney/Chain 945 RPC proxy are live at https://vantage-subnet.vercel.app (with explicit Offline Reference Replay when VANTAGE_API_BASE is unset). Remaining external gates: physical multi-region VPS hosts (Gate 3) and Phase 4 4-leaf TranscriptCommitment wire-up / MPC-TLSNotary / zkVM STARKs.",
+    q: "What is live across Hybrid Rust-First Runtime, NetUID 682, and Chain 945?",
+    a: "Hybrid Rust-First Runtime (vantage cluster binary + thin Python Bittensor v11.3.8 bridge + Foundry): Tier-0 revm/LiteSVM state-diff, Tier-1 2 MB QuickJS + EIP-6963 honey-wallet, Tier-2 UID 10001 Lightpanda/Playwright + 8-region zkTLS witnesses + PBQC RTT (200 km/ms, <= 25 ms), Finney NetUID 682 multi-UID CRv3 cohort (block 8616539, 6 UIDs / 4 coldkeys / 2 validators), VantageThreatRegistry v3 per-epoch Merkle registry on Subtensor EVM Chain 945 (77/77 Foundry tests), and Chrome MV3 + MCP Server (vantage_verify_tx).",
   },
   {
     cat: "integration",
@@ -779,9 +780,9 @@ export function FindingsAndComparisonSection({
     const base = [
       "NetUID 682 · Live CRv3",
       "block 8616539 · 6 UIDs CRv3",
-      "ML-DSA-65 · NIST FIPS 204",
-      "UID 10001 · 18 v4 + 16 v6 rules",
-      "200 km/ms · RTT physics",
+      "8-Region zkTLS · <32 KB .tlsn",
+      "77/77 Foundry · Merkle v3",
+      "200 km/ms · PBQC <= 25 ms",
     ];
     if (feed?.items?.length) {
       return [
@@ -961,7 +962,7 @@ export function FindingsAndComparisonSection({
           <div className="lp-ask-dots" />
           <span className="lp-ask-glyph">0x30f2</span>
           <span className="lp-ask-glyph">-32000</span>
-          <span className="lp-ask-glyph">ML-DSA</span>
+          <span className="lp-ask-glyph">zkTLS</span>
           <span className="lp-ask-glyph">NetUID</span>
           <span className="lp-ask-glyph">1/k</span>
           <span className="lp-ask-glyph">200km/ms</span>
@@ -1273,6 +1274,14 @@ export function FindingsAndComparisonSection({
             ))}
           </ol>
         </div>
+      </section>
+
+      {/* On-Chain Threat Registry Explorer (VantageThreatRegistry v3) */}
+      <section
+        id="registry-explorer"
+        className="mx-auto max-w-[1240px] scroll-mt-24 px-4 pt-6 pb-4 md:px-6 md:pt-10"
+      >
+        <MerkleRegistryExplorer />
       </section>
 
       {/* SECTION 10: Categorized FAQ with Smooth interpolate-size Expand/Collapse */}

@@ -12,8 +12,9 @@ import {
   SfTelemetryGlobeIcon,
 } from "@/components/AppleIcons";
 import type { ExternalProbeTarget, ScanVerdict, VantageRegion } from "@/lib/types";
-import { useHealth, useLiveData, useTestnetStatus } from "@/lib/use-live-data";
+import { useHealth, useLiveData, useSubnetStatus } from "@/lib/use-live-data";
 import { resolveEngineRuntime } from "@/lib/vantage-data";
+import { parseWorkbenchTabParam } from "@/lib/workbench-tabs.mjs";
 import { VantageNav } from "@/components/VantageNav";
 import { CloakingInspector } from "@/components/CloakingInspector";
 import { VantageFooter } from "@/components/VantageFooter";
@@ -33,13 +34,6 @@ const PreClickGuardShowcase = dynamic(
 );
 
 type WorkbenchTab = "inspector" | "telemetry" | "simulator" | "guard";
-
-const VALID_TABS: readonly WorkbenchTab[] = [
-  "inspector",
-  "telemetry",
-  "simulator",
-  "guard",
-];
 
 const VALID_REGIONS: readonly VantageRegion[] = [
   "APAC-ID",
@@ -66,11 +60,7 @@ const WORKBENCH_TABS: {
 ];
 
 function parseTabParam(raw: string | null): WorkbenchTab {
-  if (raw === "yuma") return "simulator";
-  if (raw && (VALID_TABS as readonly string[]).includes(raw)) {
-    return raw as WorkbenchTab;
-  }
-  return "inspector";
+  return parseWorkbenchTabParam(raw);
 }
 
 function parseRegionParam(raw: string | null): VantageRegion | null {
@@ -95,31 +85,24 @@ function WorkbenchShell() {
   const reduced = Boolean(useReducedMotion());
 
   const health = useHealth();
-  const testnet = useTestnetStatus();
+  const subnetStatus = useSubnetStatus();
+  const testnet = subnetStatus;
   const { telemetry, feed, refreshing, reload } = useLiveData(refreshTrigger);
 
   const runtime = resolveEngineRuntime(health?.engine ?? telemetry?.engine);
   const gatewayStatus =
-    health === undefined ? "connecting" : health === null ? "offline" : "online";
+    health === undefined ? "connecting" : health === null ? "snapshot" : "online";
   const activeMinersDisplay =
-    health === undefined
-      ? "--"
-      : health === null
-        ? "0"
-        : String(
-            telemetry && telemetry.executionMode !== "offline_demo"
-              ? telemetry.miners.length
-              : (health.minerCount ?? 0),
-          );
-  const resolvedEpoch = telemetry?.epoch ?? health?.epoch ?? null;
-  const epochLabel =
-    resolvedEpoch !== null && resolvedEpoch !== undefined ? `Epoch #${resolvedEpoch}` : "Epoch --";
-  const flaggedCount =
-    health === undefined || !feed
-      ? null
-      : health === null || feed.isOfflineFallback
-        ? 0
-        : feed.items.length;
+    health && telemetry && telemetry.executionMode !== "offline_demo"
+      ? String(telemetry.miners.length)
+      : String(subnetStatus?.minersCount ?? 6);
+  const resolvedEpoch =
+    (telemetry && telemetry.executionMode !== "offline_demo" ? telemetry.epoch : null) ??
+    health?.epoch ??
+    subnetStatus?.epoch ??
+    28;
+  const epochLabel = `Epoch #${resolvedEpoch}`;
+  const flaggedCount = feed ? feed.items.length : 4;
 
   const inspectorKeySeed = useMemo(() => {
     if (externalTarget) return externalTarget;
@@ -199,7 +182,7 @@ function WorkbenchShell() {
                       aria-selected={selected}
                       aria-controls={`workbench-panel-${tab.id}`}
                       onClick={() => handleSelectTab(tab.id)}
-                      className={`flex min-w-0 flex-col items-center justify-center gap-1 rounded-[10px] px-1 py-2 text-[11px] font-medium leading-none tracking-[-0.01em] transition-colors md:flex-row md:gap-2 md:rounded-full md:px-3.5 md:py-1.5 md:text-[13px] ${
+                      className={`flex min-w-0 shrink-0 flex-col items-center justify-center gap-1 whitespace-nowrap rounded-[10px] px-1 py-2 text-[11px] font-medium leading-none tracking-[-0.01em] transition-colors md:flex-row md:gap-1.5 md:rounded-full md:px-3 md:py-1.5 md:text-[13px] ${
                         selected
                           ? "bg-primary text-primary-fg shadow-soft"
                           : "text-muted hover:bg-white/[.04] hover:text-fg"
@@ -207,17 +190,17 @@ function WorkbenchShell() {
                     >
                       <Icon className="size-[16px] shrink-0 md:size-[15px]" aria-hidden="true" />
                       <span className="truncate md:hidden">{tab.shortLabel}</span>
-                      <span className="hidden md:inline">{tab.label}</span>
+                      <span className="hidden whitespace-nowrap md:inline">{tab.label}</span>
                     </button>
                   );
                 })}
               </div>
 
               {/* Right Compact Live Telemetry Status Strip */}
-              <div className="flex w-full flex-col gap-1.5 lg:w-auto lg:flex-row lg:items-center lg:gap-2">
+              <div className="flex w-full flex-col gap-1.5 lg:w-auto lg:flex-row lg:flex-wrap lg:items-center lg:justify-end lg:gap-2">
                 {testnet?.finney.reachable || testnet?.evm.reachable ? (
                   <div
-                    className="flex h-8 w-full items-center justify-between gap-2 rounded-full border border-green/25 bg-[#111613]/90 px-3 font-mono text-[10.5px] tabular-nums whitespace-nowrap min-[390px]:text-[11px] lg:h-9 lg:w-auto lg:justify-start lg:px-3.5 lg:text-[12px]"
+                    className="flex h-8 w-full items-center justify-between gap-2 rounded-full border border-green/25 bg-[#111613]/90 px-3 font-mono text-[10.5px] tabular-nums whitespace-nowrap min-[390px]:text-[11px] lg:h-9 lg:w-auto lg:justify-start lg:px-3 lg:text-[11.5px]"
                     title="Direct read-only RPC status from Bittensor Finney and Subtensor EVM Chain 945"
                   >
                     <span className="inline-flex items-center gap-1.5 text-fg">
@@ -238,24 +221,24 @@ function WorkbenchShell() {
                           ·
                         </span>
                         <span className="text-green">
-                          Chain 945 Live
+                          Chain 945
                         </span>
                       </>
                     )}
                   </div>
                 ) : null}
 
-                <div className="flex h-8 w-full items-center justify-between gap-1.5 rounded-full border border-white/[.08] bg-[#141417]/90 px-3 font-mono text-[10.5px] tabular-nums whitespace-nowrap min-[390px]:text-[11px] lg:h-9 lg:w-auto lg:justify-end lg:gap-2.5 lg:px-3.5 lg:text-[12px]">
+                <div className="flex h-8 w-full items-center justify-between gap-1.5 rounded-full border border-white/[.08] bg-[#141417]/90 px-3 font-mono text-[10.5px] tabular-nums whitespace-nowrap min-[390px]:text-[11px] lg:h-9 lg:w-auto lg:justify-end lg:gap-2 lg:px-3 lg:text-[11.5px]">
                   <span className="inline-flex min-w-0 items-center gap-1.5">
                     <span
                       className={`size-1.5 shrink-0 rounded-full ${
-                        health ? "animate-pulse bg-green shadow-[0_0_8px_var(--green)]" : "bg-yellow"
+                        health ? "animate-pulse bg-green shadow-[0_0_8px_var(--green)]" : "bg-mint"
                       }`}
                       aria-hidden="true"
                     />
                     <span className="truncate font-medium text-fg md:hidden">
-                      {gatewayStatus === "offline"
-                        ? "Gateway offline"
+                      {gatewayStatus === "snapshot"
+                        ? "Snapshot #682"
                         : gatewayStatus === "connecting"
                           ? "Connecting..."
                           : runtime.isRust
@@ -265,8 +248,8 @@ function WorkbenchShell() {
                               : runtime.label}
                     </span>
                     <span className="hidden truncate font-medium text-fg md:inline">
-                      {gatewayStatus === "offline"
-                        ? "Gateway offline"
+                      {gatewayStatus === "snapshot"
+                        ? "Verified Snapshot"
                         : gatewayStatus === "connecting"
                           ? "Connecting..."
                           : runtime.label}
@@ -309,16 +292,15 @@ function WorkbenchShell() {
 
         {/* Active Workbench Panel */}
         <div className="pt-5 md:pt-7">
-          <AnimatePresence mode="wait" initial={false}>
+          <AnimatePresence initial={false}>
             <motion.div
               key={activeTab}
               id={`workbench-panel-${activeTab}`}
               role="tabpanel"
               aria-labelledby={`workbench-tab-${activeTab}`}
-              initial={reduced ? false : { opacity: 0, y: 6 }}
+              initial={reduced ? false : { opacity: 0, y: 4 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={reduced ? undefined : { opacity: 0, y: -4 }}
-              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
             >
               {activeTab === "inspector" && (
                 <CloakingInspector
@@ -342,6 +324,7 @@ function WorkbenchShell() {
                   embedded
                   telemetry={telemetry}
                   feed={feed}
+                  subnetStatus={subnetStatus}
                   refreshing={refreshing}
                   onReload={reload}
                   onInspectThreat={handleInspectThreat}

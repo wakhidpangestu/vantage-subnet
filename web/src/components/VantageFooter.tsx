@@ -101,7 +101,7 @@ function FooterColumns({ engineLabel }: { engineLabel: string }) {
       <div className="mx-auto flex max-w-[1240px] flex-wrap justify-between gap-2 px-4 pb-28 text-[12px] text-dim md:px-6 md:pb-8">
         <span>© 2026 vantage</span>
         <span className="font-mono">
-          {engineLabel} · Ed25519 + ML-DSA-65 · NetUID 682
+          {engineLabel} · 8-Region zkTLS + ML-DSA-65 · NetUID 682
         </span>
       </div>
     </>

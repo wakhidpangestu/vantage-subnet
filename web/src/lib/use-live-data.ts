@@ -166,3 +166,107 @@ export function useTestnetStatus(intervalMs = 45000): TestnetStatusReadout | nul
 
   return status;
 }
+
+export interface LatestRootRecord {
+  epoch: number;
+  root: string;
+  leafCount: number;
+  publishedAt: number;
+  signers: number;
+  revoked: boolean;
+  publisher: string;
+}
+
+export interface SubnetStatusReadout {
+  checkedAt: string;
+  cacheTtlSec: number;
+  statusMode: "live_gateway" | "live_finney_rpc" | "verified_snapshot";
+  netuid: number;
+  blockNumber: number;
+  epoch: number;
+  minersCount: number;
+  explorerUrl: string;
+  registryExplorerUrl: string;
+  finney: TestnetStatusReadout["finney"];
+  evm: TestnetStatusReadout["evm"] & {
+    latestEpoch: number | null;
+    paused: boolean | null;
+    latestRoot: LatestRootRecord | null;
+  };
+  gateway: {
+    configured: boolean;
+    reachable: boolean;
+    engine: string | null;
+    minerCount: number | null;
+    epoch: number | null;
+    blockNumber: number | null;
+  };
+  snapshot: {
+    netuid: number;
+    subnetName: string;
+    network: string;
+    blockNumber: number;
+    validatorBlock: number;
+    epoch: number;
+    neuronCount: number;
+    distinctColdkeys: number;
+    distinctHotkeys: number;
+    crv3RevealRound: number;
+    crv3RevealedRound: number;
+    extrinsicId: string;
+    revealedExtrinsicId: string;
+    foundryTestsPassed: number;
+    foundryTestsTotal: number;
+    explorerUrl: string;
+    registryAddress: string;
+    registryExplorerUrl: string;
+    sampleAnchoredDomain: string;
+    sampleDomainHash: string;
+    sampleReportId: string;
+    sampleDeployTx: string;
+    sampleAnchorTx: string;
+    neurons: {
+      uid: number;
+      role: string;
+      region: string;
+      asnTier: "residential" | "mobile" | "datacenter";
+      validatorPermit: boolean;
+      hotkeyPrefix: string;
+      weight: number;
+    }[];
+  };
+}
+
+/** Fetches cached (30s) live Finney NetUID 682 + Chain 945 + verified snapshot status from /api/subnet-status. */
+export function useSubnetStatus(intervalMs = 30000): SubnetStatusReadout | null | undefined {
+  const [status, setStatus] = useState<SubnetStatusReadout | null | undefined>(undefined);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      try {
+        const res = await fetch("/api/subnet-status", {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        if (!res.ok) throw new Error(`subnet-status ${res.status}`);
+        const data = (await res.json()) as SubnetStatusReadout;
+        if (!cancelled) setStatus(data);
+      } catch {
+        if (!cancelled) setStatus(null);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    void load();
+    const id = intervalMs > 0 ? window.setInterval(() => void load(), intervalMs) : 0;
+    return () => {
+      cancelled = true;
+      if (id) window.clearInterval(id);
+    };
+  }, [intervalMs]);
+
+  return status;
+}

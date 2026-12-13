@@ -21,13 +21,14 @@ import { VantageNav } from "@/components/VantageNav";
 import { VantageFooter } from "@/components/VantageFooter";
 import { PipelineGraph } from "@/components/motion/PipelineGraph";
 import { DeveloperConsolePanel } from "@/components/DeveloperConsolePanel";
+import { ExtensionAndMcpPanel } from "@/components/ExtensionAndMcpPanel";
 
 const VERIFIED_LIVE_ITEMS = [
-  "Hybrid PQC + PBQC Relativistic RTT + Blinded Nullifier: Ed25519 + blinded_prefix_nullifier active by default in witness servers, with opt-in NIST FIPS 204 ML-DSA-65 (VANTAGE_WITNESS_PQC_ENABLED=1) and opt-in 200 km/ms PBQC RTT attestation (--require-rtt) parity-tested in vantage-services and egress_witness_server.py.",
+  "8-Region zkTLS + PBQC RTT + ML-DSA-65 Inter-Node: Redacted <32 KB .presentation.tlsn zkTLS witness proofs + 200 km/ms PBQC RTT (<= 25 ms) + 1-vs-7 asymmetric consensus, paired with ML-DSA-65 (fips204) + Ed25519 internal inter-node PQC signing and blinded_prefix_nullifier.",
   "Live Bittensor Finney Testnet NetUID 682 multi-UID dual-validator CRv3 proof (neuron_count: 6 across 4 coldkeys / 6 hotkeys; Validator #1 8616375-0006 at block 8616375 [reveal_round 34646471] + Validator #2 8616333-0008 at block 8616333 [reveal_round 34645029], both holding validator_permit: true).",
-  "Live Docker UID 10001 Browser Sandbox (18 iptables + 16 ip6tables OUTPUT lines = 17 IPv4 + 15 IPv6 active rules blocking metadata/RFC1918/NAT64/Teredo/6to4 + randomized per-session zero-key EIP-6963 sentinel 0xf729269Db8F6A2D16C954E07F574C7C04c2cC24B).",
-  "CGNAT Outbound Pull Relay (vantage relay, vantage miner --relay-url, subnet/relay.py with strict miner_uid_bindings, E2E geo_score = 1.0), opt-in EVM JSON-RPC lookup / eth_call (VANTAGE_EVM_RPC_URL + VANTAGE_REGISTRY_ADDRESS / VANTAGE_SIMULATION_RPC_URL), and opt-in Tier-2 Playwright BrowserPool (6.81 probes/s [2.38x], 360.94 ms p50, 607.23 MB peak RSS [-53.5%], 0 context leaks).",
-  "Empirical Corpus & CI Matrix: Live Top-20 DeFi (20/20 HTTP 200, 110 external JS, 240.40 ms p50 / 2,609.96 ms p95, 0/20 [0.0%] live DeFi FPR) + 20/20 held-out wild drainer recall (F1 = 1.0), Subtensor EVM Testnet VantageThreatRegistry (0x44B01f2A29Ad7a0c7396686bBD56aB25c3346C42, Chain ID 945), upgraded MV3 extension (8 regions, EVM + Solana, live Chromium E2E), 31/31 Foundry tests, and 443 total CI tests across 6 jobs.",
+  "Hybrid Rust-First 3-Tier Runtime: Tier-0 revm (EVM) + LiteSVM (Solana) state-diff, Tier-1 2 MB QuickJS + EIP-6963 honey-wallet + AST/ONNX (< 3 ms), and Tier-2 UID 10001 BrowserPool (18 iptables + 16 ip6tables OUTPUT rules, -53.5% peak RSS).",
+  "CGNAT Outbound Pull Relay (vantage relay, vantage miner --relay-url, subnet/relay.py with strict miner_uid_bindings, E2E geo_score = 1.0), Subtensor EVM Testnet VantageThreatRegistry.sol v3 (0x44B01f2A29Ad7a0c7396686bBD56aB25c3346C42, Chain ID 945), and MCP Server (vantage_verify_tx).",
+  "Empirical Corpus & CI Matrix: Live Top-20 DeFi (20/20 HTTP 200, 110 external JS, 240.40 ms p50 / 2,609.96 ms p95, 0/20 [0.0%] live DeFi FPR) + 20/20 held-out wild drainer recall (F1 = 1.0), upgraded MV3 extension (8 regions, EVM + Solana, live Chromium E2E), 77/77 Foundry tests, and 443+ CI tests across 6 jobs.",
 ];
 
 const PHASE4_ROADMAP_ITEMS = [
@@ -154,6 +155,7 @@ export function VantageDocsShell({
     ? defaultPageId
     : DOC_PAGES[0].id;
   const [activeId, setActiveId] = useState<string>(resolvedDefault);
+  const [highlightInstall, setHighlightInstall] = useState(false);
   const [economics, setEconomics] = useState<EconomicsSummary>(FALLBACK_ECONOMICS);
   const [query, setQuery] = useState("");
   const [hitIdx, setHitIdx] = useState(0);
@@ -164,10 +166,23 @@ export function VantageDocsShell({
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    setActiveId(resolvePageFromHash(window.location.hash, resolvedDefault));
-    const onHash = () => setActiveId(resolvePageFromHash(window.location.hash, resolvedDefault));
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
+    const syncHash = () => {
+      const hash = window.location.hash;
+      const nextId = resolvePageFromHash(hash, resolvedDefault);
+      setActiveId(nextId);
+      const isExtHash =
+        hash === "#chrome-mv3-rpc-guard" || hash === "#rpc-guard" || hash === "#mcp";
+      setHighlightInstall(isExtHash);
+      if (isExtHash) {
+        window.requestAnimationFrame(() => {
+          const el = document.getElementById("chrome-mv3-rpc-guard-install");
+          el?.scrollIntoView({ behavior: "smooth", block: "center" });
+        });
+      }
+    };
+    syncHash();
+    window.addEventListener("hashchange", syncHash);
+    return () => window.removeEventListener("hashchange", syncHash);
   }, [resolvedDefault]);
 
   useEffect(() => {
@@ -388,6 +403,10 @@ export function VantageDocsShell({
 
                   {block.figureKind === "developer_console" && (
                     <DeveloperConsolePanel />
+                  )}
+
+                  {block.figureKind === "extension_mcp" && (
+                    <ExtensionAndMcpPanel highlighted={highlightInstall} />
                   )}
 
                   {block.figureKind === "economics" && (
