@@ -15,7 +15,7 @@
 <p align="center">
   <a href="https://github.com/wakhidpangestu/vantage-subnet/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/Bittensor-NetUID%20682%20(CRv3%20%2B%20Yuma3)-FF451A?style=flat-square" alt="Bittensor NetUID 682" /></a>
   <img src="https://img.shields.io/badge/Engine-Hybrid%20Rust--First%203--Tier-18181B?style=flat-square" alt="Hybrid Rust-First 3-Tier Runtime" />
-  <img src="https://img.shields.io/badge/CI%20Tests-629%20Passing%20(6%20Jobs)-16A34A?style=flat-square" alt="629 CI Tests" />
+  <img src="https://img.shields.io/badge/CI%20Tests-624%20Passing%20(6%20Jobs)-16A34A?style=flat-square" alt="624 CI Tests" />
   <img src="https://img.shields.io/badge/Foundry-77%2F77%20v3%20Merkle-0EA5E9?style=flat-square" alt="Foundry 77/77" />
   <img src="https://img.shields.io/badge/Witness-vantage--tlsn%20(2PC--TLS)%20%2B%20PBQC%20RTT-2563EB?style=flat-square" alt="vantage-tlsn 2PC-TLS + PBQC RTT" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-6B7280?style=flat-square" alt="MIT License" /></a>
@@ -56,7 +56,7 @@ Every timing and test count below is measured directly on the merged codebase vi
 | **Hybrid PQC (`Ed25519 + ML-DSA-65`)** | Rust release (`pqc.rs`, 200 iters) | `730.16 us` | `1,369.56 ops/s` (NIST FIPS 204 inter-node signing) |
 | **Python Tier-0 EVM Sim & MCP RPC** | Python (`api/tier0_guard.py`, `api/mcp_server.py`, 1,000 iters) | `366.74 us` / `383.26 us` | JSON-RPC 2.0 `vantage_verify_tx` & Merkle proof tools |
 | **Python zkTLS + PBQC Verify** | Python (`subnet/zktls_bridge.py`, 1,401 B `< 32 KB`, 100 iters) | `3,785.21 us` | Full Ed25519 notary + Merkle redaction + RTT check |
-| **Automated Test Suite (6 CI Jobs)** | Cargo `160` + Parity `11` + Python `366` + Foundry `77` + Web `15` | **629 Unique Tests** | `0` failures, `0` em-dashes across tracked files |
+| **Automated Test Suite (6 CI Jobs)** | Cargo `160` + Parity `11` + Python `360` + Foundry `77` + Web `16` | **624 Unique Tests** | `0` failures, `0` em-dashes across tracked files |
 
 ### 1-Command Local Verification Suite (For Judges)
 
@@ -225,7 +225,7 @@ flowchart LR
 ### 1. Single-Binary Rust Cluster & Benchmark (`rust/`)
 
 ```bash
-# Run Rust workspace unit & integration tests (159/159)
+# Run Rust workspace unit & integration tests (160/160)
 cargo test --manifest-path rust/Cargo.toml --workspace --all-targets
 
 # Launch the full local cluster (canary :8090, 5 miners :8091..8095, validator loop, gateway :8080, web :3000)
@@ -330,7 +330,7 @@ vantage-subnet/
 
 ## Verification & Benchmarks
 
-### 6-Job GitHub Actions CI Matrix (`629` Total Unique Automated Tests)
+### 6-Job GitHub Actions CI Matrix (`624` Total Unique Automated Tests)
 
 | CI Job | Scope & Commands | Verified Count |
 | :--- | :--- | :--- |
@@ -338,7 +338,7 @@ vantage-subnet/
 | **`python`** | `pytest -v --ignore=tests/core/test_rust_parity.py` (`360` collected incl. frontier systems, MCP/Merkle API, `api/threat_merkle.py` and the epoch-root publisher; `2` `bittensor-v11` + `browser-prober` tests run zero-skip in dedicated jobs; `371` unique Python tests total incl. parity), zero em-dash & repo hygiene guards | `371` Unique Python |
 | **`bittensor-v11`** | `test_detector_and_chain.py -k bittensor` (`2`) + `test_wave7_protocol_and_yuma.py` (`34`) on `bittensor==11.3.8` (`0` skips enforced) | `36` Passed (`0` skips) |
 | **`browser-prober`** | `test_browser_prober.py` (`16`) + live Chrome MV3 Chromium E2E `test_extension_e2e.py` (`1`) on Playwright `1.65.3` (`0` skips enforced) | `17` Passed (`0` skips) |
-| **`web`** | `pnpm --dir web install --frozen-lockfile`, `pnpm test` (`15/15` incl. Finney NetUID 682 + Chain 945 v3 Merkle parity), `tsc --noEmit`, `next build` | `15/15` Passed |
+| **`web`** | `pnpm --dir web install --frozen-lockfile`, `pnpm test` (`16/16` incl. Finney NetUID 682 + Chain 945 v3 Merkle parity + Telegram parity), `tsc --noEmit`, `next build` | `16/16` Passed |
 | **`foundry`** | `forge build && forge test -vv --gas-report` (`30` core + `1` core invariant + `27` Merkle roots + `2` roots invariants + `16` 3-pass audit + `1` deploy script) | `77/77` Passed |
 
 ### Empirical Benchmarks & Receipts
