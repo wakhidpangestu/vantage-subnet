@@ -10,15 +10,15 @@ Run the 1-command bootstrapper on each host using two distinct high-entropy secr
 
 ```bash
 # Singapore (sgp1)
-curl -fsSL https://raw.githubusercontent.com/wakhidpangestu/vantage-subnet/main/deploy/vps/bootstrap-ubuntu.sh | bash -s -- \
+curl -fsSL https://raw.githubusercontent.com/wakhidpangestu/vantage-subnet/main/scripts/deploy/vps/bootstrap-ubuntu.sh | bash -s -- \
   --mode witness --region APAC-SG --secret "<WITNESS_SIGNING_SECRET>" --caller-secret "<CALLER_HMAC_SECRET>" --port 8790
 
 # Frankfurt (fra1)
-curl -fsSL https://raw.githubusercontent.com/wakhidpangestu/vantage-subnet/main/deploy/vps/bootstrap-ubuntu.sh | bash -s -- \
+curl -fsSL https://raw.githubusercontent.com/wakhidpangestu/vantage-subnet/main/scripts/deploy/vps/bootstrap-ubuntu.sh | bash -s -- \
   --mode witness --region EU-DE --secret "<WITNESS_SIGNING_SECRET>" --caller-secret "<CALLER_HMAC_SECRET>" --port 8790
 
 # New York (nyc1)
-curl -fsSL https://raw.githubusercontent.com/wakhidpangestu/vantage-subnet/main/deploy/vps/bootstrap-ubuntu.sh | bash -s -- \
+curl -fsSL https://raw.githubusercontent.com/wakhidpangestu/vantage-subnet/main/scripts/deploy/vps/bootstrap-ubuntu.sh | bash -s -- \
   --mode witness --region US-NY --secret "<WITNESS_SIGNING_SECRET>" --caller-secret "<CALLER_HMAC_SECRET>" --port 8790
 ```
 
@@ -58,7 +58,7 @@ python -m scripts.ops.verify_multi_region_egress \
 On an Ubuntu 24.04 VM (`2 vCPU / 2 GB RAM`, e.g., your `sgp1` VM; ports `80`/`443` do not conflict with witness port `8790`), run with fail-closed production flags (`VANTAGE_PRODUCTION_MODE=1`, explicit API keys, and explicit non-wildcard CORS origins):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/wakhidpangestu/vantage-subnet/main/deploy/vps/bootstrap-ubuntu.sh | bash -s -- \
+curl -fsSL https://raw.githubusercontent.com/wakhidpangestu/vantage-subnet/main/scripts/deploy/vps/bootstrap-ubuntu.sh | bash -s -- \
   --mode gateway \
   --api-keys "<HIGH_ENTROPY_API_KEY_1>,<HIGH_ENTROPY_API_KEY_2>" \
   --cors-origins "https://<your-vercel-app>.vercel.app" \

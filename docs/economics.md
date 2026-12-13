@@ -1,5 +1,7 @@
 # Economic Sustainability & Tokenomics (10% Judging Weight)
 
+Cross-references: [README](../README.md) | [Mechanism](mechanism.md) | [GTM & Market Sizing](../submission/GTM_PITCH.md) | [Operations](operations.md)
+
 > **Scope Honesty Notice:** `api/pricing.py` (and `vantage-services` `GET /v1/economics`) exposes reconciled Model A commercial tier, unit-economics, and net-surplus protocol-split telemetry (`live_billing_enabled: false`). There is **no live Stripe billing, no x402 settlement, and no automated on-chain revenue-split contract** in the Hackathon MVP. Today, the Rust/Python gateway enforces local SQLite WAL (`BEGIN IMMEDIATE`) credit metering (`1000` default credits, `demo_metering_not_billing`) and sliding-window rate limits (`60 req/min` default).
 
 ---

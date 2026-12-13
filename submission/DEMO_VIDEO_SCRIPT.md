@@ -32,9 +32,10 @@
   > "Our Option A Rust-first gateway runs in a single binary alongside 5 regional miners and a validator loop. In benchmarks it parses HTML drainers in 30.68 microseconds. When a user visits a flagged origin or a dApp requests a blind eth_sign or Permit2 approval, our Chrome MV3 guard blocks the RPC in under a millisecond before a wallet prompt ever opens."
 
 ### Shot 3 (1:05 - 1:45) | Live Bittensor Testnet NetUID 682 (CRv3 + Yuma3)
-- **Visual Cue:** Terminal showing `artifacts/phase3/testnet_proof.json` and `checkpoint2_readiness.py` output.
+- **Visual Cue:** Terminal showing live `btcli query metagraph --netuid 682 -n test`, `artifacts/phase3/testnet_proof.json`, and cheater-slashing proof (`UID 5 = 0.0` / Stage B `--cheat-fraction 0.5`).
 - **Terminal Command:**
   ```bash
+  btcli query metagraph --netuid 682 -n test
   python -c "import json; d=json.load(open('artifacts/phase3/testnet_proof.json')); print('NetUID:', d['netuid'], d['subnet_name'], 'CRv3:', d['commit_reveal_weights_enabled'], 'Extrinsic:', d['extrinsic_hash'], 'RevealRound:', d['reveal_round'])"
   ```
 - **On-Screen Action:** Highlight `NetUID 682 (Vantage)`, `neuron_count: 6` across `4` coldkeys / `6` hotkeys at `block 8616539`, Validator #2 `8616333-0008` revealed on-chain at round `34645029` (`UIDs 2, 3, 4` weighted, `UID 5 = 0.0`), and Validator #1 `8616375-0006` committed for round `34646471`. Switch briefly to `/workbench?tab=simulator` to show `/24` Sybil `1/k` decay and `u16` quantization (`sum == 65535`).

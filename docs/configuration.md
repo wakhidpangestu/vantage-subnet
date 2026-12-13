@@ -1,5 +1,7 @@
 # Configuration reference
 
+Cross-references: [README](../README.md) | [Operations](operations.md) | [Architecture](architecture.md) | [Mechanism](mechanism.md) | [Economics](economics.md)
+
 Every environment variable the Vantage code reads, grouped by component. The list was generated
 from the source (`api/`, `subnet/`, `scripts/`, `rust/crates/`, `clients/`, `web/src/`,
 `scripts/deploy/`) and checked by hand. `.env.example` holds a starter set; anything not set there falls
@@ -19,7 +21,7 @@ or your secret store, never in git.
 | --- | --- | --- | --- |
 | `VANTAGE_DB_PATH` | py-gw, rs-gw, py-subnet | `vantage.db` | SQLite (WAL) file for scans, feed, API keys and metering. |
 | `VANTAGE_NETUID` | py-gw, rs-gw, py-subnet | unset (`/health` shows `null`) | Subnet id reported by `/health` and telemetry (682 on Finney testnet). |
-| `VANTAGE_VALIDATOR_STATE_PATH` | py-gw, rs-gw | unset | Validator state JSON the gateway reads for live miner telemetry. Without it `/v1/telemetry` shows the synthetic cohort, labelled as such. |
+| `VANTAGE_VALIDATOR_STATE_PATH` | py-gw, rs-gw | unset | Validator state JSON the gateway reads for live miner telemetry. Without it `/v1/telemetry` serves a labeled `synthetic_cohort` local fallback (refused when `VANTAGE_DISABLE_SYNTHETIC_FALLBACK=1`). |
 | `VANTAGE_SCAN_CACHE_TTL_S` | py-gw, rs-gw | `600` (1..86400) | Cache lifetime of a cloaked or suspicious scan. |
 | `VANTAGE_CLEAN_SCAN_CACHE_TTL_S` | py-gw, rs-gw | `60` (1..3600) | Cache lifetime of a clean scan (short, so a site that turns malicious is rescanned soon). |
 | `VANTAGE_DISABLE_SYNTHETIC_FALLBACK` | py-gw, rs-gw, web | off | Refuse synthetic (simulated) scans and simulated feed items. Required in production mode. |
@@ -82,7 +84,7 @@ or your secret store, never in git.
 | Variable | Used by | Default | Purpose |
 | --- | --- | --- | --- |
 | `VANTAGE_ALLOWED_HOTKEYS` | rs-cli miner, witness | empty | Comma list of validator hotkeys a miner (or witness) accepts requests from. Empty means no caller is accepted unless `--allow-open`. |
-| `VANTAGE_MINER_KEYPAIR_SEED_HEX` | rs-cli miner | empty | 32-byte hex seed of the miner's Ed25519 + ML-DSA-65 identity. |
+| `VANTAGE_MINER_KEYPAIR_SEED_HEX` | rs-cli miner | empty | 32-byte hex seed of the miner's Ed25519 + ML-DSA-65 egress-witness identity (separate from Bittensor sr25519 hotkey auth). |
 | `VANTAGE_PLAYWRIGHT_BRIDGE_URL` | rs miner | empty | Tier-2 browser bridge the Rust miner forwards `playwright_readonly` probes to. |
 | `VANTAGE_RELAY_URL` | rs-cli miner, validator | empty | CGNAT relay; the miner pulls work from it instead of binding an inbound port. |
 | `VANTAGE_RELAY_MINER_HMAC_SECRET` | rs-cli miner, relay | empty | Secret miners use to authenticate to the relay. |
@@ -109,7 +111,7 @@ or your secret store, never in git.
 | Variable | Used by | Default | Purpose |
 | --- | --- | --- | --- |
 | `VANTAGE_WITNESS_REGION` | witness (rs, py) | `GLOBAL` (required by the witness compose file) | Region label the witness signs (for example `APAC-ID`). |
-| `VANTAGE_WITNESS_PQC_ENABLED` | witness, compose | `1` | Sign attestations with Ed25519 + ML-DSA-65. |
+| `VANTAGE_WITNESS_PQC_ENABLED` | witness, compose | `1` | Sign egress-witness attestations with Ed25519 + ML-DSA-65 (witness layer only). |
 | `VANTAGE_WITNESS_PQC_SEED_HEX` | rs witness, rs cluster | random per start when `VANTAGE_WITNESS_PQC_ENABLED=1` | 32-byte hex seed of the witness hybrid key. Set it to keep a stable identity across restarts. |
 | `VANTAGE_WITNESS_ED25519_SEED_HEX` | py witness | unset (no Ed25519 signature) | 32-byte hex seed of the Python witness's Ed25519 key. |
 | `VANTAGE_WITNESS_EPOCH_SALT` | witness (rs, py) | unset | Optional salt mixed into the witness epoch binding. |

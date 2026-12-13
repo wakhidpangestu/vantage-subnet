@@ -38,14 +38,14 @@
 - **Tier-2 Hardened Browser Sandbox (`scripts/deploy/`):** Non-root **UID `10001`** Docker container with `18` `iptables` + `16` `ip6tables` `OUTPUT` rules blocking cloud metadata, RFC1918, NAT64, Teredo, 6to4, and UDP leaks, plus zero-key EIP-6963 & Solana sentinels (`BrowserPool`: `2.38x` throughput, `-53.5%` peak RAM).
 - **Cryptographic Provenance (`vantage-tlsn` + PBQC RTT + Hybrid PQC):**
   - `vantage-tlsn` (`tlsn v0.1.0-beta.1` MPC-TLS) notarizes real HTTPS responses bound to `X-Vantage-Nonce` (`1.3 s` prove / `2 ms` verify, 7/8 live servers verified).
-  - PBQC relativistic RTT (`200 km/ms` fiber physics, `1.35` meander) + NIST FIPS 204 `ML-DSA-65 + Ed25519` hybrid inter-node signing (`730.16 us`).
+  - PBQC relativistic RTT (`200 km/ms` fiber physics, `1.35` meander) + egress-witness hybrid `ML-DSA-65 + Ed25519` (`730.16 us`, witness layer only, separate from Bittensor sr25519 hotkey auth).
 
 ---
 
 ## Slide 5: Incentive Design & Yuma3 CRv3 Anti-Gaming (`30%` Weight)
 - **Fail-Closed Hard Gate (`subnet/reward.py` & `vantage-core`):** Immediate `0.0` on invalid evidence, failed canary, `geo_score < 0.70`, non-finite `NaN`/`Inf`/bool inputs, or bounded latency breach.
 - **5-Factor Score + Tier Multipliers:** Verified `residential`/`mobile` = **`1.0x`**, unverified claims capped at **`0.50x`**, `datacenter` overridden to **`0.25x`** across 26 cloud/VPS ASNs & CIDRs (`subnet/asn_verifier.py`).
-- **Sybil, Collusion & Weight-Copying Immunity:** `/24` IPv4 & `/48` IPv6 `1/k` decay before `^1.5` sharpening, same-prefix equivocation rejection (`0.0`), `800 ms` latency floor, canary EMA reset (`0.0`), Yuma `kappa = 0.50` minority clipping (`W_bar_ij = min(W_ij, W_c_j)`), and live **Commit-Reveal v3 (`CRv3`)** on NetUID 682 (`18%` Owner / `41%` Validators / `41%` Miners). See [`docs/mechanism.md`](../docs/mechanism.md).
+- **Sybil, Collusion & Weight-Copying Immunity:** `/24` IPv4 & `/48` IPv6 `1/k` decay before `^1.5` sharpening, same-prefix equivocation rejection (`0.0`), `800 ms` latency floor, canary EMA reset (`0.0`), Yuma `kappa = 0.50` minority clipping (`W_bar_ij = min(W_ij, W_c_j)`), and live **Commit-Reveal v3 (`CRv3`)** on NetUID 682 (`18%` Owner / `41%` Validators / `41%` Miners). Stage B hardening targets (`btauth/1` receiver binding, per-miner nonces, `(uid, hotkey)` EMA reset, `asymmetric_consensus` validator wiring, `liquid_alpha_enabled=True`) are tracked in [`docs/mechanism.md`](../docs/mechanism.md).
 
 ---
 

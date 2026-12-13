@@ -1,6 +1,6 @@
 # Vantage Compliance, Privacy, SSRF & Licensing Disclosures
 
-This document records the compliance posture, security guardrails, telemetry disclosure standards, and open-source licensing boundaries verified across Vantage's Option A hybrid runtime (`vantage-rs` Rust workspace + Python Bittensor v11 CRv3 / Playwright bridge). It complements [.github/SECURITY.md](../SECURITY.md) for hackathon judges, integrators, and node operators.
+This document records the compliance posture, security guardrails, telemetry disclosure standards, and open-source licensing boundaries verified across Vantage's Option A hybrid runtime (`vantage-rs` Rust workspace + Python Bittensor v11 CRv3 / Playwright bridge). It complements [.github/SECURITY.md](../.github/SECURITY.md) for hackathon judges, integrators, and node operators.
 
 ## 1. Data Minimization & Privacy Controls
 
@@ -53,7 +53,7 @@ Every API payload and UI surface carries explicit provenance flags:
 | `POST /v1/scan` (`live_probe=true`, no miners) | Single-Host Live Probe | `single_host_canary` | `is_simulated: false` | `false` / `false` | Single-host HTTP fetch with `verdict_disclaimer: "HEURISTIC_SINGLE_HOST_SIGNAL_NOT_CONSENSUS"`. |
 | `POST /v1/scan` (`live_probe=true` + `VANTAGE_MINER_ENDPOINTS`) | Validator Consensus Bridge | `validator_consensus` | `is_simulated: false` | `true` only when `>=2` `/24` prefixes on non-loopback endpoints / `egress_verified` | Live `BaseValidator` + `asn_verifier` consensus with `challenge_nonce`, `consensus_slash24_count`, `registry_commitment`, and `verdict_disclaimer: "VALIDATOR_CONSENSUS_SIGNAL"`. |
 | `GET /v1/feed` | Live-Only by Default | `sqlite_gateway` | `feed_provenance` (`validator_consensus`, `single_host_canary`, `synthetic_simulation`, `mixed`) | N/A | Filters `is_simulated = 0` unless `include_simulated=true` is passed; WAF `403`/`429`/`503` and clean scans are excluded. |
-| `GET /v1/telemetry` | Validator State or Cohort Fallback | `onchain_verified`, `persisted_local_validator`, or `synthetic_cohort` | `rpc_verified` (`chain_synced: true`), `unverified_local_metadata` / `offchain_local_state` (`chain_synced: false`), or `synthetic_non_live` | N/A | Distinguishes confirmed included/finalized on-chain weights from local-only validator state and synthetic fallback. |
+| `GET /v1/telemetry` | Validator State or Unconfigured Fallback | `onchain_verified`, `persisted_local_validator`, or `synthetic_cohort` (only when `VANTAGE_VALIDATOR_STATE_PATH` is unset) | `rpc_verified` (`chain_synced: true`), `unverified_local_metadata` / `offchain_local_state` (`chain_synced: false`), or `synthetic_non_live` (refused if `VANTAGE_DISABLE_SYNTHETIC_FALLBACK=1`) | N/A | Distinguishes confirmed included/finalized on-chain weights from local-only validator state and unconfigured local fallback. |
 
 ### 3.1 External Operational Prerequisites (`3/4` Verified, `1/4` Remaining Phase 3 Gate)
 

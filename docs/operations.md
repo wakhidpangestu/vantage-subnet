@@ -1,5 +1,7 @@
 # Operations runbook
 
+Cross-references: [README](../README.md) | [Mechanism](mechanism.md) | [Architecture](architecture.md) | [Configuration](configuration.md) | [Economics](economics.md)
+
 How to run, deploy and operate Vantage, end to end. Every command here was run on
 2026-12-13 against this branch. Variables are described in [`configuration.md`](configuration.md), and the formal Track 1 scoring/security specification is in [`mechanism.md`](mechanism.md).
 
@@ -134,7 +136,7 @@ must cover the whole response; a larger limit costs more time (about 19 s at 160
 
 The production image is the Rust gateway (`scripts/deploy/vps/Dockerfile.gateway`).
 
-- Single host with TLS: [`scripts/deploy/vps/README.md`](../deploy/vps/README.md).
+- Single host with TLS: [`scripts/deploy/vps/README.md`](../scripts/deploy/vps/README.md).
 - Web on Vercel: root directory `web`, server-only `VANTAGE_GATEWAY_URL` (and `VANTAGE_API_KEY`
   when the gateway requires keys).
 
