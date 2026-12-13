@@ -1,9 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  CANONICAL_REGIONS,
+  REGISTRY_CONTRACT_ADDRESS,
   checkUrlForTelegram,
   extractTelegramCommandAndUrl,
+  getChatRegion,
+  getNetworkStatusForTelegram,
   handleTelegramUpdate,
+  inspectRpcTxForTelegram,
+  lookupMerkleProofForTelegram,
+  parseTelegramCommand,
+  setChatRegion,
   validateTargetUrl,
   verifyTelegramWebhookSecret,
 } from "../src/lib/telegram-guard.mjs";
@@ -30,7 +38,7 @@ test("verifyTelegramWebhookSecret validates secret token in constant time", () =
   );
 });
 
-test("extractTelegramCommandAndUrl parses /start, /help, /check, and pasted URLs", () => {
+test("extractTelegramCommandAndUrl and parseTelegramCommand parse all commands and pasted URLs", () => {
   assert.deepEqual(extractTelegramCommandAndUrl("/start"), { command: "start", rawUrl: null });
   assert.deepEqual(extractTelegramCommandAndUrl("/help@VantageBot"), {
     command: "help",
@@ -48,6 +56,19 @@ test("extractTelegramCommandAndUrl parses /start, /help, /check, and pasted URLs
     command: "none",
     rawUrl: null,
   });
+
+  const scanReg = parseTelegramCommand("/scan https://app.uniswap.org APAC-SG");
+  assert.equal(scanReg.command, "check");
+  assert.equal(scanReg.rawUrl, "https://app.uniswap.org");
+  assert.equal(scanReg.region, "APAC-SG");
+
+  const rpcCmd = parseTelegramCommand("/rpc permit2 https://arb-airdrop-claim.xyz");
+  assert.equal(rpcCmd.command, "tx");
+  assert.deepEqual(rpcCmd.args, ["permit2", "https://arb-airdrop-claim.xyz"]);
+
+  assert.equal(parseTelegramCommand("/merkle arb-airdrop-claim.xyz").command, "merkle");
+  assert.equal(parseTelegramCommand("/status").command, "status");
+  assert.equal(parseTelegramCommand("/region EU-DE").region, "EU-DE");
 });
 
 test("validateTargetUrl blocks SSRF vectors and detects punycode homographs", () => {
@@ -69,7 +90,7 @@ test("validateTargetUrl blocks SSRF vectors and detects punycode homographs", ()
   assert.equal(idn.hasPunycode, true);
 });
 
-test("checkUrlForTelegram flags static drainer offline, blocks SSRF DNS, and formats live gateway verdicts cleanly", async () => {
+test("checkUrlForTelegram performs two-step check->scan, handles HTTP 422 without false offline, and falls back offline", async () => {
   const ssrf = await checkUrlForTelegram("https://evil-rebind.example/", {
     env: {},
     lookupImpl: async () => [{ address: "127.0.0.1", family: 4 }],
@@ -89,10 +110,22 @@ test("checkUrlForTelegram flags static drainer offline, blocks SSRF DNS, and for
   assert.match(drainer.reply_text, /Mode: Static Heuristic Guard \(Gateway Offline\)/);
   assert.equal(drainer.reply_text.includes("\u2014"), false);
 
+  // Two-step GET /v1/check (miss) -> POST /v1/scan (live consensus)
+  const seenUrls = [];
   const liveGw = await checkUrlForTelegram("https://app.uniswap.org/", {
+    region: "EU-GB",
     env: { VANTAGE_API_BASE: "https://gw.vantage.test", VANTAGE_GATEWAY_API_KEY: "gw-secret" },
-    fetchImpl: async (_url, init) => {
+    fetchImpl: async (url, init) => {
+      seenUrls.push(`${init.method} ${new URL(url).pathname}`);
       assert.equal(init.headers.get("x-api-key"), "gw-secret");
+      if (String(url).includes("/v1/check")) {
+        return new Response(
+          JSON.stringify({ blocked: false, cached: false, verdict: "UNKNOWN_UNSCANNED" }),
+          { status: 200 },
+        );
+      }
+      const reqBody = JSON.parse(String(init.body));
+      assert.equal(reqBody.target_region, "EU-GB");
       return new Response(
         JSON.stringify({
           is_cloaked: false,
@@ -105,8 +138,182 @@ test("checkUrlForTelegram flags static drainer offline, blocks SSRF DNS, and for
     },
   });
   assert.equal(liveGw.verdict, "SAFE");
+  assert.deepEqual(seenUrls, ["GET /v1/check", "POST /v1/scan"]);
   assert.match(liveGw.reply_text, /Mode: Live Gateway Consensus/);
+  assert.match(liveGw.reply_text, /Region: EU-GB/);
+  assert.equal(liveGw.reply_markup.inline_keyboard[0][0].text, "Inspect in Workbench");
   assert.equal(liveGw.reply_text.includes("\u2014"), false);
+
+  // HTTP 422 on unknown domain NEVER says "Gateway Offline"
+  const policy422 = await checkUrlForTelegram("https://nxdomain-422.example/claim", {
+    env: { VANTAGE_API_BASE: "https://gw.vantage.test" },
+    fetchImpl: async (url) => {
+      if (String(url).includes("/v1/check")) {
+        return new Response(
+          JSON.stringify({ blocked: false, cached: false, verdict: "UNKNOWN_UNSCANNED" }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ detail: "DNS unresolvable" }), { status: 422 });
+    },
+  });
+  assert.equal(policy422.verdict, "POLICY BLOCKED");
+  assert.equal(policy422.mode, "gateway_policy_422");
+  assert.match(policy422.reply_text, /HTTP 422/);
+  assert.equal(policy422.reply_text.includes("Gateway Offline"), false);
+
+  // HTTP 422 on verified demo threat fixture surfaces verified threat match cleanly
+  const demo422 = await checkUrlForTelegram("https://arb-airdrop-claim.xyz/permit2", {
+    env: { VANTAGE_API_BASE: "https://gw.vantage.test" },
+    fetchImpl: async (url) => {
+      if (String(url).includes("/v1/check")) {
+        return new Response(
+          JSON.stringify({ blocked: false, cached: false, verdict: "UNKNOWN_UNSCANNED" }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ detail: "DNS sinkholed" }), { status: 422 });
+    },
+  });
+  assert.equal(demo422.verdict, "HIGH RISK DRAINER");
+  assert.equal(demo422.mode, "gateway_policy_422_demo_match");
+  assert.match(demo422.reply_text, /Permit2/);
+  assert.equal(demo422.reply_text.includes("Gateway Offline"), false);
+});
+
+test("/tx, /merkle, /status, /region, inline keyboards, and callback_query handling", async () => {
+  const tgApiCalls = [];
+  const env = {
+    VANTAGE_API_BASE: "https://gw.vantage.test",
+    TELEGRAM_BOT_TOKEN: "999:secret",
+  };
+  const fetchImpl = async (url, init) => {
+    const u = String(url);
+    if (u.startsWith("https://api.telegram.org/")) {
+      tgApiCalls.push({ url: u, body: JSON.parse(String(init.body)) });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }
+    if (u.endsWith("/v1/rpc")) {
+      const body = JSON.parse(String(init.body));
+      const isSol = body.method === "solana_signTransaction";
+      return new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          allowed: false,
+          blocked: true,
+          verdict: "BLOCKED",
+          error: { code: -32000, message: isSol ? "SPL SetAuthority drain" : "Permit2 drain" },
+          reasons: [isSol ? "SPL SetAuthority drain" : "Permit2 drain"],
+          tier_executed: "tier0_local_sim",
+          simulation: { mode: isSol ? "litesvm" : "revm", reverted: false },
+          state_diff: [{ asset: "USDC", delta: "-100% allowance" }],
+          intent_mismatch: { detected: true, summary: "Simulated asset drain" },
+        }),
+        { status: 200 },
+      );
+    }
+    if (u.endsWith("/v1/merkle/latest")) {
+      return new Response(
+        JSON.stringify({ epoch: 28, root: `0x${"ab".repeat(32)}`, leaf_count: 4 }),
+        { status: 200 },
+      );
+    }
+    if (u.endsWith("/v1/merkle/proof")) {
+      const body = JSON.parse(String(init.body));
+      if (body.domain === "not-flagged.example") {
+        return new Response(JSON.stringify({ detail: "Not found" }), { status: 404 });
+      }
+      return new Response(
+        JSON.stringify({
+          verified: true,
+          epoch: 28,
+          root: `0x${"ab".repeat(32)}`,
+          leaf_count: 4,
+          leaf: `0x${"cd".repeat(32)}`,
+          proof: [`0x${"11".repeat(32)}`],
+        }),
+        { status: 200 },
+      );
+    }
+    if (u.endsWith("/v1/network/health")) {
+      return new Response(
+        JSON.stringify({
+          status: "ok",
+          engine: "vantage-rs",
+          netuid: 682,
+          epoch: 28,
+          finney_block: 8616539,
+          miner_count: 6,
+          execution_mode: "validator_consensus",
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response("not found", { status: 404 });
+  };
+
+  // /tx revm and litesvm
+  const txEvm = await inspectRpcTxForTelegram(["permit2", "https://arb-airdrop-claim.xyz"], { env, fetchImpl });
+  assert.equal(txEvm.blocked, true);
+  assert.equal(txEvm.rpc_code, -32000);
+  assert.match(txEvm.reply_text, /Simulation: revm/);
+  assert.match(txEvm.reply_text, /State Diff:/);
+  assert.match(txEvm.reply_text, /Intent Mismatch:/);
+
+  const txSol = await inspectRpcTxForTelegram(["solana_signTransaction", "https://jup.ag", "AQIDBA=="], {
+    env,
+    fetchImpl,
+  });
+  assert.equal(txSol.simulation_mode, "litesvm");
+  assert.match(txSol.reply_text, /Simulation: litesvm/);
+
+  // /merkle verified & 404
+  const mOk = await lookupMerkleProofForTelegram("arb-airdrop-claim.xyz", { env, fetchImpl });
+  assert.equal(mOk.verdict, "VERIFIED");
+  assert.equal(mOk.reply_text.includes(REGISTRY_CONTRACT_ADDRESS), true);
+
+  const mMiss = await lookupMerkleProofForTelegram("not-flagged.example", { env, fetchImpl });
+  assert.equal(mMiss.verdict, "NOT_IN_EPOCH");
+  assert.equal(mMiss.reply_text.includes(REGISTRY_CONTRACT_ADDRESS), true);
+
+  // /status
+  const statusRes = await getNetworkStatusForTelegram({ chatRegion: "APAC-VN", env, fetchImpl });
+  assert.equal(statusRes.verdict, "ONLINE");
+  assert.match(statusRes.reply_text, /NetUID 682/);
+  assert.equal(statusRes.reply_text.includes(REGISTRY_CONTRACT_ADDRESS), true);
+  for (const code of CANONICAL_REGIONS) {
+    assert.equal(statusRes.reply_text.includes(code), true);
+  }
+
+  // /region command + callback_query
+  const regRes = await handleTelegramUpdate(
+    { message: { message_id: 20, chat: { id: 555 }, text: "/region APAC-SG" } },
+    { env, fetchImpl },
+  );
+  assert.equal(regRes.verdict, "REGION_SET");
+  assert.equal(getChatRegion(555), "APAC-SG");
+
+  const cbRes = await handleTelegramUpdate(
+    {
+      callback_query: {
+        id: "cb_99",
+        data: "merkle:arb-airdrop-claim.xyz",
+        from: { id: 555 },
+        message: { chat: { id: 555 } },
+      },
+    },
+    { env, fetchImpl },
+  );
+  assert.equal(cbRes.command, "callback_query");
+  assert.equal(cbRes.verdict, "VERIFIED");
+  assert.equal(cbRes.telegram_sent, true);
+  assert.equal(cbRes.reply_text.includes("\u2014"), false);
+  assert.ok(tgApiCalls.some((c) => c.url.includes("answerCallbackQuery")));
+  assert.ok(tgApiCalls.some((c) => c.url.includes("sendMessage") && c.body.reply_markup?.inline_keyboard));
+
+  // Reset test chat region
+  setChatRegion(555, "APAC-ID");
 });
 
 test("handleTelegramUpdate returns structured JSON dry-run output without requiring TELEGRAM_BOT_TOKEN", async () => {
@@ -118,4 +325,9 @@ test("handleTelegramUpdate returns structured JSON dry-run output without requir
   assert.equal(startRes.command, "start");
   assert.equal(startRes.telegram_sent, false);
   assert.match(startRes.reply_text, /\/check/);
+  assert.match(startRes.reply_text, /\/tx/);
+  assert.match(startRes.reply_text, /\/merkle/);
+  assert.match(startRes.reply_text, /\/status/);
+  assert.match(startRes.reply_text, /\/region/);
+  assert.ok(startRes.reply_markup?.inline_keyboard?.length >= 2);
 });

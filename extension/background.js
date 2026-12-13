@@ -41,8 +41,9 @@ const MAX_CACHE_ENTRIES = 500;
 const MAX_HISTORY_ENTRIES = 20;
 const OVERRIDE_TTL_MS = 5 * 60 * 1000;
 const CHECK_TIMEOUT_MS = 5000;
-const RPC_TIMEOUT_MS = 8000;
+const RPC_TIMEOUT_MS = 7500;
 const HEALTH_TIMEOUT_MS = 3000;
+const KEY_VERIFY_TIMEOUT_MS = 5000;
 const SCAN_TIMEOUT_MS = 15000;
 
 const verdictCache = new Map();
@@ -239,6 +240,41 @@ async function getGuardHistory() {
   }
 }
 
+function isTimeoutError(err) {
+  if (!err) {
+    return false;
+  }
+  const name = typeof err.name === "string" ? err.name : "";
+  const msg = typeof err.message === "string" ? err.message : "";
+  return name === "AbortError" || name === "TimeoutError" || /abort|timed?\s*out/i.test(msg);
+}
+
+async function parseErrorDetail(resp) {
+  try {
+    const text = await resp.text();
+    if (!text) {
+      return "";
+    }
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed && typeof parsed.detail === "string") {
+        return parsed.detail;
+      }
+      if (parsed && typeof parsed.error === "string") {
+        return parsed.error;
+      }
+      if (parsed && parsed.error && typeof parsed.error.message === "string") {
+        return parsed.error.message;
+      }
+    } catch (_jsonErr) {
+      // Plain text error body
+    }
+    return text.slice(0, 220);
+  } catch (_readErr) {
+    return "";
+  }
+}
+
 function appendGuardHistory(entry) {
   historyWriteQueue = historyWriteQueue
     .then(async () => {
@@ -248,7 +284,13 @@ function appendGuardHistory(entry) {
         origin: entry.origin || "",
         method: entry.method || "",
         verdict: entry.verdict || "",
-        reason: entry.reason || ""
+        reason: entry.reason || "",
+        tier_executed: entry.tier_executed || null,
+        simulation_mode: entry.simulation_mode || (entry.simulation && entry.simulation.mode) || null,
+        state_diff: Array.isArray(entry.state_diff) ? entry.state_diff.slice(0, 6) : null,
+        intent_mismatch: entry.intent_mismatch || null,
+        domainless_firewall: entry.domainless_firewall || null,
+        registry_commitment: entry.registry_commitment || null
       };
       const next = [item, ...existing].slice(0, MAX_HISTORY_ENTRIES);
       await chrome.storage.local.set({ guardHistory: next });
@@ -326,7 +368,17 @@ async function checkUrlVerdict(url, forceRefresh) {
     CHECK_TIMEOUT_MS
   );
   if (!resp.ok) {
-    throw new Error(`Gateway check returned HTTP ${resp.status}`);
+    if (resp.status === 422) {
+      const detail = (await parseErrorDetail(resp)) || "Target URL rejected by gateway policy or DNS resolution failed";
+      const policyErr = new Error(`Policy / DNS unresolvable block (HTTP 422): ${detail}`);
+      policyErr.httpStatus = 422;
+      policyErr.policyBlocked = true;
+      policyErr.detail = detail;
+      throw policyErr;
+    }
+    const err = new Error(`Gateway check returned HTTP ${resp.status}`);
+    err.httpStatus = resp.status;
+    throw err;
   }
   const data = await resp.json();
   if (verdictCache.size >= MAX_CACHE_ENTRIES) {
@@ -445,16 +497,19 @@ async function guardRpcPayload(payload, tabId) {
       throw new Error(`Gateway RPC guard returned HTTP ${resp.status}`);
     }
   } catch (err) {
-    const rawMsg = err && err.message ? err.message : "Gateway unreachable";
-    const errMsg =
-      "Gateway unreachable: start local vantage cluster on :8080 or set HTTPS gateway URL (" +
-      rawMsg +
-      ")";
+    const timedOut = isTimeoutError(err);
+    const rawMsg = err && err.message ? err.message : timedOut ? "Request aborted on timeout" : "Gateway unreachable";
+    const errMsg = timedOut
+      ? `Gateway RPC guard timed out after ${Math.round(RPC_TIMEOUT_MS / 100) / 10}s (${rawMsg})`
+      : "Gateway unreachable: start local vantage cluster on :8080 or set HTTPS gateway URL (" +
+        rawMsg +
+        ")";
     await appendGuardHistory({
       origin: originKey || safeOrigin || "",
       method: body.method || "unknown",
       verdict: settings.failClosed ? "FAIL_CLOSED_BLOCK" : "FAIL_OPEN_ALLOW",
-      reason: errMsg
+      reason: errMsg,
+      tier_executed: timedOut ? "timeout_fallback" : "offline_fallback"
     });
     if (typeof tabId === "number" && tabId >= 0) {
       recordTabUpdate(tabId, { badgeStatus: "OFF", gatewayError: errMsg });
@@ -467,9 +522,14 @@ async function guardRpcPayload(payload, tabId) {
         allowed: true,
         blocked: false,
         failOpen: true,
+        gatewayTimedOut: timedOut,
         verdict: "FAIL_OPEN_ALLOW",
         reasons: [],
-        warnings: ["Gateway unreachable: start local vantage cluster on :8080 or set HTTPS gateway URL"]
+        warnings: [
+          timedOut
+            ? "Gateway RPC guard timed out; allowed in advisory fail-open mode"
+            : "Gateway unreachable: start local vantage cluster on :8080 or set HTTPS gateway URL"
+        ]
       };
     }
     throw err;
@@ -482,14 +542,27 @@ async function guardRpcPayload(payload, tabId) {
       origin: originKey || safeOrigin || "",
       method: body.method || "unknown",
       verdict: data.verdict || "BLOCKED",
-      reason: reasons.join("; ") || "Blocked by Vantage Pre-Sign RPC Guard"
+      reason: reasons.join("; ") || "Blocked by Vantage Pre-Sign RPC Guard",
+      tier_executed: data.tier_executed || null,
+      simulation: data.simulation || null,
+      state_diff: data.state_diff || null,
+      intent_mismatch: data.intent_mismatch || null,
+      domainless_firewall: data.domainless_firewall || null,
+      registry_commitment: data.registry_commitment || null
     });
     if (typeof tabId === "number" && tabId >= 0) {
       const prev = tabState.get(tabId) || { alerts: [] };
       const nextAlerts = [
         {
           method: body.method || "unknown",
+          verdict: data.verdict || "BLOCKED",
           reasons,
+          tier_executed: data.tier_executed || null,
+          simulation: data.simulation || null,
+          state_diff: data.state_diff || null,
+          intent_mismatch: data.intent_mismatch || null,
+          domainless_firewall: data.domainless_firewall || null,
+          registry_commitment: data.registry_commitment || null,
           ts: new Date().toISOString()
         },
         ...(prev.alerts || [])
@@ -499,6 +572,149 @@ async function guardRpcPayload(payload, tabId) {
     }
   }
   return data;
+}
+
+async function verifyApiKeyQuota(overrideBaseUrl, overrideApiKey) {
+  const stored = await getSettings();
+  const effective = {
+    apiBaseUrl: overrideBaseUrl ? normalizeBaseUrl(overrideBaseUrl) : stored.apiBaseUrl,
+    region: stored.region,
+    apiKey: typeof overrideApiKey === "string" ? overrideApiKey.trim() : stored.apiKey,
+    failClosed: stored.failClosed
+  };
+  if (!effective.apiKey) {
+    return { ok: false, authenticated: false, error: "Enter a Gateway API Key first." };
+  }
+  const secErr = validateGatewaySecurity(effective);
+  if (secErr) {
+    return { ok: false, authenticated: false, error: secErr };
+  }
+  try {
+    const resp = await fetchWithTimeout(
+      `${effective.apiBaseUrl}/v1/keys/me`,
+      {
+        method: "GET",
+        headers: buildGatewayHeaders(effective)
+      },
+      KEY_VERIFY_TIMEOUT_MS
+    );
+    if (resp.status === 401 || resp.status === 403) {
+      const detail = (await parseErrorDetail(resp)) || "Invalid or unauthorized API key";
+      return { ok: false, authenticated: false, httpStatus: resp.status, error: detail };
+    }
+    if (!resp.ok) {
+      const detail = (await parseErrorDetail(resp)) || `Key check returned HTTP ${resp.status}`;
+      return { ok: false, authenticated: false, httpStatus: resp.status, error: detail };
+    }
+    const body = await resp.json();
+    return {
+      ok: true,
+      authenticated: Boolean(body && body.authenticated !== false),
+      key_label: (body && body.key_label) || "verified",
+      auth_mode: (body && body.auth_mode) || "api_key",
+      credits_limit: body && typeof body.credits_limit === "number" ? body.credits_limit : null,
+      credits_used: body && typeof body.credits_used === "number" ? body.credits_used : null,
+      credits_remaining:
+        body && typeof body.credits_remaining === "number" ? body.credits_remaining : null,
+      billing_status: (body && body.billing_status) || null
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      authenticated: false,
+      error: err && err.message ? err.message : "Gateway unreachable during key check"
+    };
+  }
+}
+
+async function quickCheckUrl(rawInput) {
+  const trimmed = String(rawInput || "").trim();
+  if (!trimmed) {
+    throw new Error("Enter a URL to inspect.");
+  }
+  const withScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed) ? trimmed : "https://" + trimmed;
+  const safeUrl = sanitizePageUrl(withScheme);
+  const settings = await getSettings();
+  const secErr = validateGatewaySecurity(settings);
+  if (secErr) {
+    throw new Error(secErr);
+  }
+
+  let checkData;
+  try {
+    checkData = await checkUrlVerdict(safeUrl, true);
+  } catch (err) {
+    if (err && err.policyBlocked) {
+      return {
+        sanitizedUrl: safeUrl,
+        policyBlocked: true,
+        httpStatus: 422,
+        verdict: "POLICY_BLOCKED_422",
+        blocked: true,
+        detail: err.detail || err.message,
+        execution_mode: "gateway_policy_422"
+      };
+    }
+    throw err;
+  }
+
+  if (checkData && (checkData.blocked === true || checkData.cached === true || checkData.verdict === "SAFE_PASS")) {
+    return Object.assign({ sanitizedUrl: safeUrl, source: "check" }, checkData);
+  }
+
+  const scanResp = await fetchWithTimeout(
+    `${settings.apiBaseUrl}/v1/scan`,
+    {
+      method: "POST",
+      headers: buildGatewayHeaders(settings, { "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        url: safeUrl,
+        target_region: settings.region,
+        live_probe: true,
+        force_refresh: false
+      })
+    },
+    SCAN_TIMEOUT_MS
+  );
+  if (scanResp.status === 422) {
+    const detail =
+      (await parseErrorDetail(scanResp)) || "Target URL rejected by policy or DNS unresolvable";
+    return {
+      sanitizedUrl: safeUrl,
+      policyBlocked: true,
+      httpStatus: 422,
+      verdict: "POLICY_BLOCKED_422",
+      blocked: true,
+      detail,
+      execution_mode: "gateway_policy_422"
+    };
+  }
+  if (!scanResp.ok) {
+    const detail = (await parseErrorDetail(scanResp)) || `Scan returned HTTP ${scanResp.status}`;
+    return {
+      sanitizedUrl: safeUrl,
+      httpStatus: scanResp.status,
+      targetUnreachable: scanResp.status === 502 || scanResp.status === 504,
+      verdict: scanResp.status === 502 ? "TARGET_UNREACHABLE" : `HTTP_${scanResp.status}`,
+      blocked: false,
+      detail,
+      execution_mode: "gateway_http_error"
+    };
+  }
+  const scanData = await scanResp.json();
+  return Object.assign(
+    {
+      sanitizedUrl: safeUrl,
+      source: "scan",
+      blocked: Boolean(scanData.is_cloaked || scanData.punycode_homograph),
+      verdict: scanData.is_cloaked
+        ? "BLOCKED_CLOAKED_DRAINER"
+        : scanData.punycode_homograph
+          ? "BLOCKED_PUNYCODE_HOMOGRAPH"
+          : "SAFE_PASS"
+    },
+    scanData
+  );
 }
 
 async function triggerLiveScan(url, liveProbe) {
@@ -626,7 +842,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               origin: canonicalizeOriginKey(message.url) || sanitizePageUrl(message.url),
               method: "URL_CHECK",
               verdict: data.verdict || "RISK",
-              reason: signals.join(", ") || "URL threat detected"
+              reason: signals.join(", ") || "URL threat detected",
+              tier_executed: data.tier_executed || data.execution_mode || null,
+              state_diff: data.state_diff || null,
+              intent_mismatch: data.intent_mismatch || null,
+              domainless_firewall: data.domainless_firewall || null,
+              registry_commitment: data.registry_commitment || null
             });
           }
         }
@@ -696,12 +917,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           } else {
             state = Object.assign({}, state, { url: safeUrl, check: checkData, gatewayError: null });
           }
-        } catch (_err) {
-          state = Object.assign({}, state, {
-            gatewayError: "Gateway unreachable: start local vantage cluster on :8080 or set HTTPS gateway URL"
-          });
-          if (typeof targetTabId === "number" && targetTabId >= 0) {
-            setBadge(targetTabId, "OFF");
+        } catch (err) {
+          if (err && err.policyBlocked) {
+            state = Object.assign({}, state, {
+              gatewayError: err.message,
+              policyBlocked: true
+            });
+          } else {
+            state = Object.assign({}, state, {
+              gatewayError: "Gateway unreachable: start local vantage cluster on :8080 or set HTTPS gateway URL"
+            });
+            if (typeof targetTabId === "number" && targetTabId >= 0) {
+              setBadge(targetTabId, "OFF");
+            }
           }
         }
       }
@@ -733,6 +961,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           registry_commitment: scanData.registry_commitment || null,
           punycode_homograph: Boolean(scanData.punycode_homograph),
           execution_mode: scanData.execution_mode,
+          tier_executed: scanData.tier_executed || scanData.execution_mode || null,
+          state_diff: scanData.state_diff || null,
+          intent_mismatch: scanData.intent_mismatch || null,
+          domainless_firewall: scanData.domainless_firewall || null,
           cached: Boolean(scanData.cached)
         };
         const status = mappedCheck.blocked ? "RISK" : "SAFE";
@@ -751,7 +983,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             origin: canonicalizeOriginKey(message.url) || sanitizePageUrl(message.url),
             method: "LIVE_SCAN",
             verdict: mappedCheck.verdict,
-            reason: mappedCheck.drainer_signals.join(", ") || "Cloaked drainer detected"
+            reason: mappedCheck.drainer_signals.join(", ") || "Cloaked drainer detected",
+            tier_executed: mappedCheck.tier_executed,
+            state_diff: mappedCheck.state_diff,
+            intent_mismatch: mappedCheck.intent_mismatch,
+            domainless_firewall: mappedCheck.domainless_firewall,
+            registry_commitment: mappedCheck.registry_commitment
           });
         }
         sendResponse({ ok: true, data: scanData });
@@ -846,6 +1083,39 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .catch((err) => {
         sendResponse({ ok: false, error: err && err.message ? err.message : "Failed to clear history" });
       });
+    return true;
+  }
+
+  if (message && message.type === "VANTAGE_VERIFY_KEY") {
+    if (hasSenderTab) {
+      sendResponse({ ok: false, error: "Forbidden: VANTAGE_VERIFY_KEY is popup-only" });
+      return false;
+    }
+    verifyApiKeyQuota(message.apiBaseUrl, message.apiKey)
+      .then((res) => sendResponse(res))
+      .catch((err) =>
+        sendResponse({
+          ok: false,
+          authenticated: false,
+          error: err && err.message ? err.message : "Key verification failed"
+        })
+      );
+    return true;
+  }
+
+  if (message && message.type === "VANTAGE_QUICK_CHECK") {
+    if (hasSenderTab) {
+      sendResponse({ ok: false, error: "Forbidden: VANTAGE_QUICK_CHECK is popup-only" });
+      return false;
+    }
+    quickCheckUrl(message.url)
+      .then((data) => sendResponse({ ok: true, data }))
+      .catch((err) =>
+        sendResponse({
+          ok: false,
+          error: err && err.message ? err.message : "Quick check failed"
+        })
+      );
     return true;
   }
 

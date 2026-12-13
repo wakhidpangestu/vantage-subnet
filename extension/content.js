@@ -107,6 +107,68 @@
     };
   }
 
+  function formatStateDiffLine(stateDiff) {
+    if (!stateDiff) {
+      return "";
+    }
+    if (Array.isArray(stateDiff)) {
+      const parts = [];
+      for (let i = 0; i < Math.min(stateDiff.length, 4); i += 1) {
+        const item = stateDiff[i];
+        if (!item) continue;
+        if (typeof item === "string") {
+          parts.push(item);
+        } else if (typeof item === "object") {
+          const seg = [];
+          if (item.asset || item.symbol || item.kind) {
+            seg.push(String(item.asset || item.symbol || item.kind));
+          }
+          if (item.delta || item.amount || item.change) {
+            seg.push(String(item.delta || item.amount || item.change));
+          }
+          if (item.spender || item.to || item.authority) {
+            seg.push("-> " + String(item.spender || item.to || item.authority));
+          }
+          if (item.summary) {
+            seg.push(String(item.summary));
+          }
+          if (seg.length > 0) {
+            parts.push(seg.join(" "));
+          }
+        }
+      }
+      return parts.join(" | ");
+    }
+    if (typeof stateDiff === "object") {
+      if (typeof stateDiff.simulatedDelta === "string" && stateDiff.simulatedDelta) {
+        return stateDiff.simulatedDelta;
+      }
+      if (typeof stateDiff.summary === "string" && stateDiff.summary) {
+        return stateDiff.summary;
+      }
+    }
+    return "";
+  }
+
+  function formatRegistryCommitment(commitment) {
+    if (!commitment || typeof commitment !== "object") {
+      return "";
+    }
+    const parts = [];
+    if (typeof commitment.report_id === "string" && commitment.report_id) {
+      parts.push("Report " + commitment.report_id.slice(0, 14) + "...");
+    } else if (typeof commitment.latest_report_id === "string" && commitment.latest_report_id) {
+      parts.push("Report " + commitment.latest_report_id.slice(0, 14) + "...");
+    }
+    if (typeof commitment.domain_hash === "string" && commitment.domain_hash) {
+      parts.push("DomainHash " + commitment.domain_hash.slice(0, 14) + "...");
+    }
+    if (typeof commitment.cloaking_delta_bps === "number") {
+      parts.push("Delta " + String((commitment.cloaking_delta_bps / 100).toFixed(1)) + "%");
+    }
+    return parts.join(" | ");
+  }
+
   function appendBannerLine(parent, text, color, marginTop) {
     if (!text) {
       return;
@@ -185,6 +247,46 @@
         appendBannerLine(contentWrap, metaParts.join(" | "), "#E4E4E7", "2px");
       }
 
+      const engineParts = [];
+      if (detailInput.tier_executed) {
+        engineParts.push("Tier: " + String(detailInput.tier_executed));
+      }
+      if (detailInput.simulation && typeof detailInput.simulation === "object" && detailInput.simulation.mode) {
+        const simMode = String(detailInput.simulation.mode);
+        const simRev = detailInput.simulation.reverted === true ? " (reverted)" : "";
+        engineParts.push("Sim: " + simMode + simRev);
+      }
+      if (engineParts.length > 0) {
+        appendBannerLine(contentWrap, engineParts.join(" | "), "#93C5FD", "3px");
+      }
+
+      const stateDiffText = formatStateDiffLine(detailInput.state_diff);
+      if (stateDiffText) {
+        appendBannerLine(contentWrap, "State Diff: " + stateDiffText, "#FDA4AF", "3px");
+      }
+
+      if (detailInput.intent_mismatch && typeof detailInput.intent_mismatch === "object" && detailInput.intent_mismatch.detected) {
+        const mismatchText =
+          detailInput.intent_mismatch.summary ||
+          detailInput.intent_mismatch.reason ||
+          "Simulated transaction outcome diverges from claimed UI intent";
+        appendBannerLine(contentWrap, "Intent Mismatch: " + String(mismatchText), "#FB923C", "3px");
+      }
+
+      if (
+        detailInput.domainless_firewall &&
+        typeof detailInput.domainless_firewall === "object" &&
+        detailInput.domainless_firewall.address_poisoning_detected
+      ) {
+        const cp = detailInput.domainless_firewall.matched_counterparty || "known counterparty";
+        appendBannerLine(contentWrap, "Domainless Firewall: Address poisoning lookalike (" + String(cp) + ")", "#F87171", "3px");
+      }
+
+      const regText = formatRegistryCommitment(detailInput.registry_commitment);
+      if (regText) {
+        appendBannerLine(contentWrap, "Registry Commitment: " + regText, "#86EFAC", "3px");
+      }
+
       const reasons = Array.isArray(detailInput.reasons) ? detailInput.reasons : [];
       if (reasons.length > 0) {
         appendBannerLine(contentWrap, "Reasons: " + reasons.join("; "), "#FAF7F2", "4px");
@@ -258,11 +360,18 @@
         if (data.blocked === true) {
           const signals =
             Array.isArray(data.drainer_signals) && data.drainer_signals.length > 0
-              ? "Signals: " + data.drainer_signals.join(", ")
-              : "Potential geo-cloaked drainer or punycode lookalike detected.";
+              ? ["Signals: " + data.drainer_signals.join(", ")]
+              : ["Potential geo-cloaked drainer or punycode lookalike detected."];
           renderWarningBanner(
             "Vantage Guard Warning: " + (data.verdict || "RISK_DETECTED"),
-            signals
+            {
+              reasons: signals,
+              tier_executed: data.tier_executed || data.execution_mode || null,
+              state_diff: data.state_diff || null,
+              intent_mismatch: data.intent_mismatch || null,
+              domainless_firewall: data.domainless_firewall || null,
+              registry_commitment: data.registry_commitment || null
+            }
           );
         }
       }
@@ -320,7 +429,13 @@
             action: summary.action,
             to: summary.to,
             reasons: reasons,
-            warnings: warnings
+            warnings: warnings,
+            tier_executed: result.tier_executed || null,
+            simulation: result.simulation || null,
+            state_diff: result.state_diff || null,
+            intent_mismatch: result.intent_mismatch || null,
+            domainless_firewall: result.domainless_firewall || null,
+            registry_commitment: result.registry_commitment || null
           });
         }
         replyFn({

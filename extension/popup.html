@@ -12,22 +12,84 @@
       <div class="brand">
         <svg
           class="brand-mark"
-          width="22"
-          height="22"
+          width="28"
+          height="28"
           viewBox="0 0 80 80"
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
           aria-hidden="true"
           focusable="false"
         >
+          <defs>
+            <linearGradient id="ca-bg" x1="40" y1="3" x2="40" y2="77" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#272A34" />
+              <stop offset="48%" stop-color="#171921" />
+              <stop offset="100%" stop-color="#0D0F14" />
+            </linearGradient>
+            <linearGradient id="ca-rim" x1="40" y1="3" x2="40" y2="77" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.42" />
+              <stop offset="22%" stop-color="#FFFFFF" stop-opacity="0.14" />
+              <stop offset="75%" stop-color="#FFFFFF" stop-opacity="0.04" />
+              <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.10" />
+            </linearGradient>
+            <linearGradient id="ca-shield-l" x1="16" y1="18" x2="36" y2="62" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#353946" />
+              <stop offset="45%" stop-color="#1E2029" />
+              <stop offset="100%" stop-color="#0F1016" />
+            </linearGradient>
+            <linearGradient id="ca-shield-r" x1="64" y1="18" x2="44" y2="62" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#3A3E4C" />
+              <stop offset="42%" stop-color="#1A1C24" />
+              <stop offset="100%" stop-color="#0E0F14" />
+            </linearGradient>
+            <linearGradient id="ca-outer-edge" x1="40" y1="16" x2="40" y2="66" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.45" />
+              <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.16" />
+              <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.22" />
+            </linearGradient>
+            <linearGradient id="ca-orange-rim" x1="40" y1="17" x2="40" y2="65" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#FF6B3D" />
+              <stop offset="50%" stop-color="#FF451A" />
+              <stop offset="100%" stop-color="#E5350E" />
+            </linearGradient>
+            <radialGradient id="ca-core-glow" cx="40" cy="41" r="18" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#FF5A2C" stop-opacity="0.52" />
+              <stop offset="55%" stop-color="#FF451A" stop-opacity="0.16" />
+              <stop offset="100%" stop-color="#FF451A" stop-opacity="0" />
+            </radialGradient>
+          </defs>
+          <rect x="3" y="3" width="74" height="74" rx="18" fill="url(#ca-bg)" />
+          <rect x="3.6" y="3.6" width="72.8" height="72.8" rx="17.4" stroke="url(#ca-rim)" stroke-width="1.2" />
+          <ellipse cx="40" cy="41" rx="15" ry="22" fill="url(#ca-core-glow)" />
           <path
-            d="M14 22L31 56Q36 66 42 56L55 34"
-            stroke="#FFFFFF"
-            stroke-width="11"
+            d="M37.4 16.5 L18.2 23.6 Q15.8 24.5 16.0 27.1 C16.6 43.2 23.8 56.6 35.8 64.4 Q37.4 65.4 37.8 63.5 L32.6 41.0 L37.8 18.5 Q38.1 16.2 37.4 16.5 Z"
+            fill="url(#ca-shield-l)"
+            stroke="url(#ca-outer-edge)"
+            stroke-width="0.9"
+            stroke-linejoin="round"
+          />
+          <path
+            d="M42.6 16.5 L61.8 23.6 Q64.2 24.5 64.0 27.1 C63.4 43.2 56.2 56.6 44.2 64.4 Q42.6 65.4 42.2 63.5 L47.4 41.0 L42.2 18.5 Q41.9 16.2 42.6 16.5 Z"
+            fill="url(#ca-shield-r)"
+            stroke="url(#ca-outer-edge)"
+            stroke-width="0.9"
+            stroke-linejoin="round"
+          />
+          <path
+            d="M37.8 18.4 L32.7 41.0 L37.8 63.6"
+            stroke="url(#ca-orange-rim)"
+            stroke-width="1.5"
             stroke-linecap="round"
             stroke-linejoin="round"
           />
-          <circle cx="64.5" cy="18.2" r="6.2" fill="#FF451A" />
+          <path
+            d="M42.2 18.4 L47.3 41.0 L42.2 63.6"
+            stroke="url(#ca-orange-rim)"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+          <path d="M40 24.8 L44.9 41.0 L40 57.2 L35.1 41.0 Z" fill="#FFFFFF" />
         </svg>
         <div class="brand-copy">
           <h1>vantage</h1>
@@ -35,7 +97,10 @@
         </div>
       </div>
       <div class="header-pills">
-        <span id="health-pill" class="pill pill-neutral" role="status" aria-live="polite">GW: ...</span>
+        <div class="pill-row">
+          <span id="strict-pill" class="pill pill-strict" role="status" aria-live="polite" hidden>STRICT</span>
+          <span id="health-pill" class="pill pill-neutral" role="status" aria-live="polite">GW: ...</span>
+        </div>
         <span id="status-pill" class="pill pill-neutral" role="status" aria-live="polite">UNSCANNED</span>
       </div>
     </header>
@@ -43,7 +108,10 @@
     <section class="plate" aria-label="Active tab verification">
       <div class="plate-head">
         <span class="section-title">Active Origin</span>
-        <span class="mono-meta">EVM / Solana</span>
+        <div class="plate-head-right">
+          <span class="mono-meta">EVM / Solana</span>
+          <a id="active-workbench-link" class="mini-link" href="https://vantage-subnet.vercel.app/workbench?tab=inspector" target="_blank" rel="noopener noreferrer" hidden>Inspect</a>
+        </div>
       </div>
       <div id="tab-url" class="url">Checking current page...</div>
       <div class="metrics">
@@ -57,10 +125,11 @@
         </div>
         <div class="metric">
           <span class="metric-label">Mode</span>
-          <strong id="exec-mode" class="metric-value metric-mode">cache_miss</strong>
+          <strong id="exec-mode" class="metric-value metric-mode">--</strong>
         </div>
       </div>
       <div id="signals-wrap" class="signals" aria-live="polite"></div>
+      <div id="verdict-meta" class="verdict-meta" aria-live="polite"></div>
       <div id="override-bar" class="override-bar">
         <span id="override-status" class="override-status">Origin override: inactive</span>
         <div class="override-actions">
@@ -68,6 +137,18 @@
           <button id="revoke-override-btn" type="button" class="btn-mini btn-mini-danger" hidden>Revoke</button>
         </div>
       </div>
+    </section>
+
+    <section class="plate" aria-label="Quick URL check">
+      <div class="plate-head">
+        <span class="section-title">Quick URL Check</span>
+        <span class="mono-meta">GET /check + POST /scan</span>
+      </div>
+      <div class="quick-row">
+        <input id="quick-url-input" type="url" value="" placeholder="Paste URL to inspect (e.g. https://...)" autocomplete="off" />
+        <button id="quick-check-btn" type="button" class="btn-mini btn-mini-accent">Check</button>
+      </div>
+      <div id="quick-check-result" class="quick-result" aria-live="polite" hidden></div>
     </section>
 
     <section class="plate" aria-label="Pre-sign selector alerts">
@@ -113,8 +194,12 @@
           <input id="gateway-url" type="url" placeholder="http://127.0.0.1:8080" />
         </div>
         <div class="field">
-          <label for="api-key">Gateway API Key (optional)</label>
+          <div class="field-label-row">
+            <label for="api-key">Gateway API Key (optional)</label>
+            <button id="verify-key-btn" type="button" class="btn-mini">Verify Key</button>
+          </div>
           <input id="api-key" type="password" placeholder="X-API-Key (HTTPS or local dev)" autocomplete="off" />
+          <span id="key-status" class="key-status" role="status" aria-live="polite" hidden></span>
         </div>
         <p id="gateway-offline-warning" class="policy-warning" hidden>
           Gateway unreachable: start local vantage cluster on :8080 or set HTTPS gateway URL.
@@ -133,6 +218,12 @@
       </div>
       <p id="feedback" class="feedback" role="status" aria-live="polite"></p>
     </section>
+
+    <footer class="footer-links" aria-label="Explorer and workbench deep links">
+      <a id="footer-workbench-link" class="footer-link" href="https://vantage-subnet.vercel.app/workbench?tab=inspector" target="_blank" rel="noopener noreferrer">Workbench</a>
+      <a id="footer-finney-link" class="footer-link" href="https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer/query/8606802" target="_blank" rel="noopener noreferrer">Finney NetUID 682</a>
+      <a id="footer-chain945-link" class="footer-link" href="https://github.com/wakhidpangestu/vantage-subnet/blob/main/contracts/src/VantageThreatRegistry.sol" target="_blank" rel="noopener noreferrer">Chain 945 v3</a>
+    </footer>
   </main>
   <script src="popup.js"></script>
 </body>
