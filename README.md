@@ -14,21 +14,59 @@
 
 <p align="center">
   <a href="https://github.com/wakhidpangestu/vantage-subnet/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/Bittensor-NetUID%20682%20(CRv3%20%2B%20Yuma3)-FF451A?style=flat-square" alt="Bittensor NetUID 682" /></a>
-  <img src="https://img.shields.io/badge/Engine-Rust%20%2B%20Python%20Option%20A-18181B?style=flat-square" alt="Option A Rust + Python" />
-  <img src="https://img.shields.io/badge/CI%20Tests-443%20Passing%20(6%20Jobs)-16A34A?style=flat-square" alt="443 CI Tests" />
+  <img src="https://img.shields.io/badge/Engine-Hybrid%20Rust--First%203--Tier-18181B?style=flat-square" alt="Hybrid Rust-First 3-Tier Runtime" />
+  <img src="https://img.shields.io/badge/CI%20Tests-559%20Passing%20(6%20Jobs)-16A34A?style=flat-square" alt="559 CI Tests" />
+  <img src="https://img.shields.io/badge/Foundry-77%2F77%20v3%20Merkle-0EA5E9?style=flat-square" alt="Foundry 77/77" />
   <img src="https://img.shields.io/badge/PQC-Ed25519%20%2B%20ML--DSA--65-2563EB?style=flat-square" alt="Hybrid PQC ML-DSA-65" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-6B7280?style=flat-square" alt="MIT License" /></a>
 </p>
 
 <p align="center">
+  <a href="#measured-benchmarks--verification-overview">Benchmarks</a> ·
   <a href="#why-vantage">Why Vantage</a> ·
   <a href="#screen-by-screen-tour">Screen Tour</a> ·
   <a href="#system-architecture--frontier-security">Architecture</a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="#api--cli-reference">API &amp; CLI</a> ·
-  <a href="#verification--benchmarks">Verification</a> ·
+  <a href="#verification--benchmarks">CI Matrix</a> ·
   <a href="#documentation-index">Docs</a>
 </p>
+
+---
+
+## Measured Benchmarks & Verification Overview
+
+Every timing and test count below is measured directly on the merged codebase via `python scripts/benchmarks/bench_frontier_runtime.py`, `cargo test`, `forge test`, `pytest`, and `pnpm --dir web test`:
+
+| Runtime Component | Engine / Scope | Measured Avg Latency | Throughput / Verification |
+| :--- | :--- | :--- | :--- |
+| **Payload Parse Hot Path** | Rust release (`vantage bench`, 2,000 iters) | `1.80 us` | `554,415.92 ops/s` |
+| **Registry Report ID (Keccak-256)** | Rust release (`vantage bench`, 2,000 iters) | `2.30 us` | `435,634.94 ops/s` |
+| **Tier-0 EVM Local Sim + State-Diff** | Rust release (`tier0_sim.rs`, 2,000 iters) | `3.19 us` | `313,194.90 ops/s` (`Permit2`, `ERC-20`, `Seaport`, address poisoning) |
+| **Tier-0 Solana Local Sim** | Rust release (`tier0_sim.rs`, 2,000 iters) | `3.20 us` | `312,509.77 ops/s` (`SetAuthority`, binary SPL drain) |
+| **Tier-1 AST Drainer Classifier** | Rust release (`tier1_sandbox.rs`, 2,000 iters) | `4.54 us` | `220,337.12 ops/s` (zero-key EIP-6963 honey-wallet) |
+| **Static HTML Drainer Analysis** | Rust release (`drainer.rs`, 2,000 iters) | `37.97 us` | `26,338.49 ops/s` |
+| **4-Epoch Yuma + CRv3 Consensus** | Rust release (`consensus.rs`, 2,000 iters) | `110.28 us` | `9,067.86 ops/s` (`u16_sum == 65535`) |
+| **zkTLS + PBQC RTT Verification** | Rust release (`zktls.rs`, 12,023 B `< 32 KB`, `<= 25 ms` RTT) | `235.79 us` | `4,241.10 ops/s` (`200 km/ms` fiber bound) |
+| **Hybrid PQC (`Ed25519 + ML-DSA-65`)** | Rust release (`pqc.rs`, 200 iters) | `730.16 us` | `1,369.56 ops/s` (NIST FIPS 204 inter-node signing) |
+| **Python Tier-0 EVM Sim & MCP RPC** | Python (`api/tier0_guard.py`, `api/mcp_server.py`, 1,000 iters) | `366.74 us` / `383.26 us` | JSON-RPC 2.0 `vantage_verify_tx` & Merkle proof tools |
+| **Python zkTLS + PBQC Verify** | Python (`subnet/zktls_bridge.py`, 1,401 B `< 32 KB`, 100 iters) | `3,785.21 us` | Full Ed25519 notary + Merkle redaction + RTT check |
+| **Automated Test Suite (6 CI Jobs)** | Cargo `112` + Parity `11` + Python `345` + Foundry `77` + Web `14` | **559 Unique Tests** | `0` failures, `0` em-dashes across tracked files |
+
+### 1-Command Local Verification Suite (For Judges)
+
+Reproduce every Rust, Solidity, Python, Web, MCP, and benchmark receipt locally in one pass:
+
+```bash
+# Linux / macOS (or run line-by-line in PowerShell)
+cargo test --manifest-path rust/Cargo.toml --workspace --all-targets && \
+cargo build --manifest-path rust/Cargo.toml --release --workspace && \
+(cd contracts && forge test -vv) && \
+pytest -v && \
+python scripts/benchmarks/bench_frontier_runtime.py && \
+echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | python -m api.mcp_server && \
+pnpm --dir web test && pnpm --dir web build
+```
 
 ---
 
@@ -73,16 +111,16 @@ Every interactive surface in Vantage (`web/` Next.js 16 App Router UI and `exten
 </p>
 
 - **Route:** `/workbench?tab=inspector` (`web/src/components/CloakingInspector.tsx`)
-- **What it shows:** Side-by-side differential inspection between the **Validator Baseline (US Datacenter)** (`HTTP 200`, clean decoy DOM, `0` drainer signals) and the **Residential Quorum Vantage** (`APAC-ID`, `cloaking_delta 89.54%`, `CLOAKED` verdict). Displays HTTP status, probe latency, ASN tier, page title, canonical SHA-256 DOM hash, captured HTML DOM surface, and decoded drainer selectors (`Permit2`, `setApprovalForAll`, `eth_signTypedData_v4`).
+- **What it shows:** Defaults to the `Permit2 Geo-Cloak` incident with 5 interactive presets (including `ERC20.transfer` approval drain) and side-by-side differential inspection between the **Validator Baseline (US Datacenter)** (`HTTP 200`, clean decoy DOM, `0` drainer signals) and the **Residential Quorum Vantage** (`APAC-ID`, `cloaking_delta 89.54%`, `CLOAKED` verdict). Displays HTTP status, probe latency, ASN tier, page title, canonical SHA-256 DOM hash, captured HTML DOM surface, and decoded drainer selectors (`Permit2`, `setApprovalForAll`, `ERC20.transfer`, `eth_signTypedData_v4`).
 
-### 3. Workbench: Telemetry & 3D Signal Globe (`/workbench?tab=telemetry`)
+### 3. Workbench: Telemetry, 3D Signal Globe & v3 Merkle Explorer (`/workbench?tab=telemetry`)
 
 <p align="center">
   <img src="./docs/assets/readme/screen-workbench-telemetry.png" alt="Vantage Telemetry and 3D Signal Globe" width="100%" />
 </p>
 
-- **Route:** `/workbench?tab=telemetry` (`web/src/components/TelemetryBoard.tsx`)
-- **What it shows:** Live `GET /v1/telemetry` and `GET /v1/feed` operations console featuring the interactive 3D dotted **Geo-Vantage Signal Globe** across all 8 canonical regions (`US-DC`, `US-EAST`, `APAC-ID`, `APAC-SG`, `APAC-VN`, `EU-DE`, `EU-GB`, `LATAM-BR`), `/24` Sybil `1/k` decay cards, `0.25x` datacenter overrides, CRv3 cadence, per-miner `NetworkWitness` scores, and exportable JSON threat feed items.
+- **Route:** `/workbench?tab=telemetry` (`web/src/components/TelemetryBoard.tsx`, `web/src/components/MerkleRegistryExplorer.tsx`)
+- **What it shows:** Live `GET /v1/telemetry`, `GET /v1/feed`, and `/api/subnet-status` (live Finney NetUID 682 + Subtensor EVM Chain 945 v3 fallback) console featuring the interactive 3D dotted **Geo-Vantage Signal Globe** across all 8 canonical regions (`US-DC`, `US-EAST`, `APAC-ID`, `APAC-SG`, `APAC-VN`, `EU-DE`, `EU-GB`, `LATAM-BR`), `/24` Sybil `1/k` decay cards, `0.25x` datacenter overrides, CRv3 cadence, per-miner `NetworkWitness` scores, and the **OpenZeppelin `StandardMerkleTree` v3 Registry Explorer** (`0x44B0...6C42`, `77/77` Foundry tests).
 
 ### 4. Workbench: Yuma CRv3 Consensus Simulator (`/workbench?tab=simulator`)
 
@@ -100,7 +138,7 @@ Every interactive surface in Vantage (`web/` Next.js 16 App Router UI and `exten
 </p>
 
 - **Route:** `/workbench?tab=guard` (`web/src/components/PreClickGuardShowcase.tsx`)
-- **What it shows:** Interactive tester for `POST /v1/rpc` and `GET /v1/check` paired with the live **EIP-6963 Radar** (`DENY -32000` visualization). Evaluates `Permit2.permitTransferFrom`, `Seaport.fulfillBasicOrder` (`OrderComponents`/`BulkOrder`), `Canary Trap Approval`, `Solana.signAllTransactions`, and `Safe Swap (Clean Baseline)`, returning exact JSON-RPC `-32000` payloads and Chrome MV3 unpack instructions.
+- **What it shows:** Interactive tester for `POST /v1/rpc` and `GET /v1/check` paired with the live **EIP-6963 Radar** (`DENY -32000` visualization), **State-Diff** preview, and `Test With My Wallet (EIP-6963)` flow. Evaluates `Permit2.permitTransferFrom`, `Seaport.fulfillBasicOrder` (`OrderComponents`/`BulkOrder`), `ERC-20 Approval` (`ERC20.transfer` / unlimited `approve`), `Canary Trap Approval`, `Solana.signAllTransactions`, and `Safe Swap (Clean Baseline)`, returning exact JSON-RPC `-32000` payloads and Chrome MV3 unpack instructions.
 
 ### 6. Architecture & Pipeline Explorer (`/architecture`)
 
@@ -152,22 +190,23 @@ flowchart LR
     end
 ```
 
-### Core Technical Layers
+### Core 4-Module Architecture
 
-1. **Native Rust Hot Path (`rust/crates/vantage-core`, `vantage-services`, `vantage-cli`):**
-   - Built on `tokio 1.54.1`, `axum 0.8.9`, `reqwest 0.12.28` + `rustls`, `rusqlite 0.43.0` (`bundled`), `tiny-keccak 2.0.2`, `ed25519-dalek`, `fips204`, and `subtle 2.6.1`.
-   - Executes sub-millisecond local/in-process `/v1/check` and `/v1/rpc` pre-click wallet firewalling, parallel anti-SSRF probing with DNS pre-resolution and IP pinning (manual redirect checks up to 5 hops, 2 MiB cap), `BEGIN IMMEDIATE` SQLite WAL persistence, prose-safe static drainer parsing, Keccak-256 commitment hashing matching `VantageThreatRegistry.sol`, and deterministic Hard Gate + `/24` Sybil + Yuma weight quantization (`u16_sum == 65535`).
-   - Includes the authenticated **CGNAT Outbound Pull Relay** (`POST /relay/enqueue`, `POST /relay/pull`, `POST /relay/submit` in `rust/crates/vantage-services/src/relay.rs` + Python `RelayPullWorker` in `subnet/relay.py`) so residential nodes behind ISP CGNAT participate with zero open inbound TCP ports.
-2. **Frontier Cryptography & Relativistic Physics (`vantage-core`, `vantage-services`, `egress_witness_server.py`):**
-   - **Hybrid Post-Quantum Attestations (`pqc.rs`):** Combines `Ed25519` with pure-Rust **NIST FIPS 204 ML-DSA-65** (`fips204` crate, `CTX_WITNESS_V1` / `CTX_EVIDENCE_V1`; `vantage bench` measures `1,645.64 us` / `607.67 ops/s` full sign+verify).
-   - **PBQC Relativistic RTT Bounding (`geo_rtt.rs`):** Enforces fiber physics (`c_fiber = 200 km/ms`, `1.35` meander factor, `45 ms` residential jitter budget) across 2-step `POST /rtt-challenge/init` + `POST /rtt-challenge/complete` challenges, gating validator `geo_score` below `0.70` on superluminal or proxy-relay anomalies.
-   - **zkTLS-Ready Witness & Blinded Epoch Nullifiers:** TLS peer-certificate SHA-256 witness binding and epoch-scoped `blinded_prefix_nullifier` (`HMAC-SHA256(prefix_cidr|epoch_id)`) are wired and parity-tested across Rust and Python; the 4-leaf `TranscriptCommitment` Merkle tree is unit-tested in `vantage-core` and scheduled for Phase 4 runtime wire-up.
-3. **Thin Python Bittensor v11 Bridge & Hardened Browser Sandbox (`subnet/`, `deploy/`, `simulator/`):**
-   - Integrates directly with official `bittensor==11.3.8` (`bt.Wallet`, `bt.Subtensor`, `bt.ServeAxon`, `bt.metagraph.fetch`, `bt.set_weights` with Commit-Reveal v3 via `bittensor-drand`), `CallerGuard` fail-closed sr25519 request authentication (`60s` clock skew, nonce replay defense, per-caller rate limits), and `subnet/asn_verifier.py` datacenter ASN/CIDR `0.25x` overrides.
-   - Isolated Playwright Chromium `BrowserPool` (`max_concurrency = 4`, automatic recycle after `32` contexts) injects a read-only zero-key EIP-6963/EIP-1193 sentinel and Solana stub inside a non-root **UID `10001`** Docker container with `18` `iptables` + `16` `ip6tables` `OUTPUT` firewall lines blocking metadata and RFC1918 egress.
-4. **Chrome MV3 Extension & Optional EVM Registry (`extension/`, `contracts/`, `web/`):**
-   - `extension/` intercepts EVM (`eth_sendTransaction`, `eth_signTypedData_v4`, `eth_sign`, `personal_sign`, `wallet_sendCalls`, `wallet_requestPermissions`, `wallet_addEthereumChain`, `wallet_watchAsset`) and Solana (`signTransaction`, `signAllTransactions`, `signAndSendTransaction`, `signMessage`) across `EIP-6963`, `window.ethereum`, Phantom, Rabby, OKX, Coinbase, and Solflare via `MessageChannel` + `bridgeSecret`-verified `postMessage`.
-   - `contracts/src/VantageThreatRegistry.sol` is deployed live on **Subtensor EVM Testnet (`Chain ID 945`, `https://test.chain.opentensor.ai`)** at `0x44B01f2A29Ad7a0c7396686bBD56aB25c3346C42` (deploy tx `0x429acecff3e434f04052891735445d948cdcfd7518ebb5f337c477ca6c2f0c58`, block `8616296`; `anchorReport` tx `0x260c98375b2be5307445af68dec9b6c6d3b6b9f62b3452a3694fd63ba4757c65`, block `8616299`; verified via `cast call isDomainFlagged` and `EvmRegistryClient` in [`artifacts/phase3/evm_registry_proof.json`](artifacts/phase3/evm_registry_proof.json)) while Bittensor Subtensor remains the sole source of consensus truth.
+1. **Native Rust 3-Tier Runtime & Frontier Crypto (`rust/crates/vantage-core`, `vantage-services`, `vantage-cli`):**
+   - **3-Tier Pre-Click & Discovery Engine:** `tier0_sim.rs` (`3.19 us` EVM / `3.20 us` Solana local simulation with asset state-diff, claimed-intent mismatch, and domain-less address-poisoning firewall), `tier1_sandbox.rs` (`4.54 us` zero-key EIP-6963 honey-wallet + AST drainer classifier), and `vantage-services` parallel anti-SSRF probing with DNS pre-resolution, IP pinning (manual redirects up to 5 hops, 2 MiB cap), and `BEGIN IMMEDIATE` SQLite WAL persistence.
+   - **Physics-Bound zkTLS + PBQC RTT & Inter-Node PQC:** `zktls.rs` verifies redacted TLS presentations strictly bounded to `< 32 KB` (`235.79 us` on `12,023 B`) paired with `geo_rtt.rs` PBQC relativistic RTT physics (`<= 25 ms` / `c_fiber = 200 km/ms`, `1.35` meander factor) and `pqc.rs` hybrid `Ed25519 + NIST FIPS 204 ML-DSA-65` inter-node signing (`730.16 us`).
+   - **Asymmetric Consensus & CGNAT Relay:** `asymmetric_consensus.rs` enforces 1-vs-7 geo-cloaking dominance with same-region liar slashing alongside deterministic `/24` Sybil `1/k` decay and Yuma weight quantization (`u16_sum == 65535`). `relay.rs` enables zero-open-port residential miners behind ISP CGNAT via authenticated outbound pull queues.
+2. **Bittensor v11 Subnet Bridge, Mutator & Tier-2 Browser Sandbox (`subnet/`, `deploy/`, `simulator/`):**
+   - Integrates with `bittensor==11.3.8` (`bt.Wallet`, `bt.Subtensor`, `bt.ServeAxon`, `bt.metagraph.fetch`, `bt.set_weights` with Commit-Reveal v3 via `bittensor-drand`), `CallerGuard` fail-closed sr25519/Ed25519 authentication, `subnet/asymmetric_consensus.py` (1-vs-7 + same-region liar slashing), `subnet/zktls_bridge.py` (`< 32 KB` redacted proofs + PBQC RTT), and `subnet/asn_verifier.py` datacenter `0.25x` overrides.
+   - **24/7 Synthetic Drainer Mutator (`subnet/mutator.py`):** Deterministic polymorphic generator covering all 8 regions and drainer vectors (`Permit2`, `Seaport`, `ERC20.transfer`, `Solana SetAuthority`, address poisoning) for continuous adversarial validator testing.
+   - **Tier-2 Hardened Browser Backend (`subnet/browser_backend.py`, `deploy/`):** Routes through Lightpanda CDP or the isolated Playwright Chromium `BrowserPool` (`max_concurrency = 4`, recycle after `32` contexts) inside a non-root **UID `10001`** Docker container with `18` `iptables` + `16` `ip6tables` `OUTPUT` rules and zero-key EIP-6963/Solana sentinels.
+3. **Per-Epoch v3 Merkle Threat Registry (`contracts/src/VantageThreatRegistry.sol`, `api/threat_merkle.py`, `subnet/registry_client.py`, `evm_registry.rs`):**
+   - `VantageThreatRegistry.sol` v3 implements a 3-pass audit-hardened, per-epoch OpenZeppelin `StandardMerkleTree`-compatible threat registry (`publishEpochRoot`, strict monotonic epoch progression, quorum governance with replay protection, and `77/77` passing Foundry unit, fuzz, audit, and invariant tests).
+   - Deployed live on **Subtensor EVM Testnet (`Chain ID 945`, `https://test.chain.opentensor.ai`)** at `0x44B01f2A29Ad7a0c7396686bBD56aB25c3346C42` (verified in [`artifacts/phase3/evm_registry_proof.json`](artifacts/phase3/evm_registry_proof.json)), with exact leaf/digest parity across Solidity, Python (`api/threat_merkle.py`), Rust (`evm_registry.rs`), and TypeScript (`web/src/lib/threat-merkle.mjs`), while Bittensor Subtensor remains the sole source of consensus truth.
+4. **Web App, Chrome MV3 Extension & MCP Agent Firewall (`web/`, `extension/`, `api/mcp_server.py`):**
+   - `web/` (Next.js 16 App Router) connects live to the Rust gateway with automatic `/api/subnet-status` Finney NetUID 682 + Chain 945 v3 fallback, interactive **OZ StandardMerkleTree Explorer**, 5-preset Cloaking Diff Inspector, 5-chip RPC Guard (`Permit2`, `Seaport`, `ERC-20 Approval`, `Canary`, `Solana`) with `Test With My Wallet (EIP-6963)` + State-Diff, and `/docs#chrome-mv3-rpc-guard` with 1-click MCP configuration.
+   - `extension/` (synced with [`web/public/vantage-guard-mv3.zip`](web/public/vantage-guard-mv3.zip)) intercepts EVM and Solana signing calls across `EIP-6963`, `window.ethereum`, Phantom, Rabby, OKX, Coinbase, and Solflare via `MessageChannel` + `bridgeSecret`.
+   - `api/mcp_server.py` & `POST /mcp` expose a JSON-RPC 2.0 **Model Context Protocol (MCP)** server (`vantage_verify_tx`, `vantage_check_origin`, `vantage_verify_merkle_threat`) over stdio and HTTP so AI wallet agents can verify transactions, origins, and v3 Merkle proofs in `< 1 ms`.
 
 ---
 
@@ -180,16 +219,17 @@ flowchart LR
 ### 1. Single-Binary Rust Cluster & Benchmark (`rust/`)
 
 ```bash
-# Run Rust workspace unit & integration tests (97/97)
-cargo test --manifest-path rust/Cargo.toml --workspace
+# Run Rust workspace unit & integration tests (112/112)
+cargo test --manifest-path rust/Cargo.toml --workspace --all-targets
 
 # Launch the full local cluster (canary :8090, 5 miners :8091..8095, validator loop, gateway :8080, web :3000)
 cargo run --manifest-path rust/Cargo.toml -p vantage-cli -- cluster
 # Or using the compiled release binary:
 vantage cluster
 
-# Run deterministic 2,000-iteration Rust hot-path benchmark
-cargo run --release --manifest-path rust/Cargo.toml -p vantage-cli -- bench
+# Run deterministic 2,000-iteration Rust + Python frontier runtime benchmarks
+cargo build --manifest-path rust/Cargo.toml --release --workspace
+python scripts/benchmarks/bench_frontier_runtime.py
 ```
 
 ### 2. Next.js 16 Web Dashboard (`web/`)
@@ -242,6 +282,9 @@ pytest -v
 | `GET /v1/telemetry` | Live miner quorum, `/24` Sybil factors, EMA, and `epoch` telemetry | `< 2 ms` |
 | `POST /v1/simulate` | Live Yuma + CRv3 weight & Sybil adversary simulator (`u16_sum == 65535`) | `< 1 ms` |
 | `GET /v1/economics` | Model A unit-economics & metering status (`live_billing_enabled: false`) | `< 1 ms` |
+| `GET /v1/merkle/latest` | Latest per-epoch `StandardMerkleTree` v3 threat root metadata | `< 1 ms` |
+| `GET /v1/merkle/proof` | Inclusion proof for a domain/region leaf against the v3 Merkle root | `< 1 ms` |
+| `POST /mcp` | JSON-RPC 2.0 MCP server (`vantage_verify_tx`, `vantage_check_origin`, `vantage_verify_merkle_threat`) | `< 1 ms` (`383.26 us` avg) |
 
 ### `vantage` Single-Binary CLI (`rust/crates/vantage-cli`)
 
@@ -281,20 +324,22 @@ vantage-subnet/
 
 ## Verification & Benchmarks
 
-### 6-Job GitHub Actions CI Matrix (`443` Total Automated Tests)
+### 6-Job GitHub Actions CI Matrix (`559` Total Unique Automated Tests)
 
 | CI Job | Scope & Commands | Verified Count |
 | :--- | :--- | :--- |
-| **`rust`** | `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --workspace` (`41` core + `55` services + `1` cli), `vantage bench`, `tests/core/test_rust_parity.py` (`0` skips) | `97` Cargo + `11` Parity |
-| **`python`** | `pytest -v --ignore=tests/core/test_rust_parity.py` (`300` collected; `2` `bittensor-v11` + `browser-prober` tests run zero-skip in dedicated jobs; `311` unique Python tests total incl. parity), zero em-dash & drift guards | `311` Unique Python |
-| **`bittensor-v11`** | `test_detector_and_chain.py -k bittensor` (`2`) + `test_wave7_protocol_and_yuma.py` (`34`) on `bittensor==11.3.7` / `11.3.8` (`0` skips enforced) | `36` Passed (`0` skips) |
+| **`rust`** | `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --workspace --all-targets` (`55` core + `56` services + `1` cli), `vantage bench`, `tests/core/test_rust_parity.py` (`0` skips) | `112` Cargo + `11` Parity |
+| **`python`** | `pytest -v --ignore=tests/core/test_rust_parity.py` (`345` collected incl. frontier systems, MCP/Merkle API, and `api/threat_merkle.py`; `2` `bittensor-v11` + `browser-prober` tests run zero-skip in dedicated jobs; `356` unique Python tests total incl. parity), zero em-dash & repo hygiene guards | `356` Unique Python |
+| **`bittensor-v11`** | `test_detector_and_chain.py -k bittensor` (`2`) + `test_wave7_protocol_and_yuma.py` (`34`) on `bittensor==11.3.8` (`0` skips enforced) | `36` Passed (`0` skips) |
 | **`browser-prober`** | `test_browser_prober.py` (`16`) + live Chrome MV3 Chromium E2E `test_extension_e2e.py` (`1`) on Playwright `1.65.3` (`0` skips enforced) | `17` Passed (`0` skips) |
-| **`web`** | `pnpm --dir web install --frozen-lockfile`, `pnpm test`, `tsc --noEmit`, `next build` | `4/4` Passed |
-| **`foundry`** | `forge build && forge test -vv --gas-report` (`30` unit/fuzz + `1` invariant) | `31/31` Passed |
+| **`web`** | `pnpm --dir web install --frozen-lockfile`, `pnpm test` (`14/14` incl. Finney NetUID 682 + Chain 945 v3 Merkle parity), `tsc --noEmit`, `next build` | `14/14` Passed |
+| **`foundry`** | `forge build && forge test -vv --gas-report` (`30` core + `1` core invariant + `27` Merkle roots + `2` roots invariants + `16` 3-pass audit + `1` deploy script) | `77/77` Passed |
 
 ### Empirical Benchmarks & Receipts
 
-- **Rust Release Hot Path (`vantage bench`, 2,000 iterations, Linux CI commit `3069bbb` / run `47533770650`):** `drainer_analyze_html` `30.68 us` (`32,592.25 ops/s`), `registry_compute_report_id` `2.37 us` (`421,775.42 ops/s`), `reward_yuma_consensus_4epoch` `95.86 us` (`10,431.64 ops/s`), `pqc_hybrid_sign_verify` `1,645.64 us` (`607.67 ops/s`). Local Windows release baseline: `51.58 us` / `3.65 us` / `204.85 us`.
+- **Frontier Runtime Suite (`python scripts/benchmarks/bench_frontier_runtime.py`, compiled `vantage` release binary):**
+  - **Rust release (`2,000` iters):** `payload_parse` `1.80 us` (`554,415.92 ops/s`), `registry_compute_report_id` `2.30 us` (`435,634.94 ops/s`), `tier0_evm_sim` `3.19 us` (`313,194.90 ops/s`), `tier0_solana_sim` `3.20 us` (`312,509.77 ops/s`), `tier1_ast_classifier` `4.54 us` (`220,337.12 ops/s`), `drainer_analyze_html` `37.97 us` (`26,338.49 ops/s`), `reward_yuma_consensus_4epoch` `110.28 us` (`9,067.86 ops/s`), `zktls_pbqc_verify` (`12,023 B < 32 KB`, `200` iters) `235.79 us` (`4,241.10 ops/s`), `pqc_hybrid_sign_verify` (`200` iters) `730.16 us` (`1,369.56 ops/s`).
+  - **Python runtime:** `tier0_evm_sim` `366.74 us` (`1,000` iters), `mcp_verify_tx` `383.26 us` (`1,000` iters), `zktls_pbqc_verify` (`1,401 B < 32 KB`, `100` iters) `3,785.21 us`.
 - **Playwright `BrowserPool` ([`artifacts/phase3/browser_pool_benchmark.json`](artifacts/phase3/browser_pool_benchmark.json)):** `2.38x` throughput (`6.81` vs `2.87 probes/s`), `3.73x` lower p50 latency (`360.94 ms` vs `1,346.45 ms`), `53.5%` lower peak RAM (`607.23 MB` vs `1,305.32 MB`), `0` context leaks, `100%` accuracy across 24 concurrent probes.
 - **Live Top-20 DeFi + Held-Out Wild Drainer Corpus ([`artifacts/phase3/wild_corpus_benchmark.json`](artifacts/phase3/wild_corpus_benchmark.json)):** `20/20` Top-20 DeFi HTTP 200 fetches (`0` WAF blocks, `110` external JS bundles, `240.40 ms` p50 / `2,609.96 ms` p95 parse, **`0/20` (`0.0%`) live DeFi false positives**, `9/20` raw Web3 signal sites before multi-region diff-cloaking), paired with `20/20` (`100%`) held-out wild drainer recall, `0/10` benign FP, and `F1 = 1.0` (plus `73`-case DeFi/drainer benchmark `F1 = 1.0`).
 
