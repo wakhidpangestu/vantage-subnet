@@ -31,8 +31,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from starlette.concurrency import run_in_threadpool
 
+from api.mcp_server import handle_mcp_request
 from api.pricing import get_pricing_telemetry
-from api.registry_bridge import build_registry_commitment
+from api.registry_bridge import build_registry_commitment, compute_domain_hash, keccak256_hex
+from api.threat_merkle import (
+    VERDICT_BENIGN,
+    VERDICT_MALICIOUS,
+    VERDICT_SUSPICIOUS,
+    build_epoch_batch,
+    compute_threat_leaf,
+    encode_verify_threat_call,
+    verify_threat_proof,
+)
+from api.tier0_guard import simulate_tier0_local
 from subnet.asn_verifier import is_globally_routable_ip
 from subnet.detector.drainer_parser import (
     VERIFIED_DEFI_ORIGINS,
@@ -759,7 +770,7 @@ class ScanRequest(BaseModel):
 
 
 class RpcGuardRequest(BaseModel):
-    """Input payload for POST /v1/rpc (EIP-1193 JSON-RPC Pre-Sign Guard)."""
+    """Input payload for POST /v1/rpc and POST /v1/guard (EIP-1193 + Solana Pre-Sign Guard)."""
 
     model_config = ConfigDict(extra="allow")
 
@@ -769,6 +780,8 @@ class RpcGuardRequest(BaseModel):
     origin: Optional[str] = Field(default=None, max_length=2048)
     region: Optional[str] = Field(default=None, min_length=2, max_length=24)
     target_region: Optional[str] = Field(default=None, min_length=2, max_length=24)
+    claimed_intent: Optional[str] = Field(default=None, max_length=256)
+    known_counterparties: List[str] = Field(default_factory=list)
 
     @field_validator("region", "target_region")
     @classmethod
@@ -776,6 +789,20 @@ class RpcGuardRequest(BaseModel):
         if v is None:
             return None
         return _normalize_region(v)
+
+
+class MerkleProofRequest(BaseModel):
+    """Read-only Merkle inclusion proof request for POST /v1/merkle/proof."""
+
+    epoch: int = Field(default=1, ge=1)
+    domain: Optional[str] = Field(default=None, max_length=255)
+    domain_hash: Optional[str] = Field(default=None, max_length=66)
+    presentation_commitment: Optional[str] = Field(default=None, max_length=66)
+    region: Optional[str] = Field(default=None, min_length=2, max_length=24)
+    verdict: Optional[int] = Field(default=None, ge=1, le=3)
+    root: Optional[str] = Field(default=None, max_length=66)
+    proof: Optional[List[str]] = Field(default=None)
+    records: Optional[List[Dict[str, Any]]] = Field(default=None)
 
 
 class SimulateMinerInput(BaseModel):
@@ -2496,6 +2523,53 @@ def _format_scan_response(
     else:
         verdict_disclaimer = "SYNTHETIC_DEMO_VERDICT_NOT_SECURITY_AUDIT"
 
+    tier_executed = (
+        "tier2_validator_consensus"
+        if eff_mode == "validator_consensus"
+        else ("tier1_live_probe" if not is_simulated else "synthetic_simulation")
+    )
+    zktls_attestation = {
+        "verified": bool(geo_verified and multi_region_independent),
+        "format_version": "vantage.tlsn.presentation.v1",
+        "max_presentation_bytes": 32768,
+        "pbqc_c_fiber_km_per_ms": 200.0,
+        "pbqc_max_regional_rtt_ms": 25.0,
+        "challenge_nonce": challenge_nonce,
+        "presentation_commitment": (
+            "0x" + keccak256_hex(f"vantage.scan.attest.v1|{domain}|{evidence_hash}|{target_region}".encode("utf-8"))
+            if evidence_hash
+            else None
+        ),
+    }
+    scan_state_diff = (
+        [
+            {
+                "asset": "DOM_EXECUTION_SURFACE",
+                "delta_display": f"Cloaked drainer surface detected ({', '.join(drainer_signals[:4]) or 'cloaking_delta'})",
+                "recipient_or_spender": domain,
+                "is_unlimited": bool(is_cloaked),
+                "risk_level": "CRITICAL" if is_cloaked else "LOW",
+            }
+        ]
+        if is_cloaked
+        else []
+    )
+    scan_intent_mismatch = {
+        "detected": bool(is_cloaked),
+        "claimed_intent": "benign_dapp_frontend",
+        "simulated_action": (
+            f"Regional cloaked payload in {target_region} (delta={float(cloaking_delta):.2f})"
+            if is_cloaked
+            else "Consistent frontend across baseline and regional vantage"
+        ),
+        "severity": "CRITICAL" if is_cloaked else "NONE",
+        "summary": (
+            f"Regional payload diverged from US-DC baseline (delta={float(cloaking_delta):.2f})"
+            if is_cloaked
+            else "No frontend cloaking mismatch detected"
+        ),
+    }
+
     out: Dict[str, Any] = {
         "domain": domain,
         "sanitized_url": sanitized_url,
@@ -2523,6 +2597,10 @@ def _format_scan_response(
         "registry_commitment": build_registry_commitment(
             domain, evidence_hash, float(cloaking_delta), target_region
         ),
+        "state_diff": scan_state_diff,
+        "intent_mismatch": scan_intent_mismatch,
+        "tier_executed": tier_executed,
+        "zktls_attestation": zktls_attestation,
         "cached": cached,
         "cache_age_s": max(0, int(cache_age_s)),
         "cache_ttl_s": int(cache_ttl_s),
@@ -4252,6 +4330,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         return out_ok
 
     @application.post("/v1/rpc")
+    @application.post("/v1/guard")
     async def rpc_guard(req: RpcGuardRequest, request: Request) -> Dict[str, Any]:
         _enforce_read_rate_limit(request)
         reasons: List[str] = []
@@ -4335,6 +4414,34 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 if msg not in solana_warnings:
                     solana_warnings.append(msg)
 
+        tier0 = simulate_tier0_local(
+            method=req.method,
+            params=req.params,
+            origin=req.origin,
+            claimed_intent=req.claimed_intent,
+            known_counterparties=req.known_counterparties,
+        )
+        if tier0["intent_mismatch"]["detected"] and tier0["intent_mismatch"]["summary"] not in reasons:
+            reasons.append(tier0["intent_mismatch"]["summary"])
+        if tier0["domainless_firewall"]["address_poisoning_detected"]:
+            poison_msg = (
+                "Address poisoning lookalike detected matching counterparty "
+                f"{tier0['domainless_firewall']['matched_counterparty'] or 'unknown'}"
+            )
+            if poison_msg not in reasons:
+                reasons.append(poison_msg)
+
+        zktls_attestation_meta = (
+            {
+                "verified": bool(registry_commitment is not None),
+                "format_version": "vantage.tlsn.presentation.v1",
+                "pbqc_max_regional_rtt_ms": 25.0,
+                "max_presentation_bytes": 32768,
+            }
+            if registry_commitment is not None
+            else None
+        )
+
         simulation = await _maybe_run_eth_call_simulation(req.method, req.params)
         if simulation.get("reverted") is True and SIMULATION_REVERT_MSG not in reasons:
             reasons.append(SIMULATION_REVERT_MSG)
@@ -4342,6 +4449,14 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             fc_msg = f"Upstream eth_call simulation unavailable (fail-closed): {simulation['error']}"
             if fc_msg not in reasons:
                 reasons.append(fc_msg)
+
+        tier0_fields = {
+            "state_diff": tier0["state_diff"],
+            "intent_mismatch": tier0["intent_mismatch"],
+            "domainless_firewall": tier0["domainless_firewall"],
+            "tier_executed": tier0["tier_executed"],
+            "zktls_attestation": zktls_attestation_meta,
+        }
 
         if reasons:
             return {
@@ -4357,6 +4472,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 "reasons": reasons,
                 "registry_commitment": registry_commitment,
                 "simulation": simulation,
+                **tier0_fields,
             }
 
         if origin_is_verified_https:
@@ -4369,6 +4485,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 "reasons": [],
                 "warnings": warnings,
                 "simulation": simulation,
+                **tier0_fields,
             }
 
         if solana_warnings:
@@ -4381,6 +4498,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 "reasons": [],
                 "warnings": solana_warnings,
                 "simulation": simulation,
+                **tier0_fields,
             }
 
         if origin_is_clean_https and warnings:
@@ -4393,6 +4511,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 "reasons": [],
                 "warnings": warnings,
                 "simulation": simulation,
+                **tier0_fields,
             }
 
         return {
@@ -4403,6 +4522,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             "verdict": "SAFE_PASS",
             "reasons": [],
             "simulation": simulation,
+            **tier0_fields,
         }
 
     @application.post("/v1/simulate")
@@ -4612,6 +4732,193 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             "billing_note": "demo_metering_not_billing",
             "last_used_at": last_used_at,
         }
+
+    def _build_db_merkle_records(conn: sqlite3.Connection, epoch: int) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+        rows = conn.execute(
+            """
+            SELECT domain, target_region, is_cloaked, risk_score, evidence_hash
+            FROM scans
+            WHERE is_simulated = 0
+            ORDER BY last_seen_at DESC, id DESC
+            LIMIT 128
+            """
+        ).fetchall()
+        seen_leaves: set[bytes] = set()
+        records: List[Dict[str, Any]] = []
+        meta: List[Dict[str, Any]] = []
+        for row in rows:
+            domain = str(row["domain"])
+            region = str(row["target_region"]).upper()
+            ev_hash = str(row["evidence_hash"] or "")
+            verdict_code = (
+                VERDICT_MALICIOUS
+                if bool(row["is_cloaked"])
+                else (VERDICT_SUSPICIOUS if float(row["risk_score"]) >= 0.35 else VERDICT_BENIGN)
+            )
+            dh = "0x" + compute_domain_hash(domain).hex()
+            commitment = "0x" + keccak256_hex(
+                f"vantage.tlsn.scan.v1|{domain}|{ev_hash}|{region}".encode("utf-8")
+            )
+            leaf = compute_threat_leaf(dh, commitment, region, verdict_code, epoch)
+            if leaf in seen_leaves:
+                continue
+            seen_leaves.add(leaf)
+            records.append(
+                {
+                    "domain_hash": dh,
+                    "presentation_commitment": commitment,
+                    "region": region,
+                    "verdict": verdict_code,
+                }
+            )
+            meta.append(
+                {
+                    "domain": domain,
+                    "domain_hash": dh,
+                    "presentation_commitment": commitment,
+                    "region": region,
+                    "verdict": verdict_code,
+                }
+            )
+        return records, meta
+
+    @application.get("/v1/merkle/latest")
+    def get_merkle_latest(
+        request: Request,
+        epoch: int = Query(default=1, ge=1),
+    ) -> Dict[str, Any]:
+        _enforce_read_rate_limit(request)
+        with get_conn() as conn:
+            records, meta = _build_db_merkle_records(conn, epoch)
+        if not records:
+            return {
+                "epoch": epoch,
+                "root": None,
+                "leaf_count": 0,
+                "records": [],
+                "tree_layout": "openzeppelin_standard_merkle_tree_v1",
+                "registry_version": "VantageThreatRegistry.v3",
+            }
+        batch = build_epoch_batch(records, epoch)
+        return {
+            "epoch": batch["epoch"],
+            "root": batch["root"],
+            "leaf_count": batch["leaf_count"],
+            "records": [
+                {**m, "leaf": p["leaf"], "proof_depth": len(p["proof"])}
+                for m, p in zip(meta, batch["proofs"])
+            ],
+            "tree_layout": "openzeppelin_standard_merkle_tree_v1",
+            "registry_version": "VantageThreatRegistry.v3",
+        }
+
+    @application.post("/v1/merkle/proof")
+    def post_merkle_proof(req: MerkleProofRequest, request: Request) -> Dict[str, Any]:
+        _enforce_read_rate_limit(request)
+        # Mode 1: Direct proof verification against caller-supplied root and proof
+        if req.root and req.proof is not None:
+            dh = req.domain_hash or (
+                "0x" + compute_domain_hash(req.domain).hex() if req.domain else None
+            )
+            if not dh or not req.presentation_commitment or not req.region or req.verdict is None:
+                raise HTTPException(
+                    status_code=422,
+                    detail="domain/domain_hash, presentation_commitment, region, and verdict required with root+proof",
+                )
+            try:
+                leaf = compute_threat_leaf(
+                    dh, req.presentation_commitment, req.region, int(req.verdict), req.epoch
+                )
+                verified = verify_threat_proof(req.root, leaf, req.proof)
+                calldata = encode_verify_threat_call(
+                    req.epoch,
+                    dh,
+                    req.presentation_commitment,
+                    req.region,
+                    int(req.verdict),
+                    req.proof,
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            return {
+                "verified": verified,
+                "epoch": req.epoch,
+                "root": req.root,
+                "leaf": "0x" + leaf.hex(),
+                "proof": req.proof,
+                "verify_threat_calldata": "0x" + calldata.hex(),
+            }
+
+        # Mode 2: Build epoch batch from caller records or live SQLite verified scans
+        records: List[Dict[str, Any]] = []
+        if req.records:
+            for item in req.records:
+                dh = item.get("domain_hash")
+                if not dh and item.get("domain"):
+                    dh = "0x" + compute_domain_hash(str(item["domain"])).hex()
+                records.append(
+                    {
+                        "domain_hash": dh,
+                        "presentation_commitment": item["presentation_commitment"],
+                        "region": item["region"],
+                        "verdict": int(item.get("verdict", VERDICT_MALICIOUS)),
+                    }
+                )
+        else:
+            with get_conn() as conn:
+                records, _ = _build_db_merkle_records(conn, req.epoch)
+        if not records:
+            raise HTTPException(status_code=404, detail="No threat records available for epoch Merkle tree")
+
+        try:
+            batch = build_epoch_batch(records, req.epoch)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        target_dh = req.domain_hash or (
+            "0x" + compute_domain_hash(req.domain).hex() if req.domain else None
+        )
+        idx = 0
+        if target_dh:
+            matches = [
+                i for i, rec in enumerate(records)
+                if str(rec["domain_hash"]).lower() == str(target_dh).lower()
+            ]
+            if not matches:
+                raise HTTPException(status_code=404, detail="Requested domain not found in epoch batch")
+            idx = matches[0]
+        rec = records[idx]
+        proof_entry = batch["proofs"][idx]
+        verified = verify_threat_proof(batch["root"], proof_entry["leaf"], proof_entry["proof"])
+        calldata = encode_verify_threat_call(
+            req.epoch,
+            rec["domain_hash"],
+            rec["presentation_commitment"],
+            rec["region"],
+            rec["verdict"],
+            proof_entry["proof"],
+        )
+        return {
+            "verified": verified,
+            "epoch": req.epoch,
+            "root": batch["root"],
+            "leaf_count": batch["leaf_count"],
+            "leaf": proof_entry["leaf"],
+            "proof": proof_entry["proof"],
+            "record": rec,
+            "verify_threat_calldata": "0x" + calldata.hex(),
+        }
+
+    @application.post("/mcp")
+    def mcp_jsonrpc_endpoint(
+        request: Request,
+        payload: Dict[str, Any] = Body(...),
+    ) -> Dict[str, Any]:
+        _enforce_read_rate_limit(request)
+        resp = handle_mcp_request(payload, db_path=resolved_db)
+        if resp is None:
+            return {"jsonrpc": "2.0", "id": payload.get("id"), "result": {"accepted": True}}
+        return resp
 
     return application
 

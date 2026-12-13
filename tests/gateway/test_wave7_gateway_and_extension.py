@@ -555,7 +555,7 @@ def test_post_v1_rpc_blocks_flagged_origin_and_passes_safe_tx(
         },
     )
     sbody = safe_tx.json()
-    assert sbody == {
+    for k, v in {
         "jsonrpc": "2.0",
         "id": 8,
         "allowed": True,
@@ -563,7 +563,11 @@ def test_post_v1_rpc_blocks_flagged_origin_and_passes_safe_tx(
         "verdict": "SAFE_PASS",
         "reasons": [],
         "simulation": {"mode": "static_only", "reverted": False},
-    }
+    }.items():
+        assert sbody[k] == v
+    assert sbody["tier_executed"] == "tier0_local_sim"
+    assert isinstance(sbody["state_diff"], list)
+    assert sbody["intent_mismatch"]["detected"] is False
 
 
 def test_post_v1_rpc_target_region_and_clean_path_scoping_f01(
@@ -610,7 +614,8 @@ def test_post_v1_rpc_target_region_and_clean_path_scoping_f01(
         },
     )
     assert rpc_clean.status_code == 200
-    assert rpc_clean.json() == {
+    rc_body = rpc_clean.json()
+    for k, v in {
         "jsonrpc": "2.0",
         "id": 1,
         "allowed": True,
@@ -618,7 +623,11 @@ def test_post_v1_rpc_target_region_and_clean_path_scoping_f01(
         "verdict": "SAFE_PASS",
         "reasons": [],
         "simulation": {"mode": "static_only", "reverted": False},
-    }
+    }.items():
+        assert rc_body[k] == v
+    assert rc_body["tier_executed"] == "tier0_local_sim"
+    assert isinstance(rc_body["state_diff"], list)
+    assert rc_body["intent_mismatch"]["detected"] is False
 
     chk_clean_cross = client.get(
         "/v1/check",
