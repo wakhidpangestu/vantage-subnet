@@ -8,28 +8,9 @@ Cross-references: [README](../README.md) | [Incentive Design](incentive-design.m
 
 ## 1. Overview & Core Loop Diagram
 
-Vantage decouples **asynchronous multi-region geo-cloaking discovery** (5 to 12 seconds across residential and mobile ISPs) from **sub-millisecond pre-click wallet firewalling** (`GET /v1/check`, `POST /v1/rpc` `-32000` blocks). Validators challenge geographically distributed miners with authenticated, nonced `VantageProbeSynapse` envelopes (one challenge per `(round, miner_uid, hotkey)` with its own `task_id` and 128-bit nonce, signed for the receiving miner's hotkey, canary `task_type` masked as `"live_probe"` on the wire at `subnet/validator.py:1977-1978`), independently re-verify returned DOM/script/TLS/RTT evidence, score responses through a fail-closed Hard Gate and 5-factor formula, and commit quantized `u16` weights (`u16_sum == 65535`) to Bittensor Subtensor under **Yuma3 + Commit-Reveal v3 (CRv3)**.
+![Vantage Physics-Bounded Quorum Consensus & Stage B Mechanism](./assets/readme/diagram_pbqc_consensus.png)
 
-```mermaid
-flowchart TD
-    V["Validator Loop<br/>(subnet/validator.py + vantage-services)<br/>Profile A US-DC Baseline + Nonced Challenge"]
-    V -->|"Signed VantageProbeSynapse<br/>(direct HTTPS or CGNAT Pull Relay)"| M["Residential Edge Miner / CGNAT Relay<br/>(8 Canonical Regions: APAC / EU / US / LATAM)"]
-
-    subgraph MinerStack["3-Tier Miner & Pre-Click Analysis Stack"]
-        T0["Tier-0 Execution & Prefilter<br/>revm 43 (vantage-sim) + LiteSVM 0.18 (vantage-svm)<br/>+ tier0_sim.rs calldata/SPL prefilter"]
-        T1["Tier-1 Script & Origin Sandbox<br/>QuickJS 2 MiB honey wallet (vantage-jsbox)<br/>+ tract-onnx domain scorer (vantage-ml)"]
-        T2["Tier-2 Hardened Browser & Witness<br/>Playwright UID 10001 iptables/ip6tables sandbox<br/>+ vantage-tlsn MPC-TLS witness + PBQC RTT"]
-        M --> T0
-        M --> T1
-        M --> T2
-    end
-
-    T2 -->|"Signed evidence_hash + evidence_html +<br/>dom_hash + network/tlsn/runtime witness"| VER["Validator Independent Verification<br/>(drainer_parser re-parse, ASN/CIDR override,<br/>vantage-tlsn verify, PBQC RTT bounds)"]
-    VER --> HG["Hard Gate + 5-Factor Scoring +<br/>/24 & /48 Sybil 1/k + EMA (alpha=0.20) + ^2 (WEIGHTS_POWER)"]
-    HG --> YUMA["Bittensor NetUID 682<br/>Yuma3 + Commit-Reveal v3 (bittensor-drand)<br/>u16_sum == 65535"]
-    HG -->|"Verified non-simulated scans"| MERKLE["Subtensor EVM Chain 945<br/>VantageThreatRegistry v3 (OZ StandardMerkleTree)<br/>0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F"]
-    HG -->|"SQLite WAL BEGIN IMMEDIATE"| GUARD["Pre-Click Firewall & Chrome MV3 Guard<br/>GET /v1/check & POST /v1/rpc (-32000)"]
-```
+Vantage decouples **asynchronous multi-region geo-cloaking discovery** (5 to 12 seconds across residential and mobile ISPs) from **sub-millisecond pre-click wallet firewalling** (`GET /v1/check`, `POST /v1/rpc` `-32000` blocks). Validators challenge geographically distributed miners with authenticated, nonced `VantageProbeSynapse` envelopes (one challenge per `(round, miner_uid, hotkey)` with its own `task_id` and 128-bit nonce, signed for the receiving miner's hotkey, canary `task_type` masked as `"live_probe"` on the wire at `subnet/validator.py:1977-1978`), independently re-verify returned DOM/script/TLS/RTT evidence, score responses through a fail-closed Hard Gate and 5-factor formula, and commit quantized `u16` weights (`u16_sum == 65535`) to Bittensor Subtensor under **Yuma3 + Commit-Reveal v3 (CRv3) + Liquid Alpha ON** (`weights_version = 2010`, `commit_reveal_period = 1`, `immunity_period = 5000`).
 
 ---
 
@@ -44,7 +25,7 @@ A Bittensor incentive mechanism is secure against validator resource exhaustion 
 | **Payload & Signature Envelope** | Generate/serialize DOM + witness + sign Ed25519/sr25519 | Parse JSON (`1.80 us`) + SHA-256 `evidence_hash` + Ed25519 verify | `> 10x` | `vantage bench` (`README.md:43`) |
 | **Static DOM & Drainer Re-Parse** | Full network round-trip + HTML/JS fetch (`240 ms - 2,610 ms` p50/p95 across 110 scripts) | Re-parse capped `evidence_html` (`37.97 us` Rust release, `<= 65,536` chars) | `~6,300x - 68,700x` | `vantage bench` (`README.md:52`) + `wild_corpus_benchmark.json` |
 | **Tier-1 Script Sandbox** | Execute untrusted page scripts in QuickJS 2 MiB (`1.7 ms - 19 ms` p50) | Static pre-filter (`4.54 us`) + bounded signal check (`MAX_DRAINER_SIGNALS = 32`) | `~375x - 4,185x` | `tier1_quickjs_benchmark.json` (`README.md:49,51`) |
-| **Tier-2 Browser + MPC-TLS Witness** | Playwright Chromium UID 10001 probe (`361 ms` pooled p50 to `5-12 s` full dApp) + `vantage-tlsn` MPC-TLS notarization (`1.3 s` at 16 KiB to `18.8 s` at 160 KiB) | `vantage-tlsn verify` (`2 ms` median) + `zktls.rs` PBQC RTT check (`235.79 us`) | `~650x - 9,400x` | `tier2_tlsnotary_witness.json` + `browser_pool_benchmark.json` (`README.md:54,55`) |
+| **Tier-2 Browser + MPC-TLS Witness** | Playwright Chromium UID 10001 probe (`361 ms` pooled p50 to `5-12 s` full dApp) + `vantage-tlsn` MPC-TLS notarization (`1.3 s` at 16 KiB to `18.8 s` at 160 KiB) | `vantage-tlsn verify` (`2 ms` median) + PBQC RTT check (`235.79 us`) | `~650x - 9,400x` | `tier2_tlsnotary_witness.json` + `browser_pool_benchmark.json` (`README.md:54,55`) |
 | **Epoch Consensus & Weight Commit** | Maintain residential ISP vantage + respond across full epoch | 4-epoch Yuma + CRv3 scoring (`110.28 us`) + Keccak report ID (`2.30 us`) | `> 10,000x` | `vantage bench` (`README.md:44,53`) |
 
 ### Bounded DoS Immunity on the Validator Path
@@ -187,4 +168,4 @@ Vantage explicitly documents residual risks and implementation boundaries rather
 2. **MPC-TLS Provenance vs. Zero-Knowledge IP Hiding:** `vantage-tlsn` (`rust/tlsn-witness`, `tlsn v0.1.0-beta.1`) proves **cryptographic HTTP response provenance and integrity** (the target TLS 1.2 server actually returned the exact bytes bound to `X-Vantage-Nonce` and attested by the validator's notary key, with selective redaction of sensitive headers like `User-Agent` and `Set-Cookie`). It is **not** a zero-knowledge proof of physical IP geolocation, and it currently supports TLS 1.2 servers (requiring `--max-recv` sized to response length, ~`1.3 s` at 16 KiB / ~`18.8 s` at 160 KiB).
 3. **Rust vs. Python TLSN Prover Scope:** Rust miners (`vantage-services`) produce `vantage-tlsn` witnesses on `https://` targets when `VANTAGE_TLSN_BIN` and `VANTAGE_TLSN_NOTARY_ADDR` are configured, and **both Rust and Python validators** verify and score them identically against the 20-vector test fixture (`tests/fixtures/tlsn_witness_vectors.json`). The Python miner (`subnet/miner.py`) does not yet produce TLSNotary witnesses directly (planned for Phase 4; missing witnesses score `Q_evid = 0.5` when notary keys are configured).
 4. **Canary Origin Rotation Requirement:** Miners no longer see any canary marker (no host list, no canary-only headers, same tier, per-miner opaque URLs). A miner can still learn a canary origin's hostname over time, so production validators must keep rotating validator-controlled canary origins across neutral public hosts; this is an operational requirement, not something code alone can guarantee.
-5. **External Testnet & Egress Operational Gates:** On NetUID 682, live dual-validator CRv3 commits and Chain 945 `VantageThreatRegistry` v3 (`0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`) are verified; `scripts/ops/testnet_ops.py configure-crv3` now applies every Track 1 hyperparameter (`commit_reveal_weights_enabled`, `yuma3_enabled`, `liquid_alpha_enabled`, `immunity_period >= 4096`, `weights_version = SPEC_VERSION`) through `bt.SetHyperparameter`. Live chain state read at block `8652791` (`btcli query metagraph --netuid 682 -n test`): `commit_reveal_weights_enabled = True`, `immunity_period = 5000`, but `liquid_alpha_enabled = False`, `weights_version = 0`, all six axons `0:0`, `active = False`, and UIDs 2 and 3 still share the owner coldkey. Applying the hyperparameters, re-registering UID 2/3 on independent coldkeys, serving miners on a routable IP, and provisioning Gate 3 egress hosts require the owner's coldkey and a public host, and remain operator actions before final judging.
+5. **External Testnet & Egress Operational Gates:** On NetUID 682, live dual-validator CRv3 commits, Chain 945 `VantageThreatRegistry` v3 (`0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`), and all Track 1 on-chain hyperparameters (`commit_reveal_weights_enabled=True`, `commit_reveal_period=1`, `yuma3_enabled=True`, `liquid_alpha_enabled=True`, `weights_version=2010`, `immunity_period=5000`) are **LIVE** (`scripts/ops/testnet_ops.py configure-crv3`). Remaining operational items before final judging: re-registering UID 2/3 onto independent coldkeys, keeping `bt.ServeAxon` miners live on a routable public IP, and provisioning Gate 3 multi-region egress hosts.

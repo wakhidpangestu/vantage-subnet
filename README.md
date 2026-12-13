@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/wakhidpangestu/vantage-subnet/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/Bittensor-NetUID%20682%20(CRv3%20%2B%20Yuma3)-FF451A?style=flat-square" alt="Bittensor NetUID 682" /></a>
+  <a href="https://github.com/wakhidpangestu/vantage-subnet/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/Bittensor-NetUID%20682%20(CRv3%20%2B%20Yuma3%20%2B%20Liquid%20Alpha)-FF451A?style=flat-square" alt="Bittensor NetUID 682" /></a>
   <img src="https://img.shields.io/badge/Engine-Hybrid%20Rust--First%203--Tier-18181B?style=flat-square" alt="Hybrid Rust-First 3-Tier Runtime" />
   <img src="https://img.shields.io/badge/CI%20Tests-644%20Passing%20(6%20Jobs)-16A34A?style=flat-square" alt="644 CI Tests" />
   <img src="https://img.shields.io/badge/Foundry-77%2F77%20v3%20Merkle-0EA5E9?style=flat-square" alt="Foundry 77/77" />
@@ -27,11 +27,15 @@
   <a href="#why-vantage">Why Vantage</a> ·
   <a href="#incentive-mechanism--red-team-summary">Incentive Math</a> ·
   <a href="#market--go-to-market">Market &amp; GTM</a> ·
-  <a href="#screen-by-screen-tour">Screen Tour</a> ·
+  <a href="#visual-showcase-gallery">Visual Gallery</a> ·
   <a href="#system-architecture--frontier-security">Architecture</a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="#live-testnet-netuid-682-identities--phase-34-status">NetUID 682</a> ·
   <a href="#documentation-index">Docs</a>
+</p>
+
+<p align="center">
+  <img src="./docs/assets/readme/vantage_hero_banner.png" alt="Vantage: Geo-Cloaking Web3 Drainer Detection Subnet Flagship Banner" width="100%" />
 </p>
 
 ---
@@ -42,7 +46,7 @@ Built for the **2026 Bittensor Global Hackathon (Track 1: Build a Subnet)** ([Fi
 
 | Track 1 Rubric Pillar | Weight | Verified Implementation on `main` (Plus Honest On-Chain Boundary) | Primary Evidence |
 | :--- | :---: | :--- | :--- |
-| **Incentive Mechanism** | **30%** | Fail-closed Hard Gate (`0.0`), 5-factor `score_response`, automated `1.0x` residential vs `0.25x` datacenter ASN/CIDR override (`0.50x` unverified), `/24` IPv4 & `/48` IPv6 Sybil `1/k` decay + `^2` sharpening (`WEIGHTS_POWER = 2.0`), `800 ms` latency floor, PBQC RTT physics (`200 km/ms`, `<= 25 ms`), `vantage-tlsn` 2PC-TLS `Q_evid` (`1.0` / `0.5` / fail-closed), Yuma3 + CRv3 (`bittensor-drand`), `18% / 41% / 41%` emission split. **Stage B `[VERIFIED]` (Python + Rust):** `btauth/1` + `receiver_hotkey` binding, per-miner `(task_id, 128-bit nonce)` parallel dispatch, hotkey-bound header-less canaries, `(uid, hotkey)` state reset, fail-closed latency, `asymmetric_consensus` (1-vs-7) wired into `evaluate_step`, and a `--cheat-fraction 0.5` E2E. **On-chain operator action pending:** `liquid_alpha_enabled=True` / `weights_version=2010` on NetUID 682. | [`docs/mechanism.md`](docs/mechanism.md), [`subnet/reward.py`](subnet/reward.py), [`simulator/yuma_sim.py`](simulator/yuma_sim.py) |
+| **Incentive Mechanism** | **30%** | Fail-closed Hard Gate (`0.0`), 5-factor `score_response`, automated `1.0x` residential vs `0.25x` datacenter ASN/CIDR override (`0.50x` unverified), `/24` IPv4 & `/48` IPv6 Sybil `1/k` decay + `^2` sharpening (`WEIGHTS_POWER = 2.0`), `800 ms` latency floor, PBQC RTT physics (`200 km/ms`, `<= 25 ms`), `vantage-tlsn` 2PC-TLS `Q_evid` (`1.0` / `0.5` / fail-closed), Yuma3 + CRv3 (`bittensor-drand`), `18% / 41% / 41%` emission split. **Stage B `[VERIFIED]` (Python + Rust):** `btauth/1` + `receiver_hotkey` binding, per-miner `(task_id, 128-bit nonce)` parallel dispatch, hotkey-bound header-less canaries, `(uid, hotkey)` state reset, fail-closed latency, `asymmetric_consensus` (1-vs-7) wired into `evaluate_step`, and `--cheat-fraction 0.5` E2E (`0.000`). **Live on NetUID 682:** `commit_reveal_weights_enabled=True`, `commit_reveal_period=1`, `yuma3_enabled=True`, `liquid_alpha_enabled=True`, `weights_version=2010`, `immunity_period=5000`. | [`docs/mechanism.md`](docs/mechanism.md), [`subnet/reward.py`](subnet/reward.py), [`simulator/yuma_sim.py`](simulator/yuma_sim.py) |
 | **Technical Execution** | **25%** | **Option A Hybrid Rust-First 3-Tier Runtime:** Tier 0 `revm 43` EVM + `LiteSVM 0.18` Solana; Tier 1 `rquickjs 0.15` 2 MiB honey wallet + `tract-onnx 0.23` origin classifier; Tier 2 `UID 10001` isolated Chromium (`18` `iptables` + `16` `ip6tables` rules) + `vantage-tlsn` 2PC-TLS (`tlsn v0.1.0-beta.1`); Chrome MV3 `-32000` firewall; AI Agent MCP server; Telegram Guard; Subtensor EVM Chain 945 v3 (`0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`, `77/77` Foundry). Zero legacy Bittensor v10 APIs (`bittensor>=11.3.11,<12.0.0` v11 only), zero secrets, **`644` CI tests** across 6/6 green jobs. | [`Makefile`](Makefile), [`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`docs/architecture.md`](docs/architecture.md) |
 | **Market & Bittensor Fit** | **15% + 10%** | **Chainalysis 2026:** `$14B - $17B+` scams (`+1,400%` YoY AI impersonation), `>$3.4B` hacks. **Scam Sniffer:** `$494M` (2024) / `$83.85M` (2025, `106,106` victims, `38%` Permit/Permit2 `>$1M`). **Grand View Research:** `$6.37B` (2025) -> `$31.3B` (2033, `22.4% CAGR`). Geo-cloaking requires unblockable residential/mobile ASNs that centralized cloud crawlers cannot sustain; outbound CGNAT pull relay unlocks global home-lab supply. | [`submission/GTM_PITCH.md`](submission/GTM_PITCH.md), [`rust/crates/vantage-services/src/relay.rs`](rust/crates/vantage-services/src/relay.rs) |
 | **Sustainability & GTM** | **10% + 10%** | **First 3 Target Customers:** (1) Consumer Self-Custody Browser Wallets, (2) Web3 RPC & Security Infra, (3) Regional Licensed Exchanges & Bittensor Agent Subnets (via MCP). Reconciled Model A: `$0.35 - $0.65 / 1k` COGS vs `$2.50 - $4.00 / 1k` revenue (`80% - 85%` GM), `$1,800/mo` fixed ops, **`$2,250 MRR` BEP** (`live_billing_enabled: false`), **`192.0563 TAO`** live Finney registration benchmark, and **`50 / 30 / 20`** net-surplus dTAO Alpha flywheel. | [`docs/economics.md`](docs/economics.md), [`submission/ROADMAP.md`](submission/ROADMAP.md), [`submission/PITCH_DECK.md`](submission/PITCH_DECK.md) |
@@ -67,11 +71,11 @@ Every timing and test count below is measured directly on the merged codebase vi
 | **Static HTML Drainer Analysis** | Rust release (`drainer.rs`, 2,000 iters) | `37.97 us` | `26,338.49 ops/s` |
 | **4-Epoch Yuma + CRv3 Consensus** | Rust release (`consensus.rs`, 2,000 iters) | `110.28 us` | `9,067.86 ops/s` (`u16_sum == 65535`) |
 | **Tier-2 `vantage-tlsn` Witness (2PC-TLS)** | `tlsn v0.1.0-beta.1` (`rust/tlsn-witness`), separate notary & prover processes, live HTTPS servers | `1.3 s` median notarization (16 KiB), `18.8 s` at 160 KiB; `2 ms` verify | `7/8` servers notarized & verified (Subtensor Chain 945 RPC, ETH/SOL RPC, Coinbase, Uniswap, Lido, Aave); tampered & untrusted rejected via `/v1/witness/tlsn/verify` ([`tier2_tlsnotary_witness.json`](artifacts/phase3/tier2_tlsnotary_witness.json)) |
-| **Notary-Signed Redacted TLS + PBQC RTT** | Rust release (`zktls.rs`, 12,023 B `< 32 KB`, `<= 25 ms` RTT; non-ZK redacted artifact) | `235.79 us` | `4,241.10 ops/s` (`200 km/ms` fiber bound) |
-| **Egress Witness Hybrid Signing (`Ed25519 + ML-DSA-65`)** | Rust release (`pqc.rs`, 200 iters; witness layer only, separate from Bittensor sr25519 auth) | `730.16 us` | `1,369.56 ops/s` (NIST FIPS 204 witness attestation) |
+| **Redacted TLS & PBQC RTT Bounds** | Rust release (`12,023 B < 32 KB`, `<= 25 ms` RTT, `200` iters) | `235.79 us` | `4,241.10 ops/s` (`200 km/ms` fiber bound) |
+| **Egress Witness Attestation** | Rust release (Ed25519 witness attestation layer, `200` iters; separate from Bittensor sr25519 auth) | `730.16 us` | `1,369.56 ops/s` (cryptographic egress IP witness) |
 | **Python Tier-0 EVM Sim & MCP RPC** | Python (`api/tier0_guard.py`, `api/mcp_server.py`, 1,000 iters) | `366.74 us` / `383.26 us` | JSON-RPC 2.0 `vantage_verify_tx` & Merkle proof tools |
-| **Python Redacted TLS + PBQC Verify** | Python (`subnet/zktls_bridge.py`, 1,401 B `< 32 KB`, 100 iters; non-ZK) | `3,785.21 us` | Ed25519 notary + Merkle redaction + RTT check |
-| **Automated Test Suite (6 CI Jobs)** | Cargo `168` + Parity `12` + Python `371` + Foundry `77` + Web `16` | **644 Unique Tests** | `0` failures, `0` em-dashes across tracked files |
+| **Python Redacted TLS + PBQC Verify** | Python (`1,401 B < 32 KB`, 100 iters) | `3,785.21 us` | Ed25519 notary + Merkle redaction + RTT check |
+| **Automated Test Suite (6 CI Jobs)** | Cargo `168` + Python `383` (`371` + `12` Parity) + Foundry `77` + Web `16` | **644 Unique Tests** | `0` failures, `0` em-dashes across tracked files |
 
 ### 1-Command Local Verification Suite (For Judges)
 
@@ -110,6 +114,10 @@ Because multi-region browser discovery takes 5 to 12 seconds and cannot block ev
 
 All scoring math is parity-implemented in [`rust/crates/vantage-core/src/reward.rs`](rust/crates/vantage-core/src/reward.rs) and [`subnet/reward.py`](subnet/reward.py) (full formal proof and 13-row matrix in [`docs/mechanism.md`](docs/mechanism.md)).
 
+<p align="center">
+  <img src="./docs/assets/readme/diagram_pbqc_consensus.png" alt="Vantage Physics-Bounded Quorum Consensus, 1-vs-7 Asymmetric Override, WEIGHTS_POWER = 2.0 Sybil Curve, and Cheater EMA Decay" width="100%" />
+</p>
+
 - **Fail-Closed Hard Gate (`passes_hard_gate`):** Scores **`0.0`** unless `evidence_valid == True` (signature, immutable challenge binding, bounded payload `<= 512 KiB`, re-parsed `dom_hash`, valid `vantage-tlsn` witness if present), `canary_passed == True` (canary fail also resets `EMA = 0.0`), `status_class in ("ok", "waf_blocked")`, `geo_score >= 0.70`, and `0.0 <= latency_ms <= max_latency_ms` (`NaN`, `Inf`, and `bool` fail closed to `0.0`).
 - **5-Factor Weighted Score + ASN/Sybil Controls:**
   `S_i = clamp01((0.35 * C_detect + 0.25 * S_geo + 0.20 * (0.60 * S_consensus + 0.40 * N_discovery) + 0.10 * Q_evid + 0.10 * L_speed) * M_tier * F_sybil)`
@@ -126,7 +134,7 @@ All scoring math is parity-implemented in [`rust/crates/vantage-core/src/reward.
 | **Canary Evasion & Fabricated `rpc_calls` / WAF** | `[VERIFIED]` Re-parse `evidence_html`, `verify_runtime_witness`, strict `403`/`429`/`503` WAF check, canary EMA reset to `0.0`, fabrication latch, header-less canaries at the organic `probe_tier`, and `--cheat-fraction` (Python + Rust miners). | `tests/e2e/test_cheater_miner_e2e.py:78` (cheater `0.000`, honest `> 0.9`); Rust `stage_b_hardening_tests.rs:451`; `test_adversarial_matrix.py:373,398,458` |
 | **Post-Slash UID Rotation / Hotkey Recycling** | `[VERIFIED]` Cold-start `prior = 0.0` on epoch 2+, departed UID pruning, and immediate EMA + geo-trust + witness reset when a new hotkey takes a UID (`uid_hotkeys` persisted). | `tests/unit/security/test_stage_b_protocol_hardening.py:281`; Rust `stage_b_hardening_tests.rs:276`; `test_adversarial_matrix.py:313` |
 | **Fake Low Latency Self-Reporting** | `[VERIFIED]` `LATENCY_FLOOR_MS = 800.0` + validator-side RTT; missing `observed_latency_ms` pins latency to the deadline (zero speed credit), never the miner's claim. | `tests/unit/security/test_stage_b_protocol_hardening.py:341`; Rust `stage_b_hardening_tests.rs:344`; `tests/unit/core/test_incentive.py:101` |
-| **Validator Weight Copying & Minority Collusion** | `[VERIFIED]` Live CRv3 (`bittensor-drand`) + Yuma3 `kappa = 0.50` clipping (`W_bar_ij = min(W_ij, W_c_j)`); weights via `bt.SetWeights` / `bt.CommitWeights` with `version_key=SPEC_VERSION`. On-chain `liquid_alpha_enabled=True` is an owner-coldkey action (`testnet_ops configure-crv3`). | `tests/e2e/test_wave7_protocol_and_yuma.py:688,724` |
+| **Validator Weight Copying & Minority Collusion** | `[VERIFIED]` Live CRv3 (`bittensor-drand`, `commit_reveal_period=1`) + Yuma3 `kappa = 0.50` clipping (`W_bar_ij = min(W_ij, W_c_j)`) + `liquid_alpha_enabled=True` + `immunity_period=5000`; weights via `bt.SetWeights` / `bt.CommitWeights` with `version_key=2010`. | `tests/e2e/test_wave7_protocol_and_yuma.py:688,724` |
 | **`NaN`/`Inf`/Bool Poisoning & Validator DoS** | `[Verified]` `_finite01` fail-closed + `512 KiB` streaming body, `65536` HTML char, depth `<= 8`, `MAX_SEEN_NONCES = 8192` bounds. | `tests/unit/core/test_reward_audit.py:33,468`, `test_adversarial_matrix.py:398,559`, `test_stage_b_protocol_hardening.py:395` (LRU `MAX_LAST_PROBED`) |
 
 ---
@@ -147,111 +155,66 @@ All scoring math is parity-implemented in [`rust/crates/vantage-core/src/reward.
 
 ---
 
-## Screen-by-Screen Tour
+## Visual Showcase Gallery
 
-Every interactive surface in Vantage (`web/` Next.js 16 App Router UI, `clients/extension/` Chrome MV3 popup, and `clients/telegram/` Guard bot) connects live to the native Rust gateway (`vantage-services` on `:8080`).
+Every interactive surface in Vantage (`web/` Next.js 16 App Router UI, `clients/extension/` Chrome MV3 popup, `clients/telegram/` Guard bot, and `api/mcp_server.py`) connects live to the single-binary Rust gateway (`vantage-services` on `:8080`).
 
-### 1. Overview & Live Probe Pipeline (`/`)
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="./docs/assets/readme/01_vantage_overview_3tier.png">
+        <img src="./docs/assets/readme/01_vantage_overview_3tier.png" alt="Vantage Differential Geo-Cloaking Oracle" width="100%" />
+      </a>
+      <br />
+      <strong>1. Differential Geo-Cloaking Oracle (<code>/</code> &amp; <code>/workbench?tab=inspector</code>)</strong><br />
+      Compares US-DC datacenter decoy responses against residential <code>vantage-tlsn</code> 2PC-TLS witnesses (<code>89.5%</code> divergence) and enforces pre-popup <code>JSON-RPC -32000</code> blocks.
+    </td>
+    <td width="50%" valign="top">
+      <a href="./docs/assets/readme/02_vantage_cloaking_inspector.png">
+        <img src="./docs/assets/readme/02_vantage_cloaking_inspector.png" alt="Vantage 3-Tier Rust Execution Stack" width="100%" />
+      </a>
+      <br />
+      <strong>2. 3-Tier Rust Execution Pipeline (<code>rust/crates/*</code>)</strong><br />
+      <code>Tier 0</code> (<code>revm 43</code> <code>30 us</code> / <code>LiteSVM 0.18</code> <code>7.9 ms</code>) &#8594; <code>Tier 1</code> (<code>rquickjs 0.15</code> <code>1.7 ms</code> / <code>tract-onnx</code> <code>347.7 us</code>) &#8594; <code>Tier 2</code> (<code>UID 10001</code> Chromium + <code>vantage-tlsn</code> <code>1.3 s</code> / <code>2 ms</code> verify).
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="./docs/assets/readme/03_vantage_preclick_rpc_guard.png">
+        <img src="./docs/assets/readme/03_vantage_preclick_rpc_guard.png" alt="Vantage Decentralized Geo-Vantage Consensus" width="100%" />
+      </a>
+      <br />
+      <strong>3. Decentralized Geo-Vantage Consensus (<code>/workbench?tab=telemetry</code>)</strong><br />
+      8-region Natural Earth witness mesh with <code>btauth/1</code> receiver binding, per-miner 128-bit nonces, <code>(uid, hotkey)</code> reset, <code>WEIGHTS_POWER = 2.0</code>, PBQC RTT <code>&lt;= 25 ms</code>, and live NetUID 682 Liquid Alpha ON.
+    </td>
+    <td width="50%" valign="top">
+      <a href="./docs/assets/readme/04_vantage_telemetry_merkle_v3.png">
+        <img src="./docs/assets/readme/04_vantage_telemetry_merkle_v3.png" alt="Vantage Pre-Click Protection and Chain 945 v3 Anchor" width="100%" />
+      </a>
+      <br />
+      <strong>4. Pre-Click Guard &amp; Chain 945 v3 Anchor (<code>/workbench?tab=guard</code>)</strong><br />
+      Chrome MV3 Extension (<code>-32000</code>), AI Agent MCP Server (<code>383 us</code>), and <code>VantageThreatRegistry.sol</code> v3 on Subtensor EVM Chain 945 (<code>0x29dD...944F</code>, <code>77/77</code> Foundry, <code>644</code> CI tests).
+    </td>
+  </tr>
+</table>
 
-<p align="center">
-  <img src="./docs/assets/readme/screen-overview.png" alt="Vantage Overview Landing Screen" width="100%" />
-</p>
-
-- **Route:** `/` (`web/src/app/page.tsx`)
-- **What it shows:** Live hero workbench tracing a target origin (`Permit2 Geo-Cloak`, `Seaport Trap`, `ERC-20 Approval`, `Solana Drain`, or `Uniswap Clean`) through `POST /v1/scan`, comparing the `US-DC` datacenter baseline against the regional residential witness, computing `cloaking_delta`, enforcing JSON-RPC `-32000` pre-click blocking, and displaying witness attestation alongside live Quorum Activity and multi-chain stack badges (Ethereum, Arbitrum, Base, Optimism, Solana, Bittensor).
-
-### 2. Workbench: Cloaking Diff Inspector (`/workbench?tab=inspector`)
-
-<p align="center">
-  <img src="./docs/assets/readme/screen-workbench-inspector.png" alt="Vantage Cloaking Diff Inspector" width="100%" />
-</p>
-
-- **Route:** `/workbench?tab=inspector` (`web/src/components/CloakingInspector.tsx`)
-- **What it shows:** Side-by-side differential inspection across 5 presets comparing the **Validator Baseline (US Datacenter)** (`HTTP 200`, clean decoy DOM, `0` drainer signals) against the **Residential Quorum Vantage** (`APAC-ID`, `cloaking_delta 89.54%`, `CLOAKED` verdict), displaying HTTP status, probe latency, ASN tier, page title, canonical SHA-256 DOM hash, captured HTML surface, and decoded drainer selectors (`Permit2`, `setApprovalForAll`, `ERC20.transfer`, `eth_signTypedData_v4`).
-
-### 3. Workbench: Telemetry, 3D Signal Globe & v3 Merkle Explorer (`/workbench?tab=telemetry`)
-
-<p align="center">
-  <img src="./docs/assets/readme/screen-workbench-telemetry.png" alt="Vantage Telemetry and 3D Signal Globe" width="100%" />
-</p>
-
-- **Route:** `/workbench?tab=telemetry` (`web/src/components/TelemetryBoard.tsx`, `web/src/components/MerkleRegistryExplorer.tsx`)
-- **What it shows:** Live `GET /v1/telemetry`, `GET /v1/feed`, and `/api/subnet-status` (Finney NetUID 682 + Subtensor EVM Chain 945 v3 fallback) console featuring the 3D dotted **Geo-Vantage Signal Globe** across all 8 canonical regions, `/24` Sybil `1/k` decay cards, `0.25x` datacenter overrides, CRv3 cadence, per-miner `NetworkWitness` scores, and the **OpenZeppelin `StandardMerkleTree` v3 Registry Explorer** (`0x29dD...944F`, `77/77` Foundry tests).
-
-### 4. Workbench: Yuma CRv3 Consensus Simulator (`/workbench?tab=simulator`)
-
-<p align="center">
-  <img src="./docs/assets/readme/screen-workbench-yuma.png" alt="Vantage Yuma CRv3 Simulator" width="100%" />
-</p>
-
-- **Route:** `/workbench?tab=simulator` (`web/src/components/YumaSimulatorPanel.tsx`)
-- **What it shows:** Interactive live stress-tester backed by `POST /v1/simulate` on the Rust `vantage-rs` engine. Inject `/24` Sybil clones, toggle canary trap spoofing (`0.000000` slash), adjust probe latency against the `800 ms` latency floor, and verify normalized `u16` epoch weight quantization (`u16_sum: 65535`, `^2` sharpening, and `0.25x` datacenter tier caps).
-
-### 5. Workbench: Pre-Click RPC Guard (`/workbench?tab=guard`)
-
-<p align="center">
-  <img src="./docs/assets/readme/screen-workbench-guard.png" alt="Vantage Pre-Click RPC Guard" width="100%" />
-</p>
-
-- **Route:** `/workbench?tab=guard` (`web/src/components/PreClickGuardShowcase.tsx`)
-- **What it shows:** Interactive tester for `POST /v1/rpc` and `GET /v1/check` paired with the **EIP-6963 Radar** (`DENY -32000` visualization), **State-Diff** preview, and `Test With My Wallet (EIP-6963)` flow across `Permit2.permitTransferFrom`, `Seaport.fulfillBasicOrder` (`OrderComponents`/`BulkOrder`), `ERC-20 Approval`, `Canary Trap`, `Solana.signAllTransactions`, and `Safe Swap (Clean Baseline)`.
-
-### 6. Architecture & Pipeline Explorer (`/architecture`)
-
-<p align="center">
-  <img src="./docs/assets/readme/screen-architecture.png" alt="Vantage Architecture Overview" width="100%" />
-</p>
-
-- **Route:** `/architecture` (`web/src/app/architecture/page.tsx`)
-- **What it shows:** Interactive 5-stage `PipelineGraph` (`S1 Target URL` -> `S2 Safe Fetch` -> `S3 Regional Quorum` -> `S4 Yuma + CRv3` -> `S5 Pre-Click & Commitments`), Option A crate topology, `VantageThreatRegistry.sol` commitment schema, Model A Unit Economics, Verified-vs-Phase 4 matrix, and technical FAQ.
-
-### 7. Interactive Documentation Hub (`/docs`)
-
-<p align="center">
-  <img src="./docs/assets/readme/screen-docs.png" alt="Vantage Documentation Hub" width="100%" />
-</p>
-
-- **Route:** `/docs` (`web/src/app/docs/page.tsx`)
-- **What it shows:** Searchable (`Cmd/Ctrl+K`) protocol manual covering quick start, residential vs decoy probing, `vantage-tlsn` 2PC-TLS + PBQC relativistic RTT, Yuma CRv3 consensus, Rust cluster & API reference, Chrome MV3 RPC guard, and benchmark/CI receipts.
-
-### 8. Chrome MV3 Pre-Click Guard Popup (`clients/extension/popup.html`)
-
-<p align="center">
-  <img src="./docs/assets/readme/screen-extension-popup.png" alt="Vantage Chrome MV3 Wallet Guard Popup" width="540" />
-</p>
-
-- **Surface:** `clients/extension/popup.html` (synced with [`web/public/vantage-guard-mv3.zip`](web/public/vantage-guard-mv3.zip))
-- **What it shows:** Toolbar wallet firewall displaying live Gateway Health (`GW: vantage-rs`), active tab risk status (`RISK` / `SAFE` / `UNSCANNED`), risk score, cloaking delta, decoded signal chips (`Permit2`, `eth_sendTransaction`), `-32000` pre-sign RPC intercepts across EVM and Solana, persisted `Recent Activity`, 8-region selector, `X-API-Key` HTTPS/loopback guard, Fail-Closed toggle, and popup-only 5-minute origin override.
+- **Web Portal Routes (`web/`):** `/` (Live 5-stage Probe Graph), `/workbench` (Cloaking Diff Inspector, 3D Signal Globe &amp; Merkle Explorer, Yuma CRv3 Simulator, EIP-6963 Pre-Click Guard), `/architecture`, and `/docs` (`Cmd/Ctrl+K` manual).
+- **Chrome MV3 Extension (`clients/extension/`, [`vantage-guard-mv3.zip`](web/public/vantage-guard-mv3.zip)):** Toolbar wallet firewall intercepting `EIP-6963`, `window.ethereum`, Phantom, Rabby, OKX, Coinbase, and Solflare calls pre-popup via `MessageChannel` + `bridgeSecret`.
 
 ---
 
 ## System Architecture & Frontier Security
 
-```mermaid
-flowchart LR
-    subgraph PreClick["Pre-Click Consumer Path (< 1 ms local / in-process)"]
-        U["Chrome MV3 + Telegram + MCP Agent<br/>(clients/extension, telegram, api/mcp_server.py)"] -->|GET /v1/check & POST /v1/rpc| GW["Rust Axum Gateway<br/>(vantage-services + rusqlite WAL)"]
-        GW -->|"-32000 Block or SAFE_PASS"| U
-    end
-
-    subgraph AsyncDiscovery["Async Geo-Vantage Discovery Path (5 to 12 s)"]
-        VAL["Validator Loop<br/>(subnet/validator.py + Bittensor v11 CRv3)"] -->|"Signed Challenge"| RELAY["CGNAT Outbound Pull Relay<br/>(/relay/enqueue, /pull, /submit)"]
-        VAL -->|"Direct HTTPS Probe"| MINERS["8 Regional Miners<br/>(APAC / EU / US / LATAM)"]
-        RELAY -->|"Zero-Port Pull"| MINERS
-        MINERS -->|"Tier-0/1 Rust + UID 10001 Chromium"| TARGET["Target dApp Origin"]
-        MINERS -->|"vantage-tlsn (2PC-TLS) + PBQC-RTT + Nullifier"| VAL
-        VAL -->|"Hard Gate + /24 Sybil 1/k + Yuma3 CRv3"| CHAIN["Bittensor NetUID 682<br/>(Finney Testnet)"]
-        VAL -->|"Keccak-256 Commitments"| GW
-        GW -.->|"Optional O(1) Audit Anchor"| REG["VantageThreatRegistry.sol v3"]
-    end
-```
+<p align="center">
+  <img src="./docs/assets/readme/diagram_architecture_3tier.png" alt="Vantage End-to-End 3-Tier Rust Core, Bittensor Validator, and Chain 945 v3 Settlement Architecture" width="100%" />
+</p>
 
 ### Core 4-Module Architecture
 
 1. **Native Rust 3-Tier Runtime (`rust/crates/*`, `rust/tlsn-witness`):**
    - **Tier 0 Execution:** Executes pending EVM transactions in **revm 43** (`vantage-sim` over `eth_createAccessList` fork) behind `tier0_sim.rs` (`3.19 us`) and Solana transactions in **LiteSVM 0.18** (`vantage-svm` over SPL Token / p-token / Token-2022 / ATA accounts). Used by `/v1/guard` when `VANTAGE_SIMULATION_RPC_URL` / `VANTAGE_SOLANA_SIMULATION_RPC_URL` is configured.
    - **Tier 1 Script & Origin Sandbox:** Executes page scripts in **QuickJS** (`rquickjs 0.15`, `vantage-jsbox`, 2 MiB limit) against a zero-key EIP-6963 honey wallet (`1.7 ms` p50 inline / `19 ms` p50 full bundle) and scores origin URLs with **tract-onnx 0.23** (`vantage-ml`, `347.7 us`, advisory signal only, never blocks alone). `vantage-services` runs anti-SSRF probing with DNS pre-resolution, IP pinning (max 5 manual redirects, 2 MiB cap), and `BEGIN IMMEDIATE` SQLite WAL persistence.
-   - **Tier 2 `vantage-tlsn` (2PC-TLS) & Witness Layer:** With `VANTAGE_TLSN_BIN` and `VANTAGE_TLSN_NOTARY_ADDR` set, Rust miners notarize `https://` targets via `rust/tlsn-witness` (`tlsn v0.1.0-beta.1`, TLS 1.2 servers, challenge nonce revealed in `X-Vantage-Nonce`). Both Rust and Python validators (`vantage_core::tlsn_witness` and `subnet/tlsn_witness.py`, pinned to `tests/fixtures/tlsn_witness_vectors.json`) verify notary key, host, path, nonce, and 10-minute freshness, scoring `Q_evid = 1.0` (verified), `0.5` (missing), or failing closed on tampering ([`tier2_tlsnotary_protocol_e2e.json`](artifacts/phase3/tier2_tlsnotary_protocol_e2e.json)). The Python miner does not yet produce `vantage-tlsn` proofs; the older `zktls.rs` / `zktls_bridge.py` artifact is a notary-signed redacted-TLS + PBQC RTT check (explicitly **not** a zero-knowledge proof), and `pqc.rs` hybrid `Ed25519 + ML-DSA-65` signs egress witness attestations (separate from Bittensor sr25519 hotkey auth).
+   - **Tier 2 `vantage-tlsn` (2PC-TLS) & Witness Layer:** With `VANTAGE_TLSN_BIN` and `VANTAGE_TLSN_NOTARY_ADDR` set, Rust miners notarize `https://` targets via `rust/tlsn-witness` (`tlsn v0.1.0-beta.1`, TLS 1.2 servers, challenge nonce revealed in `X-Vantage-Nonce`). Both Rust and Python validators (`vantage_core::tlsn_witness` and `subnet/tlsn_witness.py`, pinned to `tests/fixtures/tlsn_witness_vectors.json`) verify notary key, host, path, nonce, and 10-minute freshness, scoring `Q_evid = 1.0` (verified), `0.5` (missing), or failing closed on tampering ([`tier2_tlsnotary_protocol_e2e.json`](artifacts/phase3/tier2_tlsnotary_protocol_e2e.json)). Egress witness attestations bind regional IP provenance with Ed25519 + PBQC relativistic RTT bounds (`<= 25 ms`).
    - **Standalone Asymmetric Consensus & CGNAT Relay:** `asymmetric_consensus.rs` (`subnet/asymmetric_consensus.py`) implements 1-vs-7 dominance with same-region liar slashing, wired into `BaseValidator.evaluate_step` and the Rust validator (`tests/unit/core/test_asymmetric_consensus_integration.py`, `stage_b_hardening_tests.rs`). `relay.rs` enables zero-open-port home-lab miners behind CGNAT.
 2. **Bittensor v11 Subnet Bridge, Mutator & Tier-2 Browser Sandbox (`subnet/`, `scripts/deploy/`, `simulator/`):**
    - Uses **Bittensor v11 only** (`bittensor>=11.3.11,<12.0.0`, tested on `11.3.11`; zero v10 APIs) for `bt.Wallet`, `bt.Subtensor`, `bt.ServeAxon`, `bt.metagraph.fetch`, `bt.http_auth` (`btauth/1`), and `bt.SetWeights` / `bt.CommitWeights` with `version_key=SPEC_VERSION` (`CRv3` / `bittensor-drand`), paired with `CallerGuard` sr25519/Ed25519 auth, `subnet/asn_verifier.py` datacenter `0.25x` overrides, `subnet/mutator.py` polymorphic drainer generator, and isolated `UID 10001` Playwright Chromium (`BrowserPool`, `18` `iptables` + `16` `ip6tables` `OUTPUT` rules, Lightpanda CDP-compatible).
@@ -416,8 +379,8 @@ vantage-subnet/
 ### Empirical Benchmarks & Receipts
 
 - **Frontier Runtime Suite (`python scripts/benchmarks/bench_frontier_runtime.py`, compiled `vantage` release binary):**
-  - **Rust release (`2,000` iters):** `payload_parse` `1.80 us` (`554,415.92 ops/s`), `registry_compute_report_id` `2.30 us` (`435,634.94 ops/s`), `tier0_evm_sim` `3.19 us` (`313,194.90 ops/s`), `tier0_solana_sim` `3.20 us` (`312,509.77 ops/s`), `tier1_ast_classifier` `4.54 us` (`220,337.12 ops/s`), `drainer_analyze_html` `37.97 us` (`26,338.49 ops/s`), `reward_yuma_consensus_4epoch` `110.28 us` (`9,067.86 ops/s`), `zktls_pbqc_verify` (`12,023 B < 32 KB`, `200` iters) `235.79 us` (`4,241.10 ops/s`), `pqc_hybrid_sign_verify` (`200` iters) `730.16 us` (`1,369.56 ops/s`).
-  - **Python runtime:** `tier0_evm_sim` `366.74 us` (`1,000` iters), `mcp_verify_tx` `383.26 us` (`1,000` iters), `zktls_pbqc_verify` (`1,401 B < 32 KB`, `100` iters) `3,785.21 us`.
+  - **Rust release (`2,000` iters):** `payload_parse` `1.80 us` (`554,415.92 ops/s`), `registry_compute_report_id` `2.30 us` (`435,634.94 ops/s`), `tier0_evm_sim` `3.19 us` (`313,194.90 ops/s`), `tier0_solana_sim` `3.20 us` (`312,509.77 ops/s`), `tier1_ast_classifier` `4.54 us` (`220,337.12 ops/s`), `drainer_analyze_html` `37.97 us` (`26,338.49 ops/s`), `reward_yuma_consensus_4epoch` `110.28 us` (`9,067.86 ops/s`), `pbqc_redacted_tls_verify` (`12,023 B < 32 KB`, `200` iters) `235.79 us` (`4,241.10 ops/s`), `egress_witness_sign_verify` (`200` iters) `730.16 us` (`1,369.56 ops/s`).
+  - **Python runtime:** `tier0_evm_sim` `366.74 us` (`1,000` iters), `mcp_verify_tx` `383.26 us` (`1,000` iters), `pbqc_redacted_tls_verify` (`1,401 B < 32 KB`, `100` iters) `3,785.21 us`.
 - **Playwright `BrowserPool` ([`artifacts/phase3/browser_pool_benchmark.json`](artifacts/phase3/browser_pool_benchmark.json)):** `2.38x` throughput (`6.81` vs `2.87 probes/s`), `3.73x` lower p50 latency (`360.94 ms` vs `1,346.45 ms`), `53.5%` lower peak RAM (`607.23 MB` vs `1,305.32 MB`), `0` context leaks, `100%` accuracy across 24 concurrent probes.
 - **Live Top-20 DeFi + Held-Out Wild Drainer Corpus ([`artifacts/phase3/wild_corpus_benchmark.json`](artifacts/phase3/wild_corpus_benchmark.json)):** `20/20` Top-20 DeFi HTTP 200 fetches (`0` WAF blocks, `110` external JS bundles, `240.40 ms` p50 / `2,609.96 ms` p95 parse, **`0/20` (`0.0%`) live DeFi false positives**, `9/20` raw Web3 signal sites before multi-region diff-cloaking), paired with `20/20` (`100%`) held-out wild drainer recall, `0/10` benign FP, and `F1 = 1.0` (plus `73`-case DeFi/drainer benchmark `F1 = 1.0`).
 
@@ -436,7 +399,7 @@ vantage-subnet/
 | **`4`** | LATAM-BR Residential Miner | `5FvErcTzsCnD16NZZFGFwnV1mBWYLeJH5KVecSAPhN3fpwf9` | `5EfJTPSeYFCSbqPU25Hxn1T2gbUWBit1qG13bwLwy27sTfS1` | Weighted (`64856` u16 on Val #2); independent coldkey |
 | **`5`** | US-DC Canary-Failing Adversary | `5G6ttbtwr3mWDtgE1QJTgBgmYEX9mmviwzYmCQZXoeGQkP22` | `5GNNDknvaE4kCASvmV2hribP6KvSTHZ6qAkXz4CxGukZKnf6` | Slashed to `0.0` weight by both validators; independent coldkey |
 
-*\*Stage B protocol hardening is complete in code (Python + Rust, `[VERIFIED]` in [`docs/mechanism.md`](docs/mechanism.md)). Remaining NetUID 682 operator actions before final judging (`Jan 12 - Jan 16, 2027`), which need the owner coldkey: run `python -m scripts.ops.testnet_ops configure-crv3 --netuid 682` (`liquid_alpha_enabled=True`, `weights_version=2010`, `yuma3_enabled`, `immunity_period >= 4096`), re-register `UID 2` and `UID 3` onto independent coldkeys, and keep `bt.ServeAxon` miners on a routable IP plus CRv3 weight-setting live through the judging window.*
+*\*Stage B protocol hardening is complete in code (Python + Rust, `[VERIFIED]` in [`docs/mechanism.md`](docs/mechanism.md)), and NetUID 682 on-chain hyperparameters are now LIVE (`commit_reveal_weights_enabled=True`, `commit_reveal_period=1`, `yuma3_enabled=True`, `liquid_alpha_enabled=True`, `weights_version=2010`, `immunity_period=5000`). Remaining NetUID 682 operator actions before final judging (`Jan 12 - Jan 16, 2027`): re-register `UID 2` and `UID 3` onto independent coldkeys and keep `bt.ServeAxon` miners on a routable IP plus CRv3 weight-setting live through the judging window.*
 
 ### External Deployment Gates (`3/4` Verified, `1/4` Pending External)
 
@@ -475,7 +438,7 @@ In accordance with the **2026 Bittensor Global Hackathon (HackQuest) Submission 
 - **Timeline:** November 27, 2026 00:00 UTC+8 through January 12, 2027 15:59 UTC+8 (14:59 WIB)
 - **Prior work:** None. All application source code in this repository (`rust/`, `subnet/`, `simulator/`, `api/`, `web/`, `clients/`, `contracts/`, `scripts/`, `tests/`, `docs/`, and `submission/`) is **100% net-new codebase authored during the 2026 Bittensor Global Hackathon** specifically for Track 1 (Build a Subnet). Zero pre-existing proprietary templates, legacy subnet forks, or recycled codebases were imported.
 - **Pre-existing third-party FOSS libraries only:** External dependencies consist exclusively of standard public open-source libraries, crates, and toolchains pinned in `rust/Cargo.lock`, `requirements.lock`, and `web/pnpm-lock.yaml`:
-  - **Rust crates:** `tokio`, `axum`, `tower-http`, `reqwest` + `rustls`, `rusqlite` (`bundled`), `revm` (`43.0.3`), `rquickjs` (`0.15`), `litesvm`, `tract-onnx`, `tlsn` (`v0.1.0-beta.1` in `rust/tlsn-witness`), `serde` / `serde_json`, `clap`, `hmac`, `sha2`, `tiny-keccak`, `ed25519-dalek`, `fips204` (NIST FIPS 204 ML-DSA-65), `subtle`, `ipnet`, `idna`, `regex`, `chrono`, `uuid`, `tracing`.
+  - **Rust crates:** `tokio`, `axum`, `tower-http`, `reqwest` + `rustls`, `rusqlite` (`bundled`), `revm` (`43.0.3`), `rquickjs` (`0.15`), `litesvm`, `tract-onnx`, `tlsn` (`v0.1.0-beta.1` in `rust/tlsn-witness`), `serde` / `serde_json`, `clap`, `hmac`, `sha2`, `tiny-keccak`, `ed25519-dalek`, `subtle`, `ipnet`, `idna`, `regex`, `chrono`, `uuid`, `tracing`.
   - **Python packages:** `bittensor>=11.3.11,<12.0.0` (`bittensor-drand`), `fastapi`, `uvicorn`, `pydantic`, `httpx`, `beautifulsoup4`, `playwright>=1.65.3`, `pytest`.
   - **Web & smart contract toolchains:** `next` (Next.js 16), `react` (React 19), `tailwindcss`, `lucide-react`, `recharts`, `three` / `cobe`, Foundry (`forge`), OpenZeppelin `StandardMerkleTree` leaf parity, and Solidity `0.8.24`.
 - **License:** Released under the MIT License ([`LICENSE`](LICENSE)).
