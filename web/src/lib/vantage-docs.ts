@@ -77,7 +77,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
           },
           {
             lead: "Not an unverified claim set.",
-            text: "Hybrid Rust-First Runtime delivers live Finney NetUID 682 multi-UID dual-validator CRv3 proof (block 8616539, neuron_count: 6 across 4 coldkeys / 6 hotkeys; Validator #2 8616333-0008 revealed on-chain at round 34645029, Validator #1 8616375-0006 committed for round 34646471, both validator_permit: true), live Subtensor EVM Testnet VantageThreatRegistry.sol v3 deployment (Chain ID 945, 0x44B01f2A29Ad7a0c7396686bBD56aB25c3346C42), pure-Rust Tier-0 revm/LiteSVM + Tier-1 2 MB QuickJS + Tier-2 UID 10001 Lightpanda/Playwright + 8-region zkTLS witnesses (<32 KB .presentation.tlsn) + PBQC RTT (<= 25 ms) + ML-DSA-65 internal inter-node PQC signing, CGNAT outbound relay, 77/77 Foundry tests, Chrome MV3 extension, and MCP server (vantage_verify_tx).",
+            text: "Hybrid Rust-First Runtime delivers live Finney NetUID 682 multi-UID dual-validator CRv3 proof (block 8616539, neuron_count: 6 across 4 coldkeys / 6 hotkeys; Validator #2 8616333-0008 revealed on-chain at round 34645029, Validator #1 8616375-0006 committed for round 34646471, both validator_permit: true), live Subtensor EVM Testnet VantageThreatRegistry.sol v3 deployment (Chain ID 945, 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F), pure-Rust Tier-0 revm/LiteSVM + Tier-1 2 MB QuickJS + Tier-2 UID 10001 Lightpanda/Playwright + 8-region zkTLS witnesses (<32 KB .presentation.tlsn) + PBQC RTT (<= 25 ms) + ML-DSA-65 internal inter-node PQC signing, CGNAT outbound relay, 77/77 Foundry tests, Chrome MV3 extension, and MCP server (vantage_verify_tx).",
           },
         ],
       },
@@ -370,7 +370,7 @@ if (same_macro || d_km <= 3500.0) && rtt_ms > max_regional_rtt_ms {
     blocks: [
       {
         paragraphs: [
-          "When a /24 residential quorum corroborates cloaking above threshold, validators publish one Merkle root per strictly increasing epoch on Subtensor EVM Testnet (Chain ID 945, contract 0x44B01f2A29Ad7a0c7396686bBD56aB25c3346C42) via VantageThreatRegistry.sol v3. Wallets, DEXs, and explorers check inclusion via latestRoot(), getEpochRoot(uint64), and free eth_call verifyThreat(...) using the OpenZeppelin StandardMerkleTree double-hash layout.",
+          "When a /24 residential quorum corroborates cloaking above threshold, validators publish one Merkle root per strictly increasing epoch on Subtensor EVM Testnet (Chain ID 945, contract 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F) via VantageThreatRegistry.sol v3. Wallets, DEXs, and explorers check inclusion via latestRoot(), getEpochRoot(uint64), and free eth_call verifyThreat(...) using the OpenZeppelin StandardMerkleTree double-hash layout.",
         ],
         codeBlock: {
           title: "contracts/src/VantageThreatRegistry.sol (v3 Per-Epoch Merkle)",

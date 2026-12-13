@@ -108,7 +108,7 @@ if ($DryRun) {
     exit 0
 }
 if (-not $Yes) {
-    $answer = Read-Host "Send the deployment from $sender to chain $chainId? Type YES to continue"
+    $answer = Read-Host "Send the deployment from $sender to chain ${chainId}? Type YES to continue"
     if ($answer -ne "YES") {
         Clear-Password
         Write-Host "Cancelled; nothing sent."

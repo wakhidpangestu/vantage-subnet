@@ -1,6 +1,6 @@
 export const DEFAULT_FINNEY_RPC_URL = "https://test.finney.opentensor.ai";
 export const DEFAULT_EVM_RPC_URL = "https://test.chain.opentensor.ai";
-export const REGISTRY_CONTRACT_ADDRESS = "0x44B01f2A29Ad7a0c7396686bBD56aB25c3346C42";
+export const REGISTRY_CONTRACT_ADDRESS = "0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F";
 export const FINNEY_NETUID = 682;
 export const EVM_CHAIN_ID = 945;
 export const FINNEY_EXPLORER_URL =
