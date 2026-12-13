@@ -107,6 +107,9 @@ enum Cmd {
         /// Refuse unless the attestation is signed by this notary key (hex, SEC1 compressed).
         #[arg(long)]
         expect_notary: Option<String>,
+        /// Also write the verified response body (undisclosed bytes as zeros) to this file.
+        #[arg(long)]
+        dump_body: Option<PathBuf>,
     },
 }
 
@@ -176,7 +179,12 @@ async fn main() -> Result<()> {
         Cmd::Verify {
             presentation,
             expect_notary,
-        } => verify(&presentation, expect_notary.as_deref()),
+            dump_body,
+        } => verify(
+            &presentation,
+            expect_notary.as_deref(),
+            dump_body.as_deref(),
+        ),
     }
 }
 
@@ -505,7 +513,7 @@ fn present(out_prefix: &Path) -> Result<()> {
     Ok(())
 }
 
-fn verify(path: &Path, expect_notary: Option<&str>) -> Result<()> {
+fn verify(path: &Path, expect_notary: Option<&str>, dump_body: Option<&Path>) -> Result<()> {
     let t = Instant::now();
     let presentation: Presentation = bincode::deserialize(&std::fs::read(path)?)?;
     let VerifyingKey { alg, data } = presentation.verifying_key().clone();
@@ -537,6 +545,9 @@ fn verify(path: &Path, expect_notary: Option<&str>) -> Result<()> {
         .position(|w| w == b"\r\n\r\n")
         .map(|i| &recv[i + 4..])
         .unwrap_or(&[]);
+    if let Some(out) = dump_body {
+        std::fs::write(out, body)?;
+    }
     let recv_text = String::from_utf8_lossy(&recv).replace('\0', "X");
     println!(
         "{}",

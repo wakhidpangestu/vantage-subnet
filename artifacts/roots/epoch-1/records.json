@@ -1,0 +1,302 @@
+{
+  "epoch": 1,
+  "generated_at": "2026-12-13T12:42:06+00:00",
+  "region": "APAC-ID",
+  "notary_public_key": "023cbbb5293a90675be72c8c3b5020512b46b7e053f93d7eee5ed8f9d36a5b7603",
+  "method": "TLSNotary (tlsn v0.1.0-beta.1) MPC-TLS notarization of GET <url> from this machine, nonce header bound to epoch/region/url; verdict from Tier 1 (QuickJS honey wallet) on the verified body. presentation_commitment = keccak256(presentation file).",
+  "verify_a_leaf": "rust/tlsn-witness/target/release/vantage-tlsn verify --presentation <file> --expect-notary <notary_public_key>",
+  "records": [
+    {
+      "domain": "app.uniswap.org",
+      "region": "APAC-ID",
+      "verdict": 1,
+      "presentation_commitment": "0x1ec75d3d54339f7479196c7e426b701c9741cab21365203bacaf2aec510f9e2c",
+      "evidence": {
+        "url": "https://app.uniswap.org/",
+        "presentation_file": "app.uniswap.org.presentation.tlsn",
+        "nonce": "f33d744c92226d648390d3a3",
+        "server_name": "app.uniswap.org",
+        "connection_time_unix": 1797165631,
+        "http_status_line": "HTTP/1.1 200 OK",
+        "response_body_sha256": "3d733b86eb8d2c5154c900c779730dc1b484026bb4cc95719406f56765c8864b",
+        "recv_bytes": 9513,
+        "notarize_ms": 2896,
+        "tier1_findings": [],
+        "tier1_scripts_run": 0
+      }
+    },
+    {
+      "domain": "app.aave.com",
+      "region": "APAC-ID",
+      "verdict": 1,
+      "presentation_commitment": "0x3cd488152baa399d65ae610140302680bffeb36549f283d8e3462a687283887d",
+      "evidence": {
+        "url": "https://app.aave.com/",
+        "presentation_file": "app.aave.com.presentation.tlsn",
+        "nonce": "ef327fb98afe6cbf4351962f",
+        "server_name": "app.aave.com",
+        "connection_time_unix": 1797165634,
+        "http_status_line": "HTTP/1.1 200 OK",
+        "response_body_sha256": "91d49ef0b62d42d7e9f6577e14eabb372fa4c7be46ce07ff61741841518d7b7c",
+        "recv_bytes": 6843,
+        "notarize_ms": 1795,
+        "tier1_findings": [],
+        "tier1_scripts_run": 1
+      }
+    },
+    {
+      "domain": "www.curve.finance",
+      "region": "APAC-ID",
+      "verdict": 1,
+      "presentation_commitment": "0xe6e0029a4a93c0495883676e929fe40da2837357aba62e5443027df32b925008",
+      "evidence": {
+        "url": "https://www.curve.finance/",
+        "presentation_file": "www.curve.finance.presentation.tlsn",
+        "nonce": "59d9873630c52c523dd7f8ec",
+        "server_name": "www.curve.finance",
+        "connection_time_unix": 1797165636,
+        "http_status_line": "HTTP/1.1 200 OK",
+        "response_body_sha256": "e93240eb9c0b7df14c88c6a0a42598ef89c0a691394560aee62ba179c019ed52",
+        "recv_bytes": 13015,
+        "notarize_ms": 2765,
+        "tier1_findings": [],
+        "tier1_scripts_run": 1
+      }
+    },
+    {
+      "domain": "app.pendle.finance",
+      "region": "APAC-ID",
+      "verdict": 1,
+      "presentation_commitment": "0xd37505f8f6a7afb0062e5d84bad3b94c51176a3c91f5a96675cd867916e8de43",
+      "evidence": {
+        "url": "https://app.pendle.finance/",
+        "presentation_file": "app.pendle.finance.presentation.tlsn",
+        "nonce": "b671c0e6bb2eed6bc09a28d4",
+        "server_name": "app.pendle.finance",
+        "connection_time_unix": 1797165640,
+        "http_status_line": "HTTP/1.1 200 OK",
+        "response_body_sha256": "8ed7532edcb6f42bb76e5725ddc7404ab6d72e22fd0256d7102224ec73123f02",
+        "recv_bytes": 26358,
+        "notarize_ms": 7280,
+        "tier1_findings": [],
+        "tier1_scripts_run": 0
+      }
+    },
+    {
+      "domain": "swap.cow.fi",
+      "region": "APAC-ID",
+      "verdict": 1,
+      "presentation_commitment": "0x6c35fedd812a30b421ffd5228afa2598202d0350b1d3a1617097d4d46df6fb06",
+      "evidence": {
+        "url": "https://swap.cow.fi/",
+        "presentation_file": "swap.cow.fi.presentation.tlsn",
+        "nonce": "cca0bdb55480d0c0f06ed422",
+        "server_name": "swap.cow.fi",
+        "connection_time_unix": 1797165650,
+        "http_status_line": "HTTP/1.1 200 OK",
+        "response_body_sha256": "1f72b376ea44282c08b7948e88c3407060f42656049b22be70627091546992b0",
+        "recv_bytes": 5722,
+        "notarize_ms": 3447,
+        "tier1_findings": [],
+        "tier1_scripts_run": 0
+      }
+    },
+    {
+      "domain": "aerodrome.finance",
+      "region": "APAC-ID",
+      "verdict": 1,
+      "presentation_commitment": "0x1a44d4603542594d10d7da821d0d0adae65ab04679f9f74fa9bdfcf07812291e",
+      "evidence": {
+        "url": "https://aerodrome.finance/",
+        "presentation_file": "aerodrome.finance.presentation.tlsn",
+        "nonce": "40fbcd125989b0f4454c68a7",
+        "server_name": "aerodrome.finance",
+        "connection_time_unix": 1797165654,
+        "http_status_line": "HTTP/1.1 200 OK",
+        "response_body_sha256": "685abba364b0e1ae60eddea08bc292b80f9dc15ea598655e01b9b9d4ef77dd8a",
+        "recv_bytes": 4657,
+        "notarize_ms": 1669,
+        "tier1_findings": [],
+        "tier1_scripts_run": 0
+      }
+    },
+    {
+      "domain": "pancake.xyz",
+      "region": "APAC-ID",
+      "verdict": 1,
+      "presentation_commitment": "0xe1d651f21b9bf4ebfa9c60b2b5e160f2f087de4bd79ebda6f41af56a1b558f00",
+      "evidence": {
+        "url": "https://pancake.xyz/",
+        "presentation_file": "pancake.xyz.presentation.tlsn",
+        "nonce": "30b227ad69c5b46eba35cea4",
+        "server_name": "pancake.xyz",
+        "connection_time_unix": 1797165656,
+        "http_status_line": "HTTP/1.1 200 OK",
+        "response_body_sha256": "15749de136fbee033da4c50c557df3e320f63b3ae024cbe4d2b8207c2ba77ee4",
+        "recv_bytes": 35915,
+        "notarize_ms": 6652,
+        "tier1_findings": [],
+        "tier1_scripts_run": 3
+      }
+    },
+    {
+      "domain": "app.balancer.fi",
+      "region": "APAC-ID",
+      "verdict": 1,
+      "presentation_commitment": "0xbeb3a684736603e2ec2be7f7cce5711fbe730b46dc39e18ab0aa5e3ac501941a",
+      "evidence": {
+        "url": "https://app.balancer.fi/",
+        "presentation_file": "app.balancer.fi.presentation.tlsn",
+        "nonce": "c789228685838a936045d4c4",
+        "server_name": "app.balancer.fi",
+        "connection_time_unix": 1797165663,
+        "http_status_line": "HTTP/1.1 200 OK",
+        "response_body_sha256": "3922a6c106404158e60f8158262f8b845bee0284587fe104aa72a244385768cd",
+        "recv_bytes": 19995,
+        "notarize_ms": 3408,
+        "tier1_findings": [],
+        "tier1_scripts_run": 1
+      }
+    },
+    {
+      "domain": "app.ens.domains",
+      "region": "APAC-ID",
+      "verdict": 1,
+      "presentation_commitment": "0xd5d8fd3760c53d978ef8b7d10fcfca78e73f5f2c163425de59704b1800fc99c0",
+      "evidence": {
+        "url": "https://app.ens.domains/",
+        "presentation_file": "app.ens.domains.presentation.tlsn",
+        "nonce": "425064edc2941d452c6cf40b",
+        "server_name": "app.ens.domains",
+        "connection_time_unix": 1797165667,
+        "http_status_line": "HTTP/1.1 200 OK",
+        "response_body_sha256": "f9654af32fe65bb2b117cba03cda298ce7cfd23673cd92726b51557218684ea8",
+        "recv_bytes": 88237,
+        "notarize_ms": 15953,
+        "tier1_findings": [],
+        "tier1_scripts_run": 4
+      }
+    },
+    {
+      "domain": "app.safe.global",
+      "region": "APAC-ID",
+      "verdict": 1,
+      "presentation_commitment": "0x4c6018020570a83a49009707d18f06ef8930dcfa0123de973839f815fc73e003",
+      "evidence": {
+        "url": "https://app.safe.global/",
+        "presentation_file": "app.safe.global.presentation.tlsn",
+        "nonce": "a1995ea65d4625a7588f3dd6",
+        "server_name": "app.safe.global",
+        "connection_time_unix": 1797165684,
+        "http_status_line": "HTTP/1.1 200 OK",
+        "response_body_sha256": "c066e96370db755969d2993bcf95bc41fb7bac5769a7d878e5591b110316f32f",
+        "recv_bytes": 23627,
+        "notarize_ms": 4868,
+        "tier1_findings": [],
+        "tier1_scripts_run": 1
+      }
+    },
+    {
+      "domain": "raydium.io",
+      "region": "APAC-ID",
+      "verdict": 1,
+      "presentation_commitment": "0x23e08ca7a07f31c91dbe9de88ef533d26a8ee49c23b37527832f8f3e8d8342a3",
+      "evidence": {
+        "url": "https://raydium.io/swap/",
+        "presentation_file": "raydium.io.presentation.tlsn",
+        "nonce": "79e9e073f576a09f44813a7f",
+        "server_name": "raydium.io",
+        "connection_time_unix": 1797165690,
+        "http_status_line": "HTTP/1.1 200 OK",
+        "response_body_sha256": "aee8ade37d61b9ab4faad5050a55ecb62701f66abe62a9ce7c9717e555e0751d",
+        "recv_bytes": 72051,
+        "notarize_ms": 14406,
+        "tier1_findings": [],
+        "tier1_scripts_run": 3
+      }
+    },
+    {
+      "domain": "app.compound.xyz",
+      "region": "APAC-ID",
+      "verdict": 1,
+      "presentation_commitment": "0x93e9752aed9fefc69496f5cdd7a56302c4bf8fbc2b6d5a226f480259ff35c3a5",
+      "evidence": {
+        "url": "https://app.compound.xyz/redirect",
+        "presentation_file": "app.compound.xyz.presentation.tlsn",
+        "nonce": "0b436bd68d2521b8c8ab07f9",
+        "server_name": "app.compound.xyz",
+        "connection_time_unix": 1797165705,
+        "http_status_line": "HTTP/1.1 200 OK",
+        "response_body_sha256": "03225107fad9e77e7ee5562e595cf12acd9513926c5916c27843e99a686f2f55",
+        "recv_bytes": 6044,
+        "notarize_ms": 2576,
+        "tier1_findings": [],
+        "tier1_scripts_run": 1
+      }
+    },
+    {
+      "domain": "app.gmx.io",
+      "region": "APAC-ID",
+      "verdict": 1,
+      "presentation_commitment": "0xf9b0392c74bbedd8f43dfdf17fe7a93dbb2b7a9f83d4dcbc39a6bafd56644df0",
+      "evidence": {
+        "url": "https://app.gmx.io/trade",
+        "presentation_file": "app.gmx.io.presentation.tlsn",
+        "nonce": "94b064050fa3b3efc8c13143",
+        "server_name": "app.gmx.io",
+        "connection_time_unix": 1797165708,
+        "http_status_line": "HTTP/1.1 200 OK",
+        "response_body_sha256": "7c7b8bbd2d06c4706e4961d6c6b7b1147d91c01494f2d9c276e6f888e7923603",
+        "recv_bytes": 27373,
+        "notarize_ms": 4753,
+        "tier1_findings": [],
+        "tier1_scripts_run": 4
+      }
+    },
+    {
+      "domain": "stargate.finance",
+      "region": "APAC-ID",
+      "verdict": 1,
+      "presentation_commitment": "0x56aa30abf801802bde09b02d22afe94367609ae3a91a9f4bdbd57b08a39fcd8e",
+      "evidence": {
+        "url": "https://stargate.finance/",
+        "presentation_file": "stargate.finance.presentation.tlsn",
+        "nonce": "543f976db8ea4b1f601c2169",
+        "server_name": "stargate.finance",
+        "connection_time_unix": 1797165715,
+        "http_status_line": "HTTP/1.1 200 OK",
+        "response_body_sha256": "290b6a18551754b59ee91115a2203774d7b53476b65e57e828ff1250a066ae37",
+        "recv_bytes": 56940,
+        "notarize_ms": 9702,
+        "tier1_findings": [],
+        "tier1_scripts_run": 3
+      }
+    }
+  ],
+  "skipped": [
+    {
+      "url": "https://stake.lido.fi/",
+      "reason": "Error: connection closed before message completed"
+    },
+    {
+      "url": "https://app.morpho.org/vaults",
+      "reason": "Error: connection closed before message completed"
+    },
+    {
+      "url": "https://jup.ag/",
+      "reason": "Error: connection closed before message completed"
+    },
+    {
+      "url": "https://app.ethena.fi/",
+      "reason": "Error: connection closed before message completed"
+    },
+    {
+      "url": "https://polymarket.com/",
+      "reason": "Error: connection closed before message completed"
+    },
+    {
+      "url": "https://www.eigencloud.xyz/",
+      "reason": "Error: connection closed before message completed"
+    }
+  ]
+}

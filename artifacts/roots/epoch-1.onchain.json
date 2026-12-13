@@ -1,0 +1,47 @@
+{
+  "network": "Bittensor Subtensor EVM testnet (chain 945), https://test.chain.opentensor.ai",
+  "registry": "0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F",
+  "epoch": 1,
+  "prev_epoch": 0,
+  "root": "0xe0551e3a1028536c87757598a4e0eaa916219aa247ee465bf63c349e1dfadbdd",
+  "leaf_count": 14,
+  "tx_hash": "0xb28421a1a7ce950792fa97b506935832af8464087eba51189640410ad6af76fd",
+  "block_number": 8651812,
+  "block_hash": "0x7010e96b94bb3022fe3be37be82359e86d538bfd29a997540a5cf32c51a1ac23",
+  "publisher": "0xdDd19766434dE283bfAdf4C78962ff4f8467394e",
+  "gas_used": 121801,
+  "gas_price_wei": 10000000000,
+  "mode": "single_attester (quorumThreshold 1)",
+  "get_epoch_root_1": {
+    "root": "0xe0551e3a1028536c87757598a4e0eaa916219aa247ee465bf63c349e1dfadbdd",
+    "leafCount": 14,
+    "publishedAt": 1797165912,
+    "signers": 1,
+    "revoked": false,
+    "publisher": "0xdDd19766434dE283bfAdf4C78962ff4f8467394e"
+  },
+  "independent_checks": {
+    "verifyThreat_eth_call_per_leaf": {
+      "app.uniswap.org": "true",
+      "app.aave.com": "true",
+      "www.curve.finance": "true",
+      "app.pendle.finance": "true",
+      "swap.cow.fi": "true",
+      "aerodrome.finance": "true",
+      "pancake.xyz": "true",
+      "app.balancer.fi": "true",
+      "app.ens.domains": "true",
+      "app.safe.global": "true",
+      "raydium.io": "true",
+      "app.compound.xyz": "true",
+      "app.gmx.io": "true",
+      "stargate.finance": "true"
+    },
+    "verifyThreat_true": "14/14",
+    "verdict_flipped_to_malicious_returns": false,
+    "domain_not_in_tree_returns": false,
+    "presentation_commitment_equals_keccak256_of_file": "14/14"
+  },
+  "evidence": "Each leaf is one live DeFi frontend notarized by TLSNotary (MPC-TLS) from region APAC-ID, verdict from Tier 1 (QuickJS honey wallet) on the verified body: 14 benign, 0 malicious; 6 targets skipped (responses over the 96 KiB limit). Records, presentations and the notary key: artifacts/roots/epoch-1/. Batch with proofs: artifacts/roots/epoch-1.json.",
+  "limits": "One machine and one region, one notary operated by the project, single-attester registry (no quorum yet)."
+}
