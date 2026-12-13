@@ -574,7 +574,7 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                     <SfCheckIcon className="mt-0.5 size-4 shrink-0 text-green" aria-hidden="true" />
                     <span>
                       Select Load Unpacked and choose the{" "}
-                      <code className="font-mono text-[12px]">extension/</code> folder in this
+                      <code className="font-mono text-[12px]">clients/extension/</code> folder in this
                       repository.
                     </span>
                   </li>

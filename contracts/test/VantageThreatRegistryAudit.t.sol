@@ -199,7 +199,7 @@ contract VantageThreatRegistryAuditTest {
     function testOffchainPythonDigestIsAcceptedOnchain() public {
         // Digest produced by api/threat_merkle.py compute_publish_root_digest for chain 31337,
         // the first registry this test contract deploys, epoch 1, root keccak256("parity-root"),
-        // leafCount 4 and prevEpoch 0 (tests/gateway/test_threat_merkle.py pins the same value).
+        // leafCount 4 and prevEpoch 0 (tests/unit/gateway/test_threat_merkle.py pins the same value).
         _check(
             address(registry) == 0x5615dEB798BB3E4dFa0139dFa1b3D433Cc23b72f,
             "deterministic registry address"

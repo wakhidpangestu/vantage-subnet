@@ -132,9 +132,9 @@ must cover the whole response; a larger limit costs more time (about 19 s at 160
 
 ## 4. Deploy the gateway
 
-The production image is the Rust gateway (`deploy/vps/Dockerfile.gateway`).
+The production image is the Rust gateway (`scripts/deploy/vps/Dockerfile.gateway`).
 
-- Single host with TLS: [`deploy/vps/README.md`](../deploy/vps/README.md).
+- Single host with TLS: [`scripts/deploy/vps/README.md`](../deploy/vps/README.md).
 - Web on Vercel: root directory `web`, server-only `VANTAGE_GATEWAY_URL` (and `VANTAGE_API_KEY`
   when the gateway requires keys).
 

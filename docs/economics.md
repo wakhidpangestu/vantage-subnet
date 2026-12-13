@@ -8,9 +8,9 @@
 
 Multi-region browser probing takes 5 to 12 seconds and is never executed synchronously in the path of a user wallet click. Vantage is structured as an **Async Threat Discovery & Pre-Click Intelligence** network using the right runtime for each boundary: an Option A Rust-first hot path (`vantage-services` on `tokio`/`axum`/`rusqlite`) for sub-millisecond local/in-process `/v1/check` and `/v1/rpc` wallet firewalling plus a thin Python Bittensor v11 CRv3 & Playwright bridge:
 
-- **Implemented in Hackathon MVP (`vantage-services`, `api/server.py`, `extension/`, `subnet/`):**
+- **Implemented in Hackathon MVP (`vantage-services`, `api/server.py`, `clients/extension/`, `subnet/`):**
   - `POST /v1/scan` sanitizes URLs, checks the SQLite WAL cache, and serves cached verdicts cleanly (backed by `30.68 us` drainer parsing and `2.37 us` Keccak report ID hashing in Linux CI `vantage bench`), or runs `validator_consensus` across `VANTAGE_MINER_ENDPOINTS` on cache misses.
-  - `GET /v1/check` provides zero-credit cached pre-click & punycode lookalike verdicts for the Chrome MV3 Pre-Click Guard (`extension/`).
+  - `GET /v1/check` provides zero-credit cached pre-click & punycode lookalike verdicts for the Chrome MV3 Pre-Click Guard (`clients/extension/`).
   - `POST /v1/rpc` provides real-time EIP-1193 calldata & typed-data inspection (`Permit2`, `Seaport`, `uint256.max` approvals, blind `eth_sign`, flagged origins) returning JSON-RPC `-32000`.
   - `GET /v1/feed` serves stored live cloaked domain records (`is_simulated = 0` by default) with `evidence_hash` and `network_witness` metadata.
 - **Post-Mainnet Commercial Roadmap (Not Live Today):**

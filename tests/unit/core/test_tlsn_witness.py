@@ -23,7 +23,7 @@ from subnet.miner import BaseMiner
 from subnet.protocol import VantageProbeSynapse
 from subnet.validator import TLSN_MISSING_EVIDENCE_QUALITY, BaseValidator
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 FIXTURES = ROOT / "tests" / "fixtures"
 BIN = ROOT / "rust" / "tlsn-witness" / "target" / "release" / ("vantage-tlsn.exe" if sys.platform == "win32" else "vantage-tlsn")
 KEY = "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001"

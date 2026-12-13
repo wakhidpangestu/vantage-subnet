@@ -1,6 +1,6 @@
 """Live Chromium E2E test for the Vantage Guard Chrome MV3 extension.
 
-Loads the real unpacked `extension/` MV3 bundle into headless Chromium
+Loads the real unpacked `clients/extension/` MV3 bundle into headless Chromium
 (`channel="chromium"`, `--load-extension`), points `chrome.storage.local` at a
 live local Vantage gateway (`/v1/check`, `/v1/rpc`), injects a mock EIP-1193
 `window.ethereum` wallet provider, and verifies end-to-end:
@@ -33,7 +33,7 @@ from api.server import create_app
 
 HAS_PLAYWRIGHT = importlib.util.find_spec("playwright") is not None
 ROOT = Path(__file__).resolve().parents[2]
-EXTENSION_DIR = ROOT / "extension"
+EXTENSION_DIR = ROOT / "clients" / "extension"
 
 USDC_ADDR = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
 PERMIT2_ADDR = "0x000000000022d473030f116ddee9f6b43ac78ba3"

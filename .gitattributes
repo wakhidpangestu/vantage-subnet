@@ -1,4 +1,4 @@
 *.sh text eol=lf
-extension/** text eol=lf
-extension/icons/*.png binary
+clients/extension/** text eol=lf
+clients/extension/icons/*.png binary
 *.tlsn binary

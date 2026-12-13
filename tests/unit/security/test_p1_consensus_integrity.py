@@ -25,7 +25,7 @@ from subnet.miner import BaseMiner, create_miner_app
 from subnet.protocol import VantageProbeSynapse, compute_evidence_hash, sign_synapse, verify_synapse_signature
 from subnet.validator import compute_ip_prefix_hash
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 
 
 def _install_miner_router(monkeypatch: pytest.MonkeyPatch, routes: dict[str, TestClient]) -> None:
@@ -406,7 +406,7 @@ def test_p1c_verified_network_independence_blocks_self_claim_and_url_inflation(
 def test_p1d_production_compose_and_startup_guard(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    compose = (ROOT / "deploy/vps/docker-compose.gateway.yml").read_text(encoding="utf-8")
+    compose = (ROOT / "scripts/deploy/vps/docker-compose.gateway.yml").read_text(encoding="utf-8")
     assert "VANTAGE_PRODUCTION_MODE=${VANTAGE_PRODUCTION_MODE:-1}" in compose
     assert "VANTAGE_REQUIRE_API_KEY=${VANTAGE_REQUIRE_API_KEY:-1}" in compose
     assert "VANTAGE_DISABLE_SYNTHETIC_FALLBACK=${VANTAGE_DISABLE_SYNTHETIC_FALLBACK:-1}" in compose

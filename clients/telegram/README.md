@@ -33,7 +33,7 @@ Run directly from any laptop or VPS (requires `httpx`, no webhook exposure neede
 export TELEGRAM_BOT_TOKEN="123456:ABC..."
 export VANTAGE_GATEWAY_URL="http://127.0.0.1:8080"   # optional
 export VANTAGE_API_KEY="vtk_demo_..."                # optional
-python integrations/telegram/bot.py
+python clients/telegram/bot.py
 ```
 
 ## Commands & Interactive Callbacks

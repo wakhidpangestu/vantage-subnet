@@ -10,8 +10,8 @@ services:
   vantage-browser-sandbox:
     init: true
     build:
-      context: ..
-      dockerfile: deploy/Dockerfile.browser-sandbox
+      context: ../..
+      dockerfile: scripts/deploy/Dockerfile.browser-sandbox
     read_only: true
     shm_size: "512m"
     cap_drop:

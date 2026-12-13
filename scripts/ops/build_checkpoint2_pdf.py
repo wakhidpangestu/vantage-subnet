@@ -269,7 +269,7 @@ def build_html_document(
         f"Verified {len(egress_proof.get('regions_verified', []))} regions: "
         + ", ".join(str(r) for r in egress_proof.get("regions_verified", []))
         if egress_verified
-        else "1-command bootstrapper ready in deploy/vps/bootstrap-ubuntu.sh; pending GitHub Student Developer Pack VPS provisioning."
+        else "1-command bootstrapper ready in scripts/deploy/vps/bootstrap-ubuntu.sh; pending GitHub Student Developer Pack VPS provisioning."
     )
 
     gate4_ok = bool(dashboard_url and gateway_url)
@@ -675,7 +675,7 @@ def build_html_document(
             </tr>
             <tr>
               <td>Multi-Region Egress &amp; Public URL</td>
-              <td>1-command Ubuntu 24.04 VPS kit (deploy/vps/) + Caddy sslip.io TLS + Vercel web/</td>
+              <td>1-command Ubuntu 24.04 VPS kit (scripts/deploy/vps/) + Caddy sslip.io TLS + Vercel web/</td>
               <td><span class="badge {gate3_class}">{gate3_badge}</span></td>
             </tr>
           </tbody>
@@ -807,8 +807,8 @@ metagraph:      neuron_count={escape(str(testnet.get("neuron_count", 6)))} ({esc
         <h2>Isolated Playwright Profile B Sandbox Verification</h2>
         <p>
           Probing live phishing sites inside a browser introduces SSRF and key-theft risks. Vantage isolates browser
-          probers using <span class="mono">deploy/docker-compose.browser-sandbox.yml</span> and
-          <span class="mono">deploy/sandbox-entrypoint.sh</span>, verified by
+          probers using <span class="mono">scripts/deploy/docker-compose.browser-sandbox.yml</span> and
+          <span class="mono">scripts/deploy/sandbox-entrypoint.sh</span>, verified by
           <span class="mono">scripts/ops/capture_docker_sandbox_proof.py</span> in
           <span class="mono">artifacts/phase3/docker_sandbox_proof.json</span>.
         </p>
@@ -948,7 +948,7 @@ metagraph:      neuron_count={escape(str(testnet.get("neuron_count", 6)))} ({esc
             <h3>Python Bittensor v11 Bridge &amp; Surfaces</h3>
             <ul>
               <li><strong>subnet/:</strong> Bittensor v11.3.8 CRv3 (bittensor-drand) bridge, CallerGuard sr25519 replay defense, DATACENTER_ASNS / CIDR verifier, CGNAT RelayPullWorker, Playwright BrowserPool (-53.5% RSS).</li>
-              <li><strong>extension/:</strong> Upgraded Chrome MV3 Guard (8 regions, multi-wallet EVM + Solana, X-API-Key HTTPS guard, Health pill, Fail-Closed toggle, Guard History, 5m override, top-frame isolation).</li>
+              <li><strong>clients/extension/:</strong> Upgraded Chrome MV3 Guard (8 regions, multi-wallet EVM + Solana, X-API-Key HTTPS guard, Health pill, Fail-Closed toggle, Guard History, 5m override, top-frame isolation).</li>
               <li><strong>contracts/:</strong> VantageThreatRegistry.sol (Keccak-256 parity with Rust tiny-keccak).</li>
               <li><strong>web/:</strong> 4-route Next.js 16 App Router (/, /workbench, /architecture, /docs) + /api/gateway/[...path].</li>
             </ul>
@@ -1207,10 +1207,10 @@ metagraph:      neuron_count={escape(str(testnet.get("neuron_count", 6)))} ({esc
           </tbody>
         </table>
 
-        <h2>1-Command VPS Deployment Kit (deploy/vps/)</h2>
+        <h2>1-Command VPS Deployment Kit (scripts/deploy/vps/)</h2>
         <p>
           Once GitHub Student Developer Pack credits (DigitalOcean $200 / Azure $100) are active, Gates 3 and 4
-          deploy in under 5 minutes using <span class="mono">deploy/vps/bootstrap-ubuntu.sh</span>:
+          deploy in under 5 minutes using <span class="mono">scripts/deploy/vps/bootstrap-ubuntu.sh</span>:
         </p>
         <div class="code-block">BOOTSTRAP="https://raw.githubusercontent.com/wakhidpangestu/vantage-subnet/main/deploy/vps/bootstrap-ubuntu.sh"
 
@@ -1413,8 +1413,8 @@ def build_checkpoint2_pdf(
                     "Phase 3 Rollout Status",
                     "Gate 1 (Docker Sandbox): VERIFIED",
                     f"Gate 2 (Bittensor Testnet NetUID {netuid}): VERIFIED",
-                    "Gate 3 (Multi-Region Egress): READY TO DEPLOY (deploy/vps/bootstrap-ubuntu.sh)",
-                    "Gate 4 (Public Gateway + Vercel): READY TO DEPLOY (deploy/vps/ + web/)",
+                    "Gate 3 (Multi-Region Egress): READY TO DEPLOY (scripts/deploy/vps/bootstrap-ubuntu.sh)",
+                    "Gate 4 (Public Gateway + Vercel): READY TO DEPLOY (scripts/deploy/vps/ + web/)",
                 ],
             ],
         )

@@ -3,7 +3,7 @@
 Usage:
     set TELEGRAM_BOT_TOKEN=<token from @BotFather>
     set VANTAGE_GATEWAY_URL=http://127.0.0.1:8080   (optional; falls back to static guard)
-    python integrations/telegram/bot.py
+    python clients/telegram/bot.py
 """
 
 from __future__ import annotations

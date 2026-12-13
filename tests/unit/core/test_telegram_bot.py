@@ -5,7 +5,7 @@ import json
 
 import httpx
 
-from integrations.telegram.bot import (
+from clients.telegram.bot import (
     CANONICAL_REGIONS,
     REGISTRY_CONTRACT_ADDRESS,
     check_url_verdict,

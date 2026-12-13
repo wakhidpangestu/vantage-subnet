@@ -1,6 +1,6 @@
 # Vantage Multi-Region Egress Witness Deployment Kit
 
-Deploy the native Rust witness (`vantage witness` via `deploy/egress-witness/Dockerfile`) across 2-3 physically separate regions (for example `APAC-SG`, `EU-DE`, and `LATAM-BR` / `US-NY`) so validators can verify `egress_verified = true` and `multi_region_independent = true` from non-loopback, distinct public egress IPs.
+Deploy the native Rust witness (`vantage witness` via `scripts/deploy/egress-witness/Dockerfile`) across 2-3 physically separate regions (for example `APAC-SG`, `EU-DE`, and `LATAM-BR` / `US-NY`) so validators can verify `egress_verified = true` and `multi_region_independent = true` from non-loopback, distinct public egress IPs.
 
 ## Security Rules
 
@@ -19,7 +19,7 @@ VANTAGE_WITNESS_REGION=APAC-SG \
 VANTAGE_WITNESS_SECRET="replace-with-witness-secret" \
 VANTAGE_CALLER_HMAC_SECRET="replace-with-distinct-caller-secret" \
 VANTAGE_TRUST_X_FORWARDED_FOR=0 \
-docker compose -f deploy/egress-witness/docker-compose.yml up -d --build
+docker compose -f scripts/deploy/egress-witness/docker-compose.yml up -d --build
 ```
 
 Verify health locally:
@@ -36,13 +36,13 @@ Fly.io terminates TLS at its edge proxy and appends the client IP to `X-Forwarde
 
 ```bash
 # Deploy 1 independent app per region (sin = APAC-SG, fra = EU-DE, gru = LATAM-BR)
-fly launch --dockerfile deploy/egress-witness/Dockerfile --name vantage-witness-sin --region sin --no-deploy
+fly launch --dockerfile scripts/deploy/egress-witness/Dockerfile --name vantage-witness-sin --region sin --no-deploy
 fly secrets set --app vantage-witness-sin \
   VANTAGE_WITNESS_REGION=APAC-SG \
   VANTAGE_WITNESS_SECRET="replace-with-witness-secret" \
   VANTAGE_CALLER_HMAC_SECRET="replace-with-distinct-caller-secret" \
   VANTAGE_TRUST_X_FORWARDED_FOR=1
-fly deploy --app vantage-witness-sin --dockerfile deploy/egress-witness/Dockerfile
+fly deploy --app vantage-witness-sin --dockerfile scripts/deploy/egress-witness/Dockerfile
 ```
 
 Repeat for `--name vantage-witness-fra --region fra` (`VANTAGE_WITNESS_REGION=EU-DE`) and `--name vantage-witness-gru --region gru` (`VANTAGE_WITNESS_REGION=LATAM-BR`).
@@ -51,7 +51,7 @@ Repeat for `--name vantage-witness-fra --region fra` (`VANTAGE_WITNESS_REGION=EU
 
 ## Option C: Railway (Dockerfile Service)
 
-1. Create a new Railway service pointing to `wakhidpangestu/vantage-subnet` with Dockerfile path `deploy/egress-witness/Dockerfile`.
+1. Create a new Railway service pointing to `wakhidpangestu/vantage-subnet` with Dockerfile path `scripts/deploy/egress-witness/Dockerfile`.
 2. Set environment variables:
    - `VANTAGE_WITNESS_REGION=APAC-SG` (or `EU-DE` / `US-NY`)
    - `VANTAGE_WITNESS_SECRET=<witness-secret>`

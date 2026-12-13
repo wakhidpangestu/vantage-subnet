@@ -174,10 +174,10 @@ print(res.json()["verdict"], res.json().get("metering"))`,
 
     if (activeTab === "extension") {
       return {
-        title: "Chrome MV3 Extension (extension/)",
+        title: "Chrome MV3 Extension (clients/extension/)",
         caption:
-          "How extension/inpage.js protects MetaMask, Rabby, OKX, Coinbase, Phantom, and Solana today.",
-        code: `// How extension/inpage.js guards wallets in MAIN world:
+          "How clients/extension/inpage.js protects MetaMask, Rabby, OKX, Coinbase, Phantom, and Solana today.",
+        code: `// How clients/extension/inpage.js guards wallets in MAIN world:
 // 1. Wraps window.ethereum, ethereum.providers[], EIP-6963 announcements, Rabby, OKX,
 //    Coinbase Wallet, Phantom, window.solana, and Solflare at document_start.
 // 2. Intercepts EVM signing calls (eth_sendTransaction, eth_signTypedData_v4, personal_sign,
@@ -185,7 +185,7 @@ print(res.json()["verdict"], res.json().get("metering"))`,
 // 3. Snapshots args synchronously and asks background.js -> POST /v1/rpc BEFORE wallet UI opens.
 
 // Setup steps (current limits):
-// - Load extension/ unpacked via chrome://extensions (Developer Mode).
+// - Load clients/extension/ unpacked via chrome://extensions (Developer Mode).
 // - Open the Vantage Guard popup and set:
 //     Gateway URL : http://127.0.0.1:8080  (or https://your-gateway.example for remote)
 //     API Key     : ${activeKey}
@@ -196,7 +196,7 @@ print(res.json()["verdict"], res.json().get("metering"))`,
     return {
       title: "Telegram Link-Checker Bot",
       caption:
-        "Run live on Vercel (/api/telegram webhook) or on any machine with integrations/telegram/bot.py.",
+        "Run live on Vercel (/api/telegram webhook) or on any machine with clients/telegram/bot.py.",
       code: `# Option 1: Vercel Serverless Webhook (/api/telegram)
 # Set TELEGRAM_BOT_TOKEN (from @BotFather) + TELEGRAM_WEBHOOK_SECRET in Vercel env, then run:
 curl -X POST "https://api.telegram.org/bot<YOUR_BOT_TOKEN>/setWebhook" \\
@@ -207,7 +207,7 @@ curl -X POST "https://api.telegram.org/bot<YOUR_BOT_TOKEN>/setWebhook" \\
 export TELEGRAM_BOT_TOKEN="<YOUR_BOT_TOKEN>"
 export VANTAGE_GATEWAY_URL="http://127.0.0.1:8080"
 export VANTAGE_API_KEY="${activeKey}"
-python integrations/telegram/bot.py
+python clients/telegram/bot.py
 
 # In Telegram chat:
 # /check https://claim-airdrop.example`,

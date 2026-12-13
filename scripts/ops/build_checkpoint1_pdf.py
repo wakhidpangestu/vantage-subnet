@@ -130,7 +130,7 @@ def build_html_document(
     gate3_detail = (
         f"Verified {len(egress_data.get('regions_verified', []))} physical regions"
         if egress_verified
-        else "2-3 physically separate regional VPS hosts running egress_witness_server.py (deploy/vps/bootstrap-ubuntu.sh ready)."
+        else "2-3 physically separate regional VPS hosts running egress_witness_server.py (scripts/deploy/vps/bootstrap-ubuntu.sh ready)."
     )
 
     gate4_ok = bool(dashboard_url and gateway_url)
@@ -716,7 +716,7 @@ def build_html_document(
             <ul>
               <li><strong>Bittensor 11.3.8 Bridge (subnet/):</strong> <span class="mono">bt.ServeAxon</span>, <span class="mono">bt.metagraph.fetch</span>, <span class="mono">bt.set_weights</span>, sr25519 <span class="mono">CallerGuard</span> (<span class="mono">allow_hmac=False</span>), Commit-Reveal v3 (<span class="mono">bittensor-drand</span>).</li>
               <li><strong>Playwright Sandbox (browser_prober.py):</strong> Profile B Chromium with randomized per-session EIP-6963 sentinel (<span class="mono">{sentinel_short}</span>, <span class="mono">no_real_keys=true</span>) + Solana stub + <span class="mono">UID {runtime_uid}</span> firewall.</li>
-              <li><strong>Surfaces:</strong> Chrome MV3 Pre-Click Guard (<span class="mono">extension/</span>), <span class="mono">VantageThreatRegistry.sol</span> (Chain {evm_chain_id}), 4-route <span class="mono">Next.js 16.5.0</span> UI (<span class="mono">/</span>, <span class="mono">/workbench</span>, <span class="mono">/architecture</span>, <span class="mono">/docs</span>).</li>
+              <li><strong>Surfaces:</strong> Chrome MV3 Pre-Click Guard (<span class="mono">clients/extension/</span>), <span class="mono">VantageThreatRegistry.sol</span> (Chain {evm_chain_id}), 4-route <span class="mono">Next.js 16.5.0</span> UI (<span class="mono">/</span>, <span class="mono">/workbench</span>, <span class="mono">/architecture</span>, <span class="mono">/docs</span>).</li>
             </ul>
           </div>
         </div>
@@ -1168,7 +1168,7 @@ def build_html_document(
         <h2>Reproducible Verification &amp; Audit Commands</h2>
         <div class="code-block"># Rust workspace, Python suite &amp; Phase 3 readiness audit
 cargo test --workspace
-pytest -q tests/e2e/test_phase3_ops.py tests/security/test_security_pentest.py
+pytest -q tests/e2e/test_phase3_ops.py tests/unit/security/test_security_pentest.py
 python -m scripts.ops.checkpoint2_readiness --testnet-proof artifacts/phase3/testnet_proof.json --docker-proof artifacts/phase3/docker_sandbox_proof.json
 
 # Launch single-binary Rust cluster + Next.js 16 dashboard

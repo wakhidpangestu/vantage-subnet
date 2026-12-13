@@ -6,7 +6,7 @@
 #   Run this container with seccomp, dropped capabilities, read-only rootfs, and
 #   egress firewall rules (or a dedicated egress proxy via proxy_server).
 #
-# Network isolation is ENFORCED by deploy/sandbox-entrypoint.sh, not merely recommended:
+# Network isolation is ENFORCED by scripts/deploy/sandbox-entrypoint.sh, not merely recommended:
 # the container starts as root, installs iptables egress rules that drop cloud metadata,
 # RFC1918, link-local, loopback and non-DNS UDP, verifies the rules by reading them back,
 # then drops privileges to the unprivileged user before executing the miner.
@@ -60,7 +60,7 @@ RUN pip install --no-cache-dir -r requirements.lock playwright==1.65.3 \
     && playwright install --with-deps chromium \
     && chown -R vantage:vantage /app /opt/pw-browsers
 
-COPY deploy/sandbox-entrypoint.sh /usr/local/bin/sandbox-entrypoint.sh
+COPY scripts/deploy/sandbox-entrypoint.sh /usr/local/bin/sandbox-entrypoint.sh
 RUN sed -i 's/\r$//' /usr/local/bin/sandbox-entrypoint.sh \
     && chmod 0755 /usr/local/bin/sandbox-entrypoint.sh
 

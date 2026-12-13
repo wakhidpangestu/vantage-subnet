@@ -69,7 +69,7 @@ const STAGES: PipelineStage[] = [
     title: "Pre-Click & Merkle v3",
     endpoint: "-32000 Guard",
     summary: "VantageThreatRegistry v3",
-    crateModule: "extension/ + mcp/ + contracts/",
+    crateModule: "clients/extension/ + mcp/ + contracts/",
     latencyBudget: "< 3 ms cached JSON-RPC gate",
     guarantee: "Deterministic -32000 intercept in MV3 wallets + MCP tool + per-epoch OZ Merkle root (77/77 Foundry tests).",
   },

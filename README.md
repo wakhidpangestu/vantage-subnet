@@ -106,7 +106,7 @@ Because multi-region browser discovery takes 5 to 12 seconds and cannot block ev
 
 ## Screen-by-Screen Tour
 
-Every interactive surface in Vantage (`web/` Next.js 16 App Router UI and `extension/` Chrome MV3 popup) connects live to the native Rust gateway (`vantage-services` on `:8080`).
+Every interactive surface in Vantage (`web/` Next.js 16 App Router UI and `clients/extension/` Chrome MV3 popup) connects live to the native Rust gateway (`vantage-services` on `:8080`).
 
 ### 1. Overview & Live Probe Pipeline (`/`)
 
@@ -171,13 +171,13 @@ Every interactive surface in Vantage (`web/` Next.js 16 App Router UI and `exten
 - **Route:** `/docs` (`web/src/app/docs/page.tsx`)
 - **What it shows:** Searchable (`Cmd/Ctrl+K`) protocol manual covering quick start, residential vs decoy probing, PBQC relativistic RTT & hybrid PQC `ML-DSA-65`, Yuma CRv3 consensus, Rust cluster & API reference, Chrome MV3 RPC guard, and benchmark/CI receipts.
 
-### 8. Chrome MV3 Pre-Click Guard Popup (`extension/popup.html`)
+### 8. Chrome MV3 Pre-Click Guard Popup (`clients/extension/popup.html`)
 
 <p align="center">
   <img src="./docs/assets/readme/screen-extension-popup.png" alt="Vantage Chrome MV3 Wallet Guard Popup" width="540" />
 </p>
 
-- **Surface:** `extension/popup.html` (synced with `web/public/vantage-guard-mv3.zip`)
+- **Surface:** `clients/extension/popup.html` (synced with `web/public/vantage-guard-mv3.zip`)
 - **What it shows:** Toolbar wallet firewall displaying live Gateway Health (`GW: vantage-rs 1ms`), active tab risk status (`RISK` / `SAFE` / `UNSCANNED`), risk score, cloaking delta, decoded signal chips (`Permit2`, `eth_sendTransaction`), `-32000` pre-sign RPC intercepts across EVM and Solana, persisted `Recent Activity`, 8-region selector, `X-API-Key` HTTPS/loopback guard, Fail-Closed toggle, and popup-only 5-minute origin override.
 
 ---
@@ -210,16 +210,16 @@ flowchart LR
    - **Physics-Bound zkTLS + PBQC RTT & Inter-Node PQC:** `zktls.rs` verifies redacted TLS presentations strictly bounded to `< 32 KB` (`235.79 us` on `12,023 B`) paired with `geo_rtt.rs` PBQC relativistic RTT physics (`<= 25 ms` / `c_fiber = 200 km/ms`, `1.35` meander factor) and `pqc.rs` hybrid `Ed25519 + NIST FIPS 204 ML-DSA-65` inter-node signing (`730.16 us`).
      *Scope note:* real MPC-TLS witnesses are part of the miner and validator protocol. With `VANTAGE_TLSN_BIN` and `VANTAGE_TLSN_NOTARY_ADDR` set, a Rust miner notarizes every https target with the validator's TLSNotary notary (`rust/tlsn-witness`, `tlsn` v0.1.0-beta.1, TLS 1.2 servers only), with the challenge nonce in a revealed `X-Vantage-Nonce` request header, and signs the presentation into `result.tlsn_witness`. A validator with `VANTAGE_TLSN_NOTARY_KEYS`, Rust or Python, verifies it, checks notary key, host, path, nonce and a 10-minute freshness window (`vantage_core::tlsn_witness` and `subnet/tlsn_witness.py`, pinned to the same 20 vectors in `tests/fixtures/tlsn_witness_vectors.json`), and scores Q_evid 1.0 for a matching witness, 0.5 for none, and fails the response for a forged or mismatched one ([`tier2_tlsnotary_protocol_e2e.json`](artifacts/phase3/tier2_tlsnotary_protocol_e2e.json)). The Python miner does not produce witnesses yet, the older notary-signed zkTLS artifact remains for http targets, and neither is a zero-knowledge proof. The gateway also verifies presentations at `POST /v1/witness/tlsn/verify`.
    - **Asymmetric Consensus & CGNAT Relay:** `asymmetric_consensus.rs` enforces 1-vs-7 geo-cloaking dominance with same-region liar slashing alongside deterministic `/24` Sybil `1/k` decay and Yuma weight quantization (`u16_sum == 65535`). `relay.rs` enables zero-open-port residential miners behind ISP CGNAT via authenticated outbound pull queues.
-2. **Bittensor v11 Subnet Bridge, Mutator & Tier-2 Browser Sandbox (`subnet/`, `deploy/`, `simulator/`):**
+2. **Bittensor v11 Subnet Bridge, Mutator & Tier-2 Browser Sandbox (`subnet/`, `scripts/deploy/`, `simulator/`):**
    - Integrates with `bittensor==11.3.8` (`bt.Wallet`, `bt.Subtensor`, `bt.ServeAxon`, `bt.metagraph.fetch`, `bt.set_weights` with Commit-Reveal v3 via `bittensor-drand`), `CallerGuard` fail-closed sr25519/Ed25519 authentication, `subnet/asymmetric_consensus.py` (1-vs-7 + same-region liar slashing), `subnet/zktls_bridge.py` (`< 32 KB` redacted proofs + PBQC RTT), and `subnet/asn_verifier.py` datacenter `0.25x` overrides.
    - **24/7 Synthetic Drainer Mutator (`subnet/mutator.py`):** Deterministic polymorphic generator covering all 8 regions and drainer vectors (`Permit2`, `Seaport`, `ERC20.transfer`, `Solana SetAuthority`, address poisoning) for continuous adversarial validator testing.
-   - **Tier-2 Hardened Browser Backend (`subnet/browser_backend.py`, `deploy/`):** Runs the isolated Playwright Chromium `BrowserPool` (Lightpanda CDP-compatible, `max_concurrency = 4`, recycle after `32` contexts) inside a non-root **UID `10001`** Docker container with `18` `iptables` + `16` `ip6tables` `OUTPUT` rules and zero-key EIP-6963/Solana sentinels.
+   - **Tier-2 Hardened Browser Backend (`subnet/browser_backend.py`, `scripts/deploy/`):** Runs the isolated Playwright Chromium `BrowserPool` (Lightpanda CDP-compatible, `max_concurrency = 4`, recycle after `32` contexts) inside a non-root **UID `10001`** Docker container with `18` `iptables` + `16` `ip6tables` `OUTPUT` rules and zero-key EIP-6963/Solana sentinels.
 3. **Per-Epoch v3 Merkle Threat Registry (`contracts/src/VantageThreatRegistry.sol`, `api/threat_merkle.py`, `subnet/registry_client.py`, `evm_registry.rs`):**
    - `VantageThreatRegistry.sol` v3 implements a 3-pass audit-hardened, per-epoch OpenZeppelin `StandardMerkleTree`-compatible threat registry (`publishEpochRoot`, strict monotonic epoch progression, quorum governance with replay protection, and `77/77` passing Foundry unit, fuzz, audit, and invariant tests).
    - Deployed live on **Subtensor EVM Testnet (`Chain ID 945`, `https://test.chain.opentensor.ai`)** at `0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F` (post-audit v3 build, deploy tx `0xfff052a7...cb142f6f`, block `8649830`; [`VantageThreatRegistry.sol`](contracts/src/VantageThreatRegistry.sol), `77/77` Foundry verified in [`artifacts/phase3/evm_registry_v3_proof.json`](artifacts/phase3/evm_registry_v3_proof.json)), with exact leaf/digest parity across Solidity, Python (`api/threat_merkle.py`), Rust (`evm_registry.rs`), and TypeScript (`web/src/lib/threat-merkle.mjs`), while Bittensor Subtensor remains the sole source of consensus truth.
-4. **Web App, Chrome MV3 Extension & MCP Agent Firewall (`web/`, `extension/`, `api/mcp_server.py`):**
+4. **Web App, Chrome MV3 Extension & MCP Agent Firewall (`web/`, `clients/extension/`, `api/mcp_server.py`):**
    - `web/` (Next.js 16 App Router) connects live to the Rust gateway with automatic `/api/subnet-status` Finney NetUID 682 + Chain 945 v3 fallback, interactive **OZ StandardMerkleTree Explorer**, 5-preset Cloaking Diff Inspector, 5-chip RPC Guard (`Permit2`, `Seaport`, `ERC-20 Approval`, `Canary`, `Solana`) with `Test With My Wallet (EIP-6963)` + State-Diff, and `/docs#chrome-mv3-rpc-guard` with 1-click MCP configuration.
-   - `extension/` (synced with [`web/public/vantage-guard-mv3.zip`](web/public/vantage-guard-mv3.zip)) intercepts EVM and Solana signing calls across `EIP-6963`, `window.ethereum`, Phantom, Rabby, OKX, Coinbase, and Solflare via `MessageChannel` + `bridgeSecret`.
+   - `clients/extension/` (synced with [`web/public/vantage-guard-mv3.zip`](web/public/vantage-guard-mv3.zip)) intercepts EVM and Solana signing calls across `EIP-6963`, `window.ethereum`, Phantom, Rabby, OKX, Coinbase, and Solflare via `MessageChannel` + `bridgeSecret`.
    - `api/mcp_server.py` & `POST /mcp` expose a JSON-RPC 2.0 **Model Context Protocol (MCP)** server (`vantage_verify_tx`, `vantage_check_origin`, `vantage_verify_merkle_threat`) over stdio and HTTP so AI wallet agents can verify transactions, origins, and v3 Merkle proofs in `< 1 ms`.
 
 ---
@@ -278,16 +278,16 @@ pytest -v
 
 ### 4. Isolated Docker Sandbox, VPS & Chrome MV3 Extension
 
-- **Isolated UID `10001` Browser Sandbox (`deploy/`):**
+- **Isolated UID `10001` Browser Sandbox (`scripts/deploy/`):**
   ```bash
-  docker compose -f deploy/docker-compose.browser-sandbox.yml up --build -d
+  docker compose -f scripts/deploy/docker-compose.browser-sandbox.yml up --build -d
   ```
-- **VPS Rust Gateway + Caddy TLS (`deploy/vps/`):**
-  Provision Ubuntu 24.04 and run `deploy/vps/bootstrap-ubuntu.sh --mode gateway` (`deploy/vps/docker-compose.gateway.yml` + `Caddyfile`).
-- **Regional Egress Witnesses (`deploy/egress-witness/`):**
-  Deploy across 2 to 3 physically separate hosts (`deploy/vps/bootstrap-ubuntu.sh --mode witness --region APAC-SG ...` or `docker compose -f deploy/egress-witness/docker-compose.yml up -d --build`) and verify via `python -m scripts.ops.verify_multi_region_egress`.
-- **Chrome MV3 Extension (`extension/`):**
-  Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `extension/` (or unzip [`web/public/vantage-guard-mv3.zip`](web/public/vantage-guard-mv3.zip)). Confirm the green `GW` health pill for `http://127.0.0.1:8080`, optionally add an `X-API-Key` (HTTPS or loopback only), and pick any of the 8 canonical regions.
+- **VPS Rust Gateway + Caddy TLS (`scripts/deploy/vps/`):**
+  Provision Ubuntu 24.04 and run `scripts/deploy/vps/bootstrap-ubuntu.sh --mode gateway` (`scripts/deploy/vps/docker-compose.gateway.yml` + `Caddyfile`).
+- **Regional Egress Witnesses (`scripts/deploy/egress-witness/`):**
+  Deploy across 2 to 3 physically separate hosts (`scripts/deploy/vps/bootstrap-ubuntu.sh --mode witness --region APAC-SG ...` or `docker compose -f scripts/deploy/egress-witness/docker-compose.yml up -d --build`) and verify via `python -m scripts.ops.verify_multi_region_egress`.
+- **Chrome MV3 Extension (`clients/extension/`):**
+  Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `clients/extension/` (or unzip [`web/public/vantage-guard-mv3.zip`](web/public/vantage-guard-mv3.zip)). Confirm the green `GW` health pill for `http://127.0.0.1:8080`, optionally add an `X-API-Key` (HTTPS or loopback only), and pick any of the 8 canonical regions.
 
 ---
 
@@ -325,28 +325,27 @@ pytest -v
 
 ```text
 vantage-subnet/
-├── Makefile             # Standard Track 1 targets (install, test, e2e, localnet, miners, validator, testnet-*)
-├── pyproject.toml       # Python >= 3.10 package, pytest config & e2e marker
-├── requirements.txt     # Runtime Python dependencies synced with pyproject.toml
-├── requirements-dev.txt # Dev/test Python dependencies synced with pyproject.toml
-├── requirements.lock    # Pinned deterministic CI lockfile (Python 3.12)
-├── rust/                # Option A Rust-first 3-tier engine (vantage-core, vantage-services, vantage-cli, vantage-sim, vantage-jsbox, vantage-svm, vantage-ml, tlsn-witness)
-├── subnet/              # Thin Python Bittensor v11 CRv3 bridge, ASN verifier, CallerGuard, probers, detector
-├── simulator/           # Multi-validator Yuma + CRv3 consensus & adversarial Hard Gate simulator
-├── api/                 # FastAPI reference gateway, MCP server, threat Merkle & Model A economics (SQLite WAL)
-├── web/                 # Next.js 16 App Router UI (/, /workbench, /architecture, /docs) & DESIGN.md
-├── extension/           # Chrome MV3 Pre-Click Guard (MAIN/ISOLATED content scripts, background SW, popup)
-├── integrations/        # Telegram Guard bot integration
-├── contracts/           # Optional VantageThreatRegistry.sol v3 (Chain 945) + 77 Foundry tests
-├── deploy/              # Hardened UID 10001 browser sandbox, multi-region egress witness, VPS + Caddy kit
-├── scripts/             # benchmarks/, ml/, ops/ (testnet_ops, checkpoint2_readiness, proofs), and servers/
-├── tests/               # core/, gateway/, security/, e2e/ (-m e2e enabled), and fixtures/
-├── artifacts/           # phase3/ verified proofs & roots/ published Merkle epoch batches
-├── docs/                # Technical protocol docs (mechanism.md, architecture.md, incentive-design.md, economics.md, operations.md, configuration.md)
-├── submission/          # Track 1 Master Repo submission dossier (SUBMISSION_CHECKLIST, README_DISCLOSURE, DEMO_VIDEO_SCRIPT, GTM_PITCH, PITCH_DECK, ROADMAP, SUBMISSION_ANSWERS)
-├── .github/workflows/   # 6-job CI matrix (rust, python, bittensor-v11, browser-prober, web, foundry)
-├── SECURITY.md          # Defensive probing AUP, Rust/Python anti-SSRF rules & advisory disclaimer
-└── .env.example         # Documented env vars for local, VPS, witness, testnet, and Vercel
+├── .env.example          # Documented env vars for local, VPS, witness, testnet, and Vercel
+├── .github/              # SECURITY.md (probing AUP, anti-SSRF) & 6-job CI workflows
+├── LICENSE               # MIT License
+├── Makefile              # Standard Track 1 targets (install, test, e2e, localnet, miners, validator, testnet-*)
+├── README.md             # Project overview, architecture, quickstart & verification receipts
+├── pyproject.toml        # Python >= 3.10 package, pytest config & e2e marker
+├── requirements.txt      # Runtime Python dependencies synced with pyproject.toml
+├── requirements-dev.txt  # Dev/test Python dependencies synced with pyproject.toml
+├── requirements.lock     # Pinned deterministic CI lockfile (Python 3.12)
+├── api/                  # FastAPI reference gateway, MCP server, threat Merkle & Model A economics (SQLite WAL)
+├── artifacts/            # phase3/ verified proofs & roots/ published Merkle epoch batches
+├── clients/              # User-facing clients: extension/ (Chrome MV3 Guard) & telegram/ (Telegram Guard bot)
+├── contracts/            # Optional VantageThreatRegistry.sol v3 (Chain 945) + 77 Foundry tests
+├── docs/                 # Technical protocol docs (mechanism.md, architecture.md, incentive-design.md, economics.md, operations.md, configuration.md)
+├── rust/                 # Option A Rust-first 3-tier engine (vantage-core, vantage-services, vantage-cli, vantage-sim, vantage-jsbox, vantage-svm, vantage-ml, tlsn-witness)
+├── scripts/              # benchmarks/, deploy/ (sandbox, witness, VPS + Caddy), ml/, ops/, and servers/
+├── simulator/            # Multi-validator Yuma + CRv3 consensus & adversarial Hard Gate simulator
+├── submission/           # Track 1 Master Repo submission dossier (SUBMISSION_CHECKLIST, README_DISCLOSURE, DEMO_VIDEO_SCRIPT, GTM_PITCH, PITCH_DECK, ROADMAP, SUBMISSION_ANSWERS)
+├── subnet/               # Thin Python Bittensor v11 CRv3 bridge, ASN verifier, CallerGuard, probers, detector
+├── tests/                # unit/{core,gateway,security}/, e2e/ (-m e2e enabled), and fixtures/
+└── web/                  # Next.js 16 App Router UI (/, /workbench, /architecture, /docs) & DESIGN.md
 ```
 
 ### 1:1 Mapping to Track 1 Master Repo Structure
@@ -357,8 +356,8 @@ vantage-subnet/
 | `examples/` | `subnet/` + `simulator/` + `scripts/ops/run_local_demo.py` | Runnable miner/validator nodes, CGNAT pull relay, Yuma3 CRv3 collusion & Sybil simulations |
 | `submission/` | `submission/` | Checklist, disclosure, demo video script, GTM pitch, 10-slide deck, roadmap, submission answers, Checkpoint #1 & #2 dossiers |
 | `docs/` | `docs/` | Formal mechanism spec (`docs/mechanism.md`), architecture, incentive design, economics, operations & configuration |
-| `scripts/` | `scripts/{ops,benchmarks,servers,ml}/` | Testnet lifecycle ops, epoch root publisher, canary/witness servers, runtime benchmarks |
-| `tests/` | `tests/{core,security,gateway,e2e}/` | Unit, adversarial security, gateway, Rust-Python parity, and E2E suites (`pytest -q -m e2e tests/e2e`) |
+| `scripts/` | `scripts/{ops,benchmarks,deploy,servers,ml}/` | Testnet lifecycle ops, epoch root publisher, browser sandbox & VPS deploy kits, canary/witness servers, runtime benchmarks |
+| `tests/` | `tests/{unit/{core,security,gateway},e2e,fixtures}/` | Unit, adversarial security, gateway, Rust-Python parity, and E2E suites (`pytest -q -m e2e tests/e2e`) |
 | `Makefile` + `requirements*.txt` | Root `Makefile`, `requirements.txt`, `requirements-dev.txt` | One-command `make install && make test && make e2e` verification and localnet/testnet operator workflows |
 
 ---
@@ -369,8 +368,8 @@ vantage-subnet/
 
 | CI Job | Scope & Commands | Verified Count |
 | :--- | :--- | :--- |
-| **`rust`** | `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --workspace --all-targets` (`63` core + `67` services + `1` cli + `8` revm sim + `12` QuickJS sandbox + `7` LiteSVM + `2` ONNX classifier), `vantage bench`, `tests/core/test_rust_parity.py` (`0` skips) | `160` Cargo + `11` Parity |
-| **`python`** | `pytest -v --ignore=tests/core/test_rust_parity.py` (`360` collected incl. frontier systems, MCP/Merkle API, `api/threat_merkle.py` and the epoch-root publisher; `2` `bittensor-v11` + `browser-prober` tests run zero-skip in dedicated jobs; `371` unique Python tests total incl. parity), zero em-dash & repo hygiene guards | `371` Unique Python |
+| **`rust`** | `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --workspace --all-targets` (`63` core + `67` services + `1` cli + `8` revm sim + `12` QuickJS sandbox + `7` LiteSVM + `2` ONNX classifier), `vantage bench`, `tests/unit/core/test_rust_parity.py` (`0` skips) | `160` Cargo + `11` Parity |
+| **`python`** | `pytest -v --ignore=tests/unit/core/test_rust_parity.py` (`360` collected incl. frontier systems, MCP/Merkle API, `api/threat_merkle.py` and the epoch-root publisher; `2` `bittensor-v11` + `browser-prober` tests run zero-skip in dedicated jobs; `371` unique Python tests total incl. parity), zero em-dash & repo hygiene guards | `371` Unique Python |
 | **`bittensor-v11`** | `test_detector_and_chain.py -k bittensor` (`2`) + `test_wave7_protocol_and_yuma.py` (`34`) on `bittensor==11.3.8` (`0` skips enforced) | `36` Passed (`0` skips) |
 | **`browser-prober`** | `test_browser_prober.py` (`16`) + live Chrome MV3 Chromium E2E `test_extension_e2e.py` (`1`) on Playwright `1.65.3` (`0` skips enforced) | `17` Passed (`0` skips) |
 | **`web`** | `pnpm --dir web install --frozen-lockfile`, `pnpm test` (`16/16` incl. Finney NetUID 682 + Chain 945 v3 Merkle parity + Telegram parity), `tsc --noEmit`, `next build` | `16/16` Passed |
@@ -423,9 +422,9 @@ Tracked via `scripts/ops/checkpoint2_readiness.py` (`VERIFIED_LOCAL: VERIFIED`, 
 - [Architecture](docs/architecture.md) : Option A Rust-first hybrid runtime, crate topology, Playwright EIP-6963 sandbox & Bittensor v11 CRv3 bridge
 - [Incentive Design](docs/incentive-design.md) : Hard Gate, 5-factor `score_response`, `1.0x`/`0.25x` multipliers, prefix-level `/24` & `/48` Sybil decay, Yuma CRv3 & Threat Model
 - [Economics & Tokenomics](docs/economics.md) : Reconciled Model A (`$2,250 MRR` / `750,000` scans BEP), Finney `192.0563 TAO` registration burn, competitive TCO & Alpha ROI sensitivity
-- [Extension Guide (`extension/README.md`)](extension/README.md) : Chrome MV3 wallet guard architecture & unpacked install instructions
-- [Security & AUP](SECURITY.md) & [Compliance & Disclosures](submission/COMPLIANCE_AND_DISCLOSURES.md) : Read-only probing, Rust/Python anti-SSRF, telemetry provenance & licensing
-- [Design System (`web/DESIGN.md`)](web/DESIGN.md) & [VPS Runbook](deploy/vps/README.md) : Visual tokens and multi-region VPS + Vercel deployment runbook
+- [Extension Guide (`clients/extension/README.md`)](clients/extension/README.md) : Chrome MV3 wallet guard architecture & unpacked install instructions
+- [Security & AUP](.github/SECURITY.md) & [Compliance & Disclosures](submission/COMPLIANCE_AND_DISCLOSURES.md) : Read-only probing, Rust/Python anti-SSRF, telemetry provenance & licensing
+- [Design System (`web/DESIGN.md`)](web/DESIGN.md) & [VPS Runbook](scripts/deploy/vps/README.md) : Visual tokens and multi-region VPS + Vercel deployment runbook
 - **Track 1 Submission Dossier (`submission/`):** [Submission Checklist](submission/SUBMISSION_CHECKLIST.md), [Hackathon Disclosure](submission/README_DISCLOSURE.md), [Demo Video Script](submission/DEMO_VIDEO_SCRIPT.md), [GTM & Market Sizing](submission/GTM_PITCH.md), [Pitch Deck (10 Slides)](submission/PITCH_DECK.md), [Execution Roadmap](submission/ROADMAP.md), [Submission Answers](submission/SUBMISSION_ANSWERS.md), [User Flows](submission/USER_FLOWS.md), [Checkpoint #2 Prototype Dossier](submission/PROPOSAL_CHECKPOINT_2.md) ([PDF Edition](submission/Vantage_Checkpoint_2_Prototype.pdf)), [Checkpoint #1 Proposal](submission/PROPOSAL_CHECKPOINT_1.md) ([PDF Edition](submission/Vantage_Checkpoint_1_Proposal.pdf))
 
 ---
@@ -436,7 +435,7 @@ In accordance with the **2026 Bittensor Global Hackathon (HackQuest) Submission 
 
 - **Track:** Track 1 (Build a Subnet)
 - **Timeline:** November 27, 2026 00:00 UTC+8 through January 12, 2027 15:59 UTC+8 (14:59 WIB)
-- **Prior work:** None. All application source code in this repository (`rust/`, `subnet/`, `simulator/`, `api/`, `web/`, `extension/`, `integrations/`, `contracts/`, `deploy/`, `scripts/`, `tests/`, `docs/`, and `submission/`) is **100% net-new codebase authored during the 2026 Bittensor Global Hackathon** specifically for Track 1 (Build a Subnet). Zero pre-existing proprietary templates, legacy subnet forks, or recycled codebases were imported.
+- **Prior work:** None. All application source code in this repository (`rust/`, `subnet/`, `simulator/`, `api/`, `web/`, `clients/`, `contracts/`, `scripts/`, `tests/`, `docs/`, and `submission/`) is **100% net-new codebase authored during the 2026 Bittensor Global Hackathon** specifically for Track 1 (Build a Subnet). Zero pre-existing proprietary templates, legacy subnet forks, or recycled codebases were imported.
 - **Pre-existing third-party FOSS libraries only:** External dependencies consist exclusively of standard public open-source libraries, crates, and toolchains pinned in `rust/Cargo.lock`, `requirements.lock`, and `web/pnpm-lock.yaml`:
   - **Rust crates:** `tokio`, `axum`, `tower-http`, `reqwest` + `rustls`, `rusqlite` (`bundled`), `revm` (`43.0.3`), `rquickjs` (`0.15`), `litesvm`, `tract-onnx`, `tlsn` (`v0.1.0-beta.1` in `rust/tlsn-witness`), `serde` / `serde_json`, `clap`, `hmac`, `sha2`, `tiny-keccak`, `ed25519-dalek`, `fips204` (NIST FIPS 204 ML-DSA-65), `subtle`, `ipnet`, `idna`, `regex`, `chrono`, `uuid`, `tracing`.
   - **Python packages:** `bittensor>=11.3.8,<12.0.0` (`bittensor-drand`), `fastapi`, `uvicorn`, `pydantic`, `httpx`, `beautifulsoup4`, `playwright>=1.65.3`, `pytest`.

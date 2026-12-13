@@ -19,5 +19,5 @@
    (Or run from source with Cargo: `cargo run --manifest-path rust/Cargo.toml -p vantage-cli -- cluster`.)
 2. Open `chrome://extensions` (or `brave://extensions` / `edge://extensions`).
 3. Enable **Developer mode** in the top right.
-4. Click **Load unpacked** and select the `extension/` directory in this repository (or unzip `web/public/vantage-guard-mv3.zip`).
+4. Click **Load unpacked** and select the `clients/extension/` directory in this repository (or unzip `web/public/vantage-guard-mv3.zip`).
 5. Click the **Vantage Guard** toolbar icon to confirm the Gateway URL (`http://127.0.0.1:8080` out of the box, or switch to your deployed HTTPS gateway URL), verify the green Gateway Health pill, optionally verify your API key quota, select your target Vantage region, and toggle **Strict Fail-Closed Mode** if desired.

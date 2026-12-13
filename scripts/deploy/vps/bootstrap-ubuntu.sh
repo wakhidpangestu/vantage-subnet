@@ -264,7 +264,7 @@ VANTAGE_WITNESS_PORT=${PORT}
 EOF
   chmod 600 "$ENV_FILE"
 
-  $DOCKER_CMD compose --env-file "$ENV_FILE" -f deploy/egress-witness/docker-compose.yml up -d --build
+  $DOCKER_CMD compose --env-file "$ENV_FILE" -f scripts/deploy/egress-witness/docker-compose.yml up -d --build
 
   for _ in $(seq 1 20); do
     if curl -fsS "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1; then
@@ -285,7 +285,7 @@ EOF
   echo "  python -m scripts.ops.verify_multi_region_egress --ssh-ring \"${REGION}=root@${PUBLIC_IP:-<IP>}:${PORT},...\" --uid 1 --hotkey <MINER_SS58> --out artifacts/phase3/egress_proof.json"
 else
   ENV_FILE="${INSTALL_DIR}/deploy/vps/.env"
-  COMPOSE_ARGS=(--env-file "$ENV_FILE" -f deploy/vps/docker-compose.gateway.yml)
+  COMPOSE_ARGS=(--env-file "$ENV_FILE" -f scripts/deploy/vps/docker-compose.gateway.yml)
   LOCAL_WITNESS_SECRET="${VANTAGE_WITNESS_SECRET:-}"
   LOCAL_CALLER_SECRET="${VANTAGE_CALLER_HMAC_SECRET:-}"
   if [[ "$WITH_LOCAL_WITNESS" == "1" ]]; then
@@ -342,7 +342,7 @@ EOF
     curl -fsS "https://${DOMAIN}/health"
     echo ""
   else
-    echo "Warning: HTTPS healthcheck did not respond within 90s; check '$DOCKER_CMD compose -f deploy/vps/docker-compose.gateway.yml logs caddy'." >&2
+    echo "Warning: HTTPS healthcheck did not respond within 90s; check '$DOCKER_CMD compose -f scripts/deploy/vps/docker-compose.gateway.yml logs caddy'." >&2
   fi
 
   echo ""

@@ -6,7 +6,7 @@ Next.js 16 + React 19 + Tailwind CSS v4 frontend for Vantage (Bittensor NetUID 6
 
 - Node.js 22+
 - `pnpm` 9+
-- Vantage Rust cluster (`vantage.exe cluster --no-web` or `deploy/vps/docker-compose.gateway.yml`) or Python FastAPI gateway (`api/server.py`) reachable via `VANTAGE_API_URL` / `VANTAGE_GATEWAY_URL` (HTTPS in production, server-side local dev fallback when unset).
+- Vantage Rust cluster (`vantage.exe cluster --no-web` or `scripts/deploy/vps/docker-compose.gateway.yml`) or Python FastAPI gateway (`api/server.py`) reachable via `VANTAGE_API_URL` / `VANTAGE_GATEWAY_URL` (HTTPS in production, server-side local dev fallback when unset).
 
 ## Environment Variables
 
@@ -29,7 +29,7 @@ pnpm --dir web dev
 Verification & production build commands:
 
 ```bash
-pnpm --dir web test       # Node contract & proxy tests (tests/gateway-proxy.test.mjs)
+pnpm --dir web test       # Node contract & proxy tests (tests/unit/gateway-proxy.test.mjs)
 pnpm --dir web typecheck  # Strict TypeScript check (tsc --noEmit)
 pnpm --dir web build      # Production Next.js build (offline-safe bundled Geist fonts)
 pnpm --dir web start      # Serve production bundle

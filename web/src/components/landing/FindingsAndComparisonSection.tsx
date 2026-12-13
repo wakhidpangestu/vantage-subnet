@@ -323,7 +323,7 @@ const FAQ_ITEMS = [
   {
     cat: "integration",
     q: "How do everyday crypto users and wallets connect to Vantage?",
-    a: "Users load the unpacked MV3 Chrome extension from extension/ (supporting MetaMask, Rabby, and all EIP-6963 wallets). Wallet providers and dApp gateways query GET /v1/check, POST /v1/rpc (-32000 gate), or GET /v1/feed directly from the Rust gateway.",
+    a: "Users load the unpacked MV3 Chrome extension from clients/extension/ (supporting MetaMask, Rabby, and all EIP-6963 wallets). Wallet providers and dApp gateways query GET /v1/check, POST /v1/rpc (-32000 gate), or GET /v1/feed directly from the Rust gateway.",
   },
   {
     cat: "integration",

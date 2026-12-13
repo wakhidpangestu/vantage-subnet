@@ -3,8 +3,8 @@
 services:
   vantage-egress-witness:
     build:
-      context: ../..
-      dockerfile: deploy/egress-witness/Dockerfile
+      context: ../../..
+      dockerfile: scripts/deploy/egress-witness/Dockerfile
     image: vantage-egress-witness:latest
     init: true
     read_only: true

@@ -1,8 +1,8 @@
 # Configuration reference
 
 Every environment variable the Vantage code reads, grouped by component. The list was generated
-from the source (`api/`, `subnet/`, `scripts/`, `rust/crates/`, `integrations/`, `web/src/`,
-`deploy/`) and checked by hand. `.env.example` holds a starter set; anything not set there falls
+from the source (`api/`, `subnet/`, `scripts/`, `rust/crates/`, `clients/`, `web/src/`,
+`scripts/deploy/`) and checked by hand. `.env.example` holds a starter set; anything not set there falls
 back to the default below.
 
 "Used by" names the component that reads the variable: `py-gw` is the FastAPI gateway
@@ -101,7 +101,7 @@ or your secret store, never in git.
 | `VANTAGE_REQUIRE_UID_10001` | py-subnet | off | Refuse browser probes unless running as the unprivileged sandbox user. |
 | `VANTAGE_SANDBOX_UID` | py-subnet | `10001` | UID the sandbox check expects. |
 | `VANTAGE_SANDBOX_MARKER` | sandbox entrypoint, py-subnet | `/tmp/.vantage-sandbox-active` | Marker file the entrypoint writes after it verifies the sandbox. |
-| `VANTAGE_SANDBOX_ACTIVE`, `VANTAGE_SANDBOX_VERIFIED` | set by `deploy/sandbox-entrypoint.sh` | | Do not set by hand: the entrypoint derives them from its own checks. |
+| `VANTAGE_SANDBOX_ACTIVE`, `VANTAGE_SANDBOX_VERIFIED` | set by `scripts/deploy/sandbox-entrypoint.sh` | | Do not set by hand: the entrypoint derives them from its own checks. |
 | `VANTAGE_SANDBOX_TEST_MODE` | py-subnet | off | Test-only: skip the root-owned-file check of the browser sandbox. |
 
 ## Egress witness service
@@ -128,7 +128,7 @@ or your secret store, never in git.
 | `VANTAGE_FINNEY_RPC_URL` | `https://test.finney.opentensor.ai` | Subtensor RPC for the NetUID 682 status panel. |
 | `VANTAGE_EVM_TESTNET_RPC_URL` | `https://test.chain.opentensor.ai` | EVM RPC for the registry panel. The registry address itself is `REGISTRY_CONTRACT_ADDRESS` in `web/src/lib/testnet-telemetry.mjs`. |
 
-## Telegram bot (`integrations/telegram/`)
+## Telegram bot (`clients/telegram/`)
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -139,8 +139,8 @@ or your secret store, never in git.
 
 | Variable | Used by | Default | Purpose |
 | --- | --- | --- | --- |
-| `VANTAGE_UPSTREAM` | `deploy/vps` Caddy | `vantage-gateway:8080` | Upstream Caddy proxies to. |
-| `VANTAGE_PUBLIC_HOST` | `deploy/vps` | required | Public hostname for TLS (your domain or `<ip-with-dashes>.sslip.io`). |
+| `VANTAGE_UPSTREAM` | `scripts/deploy/vps` Caddy | `vantage-gateway:8080` | Upstream Caddy proxies to. |
+| `VANTAGE_PUBLIC_HOST` | `scripts/deploy/vps` | required | Public hostname for TLS (your domain or `<ip-with-dashes>.sslip.io`). |
 | `VANTAGE_INSTALL_DIR`, `VANTAGE_REPO_URL` | `bootstrap-ubuntu.sh` | `/opt/vantage-subnet`, this repo | Where and from which repo the VPS bootstrap installs. |
 | `VANTAGE_WITH_LOCAL_WITNESS` | `bootstrap-ubuntu.sh` | `0` | Also start a witness on the gateway host. |
 | `VANTAGE_WITNESS_URLS` | `verify_multi_region_egress.py`, compose | empty | Witness URLs the multi-region egress check calls. Passed to the gateway containers but not read by the gateway. |

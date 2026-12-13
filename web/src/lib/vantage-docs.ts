@@ -142,7 +142,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
           rows: [
             { label: "POST /v1/keys", value: "vtk_demo_...", note: "Issues SHA-256 hashed 1,000-credit demo key with per-IP rate limiting", tone: "green" },
             { label: "GET /v1/keys/me", value: "X-API-Key", note: "Returns remaining credits and auth_mode (401 on invalid/missing key)", tone: "default" },
-            { label: "POST /api/telegram", value: "Telegram Guard", note: "SSRF-safe webhook & standalone integrations/telegram/bot.py runner", tone: "default" },
+            { label: "POST /api/telegram", value: "Telegram Guard", note: "SSRF-safe webhook & standalone clients/telegram/bot.py runner", tone: "default" },
           ],
         },
       },
@@ -184,7 +184,7 @@ curl -X POST "$VANTAGE_GATEWAY_URL/v1/scan" \\
       {
         heading: "3. Load & configure the Chrome MV3 extension",
         paragraphs: [
-          "Open chrome://extensions, enable Developer Mode, and click Load unpacked pointing at extension/ (or unzip vantage-guard-mv3.zip). The extension defaults to http://127.0.0.1:8080 with advisory fail-open (so wallets never brick when no local cluster is running), or you can set a deployed HTTPS Gateway URL, add an optional X-API-Key (HTTPS or loopback only), enable Strict Fail-Closed Mode if desired, and select any of the 8 canonical regions.",
+          "Open chrome://extensions, enable Developer Mode, and click Load unpacked pointing at clients/extension/ (or unzip vantage-guard-mv3.zip). The extension defaults to http://127.0.0.1:8080 with advisory fail-open (so wallets never brick when no local cluster is running), or you can set a deployed HTTPS Gateway URL, add an optional X-API-Key (HTTPS or loopback only), enable Strict Fail-Closed Mode if desired, and select any of the 8 canonical regions.",
         ],
       },
     ],

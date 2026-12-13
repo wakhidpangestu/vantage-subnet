@@ -36,7 +36,7 @@ from subnet.validator import (
     _resolve_inclusion_status,
 )
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 
 
 # --------------------------------------------------------------------- helpers

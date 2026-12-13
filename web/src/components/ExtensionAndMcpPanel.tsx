@@ -116,7 +116,7 @@ export function ExtensionAndMcpPanel({ highlighted = false }: { highlighted?: bo
             </span>
             <span>Download &amp; Unzip</span>
           </div>
-          Download <code className="rounded bg-white/[.07] px-1 py-0.5 font-mono text-[11px] text-fg">vantage-guard-mv3.zip</code> and extract it (or point directly at <code className="rounded bg-white/[.07] px-1 py-0.5 font-mono text-[11px] text-fg">extension/</code>).
+          Download <code className="rounded bg-white/[.07] px-1 py-0.5 font-mono text-[11px] text-fg">vantage-guard-mv3.zip</code> and extract it (or point directly at <code className="rounded bg-white/[.07] px-1 py-0.5 font-mono text-[11px] text-fg">clients/extension/</code>).
         </li>
 
         <li className="rounded-inner border border-white/[.07] bg-[#131315] p-3.5 text-[12.5px] leading-relaxed text-body">

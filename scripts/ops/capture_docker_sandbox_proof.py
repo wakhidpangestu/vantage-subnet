@@ -18,7 +18,7 @@ if str(ROOT) not in sys.path:
 
 from scripts.ops.run_subtensor_localnet_proof import check_docker_available  # noqa: E402
 
-DEFAULT_COMPOSE_FILE = ROOT / "deploy" / "docker-compose.browser-sandbox.yml"
+DEFAULT_COMPOSE_FILE = ROOT / "scripts" / "deploy" / "docker-compose.browser-sandbox.yml"
 DEFAULT_SERVICE = "vantage-browser-sandbox"
 
 REQUIRED_IPV4_NEEDLES: Tuple[str, ...] = (
@@ -115,7 +115,7 @@ def verify_iptables_output(
     *,
     require_ipv6: bool = False,
 ) -> Dict[str, Any]:
-    """Verify captured iptables/ip6tables OUTPUT rules match deploy/sandbox-entrypoint.sh."""
+    """Verify captured iptables/ip6tables OUTPUT rules match scripts/deploy/sandbox-entrypoint.sh."""
     v4_lines = _norm_lines(rules_v4)
     missing_v4: List[str] = [n for n in REQUIRED_IPV4_NEEDLES if not _has_drop_cidr(v4_lines, n)]
     if not _has_dns_53_allow_for_docker_resolver(v4_lines, "udp"):

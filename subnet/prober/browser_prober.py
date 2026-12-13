@@ -3,7 +3,7 @@
 Security boundary note: Playwright ``page.route`` provides application-layer URL/IP
 validation only. Chromium can still initiate OS-level sockets, DNS lookups, or WebRTC
 UDP traffic outside ``page.route``. Untrusted production workloads MUST run inside
-container/OS network firewall isolation (see ``deploy/Dockerfile.browser-sandbox``)
+container/OS network firewall isolation (see ``scripts/deploy/Dockerfile.browser-sandbox``)
 and/or route traffic through an isolated egress ``proxy_server``.
 """
 
@@ -45,7 +45,7 @@ DEFAULT_BROWSER_RECYCLE_AFTER = 32
 # the network layer, because page JavaScript can issue fetch/XHR with arbitrary methods.
 _READONLY_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
-# Written by deploy/sandbox-entrypoint.sh only after it verified the egress firewall.
+# Written by scripts/deploy/sandbox-entrypoint.sh only after it verified the egress firewall.
 _SANDBOX_MARKER_PATHS = ("/run/vantage-sandbox-active", "/tmp/.vantage-sandbox-active")
 _SANDBOX_MARKER_PATH = "/tmp/.vantage-sandbox-active"
 
@@ -716,7 +716,7 @@ async def probe_with_browser(
     Note: ``page.route`` is application-layer URL/IP validation only. Chromium still performs
     OS-level socket, DNS, and WebRTC UDP activity outside ``page.route``, so untrusted
     production workloads require container/OS network firewall isolation (see
-    ``deploy/Dockerfile.browser-sandbox``) and/or an isolated ``proxy_server``.
+    ``scripts/deploy/Dockerfile.browser-sandbox``) and/or an isolated ``proxy_server``.
     """
     if timeout_s <= 0:
         raise ValueError("timeout_s must be positive")
@@ -724,7 +724,7 @@ async def probe_with_browser(
         raise ValueError("settle_ms must be >= 0")
 
     # The env var alone proves nothing: compose could set it while no firewall exists. Require
-    # the verification marker written by deploy/sandbox-entrypoint.sh AFTER it confirmed the
+    # the verification marker written by scripts/deploy/sandbox-entrypoint.sh AFTER it confirmed the
     # iptables rules by reading them back.
     sandbox_active = os.getenv("VANTAGE_SANDBOX_ACTIVE") == "1"
     sandbox_verified = _sandbox_marker_present()

@@ -569,20 +569,20 @@ def test_checkpoint2_readiness_separates_local_vs_external(
 
 def test_phase3_files_present_and_zero_em_dashes() -> None:
     phase3_files = (
-        "deploy/egress-witness/Dockerfile",
-        "deploy/egress-witness/docker-compose.yml",
-        "deploy/egress-witness/README.md",
+        "scripts/deploy/egress-witness/Dockerfile",
+        "scripts/deploy/egress-witness/docker-compose.yml",
+        "scripts/deploy/egress-witness/README.md",
         "scripts/ops/verify_multi_region_egress.py",
         "scripts/ops/capture_docker_sandbox_proof.py",
         "scripts/ops/checkpoint2_readiness.py",
         "scripts/servers/egress_witness_server.py",
         "rust/crates/vantage-services/src/egress_witness.rs",
         "tests/e2e/test_phase3_ops.py",
-        "deploy/vps/Dockerfile.gateway",
-        "deploy/vps/Caddyfile",
-        "deploy/vps/docker-compose.gateway.yml",
-        "deploy/vps/bootstrap-ubuntu.sh",
-        "deploy/vps/README.md",
+        "scripts/deploy/vps/Dockerfile.gateway",
+        "scripts/deploy/vps/Caddyfile",
+        "scripts/deploy/vps/docker-compose.gateway.yml",
+        "scripts/deploy/vps/bootstrap-ubuntu.sh",
+        "scripts/deploy/vps/README.md",
         "scripts/ops/build_checkpoint2_pdf.py",
         "submission/DEMO_VIDEO_SCRIPT.md",
     )
@@ -595,25 +595,25 @@ def test_phase3_files_present_and_zero_em_dashes() -> None:
 def test_vps_bootstrap_kit_invariants() -> None:
     import shutil
 
-    dockerfile = (ROOT / "deploy/vps/Dockerfile.gateway").read_text(encoding="utf-8")
+    dockerfile = (ROOT / "scripts/deploy/vps/Dockerfile.gateway").read_text(encoding="utf-8")
     assert "USER vantage" in dockerfile
     assert "EXPOSE 8080" in dockerfile
     assert "/health" in dockerfile
     assert '"gateway"' in dockerfile
     assert "--locked" in dockerfile
 
-    witness_df = (ROOT / "deploy/egress-witness/Dockerfile").read_text(encoding="utf-8")
+    witness_df = (ROOT / "scripts/deploy/egress-witness/Dockerfile").read_text(encoding="utf-8")
     assert "USER vantage" in witness_df
     assert "--locked" in witness_df
     assert "vantage witness" in witness_df
     assert "scripts/__init__.py" not in witness_df
 
-    caddyfile = (ROOT / "deploy/vps/Caddyfile").read_text(encoding="utf-8")
+    caddyfile = (ROOT / "scripts/deploy/vps/Caddyfile").read_text(encoding="utf-8")
     assert "{$VANTAGE_PUBLIC_HOST}" in caddyfile
     assert "reverse_proxy {$VANTAGE_UPSTREAM:vantage-gateway:8080}" in caddyfile
     assert "Strict-Transport-Security" in caddyfile
 
-    compose = (ROOT / "deploy/vps/docker-compose.gateway.yml").read_text(encoding="utf-8")
+    compose = (ROOT / "scripts/deploy/vps/docker-compose.gateway.yml").read_text(encoding="utf-8")
     assert "vantage-gateway:" in compose
     assert "caddy:" in compose
     assert "VANTAGE_PUBLIC_HOST" in compose
@@ -621,7 +621,7 @@ def test_vps_bootstrap_kit_invariants() -> None:
     assert "service_healthy" in compose
     assert "read_only: true" in compose
 
-    bootstrap = (ROOT / "deploy/vps/bootstrap-ubuntu.sh").read_text(encoding="utf-8")
+    bootstrap = (ROOT / "scripts/deploy/vps/bootstrap-ubuntu.sh").read_text(encoding="utf-8")
     assert "set -euo pipefail" in bootstrap
     assert "--mode" in bootstrap
     assert "sslip.io" in bootstrap
@@ -630,14 +630,14 @@ def test_vps_bootstrap_kit_invariants() -> None:
     assert "get.docker.com" not in bootstrap
     assert "\r\n" not in bootstrap
 
-    entrypoint = (ROOT / "deploy/sandbox-entrypoint.sh").read_text(encoding="utf-8")
+    entrypoint = (ROOT / "scripts/deploy/sandbox-entrypoint.sh").read_text(encoding="utf-8")
     assert "\r\n" not in entrypoint
     assert "iptables -F OUTPUT" in entrypoint
 
     # Syntax-check shell scripts with bash -n when bash is available (native Linux/macOS or Git Bash/WSL)
     bash_exe = shutil.which("bash")
     if bash_exe and "system32" not in bash_exe.lower():
-        for sh_rel in ("deploy/vps/bootstrap-ubuntu.sh", "deploy/sandbox-entrypoint.sh"):
+        for sh_rel in ("scripts/deploy/vps/bootstrap-ubuntu.sh", "scripts/deploy/sandbox-entrypoint.sh"):
             subprocess.run([bash_exe, "-n", str(ROOT / sh_rel)], check=True)
 
     # Validate compose YAML structures when PyYAML is available
@@ -647,9 +647,9 @@ def test_vps_bootstrap_kit_invariants() -> None:
         yaml = None
     if yaml is not None:
         for comp_rel in (
-            "deploy/vps/docker-compose.gateway.yml",
-            "deploy/egress-witness/docker-compose.yml",
-            "deploy/docker-compose.browser-sandbox.yml",
+            "scripts/deploy/vps/docker-compose.gateway.yml",
+            "scripts/deploy/egress-witness/docker-compose.yml",
+            "scripts/deploy/docker-compose.browser-sandbox.yml",
         ):
             parsed = yaml.safe_load((ROOT / comp_rel).read_text(encoding="utf-8"))
             assert isinstance(parsed, dict) and "services" in parsed and len(parsed["services"]) >= 1
@@ -815,7 +815,7 @@ def test_submission_docs_and_pdf_builder_ci_drift_guard() -> None:
     )
     all_guarded_files = date_guarded_files + (
         "README.md",
-        "SECURITY.md",
+        ".github/SECURITY.md",
         "docs/architecture.md",
         "docs/mechanism.md",
         "submission/DEMO_VIDEO_SCRIPT.md",

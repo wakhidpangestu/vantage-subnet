@@ -20,7 +20,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 
 from api.server import _is_onchain_verified  # noqa: E402
@@ -212,7 +212,7 @@ def test_sandbox_env_var_alone_is_not_isolation(monkeypatch) -> None:
 
 
 def test_entrypoint_verifies_firewall_before_marking_active() -> None:
-    script = (ROOT / "deploy" / "sandbox-entrypoint.sh").read_text(encoding="utf-8")
+    script = (ROOT / "scripts" / "deploy" / "sandbox-entrypoint.sh").read_text(encoding="utf-8")
     assert "iptables -S OUTPUT" in script, "entrypoint must read rules back to verify them"
     assert "refusing to start with unverified network isolation" in script
     assert "VANTAGE_SANDBOX_VERIFIED=1" in script
@@ -486,16 +486,16 @@ def test_deploy_sandbox_artifacts_hardened() -> None:
     gitattrs = (ROOT / ".gitattributes").read_text(encoding="utf-8")
     assert "*.sh text eol=lf" in gitattrs
 
-    compose = (ROOT / "deploy" / "docker-compose.browser-sandbox.yml").read_text(encoding="utf-8")
+    compose = (ROOT / "scripts" / "deploy" / "docker-compose.browser-sandbox.yml").read_text(encoding="utf-8")
     for required in ("SETUID", "SETGID", 'shm_size: "512m"', "HOME=/tmp", "XDG_CONFIG_HOME=/tmp", "XDG_CACHE_HOME=/tmp", "VANTAGE_REQUIRE_BROWSER_SANDBOX=1"):
         assert required in compose
     assert "VANTAGE_SANDBOX_ACTIVE=1" not in compose
 
-    dockerfile = (ROOT / "deploy" / "Dockerfile.browser-sandbox").read_text(encoding="utf-8")
+    dockerfile = (ROOT / "scripts" / "deploy" / "Dockerfile.browser-sandbox").read_text(encoding="utf-8")
     assert "requirements.lock" in dockerfile
     assert "sed -i 's/\\r$//' /usr/local/bin/sandbox-entrypoint.sh" in dockerfile
 
-    raw_entry = (ROOT / "deploy" / "sandbox-entrypoint.sh").read_bytes()
+    raw_entry = (ROOT / "scripts" / "deploy" / "sandbox-entrypoint.sh").read_bytes()
     assert b"\r" not in raw_entry, "sandbox-entrypoint.sh must use LF line endings"
     entry = raw_entry.decode("utf-8")
     assert "ESTABLISHED,RELATED" in entry

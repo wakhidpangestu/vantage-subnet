@@ -29,7 +29,7 @@ from api.server import create_app, sanitize_target_url
 from subnet.auth import CallerPolicy
 from subnet.miner import BaseMiner, create_miner_app
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 
 
 def _make_client(tmp_path: Path, name: str = "wave7.db") -> tuple[TestClient, Path]:
@@ -781,7 +781,7 @@ def test_registry_bridge_keccak256_abi_and_eth_call_parity() -> None:
 
 
 def test_extension_mv3_manifest_and_assets_valid() -> None:
-    ext_dir = ROOT / "extension"
+    ext_dir = ROOT / "clients" / "extension"
     manifest = json.loads((ext_dir / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["manifest_version"] == 3
     assert manifest["name"] == "Vantage Guard"
@@ -886,7 +886,7 @@ def test_extension_vm_security_hardening() -> None:
     if not node_exe:
         pytest.skip("Node.js is required for MV3 VM security harness")
 
-    ext_dir = ROOT / "extension"
+    ext_dir = ROOT / "clients" / "extension"
     harness_js = r"""
 const fs = require("fs");
 const vm = require("vm");
@@ -1489,7 +1489,7 @@ vm.runInNewContext(bgCode, {
   }
 })().catch((e) => { console.error(e); process.exit(1); });
 """
-        subprocess.run([node_exe, "-e", script, str(ROOT / "extension" / "background.js")], check=True)
+        subprocess.run([node_exe, "-e", script, str(ROOT / "clients" / "extension" / "background.js")], check=True)
 
 
 def test_cache_hit_billing_parity_and_validator_caller_seed(
@@ -2252,7 +2252,7 @@ def test_extension_zip_sync_and_canonical_regions() -> None:
     import re
     import zipfile
 
-    ext_dir = ROOT / "extension"
+    ext_dir = ROOT / "clients" / "extension"
     zip_path = ROOT / "web" / "public" / "vantage-guard-mv3.zip"
     assert zip_path.is_file(), "Missing web/public/vantage-guard-mv3.zip"
 
@@ -2329,7 +2329,7 @@ def test_extension_security_upgrades_and_popup_features(tmp_path: Path, monkeypa
         assert blk_sol.json()["blocked"] is True
         assert blk_sol.json()["error"]["code"] == -32000
 
-    ext_dir = ROOT / "extension"
+    ext_dir = ROOT / "clients" / "extension"
     harness_js = r"""
 const fs = require("fs");
 const vm = require("vm");
@@ -3113,7 +3113,7 @@ def test_extension_mv3_v03_upgrades_timeout_solana_b64_rich_verdict_and_popup() 
     rich Tier-0/1 banner & popup rendering, Cloak Aperture SVG, no cache_miss flash, quick check 422, key quota."""
     import re
 
-    ext_dir = ROOT / "extension"
+    ext_dir = ROOT / "clients" / "extension"
     manifest = json.loads((ext_dir / "manifest.json").read_text(encoding="utf-8"))
     assert "EIP-1193" in manifest["description"]
     assert "EIP-6963" in manifest["description"]
@@ -3555,19 +3555,19 @@ def test_zero_em_dashes_across_wave7_files() -> None:
         "api/server.py",
         "api/pricing.py",
         "api/registry_bridge.py",
-        "extension/manifest.json",
-        "extension/background.js",
-        "extension/content.js",
-        "extension/inpage.js",
-        "extension/popup.html",
-        "extension/popup.css",
-        "extension/popup.js",
-        "extension/README.md",
+        "clients/extension/manifest.json",
+        "clients/extension/background.js",
+        "clients/extension/content.js",
+        "clients/extension/inpage.js",
+        "clients/extension/popup.html",
+        "clients/extension/popup.css",
+        "clients/extension/popup.js",
+        "clients/extension/README.md",
         "contracts/src/VantageThreatRegistry.sol",
         "contracts/test/VantageThreatRegistry.t.sol",
         "contracts/README.md",
-        "tests/gateway/test_pricing_economics.py",
-        "tests/gateway/test_wave7_gateway_and_extension.py",
+        "tests/unit/gateway/test_pricing_economics.py",
+        "tests/unit/gateway/test_wave7_gateway_and_extension.py",
     ]
     for rel in owned_files:
         text = (ROOT / rel).read_text(encoding="utf-8")

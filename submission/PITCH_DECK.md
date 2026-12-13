@@ -30,12 +30,12 @@
 - **Layer 2: Sub-ms Rust 3-Tier Pre-Click Firewall (`vantage` Binary + Chrome MV3 + MCP):**
   - **Tier 0:** `revm 43` live EVM fork (`30 us` warm) + `LiteSVM 0.18` Solana fork (`7.9 ms` warm) behind `3.19 us` calldata/SPL pre-filters.
   - **Tier 1:** `QuickJS` 2 MiB honey wallet (`1.7 ms` p50, `F1 = 1.000` on 28 kits, `0` FP on live Top-20 DeFi) + `tract-onnx` origin risk signal (`347.7 us`, `AUC 0.967`).
-  - **Enforcement:** Chrome MV3 guard (`extension/`) & JSON-RPC 2.0 MCP server (`api/mcp_server.py`) block malicious calls with `-32000` before signing prompts open.
+  - **Enforcement:** Chrome MV3 guard (`clients/extension/`) & JSON-RPC 2.0 MCP server (`api/mcp_server.py`) block malicious calls with `-32000` before signing prompts open.
 
 ---
 
 ## Slide 4: Multi-Region Verification & Sandbox Security
-- **Tier-2 Hardened Browser Sandbox (`deploy/`):** Non-root **UID `10001`** Docker container with `18` `iptables` + `16` `ip6tables` `OUTPUT` rules blocking cloud metadata, RFC1918, NAT64, Teredo, 6to4, and UDP leaks, plus zero-key EIP-6963 & Solana sentinels (`BrowserPool`: `2.38x` throughput, `-53.5%` peak RAM).
+- **Tier-2 Hardened Browser Sandbox (`scripts/deploy/`):** Non-root **UID `10001`** Docker container with `18` `iptables` + `16` `ip6tables` `OUTPUT` rules blocking cloud metadata, RFC1918, NAT64, Teredo, 6to4, and UDP leaks, plus zero-key EIP-6963 & Solana sentinels (`BrowserPool`: `2.38x` throughput, `-53.5%` peak RAM).
 - **Cryptographic Provenance (`vantage-tlsn` + PBQC RTT + Hybrid PQC):**
   - `vantage-tlsn` (`tlsn v0.1.0-beta.1` MPC-TLS) notarizes real HTTPS responses bound to `X-Vantage-Nonce` (`1.3 s` prove / `2 ms` verify, 7/8 live servers verified).
   - PBQC relativistic RTT (`200 km/ms` fiber physics, `1.35` meander) + NIST FIPS 204 `ML-DSA-65 + Ed25519` hybrid inter-node signing (`730.16 us`).
@@ -50,7 +50,7 @@
 ---
 
 ## Slide 6: Pre-Click MV3 Guard, MCP Agent Firewall & Chain 945 Merkle v3
-- **Chrome MV3 Extension (`extension/`):** Wraps EIP-6963, `window.ethereum`, Phantom, Rabby, OKX, Coinbase, and Solflare via `MessageChannel` + `bridgeSecret`, blocking EVM & Solana drainers with `-32000` (live Chromium E2E verified).
+- **Chrome MV3 Extension (`clients/extension/`):** Wraps EIP-6963, `window.ethereum`, Phantom, Rabby, OKX, Coinbase, and Solflare via `MessageChannel` + `bridgeSecret`, blocking EVM & Solana drainers with `-32000` (live Chromium E2E verified).
 - **MCP Server (`api/mcp_server.py`):** Exposes `vantage_verify_tx`, `vantage_check_origin`, and `vantage_verify_merkle_threat` (`383.26 us` avg) so autonomous AI agents verify transactions before signing.
 - **Chain 945 `VantageThreatRegistry.sol` v3 (`0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`):** 3-pass audit-hardened OpenZeppelin `StandardMerkleTree` per-epoch root registry (`77/77` Foundry unit/fuzz/audit/invariant tests), exact leaf parity across Solidity, Rust, Python, and TypeScript (`web/`), while Subtensor remains sole consensus truth.
 

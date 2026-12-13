@@ -3,8 +3,8 @@
 services:
   vantage-gateway:
     build:
-      context: ../..
-      dockerfile: deploy/vps/Dockerfile.gateway
+      context: ../../..
+      dockerfile: scripts/deploy/vps/Dockerfile.gateway
     image: vantage-gateway:latest
     init: true
     restart: unless-stopped
@@ -71,8 +71,8 @@ services:
     profiles:
       - local-witness
     build:
-      context: ../..
-      dockerfile: deploy/egress-witness/Dockerfile
+      context: ../../..
+      dockerfile: scripts/deploy/egress-witness/Dockerfile
     image: vantage-egress-witness:latest
     init: true
     restart: unless-stopped

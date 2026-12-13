@@ -4,7 +4,7 @@
 **Prep Time:** < 15 minutes  
 **Pre-Flight Setup:**
 1. Run `vantage cluster` (or `cargo run --manifest-path rust/Cargo.toml -p vantage-cli -- cluster`) and `pnpm --dir web dev` so Gateway `:8080` and Next.js `:3000` are live.
-2. Load `extension/` as an unpacked Chrome MV3 extension (`chrome://extensions`).
+2. Load `clients/extension/` as an unpacked Chrome MV3 extension (`chrome://extensions`).
 3. Open 3 clean windows/tabs:
    - Browser Tab 1: `http://localhost:3000` (Vantage Overview & Hero)
    - Browser Tab 2: `http://localhost:3000/workbench` (4-tab Live Security Workbench)
@@ -52,7 +52,7 @@
   > "Probing live phishing sites in a browser is dangerous, so every Playwright prober runs inside a non-root Docker sandbox at UID 10001 with 18 iptables and 16 ip6tables OUTPUT lines dropping cloud metadata and private networks, paired with a randomized zero-key EIP-6963 sentinel."
 
 ### Shot 5 (2:15 - 2:45) | Multi-Region Egress Kit & Path to Mainnet
-- **Visual Cue:** Terminal showing `checkpoint2_readiness.py` + `deploy/vps/bootstrap-ubuntu.sh` + `/architecture` tab.
+- **Visual Cue:** Terminal showing `checkpoint2_readiness.py` + `scripts/deploy/vps/bootstrap-ubuntu.sh` + `/architecture` tab.
 - **Terminal Command:**
   ```bash
   python -m scripts.ops.checkpoint2_readiness --testnet-proof artifacts/phase3/testnet_proof.json --docker-proof artifacts/phase3/docker_sandbox_proof.json
