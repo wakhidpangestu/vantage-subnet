@@ -1,0 +1,12 @@
+[package]
+name = "vantage-ml"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Tier-1 phishing-origin classifier for Vantage: an ONNX model run locally with tract."
+
+[dependencies]
+tract-onnx = "0.23"
+anyhow = "1"
+serde.workspace = true
+serde_json.workspace = true

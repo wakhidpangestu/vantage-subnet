@@ -1,0 +1,302 @@
+[
+ {
+  "input": "biterfil.com",
+  "normalized": "biterfil.com",
+  "p": 0.5911547541618347
+ },
+ {
+  "input": "honghotduong.com",
+  "normalized": "honghotduong.com",
+  "p": 0.010079413652420044
+ },
+ {
+  "input": "sprinter.tech",
+  "normalized": "sprinter.tech",
+  "p": 0.004327489994466305
+ },
+ {
+  "input": "gentosha.co.jp",
+  "normalized": "gentosha.co.jp",
+  "p": 0.0010260215494781733
+ },
+ {
+  "input": "coincommunity-jm.netlify.app",
+  "normalized": "coincommunity-jm.netlify.app",
+  "p": 0.9996556043624878
+ },
+ {
+  "input": "xnxx115.com",
+  "normalized": "xnxx115.com",
+  "p": 0.04701889306306839
+ },
+ {
+  "input": "viideyss.store",
+  "normalized": "viideyss.store",
+  "p": 0.47163957357406616
+ },
+ {
+  "input": "202871coinbase.com",
+  "normalized": "202871coinbase.com",
+  "p": 0.9944880604743958
+ },
+ {
+  "input": "shopecs.com",
+  "normalized": "shopecs.com",
+  "p": 0.036958370357751846
+ },
+ {
+  "input": "27-usefelix.pages.dev",
+  "normalized": "27-usefelix.pages.dev",
+  "p": 0.9986226558685303
+ },
+ {
+  "input": "hyperliquid-dapp-router-v598.vercel.app",
+  "normalized": "hyperliquid-dapp-router-v598.vercel.app",
+  "p": 0.9999881982803345
+ },
+ {
+  "input": "new-rabbyycdn.wixstudio.com",
+  "normalized": "new-rabbyycdn.wixstudio.com",
+  "p": 0.9988806843757629
+ },
+ {
+  "input": "intcomex.com",
+  "normalized": "intcomex.com",
+  "p": 0.3606310784816742
+ },
+ {
+  "input": "claim-pj2.netlify.app",
+  "normalized": "claim-pj2.netlify.app",
+  "p": 0.9993834495544434
+ },
+ {
+  "input": "robbast.nl",
+  "normalized": "robbast.nl",
+  "p": 0.001671392354182899
+ },
+ {
+  "input": "mondopengwin.it",
+  "normalized": "mondopengwin.it",
+  "p": 0.1328275352716446
+ },
+ {
+  "input": "app-coldcard.xyz",
+  "normalized": "app-coldcard.xyz",
+  "p": 0.999262273311615
+ },
+ {
+  "input": "famobi.com",
+  "normalized": "famobi.com",
+  "p": 0.0031392648816108704
+ },
+ {
+  "input": "gram-int.com",
+  "normalized": "gram-int.com",
+  "p": 0.03566177189350128
+ },
+ {
+  "input": "novasol.com",
+  "normalized": "novasol.com",
+  "p": 0.4120674133300781
+ },
+ {
+  "input": "zhs-okx.cn",
+  "normalized": "zhs-okx.cn",
+  "p": 0.994187593460083
+ },
+ {
+  "input": "bitbuy-us.hashnode.dev",
+  "normalized": "bitbuy-us.hashnode.dev",
+  "p": 0.9987648725509644
+ },
+ {
+  "input": "coinbaseaccounsele.blogspot.com.au",
+  "normalized": "coinbaseaccounsele.blogspot.com.au",
+  "p": 0.9993649125099182
+ },
+ {
+  "input": "com-trx-gift-card.com",
+  "normalized": "com-trx-gift-card.com",
+  "p": 0.9993242025375366
+ },
+ {
+  "input": "enter-usepaid.app",
+  "normalized": "enter-usepaid.app",
+  "p": 0.994599461555481
+ },
+ {
+  "input": "sitemup65nhox1gw.xyz",
+  "normalized": "sitemup65nhox1gw.xyz",
+  "p": 0.9210387468338013
+ },
+ {
+  "input": "app-bitbuy-eng.typedream.app",
+  "normalized": "app-bitbuy-eng.typedream.app",
+  "p": 0.9999151229858398
+ },
+ {
+  "input": "uniswapdex.top",
+  "normalized": "uniswapdex.top",
+  "p": 0.9994211196899414
+ },
+ {
+  "input": "shop4trac.com",
+  "normalized": "shop4trac.com",
+  "p": 0.008260281756520271
+ },
+ {
+  "input": "com-jjdd.cfd",
+  "normalized": "com-jjdd.cfd",
+  "p": 0.9810141921043396
+ },
+ {
+  "input": "licensecheckmax.com",
+  "normalized": "licensecheckmax.com",
+  "p": 0.9117308855056763
+ },
+ {
+  "input": "en-trezor-login-public.typedream.app",
+  "normalized": "en-trezor-login-public.typedream.app",
+  "p": 0.9999908208847046
+ },
+ {
+  "input": "r3project.us",
+  "normalized": "r3project.us",
+  "p": 0.1510065197944641
+ },
+ {
+  "input": "shortlinkto.com",
+  "normalized": "shortlinkto.com",
+  "p": 0.02783966064453125
+ },
+ {
+  "input": "mc-content.com",
+  "normalized": "mc-content.com",
+  "p": 0.042381759732961655
+ },
+ {
+  "input": "rtl.it",
+  "normalized": "rtl.it",
+  "p": 0.0012203592341393232
+ },
+ {
+  "input": "winexch.pro",
+  "normalized": "winexch.pro",
+  "p": 0.7503228783607483
+ },
+ {
+  "input": "executor-r7ct.vercel.app",
+  "normalized": "executor-r7ct.vercel.app",
+  "p": 0.9763137698173523
+ },
+ {
+  "input": "docusign-authsign.com",
+  "normalized": "docusign-authsign.com",
+  "p": 0.9495746493339539
+ },
+ {
+  "input": "37-reallocate-flare.pages.dev",
+  "normalized": "37-reallocate-flare.pages.dev",
+  "p": 0.999964714050293
+ },
+ {
+  "input": "jupuary-check.vercel.app",
+  "normalized": "jupuary-check.vercel.app",
+  "p": 0.9961024522781372
+ },
+ {
+  "input": "cliudflare.net",
+  "normalized": "cliudflare.net",
+  "p": 0.49191370606422424
+ },
+ {
+  "input": "ca-coinsquarecdn.b12sites.com",
+  "normalized": "ca-coinsquarecdn.b12sites.com",
+  "p": 0.9978456497192383
+ },
+ {
+  "input": "payopara.com",
+  "normalized": "payopara.com",
+  "p": 0.09501124173402786
+ },
+ {
+  "input": "getstripe.com",
+  "normalized": "getstripe.com",
+  "p": 0.04023138806223869
+ },
+ {
+  "input": "yearn.fi",
+  "normalized": "yearn.fi",
+  "p": 0.003516846802085638
+ },
+ {
+  "input": "techtreasurehunt.cc",
+  "normalized": "techtreasurehunt.cc",
+  "p": 0.7360337376594543
+ },
+ {
+  "input": "suncommercial.com",
+  "normalized": "suncommercial.com",
+  "p": 0.0056999446824193
+ },
+ {
+  "input": "aerodrome.finance",
+  "normalized": "aerodrome.finance",
+  "p": 0.7461715340614319
+ },
+ {
+  "input": "app.aave.com",
+  "normalized": "app.aave.com",
+  "p": 0.05136444419622421
+ },
+ {
+  "input": "app.balancer.fi",
+  "normalized": "app.balancer.fi",
+  "p": 0.01017177477478981
+ },
+ {
+  "input": "app.compound.xyz",
+  "normalized": "app.compound.xyz",
+  "p": 0.4050825834274292
+ },
+ {
+  "input": "app.ens.domains",
+  "normalized": "app.ens.domains",
+  "p": 0.003688992001116276
+ },
+ {
+  "input": "app.ethena.fi",
+  "normalized": "app.ethena.fi",
+  "p": 0.005616860464215279
+ },
+ {
+  "input": "app.gmx.io",
+  "normalized": "app.gmx.io",
+  "p": 0.0003068363294005394
+ },
+ {
+  "input": "app.morpho.org",
+  "normalized": "app.morpho.org",
+  "p": 0.6927400231361389
+ },
+ {
+  "input": "https://www.app.uniswap.org/swap?x=1",
+  "normalized": "app.uniswap.org",
+  "p": 0.6266250610351562
+ },
+ {
+  "input": "XN--80AK6AA92E.COM.",
+  "normalized": "xn--80ak6aa92e.com",
+  "p": 0.013755704276263714
+ },
+ {
+  "input": "claim-airdrop-uniswap.io",
+  "normalized": "claim-airdrop-uniswap.io",
+  "p": 0.9999510049819946
+ },
+ {
+  "input": "metamask-wallet-restore.app",
+  "normalized": "metamask-wallet-restore.app",
+  "p": 0.9998387098312378
+ }
+]

@@ -1840,6 +1840,25 @@ async fn maybe_run_solana_simulation(
     }
 }
 
+static ORIGIN_CLASSIFIER: std::sync::OnceLock<Option<vantage_ml::DomainClassifier>> =
+    std::sync::OnceLock::new();
+
+fn origin_ml_score(origin: Option<&str>) -> Value {
+    let Some(origin) = origin.map(str::trim).filter(|o| !o.is_empty()) else {
+        return Value::Null;
+    };
+    let Some(clf) = ORIGIN_CLASSIFIER
+        .get_or_init(|| vantage_ml::DomainClassifier::embedded().ok())
+        .as_ref()
+    else {
+        return Value::Null;
+    };
+    match clf.score(origin) {
+        Ok(s) => serde_json::to_value(s).unwrap_or(Value::Null),
+        Err(_) => Value::Null,
+    }
+}
+
 async fn maybe_run_eth_call_simulation(
     cfg: &super::GatewayConfig,
     method: &str,
@@ -2280,6 +2299,10 @@ pub(crate) async fn rpc_guard(
         }
     }
 
+    // Tier-1 ML risk signal for the requesting origin: reported, never a block reason by itself
+    // (a lexical model cannot tell a brand's real domain from its imitations).
+    let origin_ml = origin_ml_score(req.origin.as_deref());
+
     if !reasons.is_empty() {
         return Ok(Json(json!({
             "jsonrpc": "2.0",
@@ -2294,6 +2317,7 @@ pub(crate) async fn rpc_guard(
             "reasons": reasons,
             "registry_commitment": registry_commitment,
             "simulation": simulation,
+            "origin_ml": origin_ml,
             "state_diff": tier0.state_diff,
             "intent_mismatch": tier0.intent_mismatch,
             "domainless_firewall": tier0.domainless_firewall,
@@ -2312,6 +2336,7 @@ pub(crate) async fn rpc_guard(
             "reasons": [],
             "warnings": warnings,
             "simulation": simulation,
+            "origin_ml": origin_ml,
             "state_diff": tier0.state_diff,
             "intent_mismatch": tier0.intent_mismatch,
             "domainless_firewall": tier0.domainless_firewall,
@@ -2330,6 +2355,7 @@ pub(crate) async fn rpc_guard(
             "reasons": [],
             "warnings": solana_warnings,
             "simulation": simulation,
+            "origin_ml": origin_ml,
             "state_diff": tier0.state_diff,
             "intent_mismatch": tier0.intent_mismatch,
             "domainless_firewall": tier0.domainless_firewall,
@@ -2348,6 +2374,7 @@ pub(crate) async fn rpc_guard(
             "reasons": [],
             "warnings": warnings,
             "simulation": simulation,
+            "origin_ml": origin_ml,
             "state_diff": tier0.state_diff,
             "intent_mismatch": tier0.intent_mismatch,
             "domainless_firewall": tier0.domainless_firewall,
@@ -2364,6 +2391,7 @@ pub(crate) async fn rpc_guard(
         "verdict": "SAFE_PASS",
         "reasons": [],
         "simulation": simulation,
+            "origin_ml": origin_ml,
         "state_diff": tier0.state_diff,
         "intent_mismatch": tier0.intent_mismatch,
         "domainless_firewall": tier0.domainless_firewall,

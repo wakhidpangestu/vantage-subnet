@@ -1,0 +1,120 @@
+{
+  "generated_at": "2026-12-13T10:38:06+00:00",
+  "data": {
+    "phishing_source": "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/main/src/config.json (blacklist)",
+    "phishing_sha256": "e7e5fdfc083d012cfa865fdef40f43f7f3caec5a7608f95832059402980f3a95",
+    "benign_source": "https://tranco-list.eu/top-1m.csv.zip ranks 1..300000, random sample, minus blacklist; plus eth-phishing-detect whitelist/fuzzylist",
+    "benign_sha256": "4010fd5c1a78ce6829ca32cecd564d5be99ef45ec3928ad63b41842cc45f0f05",
+    "defi_benign_source": "https://api.llama.fi/protocols homepage hosts, sample weight 8.0",
+    "defi_benign_sha256": "b1a00a5249b48f38c8217d67b794f9ecc1b2a95ca671d49c18d9a0e109ed3836",
+    "defi_benign": 3854,
+    "excluded_from_training": [
+      "aave.com",
+      "aerodrome.finance",
+      "balancer.fi",
+      "compound.xyz",
+      "cow.fi",
+      "curve.finance",
+      "eigencloud.xyz",
+      "ens.domains",
+      "ethena.fi",
+      "gmx.io",
+      "jup.ag",
+      "lido.fi",
+      "morpho.org",
+      "pancake.xyz",
+      "pendle.finance",
+      "polymarket.com",
+      "raydium.io",
+      "safe.global",
+      "stargate.finance",
+      "uniswap.org"
+    ],
+    "phishing": 121646,
+    "benign": 125423,
+    "split": "stratified 80/20, seed 42"
+  },
+  "model": {
+    "model": "logistic regression over hashed character n-grams",
+    "buckets": 16384,
+    "ngrams": [
+      3,
+      4,
+      5
+    ],
+    "numeric_features": 6,
+    "features": 16390,
+    "hash": "fnv1a32(utf8 n-gram of '^host$') % buckets",
+    "threshold_default": 0.5,
+    "threshold_fpr_1pct": 0.7447,
+    "onnx_bytes": 65740,
+    "onnx_vs_sklearn_max_abs_diff": 1.3187750436127743e-07
+  },
+  "heldout_threshold_0_5": {
+    "threshold": 0.5,
+    "precision": 0.9324,
+    "recall": 0.884,
+    "f1": 0.9076,
+    "false_positive_rate": 0.06215,
+    "roc_auc": 0.967,
+    "n": 49414
+  },
+  "heldout_threshold_fpr_1pct": {
+    "threshold": 0.7447,
+    "precision": 0.9708,
+    "recall": 0.8231,
+    "f1": 0.8909,
+    "false_positive_rate": 0.02404,
+    "roc_auc": 0.967,
+    "n": 49414
+  },
+  "heldout_crypto_keyword_benign": {
+    "n": 337,
+    "false_positive_rate_0_5": 0.2404,
+    "false_positive_rate_fpr_1pct": 0.1246,
+    "note": "benign test domains containing swap, wallet, finance, bridge, dex, nft, chain, defi, coin, token, crypto, stake, airdrop, claim"
+  },
+  "heldout_defillama_benign": {
+    "n": 748,
+    "false_positive_rate_0_5": 0.119,
+    "false_positive_rate_fpr_1pct": 0.0508
+  },
+  "live_top20_defi": {
+    "aerodrome.finance": 0.7462,
+    "app.aave.com": 0.0514,
+    "app.balancer.fi": 0.0102,
+    "app.compound.xyz": 0.4051,
+    "app.ens.domains": 0.0037,
+    "app.ethena.fi": 0.0056,
+    "app.gmx.io": 0.0003,
+    "app.morpho.org": 0.6927,
+    "app.pendle.finance": 0.1088,
+    "app.safe.global": 0.0932,
+    "app.uniswap.org": 0.6266,
+    "curve.finance": 0.2457,
+    "eigencloud.xyz": 0.3107,
+    "jup.ag": 0.1021,
+    "pancake.xyz": 0.1801,
+    "polymarket.com": 0.9699,
+    "raydium.io": 0.704,
+    "stake.lido.fi": 0.9023,
+    "stargate.finance": 0.1546,
+    "swap.cow.fi": 0.0497
+  },
+  "live_top20_defi_flagged_0_5": 6,
+  "live_top20_defi_flagged_fpr_1pct": 3,
+  "caveat": "Benign domains are popular sites and phishing domains are curated lookalikes, so a random split is easier than the open web. The crypto-keyword slice and the live DeFi hosts are the harder checks; scores are a risk signal, not a block decision on their own.",
+  "rust_inference": {
+    "engine": "tract-onnx 0.23 via `vantage origin-score` (rust/crates/vantage-ml), release build, 500 runs per host",
+    "model_load_ms": 5.34,
+    "median_us_per_host": 347.7,
+    "examples": {
+      "app.uniswap.org": 0.6266,
+      "uniswap-claim-airdrop.top": 1.0,
+      "etherscan.io": 0.5913,
+      "metamask-wallet-restore.app": 0.9998
+    },
+    "parity": "rust/crates/vantage-ml/tests/parity.rs: 60 hosts, |rust - python onnx| < 1e-5"
+  },
+  "use_in_vantage": "Rust gateway reports origin_ml {phishing_probability, high_risk} in every /v1/guard and /v1/rpc response; it is never a block reason on its own."
+}

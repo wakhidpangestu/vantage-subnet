@@ -13,6 +13,7 @@ vantage-core = { path = "../vantage-core" }
 vantage-services = { path = "../vantage-services" }
 vantage-sim = { path = "../vantage-sim" }
 vantage-jsbox = { path = "../vantage-jsbox" }
+vantage-ml = { path = "../vantage-ml" }
 axum.workspace = true
 clap.workspace = true
 hex.workspace = true

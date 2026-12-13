@@ -15,7 +15,7 @@
 <p align="center">
   <a href="https://github.com/wakhidpangestu/vantage-subnet/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/Bittensor-NetUID%20682%20(CRv3%20%2B%20Yuma3)-FF451A?style=flat-square" alt="Bittensor NetUID 682" /></a>
   <img src="https://img.shields.io/badge/Engine-Hybrid%20Rust--First%203--Tier-18181B?style=flat-square" alt="Hybrid Rust-First 3-Tier Runtime" />
-  <img src="https://img.shields.io/badge/CI%20Tests-612%20Passing%20(6%20Jobs)-16A34A?style=flat-square" alt="612 CI Tests" />
+  <img src="https://img.shields.io/badge/CI%20Tests-614%20Passing%20(6%20Jobs)-16A34A?style=flat-square" alt="614 CI Tests" />
   <img src="https://img.shields.io/badge/Foundry-77%2F77%20v3%20Merkle-0EA5E9?style=flat-square" alt="Foundry 77/77" />
   <img src="https://img.shields.io/badge/PQC-Ed25519%20%2B%20ML--DSA--65-2563EB?style=flat-square" alt="Hybrid PQC ML-DSA-65" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-6B7280?style=flat-square" alt="MIT License" /></a>
@@ -47,6 +47,7 @@ Every timing and test count below is measured directly on the merged codebase vi
 | **Tier-0 Solana execution on a live fork** | `LiteSVM 0.18` via `vantage-svm`, mainnet USDC holder, real `p-token` program, 7 wallet transactions | warm `7.9 ms` median (incl. VM boot) / cold `194 ms` median (1 RPC request) | 7/7 verdicts as expected, 6/6 identical to the node's own `simulateTransaction` ([`tier0_solana_litesvm_mainnet_fork.json`](artifacts/phase3/tier0_solana_litesvm_mainnet_fork.json)) |
 | **Tier-0 Solana instruction pre-filter** | Rust release (`tier0_sim.rs`, static decoder, 2,000 iters) | `3.20 us` | `312,509.77 ops/s` (`SetAuthority`, binary SPL drain; no execution) |
 | **Tier-1 QuickJS sandbox** | QuickJS via `rquickjs 0.15` (`vantage-jsbox`), 2 MiB limit, zero-key EIP-6963 honey wallet | `1.7 ms` p50 inline scripts / `19 ms` p50 with full bundles | F1 `1.000` on 28 functional kits vs `0.778` for the static parser; `0` FP on live top-20 DeFi ([`tier1_quickjs_benchmark.json`](artifacts/phase3/tier1_quickjs_benchmark.json)) |
+| **Tier-1 ML origin classifier** | ONNX logistic regression over hashed host n-grams, run in Rust with `tract-onnx 0.23` (`vantage-ml`) | `347.7 us` per host | Held-out (121,646 MetaMask-blacklist phishing vs 125,423 Tranco + DefiLlama hosts): AUC `0.967`, precision `0.9708`, recall `0.8231`; false positives `5.1%` on DeFi hosts, `12.5%` on crypto-keyword hosts, `3/20` live DeFi frontends. Risk signal only, never a block reason ([`tier1_domain_classifier.json`](artifacts/phase3/tier1_domain_classifier.json)) |
 | **Tier-1 static lexer pre-filter** | Rust release (`tier1_sandbox.rs`, 2,000 iters) | `4.54 us` | `220,337.12 ops/s` (no execution) |
 | **Static HTML Drainer Analysis** | Rust release (`drainer.rs`, 2,000 iters) | `37.97 us` | `26,338.49 ops/s` |
 | **4-Epoch Yuma + CRv3 Consensus** | Rust release (`consensus.rs`, 2,000 iters) | `110.28 us` | `9,067.86 ops/s` (`u16_sum == 65535`) |
@@ -54,7 +55,7 @@ Every timing and test count below is measured directly on the merged codebase vi
 | **Hybrid PQC (`Ed25519 + ML-DSA-65`)** | Rust release (`pqc.rs`, 200 iters) | `730.16 us` | `1,369.56 ops/s` (NIST FIPS 204 inter-node signing) |
 | **Python Tier-0 EVM Sim & MCP RPC** | Python (`api/tier0_guard.py`, `api/mcp_server.py`, 1,000 iters) | `366.74 us` / `383.26 us` | JSON-RPC 2.0 `vantage_verify_tx` & Merkle proof tools |
 | **Python zkTLS + PBQC Verify** | Python (`subnet/zktls_bridge.py`, 1,401 B `< 32 KB`, 100 iters) | `3,785.21 us` | Full Ed25519 notary + Merkle redaction + RTT check |
-| **Automated Test Suite (6 CI Jobs)** | Cargo `149` + Parity `11` + Python `360` + Foundry `77` + Web `15` | **612 Unique Tests** | `0` failures, `0` em-dashes across tracked files |
+| **Automated Test Suite (6 CI Jobs)** | Cargo `151` + Parity `11` + Python `360` + Foundry `77` + Web `15` | **614 Unique Tests** | `0` failures, `0` em-dashes across tracked files |
 
 ### 1-Command Local Verification Suite (For Judges)
 
@@ -196,7 +197,7 @@ flowchart LR
 ### Core 4-Module Architecture
 
 1. **Native Rust 3-Tier Runtime & Frontier Crypto (`rust/crates/vantage-core`, `vantage-services`, `vantage-cli`):**
-   - **3-Tier Pre-Click & Discovery Engine:** Tier 0 executes the pending transaction in **revm 43** on a lazily forked chain (`vantage-sim`: `eth_createAccessList` prefetch, asset impact decoded from the contracts' own `Transfer` / `Approval` / `ApprovalForAll` / Permit2 events; used by the Rust gateway's `/v1/guard` when `VANTAGE_SIMULATION_RPC_URL` is set), behind the `tier0_sim.rs` calldata pre-filter (`3.19 us`). Tier 1 runs the page's scripts in **QuickJS** under a 2 MiB limit against a zero-key EIP-6963 honey wallet (`vantage-jsbox`, run by every Rust miner probe) behind the `tier1_sandbox.rs` lexer pre-filter. Solana transactions are executed in **LiteSVM** with the real SPL Token / p-token, Token-2022 and ATA programs over accounts forked from an RPC (`vantage-svm`; used by `/v1/guard` for `solana_sign*` requests when `VANTAGE_SOLANA_SIMULATION_RPC_URL` is set). The QuickJS honey wallet serializes the transactions a page asks it to sign, so Tier 1 hands them straight to Tier 0. and `vantage-services` parallel anti-SSRF probing with DNS pre-resolution, IP pinning (manual redirects up to 5 hops, 2 MiB cap), and `BEGIN IMMEDIATE` SQLite WAL persistence.
+   - **3-Tier Pre-Click & Discovery Engine:** Tier 0 executes the pending transaction in **revm 43** on a lazily forked chain (`vantage-sim`: `eth_createAccessList` prefetch, asset impact decoded from the contracts' own `Transfer` / `Approval` / `ApprovalForAll` / Permit2 events; used by the Rust gateway's `/v1/guard` when `VANTAGE_SIMULATION_RPC_URL` is set), behind the `tier0_sim.rs` calldata pre-filter (`3.19 us`). Tier 1 runs the page's scripts in **QuickJS** under a 2 MiB limit against a zero-key EIP-6963 honey wallet (`vantage-jsbox`, run by every Rust miner probe) behind the `tier1_sandbox.rs` lexer pre-filter. Solana transactions are executed in **LiteSVM** with the real SPL Token / p-token, Token-2022 and ATA programs over accounts forked from an RPC (`vantage-svm`; used by `/v1/guard` for `solana_sign*` requests when `VANTAGE_SOLANA_SIMULATION_RPC_URL` is set). The QuickJS honey wallet serializes the transactions a page asks it to sign, so Tier 1 hands them straight to Tier 0. A local ONNX classifier (`vantage-ml`, tract) scores the requesting origin in every guard response (`origin_ml`); it is reported as a risk signal, not used to block, because a lexical model cannot tell a brand's real domain from its imitations. and `vantage-services` parallel anti-SSRF probing with DNS pre-resolution, IP pinning (manual redirects up to 5 hops, 2 MiB cap), and `BEGIN IMMEDIATE` SQLite WAL persistence.
    - **Physics-Bound zkTLS + PBQC RTT & Inter-Node PQC:** `zktls.rs` verifies redacted TLS presentations strictly bounded to `< 32 KB` (`235.79 us` on `12,023 B`) paired with `geo_rtt.rs` PBQC relativistic RTT physics (`<= 25 ms` / `c_fiber = 200 km/ms`, `1.35` meander factor) and `pqc.rs` hybrid `Ed25519 + NIST FIPS 204 ML-DSA-65` inter-node signing (`730.16 us`).
      *Scope note:* today a presentation is a TLSNotary-style artifact signed by a Vantage notary key (Ed25519 + ML-DSA-65), with sensitive headers redacted into salted SHA-256 commitments. It is not yet a zero-knowledge proof and does not run MPC-TLS; the `tlsn` MPC-TLS path is on the Phase 4 roadmap below.
    - **Asymmetric Consensus & CGNAT Relay:** `asymmetric_consensus.rs` enforces 1-vs-7 geo-cloaking dominance with same-region liar slashing alongside deterministic `/24` Sybil `1/k` decay and Yuma weight quantization (`u16_sum == 65535`). `relay.rs` enables zero-open-port residential miners behind ISP CGNAT via authenticated outbound pull queues.
@@ -328,11 +329,11 @@ vantage-subnet/
 
 ## Verification & Benchmarks
 
-### 6-Job GitHub Actions CI Matrix (`612` Total Unique Automated Tests)
+### 6-Job GitHub Actions CI Matrix (`614` Total Unique Automated Tests)
 
 | CI Job | Scope & Commands | Verified Count |
 | :--- | :--- | :--- |
-| **`rust`** | `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --workspace --all-targets` (`59` core + `62` services + `1` cli + `8` revm sim + `12` QuickJS sandbox + `7` LiteSVM), `vantage bench`, `tests/core/test_rust_parity.py` (`0` skips) | `149` Cargo + `11` Parity |
+| **`rust`** | `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --workspace --all-targets` (`59` core + `62` services + `1` cli + `8` revm sim + `12` QuickJS sandbox + `7` LiteSVM + `2` ONNX classifier), `vantage bench`, `tests/core/test_rust_parity.py` (`0` skips) | `151` Cargo + `11` Parity |
 | **`python`** | `pytest -v --ignore=tests/core/test_rust_parity.py` (`360` collected incl. frontier systems, MCP/Merkle API, `api/threat_merkle.py` and the epoch-root publisher; `2` `bittensor-v11` + `browser-prober` tests run zero-skip in dedicated jobs; `371` unique Python tests total incl. parity), zero em-dash & repo hygiene guards | `371` Unique Python |
 | **`bittensor-v11`** | `test_detector_and_chain.py -k bittensor` (`2`) + `test_wave7_protocol_and_yuma.py` (`34`) on `bittensor==11.3.8` (`0` skips enforced) | `36` Passed (`0` skips) |
 | **`browser-prober`** | `test_browser_prober.py` (`16`) + live Chrome MV3 Chromium E2E `test_extension_e2e.py` (`1`) on Playwright `1.65.3` (`0` skips enforced) | `17` Passed (`0` skips) |

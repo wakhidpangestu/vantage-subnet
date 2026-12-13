@@ -232,6 +232,14 @@ enum Commands {
         #[arg(long, default_value_t = 0x5eed)]
         seed: u64,
     },
+    /// Tier-1: phishing-origin probability from the local ONNX classifier (tract)
+    OriginScore {
+        /// Hosts or URLs to score
+        hosts: Vec<String>,
+        /// Repeat each inference this many times and report the median latency
+        #[arg(long, default_value_t = 200)]
+        iterations: u32,
+    },
     /// Benchmark core Rust engines (drainer parser, Keccak registry IDs, Yuma simulation)
     Bench {
         #[arg(long, default_value_t = 2000)]
@@ -1449,6 +1457,32 @@ async fn main() {
             };
             let report = vantage_jsbox::run_page(&html, &opts);
             println!("{}", serde_json::to_string_pretty(&report).unwrap());
+        }
+        Commands::OriginScore { hosts, iterations } => {
+            let t0 = std::time::Instant::now();
+            let clf = vantage_ml::DomainClassifier::embedded().expect("embedded model loads");
+            let load_ms = t0.elapsed().as_secs_f64() * 1000.0;
+            let mut rows = Vec::new();
+            for h in &hosts {
+                let mut us = Vec::new();
+                let mut score = None;
+                for _ in 0..iterations.max(1) {
+                    let t = std::time::Instant::now();
+                    score = Some(clf.score(h).expect("inference"));
+                    us.push(t.elapsed().as_secs_f64() * 1e6);
+                }
+                us.sort_by(|a, b| a.total_cmp(b));
+                rows.push(serde_json::json!({"score": score, "median_us": us[us.len() / 2]}));
+            }
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "model_load_ms": load_ms,
+                    "threshold_fpr_1pct": clf.meta.threshold_fpr_1pct,
+                    "results": rows
+                }))
+                .unwrap()
+            );
         }
         Commands::Bench { iterations } => {
             let report = run_bench(iterations.max(1));

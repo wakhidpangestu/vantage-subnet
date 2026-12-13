@@ -1,0 +1,14 @@
+{
+  "model": "logistic regression over hashed character n-grams",
+  "buckets": 16384,
+  "ngrams": [
+    3,
+    4,
+    5
+  ],
+  "numeric_features": 6,
+  "features": 16390,
+  "hash": "fnv1a32(utf8 n-gram of '^host$') % buckets",
+  "threshold_default": 0.5,
+  "threshold_fpr_1pct": 0.7447
+}

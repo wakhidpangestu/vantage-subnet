@@ -7,6 +7,7 @@ members = [
     "crates/vantage-sim",
     "crates/vantage-jsbox",
     "crates/vantage-svm",
+    "crates/vantage-ml",
 ]
 
 [workspace.package]
