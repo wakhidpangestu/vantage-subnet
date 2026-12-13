@@ -28,7 +28,9 @@ param(
     [int]$QuorumThreshold = 0,
     [long]$GenesisEpoch = 0,
     [string]$Guardian = "",
-    [switch]$DryRun
+    [switch]$DryRun,
+    # Skip the YES confirmation (for tests).
+    [switch]$Yes
 )
 
 $ErrorActionPreference = "Stop"
@@ -42,7 +44,46 @@ function Invoke-Tool([string]$exe, [string[]]$toolArgs) {
 
 function Get-FirstToken([string]$text) { return ($text -split '\s+')[0] }
 
-if ($SignerArgs.Count -eq 0) { $SignerArgs = @("--account", $Account) }
+# Foundry installs to ~/.foundry/bin, which a fresh PowerShell often does not have on PATH.
+$foundryBin = Join-Path $HOME ".foundry\bin"
+if ((Test-Path $foundryBin) -and -not ($env:PATH -split ';' -contains $foundryBin)) {
+    $env:PATH = "$foundryBin;$env:PATH"
+}
+if (-not (Get-Command cast -ErrorAction SilentlyContinue)) {
+    throw "Foundry (cast/forge) not found. Install it from https://getfoundry.sh first."
+}
+
+$pwFile = $null
+if ($SignerArgs.Count -eq 0) {
+    $SignerArgs = @("--account", $Account)
+    $keystore = Join-Path $HOME ".foundry\keystores\$Account"
+    if (-not (Test-Path $keystore)) {
+        Write-Host "No keystore '$Account' yet. Paste the deployer private key and choose a password."
+        Write-Host "The key is encrypted into $keystore and never printed."
+        & cast wallet import $Account --interactive
+        if ($LASTEXITCODE -ne 0) { throw "Keystore import failed" }
+    }
+    if (-not $env:ETH_PASSWORD) {
+        # Foundry reads ETH_PASSWORD as a password FILE path. Ask once, keep the file in the
+        # user's own TEMP folder, and delete it when the script ends (also on errors).
+        $secure = Read-Host "Keystore password for '$Account'" -AsSecureString
+        $plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto(
+            [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
+        $pwFile = [IO.Path]::GetTempFileName()
+        [IO.File]::WriteAllText($pwFile, $plain)
+        $plain = $null
+        $env:ETH_PASSWORD = $pwFile
+    }
+}
+# Never leave the password in this shell's environment, even when a step below fails.
+function Clear-Password {
+    if ($script:pwFile) {
+        Remove-Item $script:pwFile -Force -ErrorAction SilentlyContinue
+        Remove-Item Env:ETH_PASSWORD -ErrorAction SilentlyContinue
+        $script:pwFile = $null
+    }
+}
+trap { Clear-Password; break }
 if ($QuorumThreshold -eq 1 -or $QuorumThreshold -lt 0) { throw "QuorumThreshold must be 0 (single attester) or >= 2" }
 if ($QuorumThreshold -ge 2 -and $Validators.Count -lt $QuorumThreshold) {
     throw "QuorumThreshold $QuorumThreshold needs at least that many validators (got $($Validators.Count))"
@@ -61,7 +102,19 @@ Write-Host "deployer   : $sender  balance $balance  nonce $nonce"
 Write-Host "predicted  : $predicted"
 Write-Host "validators : $($Validators -join ', ')  threshold $QuorumThreshold  genesis $GenesisEpoch"
 if ([double]$balance -lt 0.06) { throw "Deployer balance $balance is below the ~0.06 TAO this deploy needs" }
-if ($DryRun) { Write-Host "Dry run only; nothing sent."; exit 0 }
+if ($DryRun) {
+    Clear-Password
+    Write-Host "Dry run only; nothing sent."
+    exit 0
+}
+if (-not $Yes) {
+    $answer = Read-Host "Send the deployment from $sender to chain $chainId? Type YES to continue"
+    if ($answer -ne "YES") {
+        Clear-Password
+        Write-Host "Cancelled; nothing sent."
+        exit 1
+    }
+}
 
 $common = @("--rpc-url", $RpcUrl, "--legacy") + $SignerArgs
 
@@ -93,6 +146,10 @@ if ($QuorumThreshold -ge 2) {
 }
 
 # ---------- read back ----------
+# Signing is done. Drop the password now: with ETH_PASSWORD set, `cast call` demands a keystore.
+Clear-Password
+$savedPw = $env:ETH_PASSWORD
+Remove-Item Env:ETH_PASSWORD -ErrorAction SilentlyContinue
 $read = [ordered]@{}
 foreach ($sig in @("owner()(address)", "attesterCount()(uint256)", "quorumThreshold()(uint16)",
                    "strictQuorumOnly()(bool)", "latestEpoch()(uint64)", "epochsStarted()(bool)",
@@ -102,4 +159,5 @@ foreach ($sig in @("owner()(address)", "attesterCount()(uint256)", "quorumThresh
 $read.GetEnumerator() | ForEach-Object { Write-Host ("{0,-28} {1}" -f $_.Key, $_.Value) }
 if ([int]$read["attesterCount()(uint256)"] -ne $Validators.Count) { throw "attesterCount mismatch" }
 if ($read["MAX_EPOCH_GAP()(uint64)"] -ne "256") { throw "Unexpected MAX_EPOCH_GAP; is this the hardened build?" }
+if ($savedPw) { $env:ETH_PASSWORD = $savedPw }
 Write-Host "`nDONE. New registry: $registry"
