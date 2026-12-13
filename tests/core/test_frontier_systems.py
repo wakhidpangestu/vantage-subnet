@@ -76,7 +76,7 @@ def test_zktls_presentation_valid_and_merkle_bridge() -> None:
     assert res.reason == "zktls_pbqc_verified"
     assert res.d_max_km == pytest.approx(1450.0, abs=1e-3)
 
-    # Round-trip into Claude Code's api/threat_merkle.py OZ StandardMerkleTree
+    # Round-trip into api/threat_merkle.py OZ StandardMerkleTree
     rec = to_merkle_threat_record(res, verdict=3)
     batch = build_epoch_batch([rec], epoch=42)
     proof_entry = batch["proofs"][0]
