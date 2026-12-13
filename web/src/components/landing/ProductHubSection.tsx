@@ -5,7 +5,7 @@ import Link from "next/link";
 import { SfChevronRightIcon, SfGuardShieldIcon, SfPlayIcon } from "@/components/AppleIcons";
 import { VantageLogo } from "@/components/brand/VantageLogo";
 import { BittensorTauMark, SolidityMark } from "@/components/brand/BrandStackIcons";
-import { DESKTOP_MOTION_MQ, useStage } from "@/components/motion/SmoothScroll";
+import { MOTION_MQ, useStage } from "@/components/motion/SmoothScroll";
 
 const PREVIEW_TABS = [
   {
@@ -178,7 +178,8 @@ export function ProductHubSection() {
     const square = q("[data-lp=square]");
     if (!frame || !shotInner || !square[0] || !core[0]) return;
 
-    const kScale = () => Math.min(1.15, window.innerWidth / 1440);
+    const kScale = () => Math.max(0.32, Math.min(1.15, window.innerWidth / 1440));
+    const xScatterScale = () => (window.innerWidth < 768 ? kScale() * 0.65 : kScale());
     const sqRect = square[0].getBoundingClientRect();
     const toCenter = (target: HTMLElement) => {
       const r = (target.querySelector(".lp-mark") ?? target).getBoundingClientRect();
@@ -207,7 +208,7 @@ export function ProductHubSection() {
         marks,
         { x: 0, y: 0, rotate: 0, scale: 1, autoAlpha: 1 },
         {
-          x: (i: number) => SCATTER_OFFSETS[i].x * kScale(),
+          x: (i: number) => SCATTER_OFFSETS[i].x * xScatterScale(),
           y: (i: number) => SCATTER_OFFSETS[i].y * kScale(),
           rotate: (i: number) => SCATTER_OFFSETS[i].r,
           duration: 3,
@@ -278,7 +279,7 @@ export function ProductHubSection() {
       .to({}, { duration: 1.2 });
   }, []);
 
-  useStage(sgRef, setupScatterGrow, DESKTOP_MOTION_MQ);
+  useStage(sgRef, setupScatterGrow, MOTION_MQ);
 
   // Section 3: RunSentence pinned GSAP timeline
   const setupRunSentence = useCallback((el: HTMLElement, g: typeof import("gsap").default) => {
@@ -289,11 +290,29 @@ export function ProductHubSection() {
     const h = Number(graph.dataset.h) || 460;
     const cards = q(".lab-card");
 
+    const parentEl = graph.parentElement;
+    const parentStyle = parentEl ? getComputedStyle(parentEl) : null;
+    const padX = parentStyle
+      ? parseFloat(parentStyle.paddingLeft) + parseFloat(parentStyle.paddingRight)
+      : 32;
+    const avail = Math.max(240, (parentEl?.clientWidth ?? window.innerWidth) - padX - 8);
+    const curGraphScale = Math.min(0.9, avail / w);
+    const runScale = Math.max(0.28, Math.min(1, window.innerWidth / 1440));
+    const isNarrow = window.innerWidth < 768;
+    const xFactor = isNarrow ? (runScale * 0.9) / curGraphScale : 1;
+    const yFactor = isNarrow
+      ? (Math.max(0.62, Math.min(1, window.innerHeight / 900)) * 0.9) / curGraphScale
+      : 1;
+    const maxUnscaledX = isNarrow ? (window.innerWidth * 0.34) / curGraphScale : Infinity;
+    const maxUnscaledY = isNarrow ? (window.innerHeight * 0.25) / curGraphScale : Infinity;
+
     const offsets = cards.map((card, i) => {
       const target = RUN_SCATTER_OFFSETS[Math.min(i, RUN_SCATTER_OFFSETS.length - 1)];
       const cx = card.offsetLeft + card.offsetWidth / 2 - w / 2;
       const cy = card.offsetTop + card.offsetHeight / 2 - h / 2;
-      return { x: target.x - cx, y: target.y - cy, r: target.r };
+      const tx = Math.max(-maxUnscaledX, Math.min(maxUnscaledX, target.x * xFactor));
+      const ty = Math.max(-maxUnscaledY, Math.min(maxUnscaledY, target.y * yFactor));
+      return { x: tx - cx, y: ty - cy, r: target.r };
     });
 
     g.set(cards, {
@@ -321,17 +340,21 @@ export function ProductHubSection() {
       .fromTo(
         q("[data-lp=sentence]"),
         { y: 0, scale: 1 },
-        { y: () => -(window.innerHeight / 2 - 120), scale: 0.62, duration: 2 },
+        {
+          y: () => -Math.min(window.innerHeight * 0.34, window.innerHeight / 2 - 120),
+          scale: 0.62,
+          duration: 2,
+        },
         "settle",
       )
       .to(cards, { x: 0, y: 0, rotate: 0, duration: 2, stagger: 0.08 }, "settle")
-      .fromTo(graph, { y: 0 }, { y: 50, duration: 2 }, "settle")
+      .fromTo(graph, { y: 0 }, { y: () => (window.innerWidth < 768 ? 20 : 50), duration: 2 }, "settle")
       .to(q(".lab-wires"), { autoAlpha: 1, duration: 0.6 }, "settle+=1.9")
       .to(q(".badge.st"), { autoAlpha: 1, duration: 0.4, stagger: 0.15 }, ">-0.2")
       .to({}, { duration: 1 });
   }, []);
 
-  useStage(runRef, setupRunSentence, DESKTOP_MOTION_MQ);
+  useStage(runRef, setupRunSentence, MOTION_MQ);
 
   const currentTab = PREVIEW_TABS[activeTabIdx];
 
@@ -373,7 +396,7 @@ export function ProductHubSection() {
                     className="group flex flex-col items-center gap-2.5 no-underline"
                   >
                     <span aria-hidden="true" className="lp-mark">{mark.node}</span>
-                    <span className="whitespace-nowrap text-[13px] text-dim transition-colors group-hover:text-muted">
+                    <span className="whitespace-nowrap text-[11.5px] text-dim transition-colors group-hover:text-muted sm:text-[13px]">
                       {mark.title}
                     </span>
                   </Link>
@@ -393,7 +416,7 @@ export function ProductHubSection() {
             onMouseLeave={() => setHovered(false)}
             onFocus={() => setHovered(true)}
             onBlur={() => setHovered(false)}
-            className="relative z-10 mb-6 flex max-w-full flex-wrap justify-center gap-1 rounded-2xl border border-white/[.08] bg-[#0b0b0c]/90 px-1.5 py-1.5 sm:flex-nowrap sm:gap-0.5 sm:rounded-full sm:p-1"
+            className="relative z-10 mb-3 flex max-w-full flex-wrap justify-center gap-1 rounded-2xl border border-white/[.08] bg-[#0b0b0c]/90 px-1.5 py-1.5 sm:mb-6 sm:flex-nowrap sm:gap-0.5 sm:rounded-full sm:p-1"
           >
             {PREVIEW_TABS.map((tab, idx) => {
               const selected = idx === activeTabIdx;
@@ -433,9 +456,9 @@ export function ProductHubSection() {
             role="tabpanel"
             data-lp="frame"
             aria-label={`${currentTab.label}: live Vantage workbench preview`}
-            className="lp-shot pointer-events-none relative flex h-auto min-h-[360px] w-full max-w-[1180px] flex-col select-none md:block md:h-[580px]"
+            className="lp-shot pointer-events-none relative flex h-[340px] w-full max-w-[calc(100vw-24px)] flex-col select-none sm:h-[420px] md:block md:h-[580px] md:max-w-[1180px]"
           >
-            <div className="pointer-events-auto flex w-full flex-1 flex-col overflow-hidden rounded-card border border-white/[.09] bg-[#0d0d0f] text-left shadow-[0_30px_80px_-20px_rgba(0,0,0,.9)] md:h-full">
+            <div className="pointer-events-auto flex h-full w-full flex-1 flex-col overflow-hidden rounded-card border border-white/[.09] bg-[#0d0d0f] text-left shadow-[0_30px_80px_-20px_rgba(0,0,0,.9)]">
               {/* macOS Window Top Chrome */}
               <div className="flex items-center gap-2 border-b border-white/[.06] px-4 py-2.5">
                 <span aria-hidden="true" className="flex gap-1.5">
@@ -452,11 +475,11 @@ export function ProductHubSection() {
               </div>
 
               {/* Preview Stage Body */}
-              <div className="dot-grid flex-1 p-4 sm:p-8 md:overflow-y-auto">
-                <div className="flex flex-col justify-between gap-4 border-b border-white/[.07] pb-5 sm:flex-row sm:items-center">
+              <div className="dot-grid flex-1 overflow-y-auto p-3.5 sm:p-8">
+                <div className="flex flex-col justify-between gap-3 border-b border-white/[.07] pb-3.5 sm:flex-row sm:items-center sm:gap-4 sm:pb-5">
                   <div className="text-left">
                     <div className="font-mono text-[11.5px] text-dim">{currentTab.windowTitle}</div>
-                    <p className="mt-1 max-w-[60ch] text-[14px] text-body">{currentTab.caption}</p>
+                    <p className="mt-1 max-w-[60ch] text-[13px] text-body sm:text-[14px]">{currentTab.caption}</p>
                   </div>
                   <Link
                     href={currentTab.route}
@@ -468,7 +491,7 @@ export function ProductHubSection() {
                 </div>
 
                 {currentTab.id === "inspector" && (
-                  <div className="mt-6 grid grid-cols-1 gap-5 md:grid-cols-2">
+                  <div className="mt-3.5 grid grid-cols-1 gap-3 sm:mt-6 sm:gap-5 md:grid-cols-2">
                     <div className="lab-card">
                       <div className="lab-card-head">
                         <span className="kdot" />

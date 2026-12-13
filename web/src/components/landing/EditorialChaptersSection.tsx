@@ -9,7 +9,7 @@ import {
   SfShieldCheckIcon,
   SfWaypointsIcon,
 } from "@/components/AppleIcons";
-import { DESKTOP_MOTION_MQ, useStage } from "@/components/motion/SmoothScroll";
+import { MOTION_MQ, useStage } from "@/components/motion/SmoothScroll";
 
 const LETTER_TILTS = [-14, 9, -6, 12, -10, 16];
 
@@ -56,7 +56,8 @@ export function EditorialChaptersSection() {
   const [searchQuery, setSearchQuery] = useState("permit");
 
   const setupChapter = useCallback((block: HTMLElement, g: typeof import("gsap").default) => {
-    const delta = window.matchMedia("(min-width: 768px)").matches ? 26 : 8;
+    const isDesktop = window.matchMedia("(min-width: 768px)").matches;
+    const delta = isDesktop ? 26 : 8;
     const q = g.utils.selector(block);
     const [visual] = q("[data-lp=visual]");
     if (!visual) return;
@@ -67,6 +68,7 @@ export function EditorialChaptersSection() {
         start: "top 85%",
         end: "top 25%",
         scrub: 0.6,
+        invalidateOnRefresh: true,
       },
     })
       .fromTo(
@@ -93,12 +95,13 @@ export function EditorialChaptersSection() {
         start: "top 100%",
         end: "top 40%",
         scrub: 0.6,
+        invalidateOnRefresh: true,
       },
     });
     visualTl.fromTo(
       visual,
       {
-        y: 140,
+        y: isDesktop ? 140 : 88,
         scale: 0.96,
         rotateX: 12,
         autoAlpha: 0,
@@ -116,7 +119,12 @@ export function EditorialChaptersSection() {
     );
 
     if (block.dataset.layout === "top") {
-      visualTl.fromTo(q("[data-lp=head]"), { y: 60 }, { y: -40, ease: "none" }, 0);
+      visualTl.fromTo(
+        q("[data-lp=head]"),
+        { y: isDesktop ? 60 : 28 },
+        { y: isDesktop ? -40 : -16, ease: "none" },
+        0,
+      );
     }
 
     const glyphTl = g.timeline({
@@ -125,6 +133,7 @@ export function EditorialChaptersSection() {
         start: "top bottom",
         end: "bottom top",
         scrub: true,
+        invalidateOnRefresh: true,
       },
     });
 
@@ -143,9 +152,9 @@ export function EditorialChaptersSection() {
     }
   }, []);
 
-  useStage(ch1Ref, setupChapter, DESKTOP_MOTION_MQ);
-  useStage(ch2Ref, setupChapter, DESKTOP_MOTION_MQ);
-  useStage(ch3Ref, setupChapter, DESKTOP_MOTION_MQ);
+  useStage(ch1Ref, setupChapter, MOTION_MQ);
+  useStage(ch2Ref, setupChapter, MOTION_MQ);
+  useStage(ch3Ref, setupChapter, MOTION_MQ);
 
   return (
     <section
@@ -302,7 +311,7 @@ export function EditorialChaptersSection() {
               <span className="ml-2 rounded-md bg-white/[.06] px-2.5 py-1 font-mono text-[11.5px] text-fg">
                 VantageThreatRegistry.sol
               </span>
-              <span className="ml-auto mr-10 whitespace-nowrap font-mono text-[11.5px] text-dim md:mr-0">Export .sol</span>
+              <span className="ml-auto hidden whitespace-nowrap font-mono text-[11.5px] text-dim sm:inline">Export .sol</span>
             </div>
 
             <pre className="overflow-x-auto p-5 font-mono text-[12px] leading-[1.7] text-body">

@@ -8,7 +8,7 @@ import {
   SfSparklesIcon,
 } from "@/components/AppleIcons";
 import type { FeedPayload, TelemetryPayload } from "@/lib/types";
-import { DESKTOP_MOTION_MQ, MOTION_MQ, Reveal, scrollToY, useStage } from "@/components/motion/SmoothScroll";
+import { MOTION_MQ, Reveal, scrollToY, useStage } from "@/components/motion/SmoothScroll";
 import { MerkleRegistryExplorer } from "@/components/MerkleRegistryExplorer";
 
 interface VectorCard {
@@ -401,7 +401,17 @@ export function FindingsAndComparisonSection({
     const count = wheel.children.length;
     let lastIdx = -1;
 
+    const syncTopCard = () => {
+      const rot = Number(g.getProperty(wheel, "rotate"));
+      const idx = Math.min(count - 1, Math.max(0, Math.round((count - 1) / 2 - rot / 17)));
+      if (idx !== lastIdx) {
+        lastIdx = idx;
+        el.dispatchEvent(new CustomEvent("lp-top", { detail: idx }));
+      }
+    };
+
     g.timeline({
+      onUpdate: syncTopCard,
       scrollTrigger: {
         trigger: el,
         start: "top top",
@@ -409,14 +419,7 @@ export function FindingsAndComparisonSection({
         pin: true,
         scrub: 0.8,
         invalidateOnRefresh: true,
-        onUpdate: () => {
-          const rot = Number(g.getProperty(wheel, "rotate"));
-          const idx = Math.min(count - 1, Math.max(0, Math.round((count - 1) / 2 - rot / 17)));
-          if (idx !== lastIdx) {
-            lastIdx = idx;
-            el.dispatchEvent(new CustomEvent("lp-top", { detail: idx }));
-          }
-        },
+        onUpdate: syncTopCard,
       },
     })
       .fromTo(wheel, { rotate: 36 }, { rotate: -36, ease: "none", duration: 1 })
@@ -428,7 +431,7 @@ export function FindingsAndComparisonSection({
       );
   }, []);
 
-  useStage(wheelRef, setupWheel, DESKTOP_MOTION_MQ);
+  useStage(wheelRef, setupWheel, MOTION_MQ);
 
   // Section 7: TestDrift opposing horizontal parallax rows
   const setupDrift = useCallback((el: HTMLElement, g: typeof import("gsap").default) => {
@@ -481,7 +484,7 @@ export function FindingsAndComparisonSection({
     return () => setOpen(false);
   }, []);
 
-  useStage(askRef, setupAskStage, DESKTOP_MOTION_MQ);
+  useStage(askRef, setupAskStage, MOTION_MQ);
 
   // Listen to lp-ask event to smoothly open/collapse the prompt answer drawer
   useEffect(() => {
@@ -763,6 +766,13 @@ export function FindingsAndComparisonSection({
             { x: 0, duration: 1.2 },
             startPos,
           );
+        } else {
+          tl.fromTo(
+            rq("[data-seam]"),
+            { y: () => readEl.offsetTop, autoAlpha: 0 },
+            { y: () => readEl.offsetTop + readEl.offsetHeight, autoAlpha: 1, duration: 1.2 },
+            startPos,
+          ).to(rq("[data-seam]"), { autoAlpha: 0, duration: 0.2 }, `${startPos}+=1.05`);
         }
       }
 
@@ -770,8 +780,9 @@ export function FindingsAndComparisonSection({
     });
   }, []);
 
-  useStage(cmpRef, setupCompare, `${DESKTOP_MOTION_MQ} and (min-width: 1024px)`);
-  useStage(cmpRef, setupCompare, `${DESKTOP_MOTION_MQ} and (min-width: 768px) and (max-width: 1023.98px)`);
+  useStage(cmpRef, setupCompare, `${MOTION_MQ} and (min-width: 1024px)`);
+  useStage(cmpRef, setupCompare, `${MOTION_MQ} and (min-width: 768px) and (max-width: 1023.98px)`);
+  useStage(cmpRef, setupCompare, `${MOTION_MQ} and (max-width: 767.98px)`);
 
   const activeVector = VECTOR_CARDS[selectedVectorIdx] ?? VECTOR_CARDS[0];
   const midIdx = (VECTOR_CARDS.length - 1) / 2;
@@ -858,9 +869,9 @@ export function FindingsAndComparisonSection({
                   onFocus={() => setSelectedVectorIdx(idx)}
                   onClick={() => setSelectedVectorIdx(idx)}
                   aria-pressed={selected}
-                  className={`flex h-full w-full flex-col gap-2.5 rounded-card border bg-card-grad p-4 text-left shadow-soft transition-[border-color,transform] duration-300 ${
+                  className={`flex h-full w-full flex-col gap-2 rounded-card border bg-card-grad p-3.5 text-left shadow-soft transition-[border-color,transform] duration-300 md:gap-2.5 md:p-4 ${
                     selected
-                      ? "border-white/[.22] md:-translate-y-2"
+                      ? "border-white/[.22] -translate-y-2"
                       : "border-border hover:border-white/[.15]"
                   }`}
                 >
@@ -956,7 +967,7 @@ export function FindingsAndComparisonSection({
         ref={askRef}
         id="ask"
         data-tone="ask"
-        className="relative flex flex-col justify-center overflow-hidden py-10 md:min-h-[82svh] md:py-14"
+        className="relative flex min-h-[100svh] flex-col justify-center overflow-hidden pt-6 pb-24 md:min-h-[82svh] md:py-14"
       >
         <div aria-hidden="true" className="lp-ask-stage">
           <div className="lp-ask-dots" />
@@ -970,7 +981,7 @@ export function FindingsAndComparisonSection({
           <div className="lp-ask-haze lp-ask-haze-front" />
         </div>
 
-        <div className="mx-auto mb-6 w-full max-w-[1240px] px-4 text-center md:px-6">
+        <div className="mx-auto mb-4 w-full max-w-[1240px] px-4 text-center md:mb-6 md:px-6">
           <h2 className="text-[clamp(28px,3.8vw,48px)] leading-[1.06] font-medium tracking-[-0.03em] text-fg">
             Inspect every gate,{" "}
             <span className="text-white/45">line by line.</span>
@@ -1058,7 +1069,7 @@ export function FindingsAndComparisonSection({
           </section>
 
           {/* Interactive Prompt & Staggered Response Box */}
-          <div className="mx-auto mt-6 w-full max-w-[920px] px-4">
+          <div className="mx-auto mt-4 w-full max-w-[920px] px-4 md:mt-6">
             <div className="rounded-[28px] border border-border bg-card-grad p-2 shadow-float">
               <div className="px-3 pt-4 pb-2 md:px-5">
                 <div className={askPromptLine ? "" : "min-h-[clamp(52px,8svh,96px)]"}>
@@ -1211,23 +1222,23 @@ export function FindingsAndComparisonSection({
                 className="grid gap-5 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:items-center lg:gap-12"
               >
                 <div className="lg:pr-2">
-                  <p className="font-mono text-[12.5px] text-dim lg:text-[13.5px]">
+                  <p className="font-mono text-[12px] text-dim md:text-[12.5px] lg:text-[13.5px]">
                     {String(idx + 1).padStart(2, "0")} /{" "}
                     {String(COMPARE_ITEMS.length).padStart(2, "0")}
                   </p>
-                  <h3 className="mt-2 text-[19px] leading-snug font-medium tracking-[-0.01em] text-fg lg:text-[25px]">
+                  <h3 className="mt-1.5 text-[18px] leading-snug font-medium tracking-[-0.01em] text-fg md:mt-2 md:text-[19px] lg:text-[25px]">
                     {item.title}
                   </h3>
                   <p
                     data-them=""
-                    className="mt-4 flex gap-2.5 text-[13.5px] leading-snug text-dim lg:mt-5 lg:text-[15.5px]"
+                    className="mt-2.5 flex gap-2 text-[13px] leading-snug text-dim md:mt-4 md:gap-2.5 md:text-[13.5px] lg:mt-5 lg:text-[15.5px]"
                   >
                     <CompareDot on={false} />
                     <span>{item.oldLine}</span>
                   </p>
                   <p
                     data-us=""
-                    className="mt-2 flex gap-2.5 text-[15px] leading-snug text-fg lg:mt-3 lg:text-[17.5px]"
+                    className="mt-1.5 flex gap-2 text-[13.5px] leading-snug text-fg md:mt-2 md:gap-2.5 md:text-[15px] lg:mt-3 lg:text-[17.5px]"
                   >
                     <CompareDot on />
                     <span>{item.newLine}</span>

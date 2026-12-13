@@ -7,7 +7,7 @@ import {
   SfGuardShieldIcon,
   SfWaypointsIcon,
 } from "@/components/AppleIcons";
-import { DESKTOP_MOTION_MQ, Reveal, scrollToY, useStage } from "@/components/motion/SmoothScroll";
+import { MOTION_MQ, Reveal, scrollToY, useStage } from "@/components/motion/SmoothScroll";
 
 interface IoPill {
   t: string;
@@ -384,7 +384,7 @@ export function FourLayersSection() {
     };
   }, []);
 
-  useStage(howRef, setupHowItWorks, DESKTOP_MOTION_MQ);
+  useStage(howRef, setupHowItWorks, MOTION_MQ);
 
   function jumpToStep(idx: number) {
     setStepIdx(idx);
@@ -400,24 +400,24 @@ export function FourLayersSection() {
       <div data-lp="stage" className="lp-how-stage overflow-hidden">
         <div
           data-lp="scene"
-          className="mx-auto flex h-full max-w-[1320px] flex-col justify-center px-4 py-8 lg:px-8"
+          className="mx-auto flex h-full max-w-[1320px] flex-col justify-center px-4 pt-5 pb-[88px] md:py-8 lg:px-8"
         >
-          <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)] lg:gap-12">
+          <div className="grid grid-cols-1 items-center gap-4 md:gap-6 lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)] lg:gap-12">
             {/* Left Step Controller Column */}
             <div>
-              <p className="flex items-center gap-2 text-[13px] text-text">
+              <p className="flex items-center gap-2 text-[12.5px] text-text md:text-[13px]">
                 <span className="size-1.5 rounded-full bg-white" />
                 <span>How vantage works</span>
               </p>
 
-              <h2 className="mt-3 text-[clamp(28px,3.2vw,44px)] leading-[1.06] font-medium tracking-[-0.025em] text-fg lg:mt-4">
+              <h2 className="mt-2 text-[clamp(24px,3.2vw,44px)] leading-[1.06] font-medium tracking-[-0.025em] text-fg md:mt-3 lg:mt-4">
                 Four layers,
                 <br />
                 <span className="text-white/45">one subnet verdict.</span>
               </h2>
 
-              <div className="mt-4 flex items-end gap-3 lg:mt-8">
-                <span className="flex text-[64px] leading-none font-light tracking-[-0.06em] lg:text-[128px]">
+              <div className="mt-2.5 flex items-end gap-3 md:mt-4 lg:mt-8">
+                <span className="flex text-[48px] leading-none font-light tracking-[-0.06em] md:text-[64px] lg:text-[128px]">
                   <span className="lp-how-num">0</span>
                   <span className="block h-[1em] overflow-hidden">
                     <span data-lp="digits" className="block">
@@ -429,10 +429,10 @@ export function FourLayersSection() {
                     </span>
                   </span>
                 </span>
-                <span className="mb-1.5 font-mono text-[12.5px] text-dim lg:mb-3">/ 04</span>
+                <span className="mb-1 font-mono text-[12px] text-dim md:mb-1.5 md:text-[12.5px] lg:mb-3">/ 04</span>
               </div>
 
-              <div className="relative mt-3 min-h-[118px] lg:mt-4 lg:min-h-[138px]">
+              <div className="relative mt-2.5 min-h-[124px] md:mt-3 md:min-h-[118px] lg:mt-4 lg:min-h-[138px]">
                 {LAYERS.map((layer, idx) => {
                   const Icon = layer.icon;
                   return (
@@ -441,11 +441,11 @@ export function FourLayersSection() {
                       data-lp="note"
                       className={`lp-how-note ${idx === 0 ? "relative" : "absolute inset-0"}`}
                     >
-                      <h3 className="flex items-center gap-2.5 text-[18px] leading-tight tracking-[-0.01em] text-fg lg:text-[22px]">
-                        <Icon className="size-[18px] text-muted" aria-hidden="true" />
+                      <h3 className="flex items-center gap-2 text-[16px] leading-tight tracking-[-0.01em] text-fg md:gap-2.5 md:text-[18px] lg:text-[22px]">
+                        <Icon className="size-[16px] shrink-0 text-muted md:size-[18px]" aria-hidden="true" />
                         <span>{layer.title}</span>
                       </h3>
-                      <p className="mt-2 text-[13.5px] leading-relaxed text-body lg:mt-2.5 lg:text-[15px]">
+                      <p className="mt-1.5 text-[12.5px] leading-[1.45] text-body md:mt-2 md:text-[13.5px] md:leading-relaxed lg:mt-2.5 lg:text-[15px]">
                         {layer.summary} <span className="text-muted">{layer.detail}</span>
                       </p>
                     </div>
@@ -454,7 +454,7 @@ export function FourLayersSection() {
               </div>
 
               {/* 1 to 4 Circular Stepper Buttons + Scrubbed Progress Links */}
-              <div className="mt-5 flex items-center gap-0 lg:mt-6">
+              <div className="mt-3 flex items-center gap-0 md:mt-5 lg:mt-6">
                 {LAYERS.map((layer, idx) => {
                   const active = idx === stepIdx;
                   return (
@@ -503,7 +503,7 @@ export function FourLayersSection() {
               </div>
 
               {/* Center Framed Dot-Grid Interactive Stage */}
-              <div className="relative h-[300px] rounded-[30px] border border-white/[.07] bg-white/[.025] p-2.5 shadow-[0_40px_90px_-30px_rgba(0,0,0,.9)] sm:h-[360px] lg:h-full">
+              <div className="relative h-[268px] rounded-[24px] border border-white/[.07] bg-white/[.025] p-2 shadow-[0_40px_90px_-30px_rgba(0,0,0,.9)] sm:h-[340px] sm:rounded-[30px] sm:p-2.5 lg:h-full">
                 <span
                   aria-hidden="true"
                   className="absolute top-1/2 -left-[3px] size-1.5 -translate-y-1/2 rounded-full bg-wire-on"
@@ -550,7 +550,7 @@ export function FourLayersSection() {
         </div>
       </div>
 
-      {/* Reduced-Motion / Mobile Fallback: Compact Stacked Reveal Cards */}
+      {/* Reduced-Motion Fallback: Compact Stacked Reveal Cards */}
       <div className="lp-how-static mx-auto max-w-[640px] px-4 py-8 md:py-12">
         <p className="flex items-center gap-2 text-[13px] text-text">
           <span className="size-1.5 rounded-full bg-white" />
