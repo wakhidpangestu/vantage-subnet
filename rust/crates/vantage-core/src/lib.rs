@@ -15,6 +15,7 @@ pub mod reward;
 pub mod threat_merkle;
 pub mod tier0_sim;
 pub mod tier1_sandbox;
+pub mod tlsn_witness;
 pub mod zktls;
 
 pub use error::{Result, VantageError};

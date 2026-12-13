@@ -210,6 +210,9 @@ pub struct MinerTelemetryEntry {
     pub latency_ms: Option<f64>,
     pub correctness: Option<f64>,
     pub geo_score: Option<f64>,
+    /// Q_evid of the last scored probe (1.0 unless a required TLSNotary witness was missing).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence_quality: Option<f64>,
     pub status_class: String,
     pub ema: f64,
     pub weight: f64,
@@ -315,6 +318,52 @@ pub(crate) fn round_4(val: f64) -> f64 {
     }
 }
 
+/// Verify a base64 TLSNotary presentation with `vantage-tlsn verify`; `Ok` is its JSON output.
+pub async fn verify_tlsn_presentation(bin: &str, b64: &str) -> Result<Value, String> {
+    use base64::Engine as _;
+    if b64.len() > MAX_TLSN_PRESENTATION_B64 {
+        return Err("presentation too large".into());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(b64.trim())
+        .map_err(|_| "presentation is not base64".to_string())?;
+    let nonce = Utc::now().timestamp_nanos_opt().unwrap_or(0);
+    let path = std::env::temp_dir().join(format!(
+        "vantage-tlsn-val-{}-{nonce}.tlsn",
+        std::process::id()
+    ));
+    tokio::fs::write(&path, &bytes)
+        .await
+        .map_err(|e| e.to_string())?;
+    let out = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        tokio::process::Command::new(bin)
+            .arg("verify")
+            .arg("--presentation")
+            .arg(&path)
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await;
+    let _ = tokio::fs::remove_file(&path).await;
+    let out = match out {
+        Ok(Ok(o)) => o,
+        Ok(Err(e)) => return Err(format!("cannot start verifier: {e}")),
+        Err(_) => return Err("verifier timed out".into()),
+    };
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        return Err(err
+            .lines()
+            .last()
+            .unwrap_or("verification failed")
+            .chars()
+            .take(300)
+            .collect());
+    }
+    serde_json::from_slice(&out.stdout).map_err(|e| format!("verifier output: {e}"))
+}
+
 /// Validator core holding EMA state, geo verification, and atomic persistence.
 pub struct BaseValidator {
     pub task_type: String,
@@ -350,7 +399,20 @@ pub struct BaseValidator {
     pub last_step_observations: Vec<MinerObservation>,
     pub runtime_metadata: serde_json::Map<String, Value>,
     pub shared_state: Option<SharedValidatorState>,
+    /// `vantage-tlsn` binary used to verify miners' TLSNotary witnesses.
+    pub tlsn_bin: Option<String>,
+    /// Notary keys (this validator's notary) whose attestations are accepted. Empty = TLSN off.
+    pub tlsn_notary_keys: Vec<String>,
+    /// `vantage-tlsn verify` output per `task_id:uid`, filled by `prepare_tlsn_witnesses`.
+    pub tlsn_verified: HashMap<String, Result<Value, String>>,
 }
+
+/// Maximum accepted size of a base64 TLSNotary presentation in a miner result.
+pub const MAX_TLSN_PRESENTATION_B64: usize = 384 * 1024;
+/// A witness older than this (seconds) is stale.
+pub const TLSN_MAX_AGE_S: u64 = 600;
+/// Q_evid when TLSN is required for the target but the miner sent no witness.
+pub const TLSN_MISSING_EVIDENCE_QUALITY: f64 = 0.5;
 
 impl BaseValidator {
     pub fn new(
@@ -411,6 +473,17 @@ impl BaseValidator {
             last_step_observations: Vec::new(),
             runtime_metadata: meta,
             shared_state: None,
+            tlsn_bin: std::env::var("VANTAGE_TLSN_BIN")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
+            tlsn_notary_keys: std::env::var("VANTAGE_TLSN_NOTARY_KEYS")
+                .unwrap_or_default()
+                .split(',')
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty())
+                .collect(),
+            tlsn_verified: HashMap::new(),
         };
         val.load_state();
         val
@@ -924,6 +997,7 @@ impl BaseValidator {
                 latency_ms: resp.latency_ms,
                 correctness: None,
                 geo_score: None,
+                evidence_quality: None,
                 status_class: "unobserved".to_string(),
                 ema: round_6(self.ema_scores.get(&uid).copied().unwrap_or(0.0)),
                 weight: round_6(self.weights.get(&uid).copied().unwrap_or(0.0)),
@@ -941,6 +1015,80 @@ impl BaseValidator {
         self.verified_regions.insert(uid, claimed.to_string());
         self.region_claim_status.insert(uid, claim_status);
         true
+    }
+
+    fn tlsn_key(resp: &VantageProbeSynapse) -> String {
+        format!("{}:{}", resp.task_id, resp.miner_uid.unwrap_or(-1))
+    }
+
+    /// Run `vantage-tlsn verify` on every TLSNotary witness in `responses` (async, before the
+    /// synchronous scorer) and remember the outputs. A no-op when TLSN is not configured.
+    pub async fn prepare_tlsn_witnesses(&mut self, responses: &[VantageProbeSynapse]) {
+        self.tlsn_verified.clear();
+        let Some(bin) = self.tlsn_bin.clone() else {
+            return;
+        };
+        if self.tlsn_notary_keys.is_empty() {
+            return;
+        }
+        let mut summary = serde_json::Map::new();
+        for resp in responses {
+            let Some(b64) = resp
+                .result
+                .get("tlsn_witness")
+                .and_then(|w| w.get("presentation_b64"))
+                .and_then(Value::as_str)
+            else {
+                continue;
+            };
+            let outcome = verify_tlsn_presentation(&bin, b64).await;
+            summary.insert(
+                Self::tlsn_key(resp),
+                match &outcome {
+                    Ok(v) => json!({"verified": true, "server_name": v["server_name"], "response_body_sha256": v["response_body_sha256"]}),
+                    Err(e) => json!({"verified": false, "error": e}),
+                },
+            );
+            self.tlsn_verified.insert(Self::tlsn_key(resp), outcome);
+        }
+        self.runtime_metadata.insert(
+            "tlsn_witnesses_last_step".to_string(),
+            Value::Object(summary),
+        );
+    }
+
+    /// `Ok(Q_evid)` for the TLSNotary part of a response, `Err` when the witness is forged or
+    /// does not match the challenge (the response then fails).
+    pub fn tlsn_evidence_quality(&self, resp: &VantageProbeSynapse) -> Result<f64, String> {
+        if self.tlsn_notary_keys.is_empty() || !resp.target_url.starts_with("https://") {
+            return Ok(1.0);
+        }
+        let has_witness = resp
+            .result
+            .get("tlsn_witness")
+            .and_then(|w| w.get("presentation_b64"))
+            .is_some();
+        if !has_witness {
+            return Ok(TLSN_MISSING_EVIDENCE_QUALITY);
+        }
+        match self.tlsn_verified.get(&Self::tlsn_key(resp)) {
+            None => Ok(TLSN_MISSING_EVIDENCE_QUALITY),
+            Some(Err(e)) => Err(format!("TLSNotary presentation rejected: {e}")),
+            Some(Ok(v)) => {
+                let now = Utc::now().timestamp().max(0) as u64;
+                vantage_core::tlsn_witness::check_witness(
+                    v,
+                    &vantage_core::tlsn_witness::TlsnExpectation {
+                        trusted_notary_keys: &self.tlsn_notary_keys,
+                        target_url: &resp.target_url,
+                        nonce: &resp.nonce,
+                        now_unix: now,
+                        max_age_s: TLSN_MAX_AGE_S,
+                    },
+                )
+                .map(|_| 1.0)
+            }
+        }
     }
 
     pub fn default_scorer(
@@ -1051,6 +1199,11 @@ impl BaseValidator {
             return (fail_obs(deadline as f64, region_fallback), None);
         }
 
+        let tlsn_quality = match self.tlsn_evidence_quality(resp) {
+            Ok(q) => q,
+            Err(_) => return (fail_obs(deadline as f64, region_fallback), None),
+        };
+
         let claimed = resp.claimed_region.as_deref().map(str::trim).unwrap_or("");
         let target = resp.target_region.trim();
         let base_geo_score = if !claimed.is_empty()
@@ -1153,6 +1306,7 @@ impl BaseValidator {
                     ip_prefix_hash: effective_prefix,
                     dom_hash: resp.dom_hash.clone(),
                     structural_dom_hash: waf_structural_hash,
+                    evidence_quality: tlsn_quality,
                     status_class: "waf_blocked".to_string(),
                     max_latency_ms: deadline as f64,
                     region: Some(reg_name),
@@ -1315,6 +1469,7 @@ impl BaseValidator {
                 ip_prefix_hash: effective_prefix,
                 dom_hash: resp.dom_hash.clone(),
                 structural_dom_hash,
+                evidence_quality: tlsn_quality,
                 status_class: "ok".to_string(),
                 max_latency_ms: deadline as f64,
                 region: Some(reg_name),
@@ -1579,6 +1734,7 @@ impl BaseValidator {
                     latency_ms: Some(obs.latency_ms),
                     correctness: Some(obs.correctness),
                     geo_score: Some(obs.geo_score),
+                    evidence_quality: Some(obs.evidence_quality),
                     status_class: if hard_gate_ok {
                         obs.status_class.clone()
                     } else {
@@ -1642,5 +1798,111 @@ impl BaseValidator {
         self.last_step_observations = observations;
         self.save_state();
         self.weights.clone()
+    }
+}
+
+#[cfg(test)]
+mod tlsn_scoring_tests {
+    use super::*;
+
+    const KEY: &str = "02a48f57e87f9daa9022e81e42d45da68c3cd043c63dace7d3a97c0f2514db2001";
+
+    fn validator() -> BaseValidator {
+        let mut v = BaseValidator::new("drainer_check", 0.0, None, None, true);
+        v.tlsn_notary_keys = vec![KEY.to_string()];
+        v.tlsn_verified.clear();
+        v
+    }
+
+    fn resp(url: &str, witness: bool) -> VantageProbeSynapse {
+        let mut r = VantageProbeSynapse::new("t1", "drainer_check", url);
+        r.nonce = "n0nce".to_string();
+        r.miner_uid = Some(3);
+        if witness {
+            r.result = json!({"tlsn_witness": {"presentation_b64": "AAAA"}});
+        }
+        r
+    }
+
+    fn verified(nonce: &str) -> Value {
+        json!({
+            "verified": true,
+            "notary_public_key": KEY,
+            "server_name": "app.uniswap.org",
+            "connection_time_unix": Utc::now().timestamp() as u64,
+            "request_revealed": format!("GET /robots.txt HTTP/1.1\r\nhost: app.uniswap.org\r\nx-vantage-nonce: {nonce}\r\n\r\n"),
+            "response_body_redacted": false,
+            "response_body_sha256": "ab",
+        })
+    }
+
+    #[test]
+    fn tlsn_off_or_plain_http_keeps_full_quality() {
+        let mut v = validator();
+        assert_eq!(
+            v.tlsn_evidence_quality(&resp("http://127.0.0.1:8090/x", false)),
+            Ok(1.0)
+        );
+        v.tlsn_notary_keys.clear();
+        assert_eq!(
+            v.tlsn_evidence_quality(&resp("https://app.uniswap.org/robots.txt", false)),
+            Ok(1.0)
+        );
+    }
+
+    #[test]
+    fn missing_witness_halves_evidence_quality() {
+        let v = validator();
+        assert_eq!(
+            v.tlsn_evidence_quality(&resp("https://app.uniswap.org/robots.txt", false)),
+            Ok(TLSN_MISSING_EVIDENCE_QUALITY)
+        );
+    }
+
+    #[test]
+    fn verified_matching_witness_gets_full_quality_and_forgeries_fail() {
+        let mut v = validator();
+        let r = resp("https://app.uniswap.org/robots.txt", true);
+        v.tlsn_verified.insert("t1:3".into(), Ok(verified("n0nce")));
+        assert_eq!(v.tlsn_evidence_quality(&r), Ok(1.0));
+        v.tlsn_verified
+            .insert("t1:3".into(), Ok(verified("someone-elses-nonce")));
+        assert!(v.tlsn_evidence_quality(&r).is_err());
+        v.tlsn_verified
+            .insert("t1:3".into(), Err("verification failed".into()));
+        assert!(v.tlsn_evidence_quality(&r).is_err());
+    }
+}
+
+#[cfg(test)]
+mod tlsn_incentive_tests {
+    use vantage_core::reward::{score_response, MinerObservation};
+
+    /// Measured in the cluster E2E: a witnessed probe took up to 1,353 ms, an unwitnessed one
+    /// ~26 ms, both on a 5,000 ms deadline. The witness must still pay off per step.
+    #[test]
+    fn a_verified_witness_outweighs_its_latency_cost() {
+        let base = MinerObservation {
+            uid: 1,
+            correctness: 0.8,
+            geo_score: 1.0,
+            max_latency_ms: 5000.0,
+            ..Default::default()
+        };
+        let witnessed = MinerObservation {
+            latency_ms: 1353.0,
+            evidence_quality: 1.0,
+            ..base.clone()
+        };
+        let missing = MinerObservation {
+            latency_ms: 26.0,
+            evidence_quality: 0.5,
+            ..base
+        };
+        let (w, m) = (
+            score_response(&witnessed, 1.0),
+            score_response(&missing, 1.0),
+        );
+        assert!(w > m, "witnessed {w} <= missing {m}");
     }
 }

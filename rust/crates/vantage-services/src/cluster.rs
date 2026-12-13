@@ -265,6 +265,28 @@ async fn run_validator_epoch(
             .push((spec.uid, ep.clone()));
     }
 
+    // Optional public https targets every miner also probes in its own region (e.g. to exercise
+    // Tier-2 TLSNotary witnesses, which need a real TLS server).
+    let extra_targets: Vec<String> = std::env::var("VANTAGE_CLUSTER_EXTRA_TARGETS")
+        .unwrap_or_default()
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| s.starts_with("https://"))
+        .take(4)
+        .collect();
+    for extra in &extra_targets {
+        for (spec, ep) in DEFAULT_MINER_SPECS.iter().zip(miner_endpoints.iter()) {
+            let key = (extra.clone(), spec.region.to_string());
+            if !grouped_miners.contains_key(&key) {
+                group_order.push(key.clone());
+            }
+            grouped_miners
+                .entry(key)
+                .or_default()
+                .push((spec.uid, ep.clone()));
+        }
+    }
+
     for (target_url, region) in group_order {
         let Some(members) = grouped_miners.get(&(target_url.clone(), region.clone())) else {
             continue;
@@ -314,6 +336,7 @@ async fn run_validator_epoch(
         }
     }
 
+    validator.prepare_tlsn_witnesses(&batch_responses).await;
     let weights = if !batch_responses.is_empty() {
         validator.evaluate_step(
             &batch_responses,

@@ -1,0 +1,170 @@
+{
+  "generated_at": "2026-12-13T12:14:23+00:00",
+  "how": "`vantage cluster` (canary + 5 Rust miners + validator) for 80 s per case, 15 s epochs, with VANTAGE_CLUSTER_EXTRA_TARGETS=https://app.uniswap.org/robots.txt so every miner also probes a real TLS server. Miners notarize it by MPC-TLS with the validator's notary (`vantage-tlsn`, separate process), with the challenge nonce in an X-Vantage-Nonce request header, and put the presentation in the signed result. The validator verifies it, checks notary key, host, path, nonce and freshness, and scores Q_evid.",
+  "notary_public_key_trusted": "02ae5de8d5d9bda00d8714ea61172f6bdd8eea2f6d33ac72f2b84df45b29b583b5",
+  "cases": {
+    "a": {
+      "setup": "miners use the validator's notary",
+      "epochs": 5,
+      "witnesses_last_step": 5,
+      "witnesses_cryptographically_verified": 5,
+      "miners": {
+        "1": {
+          "status_class": "ok",
+          "correctness": 0.8,
+          "evidence_quality": 1.0,
+          "latency_ms": 948.449,
+          "hard_gate_passed": true
+        },
+        "2": {
+          "status_class": "ok",
+          "correctness": 0.8,
+          "evidence_quality": 1.0,
+          "latency_ms": 944.97,
+          "hard_gate_passed": true
+        },
+        "3": {
+          "status_class": "ok",
+          "correctness": 0.8,
+          "evidence_quality": 1.0,
+          "latency_ms": 1352.949,
+          "hard_gate_passed": true
+        },
+        "4": {
+          "status_class": "ok",
+          "correctness": 0.8,
+          "evidence_quality": 1.0,
+          "latency_ms": 1036.974,
+          "hard_gate_passed": true
+        },
+        "5": {
+          "status_class": "ok",
+          "correctness": 0.8,
+          "evidence_quality": 1.0,
+          "latency_ms": 1193.508,
+          "hard_gate_passed": true
+        }
+      },
+      "weights": {
+        "1": 0.193457,
+        "2": 0.428199,
+        "3": 0.10041,
+        "4": 0.151089,
+        "5": 0.126845
+      }
+    },
+    "b": {
+      "setup": "validator requires TLSN, miners send no witness",
+      "epochs": 6,
+      "witnesses_last_step": 0,
+      "witnesses_cryptographically_verified": 0,
+      "miners": {
+        "1": {
+          "status_class": "ok",
+          "correctness": 0.8,
+          "evidence_quality": 0.5,
+          "latency_ms": 21.09,
+          "hard_gate_passed": true
+        },
+        "2": {
+          "status_class": "ok",
+          "correctness": 0.8,
+          "evidence_quality": 0.5,
+          "latency_ms": 26.195,
+          "hard_gate_passed": true
+        },
+        "3": {
+          "status_class": "ok",
+          "correctness": 0.8,
+          "evidence_quality": 0.5,
+          "latency_ms": 27.366,
+          "hard_gate_passed": true
+        },
+        "4": {
+          "status_class": "ok",
+          "correctness": 0.8,
+          "evidence_quality": 0.5,
+          "latency_ms": 26.253,
+          "hard_gate_passed": true
+        },
+        "5": {
+          "status_class": "ok",
+          "correctness": 0.8,
+          "evidence_quality": 0.5,
+          "latency_ms": 29.535,
+          "hard_gate_passed": true
+        }
+      },
+      "weights": {
+        "1": 0.326728,
+        "2": 0.326727,
+        "3": 0.115515,
+        "4": 0.115515,
+        "5": 0.115515
+      }
+    },
+    "c": {
+      "setup": "miners use a different notary the validator does not trust",
+      "epochs": 5,
+      "witnesses_last_step": 5,
+      "witnesses_cryptographically_verified": 5,
+      "miners": {
+        "1": {
+          "status_class": "canary_slashed",
+          "correctness": 0.0,
+          "evidence_quality": 1.0,
+          "latency_ms": 805.985,
+          "hard_gate_passed": false
+        },
+        "2": {
+          "status_class": "canary_slashed",
+          "correctness": 0.0,
+          "evidence_quality": 1.0,
+          "latency_ms": 876.586,
+          "hard_gate_passed": false
+        },
+        "3": {
+          "status_class": "canary_slashed",
+          "correctness": 0.0,
+          "evidence_quality": 1.0,
+          "latency_ms": 898.193,
+          "hard_gate_passed": false
+        },
+        "4": {
+          "status_class": "canary_slashed",
+          "correctness": 0.0,
+          "evidence_quality": 1.0,
+          "latency_ms": 872.819,
+          "hard_gate_passed": false
+        },
+        "5": {
+          "status_class": "canary_slashed",
+          "correctness": 0.0,
+          "evidence_quality": 1.0,
+          "latency_ms": 1107.521,
+          "hard_gate_passed": false
+        }
+      },
+      "weights": {
+        "1": 0.0,
+        "2": 0.0,
+        "3": 0.0,
+        "4": 0.0,
+        "5": 0.0
+      }
+    }
+  },
+  "trusted_notary_sessions": {
+    "total": 50,
+    "ok": 50,
+    "median_ms": 1070,
+    "max_ms": 1583
+  },
+  "per_step_score_check": {
+    "witnessed_latency_1353ms_q_evid_1": 0.8768,
+    "no_witness_latency_26ms_q_evid_0_5": 0.84,
+    "source": "vantage_core::reward::score_response, test validator::tlsn_incentive_tests"
+  },
+  "reading": "Case a: all 5 witnesses verified and matched the challenge, Q_evid 1.0. Case b: Q_evid 0.5. Case c: the presentations verify cryptographically but are signed by an untrusted notary, so every response fails and all weights are 0. Weights are normalized across miners, so compare cases by Q_evid and status, not by weight; case a ran 5 epochs and b 6. In case c the evidence_quality of 1.0 is the default of a failed observation (the response scores 0 through evidence_valid=false and the hard gate), not a judgement of the witness.",
+  "not_covered": "The Python validator (subnet/) does not verify TLSNotary witnesses yet: it signs and checks the result object but scores Q_evid as before. Miners and validators on one machine, so notary-to-miner network latency is not measured."
+}

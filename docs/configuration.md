@@ -67,8 +67,10 @@ or your secret store, never in git.
 | Variable | Used by | Default | Purpose |
 | --- | --- | --- | --- |
 | `VANTAGE_SIMULATION_RPC_URL` | py-gw, rs-gw | empty (static analysis only) | EVM RPC used to `eth_call`-simulate a transaction in `/v1/guard` and `/v1/rpc`. |
-| `VANTAGE_TLSN_BIN` | rs-gw | empty (endpoint answers 503) | Path to the `vantage-tlsn` binary (`cargo build --release --manifest-path rust/tlsn-witness/Cargo.toml`) used by `POST /v1/witness/tlsn/verify`. |
-| `VANTAGE_TLSN_NOTARY_KEYS` | rs-gw | empty (endpoint answers 503) | Comma-separated SEC1-compressed secp256k1 notary public keys (hex) whose TLSNotary attestations the gateway accepts. Print a notary's key with `vantage-tlsn notary`. |
+| `VANTAGE_TLSN_BIN` | rs-gw, rs-miner, rs-validator | empty (TLSNotary off) | Path to the `vantage-tlsn` binary (`cargo build --release --manifest-path rust/tlsn-witness/Cargo.toml`): the gateway's `POST /v1/witness/tlsn/verify` and the validator verify presentations with it, the miner proves with it. |
+| `VANTAGE_TLSN_NOTARY_KEYS` | rs-gw, rs-validator | empty (TLSNotary off) | Comma-separated SEC1-compressed secp256k1 notary public keys (hex) whose attestations are accepted. On a validator this also turns on TLSN scoring for https targets: Q_evid 1.0 with a matching witness, 0.5 without one, response failed for a forged or mismatched one. Print a notary's key with `vantage-tlsn notary`. |
+| `VANTAGE_TLSN_NOTARY_ADDR` | rs-miner | empty (no witnesses) | `host:port` of the validator's `vantage-tlsn notary`; with `VANTAGE_TLSN_BIN`, the miner notarizes every https target (nonce in `X-Vantage-Nonce`) into `result.tlsn_witness`. |
+| `VANTAGE_CLUSTER_EXTRA_TARGETS` | rs-cluster | empty | Up to 4 comma-separated https URLs every local-cluster miner also probes in its own region, to exercise real TLS targets such as TLSNotary witnesses. |
 | `VANTAGE_SOLANA_SIMULATION_RPC_URL` | rs-gw | empty (no Solana execution) | Solana JSON-RPC the Rust gateway forks accounts from to execute `solana_signTransaction` / `solana_signAllTransactions` / `solana_signAndSendTransaction` wire transactions in LiteSVM. Must pass the public-host SSRF check. Some public nodes refuse `getMultipleAccounts` above about 10 keys; requests are batched by 10. |
 | `VANTAGE_SIMULATION_FAIL_CLOSED` | py-gw, rs-gw | off | Block the transaction when the simulation RPC cannot be reached. |
 | `VANTAGE_EVM_RPC_URL` | rs-gw, py-subnet | empty | RPC of the chain that hosts `VantageThreatRegistry` (chain 945: `https://test.chain.opentensor.ai`). |

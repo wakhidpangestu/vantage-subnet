@@ -1312,6 +1312,7 @@ async fn main() {
                     (syns, lats, bound_resp_uids)
                 };
                 let failed = BTreeSet::new();
+                val.prepare_tlsn_witnesses(&syns).await;
                 let weights = if !syns.is_empty() {
                     val.evaluate_step(
                         &syns,

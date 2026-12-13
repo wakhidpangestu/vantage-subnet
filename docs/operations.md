@@ -124,7 +124,7 @@ vantage-tlsn verify --presentation out/w1.presentation.tlsn --expect-notary <pub
 To accept presentations in the Rust gateway, set `VANTAGE_TLSN_BIN` and
 `VANTAGE_TLSN_NOTARY_KEYS`, then `POST /v1/witness/tlsn/verify` with
 `{"presentation_base64": "..."}`. The answer is `valid: true` only for an intact presentation
-signed by a trusted notary. Limits: TLS 1.2 servers only, and `--max-recv` (16 KiB by default)
+signed by a trusted notary. In the subnet protocol: the validator runs the notary and sets `VANTAGE_TLSN_BIN` and `VANTAGE_TLSN_NOTARY_KEYS`; each miner sets `VANTAGE_TLSN_BIN` and `VANTAGE_TLSN_NOTARY_ADDR=<validator>:7047`. Miners then attach a nonce-bound witness to every https probe and the validator scores it (see `docs/configuration.md`). A local check: run a notary, export the three variables plus `VANTAGE_CLUSTER_EXTRA_TARGETS=https://app.uniswap.org/robots.txt`, and run `vantage cluster`; `runtime_metadata.tlsn_witnesses_last_step` in the validator state lists each verified witness. Limits: TLS 1.2 servers only, and `--max-recv` (16 KiB by default)
 must cover the whole response; a larger limit costs more time (about 19 s at 160 KiB in
 `artifacts/phase3/tier2_tlsnotary_witness.json`). Re-measure with
 `python scripts/benchmarks/bench_tier2_tlsnotary.py`.

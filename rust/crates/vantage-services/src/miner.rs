@@ -4,7 +4,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+use base64::Engine as _;
 
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, State};
@@ -65,14 +67,23 @@ pub struct MinerConfig {
     pub witness_keypair: Option<Arc<HybridKeypair>>,
     pub witness_secret: Option<Vec<u8>>,
     pub playwright_bridge_url: Option<String>,
+    /// `vantage-tlsn` binary; with `tlsn_notary_addr` set, https targets are notarized by MPC-TLS.
+    pub tlsn_bin: Option<String>,
+    /// The validator's TLSNotary notary (`host:port`).
+    pub tlsn_notary_addr: Option<String>,
 }
 
 impl Default for MinerConfig {
     fn default() -> Self {
-        let playwright_bridge_url = std::env::var("VANTAGE_PLAYWRIGHT_BRIDGE_URL")
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
+        let env_opt = |k: &str| {
+            std::env::var(k)
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        };
+        let playwright_bridge_url = env_opt("VANTAGE_PLAYWRIGHT_BRIDGE_URL");
+        let tlsn_bin = env_opt("VANTAGE_TLSN_BIN");
+        let tlsn_notary_addr = env_opt("VANTAGE_TLSN_NOTARY_ADDR");
         Self {
             uid: 1,
             region: "APAC-ID".to_string(),
@@ -92,6 +103,8 @@ impl Default for MinerConfig {
             witness_keypair: None,
             witness_secret: None,
             playwright_bridge_url,
+            tlsn_bin,
+            tlsn_notary_addr,
         }
     }
 }
@@ -357,6 +370,73 @@ async fn run_tier1_sandbox(
         .ok()
 }
 
+/// Tier-2 witness: notarize `url` with the validator's notary by MPC-TLS (`vantage-tlsn prove`),
+/// with the challenge nonce in a request header, then build a presentation. Returns the value
+/// stored under `result.tlsn_witness` (presentation or the reason it is missing).
+async fn run_tlsn_witness(
+    bin: String,
+    notary: String,
+    url: String,
+    nonce: String,
+    budget: Duration,
+) -> Value {
+    let started = Instant::now();
+    let dir = std::env::temp_dir().join(format!(
+        "vantage-tlsn-miner-{}-{}",
+        std::process::id(),
+        sha256_hex(format!("{url}{nonce}{:?}", Instant::now()).as_bytes())
+            .get(..12)
+            .unwrap_or("x")
+    ));
+    let prefix = dir.join("w");
+    let run = async {
+        tokio::fs::create_dir_all(&dir)
+            .await
+            .map_err(|e| e.to_string())?;
+        let prove = tokio::process::Command::new(&bin)
+            .args(["prove", "--notary", &notary, "--url", &url, "--header"])
+            .arg(format!("X-Vantage-Nonce:{nonce}"))
+            .arg("--out-prefix")
+            .arg(&prefix)
+            .arg("--timeout-s")
+            .arg(budget.as_secs().max(1).to_string())
+            .kill_on_drop(true)
+            .output()
+            .await
+            .map_err(|e| format!("cannot start vantage-tlsn: {e}"))?;
+        if !prove.status.success() {
+            let err = String::from_utf8_lossy(&prove.stderr);
+            return Err(format!("prove: {}", err.lines().last().unwrap_or("failed")));
+        }
+        let present = tokio::process::Command::new(&bin)
+            .arg("present")
+            .arg("--out-prefix")
+            .arg(&prefix)
+            .kill_on_drop(true)
+            .output()
+            .await
+            .map_err(|e| e.to_string())?;
+        if !present.status.success() {
+            return Err("present failed".to_string());
+        }
+        let mut p = prefix.clone().into_os_string();
+        p.push(".presentation.tlsn");
+        tokio::fs::read(p).await.map_err(|e| e.to_string())
+    };
+    let out = tokio::time::timeout(budget + Duration::from_secs(2), run).await;
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+    let ms = started.elapsed().as_millis() as u64;
+    match out {
+        Ok(Ok(bytes)) => json!({
+            "presentation_b64": base64::engine::general_purpose::STANDARD.encode(bytes),
+            "notary": notary,
+            "prove_ms": ms,
+        }),
+        Ok(Err(e)) => json!({"error": e.chars().take(300).collect::<String>(), "prove_ms": ms}),
+        Err(_) => json!({"error": "timed out", "prove_ms": ms}),
+    }
+}
+
 fn region_accept_language(region: &str) -> &'static str {
     match region.trim().to_uppercase().as_str() {
         "APAC-ID" => "id-ID,id;q=0.9",
@@ -610,6 +690,28 @@ pub async fn handle_synapse(
         .and_then(|m| m.get("baseline_status"))
         .and_then(Value::as_i64)
         .unwrap_or(200);
+
+    // Tier-2 TLSNotary witness runs alongside the probe (it is its own TLS session).
+    let tlsn_task = match (&cfg.tlsn_bin, &cfg.tlsn_notary_addr) {
+        (Some(bin), Some(notary))
+            if synapse.target_url.starts_with("https://")
+                && payload_obj.and_then(|m| m.get("html")).is_none() =>
+        {
+            let budget = Duration::from_millis(
+                (synapse.deadline_ms.max(2000) as u64)
+                    .saturating_sub(1000)
+                    .min(20_000),
+            );
+            Some(tokio::spawn(run_tlsn_witness(
+                bin.clone(),
+                notary.clone(),
+                synapse.target_url.clone(),
+                synapse.nonce.clone(),
+                budget,
+            )))
+        }
+        _ => None,
+    };
 
     let mut is_http_direct = false;
     let mut bridge_rpc_calls: Vec<Value> = Vec::new();
@@ -1049,6 +1151,14 @@ pub async fn handle_synapse(
         .get("cloaking_delta")
         .and_then(Value::as_f64)
         .unwrap_or(0.0);
+    if let Some(task) = tlsn_task {
+        let witness = task
+            .await
+            .unwrap_or_else(|e| json!({"error": format!("task: {e}")}));
+        if let Some(obj) = output.as_object_mut() {
+            obj.insert("tlsn_witness".to_string(), witness);
+        }
+    }
     synapse.result = output;
     synapse.evidence_hash = Some(compute_evidence_hash(&synapse));
     synapse.latency_ms = Some(elapsed_ms);

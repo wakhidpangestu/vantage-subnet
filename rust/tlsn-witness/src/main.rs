@@ -81,6 +81,10 @@ enum Cmd {
         /// Request body (e.g. a JSON-RPC call for POST).
         #[arg(long)]
         body: Option<String>,
+        /// Extra request header as NAME:VALUE (repeatable), e.g. the challenge nonce
+        /// `X-Vantage-Nonce:<nonce>` that binds the witness to one validator challenge.
+        #[arg(long = "header")]
+        headers: Vec<String>,
         #[arg(long, default_value_t = 1 << 12)]
         max_sent: usize,
         #[arg(long, default_value_t = 1 << 14)]
@@ -141,6 +145,7 @@ async fn main() -> Result<()> {
             url,
             method,
             body,
+            headers,
             max_sent,
             max_recv,
             out_prefix,
@@ -154,6 +159,7 @@ async fn main() -> Result<()> {
                     &url,
                     &method,
                     body,
+                    &headers,
                     max_sent,
                     max_recv,
                     &out_prefix,
@@ -297,11 +303,13 @@ fn split_url(url: &str) -> Result<(String, u16, String)> {
     Ok((host, port, path))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn prove(
     notary: &str,
     url: &str,
     method: &str,
     body: Option<String>,
+    headers: &[String],
     max_sent: usize,
     max_recv: usize,
     out_prefix: &Path,
@@ -354,6 +362,12 @@ async fn prove(
         .header("User-Agent", USER_AGENT);
     if body.is_some() {
         req = req.header("Content-Type", "application/json");
+    }
+    for h in headers {
+        let (name, value) = h
+            .split_once(':')
+            .ok_or_else(|| anyhow!("--header must be NAME:VALUE"))?;
+        req = req.header(name.trim(), value.trim());
     }
     let request = req.body(Full::new(Bytes::from(body.unwrap_or_default())))?;
     let response = sender.send_request(request).await?;
