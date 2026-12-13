@@ -387,6 +387,11 @@ export async function runScanWithFallback(
         return buildRealCaseScanVerdict(matchedCase, region);
       }
       const detail = await parseErrorDetail(res);
+      // A recorded case whose domain no longer resolves cannot be probed live; show its
+      // labelled snapshot replay instead of a raw policy error.
+      if (matchedCase && res.status === 422 && /DNS resolution failed/i.test(detail)) {
+        return buildRealCaseScanVerdict(matchedCase, region);
+      }
       throw new ScanUnavailableError(`HTTP ${res.status}: ${detail}`, {
         httpStatus: res.status,
         detail,

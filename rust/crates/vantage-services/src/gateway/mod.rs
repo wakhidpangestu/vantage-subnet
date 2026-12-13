@@ -5,6 +5,7 @@ pub mod auth;
 pub mod db;
 pub mod evm_registry;
 pub mod guard;
+pub mod merkle;
 pub mod scan;
 pub mod telemetry;
 
@@ -770,6 +771,8 @@ pub fn gateway_router(cfg: GatewayConfig) -> Router {
         .route("/v1/economics", get(economics))
         .route("/v1/keys", post(auth::create_demo_key))
         .route("/v1/keys/me", get(auth::get_my_key))
+        .route("/v1/merkle/latest", get(merkle::merkle_latest))
+        .route("/v1/merkle/proof", post(merkle::merkle_proof))
         .layer(cors)
         .with_state(state)
 }

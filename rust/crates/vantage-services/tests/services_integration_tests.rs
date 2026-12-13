@@ -7069,3 +7069,114 @@ async fn test_rust_self_service_demo_key_issuance_and_strict_auth() {
     gw_h.abort();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn test_gateway_merkle_latest_and_proof_match_python_vectors() {
+    // A fresh slot must answer the blue-green readiness probe on /v1/merkle/latest with 200
+    // before it has stored any scan.
+    let dir = temp_dir_path("vantage_merkle");
+    let cfg = GatewayConfig {
+        db_path: dir.join("merkle.db"),
+        ..Default::default()
+    };
+    let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
+    let client = Client::new();
+    let base = format!("http://127.0.0.1:{port}");
+
+    let resp = client
+        .get(format!("{base}/v1/merkle/latest"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let latest: Value = resp.json().await.unwrap();
+    assert_eq!(latest["leaf_count"], 0);
+    assert!(latest["root"].is_null());
+    assert_eq!(latest["registry_version"], "VantageThreatRegistry.v3");
+
+    // Same records as api/threat_merkle.py vectors (epoch 7); root and calldata are pinned.
+    let k = |d: &str| {
+        format!(
+            "0x{}",
+            hex::encode(vantage_core::registry::keccak256(d.as_bytes()))
+        )
+    };
+    let records = json!([
+        {"domain": "a-drain.xyz", "presentation_commitment": k("a-drain.xyz"), "region": "APAC-ID", "verdict": 3},
+        {"domain": "b-drain.xyz", "presentation_commitment": k("b-drain.xyz"), "region": "LATAM-BR", "verdict": 3},
+        {"domain": "c-drain.xyz", "presentation_commitment": k("c-drain.xyz"), "region": "EU-DE", "verdict": 2}
+    ]);
+    let built: Value = client
+        .post(format!("{base}/v1/merkle/proof"))
+        .json(&json!({"epoch": 7, "records": records, "domain": "b-drain.xyz"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(built["verified"], true);
+    assert_eq!(
+        built["root"],
+        "0x0c0df7c2140203c9d8f4b101362cdd6f1b5a22bbc82de4970942eac97ea91450"
+    );
+    assert_eq!(built["leaf_count"], 3);
+    assert!(built["verify_threat_calldata"]
+        .as_str()
+        .unwrap()
+        .starts_with("0x98c6f7d9"));
+
+    let verify = |verdict: u8| {
+        json!({
+            "epoch": 7,
+            "root": built["root"],
+            "proof": built["proof"],
+            "domain": "b-drain.xyz",
+            "presentation_commitment": k("b-drain.xyz"),
+            "region": "LATAM-BR",
+            "verdict": verdict
+        })
+    };
+    let ok: Value = client
+        .post(format!("{base}/v1/merkle/proof"))
+        .json(&verify(3))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(ok["verified"], true);
+    let tampered: Value = client
+        .post(format!("{base}/v1/merkle/proof"))
+        .json(&verify(1))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(tampered["verified"], false);
+
+    for (body, want) in [
+        (json!({"epoch": 0}), 422u16),
+        (json!({"epoch": 7}), 404),
+        (
+            json!({"epoch": 7, "records": [records[0].clone(), records[0].clone()]}),
+            422,
+        ),
+        (json!({"epoch": 7, "root": built["root"], "proof": []}), 422),
+    ] {
+        let status = client
+            .post(format!("{base}/v1/merkle/proof"))
+            .json(&body)
+            .send()
+            .await
+            .unwrap()
+            .status();
+        assert_eq!(status.as_u16(), want, "body {body}");
+    }
+
+    handle.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}

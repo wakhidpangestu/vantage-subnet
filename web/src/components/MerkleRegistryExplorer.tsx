@@ -215,13 +215,17 @@ export function MerkleRegistryExplorer({
       {/* Top Contract Readout Grid */}
       <div className="grid grid-cols-2 gap-px border-b border-white/[.07] bg-white/[.07] sm:grid-cols-4">
         <div className="min-w-0 bg-[#0b0b0d] px-4 py-3">
-          <div className="text-[11px] text-dim">latestRoot() Epoch</div>
+          <div className="text-[11px] text-dim">
+            {onchainLatestRoot ? "latestRoot() Epoch" : "Local Demo Epoch"}
+          </div>
           <div className="mt-0.5 font-mono text-[14px] font-semibold text-fg tabular-nums">
             Epoch #{displayEpoch}
           </div>
         </div>
         <div className="min-w-0 bg-[#0b0b0d] px-4 py-3">
-          <div className="text-[11px] text-dim">Published Merkle Root</div>
+          <div className="text-[11px] text-dim">
+            {onchainLatestRoot ? "Published Merkle Root" : "Local Root (not published on-chain)"}
+          </div>
           <div className="mt-0.5 truncate font-mono text-[12.5px] text-green" title={displayRoot}>
             {shortHex(displayRoot)}
           </div>
@@ -254,7 +258,9 @@ export function MerkleRegistryExplorer({
           </div>
           <span className="inline-flex items-center gap-1.5 rounded-chip border border-green/35 bg-[#16261c] px-2.5 py-0.5 font-mono text-[11px] font-medium text-green">
             <SfShieldCheckIcon className="size-3.5" aria-hidden="true" />
-            <span>verifyThreat = {String(treeData.verified)}</span>
+            <span>
+              {onchainLatestRoot ? "verifyThreat" : "local proof fold"} = {String(treeData.verified)}
+            </span>
           </span>
         </div>
 

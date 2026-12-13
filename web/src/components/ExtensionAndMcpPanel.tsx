@@ -14,23 +14,23 @@ const CLAUDE_MCP_JSON = `{
   "mcpServers": {
     "vantage-guard": {
       "command": "python",
-      "args": ["mcp/server.py"],
+      "args": ["-m", "api.mcp_server"],
       "env": {
-        "VANTAGE_GATEWAY_URL": "http://127.0.0.1:8080"
+        "PYTHONPATH": "/path/to/vantage-subnet"
       }
     }
   }
 }`;
 
-const CLAUDE_CLI_CMD = `claude mcp add vantage-guard -- python mcp/server.py`;
+const CLAUDE_CLI_CMD = `claude mcp add vantage-guard -e PYTHONPATH=/path/to/vantage-subnet -- python -m api.mcp_server`;
 
 const CURSOR_MCP_JSON = `{
   "mcpServers": {
     "vantage-guard": {
       "command": "python",
-      "args": ["mcp/server.py"],
+      "args": ["-m", "api.mcp_server"],
       "env": {
-        "VANTAGE_GATEWAY_URL": "https://vantage-subnet.vercel.app/api/gateway"
+        "PYTHONPATH": "/path/to/vantage-subnet"
       }
     }
   }

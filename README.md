@@ -282,9 +282,9 @@ pytest -v
 | `GET /v1/telemetry` | Live miner quorum, `/24` Sybil factors, EMA, and `epoch` telemetry | `< 2 ms` |
 | `POST /v1/simulate` | Live Yuma + CRv3 weight & Sybil adversary simulator (`u16_sum == 65535`) | `< 1 ms` |
 | `GET /v1/economics` | Model A unit-economics & metering status (`live_billing_enabled: false`) | `< 1 ms` |
-| `GET /v1/merkle/latest` | Latest per-epoch `StandardMerkleTree` v3 threat root metadata | `< 1 ms` |
-| `GET /v1/merkle/proof` | Inclusion proof for a domain/region leaf against the v3 Merkle root | `< 1 ms` |
-| `POST /mcp` | JSON-RPC 2.0 MCP server (`vantage_verify_tx`, `vantage_check_origin`, `vantage_verify_merkle_threat`) | `< 1 ms` (`383.26 us` avg) |
+| `GET /v1/merkle/latest?epoch=N` | Per-epoch `StandardMerkleTree` v3 threat root over verified (non-simulated) scans | `< 1 ms` |
+| `POST /v1/merkle/proof` | Build an epoch batch (from `records` or verified scans) and return the inclusion proof plus `verifyThreat` calldata, or verify a caller-supplied `root` + `proof` | `< 1 ms` |
+| `POST /mcp` (Python gateway only; with the Rust gateway, run `python -m api.mcp_server` over stdio) | JSON-RPC 2.0 MCP server (`vantage_verify_tx`, `vantage_check_origin`, `vantage_verify_merkle_threat`) | `< 1 ms` (`383.26 us` avg) |
 
 ### `vantage` Single-Binary CLI (`rust/crates/vantage-cli`)
 
