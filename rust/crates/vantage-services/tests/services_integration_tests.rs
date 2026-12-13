@@ -7072,7 +7072,7 @@ async fn test_rust_self_service_demo_key_issuance_and_strict_auth() {
 
 #[tokio::test]
 async fn test_gateway_merkle_latest_and_proof_match_python_vectors() {
-    // A fresh slot must answer the blue-green readiness probe on /v1/merkle/latest with 200
+    // A fresh instance must answer the readiness probe on /v1/merkle/latest with 200
     // before it has stored any scan.
     let dir = temp_dir_path("vantage_merkle");
     let cfg = GatewayConfig {
