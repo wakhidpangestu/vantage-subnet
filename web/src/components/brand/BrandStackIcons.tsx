@@ -1,4 +1,5 @@
 import React from "react";
+import { FINNEY_EXPLORER_URL } from "@/lib/testnet-telemetry.mjs";
 
 export interface StackIcon {
   name: string;
@@ -84,8 +85,8 @@ export const POWERED_BY_CHAINS: StackIcon[] = [
   {
     name: "Bittensor NetUID 682",
     shortLabel: "Bittensor",
-    roleTooltip: "NetUID 682 Finney CRv3 + Yuma3",
-    href: "https://testnet.taostats.io/subnet/682",
+    roleTooltip: "Polkadot.js Finney Explorer · NetUID 682",
+    href: FINNEY_EXPLORER_URL,
     render: () => (
       <img
         src="/logos/chains/bittensor.svg"

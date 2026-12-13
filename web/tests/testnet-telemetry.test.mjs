@@ -1,11 +1,33 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
+  CONTRACT_SOURCE_URL,
   EVM_CHAIN_ID,
+  EVM_EXPLORER_URL,
+  FINNEY_EXPLORER_URL,
   FINNEY_NETUID,
   REGISTRY_CONTRACT_ADDRESS,
+  VERIFIED_NETUID_682_SNAPSHOT,
   fetchTestnetStatus,
 } from "../src/lib/testnet-telemetry.mjs";
+
+const SRC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../src");
+
+function collectSourceFiles(dir) {
+  const files = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...collectSourceFiles(fullPath));
+    } else if (entry.isFile()) {
+      files.push(fullPath);
+    }
+  }
+  return files;
+}
 
 test("fetchTestnetStatus parses live Finney NetUID 682 and EVM Chain 945 RPC payloads", async () => {
   const result = await fetchTestnetStatus({
@@ -74,4 +96,39 @@ test("fetchTestnetStatus fails safely to offline metadata without throwing when 
   assert.equal(result.evm.reachable, false);
   assert.equal(result.evm.contractDeployed, false);
   assert.equal(result.evm.attesterCount, null);
+});
+
+test("web/src contains zero dead explorer URLs and uses live Polkadot.js Finney & GitHub contract links", () => {
+  const bannedHosts = [
+    "testnet.taostats.io",
+    "test.taostats.io",
+    "evm-testscan.dev.opentensor.ai",
+    "evm.taostats.io",
+  ];
+
+  const sourceFiles = collectSourceFiles(SRC_DIR);
+  assert.ok(sourceFiles.length > 0, "expected source files under web/src");
+
+  for (const filePath of sourceFiles) {
+    const content = fs.readFileSync(filePath, "utf8");
+    for (const host of bannedHosts) {
+      assert.equal(
+        content.includes(host),
+        false,
+        `Found dead explorer host "${host}" in ${path.relative(SRC_DIR, filePath)}`,
+      );
+    }
+  }
+
+  assert.equal(
+    FINNEY_EXPLORER_URL,
+    "https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer/query/8606802",
+  );
+  assert.equal(
+    CONTRACT_SOURCE_URL,
+    "https://github.com/wakhidpangestu/vantage-subnet/blob/main/contracts/src/VantageThreatRegistry.sol",
+  );
+  assert.equal(EVM_EXPLORER_URL, CONTRACT_SOURCE_URL);
+  assert.equal(VERIFIED_NETUID_682_SNAPSHOT.explorerUrl, FINNEY_EXPLORER_URL);
+  assert.equal(VERIFIED_NETUID_682_SNAPSHOT.registryExplorerUrl, CONTRACT_SOURCE_URL);
 });

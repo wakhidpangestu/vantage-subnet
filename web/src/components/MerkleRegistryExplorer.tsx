@@ -16,11 +16,15 @@ import {
   encodeVerifyThreatCall,
   verifyThreatProof,
 } from "@/lib/threat-merkle.mjs";
+import {
+  CONTRACT_SOURCE_URL,
+  DEFAULT_EVM_RPC_URL,
+  FINNEY_EXPLORER_URL,
+  REGISTRY_CONTRACT_ADDRESS,
+} from "@/lib/testnet-telemetry.mjs";
 import { type SubnetStatusReadout, useSubnetStatus } from "@/lib/use-live-data";
 
-const REGISTRY_ADDR = "0x44B01f2A29Ad7a0c7396686bBD56aB25c3346C42";
-const REGISTRY_EXPLORER_URL =
-  "https://testnet.taostats.io/account/0x44B01f2A29Ad7a0c7396686bBD56aB25c3346C42";
+const REGISTRY_ADDR = REGISTRY_CONTRACT_ADDRESS;
 
 function shortHex(hex?: string | null): string {
   if (!hex) return "--";
@@ -44,6 +48,7 @@ export function MerkleRegistryExplorer({
   );
   const [selectedCaseId, setSelectedCaseId] = useState(maliciousCases[0]?.id ?? "permit2-geo");
   const [copiedCalldata, setCopiedCalldata] = useState(false);
+  const [copiedContract, setCopiedContract] = useState(false);
 
   const epochNumber =
     status?.evm.latestEpoch && status.evm.latestEpoch > 0
@@ -107,6 +112,26 @@ export function MerkleRegistryExplorer({
     }
   }
 
+  async function handleCopyContract() {
+    if (typeof navigator === "undefined" || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(REGISTRY_ADDR);
+      setCopiedContract(true);
+      window.setTimeout(() => setCopiedContract(false), 1800);
+    } catch {
+      setCopiedContract(false);
+    }
+  }
+
+  const rpcEndpoint = status?.evm.rpcUrl || DEFAULT_EVM_RPC_URL;
+  const rpcVerificationLabel = status?.evm.reachable
+    ? status.evm.contractDeployed
+      ? `RPC Verified · ${rpcEndpoint.replace(/^https?:\/\//, "")}${
+          status.evm.sampleReportFlagged ? " · isDomainFlagged=true" : ""
+        }`
+      : `RPC Reachable · ${rpcEndpoint.replace(/^https?:\/\//, "")}`
+    : `Snapshot Verified · ${rpcEndpoint.replace(/^https?:\/\//, "")} via /api/subnet-status`;
+
   return (
     <div
       data-testid="merkle-registry-explorer"
@@ -124,21 +149,53 @@ export function MerkleRegistryExplorer({
               77/77 Foundry Verified
             </span>
           </div>
-          <p className="mt-1 font-mono text-[11.5px] text-dim">
-            VantageThreatRegistry.sol · Chain 945 ·{" "}
-            <a
-              href={REGISTRY_EXPLORER_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-fg no-underline hover:text-green"
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11.5px] text-dim">
+            <span>VantageThreatRegistry.sol · Chain 945 ·</span>
+            <code className="rounded bg-white/[.05] px-1.5 py-0.5 text-fg" title={REGISTRY_ADDR}>
+              {shortHex(REGISTRY_ADDR)}
+            </code>
+            <button
+              type="button"
+              onClick={handleCopyContract}
+              className="inline-flex items-center gap-1 rounded-chip border border-white/[.1] bg-white/[.04] px-2 py-0.5 text-[10.5px] text-fg transition-colors hover:border-white/25"
             >
-              <span>{shortHex(REGISTRY_ADDR)}</span>
-              <SfExternalLinkIcon className="size-3" aria-hidden="true" />
-            </a>
-          </p>
+              {copiedContract ? (
+                <>
+                  <SfCheckIcon className="size-3 text-green" aria-hidden="true" />
+                  <span>Copied Contract</span>
+                </>
+              ) : (
+                <>
+                  <SfCopyIcon className="size-3 text-dim" aria-hidden="true" />
+                  <span>Copy Contract</span>
+                </>
+              )}
+            </button>
+            <span className="text-muted" title={rpcEndpoint}>
+              {rpcVerificationLabel}
+            </span>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+          <a
+            href={CONTRACT_SOURCE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-chip border border-white/[.1] bg-white/[.04] px-2.5 py-1 text-fg no-underline transition-colors hover:border-white/25 hover:text-green"
+          >
+            <span>View Contract Source</span>
+            <SfExternalLinkIcon className="size-3" aria-hidden="true" />
+          </a>
+          <a
+            href={FINNEY_EXPLORER_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-chip border border-white/[.1] bg-white/[.04] px-2.5 py-1 text-fg no-underline transition-colors hover:border-white/25 hover:text-green"
+          >
+            <span>Finney Explorer (NetUID 682)</span>
+            <SfExternalLinkIcon className="size-3" aria-hidden="true" />
+          </a>
           <span className="inline-flex items-center gap-1.5 rounded-chip border border-white/[.08] bg-[#0b0b0d] px-2.5 py-1 text-fg">
             <span
               className={`size-1.5 rounded-full ${

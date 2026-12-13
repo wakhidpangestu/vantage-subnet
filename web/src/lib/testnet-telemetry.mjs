@@ -3,9 +3,11 @@ export const DEFAULT_EVM_RPC_URL = "https://test.chain.opentensor.ai";
 export const REGISTRY_CONTRACT_ADDRESS = "0x44B01f2A29Ad7a0c7396686bBD56aB25c3346C42";
 export const FINNEY_NETUID = 682;
 export const EVM_CHAIN_ID = 945;
-export const TAOSTATS_NETUID_URL = "https://testnet.taostats.io/subnet/682";
-export const EVM_EXPLORER_URL =
-  "https://testnet.taostats.io/account/0x44B01f2A29Ad7a0c7396686bBD56aB25c3346C42";
+export const FINNEY_EXPLORER_URL =
+  "https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer/query/8606802";
+export const CONTRACT_SOURCE_URL =
+  "https://github.com/wakhidpangestu/vantage-subnet/blob/main/contracts/src/VantageThreatRegistry.sol";
+export const EVM_EXPLORER_URL = CONTRACT_SOURCE_URL;
 
 // Verified 4-byte Keccak selectors from VantageThreatRegistry.sol (v2 + v3)
 const SELECTOR_ATTESTER_COUNT = "0x1481103f";
@@ -33,7 +35,7 @@ export const VERIFIED_NETUID_682_SNAPSHOT = Object.freeze({
   revealedExtrinsicId: "8616333-0008",
   foundryTestsPassed: 77,
   foundryTestsTotal: 77,
-  explorerUrl: TAOSTATS_NETUID_URL,
+  explorerUrl: FINNEY_EXPLORER_URL,
   registryAddress: REGISTRY_CONTRACT_ADDRESS,
   registryExplorerUrl: EVM_EXPLORER_URL,
   sampleAnchoredDomain: "arb-airdrop-claim.example",
@@ -366,7 +368,7 @@ export async function getSubnetStatus(options = {}) {
     blockNumber,
     epoch,
     minersCount,
-    explorerUrl: TAOSTATS_NETUID_URL,
+    explorerUrl: FINNEY_EXPLORER_URL,
     registryExplorerUrl: EVM_EXPLORER_URL,
     finney: testnet.finney,
     evm: testnet.evm,

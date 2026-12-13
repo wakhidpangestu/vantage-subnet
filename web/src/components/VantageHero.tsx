@@ -12,7 +12,7 @@ import {
 import type { FeedPayload, ScanVerdict, TelemetryPayload, VantageRegion } from "@/lib/types";
 import type { HealthReadout } from "@/lib/use-live-data";
 import { useSubnetStatus } from "@/lib/use-live-data";
-import { TAOSTATS_NETUID_URL } from "@/lib/testnet-telemetry.mjs";
+import { FINNEY_EXPLORER_URL } from "@/lib/testnet-telemetry.mjs";
 import {
   ScanUnavailableError,
   VANTAGE_REGIONS,
@@ -288,10 +288,10 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
           style={{ "--d": "0.05s" } as React.CSSProperties}
         >
           <a
-            href={TAOSTATS_NETUID_URL}
+            href={FINNEY_EXPLORER_URL}
             target="_blank"
             rel="noopener noreferrer"
-            title="Inspect Bittensor Finney Testnet NetUID 682 on Taostats Explorer"
+            title="Polkadot.js Finney Explorer · NetUID 682"
             className="inline-flex h-8 items-center gap-2 rounded-[8px] border border-white/[.08] bg-[#131315] pr-3 pl-1.5 font-mono text-[12px] text-muted no-underline transition-colors hover:border-white/[.16] sm:h-9 sm:gap-2.5 sm:pr-3.5 sm:text-[13.5px]"
           >
             <span className="grid size-5 place-items-center rounded-[5px] bg-[#0a0a0c] text-white ring-1 ring-white/15 sm:size-6">
@@ -319,7 +319,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
           </a>
 
           <Link
-            href="/workbench?tab=guard"
+            href="/workbench?tab=telemetry"
             title={`Subtensor EVM Chain 945 · Registry 0x44B0...6C42 · Block #${testnet?.evm.blockNumber ?? "--"}`}
             className="inline-flex h-8 items-center gap-2 rounded-[8px] border border-green/25 bg-[#111613] px-2.5 font-mono text-[12px] text-fg no-underline transition-colors hover:border-green/45 sm:h-9 sm:px-3 sm:text-[13px]"
           >
