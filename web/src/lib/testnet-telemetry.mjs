@@ -3,11 +3,25 @@ export const DEFAULT_EVM_RPC_URL = "https://test.chain.opentensor.ai";
 export const REGISTRY_CONTRACT_ADDRESS = "0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F";
 export const FINNEY_NETUID = 682;
 export const EVM_CHAIN_ID = 945;
-export const FINNEY_EXPLORER_URL =
-  "https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer/query/8606802";
+export const FINNEY_EXPLORER_BASE_URL =
+  "https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer/query/";
+export const FINNEY_EXPLORER_URL = `${FINNEY_EXPLORER_BASE_URL}8606802`;
 export const CONTRACT_SOURCE_URL =
   "https://github.com/wakhidpangestu/vantage-subnet/blob/main/contracts/src/VantageThreatRegistry.sol";
 export const EVM_EXPLORER_URL = CONTRACT_SOURCE_URL;
+
+/**
+ * Returns a dynamic Polkadot.js Finney Explorer URL for a given block number,
+ * falling back to the NetUID 682 registration block 8606802.
+ * @param {number | null | undefined} blockNumber
+ */
+export function getFinneyExplorerUrl(blockNumber) {
+  const valid =
+    typeof blockNumber === "number" && Number.isSafeInteger(blockNumber) && blockNumber > 0
+      ? blockNumber
+      : 8606802;
+  return `${FINNEY_EXPLORER_BASE_URL}${valid}`;
+}
 
 // Verified 4-byte Keccak selectors from VantageThreatRegistry.sol (v2 + v3)
 const SELECTOR_ATTESTER_COUNT = "0x1481103f";
@@ -329,7 +343,10 @@ export async function getSubnetStatus(options = {}) {
         gateway = {
           configured: true,
           reachable: true,
-          engine: typeof gwData.engine === "string" ? gwData.engine : "vantage-rs",
+          engine:
+            typeof gwData.engine === "string" && gwData.engine.trim().length > 0
+              ? gwData.engine.trim()
+              : null,
           minerCount: miners.length > 0 ? miners.length : null,
           epoch: typeof gwData.epoch === "number" ? gwData.epoch : null,
           blockNumber: typeof gwData.block_number === "number" ? gwData.block_number : null,
@@ -368,7 +385,7 @@ export async function getSubnetStatus(options = {}) {
     blockNumber,
     epoch,
     minersCount,
-    explorerUrl: FINNEY_EXPLORER_URL,
+    explorerUrl: getFinneyExplorerUrl(blockNumber),
     registryExplorerUrl: EVM_EXPLORER_URL,
     finney: testnet.finney,
     evm: testnet.evm,

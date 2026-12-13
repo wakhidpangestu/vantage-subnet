@@ -139,15 +139,12 @@ or your secret store, never in git.
 
 | Variable | Used by | Default | Purpose |
 | --- | --- | --- | --- |
-| `VANTAGE_DEPLOY_SLOT` | blue-green compose | `blue` / `green` | Slot label each container reports in `X-Vantage-Slot`. |
-| `VANTAGE_PROXY_PORT` | `blue-green-deploy.sh`, rollback | `8080` | Public port of the nginx proxy in front of the slots. |
 | `VANTAGE_UPSTREAM` | `deploy/vps` Caddy | `vantage-gateway:8080` | Upstream Caddy proxies to. |
 | `VANTAGE_PUBLIC_HOST` | `deploy/vps` | required | Public hostname for TLS (your domain or `<ip-with-dashes>.sslip.io`). |
 | `VANTAGE_INSTALL_DIR`, `VANTAGE_REPO_URL` | `bootstrap-ubuntu.sh` | `/opt/vantage-subnet`, this repo | Where and from which repo the VPS bootstrap installs. |
 | `VANTAGE_WITH_LOCAL_WITNESS` | `bootstrap-ubuntu.sh` | `0` | Also start a witness on the gateway host. |
 | `VANTAGE_WITNESS_URLS` | `verify_multi_region_egress.py`, compose | empty | Witness URLs the multi-region egress check calls. Passed to the gateway containers but not read by the gateway. |
 | `VANTAGE_MINER_UID`, `VANTAGE_MINER_HOTKEY`, `VANTAGE_WITNESS_SS58` | `verify_multi_region_egress.py` | `1`, empty, empty | Identity used by that check. |
-| `VANTAGE_SQLITE_WAL`, `VANTAGE_SQLITE_BUSY_TIMEOUT_MS` | blue-green compose only | | Not read by any code today (the gateways always open SQLite in WAL mode). Kept in the compose file for compatibility. |
 
 ## Contract deployment and root publishing (Foundry, not `VANTAGE_*`)
 

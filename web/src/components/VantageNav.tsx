@@ -305,25 +305,29 @@ export function VantageNav(_props: VantageNavProps) {
             </li>
           </ul>
 
-          {/* Mobile top-right Install extension CTA (hidden on mobile homepage) */}
-          {!isHome && (
-            <div className="flex shrink-0 items-center md:hidden">
-              <Link
-                href="/docs#chrome-mv3-rpc-guard"
-                className="hdr-pill sm no-underline"
-              >
-                <img
-                  src="/logos/tools/chrome.svg"
-                  alt=""
-                  width={14}
-                  height={14}
-                  aria-hidden="true"
-                  className="size-[14px] shrink-0"
-                />
-                <span>Install extension</span>
-              </Link>
-            </div>
-          )}
+          {/* Mobile top-right Install extension CTA */}
+          <div className="flex shrink-0 items-center md:hidden">
+            <Link
+              href="/docs#chrome-mv3-rpc-guard"
+              onClick={() => {
+                if (typeof window !== "undefined" && pathname === "/docs") {
+                  window.location.hash = "chrome-mv3-rpc-guard";
+                  window.dispatchEvent(new HashChangeEvent("hashchange"));
+                }
+              }}
+              className="hdr-pill sm no-underline"
+            >
+              <img
+                src="/logos/tools/chrome.svg"
+                alt=""
+                width={14}
+                height={14}
+                aria-hidden="true"
+                className="size-[14px] shrink-0"
+              />
+              <span>Install extension</span>
+            </Link>
+          </div>
 
           {/* Desktop/Tablet right-side CTAs: Install extension + Launch app */}
           <div className="hidden shrink-0 items-center gap-1.5 md:flex lg:gap-2">

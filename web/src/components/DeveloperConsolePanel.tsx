@@ -34,7 +34,7 @@ export function DeveloperConsolePanel({
 }: {
   showRpcExplainer?: boolean;
 }) {
-  const [labelInput, setLabelInput] = useState("Uniswap Integration");
+  const [labelInput, setLabelInput] = useState("");
   const [issuing, setIssuing] = useState(false);
   const [issuedKey, setIssuedKey] = useState<IssuedKeyState | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);

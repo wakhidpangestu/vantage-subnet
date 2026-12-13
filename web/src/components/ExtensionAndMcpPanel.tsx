@@ -10,7 +10,7 @@ import {
   SfSparklesIcon,
 } from "@/components/AppleIcons";
 
-const CLAUDE_MCP_JSON = `{
+const STDIO_MCP_JSON = `{
   "mcpServers": {
     "vantage-guard": {
       "command": "python",
@@ -22,7 +22,7 @@ const CLAUDE_MCP_JSON = `{
   }
 }`;
 
-const CLAUDE_CLI_CMD = `claude mcp add vantage-guard -e PYTHONPATH=/path/to/vantage-subnet -- python -m api.mcp_server`;
+const STDIO_CLI_CMD = `PYTHONPATH=/path/to/vantage-subnet python -m api.mcp_server`;
 
 const CURSOR_MCP_JSON = `{
   "mcpServers": {
@@ -37,7 +37,7 @@ const CURSOR_MCP_JSON = `{
 }`;
 
 export function ExtensionAndMcpPanel({ highlighted = false }: { highlighted?: boolean }) {
-  const [mcpClient, setMcpClient] = useState<"claude" | "cursor">("claude");
+  const [mcpClient, setMcpClient] = useState<"stdio" | "cursor">("stdio");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   async function copyText(key: string, text: string) {
@@ -51,7 +51,7 @@ export function ExtensionAndMcpPanel({ highlighted = false }: { highlighted?: bo
     }
   }
 
-  const activeMcpSnippet = mcpClient === "claude" ? CLAUDE_MCP_JSON : CURSOR_MCP_JSON;
+  const activeMcpSnippet = mcpClient === "stdio" ? STDIO_MCP_JSON : CURSOR_MCP_JSON;
 
   return (
     <div
@@ -171,14 +171,14 @@ export function ExtensionAndMcpPanel({ highlighted = false }: { highlighted?: bo
           <div className="flex items-center gap-1 rounded-full border border-white/[.08] bg-[#0b0b0d] p-0.5">
             <button
               type="button"
-              onClick={() => setMcpClient("claude")}
+              onClick={() => setMcpClient("stdio")}
               className={`rounded-full px-3 py-1 font-mono text-[11px] transition-colors ${
-                mcpClient === "claude"
+                mcpClient === "stdio"
                   ? "bg-primary font-medium text-primary-fg"
                   : "text-muted hover:text-fg"
               }`}
             >
-              Claude Code
+              Stdio MCP
             </button>
             <button
               type="button"
@@ -200,13 +200,13 @@ export function ExtensionAndMcpPanel({ highlighted = false }: { highlighted?: bo
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-white/[.06] bg-[#0b0b0d] px-3 py-2 font-mono text-[11.5px] text-fg">
           <span className="truncate">
-            {mcpClient === "claude" ? CLAUDE_CLI_CMD : "Path: .cursor/mcp.json"}
+            {mcpClient === "stdio" ? STDIO_CLI_CMD : "Path: .cursor/mcp.json"}
           </span>
           <div className="flex shrink-0 items-center gap-1.5">
-            {mcpClient === "claude" && (
+            {mcpClient === "stdio" && (
               <button
                 type="button"
-                onClick={() => void copyText("mcp_cli", CLAUDE_CLI_CMD)}
+                onClick={() => void copyText("mcp_cli", STDIO_CLI_CMD)}
                 className="inline-flex items-center gap-1 rounded-chip border border-white/[.1] bg-white/[.04] px-2.5 py-1 text-[11px] text-fg hover:border-white/25"
               >
                 {copiedKey === "mcp_cli" ? (
@@ -236,7 +236,7 @@ export function ExtensionAndMcpPanel({ highlighted = false }: { highlighted?: bo
               ) : (
                 <>
                   <SfCopyIcon className="size-3" aria-hidden="true" />
-                  <span>Copy {mcpClient === "claude" ? ".mcp.json" : "mcp.json"}</span>
+                  <span>Copy {mcpClient === "stdio" ? ".mcp.json" : "mcp.json"}</span>
                 </>
               )}
             </button>

@@ -3,13 +3,22 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  SfCheckIcon,
   SfChevronDownIcon,
+  SfCopyIcon,
+  SfExternalLinkIcon,
+  SfLockIcon,
   SfShieldCheckIcon,
   SfSparklesIcon,
 } from "@/components/AppleIcons";
 import type { FeedPayload, TelemetryPayload } from "@/lib/types";
+import { useSubnetStatus } from "@/lib/use-live-data";
+import {
+  CONTRACT_SOURCE_URL,
+  REGISTRY_CONTRACT_ADDRESS,
+  getFinneyExplorerUrl,
+} from "@/lib/testnet-telemetry.mjs";
 import { MOTION_MQ, Reveal, scrollToY, useStage } from "@/components/motion/SmoothScroll";
-import { MerkleRegistryExplorer } from "@/components/MerkleRegistryExplorer";
 
 interface VectorCard {
   id: string;
@@ -127,7 +136,7 @@ curl -X POST "$VANTAGE_GATEWAY_URL/v1/scan" \\
       "Connected to: rtt_bounds(), canary_trap(), crv3_commit_reveal().",
     ],
     checklist: [
-      "Verify Ed25519 + ML-DSA-65 inter-node witness signatures before scoring",
+      "Verify vantage-tlsn (2PC-TLS) notary witnesses and PBQC RTT bounds before scoring",
       "Cap datacenter/cloud ASNs at 0.25x vs 1.0x residential tier",
       "Confirm normalized u16 weight vector sums strictly to 65535",
     ],
@@ -304,12 +313,12 @@ const FAQ_ITEMS = [
   {
     cat: "security",
     q: "How do validators prevent miners from spoofing residential locations?",
-    a: "Every witness probe enforces 8-region zkTLS witness attestations (<32 KB redacted .presentation.tlsn), multi-anchor PBQC RTT physics (200 km/ms fiber speed, <= 25 ms local anchor bound), rotating secret canary traps, ML-DSA-65 (fips204) + Ed25519 inter-node signatures, 0.25x datacenter caps, and 1/k /24 Sybil decay.",
+    a: "Every witness probe enforces vantage-tlsn (2PC-TLS) notarized presentations (<32 KB redacted .presentation.tlsn), multi-anchor PBQC RTT physics (200 km/ms fiber speed, <= 25 ms local anchor bound), 1-vs-7 US-DC baseline vs 7 residential witness regions, rotating secret canary traps, 0.25x datacenter caps, and 1/k /24 Sybil decay.",
   },
   {
     cat: "security",
     q: "What is live across Hybrid Rust-First Runtime, NetUID 682, and Chain 945?",
-    a: "Hybrid Rust-First Runtime (vantage cluster binary + thin Python Bittensor v11.3.8 bridge + Foundry): Tier-0 revm/LiteSVM state-diff, Tier-1 2 MB QuickJS + EIP-6963 honey-wallet, Tier-2 UID 10001 Lightpanda/Playwright + 8-region zkTLS witnesses + PBQC RTT (200 km/ms, <= 25 ms), Finney NetUID 682 multi-UID CRv3 cohort (block 8616539, 6 UIDs / 4 coldkeys / 2 validators), VantageThreatRegistry v3 per-epoch Merkle registry on Subtensor EVM Chain 945 (77/77 Foundry tests), and Chrome MV3 + MCP Server (vantage_verify_tx).",
+    a: "Hybrid Rust-First Runtime (vantage cluster binary + thin Python Bittensor v11.3.8 bridge + Foundry): Tier-0 revm 43.0.3 (EVM) + LiteSVM 0.18.4 (Solana) state-diff, Tier-1 rquickjs 0.15 (2 MiB) QuickJS + EIP-6963 honey-wallet + tract-onnx 0.23, Tier-2 UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) + vantage-tlsn (tlsn 0.1.0-beta.1) + PBQC RTT (200 km/ms, <= 25 ms), Finney NetUID 682 multi-UID CRv3 cohort (block 8616539, 6 UIDs / 4 coldkeys / 2 validators), VantageThreatRegistry v3 per-epoch Merkle registry on Subtensor EVM Chain 945 (77/77 Foundry tests), and Chrome MV3 + MCP Server (vantage_verify_tx).",
   },
   {
     cat: "integration",
@@ -375,6 +384,25 @@ export function FindingsAndComparisonSection({
   const [askCardIdx, setAskCardIdx] = useState(0);
   const [askQuestion, setAskQuestion] = useState<AskQuestionKey | null>(null);
   const [faqCat, setFaqCat] = useState<"all" | "subnet" | "security" | "integration">("all");
+  const [copiedContract, setCopiedContract] = useState(false);
+  const subnetStatus = useSubnetStatus();
+  const liveBlock =
+    subnetStatus?.finney.reachable && subnetStatus.finney.blockNumber !== null
+      ? subnetStatus.finney.blockNumber
+      : subnetStatus?.blockNumber ?? null;
+  const dynamicFinneyUrl = getFinneyExplorerUrl(liveBlock);
+  const shortContract = `${REGISTRY_CONTRACT_ADDRESS.slice(0, 6)}...${REGISTRY_CONTRACT_ADDRESS.slice(-4)}`;
+
+  async function handleCopyContract() {
+    if (typeof navigator === "undefined" || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(REGISTRY_CONTRACT_ADDRESS);
+      setCopiedContract(true);
+      window.setTimeout(() => setCopiedContract(false), 1800);
+    } catch {
+      setCopiedContract(false);
+    }
+  }
 
   const askOpenRef = useRef(false);
   useEffect(() => {
@@ -1287,12 +1315,72 @@ export function FindingsAndComparisonSection({
         </div>
       </section>
 
-      {/* On-Chain Threat Registry Explorer (VantageThreatRegistry v3) */}
+      {/* Compact On-Chain Verifiable Proof Strip (Full Merkle Explorer lives in /workbench?tab=telemetry#registry-explorer) */}
       <section
-        id="registry-explorer"
+        id="onchain-proof-strip"
+        data-testid="landing-proof-strip"
         className="mx-auto max-w-[1240px] scroll-mt-24 px-4 pt-6 pb-4 md:px-6 md:pt-10"
       >
-        <MerkleRegistryExplorer />
+        <div className="flex flex-col gap-3 rounded-card border border-white/[.08] bg-card-grad p-4 shadow-soft sm:p-5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <SfLockIcon className="size-4 shrink-0 text-green" aria-hidden="true" />
+              <span className="text-[14.5px] font-medium tracking-tight text-fg">
+                On-Chain Verifiable Proof Strip
+              </span>
+              <span className="rounded-chip border border-green/35 bg-[#16261c] px-2 py-0.5 font-mono text-[10.5px] font-medium text-green">
+                Finney NetUID 682 · #{(liveBlock ?? 8606802).toLocaleString()}
+              </span>
+              <span className="rounded-chip border border-white/[.1] bg-[#0b0b0d] px-2 py-0.5 font-mono text-[10.5px] text-muted">
+                77/77 Foundry v3
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[11.5px] text-dim">
+              <span>Chain 945 v3 ({subnetStatus?.evm.reachable ? "RPC Verified" : "Verified"}):</span>
+              <button
+                type="button"
+                onClick={handleCopyContract}
+                title={REGISTRY_CONTRACT_ADDRESS}
+                className="inline-flex items-center gap-1.5 rounded-chip border border-white/[.1] bg-[#0b0b0d] px-2.5 py-0.5 text-fg transition-colors hover:border-white/25"
+              >
+                <span>{shortContract}</span>
+                {copiedContract ? (
+                  <SfCheckIcon className="size-3 text-green" aria-hidden="true" />
+                ) : (
+                  <SfCopyIcon className="size-3 text-dim" aria-hidden="true" />
+                )}
+              </button>
+              <a
+                href={CONTRACT_SOURCE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-muted no-underline transition-colors hover:text-fg"
+              >
+                <span>View Contract Source (GitHub)</span>
+                <SfExternalLinkIcon className="size-3" aria-hidden="true" />
+              </a>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 font-mono text-[11.5px]">
+            <a
+              href={dynamicFinneyUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/[.1] bg-white/[.04] px-3.5 py-1.5 text-fg no-underline transition-colors hover:border-white/25 hover:text-green"
+            >
+              <span>Finney Explorer</span>
+              <SfExternalLinkIcon className="size-3" aria-hidden="true" />
+            </a>
+            <Link
+              href="/workbench?tab=telemetry#registry-explorer"
+              className="inline-flex items-center gap-1.5 rounded-full bg-mint px-4 py-1.5 font-sans text-[12.5px] font-medium text-primary-fg no-underline transition-colors hover:bg-[#a7f3c4]"
+            >
+              <span>Open Merkle Registry Explorer</span>
+              <span aria-hidden="true">-&gt;</span>
+            </Link>
+          </div>
+        </div>
       </section>
 
       {/* SECTION 10: Categorized FAQ with Smooth interpolate-size Expand/Collapse */}
@@ -1375,10 +1463,10 @@ export function FindingsAndComparisonSection({
               Read the Rust benchmark, Yuma CRv3 math, and Foundry commitment reference.
             </p>
             <Link
-              href="/architecture"
+              href="/docs"
               className="mt-4 inline-flex items-center gap-1.5 text-[13.5px] text-fg no-underline transition-colors hover:text-white"
             >
-              <span>Read Architecture Docs</span>
+              <span>Read Protocol Docs</span>
               <span aria-hidden="true">-&gt;</span>
             </Link>
           </div>

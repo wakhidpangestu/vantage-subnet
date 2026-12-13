@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import {
   SfCheckIcon,
   SfGuardShieldIcon,
@@ -18,7 +18,8 @@ import {
   RPC_METHODS,
   evaluateGuard,
 } from "@/lib/guard";
-import { VANTAGE_REGIONS, formatLatencyMs } from "@/lib/vantage-data";
+import { useHealth } from "@/lib/use-live-data";
+import { VANTAGE_REGIONS, formatLatencyMs, resolveEngineRuntime } from "@/lib/vantage-data";
 import { VantageLogo } from "@/components/brand/VantageLogo";
 import { CircuitFlash } from "@/components/motion/CircuitFlash";
 import { VantageSelect } from "@/components/VantageSelect";
@@ -31,13 +32,15 @@ interface Eip6963WalletInfo {
 }
 
 export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean }) {
-  const [presetId, setPresetId] = useState(GUARD_PRESETS[0].id);
-  const [originUrl, setOriginUrl] = useState(GUARD_PRESETS[0].originUrl);
-  const [region, setRegion] = useState<VantageRegion>(GUARD_PRESETS[0].region);
-  const [method, setMethod] = useState(GUARD_PRESETS[0].method);
-  const [params, setParams] = useState<unknown[]>(GUARD_PRESETS[0].params);
+  const health = useHealth();
+  const [presetId, setPresetId] = useState<string | null>(null);
+  const [originUrl, setOriginUrl] = useState("");
+  const [region, setRegion] = useState<VantageRegion>("LATAM-BR");
+  const [method, setMethod] = useState(RPC_METHODS[0]);
+  const [paramsText, setParamsText] = useState("");
   const [result, setResult] = useState<GuardEvaluationResult | null>(null);
   const [loading, setLoading] = useState(false);
+  const [inputHint, setInputHint] = useState<string | null>(null);
   const [walletTestLoading, setWalletTestLoading] = useState(false);
   const [walletStatus, setWalletStatus] = useState<{
     wallet: Eip6963WalletInfo;
@@ -47,6 +50,17 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
   } | null>(null);
   const seqRef = useRef(0);
 
+  function parseParamsText(raw: string): unknown[] {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    try {
+      const parsed = JSON.parse(trimmed);
+      return Array.isArray(parsed) ? parsed : [parsed];
+    } catch {
+      return [trimmed];
+    }
+  }
+
   const runCheck = useCallback(
     async (
       targetOrigin: string,
@@ -54,6 +68,11 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
       rpcMethod: string,
       rpcParams: unknown[],
     ) => {
+      if (!targetOrigin.trim()) {
+        setInputHint("Enter a dApp origin URL or click a Quick Sample payload below first.");
+        return;
+      }
+      setInputHint(null);
       const seq = ++seqRef.current;
       setLoading(true);
       try {
@@ -67,15 +86,6 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
     [],
   );
 
-  useEffect(() => {
-    void runCheck(
-      GUARD_PRESETS[0].originUrl,
-      GUARD_PRESETS[0].region,
-      GUARD_PRESETS[0].method,
-      GUARD_PRESETS[0].params,
-    );
-  }, [runCheck]);
-
   function handlePresetSelect(id: string) {
     const preset = GUARD_PRESETS.find((p) => p.id === id);
     if (!preset) return;
@@ -83,13 +93,13 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
     setOriginUrl(preset.originUrl);
     setRegion(preset.region);
     setMethod(preset.method);
-    setParams(preset.params);
+    setParamsText(JSON.stringify(preset.params));
     void runCheck(preset.originUrl, preset.region, preset.method, preset.params);
   }
 
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    void runCheck(originUrl, region, method, params);
+    void runCheck(originUrl, region, method, parseParamsText(paramsText));
   }
 
   async function handleTestWithMyWallet() {
@@ -135,7 +145,16 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
       };
 
       // Safe non-destructive pre-sign intercept simulation: evaluates POST /v1/rpc BEFORE touching provider.request
-      const guardRes = await evaluateGuard(originUrl, region, method, params);
+      const targetOrigin = originUrl.trim() || GUARD_PRESETS[0].originUrl;
+      const targetParams = originUrl.trim() ? parseParamsText(paramsText) : GUARD_PRESETS[0].params;
+      if (!originUrl.trim()) {
+        setPresetId(GUARD_PRESETS[0].id);
+        setOriginUrl(GUARD_PRESETS[0].originUrl);
+        setRegion(GUARD_PRESETS[0].region);
+        setMethod(GUARD_PRESETS[0].method);
+        setParamsText(JSON.stringify(GUARD_PRESETS[0].params));
+      }
+      const guardRes = await evaluateGuard(targetOrigin, region, method, targetParams);
       setResult(guardRes);
       setWalletStatus({
         wallet: activeWallet,
@@ -149,6 +168,12 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
       setWalletTestLoading(false);
     }
   }
+
+  const guardRuntime = resolveEngineRuntime(result?.engine ?? health?.engine);
+  const liveRpcEngineLabel =
+    guardRuntime.isRust || guardRuntime.isPython
+      ? `${guardRuntime.label} (POST /v1/rpc)`
+      : "Live Gateway (POST /v1/rpc)";
 
   return (
     <section
@@ -190,8 +215,9 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                       spellCheck={false}
                       value={originUrl}
                       onChange={(e) => {
-                        setPresetId("custom");
+                        setPresetId(null);
                         setOriginUrl(e.target.value);
+                        setInputHint(null);
                       }}
                       placeholder="https://app.uniswap.org"
                       className="h-full min-w-0 flex-1 bg-transparent font-mono text-[16px] text-fg placeholder:text-dim focus:outline-none sm:text-[13px]"
@@ -200,8 +226,9 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                       <button
                         type="button"
                         onClick={() => {
-                          setPresetId("custom");
+                          setPresetId(null);
                           setOriginUrl("");
+                          setParamsText("");
                         }}
                         aria-label="Clear origin URL"
                         className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-dim transition-colors hover:bg-white/[.08] hover:text-fg"
@@ -221,7 +248,7 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                     className="mt-1.5"
                     value={region}
                     onChange={(val) => {
-                      setPresetId("custom");
+                      setPresetId(null);
                       setRegion(val as VantageRegion);
                     }}
                     options={VANTAGE_REGIONS.map((item) => ({
@@ -244,7 +271,7 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                     className="mt-1.5"
                     value={method}
                     onChange={(val) => {
-                      setPresetId("custom");
+                      setPresetId(null);
                       setMethod(val);
                     }}
                     options={RPC_METHODS.map((m) => ({
@@ -280,6 +307,29 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                   </button>
                 </div>
               </div>
+              <div className="min-w-0">
+                <label htmlFor="guard-params" className="block text-[12px] font-medium text-text">
+                  JSON-RPC Params (optional JSON array)
+                </label>
+                <input
+                  id="guard-params"
+                  type="text"
+                  spellCheck={false}
+                  value={paramsText}
+                  onChange={(e) => {
+                    setPresetId(null);
+                    setParamsText(e.target.value);
+                  }}
+                  placeholder='[{"to":"0x...","data":"0x095ea7b3..."}]'
+                  className="mt-1.5 h-10 w-full rounded-tile border border-white/[.1] bg-field px-3.5 font-mono text-[12.5px] text-fg placeholder:text-dim focus:border-white/35 focus:outline-none"
+                />
+              </div>
+
+              {inputHint && (
+                <div className="rounded-inner border border-yellow/35 bg-[#292011] px-3.5 py-2 font-mono text-[12px] text-yellow">
+                  {inputHint}
+                </div>
+              )}
             </form>
 
             {walletStatus && (
@@ -330,7 +380,13 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
               <div className="-mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
                 {GUARD_PRESETS.map((preset) => {
                   const active = presetId === preset.id;
-                  return (
+                  const guardRuntime = resolveEngineRuntime(result?.engine ?? health?.engine);
+  const liveRpcEngineLabel =
+    guardRuntime.isRust || guardRuntime.isPython
+      ? `${guardRuntime.label} (POST /v1/rpc)`
+      : "Live Gateway (POST /v1/rpc)";
+
+  return (
                     <button
                       key={preset.id}
                       type="button"
@@ -399,7 +455,7 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                     }`}
                   >
                     {result.source === "live_rpc_gateway"
-                      ? "Live Rust Gateway (POST /v1/rpc)"
+                      ? liveRpcEngineLabel
                       : result.source === "scan_backed_mirror"
                         ? "Live Gateway Scan (POST /v1/scan)"
                         : "Deterministic Policy Engine · NetUID 682"}{" "}
@@ -417,7 +473,11 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                       {result.stateDiff.engine}
                     </span>
                     <span className="rounded-chip border border-green/35 bg-[#16261c] px-2 py-0.5 font-mono text-[10.5px] text-green">
-                      Calldata / Graph Firewall: Active
+                      {result.domainlessFirewall?.address_poisoning_detected
+                        ? "Address Poisoning Detected"
+                        : result.tierExecuted
+                          ? `Tier: ${result.tierExecuted}`
+                          : "Calldata / Graph Firewall: Active"}
                     </span>
                   </div>
                   <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2 font-mono text-[11.5px]">
@@ -439,7 +499,10 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                     </div>
                   </div>
                   <div className="mt-2 font-mono text-[11px] text-dim">
-                    Asset: <span className="text-text">{result.stateDiff.assetSymbol}</span> · Domain-less raw RPC requests are still inspected by the Calldata &amp; Graph Firewall.
+                    Asset: <span className="text-text">{result.stateDiff.assetSymbol}</span>
+                    {result.stateDiff.source === "live_gateway"
+                      ? " · Live gateway state_diff preserved"
+                      : " · Domain-less raw RPC requests are still inspected by the Calldata & Graph Firewall."}
                   </div>
                 </div>
 
@@ -451,6 +514,21 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                     <code>{JSON.stringify(result.rpcResponse, null, 2)}</code>
                   </pre>
                 </div>
+              </div>
+            )}
+
+            {!result && !loading && (
+              <div
+                data-testid="guard-empty-state"
+                className="mt-5 rounded-inner border border-dashed border-white/[.12] bg-[#0b0b0d] p-6 text-center"
+              >
+                <div className="text-[14px] font-medium text-fg">
+                  Pre-Click RPC Firewall Standing By
+                </div>
+                <p className="mx-auto mt-1 max-w-md text-[12.5px] leading-relaxed text-dim">
+                  Enter a dApp origin URL or click any Quick Sample payload above to inspect live
+                  Tier-0 state-diff, intent mismatch, and JSON-RPC -32000 enforcement.
+                </p>
               </div>
             )}
           </div>
@@ -473,7 +551,7 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                 <CircuitFlash
                   className="mt-4"
                   verdictMode={result ? (result.blocked ? "blocked" : "safe") : "idle"}
-                  targetLabel={originUrl}
+                  targetLabel={originUrl || "awaiting-origin"}
                   region={result?.check.targetRegion ?? region}
                   deltaBps={result?.check.cloakingDeltaBps ?? 0}
                   method={method}
@@ -517,22 +595,26 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
               <div className="mt-5 rounded-inner border border-white/[.07] bg-[#0b0b0d] p-4 font-mono text-[12px]">
                 <div
                   className={`flex items-center justify-between ${
-                    result && !result.blocked ? "text-green" : "text-red"
+                    !result ? "text-dim" : result.blocked ? "text-red" : "text-green"
                   }`}
                 >
                   <span className="font-semibold">
-                    {result && !result.blocked ? "VANTAGE CLEAR" : "VANTAGE INTERCEPT"}
+                    {!result ? "VANTAGE ARMED" : result.blocked ? "VANTAGE INTERCEPT" : "VANTAGE CLEAR"}
                   </span>
-                  <span>{result && !result.blocked ? "SAFE_PASS" : "code -32000"}</span>
+                  <span>
+                    {!result ? "STANDBY" : result.blocked ? "code -32000" : "SAFE_PASS"}
+                  </span>
                 </div>
                 <div className="mt-1.5 truncate text-fg">
-                  {result && !result.blocked
-                    ? `${method} cleared on verified baseline`
-                    : `${method} blocked on flagged origin`}
+                  {!result
+                    ? "Select a Quick Sample or submit an origin to evaluate"
+                    : result.blocked
+                      ? `${method} blocked on flagged origin`
+                      : `${method} cleared on verified baseline`}
                 </div>
                 <div className="mt-1 truncate text-[11px] text-dim">
                   {result?.check.reason ||
-                    "Permit2.PermitSingle spender mismatch matched residential quorum evidence"}
+                    "EIP-6963, window.ethereum, and Solana signing firewall ready."}
                 </div>
               </div>
             </div>

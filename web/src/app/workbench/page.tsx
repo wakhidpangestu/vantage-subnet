@@ -242,10 +242,10 @@ function WorkbenchShell() {
                         : gatewayStatus === "connecting"
                           ? "Connecting..."
                           : runtime.isRust
-                            ? "Rust Axum"
-                            : runtime.label === "Gateway Endpoint"
-                              ? "Gateway"
-                              : runtime.label}
+                            ? "Rust GW"
+                            : runtime.isPython
+                              ? "Python GW"
+                              : "Gateway"}
                     </span>
                     <span className="hidden truncate font-medium text-fg md:inline">
                       {gatewayStatus === "snapshot"

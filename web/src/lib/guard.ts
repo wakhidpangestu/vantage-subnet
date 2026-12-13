@@ -1,4 +1,10 @@
-import type { StateDiffPreview, VantageRegion } from "./types";
+import type {
+  LiveDomainlessFirewall,
+  LiveIntentMismatch,
+  LiveStateDiffItem,
+  StateDiffPreview,
+  VantageRegion,
+} from "./types";
 import { extractLiveRpcGuardFields } from "./vantage-contracts.mjs";
 import { getGatewayUrl, normalizeTargetUrlInput } from "./vantage-data";
 import { REAL_CASE_RECORDS, findRealCaseByUrl } from "./real-cases";
@@ -31,6 +37,12 @@ export interface GuardEvaluationResult {
   /** Exact request body POSTed to /v1/rpc, shown so the region wiring is inspectable. */
   rpcRequest: Record<string, unknown>;
   stateDiff: StateDiffPreview;
+  rawStateDiff?: LiveStateDiffItem[] | null;
+  intentMismatch?: LiveIntentMismatch | null;
+  simulation?: Record<string, unknown> | null;
+  tierExecuted?: string | null;
+  domainlessFirewall?: LiveDomainlessFirewall | null;
+  engine?: string | null;
   check: {
     flagged: boolean;
     cloakingDelta: number;
@@ -166,6 +178,95 @@ function inferStateDiff(
     assetSymbol: "EVM Assets",
     targetContract: "Target Contract",
     spenderOrAuthority: null,
+  };
+}
+
+function buildLiveStateDiffPreview(
+  originUrl: string,
+  method: string,
+  params: unknown[],
+  blocked: boolean,
+  rawStateDiff: Record<string, unknown>[] | null,
+  intentMismatch: Record<string, unknown> | null,
+  simulation: Record<string, unknown> | null,
+  tierExecuted: string | null,
+): StateDiffPreview {
+  if (rawStateDiff === null) {
+    return {
+      ...inferStateDiff(originUrl, method, params, blocked),
+      source: "inferred_fallback",
+    };
+  }
+
+  const isSolana = method.trim().toLowerCase().startsWith("solana");
+  const simMode =
+    simulation && typeof simulation.engine === "string"
+      ? simulation.engine
+      : simulation && typeof simulation.mode === "string"
+        ? simulation.mode
+        : null;
+  const engineLabel = simMode
+    ? `Live ${tierExecuted ?? "tier0"} (${simMode})`
+    : tierExecuted
+      ? `Live ${tierExecuted} (${isSolana ? "LiteSVM / Solana" : "revm / EVM"})`
+      : isSolana
+        ? "Live Tier-0 Solana State-Diff"
+        : "Live Tier-0 EVM State-Diff";
+
+  const first = rawStateDiff[0];
+  const mismatchDetected =
+    Boolean(intentMismatch?.detected) ||
+    blocked ||
+    rawStateDiff.some((item) => {
+      const rl = String(item.risk_level ?? "").toUpperCase();
+      return rl === "CRITICAL" || rl === "HIGH" || Boolean(item.is_unlimited);
+    });
+
+  const claimedUiIntent =
+    typeof intentMismatch?.claimed_intent === "string" && intentMismatch.claimed_intent.trim()
+      ? intentMismatch.claimed_intent.trim()
+      : blocked
+        ? `Sign ${method}`
+        : `Verified ${method}`;
+
+  const simulatedDelta =
+    first && typeof first.delta_display === "string" && first.delta_display.trim()
+      ? rawStateDiff
+          .map((item) => String(item.delta_display ?? "").trim())
+          .filter(Boolean)
+          .join(" ; ")
+      : typeof intentMismatch?.summary === "string" && intentMismatch.summary.trim()
+        ? intentMismatch.summary.trim()
+        : blocked
+          ? "Blocked by Tier-0 pre-sign policy"
+          : "No unexpected asset outflow detected";
+
+  const assetSymbol =
+    first && typeof first.asset === "string" && first.asset.trim()
+      ? first.asset.trim()
+      : isSolana
+        ? "SOL / SPL"
+        : "EVM Assets";
+
+  const spenderOrAuthority =
+    first && typeof first.recipient_or_spender === "string" && first.recipient_or_spender.trim()
+      ? first.recipient_or_spender.trim()
+      : null;
+
+  const targetContract =
+    first && typeof first.storage_slot === "string" && first.storage_slot.trim()
+      ? first.storage_slot.trim()
+      : spenderOrAuthority ?? (isSolana ? "SPL Token Program" : "Target Contract");
+
+  return {
+    engine: engineLabel,
+    claimedUiIntent,
+    simulatedDelta,
+    mismatchSeverity: mismatchDetected ? "CRITICAL_MISMATCH" : "VERIFIED_MATCH",
+    assetSymbol,
+    targetContract,
+    spenderOrAuthority,
+    source: "live_gateway",
   };
 }
 
@@ -378,6 +479,17 @@ export async function evaluateGuard(
           ? matchedCase.cloakingDelta
           : parsed.cloakingDelta;
 
+    const liveStateDiff = buildLiveStateDiffPreview(
+      origin,
+      method,
+      params,
+      parsed.blocked,
+      parsed.rawStateDiff as Record<string, unknown>[] | null,
+      parsed.intentMismatch,
+      parsed.simulation,
+      parsed.tierExecuted,
+    );
+
     return {
       blocked: parsed.blocked,
       source: "live_rpc_gateway",
@@ -387,7 +499,13 @@ export async function evaluateGuard(
       reasons: parsed.reasons,
       rpcResponse: rpcJson,
       rpcRequest,
-      stateDiff: inferStateDiff(origin, method, params, parsed.blocked),
+      stateDiff: liveStateDiff,
+      rawStateDiff: parsed.rawStateDiff as LiveStateDiffItem[] | null,
+      intentMismatch: parsed.intentMismatch as LiveIntentMismatch | null,
+      simulation: parsed.simulation,
+      tierExecuted: parsed.tierExecuted,
+      domainlessFirewall: parsed.domainlessFirewall as LiveDomainlessFirewall | null,
+      engine: parsed.engine,
       check: {
         flagged: parsed.flagged,
         cloakingDelta: effectiveCloakingDelta,

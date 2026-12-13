@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   clearSubnetStatusCache,
+  getFinneyExplorerUrl,
   getSubnetStatus,
   VERIFIED_NETUID_682_SNAPSHOT,
 } from "../src/lib/testnet-telemetry.mjs";
@@ -82,6 +83,26 @@ test("getSubnetStatus combines Finney NetUID 682, Chain 945 v3 Merkle root, and 
   assert.equal(live.evm.latestRoot.root, "0x" + rootHex);
   assert.equal(live.evm.latestRoot.leafCount, 4);
   assert.equal(live.evm.latestRoot.signers, 2);
+  assert.equal(live.explorerUrl, getFinneyExplorerUrl(0x837b00));
+
+  // Case 3: Live gateway omits engine -> engine stays null (never falsely defaulted to vantage-rs)
+  const gwNoEngine = await getSubnetStatus({
+    bypassCache: true,
+    env: { VANTAGE_GATEWAY_URL: "https://gw.example.test" },
+    fetchImpl: async (url) => {
+      const target = String(url);
+      if (target.includes("gw.example.test")) {
+        return new Response(
+          JSON.stringify({ miners: [{ uid: 1 }], epoch: 30, block_number: 8620000 }),
+          { status: 200 },
+        );
+      }
+      throw new Error("RPC unavailable");
+    },
+  });
+  assert.equal(gwNoEngine.gateway.reachable, true);
+  assert.equal(gwNoEngine.gateway.engine, null);
+  assert.equal(gwNoEngine.explorerUrl, getFinneyExplorerUrl(8620000));
 });
 
 test("threat-merkle matches VantageThreatRegistry v3 OZ StandardMerkleTree parity", () => {
