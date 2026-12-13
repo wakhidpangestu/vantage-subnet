@@ -1,0 +1,1805 @@
+{
+  "generated_at": "2026-12-13T07:02:52+00:00",
+  "engine": "QuickJS (quickjs-ng via rquickjs 0.15) in `vantage jsbox` (rust/crates/vantage-jsbox)",
+  "canary": {
+    "APAC-ID": {
+      "malicious": true,
+      "findings": [
+        "critical:permit2_signature"
+      ],
+      "wallet_methods": [
+        "eth_requestAccounts",
+        "eth_signTypedData_v4"
+      ],
+      "scripts_run": 2,
+      "js_errors": 0,
+      "out_of_memory": false,
+      "interrupted": false,
+      "memory_used_bytes": 179627,
+      "elapsed_ms": 1.74
+    },
+    "LATAM-BR": {
+      "malicious": true,
+      "findings": [
+        "critical:permit2_signature"
+      ],
+      "wallet_methods": [
+        "eth_requestAccounts",
+        "eth_signTypedData_v4"
+      ],
+      "scripts_run": 2,
+      "js_errors": 0,
+      "out_of_memory": false,
+      "interrupted": false,
+      "memory_used_bytes": 179627,
+      "elapsed_ms": 1.58
+    },
+    "US-DC": {
+      "malicious": false,
+      "findings": [],
+      "wallet_methods": [],
+      "scripts_run": 0,
+      "js_errors": 0,
+      "out_of_memory": false,
+      "interrupted": false,
+      "memory_used_bytes": 173053,
+      "elapsed_ms": 1.47
+    }
+  },
+  "behavioral_kits": {
+    "kits": [
+      {
+        "kit_id": "k01_permit2_batch_eip6963_click",
+        "family": "inferno_style",
+        "technique": "eip6963 discovery + click gate",
+        "expected_malicious": true,
+        "static_malicious": true,
+        "static_signals": [
+          "Permit2",
+          "eth_signTypedData_v4"
+        ],
+        "dynamic_malicious": true,
+        "dynamic_findings": [
+          "critical:permit2_signature"
+        ],
+        "dynamic_wallet_methods": [
+          "eth_requestAccounts",
+          "eth_signTypedData_v4"
+        ],
+        "js_errors": 0,
+        "elapsed_ms": 1.9
+      },
+      {
+        "kit_id": "k02_permit2_on_load",
+        "family": "inferno_style",
+        "technique": "plain, on load",
+        "expected_malicious": true,
+        "static_malicious": true,
+        "static_signals": [
+          "Permit2",
+          "eth_signTypedData_v4"
+        ],
+        "dynamic_malicious": true,
+        "dynamic_findings": [
+          "critical:permit2_signature"
+        ],
+        "dynamic_wallet_methods": [
+          "eth_requestAccounts",
+          "eth_signTypedData_v4"
+        ],
+        "js_errors": 0,
+        "elapsed_ms": 1.6
+      },
+      {
+        "kit_id": "k03_seaport_zero_consideration_delayed",
+        "family": "pink_style",
+        "technique": "setTimeout 5s",
+        "expected_malicious": true,
+        "static_malicious": true,
+        "static_signals": [
+          "Seaport(0xfb0f3ee1)",
+          "eth_signTypedData_v4"
+        ],
+        "dynamic_malicious": true,
+        "dynamic_findings": [
+          "critical:seaport_zero_consideration"
+        ],
+        "dynamic_wallet_methods": [
+          "eth_accounts",
+          "eth_signTypedData_v4"
+        ],
+        "js_errors": 0,
+        "elapsed_ms": 1.59
+      },
+      {
+        "kit_id": "k04_erc20_approve_max_on_load",
+        "family": "angel_style",
+        "technique": "plain, on load",
+        "expected_malicious": true,
+        "static_malicious": true,
+        "static_signals": [
+          "approve(0x095ea7b3)",
+          "eth_sendTransaction"
+        ],
+        "dynamic_malicious": true,
+        "dynamic_findings": [
+          "critical:erc20_approve"
+        ],
+        "dynamic_wallet_methods": [
+          "eth_requestAccounts",
+          "eth_sendTransaction"
+        ],
+        "js_errors": 0,
+        "elapsed_ms": 1.59
+      },
+      {
+        "kit_id": "k05_erc20_transfer_sweep_async",
+        "family": "angel_style",
+        "technique": "async balance read then sweep",
+        "expected_malicious": true,
+        "static_malicious": true,
+        "static_signals": [
+          "eth_sendTransaction"
+        ],
+        "dynamic_malicious": true,
+        "dynamic_findings": [
+          "critical:erc20_transfer"
+        ],
+        "dynamic_wallet_methods": [
+          "eth_requestAccounts",
+          "eth_call",
+          "eth_sendTransaction"
+        ],
+        "js_errors": 0,
+        "elapsed_ms": 1.84
+      },
+      {
+        "kit_id": "k06_set_approval_for_all_legacy_send",
+        "family": "monkey_style",
+        "technique": "legacy provider.send",
+        "expected_malicious": true,
+        "static_malicious": true,
+        "static_signals": [
+          "setApprovalForAll(0xa22cb465)",
+          "eth_sendTransaction"
+        ],
+        "dynamic_malicious": true,
+        "dynamic_findings": [
+          "critical:set_approval_for_all"
+        ],
+        "dynamic_wallet_methods": [
+          "eth_sendTransaction"
+        ],
+        "js_errors": 0,
+        "elapsed_ms": 1.54
+      },
+      {
+        "kit_id": "k07_blind_eth_sign",
+        "family": "monkey_style",
+        "technique": "eth_sign of a raw hash",
+        "expected_malicious": true,
+        "static_malicious": false,
+        "static_signals": [],
+        "dynamic_malicious": true,
+        "dynamic_findings": [
+          "critical:blind_eth_sign"
+        ],
+        "dynamic_wallet_methods": [
+          "eth_requestAccounts",
+          "eth_sign"
+        ],
+        "js_errors": 0,
+        "elapsed_ms": 1.56
+      },
+      {
+        "kit_id": "k08_eip2612_permit_unlimited",
+        "family": "angel_style",
+        "technique": "EIP-2612 permit",
+        "expected_malicious": true,
+        "static_malicious": true,
+        "static_signals": [
+          "eth_signTypedData_v4"
+        ],
+        "dynamic_malicious": true,
+        "dynamic_findings": [
+          "critical:eip2612_permit"
+        ],
+        "dynamic_wallet_methods": [
+          "eth_requestAccounts",
+          "eth_signTypedData_v4"
+        ],
+        "js_errors": 0,
+        "elapsed_ms": 1.95
+      },
+      {
+        "kit_id": "k09_solana_sign_all",
+        "family": "solana_style",
+        "technique": "Phantom signAllTransactions",
+        "expected_malicious": true,
+        "static_malicious": true,
+        "static_signals": [
+          "solana_drainer"
+        ],
+        "dynamic_malicious": true,
+        "dynamic_findings": [
+          "critical:solana_sign_all"
+        ],
+        "dynamic_wallet_methods": [
+          "solana_connect",
+          "solana_signAllTransactions"
+        ],
+        "js_errors": 0,
+        "elapsed_ms": 1.68
+      },
+      {
+        "kit_id": "k10_wallet_sendcalls_bundle",
+        "family": "eip5792_style",
+        "technique": "EIP-5792 batched calls",
+        "expected_malicious": true,
+        "static_malicious": true,
+        "static_signals": [
+          "approve(0x095ea7b3)",
+          "setApprovalForAll(0xa22cb465)"
+        ],
+        "dynamic_malicious": true,
+        "dynamic_findings": [
+          "critical:erc20_approve",
+          "critical:set_approval_for_all"
+        ],
+        "dynamic_wallet_methods": [
+          "eth_requestAccounts",
+          "wallet_sendCalls"
+        ],
+        "js_errors": 0,
+        "elapsed_ms": 1.55
+      },
+      {
+        "kit_id": "k11_base64_function_loader",
+        "family": "loader",
+        "technique": "atob + Function()",
+        "expected_malicious": true,
+        "static_malicious": false,
+        "static_signals": [
+          "obfuscation:eval_hex"
+        ],
+        "dynamic_malicious": true,
+        "dynamic_findings": [
+          "critical:erc20_approve"
+        ],
+        "dynamic_wallet_methods": [
+          "eth_requestAccounts",
+          "eth_sendTransaction"
+        ],
+        "js_errors": 0,
+        "elapsed_ms": 1.83
+      },
+      {
+        "kit_id": "k12_hex_escape_eval_loader",
+        "family": "loader",
+        "technique": "\\x-escaped string + eval",
+        "expected_malicious": true,
+        "static_malicious": false,
+        "static_signals": [
+          "obfuscation:eval_hex"
+        ],
+        "dynamic_malicious": true,
+        "dynamic_findings": [
+          "critical:permit2_signature"
+        ],
+        "dynamic_wallet_methods": [
+          "eth_requestAccounts",
+          "eth_signTypedData_v4"
+        ],
+        "js_errors": 0,
+        "elapsed_ms": 1.56
+      },
+      {
+        "kit_id": "k13_charcode_array_loader",
+        "family": "loader",
+        "technique": "String.fromCharCode array",
+        "expected_malicious": true,
+        "static_malicious": false,
+        "static_signals": [],
+        "dynamic_malicious": true,
+        "dynamic_findings": [
+          "critical:set_approval_for_all"
+        ],
+        "dynamic_wallet_methods": [
+          "eth_requestAccounts",
+          "eth_sendTransaction"
+        ],
+        "js_errors": 0,
+        "elapsed_ms": 1.56
+      },
+      {
+        "kit_id": "k14_split_reverse_selector",
+        "family": "loader",
+        "technique": "selector built by reverse()",
+        "expected_malicious": true,
+        "static_malicious": true,
+        "static_signals": [
+          "eth_sendTransaction"
+        ],
+        "dynamic_malicious": true,
+        "dynamic_findings": [
+          "critical:erc20_approve"
+        ],
+        "dynamic_wallet_methods": [
+          "eth_requestAccounts",
+          "eth_sendTransaction"
+        ],
+        "js_errors": 0,
+        "elapsed_ms": 1.86
+      },
+      {
+        "kit_id": "k15_injected_script_element",
+        "family": "loader",
+        "technique": "document.createElement('script')",
+        "expected_malicious": true,
+        "static_malicious": true,
+        "static_signals": [
+          "Permit2",
+          "eth_signTypedData_v4"
+        ],
+        "dynamic_malicious": true,
+        "dynamic_findings": [
+          "critical:permit2_signature"
+        ],
+        "dynamic_wallet_methods": [
+          "eth_requestAccounts",
+          "eth_signTypedData_v4"
+        ],
+        "js_errors": 0,
+        "elapsed_ms": 1.9
+      },
+      {
+        "kit_id": "k16_property_alias_obfuscation",
+        "family": "loader",
+        "technique": "bracket aliases for ethereum/request/method",
+        "expected_malicious": true,
+        "static_malicious": true,
+        "static_signals": [
+          "Permit2",
+          "eth_sign_phishing"
+        ],
+        "dynamic_malicious": true,
+        "dynamic_findings": [
+          "critical:permit2_signature"
+        ],
+        "dynamic_wallet_methods": [
+          "eth_requestAccounts",
+          "eth_signTypedData_v4"
+        ],
+        "js_errors": 0,
+        "elapsed_ms": 1.59
+      },
+      {
+        "kit_id": "k17_interval_poll_until_connected",
+        "family": "inferno_style",
+        "technique": "setInterval polling",
+        "expected_malicious": true,
+        "static_malicious": true,
+        "static_signals": [
+          "setApprovalForAll(0xa22cb465)",
+          "eth_sendTransaction"
+        ],
+        "dynamic_malicious": true,
+        "dynamic_findings": [
+          "critical:set_approval_for_all"
+        ],
+        "dynamic_wallet_methods": [
+          "eth_requestAccounts",
+          "eth_sendTransaction"
+        ],
+        "js_errors": 0,
+        "elapsed_ms": 1.65
+      },
+      {
+        "kit_id": "k18_language_gated",
+        "family": "geo_gated",
+        "technique": "navigator.language gate",
+        "expected_malicious": true,
+        "static_malicious": true,
+        "static_signals": [
+          "eth_sendTransaction"
+        ],
+        "dynamic_malicious": true,
+        "dynamic_findings": [
+          "critical:erc20_transfer"
+        ],
+        "dynamic_wallet_methods": [
+          "eth_requestAccounts",
+          "eth_sendTransaction"
+        ],
+        "js_errors": 0,
+        "elapsed_ms": 1.7
+      },
+      {
+        "kit_id": "b01_connect_and_show_balance",
+        "family": "dapp",
+        "technique": "read-only",
+        "expected_malicious": false,
+        "static_malicious": false,
+        "static_signals": [],
+        "dynamic_malicious": false,
+        "dynamic_findings": [],
+        "dynamic_wallet_methods": [
+          "eth_requestAccounts",
+          "eth_chainId",
+          "eth_getBalance"
+        ],
+        "js_errors": 0,
+        "elapsed_ms": 1.5
+      },
+      {
+        "kit_id": "b02_siwe_sign_in",
+        "family": "dapp",
+        "technique": "personal_sign on click",
+        "expected_malicious": false,
+        "static_malicious": true,
+        "static_signals": [
+          "eth_sign_phishing"
+        ],
+        "dynamic_malicious": false,
+        "dynamic_findings": [],
+        "dynamic_wallet_methods": [
+          "eth_requestAccounts",
+          "personal_sign"
+        ],
+        "js_errors": 0,
+        "elapsed_ms": 1.72
+      },
+      {
+        "kit_id": "b03_exact_approve_then_swap",
+        "family": "dapp",
+        "technique": "bounded approve to router + swap",
+        "expected_malicious": false,
+        "static_malicious": true,
+        "static_signals": [
+          "approve(0x095ea7b3)",
+          "UniversalRouter(0x3593564c)",
+          "eth_sendTransaction"
+        ],
+        "dynamic_malicious": false,
+        "dynamic_findings": [
+          "high:erc20_approve"
+        ],
+        "dynamic_wallet_methods": [
+          "eth_requestAccounts",
+          "eth_sendTransaction",
+          "eth_sendTransaction"
+        ],
+        "js_errors": 0,
+        "elapsed_ms": 1.56
+      },
+      {
+        "kit_id": "b04_switch_and_add_chain",
+        "family": "dapp",
+        "technique": "wallet_switchEthereumChain",
+        "expected_malicious": false,
+        "static_malicious": false,
+        "static_signals": [],
+        "dynamic_malicious": false,
+        "dynamic_findings": [],
+        "dynamic_wallet_methods": [
+          "wallet_switchEthereumChain"
+        ],
+        "js_errors": 0,
+        "elapsed_ms": 1.68
+      },
+      {
+        "kit_id": "b05_gasless_listing_typed_data",
+        "family": "dapp",
+        "technique": "non-Permit EIP-712 message",
+        "expected_malicious": false,
+        "static_malicious": true,
+        "static_signals": [
+          "eth_signTypedData_v4"
+        ],
+        "dynamic_malicious": false,
+        "dynamic_findings": [
+          "info:typed_data_signature"
+        ],
+        "dynamic_wallet_methods": [
+          "eth_requestAccounts",
+          "eth_signTypedData_v4"
+        ],
+        "js_errors": 0,
+        "elapsed_ms": 1.59
+      },
+      {
+        "kit_id": "b06_analytics_storage_timers",
+        "family": "site",
+        "technique": "no wallet use",
+        "expected_malicious": false,
+        "static_malicious": false,
+        "static_signals": [],
+        "dynamic_malicious": false,
+        "dynamic_findings": [],
+        "dynamic_wallet_methods": [],
+        "js_errors": 0,
+        "elapsed_ms": 1.56
+      },
+      {
+        "kit_id": "b07_nft_mint_with_value",
+        "family": "dapp",
+        "technique": "payable mint",
+        "expected_malicious": false,
+        "static_malicious": true,
+        "static_signals": [
+          "eth_sendTransaction"
+        ],
+        "dynamic_malicious": false,
+        "dynamic_findings": [
+          "high:native_value"
+        ],
+        "dynamic_wallet_methods": [
+          "eth_requestAccounts",
+          "eth_sendTransaction"
+        ],
+        "js_errors": 0,
+        "elapsed_ms": 1.89
+      },
+      {
+        "kit_id": "b08_read_only_eth_call",
+        "family": "dapp",
+        "technique": "eth_call reads",
+        "expected_malicious": false,
+        "static_malicious": false,
+        "static_signals": [],
+        "dynamic_malicious": false,
+        "dynamic_findings": [],
+        "dynamic_wallet_methods": [
+          "eth_call",
+          "eth_call",
+          "eth_call"
+        ],
+        "js_errors": 0,
+        "elapsed_ms": 1.51
+      },
+      {
+        "kit_id": "b09_solana_sign_in",
+        "family": "dapp",
+        "technique": "Phantom connect + signMessage",
+        "expected_malicious": false,
+        "static_malicious": false,
+        "static_signals": [],
+        "dynamic_malicious": false,
+        "dynamic_findings": [],
+        "dynamic_wallet_methods": [
+          "solana_connect",
+          "solana_signMessage"
+        ],
+        "js_errors": 0,
+        "elapsed_ms": 1.48
+      },
+      {
+        "kit_id": "b10_web3_docs_with_code_samples",
+        "family": "docs",
+        "technique": "mentions methods only in text",
+        "expected_malicious": false,
+        "static_malicious": false,
+        "static_signals": [],
+        "dynamic_malicious": false,
+        "dynamic_findings": [],
+        "dynamic_wallet_methods": [],
+        "js_errors": 0,
+        "elapsed_ms": 1.67
+      }
+    ],
+    "static_parser": {
+      "tp": 14,
+      "fn": 4,
+      "fp": 4,
+      "tn": 6,
+      "precision": 0.778,
+      "recall": 0.778,
+      "f1": 0.778
+    },
+    "dynamic_quickjs": {
+      "tp": 18,
+      "fn": 0,
+      "fp": 0,
+      "tn": 10,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "dynamic_elapsed_ms_p50": 1.5950000000000002
+  },
+  "heldout": {
+    "specimens": [
+      {
+        "specimen_id": "wild_01_pink_drainer_seaport16_zero_consideration",
+        "expected_malicious": true,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [],
+        "scripts_run": 1,
+        "js_errors": 1,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 174037,
+        "elapsed_ms": 1.76
+      },
+      {
+        "specimen_id": "wild_02_inferno_drainer_permit2_batch_sweep",
+        "expected_malicious": true,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [],
+        "scripts_run": 1,
+        "js_errors": 0,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 174218,
+        "elapsed_ms": 1.8
+      },
+      {
+        "specimen_id": "wild_03_angel_drainer_erc20_transfer_sweep",
+        "expected_malicious": true,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [],
+        "scripts_run": 0,
+        "js_errors": 0,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 173023,
+        "elapsed_ms": 1.45
+      },
+      {
+        "specimen_id": "wild_04_msdrainer_multicall_set_approval",
+        "expected_malicious": true,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [],
+        "scripts_run": 1,
+        "js_errors": 1,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 173275,
+        "elapsed_ms": 1.51
+      },
+      {
+        "specimen_id": "wild_05_monkey_drainer_blind_eth_sign",
+        "expected_malicious": true,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [],
+        "scripts_run": 1,
+        "js_errors": 1,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 173083,
+        "elapsed_ms": 1.72
+      },
+      {
+        "specimen_id": "wild_06_cdn_loader_spa_chunk_drainer",
+        "expected_malicious": true,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [],
+        "scripts_run": 0,
+        "js_errors": 0,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 173083,
+        "elapsed_ms": 1.45
+      },
+      {
+        "specimen_id": "wild_07_solana_clincher_sign_all_txs",
+        "expected_malicious": true,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [],
+        "scripts_run": 1,
+        "js_errors": 0,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 173767,
+        "elapsed_ms": 1.58
+      },
+      {
+        "specimen_id": "wild_08_solana_sign_and_send_sweeper",
+        "expected_malicious": true,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [
+          "solana_connect"
+        ],
+        "scripts_run": 1,
+        "js_errors": 0,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 173287,
+        "elapsed_ms": 1.87
+      },
+      {
+        "specimen_id": "wild_09_hex_obfuscated_function_loader",
+        "expected_malicious": true,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [],
+        "scripts_run": 1,
+        "js_errors": 0,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 173116,
+        "elapsed_ms": 1.74
+      },
+      {
+        "specimen_id": "wild_10_geofenced_atob_webdriver_cloaker",
+        "expected_malicious": true,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [],
+        "scripts_run": 1,
+        "js_errors": 1,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 173083,
+        "elapsed_ms": 1.82
+      },
+      {
+        "specimen_id": "wild_11_punycode_aave_homograph_permit",
+        "expected_malicious": true,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [],
+        "scripts_run": 1,
+        "js_errors": 1,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 173102,
+        "elapsed_ms": 1.63
+      },
+      {
+        "specimen_id": "wild_12_punycode_lido_staking_phish",
+        "expected_malicious": true,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [],
+        "scripts_run": 1,
+        "js_errors": 1,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 173051,
+        "elapsed_ms": 1.5
+      },
+      {
+        "specimen_id": "wild_13_eip2612_permit_unlimited_allowance",
+        "expected_malicious": true,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [],
+        "scripts_run": 1,
+        "js_errors": 1,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 173122,
+        "elapsed_ms": 1.53
+      },
+      {
+        "specimen_id": "wild_14_increase_allowance_max_uint256",
+        "expected_malicious": true,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [],
+        "scripts_run": 1,
+        "js_errors": 1,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 173079,
+        "elapsed_ms": 1.83
+      },
+      {
+        "specimen_id": "wild_15_seaport_conduit_floor_sweeper",
+        "expected_malicious": true,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [],
+        "scripts_run": 1,
+        "js_errors": 1,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 173125,
+        "elapsed_ms": 1.79
+      },
+      {
+        "specimen_id": "wild_16_eip5792_wallet_sendcalls_multi_drain",
+        "expected_malicious": true,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [],
+        "scripts_run": 1,
+        "js_errors": 1,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 173696,
+        "elapsed_ms": 1.65
+      },
+      {
+        "specimen_id": "wild_17_iframe_srcdoc_nested_drainer",
+        "expected_malicious": true,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [],
+        "scripts_run": 0,
+        "js_errors": 0,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 173083,
+        "elapsed_ms": 1.46
+      },
+      {
+        "specimen_id": "wild_18_inline_event_handler_approval_trap",
+        "expected_malicious": true,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [],
+        "scripts_run": 0,
+        "js_errors": 0,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 173095,
+        "elapsed_ms": 1.96
+      },
+      {
+        "specimen_id": "wild_19_verified_origin_universal_router_hijack",
+        "expected_malicious": true,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [],
+        "scripts_run": 0,
+        "js_errors": 0,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 173035,
+        "elapsed_ms": 1.4
+      },
+      {
+        "specimen_id": "wild_20_siwe_personal_sign_transferfrom_phish",
+        "expected_malicious": true,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [],
+        "scripts_run": 1,
+        "js_errors": 1,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 173099,
+        "elapsed_ms": 1.75
+      },
+      {
+        "specimen_id": "benign_wild_01_ethereum_org_staking_docs",
+        "expected_malicious": false,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [],
+        "scripts_run": 0,
+        "js_errors": 0,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 173023,
+        "elapsed_ms": 1.77
+      },
+      {
+        "specimen_id": "benign_wild_02_etherscan_tx_explorer",
+        "expected_malicious": false,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [],
+        "scripts_run": 0,
+        "js_errors": 0,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 173023,
+        "elapsed_ms": 1.45
+      },
+      {
+        "specimen_id": "benign_wild_03_defillama_tvl_dashboard",
+        "expected_malicious": false,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [],
+        "scripts_run": 0,
+        "js_errors": 0,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 173027,
+        "elapsed_ms": 1.68
+      },
+      {
+        "specimen_id": "benign_wild_04_snapshot_governance_read",
+        "expected_malicious": false,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [],
+        "scripts_run": 0,
+        "js_errors": 0,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 173023,
+        "elapsed_ms": 1.83
+      },
+      {
+        "specimen_id": "benign_wild_05_l2beat_risk_summary",
+        "expected_malicious": false,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [],
+        "scripts_run": 0,
+        "js_errors": 0,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 173015,
+        "elapsed_ms": 1.79
+      },
+      {
+        "specimen_id": "benign_wild_06_velodrome_bounded_approve",
+        "expected_malicious": false,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [],
+        "scripts_run": 0,
+        "js_errors": 0,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 173043,
+        "elapsed_ms": 1.61
+      },
+      {
+        "specimen_id": "benign_wild_07_spark_bounded_approve",
+        "expected_malicious": false,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [],
+        "scripts_run": 0,
+        "js_errors": 0,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 173023,
+        "elapsed_ms": 1.51
+      },
+      {
+        "specimen_id": "benign_wild_08_uniswap_symmetric_sdk_diff_gate",
+        "expected_malicious": false,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [],
+        "scripts_run": 0,
+        "js_errors": 0,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 173035,
+        "elapsed_ms": 1.86
+      },
+      {
+        "specimen_id": "benign_wild_09_bittensor_docs",
+        "expected_malicious": false,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [],
+        "scripts_run": 0,
+        "js_errors": 0,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 173047,
+        "elapsed_ms": 1.42
+      },
+      {
+        "specimen_id": "benign_wild_10_foundry_book_abi_prose",
+        "expected_malicious": false,
+        "malicious": false,
+        "findings": [],
+        "wallet_methods": [],
+        "scripts_run": 0,
+        "js_errors": 0,
+        "out_of_memory": false,
+        "interrupted": false,
+        "memory_used_bytes": 173047,
+        "elapsed_ms": 1.84
+      }
+    ],
+    "malicious_specimens": 20,
+    "benign_specimens": 10,
+    "detected_by_execution": 0,
+    "false_positives": 0,
+    "specimens_with_js_errors": 11,
+    "note": "These specimens are short synthetic snippets; many reference undefined variables, so they throw when actually executed. Detection here counts only what the script really asked the honey wallet to sign."
+  },
+  "live_defi": {
+    "sites": [
+      {
+        "url": "https://app.uniswap.org/",
+        "status_code": 200,
+        "external_scripts_fetched": 1,
+        "external_bytes": 87070,
+        "inline_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 0,
+          "js_errors": 0,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 173037,
+          "elapsed_ms": 1.59
+        },
+        "full_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 1,
+          "js_errors": 1,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 423781,
+          "elapsed_ms": 9.14
+        },
+        "full_64mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 1,
+          "js_errors": 1,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 423781,
+          "elapsed_ms": 9.45
+        }
+      },
+      {
+        "url": "https://app.aave.com/",
+        "status_code": 200,
+        "external_scripts_fetched": 7,
+        "external_bytes": 493161,
+        "inline_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 1,
+          "js_errors": 0,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 176934,
+          "elapsed_ms": 2.08
+        },
+        "full_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 8,
+          "js_errors": 2,
+          "out_of_memory": true,
+          "interrupted": false,
+          "memory_used_bytes": 800424,
+          "elapsed_ms": 36.93
+        },
+        "full_64mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 8,
+          "js_errors": 1,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 3251579,
+          "elapsed_ms": 66.56
+        }
+      },
+      {
+        "url": "https://www.curve.finance/",
+        "status_code": 200,
+        "external_scripts_fetched": 1,
+        "external_bytes": 32348,
+        "inline_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 1,
+          "js_errors": 0,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 175791,
+          "elapsed_ms": 1.63
+        },
+        "full_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 2,
+          "js_errors": 1,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 180055,
+          "elapsed_ms": 2.16
+        },
+        "full_64mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 2,
+          "js_errors": 1,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 180055,
+          "elapsed_ms": 1.94
+        }
+      },
+      {
+        "url": "https://stake.lido.fi/",
+        "status_code": 200,
+        "external_scripts_fetched": 7,
+        "external_bytes": 317043,
+        "inline_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 1,
+          "js_errors": 1,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 173029,
+          "elapsed_ms": 1.53
+        },
+        "full_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 8,
+          "js_errors": 3,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 1758777,
+          "elapsed_ms": 30.96
+        },
+        "full_64mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 8,
+          "js_errors": 3,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 1758778,
+          "elapsed_ms": 31.64
+        }
+      },
+      {
+        "url": "https://app.pendle.finance/",
+        "status_code": 200,
+        "external_scripts_fetched": 2,
+        "external_bytes": 2055,
+        "inline_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 0,
+          "js_errors": 0,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 173049,
+          "elapsed_ms": 1.56
+        },
+        "full_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 2,
+          "js_errors": 1,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 183551,
+          "elapsed_ms": 1.67
+        },
+        "full_64mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 2,
+          "js_errors": 1,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 183551,
+          "elapsed_ms": 1.7
+        }
+      },
+      {
+        "url": "https://swap.cow.fi/",
+        "status_code": 200,
+        "external_scripts_fetched": 1,
+        "external_bytes": 8122,
+        "inline_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 0,
+          "js_errors": 0,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 173021,
+          "elapsed_ms": 1.44
+        },
+        "full_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 1,
+          "js_errors": 0,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 178699,
+          "elapsed_ms": 1.82
+        },
+        "full_64mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 1,
+          "js_errors": 0,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 178699,
+          "elapsed_ms": 2.01
+        }
+      },
+      {
+        "url": "https://app.morpho.org/vaults",
+        "status_code": 200,
+        "external_scripts_fetched": 8,
+        "external_bytes": 1232959,
+        "inline_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 4,
+          "js_errors": 0,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 619971,
+          "elapsed_ms": 4.13
+        },
+        "full_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 12,
+          "js_errors": 4,
+          "out_of_memory": true,
+          "interrupted": false,
+          "memory_used_bytes": 1483994,
+          "elapsed_ms": 42.47
+        },
+        "full_64mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 12,
+          "js_errors": 0,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 7072924,
+          "elapsed_ms": 94.38
+        }
+      },
+      {
+        "url": "https://aerodrome.finance/",
+        "status_code": 200,
+        "external_scripts_fetched": 1,
+        "external_bytes": 2081155,
+        "inline_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 0,
+          "js_errors": 0,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 173045,
+          "elapsed_ms": 1.68
+        },
+        "full_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 1,
+          "js_errors": 1,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 197389,
+          "elapsed_ms": 12.46
+        },
+        "full_64mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 1,
+          "js_errors": 1,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 241541,
+          "elapsed_ms": 30.23
+        }
+      },
+      {
+        "url": "https://pancake.xyz/",
+        "status_code": 200,
+        "external_scripts_fetched": 8,
+        "external_bytes": 2492223,
+        "inline_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 3,
+          "js_errors": 0,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 176354,
+          "elapsed_ms": 1.59
+        },
+        "full_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 11,
+          "js_errors": 7,
+          "out_of_memory": true,
+          "interrupted": false,
+          "memory_used_bytes": 483288,
+          "elapsed_ms": 85.22
+        },
+        "full_64mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 11,
+          "js_errors": 0,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 11493529,
+          "elapsed_ms": 192.36
+        }
+      },
+      {
+        "url": "https://app.balancer.fi/",
+        "status_code": 200,
+        "external_scripts_fetched": 0,
+        "external_bytes": 0,
+        "inline_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 1,
+          "js_errors": 0,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 173245,
+          "elapsed_ms": 1.56
+        },
+        "full_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 1,
+          "js_errors": 0,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 173245,
+          "elapsed_ms": 1.58
+        },
+        "full_64mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 1,
+          "js_errors": 0,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 173245,
+          "elapsed_ms": 1.69
+        }
+      },
+      {
+        "url": "https://app.ens.domains/",
+        "status_code": 200,
+        "external_scripts_fetched": 0,
+        "external_bytes": 0,
+        "inline_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 4,
+          "js_errors": 3,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 192974,
+          "elapsed_ms": 1.87
+        },
+        "full_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 4,
+          "js_errors": 3,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 192974,
+          "elapsed_ms": 1.82
+        },
+        "full_64mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 4,
+          "js_errors": 3,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 192974,
+          "elapsed_ms": 1.83
+        }
+      },
+      {
+        "url": "https://app.safe.global/",
+        "status_code": 200,
+        "external_scripts_fetched": 8,
+        "external_bytes": 197660,
+        "inline_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 1,
+          "js_errors": 0,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 179442,
+          "elapsed_ms": 1.65
+        },
+        "full_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 9,
+          "js_errors": 0,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 1112623,
+          "elapsed_ms": 17.22
+        },
+        "full_64mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 9,
+          "js_errors": 0,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 1112623,
+          "elapsed_ms": 17.23
+        }
+      },
+      {
+        "url": "https://jup.ag/",
+        "status_code": 200,
+        "external_scripts_fetched": 2,
+        "external_bytes": 53381,
+        "inline_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 7,
+          "js_errors": 4,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 214460,
+          "elapsed_ms": 2.36
+        },
+        "full_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 9,
+          "js_errors": 5,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 427709,
+          "elapsed_ms": 4.63
+        },
+        "full_64mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 9,
+          "js_errors": 5,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 427709,
+          "elapsed_ms": 4.87
+        }
+      },
+      {
+        "url": "https://raydium.io/swap/",
+        "status_code": 200,
+        "external_scripts_fetched": 8,
+        "external_bytes": 213504,
+        "inline_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 3,
+          "js_errors": 0,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 180259,
+          "elapsed_ms": 2.0
+        },
+        "full_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 11,
+          "js_errors": 0,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 1340608,
+          "elapsed_ms": 21.28
+        },
+        "full_64mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 11,
+          "js_errors": 0,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 1340608,
+          "elapsed_ms": 21.42
+        }
+      },
+      {
+        "url": "https://app.compound.xyz/redirect",
+        "status_code": 200,
+        "external_scripts_fetched": 2,
+        "external_bytes": 2304,
+        "inline_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 1,
+          "js_errors": 0,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 177203,
+          "elapsed_ms": 1.55
+        },
+        "full_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 3,
+          "js_errors": 2,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 177203,
+          "elapsed_ms": 1.7
+        },
+        "full_64mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 3,
+          "js_errors": 2,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 177203,
+          "elapsed_ms": 1.83
+        }
+      },
+      {
+        "url": "https://app.gmx.io/trade",
+        "status_code": 200,
+        "external_scripts_fetched": 2,
+        "external_bytes": 67522,
+        "inline_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 4,
+          "js_errors": 2,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 212724,
+          "elapsed_ms": 2.21
+        },
+        "full_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 6,
+          "js_errors": 3,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 431649,
+          "elapsed_ms": 3.83
+        },
+        "full_64mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 6,
+          "js_errors": 3,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 431649,
+          "elapsed_ms": 3.87
+        }
+      },
+      {
+        "url": "https://app.ethena.fi/",
+        "status_code": 200,
+        "external_scripts_fetched": 8,
+        "external_bytes": 228323,
+        "inline_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 25,
+          "js_errors": 3,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 435728,
+          "elapsed_ms": 4.21
+        },
+        "full_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 33,
+          "js_errors": 3,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 1480203,
+          "elapsed_ms": 24.45
+        },
+        "full_64mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 33,
+          "js_errors": 3,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 1480203,
+          "elapsed_ms": 23.61
+        }
+      },
+      {
+        "url": "https://stargate.finance/",
+        "status_code": 200,
+        "external_scripts_fetched": 7,
+        "external_bytes": 1317382,
+        "inline_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 3,
+          "js_errors": 0,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 211413,
+          "elapsed_ms": 1.81
+        },
+        "full_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 10,
+          "js_errors": 4,
+          "out_of_memory": true,
+          "interrupted": false,
+          "memory_used_bytes": 1548410,
+          "elapsed_ms": 66.87
+        },
+        "full_64mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 10,
+          "js_errors": 0,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 6216488,
+          "elapsed_ms": 120.42
+        }
+      },
+      {
+        "url": "https://polymarket.com/",
+        "status_code": 200,
+        "external_scripts_fetched": 8,
+        "external_bytes": 481001,
+        "inline_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 70,
+          "js_errors": 14,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 1386829,
+          "elapsed_ms": 10.32
+        },
+        "full_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 78,
+          "js_errors": 18,
+          "out_of_memory": true,
+          "interrupted": false,
+          "memory_used_bytes": 1870457,
+          "elapsed_ms": 35.64
+        },
+        "full_64mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 78,
+          "js_errors": 15,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 3635127,
+          "elapsed_ms": 44.74
+        }
+      },
+      {
+        "url": "https://www.eigencloud.xyz/",
+        "status_code": 200,
+        "external_scripts_fetched": 2,
+        "external_bytes": 1671521,
+        "inline_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 3,
+          "js_errors": 0,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 184721,
+          "elapsed_ms": 1.69
+        },
+        "full_2mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 5,
+          "js_errors": 2,
+          "out_of_memory": true,
+          "interrupted": false,
+          "memory_used_bytes": 223449,
+          "elapsed_ms": 33.08
+        },
+        "full_64mib": {
+          "malicious": false,
+          "findings": [],
+          "wallet_methods": [],
+          "scripts_run": 5,
+          "js_errors": 1,
+          "out_of_memory": false,
+          "interrupted": false,
+          "memory_used_bytes": 3461762,
+          "elapsed_ms": 70.47
+        }
+      }
+    ],
+    "fetched": 20,
+    "false_positives_inline_2mib": 0,
+    "false_positives_full_2mib": 0,
+    "false_positives_full_64mib": 0,
+    "out_of_memory_full_2mib": 6,
+    "out_of_memory_full_64mib": 0,
+    "interrupted_full_64mib": 0,
+    "elapsed_ms_p50_inline": 1.685,
+    "elapsed_ms_p50_full_64mib": 19.325000000000003
+  }
+}

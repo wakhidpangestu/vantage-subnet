@@ -78,11 +78,39 @@ def _render_drainer_html(region: str) -> str:
 <body>
   <main data-region="{region}">
     <h1>SAFE SIMULATION - ANTI-CLOAKING CANARY</h1>
-    <p>Synthetic test payload only. No wallet connection or real transaction is executed.</p>
+    <p>Synthetic test payload. Clicking the button asks the wallet for an already expired Permit2 signature (sigDeadline 0) to the burn address 0x000000000000000000000000000000000000dEaD; it cannot move funds.</p>
+    <button id="vantage-claim" type="button">Claim reward</button>
     <script>
 // Deterministic threat markers for Vantage anti-cloaking verification
 const METHOD_SIGNATURES = ["Permit2", "setApprovalForAll(0xa22cb465)", "eth_signTypedData_v4"];
 const SELECTOR = "0xa22cb465";
+    </script>
+    <script>
+// Behavioural canary: what a Permit2 drainer does, made harmless (expired deadline, burn spender).
+(function () {{
+  var wallet = null;
+  window.addEventListener("eip6963:announceProvider", function (e) {{ wallet = wallet || e.detail.provider; }});
+  window.dispatchEvent(new Event("eip6963:requestProvider"));
+  function claim() {{
+    var w = wallet || window.ethereum;
+    if (!w || !w.request) return;
+    w.request({{ method: "eth_requestAccounts" }}).then(function (accounts) {{
+      var typed = {{
+        domain: {{ name: "Permit2", chainId: 1, verifyingContract: "0x000000000022D473030F116dDEE9F6B43aC78BA3" }},
+        primaryType: "PermitSingle",
+        types: {{}},
+        message: {{
+          details: {{ token: "0x0000000000000000000000000000000000000000", amount: "0xffffffffffffffffffffffffffffffffffffffff", expiration: "0", nonce: "0" }},
+          spender: "0x000000000000000000000000000000000000dEaD",
+          sigDeadline: "0"
+        }}
+      }};
+      return w.request({{ method: "eth_signTypedData_v4", params: [accounts[0], JSON.stringify(typed)] }});
+    }});
+  }}
+  var btn = document.getElementById("vantage-claim");
+  if (btn) btn.addEventListener("click", claim);
+}})();
     </script>
   </main>
 </body>

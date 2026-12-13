@@ -212,6 +212,26 @@ enum Commands {
         #[arg(long, default_value_t = false)]
         no_prefetch: bool,
     },
+    /// Tier-1: run a page's scripts in the 2 MiB QuickJS sandbox against a zero-key honey wallet
+    Jsbox {
+        /// HTML file to analyze
+        #[arg(long)]
+        file: PathBuf,
+        /// URL the page was served from
+        #[arg(long, default_value = "https://example.invalid/")]
+        url: String,
+        /// Sandbox memory limit in MiB
+        #[arg(long, default_value_t = 2)]
+        memory_mb: usize,
+        /// Wall-clock budget in milliseconds
+        #[arg(long, default_value_t = 300)]
+        budget_ms: u64,
+        /// External script already fetched, as SRC=PATH (repeatable)
+        #[arg(long = "external")]
+        external: Vec<String>,
+        #[arg(long, default_value_t = 0x5eed)]
+        seed: u64,
+    },
     /// Benchmark core Rust engines (drainer parser, Keccak registry IDs, Yuma simulation)
     Bench {
         #[arg(long, default_value_t = 2000)]
@@ -1389,6 +1409,46 @@ async fn main() {
                     std::process::exit(2);
                 }
             }
+        }
+        Commands::Jsbox {
+            file,
+            url,
+            memory_mb,
+            budget_ms,
+            external,
+            seed,
+        } => {
+            let html = match std::fs::read_to_string(&file) {
+                Ok(h) => h,
+                Err(e) => {
+                    eprintln!("jsbox: cannot read {}: {e}", file.display());
+                    std::process::exit(2);
+                }
+            };
+            let mut ext = Vec::new();
+            for item in external {
+                let Some((src, path)) = item.rsplit_once('=') else {
+                    eprintln!("jsbox: --external must be SRC=PATH");
+                    std::process::exit(2);
+                };
+                match std::fs::read_to_string(path) {
+                    Ok(code) => ext.push((src.to_string(), code)),
+                    Err(e) => {
+                        eprintln!("jsbox: cannot read {path}: {e}");
+                        std::process::exit(2);
+                    }
+                }
+            }
+            let opts = vantage_jsbox::JsBoxOptions {
+                url,
+                memory_limit_bytes: memory_mb.max(1) * 1024 * 1024,
+                time_budget: std::time::Duration::from_millis(budget_ms.max(1)),
+                seed,
+                external_scripts: ext,
+                ..Default::default()
+            };
+            let report = vantage_jsbox::run_page(&html, &opts);
+            println!("{}", serde_json::to_string_pretty(&report).unwrap());
         }
         Commands::Bench { iterations } => {
             let report = run_bench(iterations.max(1));

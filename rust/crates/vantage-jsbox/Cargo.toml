@@ -1,0 +1,15 @@
+[package]
+name = "vantage-jsbox"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Tier-1 for Vantage: run a page's scripts in a 2 MB QuickJS sandbox against a zero-key EIP-6963 honey wallet and record what they ask the wallet to sign."
+
+[dependencies]
+rquickjs.workspace = true
+scraper.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+hex.workspace = true
+
+[dev-dependencies]

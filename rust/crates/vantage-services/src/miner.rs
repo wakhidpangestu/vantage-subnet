@@ -333,6 +333,30 @@ fn check_caller_budget(
     Ok(())
 }
 
+/// Run Tier-1 on `html` off the async runtime. The honey wallet identity is derived from the
+/// probe nonce, so a kit cannot recognise the sandbox by a fixed address.
+async fn run_tier1_sandbox(
+    html: &str,
+    url: &str,
+    nonce: &str,
+) -> Option<vantage_jsbox::JsBoxReport> {
+    if html.trim().is_empty() || !html.to_ascii_lowercase().contains("<script") {
+        return None;
+    }
+    let seed = nonce.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    let opts = vantage_jsbox::JsBoxOptions {
+        url: url.to_string(),
+        seed,
+        ..Default::default()
+    };
+    let html = html.to_string();
+    tokio::task::spawn_blocking(move || vantage_jsbox::run_page(&html, &opts))
+        .await
+        .ok()
+}
+
 fn region_accept_language(region: &str) -> &'static str {
     match region.trim().to_uppercase().as_str() {
         "APAC-ID" => "id-ID,id;q=0.9",
@@ -733,6 +757,26 @@ pub async fn handle_synapse(
         let mut merged_signals = analysis.signals.clone();
         let mut eff_risk_score = analysis.risk_score;
         let mut eff_is_malicious = analysis.is_malicious;
+
+        // Tier-1: execute the page's scripts in the 2 MiB QuickJS sandbox against a fresh
+        // zero-key honey wallet and keep what they actually asked the wallet to sign or send.
+        let tier1 = run_tier1_sandbox(&evidence_html, &synapse.target_url, &synapse.nonce).await;
+        if let Some(report) = &tier1 {
+            for f in report
+                .findings
+                .iter()
+                .filter(|f| f.severity >= vantage_jsbox::Severity::High)
+            {
+                let sig = format!("tier1:{}", f.rule);
+                if !merged_signals.contains(&sig) {
+                    merged_signals.push(sig);
+                }
+            }
+            if report.malicious {
+                eff_is_malicious = true;
+                eff_risk_score = eff_risk_score.max(0.9);
+            }
+        }
         let mut external_scripts_inspected = 0usize;
         let mut external_script_evidence: Option<(String, String, Vec<String>)> = None;
 

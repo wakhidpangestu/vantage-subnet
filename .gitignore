@@ -56,6 +56,7 @@ artifacts/phase3/*
 !artifacts/phase3/evm_registry_proof.json
 !artifacts/phase3/evm_registry_v3_proof.json
 !artifacts/phase3/tier0_revm_mainnet_fork.json
+!artifacts/phase3/tier1_quickjs_benchmark.json
 # Published epoch batches: proofs for an epoch are rebuilt from these exact records.
 !artifacts/roots/
 web/artifacts/
