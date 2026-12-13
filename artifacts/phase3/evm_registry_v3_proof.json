@@ -1,0 +1,45 @@
+{
+  "status": "succeeded",
+  "network": "subtensor_evm_testnet",
+  "chain_id": 945,
+  "rpc_url": "https://test.chain.opentensor.ai",
+  "contract_name": "VantageThreatRegistry",
+  "contract_version": "v3 (post-audit, see contracts/audit/2026-12-13-solidity-auditor.md)",
+  "contract_address": "0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F",
+  "deployer_address": "0xdDd19766434dE283bfAdf4C78962ff4f8467394e",
+  "deployed_with": "contracts/script/deploy-chain945.ps1 (forge create + cast send, encrypted Foundry keystore)",
+  "deploy_transaction": {
+    "tx_hash": "0xfff052a7e15f0dcc532a4d4091a5e1dece5f2d0277e7fd2b53b4d010cb142f6f",
+    "block_number": 8649830,
+    "gas_used": 4504762,
+    "status": "0x1"
+  },
+  "set_attester_transaction": {
+    "tx_hash": "0x88a91eb8e8a29023514c5ff1654ec7c2a18ad635be8f9422a0e56334bdc63e85",
+    "block_number": 8649831,
+    "gas_used": 55425,
+    "status": "0x1",
+    "attester": "0xdDd19766434dE283bfAdf4C78962ff4f8467394e"
+  },
+  "read_back": {
+    "owner": "0xdDd19766434dE283bfAdf4C78962ff4f8467394e",
+    "attesterCount": 1,
+    "quorumThreshold": 1,
+    "strictQuorumOnly": false,
+    "latestEpoch": 0,
+    "epochsStarted": false,
+    "MAX_EPOCH_GAP": 256,
+    "paused": false,
+    "domainSeparator": "0xcd016f1135562d3f43f83fdf4003417191bf17530dca64080d0c77c8ffea1f69"
+  },
+  "verification": {
+    "runtime_bytecode_bytes": 20371,
+    "runtime_matches_local_forge_build": true,
+    "domain_separator_matches_python_registry_bridge": true
+  },
+  "supersedes": {
+    "contract_address": "0x44B01f2A29Ad7a0c7396686bBD56aB25c3346C42",
+    "note": "Earlier pre-audit build (no publishRoot/latestRoot, single attester); proof kept in artifacts/phase3/evm_registry_proof.json"
+  },
+  "single_attester_note": "Quorum governance is not enabled yet (one validator key). Call enableQuorumGovernance(threshold>=2) once two or more validator EVM keys are registered."
+}
