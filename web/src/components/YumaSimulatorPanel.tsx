@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { SfSimulatorSlidersIcon } from "@/components/AppleIcons";
+import { SfPlayIcon, SfRefreshIcon, SfSimulatorSlidersIcon } from "@/components/AppleIcons";
 import {
   SIMULATOR_PRESETS,
   type SimAsnTier,
@@ -10,10 +10,11 @@ import {
   computeCohortMirror,
 } from "@/lib/yuma-mirror";
 import { type LiveSimulation, postSimulate } from "@/lib/simulate";
+import { resolveEngineRuntime } from "@/lib/vantage-data";
 import { VantageSelect } from "@/components/VantageSelect";
 
 export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean }) {
-  const [presetId, setPresetId] = useState(SIMULATOR_PRESETS[0].id);
+  const [presetId, setPresetId] = useState<string | null>(null);
   const [sybilClones, setSybilClones] = useState(SIMULATOR_PRESETS[0].sybilClones);
   const [subjectTier, setSubjectTier] = useState<SimAsnTier>(SIMULATOR_PRESETS[0].subjectTier);
   const [canaryPassed, setCanaryPassed] = useState(SIMULATOR_PRESETS[0].subjectCanaryPassed);
@@ -21,8 +22,10 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
   const [latencyMs, setLatencyMs] = useState(SIMULATOR_PRESETS[0].subjectLatencyMs);
   const [geoScore, setGeoScore] = useState(SIMULATOR_PRESETS[0].subjectGeoScore);
 
+  const [hasSimulated, setHasSimulated] = useState(false);
   const [liveSim, setLiveSim] = useState<LiveSimulation | null>(null);
   const [simLoading, setSimLoading] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
   const reduced = Boolean(useReducedMotion());
 
   const cohort = useMemo(
@@ -40,12 +43,30 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
 
   const mirrorResults = useMemo(() => computeCohortMirror(cohort), [cohort]);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
+  const executeSimulation = useCallback(
+    (params: {
+      sybilClones: number;
+      subjectTier: SimAsnTier;
+      canaryPassed: boolean;
+      wafBlocked: boolean;
+      latencyMs: number;
+      geoScore: number;
+    }) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      setHasSimulated(true);
       setSimLoading(true);
+      const nextCohort = buildScenarioCohort({
+        sybilClones: params.sybilClones,
+        subjectTier: params.subjectTier,
+        subjectCanaryPassed: params.canaryPassed,
+        subjectWafBlocked: params.wafBlocked,
+        subjectLatencyMs: params.latencyMs,
+        subjectGeoScore: params.geoScore,
+      });
       const body = {
-        miners: cohort.map((m) => ({
+        miners: nextCohort.map((m) => ({
           uid: m.uid,
           label: m.label,
           region: m.region,
@@ -63,7 +84,7 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
           status_class: m.statusClass,
         })),
       };
-      const orderedUids = cohort.map((m) => m.uid);
+      const orderedUids = nextCohort.map((m) => m.uid);
       void postSimulate(body, orderedUids, controller.signal)
         .then((parsed) => {
           if (!controller.signal.aborted) {
@@ -80,13 +101,9 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
             setSimLoading(false);
           }
         });
-    }, 120);
-
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [cohort]);
+    },
+    [],
+  );
 
   function applyPreset(id: string) {
     const preset = SIMULATOR_PRESETS.find((p) => p.id === id);
@@ -98,9 +115,28 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
     setWafBlocked(preset.subjectWafBlocked);
     setLatencyMs(preset.subjectLatencyMs);
     setGeoScore(preset.subjectGeoScore);
+    executeSimulation({
+      sybilClones: preset.sybilClones,
+      subjectTier: preset.subjectTier,
+      canaryPassed: preset.subjectCanaryPassed,
+      wafBlocked: preset.subjectWafBlocked,
+      latencyMs: preset.subjectLatencyMs,
+      geoScore: preset.subjectGeoScore,
+    });
   }
 
-  const activePreset = SIMULATOR_PRESETS.find((p) => p.id === presetId) ?? SIMULATOR_PRESETS[0];
+  function handleRunSimulation() {
+    executeSimulation({
+      sybilClones,
+      subjectTier,
+      canaryPassed,
+      wafBlocked,
+      latencyMs,
+      geoScore,
+    });
+  }
+
+  const activePreset = SIMULATOR_PRESETS.find((p) => p.id === presetId) ?? null;
 
   const mergedRows = useMemo(() => {
     return mirrorResults.map((row) => {
@@ -139,15 +175,18 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
   const u16Sum =
     liveSim?.u16Sum ?? mergedRows.reduce((acc, r) => acc + r.effectiveU16, 0);
 
-  const engineAttribution = liveSim
-    ? liveSim.engine === "vantage-rs"
-      ? "Live Rust Engine (vantage-rs)"
-      : "Live Gateway Engine (/v1/simulate)"
-    : "Local Math Mirror";
+  const simRuntime = resolveEngineRuntime(liveSim?.engine);
+  const engineAttribution = !hasSimulated
+    ? "Standby"
+    : liveSim
+      ? simRuntime.isRust || simRuntime.isPython
+        ? `${simRuntime.label} (/v1/simulate)`
+        : "Live Gateway (/v1/simulate)"
+      : "Local Math Mirror";
 
   const subjectRow = mergedRows.find((r) => r.isSubject);
   const outcomeSummary = !subjectRow
-    ? activePreset.summary
+    ? activePreset?.summary ?? "Adjust parameters or choose a Quick Sample scenario and click Run Simulation."
     : !subjectRow.effectiveHardGatePassed
       ? `What happens: Subject node is slashed to 0% (${subjectRow.effectiveHardGateReason}) so spoofed or failed probes earn zero rewards.`
       : subjectRow.effectiveSybilFactor < 1
@@ -171,7 +210,9 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
               Stress-test Yuma CRv3 weight math live
             </h1>
             <p className="mt-1.5 text-[13px] leading-relaxed text-muted sm:text-[14px]">
-              {activePreset.summary}
+              {activePreset
+                ? activePreset.summary
+                : "Select a Quick Sample scenario below or adjust adversary parameters and click Run Simulation."}
             </p>
 
             {/* 4 Scenario Presets */}
@@ -309,6 +350,21 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
                       </button>
                     </div>
                   </div>
+
+                  <button
+                    type="button"
+                    data-testid="run-yuma-simulation-btn"
+                    onClick={handleRunSimulation}
+                    disabled={simLoading}
+                    className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-mint px-5 text-[13.5px] font-medium text-primary-fg shadow-[0_10px_30px_-8px_rgba(134,239,172,.4)] transition-colors hover:bg-[#a7f3c4] disabled:opacity-60"
+                  >
+                    {simLoading ? (
+                      <SfRefreshIcon className="size-4 spin-slow" aria-hidden="true" />
+                    ) : (
+                      <SfPlayIcon className="size-3.5" aria-hidden="true" />
+                    )}
+                    <span>{simLoading ? "Simulating..." : "Run Simulation"}</span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -323,87 +379,104 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
                     Normalized Epoch Weight Distribution
                   </h2>
                   <div className="mt-1 font-mono text-[12px] text-dim tabular-nums">
-                    u16_sum: {u16Sum} · sharpening: ^1.5
+                    u16_sum: {hasSimulated ? u16Sum : "--"} · sharpening: ^1.5
                   </div>
                 </div>
                 <span
                   data-testid="simulator-engine-badge"
-                  className={`hdr-pill sm font-mono ${liveSim ? "go" : ""}`}
+                  className={`hdr-pill sm font-mono ${hasSimulated && liveSim ? "go" : ""}`}
                 >
                   {simLoading ? "Syncing /v1/simulate..." : engineAttribution}
                 </span>
               </div>
 
-              <div className="mt-4 rounded-inner border border-white/[.08] bg-[#131315] px-3.5 py-2.5 text-[12.5px] leading-relaxed text-fg/90">
-                {outcomeSummary}
-              </div>
+              {!hasSimulated ? (
+                <div
+                  data-testid="simulator-empty-state"
+                  className="mt-5 rounded-inner border border-dashed border-white/[.12] bg-[#0b0b0d] px-5 py-12 text-center"
+                >
+                  <div className="text-[14.5px] font-medium text-fg">
+                    Select a Quick Sample scenario or adjust parameters and click Run Simulation
+                  </div>
+                  <p className="mx-auto mt-1.5 max-w-md text-[12.5px] leading-relaxed text-dim">
+                    Compare how 1/k shared /24 Sybil decay, 0.25x datacenter caps, WAF partial
+                    credit, and rotating canary slashing shape normalized u16 epoch weights.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="mt-4 rounded-inner border border-white/[.08] bg-[#131315] px-3.5 py-2.5 text-[12.5px] leading-relaxed text-fg/90">
+                    {outcomeSummary}
+                  </div>
 
-              <div className="mt-4 space-y-3 sm:mt-5 sm:space-y-4">
-                {mergedRows.map((row) => {
-                  const pct = Math.max(0, Math.min(100, row.effectiveWeight * 100));
-                  const isPenalized =
-                    row.isSubject &&
-                    (!row.effectiveHardGatePassed ||
-                      row.effectiveSybilFactor < 1 ||
-                      row.tierMultiplier < 1 ||
-                      row.statusClass === "waf_blocked");
-                  const barColor = !row.effectiveHardGatePassed
-                    ? "bg-red"
-                    : isPenalized
-                      ? "bg-yellow"
-                      : "bg-green";
-                  return (
-                    <div key={row.uid} className="min-w-0 rounded-inner border border-white/[.06] bg-[#0b0b0d] p-3.5">
-                      <div className="flex flex-wrap items-baseline justify-between gap-2 text-[12px]">
-                        <div className="flex min-w-0 items-center gap-2 font-mono">
-                          <span className="font-semibold text-fg tabular-nums">UID #{row.uid}</span>
-                          <span className="truncate text-fg">{row.label}</span>
-                          <span className="text-dim">({row.region})</span>
+                  <div className="mt-4 space-y-3 sm:mt-5 sm:space-y-4">
+                    {mergedRows.map((row) => {
+                      const pct = Math.max(0, Math.min(100, row.effectiveWeight * 100));
+                      const isPenalized =
+                        row.isSubject &&
+                        (!row.effectiveHardGatePassed ||
+                          row.effectiveSybilFactor < 1 ||
+                          row.tierMultiplier < 1 ||
+                          row.statusClass === "waf_blocked");
+                      const barColor = !row.effectiveHardGatePassed
+                        ? "bg-red"
+                        : isPenalized
+                          ? "bg-yellow"
+                          : "bg-green";
+                      return (
+                        <div key={row.uid} className="min-w-0 rounded-inner border border-white/[.06] bg-[#0b0b0d] p-3.5">
+                          <div className="flex flex-wrap items-baseline justify-between gap-2 text-[12px]">
+                            <div className="flex min-w-0 items-center gap-2 font-mono">
+                              <span className="font-semibold text-fg tabular-nums">UID #{row.uid}</span>
+                              <span className="truncate text-fg">{row.label}</span>
+                              <span className="text-dim">({row.region})</span>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-3 font-mono tabular-nums">
+                              <span className="text-dim">u16 {row.effectiveU16}</span>
+                              <span className="w-[58px] text-right font-semibold text-fg">
+                                {pct.toFixed(2)}%
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-raised">
+                            <motion.div
+                              className={`h-full rounded-full ${barColor}`}
+                              initial={reduced ? false : { width: 0 }}
+                              animate={{ width: `${pct}%` }}
+                              transition={
+                                reduced
+                                  ? { duration: 0 }
+                                  : { type: "spring", stiffness: 260, damping: 28 }
+                              }
+                            />
+                          </div>
+
+                          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-dim">
+                            <span>
+                              <span
+                                className={
+                                  row.effectiveHardGatePassed
+                                    ? "font-medium text-green"
+                                    : "font-medium text-red"
+                                }
+                              >
+                                {row.effectiveHardGatePassed ? "GATE PASS" : "GATE FAIL"}
+                              </span>
+                              {" · "}
+                              {row.effectiveHardGateReason}
+                            </span>
+                            <span>
+                              tier {row.tierMultiplier.toFixed(2)}x · sybil{" "}
+                              {row.effectiveSybilFactor.toFixed(2)}x
+                            </span>
+                          </div>
                         </div>
-                        <div className="flex shrink-0 items-center gap-3 font-mono tabular-nums">
-                          <span className="text-dim">u16 {row.effectiveU16}</span>
-                          <span className="w-[58px] text-right font-semibold text-fg">
-                            {pct.toFixed(2)}%
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-raised">
-                        <motion.div
-                          className={`h-full rounded-full ${barColor}`}
-                          initial={reduced ? false : { width: 0 }}
-                          animate={{ width: `${pct}%` }}
-                          transition={
-                            reduced
-                              ? { duration: 0 }
-                              : { type: "spring", stiffness: 260, damping: 28 }
-                          }
-                        />
-                      </div>
-
-                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-dim">
-                        <span>
-                          <span
-                            className={
-                              row.effectiveHardGatePassed
-                                ? "font-medium text-green"
-                                : "font-medium text-red"
-                            }
-                          >
-                            {row.effectiveHardGatePassed ? "GATE PASS" : "GATE FAIL"}
-                          </span>
-                          {" · "}
-                          {row.effectiveHardGateReason}
-                        </span>
-                        <span>
-                          tier {row.tierMultiplier.toFixed(2)}x · sybil{" "}
-                          {row.effectiveSybilFactor.toFixed(2)}x
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
             </div>
           </div>
         </div>

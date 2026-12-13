@@ -29,29 +29,29 @@ const LAYERS: LayerSpec[] = [
   {
     num: "1",
     title: "Tier-0/1 Pre-Sign & Sandbox",
-    summary: "Simulate EVM (revm) / Solana (LiteSVM) state-diffs and 2 MB QuickJS honey-wallets.",
+    summary: "Simulate EVM (revm 43.0.3) / Solana (LiteSVM 0.18.4) state-diffs and rquickjs 0.15 (2 MiB) honey-wallets.",
     detail:
-      "Validator pins DNS A/AAAA records, injects a zero-key EIP-6963 honey-wallet, and evaluates local AST/ONNX classifiers in under 3 ms before escalating to UID 10001 browsers.",
+      "Validator pins DNS A/AAAA records, injects a zero-key EIP-6963 honey-wallet, and evaluates tract-onnx 0.23 origin classifiers in under 3 ms before escalating to UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible).",
     leftPills: [
-      { t: "Tier-0 revm/LiteSVM", code: true },
-      { t: "2 MB QuickJS", code: true },
+      { t: "revm 43 / LiteSVM", code: true },
+      { t: "rquickjs 2 MiB", code: true },
     ],
     rightPills: [{ t: "State-Diff + DOM" }],
     icon: SfActivityIcon,
   },
   {
     num: "2",
-    title: "8-Region zkTLS & PBQC",
-    summary: "Enforce 200 km/ms PBQC RTT physics (<= 25 ms) and <32 KB zkTLS witness proofs.",
+    title: "vantage-tlsn & PBQC RTT",
+    summary: "Enforce 200 km/ms PBQC RTT physics (<= 25 ms) and vantage-tlsn (2PC-TLS) proofs.",
     detail:
-      "Eight regional miners produce redacted .presentation.tlsn proofs alongside 1-vs-7 asymmetric consensus and ML-DSA-65 (fips204) internal inter-node signing.",
+      "1-vs-7 asymmetric consensus compares a US-DC datacenter baseline against 7 residential witness regions with redacted .presentation.tlsn proofs (tlsn 0.1.0-beta.1).",
     leftPills: [
-      { t: "8-Region zkTLS", code: true },
+      { t: "vantage-tlsn 2PC", code: true },
       { t: "200 km/ms RTT", code: true },
     ],
     rightPills: [
       { t: "<32 KB .tlsn", tone: "ok" },
-      { t: "ML-DSA-65 Inter-Node" },
+      { t: "1-vs-7 Quorum" },
     ],
     icon: SfEyeIcon,
   },
@@ -221,8 +221,8 @@ function StepWidget({ idx }: { idx: number }) {
             <div className="mt-1 text-dim">fiber speed 200 km/ms · 1-vs-7 asymmetric quorum</div>
           </div>
           <div className="rounded-inner border border-white/[.06] bg-[#0b0b0d] p-3">
-            <div className="text-green">zkTLS .presentation.tlsn + ML-DSA-65 inter-node</div>
-            <div className="mt-1 text-dim">Redacted TLS witness + fips204 internal signing</div>
+            <div className="text-green">vantage-tlsn (2PC-TLS .presentation.tlsn)</div>
+            <div className="mt-1 text-dim">Redacted TLS 1.2 witness (tlsn 0.1.0-beta.1) + 1-vs-7 US-DC vs residential</div>
           </div>
         </div>
       </div>

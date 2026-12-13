@@ -81,6 +81,33 @@ function NextJsOfficialMark({ className = "size-4" }: { className?: string }) {
   );
 }
 
+function SolanaOfficialMark({ className = "size-[18px]" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="vantage-sol-grad" x1="2" y1="20" x2="22" y2="4" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#9945FF" />
+          <stop offset="50%" stopColor="#19FB9B" />
+          <stop offset="100%" stopColor="#00FFA3" />
+        </linearGradient>
+      </defs>
+      <rect width="24" height="24" rx="5" fill="#0B0B0D" />
+      <path
+        d="M6.4 15.8a.6.6 0 0 1 .42-.17h11.35a.3.3 0 0 1 .21.51l-1.98 1.98a.6.6 0 0 1-.42.18H4.63a.3.3 0 0 1-.21-.51l1.98-1.99Z"
+        fill="url(#vantage-sol-grad)"
+      />
+      <path
+        d="M6.4 5.88a.6.6 0 0 1 .42-.18h11.35a.3.3 0 0 1 .21.51L16.4 8.2a.6.6 0 0 1-.42.17H4.63a.3.3 0 0 1-.21-.51L6.4 5.88Z"
+        fill="url(#vantage-sol-grad)"
+      />
+      <path
+        d="M16.4 10.8a.6.6 0 0 0-.42-.17H4.63a.3.3 0 0 0-.21.51l1.98 1.99a.6.6 0 0 0 .42.17h11.35a.3.3 0 0 0 .21-.51l-1.98-1.99Z"
+        fill="url(#vantage-sol-grad)"
+      />
+    </svg>
+  );
+}
+
 export const POWERED_BY_CHAINS: StackIcon[] = [
   {
     name: "Bittensor NetUID 682",
@@ -115,6 +142,13 @@ export const POWERED_BY_CHAINS: StackIcon[] = [
         className="block size-[18px] flex-none rounded-[4px] object-cover"
       />
     ),
+  },
+  {
+    name: "Solana",
+    shortLabel: "Solana",
+    roleTooltip: "LiteSVM 0.18.4 SPL Token & signAllTransactions Guard",
+    href: "https://solana.com",
+    render: () => <SolanaOfficialMark className="block size-[18px] flex-none rounded-[4px]" />,
   },
   {
     name: "Arbitrum",
@@ -190,7 +224,7 @@ export const BUILT_WITH_TOOLS: StackIcon[] = [
   {
     name: "Rust Engine (vantage-rs)",
     shortLabel: "Rust",
-    roleTooltip: "vantage cluster binary · 30.68 us parse",
+    roleTooltip: "revm 43.0.3 · LiteSVM 0.18.4 · rquickjs 0.15 (2 MiB) · tract-onnx 0.23",
     href: "/docs#runtime",
     render: () => (
       <span className="grid size-[18px] place-items-center rounded-[4px] bg-white p-[2px]">
@@ -267,9 +301,9 @@ export const BUILT_WITH_TOOLS: StackIcon[] = [
     ),
   },
   {
-    name: "Playwright + zkTLS",
+    name: "Playwright + vantage-tlsn",
     shortLabel: "Playwright",
-    roleTooltip: "UID 10001 BrowserPool + 8-region zkTLS witnesses",
+    roleTooltip: "Playwright BrowserPool (Lightpanda CDP-compatible) + vantage-tlsn (tlsn 0.1.0-beta.1)",
     href: "/docs#probing",
     render: () => (
       <span className="grid size-[18px] place-items-center rounded-[4px] bg-white p-[2px]">

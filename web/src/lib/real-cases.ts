@@ -599,10 +599,12 @@ export function findRealCaseByUrl(rawUrl: string): RealCaseRecord | null {
 export function buildRealCaseScanVerdict(
   record: RealCaseRecord,
   region: VantageRegion,
+  options?: { liveDns422?: boolean },
 ): ScanVerdict {
   const regRtt = record.regionalRtts[region] ?? CANONICAL_REGION_RTTS[region];
   const baseRtt = record.regionalRtts["US-DC"] ?? CANONICAL_REGION_RTTS["US-DC"];
   const regionMeta = CANONICAL_REGION_RTTS[region] ?? CANONICAL_REGION_RTTS["LATAM-BR"];
+  const isDns422 = Boolean(options?.liveDns422);
 
   return {
     targetUrl: record.url,
@@ -632,10 +634,12 @@ export function buildRealCaseScanVerdict(
       residentialAsn: regionMeta.asnLabel,
       pbqcRttMs: regionMeta.pbqcLocalMs,
     },
-    probeSource: "deterministic_proof_replay",
-    executionMode: "verified_snapshot",
+    probeSource: isDns422 ? "verified_case_replay_422" : "deterministic_proof_replay",
+    executionMode: isDns422 ? "verified_case_replay_422" : "verified_snapshot",
     isSimulated: true,
-    verdictDisclaimer: "VERIFIED_NETUID_682_SNAPSHOT_REPLAY",
+    verdictDisclaimer: isDns422
+      ? "VERIFIED_CASE_REPLAY_LIVE_DNS_422"
+      : "VERIFIED_NETUID_682_SNAPSHOT_REPLAY",
     mode: "demo",
     checkedAt: new Date().toISOString(),
     baseline: {

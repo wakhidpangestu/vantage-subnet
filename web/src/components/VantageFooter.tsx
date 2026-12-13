@@ -70,7 +70,7 @@ function FooterColumns({ engineLabel }: { engineLabel: string }) {
               </a>
             </li>
             <li>
-              <Link href="/architecture" className="no-underline transition-colors hover:text-fg">
+              <Link href="/docs" className="no-underline transition-colors hover:text-fg">
                 Docs
               </Link>
             </li>
@@ -85,7 +85,7 @@ function FooterColumns({ engineLabel }: { engineLabel: string }) {
               </a>
             </li>
             <li>
-              <Link href="/architecture#security" className="no-underline transition-colors hover:text-fg">
+              <Link href="/docs#security" className="no-underline transition-colors hover:text-fg">
                 NetUID 682 Proofs
               </Link>
             </li>
@@ -101,7 +101,7 @@ function FooterColumns({ engineLabel }: { engineLabel: string }) {
       <div className="mx-auto flex max-w-[1240px] flex-wrap justify-between gap-2 px-4 pb-28 text-[12px] text-dim md:px-6 md:pb-8">
         <span>© 2026 vantage</span>
         <span className="font-mono">
-          {engineLabel} · 8-Region zkTLS + ML-DSA-65 · NetUID 682
+          {engineLabel} · vantage-tlsn (2PC-TLS) + PBQC RTT · NetUID 682
         </span>
       </div>
     </>

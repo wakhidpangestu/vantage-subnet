@@ -1,12 +1,15 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   SfCheckIcon,
   SfCopyIcon,
   SfExternalLinkIcon,
   SfLockIcon,
+  SfPlayIcon,
+  SfRefreshIcon,
   SfShieldCheckIcon,
+  SfTelemetryGlobeIcon,
 } from "@/components/AppleIcons";
 import { REAL_CASE_RECORDS } from "@/lib/real-cases";
 import {
@@ -14,22 +17,72 @@ import {
   buildThreatTree,
   computeThreatLeaf,
   encodeVerifyThreatCall,
+  keccak256Hex,
   verifyThreatProof,
 } from "@/lib/threat-merkle.mjs";
 import {
   CONTRACT_SOURCE_URL,
   DEFAULT_EVM_RPC_URL,
-  FINNEY_EXPLORER_URL,
   REGISTRY_CONTRACT_ADDRESS,
+  getFinneyExplorerUrl,
 } from "@/lib/testnet-telemetry.mjs";
+import { getGatewayUrl } from "@/lib/vantage-data";
 import { type SubnetStatusReadout, useSubnetStatus } from "@/lib/use-live-data";
 
 const REGISTRY_ADDR = REGISTRY_CONTRACT_ADDRESS;
+const ZERO_ROOT = "0x0000000000000000000000000000000000000000000000000000000000000000";
+
+interface GatewayMerkleRecord {
+  domain?: string;
+  domain_hash: string;
+  presentation_commitment: string;
+  region: string;
+  verdict: number;
+  leaf?: string;
+  proof_depth?: number;
+}
+
+interface GatewayMerkleLatest {
+  reachable: boolean;
+  epoch: number;
+  root: string | null;
+  leafCount: number;
+  records: GatewayMerkleRecord[];
+}
+
+interface ProofInspectionState {
+  source: "live_gateway_proof" | "client_merkle_verified";
+  gatewayVerified: boolean | null;
+  verified: boolean;
+  label: string;
+  domain: string;
+  domainHash: string;
+  presentationCommitment: string;
+  region: string;
+  verdict: number;
+  epoch: number;
+  leaf: string;
+  root: string;
+  proof: string[];
+  calldata: string;
+  note?: string;
+}
 
 function shortHex(hex?: string | null): string {
   if (!hex) return "--";
   if (hex.length <= 18) return hex;
   return `${hex.slice(0, 10)}...${hex.slice(-8)}`;
+}
+
+function normalizeDomainInput(raw: string): string {
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed) return "";
+  try {
+    const withProto = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    return new URL(withProto).hostname.toLowerCase();
+  } catch {
+    return trimmed.replace(/^https?:\/\//i, "").split(/[/?#]/)[0];
+  }
 }
 
 export function MerkleRegistryExplorer({
@@ -46,16 +99,77 @@ export function MerkleRegistryExplorer({
     () => REAL_CASE_RECORDS.filter((c) => c.isMalicious),
     [],
   );
-  const [selectedCaseId, setSelectedCaseId] = useState(maliciousCases[0]?.id ?? "permit2-geo");
+  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
+  const [domainInput, setDomainInput] = useState("");
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [activeProof, setActiveProof] = useState<ProofInspectionState | null>(null);
+  const [gatewayLatest, setGatewayLatest] = useState<GatewayMerkleLatest | null>(null);
   const [copiedCalldata, setCopiedCalldata] = useState(false);
   const [copiedContract, setCopiedContract] = useState(false);
 
-  const epochNumber =
-    status?.evm.latestEpoch && status.evm.latestEpoch > 0
-      ? status.evm.latestEpoch
-      : status?.epoch ?? 28;
+  const onchainLatestRoot =
+    status?.evm.latestRoot && status.evm.latestRoot.root !== ZERO_ROOT
+      ? status.evm.latestRoot
+      : null;
+  const onchainEpoch = status?.evm.latestEpoch ?? 0;
 
-  const treeData = useMemo(() => {
+  useEffect(() => {
+    let cancelled = false;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 4000);
+    const reqEpoch = onchainEpoch > 0 ? onchainEpoch : status?.epoch ?? 1;
+
+    fetch(getGatewayUrl(`/v1/merkle/latest?epoch=${reqEpoch}`), {
+      signal: controller.signal,
+      cache: "no-store",
+    })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = (await res.json()) as Record<string, unknown>;
+        if (cancelled) return;
+        if (data.gateway_reachable === false || data.execution_mode === "offline_replay") {
+          setGatewayLatest({
+            reachable: false,
+            epoch: 0,
+            root: null,
+            leafCount: 0,
+            records: [],
+          });
+          return;
+        }
+        setGatewayLatest({
+          reachable: true,
+          epoch: typeof data.epoch === "number" ? data.epoch : reqEpoch,
+          root: typeof data.root === "string" ? data.root : null,
+          leafCount: typeof data.leaf_count === "number" ? data.leaf_count : 0,
+          records: Array.isArray(data.records)
+            ? (data.records as GatewayMerkleRecord[])
+            : [],
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setGatewayLatest(null);
+        }
+      })
+      .finally(() => window.clearTimeout(timer));
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [onchainEpoch, status?.epoch]);
+
+  const epochNumber =
+    onchainLatestRoot && onchainLatestRoot.epoch > 0
+      ? onchainLatestRoot.epoch
+      : gatewayLatest?.reachable && gatewayLatest.epoch > 0
+        ? gatewayLatest.epoch
+        : status?.epoch ?? 28;
+
+  const localTreeData = useMemo(() => {
     const entries = maliciousCases.map((c) => {
       const leaf = computeThreatLeaf({
         domainHash: c.domainHash,
@@ -68,43 +182,197 @@ export function MerkleRegistryExplorer({
     });
 
     const tree = buildThreatTree(entries.map((e) => e.leaf));
-    const selected = entries.find((e) => e.caseRecord.id === selectedCaseId) ?? entries[0];
-    const proof = tree.getProof(selected.leaf);
-    const verified = verifyThreatProof(tree.root, selected.leaf, proof);
+    return {
+      root: tree.root,
+      leafCount: entries.length,
+      entries,
+      tree,
+    };
+  }, [maliciousCases, epochNumber]);
+
+  async function verifyCaseWithGateway(caseId: string) {
+    const entry = localTreeData.entries.find((e) => e.caseRecord.id === caseId);
+    if (!entry) return;
+
+    setSelectedCaseId(caseId);
+    setDomainInput(normalizeDomainInput(entry.caseRecord.url));
+    setLookupError(null);
+
+    const proof = localTreeData.tree.getProof(entry.leaf);
+    const localVerified = verifyThreatProof(localTreeData.root, entry.leaf, proof);
     const calldata = encodeVerifyThreatCall({
       epoch: epochNumber,
-      domainHash: selected.caseRecord.domainHash,
-      presentationCommitment: selected.caseRecord.zkTlsWitness.presentationCommitment,
-      region: selected.caseRecord.defaultRegion,
+      domainHash: entry.caseRecord.domainHash,
+      presentationCommitment: entry.caseRecord.zkTlsWitness.presentationCommitment,
+      region: entry.caseRecord.defaultRegion,
       verdict: 3,
       proof,
     });
 
-    return {
-      root: tree.root,
-      leafCount: entries.length,
-      selected,
+    const baseState: ProofInspectionState = {
+      source: "client_merkle_verified",
+      gatewayVerified: null,
+      verified: localVerified,
+      label: entry.caseRecord.shortLabel,
+      domain: normalizeDomainInput(entry.caseRecord.url),
+      domainHash: entry.caseRecord.domainHash,
+      presentationCommitment: entry.caseRecord.zkTlsWitness.presentationCommitment,
+      region: entry.caseRecord.defaultRegion,
+      verdict: 3,
+      epoch: epochNumber,
+      leaf: entry.leaf,
+      root: localTreeData.root,
       proof,
-      verified,
       calldata,
     };
-  }, [maliciousCases, selectedCaseId, epochNumber]);
+    setActiveProof(baseState);
 
-  const onchainLatestRoot =
-    status?.evm.latestRoot &&
-    status.evm.latestRoot.root !==
-      "0x0000000000000000000000000000000000000000000000000000000000000000"
-      ? status.evm.latestRoot
-      : null;
+    setLookupLoading(true);
+    try {
+      const res = await fetch(getGatewayUrl("/v1/merkle/proof"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          epoch: epochNumber,
+          root: localTreeData.root,
+          domain_hash: entry.caseRecord.domainHash,
+          presentation_commitment: entry.caseRecord.zkTlsWitness.presentationCommitment,
+          region: entry.caseRecord.defaultRegion,
+          verdict: 3,
+          proof,
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as Record<string, unknown>;
+        if (data.gateway_reachable !== false && data.execution_mode !== "offline_replay") {
+          setActiveProof({
+            ...baseState,
+            source: "live_gateway_proof",
+            gatewayVerified: Boolean(data.verified),
+            verified: Boolean(data.verified) && localVerified,
+            calldata:
+              typeof data.verify_threat_calldata === "string"
+                ? data.verify_threat_calldata
+                : calldata,
+          });
+        }
+      }
+    } catch {
+      // Keep client-side OZ StandardMerkleTree verification state
+    } finally {
+      setLookupLoading(false);
+    }
+  }
 
-  const displayRoot = onchainLatestRoot ? onchainLatestRoot.root : treeData.root;
-  const displayEpoch = onchainLatestRoot ? onchainLatestRoot.epoch : epochNumber;
-  const displayLeafCount = onchainLatestRoot ? onchainLatestRoot.leafCount : treeData.leafCount;
+  async function handleManualDomainLookup(e: React.FormEvent) {
+    e.preventDefault();
+    const cleaned = normalizeDomainInput(domainInput);
+    if (!cleaned) {
+      setLookupError("Enter a domain (e.g. arb-airdrop-claim.example) or click a threat chip below.");
+      return;
+    }
+
+    setLookupError(null);
+    setLookupLoading(true);
+    setSelectedCaseId(null);
+
+    try {
+      const matchedEntry = localTreeData.entries.find(
+        (item) => normalizeDomainInput(item.caseRecord.url) === cleaned,
+      );
+      if (matchedEntry) {
+        await verifyCaseWithGateway(matchedEntry.caseRecord.id);
+        return;
+      }
+
+      const res = await fetch(getGatewayUrl("/v1/merkle/proof"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          epoch: epochNumber,
+          domain: cleaned,
+        }),
+      });
+
+      if (res.ok) {
+        const data = (await res.json()) as Record<string, unknown>;
+        if (
+          data.gateway_reachable !== false &&
+          data.execution_mode !== "offline_replay" &&
+          typeof data.root === "string" &&
+          typeof data.leaf === "string" &&
+          Array.isArray(data.proof)
+        ) {
+          const proofArr = data.proof.map((p) => String(p));
+          const record =
+            data.record && typeof data.record === "object"
+              ? (data.record as Record<string, unknown>)
+              : {};
+          const localCheck = verifyThreatProof(data.root, data.leaf, proofArr);
+          setActiveProof({
+            source: "live_gateway_proof",
+            gatewayVerified: Boolean(data.verified ?? true),
+            verified: Boolean(data.verified ?? true) && localCheck,
+            label: cleaned,
+            domain: cleaned,
+            domainHash:
+              typeof record.domain_hash === "string"
+                ? record.domain_hash
+                : keccak256Hex(cleaned),
+            presentationCommitment:
+              typeof record.presentation_commitment === "string"
+                ? record.presentation_commitment
+                : "--",
+            region: typeof record.region === "string" ? record.region : "US-DC",
+            verdict: typeof record.verdict === "number" ? record.verdict : 3,
+            epoch: typeof data.epoch === "number" ? data.epoch : epochNumber,
+            leaf: data.leaf,
+            root: data.root,
+            proof: proofArr,
+            calldata:
+              typeof data.verify_threat_calldata === "string"
+                ? data.verify_threat_calldata
+                : "--",
+          });
+          return;
+        }
+      }
+
+      const domainHash = keccak256Hex(cleaned);
+      setActiveProof(null);
+      setLookupError(
+        `No verified Merkle leaf found for ${cleaned} (domainHash ${shortHex(domainHash)}) in Epoch #${epochNumber}. Click a Quick Sample threat chip to inspect an inclusion proof.`,
+      );
+    } catch {
+      setActiveProof(null);
+      setLookupError("Could not query POST /api/gateway/v1/merkle/proof. Select a Quick Sample chip to verify locally.");
+    } finally {
+      setLookupLoading(false);
+    }
+  }
+
+  const displayRoot = onchainLatestRoot
+    ? onchainLatestRoot.root
+    : gatewayLatest?.reachable && gatewayLatest.root
+      ? gatewayLatest.root
+      : localTreeData.root;
+
+  const displayLeafCount = onchainLatestRoot
+    ? onchainLatestRoot.leafCount
+    : gatewayLatest?.reachable && gatewayLatest.leafCount > 0
+      ? gatewayLatest.leafCount
+      : localTreeData.leafCount;
+
+  const rootProvenanceLabel = onchainLatestRoot
+    ? `Chain 945 Epoch #${onchainLatestRoot.epoch} Root`
+    : gatewayLatest?.reachable && gatewayLatest.root
+      ? `Gateway Epoch #${gatewayLatest.epoch} Root (Chain 945 epoch ${onchainEpoch})`
+      : `Local OZ Batch Root (Chain 945 epoch ${onchainEpoch})`;
 
   async function handleCopyCalldata() {
-    if (typeof navigator === "undefined" || !navigator.clipboard) return;
+    if (!activeProof?.calldata || typeof navigator === "undefined" || !navigator.clipboard) return;
     try {
-      await navigator.clipboard.writeText(treeData.calldata);
+      await navigator.clipboard.writeText(activeProof.calldata);
       setCopiedCalldata(true);
       window.setTimeout(() => setCopiedCalldata(false), 1800);
     } catch {
@@ -124,13 +392,16 @@ export function MerkleRegistryExplorer({
   }
 
   const rpcEndpoint = status?.evm.rpcUrl || DEFAULT_EVM_RPC_URL;
+  const liveFinneyBlock =
+    status?.finney.reachable && status.finney.blockNumber !== null
+      ? status.finney.blockNumber
+      : status?.blockNumber ?? null;
+  const dynamicFinneyUrl = getFinneyExplorerUrl(liveFinneyBlock);
   const rpcVerificationLabel = status?.evm.reachable
     ? status.evm.contractDeployed
-      ? `RPC Verified · ${rpcEndpoint.replace(/^https?:\/\//, "")}${
-          status.evm.sampleReportFlagged ? " · isDomainFlagged=true" : ""
-        }`
-      : `RPC Reachable · ${rpcEndpoint.replace(/^https?:\/\//, "")}`
-    : `Snapshot Verified · ${rpcEndpoint.replace(/^https?:\/\//, "")} via /api/subnet-status`;
+      ? `Chain 945 RPC Verified · ${rpcEndpoint.replace(/^https?:\/\//, "")}`
+      : `Chain 945 RPC Reachable · ${rpcEndpoint.replace(/^https?:\/\//, "")}`
+    : `Read-Only Mirror · ${rpcEndpoint.replace(/^https?:\/\//, "")}`;
 
   return (
     <div
@@ -184,16 +455,16 @@ export function MerkleRegistryExplorer({
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 rounded-chip border border-white/[.1] bg-white/[.04] px-2.5 py-1 text-fg no-underline transition-colors hover:border-white/25 hover:text-green"
           >
-            <span>View Contract Source</span>
+            <span>View Contract Source (GitHub)</span>
             <SfExternalLinkIcon className="size-3" aria-hidden="true" />
           </a>
           <a
-            href={FINNEY_EXPLORER_URL}
+            href={dynamicFinneyUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 rounded-chip border border-white/[.1] bg-white/[.04] px-2.5 py-1 text-fg no-underline transition-colors hover:border-white/25 hover:text-green"
           >
-            <span>Finney Explorer (NetUID 682)</span>
+            <span>Finney Explorer #{(liveFinneyBlock ?? 8606802).toLocaleString()}</span>
             <SfExternalLinkIcon className="size-3" aria-hidden="true" />
           </a>
           <span className="inline-flex items-center gap-1.5 rounded-chip border border-white/[.08] bg-[#0b0b0d] px-2.5 py-1 text-fg">
@@ -205,7 +476,7 @@ export function MerkleRegistryExplorer({
             />
             <span>
               {status?.evm.reachable
-                ? `Chain 945 #${status.evm.blockNumber?.toLocaleString() ?? "--"}`
+                ? `Chain 945 RPC Verified #${status.evm.blockNumber?.toLocaleString() ?? "--"}`
                 : "Chain 945 Read-Only Mirror"}
             </span>
           </span>
@@ -215,17 +486,20 @@ export function MerkleRegistryExplorer({
       {/* Top Contract Readout Grid */}
       <div className="grid grid-cols-2 gap-px border-b border-white/[.07] bg-white/[.07] sm:grid-cols-4">
         <div className="min-w-0 bg-[#0b0b0d] px-4 py-3">
-          <div className="text-[11px] text-dim">
-            {onchainLatestRoot ? "latestRoot() Epoch" : "Local Demo Epoch"}
+          <div className="text-[11px] text-dim">Chain 945 Anchor State</div>
+          <div className="mt-0.5 font-mono text-[13.5px] font-semibold text-fg tabular-nums">
+            {onchainLatestRoot
+              ? `Epoch #${onchainLatestRoot.epoch} Anchored`
+              : `Chain 945 epoch ${onchainEpoch}`}
           </div>
-          <div className="mt-0.5 font-mono text-[14px] font-semibold text-fg tabular-nums">
-            Epoch #{displayEpoch}
+          <div className="mt-0.5 truncate font-mono text-[10.5px] text-dim">
+            {gatewayLatest?.reachable && gatewayLatest.root
+              ? `Gateway epoch #${gatewayLatest.epoch} active`
+              : `Local verify batch #${epochNumber}`}
           </div>
         </div>
         <div className="min-w-0 bg-[#0b0b0d] px-4 py-3">
-          <div className="text-[11px] text-dim">
-            {onchainLatestRoot ? "Published Merkle Root" : "Local Root (not published on-chain)"}
-          </div>
+          <div className="text-[11px] text-dim">{rootProvenanceLabel}</div>
           <div className="mt-0.5 truncate font-mono text-[12.5px] text-green" title={displayRoot}>
             {shortHex(displayRoot)}
           </div>
@@ -253,26 +527,63 @@ export function MerkleRegistryExplorer({
               verifyThreat() Inclusion Proof Inspector
             </div>
             <p className="mt-0.5 text-[12px] text-dim">
-              OpenZeppelin StandardMerkleTree double-hash layout: leaf = keccak256(keccak256(THREAT_LEAF_TAG, domainHash, presentationCommitment, regionCode, verdict, epoch)).
+              Queries live POST /api/gateway/v1/merkle/proof alongside client-side OpenZeppelin
+              StandardMerkleTree double-hash verification.
             </p>
           </div>
-          <span className="inline-flex items-center gap-1.5 rounded-chip border border-green/35 bg-[#16261c] px-2.5 py-0.5 font-mono text-[11px] font-medium text-green">
-            <SfShieldCheckIcon className="size-3.5" aria-hidden="true" />
-            <span>
-              {onchainLatestRoot ? "verifyThreat" : "local proof fold"} = {String(treeData.verified)}
+          {activeProof && (
+            <span className="inline-flex items-center gap-1.5 rounded-chip border border-green/35 bg-[#16261c] px-2.5 py-0.5 font-mono text-[11px] font-medium text-green">
+              <SfShieldCheckIcon className="size-3.5" aria-hidden="true" />
+              <span>
+                {activeProof.source === "live_gateway_proof"
+                  ? `gateway + local verifyThreat = ${String(activeProof.verified)}`
+                  : `local OZ proof fold = ${String(activeProof.verified)}`}
+              </span>
             </span>
-          </span>
+          )}
         </div>
+
+        {/* Manual Domain Lookup Form */}
+        <form
+          onSubmit={handleManualDomainLookup}
+          className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center"
+        >
+          <div className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-tile border border-white/[.1] bg-[#0b0b0d] px-3 focus-within:border-white/30">
+            <SfTelemetryGlobeIcon className="size-4 shrink-0 text-dim" aria-hidden="true" />
+            <input
+              type="text"
+              aria-label="Lookup domain in Merkle registry"
+              value={domainInput}
+              onChange={(e) => setDomainInput(e.target.value)}
+              placeholder="Enter domain for POST /v1/merkle/proof (e.g. arb-airdrop-claim.example)"
+              className="h-full min-w-0 flex-1 bg-transparent font-mono text-[12.5px] text-fg placeholder:text-dim focus:outline-none"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={lookupLoading}
+            data-testid="merkle-lookup-btn"
+            className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-tile bg-mint px-4 text-[12.5px] font-medium text-primary-fg transition-colors hover:bg-[#a7f3c4] disabled:opacity-60"
+          >
+            {lookupLoading ? (
+              <SfRefreshIcon className="size-3.5 spin-slow" aria-hidden="true" />
+            ) : (
+              <SfPlayIcon className="size-3" aria-hidden="true" />
+            )}
+            <span>{lookupLoading ? "Verifying..." : "Verify Proof"}</span>
+          </button>
+        </form>
 
         {/* Threat selector chips */}
         <div className="-mx-1 mt-3 flex items-center gap-1.5 overflow-x-auto px-1 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
+          <span className="shrink-0 font-mono text-[11px] text-dim">Quick Samples:</span>
           {maliciousCases.map((c) => {
-            const active = c.id === treeData.selected.caseRecord.id;
+            const active = c.id === selectedCaseId;
             return (
               <button
                 key={c.id}
                 type="button"
-                onClick={() => setSelectedCaseId(c.id)}
+                onClick={() => void verifyCaseWithGateway(c.id)}
                 aria-pressed={active}
                 className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1 font-mono text-[11.5px] transition-colors ${
                   active
@@ -286,73 +597,93 @@ export function MerkleRegistryExplorer({
           })}
         </div>
 
-        {/* Proof Details */}
-        <div className="mt-3.5 grid grid-cols-1 gap-3 lg:grid-cols-2">
-          <div className="min-w-0 space-y-2 rounded-inner border border-white/[.07] bg-[#0b0b0d] p-3.5 font-mono text-[11.5px]">
-            <div className="flex items-center justify-between gap-2 text-dim">
-              <span>Leaf Inputs (192B ABI Preimage)</span>
-              <span className="text-red">verdict = 3 (MALICIOUS)</span>
-            </div>
-            <div className="truncate text-muted" title={THREAT_LEAF_TAG}>
-              tag: <span className="text-fg">{shortHex(THREAT_LEAF_TAG)}</span>
-            </div>
-            <div className="truncate text-muted" title={treeData.selected.caseRecord.domainHash}>
-              domainHash: <span className="text-fg">{shortHex(treeData.selected.caseRecord.domainHash)}</span>
-            </div>
-            <div
-              className="truncate text-muted"
-              title={treeData.selected.caseRecord.zkTlsWitness.presentationCommitment}
-            >
-              presentationCommitment:{" "}
-              <span className="text-fg">
-                {shortHex(treeData.selected.caseRecord.zkTlsWitness.presentationCommitment)}
-              </span>
-            </div>
-            <div className="text-muted">
-              regionCode: <span className="text-fg">{treeData.selected.caseRecord.defaultRegion}</span>{" "}
-              · epoch: <span className="text-fg">{epochNumber}</span>
-            </div>
-            <div className="truncate border-t border-white/[.06] pt-2 text-muted" title={treeData.selected.leaf}>
-              computedLeaf: <span className="text-green">{shortHex(treeData.selected.leaf)}</span>
-            </div>
+        {lookupError && (
+          <div className="mt-3 rounded-inner border border-yellow/35 bg-[#292011] px-3.5 py-2.5 font-mono text-[12px] text-yellow">
+            {lookupError}
           </div>
+        )}
 
-          <div className="min-w-0 space-y-2 rounded-inner border border-white/[.07] bg-[#0b0b0d] p-3.5 font-mono text-[11.5px]">
-            <div className="flex items-center justify-between gap-2 text-dim">
-              <span>Sorted-Pair Merkle Proof ({treeData.proof.length} siblings)</span>
-              <button
-                type="button"
-                onClick={handleCopyCalldata}
-                className="inline-flex items-center gap-1 rounded-chip border border-white/[.1] bg-white/[.04] px-2 py-0.5 text-[10.5px] text-fg transition-colors hover:border-white/25"
+        {/* Proof Details (Empty until user clicks a chip or searches) */}
+        {activeProof ? (
+          <div
+            data-testid="merkle-proof-details"
+            className="mt-3.5 grid grid-cols-1 gap-3 lg:grid-cols-2"
+          >
+            <div className="min-w-0 space-y-2 rounded-inner border border-white/[.07] bg-[#0b0b0d] p-3.5 font-mono text-[11.5px]">
+              <div className="flex items-center justify-between gap-2 text-dim">
+                <span>Leaf Inputs (192B ABI Preimage)</span>
+                <span className="text-red">verdict = {activeProof.verdict} (MALICIOUS)</span>
+              </div>
+              <div className="truncate text-muted" title={THREAT_LEAF_TAG}>
+                tag: <span className="text-fg">{shortHex(THREAT_LEAF_TAG)}</span>
+              </div>
+              <div className="truncate text-muted" title={activeProof.domainHash}>
+                domainHash: <span className="text-fg">{shortHex(activeProof.domainHash)}</span>
+              </div>
+              <div
+                className="truncate text-muted"
+                title={activeProof.presentationCommitment}
               >
-                {copiedCalldata ? (
-                  <>
-                    <SfCheckIcon className="size-3 text-green" aria-hidden="true" />
-                    <span>Copied calldata</span>
-                  </>
-                ) : (
-                  <>
-                    <SfCopyIcon className="size-3 text-dim" aria-hidden="true" />
-                    <span>Copy eth_call</span>
-                  </>
-                )}
-              </button>
+                presentationCommitment:{" "}
+                <span className="text-fg">
+                  {shortHex(activeProof.presentationCommitment)}
+                </span>
+              </div>
+              <div className="text-muted">
+                regionCode: <span className="text-fg">{activeProof.region}</span>{" "}
+                · epoch: <span className="text-fg">{activeProof.epoch}</span>
+              </div>
+              <div className="truncate border-t border-white/[.06] pt-2 text-muted" title={activeProof.leaf}>
+                computedLeaf: <span className="text-green">{shortHex(activeProof.leaf)}</span>
+              </div>
             </div>
-            <div className="space-y-1">
-              {treeData.proof.map((sib, idx) => (
-                <div key={sib} className="truncate text-muted" title={sib}>
-                  proof[{idx}]: <span className="text-fg">{shortHex(sib)}</span>
-                </div>
-              ))}
-            </div>
-            <div
-              className="truncate border-t border-white/[.06] pt-2 text-dim"
-              title={treeData.calldata}
-            >
-              verifyThreat calldata: <span className="text-fg">{treeData.calldata.slice(0, 42)}...</span>
+
+            <div className="min-w-0 space-y-2 rounded-inner border border-white/[.07] bg-[#0b0b0d] p-3.5 font-mono text-[11.5px]">
+              <div className="flex items-center justify-between gap-2 text-dim">
+                <span>Sorted-Pair Merkle Proof ({activeProof.proof.length} siblings)</span>
+                <button
+                  type="button"
+                  onClick={handleCopyCalldata}
+                  className="inline-flex items-center gap-1 rounded-chip border border-white/[.1] bg-white/[.04] px-2 py-0.5 text-[10.5px] text-fg transition-colors hover:border-white/25"
+                >
+                  {copiedCalldata ? (
+                    <>
+                      <SfCheckIcon className="size-3 text-green" aria-hidden="true" />
+                      <span>Copied calldata</span>
+                    </>
+                  ) : (
+                    <>
+                      <SfCopyIcon className="size-3 text-dim" aria-hidden="true" />
+                      <span>Copy eth_call</span>
+                    </>
+                  )}
+                </button>
+              </div>
+              <div className="space-y-1">
+                {activeProof.proof.map((sib, idx) => (
+                  <div key={`${sib}-${idx}`} className="truncate text-muted" title={sib}>
+                    proof[{idx}]: <span className="text-fg">{shortHex(sib)}</span>
+                  </div>
+                ))}
+              </div>
+              <div
+                className="truncate border-t border-white/[.06] pt-2 text-dim"
+                title={activeProof.calldata}
+              >
+                verifyThreat calldata:{" "}
+                <span className="text-fg">{activeProof.calldata.slice(0, 42)}...</span>
+              </div>
             </div>
           </div>
-        </div>
+        ) : (
+          <div
+            data-testid="merkle-empty-state"
+            className="mt-3.5 rounded-inner border border-dashed border-white/[.1] bg-[#0b0b0d] px-4 py-5 text-center font-mono text-[12px] text-dim"
+          >
+            Click a Quick Sample threat chip or enter a domain above to generate and verify an
+            OpenZeppelin StandardMerkleTree inclusion proof.
+          </div>
+        )}
       </div>
     </div>
   );

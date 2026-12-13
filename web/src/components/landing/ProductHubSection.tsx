@@ -24,7 +24,7 @@ const PREVIEW_TABS = [
     breadcrumb: "/workbench · Telemetry",
     windowTitle: "Miner Quorum & zkTLS Witnesses",
     caption:
-      "Audit 1/k /24 Sybil decay, 0.25x datacenter caps, and 8-region zkTLS witnesses with ML-DSA-65 inter-node signing.",
+      "Audit 1/k /24 Sybil decay, 0.25x datacenter caps, and vantage-tlsn (2PC-TLS) + PBQC RTT witnesses.",
   },
   {
     id: "globe",
@@ -58,7 +58,7 @@ const PREVIEW_TABS = [
 const HUB_MARKS = [
   {
     title: "Rust Engine",
-    href: "/architecture#runtime",
+    href: "/docs#runtime",
     node: (
       <svg
         viewBox="0 0 24 24"
@@ -72,12 +72,12 @@ const HUB_MARKS = [
   },
   {
     title: "Solidity Registry",
-    href: "/architecture#math-registry",
+    href: "/docs#math-registry",
     node: <SolidityMark className="size-7" />,
   },
   {
     title: "NetUID 682",
-    href: "/architecture#security",
+    href: "/docs#security",
     node: <BittensorTauMark className="size-7" />,
   },
 ] as const;
@@ -846,7 +846,7 @@ export function ProductHubSection() {
                       </span>
                       <span className="lab-pout text-fg">NetUID 682</span>
                     </div>
-                    <div className="text-[11px] text-dim">200 km/ms PBQC · ML-DSA-65 inter-node</div>
+                    <div className="text-[11px] text-dim">200 km/ms PBQC · vantage-tlsn 2PC-TLS</div>
                   </div>
                 </div>
               </div>

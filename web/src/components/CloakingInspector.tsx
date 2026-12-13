@@ -157,24 +157,23 @@ export function CloakingInspector({
   onScanCompleted,
   embedded = false,
 }: CloakingInspectorProps) {
-  const defaultPreset =
-    VANTAGE_PRESETS.find((p) => p.id === "permit2-geo") ?? VANTAGE_PRESETS[0];
-  const seedUrl = initialUrl?.trim() || persistedVerdict?.targetUrl || defaultPreset.url;
+  const explicitInitialUrl = initialUrl?.trim() || "";
+  const seedUrl = explicitInitialUrl || persistedVerdict?.targetUrl || "";
   const seedRegion =
     initialRegion ||
     (persistedVerdict?.regional.region as VantageRegion | undefined) ||
-    defaultPreset.region;
-  const matchedSeed = VANTAGE_PRESETS.find(
-    (p) => p.url === seedUrl && p.region === seedRegion,
-  );
+    "LATAM-BR";
+  const matchedSeed = seedUrl
+    ? VANTAGE_PRESETS.find((p) => p.url === seedUrl && p.region === seedRegion)
+    : undefined;
 
   const [urlInput, setUrlInput] = useState(seedUrl);
   const [region, setRegion] = useState<VantageRegion>(seedRegion);
-  const [activePresetId, setActivePresetId] = useState<string>(
-    matchedSeed ? matchedSeed.id : initialUrl || persistedVerdict ? "custom" : defaultPreset.id,
+  const [activePresetId, setActivePresetId] = useState<string | null>(
+    matchedSeed ? matchedSeed.id : seedUrl ? "custom" : null,
   );
   const [verdict, setVerdict] = useState<ScanVerdict | null>(persistedVerdict);
-  const [loading, setLoading] = useState(!persistedVerdict);
+  const [loading, setLoading] = useState(false);
   const [errorState, setErrorState] = useState<{ status: number | null; detail: string } | null>(
     null,
   );
@@ -182,13 +181,20 @@ export function CloakingInspector({
   const seqRef = useRef(0);
   const lastHandledNonceRef = useRef<number | null>(null);
   const initialSeedRef = useRef({
-    url: seedUrl,
+    url: explicitInitialUrl,
     region: seedRegion,
     hasPersisted: Boolean(persistedVerdict),
   });
 
   const executeScan = useCallback(
     async (targetUrl: string, targetRegion: VantageRegion) => {
+      if (!targetUrl.trim()) {
+        setErrorState({
+          status: null,
+          detail: "Enter a dApp URL or click a Quick Sample case below to run a differential probe.",
+        });
+        return;
+      }
       const seq = ++seqRef.current;
       setLoading(true);
       setErrorState(null);
@@ -224,7 +230,9 @@ export function CloakingInspector({
   );
 
   useEffect(() => {
-    if (externalTarget || initialSeedRef.current.hasPersisted) return;
+    if (externalTarget || initialSeedRef.current.hasPersisted || !initialSeedRef.current.url) {
+      return;
+    }
     void executeScan(initialSeedRef.current.url, initialSeedRef.current.region);
   }, [executeScan, externalTarget]);
 
@@ -280,19 +288,25 @@ export function CloakingInspector({
 
   const runtime = resolveEngineRuntime(verdict?.engine);
   const isCloaked = verdict?.verdict === "CLOAKED_DRAINER";
+  const isDns422Replay =
+    verdict?.executionMode === "verified_case_replay_422" ||
+    verdict?.verdictDisclaimer === "VERIFIED_CASE_REPLAY_LIVE_DNS_422";
   const isOfflineReplay = Boolean(
     verdict &&
       (verdict.isSimulated ||
         verdict.executionMode === "offline_reference_replay" ||
-        verdict.executionMode === "verified_snapshot"),
+        verdict.executionMode === "verified_snapshot" ||
+        isDns422Replay),
   );
   const sourceBadgeLabel = !verdict
     ? loading
       ? "Probing..."
       : "Standby"
-    : isOfflineReplay
-      ? "Deterministic Proof · NetUID 682"
-      : `${runtime.isRust ? "Live Rust Gateway" : "Live Gateway"} (POST /v1/scan)`;
+    : isDns422Replay
+      ? "Verified Case Replay (Domain Sinkholed / Live DNS 422)"
+      : isOfflineReplay
+        ? "Deterministic Proof · NetUID 682"
+        : `${runtime.label} (POST /v1/scan)`;
   const matchedCase = verdict ? findRealCaseByUrl(verdict.targetUrl) : null;
   const effectiveStateDiff = verdict?.stateDiff ?? matchedCase?.stateDiff ?? null;
   const effectiveZkTls = verdict?.zkTlsWitness ?? matchedCase?.zkTlsWitness ?? null;
@@ -383,7 +397,7 @@ export function CloakingInspector({
                   spellCheck={false}
                   value={urlInput}
                   onChange={(e) => {
-                    setActivePresetId("custom");
+                    setActivePresetId(null);
                     setUrlInput(e.target.value);
                   }}
                   placeholder="https://app.uniswap.org"
@@ -393,7 +407,7 @@ export function CloakingInspector({
                   <button
                     type="button"
                     onClick={() => {
-                      setActivePresetId("custom");
+                      setActivePresetId(null);
                       setUrlInput("");
                     }}
                     aria-label="Clear target URL"
@@ -468,14 +482,29 @@ export function CloakingInspector({
           {errorState && (
             <div
               role="alert"
-              className="mt-4 flex items-start gap-2.5 rounded-inner border border-red/35 bg-[#2a1719] p-3.5 text-[13px] text-fg"
+              className={`mt-4 flex items-start gap-2.5 rounded-inner border p-3.5 text-[13px] text-fg ${
+                errorState.status === 422
+                  ? "border-yellow/35 bg-[#292011]"
+                  : "border-red/35 bg-[#2a1719]"
+              }`}
             >
-              <SfAlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-red" aria-hidden="true" />
+              <SfAlertTriangleIcon
+                className={`mt-0.5 size-4 shrink-0 ${
+                  errorState.status === 422 ? "text-yellow" : "text-red"
+                }`}
+                aria-hidden="true"
+              />
               <div className="min-w-0">
-                <div className="font-medium text-red">
+                <div
+                  className={`font-medium ${
+                    errorState.status === 422 ? "text-yellow" : "text-red"
+                  }`}
+                >
                   {errorState.status === 503
                     ? "Fail-closed 503 (strict_disabled): live probe restricted"
-                    : `Probe request error${errorState.status ? ` (HTTP ${errorState.status})` : ""}`}
+                    : errorState.status === 422
+                      ? "Domain could not be probed live (unresolvable DNS or SSRF policy block)"
+                      : `Probe request error${errorState.status ? ` (HTTP ${errorState.status})` : ""}`}
                 </div>
                 <p className="mt-0.5 break-words font-mono text-[12px] text-muted">{errorState.detail}</p>
               </div>
@@ -683,7 +712,7 @@ export function CloakingInspector({
                     </span>
                   </div>
                   <div className="mt-1 text-[11.5px] text-dim">
-                    Deterministic registry commitment (Keccak-256 · {matchedCase?.pqcAlgorithm || "ML-DSA-65 (fips204) + Ed25519 inter-node"})
+                    Deterministic registry commitment (Keccak-256 · vantage-tlsn 2PC-TLS + PBQC RTT)
                   </div>
                   <div
                     className="mt-1 break-all font-mono text-[12px] text-fg tabular-nums sm:truncate sm:text-[13px]"
@@ -807,7 +836,23 @@ export function CloakingInspector({
                     </div>
                   </div>
                 </div>
-              ) : null}
+              ) : (
+          <div
+            data-testid="inspector-empty-state"
+            className="mt-5 rounded-card border border-dashed border-white/[.12] bg-[#111114] p-8 text-center"
+          >
+            <div className="mx-auto inline-flex size-10 items-center justify-center rounded-full border border-white/[.1] bg-white/[.04] text-muted">
+              <SfTelemetryGlobeIcon className="size-5" aria-hidden="true" />
+            </div>
+            <div className="mt-3 text-[15px] font-medium text-fg">
+              Ready to compare US-DC baseline vs residential witnesses
+            </div>
+            <p className="mx-auto mt-1.5 max-w-lg text-[13px] leading-relaxed text-dim">
+              Paste any dApp URL above or click one of the Quick Sample cases to run a differential
+              cloaking inspection across 8 global regions.
+            </p>
+          </div>
+        )}
             </div>
           </>
         ) : loading ? (
@@ -820,7 +865,23 @@ export function CloakingInspector({
               <div className="h-[580px] rounded-card border border-white/[.06] bg-card-grad/60" />
             </div>
           </div>
-        ) : null}
+        ) : (
+          <div
+            data-testid="inspector-empty-state"
+            className="mt-5 rounded-card border border-dashed border-white/[.12] bg-[#111114] p-8 text-center"
+          >
+            <div className="mx-auto inline-flex size-10 items-center justify-center rounded-full border border-white/[.1] bg-white/[.04] text-muted">
+              <SfTelemetryGlobeIcon className="size-5" aria-hidden="true" />
+            </div>
+            <div className="mt-3 text-[15px] font-medium text-fg">
+              Ready to compare US-DC baseline vs residential witnesses
+            </div>
+            <p className="mx-auto mt-1.5 max-w-lg text-[13px] leading-relaxed text-dim">
+              Paste any dApp URL above or click one of the Quick Sample cases to run a differential
+              cloaking inspection across 8 global regions.
+            </p>
+          </div>
+        )}
       </div>
     </section>
   );

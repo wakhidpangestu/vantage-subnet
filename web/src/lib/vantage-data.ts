@@ -120,15 +120,25 @@ export function formatLatencyMs(value: number | null | undefined): string {
 export function resolveEngineRuntime(engine?: string | null): {
   label: string;
   isRust: boolean;
+  isPython: boolean;
   rawEngine: string;
 } {
   const raw = typeof engine === "string" ? engine.trim() : "";
   const lower = raw.toLowerCase();
-  const isRust = raw === "vantage-rs" || lower.startsWith("vantage-rs");
-  const isPython = lower.includes("python") || lower.includes("fastapi");
+  const isRust = raw === "vantage-rs" || lower.startsWith("vantage-rs") || lower.includes("rust");
+  const isPython =
+    raw === "vantage-py" ||
+    lower.startsWith("vantage-py") ||
+    lower.includes("python") ||
+    lower.includes("fastapi");
   return {
-    label: isRust ? "Rust Axum Engine" : isPython ? "Python Gateway" : "Gateway Endpoint",
+    label: isRust
+      ? "Live Rust Gateway"
+      : isPython
+        ? "Live Python Gateway"
+        : "Gateway Endpoint",
     isRust,
+    isPython,
     rawEngine: raw || "gateway-standby",
   };
 }
@@ -387,10 +397,21 @@ export async function runScanWithFallback(
         return buildRealCaseScanVerdict(matchedCase, region);
       }
       const detail = await parseErrorDetail(res);
-      // A recorded case whose domain no longer resolves cannot be probed live; show its
-      // labelled snapshot replay instead of a raw policy error.
-      if (matchedCase && res.status === 422 && /DNS resolution failed/i.test(detail)) {
-        return buildRealCaseScanVerdict(matchedCase, region);
+      // Recorded demo threat presets whose simulated drainer domains are sinkholed or blocked by
+      // live DNS / SSRF policy fall back cleanly to an explicitly labeled verified case replay.
+      if (matchedCase && res.status === 422) {
+        return buildRealCaseScanVerdict(matchedCase, region, { liveDns422: true });
+      }
+      if (res.status === 422) {
+        throw new ScanUnavailableError(
+          "Domain could not be probed live (unresolvable DNS or SSRF policy block)",
+          {
+            httpStatus: 422,
+            detail: detail
+              ? `Domain could not be probed live (unresolvable DNS or SSRF policy block). Gateway detail: ${detail}`
+              : "Domain could not be probed live (unresolvable DNS or SSRF policy block)",
+          },
+        );
       }
       throw new ScanUnavailableError(`HTTP ${res.status}: ${detail}`, {
         httpStatus: res.status,

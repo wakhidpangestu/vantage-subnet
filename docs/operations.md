@@ -14,8 +14,7 @@ cargo test --manifest-path rust/Cargo.toml --workspace --all-targets
 pnpm --dir web test && pnpm --dir web exec tsc --noEmit && pnpm --dir web build
 ```
 
-Result on this branch: Foundry 77, pytest 371 (11 of them need `bittensor` 11.3.8 or a Playwright
-Chromium and are skipped where those are missing; CI runs them), cargo 119, web 15. Total 582.
+Result on this branch: Foundry 77, pytest 371 (360 non-parity + 11 Rust parity; `bittensor-v11` 36 and `browser-prober` 17 run zero-skip in dedicated CI jobs), cargo 159, web 15. Total 622 unique automated tests.
 
 ## 2. Run the stack locally
 
@@ -134,9 +133,6 @@ must cover the whole response; a larger limit costs more time (about 19 s at 160
 The production image is the Rust gateway (`deploy/vps/Dockerfile.gateway`).
 
 - Single host with TLS: [`deploy/vps/README.md`](../deploy/vps/README.md).
-- Zero-downtime blue-green: [`deploy/BLUE_GREEN.md`](../deploy/BLUE_GREEN.md). Its readiness gate
-  polls `/health`, `/v1/network/health` and `/v1/merkle/latest`; all three are served by the
-  Rust gateway.
 - Web on Vercel: root directory `web`, server-only `VANTAGE_GATEWAY_URL` (and `VANTAGE_API_KEY`
   when the gateway requires keys).
 
@@ -151,7 +147,7 @@ The production image is the Rust gateway (`deploy/vps/Dockerfile.gateway`).
 | Own `VANTAGE_CANARY_BEACON_SECRET` | `vantage cluster` otherwise uses a fixed local value. |
 | `VANTAGE_ALLOW_LOOPBACK_PORTS` and `VANTAGE_ALLOW_LOCAL_CANARY` unset | Both are local-development escape hatches in the SSRF guard. |
 | Registry address in the web app matches the deployment | `REGISTRY_CONTRACT_ADDRESS` in `web/src/lib/testnet-telemetry.mjs`. |
-| Readiness endpoints return 200 on the new image | `python -c "from deploy.blue_green_ctl import check_readiness; print(check_readiness('http://127.0.0.1:8080'))"` |
+| Readiness endpoints return 200 on the new image | `curl -fsS http://127.0.0.1:8080/health && curl -fsS http://127.0.0.1:8080/v1/network/health && curl -fsS http://127.0.0.1:8080/v1/merkle/latest` |
 
 ## 6. What the gateways do and do not serve
 
@@ -161,6 +157,7 @@ The production image is the Rust gateway (`deploy/vps/Dockerfile.gateway`).
 | `GET /v1/merkle/latest`, `POST /v1/merkle/proof` | yes | yes (identical output) |
 | `POST /mcp` | no (use `python -m api.mcp_server`) | yes |
 
-The web app's `/api/gateway` proxy only forwards the routes the web uses (see
-`ALLOWED_GATEWAY_ROUTES` in `web/src/lib/gateway-proxy.mjs`); the Merkle explorer computes its
-tree in the browser and reads the root from chain 945 directly.
+The web app's `/api/gateway` proxy allowlists 15 `(method, path)` routes (see
+`ALLOWED_GATEWAY_ROUTES` in `web/src/lib/gateway-proxy.mjs`), including `/v1/merkle/latest`,
+`/v1/merkle/proof`, `/v1/witness/tlsn/verify`, and `/mcp`, alongside client-side
+`StandardMerkleTree` verification and direct Chain 945 RPC reads.

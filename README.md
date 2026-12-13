@@ -17,7 +17,7 @@
   <img src="https://img.shields.io/badge/Engine-Hybrid%20Rust--First%203--Tier-18181B?style=flat-square" alt="Hybrid Rust-First 3-Tier Runtime" />
   <img src="https://img.shields.io/badge/CI%20Tests-622%20Passing%20(6%20Jobs)-16A34A?style=flat-square" alt="622 CI Tests" />
   <img src="https://img.shields.io/badge/Foundry-77%2F77%20v3%20Merkle-0EA5E9?style=flat-square" alt="Foundry 77/77" />
-  <img src="https://img.shields.io/badge/PQC-Ed25519%20%2B%20ML--DSA--65-2563EB?style=flat-square" alt="Hybrid PQC ML-DSA-65" />
+  <img src="https://img.shields.io/badge/Witness-vantage--tlsn%20(2PC--TLS)%20%2B%20PBQC%20RTT-2563EB?style=flat-square" alt="vantage-tlsn 2PC-TLS + PBQC RTT" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-6B7280?style=flat-square" alt="MIT License" /></a>
 </p>
 
@@ -107,7 +107,7 @@ Every interactive surface in Vantage (`web/` Next.js 16 App Router UI and `exten
 </p>
 
 - **Route:** `/` (`web/src/app/page.tsx`)
-- **What it shows:** The live hero workbench tracing a target origin (`Permit2 Trap`, `Seaport Trap`, `Local Canary`, or `Uniswap Clean`) through `POST /v1/scan`, comparing the `US-DC` datacenter baseline against the regional residential witness, computing the `cloaking_delta`, enforcing JSON-RPC `-32000` pre-click blocking, and displaying the `ML-DSA-65` witness attestation alongside live `Quorum Activity` and `Powered by` / `Built with` stacks.
+- **What it shows:** The live hero workbench tracing a target origin (`Permit2 Trap`, `Seaport Trap`, `ERC-20 Approval`, `Solana Drain`, or `Uniswap Clean`) through `POST /v1/scan`, comparing the `US-DC` datacenter baseline against the regional residential witness, computing the `cloaking_delta`, enforcing JSON-RPC `-32000` pre-click blocking, and displaying the `vantage-tlsn (2PC-TLS) + PBQC RTT` witness attestation alongside live `Quorum Activity` and `Powered by` (including Solana) / `Built with` stacks.
 
 ### 2. Workbench: Cloaking Diff Inspector (`/workbench?tab=inspector`)
 
@@ -125,7 +125,7 @@ Every interactive surface in Vantage (`web/` Next.js 16 App Router UI and `exten
 </p>
 
 - **Route:** `/workbench?tab=telemetry` (`web/src/components/TelemetryBoard.tsx`, `web/src/components/MerkleRegistryExplorer.tsx`)
-- **What it shows:** Live `GET /v1/telemetry`, `GET /v1/feed`, and `/api/subnet-status` (live Finney NetUID 682 + Subtensor EVM Chain 945 v3 fallback) console featuring the interactive 3D dotted **Geo-Vantage Signal Globe** across all 8 canonical regions (`US-DC`, `US-EAST`, `APAC-ID`, `APAC-SG`, `APAC-VN`, `EU-DE`, `EU-GB`, `LATAM-BR`), `/24` Sybil `1/k` decay cards, `0.25x` datacenter overrides, CRv3 cadence, per-miner `NetworkWitness` scores, and the **OpenZeppelin `StandardMerkleTree` v3 Registry Explorer** (`0x44B0...6C42`, `77/77` Foundry tests).
+- **What it shows:** Live `GET /v1/telemetry`, `GET /v1/feed`, and `/api/subnet-status` (live Finney NetUID 682 + Subtensor EVM Chain 945 v3 fallback) console featuring the interactive 3D dotted **Geo-Vantage Signal Globe** across all 8 canonical regions (`US-DC`, `US-EAST`, `APAC-ID`, `APAC-SG`, `APAC-VN`, `EU-DE`, `EU-GB`, `LATAM-BR`), `/24` Sybil `1/k` decay cards, `0.25x` datacenter overrides, CRv3 cadence, per-miner `NetworkWitness` scores, and the **OpenZeppelin `StandardMerkleTree` v3 Registry Explorer** (`0x29dD...944F`, `77/77` Foundry tests).
 
 ### 4. Workbench: Yuma CRv3 Consensus Simulator (`/workbench?tab=simulator`)
 
@@ -205,7 +205,7 @@ flowchart LR
 2. **Bittensor v11 Subnet Bridge, Mutator & Tier-2 Browser Sandbox (`subnet/`, `deploy/`, `simulator/`):**
    - Integrates with `bittensor==11.3.8` (`bt.Wallet`, `bt.Subtensor`, `bt.ServeAxon`, `bt.metagraph.fetch`, `bt.set_weights` with Commit-Reveal v3 via `bittensor-drand`), `CallerGuard` fail-closed sr25519/Ed25519 authentication, `subnet/asymmetric_consensus.py` (1-vs-7 + same-region liar slashing), `subnet/zktls_bridge.py` (`< 32 KB` redacted proofs + PBQC RTT), and `subnet/asn_verifier.py` datacenter `0.25x` overrides.
    - **24/7 Synthetic Drainer Mutator (`subnet/mutator.py`):** Deterministic polymorphic generator covering all 8 regions and drainer vectors (`Permit2`, `Seaport`, `ERC20.transfer`, `Solana SetAuthority`, address poisoning) for continuous adversarial validator testing.
-   - **Tier-2 Hardened Browser Backend (`subnet/browser_backend.py`, `deploy/`):** Routes through Lightpanda CDP or the isolated Playwright Chromium `BrowserPool` (`max_concurrency = 4`, recycle after `32` contexts) inside a non-root **UID `10001`** Docker container with `18` `iptables` + `16` `ip6tables` `OUTPUT` rules and zero-key EIP-6963/Solana sentinels.
+   - **Tier-2 Hardened Browser Backend (`subnet/browser_backend.py`, `deploy/`):** Runs the isolated Playwright Chromium `BrowserPool` (Lightpanda CDP-compatible, `max_concurrency = 4`, recycle after `32` contexts) inside a non-root **UID `10001`** Docker container with `18` `iptables` + `16` `ip6tables` `OUTPUT` rules and zero-key EIP-6963/Solana sentinels.
 3. **Per-Epoch v3 Merkle Threat Registry (`contracts/src/VantageThreatRegistry.sol`, `api/threat_merkle.py`, `subnet/registry_client.py`, `evm_registry.rs`):**
    - `VantageThreatRegistry.sol` v3 implements a 3-pass audit-hardened, per-epoch OpenZeppelin `StandardMerkleTree`-compatible threat registry (`publishEpochRoot`, strict monotonic epoch progression, quorum governance with replay protection, and `77/77` passing Foundry unit, fuzz, audit, and invariant tests).
    - Deployed live on **Subtensor EVM Testnet (`Chain ID 945`, `https://test.chain.opentensor.ai`)** at `0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F` (post-audit v3 build, deploy tx `0xfff052a7...cb142f6f`, block `8649830`; [`VantageThreatRegistry.sol`](contracts/src/VantageThreatRegistry.sol), verified in [`artifacts/phase3/evm_registry_v3_proof.json`](artifacts/phase3/evm_registry_v3_proof.json); the earlier pre-audit build at `0x44B01f2A...c3346C42` is recorded in [`artifacts/phase3/evm_registry_proof.json`](artifacts/phase3/evm_registry_proof.json)), with exact leaf/digest parity across Solidity, Python (`api/threat_merkle.py`), Rust (`evm_registry.rs`), and TypeScript (`web/src/lib/threat-merkle.mjs`), while Bittensor Subtensor remains the sole source of consensus truth.
@@ -225,7 +225,7 @@ flowchart LR
 ### 1. Single-Binary Rust Cluster & Benchmark (`rust/`)
 
 ```bash
-# Run Rust workspace unit & integration tests (112/112)
+# Run Rust workspace unit & integration tests (159/159)
 cargo test --manifest-path rust/Cargo.toml --workspace --all-targets
 
 # Launch the full local cluster (canary :8090, 5 miners :8091..8095, validator loop, gateway :8080, web :3000)
@@ -360,7 +360,7 @@ Tracked via `scripts/ops/checkpoint2_readiness.py` (`VERIFIED_LOCAL: VERIFIED`, 
 3. **Gate 3 - 2-3 Physically Separate Geographic Egress Hosts (`PENDING_EXTERNAL`):** Provisioning 2 to 3 physically distinct VPS/residential hosts running `scripts/servers/egress_witness_server.py` and regional miners (`egress_verified = true`, `multi_region_independent = true`).
 4. **Gate 4 - Public Web Dashboard & Gateway URL (`PENDING_EXTERNAL`):** Hosting `web/` and the Rust gateway over public HTTPS and validating with `--dashboard-url https://...`.
 
-*Roadmap primitives scheduled for Phase 4:* 4-leaf `TranscriptCommitment` runtime wire-up (currently unit-tested in `vantage-core`), TLSNotary witness verification in the Python validator (the Rust miner and validator already carry and score them), zkVM STARK / Noir `/24` proofs, permissionless `VantageThreatRegistryV2.sol`, and live Stripe/x402 commercial billing (`live_billing_enabled: false`).
+*Roadmap primitives scheduled for Phase 4:* 4-leaf `TranscriptCommitment` runtime wire-up (currently unit-tested in `vantage-core`), Python validator `vantage-tlsn` verification parity and Phase 4 mainnet selective `vantage-tlsn` escalation for disputed verdicts (Rust miner and validator notarization and scoring are already live), zkVM STARK / Noir `/24` proofs, permissionless ZK verifier extension for `VantageThreatRegistry.sol`, and live Stripe/x402 commercial billing (`live_billing_enabled: false`).
 
 ---
 

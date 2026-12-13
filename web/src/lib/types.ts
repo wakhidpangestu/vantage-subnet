@@ -72,6 +72,29 @@ export interface RegistryCommitmentInfo {
   isFlagged?: boolean | null;
 }
 
+export interface LiveStateDiffItem {
+  asset: string;
+  delta_display: string;
+  recipient_or_spender: string | null;
+  is_unlimited: boolean;
+  risk_level: string;
+  storage_slot: string | null;
+}
+
+export interface LiveIntentMismatch {
+  detected: boolean;
+  claimed_intent?: string | null;
+  actual_vector?: string | null;
+  summary?: string | null;
+  severity?: string | null;
+}
+
+export interface LiveDomainlessFirewall {
+  address_poisoning_detected: boolean;
+  matched_counterparty?: string | null;
+  [key: string]: unknown;
+}
+
 export interface StateDiffPreview {
   engine: string;
   claimedUiIntent: string;
@@ -80,6 +103,7 @@ export interface StateDiffPreview {
   assetSymbol: string;
   targetContract: string;
   spenderOrAuthority: string | null;
+  source?: "live_gateway" | "inferred_fallback";
 }
 
 export interface ZkTlsWitnessMetadata {

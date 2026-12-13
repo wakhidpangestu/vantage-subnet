@@ -14,8 +14,8 @@ import {
   parseRegistryCommitmentContract,
 } from "../src/lib/vantage-contracts.mjs";
 
-test("gateway proxy allowlists strictly the 11 (method, path) pairs", () => {
-  assert.equal(ALLOWED_GATEWAY_ROUTES.size, 11);
+test("gateway proxy allowlists strictly the 15 (method, path) pairs", () => {
+  assert.equal(ALLOWED_GATEWAY_ROUTES.size, 15);
   const base = "https://gateway.example.com";
 
   for (const [method, segments] of [
@@ -30,15 +30,27 @@ test("gateway proxy allowlists strictly the 11 (method, path) pairs", () => {
     ["GET", ["v1", "economics"]],
     ["POST", ["v1", "keys"]],
     ["GET", ["v1", "keys", "me"]],
+    ["GET", ["v1", "merkle", "latest"]],
+    ["POST", ["v1", "merkle", "proof"]],
+    ["POST", ["v1", "witness", "tlsn", "verify"]],
+    ["POST", ["mcp"]],
   ]) {
     const res = resolveAllowedGatewayTarget(method, segments, "?a=1", base);
     assert.equal(res.ok, true, `${method} /${segments.join("/")} should be allowed`);
   }
 
   // Wrong method on known path -> 403
-  const wrongMethod = resolveAllowedGatewayTarget("GET", ["v1", "scan"], "", base);
-  assert.equal(wrongMethod.ok, false);
-  assert.equal(wrongMethod.status, 403);
+  for (const [method, segments] of [
+    ["GET", ["v1", "scan"]],
+    ["POST", ["v1", "merkle", "latest"]],
+    ["GET", ["v1", "merkle", "proof"]],
+    ["GET", ["v1", "witness", "tlsn", "verify"]],
+    ["GET", ["mcp"]],
+  ]) {
+    const wrongMethod = resolveAllowedGatewayTarget(method, segments, "", base);
+    assert.equal(wrongMethod.ok, false);
+    assert.equal(wrongMethod.status, 403);
+  }
 
   // Unknown path -> 404
   const unknownPath = resolveAllowedGatewayTarget("GET", ["v1", "admin"], "", base);
@@ -219,13 +231,35 @@ test("live parser contract helpers handle evidence_bytes32, blocked, no FNV hash
   assert.equal(deriveFeedModeFromProvenance("single_host_canary", false), "canary");
   assert.equal(deriveFeedModeFromProvenance("offline_demo", false), "demo");
 
-  // Guard contract reads checkJson.blocked and does not fabricate FNV hashes on live responses
+  // Guard contract reads checkJson.blocked and preserves live state_diff / tier0 fields
   const guardParsed = extractLiveRpcGuardFields(
-    { blocked: false, verdict: "SAFE_PASS" },
+    {
+      blocked: false,
+      verdict: "SAFE_PASS",
+      tier_executed: "tier0_local_sim",
+      state_diff: [
+        {
+          asset: "ERC20_USDC",
+          delta_display: "approve unlimited -> 0xdead",
+          recipient_or_spender: "0xdead",
+          is_unlimited: true,
+          risk_level: "CRITICAL",
+          storage_slot: null,
+        },
+      ],
+      intent_mismatch: { detected: true, summary: "Unlimited approval mismatch" },
+      domainless_firewall: { address_poisoning_detected: false },
+      simulation: { engine: "revm-43" },
+    },
     { blocked: true, cloaking_delta: 0.88 },
   );
   assert.equal(guardParsed.flagged, true);
   assert.equal(guardParsed.evidenceHash, "--");
   assert.equal(guardParsed.domainHash, "--");
   assert.equal(guardParsed.reportId, null);
+  assert.equal(guardParsed.tierExecuted, "tier0_local_sim");
+  assert.equal(guardParsed.rawStateDiff.length, 1);
+  assert.equal(guardParsed.intentMismatch.detected, true);
+  assert.equal(guardParsed.domainlessFirewall.address_poisoning_detected, false);
+  assert.equal(guardParsed.simulation.engine, "revm-43");
 });

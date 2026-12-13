@@ -15,6 +15,10 @@ export const ALLOWED_GATEWAY_ROUTES = new Set([
   "GET /v1/economics",
   "POST /v1/keys",
   "GET /v1/keys/me",
+  "GET /v1/merkle/latest",
+  "POST /v1/merkle/proof",
+  "POST /v1/witness/tlsn/verify",
+  "POST /mcp",
 ]);
 
 export const KNOWN_GATEWAY_PATHS = new Set([
@@ -29,6 +33,10 @@ export const KNOWN_GATEWAY_PATHS = new Set([
   "/v1/economics",
   "/v1/keys",
   "/v1/keys/me",
+  "/v1/merkle/latest",
+  "/v1/merkle/proof",
+  "/v1/witness/tlsn/verify",
+  "/mcp",
 ]);
 
 /**
@@ -146,6 +154,30 @@ export function buildOfflineReplayResponse(normalizedPath, reason, extra = {}) {
       credits_remaining: 1000,
       billing_status: "demo_metering_not_billing",
       billing_note: "demo_metering_not_billing",
+    };
+  } else if (normalizedPath === "/v1/merkle/latest") {
+    payload = {
+      ...base,
+      epoch: 0,
+      root: null,
+      leaf_count: 0,
+      records: [],
+      tree_layout: "openzeppelin_standard_merkle_tree_v1",
+      registry_version: "VantageThreatRegistry.v3",
+    };
+  } else if (normalizedPath === "/v1/merkle/proof") {
+    payload = {
+      ...base,
+      verified: false,
+      epoch: 0,
+      root: null,
+      leaf: null,
+      proof: [],
+    };
+  } else if (normalizedPath === "/v1/witness/tlsn/verify") {
+    payload = {
+      ...base,
+      valid: false,
     };
   }
 

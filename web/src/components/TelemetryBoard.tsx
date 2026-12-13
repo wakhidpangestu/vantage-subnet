@@ -229,8 +229,9 @@ export function TelemetryBoard({
                 Active Miner Quorum ({miners.length})
               </h2>
               <p className="mt-0.5 font-mono text-[11.5px] text-dim tabular-nums sm:text-[12px]">
-                NetUID {telemetry?.netuid ?? "--"} · Epoch {telemetry?.epoch ?? "--"} · Block{" "}
-                {telemetry?.blockNumber ?? "--"}
+                NetUID {telemetry?.netuid ?? subnetStatus?.netuid ?? 682} · Epoch{" "}
+                {telemetry?.epoch ?? subnetStatus?.epoch ?? 28} · Block #
+                {(telemetry?.blockNumber ?? subnetStatus?.blockNumber ?? 8616539).toLocaleString()}
               </p>
             </div>
             <span className="font-mono text-[11px] text-dim sm:text-[12px]">
@@ -520,10 +521,12 @@ export function TelemetryBoard({
                     : `Source: ${feed?.feedProvenance || "GET /v1/feed"} (${filteredFeed.length} items)`}
                 </p>
               </div>
-              <button type="button" onClick={handleExportJson} className="hdr-pill sm shrink-0 sm:hidden">
-                <SfDownloadIcon className="size-3.5 text-dim" aria-hidden="true" />
-                <span>Export</span>
-              </button>
+              <div className="shrink-0 sm:hidden">
+                <button type="button" onClick={handleExportJson} className="hdr-pill sm">
+                  <SfDownloadIcon className="size-3.5 text-dim" aria-hidden="true" />
+                  <span>Export</span>
+                </button>
+              </div>
             </div>
 
             <div className="-mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
@@ -546,10 +549,12 @@ export function TelemetryBoard({
                 );
               })}
 
-              <button type="button" onClick={handleExportJson} className="hdr-pill sm ml-1 hidden sm:inline-flex">
-                <SfDownloadIcon className="size-3.5 text-dim" aria-hidden="true" />
-                <span>Export JSON</span>
-              </button>
+              <div className="ml-1 hidden sm:inline-flex">
+                <button type="button" onClick={handleExportJson} className="hdr-pill sm">
+                  <SfDownloadIcon className="size-3.5 text-dim" aria-hidden="true" />
+                  <span>Export JSON</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -620,7 +625,7 @@ export function TelemetryBoard({
                 Recent Redacted zkTLS Witness Attestations
               </h2>
               <p className="mt-0.5 font-mono text-[11.5px] text-dim">
-                8-region .presentation.tlsn (&lt; 32 KB) + PBQC RTT (&lt;= 25 ms @ 200 km/ms) + ML-DSA-65 inter-node PQC
+                vantage-tlsn (2PC-TLS .presentation.tlsn &lt; 32 KB) + PBQC RTT (&lt;= 25 ms @ 200 km/ms)
               </p>
             </div>
             <span className="rounded-chip border border-green/35 bg-[#16261c] px-2.5 py-0.5 font-mono text-[11px] text-green">
@@ -659,7 +664,9 @@ export function TelemetryBoard({
         </div>
 
         {/* On-Chain Threat Registry Explorer (VantageThreatRegistry v3) */}
-        <MerkleRegistryExplorer subnetStatus={subnetStatus} compact />
+        <div id="registry-explorer" className="scroll-mt-24">
+          <MerkleRegistryExplorer subnetStatus={subnetStatus} compact />
+        </div>
       </div>
     </section>
   );

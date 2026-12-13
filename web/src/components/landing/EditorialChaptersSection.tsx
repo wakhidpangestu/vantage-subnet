@@ -53,7 +53,7 @@ export function EditorialChaptersSection() {
   const [triageFilter, setTriageFilter] = useState<"quarantined" | "clean" | "waf" | "slashed">(
     "quarantined",
   );
-  const [searchQuery, setSearchQuery] = useState("permit");
+  const [searchQuery, setSearchQuery] = useState("");
 
   const setupChapter = useCallback((block: HTMLElement, g: typeof import("gsap").default) => {
     const isDesktop = window.matchMedia("(min-width: 768px)").matches;
@@ -142,8 +142,7 @@ export function EditorialChaptersSection() {
       glyphTl.to(
         glyph,
         {
-          keyframes: { x: [0, d, 0, -d, 0], y: [-d, 0, d, 0, -d] },
-          easeEach: "sine.inOut",
+          keyframes: { x: [0, d, 0, -d, 0], y: [-d, 0, d, 0, -d], easeEach: "sine.inOut" },
           rotate: idx ? -40 : 40,
           ease: "none",
         },
@@ -266,8 +265,8 @@ export function EditorialChaptersSection() {
                       <span className="text-fg">&lt;= 25 ms</span>
                     </div>
                     <div className="flex justify-between font-mono text-[11.5px]">
-                      <span className="text-dim">inter_node</span>
-                      <span className="text-fg">ML-DSA-65</span>
+                      <span className="text-dim">witness</span>
+                      <span className="text-fg">vantage-tlsn 2PC</span>
                     </div>
                   </div>
                 </div>
@@ -481,10 +480,36 @@ export function EditorialChaptersSection() {
                   aria-label="Quick search vectors"
                   type="text"
                   value={searchQuery}
+                  placeholder="Filter vectors (e.g. permit, seaport, rtt)..."
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="min-w-0 flex-1 bg-transparent font-mono text-[12.5px] text-fg focus:outline-none"
+                  className="min-w-0 flex-1 bg-transparent font-mono text-[12.5px] text-fg placeholder:text-dim focus:outline-none"
                 />
                 <span className="kbd">⌘K</span>
+              </div>
+              <div className="mt-2.5 flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+                {[
+                  { label: "All", q: "" },
+                  { label: "Permit2", q: "permit" },
+                  { label: "Seaport", q: "seaport" },
+                  { label: "Physics", q: "physics" },
+                ].map((chip) => {
+                  const active = searchQuery.trim().toLowerCase() === chip.q;
+                  return (
+                    <button
+                      key={chip.label}
+                      type="button"
+                      onClick={() => setSearchQuery(chip.q)}
+                      aria-pressed={active}
+                      className={`rounded-full border px-2.5 py-0.5 transition-colors ${
+                        active
+                          ? "border-transparent bg-primary font-medium text-primary-fg"
+                          : "border-white/[.08] bg-inset text-muted hover:text-fg"
+                      }`}
+                    >
+                      {chip.label}
+                    </button>
+                  );
+                })}
               </div>
               <div className="mt-3 space-y-1.5 font-mono text-[12px]">
                 {[

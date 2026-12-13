@@ -1,7 +1,118 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" fill="none">
-  <rect width="80" height="80" rx="18" fill="#141416"/>
-  <g transform="translate(8 8) scale(0.8)">
-    <path d="M14 22L31 56Q36 66 42 56L55 34" stroke="#FFFFFF" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
-    <circle cx="64.5" cy="18.2" r="6.2" fill="#FF451A"/>
-  </g>
+  <defs>
+    <linearGradient id="ca-bg" x1="40" y1="3" x2="40" y2="77" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#272A34"/>
+      <stop offset="48%" stop-color="#171921"/>
+      <stop offset="100%" stop-color="#0D0F14"/>
+    </linearGradient>
+    <linearGradient id="ca-rim" x1="40" y1="3" x2="40" y2="77" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.42"/>
+      <stop offset="22%" stop-color="#FFFFFF" stop-opacity="0.14"/>
+      <stop offset="75%" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.10"/>
+    </linearGradient>
+    <linearGradient id="ca-shield-l" x1="16" y1="18" x2="36" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#353946"/>
+      <stop offset="45%" stop-color="#1E2029"/>
+      <stop offset="100%" stop-color="#0F1016"/>
+    </linearGradient>
+    <linearGradient id="ca-shield-r" x1="64" y1="18" x2="44" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3A3E4C"/>
+      <stop offset="42%" stop-color="#1A1C24"/>
+      <stop offset="100%" stop-color="#0E0F14"/>
+    </linearGradient>
+    <linearGradient id="ca-glass-sheen" x1="18" y1="16" x2="58" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="55%" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="ca-outer-edge" x1="40" y1="16" x2="40" y2="66" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.45"/>
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.22"/>
+    </linearGradient>
+    <linearGradient id="ca-orange-rim" x1="40" y1="17" x2="40" y2="65" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF6B3D"/>
+      <stop offset="50%" stop-color="#FF451A"/>
+      <stop offset="100%" stop-color="#E5350E"/>
+    </linearGradient>
+    <radialGradient id="ca-core-glow" cx="40" cy="41" r="18" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF5A2C" stop-opacity="0.52"/>
+      <stop offset="55%" stop-color="#FF451A" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#FF451A" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="ca-clip-l">
+      <path d="M37.4 16.5 L18.2 23.6 Q15.8 24.5 16.0 27.1 C16.6 43.2 23.8 56.6 35.8 64.4 Q37.4 65.4 37.8 63.5 L32.6 41.0 L37.8 18.5 Q38.1 16.2 37.4 16.5 Z"/>
+    </clipPath>
+    <clipPath id="ca-clip-r">
+      <path d="M42.6 16.5 L61.8 23.6 Q64.2 24.5 64.0 27.1 C63.4 43.2 56.2 56.6 44.2 64.4 Q42.6 65.4 42.2 63.5 L47.4 41.0 L42.2 18.5 Q41.9 16.2 42.6 16.5 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Sculpted obsidian Apple-style squircle -->
+  <rect x="3" y="3" width="74" height="74" rx="18" fill="url(#ca-bg)"/>
+  <rect x="3.6" y="3.6" width="72.8" height="72.8" rx="17.4" stroke="url(#ca-rim)" stroke-width="1.2"/>
+
+  <!-- Warm aperture back-glow -->
+  <ellipse cx="40" cy="41" rx="15" ry="22" fill="url(#ca-core-glow)"/>
+
+  <!-- Left faceted dark glass shield half -->
+  <path
+    d="M37.4 16.5 L18.2 23.6 Q15.8 24.5 16.0 27.1 C16.6 43.2 23.8 56.6 35.8 64.4 Q37.4 65.4 37.8 63.5 L32.6 41.0 L37.8 18.5 Q38.1 16.2 37.4 16.5 Z"
+    fill="url(#ca-shield-l)"
+    stroke="url(#ca-outer-edge)"
+    stroke-width="0.9"
+    stroke-linejoin="round"
+  />
+  <!-- Left glass diagonal highlight -->
+  <polygon points="14,16 40,16 34,37 14,47" fill="url(#ca-glass-sheen)" clip-path="url(#ca-clip-l)"/>
+
+  <!-- Right faceted dark glass shield half -->
+  <path
+    d="M42.6 16.5 L61.8 23.6 Q64.2 24.5 64.0 27.1 C63.4 43.2 56.2 56.6 44.2 64.4 Q42.6 65.4 42.2 63.5 L47.4 41.0 L42.2 18.5 Q41.9 16.2 42.6 16.5 Z"
+    fill="url(#ca-shield-r)"
+    stroke="url(#ca-outer-edge)"
+    stroke-width="0.9"
+    stroke-linejoin="round"
+  />
+  <!-- Right glass diagonal highlight -->
+  <polygon points="40,16 66,16 66,28 45,42" fill="url(#ca-glass-sheen)" clip-path="url(#ca-clip-r)"/>
+
+  <!-- Glowing Signal Orange (#FF451A) inner split edges -->
+  <path
+    d="M37.8 18.4 L32.7 41.0 L37.8 63.6"
+    stroke="#FF451A"
+    stroke-width="2.6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    opacity="0.32"
+  />
+  <path
+    d="M37.8 18.4 L32.7 41.0 L37.8 63.6"
+    stroke="url(#ca-orange-rim)"
+    stroke-width="1.35"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M42.2 18.4 L47.3 41.0 L42.2 63.6"
+    stroke="#FF451A"
+    stroke-width="2.6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    opacity="0.32"
+  />
+  <path
+    d="M42.2 18.4 L47.3 41.0 L42.2 63.6"
+    stroke="url(#ca-orange-rim)"
+    stroke-width="1.35"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- Crisp luminous white diamond core -->
+  <path
+    d="M40 24.8 L44.9 41.0 L40 57.2 L35.1 41.0 Z"
+    fill="#FFFFFF"
+  />
 </svg>

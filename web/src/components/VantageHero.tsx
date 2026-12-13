@@ -12,7 +12,10 @@ import {
 import type { FeedPayload, ScanVerdict, TelemetryPayload, VantageRegion } from "@/lib/types";
 import type { HealthReadout } from "@/lib/use-live-data";
 import { useSubnetStatus } from "@/lib/use-live-data";
-import { FINNEY_EXPLORER_URL } from "@/lib/testnet-telemetry.mjs";
+import {
+  REGISTRY_CONTRACT_ADDRESS,
+  getFinneyExplorerUrl,
+} from "@/lib/testnet-telemetry.mjs";
 import {
   ScanUnavailableError,
   VANTAGE_REGIONS,
@@ -74,14 +77,11 @@ function shortFingerprint(value?: string | null): string {
   return `${value.slice(0, 8)}..${value.slice(-6)}`;
 }
 
-const DEFAULT_HERO_PRESET =
-  HERO_DISPATCH_PRESETS.find((p) => p.id === "uniswap-clean") ?? HERO_DISPATCH_PRESETS[0];
-
 export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
   const [canvasView, setCanvasView] = useState<"graph" | "scenarios">("scenarios");
-  const [urlInput, setUrlInput] = useState(DEFAULT_HERO_PRESET.url);
-  const [region, setRegion] = useState<VantageRegion>(DEFAULT_HERO_PRESET.region);
-  const [activePresetId, setActivePresetId] = useState<string>(DEFAULT_HERO_PRESET.id);
+  const [urlInput, setUrlInput] = useState("");
+  const [region, setRegion] = useState<VantageRegion>("LATAM-BR");
+  const [activePresetId, setActivePresetId] = useState<string | null>(null);
   const [verdict, setVerdict] = useState<ScanVerdict | null>(null);
   const [loading, setLoading] = useState(false);
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
@@ -143,6 +143,10 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
   }, [userInteracted]);
 
   const runDispatch = useCallback(async (targetUrl: string, targetRegion: VantageRegion) => {
+    if (!targetUrl.trim()) {
+      setErrorDetail("Paste a dApp URL or click a Quick Sample below to probe across 8 global regions.");
+      return;
+    }
     const seq = ++seqRef.current;
     setLoading(true);
     setErrorDetail(null);
@@ -162,10 +166,6 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
       if (seq === seqRef.current) setLoading(false);
     }
   }, []);
-
-  useEffect(() => {
-    void runDispatch(DEFAULT_HERO_PRESET.url, DEFAULT_HERO_PRESET.region);
-  }, [runDispatch]);
 
   const measureWires = useCallback(() => {
     const container = stageRef.current;
@@ -210,6 +210,12 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
   }, [measureWires, verdict, loading, errorDetail]);
 
   function handlePresetChange(presetId: string) {
+    if (!presetId || presetId === "custom") {
+      setActivePresetId(null);
+      return;
+    }
+    setUserInteracted(true);
+    setCanvasView("scenarios");
     setActivePresetId(presetId);
     const found = HERO_DISPATCH_PRESETS.find((p) => p.id === presetId);
     if (!found) return;
@@ -247,12 +253,16 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
   }
 
   const isCloaked = verdict?.verdict === "CLOAKED_DRAINER";
-  const deltaPct = verdict ? Math.round(verdict.cloakingDelta * 100) : 0;
+  const isDns422Replay =
+    verdict?.executionMode === "verified_case_replay_422" ||
+    verdict?.verdictDisclaimer === "VERIFIED_CASE_REPLAY_LIVE_DNS_422";
+  const deltaPct = verdict ? Math.round(verdict.cloakingDelta * 100) : null;
   const isOfflineReplay = Boolean(
     verdict &&
       (verdict.isSimulated ||
         verdict.executionMode === "offline_reference_replay" ||
-        verdict.executionMode === "verified_snapshot"),
+        verdict.executionMode === "verified_snapshot" ||
+        isDns422Replay),
   );
   const scanRuntime = resolveEngineRuntime(verdict?.engine ?? health?.engine);
   const gatewayStatus =
@@ -262,12 +272,19 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
       ? String(telemetry.miners.length)
       : String(subnetStatus?.minersCount ?? 6);
   const flaggedCountDisplay = feed ? String(feed.items.length) : "4";
+  const liveFinneyBlock =
+    testnet?.finney.reachable && testnet.finney.blockNumber !== null
+      ? testnet.finney.blockNumber
+      : subnetStatus?.blockNumber ?? null;
+  const dynamicFinneyExplorerUrl = getFinneyExplorerUrl(liveFinneyBlock);
+  const shortRegistry = `${REGISTRY_CONTRACT_ADDRESS.slice(0, 6)}...${REGISTRY_CONTRACT_ADDRESS.slice(-4)}`;
 
-  const workbenchHref = `/workbench?${new URLSearchParams({
-    tab: "inspector",
-    url: urlInput,
-    region,
-  }).toString()}`;
+  const workbenchParams = new URLSearchParams({ tab: "inspector" });
+  if (urlInput.trim()) {
+    workbenchParams.set("url", urlInput.trim());
+    workbenchParams.set("region", region);
+  }
+  const workbenchHref = `/workbench?${workbenchParams.toString()}`;
 
   const primarySelector = verdict?.regional.selectors[0]?.selector;
 
@@ -288,10 +305,10 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
           style={{ "--d": "0.05s" } as React.CSSProperties}
         >
           <a
-            href={FINNEY_EXPLORER_URL}
+            href={dynamicFinneyExplorerUrl}
             target="_blank"
             rel="noopener noreferrer"
-            title="Polkadot.js Finney Explorer · NetUID 682"
+            title={`Polkadot.js Finney Explorer · NetUID 682 · Block #${(liveFinneyBlock ?? 8606802).toLocaleString()}`}
             className="inline-flex h-8 items-center gap-2 rounded-[8px] border border-white/[.08] bg-[#131315] pr-3 pl-1.5 font-mono text-[12px] text-muted no-underline transition-colors hover:border-white/[.16] sm:h-9 sm:gap-2.5 sm:pr-3.5 sm:text-[13.5px]"
           >
             <span className="grid size-5 place-items-center rounded-[5px] bg-[#0a0a0c] text-white ring-1 ring-white/15 sm:size-6">
@@ -319,8 +336,8 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
           </a>
 
           <Link
-            href="/workbench?tab=telemetry"
-            title={`Subtensor EVM Chain 945 · Registry 0x44B0...6C42 · Block #${testnet?.evm.blockNumber ?? "--"}`}
+            href="/workbench?tab=telemetry#registry-explorer"
+            title={`Subtensor EVM Chain 945 · Registry ${shortRegistry} · Block #${testnet?.evm.blockNumber ?? "--"}`}
             className="inline-flex h-8 items-center gap-2 rounded-[8px] border border-green/25 bg-[#111613] px-2.5 font-mono text-[12px] text-fg no-underline transition-colors hover:border-green/45 sm:h-9 sm:px-3 sm:text-[13px]"
           >
             <span
@@ -328,7 +345,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
               aria-hidden="true"
             />
             <span>
-              Chain 945 <span className="text-green">{testnet?.evm.reachable ? "Live" : "Verified"}</span>
+              Chain 945 <span className="text-green">{testnet?.evm.reachable ? "RPC Verified" : "Verified"}</span>
             </span>
           </Link>
 
@@ -361,7 +378,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
           className="lh-up mt-1 text-[clamp(14px,1.5vw,20px)] leading-tight text-dim sm:text-[clamp(16px,1.5vw,20px)]"
           style={{ "--d": "0.22s" } as React.CSSProperties}
         >
-          Hybrid Rust-First Runtime · Tier-0 revm/LiteSVM + 2 MB QuickJS + 8-region zkTLS witnesses
+          Hybrid Rust-First Runtime · Tier-0 revm/LiteSVM + 2 MiB QuickJS + vantage-tlsn (2PC-TLS) + PBQC RTT
         </p>
 
         {/* Deterministic Proof Strip Above the Fold */}
@@ -577,14 +594,14 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                             ariaLabel="Target preset"
                             size="sm"
                             className="min-w-0 flex-1"
-                            value={activePresetId}
+                            value={activePresetId ?? "custom"}
                             onChange={(val) => handlePresetChange(val)}
                             options={[
+                              { value: "custom", label: "Select Quick Sample..." },
                               ...HERO_DISPATCH_PRESETS.map((p) => ({
                                 value: p.id,
                                 label: p.label,
                               })),
-                              { value: "custom", label: "Custom URL" },
                             ]}
                           />
                         </div>
@@ -595,11 +612,12 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                             aria-label="Target URL"
                             type="text"
                             value={urlInput}
+                            placeholder="https://app.uniswap.org"
                             onChange={(e) => {
-                              setActivePresetId("custom");
+                              setActivePresetId(null);
                               setUrlInput(e.target.value);
                             }}
-                            className="lab-field font-mono text-[12px]"
+                            className="lab-field font-mono text-[12px] placeholder:text-dim"
                           />
                         </div>
 
@@ -611,7 +629,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                             className="min-w-0 flex-1"
                             value={region}
                             onChange={(val) => {
-                              setActivePresetId("custom");
+                              setActivePresetId(null);
                               setRegion(val as VantageRegion);
                             }}
                             options={VANTAGE_REGIONS.map((item) => ({
@@ -645,13 +663,13 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                       />
                       <span className="kdot" />
                       <b>Call POST /v1/scan</b>
-                      <span className={`lab-badge ${isCloaked ? "warn" : "ok"}`}>
+                      <span className={`lab-badge ${!verdict ? "dim" : isCloaked ? "warn" : "ok"}`}>
                         <i />
-                        delta {deltaPct}%
+                        delta {deltaPct !== null ? `${deltaPct}%` : "--"}
                       </span>
-                      <span className={`lab-badge ${isCloaked ? "revert" : "pass"}`}>
+                      <span className={`lab-badge ${!verdict ? "dim" : isCloaked ? "revert" : "pass"}`}>
                         <i />
-                        {isCloaked ? "Cloaked" : "Clear"}
+                        {!verdict ? "Idle" : isCloaked ? "Cloaked" : "Clear"}
                       </span>
                       <i
                         data-port="scan-out-flow"
@@ -660,7 +678,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                       />
                     </div>
 
-                    <div className={`lab-body ${isCloaked ? "run-revert" : "run-pass"}`}>
+                    <div className={`lab-body ${!verdict ? "" : isCloaked ? "run-revert" : "run-pass"}`}>
                       <div className="lab-inner">
                         <div className="lab-kind">
                           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -668,6 +686,15 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                           </svg>
                           <span>Differential Probe</span>
                         </div>
+
+                        {!verdict && !loading ? (
+                          <div
+                            data-testid="hero-idle-prompt"
+                            className="my-2 rounded-inner border border-white/[.07] bg-[#0b0b0d]/90 px-3 py-2.5 text-[12px] leading-relaxed text-muted"
+                          >
+                            Paste a dApp URL or click a Quick Sample below to probe across 8 global regions.
+                          </div>
+                        ) : null}
 
                         <div className="lab-prow">
                           <span className="lab-pin">
@@ -680,8 +707,9 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                           </span>
                           <span className="lab-pout font-mono text-[11.5px]">
                             <em>
-                              HTTP {verdict?.baseline.httpStatus ?? 200} ·{" "}
-                              {verdict ? formatLatencyMs(verdict.baseline.latencyMs) : "--"}
+                              {verdict
+                                ? `HTTP ${verdict.baseline.httpStatus} · ${formatLatencyMs(verdict.baseline.latencyMs)}`
+                                : "Standby"}
                             </em>
                             <i
                               className="sock"
@@ -700,8 +728,9 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                           </span>
                           <span className="lab-pout font-mono text-[11.5px]">
                             <em>
-                              HTTP {verdict?.regional.httpStatus ?? 200} ·{" "}
-                              {verdict ? formatLatencyMs(verdict.regional.latencyMs) : "--"}
+                              {verdict
+                                ? `HTTP ${verdict.regional.httpStatus} · ${formatLatencyMs(verdict.regional.latencyMs)}`
+                                : "Standby"}
                             </em>
                             <i
                               className="sock"
@@ -724,24 +753,30 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                               {loading
                                 ? "probing..."
                                 : verdict
-                                  ? isOfflineReplay
-                                    ? "Verified Snapshot · NetUID 682"
-                                    : `${scanRuntime.isRust ? "Live Rust Gateway" : "Live Gateway"} (POST /v1/scan)`
-                                  : gatewayStatus === "snapshot"
-                                    ? "Verified Snapshot · NetUID 682"
-                                    : "Connecting..."}
+                                  ? isDns422Replay
+                                    ? "Verified Case Replay (Live DNS 422)"
+                                    : isOfflineReplay
+                                      ? "Verified Snapshot · NetUID 682"
+                                      : `${scanRuntime.label} (POST /v1/scan)`
+                                  : "Ready · 1-vs-7 regional quorum"}
                             </span>
                           </span>
                           <span className="lab-pout font-mono text-[11.5px]">
-                            <em className={isCloaked ? "text-red" : "text-green"}>
-                              {primarySelector || (isCloaked ? "drainer_hook" : "0 hooks")}
+                            <em className={!verdict ? "text-dim" : isCloaked ? "text-red" : "text-green"}>
+                              {!verdict
+                                ? "awaiting target"
+                                : primarySelector || (isCloaked ? "drainer_hook" : "0 hooks")}
                             </em>
                             <i
                               data-port="scan-out-verdict"
                               className="sock on"
                               style={
                                 {
-                                  "--c": isCloaked ? "var(--red)" : "var(--green)",
+                                  "--c": !verdict
+                                    ? "var(--dim)"
+                                    : isCloaked
+                                      ? "var(--red)"
+                                      : "var(--green)",
                                 } as React.CSSProperties
                               }
                             />
@@ -758,12 +793,12 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                       <div className="lab-card-head">
                         <span className="kdot" />
                         <b>Pre-click RPC gate</b>
-                        <span className="lab-badge pass">
+                        <span className={`lab-badge ${!verdict ? "dim" : isCloaked ? "revert" : "pass"}`}>
                           <i />
-                          {isCloaked ? "Blocked" : "Clear"}
+                          {!verdict ? "Standby" : isCloaked ? "Blocked" : "Clear"}
                         </span>
                       </div>
-                      <div className={`lab-body ${verdict ? "run-pass" : ""}`}>
+                      <div className={`lab-body ${verdict ? (isCloaked ? "run-revert" : "run-pass") : ""}`}>
                         <div className="lab-inner">
                           <div className="lab-kind">
                             {isCloaked ? (
@@ -776,7 +811,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                           <div className="lab-row-input">
                             <span>rule</span>
                             <div className="lab-field flex items-center justify-between font-mono text-[12px]">
-                              <span>{isCloaked ? "error -32000" : "SAFE_PASS"}</span>
+                              <span>{!verdict ? "awaiting probe" : isCloaked ? "error -32000" : "SAFE_PASS"}</span>
                               <span className="text-dim">EIP-6963</span>
                             </div>
                           </div>
@@ -785,12 +820,18 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                               <i
                                 data-port="gate-in"
                                 className="sock on"
-                                style={{ "--c": isCloaked ? "var(--red)" : "var(--green)" } as React.CSSProperties}
+                                style={{
+                                  "--c": !verdict
+                                    ? "var(--dim)"
+                                    : isCloaked
+                                      ? "var(--red)"
+                                      : "var(--green)",
+                                } as React.CSSProperties}
                               />
-                              <em>{isCloaked ? "quarantined" : "clean origin"}</em>
+                              <em>{!verdict ? "standby" : isCloaked ? "quarantined" : "clean origin"}</em>
                             </span>
                             <span className="lab-pout">
-                              <em>enforced</em>
+                              <em>{verdict ? "enforced" : "armed"}</em>
                               <i
                                 className="sock"
                                 style={{ "--c": "var(--green)" } as React.CSSProperties}
@@ -810,7 +851,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                           style={{ "--c": "var(--dim)" } as React.CSSProperties}
                         />
                         <span className="kdot" />
-                        <b>zkTLS &amp; Consensus</b>
+                        <b>vantage-tlsn &amp; PBQC</b>
                         <span
                           className={`lab-badge ${
                             gatewayStatus === "connecting" ? "dim" : "pass"
@@ -830,7 +871,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                             <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                               <path d="M5 12l5 5L19 7" />
                             </svg>
-                            <span>8-Region zkTLS + PBQC RTT</span>
+                            <span>vantage-tlsn (2PC-TLS) + PBQC RTT</span>
                           </div>
                           <div className="lab-row-input">
                             <span>proof</span>
@@ -845,7 +886,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                               Miners {activeMinersDisplay} · Flagged {flaggedCountDisplay}
                             </span>
                             <span className="lab-pout">
-                              <em>ML-DSA-65</em>
+                              <em>PBQC RTT</em>
                               <i
                                 className="sock"
                                 style={{ "--c": "var(--green)" } as React.CSSProperties}
@@ -982,11 +1023,11 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                           </span>
                         </div>
                         <div className="mt-2 space-y-1 font-mono text-[11.5px] text-dim">
-                          <div>VantageThreatRegistry v3 · 0x44B0...6C42 (945)</div>
+                          <div>VantageThreatRegistry v3 · {shortRegistry} (945)</div>
                           <div>
                             chain 945:{" "}
                             {testnet?.evm.reachable
-                              ? `Live (#${testnet.evm.blockNumber?.toLocaleString() ?? "--"}, ${testnet.evm.contractDeployed ? "77/77 Foundry" : "checking"})`
+                              ? `RPC Verified (#${testnet.evm.blockNumber?.toLocaleString() ?? "--"}, ${testnet.evm.contractDeployed ? "77/77 Foundry" : "checking"})`
                               : "Verified Snapshot (77/77 Foundry)"}
                           </div>
                           <div>
@@ -1003,8 +1044,31 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
               )}
             </div>
 
+            {/* Quick Sample Chips */}
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5" data-testid="hero-quick-samples">
+              <span className="mr-1 font-mono text-[11px] text-dim">Quick Samples:</span>
+              {HERO_DISPATCH_PRESETS.map((preset) => {
+                const active = activePresetId === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => handlePresetChange(preset.id)}
+                    aria-pressed={active}
+                    className={`rounded-full border px-3 py-1 font-mono text-[11.5px] transition-colors ${
+                      active
+                        ? "border-transparent bg-primary font-medium text-primary-fg"
+                        : "border-white/[.1] bg-[#141416] text-muted hover:border-white/25 hover:text-fg"
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+
             {/* Bottom Floating Action Dock */}
-            <div className="mt-4 flex justify-center sm:mt-6">
+            <div className="mt-3.5 flex justify-center sm:mt-4">
               <div className="inline-flex max-w-full flex-wrap items-center justify-center gap-1 rounded-full border border-white/[.08] bg-[#141416] p-1.5 shadow-float">
                 <button
                   type="submit"

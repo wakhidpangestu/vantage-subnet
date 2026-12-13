@@ -60,7 +60,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
             text: "You want a pre-click JSON-RPC firewall returning error -32000 inside MetaMask, Rabby, Phantom, OKX, Coinbase, Solflare, and EIP-6963 wallets before any signing dialog opens.",
           },
           {
-            text: "You need 8-region zkTLS witness attestations (<32 KB redacted .presentation.tlsn) bounded by 200 km/ms PBQC RTT physics (<= 25 ms), ML-DSA-65 (fips204) internal inter-node PQC signing, and 32-byte keccak256 commitments.",
+            text: "You need vantage-tlsn (2PC-TLS, tlsn 0.1.0-beta.1) witness attestations (<32 KB redacted .presentation.tlsn) bounded by 200 km/ms PBQC RTT physics (<= 25 ms), 1-vs-7 US-DC baseline vs 7 residential witness regions, and 32-byte keccak256 commitments.",
           },
         ],
       },
@@ -77,7 +77,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
           },
           {
             lead: "Not an unverified claim set.",
-            text: "Hybrid Rust-First Runtime delivers live Finney NetUID 682 multi-UID dual-validator CRv3 proof (block 8616539, neuron_count: 6 across 4 coldkeys / 6 hotkeys; Validator #2 8616333-0008 revealed on-chain at round 34645029, Validator #1 8616375-0006 committed for round 34646471, both validator_permit: true), live Subtensor EVM Testnet VantageThreatRegistry.sol v3 deployment (Chain ID 945, 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F), pure-Rust Tier-0 revm/LiteSVM + Tier-1 2 MB QuickJS + Tier-2 UID 10001 Lightpanda/Playwright + 8-region zkTLS witnesses (<32 KB .presentation.tlsn) + PBQC RTT (<= 25 ms) + ML-DSA-65 internal inter-node PQC signing, CGNAT outbound relay, 77/77 Foundry tests, Chrome MV3 extension, and MCP server (vantage_verify_tx).",
+            text: "Hybrid Rust-First Runtime delivers live Finney NetUID 682 multi-UID dual-validator CRv3 proof (block 8616539, neuron_count: 6 across 4 coldkeys / 6 hotkeys; Validator #2 8616333-0008 revealed on-chain at round 34645029, Validator #1 8616375-0006 committed for round 34646471, both validator_permit: true), live Subtensor EVM Testnet VantageThreatRegistry.sol v3 deployment (Chain ID 945, 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F), pure-Rust Tier-0 revm 43.0.3 / LiteSVM 0.18.4 + Tier-1 rquickjs 0.15 (2 MiB) & tract-onnx 0.23 + Tier-2 UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) + vantage-tlsn (tlsn 0.1.0-beta.1, <32 KB .presentation.tlsn) + PBQC RTT (<= 25 ms), CGNAT outbound relay, 77/77 Foundry tests, 622 CI tests, Chrome MV3 extension, and MCP server (vantage_verify_tx).",
           },
         ],
       },
@@ -207,19 +207,19 @@ curl -X POST "$VANTAGE_GATEWAY_URL/v1/scan" \\
         bullets: [
           {
             lead: "S1 Tier-0 State-Diff & SSRF Guard.",
-            text: "Runs sub-3ms local EVM (revm) & Solana (LiteSVM) pre-sign state-diff + intent mismatch detection, normalizes IDNA hostnames, and blocks RFC1918/loopback spoofing.",
+            text: "Runs local EVM (revm 43.0.3) & Solana (LiteSVM 0.18.4) pre-sign state-diff + intent mismatch detection, normalizes IDNA hostnames, and blocks RFC1918/loopback spoofing.",
           },
           {
-            lead: "S2 Tier-1 2 MB QuickJS & EIP-6963 Honey-Wallet.",
-            text: "Pins resolved A/AAAA records prior to TCP connect and evaluates scripts in a lightweight 2 MB QuickJS sandbox with randomized zero-key EIP-6963 honey-wallet injection + local AST/ONNX classifier (< 3 ms).",
+            lead: "S2 Tier-1 rquickjs 0.15 (2 MiB) & tract-onnx 0.23.",
+            text: "Pins resolved A/AAAA records prior to TCP connect and evaluates scripts in an rquickjs 0.15 (2 MiB) QuickJS sandbox with randomized zero-key EIP-6963 honey-wallet injection + tract-onnx 0.23 origin risk signal.",
           },
           {
-            lead: "S3 Tier-2 Regional Quorum & CGNAT Relay.",
-            text: "Escalates to hardened UID 10001 Lightpanda/Playwright across 8 canonical regions (APAC-ID, APAC-SG, APAC-VN, EU-DE, EU-GB, US-DC, US-EAST, LATAM-BR) to expose Permit2, Seaport OrderComponentsBulkOrder, ERC20.transfer, and Solana signAllTransactions cloaking diffs.",
+            lead: "S3 Tier-2 1-vs-7 Quorum & CGNAT Relay.",
+            text: "Escalates to hardened UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) comparing 1 US-DC datacenter baseline against 7 residential witness regions (APAC-ID, APAC-SG, APAC-VN, EU-DE, EU-GB, US-EAST, LATAM-BR) to expose Permit2, Seaport OrderComponentsBulkOrder, ERC20.transfer, and Solana signAllTransactions cloaking diffs.",
           },
           {
-            lead: "S4 8-Region zkTLS, PBQC RTT & Yuma CRv3.",
-            text: "Verifies <32 KB redacted .presentation.tlsn zkTLS witness proofs, 200 km/ms PBQC RTT physics (<= 25 ms), 1-vs-7 asymmetric consensus, ML-DSA-65 (fips204) internal inter-node signing, 1/k /24 Sybil decay, and Commit-Reveal v3 weights.",
+            lead: "S4 vantage-tlsn (2PC-TLS), PBQC RTT & Yuma CRv3.",
+            text: "Verifies <32 KB redacted .presentation.tlsn witnesses (tlsn 0.1.0-beta.1), 200 km/ms PBQC RTT physics (<= 25 ms), 1-vs-7 asymmetric consensus, 1/k /24 Sybil decay, and Commit-Reveal v3 weights.",
           },
           {
             lead: "S5 Pre-Click -32000 Gate & Merkle v3 Anchor.",
@@ -289,12 +289,12 @@ curl -X POST "$VANTAGE_GATEWAY_URL/v1/scan" \\
   {
     id: "security",
     group: "Core Protocol",
-    title: "8-Region zkTLS & PBQC RTT",
-    lead: "Redacted <32 KB zkTLS witness attestations and 200 km/ms PBQC RTT physics (<= 25 ms), paired with ML-DSA-65 inter-node signing.",
+    title: "vantage-tlsn (2PC-TLS) & PBQC RTT",
+    lead: "Redacted <32 KB vantage-tlsn (tlsn 0.1.0-beta.1) witness attestations and 200 km/ms PBQC RTT physics (<= 25 ms), with internal fips204 inter-node signing.",
     blocks: [
       {
         paragraphs: [
-          "To prevent a miner sitting in a single datacenter from renting residential SOCKS proxies across regions, Vantage validates 8-region zkTLS witness attestations (<32 KB redacted .presentation.tlsn) against multi-anchor PBQC RTT bounds (200 km/ms fiber optics speed, <= 25 ms local anchor check) and 1-vs-7 asymmetric consensus, while using pure-Rust NIST FIPS 204 ML-DSA-65 (fips204) + Ed25519 as the internal inter-node PQC message signing layer.",
+          "To prevent a miner sitting in a single datacenter from renting residential SOCKS proxies across regions, Vantage validates vantage-tlsn (2PC-TLS, tlsn 0.1.0-beta.1) witness attestations (<32 KB redacted .presentation.tlsn) against multi-anchor PBQC RTT bounds (200 km/ms fiber optics speed, <= 25 ms local anchor check) and 1-vs-7 asymmetric consensus (US-DC baseline vs 7 residential witness regions). Internally between miners, relays, and validators, messages are additionally signed with Ed25519 + pure-Rust NIST FIPS 204 ML-DSA-65 (fips204) as an internal inter-node PQC detail.",
         ],
         codeBlock: {
           title: "PBQC Relativistic RTT Bound (rust/crates/vantage-core/src/geo_rtt.rs)",
@@ -312,9 +312,9 @@ if (same_macro || d_km <= 3500.0) && rtt_ms > max_regional_rtt_ms {
         },
       },
       {
-        heading: "8-Region zkTLS Witnesses & Internal ML-DSA-65 Signing",
+        heading: "vantage-tlsn (2PC-TLS) Witnesses & Internal Inter-Node Signing",
         paragraphs: [
-          "Witness nodes generate redacted <32 KB .presentation.tlsn zkTLS proofs binding the exact regional DOM and calldata served by the target origin. Internally between miners, relays, and validators, messages are signed with Ed25519 + pure-Rust NIST FIPS 204 ML-DSA-65 (fips204 crate, CTX_WITNESS_V1 / CTX_EVIDENCE_V1) alongside epoch-scoped blinded_prefix_nullifier tokens (HMAC-SHA256 over prefix_cidr|epoch_id).",
+          "Rust miners run vantage-tlsn (tlsn 0.1.0-beta.1) to produce redacted <32 KB .presentation.tlsn 2PC-TLS proofs binding the exact regional HTTPS response and nonce served by the target origin (verifiable via POST /v1/witness/tlsn/verify and scored by the Rust validator). As an internal inter-node transport detail between miners, relays, and validators, envelopes are signed with Ed25519 + pure-Rust NIST FIPS 204 ML-DSA-65 (fips204 crate, CTX_WITNESS_V1 / CTX_EVIDENCE_V1) alongside epoch-scoped blinded_prefix_nullifier tokens (HMAC-SHA256 over prefix_cidr|epoch_id).",
         ],
       },
       {
@@ -407,14 +407,16 @@ function verifyThreat(
     blocks: [
       {
         paragraphs: [
-          "Hybrid Rust-First Runtime isolates Bittensor v11.3.8 Python RPC and Tier-2 browser work from the latency-critical Rust HTTP gateway (vantage cluster binary), paired with Foundry contracts, Next.js 16 web UI, Chrome MV3 extension, and MCP server (vantage_verify_tx). The Next.js /api/gateway proxy strictly allowlists 11 (method, path) pairs with a 256 KiB body cap, manual redirects, and server-side credential injection.",
+          "Hybrid Rust-First Runtime isolates Bittensor v11.3.8 Python RPC and Tier-2 browser work from the latency-critical Rust HTTP gateway (vantage cluster binary), paired with Foundry contracts, Next.js 16 web UI, Chrome MV3 extension, and MCP server (vantage_verify_tx). The Next.js /api/gateway proxy strictly allowlists 15 (method, path) pairs (including /v1/merkle/latest, /v1/merkle/proof, /v1/witness/tlsn/verify, and /mcp) with a 256 KiB body cap, manual redirects, and server-side credential injection.",
         ],
         metrics: {
           caption: "Gateway endpoints served by vantage-rs on port 8080 plus CGNAT relay endpoints.",
           rows: [
             { label: "POST /v1/scan", value: "Differential Probe", note: "Baseline US-DC vs witness diff (cloaked at delta >= 0.45)", tone: "green" },
             { label: "GET /v1/check & POST /v1/rpc", value: "Pre-Click Gate", note: "Zero-credit check + JSON-RPC -32000 calldata firewall", tone: "red" },
-            { label: "GET /v1/telemetry & /v1/feed", value: "Quorum & Threat Feed", note: "Per-miner weights, /24 decay, ML-DSA-65, live is_simulated=0", tone: "default" },
+            { label: "GET /v1/telemetry & /v1/feed", value: "Quorum & Threat Feed", note: "Per-miner weights, /24 decay, vantage-tlsn, live is_simulated=0", tone: "default" },
+            { label: "GET /v1/merkle/latest & POST /v1/merkle/proof", value: "v3 Merkle Explorer", note: "OZ StandardMerkleTree roots, proofs & verifyThreat calldata", tone: "green" },
+            { label: "POST /v1/witness/tlsn/verify & /mcp", value: "2PC-TLS & MCP", note: "Verify .presentation.tlsn proofs + JSON-RPC 2.0 MCP tools", tone: "default" },
             { label: "POST /v1/simulate & /v1/economics", value: "Yuma CRv3 Lab", note: "Sybil/canary/RTT stress testing + Model A BEP ($2,250 MRR)", tone: "default" },
             { label: "POST /relay/enqueue | /pull | /submit", value: "CGNAT Pull Relay", note: "vantage relay & miner --relay-url with miner_uid_bindings", tone: "green" },
           ],
@@ -432,7 +434,7 @@ function verifyThreat(
       {
         heading: "Install Chrome MV3 Extension & MCP Server",
         paragraphs: [
-          "Download vantage-guard-mv3.zip below to protect MetaMask, Rabby, Phantom, OKX, Coinbase, Solflare, and EIP-6963 wallets in 3 steps, or copy the 1-click MCP Server config (vantage_verify_tx) for Claude Code and Cursor agents.",
+          "Download vantage-guard-mv3.zip below to protect MetaMask, Rabby, Phantom, OKX, Coinbase, Solflare, and EIP-6963 wallets in 3 steps, or copy the 1-click MCP Server config (vantage_verify_tx) for Stdio MCP and Cursor agents.",
         ],
         figureKind: "extension_mcp",
       },
@@ -492,7 +494,7 @@ function verifyThreat(
     id: "benchmarks",
     group: "Runtime & Tools",
     title: "Benchmarks, Wild Corpus & CI",
-    lead: "Measured Rust vs Python speedups, Playwright BrowserPool RAM, Live Top-20 DeFi + 20 wild drainers, and 582 CI tests.",
+    lead: "Measured Rust vs Python speedups, Playwright BrowserPool RAM, Live Top-20 DeFi + 20 wild drainers, and 622 unique CI tests.",
     blocks: [
       {
         paragraphs: [
@@ -521,16 +523,16 @@ function verifyThreat(
         },
       },
       {
-        heading: "6-Job Zero-Skip GitHub Actions CI Matrix (582 Total Automated Tests)",
+        heading: "6-Job Zero-Skip GitHub Actions CI Matrix (622 Unique Automated Tests)",
         metrics: {
           caption: "Authoritative 6-job CI matrix with 0 skipped enforced on rust/parity, bittensor-v11, browser-prober, and foundry.",
           rows: [
-            { label: "rust", value: "119/119 Cargo + 11/11 parity", note: "59 core + 59 services (incl. CGNAT relay, Seaport, Solana RPC, symmetric DeFi, v3 Merkle routes) + 1 cli + fmt + clippy + bench", tone: "green" },
+            { label: "rust", value: "159/159 Cargo + 11/11 parity", note: "62 core + 67 services + 1 cli + 8 revm 43.0.3 + 12 rquickjs 0.15 + 7 LiteSVM 0.18.4 + 2 tract-onnx 0.23 + fmt + clippy + bench", tone: "green" },
             { label: "python", value: "371 unique (360 job + 11 parity)", note: "360 non-parity + 11 parity (2 bittensor + browser tests run zero-skip in dedicated jobs) + 73-case + 30-case wild + zero em-dash", tone: "green" },
-            { label: "bittensor-v11", value: "36/36 (0 skip)", note: "Real bittensor==11.3.7/11.3.8 SDK, CRv3 bittensor-drand, and Subtensor weight proofs", tone: "green" },
+            { label: "bittensor-v11", value: "36/36 (0 skip)", note: "Real bittensor==11.3.8 SDK, CRv3 bittensor-drand, and Subtensor weight proofs", tone: "green" },
             { label: "browser-prober", value: "17/17 (0 skip)", note: "16 BrowserPool/sandbox tests + 1 live Chrome MV3 Chromium E2E test", tone: "green" },
             { label: "foundry", value: "77/77 (0 skip)", note: "77 unit, fuzz, invariant & 3-pass security audit tests on VantageThreatRegistry.sol v3", tone: "green" },
-            { label: "web", value: "15/15 + tsc + next build", note: "pnpm --frozen-lockfile, 15/15 proxy, contract, Merkle and Telegram tests", tone: "green" },
+            { label: "web", value: "15/15 + tsc + next build", note: "pnpm --frozen-lockfile, 15/15 proxy (15 routes), contract, Merkle and Telegram tests", tone: "green" },
           ],
         },
       },

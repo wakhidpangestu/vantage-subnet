@@ -139,6 +139,25 @@ export function extractLiveRpcGuardFields(rpcJson, checkJson) {
   const warnings = Array.isArray(rpcJson.warnings)
     ? rpcJson.warnings.map((w) => String(w))
     : [];
+  const rawStateDiff = Array.isArray(rpcJson.state_diff)
+    ? rpcJson.state_diff.filter((item) => item && typeof item === "object")
+    : null;
+  const intentMismatch =
+    rpcJson.intent_mismatch && typeof rpcJson.intent_mismatch === "object" && !Array.isArray(rpcJson.intent_mismatch)
+      ? /** @type {Record<string, unknown>} */ (rpcJson.intent_mismatch)
+      : null;
+  const simulation =
+    rpcJson.simulation && typeof rpcJson.simulation === "object" && !Array.isArray(rpcJson.simulation)
+      ? /** @type {Record<string, unknown>} */ (rpcJson.simulation)
+      : null;
+  const tierExecuted = pickNonEmptyString(rpcJson.tier_executed) ?? null;
+  const domainlessFirewall =
+    rpcJson.domainless_firewall &&
+    typeof rpcJson.domainless_firewall === "object" &&
+    !Array.isArray(rpcJson.domainless_firewall)
+      ? /** @type {Record<string, unknown>} */ (rpcJson.domainless_firewall)
+      : null;
+  const engine = pickNonEmptyString(rpcJson.engine ?? checkJson?.engine) ?? null;
 
   return {
     blocked,
@@ -151,5 +170,11 @@ export function extractLiveRpcGuardFields(rpcJson, checkJson) {
     reportId,
     verdict,
     rpcErrorMessage: rpcErr?.message ? String(rpcErr.message) : null,
+    rawStateDiff,
+    intentMismatch,
+    simulation,
+    tierExecuted,
+    domainlessFirewall,
+    engine,
   };
 }
