@@ -145,3 +145,16 @@ forge script script/DeployVantageThreatRegistry.s.sol --rpc-url $RPC_URL --accou
 ```
 
 Keep keys in an encrypted keystore (`cast wallet import deployer --interactive`) or an untracked env file; never commit them.
+
+### Deploy to Bittensor EVM (chain 945 testnet)
+
+`forge script` cannot simulate against Subtensor EVM: its blocks carry no `mixHash`, so forge stops with ``prevrandao` not set``. `script/deploy-chain945.ps1` deploys with `forge create` and configures with `cast send` instead, then reads the state back and checks it.
+
+```powershell
+cast wallet import vantage-deployer --interactive   # you type the key and a password
+cd contracts
+./script/deploy-chain945.ps1 -Validators 0xYourValidator -DryRun   # preflight only, sends nothing
+./script/deploy-chain945.ps1 -Validators 0xYourValidator
+```
+
+Add `-QuorumThreshold 2 -Validators 0xA,0xB,0xC` to start in M-of-N mode, `-GenesisEpoch N` to anchor epoch numbers, and `-Guardian 0x...` for an emergency pause key. Measured on chain 945 with `eth_estimateGas` (2026-12-13): 4,659,316 gas for the deployment, about 0.047 TAO at 10 gwei.
