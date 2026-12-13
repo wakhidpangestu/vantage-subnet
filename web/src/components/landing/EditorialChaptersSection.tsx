@@ -302,7 +302,7 @@ export function EditorialChaptersSection() {
               <span className="ml-2 rounded-md bg-white/[.06] px-2.5 py-1 font-mono text-[11.5px] text-fg">
                 VantageThreatRegistry.sol
               </span>
-              <span className="ml-auto font-mono text-[11.5px] text-dim">Export .sol</span>
+              <span className="ml-auto mr-10 whitespace-nowrap font-mono text-[11.5px] text-dim md:mr-0">Export .sol</span>
             </div>
 
             <pre className="overflow-x-auto p-5 font-mono text-[12px] leading-[1.7] text-body">

@@ -393,7 +393,7 @@ export function ProductHubSection() {
             onMouseLeave={() => setHovered(false)}
             onFocus={() => setHovered(true)}
             onBlur={() => setHovered(false)}
-            className="relative z-10 mb-6 flex max-w-full gap-0.5 overflow-x-auto rounded-full border border-white/[.08] bg-[#0b0b0c]/90 p-1"
+            className="relative z-10 mb-6 flex max-w-full flex-wrap justify-center gap-1 rounded-2xl border border-white/[.08] bg-[#0b0b0c]/90 px-1.5 py-1.5 sm:flex-nowrap sm:gap-0.5 sm:rounded-full sm:p-1"
           >
             {PREVIEW_TABS.map((tab, idx) => {
               const selected = idx === activeTabIdx;
@@ -405,7 +405,7 @@ export function ProductHubSection() {
                   aria-selected={selected}
                   aria-controls="lp-shot"
                   onClick={() => setActiveTabIdx(idx)}
-                  className={`relative overflow-hidden whitespace-nowrap rounded-full px-4 py-1.5 text-[13px] transition-colors ${
+                  className={`relative overflow-hidden whitespace-nowrap rounded-full px-2.5 py-1 text-[11.5px] transition-colors sm:px-4 sm:py-1.5 sm:text-[13px] ${
                     selected ? "bg-white/[.09] text-fg" : "text-muted hover:text-fg"
                   }`}
                 >
@@ -414,7 +414,7 @@ export function ProductHubSection() {
                     <span
                       key={`${tab.id}-${paused ? "paused" : "play"}-${cycleEpoch}`}
                       aria-hidden="true"
-                      className="lp-progress absolute inset-x-3 bottom-0.5 h-px bg-white/50"
+                      className="lp-progress absolute inset-x-2.5 bottom-0.5 h-px bg-white/50 sm:inset-x-3"
                       style={
                         {
                           "--t": "6000ms",
@@ -433,9 +433,9 @@ export function ProductHubSection() {
             role="tabpanel"
             data-lp="frame"
             aria-label={`${currentTab.label}: live Vantage workbench preview`}
-            className="lp-shot pointer-events-none relative h-[320px] w-full max-w-[1180px] select-none md:h-[580px]"
+            className="lp-shot pointer-events-none relative flex h-auto min-h-[360px] w-full max-w-[1180px] flex-col select-none md:block md:h-[580px]"
           >
-            <div className="pointer-events-auto flex h-full w-full flex-col overflow-hidden rounded-card border border-white/[.09] bg-[#0d0d0f] text-left shadow-[0_30px_80px_-20px_rgba(0,0,0,.9)]">
+            <div className="pointer-events-auto flex w-full flex-1 flex-col overflow-hidden rounded-card border border-white/[.09] bg-[#0d0d0f] text-left shadow-[0_30px_80px_-20px_rgba(0,0,0,.9)] md:h-full">
               {/* macOS Window Top Chrome */}
               <div className="flex items-center gap-2 border-b border-white/[.06] px-4 py-2.5">
                 <span aria-hidden="true" className="flex gap-1.5">
@@ -452,7 +452,7 @@ export function ProductHubSection() {
               </div>
 
               {/* Preview Stage Body */}
-              <div className="dot-grid flex-1 overflow-y-auto p-5 sm:p-8">
+              <div className="dot-grid flex-1 p-4 sm:p-8 md:overflow-y-auto">
                 <div className="flex flex-col justify-between gap-4 border-b border-white/[.07] pb-5 sm:flex-row sm:items-center">
                   <div className="text-left">
                     <div className="font-mono text-[11.5px] text-dim">{currentTab.windowTitle}</div>
@@ -599,8 +599,8 @@ export function ProductHubSection() {
                 )}
 
                 {currentTab.id === "simulator" && (
-                  <div className="mt-6 rounded-card border border-white/[.07] bg-inner-grad p-5 text-left font-mono text-[12px]">
-                    <div className="flex items-center justify-between border-b border-white/[.06] pb-3 text-muted">
+                  <div className="mt-6 rounded-card border border-white/[.07] bg-inner-grad p-4 text-left font-mono text-[12px] sm:p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[.06] pb-3 text-muted">
                       <span>POST /v1/simulate · reward.rs</span>
                       <span className="text-fg">u16 sum: 65535</span>
                     </div>
@@ -628,15 +628,15 @@ export function ProductHubSection() {
                 )}
 
                 {currentTab.id === "guard" && (
-                  <div className="mt-6 rounded-card border border-white/[.07] bg-[#0b0b0d] p-5 text-left font-mono text-[12px]">
-                    <div className="flex items-center justify-between text-red">
+                  <div className="mt-6 rounded-card border border-white/[.07] bg-[#0b0b0d] p-4 text-left font-mono text-[12px] sm:p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-red">
                       <span className="inline-flex items-center gap-2">
                         <SfGuardShieldIcon className="size-4" aria-hidden="true" />
                         POST /v1/rpc -&gt; JSON-RPC error -32000
                       </span>
                       <span>PRE-SIGN BLOCK</span>
                     </div>
-                    <pre className="mt-3 overflow-x-auto text-body">
+                    <pre className="mt-3 overflow-x-auto whitespace-pre-wrap break-words text-body sm:whitespace-pre">
 {`{
   "jsonrpc": "2.0",
   "error": { "code": -32000, "message": "Vantage Guard blocked Permit2.permitTransferFrom" },

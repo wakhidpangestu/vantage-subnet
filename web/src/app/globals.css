@@ -741,13 +741,13 @@
 }
 
 .lp-hub {
-  --hx: 116px;
-  --hy: 96px;
+  --hx: 112px;
+  --hy: 90px;
   --m: 32px;
   --c: 24px;
   --cw: 64px;
-  --oy: 125px;
-  height: 250px;
+  --oy: 112px;
+  height: 288px;
   margin: 8px -16px 0;
   position: relative;
   overflow: hidden;
@@ -926,6 +926,7 @@
 }
 
 .lp-hub-core {
+  z-index: 1;
   left: calc(var(--cw) * -1);
   top: calc(var(--c) * -1);
   width: calc(var(--cw) * 2);
