@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TESTNET_PROOF = ROOT / "artifacts" / "phase3" / "testnet_proof.json"
 DEFAULT_DOCKER_PROOF = ROOT / "artifacts" / "phase3" / "docker_sandbox_proof.json"
 DEFAULT_EVM_PROOF = ROOT / "artifacts" / "phase3" / "evm_registry_proof.json"
-DEFAULT_OUT = ROOT / "docs" / "Vantage_Checkpoint_2_Prototype.pdf"
+DEFAULT_OUT = ROOT / "submission" / "Vantage_Checkpoint_2_Prototype.pdf"
 
 FALLBACK_TESTNET_PROOF: Dict[str, Any] = {
     "network": "test",

@@ -1,9 +1,11 @@
 # Operations runbook
 
 How to run, deploy and operate Vantage, end to end. Every command here was run on
-2026-12-13 against this branch. Variables are described in [`configuration.md`](configuration.md).
+2026-12-13 against this branch. Variables are described in [`configuration.md`](configuration.md), and the formal Track 1 scoring/security specification is in [`mechanism.md`](mechanism.md).
 
 ## 1. Verify the whole repository
+
+Use the root [`Makefile`](../Makefile) (`make install && make test && make e2e && make test-foundry`) or run each suite directly:
 
 ```bash
 (cd contracts && forge fmt --check && forge test)
@@ -14,7 +16,7 @@ cargo test --manifest-path rust/Cargo.toml --workspace --all-targets
 pnpm --dir web test && pnpm --dir web exec tsc --noEmit && pnpm --dir web build
 ```
 
-Result on this branch: Foundry 77, pytest 371 (360 non-parity + 11 Rust parity; `bittensor-v11` 36 and `browser-prober` 17 run zero-skip in dedicated CI jobs), cargo 159, web 15. Total 622 unique automated tests.
+Result on this branch: Foundry 77, pytest 371 (360 non-parity + 11 Rust parity; `bittensor-v11` 36 and `browser-prober` 17 run zero-skip in dedicated CI jobs), cargo 160, web 16. Total **624 unique automated tests** (Stage B protocol hardening will add further tests on top of this baseline).
 
 ## 2. Run the stack locally
 

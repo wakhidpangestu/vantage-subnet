@@ -8,7 +8,7 @@
 3. Open 3 clean windows/tabs:
    - Browser Tab 1: `http://localhost:3000` (Vantage Overview & Hero)
    - Browser Tab 2: `http://localhost:3000/workbench` (4-tab Live Security Workbench)
-   - Terminal: `C:\Users\wakhidpangestu\orca\projects\Bittensor-Hackathon` with large readable font (`16pt`).
+   - Terminal: `$REPO_ROOT` (`.`, repository root) with large readable font (`16pt`).
 
 ---
 
@@ -57,6 +57,6 @@
   ```bash
   python -m scripts.ops.checkpoint2_readiness --testnet-proof artifacts/phase3/testnet_proof.json --docker-proof artifacts/phase3/docker_sandbox_proof.json
   ```
-- **On-Screen Action:** Show `VERIFIED_LOCAL: VERIFIED`, `zero_em_dashes: VERIFIED`, `PHASE3_EXTERNAL: 2/4 VERIFIED`, and our 1-command Ubuntu 24.04 VPS bootstrapper ready for multi-region witnesses and public HTTPS deployment.
+- **On-Screen Action:** Show `VERIFIED_LOCAL: VERIFIED`, `zero_em_dashes: VERIFIED`, `PHASE3_EXTERNAL: 3/4 VERIFIED` (including live Vercel web portal `https://vantage-subnet.vercel.app` and Chain 945 v3 MerkleRegistry `0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`), and our 1-command Ubuntu 24.04 VPS bootstrapper ready for multi-region witnesses.
 - **Voiceover:**
-  > "Our 6-job CI suite is green with zero skipped tests on Rust, Bittensor v11, Playwright, and Foundry. Gates 1 and 2 are verified on-chain and in Docker, and our 1-command Ubuntu bootstrapper is ready to bring multi-region egress witnesses and the public gateway online ahead of Final Submission. Vantage: see what scanners miss."
+  > "Our 6-job CI suite is green with 624 unique tests and zero skipped tests on Rust, Bittensor v11, Playwright, and Foundry. Gates 1, 2, and 4 are verified across Docker, Finney NetUID 682, Chain 945 v3, and Vercel, and our 1-command Ubuntu bootstrapper is ready to bring physical multi-region egress witnesses online ahead of Final Submission on January 12, 2027. Vantage: see what scanners miss."

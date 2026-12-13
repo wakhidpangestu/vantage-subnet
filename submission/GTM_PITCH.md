@@ -1,0 +1,90 @@
+# Go-To-Market (GTM), Market Sizing & Pitch Strategy (10% Judging Weight)
+
+## 1. Positioning & Core Wedge
+
+- **Project:** **Vantage** (Geo-Cloaking Web3 Drainer Detection Subnet on Bittensor Track 1, Finney **NetUID 682**)
+- **Tagline:** *"See what scanners miss. Stop geo-cloaked drainers."*
+- **Core Problem:** Modern Web3 wallet drainers and phishing kits inspect visitor IP, ASN, and browser/wallet fingerprints, serving benign pages to centralized US datacenter security scanners while delivering active drainer payloads (`Permit`, `Permit2`, `EIP-7702`, `setApprovalForAll`, `approve`, `Seaport`, `UniversalRouter`, `increaseAllowance`, `multicall`, `eth_sendTransaction`, `eth_signTypedData_v4`, `eth_sign`, Solana `signAllTransactions`) to residential users in APAC, LATAM, and EU.
+- **Complementary Decentralized Geo-Cloaking Detection Layer & Open Feed:** Existing transaction simulation engines (such as Blockaid and Blowfish) protect wallets by simulating transaction calldata and state changes during signing flows, while centralized threat feeds crawl primarily from datacenter ASNs. Vantage acts as a **complementary decentralized geo-cloaking detection layer and open threat feed** that wallets, RPC providers, exchanges, and autonomous AI agents can ingest before and during navigation, powered by the **right runtime for each boundary**:
+  1. **Sub-ms Rust Pre-Click Wallet Firewall (`vantage` binary: Tier-0 `revm 43` + `LiteSVM`, Tier-1 `QuickJS` + `tract-onnx`, `GET /v1/check`, `POST /v1/rpc`, Chrome MV3 `extension/`):** Executes sub-millisecond local/in-process `/v1/check` and `/v1/rpc` firewall inspection (`1.80 us` payload parse, `3.19 us` calldata pre-filter, `37.97 us` static HTML drainer parse), blocking punycode homographs, cached cloaked domains, dangerous calldata selectors (`Permit2`, `Seaport`, `approve` `uint256.max`), and blind `eth_sign` requests with JSON-RPC `-32000` before any signing prompt reaches the user's wallet.
+  2. **Async Bittensor v11 CRv3 Discovery Subnet (Thin Python + Playwright + `vantage-tlsn` MPC-TLS):** Multi-region residential miners perform 5 to 12 second asynchronous probes across 8 canonical regions and corroborate cloaking diffs, `vantage-tlsn` presentations, and `evidence_hash` commitments on Subtensor + Chain 945 `VantageThreatRegistry` v3 (`0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`).
+
+---
+
+## 2. Concrete First 3 Target Customer Cohorts & Ideal Customer Profiles (ICP)
+
+| Cohort | Representative Targets | Economic Buyer | Acute Pain Point | Pilot Success KPI | Target Commercial Tier |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **1. Consumer Self-Custody Browser Wallets** | EVM + Solana extension wallets (e.g., Rabby Wallet, Backpack, regional APAC self-custody wallets) | Head of Security / Extension Engineering Lead | Centralized datacenter simulators miss residential/ASN-cloaked drainers (`Permit2`, `Seaport`, `EIP-7702`, `signAllTransactions`) until after user click | Pre-click `-32000` interception rate & `< 25 ms` cached edge latency (`GET /v1/check`, `POST /v1/rpc`) | `$999/mo Growth` -> `$3,500+/mo Enterprise` |
+| **2. Web3 RPC & Transaction Security Infrastructure Providers** | RPC gateways & wallet-security APIs (e.g., Alchemy, QuickNode, Ankr security teams, or complementary pre-click intelligence for Blockaid/Blowfish pipelines) | VP Infrastructure / Threat Intelligence Lead | Datacenter crawler IPs get fingerprinted by Inferno/Angel-style drainer kits, leaving APAC/LATAM geo-cloaked blind spots | Net-new geo-cloaked drainer catch rate backed by `vantage-tlsn` MPC-TLS + Chain 945 `VantageThreatRegistry` v3 Merkle proofs | `$3,500+/mo Enterprise` metered (`$1.00 - $3.00 / 1k` dynamic probes) |
+| **3. Regional Licensed Exchanges & Bittensor Autonomous Agent Subnets** | APAC/global regulated exchanges (e.g., Indodax, Pintu Brand-Protection SOC) and autonomous DeFi agent teams integrating Vantage MCP (`vantage_verify_tx`, `vantage_check_origin`) prior to agent wallet signing | CISO / Agent Protocol Lead | Geo-targeted brand phishing domains evade US takedown crawlers; autonomous agents blindly sign malicious approvals | Geo-targeted brand phishing takedown lead time & zero malicious agent approvals via MCP JSON-RPC 2.0 | `$199/mo Builder` -> `$999/mo Growth` |
+
+---
+
+## 3. Verified Sourced Market Sizing (TAM / SAM / SOM) & Competitive TCO
+
+### Verified Industry Citations
+- **Grand View Research (Blockchain Security Market Report):** Global blockchain security market valued at **`$6.37B` (`$6,369.7M`) in 2025**, **`$7.6B` est. 2026**, projected to reach **`$31.3B` by 2033 (`22.4% CAGR`)**, with Asia Pacific highlighted as the fastest-growing region (`https://www.grandviewresearch.com`).
+- **Chainalysis 2026 Crypto Crime Report (2025 full-year data):** On-chain crypto scams received at least **`$14B`** (projected **`$17B+`** after attribution lag) with a **`+1,400%` YoY surge in AI-enabled impersonation scams**, alongside **`>$3.4B` in direct crypto hacks/thefts** (`https://www.chainalysis.com/blog/category/crime/`).
+- **Scam Sniffer 2025 Annual Web3 Phishing Report:** **`$83.85M`** stolen across **`106,106` EVM victims in 2025** (following **`$494M`** across **`332k+` addresses in 2024**), with **`Permit` / `Permit2` signatures representing `38%` of incidents `>$1M`** and **`EIP-7702`** account-abstraction signatures emerging post-Pectra (`https://drops.scamsniffer.io/scam-sniffer-2025-crypto-phishing-losses-fall-83-to-84m-as-permit-signatures-dominate/`).
+
+### Bottom-Up TAM -> SAM -> SOM Derivation
+
+| Layer | Scope & Bottom-Up Formula | Quantified Size |
+| :--- | :--- | :--- |
+| **TAM (Total Addressable Market)** | Global Blockchain Security Market (Grand View Research: `$6.37B` in 2025, `$7.6B` est. 2026, `$31.3B` by 2033 at `22.4% CAGR`), defending against `$14B - $17B+` annual crypto scams & `>$3.4B` hacks (Chainalysis) | **`$7.6B`** (2026 est.) -> **`$31.3B`** (2033) |
+| **SAM (Serviceable Addressable Market)** | Runtime Web3 Wallet, RPC, Exchange Brand-SOC & AI-Agent Pre-Click / Transaction Security APIs (~`5% - 8%` of global blockchain security spend across ~`1,200` wallets, RPC providers, exchanges, and DeFi security teams at `$12k - $60k` ACV) | **`$380M - $600M / yr`** |
+| **SOM (Year-1 Serviceable Obtainable Market)** | Bottom-up Year-1 B2B conversion aligned directly to [`docs/economics.md`](../docs/economics.md): **Milestone 1 (Operating BEP):** `2 Growth ($999) + 1 Builder ($199) + $53 PAYG = $2,250 MRR` (`$27k ARR`, `750,000` scans/mo); **Milestone 2 (Year-1 Target / Emission-Offset Scale):** `4 Enterprise ($3,500) + 8 Growth ($999) + 15 Builder ($199) = ~$24,977 MRR` (`~$300k ARR`, matching the `$15k - $25k MRR` emission-offset threshold in `docs/economics.md`) | **`$27k ARR` (BEP)** -> **`$180k - $300k ARR` (Year 1)** |
+
+### Competitive Pricing & TCO Matrix
+
+| Solution | Pricing Model | Indicative Monthly Cost / Rate | Geo-Cloaking Detection | Pre-Click `-32000` Guard | Verifiable On-Chain Proofs |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **DIY Commercial Residential Proxy + Browser Fleet** | Commercial residential bandwidth + Playwright fleet + SRE | `$2,500 - $6,000+/mo` TCO | Fingerprinted shared proxy pools | Custom build required | None (centralized) |
+| **Blockaid / Blowfish** | Publicly noted custom sales-led enterprise B2B contracts | Custom enterprise contracts | Post-connect calldata simulation focus | Post-connect signing prompt | Proprietary SaaS |
+| **Vantage (NetUID 682)** | Transparent self-serve + metered (`$1.00 - $3.00 / 1k` dynamic probes vs `$0.35 - $0.65 / 1k` miner COGS) | **`$0` Open Feed** / **`$199/mo` Builder** / **`$999/mo` Growth** / **`$3,500+/mo` Enterprise** | Native 8-region residential vs US-DC differential consensus | Yes (`GET /v1/check`, `POST /v1/rpc`, Chrome MV3, MCP) | Yes (`vantage-tlsn` MPC-TLS + Chain 945 Merkle v3) |
+
+---
+
+## 4. Two-Sided Network Bootstrapping Strategy
+
+A Bittensor geo-vantage subnet succeeds only when **supply** (geographically diverse residential miners + credible validators) and **demand** (security consumers pulling the threat feed) reinforce each other.
+
+### Side A: Supply Bootstrapping (Miners)
+1. **Low-Friction Residential Miner Kit (Zero-GPU Entry):** Single `vantage-rs` binary (`vantage cluster` / `vantage miner`) or `deploy/docker-compose.browser-sandbox.yml` (`UID 10001` IPv4/IPv6 firewall). Incremental hardware/power/bandwidth cost is `$5 - $15/mo`.
+2. **Region Scarcity & 4x Residential Advantage:** `VANTAGE_TIER_MULTIPLIERS` pays **`1.0x`** for verified residential/mobile ASNs vs **`0.25x`** for datacenter/VPS nodes (`subnet/asn_verifier.py`), while `/24` IPv4 & `/48` IPv6 Sybil decay (`1/k` before `^1.5` sharpening) prevents VPS farms from diluting honest operators.
+3. **CGNAT Outbound Pull Relay (Implemented in Rust + Python):** Consumer ISPs (IndiHome, Biznet, 4G/5G CGNAT) block inbound `bt.ServeAxon` ports. Vantage ships an authenticated outbound pull-worker relay (`vantage relay` / `vantage miner --relay-url`, `subnet/relay.py` `RelayPullWorker`), allowing home-lab miners to long-poll `POST /relay/pull` over outbound HTTPS with zero open router ports.
+4. **Community Distribution Channels:** Bittensor miner communities (Discord/Telegram), APAC/LATAM Web3 security guilds, and DePIN/home-lab operators.
+
+### Side B: Validator Onboarding
+1. **Target Validator Personas:** Web3 security research labs, audit firms, RPC providers, and wallet security teams that inject newly observed phishing URLs (`vantage-validator --targets-file`) while earning `41%` validator-pool dTAO dividends.
+2. **Operational Guardrails:** `600s` global domain cooldown, fail-closed `CallerGuard` auth, CRv3 (`bittensor-drand`) anti-weight-copying, `subnet/asn_verifier.py` overrides, and `vantage-tlsn` notary verification.
+
+### Side C: Demand Funnel (Open Feed & MV3/MCP Wedge -> Design Partners -> SLA API)
+1. **Top of Funnel - Free Public Feed, Chrome MV3 Guard & MCP Server (`$0/mo` Open Feed):** Any wallet maintainer, exchange SOC, or AI agent developer can ingest confirmed geo-cloaked drainer records (`GET /v1/feed`), test the Chrome MV3 Pre-Click Guard (`extension/`), or wire `python -m api.mcp_server` at `$0/mo`.
+2. **Mid Funnel - 90-Day Design Partner Pilots (3-5 Partners Post-Hackathon):** Free pilot keys (`POST /v1/scan`, `POST /v1/rpc`, webhook alerts) across Cohorts 1-3 in exchange for false-positive telemetry and case studies.
+3. **Conversion - Paid Commercial SLA Tiers (Post-Mainnet):** Convert pilots to `Builder` (`$199/mo`), `Growth` (`$999/mo`), and `Enterprise` (`$3,500+/mo`) tiers (`live_billing_enabled: false` during Hackathon MVP).
+
+---
+
+## 5. Path from Hackathon Testnet to Bitstarter & Mainnet
+
+- **Live Mainnet NetUID Registration Burn Cost (Finney):** **`192.0563 TAO`** (`tau 192.056259498`, queried live on Finney 2026-12-13 via `btcli query subnet-registration-cost -n finney`), planned to be funded via Track 1 1st-place Bitstarter incubation + ecosystem grant rather than hackathon testnet spend.
+
+| Stage | Window | Key GTM & Network Milestones |
+| :--- | :--- | :--- |
+| **Stage 1: Checkpoint #1 & Testnet Launch (Completed)** | Nov 30 - Dec 9, 2026 | Submitted Proposal (`submission/PROPOSAL_CHECKPOINT_1.md`), registered Finney Testnet `NetUID 682` + CRv3 + Yuma3 (`artifacts/phase3/testnet_proof.json`), verified Docker UID `10001` sandbox (`artifacts/phase3/docker_sandbox_proof.json`), and deployed Chain 945 `VantageThreatRegistry` v3 (`0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`). |
+| **Stage 2: Checkpoint #2 & Final Submission (Active)** | Dec 13, 2026 - Jan 12, 2027 | Submit Checkpoint #2 Working Prototype (`submission/PROPOSAL_CHECKPOINT_2.md`, due Dec 22, 2026 23:59 UTC+8 / 22:59 WIB), run Phase 4 72-hour Testnet burn-in & Stage B protocol hardening, and deliver Final Submission + 2-3m demo video + 10-slide pitch (`submission/PITCH_DECK.md`) by **Jan 12, 2027 15:59 UTC+8 (14:59 WIB)** (internal pre-submit target **12:00 WIB**; keep live NetUID 682 neurons running continuously **Jan 12 - Jan 16, 2027**). |
+| **Stage 3: Bitstarter Incubation / Mainnet Prep** | Q1 - Q2 2027 | Apply Track 1 1st-place Bitstarter incubation (Reward Announcement **Jan 16, 2027 UTC+8**) to fund Mainnet NetUID registration (`192.0563 TAO` live Finney benchmark); onboard 25+ residential miners across 10+ APAC/LATAM/EU ASNs and 3-5 security-lab validators. |
+| **Stage 4: Commercial Flywheel** | Q3 2027+ | Convert 5+ wallet/RPC/exchange design partners onto commercial SLA feeds, pass `$2,250 MRR` Model A operating break-even (`750,000` scans/mo in [`docs/economics.md`](../docs/economics.md)), scale toward `$15k - $25k MRR` emission-offset threshold, and activate the 50/30/20 net-surplus dTAO buyback/active-pool/treasury policy. |
+
+---
+
+## 6. Scope Honesty Snapshot (`624` CI Tests, `3/4` External Gates Verified)
+
+- **Verified Codebase & CI Matrix (`624` Unique Automated Tests across 6 CI Jobs):** `160` Cargo (`63` core + `67` services + `1` cli + `8` revm sim + `12` QuickJS sandbox + `7` LiteSVM + `2` ONNX classifier) + `371` unique Python (`360` non-parity + `11` Rust-Python parity; `36` `bittensor-v11` + `17` `browser-prober` zero-skip in dedicated CI jobs) + `77/77` Foundry (`VantageThreatRegistry` v3) + `16/16` Web tests, plus `0/20` (`0.0%`) live Top-20 DeFi FPR and `20/20` wild drainer recall (`F1 = 1.0`).
+- **Phase 3/4 External Gate Status (`3/4` Verified, `1/4` Pending External):**
+  1. **Gate 1 (`VERIFIED`):** Live Docker Sandbox (`UID 10001`, `18 iptables + 16 ip6tables` `OUTPUT` lines, `artifacts/phase3/docker_sandbox_proof.json`).
+  2. **Gate 2 (`VERIFIED`):** Finney Testnet `NetUID 682` (`6` UIDs across `4` coldkeys / `6` hotkeys, dual-validator CRv3 `8616375-0006` & `8616333-0008`, `artifacts/phase3/testnet_proof.json`) + Subtensor EVM Chain 945 `VantageThreatRegistry` v3 (`0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`, `77/77` Foundry verified in `artifacts/phase3/evm_registry_v3_proof.json`).
+  3. **Gate 3 (`PENDING_EXTERNAL`):** 2-3 physically separate regional VPS/residential egress hosts running `egress_witness_server.py`.
+  4. **Gate 4 (`VERIFIED`):** Public HTTPS web portal live at `https://vantage-subnet.vercel.app` (`web/` Next.js 16 App Router UI + `/api/gateway/[...path]` proxy + live Finney NetUID 682 & Chain 945 v3 telemetry).

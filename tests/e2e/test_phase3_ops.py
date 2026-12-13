@@ -584,7 +584,7 @@ def test_phase3_files_present_and_zero_em_dashes() -> None:
         "deploy/vps/bootstrap-ubuntu.sh",
         "deploy/vps/README.md",
         "scripts/ops/build_checkpoint2_pdf.py",
-        "docs/checkpoint2-demo-script.md",
+        "submission/DEMO_VIDEO_SCRIPT.md",
     )
     for rel in phase3_files:
         fp = ROOT / rel
@@ -724,7 +724,7 @@ def test_build_checkpoint2_pdf_smoke(tmp_path: Path) -> None:
 
 
 def test_demo_script_structure_and_zero_em_dashes() -> None:
-    script_text = (ROOT / "docs/checkpoint2-demo-script.md").read_text(encoding="utf-8")
+    script_text = (ROOT / "submission/DEMO_VIDEO_SCRIPT.md").read_text(encoding="utf-8")
     assert "\u2014" not in script_text
     for marker in ("0:00 - 0:25", "0:25 - 1:05", "1:05 - 1:45", "1:45 - 2:15", "2:15 - 2:45", "NetUID 682", "10001"):
         assert marker in script_text
@@ -805,19 +805,21 @@ def test_submission_docs_and_pdf_builder_ci_drift_guard() -> None:
     """CI drift guard preventing stale sentinels, outdated test/rule counts, and wrong HackQuest dates."""
     date_guarded_files = (
         "scripts/ops/build_checkpoint2_pdf.py",
-        "docs/submission/compliance-and-disclosures.md",
-        "docs/submission/gtm-pitch.md",
-        "docs/submission/pitch-deck.md",
-        "docs/submission/proposal-checkpoint-2.md",
-        "docs/submission/roadmap.md",
-        "docs/submission/submission-answers.md",
-        "docs/submission/submission-checklist.md",
+        "submission/COMPLIANCE_AND_DISCLOSURES.md",
+        "submission/GTM_PITCH.md",
+        "submission/PITCH_DECK.md",
+        "submission/PROPOSAL_CHECKPOINT_2.md",
+        "submission/ROADMAP.md",
+        "submission/SUBMISSION_ANSWERS.md",
+        "submission/SUBMISSION_CHECKLIST.md",
     )
     all_guarded_files = date_guarded_files + (
         "README.md",
         "SECURITY.md",
         "docs/architecture.md",
-        "docs/checkpoint2-demo-script.md",
+        "docs/mechanism.md",
+        "submission/DEMO_VIDEO_SCRIPT.md",
+        "submission/README_DISCLOSURE.md",
         "web/src/lib/vantage-docs.ts",
         "web/src/components/VantageDocsShell.tsx",
         "web/src/components/landing/FindingsAndComparisonSection.tsx",

@@ -21,7 +21,7 @@ from scripts.ops.build_checkpoint2_pdf import (
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_WILD_BENCHMARK = ROOT / "artifacts" / "phase3" / "wild_corpus_benchmark.json"
-DEFAULT_OUT = ROOT / "docs" / "submission" / "Vantage_Checkpoint_1_Proposal.pdf"
+DEFAULT_OUT = ROOT / "submission" / "Vantage_Checkpoint_1_Proposal.pdf"
 
 FALLBACK_WILD_BENCHMARK: Dict[str, Any] = {
     "live_defi": {
@@ -555,7 +555,7 @@ def build_html_document(
             </tr>
             <tr>
               <td><strong>Q7. Doc Link &amp; Repo</strong></td>
-              <td class="mono">github.com/wakhidpangestu/vantage-subnet/blob/main/docs/submission/Vantage_Checkpoint_1_Proposal.pdf</td>
+              <td class="mono">github.com/wakhidpangestu/vantage-subnet/blob/main/submission/Vantage_Checkpoint_1_Proposal.pdf</td>
               <td><span class="badge badge-ok">MAIN SYNCED</span></td>
             </tr>
             <tr>
@@ -1160,7 +1160,7 @@ def build_html_document(
             <tr>
               <td><strong>Go-To-Market Strategy</strong></td>
               <td class="mono"><strong>10%</strong></td>
-              <td><strong>Verified:</strong> Two-sided GTM (<span class="mono">docs/submission/gtm-pitch.md</span>): zero-GPU residential miner kit + CGNAT outbound relay + free <span class="mono">/v1/feed</span> &amp; MV3 wedge &rarr; wallet/RPC design partners &rarr; SLA API tiers &amp; Bitstarter / Mainnet.</td>
+              <td><strong>Verified:</strong> Two-sided GTM (<span class="mono">submission/GTM_PITCH.md</span>): zero-GPU residential miner kit + CGNAT outbound relay + free <span class="mono">/v1/feed</span> &amp; MV3 wedge &rarr; wallet/RPC design partners &rarr; SLA API tiers &amp; Bitstarter / Mainnet.</td>
             </tr>
           </tbody>
         </table>

@@ -1,0 +1,124 @@
+# HackQuest Ready-to-Use Submission Answers (Vantage)
+
+Copy-paste pack for **Checkpoint #1 Project Proposal (Completed Dec 9, 2026)**, **Checkpoint #2 Working Prototype (Active Gate: Dec 13 - Dec 22, 2026 23:59 UTC+8 / 22:59 WIB)**, and the **Final Submission Form (Official Cutoff: Jan 12, 2027 15:59 UTC+8 / 14:59 WIB; internal pre-submit target 12:00 WIB)**.
+
+- **Checkpoint #1 Typeform (Completed):** `https://xsxo494365r.typeform.com/to/xCL8Loac` (PDF dossier: [`submission/Vantage_Checkpoint_1_Proposal.pdf`](Vantage_Checkpoint_1_Proposal.pdf), Markdown mirror: [`submission/PROPOSAL_CHECKPOINT_1.md`](PROPOSAL_CHECKPOINT_1.md))
+- **Checkpoint #2 Typeform (Active):** `https://xsxo494365r.typeform.com/to/tUCKuQgw` (full dossier: [`submission/PROPOSAL_CHECKPOINT_2.md`](PROPOSAL_CHECKPOINT_2.md), PDF: [`submission/Vantage_Checkpoint_2_Prototype.pdf`](Vantage_Checkpoint_2_Prototype.pdf))
+- **Track 1 (Build a Subnet) Prize Pool:** `$11,000` (`$7,000` 1st + Bitstarter Incubation Slot, `$2,000` 2nd, `$1,000` 3rd, `10x $100` Community)
+
+---
+
+## Official Schedule Reference (UTC+8 and WIB / UTC+7)
+
+| Milestone | Official Window (UTC+8) | WIB (UTC+7) Cutoff | Status |
+| :--- | :--- | :--- | :--- |
+| Hackathon Window | Nov 27, 2026 00:00 - **Jan 12, 2027 15:59** | Nov 26 23:00 - **Jan 12, 2027 14:59 WIB** | Active |
+| Phase 1 Registrations Open | Nov 27, 2026 | Nov 27, 2026 | Completed |
+| Phase 2 Ideation & Technical Exploration | Nov 30 - Dec 4, 2026 | Dec 4, 2026 | Completed |
+| **Checkpoint #1 Project Proposal** | Nov 30 - Dec 9, 2026 | Dec 9, 2026 | **Completed** |
+| Phase 3 Core Building Sprint | Dec 7 - Dec 18, 2026 | Dec 18, 2026 | In Progress (`3/4` Verified) |
+| **Checkpoint #2 Working Prototype** | **Dec 13 - Dec 22, 2026 23:59** | **Dec 22, 2026 22:59 WIB** | **Active / Current Gate** |
+| Holiday Break | Dec 23, 2026 - Jan 3, 2027 | Jan 3, 2027 | Upcoming |
+| Phase 4 Testing, Iteration & Finalization | Jan 4 - Jan 11, 2027 | Jan 11, 2027 | Upcoming |
+| **Final Submission Cutoff** | Jan 10 - **Jan 12, 2027 15:59 UTC+8** | **Jan 12, 2027 14:59 WIB** (pre-submit **12:00 WIB**) | Roster lock end-of-day Jan 12 UTC+8 |
+| **Live Testnet Judging Window** | **Jan 12 - Jan 16, 2027 UTC+8** | **Jan 12 - Jan 16, 2027 WIB** | Keep NetUID 682 neurons running continuously |
+| **Reward Announcement** | **Jan 16, 2027 UTC+8** | **Jan 16, 2027 WIB** | Judging Results |
+
+---
+
+## Part 1: Final Submission Form Fields (`<= 300` chars where capped)
+
+- **Which Prize Track Do You Belong To\*:** `Build a Subnet`
+- **Selected Track\*:** `Build a subnet`
+- **Custom Track:** `Build a Subnet`
+- **Your Name\*:** `Wakhid Pangestu`
+- **Project Name\*:** `Vantage`
+- **Telegram Account\*:** `@wakhidpangestu` *(confirm exact active handle on HackQuest submission form)*
+- **E-mail Address\*:** `wakhidpangestu1@gmail.com`
+- **GitHub Repository Link\*:** `https://github.com/wakhidpangestu/vantage-subnet`
+- **Project Description\* (288 / 300 chars):**
+  `Vantage is a Bittensor Track 1 subnet catching geo-cloaked Web3 drainers missed by US scanners. A single-binary Rust runtime powers sub-ms /v1/check & /v1/rpc pre-click firewalling, backed by thin Python Bittensor v11 CRv3 consensus, Hard Gate /24 rewards, and isolated Playwright probes.`
+- **Project URL\*:** `https://vantage-subnet.vercel.app`
+- **Wallet Address\*:** `[To fill on final submit: non-custodial USDC payout address directly in HackQuest form - never commit payout addresses or private keys to git]`
+- **Anything else you'd like us to know? (Optional) (286 / 300 chars):**
+  `Option A ships a Rust 3-tier engine (revm 43, LiteSVM, QuickJS, ONNX, vantage-tlsn), Bittensor v11 CRv3 NetUID 682 (6 UIDs), Chain 945 MerkleRegistry v3 (77/77 Foundry), UID 10001 sandbox, MV3+MCP guard, 624 CI tests, 0% Top-20 DeFi FPR & live Vercel UI. Gate 3 egress hosts pending.`
+- **Testnet NetUID:** `682 (Finney Testnet wss://test.finney.opentensor.ai:443, 6 UIDs / 4 coldkeys / 6 hotkeys, Val#1 5FqQGQrk...GyMq & Val#2 5GqHkNaz...1B82 CRv3 commits; Chain 945 v3 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F)` `[To fill on final submit: fresh NetUID 682 block height after Stage B burn-in]`
+- **Demo & Pitch Video Link\*:** `[To fill on final submit: HackQuest pitch/demo URL recorded from submission/DEMO_VIDEO_SCRIPT.md]`
+
+---
+
+## Part 2: Verified Finney Testnet NetUID 682 Identities (`artifacts/phase3/testnet_proof.json`)
+
+- **UID 0 (Owner / Validator #1, `validator_permit=true`):** Hotkey `5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq` | Coldkey `5FWWN9pvuSCcta7a9HtuFNWPvD7JTCmqU3nfoyZeNVq8yzxQ`
+- **UID 1 (Validator #2, `validator_permit=true`):** Hotkey `5GqHkNazZZYh9QGKGwsryciCMACgXPFmUBx6cyGQepQP1B82` | Coldkey `5Ca1uHkUFSAf8pxeCEnMa84PsSDtSx5U5Rbxg51zRKrmCT3u`
+- **UID 2 (APAC-ID Residential Miner):** Hotkey `5HDku9dz9En1C3E9EdmhAEta2gopQzF3Q89DE3EGdF4Q1gjL` *(shares owner coldkey; independent coldkey re-registration is a Stage B operational step)*
+- **UID 3 (EU-DE Residential Miner):** Hotkey `5HgBmYKmAVtxAzgikW1YW1zyHbbv7ZbNgzkZR5FL6eNhy1g3` *(shares owner coldkey; independent coldkey re-registration is a Stage B operational step)*
+- **UID 4 (LATAM-BR Residential Miner):** Hotkey `5FvErcTzsCnD16NZZFGFwnV1mBWYLeJH5KVecSAPhN3fpwf9` | Coldkey `5EfJTPSeYFCSbqPU25Hxn1T2gbUWBit1qG13bwLwy27sTfS1`
+- **UID 5 (US-DC Canary-Failing Adversary, weighted `0.0`):** Hotkey `5G6ttbtwr3mWDtgE1QJTgBgmYEX9mmviwzYmCQZXoeGQkP22` | Coldkey `5GNNDknvaE4kCASvmV2hribP6KvSTHZ6qAkXz4CxGukZKnf6`
+
+---
+
+## Part 3: Core Narrative & Target Customers (For Pitch & Reviewer Q&A)
+
+### Proposed Solution & Mechanism ([`docs/mechanism.md`](../docs/mechanism.md))
+- **Hard Gate (`passes_hard_gate`):** Fails closed (`0.0`) on invalid `evidence_valid`, `canary_passed == False`, `geo_score < 0.70`, non-finite `NaN`/`Inf`/bool inputs, or latency outside `[0.0, max_latency_ms]`.
+- **5-Factor Weighted Score + ASN Verifier (`score_response`, `subnet/asn_verifier.py`):** Verified `residential`/`mobile` = `1.0x`, unverified claims capped at `0.50x`, `datacenter` overridden to `0.25x` across 26 cloud/VPS ASNs & CIDRs; `/24` IPv4 & `/48` IPv6 Sybil `1/k` decay before `^1.5` sharpening; `800 ms` latency floor; `vantage-tlsn` MPC-TLS `Q_evid` scoring (`1.0` verified / `0.5` missing / fail closed on forged); Yuma3 `kappa = 0.50` collusion clipping (`W_bar_ij = min(W_ij, W_c_j)`) + live Commit-Reveal v3 (`CRv3`).
+- **Concrete First 3 Target Customers ([`submission/GTM_PITCH.md`](GTM_PITCH.md)):**
+  1. **Consumer Self-Custody Browser Wallets** (Rabby, Backpack, regional APAC wallets) -> `$999/mo Growth` to `$3,500+/mo Enterprise`.
+  2. **Web3 RPC & Transaction Security Infrastructure Providers** (Alchemy, QuickNode, Ankr, complementary pre-click intelligence for Blockaid/Blowfish) -> `$3,500+/mo Enterprise` metered (`$1.00 - $3.00 / 1k`).
+  3. **Regional Licensed Exchanges & Bittensor Autonomous Agent Subnets** (Indodax, Pintu Brand-Protection SOC, DeFi agent teams via Vantage MCP) -> `$199/mo Builder` to `$999/mo Growth`.
+- **Verified Sourced Market & Unit Economics ([`docs/economics.md`](../docs/economics.md)):** Global blockchain security market `$6.37B` (2025) / `$7.6B` est. (2026) -> `$31.3B` by 2033 (`22.4% CAGR`, Grand View Research); `$14B - $17B+` crypto scams (`+1,400%` YoY AI impersonation) & `>$3.4B` hacks (Chainalysis 2026); `$83.85M` EVM phishing across `106,106` victims in 2025 (`38%` Permit/Permit2 `>$1M`, Scam Sniffer 2025). Model A break-even = `$2,250 MRR` (`750,000` scans/mo, `80% - 85%` GM, `live_billing_enabled: false`); live Finney Mainnet NetUID registration burn = **`192.0563 TAO`** (queried 2026-12-13).
+
+### Technical Architecture & Phase 3/4 External Gate Status (`3/4` Verified, `1/4` Pending External)
+1. **Gate 1 - Live Docker Sandbox Runtime (`VERIFIED`):** `UID 10001`, `18` `iptables` + `16` `ip6tables` `OUTPUT` lines, zero-key EIP-6963 sentinel (`artifacts/phase3/docker_sandbox_proof.json`).
+2. **Gate 2 - Finney Testnet `NetUID 682` + Chain 945 `VantageThreatRegistry` v3 (`VERIFIED`):** `6` UIDs, dual-validator CRv3 commits (`artifacts/phase3/testnet_proof.json`), Chain 945 v3 at `0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F` (`77/77` Foundry verified in `artifacts/phase3/evm_registry_v3_proof.json`).
+3. **Gate 3 - 2-3 Physical Multi-Region Egress Hosts (`PENDING_EXTERNAL`):** Regional VPS/residential hosts running `scripts/servers/egress_witness_server.py`.
+4. **Gate 4 - Public Web Dashboard & Gateway URL (`VERIFIED`):** Live HTTPS portal at `https://vantage-subnet.vercel.app`.
+
+---
+
+## Verified Local Quickstart Commands
+
+```bash
+# One-command Track 1 Makefile verification (install + fast test suite + E2E + optional Foundry)
+make install && make test && make e2e
+make test-foundry
+
+# Or run each suite explicitly from repository root:
+cargo test --manifest-path rust/Cargo.toml --workspace --all-targets
+cargo run --manifest-path rust/Cargo.toml -p vantage-cli -- cluster
+
+# Core Python test suite + isolated Playwright browser prober + Bittensor v11
+pip install -r requirements-dev.txt -e .
+pip install -e ".[browser]"
+playwright install chromium
+pip install "bittensor==11.3.8"
+pytest -v
+
+# Next.js 16 Web UI
+pnpm --dir web install --frozen-lockfile
+pnpm --dir web dev
+
+# Hardened Playwright Chromium container sandbox
+docker compose -f deploy/docker-compose.browser-sandbox.yml up --build -d
+
+# Local Subtensor proof + read-only public testnet check + testnet ops preflight
+python -m scripts.ops.run_subtensor_localnet_proof
+python -m scripts.ops.prove_bittensor_runtime
+python -m scripts.ops.testnet_ops check-env --network test
+```
+
+---
+
+## Hackathon disclosure
+
+In accordance with the **2026 Bittensor Global Hackathon (HackQuest) Submission Rules** (mirrored verbatim in [`README.md`](../README.md) and [`submission/README_DISCLOSURE.md`](README_DISCLOSURE.md)):
+
+- **Track:** Track 1 (Build a Subnet)
+- **Timeline:** November 27, 2026 00:00 UTC+8 through January 12, 2027 15:59 UTC+8 (14:59 WIB)
+- **Prior work:** None. All application source code in this repository (`rust/`, `subnet/`, `simulator/`, `api/`, `web/`, `extension/`, `integrations/`, `contracts/`, `deploy/`, `scripts/`, `tests/`, `docs/`, and `submission/`) is **100% net-new codebase authored during the 2026 Bittensor Global Hackathon** specifically for Track 1 (Build a Subnet). Zero pre-existing proprietary templates, legacy subnet forks, or recycled codebases were imported.
+- **Pre-existing third-party FOSS libraries only:** External dependencies consist exclusively of standard public open-source libraries, crates, and toolchains pinned in `rust/Cargo.lock`, `requirements.lock`, and `web/pnpm-lock.yaml`:
+  - **Rust crates:** `tokio`, `axum`, `tower-http`, `reqwest` + `rustls`, `rusqlite` (`bundled`), `revm` (`43.0.3`), `rquickjs` (`0.15`), `litesvm`, `tract-onnx`, `tlsn` (`v0.1.0-beta.1` in `rust/tlsn-witness`), `serde` / `serde_json`, `clap`, `hmac`, `sha2`, `tiny-keccak`, `ed25519-dalek`, `fips204` (NIST FIPS 204 ML-DSA-65), `subtle`, `ipnet`, `idna`, `regex`, `chrono`, `uuid`, `tracing`.
+  - **Python packages:** `bittensor>=11.3.8,<12.0.0` (`bittensor-drand`), `fastapi`, `uvicorn`, `pydantic`, `httpx`, `beautifulsoup4`, `playwright>=1.65.3`, `pytest`.
+  - **Web & smart contract toolchains:** `next` (Next.js 16), `react` (React 19), `tailwindcss`, `lucide-react`, `recharts`, `three` / `cobe`, Foundry (`forge`), OpenZeppelin `StandardMerkleTree` leaf parity, and Solidity `0.8.24`.
+- **License:** Released under the MIT License ([`LICENSE`](../LICENSE)).

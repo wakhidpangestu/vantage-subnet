@@ -1,0 +1,10 @@
+# Core runtime dependencies synced with pyproject.toml.
+# For deterministic CI installs on Python 3.12, see requirements.lock.
+# Optional extras:
+#   pip install -e ".[subnet]"   # bittensor>=11.3.8,<12.0.0
+#   pip install -e ".[browser]"  # playwright>=1.65.3
+httpx>=0.29.0
+fastapi>=0.165.2
+uvicorn>=0.55.0
+pydantic>=2.14.4
+beautifulsoup4>=4.15.0

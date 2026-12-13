@@ -27,8 +27,8 @@
   <a href="#screen-by-screen-tour">Screen Tour</a> ·
   <a href="#system-architecture--frontier-security">Architecture</a> ·
   <a href="#quick-start">Quick Start</a> ·
-  <a href="#api--cli-reference">API &amp; CLI</a> ·
-  <a href="#verification--benchmarks">CI Matrix</a> ·
+  <a href="#monorepo-layout--track-1-master-repo-mapping">Layout</a> ·
+  <a href="#live-testnet-netuid-682-identities--phase-34-status">NetUID 682</a> ·
   <a href="#documentation-index">Docs</a>
 </p>
 
@@ -60,7 +60,15 @@ Every timing and test count below is measured directly on the merged codebase vi
 
 ### 1-Command Local Verification Suite (For Judges)
 
-Reproduce every Rust, Solidity, Python, Web, MCP, and benchmark receipt locally in one pass:
+Reproduce every Rust, Solidity, Python, Web, MCP, and benchmark receipt locally via the root [`Makefile`](Makefile) or direct commands:
+
+```bash
+git clone https://github.com/wakhidpangestu/vantage-subnet.git && cd vantage-subnet
+make install && make test && make e2e
+make test-foundry   # optional: runs 77/77 Foundry tests when forge is installed
+```
+
+Or run the full verification sequence explicitly:
 
 ```bash
 # Linux / macOS (or run line-by-line in PowerShell)
@@ -198,7 +206,7 @@ flowchart LR
 ### Core 4-Module Architecture
 
 1. **Native Rust 3-Tier Runtime & Frontier Crypto (`rust/crates/vantage-core`, `vantage-services`, `vantage-cli`):**
-   - **3-Tier Pre-Click & Discovery Engine:** Tier 0 executes the pending transaction in **revm 43** on a lazily forked chain (`vantage-sim`: `eth_createAccessList` prefetch, asset impact decoded from the contracts' own `Transfer` / `Approval` / `ApprovalForAll` / Permit2 events; used by the Rust gateway's `/v1/guard` when `VANTAGE_SIMULATION_RPC_URL` is set), behind the `tier0_sim.rs` calldata pre-filter (`3.19 us`). Tier 1 runs the page's scripts in **QuickJS** under a 2 MiB limit against a zero-key EIP-6963 honey wallet (`vantage-jsbox`, run by every Rust miner probe) behind the `tier1_sandbox.rs` lexer pre-filter. Solana transactions are executed in **LiteSVM** with the real SPL Token / p-token, Token-2022 and ATA programs over accounts forked from an RPC (`vantage-svm`; used by `/v1/guard` for `solana_sign*` requests when `VANTAGE_SOLANA_SIMULATION_RPC_URL` is set). The QuickJS honey wallet serializes the transactions a page asks it to sign, so Tier 1 hands them straight to Tier 0. A local ONNX classifier (`vantage-ml`, tract) scores the requesting origin in every guard response (`origin_ml`); it is reported as a risk signal, not used to block, because a lexical model cannot tell a brand's real domain from its imitations. and `vantage-services` parallel anti-SSRF probing with DNS pre-resolution, IP pinning (manual redirects up to 5 hops, 2 MiB cap), and `BEGIN IMMEDIATE` SQLite WAL persistence.
+   - **3-Tier Pre-Click & Discovery Engine:** Tier 0 executes the pending transaction in **revm 43** on a lazily forked chain (`vantage-sim`: `eth_createAccessList` prefetch, asset impact decoded from the contracts' own `Transfer` / `Approval` / `ApprovalForAll` / Permit2 events; used by the Rust gateway's `/v1/guard` when `VANTAGE_SIMULATION_RPC_URL` is set), behind the `tier0_sim.rs` calldata pre-filter (`3.19 us`). Tier 1 runs the page's scripts in **QuickJS** under a 2 MiB limit against a zero-key EIP-6963 honey wallet (`vantage-jsbox`, run by every Rust miner probe) behind the `tier1_sandbox.rs` lexer pre-filter. Solana transactions are executed in **LiteSVM** with the real SPL Token / p-token, Token-2022 and ATA programs over accounts forked from an RPC (`vantage-svm`; used by `/v1/guard` for `solana_sign*` requests when `VANTAGE_SOLANA_SIMULATION_RPC_URL` is set). The QuickJS honey wallet serializes the transactions a page asks it to sign, so Tier 1 hands them straight to Tier 0. A local ONNX classifier (`vantage-ml`, tract) scores the requesting origin in every guard response (`origin_ml`); it is reported as a risk signal, not used to block, because a lexical model cannot tell a brand's real domain from its imitations. In parallel, `vantage-services` executes anti-SSRF probing with DNS pre-resolution, IP pinning (manual redirects up to 5 hops, 2 MiB cap), and `BEGIN IMMEDIATE` SQLite WAL persistence.
    - **Physics-Bound zkTLS + PBQC RTT & Inter-Node PQC:** `zktls.rs` verifies redacted TLS presentations strictly bounded to `< 32 KB` (`235.79 us` on `12,023 B`) paired with `geo_rtt.rs` PBQC relativistic RTT physics (`<= 25 ms` / `c_fiber = 200 km/ms`, `1.35` meander factor) and `pqc.rs` hybrid `Ed25519 + NIST FIPS 204 ML-DSA-65` inter-node signing (`730.16 us`).
      *Scope note:* real MPC-TLS witnesses are part of the miner and validator protocol. With `VANTAGE_TLSN_BIN` and `VANTAGE_TLSN_NOTARY_ADDR` set, a Rust miner notarizes every https target with the validator's TLSNotary notary (`rust/tlsn-witness`, `tlsn` v0.1.0-beta.1, TLS 1.2 servers only), with the challenge nonce in a revealed `X-Vantage-Nonce` request header, and signs the presentation into `result.tlsn_witness`. A validator with `VANTAGE_TLSN_NOTARY_KEYS`, Rust or Python, verifies it, checks notary key, host, path, nonce and a 10-minute freshness window (`vantage_core::tlsn_witness` and `subnet/tlsn_witness.py`, pinned to the same 20 vectors in `tests/fixtures/tlsn_witness_vectors.json`), and scores Q_evid 1.0 for a matching witness, 0.5 for none, and fails the response for a forged or mismatched one ([`tier2_tlsnotary_protocol_e2e.json`](artifacts/phase3/tier2_tlsnotary_protocol_e2e.json)). The Python miner does not produce witnesses yet, the older notary-signed zkTLS artifact remains for http targets, and neither is a zero-knowledge proof. The gateway also verifies presentations at `POST /v1/witness/tlsn/verify`.
    - **Asymmetric Consensus & CGNAT Relay:** `asymmetric_consensus.rs` enforces 1-vs-7 geo-cloaking dominance with same-region liar slashing alongside deterministic `/24` Sybil `1/k` decay and Yuma weight quantization (`u16_sum == 65535`). `relay.rs` enables zero-open-port residential miners behind ISP CGNAT via authenticated outbound pull queues.
@@ -208,7 +216,7 @@ flowchart LR
    - **Tier-2 Hardened Browser Backend (`subnet/browser_backend.py`, `deploy/`):** Runs the isolated Playwright Chromium `BrowserPool` (Lightpanda CDP-compatible, `max_concurrency = 4`, recycle after `32` contexts) inside a non-root **UID `10001`** Docker container with `18` `iptables` + `16` `ip6tables` `OUTPUT` rules and zero-key EIP-6963/Solana sentinels.
 3. **Per-Epoch v3 Merkle Threat Registry (`contracts/src/VantageThreatRegistry.sol`, `api/threat_merkle.py`, `subnet/registry_client.py`, `evm_registry.rs`):**
    - `VantageThreatRegistry.sol` v3 implements a 3-pass audit-hardened, per-epoch OpenZeppelin `StandardMerkleTree`-compatible threat registry (`publishEpochRoot`, strict monotonic epoch progression, quorum governance with replay protection, and `77/77` passing Foundry unit, fuzz, audit, and invariant tests).
-   - Deployed live on **Subtensor EVM Testnet (`Chain ID 945`, `https://test.chain.opentensor.ai`)** at `0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F` (post-audit v3 build, deploy tx `0xfff052a7...cb142f6f`, block `8649830`; [`VantageThreatRegistry.sol`](contracts/src/VantageThreatRegistry.sol), verified in [`artifacts/phase3/evm_registry_v3_proof.json`](artifacts/phase3/evm_registry_v3_proof.json); the earlier pre-audit build at `0x44B01f2A...c3346C42` is recorded in [`artifacts/phase3/evm_registry_proof.json`](artifacts/phase3/evm_registry_proof.json)), with exact leaf/digest parity across Solidity, Python (`api/threat_merkle.py`), Rust (`evm_registry.rs`), and TypeScript (`web/src/lib/threat-merkle.mjs`), while Bittensor Subtensor remains the sole source of consensus truth.
+   - Deployed live on **Subtensor EVM Testnet (`Chain ID 945`, `https://test.chain.opentensor.ai`)** at `0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F` (post-audit v3 build, deploy tx `0xfff052a7...cb142f6f`, block `8649830`; [`VantageThreatRegistry.sol`](contracts/src/VantageThreatRegistry.sol), `77/77` Foundry verified in [`artifacts/phase3/evm_registry_v3_proof.json`](artifacts/phase3/evm_registry_v3_proof.json)), with exact leaf/digest parity across Solidity, Python (`api/threat_merkle.py`), Rust (`evm_registry.rs`), and TypeScript (`web/src/lib/threat-merkle.mjs`), while Bittensor Subtensor remains the sole source of consensus truth.
 4. **Web App, Chrome MV3 Extension & MCP Agent Firewall (`web/`, `extension/`, `api/mcp_server.py`):**
    - `web/` (Next.js 16 App Router) connects live to the Rust gateway with automatic `/api/subnet-status` Finney NetUID 682 + Chain 945 v3 fallback, interactive **OZ StandardMerkleTree Explorer**, 5-preset Cloaking Diff Inspector, 5-chip RPC Guard (`Permit2`, `Seaport`, `ERC-20 Approval`, `Canary`, `Solana`) with `Test With My Wallet (EIP-6963)` + State-Diff, and `/docs#chrome-mv3-rpc-guard` with 1-click MCP configuration.
    - `extension/` (synced with [`web/public/vantage-guard-mv3.zip`](web/public/vantage-guard-mv3.zip)) intercepts EVM and Solana signing calls across `EIP-6963`, `window.ethereum`, Phantom, Rabby, OKX, Coinbase, and Solflare via `MessageChannel` + `bridgeSecret`.
@@ -220,7 +228,16 @@ flowchart LR
 
 ### Prerequisites
 
-- **Rust** (`cargo >= 1.85` / tested on `1.100.1`), **Python** (`>= 3.11`), **Node.js** (`>= 20`) + **pnpm** (`>= 10`), and optionally **Docker** + **Foundry** (`forge`).
+- **Rust** (`cargo >= 1.85` / tested on `1.100.1`), **Python** (`>= 3.10`, matching `pyproject.toml:11`), **Node.js** (`>= 20`) + **pnpm** (`>= 10`), and optionally **Docker** + **Foundry** (`forge`).
+
+### 0. One-Command Track 1 Quickstart (`Makefile`)
+
+```bash
+git clone https://github.com/wakhidpangestu/vantage-subnet.git && cd vantage-subnet
+make install && make test && make e2e
+```
+
+Run `make help` to inspect all localnet, cluster, testnet, and verification targets (`test-rust`, `test-py`, `test-foundry`, `test-web`, `hygiene`, `e2e`, `localnet`, `miners`, `validator`, `testnet-deploy`).
 
 ### 1. Single-Binary Rust Cluster & Benchmark (`rust/`)
 
@@ -304,27 +321,45 @@ pytest -v
 
 ---
 
-## Monorepo Layout
+## Monorepo Layout & Track 1 Master Repo Mapping
 
 ```text
 vantage-subnet/
-├── rust/                # Option A Rust-first engine (crates/vantage-core, vantage-services, vantage-cli)
+├── Makefile             # Standard Track 1 targets (install, test, e2e, localnet, miners, validator, testnet-*)
+├── pyproject.toml       # Python >= 3.10 package, pytest config & e2e marker
+├── requirements.txt     # Runtime Python dependencies synced with pyproject.toml
+├── requirements-dev.txt # Dev/test Python dependencies synced with pyproject.toml
+├── requirements.lock    # Pinned deterministic CI lockfile (Python 3.12)
+├── rust/                # Option A Rust-first 3-tier engine (vantage-core, vantage-services, vantage-cli, vantage-sim, vantage-jsbox, vantage-svm, vantage-ml, tlsn-witness)
 ├── subnet/              # Thin Python Bittensor v11 CRv3 bridge, ASN verifier, CallerGuard, probers, detector
 ├── simulator/           # Multi-validator Yuma + CRv3 consensus & adversarial Hard Gate simulator
-├── api/                 # FastAPI reference gateway & Model A economics contract (SQLite WAL)
+├── api/                 # FastAPI reference gateway, MCP server, threat Merkle & Model A economics (SQLite WAL)
 ├── web/                 # Next.js 16 App Router UI (/, /workbench, /architecture, /docs) & DESIGN.md
 ├── extension/           # Chrome MV3 Pre-Click Guard (MAIN/ISOLATED content scripts, background SW, popup)
-├── contracts/           # Optional VantageThreatRegistry.sol + self-contained Foundry tests
+├── integrations/        # Telegram Guard bot integration
+├── contracts/           # Optional VantageThreatRegistry.sol v3 (Chain 945) + 77 Foundry tests
 ├── deploy/              # Hardened UID 10001 browser sandbox, multi-region egress witness, VPS + Caddy kit
-├── scripts/             # benchmarks/, ops/ (testnet_ops, checkpoint2_readiness, proofs), and servers/
-├── tests/               # core/, gateway/, security/, and e2e/ test suites
-├── docs/                # Architecture, incentive design, economics, demo script, screenshots & Checkpoint #2 PDF
-│   └── submission/      # Checkpoint #1/#2 dossiers, compliance, pitch deck, GTM & roadmap
+├── scripts/             # benchmarks/, ml/, ops/ (testnet_ops, checkpoint2_readiness, proofs), and servers/
+├── tests/               # core/, gateway/, security/, e2e/ (-m e2e enabled), and fixtures/
+├── artifacts/           # phase3/ verified proofs & roots/ published Merkle epoch batches
+├── docs/                # Technical protocol docs (mechanism.md, architecture.md, incentive-design.md, economics.md, operations.md, configuration.md)
+├── submission/          # Track 1 Master Repo submission dossier (SUBMISSION_CHECKLIST, README_DISCLOSURE, DEMO_VIDEO_SCRIPT, GTM_PITCH, PITCH_DECK, ROADMAP, SUBMISSION_ANSWERS)
 ├── .github/workflows/   # 6-job CI matrix (rust, python, bittensor-v11, browser-prober, web, foundry)
 ├── SECURITY.md          # Defensive probing AUP, Rust/Python anti-SSRF rules & advisory disclaimer
-├── .env.example         # Documented env vars for local, VPS, witness, testnet, and Vercel
-└── pyproject.toml       # Python package & pytest configuration
+└── .env.example         # Documented env vars for local, VPS, witness, testnet, and Vercel
 ```
+
+### 1:1 Mapping to Track 1 Master Repo Structure
+
+| Track 1 Master Repo Convention | Vantage Monorepo Location | Purpose |
+| :--- | :--- | :--- |
+| `core/` | `subnet/` + `rust/crates/vantage-core` | Protocol synapse, Hard Gate, 5-factor scoring, `/24` & `/48` Sybil decay, ASN verifier, drainer parser, Merkle & PQC crypto |
+| `examples/` | `subnet/` + `simulator/` + `scripts/ops/run_local_demo.py` | Runnable miner/validator nodes, CGNAT pull relay, Yuma3 CRv3 collusion & Sybil simulations |
+| `submission/` | `submission/` | Checklist, disclosure, demo video script, GTM pitch, 10-slide deck, roadmap, submission answers, Checkpoint #1 & #2 dossiers |
+| `docs/` | `docs/` | Formal mechanism spec (`docs/mechanism.md`), architecture, incentive design, economics, operations & configuration |
+| `scripts/` | `scripts/{ops,benchmarks,servers,ml}/` | Testnet lifecycle ops, epoch root publisher, canary/witness servers, runtime benchmarks |
+| `tests/` | `tests/{core,security,gateway,e2e}/` | Unit, adversarial security, gateway, Rust-Python parity, and E2E suites (`pytest -q -m e2e tests/e2e`) |
+| `Makefile` + `requirements*.txt` | Root `Makefile`, `requirements.txt`, `requirements-dev.txt` | One-command `make install && make test && make e2e` verification and localnet/testnet operator workflows |
 
 ---
 
@@ -351,14 +386,29 @@ vantage-subnet/
 
 ---
 
-## Honest Phase 3 / Phase 4 Deployment Status (`2/4` Verified, `2/4` Pending External)
+## Live Testnet NetUID 682 Identities & Phase 3/4 Status (`3/4` Verified, `1/4` Pending External)
 
-Tracked via `scripts/ops/checkpoint2_readiness.py` (`VERIFIED_LOCAL: VERIFIED`, `PHASE3_EXTERNAL: 2/4 verified, 2 pending, 0 failed`):
+### Verified Finney Testnet `NetUID 682` Neuron Roster (`artifacts/phase3/testnet_proof.json`, Block `8616539`)
+
+| UID | Role | SS58 Hotkey | SS58 Coldkey | Validator Permit / Weight Note |
+| :-: | :--- | :--- | :--- | :--- |
+| **`0`** | Owner / Validator #1 | `5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq` | `5FWWN9pvuSCcta7a9HtuFNWPvD7JTCmqU3nfoyZeNVq8yzxQ` | `validator_permit: true`, CRv3 commit `8616375-0006` (reveal `34646471`) |
+| **`1`** | Validator #2 (Independent) | `5GqHkNazZZYh9QGKGwsryciCMACgXPFmUBx6cyGQepQP1B82` | `5Ca1uHkUFSAf8pxeCEnMa84PsSDtSx5U5Rbxg51zRKrmCT3u` | `validator_permit: true`, CRv3 revealed `8616333-0008` (round `34645029`, `0.40 tTAO` stake) |
+| **`2`** | APAC-ID Residential Miner | `5HDku9dz9En1C3E9EdmhAEta2gopQzF3Q89DE3EGdF4Q1gjL` | `5FWWN9pvuSCcta7a9HtuFNWPvD7JTCmqU3nfoyZeNVq8yzxQ` | Weighted (`65535` u16 on Val #2); shares owner coldkey* |
+| **`3`** | EU-DE Residential Miner | `5HgBmYKmAVtxAzgikW1YW1zyHbbv7ZbNgzkZR5FL6eNhy1g3` | `5FWWN9pvuSCcta7a9HtuFNWPvD7JTCmqU3nfoyZeNVq8yzxQ` | Weighted (`65535` u16 on Val #2); shares owner coldkey* |
+| **`4`** | LATAM-BR Residential Miner | `5FvErcTzsCnD16NZZFGFwnV1mBWYLeJH5KVecSAPhN3fpwf9` | `5EfJTPSeYFCSbqPU25Hxn1T2gbUWBit1qG13bwLwy27sTfS1` | Weighted (`64856` u16 on Val #2); independent coldkey |
+| **`5`** | US-DC Canary-Failing Adversary | `5G6ttbtwr3mWDtgE1QJTgBgmYEX9mmviwzYmCQZXoeGQkP22` | `5GNNDknvaE4kCASvmV2hribP6KvSTHZ6qAkXz4CxGukZKnf6` | Slashed to `0.0` weight by both validators; independent coldkey |
+
+*\*Stage B operational milestones prior to final judging (`Jan 12 - Jan 16, 2027`): enable `liquid_alpha_enabled=True` on NetUID 682, re-register `UID 2` and `UID 3` onto independent coldkeys so all 6 neurons span 6 distinct coldkeys, and maintain continuous `bt.ServeAxon` + CRv3 weight-setting liveness throughout the judging window.*
+
+### External Deployment Gates (`3/4` Verified, `1/4` Pending External)
+
+Tracked via `scripts/ops/checkpoint2_readiness.py` (`VERIFIED_LOCAL: VERIFIED`, `PHASE3_EXTERNAL: 3/4 verified, 1 pending, 0 failed`):
 
 1. **Gate 1 - Live Docker Sandbox Runtime (`VERIFIED`, Dec 7, 2026 `19:32 UTC`):** Non-root `UID 10001`, `18` `iptables` + `16` `ip6tables` `OUTPUT` lines (`17` IPv4 + `15` IPv6 active rules blocking metadata, RFC1918, NAT64, Teredo, 6to4, ULA, and UDP/DNS), and hardened Profile B EIP-6963 sentinel (`0xf729269Db8F6A2D16C954E07F574C7C04c2cC24B`, zero keys) verified in [`artifacts/phase3/docker_sandbox_proof.json`](artifacts/phase3/docker_sandbox_proof.json).
-2. **Gate 2 - Live Bittensor Finney Testnet `NetUID 682` (`VERIFIED`):** Registered `NetUID 682` (`Vantage`) on `wss://test.finney.opentensor.ai:443` ([Polkadot.js Finney Explorer](https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer/query/8606802), `block 8606585` / `8606585-0006`), on-chain identity (`8606593-0005`), enabled CRv3 + Yuma3 (`8606594-0007`), scaled to **`6` active neurons (`4` distinct coldkeys, `6` distinct hotkeys; `UID 0` & `UID 1` both holding `validator_permit: true` after `0.40 tTAO` Validator #2 stake `8616238-0006`)**, and finalized **dual-validator differentiated CRv3 commits** over `UID 2, 3, 4` (with adversary `UID 5 = 0.0`): Validator #1 `UID 0` (`8616375-0006`, `block 8616375`, `reveal_round: 34646471`) and Validator #2 `UID 1` (`8616333-0008`, `block 8616333`, `reveal_round: 34645029`), archived in [`artifacts/phase3/testnet_proof.json`](artifacts/phase3/testnet_proof.json), alongside live [`VantageThreatRegistry.sol`](contracts/src/VantageThreatRegistry.sol) deployment on **Subtensor EVM Testnet (`Chain ID 945`)** at `0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F` (post-audit v3, [`artifacts/phase3/evm_registry_v3_proof.json`](artifacts/phase3/evm_registry_v3_proof.json); earlier pre-audit build `0x44B01f2A...c3346C42` in [`artifacts/phase3/evm_registry_proof.json`](artifacts/phase3/evm_registry_proof.json)).
+2. **Gate 2 - Live Bittensor Finney Testnet `NetUID 682` (`VERIFIED`):** Registered `NetUID 682` (`Vantage`) on `wss://test.finney.opentensor.ai:443` ([Polkadot.js Finney Explorer](https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer/query/8606802), `block 8606585` / `8606585-0006`), on-chain identity (`8606593-0005`), enabled CRv3 + Yuma3 (`8606594-0007`), scaled to **`6` active neurons (`4` distinct coldkeys, `6` distinct hotkeys; `UID 0` & `UID 1` both holding `validator_permit: true` after `0.40 tTAO` Validator #2 stake `8616238-0006`)**, and finalized **dual-validator differentiated CRv3 commits** over `UID 2, 3, 4` (with adversary `UID 5 = 0.0`): Validator #1 `UID 0` (`8616375-0006`, `block 8616375`, `reveal_round: 34646471`) and Validator #2 `UID 1` (`8616333-0008`, `block 8616333`, `reveal_round: 34645029`), archived in [`artifacts/phase3/testnet_proof.json`](artifacts/phase3/testnet_proof.json), alongside live [`VantageThreatRegistry.sol`](contracts/src/VantageThreatRegistry.sol) v3 deployment on **Subtensor EVM Testnet (`Chain ID 945`)** at `0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F` (`77/77` Foundry verified in [`artifacts/phase3/evm_registry_v3_proof.json`](artifacts/phase3/evm_registry_v3_proof.json)).
 3. **Gate 3 - 2-3 Physically Separate Geographic Egress Hosts (`PENDING_EXTERNAL`):** Provisioning 2 to 3 physically distinct VPS/residential hosts running `scripts/servers/egress_witness_server.py` and regional miners (`egress_verified = true`, `multi_region_independent = true`).
-4. **Gate 4 - Public Web Dashboard & Gateway URL (`PENDING_EXTERNAL`):** Hosting `web/` and the Rust gateway over public HTTPS and validating with `--dashboard-url https://...`.
+4. **Gate 4 - Public Web Dashboard & Gateway URL (`VERIFIED`):** Live HTTPS portal deployed at [`https://vantage-subnet.vercel.app`](https://vantage-subnet.vercel.app) (`web/` Next.js 16 App Router UI + `/api/gateway/[...path]` proxy + live `/api/subnet-status` Finney NetUID 682 and Chain 945 v3 telemetry).
 
 *Roadmap primitives scheduled for Phase 4:* 4-leaf `TranscriptCommitment` runtime wire-up (currently unit-tested in `vantage-core`), TLSNotary witnesses from the Python miner (Rust miners produce them; Rust and Python validators verify and score them), zkVM STARK / Noir `/24` proofs, permissionless ZK verifier extension for `VantageThreatRegistry.sol`, and live Stripe/x402 commercial billing (`live_billing_enabled: false`).
 
@@ -366,28 +416,29 @@ Tracked via `scripts/ops/checkpoint2_readiness.py` (`VERIFIED_LOCAL: VERIFIED`, 
 
 ## Documentation Index
 
+- [Formal Mechanism Specification](docs/mechanism.md) : Verifier-vs-solver asymmetric cost proof, Hard Gate & scoring math, 13-row red-team Attack -> Defense -> Test matrix, `18% / 41% / 41%` emission split & Yuma3 collusion proof
 - [Operations Runbook](docs/operations.md) : Run the stack, deploy the registry to chain 945, publish epoch roots, move to quorum governance, pre-deployment checklist
 - [Configuration Reference](docs/configuration.md) : Every environment variable the code reads, with defaults and which component uses it
-- [Smart Contract](contracts/README.md) & [Security Review](contracts/audit/2026-12-13-solidity-auditor.md) : `VantageThreatRegistry` v3 API, governance model, live chain 945 deployment and the 3-pass audit report
+- [Smart Contract](contracts/README.md) & [Security Review](contracts/audit/2026-12-13-solidity-auditor.md) : `VantageThreatRegistry` v3 API, governance model, live chain 945 deployment (`0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`, `77/77` Foundry) and 3-pass audit report
 - [Architecture](docs/architecture.md) : Option A Rust-first hybrid runtime, crate topology, Playwright EIP-6963 sandbox & Bittensor v11 CRv3 bridge
-- [Incentive Design](docs/incentive-design.md) : Hard Gate, 5-factor `score_response`, `1.0x`/`0.25x` multipliers, prefix-level `/24` Sybil decay, Yuma CRv3 & Threat Model
-- [Economics & Tokenomics](docs/economics.md) : Reconciled Model A (`$2,250 MRR` / `750,000` scans BEP) unit economics and dTAO assumptions
-- [Checkpoint #2 Working Prototype Dossier](docs/submission/proposal-checkpoint-2.md) : Comprehensive Track 1 prototype dossier (`tUCKuQgw`, due Dec 22, 2026 23:59 UTC+8 / 22:59 WIB) & [PDF Edition](docs/Vantage_Checkpoint_2_Prototype.pdf)
-- [Checkpoint #2 Demo Script](docs/checkpoint2-demo-script.md) : 2m 45s shot-by-shot recording script & live verification commands
+- [Incentive Design](docs/incentive-design.md) : Hard Gate, 5-factor `score_response`, `1.0x`/`0.25x` multipliers, prefix-level `/24` & `/48` Sybil decay, Yuma CRv3 & Threat Model
+- [Economics & Tokenomics](docs/economics.md) : Reconciled Model A (`$2,250 MRR` / `750,000` scans BEP), Finney `192.0563 TAO` registration burn, competitive TCO & Alpha ROI sensitivity
 - [Extension Guide (`extension/README.md`)](extension/README.md) : Chrome MV3 wallet guard architecture & unpacked install instructions
-- [Security & AUP](SECURITY.md) & [Compliance & Disclosures](docs/submission/compliance-and-disclosures.md) : Read-only probing, Rust/Python anti-SSRF, telemetry provenance & licensing
+- [Security & AUP](SECURITY.md) & [Compliance & Disclosures](submission/COMPLIANCE_AND_DISCLOSURES.md) : Read-only probing, Rust/Python anti-SSRF, telemetry provenance & licensing
 - [Design System (`web/DESIGN.md`)](web/DESIGN.md) & [VPS Runbook](deploy/vps/README.md) : Visual tokens and multi-region VPS + Vercel deployment runbook
-- **Hackathon Submission Archive (`docs/submission/`):** [Checkpoint #1 Proposal](docs/submission/proposal-checkpoint-1.md) ([PDF Edition](docs/submission/Vantage_Checkpoint_1_Proposal.pdf)), [Pitch Deck](docs/submission/pitch-deck.md), [GTM Strategy](docs/submission/gtm-pitch.md), [Roadmap](docs/submission/roadmap.md), [User Flows](docs/submission/user-flows.md), [Submission Checklist](docs/submission/submission-checklist.md), [Submission Answers](docs/submission/submission-answers.md)
+- **Track 1 Submission Dossier (`submission/`):** [Submission Checklist](submission/SUBMISSION_CHECKLIST.md), [Hackathon Disclosure](submission/README_DISCLOSURE.md), [Demo Video Script](submission/DEMO_VIDEO_SCRIPT.md), [GTM & Market Sizing](submission/GTM_PITCH.md), [Pitch Deck (10 Slides)](submission/PITCH_DECK.md), [Execution Roadmap](submission/ROADMAP.md), [Submission Answers](submission/SUBMISSION_ANSWERS.md), [User Flows](submission/USER_FLOWS.md), [Checkpoint #2 Prototype Dossier](submission/PROPOSAL_CHECKPOINT_2.md) ([PDF Edition](submission/Vantage_Checkpoint_2_Prototype.pdf)), [Checkpoint #1 Proposal](submission/PROPOSAL_CHECKPOINT_1.md) ([PDF Edition](submission/Vantage_Checkpoint_1_Proposal.pdf))
 
 ---
 
-## Pre-Existing vs. Hackathon Code Disclosure
+## Hackathon disclosure
 
-In accordance with the **2026 Bittensor Global Hackathon (HackQuest) Submission Rules**:
+In accordance with the **2026 Bittensor Global Hackathon (HackQuest) Submission Rules** (mirrored verbatim in [`submission/README_DISCLOSURE.md`](submission/README_DISCLOSURE.md) and [`submission/SUBMISSION_ANSWERS.md`](submission/SUBMISSION_ANSWERS.md)):
 
-- **100% Net-New Hackathon Codebase:** All application source code in this repository (`rust/`, `subnet/`, `simulator/`, `api/`, `web/`, `extension/`, `contracts/`, `deploy/`, `scripts/`, `tests/`, and `docs/`) is **100% net-new codebase authored during the 2026 Bittensor Global Hackathon** (starting Nov 27, 2026 00:00 UTC+8) specifically for Track 1 (Build a Subnet). Zero pre-existing proprietary templates, legacy subnet forks, or recycled codebases were imported.
-- **Standard Open-Source Libraries & Toolchains Only:** External dependencies consist exclusively of standard public open-source packages pinned via `rust/Cargo.lock`, `requirements.lock`, and `web/pnpm-lock.yaml`:
-  - **Rust crates:** `tokio`, `axum`, `tower-http`, `reqwest` + `rustls`, `rusqlite` (`bundled`), `serde` / `serde_json`, `clap`, `hmac`, `sha2`, `tiny-keccak`, `ed25519-dalek`, `fips204` (NIST FIPS 204 ML-DSA-65), `subtle`, `ipnet`, `idna`, `regex`, `chrono`, `uuid`, `tracing`.
-  - **Python packages:** `bittensor==11.3.8` (`bittensor-drand`), `fastapi`, `uvicorn`, `pydantic`, `httpx`, `playwright==1.65.3`, `pytest`.
-  - **Web & Smart Contract toolchains:** `next` (Next.js 16), `react` (React 19), `tailwindcss`, `lucide-react`, `recharts`, `three` / `cobe`, Foundry (`forge`), and standard Solidity `0.8.x`.
+- **Track:** Track 1 (Build a Subnet)
+- **Timeline:** November 27, 2026 00:00 UTC+8 through January 12, 2027 15:59 UTC+8 (14:59 WIB)
+- **Prior work:** None. All application source code in this repository (`rust/`, `subnet/`, `simulator/`, `api/`, `web/`, `extension/`, `integrations/`, `contracts/`, `deploy/`, `scripts/`, `tests/`, `docs/`, and `submission/`) is **100% net-new codebase authored during the 2026 Bittensor Global Hackathon** specifically for Track 1 (Build a Subnet). Zero pre-existing proprietary templates, legacy subnet forks, or recycled codebases were imported.
+- **Pre-existing third-party FOSS libraries only:** External dependencies consist exclusively of standard public open-source libraries, crates, and toolchains pinned in `rust/Cargo.lock`, `requirements.lock`, and `web/pnpm-lock.yaml`:
+  - **Rust crates:** `tokio`, `axum`, `tower-http`, `reqwest` + `rustls`, `rusqlite` (`bundled`), `revm` (`43.0.3`), `rquickjs` (`0.15`), `litesvm`, `tract-onnx`, `tlsn` (`v0.1.0-beta.1` in `rust/tlsn-witness`), `serde` / `serde_json`, `clap`, `hmac`, `sha2`, `tiny-keccak`, `ed25519-dalek`, `fips204` (NIST FIPS 204 ML-DSA-65), `subtle`, `ipnet`, `idna`, `regex`, `chrono`, `uuid`, `tracing`.
+  - **Python packages:** `bittensor>=11.3.8,<12.0.0` (`bittensor-drand`), `fastapi`, `uvicorn`, `pydantic`, `httpx`, `beautifulsoup4`, `playwright>=1.65.3`, `pytest`.
+  - **Web & smart contract toolchains:** `next` (Next.js 16), `react` (React 19), `tailwindcss`, `lucide-react`, `recharts`, `three` / `cobe`, Foundry (`forge`), OpenZeppelin `StandardMerkleTree` leaf parity, and Solidity `0.8.24`.
 - **License:** Released under the MIT License ([`LICENSE`](LICENSE)).

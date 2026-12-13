@@ -1,6 +1,6 @@
 # Incentive Mechanism Design (30% Judging Weight)
 
-This specification documents the exact reward, consensus, ASN verification, anti-Sybil, and Yuma CRv3 rules implemented identically across the Rust core (`rust/crates/vantage-core`) and the Python bridge (`subnet/reward.py`, `subnet/asn_verifier.py`, `subnet/validator.py`, `simulator/yuma_sim.py`), followed by an explicit threat model separating implemented defenses from Phase 3/4 external infrastructure.
+This specification documents the exact reward, consensus, ASN verification, anti-Sybil, and Yuma CRv3 rules implemented identically across the Rust core (`rust/crates/vantage-core`) and the Python bridge (`subnet/reward.py`, `subnet/asn_verifier.py`, `subnet/validator.py`, `simulator/yuma_sim.py`), followed by an explicit threat model separating implemented defenses from Phase 3/4 external infrastructure. For the formal verifier-vs-solver asymmetric cost proof, full 13-row Attack -> Defense -> Test matrix, and `18% / 41% / 41%` dTAO emission rationale, see [`docs/mechanism.md`](mechanism.md).
 
 ---
 

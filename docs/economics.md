@@ -68,19 +68,37 @@ Because multiple wallets and RPC providers frequently query the same trending ai
 
 ---
 
-## 3. Miner & Validator dTAO Unit-Economics Assumptions
+## 3. Miner & Validator dTAO Unit-Economics, Finney Registration Burn & Alpha Sensitivity
 
-### Miner Economics (Residential `1.0x` vs Datacenter `0.25x`)
-- **Residential / Home-Lab Operator (APAC/LATAM/EU):** Incremental cost `$5 - $15/mo` (no GPU needed; single lightweight `vantage-rs` binary + optional Playwright sandbox). Earns **`1.0x`** tier multiplier plus cross-`/24` consensus and novelty bonuses, yielding positive net margin even at early mainnet emission levels (`$40 - $120/mo` per active UID).
+### Live Mainnet Subnet Registration Burn Cost (Finney)
+- **Live Queried Finney Burn Cost (2026-12-13):** **`192.0563 TAO`** (`tau 192.056259498`, queried live on Finney via `btcli query subnet-registration-cost -n finney`). Mainnet subnet registration is budgeted for Bitstarter incubation / post-hackathon launch rather than the `$55 - $85` hackathon testnet burn.
+
+### Miner Economics (Residential `1.0x` vs Datacenter `0.25x`) & Alpha Price Sensitivity
+- **Residential / Home-Lab Operator (APAC/LATAM/EU):** Incremental cost `$5 - $15/mo` (no GPU needed; single lightweight `vantage-rs` binary + optional Playwright sandbox). Earns **`1.0x`** tier multiplier plus cross-`/24` consensus and novelty bonuses (`4x` score per unit over datacenter VPS).
 - **Datacenter / VPS Operator (`0.25x` Tier):** Cloud VPS cost `$12 - $24/mo`, penalized by `0.25x` tier multiplier (enforced by `subnet/asn_verifier.py` even if spoofing `residential`), `800ms` latency floor, and `1/k` `/24` Sybil decay.
+- **Illustrative Monthly Miner ROI Sensitivity (41% Miner Emission Pool, ~1,200 Alpha/mo earned by an active top-quartile single-prefix residential UID vs ~300 Alpha/mo for a `0.25x` VPS UID):**
+
+| Subnet Alpha Price | Residential Miner (`1.0x`, `$10/mo` OpEx) | Residential Net Margin / mo | Datacenter VPS (`0.25x`, `$18/mo` OpEx) | VPS Net Margin / mo |
+| :--- | :--- | :--- | :--- | :--- |
+| **Bear (`$0.05` / Alpha)** | `$60/mo` gross | **`+$50/mo`** (profitable) | `$15/mo` gross | **`-$3/mo`** (unprofitable) |
+| **Base (`$0.15` / Alpha)** | `$180/mo` gross | **`+$170/mo`** (strong ROI) | `$45/mo` gross | `+$27/mo` (marginal; collapses under `1/k` Sybil) |
+| **Bull (`$0.40` / Alpha)** | `$480/mo` gross | **`+$470/mo`** (high ROI) | `$120/mo` gross | `+$102/mo` (`4x` inferior to residential) |
+
+### Competitive Pricing & TCO Matrix (Per 1M Scans / Monthly Deployment)
+
+| Solution | Pricing Model | Monthly Cost / Rate | Geo-Cloaking Detection | Pre-Click `-32000` Guard | Verifiable On-Chain Proofs |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **DIY Commercial Residential Proxy + Browser Fleet** | Bandwidth (`$3 - $8/GB`) + Playwright workers + engineering ops | `$2,500 - $6,000+/mo` TCO | Fingerprinted shared proxy pools | Custom build required | None (centralized) |
+| **Blockaid / Blowfish (Enterprise B2B)** | Publicly noted custom sales-led enterprise contracts | Custom enterprise pricing (typically `$2,000 - $10,000+/mo`) | Post-connect simulation focus | Post-connect signing prompt | Proprietary SaaS |
+| **Vantage (Open Feed / Builder / Growth / Enterprise)** | Self-serve tiered + metered (`$1.00 - $3.00 / 1k` probes vs `$0.35 - $0.65 / 1k` miner COGS) | `$0` Open Feed / `$199` Builder / `$999` Growth / `$3,500+` Enterprise | Native 8-region residential vs US-DC diff | Yes (`GET /v1/check`, `POST /v1/rpc`, MV3) | Yes (`vantage-tlsn` + Chain 945 Merkle v3) |
 
 ### Validator Economics
-- **Infrastructure Cost:** `$80 - $180/mo` per validator (baseline probe host + external egress witness endpoints + Rust/Python gateway).
-- **Revenue Alignment:** Validators earn Bittensor validator dividends via Yuma Consensus (with CRv3 / `bittensor-drand`) and can monetize verified pre-click threat feeds via `POST /v1/scan`, `GET /v1/check`, `POST /v1/rpc`, and `GET /v1/feed`.
+- **Infrastructure Cost:** `$80 - $180/mo` per validator (baseline probe host + external egress witness endpoints + `vantage-tlsn` notary + Rust/Python gateway).
+- **Revenue Alignment:** Validators earn Bittensor validator dividends (`41%` emission pool) via Yuma3 Consensus (with CRv3 / `bittensor-drand`) and can monetize verified pre-click threat feeds via `POST /v1/scan`, `GET /v1/check`, `POST /v1/rpc`, and `GET /v1/feed`.
 
 ---
 
-## 4. Transparent Hackathon MVP Budget (Nov 27, 2026 - Jan 12, 2027 UTC+8, 6 Weeks = 1.5 Months)
+## 4. Transparent Hackathon MVP Budget (Nov 27, 2026 - Jan 12, 2027 15:59 UTC+8 / 14:59 WIB, 6 Weeks = 1.5 Months)
 
 - 1x US-DC Validator + API Gateway + Inspector (`4 vCPU, 8 GB RAM`): `$18 - $24/mo` x `1.5 mo` = **`$27.00 - $36.00`**
 - 3x Physically Separate Regional Miner / Egress Hosts (APAC, EU/LATAM, secondary): `$15 - $25/mo` total x `1.5 mo` = **`$22.50 - $37.50`**
@@ -91,5 +109,5 @@ Because multiple wallets and RPC providers frequently query the same trending ai
 
 ## 5. Honesty & Sensitivity Note
 
-- **Cloud Infrastructure Only (`$1,800/mo`):** The Model A `$1,800/mo` fixed operating figure covers cloud gateway, witness endpoints, monitoring, and canary hosting infrastructure only. It explicitly excludes engineering salaries, daily threat-intel curation ops, external security audits, and Mainnet NetUID registration TAO burn.
+- **Cloud Infrastructure Only (`$1,800/mo`):** The Model A `$1,800/mo` fixed operating figure covers cloud gateway, witness endpoints, monitoring, and canary hosting infrastructure only. It explicitly excludes engineering salaries, daily threat-intel curation ops, external security audits, and the live Finney Mainnet NetUID registration burn (`192.0563 TAO` queried 2026-12-13).
 - **Emission Reliance & B2B Scale Threshold:** Early-stage miner and validator participation relies primarily on Bittensor dTAO Alpha emissions until recurring commercial B2B API revenue scales past **`$15,000 - $25,000/mo` MRR** (`5M - 8.3M` scans/mo at `$3.00/1k`) to sustain engineering operations and materially offset emission sell pressure.
