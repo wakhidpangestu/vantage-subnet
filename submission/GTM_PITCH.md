@@ -60,8 +60,8 @@ A Bittensor geo-vantage subnet succeeds only when **supply** (geographically div
 1. **Target Validator Personas:** Web3 security research labs, audit firms, RPC providers, and wallet security teams that inject newly observed phishing URLs (`vantage-validator --targets-file`) while earning `41%` validator-pool dTAO dividends.
 2. **Operational Guardrails:** `600s` global domain cooldown, fail-closed `CallerGuard` auth, CRv3 (`bittensor-drand`) anti-weight-copying, `subnet/asn_verifier.py` overrides, and `vantage-tlsn` notary verification.
 
-### Side C: Demand Funnel (Open Feed & MV3/MCP Wedge -> Design Partners -> SLA API)
-1. **Top of Funnel - Free Public Feed, Chrome MV3 Guard & MCP Server (`$0/mo` Open Feed):** Any wallet maintainer, exchange SOC, or AI agent developer can ingest confirmed geo-cloaked drainer records (`GET /v1/feed`), test the Chrome MV3 Pre-Click Guard (`clients/extension/`), or wire `python -m api.mcp_server` at `$0/mo`.
+### Side C: Demand Funnel (Open Feed, Quickstarts & MV3/Telegram/MCP Wedge -> Design Partners -> SLA API)
+1. **Top of Funnel - Free Public Feed, Zero-Dep Integrator Quickstarts, Chrome MV3, Telegram Guard (`@vantage_subnet_bot`) & MCP Server (`$0/mo` Open Feed):** Any wallet maintainer, exchange SOC, or AI agent developer can ingest confirmed geo-cloaked drainer records (`GET /v1/feed`), drop in zero-dependency [`examples/integrator_quickstart.py`](../examples/integrator_quickstart.py) or [`examples/integrator_quickstart.mjs`](../examples/integrator_quickstart.mjs) (`/v1/check`, `/v1/rpc` `-32000`, Chain 945 `isDomainFlagged(bytes32)`), test Chrome MV3 / `@vantage_subnet_bot` via the web navbar **Try** dropdown, or wire `python -m api.mcp_server` at `$0/mo`.
 2. **Mid Funnel - 90-Day Design Partner Pilots (3-5 Partners Post-Hackathon):** Free pilot keys (`POST /v1/scan`, `POST /v1/rpc`, webhook alerts) across Cohorts 1-3 in exchange for false-positive telemetry and case studies.
 3. **Conversion - Paid Commercial SLA Tiers (Post-Mainnet):** Convert pilots to `Builder` (`$199/mo`), `Growth` (`$999/mo`), and `Enterprise` (`$3,500+/mo`) tiers (`live_billing_enabled: false` during Hackathon MVP).
 
@@ -80,9 +80,10 @@ A Bittensor geo-vantage subnet succeeds only when **supply** (geographically div
 
 ---
 
-## 6. Scope Honesty Snapshot (`674` CI Tests, `3/4` External Gates Verified)
+## 6. Scope Honesty Snapshot (`751` CI Tests, `3/4` External Gates Verified)
 
-- **Verified Codebase & CI Matrix (`674` Unique Automated Tests across 6 CI Jobs):** `177` Cargo (`70` core + `77` services + `1` cli + `8` revm sim + `12` QuickJS sandbox + `7` LiteSVM + `2` ONNX classifier) + `403` unique Python (`391` non-parity + `12` Rust-Python parity; `38` `bittensor-v11` + `17` `browser-prober` zero-skip in dedicated CI jobs) + `77/77` Foundry (`VantageThreatRegistry` v3) + `17/17` Web tests, plus `0/20` (`0.0%`) live Top-20 DeFi FPR and `20/20` wild drainer recall (`F1 = 1.0`).
+- **Verified Codebase & CI Matrix (`751` Unique Automated Tests across 6 CI Jobs, Truth-Locked 2026-12-14):** `187` Cargo (`77` core + `80` services + `1` cli + `8` revm sim + `12` QuickJS sandbox + `7` LiteSVM + `2` ONNX classifier) + `451` unique Python (`433` non-parity + `18` Rust-Python parity [`12` core + `6` mechanism v2]; `38` `bittensor-v11` + `17` `browser-prober` + `4` release-binary pentest/TLSN zero-skip in dedicated CI jobs) + `77/77` Foundry (`VantageThreatRegistry` v3) + `36/36` Web tests (incl. integrator quickstarts and Yuma v2 mirror), plus `0/20` (`0.0%`) live Top-20 DeFi FPR, `20/20` wild drainer recall (`F1 = 1.0`), and offline `make prove-mechanism` (`15/15` attacks neutralized, `0 / 1,000,000` Py/Rust/TS drift).
+- **Published Videos:** [Pitch Video (03:16)](https://youtu.be/4Mb46bpT8Qk) and [Live Demo Video (03:20)](https://youtu.be/cVYTs8IU5oM).
 - **Phase 3/4 External Gate Status (`3/4` Verified, `1/4` Pending External):**
   1. **Gate 1 (`VERIFIED`):** Live Docker Sandbox (`UID 10001`, `18 iptables + 16 ip6tables` `OUTPUT` lines, `artifacts/phase3/docker_sandbox_proof.json`).
   2. **Gate 2 (`VERIFIED`):** Finney Testnet `NetUID 682` (`6` UIDs across `4` coldkeys / `6` hotkeys, dual-validator CRv3 `8616375-0006` & `8616333-0008`, `artifacts/phase3/testnet_proof.json`) + Subtensor EVM Chain 945 `VantageThreatRegistry` v3 (`0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`, `77/77` Foundry verified in `artifacts/phase3/evm_registry_v3_proof.json`).

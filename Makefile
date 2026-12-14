@@ -21,7 +21,7 @@ VALIDATOR_HOTKEY ?= validator
 MINER_HOTKEY ?= miner_apac
 LOCALNET_CONTAINER ?= vantage-subtensor-localnet
 
-.PHONY: help install test test-rust test-py test-foundry test-web hygiene e2e \
+.PHONY: help install test test-rust test-py test-foundry test-web hygiene e2e prove-mechanism \
 	localnet localnet-stop bootstrap miner miners validator clean-local \
 	testnet-deploy testnet-miners testnet-validator
 
@@ -37,6 +37,7 @@ help:
 	@echo "  make test-web          Run Next.js web unit tests"
 	@echo "  make hygiene           Assert zero em-dashes, zero forbidden legacy v10 imports, and clean tracked state"
 	@echo "  make e2e               Run end-to-end verification (pytest tests/e2e -v + Rust runtime smoke check)"
+	@echo "  make prove-mechanism   Offline 15-attack prover + Python/Rust/TS parity checksum (zero network; ARGS=--json)"
 	@echo ""
 	@echo "Local cluster & Subtensor localnet targets:"
 	@echo "  make localnet          Start local Subtensor Docker container (ws://127.0.0.1:9944)"
@@ -97,6 +98,9 @@ e2e:
 	@if command -v $(CARGO) >/dev/null 2>&1; then \
 		$(CARGO) run --manifest-path rust/Cargo.toml -p vantage-cli -- --help >/dev/null && echo "Rust CLI smoke check: OK"; \
 	fi
+
+prove-mechanism:
+	$(PYTHON) scripts/ops/prove_mechanism.py $(ARGS)
 
 localnet:
 	docker run -d --rm --name $(LOCALNET_CONTAINER) -p 9944:9944 -p 9945:9945 ghcr.io/opentensor/subtensor-localnet:devnet-ready

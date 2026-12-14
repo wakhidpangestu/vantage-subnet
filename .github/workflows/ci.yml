@@ -328,6 +328,9 @@ jobs:
           mkdir -p rust/artifacts
           pytest -v -rs tests/unit/core/test_rust_parity.py tests/unit/core/test_mechanism_v2_parity.py --junitxml=rust/artifacts/rust-parity-pytest.xml 2>&1 | tee rust/artifacts/rust-parity-pytest.log
 
+      - name: Run offline mechanism prover against the live release binary
+        run: python scripts/ops/prove_mechanism.py --require-rust
+
       - name: Build vantage-tlsn (real TLSNotary verifier)
         run: cargo build --release --manifest-path rust/tlsn-witness/Cargo.toml
 

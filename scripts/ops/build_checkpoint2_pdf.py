@@ -643,9 +643,9 @@ def build_html_document(
             <div class="kpi-sub">{v4_count} iptables + {v6_count} ip6tables lines</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">Rust Hot Path</div>
-            <div class="kpi-value">30.68 us</div>
-            <div class="kpi-sub">32,592 HTML scans/sec</div>
+            <div class="kpi-label">CI &amp; Prover</div>
+            <div class="kpi-value">751 Tests</div>
+            <div class="kpi-sub">15/15 Attacks | 0 Drift</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-label">Phase 3 Gates</div>
@@ -704,21 +704,26 @@ def build_html_document(
               <td><span class="badge badge-ok">VERIFIED</span></td>
             </tr>
             <tr>
+              <td>Videos &amp; Consumer UX</td>
+              <td class="mono">Pitch: https://youtu.be/4Mb46bpT8Qk (03:16) | Demo: https://youtu.be/cVYTs8IU5oM (03:20) | @vantage_subnet_bot &amp; MV3</td>
+              <td><span class="badge badge-ok">LIVE</span></td>
+            </tr>
+            <tr>
               <td>Multi-Region Egress &amp; Public URL</td>
-              <td>2 Azure hosts (Jakarta + Hong Kong) + HTTPS gateway https://48-193-41-41.sslip.io + Vercel web/</td>
+              <td>Vercel {escape(dashboard_url or DEFAULT_DASHBOARD_URL)} (24/7) | Azure UID 6/7 (AS8075 0.25x; parked between sessions)</td>
               <td><span class="badge {gate3_class}">{gate3_badge}</span></td>
             </tr>
           </tbody>
         </table>
 
         <div class="callout">
-          <strong>Factual Verification Policy:</strong> Gate 1 is archived in
+          <strong>Factual Verification Policy (Truth-Locked 2026-12-14):</strong> Gate 1 is archived in
           <span class="mono">artifacts/phase3/docker_sandbox_proof.json</span>. Gate 2 post-reveal figures are
           exported from Finney NetUID 682 at block <span class="mono">{metagraph_blk}</span> (<span class="mono">last_step {last_step}</span>,
           8 UIDs, <span class="mono">liquid_alpha_enabled=True</span>) in <span class="mono">artifacts/phase3/testnet_proof.json</span>:
-          active Azure miners UID 6 (0.9679 / 142.87 TAO-alpha) and UID 7 (0.0321 / 4.73 TAO-alpha) earn live
-          on-chain incentives on independent coldkeys while legacy UIDs 2-5 dropped to 0.0000. Gate 4 is VERIFIED
-          (<span class="mono">statusMode: live_gateway</span>); Gate 3 signed egress witness proof remains pending.
+          active Azure miners UID 6 (0.9679 / 142.87 TAO-alpha, <span class="mono">app_layer_only</span>) and UID 7
+          (0.0321 / 4.73 TAO-alpha, <span class="mono">http_direct_fallback</span>) earn live on-chain incentives at the
+          0.25x AS8075 cap while legacy UIDs 2-5 dropped to 0.0000. Honest boundaries: <span class="mono">docs/LIMITATIONS.md</span>.
         </div>
       </div>
       {footer_bar("Vantage Checkpoint #2 Prototype Dossier | Dec 2026")}
@@ -935,29 +940,28 @@ def build_html_document(
           </div>
         </div>
 
-        <h2>Option A Hybrid Rust-First Runtime + Thin Python Bridge</h2>
+        <h2>Option A Hybrid Rust-First Runtime + Single-Mech v2</h2>
         <div class="two-col">
-          <div class="card">
-            <h3>Rust Hot Path (rust/crates/*)</h3>
-            <ul>
-              <li><strong>vantage-core:</strong> Pure-Rust Hard Gate, 5-factor scoring, /24 Sybil 1/k decay, equivocation 0.0, EMA (alpha=0.20), ^2.0 sharpening (WEIGHTS_POWER = 2.0), u16 quantization (sum=65535), prose-safe OnceLock drainer parser, Arc ASN verifier, tiny-keccak commitments, plus pure-Rust PQC (ML-DSA-65), PBQC RTT, and 2PC-TLS Merkle modules.</li>
-              <li><strong>vantage-services:</strong> Modularized gateway/ (incl. Seaport OrderComponents/BulkOrder, ERC20.transfer, SwapRouter02, and 1:1 Solana pre-sign RPC guard), validator/, CGNAT relay.rs, egress_witness (/witness + wired blinded_prefix_nullifier + /rtt-challenge/init &amp; /complete), and rusqlite WAL BEGIN IMMEDIATE.</li>
-              <li><strong>vantage-cli:</strong> Single binary (vantage cluster, relay, miner --relay-url, validator --relay-url, witness, bench).</li>
+          <div class="card" style="padding:9px 11px;">
+            <h3>Rust Hot Path &amp; 3-Way Parity</h3>
+            <ul style="font-size:8.2pt;">
+              <li><strong>vantage-core:</strong> Hard Gate, 5-factor score, Reserve Burn (UID 0, target 0.60), /24 Sybil 1/k + cross-prefix collusion 1/N before ^2.0, 0.50 FP penalty, u16=65535, prose-safe drainer + phishing_risk parser, tiny-keccak, PQC + PBQC RTT.</li>
+              <li><strong>vantage-services:</strong> Axum gateway (Seaport, Permit2, Solana RPC -32000), CGNAT relay.rs, 5-kit blind canary, rusqlite WAL.</li>
+              <li><strong>3-Way Parity:</strong> Python <span class="mono">reward.py</span> == Rust <span class="mono">reward.rs</span> == TS <span class="mono">yuma-mirror.ts</span> (0 / 1,000,000 drift; <span class="mono">make prove-mechanism</span> 15/15 attacks).</li>
             </ul>
           </div>
-          <div class="card">
-            <h3>Python Bittensor v11 Bridge &amp; Surfaces</h3>
-            <ul>
-              <li><strong>subnet/:</strong> Bittensor v11.3.11 CRv3 (bittensor-drand) bridge, btauth/1 sr25519 receiver binding, CallerGuard sr25519 replay defense, DATACENTER_ASNS / CIDR verifier, CGNAT RelayPullWorker, Playwright BrowserPool (-53.5% RSS).</li>
-              <li><strong>clients/extension/:</strong> Upgraded Chrome MV3 Guard (8 regions, multi-wallet EVM + Solana, X-API-Key HTTPS guard, Health pill, Fail-Closed toggle, Guard History, 5m override, top-frame isolation).</li>
-              <li><strong>contracts/:</strong> VantageThreatRegistry.sol v3 on Chain 945 ({_short_hash(evm_addr, 8, 6)}, block {evm_deploy_blk}; Keccak-256 parity with Rust tiny-keccak).</li>
-              <li><strong>web/:</strong> 4-route Next.js 16 App Router (/, /workbench, /architecture, /docs) + /api/gateway/[...path].</li>
+          <div class="card" style="padding:9px 11px;">
+            <h3>Single-Mech + Liquid Alpha &amp; UX Surfaces</h3>
+            <ul style="font-size:8.2pt;">
+              <li><strong>Single-Mech (256 UIDs):</strong> One cohesive mechanism + Reserve Burn UID 0 + Liquid Alpha ON (<span class="mono">8652966-0009</span>) beats a 2x128 split by keeping full regional /24 quorum density with zero cross-mechanism arbitrage.</li>
+              <li><strong>Consumers:</strong> Chrome MV3 Guard, <span class="mono">@vantage_subnet_bot</span> Telegram Guard (Try dropdown), zero-dep <span class="mono">examples/</span> quickstarts, MCP server.</li>
+              <li><strong>Chain 945 v3:</strong> <span class="mono">{_short_hash(evm_addr, 8, 6)}</span> (tx <span class="mono">{_short_hash(evm_deploy_tx, 10, 6)}</span>, blk {evm_deploy_blk}; Epoch 1 <span class="mono">{_short_hash(epoch_root_hash, 10, 6)}</span>, {epoch_leaves} leaves).</li>
             </ul>
           </div>
         </div>
 
-        <h2>Incentive Math &amp; Model A Unit Economics</h2>
-        <table>
+        <h2>Mechanism v2 Anti-Gaming &amp; Model A Unit Economics</h2>
+        <table style="font-size:8.0pt;">
           <thead>
             <tr>
               <th>Mechanism / Parameter</th>
@@ -967,24 +971,24 @@ def build_html_document(
           </thead>
           <tbody>
             <tr>
-              <td>ASN Tier Multipliers</td>
-              <td class="mono">residential/mobile: 1.00x | datacenter: 0.25x</td>
-              <td>Forces organic residential diversity; defeats cheap cloud farms.</td>
+              <td>Reserve Burn (UID 0)</td>
+              <td class="mono">pool = clamp(top_ema / 0.60, 0, 1); rest -&gt; UID 0</td>
+              <td>Datacenter-only farm burns 60.98% to UID 0; all-subpar burns 100%.</td>
             </tr>
             <tr>
-              <td>/24 Subnet Sybil Decay</td>
-              <td class="mono">factor = 1 / k (k = miners sharing /24)</td>
-              <td>Eliminates multi-UID Sybil cloning on a single residential IP block.</td>
+              <td>5-Kit Blind Canaries</td>
+              <td class="mono">25% ratio; Permit2, phishing, decoy, freshness</td>
+              <td>Masked as live_probe; failure resets EMA=0.0; 50-epoch fabrication latch.</td>
             </tr>
             <tr>
-              <td>Equivocation &amp; Hard Gate</td>
-              <td class="mono">contradictory / forged witness -&gt; 0.0</td>
-              <td>Zero-tolerance slashing for false verdicts or mismatched DOM hashes.</td>
+              <td>Sybil, Collusion &amp; FP</td>
+              <td class="mono">1/k (/24) x 1/N (relay) before ^2; FP x0.50</td>
+              <td>15/15 red-team attacks neutralized (<span class="mono">attack_gain = 0.0000</span>).</td>
             </tr>
             <tr>
-              <td>Model A Unit Economics</td>
+              <td>Model A Economics</td>
               <td class="mono">$2,250 MRR / 750,000 scans BEP (80% margin)</td>
-              <td>600s domain cooldown deduplication bounds miner probe cost.</td>
+              <td>600s cooldown bounds probe cost; 192.0563 TAO Finney reg benchmark.</td>
             </tr>
           </tbody>
         </table>
@@ -1110,8 +1114,8 @@ def build_html_document(
           <tbody>
             <tr>
               <td><strong>python</strong></td>
-              <td>403 unique pytest tests (391 in python job: 374 pass + 17 env-gated skips; + 12 Rust-Python parity) + 73-case DeFi/drainer + 30-case wild corpus (20/20 recall, 0% DeFi FPR, F1 1.0)</td>
-              <td><span class="badge badge-ok">403 + WILD</span></td>
+              <td>451 unique pytest tests (433 in python job + 18 Rust-Python parity) + 15-attack red-team + quickstarts + 73-case DeFi/drainer + 30-case wild corpus (20/20 recall, 0% DeFi FPR)</td>
+              <td><span class="badge badge-ok">451 + PROVER</span></td>
             </tr>
             <tr>
               <td><strong>bittensor-v11</strong></td>
@@ -1125,8 +1129,8 @@ def build_html_document(
             </tr>
             <tr>
               <td><strong>rust</strong></td>
-              <td>cargo test --workspace (70 core + 77 services + 1 cli + 8 revm sim + 12 QuickJS + 7 LiteSVM + 2 ONNX = 177) + 12 parity + release-binary tests</td>
-              <td><span class="badge badge-ok">177 + 12 PARITY</span></td>
+              <td>cargo test --workspace (77 core + 80 services + 1 cli + 8 revm + 12 QuickJS + 7 LiteSVM + 2 ONNX = 187) + 18 parity + prove_mechanism --require-rust + 4 release-binary</td>
+              <td><span class="badge badge-ok">187 + 18 PARITY</span></td>
             </tr>
             <tr>
               <td><strong>foundry</strong></td>
@@ -1135,8 +1139,8 @@ def build_html_document(
             </tr>
             <tr>
               <td><strong>web</strong></td>
-              <td>Next.js 16 TypeScript + 17 unit tests + production build across /, /workbench, /architecture, /docs, /api/gateway/[...path]</td>
-              <td><span class="badge badge-ok">17/17 + BUILD</span></td>
+              <td>Next.js 16 TypeScript + 36 unit tests (quickstart, Yuma v2 mirror, @vantage_subnet_bot, UI guards) + production build</td>
+              <td><span class="badge badge-ok">36/36 + BUILD</span></td>
             </tr>
           </tbody>
         </table>
@@ -1153,9 +1157,9 @@ def build_html_document(
             </div>
           </div>
           <div class="card-muted">
-            <h3>Wild Corpus, CGNAT Relay &amp; MV3 E2E</h3>
+            <h3>Wild Corpus, Prover &amp; MV3 / Telegram</h3>
             <p>
-              Live Top-20 DeFi (110 external JS): 20/20 HTTP 200, 240.40 ms p50 / 2,609.96 ms p95 parse, 0/20 (0.0%) live DeFi FPR; held-out 20/20 wild drainer recall (F1 1.0). Subtensor EVM VantageThreatRegistry ({_short_hash(evm_addr, 8, 6)}) + live Chromium MV3 E2E verified (674 unique CI tests: 177 Cargo + 403 Python + 77 Foundry + 17 Web).
+              Live Top-20 DeFi (110 external JS): 20/20 HTTP 200, 0/20 (0.0%) live DeFi FPR; held-out 20/20 wild drainer recall (F1 1.0). Offline <span class="mono">make prove-mechanism</span>: 15/15 attacks neutralized, 0 / 1,000,000 Py/Rust/TS drift. Total 751 unique CI tests (187 Cargo + 451 Python + 77 Foundry + 36 Web).
             </p>
           </div>
         </div>
@@ -1163,10 +1167,10 @@ def build_html_document(
         <div class="card">
           <h3>Track 1 Judging Rubric Alignment</h3>
           <ul>
-            <li><strong>Incentive Mechanism (30%):</strong> Hard Gate + 5-factor score + 1.0x/0.25x ASN + /24 Sybil decay + WEIGHTS_POWER 2.0 + CRv3 + Yuma3 + Liquid Alpha.</li>
-            <li><strong>Technical Execution (25%):</strong> Rust-first hot path, Bittensor NetUID {escape(str(netuid))}, Docker UID 10001 sandbox, MV3, Next.js 16.</li>
-            <li><strong>Market Relevance (15%) &amp; Suitability (10%):</strong> Pre-click firewall closing the residential geo-cloaking blind spot.</li>
-            <li><strong>Scalability (10%) &amp; GTM (10%):</strong> Model A $2,250 MRR BEP, 600s cooldown, Open Feed wedge to wallet/RPC partners.</li>
+            <li><strong>Incentive Mechanism (30%):</strong> Single-Mech (256 UIDs) + Liquid Alpha + Reserve Burn UID 0 + 5-kit blind canaries + /24 Sybil &amp; relay collusion 1/N before ^2 + 0.50 FP penalty + CRv3 + Yuma3.</li>
+            <li><strong>Technical Execution (25%):</strong> Rust-first 3-tier engine, Bittensor NetUID {escape(str(netuid))}, Chain 945 v3, Docker UID 10001, MV3 + <span class="mono">@vantage_subnet_bot</span> + <span class="mono">examples/</span> quickstarts, 751 CI tests.</li>
+            <li><strong>Market Relevance (15%) &amp; Suitability (10%):</strong> Pre-click firewall closing the residential geo-cloaking blind spot via CGNAT pull relay.</li>
+            <li><strong>Scalability (10%) &amp; GTM (10%):</strong> Model A $2,250 MRR BEP, 600s cooldown, Open Feed + Try dropdown wedge to wallets, RPCs, exchanges &amp; AI agents.</li>
           </ul>
         </div>
       </div>
@@ -1253,8 +1257,10 @@ curl -fsSL "$BOOTSTRAP" | bash -s -- --mode gateway</div>
         </table>
 
         <div class="callout">
-          <strong>Audit Verification Command:</strong>
-          <span class="mono">python -m scripts.ops.checkpoint2_readiness --testnet-proof artifacts/phase3/testnet_proof.json --docker-proof artifacts/phase3/docker_sandbox_proof.json</span>
+          <strong>Reproducibility &amp; Videos:</strong>
+          <span class="mono">make prove-mechanism</span> (15/15 offline, 0 drift) |
+          <span class="mono">python -m scripts.ops.checkpoint2_readiness --testnet-proof artifacts/phase3/testnet_proof.json --docker-proof artifacts/phase3/docker_sandbox_proof.json</span><br/>
+          <strong>YouTube:</strong> Pitch (03:16) <span class="mono">https://youtu.be/4Mb46bpT8Qk</span> | Live Demo (03:20) <span class="mono">https://youtu.be/cVYTs8IU5oM</span>
         </div>
       </div>
       {footer_bar("Vantage | 2026 Bittensor Global Hackathon | Track 1: Build a Subnet")}

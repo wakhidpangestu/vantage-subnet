@@ -77,7 +77,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
           },
           {
             lead: "Not an unverified claim set.",
-            text: "Hybrid Rust-First Runtime delivers live Finney NetUID 682 multi-UID CRv3 post-reveal proof (block 8655986, last_step 8655943, neuron_count: 8 across 6 coldkeys / 8 hotkeys; active Azure miners UID 6 (48.193.41.41:8091, APAC-ID, incentive 0.9679 / 142.87 TAO-alpha) and UID 7 (20.205.40.66:8092, APAC-SG, incentive 0.0321 / 4.73 TAO-alpha) on independent coldkeys earning live on-chain incentives while legacy inactive UIDs 2, 3, 4, and 5 dropped to 0.0000; active Validator #1 CRv3 8655883-0006 with revealed on-chain weights over UID 6 and UID 7; historical Validator #2 reveal 8616333-0008 at round 34645029), live Subtensor EVM Testnet VantageThreatRegistry.sol v3 deployment (Chain ID 945, 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F), pure-Rust Tier-0 revm 43.0.3 / LiteSVM 0.18.4 + Tier-1 rquickjs 0.15 (2 MiB) & tract-onnx 0.23 + Tier-2 UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) + vantage-tlsn (tlsn 0.1.0-beta.1, <32 KB .presentation.tlsn) + redacted TLS presentation cap (<= 25 ms) and geo-RTT (2(d+r)*1.35/200 km/ms + 45 ms jitter budget), CGNAT outbound relay, 77/77 Foundry tests, 674 CI tests, Chrome MV3 extension, and MCP server (vantage_verify_tx).",
+            text: "Hybrid Rust-First Runtime delivers live Finney NetUID 682 multi-UID CRv3 post-reveal proof (block 8655986, last_step 8655943, neuron_count: 8 across 6 coldkeys / 8 hotkeys; active Azure miners UID 6 (48.193.41.41:8091, APAC-ID, incentive 0.9679 / 142.87 TAO-alpha) and UID 7 (20.205.40.66:8092, APAC-SG, incentive 0.0321 / 4.73 TAO-alpha) on independent coldkeys earning live on-chain incentives while legacy inactive UIDs 2, 3, 4, and 5 dropped to 0.0000; active Validator #1 CRv3 8655883-0006 with revealed on-chain weights over UID 6 and UID 7; historical Validator #2 reveal 8616333-0008 at round 34645029), live Subtensor EVM Testnet VantageThreatRegistry.sol v3 deployment (Chain ID 945, 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F), Mechanism v2 (Single-Mech + Liquid Alpha, quality-floored Reserve Burn to UID 0, 5-kit blind canary rotation, cross-prefix collusion 1/N decay, 0.50 false-positive penalty, non-cloaked phishing_risk detection, 3-way Python/Rust/TypeScript fixed-point parity), pure-Rust Tier-0 revm 43.0.3 / LiteSVM 0.18.4 + Tier-1 rquickjs 0.15 (2 MiB) & tract-onnx 0.23 + Tier-2 UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) + vantage-tlsn (tlsn 0.1.0-beta.1, <32 KB .presentation.tlsn) + redacted TLS presentation cap (<= 25 ms) and geo-RTT (2(d+r)*1.35/200 km/ms + 45 ms jitter budget), CGNAT outbound relay, 77/77 Foundry tests, 751 CI tests, Chrome MV3 extension, Telegram Guard (@vantage_subnet_bot via the Try dropdown), zero-dep Python/JS integrator quickstarts, and MCP server (vantage_verify_tx). Videos: https://youtu.be/4Mb46bpT8Qk (Pitch 03:16) and https://youtu.be/cVYTs8IU5oM (Live Demo 03:20).",
           },
         ],
       },
@@ -326,15 +326,15 @@ if (same_macro || d_km <= 3500.0) && rtt_ms > max_regional_rtt_ms {
   {
     id: "yuma",
     group: "Core Protocol",
-    title: "Yuma CRv3 Consensus",
-    lead: "Deterministic Hard Gates, 1/k shared /24 Sybil decay, 0.25x datacenter caps, and Commit-Reveal v3 weight submission.",
+    title: "Yuma CRv3 Consensus & Mechanism v2",
+    lead: "Single-Mechanism + Liquid Alpha, Reserve Burn to UID 0, 5-kit blind canaries, 1/k Sybil & cross-prefix collusion decay, 0.50 false-positive penalty, and 3-way fixed-point parity.",
     blocks: [
       {
         paragraphs: [
-          "Validators never trust miner self-reported verdicts. Every witness payload undergoes independent HTML re-parsing, rotating secret canary verification, and 5-factor Yuma scoring before encrypted CRv3 submission to Bittensor NetUID 682.",
+          "Validators never trust miner self-reported verdicts. Every witness payload undergoes independent HTML re-parsing, 5-kit blind canary verification (geo-cloaked Permit2, Permit2 sweep, MetaMask airdrop phishing lure, clean decoy, nonce-seeded freshness trap), and 5-factor Yuma scoring before encrypted CRv3 submission to Bittensor NetUID 682. Vantage intentionally keeps all 256 UID slots in one cohesive mechanism with Liquid Alpha ON (liquid_alpha_enabled = True) and quality-floored Reserve Burn to UID 0 (QUALITY_EMISSION_TARGET = 0.60) rather than splitting capacity across a 2x128 dual-mechanism layout, preserving cross-region /24 quorum density while preventing mediocre or datacenter-only cohorts from capturing 100% of emissions.",
         ],
         codeBlock: {
-          title: "vantage-core / reward.rs",
+          title: "vantage-core/src/reward.rs == subnet/reward.py == web/src/lib/yuma-mirror.ts",
           language: "rust",
           code: `S_i = (
   0.35 * correctness
@@ -342,9 +342,13 @@ if (same_macro || d_km <= 3500.0) && rtt_ms > max_regional_rtt_ms {
 + 0.20 * (0.60 * consensus_score + 0.40 * discovery_novelty)
 + 0.10 * evidence_quality
 + 0.10 * speed_score   // L_floor = 800ms
-) * tier_multiplier    // 1.0x Residential | 0.25x Datacenter
-  * sybil_factor       // 1/k inside shared /24 IP cluster`,
-          caption: "Normalized u16 weight vectors sum strictly to 65535 and settle via drand CRv3.",
+) * tier_multiplier    // 1.0x Residential | 0.50x Unverified | 0.25x Datacenter
+  * sybil_factor       // 1/k inside shared /24 IP cluster
+  * collusion_factor   // 1/N for cross-prefix relay mirrors (before ^2)
+  * fp_trust_factor    // 0.50x + C_detect=0 on verified false positives
+// Reserve burn: miner_units = trunc(clamp(top_ema / 0.60, 0, 1) * 1_000_000)
+// remainder -> UID 0 (100% burn when zero miners pass Hard Gate)`,
+          caption: "Zero-drift 3-way fixed-point parity (0 / 1,000,000 drift; u16 sum == 65535); verify offline with make prove-mechanism.",
         },
       },
       {
@@ -494,7 +498,7 @@ function verifyThreat(
     id: "benchmarks",
     group: "Runtime & Tools",
     title: "Benchmarks, Wild Corpus & CI",
-    lead: "Measured Rust vs Python speedups, Playwright BrowserPool RAM, Live Top-20 DeFi + 20 wild drainers, and 674 unique CI tests.",
+    lead: "Measured Rust vs Python speedups, Playwright BrowserPool RAM, Live Top-20 DeFi + 20 wild drainers, offline 15-attack prover, and 751 unique CI tests.",
     blocks: [
       {
         paragraphs: [
@@ -523,16 +527,16 @@ function verifyThreat(
         },
       },
       {
-        heading: "6-Job Zero-Skip GitHub Actions CI Matrix (674 Unique Automated Tests)",
+        heading: "6-Job Zero-Skip GitHub Actions CI Matrix (751 Unique Automated Tests)",
         metrics: {
-          caption: "Authoritative 6-job CI matrix with 0 skipped enforced on rust/parity, bittensor-v11, browser-prober, and foundry.",
+          caption: "Authoritative 6-job CI matrix (truth-locked 2026-12-14) with 0 skipped enforced on rust/parity, bittensor-v11, browser-prober, and foundry.",
           rows: [
-            { label: "rust", value: "177/177 Cargo + 12/12 parity", note: "70 core + 77 services + 1 cli + 8 revm 43.0.3 + 12 rquickjs 0.15 + 7 LiteSVM 0.18.4 + 2 tract-onnx 0.23 + fmt + clippy + bench", tone: "green" },
-            { label: "python", value: "403 unique (391 job + 12 parity)", note: "391 non-parity + 12 parity (4 bittensor, 9 browser and 4 release-binary tests run zero-skip in dedicated jobs) + 73-case + 30-case wild + zero em-dash", tone: "green" },
-            { label: "bittensor-v11", value: "38/38 (0 skip)", note: "Real bittensor==11.3.11 SDK, CRv3 bittensor-drand, and Subtensor weight proofs", tone: "green" },
+            { label: "rust", value: "187/187 Cargo + 18/18 parity", note: "77 core + 80 services + 1 cli + 8 revm 43.0.3 + 12 rquickjs 0.15 + 7 LiteSVM 0.18.4 + 2 tract-onnx 0.23 + fmt + clippy + bench + prove_mechanism.py --require-rust", tone: "green" },
+            { label: "python", value: "451 unique (433 job + 18 parity)", note: "433 non-parity + 18 parity (12 core + 6 mechanism v2; 17 env-gated tests run zero-skip in dedicated jobs) + 15-attack red-team + quickstart + zero em-dash", tone: "green" },
+            { label: "bittensor-v11", value: "38/38 (0 skip)", note: "Real bittensor==11.3.11 SDK, CRv3 bittensor-drand, btauth/1, and Subtensor weight proofs", tone: "green" },
             { label: "browser-prober", value: "17/17 (0 skip)", note: "16 BrowserPool/sandbox tests + 1 live Chrome MV3 Chromium E2E test", tone: "green" },
             { label: "foundry", value: "77/77 (0 skip)", note: "77 unit, fuzz, invariant & 3-pass security audit tests on VantageThreatRegistry.sol v3 (CI forge prints 76: two Roots invariants reported as one run)", tone: "green" },
-            { label: "web", value: "17/17 + tsc + next build", note: "pnpm --frozen-lockfile, 17/17 proxy (15 routes), contract, Merkle, Telegram and Yuma-mirror Sybil parity tests", tone: "green" },
+            { label: "web", value: "36/36 + tsc + next build", note: "pnpm --frozen-lockfile, 36/36 proxy (15 routes), integrator quickstarts, Yuma v2 mirror parity, Merkle, Telegram @vantage_subnet_bot, and UI validation tests", tone: "green" },
           ],
         },
       },

@@ -2,23 +2,24 @@
 
 Cross-references: [README](../README.md) | [Mechanism](mechanism.md) | [Architecture](architecture.md) | [Configuration](configuration.md) | [Economics](economics.md)
 
-How to run, deploy and operate Vantage, end to end. Every command here was run on
-2026-12-13 against this branch. Variables are described in [`configuration.md`](configuration.md), and the formal Track 1 scoring/security specification is in [`mechanism.md`](mechanism.md).
+How to run, deploy and operate Vantage, end to end. Every command here was verified on
+2026-12-14 against `main`. Variables are described in [`configuration.md`](configuration.md), honest operational boundaries are in [`LIMITATIONS.md`](LIMITATIONS.md), and the formal Track 1 scoring/security specification is in [`mechanism.md`](mechanism.md).
 
 ## 1. Verify the whole repository
 
-Use the root [`Makefile`](../Makefile) (`make install && make test && make e2e && make test-foundry`) or run each suite directly:
+Use the root [`Makefile`](../Makefile) (`make install && make test && make e2e && make prove-mechanism && make test-foundry`) or run each suite directly:
 
 ```bash
 (cd contracts && forge fmt --check && forge test)
 pytest                                   # needs the Python deps from pyproject.toml
+python scripts/ops/prove_mechanism.py    # offline 15-attack prover + Py/Rust/TS parity
 cargo fmt --manifest-path rust/Cargo.toml --all -- --check
 cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
 cargo test --manifest-path rust/Cargo.toml --workspace --all-targets
 pnpm --dir web test && pnpm --dir web exec tsc --noEmit && pnpm --dir web build
 ```
 
-Result on this branch: Foundry 77 (the CI `forge` prints `76` because it reports the two Roots invariants as one run), pytest 403 (391 non-parity + 12 Rust parity; `bittensor-v11` 38, `browser-prober` 17, and the 4 release-binary tests in `rust` run zero-skip in dedicated CI jobs), cargo 177, web 17. Total **674 unique automated tests** (includes the Stage B protocol-hardening suites: `tests/unit/security/test_stage_b_protocol_hardening.py`, `tests/unit/core/test_asymmetric_consensus_integration.py`, `tests/e2e/test_cheater_miner_e2e.py`, and Rust `rust/crates/vantage-services/tests/stage_b_hardening_tests.rs`).
+Result on this branch: Foundry `77` (the CI `forge` prints `76` because it reports the two Roots invariants as one run), pytest `451` (`433` non-parity + `18` Rust parity [`12` core + `6` mechanism v2]; `bittensor-v11` `38`, `browser-prober` `17`, and the `4` release-binary tests in `rust` run zero-skip in dedicated CI jobs), cargo `187`, web `36`. Total **751 unique automated tests** (includes Mechanism v2 reserve burn / collusion / false-positive suites, offline `prove_mechanism.py`, integrator quickstart tests, Stage B protocol hardening, and Rust `stage_b_hardening_tests.rs`).
 
 ## 2. Run the stack locally
 
