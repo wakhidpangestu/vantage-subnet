@@ -131,7 +131,7 @@ export function TelemetryBoard({
               </button>
               <span className="font-mono text-[11.5px] text-dim tabular-nums sm:text-[12px]">
                 {telemetry?.executionMode === "offline_demo"
-                  ? `Verified Snapshot · NetUID 682 (#${(subnetStatus?.blockNumber ?? telemetry?.blockNumber ?? 8655402).toLocaleString()} · ${miners.length} UIDs)`
+                  ? `Verified Snapshot · NetUID 682 (#${(subnetStatus?.blockNumber ?? telemetry?.blockNumber ?? 8655606).toLocaleString()} · ${miners.length} UIDs)`
                   : `${runtime.label} · ${telemetry?.executionMode || "Connecting..."}`}
               </span>
             </div>
@@ -184,7 +184,7 @@ export function TelemetryBoard({
             <SfRadioIcon className="mt-0.5 size-4 shrink-0 text-green" aria-hidden="true" />
             <div className="min-w-0">
               <div className="font-medium text-green">
-                Verified Finney NetUID 682 Snapshot Active ({miners.length} UIDs · Block #{(subnetStatus?.blockNumber ?? telemetry?.blockNumber ?? 8655402).toLocaleString()})
+                Verified Finney NetUID 682 Snapshot Active ({miners.length} UIDs · Block #{(subnetStatus?.blockNumber ?? telemetry?.blockNumber ?? 8655606).toLocaleString()})
               </div>
               <p className="mt-0.5 font-mono text-[12px] text-muted">
                 Displaying live Finney NetUID 682 RPC status + verified dual-validator CRv3 cohort snapshot (Epoch #{subnetStatus?.epoch ?? telemetry?.epoch ?? 28} · Chain 945 VantageThreatRegistry v3). Connect a local vantage cluster on :8080 to stream live worker probes.
@@ -231,7 +231,7 @@ export function TelemetryBoard({
               <p className="mt-0.5 font-mono text-[11.5px] text-dim tabular-nums sm:text-[12px]">
                 NetUID {telemetry?.netuid ?? subnetStatus?.netuid ?? 682} · Epoch{" "}
                 {telemetry?.epoch ?? subnetStatus?.epoch ?? 28} · Block #
-                {(telemetry?.blockNumber ?? subnetStatus?.blockNumber ?? 8655402).toLocaleString()}
+                {(telemetry?.blockNumber ?? subnetStatus?.blockNumber ?? 8655606).toLocaleString()}
               </p>
             </div>
             <span className="font-mono text-[11px] text-dim sm:text-[12px]">

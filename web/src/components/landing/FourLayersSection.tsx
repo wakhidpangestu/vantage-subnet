@@ -212,7 +212,7 @@ function StepWidget({ idx }: { idx: number }) {
     return (
       <div className="w-full max-w-[600px] rounded-card border border-white/[.08] bg-[#131315] p-4 shadow-soft">
         <div className="flex items-center justify-between border-b border-white/[.06] pb-2.5 font-mono text-[11.5px]">
-          <span className="text-fg">zktls_witness + pbqc_rtt</span>
+          <span className="text-fg">tlsn_2pc_witness + pbqc_rtt</span>
           <span className="text-green">8 regions · &lt;32 KB .tlsn</span>
         </div>
         <div className="mt-3 space-y-2.5 font-mono text-[12px]">
@@ -234,7 +234,7 @@ function StepWidget({ idx }: { idx: number }) {
       <div className="w-full max-w-[600px] rounded-card border border-white/[.08] bg-[#131315] p-4 shadow-soft">
         <div className="flex items-center justify-between border-b border-white/[.06] pb-2.5 font-mono text-[11.5px]">
           <span className="text-fg">yuma_crv3_epoch</span>
-          <span className="text-fg">block 8655402 · 8 UIDs</span>
+          <span className="text-fg">block 8655606 · 8 UIDs</span>
         </div>
         <pre className="mt-3 overflow-x-auto font-mono text-[11.5px] leading-relaxed text-body">
 {`S_i = (

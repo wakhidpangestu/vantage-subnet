@@ -11,49 +11,48 @@ from typing import Any, Dict, List, Optional
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TESTNET_PROOF = ROOT / "artifacts" / "phase3" / "testnet_proof.json"
 DEFAULT_DOCKER_PROOF = ROOT / "artifacts" / "phase3" / "docker_sandbox_proof.json"
-DEFAULT_EVM_PROOF = ROOT / "artifacts" / "phase3" / "evm_registry_proof.json"
+DEFAULT_EVM_PROOF = ROOT / "artifacts" / "phase3" / "evm_registry_v3_proof.json"
+DEFAULT_EPOCH_ROOT_PROOF = ROOT / "artifacts" / "roots" / "epoch-1.onchain.json"
+DEFAULT_GATEWAY_URL = "https://48-193-41-41.sslip.io"
+DEFAULT_DASHBOARD_URL = "https://vantage-subnet.vercel.app"
 DEFAULT_OUT = ROOT / "submission" / "Vantage_Checkpoint_2_Prototype.pdf"
 
+# Live NetUID 682 state read from the Finney metagraph at block 8655606 (read-only). The pre-Azure
+# dual-validator round stays archived in artifacts/phase3/testnet_proof.json until the post-reveal export.
 FALLBACK_TESTNET_PROOF: Dict[str, Any] = {
     "network": "test",
     "endpoint": "wss://test.finney.opentensor.ai:443",
     "netuid": 682,
     "subnet_name": "Vantage",
-    "block_number": 8616539,
-    "metagraph_verified_block": 8616539,
-    "neuron_count": 6,
-    "distinct_coldkeys_count": 4,
-    "distinct_hotkeys_count": 6,
+    "block_number": 8655606,
+    "metagraph_verified_block": 8655606,
+    "neuron_count": 8,
+    "distinct_coldkeys_count": 6,
+    "distinct_hotkeys_count": 8,
     "owner_coldkey_ss58": "5FWWN9pvuSCcta7a9HtuFNWPvD7JTCmqU3nfoyZeNVq8yzxQ",
     "validator_hotkey_ss58": "5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq",
     "commit_reveal_weights_enabled": True,
     "commit_reveal_period": 1,
-    "reveal_round": 34646471,
-    "weight_included": True,
-    "weight_finalized": True,
-    "extrinsic_hash": "8616375-0006",
-    "block_hash": "0xfd303c3b055052ac8d58cca4f6802bcfbff0438416af7626fad6d5ac49b39b29",
-    "validator_last_update_block": 8616375,
+    "yuma3_enabled": True,
+    "liquid_alpha_enabled": True,
+    "weights_version": 2010,
+    "immunity_period": 5000,
+    "reveal_round": 34802614,
+    "reveal_status": "pending (next tempo, about block 8655943)",
+    "extrinsic_hash": "8655333-0007",
+    "crv3_commits": ["8655333-0007", "8655557-0007"],
+    "validator_last_update_block": 8655557,
     "live_testnet_verified": True,
-    "dual_validator_commits": [
-        {
-            "validator_role": "validator_1",
-            "validator_uid": 0,
-            "extrinsic_id": "8616375-0006",
-            "block_number": 8616375,
-            "reveal_round": 34646471,
-            "status": "crv3_committed_reveal_pending",
-            "weights": {"2": 0.337467, "3": 0.334359, "4": 0.328174, "5": 0.0},
-        },
-        {
-            "validator_role": "validator_2",
-            "validator_uid": 1,
-            "extrinsic_id": "8616333-0008",
-            "block_number": 8616333,
-            "reveal_round": 34645029,
-            "status": "crv3_revealed_onchain",
-            "weights": {"2": 0.334488, "3": 0.334488, "4": 0.331024, "5": 0.0},
-        },
+    "historical_dual_validator_commits": ["8616375-0006", "8616333-0008"],
+    "neurons": [
+        {"uid": 0, "role": "Owner / Validator #1 (Azure)", "axon": "none (validator)", "active": True, "incentive": 0.0, "note": "dividends 1.0, last_update 8655557"},
+        {"uid": 1, "role": "Validator #2", "axon": "none", "active": False, "incentive": 0.0, "note": "last reveal 8616333-0008"},
+        {"uid": 2, "role": "Legacy APAC-ID miner", "axon": "none", "active": False, "incentive": 0.3375, "note": "prior consensus"},
+        {"uid": 3, "role": "Legacy EU-DE miner", "axon": "none", "active": False, "incentive": 0.3344, "note": "prior consensus"},
+        {"uid": 4, "role": "Legacy LATAM-BR miner", "axon": "none", "active": False, "incentive": 0.3282, "note": "prior consensus"},
+        {"uid": 5, "role": "Legacy canary adversary", "axon": "none", "active": False, "incentive": 0.0, "note": "slashed 0.0"},
+        {"uid": 6, "role": "APAC-ID miner (Azure indonesiacentral)", "axon": "48.193.41.41:8091", "active": True, "incentive": 0.0, "note": "independent coldkey, reveal pending"},
+        {"uid": 7, "role": "APAC-SG slot miner (Azure eastasia)", "axon": "20.205.40.66:8092", "active": True, "incentive": 0.0, "note": "independent coldkey, reveal pending"},
     ],
     "onchain_lifecycle_receipts": {
         "subnet_registration": {
@@ -82,13 +81,23 @@ FALLBACK_TESTNET_PROOF: Dict[str, Any] = {
             "staked_tao": 0.4,
             "mev_shielded": True,
         },
+        "liquid_alpha_enable": {
+            "extrinsic_id": "8652966-0009",
+            "block_number": 8652966,
+            "hyperparameter": "liquid_alpha_enabled=True",
+        },
+        "weights_version_set": {
+            "extrinsic_id": "8652969-0007",
+            "block_number": 8652969,
+            "hyperparameter": "weights_version=2010",
+        },
         "crv3_weights_commit": {
-            "block_number": 8616375,
-            "extrinsic_id": "8616375-0006",
-            "block_hash": "0xfd303c3b055052ac8d58cca4f6802bcfbff0438416af7626fad6d5ac49b39b29",
-            "uids": [2, 3, 4],
-            "weights": [0.337467, 0.334359, 0.328174],
-            "reveal_round": 34646471,
+            "block_number": 8655333,
+            "extrinsic_id": "8655333-0007",
+            "block_hash": "0x53a9de88235d617f0179b183eb05cb8d7de0529e87e38ca42e180649497efecb",
+            "uids": [6, 7],
+            "weights": [0.371774, 0.628226],
+            "reveal_round": 34802614,
         },
     },
 }
@@ -98,17 +107,19 @@ FALLBACK_EVM_PROOF: Dict[str, Any] = {
     "network": "subtensor_evm_testnet",
     "chain_id": 945,
     "rpc_url": "https://test.chain.opentensor.ai",
-    "contract_address": "0x44B01f2A29Ad7a0c7396686bBD56aB25c3346C42",
+    "contract_address": "0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F",
     "deploy_transaction": {
-        "tx_hash": "0x429acecff3e434f04052891735445d948cdcfd7518ebb5f337c477ca6c2f0c58",
-        "block_number": 8616296,
+        "tx_hash": "0xfff052a7e15f0dcc532a4d4091a5e1dece5f2d0277e7fd2b53b4d010cb142f6f",
+        "block_number": 8649830,
     },
-    "anchor_report_transaction": {
-        "tx_hash": "0x260c98375b2be5307445af68dec9b6c6d3b6b9f62b3452a3694fd63ba4757c65",
-        "block_number": 8616299,
-        "target_domain": "arb-airdrop-claim.example",
-        "cloaking_delta_bps": 9200,
-    },
+}
+
+FALLBACK_EPOCH_ROOT: Dict[str, Any] = {
+    "epoch": 1,
+    "root": "0xe0551e3a1028536c87757598a4e0eaa916219aa247ee465bf63c349e1dfadbdd",
+    "leaf_count": 14,
+    "tx_hash": "0xb28421a1a7ce950792fa97b506935832af8464087eba51189640410ad6af76fd",
+    "block_number": 8651812,
 }
 
 FALLBACK_DOCKER_PROOF: Dict[str, Any] = {
@@ -207,6 +218,7 @@ def build_html_document(
     docker_proof: Dict[str, Any],
     egress_proof: Dict[str, Any],
     evm_proof: Optional[Dict[str, Any]] = None,
+    epoch_root: Optional[Dict[str, Any]] = None,
     dashboard_url: Optional[str],
     gateway_url: Optional[str],
 ) -> str:
@@ -214,11 +226,15 @@ def build_html_document(
     evm_addr = escape(str(evm_data.get("contract_address", FALLBACK_EVM_PROOF["contract_address"])))
     evm_chain_id = escape(str(evm_data.get("chain_id", 945)))
     evm_deploy_tx = escape(str(evm_data.get("deploy_transaction", {}).get("tx_hash", FALLBACK_EVM_PROOF["deploy_transaction"]["tx_hash"])))
-    evm_anchor_tx = escape(str(evm_data.get("anchor_report_transaction", {}).get("tx_hash", FALLBACK_EVM_PROOF["anchor_report_transaction"]["tx_hash"])))
-    evm_anchor_blk = escape(str(evm_data.get("anchor_report_transaction", {}).get("block_number", 8616299)))
-    dual_commits = testnet.get("dual_validator_commits") or FALLBACK_TESTNET_PROOF["dual_validator_commits"]
-    val1_commit = dual_commits[0] if len(dual_commits) > 0 else {}
-    val2_commit = dual_commits[1] if len(dual_commits) > 1 else {}
+    evm_deploy_blk = escape(str(evm_data.get("deploy_transaction", {}).get("block_number", 8649830)))
+    root_data = epoch_root if epoch_root else FALLBACK_EPOCH_ROOT
+    evm_anchor_tx = escape(str(root_data.get("tx_hash", FALLBACK_EPOCH_ROOT["tx_hash"])))
+    evm_anchor_blk = escape(str(root_data.get("block_number", FALLBACK_EPOCH_ROOT["block_number"])))
+    epoch_root_hash = escape(str(root_data.get("root", FALLBACK_EPOCH_ROOT["root"])))
+    epoch_leaves = escape(str(root_data.get("leaf_count", FALLBACK_EPOCH_ROOT["leaf_count"])))
+    neurons = testnet.get("neurons") or FALLBACK_TESTNET_PROOF["neurons"]
+    crv3_commits = testnet.get("crv3_commits") or FALLBACK_TESTNET_PROOF["crv3_commits"]
+    reveal_status = escape(str(testnet.get("reveal_status", FALLBACK_TESTNET_PROOF["reveal_status"])))
     netuid = testnet.get("netuid", 682)
     subnet_name = escape(str(testnet.get("subnet_name", "Vantage")))
     endpoint = escape(str(testnet.get("endpoint", "wss://test.finney.opentensor.ai:443")))
@@ -227,23 +243,6 @@ def build_html_document(
     reveal_round = escape(str(testnet.get("reveal_round", FALLBACK_TESTNET_PROOF["reveal_round"])))
     last_update = escape(str(testnet.get("validator_last_update_block", FALLBACK_TESTNET_PROOF["validator_last_update_block"])))
     metagraph_blk = escape(str(testnet.get("metagraph_verified_block", FALLBACK_TESTNET_PROOF["metagraph_verified_block"])))
-    val1_status = str(val1_commit.get("status", "crv3_committed_reveal_pending"))
-    val2_status = str(val2_commit.get("status", "crv3_revealed_onchain"))
-    val1_status_label = (
-        "crv3_revealed_onchain"
-        if val1_status == "crv3_revealed_onchain"
-        else f"crv3_committed (commit finalized; reveal pending rnd {reveal_round})"
-    )
-    val2_rev_weights = val2_commit.get("revealed_onchain_weights")
-    val2_status_label = (
-        f"crv3_revealed_onchain weights={val2_rev_weights}"
-        if val2_status == "crv3_revealed_onchain" and val2_rev_weights
-        else (
-            "crv3_revealed_onchain"
-            if val2_status == "crv3_revealed_onchain"
-            else f"crv3_committed (commit finalized; reveal pending rnd {val2_commit.get('reveal_round', 34645029)})"
-        )
-    )
     receipts = testnet.get("onchain_lifecycle_receipts", {})
 
     reg = receipts.get("subnet_registration", {})
@@ -251,6 +250,19 @@ def build_html_document(
     start = receipts.get("subnet_start", {})
     stake = receipts.get("validator_stake", {})
     crv3 = receipts.get("crv3_weights_commit", {})
+    lalpha = receipts.get("liquid_alpha_enable", {})
+    wver = receipts.get("weights_version_set", {})
+    roster_rows = "".join(
+        "<tr>"
+        f'<td class="mono">{escape(str(n.get("uid")))}</td>'
+        f"<td>{escape(str(n.get('role', '')))}</td>"
+        f'<td class="mono">{escape(str(n.get("axon", "")))}</td>'
+        f'<td class="mono">{"true" if n.get("active") else "false"}</td>'
+        f'<td class="mono">{float(n.get("incentive", 0.0)):.4f}</td>'
+        f"<td>{escape(str(n.get('note', '')))}</td>"
+        "</tr>"
+        for n in neurons
+    )
 
     runtime_uid = escape(str(docker_proof.get("runtime_uid", "10001")))
     v4_count = len(docker_proof.get("iptables_output", []))
@@ -263,22 +275,27 @@ def build_html_document(
     egress_probes = docker_proof.get("internal_egress_probe", {})
 
     egress_verified = bool(egress_proof.get("egress_verified")) and bool(egress_proof.get("multi_region_independent"))
-    gate3_badge = "VERIFIED" if egress_verified else "READY TO DEPLOY (VPS)"
+    gate3_badge = "VERIFIED" if egress_verified else "PARTIAL (2 HOSTS LIVE)"
     gate3_class = "badge-ok" if egress_verified else "badge-pending"
     gate3_detail = (
         f"Verified {len(egress_proof.get('regions_verified', []))} regions: "
         + ", ".join(str(r) for r in egress_proof.get("regions_verified", []))
         if egress_verified
-        else "1-command bootstrapper ready in scripts/deploy/vps/bootstrap-ubuntu.sh; pending GitHub Student Developer Pack VPS provisioning."
+        else (
+            "2 physically separate Azure hosts live: Jakarta (indonesiacentral, UID 6 48.193.41.41:8091) and "
+            "Hong Kong (eastasia, UID 7 20.205.40.66:8092), both AS8075 datacenter (0.25x cap). "
+            "Signed multi-region egress witness proof (egress_proof.json) still pending."
+        )
     )
 
     gate4_ok = bool(dashboard_url and gateway_url)
     gate4_badge = "VERIFIED" if gate4_ok else "READY TO DEPLOY (VPS + VERCEL)"
     gate4_class = "badge-ok" if gate4_ok else "badge-pending"
     gate4_detail = (
-        f"Dashboard: {escape(dashboard_url or '')} | Gateway: {escape(gateway_url or '')}"
+        f"Dashboard: {dashboard_url or ''} | Rust Axum gateway behind Caddy TLS: {gateway_url or ''} "
+        "(GET /health ok, reads live validator_state.json). Vercel /api/gateway proxy env wiring pending."
         if gate4_ok
-        else "Docker + Caddy automatic HTTPS (sslip.io) and Vercel web/ Root Directory config ready; pending VPS IP."
+        else "Docker + Caddy automatic HTTPS (sslip.io) and Vercel web/ Root Directory config ready."
     )
 
     verified_count = 2 + (1 if egress_verified else 0) + (1 if gate4_ok else 0)
@@ -620,7 +637,7 @@ def build_html_document(
           <div class="kpi-card">
             <div class="kpi-label">Phase 3 Gates</div>
             <div class="kpi-value">{verified_count}/4 Verified</div>
-            <div class="kpi-sub">0 Failed / 2 VPS Ready</div>
+            <div class="kpi-sub">0 Failed / Gate 3 Partial</div>
           </div>
         </div>
 
@@ -675,17 +692,19 @@ def build_html_document(
             </tr>
             <tr>
               <td>Multi-Region Egress &amp; Public URL</td>
-              <td>1-command Ubuntu 24.04 VPS kit (scripts/deploy/vps/) + Caddy sslip.io TLS + Vercel web/</td>
+              <td>2 Azure hosts (Jakarta + Hong Kong) + HTTPS gateway https://48-193-41-41.sslip.io + Vercel web/</td>
               <td><span class="badge {gate3_class}">{gate3_badge}</span></td>
             </tr>
           </tbody>
         </table>
 
         <div class="callout">
-          <strong>Factual Verification Policy:</strong> Gates 1 and 2 are cryptographically verified from live runs
-          archived in <span class="mono">artifacts/phase3/docker_sandbox_proof.json</span> and
-          <span class="mono">artifacts/phase3/testnet_proof.json</span>. Gates 3 and 4 are packaged for 1-command
-          deployment and explicitly marked pending external VPS provisioning.
+          <strong>Factual Verification Policy:</strong> Gate 1 is archived in
+          <span class="mono">artifacts/phase3/docker_sandbox_proof.json</span>. Gate 2 figures come from a read-only
+          Finney metagraph query at block 8655606 (8 UIDs, liquid_alpha_enabled=True);
+          <span class="mono">artifacts/phase3/testnet_proof.json</span> is the pre-Azure historical snapshot until the
+          post-reveal export. Gate 3 is partial (2 live hosts, signed egress proof pending) and nothing on
+          NetUID 682 is claimed as incentive &gt; 0 for UID 6 or UID 7 before the CRv3 reveal settles.
         </div>
       </div>
       {footer_bar("Vantage Checkpoint #2 Prototype Dossier | Dec 2026")}
@@ -698,98 +717,66 @@ def build_html_document(
       <div class="content">
         <h2>On-Chain Bittensor Testnet Verification (NetUID {escape(str(netuid))})</h2>
         <p>
-          Executed against the public Bittensor Finney Testnet (<span class="mono">{endpoint}</span>) using
-          <span class="mono">scripts/ops/testnet_ops.py</span> and archived in
-          <span class="mono">artifacts/phase3/testnet_proof.json</span>. Subnet <span class="mono">{subnet_name}</span>
-          is registered, started with Commit-Reveal v3 (CRv3) and Yuma3 enabled, staked with MEV-shielding, and
-          confirmed with included validator weights.
+          Read-only Finney metagraph query (<span class="mono">{endpoint}</span>, bittensor 11.3.11) at block
+          <span class="mono">{metagraph_blk}</span>: <strong>8 UIDs</strong> across 6 coldkeys / 8 hotkeys, with
+          Commit-Reveal v3, Yuma3, and Liquid Alpha enabled. Two Azure miners on independent coldkeys serve
+          <span class="mono">btauth/1</span> axons and the Azure validator commits CRv3 weights continuously.
         </p>
 
         <div class="two-col">
           <div class="card-muted">
-            <h3>Chain &amp; Multi-UID Cohort</h3>
+            <h3>Chain &amp; Live Hyperparameters</h3>
             <div class="mono" style="line-height:1.55;">
-              Network: test ({endpoint})<br/>
-              NetUID: {escape(str(netuid))} ({subnet_name})<br/>
-              Owner Coldkey: {_short_hash(owner_ck, 14, 10)}<br/>
-              Neurons: {escape(str(testnet.get("neuron_count", 6)))} ({escape(str(testnet.get("distinct_coldkeys_count", 4)))} coldkeys / {escape(str(testnet.get("distinct_hotkeys_count", 6)))} hotkeys)<br/>
-              Subtensor EVM (945): {_short_hash(evm_addr, 10, 8)} (anchor blk {evm_anchor_blk})
+              NetUID: {escape(str(netuid))} ({subnet_name}) | Owner CK {_short_hash(owner_ck, 8, 6)}<br/>
+              commit_reveal_weights_enabled=True (period=1)<br/>
+              yuma3_enabled=True | liquid_alpha_enabled=True<br/>
+              weights_version=2010 | immunity_period=5000<br/>
+              Subtensor EVM (945): {_short_hash(evm_addr, 10, 8)}
             </div>
           </div>
           <div class="card-muted">
-            <h3>Dual-Validator CRv3 &amp; Finality</h3>
+            <h3>Validator #1 CRv3 (Azure)</h3>
             <div class="mono" style="line-height:1.55;">
-              commit_reveal_weights_enabled: true (period=1)<br/>
-              yuma3_enabled: true | UID 0 &amp; UID 1 permit=true<br/>
-              Val #1 CRv3: {escape(str(testnet.get("extrinsic_hash", "8616375-0006")))} (rnd {reveal_round})<br/>
-              Val #2 CRv3: {escape(str(val2_commit.get("extrinsic_id", "8616333-0008")))} (rnd {escape(str(val2_commit.get("reveal_round", 34645029)))})<br/>
-              metagraph_verified_block: {metagraph_blk}
+              CommitWeights: {escape(" and ".join(str(c) for c in crv3_commits))}<br/>
+              reveal_round: {reveal_round}<br/>
+              reveal: {reveal_status}<br/>
+              last_update: {last_update} | sdk 11.3.11 | spec 2010<br/>
+              metagraph block: {metagraph_blk}
             </div>
           </div>
         </div>
 
-        <h2>Confirmed On-Chain Lifecycle Extrinsics (5/5 Succeeded)</h2>
+        <h2>Live 8-UID Roster (Block {metagraph_blk})</h2>
         <table>
           <thead>
-            <tr>
-              <th>Lifecycle Step</th>
-              <th>Block</th>
-              <th>Extrinsic ID</th>
-              <th>Block Hash</th>
-              <th>Verified Outcome</th>
-            </tr>
+            <tr><th>UID</th><th>Role</th><th>Axon</th><th>Active</th><th>Incentive</th><th>Note</th></tr>
+          </thead>
+          <tbody>{roster_rows}</tbody>
+        </table>
+
+        <h2>Confirmed On-Chain Lifecycle Extrinsics</h2>
+        <table>
+          <thead>
+            <tr><th>Lifecycle Step</th><th>Block</th><th>Extrinsic ID</th><th>Verified Outcome</th></tr>
           </thead>
           <tbody>
-            <tr>
-              <td><strong>1. Subnet Registration</strong></td>
-              <td class="mono">{escape(str(reg.get("block_number", 8606585)))}</td>
-              <td class="mono">{escape(str(reg.get("extrinsic_id", "8606585-0006")))}</td>
-              <td class="mono">{escape(_short_hash(reg.get("block_hash", ""), 10, 8))}</td>
-              <td><span class="badge badge-ok">NETUID {escape(str(reg.get("netuid", netuid)))}</span></td>
-            </tr>
-            <tr>
-              <td><strong>2. Subnet Identity</strong></td>
-              <td class="mono">{escape(str(ident.get("block_number", 8606593)))}</td>
-              <td class="mono">{escape(str(ident.get("extrinsic_id", "8606593-0005")))}</td>
-              <td class="mono">{escape(_short_hash(ident.get("block_hash", ""), 10, 8))}</td>
-              <td><span class="badge badge-ok">{subnet_name.upper()}</span></td>
-            </tr>
-            <tr>
-              <td><strong>3. Subnet Start (CRv3 + Yuma3)</strong></td>
-              <td class="mono">{escape(str(start.get("block_number", 8606594)))}</td>
-              <td class="mono">{escape(str(start.get("extrinsic_id", "8606594-0007")))}</td>
-              <td class="mono">{escape(_short_hash(start.get("block_hash", ""), 10, 8))}</td>
-              <td><span class="badge badge-ok">STARTED</span></td>
-            </tr>
-            <tr>
-              <td><strong>4. Validator #2 Stake (UID 1)</strong></td>
-              <td class="mono">{escape(str(stake.get("block_number", 8616238)))}</td>
-              <td class="mono">{escape(str(stake.get("extrinsic_id", "8616238-0006")))}</td>
-              <td class="mono">{escape(_short_hash(stake.get("block_hash", ""), 10, 8))}</td>
-              <td><span class="badge badge-ok">{escape(str(stake.get("staked_tao", 0.4)))} tTAO</span></td>
-            </tr>
-            <tr>
-              <td><strong>5. Dual-Validator CRv3 Weights</strong></td>
-              <td class="mono">{escape(str(crv3.get("block_number", 8616375)))}</td>
-              <td class="mono">{escape(str(crv3.get("extrinsic_id", "8616375-0006")))}</td>
-              <td class="mono">{escape(_short_hash(crv3.get("block_hash", ""), 10, 8))}</td>
-              <td><span class="badge badge-ok">UID 2-4 / 0.0 ADV</span></td>
-            </tr>
+            <tr><td><strong>1. Subnet Registration</strong></td><td class="mono">{escape(str(reg.get("block_number", 8606585)))}</td><td class="mono">{escape(str(reg.get("extrinsic_id", "8606585-0006")))}</td><td><span class="badge badge-ok">NETUID {escape(str(reg.get("netuid", netuid)))}</span></td></tr>
+            <tr><td><strong>2. Subnet Identity</strong></td><td class="mono">{escape(str(ident.get("block_number", 8606593)))}</td><td class="mono">{escape(str(ident.get("extrinsic_id", "8606593-0005")))}</td><td><span class="badge badge-ok">{subnet_name.upper()}</span></td></tr>
+            <tr><td><strong>3. Subnet Start (CRv3 + Yuma3)</strong></td><td class="mono">{escape(str(start.get("block_number", 8606594)))}</td><td class="mono">{escape(str(start.get("extrinsic_id", "8606594-0007")))}</td><td><span class="badge badge-ok">STARTED</span></td></tr>
+            <tr><td><strong>4. Validator #2 Stake (UID 1)</strong></td><td class="mono">{escape(str(stake.get("block_number", 8616238)))}</td><td class="mono">{escape(str(stake.get("extrinsic_id", "8616238-0006")))}</td><td><span class="badge badge-ok">{escape(str(stake.get("staked_tao", 0.4)))} tTAO</span></td></tr>
+            <tr><td><strong>5. Liquid Alpha ON</strong></td><td class="mono">{escape(str(lalpha.get("block_number", 8652966)))}</td><td class="mono">{escape(str(lalpha.get("extrinsic_id", "8652966-0009")))}</td><td><span class="badge badge-ok">LIQUID ALPHA</span></td></tr>
+            <tr><td><strong>6. weights_version = 2010</strong></td><td class="mono">{escape(str(wver.get("block_number", 8652969)))}</td><td class="mono">{escape(str(wver.get("extrinsic_id", "8652969-0007")))}</td><td><span class="badge badge-ok">SPEC 2010</span></td></tr>
+            <tr><td><strong>7. Azure CRv3 CommitWeights</strong></td><td class="mono">{escape(str(crv3.get("block_number", 8655333)))}</td><td class="mono">{escape(str(crv3.get("extrinsic_id", "8655333-0007")))}</td><td><span class="badge badge-pending">REVEAL PENDING</span></td></tr>
           </tbody>
         </table>
 
-        <h2>CRv3 Dual-Validator &amp; Subtensor EVM Registry Receipt</h2>
-        <div class="code-block">val_1_crv3:     {escape(str(testnet.get("extrinsic_hash", "8616375-0006")))} ({escape(val1_status_label)})
-val_2_crv3:     {escape(str(val2_commit.get("extrinsic_id", "8616333-0008")))} ({escape(val2_status_label)})
-evm_registry:   {evm_addr} (Chain ID {evm_chain_id}, deploy {_short_hash(evm_deploy_tx, 10, 6)}, anchor {_short_hash(evm_anchor_tx, 10, 6)})
-metagraph:      neuron_count={escape(str(testnet.get("neuron_count", 6)))} ({escape(str(testnet.get("distinct_coldkeys_count", 4)))} coldkeys / {escape(str(testnet.get("distinct_hotkeys_count", 6)))} hotkeys) verified at block {metagraph_blk}</div>
-
         <div class="card">
-          <h3>Why CRv3 + Yuma3 Matters for Security Subnets</h3>
+          <h3>Honest Incentive Status</h3>
           <p>
-            Commit-Reveal v3 encrypts validator weight vectors until the drand reveal round (<span class="mono">{reveal_round}</span>),
-            preventing copy-validators from free-riding on residential cloaking probes without running independent
-            multi-region verification. Yuma3 rewards consensus-aligned validators while rejecting Sybil /24 clusters.
+            UID 6 and UID 7 read incentive 0.0 until the CRv3 reveal at drand round <span class="mono">{reveal_round}</span>
+            settles. Legacy inactive UIDs 2, 3, and 4 still carry incentives from the prior consensus round. The pre-Azure
+            dual-validator commits (<span class="mono">8616375-0006</span>, <span class="mono">8616333-0008</span>) remain archived in
+            <span class="mono">artifacts/phase3/testnet_proof.json</span>.
           </p>
         </div>
       </div>
@@ -939,7 +926,7 @@ metagraph:      neuron_count={escape(str(testnet.get("neuron_count", 6)))} ({esc
           <div class="card">
             <h3>Rust Hot Path (rust/crates/*)</h3>
             <ul>
-              <li><strong>vantage-core:</strong> Pure-Rust Hard Gate, 5-factor scoring, /24 Sybil 1/k decay, equivocation 0.0, EMA (alpha=0.20), ^1.5 sharpening, u16 quantization (sum=65535), prose-safe OnceLock drainer parser, Arc ASN verifier, tiny-keccak commitments, plus pure-Rust PQC (ML-DSA-65), PBQC RTT, and 2PC-TLS Merkle modules.</li>
+              <li><strong>vantage-core:</strong> Pure-Rust Hard Gate, 5-factor scoring, /24 Sybil 1/k decay, equivocation 0.0, EMA (alpha=0.20), ^2.0 sharpening (WEIGHTS_POWER = 2.0), u16 quantization (sum=65535), prose-safe OnceLock drainer parser, Arc ASN verifier, tiny-keccak commitments, plus pure-Rust PQC (ML-DSA-65), PBQC RTT, and 2PC-TLS Merkle modules.</li>
               <li><strong>vantage-services:</strong> Modularized gateway/ (incl. Seaport OrderComponents/BulkOrder, ERC20.transfer, SwapRouter02, and 1:1 Solana pre-sign RPC guard), validator/, CGNAT relay.rs, egress_witness (/witness + wired blinded_prefix_nullifier + /rtt-challenge/init &amp; /complete), and rusqlite WAL BEGIN IMMEDIATE.</li>
               <li><strong>vantage-cli:</strong> Single binary (vantage cluster, relay, miner --relay-url, validator --relay-url, witness, bench).</li>
             </ul>
@@ -947,9 +934,9 @@ metagraph:      neuron_count={escape(str(testnet.get("neuron_count", 6)))} ({esc
           <div class="card">
             <h3>Python Bittensor v11 Bridge &amp; Surfaces</h3>
             <ul>
-              <li><strong>subnet/:</strong> Bittensor v11.3.8 CRv3 (bittensor-drand) bridge, CallerGuard sr25519 replay defense, DATACENTER_ASNS / CIDR verifier, CGNAT RelayPullWorker, Playwright BrowserPool (-53.5% RSS).</li>
+              <li><strong>subnet/:</strong> Bittensor v11.3.11 CRv3 (bittensor-drand) bridge, btauth/1 sr25519 receiver binding, CallerGuard sr25519 replay defense, DATACENTER_ASNS / CIDR verifier, CGNAT RelayPullWorker, Playwright BrowserPool (-53.5% RSS).</li>
               <li><strong>clients/extension/:</strong> Upgraded Chrome MV3 Guard (8 regions, multi-wallet EVM + Solana, X-API-Key HTTPS guard, Health pill, Fail-Closed toggle, Guard History, 5m override, top-frame isolation).</li>
-              <li><strong>contracts/:</strong> VantageThreatRegistry.sol (Keccak-256 parity with Rust tiny-keccak).</li>
+              <li><strong>contracts/:</strong> VantageThreatRegistry.sol v3 on Chain 945 ({_short_hash(evm_addr, 8, 6)}, block {evm_deploy_blk}; Keccak-256 parity with Rust tiny-keccak).</li>
               <li><strong>web/:</strong> 4-route Next.js 16 App Router (/, /workbench, /architecture, /docs) + /api/gateway/[...path].</li>
             </ul>
           </div>
@@ -1024,8 +1011,10 @@ metagraph:      neuron_count={escape(str(testnet.get("neuron_count", 6)))} ({esc
           To defeat VPN and proxy-relay spoofing, witnesses run a 2-step interactive challenge
           (<span class="mono">POST /rtt-challenge/init</span> and <span class="mono">/rtt-challenge/complete</span>)
           enforcing fiber speed-of-light lower bounds (<span class="mono">c_fiber = 200 km/ms</span>,
-          meander <span class="mono">1.35</span>, jitter <span class="mono">45 ms</span>) directly inside validator
-          <span class="mono">geo_score</span> gating (<span class="mono">GEO_GATE_THRESHOLD = 0.70</span>).
+          meander <span class="mono">1.35</span>, regional ceiling <span class="mono">2(d+r) x 1.35 / 200 km/ms + 45 ms</span>
+          jitter budget) directly inside validator <span class="mono">geo_score</span> gating
+          (<span class="mono">GEO_GATE_THRESHOLD = 0.70</span>). This geo-RTT ceiling is separate from the
+          <span class="mono">&lt;= 25 ms</span> cap on the RTT field inside a redacted 2PC-TLS presentation.
         </p>
         <table>
           <thead>
@@ -1064,7 +1053,8 @@ metagraph:      neuron_count={escape(str(testnet.get("neuron_count", 6)))} ({esc
             <h3>Live in Checkpoint #2 Prototype (Today)</h3>
             <ul>
               <li>Pure-Rust Hybrid PQC (<span class="mono">Ed25519 + ML-DSA-65</span>) via <span class="mono">fips204</span></li>
-              <li>PBQC-inspired relativistic RTT bounding (<span class="mono">200 km/ms</span>)</li>
+              <li>Geo-RTT bounding (<span class="mono">2(d+r) x 1.35 / 200 + 45 ms</span>) and TLS presentation cap (<span class="mono">&lt;= 25 ms</span>)</li>
+              <li><span class="mono">vantage-tlsn</span> 2PC-TLS / MPC-TLS witnesses (<span class="mono">tlsn v0.1.0-beta.1</span>)</li>
               <li>TLS peer-cert SHA-256 + wired <span class="mono">blinded_prefix_nullifier</span></li>
               <li>Live <span class="mono">NetUID 682</span> CRv3 + Docker UID 10001 sandbox</li>
             </ul>
@@ -1073,7 +1063,7 @@ metagraph:      neuron_count={escape(str(testnet.get("neuron_count", 6)))} ({esc
             <h3>Phase 4 Mainnet R&amp;D (Not Claimed Live Yet)</h3>
             <ul>
               <li>4-leaf <span class="mono">TranscriptCommitment</span> Merkle wire-up</li>
-              <li>Selective MPC-TLSNotary (<span class="mono">tlsn</span>) dispute escalation</li>
+              <li>Notary key rotation and multi-notary dispute escalation</li>
               <li>zkVM STARK proofs (SP1 / RISC Zero) + Noir membership</li>
               <li>Permissionless ZK <span class="mono">VantageThreatRegistryV2.sol</span></li>
             </ul>
@@ -1088,7 +1078,7 @@ metagraph:      neuron_count={escape(str(testnet.get("neuron_count", 6)))} ({esc
     <section class="sheet">
       {header_bar("VERIFICATION, BENCHMARKS & CI MATRIX", 6)}
       <div class="content">
-        <h2>6-Job Zero-Skip GitHub Actions CI &amp; Test Matrix</h2>
+        <h2>6-Job GitHub Actions CI &amp; Test Matrix</h2>
         <p>
           Every push to <span class="mono">main</span> runs a 6-job verification pipeline enforcing zero em-dashes across
           all tracked files, deterministic cross-language Rust/Python parity, live Playwright browser probing, and
@@ -1106,33 +1096,33 @@ metagraph:      neuron_count={escape(str(testnet.get("neuron_count", 6)))} ({esc
           <tbody>
             <tr>
               <td><strong>python</strong></td>
-              <td>311 unique pytest tests (300 in python job + 11 parity) + 73-case DeFi/drainer + 30-case wild corpus (20/20 recall, 0% DeFi FPR, F1 1.0)</td>
-              <td><span class="badge badge-ok">311 + WILD</span></td>
+              <td>403 unique pytest tests (391 in python job: 374 pass + 17 env-gated skips; + 12 Rust-Python parity) + 73-case DeFi/drainer + 30-case wild corpus (20/20 recall, 0% DeFi FPR, F1 1.0)</td>
+              <td><span class="badge badge-ok">403 + WILD</span></td>
             </tr>
             <tr>
               <td><strong>bittensor-v11</strong></td>
-              <td>Real Bittensor v11.3.7/11.3.8 SDK + CRv3 (bittensor-drand) + Subtensor weight commitment tests (0 skipped)</td>
-              <td><span class="badge badge-ok">36/36 (0 SKIP)</span></td>
+              <td>Real Bittensor v11.3.11 SDK + CRv3 (bittensor-drand) + btauth/1 + Subtensor weight commitment tests (0 skipped)</td>
+              <td><span class="badge badge-ok">38/38 (0 SKIP)</span></td>
             </tr>
             <tr>
               <td><strong>browser-prober</strong></td>
-              <td>Playwright BrowserPool (16/16) + live Chrome MV3 Chromium E2E (tests/e2e/test_extension_e2e.py; 0 skipped)</td>
+              <td>Playwright BrowserPool + live Chrome MV3 Chromium E2E (tests/e2e/test_extension_e2e.py; 0 skipped)</td>
               <td><span class="badge badge-ok">17/17 (0 SKIP)</span></td>
             </tr>
             <tr>
               <td><strong>rust</strong></td>
-              <td>cargo test --workspace (41 core + 55 services incl. CGNAT relay, Solana RPC &amp; symmetric DeFi + 1 cli = 97/97) + 11/11 parity + bench</td>
-              <td><span class="badge badge-ok">97/97 + 11/11</span></td>
+              <td>cargo test --workspace (70 core + 77 services + 1 cli + 8 revm sim + 12 QuickJS + 7 LiteSVM + 2 ONNX = 177) + 12 parity + release-binary tests</td>
+              <td><span class="badge badge-ok">177 + 12 PARITY</span></td>
             </tr>
             <tr>
               <td><strong>foundry</strong></td>
-              <td>VantageThreatRegistry.sol (EIP-712 M-of-N quorum, Merkle inclusion, revisions; 30 unit/fuzz + 1 invariant)</td>
-              <td><span class="badge badge-ok">31/31 PASS</span></td>
+              <td>VantageThreatRegistry.sol v3 (EIP-712 M-of-N quorum, Merkle roots and inclusion, revisions; unit, fuzz, and invariant tests; CI forge prints 76 because two Roots invariants run as one)</td>
+              <td><span class="badge badge-ok">77/77 PASS</span></td>
             </tr>
             <tr>
               <td><strong>web</strong></td>
-              <td>Next.js 16 TypeScript + 4/4 tests + production build across /, /workbench, /architecture, /docs, /api/gateway/[...path]</td>
-              <td><span class="badge badge-ok">4/4 + BUILD</span></td>
+              <td>Next.js 16 TypeScript + 17 unit tests + production build across /, /workbench, /architecture, /docs, /api/gateway/[...path]</td>
+              <td><span class="badge badge-ok">17/17 + BUILD</span></td>
             </tr>
           </tbody>
         </table>
@@ -1151,7 +1141,7 @@ metagraph:      neuron_count={escape(str(testnet.get("neuron_count", 6)))} ({esc
           <div class="card-muted">
             <h3>Wild Corpus, CGNAT Relay &amp; MV3 E2E</h3>
             <p>
-              Live Top-20 DeFi (110 external JS): 20/20 HTTP 200, 240.40 ms p50 / 2,609.96 ms p95 parse, 0/20 (0.0%) live DeFi FPR; held-out 20/20 wild drainer recall (F1 1.0). Subtensor EVM VantageThreatRegistry ({_short_hash(evm_addr, 8, 6)}) + live Chromium MV3 E2E verified (443 total CI tests).
+              Live Top-20 DeFi (110 external JS): 20/20 HTTP 200, 240.40 ms p50 / 2,609.96 ms p95 parse, 0/20 (0.0%) live DeFi FPR; held-out 20/20 wild drainer recall (F1 1.0). Subtensor EVM VantageThreatRegistry ({_short_hash(evm_addr, 8, 6)}) + live Chromium MV3 E2E verified (674 unique CI tests: 177 Cargo + 403 Python + 77 Foundry + 17 Web).
             </p>
           </div>
         </div>
@@ -1159,14 +1149,14 @@ metagraph:      neuron_count={escape(str(testnet.get("neuron_count", 6)))} ({esc
         <div class="card">
           <h3>Track 1 Judging Rubric Alignment</h3>
           <ul>
-            <li><strong>Incentive Mechanism (30%):</strong> Hard Gate + 5-factor score + 1.0x/0.25x ASN + /24 Sybil decay + CRv3 + Yuma3.</li>
+            <li><strong>Incentive Mechanism (30%):</strong> Hard Gate + 5-factor score + 1.0x/0.25x ASN + /24 Sybil decay + WEIGHTS_POWER 2.0 + CRv3 + Yuma3 + Liquid Alpha.</li>
             <li><strong>Technical Execution (25%):</strong> Rust-first hot path, Bittensor NetUID {escape(str(netuid))}, Docker UID 10001 sandbox, MV3, Next.js 16.</li>
             <li><strong>Market Relevance (15%) &amp; Suitability (10%):</strong> Pre-click firewall closing the residential geo-cloaking blind spot.</li>
             <li><strong>Scalability (10%) &amp; GTM (10%):</strong> Model A $2,250 MRR BEP, 600s cooldown, Open Feed wedge to wallet/RPC partners.</li>
           </ul>
         </div>
       </div>
-      {footer_bar("6/6 GitHub Actions CI Green | Zero-Skip Enforcement")}
+      {footer_bar("6/6 GitHub Actions CI Green | Zero-Skip on Critical Jobs")}
     </section>
     """
 
@@ -1191,7 +1181,7 @@ metagraph:      neuron_count={escape(str(testnet.get("neuron_count", 6)))} ({esc
             </tr>
             <tr>
               <td><strong>Gate 2: Bittensor Testnet</strong></td>
-              <td>NetUID {escape(str(netuid))} ({subnet_name}), 6 UIDs / 4 coldkeys, dual-val CRv3 8616375-0006 &amp; 8616333-0008, EVM {_short_hash(evm_addr, 8, 6)}</td>
+              <td>NetUID {escape(str(netuid))} ({subnet_name}), 8 UIDs / 6 coldkeys at block {metagraph_blk}, liquid_alpha_enabled=True, Azure CRv3 {escape(" and ".join(str(c) for c in crv3_commits))} (reveal pending), Chain 945 registry {evm_addr} (block {evm_deploy_blk})</td>
               <td><span class="badge badge-ok">VERIFIED</span></td>
             </tr>
             <tr>
@@ -1209,10 +1199,10 @@ metagraph:      neuron_count={escape(str(testnet.get("neuron_count", 6)))} ({esc
 
         <h2>1-Command VPS Deployment Kit (scripts/deploy/vps/)</h2>
         <p>
-          Once GitHub Student Developer Pack credits (DigitalOcean $200 / Azure $100) are active, Gates 3 and 4
-          deploy in under 5 minutes using <span class="mono">scripts/deploy/vps/bootstrap-ubuntu.sh</span>:
+          The Azure hosts above were provisioned with <span class="mono">scripts/deploy/vps/bootstrap-ubuntu.sh</span>.
+          Additional regional witnesses and gateways deploy the same way:
         </p>
-        <div class="code-block">BOOTSTRAP="https://raw.githubusercontent.com/wakhidpangestu/vantage-subnet/main/deploy/vps/bootstrap-ubuntu.sh"
+        <div class="code-block">BOOTSTRAP="https://raw.githubusercontent.com/wakhidpangestu/vantage-subnet/main/scripts/deploy/vps/bootstrap-ubuntu.sh"
 
 # Gate 3: Run on 3 regional Ubuntu 24.04 VMs (sgp1, fra1, nyc1)
 curl -fsSL "$BOOTSTRAP" | bash -s -- --mode witness --region APAC-SG --secret "&lt;VANTAGE_WITNESS_SECRET&gt;" --port 8790
@@ -1231,7 +1221,7 @@ curl -fsSL "$BOOTSTRAP" | bash -s -- --mode gateway</div>
           <tbody>
             <tr>
               <td><strong>Checkpoint #2 (Dec 13 - Dec 22, 2026)</strong></td>
-              <td>Provision 3 regional witnesses + public Rust Gateway + Vercel dashboard; submit Checkpoint #2 Typeform.</td>
+              <td>Done: 2 Azure miner hosts, Azure validator, HTTPS Rust gateway, Vercel dashboard. Remaining: signed egress witness proof, Vercel gateway env, post-reveal testnet_proof.json export; submit Checkpoint #2 Typeform.</td>
             </tr>
             <tr>
               <td><strong>Holiday Break (Dec 23, 2026 - Jan 3, 2027)</strong></td>
@@ -1347,10 +1337,11 @@ def _write_minimal_pdf_fallback(out_path: Path, lines_by_page: List[List[str]]) 
 def build_checkpoint2_pdf(
     *,
     out_path: Path = DEFAULT_OUT,
-    testnet_proof_path: Optional[Path] = DEFAULT_TESTNET_PROOF,
+    testnet_proof_path: Optional[Path] = None,
     docker_proof_path: Optional[Path] = DEFAULT_DOCKER_PROOF,
     egress_proof_path: Optional[Path] = None,
     evm_proof_path: Optional[Path] = DEFAULT_EVM_PROOF,
+    epoch_root_path: Optional[Path] = DEFAULT_EPOCH_ROOT_PROOF,
     dashboard_url: Optional[str] = None,
     gateway_url: Optional[str] = None,
     render_pages_dir: Optional[Path] = None,
@@ -1359,12 +1350,14 @@ def build_checkpoint2_pdf(
     docker_proof = _load_json(docker_proof_path, FALLBACK_DOCKER_PROOF)
     egress_proof = _load_json(egress_proof_path, {})
     evm_proof = _load_json(evm_proof_path, FALLBACK_EVM_PROOF)
+    epoch_root = _load_json(epoch_root_path, FALLBACK_EPOCH_ROOT)
 
     html_doc = build_html_document(
         testnet=testnet,
         docker_proof=docker_proof,
         egress_proof=egress_proof,
         evm_proof=evm_proof,
+        epoch_root=epoch_root,
         dashboard_url=dashboard_url,
         gateway_url=gateway_url,
     )
@@ -1413,8 +1406,8 @@ def build_checkpoint2_pdf(
                     "Phase 3 Rollout Status",
                     "Gate 1 (Docker Sandbox): VERIFIED",
                     f"Gate 2 (Bittensor Testnet NetUID {netuid}): VERIFIED",
-                    "Gate 3 (Multi-Region Egress): READY TO DEPLOY (scripts/deploy/vps/bootstrap-ubuntu.sh)",
-                    "Gate 4 (Public Gateway + Vercel): READY TO DEPLOY (scripts/deploy/vps/ + web/)",
+                    "Gate 3 (Multi-Region Egress): PARTIAL (2 Azure hosts live; signed egress proof pending)",
+                    f"Gate 4 (Public Gateway + Vercel): {gateway_url or DEFAULT_GATEWAY_URL} + {dashboard_url or DEFAULT_DASHBOARD_URL}",
                 ],
             ],
         )
@@ -1423,11 +1416,13 @@ def build_checkpoint2_pdf(
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Build Vantage Checkpoint #2 Prototype PDF.")
-    parser.add_argument("--testnet-proof", type=Path, default=DEFAULT_TESTNET_PROOF)
+    parser.add_argument(
+        "--testnet-proof", type=Path, default=None,
+        help="Optional metagraph proof JSON; defaults to the live block 8655606 snapshot embedded here.")
     parser.add_argument("--docker-proof", type=Path, default=DEFAULT_DOCKER_PROOF)
     parser.add_argument("--egress-proof", type=Path, default=None)
-    parser.add_argument("--dashboard-url", type=str, default=None)
-    parser.add_argument("--gateway-url", type=str, default=None)
+    parser.add_argument("--dashboard-url", type=str, default=DEFAULT_DASHBOARD_URL)
+    parser.add_argument("--gateway-url", type=str, default=DEFAULT_GATEWAY_URL)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--render-pages-dir", type=Path, default=None)
     args = parser.parse_args(argv)

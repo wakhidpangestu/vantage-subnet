@@ -213,6 +213,7 @@ export interface SubnetStatusReadout {
     distinctHotkeys: number;
     crv3RevealRound: number;
     crv3RevealPending?: boolean;
+    crv3CommitExtrinsics?: string[];
     crv3RevealedRound: number;
     extrinsicId: string;
     revealedExtrinsicId: string;

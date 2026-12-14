@@ -23,7 +23,7 @@ const CANONICAL_REGION_SET = new Set(CANONICAL_REGIONS);
 
 export const FINNEY_NETUID = 682;
 export const EVM_CHAIN_ID = 945;
-export const FINNEY_REFERENCE_BLOCK = 8655402;
+export const FINNEY_REFERENCE_BLOCK = 8655606;
 export const REGISTRY_CONTRACT_ADDRESS = "0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F";
 export const WORKBENCH_INSPECTOR_BASE = "https://vantage-subnet.vercel.app/workbench?tab=inspector";
 export const FINNEY_EXPLORER_URL =

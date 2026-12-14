@@ -47,9 +47,9 @@ Copy-paste pack for **Checkpoint #1 Project Proposal (Completed Dec 9, 2026)**, 
 
 ---
 
-## Part 2: Live Finney Testnet NetUID 682 Roster (`8` UIDs, live `bt.metagraph.fetch` at block `8655402`)
+## Part 2: Live Finney Testnet NetUID 682 Roster (`8` UIDs, live `bt.metagraph.fetch` at block `8655606`)
 
-- **UID 0 (Owner / Validator #1, `validator_permit=true`, Azure `--interval 1260`):** Hotkey `5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq` | Coldkey `5FWWN9pvuSCcta7a9HtuFNWPvD7JTCmqU3nfoyZeNVq8yzxQ` | First Azure CRv3 `CommitWeights` `8655333-0007` (block `8655333`, `reveal_round 34802614`, reveal pending)
+- **UID 0 (Owner / Validator #1, `validator_permit=true`, Azure `--interval 1260`):** Hotkey `5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq` | Coldkey `5FWWN9pvuSCcta7a9HtuFNWPvD7JTCmqU3nfoyZeNVq8yzxQ` | Active (`last_update 8655557`); Azure CRv3 `CommitWeights` `8655333-0007` and `8655557-0007` (`reveal_round 34802614`, reveal pending)
 - **UID 1 (Validator #2, `validator_permit=true`):** Hotkey `5GqHkNazZZYh9QGKGwsryciCMACgXPFmUBx6cyGQepQP1B82` | Coldkey `5Ca1uHkUFSAf8pxeCEnMa84PsSDtSx5U5Rbxg51zRKrmCT3u` | Last reveal `8616333-0008`; not currently running
 - **UID 2 (Legacy APAC-ID Miner, inactive):** Hotkey `5HDku9dz9En1C3E9EdmhAEta2gopQzF3Q89DE3EGdF4Q1gjL` *(shares owner coldkey; retire or re-register on an independent coldkey before judging)*
 - **UID 3 (Legacy EU-DE Miner, inactive):** Hotkey `5HgBmYKmAVtxAzgikW1YW1zyHbbv7ZbNgzkZR5FL6eNhy1g3` *(shares owner coldkey; retire or re-register on an independent coldkey before judging)*
@@ -58,7 +58,7 @@ Copy-paste pack for **Checkpoint #1 Project Proposal (Completed Dec 9, 2026)**, 
 - **UID 6 (APAC-ID Miner `vantage_miner_apac`, Azure `indonesiacentral` Jakarta, `active=true`):** Hotkey `5ELXZ6TuUGKVPUwfyBH837oaSBaGfJbQw1pBRELFMqipu9AG` | Independent Coldkey `5EPJ5dPUzkAc6eJYCbPTgEjpouzaCWdhxTNyU8DGH79SrmaY` | Axon `48.193.41.41:8091` (`btauth/1` required) | `sybil_factor 1.0`, `tier_multiplier 0.25` (AS8075), committed weight `0.371774`
 - **UID 7 (APAC-SG Miner `vantage_miner_eu`, Azure `eastasia` Hong Kong, `active=true`):** Hotkey `5DRmpwMAYY7heW5f5E6dYprPAbJfVtMm3JKY9MwscubWb4mU` | Independent Coldkey `5HKoJ7Bqr3nkaX5DMG3VLTgZZD7Hsn6f1Ho9noBu6oSVkBES` | Axon `20.205.40.66:8092` (`btauth/1` required) | `sybil_factor 1.0`, `tier_multiplier 0.25` (AS8075), committed weight `0.628226`
 
-*Every UID still reads `incentive = 0.0` until the CRv3 reveal at `reveal_round 34802614` lands and the next epoch runs; no `incentive > 0` is claimed before it is observed on-chain. Historical 6-UID dual-validator commits (block `8616539`) stay archived in `artifacts/phase3/testnet_proof.json`.*
+*Live metagraph at block `8655606`: active Validator #1 (`UID 0`, `last_update 8655557`) committed CRv3 weights at extrinsics `8655333-0007` and `8655557-0007` with `reveal_round 34802614` pending at the next tempo (about block `8655943`). Active Azure miners `UID 6` (`48.193.41.41:8091`, APAC-ID) and `UID 7` (`20.205.40.66:8092`, APAC-SG slot in Azure eastasia) read `incentive = 0.0` pending reveal settlement, while legacy inactive UIDs 2, 3, and 4 still hold prior incentives (`0.3375`, `0.3344`, `0.3282`) from the prior consensus round. No `incentive > 0` is claimed for UID 6 or UID 7 before it is observed on-chain. `artifacts/phase3/testnet_proof.json` remains the pre-Azure historical snapshot (6-UID dual-validator round, block `8616539`) until the post-reveal export.*
 
 ---
 
