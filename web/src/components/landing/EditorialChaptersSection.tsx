@@ -8,6 +8,7 @@ import {
   SfLockIcon,
   SfShieldCheckIcon,
   SfWaypointsIcon,
+  SfXIcon,
 } from "@/components/AppleIcons";
 import { MOTION_MQ, useStage } from "@/components/motion/SmoothScroll";
 
@@ -477,18 +478,29 @@ export function EditorialChaptersSection() {
             </div>
 
             {/* Card 4: Quick Search Card */}
-            <div className="rounded-card border border-white/[.08] bg-card-grad p-5 shadow-soft">
-              <div className="flex items-center gap-2 rounded-tile border border-white/[.07] bg-inset px-3 py-2">
-                <SfShieldCheckIcon className="size-4 text-dim" aria-hidden="true" />
+            <div className="min-w-0 max-w-full overflow-hidden rounded-card border border-white/[.08] bg-card-grad p-5 shadow-soft">
+              <div className="flex min-h-[46px] min-w-0 items-center gap-2 rounded-tile border border-white/[.1] bg-inset px-3.5 focus-within:border-white/30">
+                <SfShieldCheckIcon className="size-4 shrink-0 text-dim" aria-hidden="true" />
                 <input
                   aria-label="Quick search vectors"
                   type="text"
                   value={searchQuery}
                   placeholder="Filter vectors (e.g. permit, seaport, rtt)..."
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="min-w-0 flex-1 bg-transparent font-mono text-[12.5px] text-fg placeholder:text-dim focus:outline-none"
+                  className="h-[44px] min-w-0 flex-1 bg-transparent font-mono text-[16px] text-fg placeholder:text-dim focus:outline-none sm:text-[12.5px]"
                 />
-                <span className="kbd">⌘K</span>
+                {searchQuery.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    aria-label="Clear vector filter"
+                    className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-dim transition-colors hover:bg-white/[.08] hover:text-fg"
+                  >
+                    <SfXIcon className="size-3.5" aria-hidden="true" />
+                  </button>
+                ) : (
+                  <span className="kbd shrink-0">⌘K</span>
+                )}
               </div>
               <div className="mt-2.5 flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
                 {[

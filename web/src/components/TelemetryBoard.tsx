@@ -164,14 +164,14 @@ export function TelemetryBoard({
         {telemetry?.executionMode === "synthetic_cohort" && (
           <div
             role="status"
-            className="flex items-start gap-2.5 rounded-inner border border-yellow/35 bg-[#292011] p-4 text-[13px]"
+            className="flex min-w-0 max-w-full items-start gap-2.5 overflow-hidden rounded-inner border border-yellow/35 bg-[#292011] p-4 text-[13px]"
           >
             <SfAlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-yellow" aria-hidden="true" />
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="font-medium text-yellow">
                 Synthetic Cohort Fallback (No Live External Miners Persisted)
               </div>
-              <p className="mt-0.5 font-mono text-[12px] text-muted">
+              <p className="mt-0.5 break-words font-mono text-[12px] text-muted [overflow-wrap:anywhere]">
                 Displaying the 4-miner reference cohort fallback rather than live external miners. Run validator probes against registered miners or connect a persisted validator state feed on the gateway to stream real miner telemetry.
               </p>
             </div>
@@ -181,14 +181,14 @@ export function TelemetryBoard({
         {telemetry?.executionMode === "offline_demo" && (
           <div
             role="status"
-            className="flex items-start gap-2.5 rounded-inner border border-green/25 bg-[#111914] p-4 text-[13px]"
+            className="flex min-w-0 max-w-full items-start gap-2.5 overflow-hidden rounded-inner border border-green/25 bg-[#111914] p-4 text-[13px]"
           >
             <SfRadioIcon className="mt-0.5 size-4 shrink-0 text-green" aria-hidden="true" />
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="font-medium text-green">
                 Verified Finney NetUID 682 Snapshot Active ({miners.length} UIDs · Block #{(subnetStatus?.blockNumber ?? telemetry?.blockNumber ?? 8655986).toLocaleString()})
               </div>
-              <p className="mt-0.5 font-mono text-[12px] text-muted">
+              <p className="mt-0.5 break-words font-mono text-[12px] text-muted [overflow-wrap:anywhere]">
                 Displaying live Finney NetUID 682 RPC status + verified dual-validator CRv3 cohort snapshot (Epoch #{subnetStatus?.epoch ?? telemetry?.epoch ?? 28} · Chain 945 VantageThreatRegistry v3). Connect an upstream Vantage gateway to stream live worker probes.
               </p>
             </div>
@@ -198,14 +198,14 @@ export function TelemetryBoard({
         {telemetry?.executionMode === "strict_disabled" && (
           <div
             role="alert"
-            className="flex items-start gap-2.5 rounded-inner border border-red/35 bg-[#2a1719] p-4 text-[13px]"
+            className="flex min-w-0 max-w-full items-start gap-2.5 overflow-hidden rounded-inner border border-red/35 bg-[#2a1719] p-4 text-[13px]"
           >
             <SfAlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-red" aria-hidden="true" />
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="font-medium text-red">
                 Telemetry unavailable (HTTP 503 strict_disabled)
               </div>
-              <p className="mt-0.5 font-mono text-[12px] text-muted">
+              <p className="mt-0.5 break-words font-mono text-[12px] text-muted [overflow-wrap:anywhere]">
                 {telemetry.errorDetail ||
                   "Strict telemetry mode is active without a persisted validator state feed."}
               </p>
@@ -531,7 +531,7 @@ export function TelemetryBoard({
               </div>
             </div>
 
-            <div className="-mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
+            <div className="flex flex-wrap items-center gap-1.5">
               {FILTER_REGIONS.map((reg) => {
                 const active = regionFilter === reg;
                 return (
@@ -540,7 +540,7 @@ export function TelemetryBoard({
                     type="button"
                     onClick={() => setRegionFilter(reg)}
                     aria-pressed={active}
-                    className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1 font-mono text-[11.5px] transition-colors ${
+                    className={`rounded-full border px-3 py-1 font-mono text-[11.5px] transition-colors ${
                       active
                         ? "border-transparent bg-primary font-medium text-primary-fg"
                         : "border-white/[.08] bg-inset text-muted hover:text-fg"
@@ -619,14 +619,14 @@ export function TelemetryBoard({
         {/* Recent Redacted 2PC-TLS Witness Attestation Log */}
         <div
           data-testid="zktls-attestation-log"
-          className="rounded-card border border-white/[.08] bg-card-grad p-4 shadow-soft sm:p-6"
+          className="min-w-0 max-w-full overflow-hidden rounded-card border border-white/[.08] bg-card-grad p-4 shadow-soft sm:p-6"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[.07] pb-3.5">
-            <div>
+            <div className="min-w-0">
               <h2 className="text-[16px] font-medium tracking-tight text-fg sm:text-[17px]">
                 Recent Redacted 2PC-TLS Witness Attestations
               </h2>
-              <p className="mt-0.5 font-mono text-[11.5px] text-dim">
+              <p className="mt-0.5 break-words font-mono text-[11.5px] text-dim [overflow-wrap:anywhere]">
                 vantage-tlsn (2PC-TLS .presentation.tlsn &lt; 32 KB) · presentation cap &lt;= 25 ms · geo-RTT 2(d+r)*1.35/200 + 45 ms jitter
               </p>
             </div>

@@ -8,6 +8,7 @@ import {
   SfGuardShieldIcon,
   SfLockIcon,
   SfShieldCheckIcon,
+  SfXIcon,
 } from "@/components/AppleIcons";
 import { getGatewayUrl } from "@/lib/vantage-data";
 
@@ -277,11 +278,11 @@ python clients/telegram/bot.py
       )}
 
       {/* Demo API Key Generator */}
-      <div className="rounded-card border border-border bg-[#0b0b0d] p-5 shadow-float">
+      <div className="min-w-0 max-w-full overflow-hidden rounded-card border border-border bg-[#0b0b0d] p-5 shadow-float">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
+          <div className="min-w-0">
             <div className="inline-flex items-center gap-2 text-[14px] font-medium text-fg">
-              <SfLockIcon className="size-4 text-fg" aria-hidden="true" />
+              <SfLockIcon className="size-4 shrink-0 text-fg" aria-hidden="true" />
               <span>Demo API Key Console (POST /v1/keys)</span>
             </div>
             <p className="mt-1 text-[13px] leading-relaxed text-dim">
@@ -291,7 +292,7 @@ python clients/telegram/bot.py
           </div>
           <Link
             href="/workbench?tab=guard"
-            className="inline-flex items-center gap-1.5 rounded-full border border-white/[.1] bg-white/[.04] px-3 py-1.5 text-[12px] text-fg no-underline transition-colors hover:border-white/[.2]"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/[.1] bg-white/[.04] px-3 py-1.5 text-[12px] text-fg no-underline transition-colors hover:border-white/[.2]"
           >
             <SfShieldCheckIcon className="size-3.5 text-green" aria-hidden="true" />
             <span>Try Live RPC Guard</span>
@@ -299,20 +300,32 @@ python clients/telegram/bot.py
         </div>
 
         <form onSubmit={handleGenerateKey} className="mt-4 flex flex-col gap-2.5 sm:flex-row sm:items-center">
-          <input
-            type="text"
-            value={labelInput}
-            onChange={(e) => setLabelInput(e.target.value)}
-            maxLength={48}
-            aria-label="App or DEX label"
-            placeholder="App or DEX label (e.g. Uniswap Integration)"
-            className="h-10 min-w-0 flex-1 rounded-tile border border-white/[.1] bg-[#131315] px-3.5 font-mono text-[13px] text-fg placeholder:text-dim focus:border-white/30 focus:outline-none"
-          />
+          <div className="flex min-h-[48px] w-full min-w-0 flex-1 items-center gap-2 rounded-tile border border-white/[.12] bg-[#131315] px-3.5 transition-colors focus-within:border-white/35 focus-within:ring-2 focus-within:ring-white/10">
+            <input
+              type="text"
+              value={labelInput}
+              onChange={(e) => setLabelInput(e.target.value)}
+              maxLength={48}
+              aria-label="App or DEX label"
+              placeholder="App or DEX label (e.g. Uniswap Integration)"
+              className="h-12 min-w-0 flex-1 bg-transparent font-mono text-[16px] text-fg placeholder:text-dim focus:outline-none sm:text-[13px]"
+            />
+            {labelInput.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setLabelInput("")}
+                aria-label="Clear app label"
+                className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-dim transition-colors hover:bg-white/[.08] hover:text-fg"
+              >
+                <SfXIcon className="size-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
           <button
             type="submit"
             disabled={issuing}
             data-testid="generate-demo-key"
-            className="inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-tile bg-mint px-4 text-[13px] font-medium text-primary-fg transition-colors hover:bg-[#a7f3c4] disabled:opacity-60"
+            className="inline-flex h-12 w-full shrink-0 cursor-pointer items-center justify-center gap-2 rounded-tile bg-mint px-5 text-[13.5px] font-medium text-primary-fg transition-colors hover:bg-[#a7f3c4] disabled:opacity-60 sm:w-auto sm:text-[13px]"
           >
             {issuing ? "Generating..." : "Generate Demo API Key"}
           </button>
@@ -321,7 +334,7 @@ python clients/telegram/bot.py
         {errorMsg && (
           <div
             role="alert"
-            className="mt-3 rounded-inner border border-red/35 bg-[#2a1719] px-3.5 py-2 font-mono text-[12px] text-red"
+            className="mt-3 min-w-0 max-w-full overflow-hidden rounded-inner border border-red/35 bg-[#2a1719] px-3.5 py-2.5 font-mono text-[12px] text-red break-words [overflow-wrap:anywhere]"
           >
             {errorMsg}
           </div>
@@ -330,7 +343,7 @@ python clients/telegram/bot.py
         {issuedKey && (
           <div
             data-testid="issued-key-banner"
-            className="mt-3.5 rounded-inner border border-white/[.09] bg-[#131315] p-3.5"
+            className="mt-3.5 min-w-0 max-w-full overflow-hidden rounded-inner border border-white/[.09] bg-[#131315] p-3.5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span

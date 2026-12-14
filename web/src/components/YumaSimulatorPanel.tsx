@@ -308,7 +308,7 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
                         setPresetId("custom");
                         setSubjectTier(val as SimAsnTier);
                       }}
-                      triggerClassName="h-11 rounded-tile bg-field px-3 text-[16px] sm:h-10 sm:px-2.5 sm:text-[12px]"
+                      triggerClassName="min-h-[46px] h-[46px] rounded-tile bg-field px-3 text-[16px] sm:min-h-[42px] sm:h-[42px] sm:px-2.5 sm:text-[12px]"
                       options={[
                         { value: "residential", label: "residential (1.0x)" },
                         { value: "mobile", label: "mobile (1.0x)" },
@@ -324,7 +324,7 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
                           setCanaryPassed((prev) => !prev);
                         }}
                         aria-pressed={!canaryPassed}
-                        className={`h-11 rounded-tile border px-2.5 font-mono text-[12px] font-medium transition-colors sm:h-10 ${
+                        className={`min-h-[46px] rounded-tile border px-2.5 font-mono text-[12px] font-medium transition-colors sm:min-h-[42px] ${
                           canaryPassed
                             ? "border-white/[.08] bg-field text-fg hover:bg-hover"
                             : "border-red/50 bg-[#2a1719] text-red"
@@ -340,7 +340,7 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
                           setWafBlocked((prev) => !prev);
                         }}
                         aria-pressed={wafBlocked}
-                        className={`h-11 rounded-tile border px-2.5 font-mono text-[12px] font-medium transition-colors sm:h-10 ${
+                        className={`min-h-[46px] rounded-tile border px-2.5 font-mono text-[12px] font-medium transition-colors sm:min-h-[42px] ${
                           wafBlocked
                             ? "border-yellow/45 bg-yellow/[.1] text-yellow"
                             : "border-white/[.08] bg-field text-fg hover:bg-hover"
@@ -371,8 +371,8 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
           </div>
 
           {/* Right Column: Weight Distribution Card */}
-          <div className="min-w-0 lg:col-span-7">
-            <div className="rounded-card border border-white/[.08] bg-card-grad p-4 shadow-soft sm:p-6">
+          <div className="min-w-0 max-w-full lg:col-span-7">
+            <div className="min-w-0 max-w-full overflow-hidden rounded-card border border-white/[.08] bg-card-grad p-4 shadow-soft sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[.07] pb-4">
                 <div className="min-w-0">
                   <h2 className="text-[17px] font-medium tracking-tight text-fg sm:text-[18px]">
@@ -405,7 +405,7 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
                 </div>
               ) : (
                 <>
-                  <div className="mt-4 rounded-inner border border-white/[.08] bg-[#131315] px-3.5 py-2.5 text-[12.5px] leading-relaxed text-fg/90">
+                  <div className="mt-4 min-w-0 max-w-full overflow-hidden rounded-inner border border-white/[.08] bg-[#131315] px-3.5 py-2.5 text-[12.5px] leading-relaxed text-fg/90 break-words [overflow-wrap:anywhere]">
                     {outcomeSummary}
                   </div>
 

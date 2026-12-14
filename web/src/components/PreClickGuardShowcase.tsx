@@ -3,6 +3,7 @@
 import React, { useCallback, useRef, useState } from "react";
 import {
   SfCheckIcon,
+  SfCopyIcon,
   SfGuardShieldIcon,
   SfLockIcon,
   SfPlayIcon,
@@ -12,6 +13,7 @@ import {
   SfXIcon,
 } from "@/components/AppleIcons";
 import type { VantageRegion } from "@/lib/types";
+import { validateUrlOrDomainInput } from "@/lib/input-validation.mjs";
 import {
   GUARD_PRESETS,
   type GuardEvaluationResult,
@@ -72,6 +74,14 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
         setInputHint("Enter a dApp origin URL or click a Quick Sample payload below first.");
         return;
       }
+      const validated = validateUrlOrDomainInput(targetOrigin);
+      if (!validated.ok) {
+        setInputHint(
+          validated.error ??
+            "Enter a valid domain or URL without spaces (e.g. https://app.uniswap.org or exodue.com).",
+        );
+        return;
+      }
       setInputHint(null);
       const seq = ++seqRef.current;
       setLoading(true);
@@ -85,6 +95,20 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
     },
     [],
   );
+
+  async function handlePasteOrigin() {
+    if (typeof navigator === "undefined" || !navigator.clipboard?.readText) return;
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      if (text) {
+        setPresetId(null);
+        setOriginUrl(text);
+        setInputHint(null);
+      }
+    } catch {
+      // Clipboard read not permitted; user can paste directly
+    }
+  }
 
   function handlePresetSelect(id: string) {
     const preset = GUARD_PRESETS.find((p) => p.id === id);
@@ -194,50 +218,62 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
 
         <div className="mt-4 grid grid-cols-1 gap-5 sm:mt-6 lg:grid-cols-12 lg:gap-6">
           {/* Left Column: User-First Interactive RPC Tester */}
-          <div className="min-w-0 rounded-card border border-white/[.08] bg-card-grad p-4 shadow-soft sm:p-6 lg:col-span-7">
+          <div className="min-w-0 max-w-full overflow-hidden rounded-card border border-white/[.08] bg-card-grad p-4 shadow-soft sm:p-6 lg:col-span-7">
             <p className="mb-3.5 text-[12.5px] leading-relaxed text-dim">
               Test how Vantage blocks a malicious wallet prompt before MetaMask or Phantom ever pops up.
             </p>
-            <form onSubmit={handleSubmit} className="space-y-3">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div className="min-w-0 sm:col-span-2">
+            <form onSubmit={handleSubmit} className="space-y-3.5">
+              <div className="min-w-0">
+                <div className="flex items-center justify-between gap-2">
                   <label htmlFor="guard-origin" className="block text-[12px] font-medium text-text">
                     dApp Origin URL
                   </label>
-                  <div className="mt-1.5 flex h-12 min-w-0 items-center gap-2 rounded-tile border border-white/[.1] bg-field px-3.5 transition-colors focus-within:border-white/35 focus-within:ring-2 focus-within:ring-white/10">
-                    <SfTelemetryGlobeIcon className="size-4 shrink-0 text-dim" aria-hidden="true" />
-                    <input
-                      id="guard-origin"
-                      type="text"
-                      inputMode="url"
-                      autoCapitalize="none"
-                      autoCorrect="off"
-                      spellCheck={false}
-                      value={originUrl}
-                      onChange={(e) => {
+                  <button
+                    type="button"
+                    onClick={() => void handlePasteOrigin()}
+                    className="inline-flex h-6 items-center gap-1 rounded-full border border-white/[.1] bg-white/[.04] px-2 font-mono text-[10.5px] text-muted transition-colors hover:border-white/25 hover:text-fg"
+                  >
+                    <SfCopyIcon className="size-3" aria-hidden="true" />
+                    <span>Paste</span>
+                  </button>
+                </div>
+                <div className="mt-1.5 flex min-h-[48px] w-full min-w-0 items-center gap-2 rounded-tile border border-white/[.12] bg-field px-3.5 transition-colors focus-within:border-white/35 focus-within:ring-2 focus-within:ring-white/10">
+                  <SfTelemetryGlobeIcon className="size-4 shrink-0 text-dim" aria-hidden="true" />
+                  <input
+                    id="guard-origin"
+                    type="text"
+                    inputMode="url"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    value={originUrl}
+                    onChange={(e) => {
+                      setPresetId(null);
+                      setOriginUrl(e.target.value);
+                      setInputHint(null);
+                    }}
+                    placeholder="https://app.uniswap.org"
+                    className="h-12 min-w-0 flex-1 bg-transparent font-mono text-[16px] text-fg placeholder:text-dim focus:outline-none sm:text-[13px]"
+                  />
+                  {originUrl.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
                         setPresetId(null);
-                        setOriginUrl(e.target.value);
+                        setOriginUrl("");
+                        setParamsText("");
                         setInputHint(null);
                       }}
-                      placeholder="https://app.uniswap.org"
-                      className="h-full min-w-0 flex-1 bg-transparent font-mono text-[16px] text-fg placeholder:text-dim focus:outline-none sm:text-[13px]"
-                    />
-                    {originUrl.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPresetId(null);
-                          setOriginUrl("");
-                          setParamsText("");
-                        }}
-                        aria-label="Clear origin URL"
-                        className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-dim transition-colors hover:bg-white/[.08] hover:text-fg"
-                      >
-                        <SfXIcon className="size-3.5" aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
+                      aria-label="Clear origin URL"
+                      className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-dim transition-colors hover:bg-white/[.08] hover:text-fg"
+                    >
+                      <SfXIcon className="size-3.5" aria-hidden="true" />
+                    </button>
+                  )}
                 </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="min-w-0">
                   <label htmlFor="guard-region" className="block text-[12px] font-medium text-text">
                     Vantage Region
@@ -258,10 +294,7 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                     }))}
                   />
                 </div>
-              </div>
-
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0">
                   <label htmlFor="guard-method" className="block text-[12px] font-medium text-text">
                     JSON-RPC Method
                   </label>
@@ -280,53 +313,76 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                     }))}
                   />
                 </div>
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="inline-flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-full bg-mint px-5 text-[14px] font-medium text-primary-fg shadow-[0_10px_30px_-8px_rgba(134,239,172,.4)] transition-colors hover:bg-[#a7f3c4] disabled:opacity-60 sm:w-auto sm:text-[13px]"
-                  >
-                    {loading ? (
-                      <SfRefreshIcon className="size-4 spin-slow" aria-hidden="true" />
-                    ) : (
-                      <SfPlayIcon className="size-3.5" aria-hidden="true" />
-                    )}
-                    <span>{loading ? "Checking..." : "Evaluate Guard"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="test-eip6963-wallet-btn"
-                    onClick={() => void handleTestWithMyWallet()}
-                    disabled={walletTestLoading}
-                    className="inline-flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-full border border-white/[.14] bg-[#131315] px-4 text-[13px] font-medium text-fg transition-colors hover:border-white/30 hover:bg-white/[.06] disabled:opacity-60 sm:w-auto"
-                  >
-                    <SfLockIcon className="size-3.5 text-green" aria-hidden="true" />
-                    <span>
-                      {walletTestLoading ? "Discovering..." : "Test With My Wallet (EIP-6963)"}
-                    </span>
-                  </button>
-                </div>
               </div>
+
               <div className="min-w-0">
-                <label htmlFor="guard-params" className="block text-[12px] font-medium text-text">
-                  JSON-RPC Params (optional JSON array)
-                </label>
-                <input
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="guard-params" className="block text-[12px] font-medium text-text">
+                    JSON-RPC Params / Calldata (optional JSON array)
+                  </label>
+                  {paramsText.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPresetId(null);
+                        setParamsText("");
+                      }}
+                      aria-label="Clear JSON-RPC params"
+                      className="inline-flex h-6 items-center gap-1 rounded-full border border-white/[.1] bg-white/[.04] px-2 font-mono text-[10.5px] text-muted transition-colors hover:border-white/25 hover:text-fg"
+                    >
+                      <SfXIcon className="size-3" aria-hidden="true" />
+                      <span>Clear</span>
+                    </button>
+                  )}
+                </div>
+                <textarea
                   id="guard-params"
-                  type="text"
+                  rows={2}
                   spellCheck={false}
+                  autoCapitalize="none"
+                  autoCorrect="off"
                   value={paramsText}
                   onChange={(e) => {
                     setPresetId(null);
                     setParamsText(e.target.value);
                   }}
                   placeholder='[{"to":"0x...","data":"0x095ea7b3..."}]'
-                  className="mt-1.5 h-10 w-full rounded-tile border border-white/[.1] bg-field px-3.5 font-mono text-[12.5px] text-fg placeholder:text-dim focus:border-white/35 focus:outline-none"
+                  className="mt-1.5 min-h-[76px] w-full min-w-0 resize-y rounded-tile border border-white/[.12] bg-field px-3.5 py-2.5 font-mono text-[16px] leading-relaxed text-fg placeholder:text-dim transition-colors focus:border-white/35 focus:outline-none focus:ring-2 focus:ring-white/10 sm:text-[12.5px]"
                 />
               </div>
 
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="inline-flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-full bg-mint px-6 text-[14px] font-medium text-primary-fg shadow-[0_10px_30px_-8px_rgba(134,239,172,.4)] transition-colors hover:bg-[#a7f3c4] disabled:opacity-60 sm:w-auto sm:text-[13px]"
+                >
+                  {loading ? (
+                    <SfRefreshIcon className="size-4 spin-slow" aria-hidden="true" />
+                  ) : (
+                    <SfPlayIcon className="size-3.5" aria-hidden="true" />
+                  )}
+                  <span>{loading ? "Checking..." : "Evaluate Guard"}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="test-eip6963-wallet-btn"
+                  onClick={() => void handleTestWithMyWallet()}
+                  disabled={walletTestLoading}
+                  className="inline-flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-full border border-white/[.14] bg-[#131315] px-5 text-[13px] font-medium text-fg transition-colors hover:border-white/30 hover:bg-white/[.06] disabled:opacity-60 sm:w-auto"
+                >
+                  <SfLockIcon className="size-3.5 shrink-0 text-green" aria-hidden="true" />
+                  <span>
+                    {walletTestLoading ? "Discovering..." : "Test With My Wallet (EIP-6963)"}
+                  </span>
+                </button>
+              </div>
+
               {inputHint && (
-                <div className="rounded-inner border border-yellow/35 bg-[#292011] px-3.5 py-2 font-mono text-[12px] text-yellow">
+                <div
+                  role="alert"
+                  className="min-w-0 max-w-full overflow-hidden rounded-inner border border-yellow/35 bg-[#292011] px-3.5 py-2.5 font-mono text-[12px] leading-relaxed text-yellow break-words [overflow-wrap:anywhere]"
+                >
                   {inputHint}
                 </div>
               )}
@@ -335,7 +391,7 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
             {walletStatus && (
               <div
                 data-testid="eip6963-wallet-result"
-                className={`mt-4 flex items-start gap-3 rounded-inner border p-3.5 text-[12.5px] ${
+                className={`mt-4 flex min-w-0 max-w-full items-start gap-3 overflow-hidden rounded-inner border p-3.5 text-[12.5px] ${
                   walletStatus.intercepted
                     ? "border-red/35 bg-[#241316]"
                     : "border-green/35 bg-[#122118]"
@@ -359,15 +415,21 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                 )}
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2 font-mono text-[11.5px]">
-                    <span className="font-medium text-fg">{walletStatus.wallet.name}</span>
-                    <span className="text-dim">({walletStatus.wallet.rdns})</span>
+                    <span className="break-words font-medium text-fg [overflow-wrap:anywhere]">
+                      {walletStatus.wallet.name}
+                    </span>
+                    <span className="break-words text-dim [overflow-wrap:anywhere]">
+                      ({walletStatus.wallet.rdns})
+                    </span>
                     {walletStatus.code !== null && (
                       <span className="rounded-chip border border-red/40 bg-red/10 px-2 py-0.5 text-[10.5px] text-red">
                         JSON-RPC {walletStatus.code}
                       </span>
                     )}
                   </div>
-                  <p className="mt-1 text-fg/85">{walletStatus.summary}</p>
+                  <p className="mt-1 break-words text-fg/85 [overflow-wrap:anywhere]">
+                    {walletStatus.summary}
+                  </p>
                 </div>
               </div>
             )}
@@ -375,9 +437,11 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
             <div className="mt-4 border-t border-white/[.07] pt-3.5">
               <div className="mb-2 flex items-center justify-between gap-2 text-[11.5px] text-dim">
                 <span className="font-medium">Quick sample payloads</span>
-                <span className="font-mono text-[10.5px] sm:hidden">Swipe presets</span>
               </div>
-              <div className="-mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
+              <div
+                data-testid="guard-quick-samples"
+                className="flex flex-wrap items-center gap-2"
+              >
                 {GUARD_PRESETS.map((preset) => {
                   const active = presetId === preset.id;
                   return (
@@ -386,10 +450,10 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                       type="button"
                       onClick={() => handlePresetSelect(preset.id)}
                       aria-pressed={active}
-                      className={`shrink-0 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-[12px] transition-colors ${
+                      className={`max-w-full rounded-full border px-3.5 py-1.5 text-[12px] leading-snug transition-colors ${
                         active
                           ? "border-transparent bg-primary font-medium text-primary-fg"
-                          : "border-white/[.08] bg-inset text-muted hover:text-fg"
+                          : "border-white/[.08] bg-inset text-muted hover:border-white/[.16] hover:text-fg"
                       }`}
                     >
                       {preset.label}
@@ -400,21 +464,21 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
             </div>
 
             {result && (
-              <div className="mt-5 min-w-0 space-y-4">
+              <div className="mt-5 min-w-0 max-w-full space-y-4">
                 <div
-                  className={`flex flex-wrap items-center justify-between gap-3 rounded-inner border p-3.5 sm:p-4 ${
+                  className={`flex min-w-0 max-w-full flex-wrap items-center justify-between gap-3 overflow-hidden rounded-inner border p-3.5 sm:p-4 ${
                     result.blocked
                       ? "border-red/40 bg-[#2a1719]"
                       : "border-green/35 bg-[#16261c]"
                   }`}
                 >
-                  <div className="flex min-w-0 items-start gap-2.5">
+                  <div className="flex min-w-0 flex-1 items-start gap-2.5">
                     {result.blocked ? (
                       <SfGuardShieldIcon className="mt-0.5 size-5 shrink-0 text-red" aria-hidden="true" />
                     ) : (
                       <SfShieldCheckIcon className="mt-0.5 size-5 shrink-0 text-green" aria-hidden="true" />
                     )}
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className={`text-[14px] font-medium ${result.blocked ? "text-red" : "text-green"}`}>
                           {result.blocked
@@ -438,15 +502,13 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                               : "SAFE_PASS"}
                         </span>
                       </div>
-                      <div className="mt-1 break-words text-[12.5px] text-fg/85">
+                      <div className="mt-1 break-words text-[12.5px] text-fg/85 [overflow-wrap:anywhere]">
                         {result.check.reason}
                       </div>
                     </div>
                   </div>
                   <div
-                    className={`font-mono text-[11.5px] tabular-nums sm:text-[12px] ${
-                      result.source === "live_rpc_gateway" ? "text-green" : "text-green"
-                    }`}
+                    className="min-w-0 break-words font-mono text-[11.5px] text-green tabular-nums [overflow-wrap:anywhere] sm:text-[12px]"
                   >
                     {result.source === "live_rpc_gateway"
                       ? liveRpcEngineLabel
@@ -460,13 +522,13 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                 {/* Tier-0 State-Diff & Intent Mismatch + Calldata/Graph Firewall */}
                 <div
                   data-testid="guard-state-diff-panel"
-                  className="rounded-inner border border-white/[.08] bg-[#131315] p-3.5 sm:p-4"
+                  className="min-w-0 max-w-full overflow-hidden rounded-inner border border-white/[.08] bg-[#131315] p-3.5 sm:p-4"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[.07] pb-2.5">
-                    <span className="font-mono text-[11.5px] font-medium text-fg">
+                    <span className="min-w-0 break-words font-mono text-[11.5px] font-medium text-fg [overflow-wrap:anywhere]">
                       {result.stateDiff.engine}
                     </span>
-                    <span className="rounded-chip border border-green/35 bg-[#16261c] px-2 py-0.5 font-mono text-[10.5px] text-green">
+                    <span className="max-w-full rounded-chip border border-green/35 bg-[#16261c] px-2 py-0.5 font-mono text-[10.5px] text-green break-words">
                       {result.domainlessFirewall?.address_poisoning_detected
                         ? "Address Poisoning Detected"
                         : result.tierExecuted
@@ -474,15 +536,17 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                           : "Calldata / Graph Firewall: Active"}
                     </span>
                   </div>
-                  <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2 font-mono text-[11.5px]">
-                    <div className="rounded-[8px] border border-white/[.06] bg-[#0b0b0d] p-2.5">
+                  <div className="mt-2.5 grid grid-cols-1 gap-2.5 font-mono text-[11.5px] sm:grid-cols-2">
+                    <div className="min-w-0 rounded-[8px] border border-white/[.06] bg-[#0b0b0d] p-2.5">
                       <div className="text-[10px] text-dim uppercase">Claimed UI Intent</div>
-                      <div className="mt-0.5 text-fg">{result.stateDiff.claimedUiIntent}</div>
+                      <div className="mt-0.5 break-words text-fg [overflow-wrap:anywhere]">
+                        {result.stateDiff.claimedUiIntent}
+                      </div>
                     </div>
-                    <div className="rounded-[8px] border border-white/[.06] bg-[#0b0b0d] p-2.5">
+                    <div className="min-w-0 rounded-[8px] border border-white/[.06] bg-[#0b0b0d] p-2.5">
                       <div className="text-[10px] text-dim uppercase">Simulated Asset Delta</div>
                       <div
-                        className={`mt-0.5 font-medium ${
+                        className={`mt-0.5 break-words font-medium [overflow-wrap:anywhere] ${
                           result.stateDiff.mismatchSeverity === "CRITICAL_MISMATCH"
                             ? "text-red"
                             : "text-green"
@@ -492,7 +556,7 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                       </div>
                     </div>
                   </div>
-                  <div className="mt-2 font-mono text-[11px] text-dim">
+                  <div className="mt-2 break-words font-mono text-[11px] text-dim [overflow-wrap:anywhere]">
                     Asset: <span className="text-text">{result.stateDiff.assetSymbol}</span>
                     {result.stateDiff.source === "live_gateway"
                       ? " · Live gateway state_diff preserved"
@@ -528,8 +592,8 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
           </div>
 
           {/* Right Column: Chrome MV3 Extension Panel */}
-          <div className="min-w-0 lg:col-span-5">
-            <div className="flex h-full flex-col justify-between rounded-card border border-white/[.08] bg-card-grad p-4 shadow-soft sm:p-6">
+          <div className="min-w-0 max-w-full lg:col-span-5">
+            <div className="flex h-full min-w-0 max-w-full flex-col justify-between overflow-hidden rounded-card border border-white/[.08] bg-card-grad p-4 shadow-soft sm:p-6">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <VantageLogo size={22} badge="MV3" />

@@ -475,6 +475,8 @@
   line-height: 1.5;
   flex-direction: column;
   display: flex;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .lab-card-head {
@@ -558,6 +560,8 @@
     0 28px 50px -24px rgba(0, 0, 0, 0.85);
   border-radius: 20px;
   flex: 1;
+  min-width: 0;
+  max-width: 100%;
   padding: 8px;
   transition: box-shadow 0.2s;
   display: flex;
@@ -660,11 +664,20 @@
 .lab-pout {
   white-space: nowrap;
   min-width: 0;
+  max-width: 100%;
   color: var(--port);
   align-items: center;
   gap: 8px;
   font-size: 12px;
   display: flex;
+}
+
+.lab-pin em,
+.lab-pout em {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-right: 3px;
 }
 
 .lab-pout {

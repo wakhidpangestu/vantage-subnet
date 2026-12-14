@@ -30,6 +30,7 @@ import {
   runScanWithFallback,
 } from "@/lib/vantage-data";
 import { findRealCaseByUrl } from "@/lib/real-cases";
+import { validateUrlOrDomainInput } from "@/lib/input-validation.mjs";
 import { VantageSelect } from "@/components/VantageSelect";
 
 interface CloakingInspectorProps {
@@ -59,7 +60,7 @@ function SnapshotPane({
   const isRed = effectiveTone === "red";
   const isAmber = effectiveTone === "amber";
   return (
-    <div className="lab-card min-w-0">
+    <div className="lab-card min-w-0 max-w-full">
       <div className="lab-card-head">
         <span
           className={`kdot ${isRed ? "!bg-red" : isAmber ? "!bg-yellow" : "!bg-green"}`}
@@ -74,8 +75,8 @@ function SnapshotPane({
         <span className="lab-badge dim">{formatLatencyMs(side.latencyMs)}</span>
       </div>
 
-      <div className={`lab-body ${isRed ? "run-revert" : ""}`}>
-        <div className="lab-inner min-w-0 space-y-4">
+      <div className={`lab-body min-w-0 max-w-full ${isRed ? "run-revert" : ""}`}>
+        <div className="lab-inner min-w-0 max-w-full space-y-4 overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[.06] pb-3">
             <h2 className="text-[16px] font-medium tracking-[-0.015em] text-fg">{side.region}</h2>
             <span className="font-mono text-[12px] text-dim">{side.asnTier}</span>
@@ -118,7 +119,9 @@ function SnapshotPane({
             </div>
           </dl>
 
-          <p className="text-[13.5px] leading-relaxed text-muted">{side.renderedSummary}</p>
+          <p className="min-w-0 break-words text-[13.5px] leading-relaxed text-muted [overflow-wrap:anywhere]">
+            {side.renderedSummary}
+          </p>
 
           <div className="min-w-0">
             <div className="mb-1.5 text-[12px] text-dim">Captured DOM surface</div>
@@ -140,11 +143,11 @@ function SnapshotPane({
                 {side.selectors.map((sig, idx) => (
                   <li key={`${sig.selector}-${idx}`} className="min-w-0 px-3 py-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="truncate font-mono text-[12px] font-medium text-fg">
+                      <span className="min-w-0 break-words font-mono text-[12px] font-medium text-fg [overflow-wrap:anywhere]">
                         {sig.selector}
                       </span>
                       <span
-                        className={`rounded-chip px-2 py-0.5 font-mono text-[11px] font-medium ${
+                        className={`shrink-0 rounded-chip px-2 py-0.5 font-mono text-[11px] font-medium ${
                           sig.risk === "critical"
                             ? "border border-red/35 bg-[#2a1719] text-red"
                             : "border border-yellow/35 bg-yellow/[.08] text-yellow"
@@ -153,7 +156,9 @@ function SnapshotPane({
                         {sig.risk}
                       </span>
                     </div>
-                    <div className="mt-1 truncate font-mono text-[11px] text-dim">{sig.note}</div>
+                    <div className="mt-1 min-w-0 break-words font-mono text-[11px] text-dim [overflow-wrap:anywhere]">
+                      {sig.note}
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -211,6 +216,16 @@ export function CloakingInspector({
         setErrorState({
           status: null,
           detail: "Enter a dApp URL or click a Quick Sample case below to run a differential probe.",
+        });
+        return;
+      }
+      const validated = validateUrlOrDomainInput(targetUrl);
+      if (!validated.ok) {
+        setVerdict(null);
+        onVerdictChange?.(null);
+        setErrorState({
+          status: null,
+          detail: validated.error ?? "Enter a valid domain or URL without spaces.",
         });
         return;
       }
@@ -282,6 +297,20 @@ export function CloakingInspector({
     event.preventDefault();
     setActivePresetId("custom");
     void executeScan(urlInput, region);
+  }
+
+  async function handlePasteUrl() {
+    if (typeof navigator === "undefined" || !navigator.clipboard?.readText) return;
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      if (text) {
+        setActivePresetId(null);
+        setUrlInput(text);
+        setErrorState(null);
+      }
+    } catch {
+      // Clipboard read not permitted; user can paste directly
+    }
   }
 
   async function handleCopyEvidence() {
@@ -398,7 +427,7 @@ export function CloakingInspector({
         </div>
 
         {/* User-First URL Scanner Card + Quick Sample Cases */}
-        <div className="mt-4 rounded-card border border-white/[.08] bg-card-grad p-4 shadow-soft sm:mt-5 sm:p-5">
+        <div className="mt-4 min-w-0 max-w-full overflow-hidden rounded-card border border-white/[.08] bg-card-grad p-4 shadow-soft sm:mt-5 sm:p-5">
           {/* Compact 3-Step Micro-Flow Cue */}
           <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-dim">
             <span className="inline-flex items-center gap-1.5 text-text">
@@ -425,16 +454,26 @@ export function CloakingInspector({
 
           <form
             onSubmit={handleSubmit}
-            className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_290px_auto] lg:items-end"
+            className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_270px_auto] lg:items-end"
           >
             <div className="min-w-0">
-              <label
-                htmlFor="inspector-url"
-                className="mb-1.5 block text-[12px] font-medium text-text"
-              >
-                Target URL to inspect
-              </label>
-              <div className="flex h-12 min-w-0 items-center gap-2 rounded-tile border border-white/[.1] bg-field px-3.5 transition-colors focus-within:border-white/35 focus-within:ring-2 focus-within:ring-white/10">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <label
+                  htmlFor="inspector-url"
+                  className="block text-[12px] font-medium text-text"
+                >
+                  Target URL to inspect
+                </label>
+                <button
+                  type="button"
+                  onClick={() => void handlePasteUrl()}
+                  className="inline-flex h-6 items-center gap-1 rounded-full border border-white/[.1] bg-white/[.04] px-2 font-mono text-[10.5px] text-muted transition-colors hover:border-white/25 hover:text-fg"
+                >
+                  <SfCopyIcon className="size-3" aria-hidden="true" />
+                  <span>Paste</span>
+                </button>
+              </div>
+              <div className="flex min-h-[48px] w-full min-w-0 items-center gap-2 rounded-tile border border-white/[.12] bg-field px-3.5 transition-colors focus-within:border-white/35 focus-within:ring-2 focus-within:ring-white/10">
                 <SfTelemetryGlobeIcon className="size-4 shrink-0 text-dim" aria-hidden="true" />
                 <input
                   id="inspector-url"
@@ -447,9 +486,10 @@ export function CloakingInspector({
                   onChange={(e) => {
                     setActivePresetId(null);
                     setUrlInput(e.target.value);
+                    if (errorState) setErrorState(null);
                   }}
                   placeholder="https://app.uniswap.org"
-                  className="h-full min-w-0 flex-1 bg-transparent font-mono text-[16px] text-fg placeholder:text-dim focus:outline-none sm:text-[13.5px]"
+                  className="h-12 min-w-0 flex-1 bg-transparent font-mono text-[16px] text-fg placeholder:text-dim focus:outline-none sm:text-[13.5px]"
                 />
                 {urlInput.length > 0 && (
                   <button
@@ -457,9 +497,10 @@ export function CloakingInspector({
                     onClick={() => {
                       setActivePresetId(null);
                       setUrlInput("");
+                      setErrorState(null);
                     }}
                     aria-label="Clear target URL"
-                    className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-dim transition-colors hover:bg-white/[.08] hover:text-fg"
+                    className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-dim transition-colors hover:bg-white/[.08] hover:text-fg"
                   >
                     <SfXIcon className="size-3.5" aria-hidden="true" />
                   </button>
@@ -503,9 +544,11 @@ export function CloakingInspector({
           <div className="mt-4 border-t border-white/[.07] pt-3.5">
             <div className="mb-2 flex items-center justify-between gap-2 text-[11.5px] text-dim">
               <span className="font-medium">Quick sample cases</span>
-              <span className="font-mono text-[10.5px] sm:hidden">Swipe presets</span>
             </div>
-            <div className="-mx-1 flex items-center gap-2 overflow-x-auto px-1 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
+            <div
+              data-testid="inspector-quick-samples"
+              className="flex flex-wrap items-center gap-2"
+            >
               {VANTAGE_PRESETS.map((preset) => {
                 const active = activePresetId === preset.id;
                 return (
@@ -514,7 +557,7 @@ export function CloakingInspector({
                     type="button"
                     onClick={() => handlePresetClick(preset.id)}
                     aria-pressed={active}
-                    className={`shrink-0 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-[12px] transition-colors ${
+                    className={`max-w-full rounded-full border px-3.5 py-1.5 text-[12px] leading-snug transition-colors ${
                       active
                         ? "border-transparent bg-primary font-medium text-primary-fg"
                         : "border-white/[.08] bg-inset text-muted hover:border-white/[.16] hover:text-fg"
@@ -530,31 +573,35 @@ export function CloakingInspector({
           {errorState && (
             <div
               role="alert"
-              className={`mt-4 flex items-start gap-2.5 rounded-inner border p-3.5 text-[13px] text-fg ${
-                errorState.status === 422
+              className={`mt-4 flex min-w-0 max-w-full items-start gap-2.5 overflow-hidden rounded-inner border p-3.5 text-[13px] text-fg ${
+                errorState.status === 422 || errorState.status === null
                   ? "border-yellow/35 bg-[#292011]"
                   : "border-red/35 bg-[#2a1719]"
               }`}
             >
               <SfAlertTriangleIcon
                 className={`mt-0.5 size-4 shrink-0 ${
-                  errorState.status === 422 ? "text-yellow" : "text-red"
+                  errorState.status === 422 || errorState.status === null ? "text-yellow" : "text-red"
                 }`}
                 aria-hidden="true"
               />
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <div
-                  className={`font-medium ${
-                    errorState.status === 422 ? "text-yellow" : "text-red"
+                  className={`font-medium break-words ${
+                    errorState.status === 422 || errorState.status === null ? "text-yellow" : "text-red"
                   }`}
                 >
                   {errorState.status === 503
                     ? "Fail-closed 503 (strict_disabled): live probe restricted"
                     : errorState.status === 422
                       ? "Domain could not be probed live (unresolvable DNS or SSRF policy block)"
-                      : `Probe request error${errorState.status ? ` (HTTP ${errorState.status})` : ""}`}
+                      : errorState.status === null
+                        ? "Invalid target URL"
+                        : `Probe request error (HTTP ${errorState.status})`}
                 </div>
-                <p className="mt-0.5 break-words font-mono text-[12px] text-muted">{errorState.detail}</p>
+                <p className="mt-0.5 break-words font-mono text-[12px] leading-relaxed text-muted [overflow-wrap:anywhere]">
+                  {errorState.detail}
+                </p>
               </div>
             </div>
           )}
@@ -565,7 +612,7 @@ export function CloakingInspector({
           <>
             <div
               data-testid="inspector-plain-summary"
-              className={`mt-5 flex items-start gap-3 rounded-card border p-3.5 sm:px-5 sm:py-4 ${
+              className={`mt-5 flex min-w-0 max-w-full items-start gap-3 overflow-hidden rounded-card border p-3.5 sm:px-5 sm:py-4 ${
                 isCloaked
                   ? "border-red/35 bg-[#241316]"
                   : isPhishingRisk
@@ -594,7 +641,7 @@ export function CloakingInspector({
                         : "Consistent view across datacenter and residential nodes."}
                   </div>
                   <span
-                    className={`rounded-chip border px-2 py-0.5 font-mono text-[10.5px] font-medium ${
+                    className={`max-w-full rounded-chip border px-2 py-0.5 font-mono text-[10.5px] font-medium break-words ${
                       isOfflineReplay
                         ? "border-yellow/35 bg-[#292011] text-yellow"
                         : "border-green/35 bg-[#16261c] text-green"
@@ -603,7 +650,7 @@ export function CloakingInspector({
                     {sourceBadgeLabel}
                   </span>
                 </div>
-                <p className="mt-0.5 text-[12.5px] leading-relaxed text-fg/85 sm:text-[13px]">
+                <p className="mt-0.5 break-words text-[12.5px] leading-relaxed text-fg/85 [overflow-wrap:anywhere] sm:text-[13px]">
                   {isCloaked
                     ? `This site hides a ${
                         verdict.regional.selectors[0]?.selector
@@ -699,7 +746,7 @@ export function CloakingInspector({
             {hasRawNonceJitter && (
               <p
                 data-testid="hash-clarity-caption"
-                className="mt-2.5 rounded-inner border border-white/[.07] bg-[#131315] px-3.5 py-2 font-mono text-[11.5px] text-muted"
+                className="mt-2.5 min-w-0 max-w-full overflow-hidden rounded-inner border border-white/[.07] bg-[#131315] px-3.5 py-2 font-mono text-[11.5px] text-muted break-words [overflow-wrap:anywhere]"
               >
                 Structural DOM matched (0.00%): raw SHA-256 differs only on dynamic nonces/timestamps.
               </p>
@@ -709,16 +756,16 @@ export function CloakingInspector({
             {effectiveStateDiff && (
               <div
                 data-testid="inspector-state-diff-card"
-                className={`mt-5 rounded-card border p-4 shadow-soft sm:p-5 ${
+                className={`mt-5 min-w-0 max-w-full overflow-hidden rounded-card border p-4 shadow-soft sm:p-5 ${
                   effectiveStateDiff.mismatchSeverity === "CRITICAL_MISMATCH"
                     ? "border-red/35 bg-[#1b1114]"
                     : "border-green/30 bg-[#111c15]"
                 }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[.07] pb-3">
-                  <div className="flex items-center gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <span
-                      className={`size-2 rounded-full ${
+                      className={`size-2 shrink-0 rounded-full ${
                         effectiveStateDiff.mismatchSeverity === "CRITICAL_MISMATCH"
                           ? "bg-red"
                           : "bg-green"
@@ -728,7 +775,7 @@ export function CloakingInspector({
                     <span className="text-[13.5px] font-medium text-fg">
                       Tier-0 State-Diff &amp; Intent Mismatch
                     </span>
-                    <span className="font-mono text-[11px] text-dim">
+                    <span className="font-mono text-[11px] text-dim break-words">
                       ({effectiveStateDiff.engine})
                     </span>
                   </div>
@@ -746,20 +793,20 @@ export function CloakingInspector({
                 </div>
 
                 <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="rounded-inner border border-white/[.06] bg-[#0b0b0d] p-3">
+                  <div className="min-w-0 rounded-inner border border-white/[.06] bg-[#0b0b0d] p-3">
                     <div className="font-mono text-[10.5px] text-dim uppercase">
                       Claimed UI Intent
                     </div>
-                    <div className="mt-1 font-mono text-[12.5px] text-fg">
+                    <div className="mt-1 break-words font-mono text-[12.5px] text-fg [overflow-wrap:anywhere]">
                       {effectiveStateDiff.claimedUiIntent}
                     </div>
                   </div>
-                  <div className="rounded-inner border border-white/[.06] bg-[#0b0b0d] p-3">
+                  <div className="min-w-0 rounded-inner border border-white/[.06] bg-[#0b0b0d] p-3">
                     <div className="font-mono text-[10.5px] text-dim uppercase">
                       Simulated Pre-Sign Asset Delta
                     </div>
                     <div
-                      className={`mt-1 font-mono text-[12.5px] font-medium ${
+                      className={`mt-1 break-words font-mono text-[12.5px] font-medium [overflow-wrap:anywhere] ${
                         effectiveStateDiff.mismatchSeverity === "CRITICAL_MISMATCH"
                           ? "text-red"
                           : "text-green"
@@ -775,7 +822,7 @@ export function CloakingInspector({
             {/* 2PC-TLS Witness Attestation + Registry Commitment Card */}
             <div
               data-testid="inspector-zktls-card"
-              className="mt-5 rounded-card border border-white/[.08] bg-card-grad p-4 shadow-soft sm:mt-6 sm:p-5"
+              className="mt-5 min-w-0 max-w-full overflow-hidden rounded-card border border-white/[.08] bg-card-grad p-4 shadow-soft sm:mt-6 sm:p-5"
             >
               <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                 <div className="min-w-0">

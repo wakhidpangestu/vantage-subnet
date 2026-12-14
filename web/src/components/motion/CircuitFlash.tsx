@@ -344,8 +344,10 @@ export function CircuitFlash({
       </div>
 
       {/* Bottom Target Readout Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[.07] bg-[#131315] px-3 py-1.5 font-mono text-[11px] text-dim">
-        <span className="truncate text-fg">{targetLabel}</span>
+      <div className="flex items-center justify-between gap-2 border-t border-white/[.07] bg-[#131315] px-3 py-1.5 font-mono text-[11px] text-dim">
+        <span className="min-w-0 flex-1 truncate text-fg" title={targetLabel}>
+          {targetLabel}
+        </span>
         <span className="shrink-0 tabular-nums">
           {verdictMode === "blocked" && deltaBps <= 0 ? "TIER-0 BLOCK" : `DELTA_BPS ${deltaBps}`}
         </span>

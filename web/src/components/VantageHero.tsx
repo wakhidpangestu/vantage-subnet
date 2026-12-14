@@ -5,10 +5,13 @@ import Link from "next/link";
 import {
   SfActivityIcon,
   SfChevronRightIcon,
+  SfCopyIcon,
   SfGuardShieldIcon,
   SfPlayIcon,
   SfShieldCheckIcon,
+  SfXIcon,
 } from "@/components/AppleIcons";
+import { validateUrlOrDomainInput } from "@/lib/input-validation.mjs";
 import type { FeedPayload, ScanVerdict, TelemetryPayload, VantageRegion } from "@/lib/types";
 import type { HealthReadout } from "@/lib/use-live-data";
 import { useSubnetStatus } from "@/lib/use-live-data";
@@ -147,6 +150,15 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
       setErrorDetail("Paste a dApp URL or click a Quick Sample below to probe across 8 global regions.");
       return;
     }
+    const validated = validateUrlOrDomainInput(targetUrl);
+    if (!validated.ok) {
+      setVerdict(null);
+      setErrorDetail(
+        validated.error ??
+          "Enter a valid domain or URL without spaces (e.g. https://app.uniswap.org or exodue.com).",
+      );
+      return;
+    }
     const seq = ++seqRef.current;
     setLoading(true);
     setErrorDetail(null);
@@ -227,6 +239,20 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
   function handleRunSubmit(e?: React.FormEvent) {
     if (e) e.preventDefault();
     void runDispatch(urlInput, region);
+  }
+
+  async function handlePasteHeroUrl() {
+    if (typeof navigator === "undefined" || !navigator.clipboard?.readText) return;
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      if (text) {
+        setActivePresetId(null);
+        setUrlInput(text);
+        setErrorDetail(null);
+      }
+    } catch {
+      // Clipboard read not permitted; user can paste directly
+    }
   }
 
   function handleExportProof() {
@@ -410,7 +436,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
           className="lh-up mt-3 flex flex-col gap-2 font-mono text-[11.5px] text-dim sm:mt-4 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4 sm:gap-y-2.5 sm:text-[12px]"
           style={{ "--d": "0.32s" } as React.CSSProperties}
         >
-          <div data-testid="powered-by-row" className="flex flex-nowrap items-center gap-1.5 sm:flex-wrap sm:gap-2">
+          <div data-testid="powered-by-row" className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <span className="mr-0.5 shrink-0 text-[11px] sm:mr-1 sm:text-[12px]">Powered by</span>
             {POWERED_BY_CHAINS.map((chain) => (
               <a
@@ -436,7 +462,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
 
           <span aria-hidden="true" className="hidden h-5 w-px bg-white/[.12] xl:block" />
 
-          <div data-testid="built-with-row" className="flex flex-nowrap items-center gap-1.5 sm:flex-wrap sm:gap-2">
+          <div data-testid="built-with-row" className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <span className="mr-0.5 shrink-0 text-[11px] sm:mr-1 sm:text-[12px]">Built with</span>
             {BUILT_WITH_TOOLS.map((tool) => (
               <Link
@@ -545,7 +571,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
           {errorDetail && (
             <div
               role="alert"
-              className="mt-4 rounded-inner border border-red/35 bg-[#2a1719] px-4 py-2.5 font-mono text-[12px] text-red"
+              className="mt-4 min-w-0 max-w-full overflow-hidden rounded-inner border border-red/35 bg-[#2a1719] px-4 py-2.5 font-mono text-[12px] leading-relaxed text-red break-words [overflow-wrap:anywhere]"
             >
               {errorDetail}
             </div>
@@ -574,69 +600,114 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
               </svg>
 
               {canvasView === "scenarios" ? (
-                <div className="relative z-10 grid grid-cols-1 items-center gap-6 lg:grid-cols-12 lg:gap-8">
+                <div className="relative z-10 grid grid-cols-1 items-center gap-6 lg:grid-cols-[minmax(0,3.6fr)_minmax(0,4.6fr)_minmax(0,3.8fr)] lg:gap-7">
                   {/* Col 1: Origin Target Config Node */}
-                  <div className="lab-card lg:col-span-3">
+                  <div className="lab-card min-w-0 max-w-full">
                     <div className="lab-card-head">
                       <span className="kdot" />
                       <b>Origin · target</b>
                     </div>
-                    <div className="lab-body">
-                      <div className="lab-inner">
+                    <div className="lab-body min-w-0 max-w-full">
+                      <div className="lab-inner min-w-0 max-w-full space-y-2.5">
                         <div className="lab-kind">
                           <SfActivityIcon aria-hidden="true" />
                           <span>Target Origin</span>
                         </div>
 
-                        <div className="lab-row-input">
-                          <span>preset</span>
-                          <VantageSelect
-                            ariaLabel="Target preset"
-                            size="sm"
-                            className="min-w-0 flex-1"
-                            value={activePresetId ?? "custom"}
-                            onChange={(val) => handlePresetChange(val)}
-                            options={[
-                              { value: "custom", label: "Select Quick Sample..." },
-                              ...HERO_DISPATCH_PRESETS.map((p) => ({
-                                value: p.id,
-                                label: p.label,
-                              })),
-                            ]}
-                          />
+                        <div className="min-w-0">
+                          <div className="mb-1 flex items-center justify-between gap-2">
+                            <label
+                              htmlFor="hero-target-url"
+                              className="font-mono text-[11px] text-muted"
+                            >
+                              url
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => void handlePasteHeroUrl()}
+                              className="inline-flex h-6 items-center gap-1 rounded-full border border-white/[.1] bg-white/[.04] px-2 font-mono text-[10px] text-muted transition-colors hover:border-white/25 hover:text-fg"
+                            >
+                              <SfCopyIcon className="size-2.5" aria-hidden="true" />
+                              <span>Paste</span>
+                            </button>
+                          </div>
+                          <div className="flex min-h-[46px] w-full min-w-0 items-center gap-1.5 rounded-[10px] border border-white/[.12] bg-field px-3 transition-colors focus-within:border-white/35 focus-within:ring-2 focus-within:ring-white/10">
+                            <input
+                              id="hero-target-url"
+                              aria-label="Target URL"
+                              type="text"
+                              inputMode="url"
+                              autoCapitalize="none"
+                              autoCorrect="off"
+                              spellCheck={false}
+                              value={urlInput}
+                              placeholder="https://app.uniswap.org"
+                              onChange={(e) => {
+                                setActivePresetId(null);
+                                setUrlInput(e.target.value);
+                                if (errorDetail) setErrorDetail(null);
+                              }}
+                              className="h-[44px] min-w-0 flex-1 bg-transparent font-mono text-[16px] text-fg placeholder:text-dim focus:outline-none sm:text-[12.5px]"
+                            />
+                            {urlInput.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActivePresetId(null);
+                                  setUrlInput("");
+                                  setErrorDetail(null);
+                                }}
+                                aria-label="Clear target URL"
+                                className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-dim transition-colors hover:bg-white/[.08] hover:text-fg"
+                              >
+                                <SfXIcon className="size-3.5" aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
                         </div>
 
-                        <div className="lab-row-input">
-                          <span>url</span>
-                          <input
-                            aria-label="Target URL"
-                            type="text"
-                            value={urlInput}
-                            placeholder="https://app.uniswap.org"
-                            onChange={(e) => {
-                              setActivePresetId(null);
-                              setUrlInput(e.target.value);
-                            }}
-                            className="lab-field font-mono text-[12px] placeholder:text-dim"
-                          />
-                        </div>
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1">
+                          <div className="min-w-0">
+                            <span className="mb-1 block font-mono text-[11px] text-muted">
+                              preset
+                            </span>
+                            <VantageSelect
+                              ariaLabel="Target preset"
+                              size="sm"
+                              className="w-full min-w-0"
+                              triggerClassName="min-h-[40px] h-[40px] px-3 text-[12.5px]"
+                              value={activePresetId ?? "custom"}
+                              onChange={(val) => handlePresetChange(val)}
+                              options={[
+                                { value: "custom", label: "Select Quick Sample..." },
+                                ...HERO_DISPATCH_PRESETS.map((p) => ({
+                                  value: p.id,
+                                  label: p.label,
+                                })),
+                              ]}
+                            />
+                          </div>
 
-                        <div className="lab-row-input">
-                          <span>region</span>
-                          <VantageSelect
-                            ariaLabel="Residential region"
-                            size="sm"
-                            className="min-w-0 flex-1"
-                            value={region}
-                            onChange={(val) => {
-                              setActivePresetId(null);
-                              setRegion(val as VantageRegion);
-                            }}
-                            options={VANTAGE_REGIONS.map((item) => ({
-                              value: item.id,
-                              label: item.id,
-                            }))}
-                          />
+                          <div className="min-w-0">
+                            <span className="mb-1 block font-mono text-[11px] text-muted">
+                              region
+                            </span>
+                            <VantageSelect
+                              ariaLabel="Residential region"
+                              size="sm"
+                              className="w-full min-w-0"
+                              triggerClassName="min-h-[40px] h-[40px] px-3 text-[12.5px]"
+                              value={region}
+                              onChange={(val) => {
+                                setActivePresetId(null);
+                                setRegion(val as VantageRegion);
+                              }}
+                              options={VANTAGE_REGIONS.map((item) => ({
+                                value: item.id,
+                                label: item.id,
+                              }))}
+                            />
+                          </div>
                         </div>
 
                         <div className="lab-prow mt-1">
@@ -655,7 +726,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                   </div>
 
                   {/* Col 2: Center Differential Call Card */}
-                  <div className="lab-card lg:col-span-5">
+                  <div className="lab-card min-w-0 max-w-full">
                     <div className="lab-card-head">
                       <i
                         className="sock"
@@ -787,7 +858,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                   </div>
 
                   {/* Col 3: Right Verification Pair */}
-                  <div className="flex flex-col gap-5 lg:col-span-4">
+                  <div className="flex min-w-0 max-w-full flex-col gap-5">
                     {/* Top Right: Pre-Click Guard */}
                     <div className="lab-card">
                       <div className="lab-card-head">
@@ -1045,7 +1116,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
             </div>
 
             {/* Quick Sample Chips */}
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5" data-testid="hero-quick-samples">
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2" data-testid="hero-quick-samples">
               <span className="mr-1 font-mono text-[11px] text-dim">Quick Samples:</span>
               {HERO_DISPATCH_PRESETS.map((preset) => {
                 const active = activePresetId === preset.id;
@@ -1055,7 +1126,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                     type="button"
                     onClick={() => handlePresetChange(preset.id)}
                     aria-pressed={active}
-                    className={`rounded-full border px-3 py-1 font-mono text-[11.5px] transition-colors ${
+                    className={`max-w-full rounded-full border px-3.5 py-1.5 font-mono text-[11.5px] leading-snug transition-colors ${
                       active
                         ? "border-transparent bg-primary font-medium text-primary-fg"
                         : "border-white/[.1] bg-[#141416] text-muted hover:border-white/25 hover:text-fg"

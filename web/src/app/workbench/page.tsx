@@ -218,18 +218,18 @@ function WorkbenchShell() {
               </div>
 
               {/* Right Compact Live Telemetry Status Strip */}
-              <div className="flex w-full flex-col gap-1.5 lg:w-auto lg:flex-row lg:flex-wrap lg:items-center lg:justify-end lg:gap-2">
+              <div className="flex min-w-0 w-full flex-col gap-1.5 lg:w-auto lg:flex-row lg:flex-wrap lg:items-center lg:justify-end lg:gap-2">
                 {testnet?.finney.reachable || testnet?.evm.reachable ? (
                   <div
-                    className="flex h-8 w-full items-center justify-between gap-2 rounded-full border border-green/25 bg-[#111613]/90 px-3 font-mono text-[10.5px] tabular-nums whitespace-nowrap min-[390px]:text-[11px] lg:h-9 lg:w-auto lg:justify-start lg:px-3 lg:text-[11.5px]"
+                    className="flex min-h-8 w-full min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-full border border-green/25 bg-[#111613]/90 px-3 py-1 font-mono text-[10.5px] tabular-nums min-[390px]:text-[11px] lg:h-9 lg:w-auto lg:flex-nowrap lg:justify-start lg:px-3 lg:py-0 lg:text-[11.5px]"
                     title="Direct read-only RPC status from Bittensor Finney and Subtensor EVM Chain 945"
                   >
-                    <span className="inline-flex items-center gap-1.5 text-fg">
+                    <span className="inline-flex min-w-0 items-center gap-1.5 text-fg">
                       <span
                         className="size-1.5 shrink-0 rounded-full bg-green shadow-[0_0_8px_var(--green)]"
                         aria-hidden="true"
                       />
-                      <span>
+                      <span className="truncate">
                         Finney NetUID 682
                         {testnet?.finney.blockNumber !== null && testnet?.finney.blockNumber !== undefined
                           ? ` · #${testnet.finney.blockNumber.toLocaleString()}`
@@ -241,7 +241,7 @@ function WorkbenchShell() {
                         <span aria-hidden="true" className="text-white/20">
                           ·
                         </span>
-                        <span className="text-green">
+                        <span className="shrink-0 text-green">
                           Chain 945
                         </span>
                       </>
@@ -249,7 +249,7 @@ function WorkbenchShell() {
                   </div>
                 ) : null}
 
-                <div className="flex h-8 w-full items-center justify-between gap-1.5 rounded-full border border-white/[.08] bg-[#141417]/90 px-3 font-mono text-[10.5px] tabular-nums whitespace-nowrap min-[390px]:text-[11px] lg:h-9 lg:w-auto lg:justify-end lg:gap-2 lg:px-3 lg:text-[11.5px]">
+                <div className="flex min-h-8 w-full min-w-0 flex-wrap items-center justify-between gap-x-1.5 gap-y-1 rounded-full border border-white/[.08] bg-[#141417]/90 px-3 py-1 font-mono text-[10.5px] tabular-nums min-[390px]:text-[11px] lg:h-9 lg:w-auto lg:flex-nowrap lg:justify-end lg:gap-2 lg:px-3 lg:py-0 lg:text-[11.5px]">
                   <span className="inline-flex min-w-0 items-center gap-1.5">
                     <span
                       className={`size-1.5 shrink-0 rounded-full ${

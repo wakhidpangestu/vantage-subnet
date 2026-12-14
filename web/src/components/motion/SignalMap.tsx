@@ -1007,7 +1007,7 @@ export function SignalMap({
         </div>
 
         <div
-          className="-mx-1 flex w-full items-center gap-1.5 overflow-x-auto px-1 pb-0.5 sm:mx-0 sm:w-auto sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0"
+          className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto"
           role="group"
           aria-label="Select vantage hub"
         >

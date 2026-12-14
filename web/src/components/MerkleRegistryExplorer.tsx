@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   SfCheckIcon,
   SfCopyIcon,
@@ -10,8 +10,13 @@ import {
   SfRefreshIcon,
   SfShieldCheckIcon,
   SfTelemetryGlobeIcon,
+  SfXIcon,
 } from "@/components/AppleIcons";
 import { REAL_CASE_RECORDS } from "@/lib/real-cases";
+import {
+  normalizeDomainInput,
+  parseMerkleLookupInput,
+} from "@/lib/input-validation.mjs";
 import {
   THREAT_LEAF_TAG,
   buildThreatTree,
@@ -74,83 +79,6 @@ function shortHex(hex?: string | null): string {
   return `${hex.slice(0, 10)}...${hex.slice(-8)}`;
 }
 
-function normalizeDomainInput(raw: string): string {
-  const trimmed = raw.trim().toLowerCase();
-  if (!trimmed) return "";
-  try {
-    const withProto = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-    return new URL(withProto).hostname.toLowerCase();
-  } catch {
-    return trimmed.replace(/^https?:\/\//i, "").split(/[/?#]/)[0];
-  }
-}
-
-interface ParsedMerkleLookup {
-  domain: string;
-  domainHash: string | null;
-  evidenceHash: string | null;
-  displayInput: string;
-}
-
-function parseMerkleLookupInput(raw: string): ParsedMerkleLookup {
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    return { domain: "", domainHash: null, evidenceHash: null, displayInput: "" };
-  }
-  if (trimmed.startsWith("{")) {
-    try {
-      const parsed = JSON.parse(trimmed) as Record<string, unknown>;
-      const rc =
-        parsed.registry_commitment && typeof parsed.registry_commitment === "object"
-          ? (parsed.registry_commitment as Record<string, unknown>)
-          : {};
-      const targetUrl =
-        typeof parsed.target_url === "string"
-          ? parsed.target_url
-          : typeof parsed.sanitized_url === "string"
-            ? parsed.sanitized_url
-            : typeof parsed.domain === "string"
-              ? parsed.domain
-              : "";
-      const domain = targetUrl ? normalizeDomainInput(targetUrl) : "";
-      const rawDh =
-        typeof rc.domain_hash === "string"
-          ? rc.domain_hash
-          : typeof rc.domainHash === "string"
-            ? rc.domainHash
-            : typeof parsed.domain_hash === "string"
-              ? parsed.domain_hash
-              : null;
-      const rawEh =
-        typeof parsed.evidence_hash === "string"
-          ? parsed.evidence_hash
-          : typeof rc.evidence_bytes32 === "string"
-            ? rc.evidence_bytes32
-            : null;
-      return {
-        domain,
-        domainHash: rawDh ? rawDh.toLowerCase() : null,
-        evidenceHash: rawEh ? rawEh.toLowerCase() : null,
-        displayInput: domain || rawDh || rawEh || trimmed,
-      };
-    } catch {
-      // Not valid JSON; fall through to URL/hex parsing
-    }
-  }
-  const cleanHex = trimmed.toLowerCase();
-  if (/^(0x)?[0-9a-f]{64}$/.test(cleanHex)) {
-    const with0x = cleanHex.startsWith("0x") ? cleanHex : `0x${cleanHex}`;
-    return {
-      domain: "",
-      domainHash: with0x,
-      evidenceHash: cleanHex.replace(/^0x/, ""),
-      displayInput: with0x,
-    };
-  }
-  const domain = normalizeDomainInput(trimmed);
-  return { domain, domainHash: null, evidenceHash: null, displayInput: domain || trimmed };
-}
-
 export function MerkleRegistryExplorer({
   subnetStatus: passedStatus,
   initialDomain = null,
@@ -175,7 +103,16 @@ export function MerkleRegistryExplorer({
   const [gatewayLatest, setGatewayLatest] = useState<GatewayMerkleLatest | null>(null);
   const [copiedCalldata, setCopiedCalldata] = useState(false);
   const [copiedContract, setCopiedContract] = useState(false);
-  const autoLookedUpRef = React.useRef<string>("");
+  const [pasteHint, setPasteHint] = useState<string | null>(null);
+  const autoLookedUpRef = useRef<string>("");
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(180, Math.max(64, el.scrollHeight))}px`;
+  }, [domainInput]);
 
   const onchainLatestRoot =
     status?.evm.latestRoot && status.evm.latestRoot.root !== ZERO_ROOT
@@ -335,9 +272,12 @@ export function MerkleRegistryExplorer({
 
   async function runMerkleLookup(rawInput: string) {
     const parsed = parseMerkleLookupInput(rawInput);
-    if (!parsed.domain && !parsed.domainHash && !parsed.evidenceHash) {
+    if (!parsed.ok || (!parsed.domain && !parsed.domainHash && !parsed.evidenceHash)) {
+      setActiveProof(null);
+      setSelectedCaseId(null);
       setLookupError(
-        "Enter a domain, URL, Copy Evidence JSON, or domain_hash/evidence_hash hex, or click a threat chip below.",
+        parsed.error ??
+          "Enter a valid domain (e.g. exodue.com), URL, 0x... hash, or Copy Evidence JSON.",
       );
       return;
     }
@@ -345,9 +285,6 @@ export function MerkleRegistryExplorer({
     setLookupError(null);
     setLookupLoading(true);
     setSelectedCaseId(null);
-    if (parsed.displayInput) {
-      setDomainInput(parsed.displayInput);
-    }
 
     try {
       const matchedEntry = localTreeData.entries.find(
@@ -498,6 +435,28 @@ export function MerkleRegistryExplorer({
     }
   }
 
+  async function handlePasteFromClipboard() {
+    if (typeof navigator === "undefined" || !navigator.clipboard?.readText) {
+      textareaRef.current?.focus();
+      setPasteHint("Clipboard paste unavailable in this browser; press Ctrl+V / Cmd+V in the box.");
+      window.setTimeout(() => setPasteHint(null), 2600);
+      return;
+    }
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text) {
+        setDomainInput(text);
+        setLookupError(null);
+        setPasteHint(null);
+        textareaRef.current?.focus();
+      }
+    } catch {
+      textareaRef.current?.focus();
+      setPasteHint("Browser blocked clipboard read; paste directly into the input box.");
+      window.setTimeout(() => setPasteHint(null), 2600);
+    }
+  }
+
   async function handleCopyContract() {
     if (typeof navigator === "undefined" || !navigator.clipboard) return;
     try {
@@ -524,21 +483,21 @@ export function MerkleRegistryExplorer({
   return (
     <div
       data-testid="merkle-registry-explorer"
-      className="overflow-hidden rounded-card border border-white/[.08] bg-card-grad shadow-soft"
+      className="min-w-0 max-w-full overflow-hidden rounded-card border border-white/[.08] bg-card-grad shadow-soft"
     >
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[.07] bg-[#131315] px-4 py-3.5 sm:px-5">
-        <div className="min-w-0">
+        <div className="min-w-0 max-w-full">
           <div className="flex flex-wrap items-center gap-2">
             <SfLockIcon className="size-4 shrink-0 text-green" aria-hidden="true" />
-            <h3 className="text-[15px] font-medium tracking-tight text-fg sm:text-[16px]">
+            <h3 className="min-w-0 break-words text-[15px] font-medium tracking-tight text-fg sm:text-[16px]">
               On-Chain Threat Registry Explorer (v3 Merkle)
             </h3>
             <span className="rounded-chip border border-green/35 bg-[#16261c] px-2 py-0.5 font-mono text-[10.5px] font-medium text-green">
               77/77 Foundry Verified
             </span>
           </div>
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11.5px] text-dim">
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11.5px] text-dim [overflow-wrap:anywhere]">
             <span>VantageThreatRegistry.sol · Chain 945 ·</span>
             <code className="rounded bg-white/[.05] px-1.5 py-0.5 text-fg" title={REGISTRY_ADDR}>
               {shortHex(REGISTRY_ADDR)}
@@ -560,39 +519,39 @@ export function MerkleRegistryExplorer({
                 </>
               )}
             </button>
-            <span className="text-muted" title={rpcEndpoint}>
+            <span className="min-w-0 break-words text-muted [overflow-wrap:anywhere]" title={rpcEndpoint}>
               {rpcVerificationLabel}
             </span>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 font-mono text-[11px]">
           <a
             href={CONTRACT_SOURCE_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-chip border border-white/[.1] bg-white/[.04] px-2.5 py-1 text-fg no-underline transition-colors hover:border-white/25 hover:text-green"
+            className="inline-flex max-w-full items-center gap-1.5 rounded-chip border border-white/[.1] bg-white/[.04] px-2.5 py-1 text-fg no-underline transition-colors hover:border-white/25 hover:text-green"
           >
             <span>View Contract Source (GitHub)</span>
-            <SfExternalLinkIcon className="size-3" aria-hidden="true" />
+            <SfExternalLinkIcon className="size-3 shrink-0" aria-hidden="true" />
           </a>
           <a
             href={dynamicFinneyUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-chip border border-white/[.1] bg-white/[.04] px-2.5 py-1 text-fg no-underline transition-colors hover:border-white/25 hover:text-green"
+            className="inline-flex max-w-full items-center gap-1.5 rounded-chip border border-white/[.1] bg-white/[.04] px-2.5 py-1 text-fg no-underline transition-colors hover:border-white/25 hover:text-green"
           >
             <span>Finney Explorer #{(liveFinneyBlock ?? 8606802).toLocaleString()}</span>
-            <SfExternalLinkIcon className="size-3" aria-hidden="true" />
+            <SfExternalLinkIcon className="size-3 shrink-0" aria-hidden="true" />
           </a>
-          <span className="inline-flex items-center gap-1.5 rounded-chip border border-white/[.08] bg-[#0b0b0d] px-2.5 py-1 text-fg">
+          <span className="inline-flex max-w-full items-center gap-1.5 rounded-chip border border-white/[.08] bg-[#0b0b0d] px-2.5 py-1 text-fg">
             <span
-              className={`size-1.5 rounded-full ${
+              className={`size-1.5 shrink-0 rounded-full ${
                 status?.evm.reachable ? "bg-green shadow-[0_0_8px_var(--green)]" : "bg-mint"
               }`}
               aria-hidden="true"
             />
-            <span>
+            <span className="min-w-0 break-words [overflow-wrap:anywhere]">
               {status?.evm.reachable
                 ? `Chain 945 RPC Verified #${status.evm.blockNumber?.toLocaleString() ?? "--"}`
                 : "Chain 945 Read-Only Mirror"}
@@ -624,7 +583,7 @@ export function MerkleRegistryExplorer({
         </div>
         <div className="min-w-0 bg-[#0b0b0d] px-4 py-3">
           <div className="text-[11px] text-dim">Batch Leaf Count</div>
-          <div className="mt-0.5 font-mono text-[14px] font-semibold text-fg tabular-nums">
+          <div className="mt-0.5 truncate font-mono text-[13px] font-semibold text-fg tabular-nums sm:text-[13.5px]">
             {displayLeafCount} threats · OZ v3
           </div>
         </div>
@@ -638,20 +597,20 @@ export function MerkleRegistryExplorer({
       </div>
 
       {/* Interactive verifyThreat Inclusion Proof Inspector */}
-      <div className={compact ? "p-4" : "p-4 sm:p-5"}>
+      <div className={compact ? "min-w-0 p-4" : "min-w-0 p-4 sm:p-5"}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="text-[13px] font-medium text-fg">
+          <div className="min-w-0">
+            <div className="text-[13.5px] font-medium text-fg">
               verifyThreat() Inclusion Proof Inspector
             </div>
-            <p className="mt-0.5 text-[12px] text-dim">
+            <p className="mt-0.5 break-words text-[12px] leading-relaxed text-dim">
               Queries live POST /api/gateway/v1/merkle/proof alongside client-side OpenZeppelin
               StandardMerkleTree double-hash verification.
             </p>
           </div>
           {activeProof && (
-            <span className="inline-flex items-center gap-1.5 rounded-chip border border-green/35 bg-[#16261c] px-2.5 py-0.5 font-mono text-[11px] font-medium text-green">
-              <SfShieldCheckIcon className="size-3.5" aria-hidden="true" />
+            <span className="inline-flex max-w-full items-center gap-1.5 rounded-chip border border-green/35 bg-[#16261c] px-2.5 py-0.5 font-mono text-[11px] font-medium text-green [overflow-wrap:anywhere]">
+              <SfShieldCheckIcon className="size-3.5 shrink-0" aria-hidden="true" />
               <span>
                 {activeProof.source === "live_gateway_proof"
                   ? `gateway + local verifyThreat = ${String(activeProof.verified)}`
@@ -661,40 +620,102 @@ export function MerkleRegistryExplorer({
           )}
         </div>
 
-        {/* Manual Domain Lookup Form */}
-        <form
-          onSubmit={handleManualDomainLookup}
-          className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center"
-        >
-          <div className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-tile border border-white/[.1] bg-[#0b0b0d] px-3 focus-within:border-white/30">
-            <SfTelemetryGlobeIcon className="size-4 shrink-0 text-dim" aria-hidden="true" />
-              <input
-                type="text"
-                aria-label="Lookup domain, Copy Evidence JSON, or hash in Merkle registry"
-                value={domainInput}
-                onChange={(e) => setDomainInput(e.target.value)}
-                placeholder="Paste domain, URL, Copy Evidence JSON, or 0x domain_hash"
-                className="h-full min-w-0 flex-1 bg-transparent font-mono text-[12.5px] text-fg placeholder:text-dim focus:outline-none"
-              />
+        {/* Manual Domain / Copy Evidence JSON / Hash Lookup Form */}
+        <form onSubmit={handleManualDomainLookup} className="mt-3.5 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label
+              htmlFor="merkle-lookup-input"
+              className="text-[12px] font-medium text-text"
+            >
+              Domain, URL, 0x... hash, or Copy Evidence JSON
+            </label>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void handlePasteFromClipboard()}
+                className="inline-flex h-7 items-center gap-1 rounded-full border border-white/[.1] bg-white/[.04] px-2.5 font-mono text-[11px] text-muted transition-colors hover:border-white/25 hover:text-fg"
+              >
+                <SfCopyIcon className="size-3" aria-hidden="true" />
+                <span>Paste</span>
+              </button>
+              {domainInput.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDomainInput("");
+                    setLookupError(null);
+                    setSelectedCaseId(null);
+                    textareaRef.current?.focus();
+                  }}
+                  aria-label="Clear Merkle lookup input"
+                  className="inline-flex h-7 items-center gap-1 rounded-full border border-white/[.1] bg-white/[.04] px-2.5 font-mono text-[11px] text-muted transition-colors hover:border-white/25 hover:text-fg"
+                >
+                  <SfXIcon className="size-3" aria-hidden="true" />
+                  <span>Clear</span>
+                </button>
+              )}
+            </div>
           </div>
-          <button
-            type="submit"
-            disabled={lookupLoading}
-            data-testid="merkle-lookup-btn"
-            className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-tile bg-mint px-4 text-[12.5px] font-medium text-primary-fg transition-colors hover:bg-[#a7f3c4] disabled:opacity-60"
-          >
-            {lookupLoading ? (
-              <SfRefreshIcon className="size-3.5 spin-slow" aria-hidden="true" />
-            ) : (
-              <SfPlayIcon className="size-3" aria-hidden="true" />
-            )}
-            <span>{lookupLoading ? "Verifying..." : "Verify Proof"}</span>
-          </button>
+
+          <div className="flex w-full min-w-0 items-start gap-2.5 rounded-tile border border-white/[.12] bg-[#0b0b0d] px-3.5 py-2.5 transition-colors focus-within:border-white/35 focus-within:ring-2 focus-within:ring-white/10">
+            <SfTelemetryGlobeIcon className="mt-1 size-4 shrink-0 text-dim" aria-hidden="true" />
+            <textarea
+              ref={textareaRef}
+              id="merkle-lookup-input"
+              rows={2}
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              aria-label="Lookup domain, Copy Evidence JSON, or hash in Merkle registry"
+              value={domainInput}
+              onChange={(e) => {
+                setDomainInput(e.target.value);
+                if (lookupError) setLookupError(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  const trimmed = domainInput.trim();
+                  if (e.metaKey || e.ctrlKey || !trimmed.startsWith("{")) {
+                    e.preventDefault();
+                    void runMerkleLookup(domainInput);
+                  }
+                }
+              }}
+              placeholder="Paste domain (exodue.com), full URL, 0x... domain_hash, or multi-line Copy Evidence JSON..."
+              className="min-h-[64px] max-h-[180px] w-full min-w-0 flex-1 resize-y bg-transparent font-mono text-[16px] leading-relaxed text-fg placeholder:text-dim focus:outline-none sm:text-[13px]"
+            />
+          </div>
+
+          {pasteHint && (
+            <div className="font-mono text-[11px] text-dim">{pasteHint}</div>
+          )}
+
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <span className="font-mono text-[11px] text-dim">
+              Supports multi-line Copy Evidence JSON, 32-byte 0x hashes, full URLs, or hostnames.
+            </span>
+            <button
+              type="submit"
+              disabled={lookupLoading}
+              data-testid="merkle-lookup-btn"
+              className="inline-flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-full bg-mint px-6 text-[13.5px] font-medium text-primary-fg shadow-[0_10px_28px_-8px_rgba(134,239,172,.35)] transition-colors hover:bg-[#a7f3c4] disabled:opacity-60 sm:h-11 sm:w-auto sm:text-[13px]"
+            >
+              {lookupLoading ? (
+                <SfRefreshIcon className="size-3.5 spin-slow" aria-hidden="true" />
+              ) : (
+                <SfPlayIcon className="size-3.5" aria-hidden="true" />
+              )}
+              <span>{lookupLoading ? "Verifying..." : "Verify Proof"}</span>
+            </button>
+          </div>
         </form>
 
         {/* Threat selector chips */}
-        <div className="-mx-1 mt-3 flex items-center gap-1.5 overflow-x-auto px-1 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
-          <span className="shrink-0 font-mono text-[11px] text-dim">Quick Samples:</span>
+        <div
+          data-testid="merkle-quick-samples"
+          className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-white/[.07] pt-3.5"
+        >
+          <span className="w-full font-mono text-[11px] text-dim sm:w-auto">Quick Samples:</span>
           {maliciousCases.map((c) => {
             const active = c.id === selectedCaseId;
             return (
@@ -703,10 +724,10 @@ export function MerkleRegistryExplorer({
                 type="button"
                 onClick={() => void verifyCaseWithGateway(c.id)}
                 aria-pressed={active}
-                className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1 font-mono text-[11.5px] transition-colors ${
+                className={`max-w-full rounded-full border px-3.5 py-1.5 font-mono text-[11.5px] leading-snug transition-colors ${
                   active
                     ? "border-transparent bg-primary font-medium text-primary-fg"
-                    : "border-white/[.08] bg-inset text-muted hover:text-fg"
+                    : "border-white/[.08] bg-inset text-muted hover:border-white/[.16] hover:text-fg"
                 }`}
               >
                 {c.shortLabel}
@@ -716,7 +737,11 @@ export function MerkleRegistryExplorer({
         </div>
 
         {lookupError && (
-          <div className="mt-3 rounded-inner border border-yellow/35 bg-[#292011] px-3.5 py-2.5 font-mono text-[12px] text-yellow">
+          <div
+            role="alert"
+            data-testid="merkle-lookup-error"
+            className="mt-3 min-w-0 max-w-full overflow-hidden rounded-inner border border-yellow/35 bg-[#292011] px-3.5 py-3 font-mono text-[12px] leading-relaxed text-yellow break-words [overflow-wrap:anywhere]"
+          >
             {lookupError}
           </div>
         )}
@@ -725,16 +750,16 @@ export function MerkleRegistryExplorer({
         {activeProof ? (
           <>
           {activeProof.note && (
-            <div className="mt-3 rounded-inner border border-white/[.08] bg-[#131315] px-3 py-2 font-mono text-[11px] text-muted">
+            <div className="mt-3 min-w-0 max-w-full overflow-hidden rounded-inner border border-white/[.08] bg-[#131315] px-3.5 py-2.5 font-mono text-[11.5px] leading-relaxed text-muted break-words [overflow-wrap:anywhere]">
               {activeProof.note}
             </div>
           )}
           <div
             data-testid="merkle-proof-details"
-            className="mt-3.5 grid grid-cols-1 gap-3 lg:grid-cols-2"
+            className="mt-3.5 grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2"
           >
-            <div className="min-w-0 space-y-2 rounded-inner border border-white/[.07] bg-[#0b0b0d] p-3.5 font-mono text-[11.5px]">
-              <div className="flex items-center justify-between gap-2 text-dim">
+            <div className="min-w-0 max-w-full space-y-2 overflow-hidden rounded-inner border border-white/[.07] bg-[#0b0b0d] p-3.5 font-mono text-[11.5px]">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-dim">
                 <span>Leaf Inputs (192B ABI Preimage)</span>
                 <span className="text-red">verdict = {activeProof.verdict} (MALICIOUS)</span>
               </div>
@@ -753,7 +778,7 @@ export function MerkleRegistryExplorer({
                   {shortHex(activeProof.presentationCommitment)}
                 </span>
               </div>
-              <div className="text-muted">
+              <div className="break-words text-muted">
                 regionCode: <span className="text-fg">{activeProof.region}</span>{" "}
                 · epoch: <span className="text-fg">{activeProof.epoch}</span>
               </div>
@@ -762,13 +787,13 @@ export function MerkleRegistryExplorer({
               </div>
             </div>
 
-            <div className="min-w-0 space-y-2 rounded-inner border border-white/[.07] bg-[#0b0b0d] p-3.5 font-mono text-[11.5px]">
-              <div className="flex items-center justify-between gap-2 text-dim">
+            <div className="min-w-0 max-w-full space-y-2 overflow-hidden rounded-inner border border-white/[.07] bg-[#0b0b0d] p-3.5 font-mono text-[11.5px]">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-dim">
                 <span>Sorted-Pair Merkle Proof ({activeProof.proof.length} siblings)</span>
                 <button
                   type="button"
                   onClick={handleCopyCalldata}
-                  className="inline-flex items-center gap-1 rounded-chip border border-white/[.1] bg-white/[.04] px-2 py-0.5 text-[10.5px] text-fg transition-colors hover:border-white/25"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-chip border border-white/[.1] bg-white/[.04] px-2 py-0.5 text-[10.5px] text-fg transition-colors hover:border-white/25"
                 >
                   {copiedCalldata ? (
                     <>
@@ -803,7 +828,7 @@ export function MerkleRegistryExplorer({
         ) : (
           <div
             data-testid="merkle-empty-state"
-            className="mt-3.5 rounded-inner border border-dashed border-white/[.1] bg-[#0b0b0d] px-4 py-5 text-center font-mono text-[12px] text-dim"
+            className="mt-3.5 min-w-0 max-w-full overflow-hidden rounded-inner border border-dashed border-white/[.1] bg-[#0b0b0d] px-4 py-5 text-center font-mono text-[12px] leading-relaxed text-dim break-words"
           >
             Click a Quick Sample threat chip or enter a domain above to generate and verify an
             OpenZeppelin StandardMerkleTree inclusion proof.

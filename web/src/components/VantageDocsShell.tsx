@@ -128,7 +128,7 @@ function SearchTrigger({ onOpen }: { onOpen: () => void }) {
     <button
       type="button"
       onClick={onOpen}
-      className="flex h-11 w-full items-center gap-2.5 rounded-tile border border-border bg-inset px-3.5 text-left text-[14px] text-dim transition-colors hover:border-border-strong"
+      className="flex min-h-[46px] w-full items-center gap-2.5 rounded-tile border border-border bg-inset px-3.5 text-left text-[14px] text-dim transition-colors hover:border-border-strong"
     >
       <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4 flex-none" fill="none" stroke="currentColor" strokeWidth="1.6">
         <circle cx="7" cy="7" r="4.5" />
@@ -637,8 +637,21 @@ export function VantageDocsShell({
                 closeSearch();
               }
             }}
-            className="h-12 min-w-0 flex-1 bg-transparent text-[15px] text-fg outline-none placeholder:text-dim"
+            className="h-12 min-h-[48px] min-w-0 flex-1 bg-transparent text-[16px] text-fg outline-none placeholder:text-dim sm:text-[15px]"
           />
+          {query.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery("");
+                inputRef.current?.focus();
+              }}
+              aria-label="Clear docs search"
+              className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-dim transition-colors hover:bg-white/[.08] hover:text-fg"
+            >
+              <SfXIcon className="size-3.5" aria-hidden="true" />
+            </button>
+          )}
         </label>
 
         <ul className="max-h-[min(440px,55vh)] overflow-y-auto p-2">
