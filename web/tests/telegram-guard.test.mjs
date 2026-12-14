@@ -243,7 +243,7 @@ test("/tx, /merkle, /status, /region, inline keyboards, and callback_query handl
           engine: "vantage-rs",
           netuid: 682,
           epoch: 28,
-          finney_block: 8655606,
+          finney_block: 8655986,
           miner_count: 8,
           execution_mode: "validator_consensus",
         }),

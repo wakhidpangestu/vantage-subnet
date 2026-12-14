@@ -6,20 +6,26 @@
   "endpoint": "wss://test.finney.opentensor.ai:443",
   "netuid": 682,
   "subnet_name": "Vantage",
-  "block_number": 8616539,
-  "metagraph_verified_block": 8616539,
-  "neuron_count": 6,
+  "block_number": 8655986,
+  "metagraph_verified_block": 8655986,
+  "last_step": 8655943,
+  "num_uids": 8,
+  "neuron_count": 8,
   "owner_coldkey_ss58": "5FWWN9pvuSCcta7a9HtuFNWPvD7JTCmqU3nfoyZeNVq8yzxQ",
   "validator_hotkey_ss58": "5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq",
-  "distinct_coldkeys_count": 4,
-  "distinct_hotkeys_count": 6,
+  "distinct_coldkeys_count": 6,
+  "distinct_hotkeys_count": 8,
   "distinct_coldkeys": [
     "5Ca1uHkUFSAf8pxeCEnMa84PsSDtSx5U5Rbxg51zRKrmCT3u",
+    "5EPJ5dPUzkAc6eJYCbPTgEjpouzaCWdhxTNyU8DGH79SrmaY",
     "5EfJTPSeYFCSbqPU25Hxn1T2gbUWBit1qG13bwLwy27sTfS1",
     "5FWWN9pvuSCcta7a9HtuFNWPvD7JTCmqU3nfoyZeNVq8yzxQ",
-    "5GNNDknvaE4kCASvmV2hribP6KvSTHZ6qAkXz4CxGukZKnf6"
+    "5GNNDknvaE4kCASvmV2hribP6KvSTHZ6qAkXz4CxGukZKnf6",
+    "5HKoJ7Bqr3nkaX5DMG3VLTgZZD7Hsn6f1Ho9noBu6oSVkBES"
   ],
   "distinct_hotkeys": [
+    "5DRmpwMAYY7heW5f5E6dYprPAbJfVtMm3JKY9MwscubWb4mU",
+    "5ELXZ6TuUGKVPUwfyBH837oaSBaGfJbQw1pBRELFMqipu9AG",
     "5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq",
     "5FvErcTzsCnD16NZZFGFwnV1mBWYLeJH5KVecSAPhN3fpwf9",
     "5G6ttbtwr3mWDtgE1QJTgBgmYEX9mmviwzYmCQZXoeGQkP22",
@@ -32,26 +38,26 @@
       "uid": 0,
       "coldkey": "5FWWN9pvuSCcta7a9HtuFNWPvD7JTCmqU3nfoyZeNVq8yzxQ",
       "hotkey": "5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq",
-      "alpha_stake": 7889.291187,
-      "tao_stake": 407027.261753,
-      "total_stake": 15215.781867,
+      "alpha_stake": 44198.813634,
+      "tao_stake": 407041.524214,
+      "total_stake": 51525.561039,
       "validator_permit": true,
       "active": true,
-      "last_update": 8616375,
-      "incentive": 1.0,
+      "last_update": 8655883,
+      "incentive": 0.0,
       "dividends": 1.0,
-      "emission": 295.201647,
-      "consensus": 1.0
+      "emission": 147.600824,
+      "consensus": 0.0
     },
     {
       "uid": 1,
       "coldkey": "5Ca1uHkUFSAf8pxeCEnMa84PsSDtSx5U5Rbxg51zRKrmCT3u",
       "hotkey": "5GqHkNazZZYh9QGKGwsryciCMACgXPFmUBx6cyGQepQP1B82",
-      "alpha_stake": 397.988223,
+      "alpha_stake": 868.539653,
       "tao_stake": 0.0,
-      "total_stake": 397.988223,
+      "total_stake": 868.539653,
       "validator_permit": true,
-      "active": true,
+      "active": false,
       "last_update": 8616333,
       "incentive": 0.0,
       "dividends": 0.0,
@@ -66,7 +72,7 @@
       "tao_stake": 0.0,
       "total_stake": 0.0,
       "validator_permit": false,
-      "active": true,
+      "active": false,
       "last_update": 8616242,
       "incentive": 0.0,
       "dividends": 0.0,
@@ -81,7 +87,7 @@
       "tao_stake": 0.0,
       "total_stake": 0.0,
       "validator_permit": false,
-      "active": true,
+      "active": false,
       "last_update": 8616246,
       "incentive": 0.0,
       "dividends": 0.0,
@@ -92,11 +98,11 @@
       "uid": 4,
       "coldkey": "5EfJTPSeYFCSbqPU25Hxn1T2gbUWBit1qG13bwLwy27sTfS1",
       "hotkey": "5FvErcTzsCnD16NZZFGFwnV1mBWYLeJH5KVecSAPhN3fpwf9",
-      "alpha_stake": 0.0,
+      "alpha_stake": 1275.967297,
       "tao_stake": 0.0,
-      "total_stake": 0.0,
-      "validator_permit": false,
-      "active": true,
+      "total_stake": 1275.967297,
+      "validator_permit": true,
+      "active": false,
       "last_update": 8616250,
       "incentive": 0.0,
       "dividends": 0.0,
@@ -111,39 +117,122 @@
       "tao_stake": 0.0,
       "total_stake": 0.0,
       "validator_permit": false,
-      "active": true,
+      "active": false,
       "last_update": 8616254,
       "incentive": 0.0,
       "dividends": 0.0,
       "emission": 0.0,
       "consensus": 0.0
+    },
+    {
+      "uid": 6,
+      "coldkey": "5EPJ5dPUzkAc6eJYCbPTgEjpouzaCWdhxTNyU8DGH79SrmaY",
+      "hotkey": "5ELXZ6TuUGKVPUwfyBH837oaSBaGfJbQw1pBRELFMqipu9AG",
+      "alpha_stake": 142.867988,
+      "tao_stake": 0.0,
+      "total_stake": 142.867988,
+      "validator_permit": false,
+      "active": true,
+      "last_update": 8653002,
+      "incentive": 0.967926,
+      "dividends": 0.0,
+      "emission": 142.867988,
+      "consensus": 0.967926,
+      "axon": "48.193.41.41:8091"
+    },
+    {
+      "uid": 7,
+      "coldkey": "5HKoJ7Bqr3nkaX5DMG3VLTgZZD7Hsn6f1Ho9noBu6oSVkBES",
+      "hotkey": "5DRmpwMAYY7heW5f5E6dYprPAbJfVtMm3JKY9MwscubWb4mU",
+      "alpha_stake": 4.732836,
+      "tao_stake": 0.0,
+      "total_stake": 4.732836,
+      "validator_permit": false,
+      "active": true,
+      "last_update": 8653010,
+      "incentive": 0.032059,
+      "dividends": 0.0,
+      "emission": 4.732836,
+      "consensus": 0.032059,
+      "axon": "20.205.40.66:8092"
     }
+  ],
+  "incentives": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    63433,
+    2101
   ],
   "commit_reveal_weights_enabled": true,
   "commit_reveal_period": 1,
+  "liquid_alpha_enabled": true,
+  "yuma3_enabled": true,
+  "yuma_version": 3,
+  "weights_version": 2010,
   "weights_rate_limit": 100,
-  "reveal_round": 34646471,
-  "validator_last_update_block": 8616375,
+  "immunity_period": 5000,
+  "tempo": 360,
+  "active_gateway": "https://48-193-41-41.sslip.io",
+  "reveal_round": 34804054,
+  "validator_last_update_block": 8655883,
   "weight_included": true,
   "weight_finalized": true,
-  "extrinsic_hash": "8616375-0006",
-  "block_hash": "0xfd303c3b055052ac8d58cca4f6802bcfbff0438416af7626fad6d5ac49b39b29",
+  "extrinsic_hash": "8655883-0006",
+  "block_hash": "0x0971f689534c43954ffdb1112c2fefa762c5ed9c313bea8fcc17e42d0de0a250",
+  "onchain_weights": {
+    "0": [
+      [
+        6,
+        18384
+      ],
+      [
+        7,
+        65535
+      ]
+    ],
+    "1": [
+      [
+        2,
+        65535
+      ],
+      [
+        3,
+        65535
+      ],
+      [
+        4,
+        64856
+      ]
+    ]
+  },
   "dual_validator_commits": [
     {
       "validator_role": "validator_1",
       "validator_uid": 0,
       "validator_hotkey": "5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq",
-      "extrinsic_id": "8616375-0006",
-      "block_hash": "0xfd303c3b055052ac8d58cca4f6802bcfbff0438416af7626fad6d5ac49b39b29",
-      "block_number": 8616375,
-      "reveal_round": 34646471,
-      "status": "crv3_committed_reveal_pending",
+      "extrinsic_id": "8655883-0006",
+      "block_hash": "0x0971f689534c43954ffdb1112c2fefa762c5ed9c313bea8fcc17e42d0de0a250",
+      "block_number": 8655883,
+      "reveal_round": 34804054,
+      "status": "crv3_revealed_and_settled_post_step_8655943",
       "weights": {
-        "2": 0.337467,
-        "3": 0.334359,
-        "4": 0.328174,
-        "5": 0.0
-      }
+        "6": 0.219073,
+        "7": 0.780927
+      },
+      "revealed_onchain_weights": [
+        [
+          6,
+          18384
+        ],
+        [
+          7,
+          65535
+        ]
+      ]
     },
     {
       "validator_role": "validator_2",
@@ -203,22 +292,64 @@
       "staked_tao": 0.2,
       "mev_shielded": true
     },
+    "liquid_alpha_enabled": {
+      "block_number": 8652966,
+      "extrinsic_id": "8652966-0009",
+      "liquid_alpha_enabled": true
+    },
+    "weights_version_set": {
+      "block_number": 8652969,
+      "extrinsic_id": "8652969-0007",
+      "weights_version": 2010
+    },
+    "azure_miner_registrations": [
+      {
+        "uid": 6,
+        "role": "APAC-ID Azure Miner (independent coldkey)",
+        "coldkey": "5EPJ5dPUzkAc6eJYCbPTgEjpouzaCWdhxTNyU8DGH79SrmaY",
+        "hotkey": "5ELXZ6TuUGKVPUwfyBH837oaSBaGfJbQw1pBRELFMqipu9AG",
+        "axon": "48.193.41.41:8091",
+        "registration_block": 8653002,
+        "serve_axon_block": 8655300
+      },
+      {
+        "uid": 7,
+        "role": "APAC-SG Azure Miner (independent coldkey)",
+        "coldkey": "5HKoJ7Bqr3nkaX5DMG3VLTgZZD7Hsn6f1Ho9noBu6oSVkBES",
+        "hotkey": "5DRmpwMAYY7heW5f5E6dYprPAbJfVtMm3JKY9MwscubWb4mU",
+        "axon": "20.205.40.66:8092",
+        "registration_block": 8653010,
+        "serve_axon_block": 8655301
+      }
+    ],
     "crv3_weights_commit": {
-      "block_number": 8616375,
-      "extrinsic_id": "8616375-0006",
-      "block_hash": "0xfd303c3b055052ac8d58cca4f6802bcfbff0438416af7626fad6d5ac49b39b29",
+      "block_number": 8655883,
+      "extrinsic_id": "8655883-0006",
+      "block_hash": "0x0971f689534c43954ffdb1112c2fefa762c5ed9c313bea8fcc17e42d0de0a250",
       "uids": [
-        2,
-        3,
-        4
+        6,
+        7
       ],
       "weights": [
-        0.337467,
-        0.334359,
-        0.328174
+        0.219073,
+        0.780927
       ],
-      "adversary_uid_5_weight": 0.0,
-      "reveal_round": 34646471
+      "reveal_round": 34804054,
+      "prior_revealed_commits": [
+        "8655333-0007",
+        "8655557-0007"
+      ],
+      "last_step_settled": 8655943,
+      "post_reveal_incentives_u16": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        63433,
+        2101
+      ]
     },
     "validator_2_registration": {
       "uid": 1,
@@ -237,34 +368,34 @@
     "multi_uid_miner_registrations": [
       {
         "uid": 2,
-        "role": "APAC-ID residential",
+        "role": "Legacy APAC-ID residential",
         "wallet": "dev_coldkey/miner_apac",
         "extrinsic_id": "8616242-0007",
         "block_hash": "0x5bf4b5e9d6ddd09cf7bce3e0455b49de867f098c0ccbad44a46036f84ca0ff10"
       },
       {
         "uid": 3,
-        "role": "EU-DE residential",
+        "role": "Legacy EU-DE residential",
         "wallet": "dev_coldkey/miner_eu",
         "extrinsic_id": "8616246-0007",
         "block_hash": "0x6e291f2b350cc4afeeec36fb58320331a67684f0325b7928536101a42adfe3a4"
       },
       {
         "uid": 4,
-        "role": "LATAM-BR residential",
+        "role": "Legacy LATAM-BR residential",
         "wallet": "miner/default",
         "extrinsic_id": "8616250-0007",
         "block_hash": "0x27a6abbf973c7ff9cce555ed2343595b318e9bd745caa24b022852b550fdee88"
       },
       {
         "uid": 5,
-        "role": "US-DC canary-failing adversary",
+        "role": "Legacy US-DC canary-failing adversary",
         "wallet": "vantage_miner/default",
         "extrinsic_id": "8616254-0007",
         "block_hash": "0x0760b1c70b609dbd95d0bc8b6e34dc2d32247ee505bec8dd11b5fef6da56f03b"
       }
     ],
-    "dual_validator_crv3_commits": [
+    "historical_dual_validator_crv3_commits": [
       {
         "validator_role": "validator_1",
         "validator_uid": 0,
@@ -273,13 +404,57 @@
         "block_hash": "0xfd303c3b055052ac8d58cca4f6802bcfbff0438416af7626fad6d5ac49b39b29",
         "block_number": 8616375,
         "reveal_round": 34646471,
-        "status": "crv3_committed_reveal_pending",
+        "status": "crv3_revealed_onchain_historical"
+      },
+      {
+        "validator_role": "validator_2",
+        "validator_uid": 1,
+        "validator_hotkey": "5GqHkNazZZYh9QGKGwsryciCMACgXPFmUBx6cyGQepQP1B82",
+        "extrinsic_id": "8616333-0008",
+        "block_hash": "0x4f81d2f8033ae939b0cf47fb20716973e421dcbb6ff06c710e0786dd06413b12",
+        "block_number": 8616333,
+        "reveal_round": 34645029,
+        "status": "crv3_revealed_onchain",
+        "revealed_onchain_weights": [
+          [
+            2,
+            65535
+          ],
+          [
+            3,
+            65535
+          ],
+          [
+            4,
+            64856
+          ]
+        ]
+      }
+    ],
+    "dual_validator_crv3_commits": [
+      {
+        "validator_role": "validator_1",
+        "validator_uid": 0,
+        "validator_hotkey": "5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq",
+        "extrinsic_id": "8655883-0006",
+        "block_hash": "0x0971f689534c43954ffdb1112c2fefa762c5ed9c313bea8fcc17e42d0de0a250",
+        "block_number": 8655883,
+        "reveal_round": 34804054,
+        "status": "crv3_revealed_and_settled_post_step_8655943",
         "weights": {
-          "2": 0.337467,
-          "3": 0.334359,
-          "4": 0.328174,
-          "5": 0.0
-        }
+          "6": 0.219073,
+          "7": 0.780927
+        },
+        "revealed_onchain_weights": [
+          [
+            6,
+            18384
+          ],
+          [
+            7,
+            65535
+          ]
+        ]
       },
       {
         "validator_role": "validator_2",
@@ -313,38 +488,7 @@
       }
     ]
   },
+  "coldkey_topology_disclosure": "8 registered hotkeys across 6 distinct coldkeys on NetUID 682: active Azure miners UID 6 (48.193.41.41:8091, APAC-ID, incentive 0.967926, emission 142.867988 TAO-alpha) and UID 7 (20.205.40.66:8092, APAC-SG, incentive 0.032059, emission 4.732836 TAO-alpha) run on 2 independent miner coldkeys with zero private coldkeys on cloud hosts. Active Validator #1 (UID 0) uses the owner coldkey; legacy inactive UID 2 and UID 3 also share the owner coldkey while UID 1 (historical Validator #2), UID 4, and UID 5 use independent coldkeys. Post-reveal at last_step 8655943, legacy inactive UIDs 2/3/4/5 dropped to 0.0000 incentive.",
   "live_testnet_verified": true,
-  "timestamp_utc": "2026-12-08T14:39:42.940019+00:00",
-  "drand_round": 34645803,
-  "onchain_weights": {
-    "0": [
-      [
-        2,
-        65535
-      ]
-    ],
-    "1": [
-      [
-        2,
-        65535
-      ],
-      [
-        3,
-        65535
-      ],
-      [
-        4,
-        64856
-      ]
-    ]
-  },
-  "timelocked_commits_pending": [
-    {
-      "epoch_key": "28",
-      "hotkey": "5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq",
-      "commit_block": 8616375,
-      "reveal_round": 34646471
-    }
-  ],
-  "coldkey_topology_disclosure": "6 registered hotkeys across 4 distinct coldkeys on NetUID 682: UID 0 (validator_1), UID 2 (APAC-ID miner), and UID 3 (EU-DE miner) share the owner coldkey; UID 1 (validator_2), UID 4 (LATAM-BR miner), and UID 5 (US-DC canary-failing adversary) use 3 independent coldkeys."
+  "timestamp_utc": "2026-12-14T02:40:12.393374+00:00"
 }

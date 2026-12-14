@@ -678,25 +678,93 @@ def _query_crv3_enabled(endpoint: str, subtensor: Any, netuid: int) -> Optional[
         return None
 
 
+def _query_subnet_chain_meta(endpoint: str, subtensor: Any, netuid: int, metagraph: Any) -> Dict[str, Any]:
+    """Read live hyperparameters, raw u16 incentives, Yuma3 flag, and revealed weights (read-only)."""
+    meta: Dict[str, Any] = {}
+    raw = getattr(metagraph, "raw", None)
+    if isinstance(raw, dict):
+        for key in (
+            "last_step",
+            "tempo",
+            "num_uids",
+            "weights_version",
+            "weights_rate_limit",
+            "immunity_period",
+            "commit_reveal_weights_enabled",
+            "commit_reveal_period",
+            "liquid_alpha_enabled",
+            "incentives",
+            "consensus",
+            "dividends",
+            "emission",
+        ):
+            if key in raw and raw[key] is not None:
+                meta[key] = raw[key]
+
+    sub_cls = getattr(bt, "Subtensor", None) if bt is not None else None
+    if bt is None or sub_cls is None or not isinstance(subtensor, sub_cls):
+        return meta
+
+    async def _fetch_extra() -> Dict[str, Any]:
+        extra: Dict[str, Any] = {}
+        async with bt.Subtensor(network=endpoint) as client:
+            substrate = getattr(client, "_substrate", None)
+            if substrate is None:
+                return extra
+            y3 = await substrate.query("SubtensorModule", "Yuma3On", [int(netuid)])
+            if y3 is not None:
+                y3_bool = bool(getattr(y3, "value", y3))
+                extra["yuma3_enabled"] = y3_bool
+                extra["yuma_version"] = 3 if y3_bool else 2
+            onchain_weights: Dict[str, List[List[int]]] = {}
+            neurons = list(getattr(metagraph, "neurons", []) or [])
+            for n in neurons:
+                if bool(getattr(n, "validator_permit", False)):
+                    uid = int(getattr(n, "uid", 0))
+                    w_raw = await substrate.query("SubtensorModule", "Weights", [int(netuid), uid])
+                    w_val = getattr(w_raw, "value", w_raw)
+                    if isinstance(w_val, (list, tuple)) and w_val:
+                        onchain_weights[str(uid)] = [[int(pair[0]), int(pair[1])] for pair in w_val]
+            if onchain_weights:
+                extra["onchain_weights"] = onchain_weights
+        return extra
+
+    try:
+        meta.update(asyncio.run(_fetch_extra()))
+    except Exception:
+        pass
+    return meta
+
+
 def _extract_neuron_records(neurons: Sequence[Any]) -> List[Dict[str, Any]]:
     records: List[Dict[str, Any]] = []
     for n in neurons:
         alpha_val = _extract_tao(getattr(n, "alpha_stake", None)) if hasattr(n, "alpha_stake") else _extract_tao(getattr(n, "stake", None))
         tao_val = _extract_tao(getattr(n, "tao_stake", None))
         total_val = _extract_tao(getattr(n, "total_stake", None)) if hasattr(n, "total_stake") else _extract_tao(getattr(n, "stake", None))
-        records.append(
-            {
-                "uid": int(getattr(n, "uid", 0)),
-                "coldkey": str(getattr(n, "coldkey", "") or ""),
-                "hotkey": str(getattr(n, "hotkey", "") or ""),
-                "alpha_stake": round(alpha_val, 6),
-                "tao_stake": round(tao_val, 6),
-                "total_stake": round(total_val, 6),
-                "validator_permit": bool(getattr(n, "validator_permit", False)),
-                "active": bool(getattr(n, "active", False)),
-                "last_update": int(getattr(n, "last_update", 0) or 0),
-            }
-        )
+        emission_val = _extract_tao(getattr(n, "emission", None))
+        incentive_val = float(getattr(n, "incentive", 0.0) or 0.0)
+        dividends_val = float(getattr(n, "dividends", 0.0) or 0.0)
+        consensus_val = float(getattr(n, "consensus", 0.0) or 0.0)
+        rec: Dict[str, Any] = {
+            "uid": int(getattr(n, "uid", 0)),
+            "coldkey": str(getattr(n, "coldkey", "") or ""),
+            "hotkey": str(getattr(n, "hotkey", "") or ""),
+            "alpha_stake": round(alpha_val, 6),
+            "tao_stake": round(tao_val, 6),
+            "total_stake": round(total_val, 6),
+            "validator_permit": bool(getattr(n, "validator_permit", False)),
+            "active": bool(getattr(n, "active", False)),
+            "last_update": int(getattr(n, "last_update", 0) or 0),
+            "incentive": round(incentive_val, 6),
+            "dividends": round(dividends_val, 6),
+            "emission": round(emission_val, 6),
+            "consensus": round(consensus_val, 6),
+        }
+        axon_str = str(getattr(n, "axon", "") or "").strip()
+        if axon_str and axon_str != "0.0.0.0:0":
+            rec["axon"] = axon_str
+        records.append(rec)
     return records
 
 
@@ -788,6 +856,36 @@ def _cmd_export_testnet_proof(args: argparse.Namespace) -> Tuple[int, Dict[str, 
         except (OSError, ValueError):
             receipts_data = {}
 
+    telemetry_path = getattr(args, "telemetry_file", None)
+    if not state_data and telemetry_path is not None:
+        if not telemetry_path.is_file():
+            return _blocked(
+                "export-testnet-proof",
+                "TELEMETRY_FILE_MISSING",
+                f"Telemetry file not found: {telemetry_path}",
+                network=args.network,
+                endpoint=endpoint,
+                extra=base_extra,
+            )
+        try:
+            parsed_tel = json.loads(telemetry_path.read_text(encoding="utf-8"))
+            if isinstance(parsed_tel, dict):
+                vr = parsed_tel.get("validator_runtime")
+                if isinstance(vr, dict):
+                    state_data = {
+                        "runtime_metadata": dict(vr),
+                        "weights": parsed_tel.get("weights") if isinstance(parsed_tel.get("weights"), dict) else {},
+                    }
+        except (OSError, ValueError) as exc:
+            return _blocked(
+                "export-testnet-proof",
+                "TELEMETRY_FILE_INVALID",
+                f"Failed reading telemetry JSON: {exc}",
+                network=args.network,
+                endpoint=endpoint,
+                extra=base_extra,
+            )
+
     try:
         subtensor = bt.Subtensor(network=endpoint)
         metagraph = _fetch_metagraph_compat(subtensor, int(args.netuid), network=args.network)
@@ -816,7 +914,10 @@ def _cmd_export_testnet_proof(args: argparse.Namespace) -> Tuple[int, Dict[str, 
     neuron_records = _extract_neuron_records(neurons)
     distinct_coldkeys = sorted({r["coldkey"] for r in neuron_records if r["coldkey"]})
     distinct_hotkeys = sorted({r["hotkey"] for r in neuron_records if r["hotkey"]})
-    crv3_enabled = _query_crv3_enabled(endpoint, subtensor, int(args.netuid))
+    chain_meta = _query_subnet_chain_meta(endpoint, subtensor, int(args.netuid), metagraph)
+    crv3_enabled = chain_meta.get("commit_reveal_weights_enabled")
+    if crv3_enabled is None:
+        crv3_enabled = _query_crv3_enabled(endpoint, subtensor, int(args.netuid))
 
     runtime_meta = state_data.get("runtime_metadata") if isinstance(state_data.get("runtime_metadata"), dict) else {}
     inclusion = runtime_meta.get("last_weight_inclusion") if isinstance(runtime_meta.get("last_weight_inclusion"), dict) else {}
@@ -885,6 +986,8 @@ def _cmd_export_testnet_proof(args: argparse.Namespace) -> Tuple[int, Dict[str, 
         "subnet_name": subnet_name,
         "block_number": int(block_num) if block_num is not None else None,
         "metagraph_verified_block": int(block_num) if block_num is not None else None,
+        "last_step": int(chain_meta["last_step"]) if chain_meta.get("last_step") is not None else getattr(metagraph, "last_step", None),
+        "num_uids": int(chain_meta.get("num_uids", len(neurons))),
         "neuron_count": len(neurons),
         "owner_coldkey_ss58": owner_coldkey,
         "validator_hotkey_ss58": validator_hotkey,
@@ -893,17 +996,27 @@ def _cmd_export_testnet_proof(args: argparse.Namespace) -> Tuple[int, Dict[str, 
         "distinct_coldkeys": distinct_coldkeys,
         "distinct_hotkeys": distinct_hotkeys,
         "neurons": neuron_records,
+        "incentives": [int(x) for x in chain_meta["incentives"]] if isinstance(chain_meta.get("incentives"), list) else None,
         "commit_reveal_weights_enabled": crv3_enabled if crv3_enabled is not None else bool(inclusion.get("crv3_committed")),
-        "commit_reveal_period": 1,
-        "weights_rate_limit": 100,
+        "commit_reveal_period": int(chain_meta.get("commit_reveal_period", 1)),
+        "liquid_alpha_enabled": bool(chain_meta["liquid_alpha_enabled"]) if "liquid_alpha_enabled" in chain_meta else None,
+        "yuma3_enabled": bool(chain_meta["yuma3_enabled"]) if "yuma3_enabled" in chain_meta else None,
+        "yuma_version": int(chain_meta["yuma_version"]) if "yuma_version" in chain_meta else None,
+        "weights_version": int(chain_meta["weights_version"]) if "weights_version" in chain_meta else None,
+        "weights_rate_limit": int(chain_meta.get("weights_rate_limit", 100)),
+        "immunity_period": int(chain_meta["immunity_period"]) if "immunity_period" in chain_meta else None,
+        "tempo": int(chain_meta["tempo"]) if "tempo" in chain_meta else getattr(metagraph, "tempo", None),
+        "active_gateway": str(args.active_gateway).strip() if getattr(args, "active_gateway", None) else receipts_data.get("active_gateway"),
         "reveal_round": int(reveal_round) if reveal_round is not None else None,
         "validator_last_update_block": int(val_last_update) if val_last_update is not None else None,
         "weight_included": True,
         "weight_finalized": bool(inclusion.get("finalized") or inclusion.get("crv3_committed")),
         "extrinsic_hash": str(ext_hash),
         "block_hash": str(blk_hash) if blk_hash else None,
+        "onchain_weights": chain_meta.get("onchain_weights") or receipts_data.get("onchain_weights"),
         "dual_validator_commits": dual_commits,
         "onchain_lifecycle_receipts": lifecycle_receipts,
+        "coldkey_topology_disclosure": receipts_data.get("coldkey_topology_disclosure"),
         "live_testnet_verified": is_public_chain,
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
     }
@@ -1000,7 +1113,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_exp.add_argument("--netuid", type=int, required=True)
     p_exp.add_argument("--validator-state", type=Path, default=None)
     p_exp.add_argument("--secondary-validator-state", type=Path, default=None)
+    p_exp.add_argument("--telemetry-file", type=Path, default=None)
     p_exp.add_argument("--receipts-file", type=Path, default=None)
+    p_exp.add_argument("--active-gateway", default=None)
     p_exp.add_argument("--wallet-path", default=None)
     p_exp.add_argument("--timeout", type=float, default=1.5)
     p_exp.add_argument("--out", type=Path, default=None)

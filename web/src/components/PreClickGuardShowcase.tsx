@@ -380,13 +380,7 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
               <div className="-mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
                 {GUARD_PRESETS.map((preset) => {
                   const active = presetId === preset.id;
-                  const guardRuntime = resolveEngineRuntime(result?.engine ?? health?.engine);
-  const liveRpcEngineLabel =
-    guardRuntime.isRust || guardRuntime.isPython
-      ? `${guardRuntime.label} (POST /v1/rpc)`
-      : "Live Gateway (POST /v1/rpc)";
-
-  return (
+                  return (
                     <button
                       key={preset.id}
                       type="button"

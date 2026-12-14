@@ -315,7 +315,7 @@ const FAQ_ITEMS = [
   {
     cat: "security",
     q: "What is live across Hybrid Rust-First Runtime, NetUID 682, and Chain 945?",
-    a: "Hybrid Rust-First Runtime (vantage cluster binary + thin Python Bittensor v11.3.11 bridge + Foundry): Tier-0 revm 43.0.3 (EVM) + LiteSVM 0.18.4 (Solana) state-diff, Tier-1 rquickjs 0.15 (2 MiB) QuickJS + EIP-6963 honey-wallet + tract-onnx 0.23, Tier-2 UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) + vantage-tlsn (tlsn 0.1.0-beta.1) + PBQC RTT (200 km/ms, <= 25 ms), Finney NetUID 682 multi-UID CRv3 cohort (block 8655606, 8 UIDs / 6 coldkeys / 2 validators; Azure UID 6 and UID 7 live, CRv3 8655333-0007 reveal pending), VantageThreatRegistry v3 per-epoch Merkle registry on Subtensor EVM Chain 945 (77/77 Foundry tests), and Chrome MV3 + MCP Server (vantage_verify_tx).",
+    a: "Hybrid Rust-First Runtime (vantage cluster binary + thin Python Bittensor v11.3.11 bridge + Foundry): Tier-0 revm 43.0.3 (EVM) + LiteSVM 0.18.4 (Solana) state-diff, Tier-1 rquickjs 0.15 (2 MiB) QuickJS + EIP-6963 honey-wallet + tract-onnx 0.23, Tier-2 UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) + vantage-tlsn (tlsn 0.1.0-beta.1) + PBQC RTT (200 km/ms, <= 25 ms), Finney NetUID 682 post-reveal CRv3 cohort (block 8655986, last_step 8655943, 8 UIDs / 6 coldkeys; Azure UID 6 [0.9679 / 142.87 TAO-alpha] and UID 7 [0.0321 / 4.73 TAO-alpha] live on independent coldkeys, legacy UID 2-5 at 0.0000), VantageThreatRegistry v3 per-epoch Merkle registry on Subtensor EVM Chain 945 (77/77 Foundry tests), and Chrome MV3 + MCP Server (vantage_verify_tx).",
   },
   {
     cat: "integration",
@@ -815,7 +815,7 @@ export function FindingsAndComparisonSection({
   const livePillsRow1 = useMemo(() => {
     const base = [
       "NetUID 682 · Live CRv3",
-      "8 UIDs · CRv3 8655333-0007",
+      "8 UIDs · Post-Reveal UID 6/7 Live",
       "8-Region 2PC-TLS · <32 KB .tlsn",
       "77/77 Foundry · Merkle v3",
       "TLS cap <= 25 ms · geo-RTT + 45 ms",

@@ -46,7 +46,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
     blocks: [
       {
         paragraphs: [
-          "Vantage is a decentralized geo-cloaking detection and pre-click wallet firewall subnet built for Bittensor Track 1 (NetUID 682) on a Hybrid Rust-First Runtime (vantage cluster binary + thin Python Bittensor v11.3.11 bridge + Foundry + Next.js 16 + Chrome MV3 + MCP Server). Modern wallet drainers inspect visitor IP reputation and autonomous system numbers: US datacenter security crawlers receive a harmless documentation page, while real users in residential ISPs across APAC, LATAM, and Europe receive Permit2, Seaport OrderComponentsBulkOrder, ERC20.transfer, or Solana signAllTransactions signature traps.",
+          "Vantage is a decentralized geo-cloaking detection and pre-click wallet firewall subnet built for Bittensor Track 1 (NetUID 682) on a Hybrid Rust-First Runtime (vantage cluster binary + thin Python Bittensor v11.3.11 bridge + Foundry + Next.js 16 + Chrome MV3 + MCP Server). Modern wallet drainers inspect visitor IP reputation and autonomous system numbers: US datacenter security crawlers receive a harmless documentation page, while real users in residential ISPs across APAC, LATAM, and Europe receive Permit2, Seaport OrderComponents / BulkOrder, ERC20.transfer, or Solana signAllTransactions signature traps.",
         ],
         figureKind: "pipeline",
       },
@@ -77,7 +77,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
           },
           {
             lead: "Not an unverified claim set.",
-            text: "Hybrid Rust-First Runtime delivers live Finney NetUID 682 multi-UID CRv3 proof (block 8655606, neuron_count: 8 across 6 coldkeys / 8 hotkeys; Azure miners UID 6 (48.193.41.41:8091, APAC-ID) and UID 7 (20.205.40.66:8092, APAC-SG) on independent coldkeys; active Validator #1 CRv3 CommitWeights 8655333-0007 and 8655557-0007 with reveal_round 34802614 pending; UID 6 and UID 7 read incentive 0.0 pending reveal settlement while legacy inactive UIDs 2, 3, and 4 still hold prior incentives (0.3375, 0.3344, 0.3282); historical Validator #2 reveal 8616333-0008 at round 34645029), live Subtensor EVM Testnet VantageThreatRegistry.sol v3 deployment (Chain ID 945, 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F), pure-Rust Tier-0 revm 43.0.3 / LiteSVM 0.18.4 + Tier-1 rquickjs 0.15 (2 MiB) & tract-onnx 0.23 + Tier-2 UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) + vantage-tlsn (tlsn 0.1.0-beta.1, <32 KB .presentation.tlsn) + redacted TLS presentation cap (<= 25 ms) and geo-RTT (2(d+r)*1.35/200 km/ms + 45 ms jitter budget), CGNAT outbound relay, 77/77 Foundry tests, 674 CI tests, Chrome MV3 extension, and MCP server (vantage_verify_tx).",
+            text: "Hybrid Rust-First Runtime delivers live Finney NetUID 682 multi-UID CRv3 post-reveal proof (block 8655986, last_step 8655943, neuron_count: 8 across 6 coldkeys / 8 hotkeys; active Azure miners UID 6 (48.193.41.41:8091, APAC-ID, incentive 0.9679 / 142.87 TAO-alpha) and UID 7 (20.205.40.66:8092, APAC-SG, incentive 0.0321 / 4.73 TAO-alpha) on independent coldkeys earning live on-chain incentives while legacy inactive UIDs 2, 3, 4, and 5 dropped to 0.0000; active Validator #1 CRv3 8655883-0006 with revealed on-chain weights over UID 6 and UID 7; historical Validator #2 reveal 8616333-0008 at round 34645029), live Subtensor EVM Testnet VantageThreatRegistry.sol v3 deployment (Chain ID 945, 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F), pure-Rust Tier-0 revm 43.0.3 / LiteSVM 0.18.4 + Tier-1 rquickjs 0.15 (2 MiB) & tract-onnx 0.23 + Tier-2 UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) + vantage-tlsn (tlsn 0.1.0-beta.1, <32 KB .presentation.tlsn) + redacted TLS presentation cap (<= 25 ms) and geo-RTT (2(d+r)*1.35/200 km/ms + 45 ms jitter budget), CGNAT outbound relay, 77/77 Foundry tests, 674 CI tests, Chrome MV3 extension, and MCP server (vantage_verify_tx).",
           },
         ],
       },
@@ -157,7 +157,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
       {
         heading: "1. Connect or boot the Vantage gateway",
         paragraphs: [
-          "Configure your Next.js / Vercel dashboard via VANTAGE_GATEWAY_URL (e.g. https://48-193-41-41.sslip.io for the live public gateway, or http://127.0.0.1:8080 for local self-host), and optionally boot the single-binary Rust engine (vantage-rs) via vantage cluster to serve the HTTP gateway, cloaking inspector API, Yuma CRv3 simulator, and SQLite WAL cache.",
+          "Configure your Next.js / Vercel dashboard via VANTAGE_GATEWAY_URL (e.g. https://48-193-41-41.sslip.io for the live public gateway, or your self-hosted HTTPS gateway endpoint), and optionally boot the single-binary Rust engine (vantage-rs) via vantage cluster to serve the HTTP gateway, cloaking inspector API, Yuma CRv3 simulator, and SQLite WAL cache.",
         ],
         codeBlock: {
           title: "Terminal · Run Rust cluster",
@@ -215,7 +215,7 @@ curl -X POST "https://48-193-41-41.sslip.io/v1/scan" \\
           },
           {
             lead: "S3 Tier-2 1-vs-7 Quorum & CGNAT Relay.",
-            text: "Escalates to hardened UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) comparing 1 US-DC datacenter baseline against 7 residential witness regions (APAC-ID, APAC-SG, APAC-VN, EU-DE, EU-GB, US-EAST, LATAM-BR) to expose Permit2, Seaport OrderComponentsBulkOrder, ERC20.transfer, and Solana signAllTransactions cloaking diffs.",
+            text: "Escalates to hardened UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) comparing 1 US-DC datacenter baseline against 7 residential witness regions (APAC-ID, APAC-SG, APAC-VN, EU-DE, EU-GB, US-EAST, LATAM-BR) to expose Permit2, Seaport OrderComponents / BulkOrder, ERC20.transfer, and Solana signAllTransactions cloaking diffs.",
           },
           {
             lead: "S4 vantage-tlsn (2PC-TLS), PBQC RTT & Yuma CRv3.",
@@ -354,7 +354,7 @@ if (same_macro || d_km <= 3500.0) && rtt_ms > max_regional_rtt_ms {
           rows: [
             { label: "Subnet NetUID & Start", value: "682 · block 8606594", note: "Registered blk 8606585; CRv3 + Yuma3 active", tone: "green" },
             { label: "Multi-UID Cohort & Stakes", value: "neuron_count: 8 · 6 coldkeys", note: "UID 0 & UID 1 validator_permit=true; live Azure miners UID 6 & UID 7 on independent coldkeys; legacy UID 2-5 inactive (UID 0/2/3 share owner coldkey)", tone: "green" },
-            { label: "Dual-Validator CRv3 State", value: "8655333-0007 committed / reveal pending", note: "Val #1 CommitWeights blk 8655333 over UID 6 & 7, and 8655557-0007, reveal_round 34802614; UID 6/7 incentive 0.0 pending reveal, legacy UID 2-4 hold prior incentives. Historical Val #2 reveal 8616333-0008", tone: "green" },
+            { label: "Post-Reveal CRv3 State", value: "last_step 8655943 · UID 6/7 live", note: "Val #1 CRv3 revealed on-chain (8655883-0006): UID 6 incentive 0.9679 (142.87 TAO-alpha), UID 7 incentive 0.0321 (4.73 TAO-alpha) on independent coldkeys; legacy UID 2-5 automatically dropped to 0.0000. Historical Val #2 reveal 8616333-0008", tone: "green" },
             { label: "Datacenter Cap & Gate", value: "0.25x / 0.000000", note: "1.00x residential vs 0.25x DC; 0.0 on canary/RTT fail", tone: "yellow" },
           ],
         },
