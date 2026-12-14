@@ -40,7 +40,7 @@ Archived in [`submission/PROPOSAL_CHECKPOINT_1.md`](PROPOSAL_CHECKPOINT_1.md) (P
 
 Comprehensive prototype dossier is ready in [`submission/PROPOSAL_CHECKPOINT_2.md`](PROPOSAL_CHECKPOINT_2.md) (PDF: [`submission/Vantage_Checkpoint_2_Prototype.pdf`](Vantage_Checkpoint_2_Prototype.pdf)) and [`submission/PITCH_DECK.md`](PITCH_DECK.md):
 
-- [x] Working local cluster, 3-tier Rust runtime & `Makefile` verified (`make install && make test && make e2e && make test-foundry`; **`674` unique automated tests** across 6 CI jobs: `177` Cargo + `403` unique Python + `77/77` Foundry + `17/17` Web; `0/20` [`0.0%`] live Top-20 DeFi FPR; `20/20` wild drainer recall)
+- [x] Working local cluster, 3-tier Rust runtime & `Makefile` verified (`make install && make test && make e2e && make test-foundry`; **`675` unique automated tests** across 6 CI jobs: `177` Cargo + `403` unique Python + `77/77` Foundry + `18/18` Web; `0/20` [`0.0%`] live Top-20 DeFi FPR; `20/20` wild drainer recall)
 - [x] Formal mechanism spec authored in [`docs/mechanism.md`](../docs/mechanism.md) (verifier-vs-solver asymmetric cost proof, 13-row red-team matrix, `18% / 41% / 41%` emission rationale, Yuma3 collusion proof)
 - [x] Live Bittensor Testnet `NetUID 682` + Post-Reveal CRv3 (`bittensor-drand`) + Subtensor EVM Chain 945 `VantageThreatRegistry.sol` v3 (`artifacts/phase3/testnet_proof.json`, live `block 8655986` / `last_step 8655943`, `neuron_count: 8`, Azure `UID 6` [`0.9679` / `142.87 TAO-alpha`] & `UID 7` [`0.0321` / `4.73 TAO-alpha`] earning live on-chain incentives on independent coldkeys, legacy `UID 2-5 = 0.0000`; historical dual-validator CRv3 `8616375-0006` & `8616333-0008` preserved; `artifacts/phase3/evm_registry_v3_proof.json`, `0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`)
 - [x] Live Docker browser sandbox firewall runtime proof (`artifacts/phase3/docker_sandbox_proof.json`, non-root `UID 10001`, `18 iptables + 16 ip6tables` `OUTPUT` lines, `stealth_globals_hidden: true`, `0xf729269Db8F6A2D16C954E07F574C7C04c2cC24B`)
@@ -65,7 +65,7 @@ Comprehensive prototype dossier is ready in [`submission/PROPOSAL_CHECKPOINT_2.m
 - [ ] **Wallet Address\*** (max 300 chars): Non-custodial USDC payout address (entered securely on HackQuest form)
 - [ ] **Anything else you'd like us to know? (Optional)** (max 300 chars): Scope disclosures & 6-job CI summary (`286` chars ready in [`submission/SUBMISSION_ANSWERS.md`](SUBMISSION_ANSWERS.md))
 - [ ] **Testnet NetUID** (max 300 chars): Live Finney Testnet `NetUID 682` + dual-validator CRv3 proof + Chain 945 v3 `0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`
-- [ ] **Demo & Pitch Video Link\*** (max 300 chars): 2m 45s walkthrough + pitch video link recorded from [`submission/DEMO_VIDEO_SCRIPT.md`](DEMO_VIDEO_SCRIPT.md)
+- [ ] **Demo & Pitch Video Link\*** (max 300 chars): Public YouTube links live: [Pitch Video (03:16)](https://youtu.be/4Mb46bpT8Qk) and [Live Demo Video (03:20)](https://youtu.be/cVYTs8IU5oM) (script: [`submission/DEMO_VIDEO_SCRIPT.md`](DEMO_VIDEO_SCRIPT.md))
 - [ ] **Live Judging Uptime Check (Jan 12 - Jan 16, 2027):** Verify Finney `NetUID 682` validator & miners remain continuously online throughout judging
 
 ---
@@ -73,7 +73,7 @@ Comprehensive prototype dossier is ready in [`submission/PROPOSAL_CHECKPOINT_2.m
 ## Track 1 Judging Rubric Reference
 
 - **Incentive Mechanism Design:** 30% ([`docs/mechanism.md`](../docs/mechanism.md), [`docs/incentive-design.md`](../docs/incentive-design.md))
-- **Technical Execution:** 25% ([`docs/architecture.md`](../docs/architecture.md), [`Makefile`](../Makefile), `674` CI tests)
+- **Technical Execution:** 25% ([`docs/architecture.md`](../docs/architecture.md), [`Makefile`](../Makefile), `675` CI tests)
 - **Market Relevance & Commercial Potential:** 15% ([`submission/GTM_PITCH.md`](GTM_PITCH.md), [`submission/PITCH_DECK.md`](PITCH_DECK.md))
 - **Suitability for Bittensor:** 10% ([`docs/mechanism.md`](../docs/mechanism.md), Finney `NetUID 682`)
 - **Scalability & Economic Sustainability:** 10% ([`docs/economics.md`](../docs/economics.md))

@@ -15,7 +15,7 @@
 <p align="center">
   <a href="https://github.com/wakhidpangestu/vantage-subnet/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/Bittensor-NetUID%20682%20(CRv3%20%2B%20Yuma3%20%2B%20Liquid%20Alpha)-FF451A?style=flat-square" alt="Bittensor NetUID 682" /></a>
   <img src="https://img.shields.io/badge/Engine-Hybrid%20Rust--First%203--Tier-18181B?style=flat-square" alt="Hybrid Rust-First 3-Tier Runtime" />
-  <img src="https://img.shields.io/badge/CI%20Tests-674%20Passing%20(6%20Jobs)-16A34A?style=flat-square" alt="674 CI Tests" />
+  <img src="https://img.shields.io/badge/CI%20Tests-675%20Passing%20(6%20Jobs)-16A34A?style=flat-square" alt="675 CI Tests" />
   <img src="https://img.shields.io/badge/Foundry-77%2F77%20v3%20Merkle-0EA5E9?style=flat-square" alt="Foundry 77/77" />
   <img src="https://img.shields.io/badge/Witness-vantage--tlsn%20(2PC--TLS)%20%2B%20PBQC%20RTT-2563EB?style=flat-square" alt="vantage-tlsn 2PC-TLS + PBQC RTT" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-6B7280?style=flat-square" alt="MIT License" /></a>
@@ -42,12 +42,12 @@
 
 ## 60-Second Track 1 Judge Brief
 
-Built for the **2026 Bittensor Global Hackathon (Track 1: Build a Subnet)** ([Final Cutoff: Jan 12, 2027 15:59 UTC+8 / 14:59 WIB](submission/SUBMISSION_CHECKLIST.md); live Finney NetUID 682 neurons maintained **Jan 12 - Jan 16, 2027**).
+Built for the **2026 Bittensor Global Hackathon (Track 1: Build a Subnet)** ([Final Cutoff: Jan 12, 2027 15:59 UTC+8 / 14:59 WIB](submission/SUBMISSION_CHECKLIST.md); live Finney NetUID 682 neurons maintained **Jan 12 - Jan 16, 2027**). Videos: **[Pitch Video (03:16)](https://youtu.be/4Mb46bpT8Qk)** · **[Live Demo Video (03:20)](https://youtu.be/cVYTs8IU5oM)** · **[Live Portal](https://vantage-subnet.vercel.app)**.
 
 | Track 1 Rubric Pillar | Weight | Verified Implementation on `main` (Plus Honest On-Chain Boundary) | Primary Evidence |
 | :--- | :---: | :--- | :--- |
 | **Incentive Mechanism** | **30%** | Fail-closed Hard Gate (`0.0`), 5-factor `score_response`, automated `1.0x` residential vs `0.25x` datacenter ASN/CIDR override (`0.50x` unverified), `/24` IPv4 & `/48` IPv6 Sybil `1/k` decay + `^2` sharpening (`WEIGHTS_POWER = 2.0`), `800 ms` latency floor, PBQC RTT physics (redacted TLS presentation cap `<= 25 ms`; geo-RTT `2(d+r) x 1.35 / 200 km/ms + 45 ms` jitter budget), `vantage-tlsn` 2PC-TLS `Q_evid` (`1.0` / `0.5` / fail-closed), Yuma3 + CRv3 (`bittensor-drand`), `18% / 41% / 41%` emission split. **Stage B `[VERIFIED]` (Python + Rust):** `btauth/1` + `receiver_hotkey` binding, per-miner `(task_id, 128-bit nonce)` parallel dispatch, hotkey-bound header-less canaries, `(uid, hotkey)` state reset, fail-closed latency, `asymmetric_consensus` (1-vs-7) wired into `evaluate_step`, and `--cheat-fraction 0.5` E2E (`0.000`). **Live on NetUID 682:** `commit_reveal_weights_enabled=True`, `commit_reveal_period=1`, `yuma3_enabled=True`, `liquid_alpha_enabled=True`, `weights_version=2010`, `immunity_period=5000`. | [`docs/mechanism.md`](docs/mechanism.md), [`subnet/reward.py`](subnet/reward.py), [`simulator/yuma_sim.py`](simulator/yuma_sim.py) |
-| **Technical Execution** | **25%** | **Option A Hybrid Rust-First 3-Tier Runtime:** Tier 0 `revm 43` EVM + `LiteSVM 0.18` Solana; Tier 1 `rquickjs 0.15` 2 MiB honey wallet + `tract-onnx 0.23` origin classifier; Tier 2 `UID 10001` isolated Chromium (`18` `iptables` + `16` `ip6tables` rules) + `vantage-tlsn` 2PC-TLS (`tlsn v0.1.0-beta.1`); Chrome MV3 `-32000` firewall; AI Agent MCP server; Telegram Guard; Subtensor EVM Chain 945 v3 (`0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`, `77/77` Foundry). Zero legacy Bittensor v10 APIs (`bittensor>=11.3.11,<12.0.0` v11 only), zero secrets, **`674` CI tests** across 6/6 green jobs. | [`Makefile`](Makefile), [`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`docs/architecture.md`](docs/architecture.md) |
+| **Technical Execution** | **25%** | **Option A Hybrid Rust-First 3-Tier Runtime:** Tier 0 `revm 43` EVM + `LiteSVM 0.18` Solana; Tier 1 `rquickjs 0.15` 2 MiB honey wallet + `tract-onnx 0.23` origin classifier; Tier 2 `UID 10001` isolated Chromium (`18` `iptables` + `16` `ip6tables` rules) + `vantage-tlsn` 2PC-TLS (`tlsn v0.1.0-beta.1`); Chrome MV3 `-32000` firewall; AI Agent MCP server; Telegram Guard; Subtensor EVM Chain 945 v3 (`0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`, `77/77` Foundry). Zero legacy Bittensor v10 APIs (`bittensor>=11.3.11,<12.0.0` v11 only), zero secrets, **`675` CI tests** across 6/6 green jobs. | [`Makefile`](Makefile), [`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`docs/architecture.md`](docs/architecture.md) |
 | **Market & Bittensor Fit** | **15% + 10%** | **Chainalysis 2026:** `$14B - $17B+` scams (`+1,400%` YoY AI impersonation), `>$3.4B` hacks. **Scam Sniffer:** `$494M` (2024) / `$83.85M` (2025, `106,106` victims, `38%` Permit/Permit2 `>$1M`). **Grand View Research:** `$6.37B` (2025) -> `$31.3B` (2033, `22.4% CAGR`). Geo-cloaking requires unblockable residential/mobile ASNs that centralized cloud crawlers cannot sustain; outbound CGNAT pull relay unlocks global home-lab supply. | [`submission/GTM_PITCH.md`](submission/GTM_PITCH.md), [`rust/crates/vantage-services/src/relay.rs`](rust/crates/vantage-services/src/relay.rs) |
 | **Sustainability & GTM** | **10% + 10%** | **First 3 Target Customers:** (1) Consumer Self-Custody Browser Wallets, (2) Web3 RPC & Security Infra, (3) Regional Licensed Exchanges & Bittensor Agent Subnets (via MCP). Reconciled Model A: `$0.35 - $0.65 / 1k` COGS vs `$2.50 - $4.00 / 1k` revenue (`80% - 85%` GM), `$1,800/mo` fixed ops, **`$2,250 MRR` BEP** (`live_billing_enabled: false`), **`192.0563 TAO`** live Finney registration benchmark, and **`50 / 30 / 20`** net-surplus dTAO Alpha flywheel. | [`docs/economics.md`](docs/economics.md), [`submission/ROADMAP.md`](submission/ROADMAP.md), [`submission/PITCH_DECK.md`](submission/PITCH_DECK.md) |
 
@@ -75,7 +75,7 @@ Every timing and test count below is measured directly on the merged codebase vi
 | **Egress Witness Attestation** | Rust release (Ed25519 witness attestation layer, `200` iters; separate from Bittensor sr25519 auth) | `730.16 us` | `1,369.56 ops/s` (cryptographic egress IP witness) |
 | **Python Tier-0 EVM Sim & MCP RPC** | Python (`api/tier0_guard.py`, `api/mcp_server.py`, 1,000 iters) | `366.74 us` / `383.26 us` | JSON-RPC 2.0 `vantage_verify_tx` & Merkle proof tools |
 | **Python Redacted TLS + PBQC Verify** | Python (`1,401 B < 32 KB`, 100 iters) | `3,785.21 us` | Ed25519 notary + Merkle redaction + RTT check |
-| **Automated Test Suite (6 CI Jobs)** | Cargo `177` + Python `403` (`391` + `12` Parity) + Foundry `77` + Web `17` | **674 Unique Tests** | `0` failures, `0` em-dashes across tracked files |
+| **Automated Test Suite (6 CI Jobs)** | Cargo `177` + Python `403` (`391` + `12` Parity) + Foundry `77` + Web `18` | **675 Unique Tests** | `0` failures, `0` em-dashes across tracked files |
 
 ### 1-Command Local Verification Suite (For Judges)
 
@@ -193,7 +193,7 @@ Every interactive surface in Vantage (`web/` Next.js 16 App Router UI, `clients/
       </a>
       <br />
       <strong>4. Pre-Click Guard &amp; Chain 945 v3 Anchor (<code>/workbench?tab=guard</code>)</strong><br />
-      Chrome MV3 Extension (<code>-32000</code>), AI Agent MCP Server (<code>383 us</code>), and <code>VantageThreatRegistry.sol</code> v3 on Subtensor EVM Chain 945 (<code>0x29dD...944F</code>, <code>77/77</code> Foundry, <code>674</code> CI tests).
+      Chrome MV3 Extension (<code>-32000</code>), AI Agent MCP Server (<code>383 us</code>), and <code>VantageThreatRegistry.sol</code> v3 on Subtensor EVM Chain 945 (<code>0x29dD...944F</code>, <code>77/77</code> Foundry, <code>675</code> CI tests).
     </td>
   </tr>
 </table>
@@ -365,7 +365,7 @@ vantage-subnet/
 
 ## Verification & Benchmarks
 
-### 6-Job GitHub Actions CI Matrix (`674` Total Unique Automated Tests)
+### 6-Job GitHub Actions CI Matrix (`675` Total Unique Automated Tests)
 
 | CI Job | Scope & Commands | Verified Count |
 | :--- | :--- | :--- |
@@ -373,7 +373,7 @@ vantage-subnet/
 | **`python`** | `pytest -v --ignore=tests/unit/core/test_rust_parity.py` (`391` collected incl. frontier systems, MCP/Merkle API, `api/threat_merkle.py`, epoch-root publisher, Stage B protocol hardening and the `--cheat-fraction 0.5` cheater E2E; `17` tests that need bittensor v11 (`4`), Chromium/Node (`9`) or release binaries (`4`) are skipped here and run zero-skip in `bittensor-v11`, `browser-prober` and `rust`; `403` unique Python tests total incl. `12` parity), zero em-dash & repo hygiene guards | `391` Python + `12` Parity = `403` |
 | **`bittensor-v11`** | `tests/unit/core/test_detector_and_chain.py -k bittensor` (`2`) + `tests/e2e/test_wave7_protocol_and_yuma.py` (`34`) + `tests/unit/security/test_stage_b_protocol_hardening.py -k bittensor` (`1`, real `btauth/1`) + `tests/unit/security/test_judge_audit_validator_wiring.py -k bittensor` (`1`, Rust sr25519 signature verified by the SDK) on `bittensor==11.3.11` (`0` skips enforced) | `38` Passed (`0` skips) |
 | **`browser-prober`** | `tests/e2e/test_browser_prober.py` (`16`) + live Chrome MV3 Chromium E2E `tests/e2e/test_extension_e2e.py` (`1`) on Playwright `1.65.3` (`0` skips enforced) | `17` Passed (`0` skips) |
-| **`web`** | `pnpm --dir web install --frozen-lockfile`, `pnpm test` (`17/17` incl. Finney NetUID 682 + Chain 945 v3 Merkle parity + Telegram parity + Yuma-mirror `__unverified_prefix__` Sybil parity), `tsc --noEmit`, `next build` | `17/17` Passed |
+| **`web`** | `pnpm --dir web install --frozen-lockfile`, `pnpm test` (`18/18` incl. Finney NetUID 682 + Chain 945 v3 Merkle parity + Telegram parity + Yuma-mirror `__unverified_prefix__` Sybil parity), `tsc --noEmit`, `next build` | `18/18` Passed |
 | **`foundry`** | `forge build && forge test -vv --gas-report` (`30` core + `1` core invariant + `27` Merkle roots + `2` roots invariants + `16` 3-pass audit + `1` deploy script; the CI `forge` build prints `76 tests passed` because it reports the two `VantageThreatRegistryRootsInvariantTest` invariants as one invariant run, both `[PASS]` in the log) | `77/77` Passed |
 
 ### Empirical Benchmarks & Receipts
@@ -430,7 +430,7 @@ Tracked via `scripts/ops/checkpoint2_readiness.py` (`VERIFIED_LOCAL: VERIFIED`, 
 - [Extension Guide (`clients/extension/README.md`)](clients/extension/README.md) & [Telegram Guard (`clients/telegram/README.md`)](clients/telegram/README.md) : Chrome MV3 wallet guard & Telegram bot setup
 - [Security & AUP](.github/SECURITY.md) & [Compliance & Disclosures](submission/COMPLIANCE_AND_DISCLOSURES.md) : Read-only probing, Rust/Python anti-SSRF, telemetry provenance & licensing
 - [Design System (`web/DESIGN.md`)](web/DESIGN.md) & [VPS Runbook](scripts/deploy/vps/README.md) : Visual tokens and multi-region VPS + Vercel deployment runbook
-- **Track 1 Submission Dossier (`submission/`):** [Submission Checklist](submission/SUBMISSION_CHECKLIST.md), [Hackathon Disclosure](submission/README_DISCLOSURE.md), [Demo Video Script](submission/DEMO_VIDEO_SCRIPT.md), [GTM & Market Sizing](submission/GTM_PITCH.md), [Pitch Deck (10 Slides)](submission/PITCH_DECK.md), [Execution Roadmap](submission/ROADMAP.md), [Submission Answers](submission/SUBMISSION_ANSWERS.md), [User Flows](submission/USER_FLOWS.md), [Checkpoint #2 Prototype Dossier](submission/PROPOSAL_CHECKPOINT_2.md) ([PDF Edition](submission/Vantage_Checkpoint_2_Prototype.pdf)), [Checkpoint #1 Proposal](submission/PROPOSAL_CHECKPOINT_1.md) ([PDF Edition](submission/Vantage_Checkpoint_1_Proposal.pdf))
+- **Track 1 Submission Dossier (`submission/`):** [Submission Checklist](submission/SUBMISSION_CHECKLIST.md), [Hackathon Disclosure](submission/README_DISCLOSURE.md), [Demo Video Script](submission/DEMO_VIDEO_SCRIPT.md) ([Pitch Video 03:16](https://youtu.be/4Mb46bpT8Qk), [Live Demo Video 03:20](https://youtu.be/cVYTs8IU5oM)), [GTM & Market Sizing](submission/GTM_PITCH.md), [Pitch Deck (10 Slides)](submission/PITCH_DECK.md), [Execution Roadmap](submission/ROADMAP.md), [Submission Answers](submission/SUBMISSION_ANSWERS.md), [User Flows](submission/USER_FLOWS.md), [Checkpoint #2 Prototype Dossier](submission/PROPOSAL_CHECKPOINT_2.md) ([PDF Edition](submission/Vantage_Checkpoint_2_Prototype.pdf)), [Checkpoint #1 Proposal](submission/PROPOSAL_CHECKPOINT_1.md) ([PDF Edition](submission/Vantage_Checkpoint_1_Proposal.pdf))
 
 ---
 

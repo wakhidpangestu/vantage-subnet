@@ -1,15 +1,18 @@
 # Vantage Checkpoint #2 Judge Demo Script (2m 45s)
 
-**Target Duration:** 2 minutes 45 seconds (1080p, 30fps, clean terminal + browser split or quick cuts)  
-**Prep Time:** < 15 minutes  
-**Published Demo Videos:** [Video 1](https://youtu.be/4Mb46bpT8Qk) · [Video 2](https://youtu.be/cVYTs8IU5oM)
+**Published Videos (Public YouTube):**
+- **Pitch Video (03:16):** https://youtu.be/4Mb46bpT8Qk
+- **Live Demo Video (03:20):** https://youtu.be/cVYTs8IU5oM
 
-**Pre-Flight Setup:**
-1. Run `vantage cluster` (or `cargo run --manifest-path rust/Cargo.toml -p vantage-cli -- cluster`) and `pnpm --dir web dev` so Gateway `:8080` and Next.js `:3000` are live.
+**Live Hosted Surfaces:** `https://vantage-subnet.vercel.app` (Web Portal) | `https://48-193-41-41.sslip.io` (Azure HTTPS Gateway)  
+**Target Duration (Script Shot Plan):** 2 minutes 45 seconds (1080p, 30fps, clean terminal + browser split or quick cuts; published Pitch is `03:16` and Live Demo is `03:20`)  
+**Prep Time:** < 15 minutes  
+**Pre-Flight Setup (local dev):**
+1. For local dev, run `vantage cluster` (or `cargo run --manifest-path rust/Cargo.toml -p vantage-cli -- cluster`) and `pnpm --dir web dev` so local Gateway `:8080` and Next.js `:3000` are live (or open the live Vercel portal at `https://vantage-subnet.vercel.app`).
 2. Load `clients/extension/` as an unpacked Chrome MV3 extension (`chrome://extensions`).
 3. Open 3 clean windows/tabs:
-   - Browser Tab 1: `http://localhost:3000` (Vantage Overview & Hero)
-   - Browser Tab 2: `http://localhost:3000/workbench` (4-tab Live Security Workbench)
+   - Browser Tab 1: `http://localhost:3000` (local dev Overview & Hero; or `https://vantage-subnet.vercel.app`)
+   - Browser Tab 2: `http://localhost:3000/workbench` (local dev 4-tab Live Security Workbench; or `https://vantage-subnet.vercel.app/workbench`)
    - Terminal: `$REPO_ROOT` (`.`, repository root) with large readable font (`16pt`).
 
 ---
@@ -17,15 +20,16 @@
 ## Shot-by-Shot Script & Recording Checklist
 
 ### Shot 1 (0:00 - 0:25) | Hook: Why Geo-Cloaked Drainers Defeat Cloud Scanners
-- **Visual Cue:** Show `http://localhost:3000` Hero + quick cut to `/workbench` Cloaking Diff Inspector (`?tab=inspector`).
+- **Visual Cue:** Show `http://localhost:3000` (local dev) Hero + quick cut to `/workbench` Cloaking Diff Inspector (`?tab=inspector`).
 - **On-Screen Action:** Hover over the cloaking diff comparing a clean datacenter response vs. a residential `Permit2` drainer payload.
 - **Voiceover:**
   > "Most Web3 wallet security tools only inspect transactions after you click Sign. Worse, modern drainer kits geo-cloak: they show a harmless mint page to cloud scanners in AWS or GCP, while serving a Permit2 or Seaport drainer to residential wallets in APAC or LATAM. Vantage is a Bittensor Track 1 subnet that catches geo-cloaking before you ever click."
 
 ### Shot 2 (0:25 - 1:05) | Live Pre-Click Firewall (MV3 + Workbench + Rust Gateway)
 - **Visual Cue:** Browser Tab 2 (`/workbench`), then trigger the Chrome MV3 extension popup and a blocked `POST /v1/rpc` call, plus terminal `curl` check.
-- **Terminal Command:**
+- **Terminal Command (local dev):**
   ```bash
+  # Local dev quickstart (live Azure HTTPS gateway is at https://48-193-41-41.sslip.io/health)
   curl -sS http://127.0.0.1:8080/health
   curl -sS "http://127.0.0.1:8080/v1/check?url=https://canary.local/permit2-kit"
   ```
@@ -42,7 +46,7 @@
   ```
 - **On-Screen Action:** Highlight `NetUID 682 (Vantage)`, `neuron_count: 8` across `6` coldkeys / `8` hotkeys at the recorded post-reveal `block 8655986` (`last_step 8655943`) with live Azure datacenter miners `UID 6` (`48.193.41.41:8091`, on-chain incentive `0.9679` / `142.87 TAO-alpha`) and `UID 7` (`20.205.40.66:8092`, on-chain incentive `0.0321` / `4.73 TAO-alpha`) on independent coldkeys, while legacy inactive `UID 2/3/4/5` automatically dropped to `0.0000`. Show active Validator #1 (`UID 0`) and its revealed CRv3 receipt `8655883-0006`; identify dual-validator receipts as historical, not current live participation. Add the `--cheat-fraction 0.5 -> 0.000` E2E proof (`tests/e2e/test_cheater_miner_e2e.py`). Switch briefly to `/workbench?tab=simulator` to show `/24` Sybil `1/k` decay and `u16` quantization (`sum == 65535`).
 - **Voiceover:**
-  > "Vantage is live on the public Bittensor Finney Testnet as NetUID 682, with one active validator and two live Azure datacenter miners on independent coldkeys. The active validator's Commit-Reveal v3 weights have been revealed on-chain under Yuma3, and Liquid Alpha is enabled. Our scoring applies ASN tier multipliers, 1.0x for residential and 0.25x for datacenter, plus 1/k Sybil decay per /24 subnet. These live miners currently use Azure datacenter egress; residential multi-region egress is not yet demonstrated."
+  > "Vantage is live on the public Bittensor Finney Testnet as NetUID 682, with active Owner Validator UID 0 and two live Azure datacenter miners on independent coldkeys across 8 UIDs and 6 coldkeys. Owner Validator UID 0 revealed CRv3 commit 8655883-0006 at reveal_round 34804054 and settled at last_step 8655943 (block 8655986) under Yuma3 and Liquid Alpha, awarding live on-chain incentives of 0.9679 (142.87 alpha) to UID 6 and 0.0321 (4.73 alpha) to UID 7 while inactive legacy UIDs 2-5 dropped to 0.0000. Our scoring applies ASN tier multipliers, 1.0x for residential and 0.25x for datacenter, plus 1/k Sybil decay per /24 subnet; these live Azure miners run at the 0.25x datacenter tier while residential multi-region egress is not yet demonstrated."
 
 ### Shot 4 (1:45 - 2:15) | Live Docker Sandbox Firewall (UID 10001 + EIP-6963)
 - **Visual Cue:** Terminal showing `artifacts/phase3/docker_sandbox_proof.json`.
@@ -62,4 +66,4 @@
   ```
 - **On-Screen Action:** Show `VERIFIED_LOCAL: VERIFIED`, `zero_em_dashes: VERIFIED`, and `PHASE3_EXTERNAL: 3/4 VERIFIED` from the readiness CLI, alongside the live Azure HTTPS gateway (`https://48-193-41-41.sslip.io`) paired with Azure miners `UID 6/7` at the `0.25x` datacenter cap, the Vercel portal (`https://vantage-subnet.vercel.app`), and Chain 945 v3 MerkleRegistry `0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`. State clearly that the CLI's remaining proof is independent physical/residential multi-region egress; show the Ubuntu 24.04 VPS bootstrapper as the deployment path, not as completed proof.
 - **Voiceover:**
-  > "Our 6-job CI suite is green with 675 unique tests and zero skipped tests on Rust, Bittensor v11, Playwright, and Foundry. The Azure HTTPS gateway is live with two active datacenter miners, alongside our Docker sandbox, Finney NetUID 682 evidence, Chain 945 v3 registry, and Vercel portal. The readiness CLI remains at 3 of 4 external proofs because independent physical egress is still outstanding; residential multi-region coverage is not claimed. Our Ubuntu bootstrapper is the deployment path for that work ahead of Final Submission on January 12, 2027. Vantage: see what scanners miss."
+  > "Our 6-job CI suite is green with 675 unique tests (177 Cargo, 403 Python, 77 Foundry [CI prints 76], and 18 Web) and zero skipped tests on Rust, Bittensor v11, Playwright, and Foundry. Gates 1 through 4 are live across our UID 10001 Docker sandbox, Finney NetUID 682, Chain 945 v3, the Azure HTTPS gateway at https://48-193-41-41.sslip.io, and Vercel. Candidly, the readiness CLI remains at 3 of 4 external proofs because our Azure miners run in AS8075 at the 0.25x datacenter tier; 1.0x residential CGNAT multi-region expansion via our Ubuntu bootstrapper is queued ahead of Final Submission on January 12, 2027. Vantage: see what scanners miss."
