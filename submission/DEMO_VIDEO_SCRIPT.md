@@ -2,6 +2,8 @@
 
 **Target Duration:** 2 minutes 45 seconds (1080p, 30fps, clean terminal + browser split or quick cuts)  
 **Prep Time:** < 15 minutes  
+**Published Demo Videos:** [Video 1](https://youtu.be/4Mb46bpT8Qk) · [Video 2](https://youtu.be/cVYTs8IU5oM)
+
 **Pre-Flight Setup:**
 1. Run `vantage cluster` (or `cargo run --manifest-path rust/Cargo.toml -p vantage-cli -- cluster`) and `pnpm --dir web dev` so Gateway `:8080` and Next.js `:3000` are live.
 2. Load `clients/extension/` as an unpacked Chrome MV3 extension (`chrome://extensions`).
@@ -38,9 +40,9 @@
   btcli query metagraph --netuid 682 -n test
   python -c "import json; d=json.load(open('artifacts/phase3/testnet_proof.json')); print('NetUID:', d['netuid'], d['subnet_name'], 'CRv3:', d['commit_reveal_weights_enabled'], 'Extrinsic:', d['extrinsic_hash'], 'RevealRound:', d['reveal_round'])"
   ```
-- **On-Screen Action:** Highlight `NetUID 682 (Vantage)`, `neuron_count: 8` across `6` coldkeys / `8` hotkeys at post-reveal `block 8655986` (`last_step 8655943`) with live Azure miners `UID 6` (`48.193.41.41:8091`, on-chain incentive `0.9679` / `142.87 TAO-alpha`) and `UID 7` (`20.205.40.66:8092`, on-chain incentive `0.0321` / `4.73 TAO-alpha`) on independent coldkeys, while legacy inactive `UID 2/3/4/5` automatically dropped to `0.0000`, plus `--cheat-fraction 0.5 -> 0.000` E2E proof (`tests/e2e/test_cheater_miner_e2e.py`). Switch briefly to `/workbench?tab=simulator` to show `/24` Sybil `1/k` decay and `u16` quantization (`sum == 65535`).
+- **On-Screen Action:** Highlight `NetUID 682 (Vantage)`, `neuron_count: 8` across `6` coldkeys / `8` hotkeys at the recorded post-reveal `block 8655986` (`last_step 8655943`) with live Azure datacenter miners `UID 6` (`48.193.41.41:8091`, on-chain incentive `0.9679` / `142.87 TAO-alpha`) and `UID 7` (`20.205.40.66:8092`, on-chain incentive `0.0321` / `4.73 TAO-alpha`) on independent coldkeys, while legacy inactive `UID 2/3/4/5` automatically dropped to `0.0000`. Show active Validator #1 (`UID 0`) and its revealed CRv3 receipt `8655883-0006`; identify dual-validator receipts as historical, not current live participation. Add the `--cheat-fraction 0.5 -> 0.000` E2E proof (`tests/e2e/test_cheater_miner_e2e.py`). Switch briefly to `/workbench?tab=simulator` to show `/24` Sybil `1/k` decay and `u16` quantization (`sum == 65535`).
 - **Voiceover:**
-  > "Vantage is live on the public Bittensor Finney Testnet as NetUID 682 with 8 UIDs, two validators, and two live Azure miners on independent coldkeys. Our validators enforce ASN tier multipliers, 1.0x for residential and 0.25x for datacenter, plus 1/k Sybil decay per /24 subnet. Weights are protected by Commit-Reveal v3 with Validator #2 already revealed on-chain at round 34645029 and Validator #1 committed for round 34646471 under Yuma3 so copy-validators cannot free-ride."
+  > "Vantage is live on the public Bittensor Finney Testnet as NetUID 682, with one active validator and two live Azure datacenter miners on independent coldkeys. The active validator's Commit-Reveal v3 weights have been revealed on-chain under Yuma3, and Liquid Alpha is enabled. Our scoring applies ASN tier multipliers, 1.0x for residential and 0.25x for datacenter, plus 1/k Sybil decay per /24 subnet. These live miners currently use Azure datacenter egress; residential multi-region egress is not yet demonstrated."
 
 ### Shot 4 (1:45 - 2:15) | Live Docker Sandbox Firewall (UID 10001 + EIP-6963)
 - **Visual Cue:** Terminal showing `artifacts/phase3/docker_sandbox_proof.json`.
@@ -58,6 +60,6 @@
   ```bash
   python -m scripts.ops.checkpoint2_readiness --testnet-proof artifacts/phase3/testnet_proof.json --docker-proof artifacts/phase3/docker_sandbox_proof.json
   ```
-- **On-Screen Action:** Show `VERIFIED_LOCAL: VERIFIED`, `zero_em_dashes: VERIFIED`, `PHASE3_EXTERNAL: 3/4 VERIFIED` (including live Vercel web portal `https://vantage-subnet.vercel.app` and Chain 945 v3 MerkleRegistry `0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`), and our 1-command Ubuntu 24.04 VPS bootstrapper ready for multi-region witnesses.
+- **On-Screen Action:** Show `VERIFIED_LOCAL: VERIFIED`, `zero_em_dashes: VERIFIED`, and `PHASE3_EXTERNAL: 3/4 VERIFIED` from the readiness CLI, alongside the live Azure HTTPS gateway (`https://48-193-41-41.sslip.io`) paired with Azure miners `UID 6/7` at the `0.25x` datacenter cap, the Vercel portal (`https://vantage-subnet.vercel.app`), and Chain 945 v3 MerkleRegistry `0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`. State clearly that the CLI's remaining proof is independent physical/residential multi-region egress; show the Ubuntu 24.04 VPS bootstrapper as the deployment path, not as completed proof.
 - **Voiceover:**
-  > "Our 6-job CI suite is green with 674 unique tests and zero skipped tests on Rust, Bittensor v11, Playwright, and Foundry. Gates 1, 2, and 4 are verified across Docker, Finney NetUID 682, Chain 945 v3, and Vercel, and our 1-command Ubuntu bootstrapper is ready to bring physical multi-region egress witnesses online ahead of Final Submission on January 12, 2027. Vantage: see what scanners miss."
+  > "Our 6-job CI suite is green with 675 unique tests and zero skipped tests on Rust, Bittensor v11, Playwright, and Foundry. The Azure HTTPS gateway is live with two active datacenter miners, alongside our Docker sandbox, Finney NetUID 682 evidence, Chain 945 v3 registry, and Vercel portal. The readiness CLI remains at 3 of 4 external proofs because independent physical egress is still outstanding; residential multi-region coverage is not claimed. Our Ubuntu bootstrapper is the deployment path for that work ahead of Final Submission on January 12, 2027. Vantage: see what scanners miss."
