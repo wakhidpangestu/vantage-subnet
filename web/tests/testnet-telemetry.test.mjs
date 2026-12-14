@@ -131,6 +131,18 @@ test("web/src contains zero dead explorer URLs and uses live Polkadot.js Finney 
   assert.equal(EVM_EXPLORER_URL, CONTRACT_SOURCE_URL);
   assert.equal(VERIFIED_NETUID_682_SNAPSHOT.explorerUrl, FINNEY_EXPLORER_URL);
   assert.equal(VERIFIED_NETUID_682_SNAPSHOT.registryExplorerUrl, CONTRACT_SOURCE_URL);
+  assert.equal(
+    VERIFIED_NETUID_682_SNAPSHOT.registryAddress,
+    "0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F",
+  );
+  assert.equal(
+    VERIFIED_NETUID_682_SNAPSHOT.sampleDeployTx,
+    "0xfff052a7e15f0dcc532a4d4091a5e1dece5f2d0277e7fd2b53b4d010cb142f6f",
+  );
+  assert.equal(
+    VERIFIED_NETUID_682_SNAPSHOT.sampleAnchorTx,
+    "0x88a91eb8e8a29023514c5ff1654ec7c2a18ad635be8f9422a0e56334bdc63e85",
+  );
 });
 
 test("public UI components and pages leak zero local/dev endpoints or raw env vars", () => {

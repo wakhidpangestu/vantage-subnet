@@ -60,8 +60,8 @@ export const VERIFIED_NETUID_682_SNAPSHOT = Object.freeze({
   sampleAnchoredDomain: "arb-airdrop-claim.example",
   sampleDomainHash: `0x${SAMPLE_DOMAIN_HASH}`,
   sampleReportId: "0xc76db7c292ecfdbeb926da484726c11fcdfff194736786e541c684dee4c7bc2d",
-  sampleDeployTx: "0x429acecff3e434f04052891735445d948cdcfd7518ebb5f337c477ca6c2f0c58",
-  sampleAnchorTx: "0x260c98375b2be5307445af68dec9b6c6d3b6b9f62b3452a3694fd63ba4757c65",
+  sampleDeployTx: "0xfff052a7e15f0dcc532a4d4091a5e1dece5f2d0277e7fd2b53b4d010cb142f6f",
+  sampleAnchorTx: "0x88a91eb8e8a29023514c5ff1654ec7c2a18ad635be8f9422a0e56334bdc63e85",
   neurons: [
     { uid: 0, role: "Validator #1", region: "US-DC", asnTier: "datacenter", validatorPermit: true, hotkeyPrefix: "5FqQGQrk", weight: 1.0, dividends: 1.0, emissionAlpha: 147.60 },
     { uid: 1, role: "Validator #2", region: "EU-GB", asnTier: "datacenter", validatorPermit: true, hotkeyPrefix: "5GqHkNaz", weight: 0.0, incentive: 0.0, legacyInactive: true },
