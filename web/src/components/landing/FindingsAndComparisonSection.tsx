@@ -214,7 +214,7 @@ curl -X POST "$VANTAGE_GATEWAY_URL/v1/rpc" \\
       { n: 905, t: "  return computed == root;" },
     ],
     explain: [
-      "Provides O(1) per-epoch Merkle root verification for wallets and explorers to verify domain, zkTLS commitment, and region on-chain.",
+      "Provides O(1) per-epoch Merkle root verification for wallets and explorers to verify domain, 2PC-TLS commitment, and region on-chain.",
       "Connected to: latestRoot(), getEpochRoot(), verifyThreat().",
     ],
     checklist: [
@@ -253,7 +253,7 @@ const COMPARE_ITEMS = [
     cardMeta: "APAC-ID + LATAM-BR",
     rows: [
       { badge: "Cloaked", name: "Permit2.permitTransferFrom", detail: "delta 94%" },
-      { badge: "zkTLS", name: "8-region .presentation.tlsn", detail: "<32 KB" },
+      { badge: "2PC-TLS", name: "8-region .presentation.tlsn", detail: "<32 KB" },
       { badge: "Gate", name: "JSON-RPC error -32000", detail: "blocked" },
     ],
   },
@@ -318,7 +318,7 @@ const FAQ_ITEMS = [
   {
     cat: "security",
     q: "What is live across Hybrid Rust-First Runtime, NetUID 682, and Chain 945?",
-    a: "Hybrid Rust-First Runtime (vantage cluster binary + thin Python Bittensor v11.3.11 bridge + Foundry): Tier-0 revm 43.0.3 (EVM) + LiteSVM 0.18.4 (Solana) state-diff, Tier-1 rquickjs 0.15 (2 MiB) QuickJS + EIP-6963 honey-wallet + tract-onnx 0.23, Tier-2 UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) + vantage-tlsn (tlsn 0.1.0-beta.1) + PBQC RTT (200 km/ms, <= 25 ms), Finney NetUID 682 multi-UID CRv3 cohort (block 8616539, 6 UIDs / 4 coldkeys / 2 validators), VantageThreatRegistry v3 per-epoch Merkle registry on Subtensor EVM Chain 945 (77/77 Foundry tests), and Chrome MV3 + MCP Server (vantage_verify_tx).",
+    a: "Hybrid Rust-First Runtime (vantage cluster binary + thin Python Bittensor v11.3.11 bridge + Foundry): Tier-0 revm 43.0.3 (EVM) + LiteSVM 0.18.4 (Solana) state-diff, Tier-1 rquickjs 0.15 (2 MiB) QuickJS + EIP-6963 honey-wallet + tract-onnx 0.23, Tier-2 UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) + vantage-tlsn (tlsn 0.1.0-beta.1) + PBQC RTT (200 km/ms, <= 25 ms), Finney NetUID 682 multi-UID CRv3 cohort (block 8655402, 8 UIDs / 6 coldkeys / 2 validators; Azure UID 6 and UID 7 live, CRv3 8655333-0007 reveal pending), VantageThreatRegistry v3 per-epoch Merkle registry on Subtensor EVM Chain 945 (77/77 Foundry tests), and Chrome MV3 + MCP Server (vantage_verify_tx).",
   },
   {
     cat: "integration",
@@ -818,10 +818,10 @@ export function FindingsAndComparisonSection({
   const livePillsRow1 = useMemo(() => {
     const base = [
       "NetUID 682 · Live CRv3",
-      "block 8616539 · 6 UIDs CRv3",
-      "8-Region zkTLS · <32 KB .tlsn",
+      "8 UIDs · CRv3 8655333-0007",
+      "8-Region 2PC-TLS · <32 KB .tlsn",
       "77/77 Foundry · Merkle v3",
-      "200 km/ms · PBQC <= 25 ms",
+      "TLS cap <= 25 ms · geo-RTT + 45 ms",
     ];
     if (feed?.items?.length) {
       return [
@@ -1001,7 +1001,7 @@ export function FindingsAndComparisonSection({
           <div className="lp-ask-dots" />
           <span className="lp-ask-glyph">0x30f2</span>
           <span className="lp-ask-glyph">-32000</span>
-          <span className="lp-ask-glyph">zkTLS</span>
+          <span className="lp-ask-glyph">2PC-TLS</span>
           <span className="lp-ask-glyph">NetUID</span>
           <span className="lp-ask-glyph">1/k</span>
           <span className="lp-ask-glyph">200km/ms</span>

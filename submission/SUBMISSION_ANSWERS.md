@@ -41,20 +41,24 @@ Copy-paste pack for **Checkpoint #1 Project Proposal (Completed Dec 9, 2026)**, 
 - **Project URL\*:** `https://vantage-subnet.vercel.app`
 - **Wallet Address\*:** `[To fill on final submit: non-custodial USDC payout address directly in HackQuest form - never commit payout addresses or private keys to git]`
 - **Anything else you'd like us to know? (Optional) (286 / 300 chars):**
-  `Option A ships a Rust 3-tier engine (revm 43, LiteSVM, QuickJS, ONNX, vantage-tlsn), Bittensor v11 CRv3 NetUID 682 (6 UIDs), Chain 945 MerkleRegistry v3 (77/77 Foundry), UID 10001 sandbox, MV3+MCP guard, 659 CI tests, 0% Top-20 DeFi FPR & live Vercel UI. Gate 3 egress hosts pending.`
-- **Testnet NetUID:** `682 (Finney Testnet wss://test.finney.opentensor.ai:443, 6 UIDs / 4 coldkeys / 6 hotkeys, Val#1 5FqQGQrk...GyMq & Val#2 5GqHkNaz...1B82 CRv3 commits; Chain 945 v3 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F)` `[To fill on final submit: fresh NetUID 682 block height after Stage B burn-in]`
+  `Option A ships a Rust 3-tier engine (revm 43, LiteSVM, QuickJS, ONNX, vantage-tlsn), Bittensor v11 CRv3 NetUID 682 (8 UIDs), Chain 945 MerkleRegistry v3 (77/77 Foundry), UID 10001 sandbox, MV3+MCP guard, 674 CI tests, 0% Top-20 DeFi FPR & live Vercel UI. Gate 3 egress hosts pending.`
+- **Testnet NetUID:** `682 (Finney Testnet wss://test.finney.opentensor.ai:443, 8 UIDs / 6 coldkeys / 8 hotkeys, Val#1 5FqQGQrk...GyMq CRv3 commit 8655333-0007 over Azure miners UID 6 48.193.41.41:8091 & UID 7 20.205.40.66:8092, reveal_round 34802614 pending; Chain 945 v3 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F)` `[To fill on final submit: fresh NetUID 682 block height after Stage B burn-in]`
 - **Demo & Pitch Video Link\*:** `[To fill on final submit: HackQuest pitch/demo URL recorded from submission/DEMO_VIDEO_SCRIPT.md]`
 
 ---
 
-## Part 2: Verified Finney Testnet NetUID 682 Identities (`artifacts/phase3/testnet_proof.json`)
+## Part 2: Live Finney Testnet NetUID 682 Roster (`8` UIDs, live `bt.metagraph.fetch` at block `8655402`)
 
-- **UID 0 (Owner / Validator #1, `validator_permit=true`):** Hotkey `5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq` | Coldkey `5FWWN9pvuSCcta7a9HtuFNWPvD7JTCmqU3nfoyZeNVq8yzxQ`
-- **UID 1 (Validator #2, `validator_permit=true`):** Hotkey `5GqHkNazZZYh9QGKGwsryciCMACgXPFmUBx6cyGQepQP1B82` | Coldkey `5Ca1uHkUFSAf8pxeCEnMa84PsSDtSx5U5Rbxg51zRKrmCT3u`
-- **UID 2 (APAC-ID Residential Miner):** Hotkey `5HDku9dz9En1C3E9EdmhAEta2gopQzF3Q89DE3EGdF4Q1gjL` *(shares owner coldkey; independent coldkey re-registration is a Stage B operational step)*
-- **UID 3 (EU-DE Residential Miner):** Hotkey `5HgBmYKmAVtxAzgikW1YW1zyHbbv7ZbNgzkZR5FL6eNhy1g3` *(shares owner coldkey; independent coldkey re-registration is a Stage B operational step)*
-- **UID 4 (LATAM-BR Residential Miner):** Hotkey `5FvErcTzsCnD16NZZFGFwnV1mBWYLeJH5KVecSAPhN3fpwf9` | Coldkey `5EfJTPSeYFCSbqPU25Hxn1T2gbUWBit1qG13bwLwy27sTfS1`
-- **UID 5 (US-DC Canary-Failing Adversary, weighted `0.0`):** Hotkey `5G6ttbtwr3mWDtgE1QJTgBgmYEX9mmviwzYmCQZXoeGQkP22` | Coldkey `5GNNDknvaE4kCASvmV2hribP6KvSTHZ6qAkXz4CxGukZKnf6`
+- **UID 0 (Owner / Validator #1, `validator_permit=true`, Azure `--interval 1260`):** Hotkey `5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq` | Coldkey `5FWWN9pvuSCcta7a9HtuFNWPvD7JTCmqU3nfoyZeNVq8yzxQ` | First Azure CRv3 `CommitWeights` `8655333-0007` (block `8655333`, `reveal_round 34802614`, reveal pending)
+- **UID 1 (Validator #2, `validator_permit=true`):** Hotkey `5GqHkNazZZYh9QGKGwsryciCMACgXPFmUBx6cyGQepQP1B82` | Coldkey `5Ca1uHkUFSAf8pxeCEnMa84PsSDtSx5U5Rbxg51zRKrmCT3u` | Last reveal `8616333-0008`; not currently running
+- **UID 2 (Legacy APAC-ID Miner, inactive):** Hotkey `5HDku9dz9En1C3E9EdmhAEta2gopQzF3Q89DE3EGdF4Q1gjL` *(shares owner coldkey; retire or re-register on an independent coldkey before judging)*
+- **UID 3 (Legacy EU-DE Miner, inactive):** Hotkey `5HgBmYKmAVtxAzgikW1YW1zyHbbv7ZbNgzkZR5FL6eNhy1g3` *(shares owner coldkey; retire or re-register on an independent coldkey before judging)*
+- **UID 4 (Legacy LATAM-BR Miner, inactive):** Hotkey `5FvErcTzsCnD16NZZFGFwnV1mBWYLeJH5KVecSAPhN3fpwf9` | Coldkey `5EfJTPSeYFCSbqPU25Hxn1T2gbUWBit1qG13bwLwy27sTfS1`
+- **UID 5 (Legacy US-DC Canary-Failing Adversary, weighted `0.0`, inactive):** Hotkey `5G6ttbtwr3mWDtgE1QJTgBgmYEX9mmviwzYmCQZXoeGQkP22` | Coldkey `5GNNDknvaE4kCASvmV2hribP6KvSTHZ6qAkXz4CxGukZKnf6`
+- **UID 6 (APAC-ID Miner `vantage_miner_apac`, Azure `indonesiacentral` Jakarta, `active=true`):** Hotkey `5ELXZ6TuUGKVPUwfyBH837oaSBaGfJbQw1pBRELFMqipu9AG` | Independent Coldkey `5EPJ5dPUzkAc6eJYCbPTgEjpouzaCWdhxTNyU8DGH79SrmaY` | Axon `48.193.41.41:8091` (`btauth/1` required) | `sybil_factor 1.0`, `tier_multiplier 0.25` (AS8075), committed weight `0.371774`
+- **UID 7 (APAC-SG Miner `vantage_miner_eu`, Azure `eastasia` Hong Kong, `active=true`):** Hotkey `5DRmpwMAYY7heW5f5E6dYprPAbJfVtMm3JKY9MwscubWb4mU` | Independent Coldkey `5HKoJ7Bqr3nkaX5DMG3VLTgZZD7Hsn6f1Ho9noBu6oSVkBES` | Axon `20.205.40.66:8092` (`btauth/1` required) | `sybil_factor 1.0`, `tier_multiplier 0.25` (AS8075), committed weight `0.628226`
+
+*Every UID still reads `incentive = 0.0` until the CRv3 reveal at `reveal_round 34802614` lands and the next epoch runs; no `incentive > 0` is claimed before it is observed on-chain. Historical 6-UID dual-validator commits (block `8616539`) stay archived in `artifacts/phase3/testnet_proof.json`.*
 
 ---
 

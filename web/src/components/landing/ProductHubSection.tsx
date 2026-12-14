@@ -22,7 +22,7 @@ const PREVIEW_TABS = [
     label: "Telemetry",
     route: "/workbench?tab=telemetry",
     breadcrumb: "/workbench · Telemetry",
-    windowTitle: "Miner Quorum & zkTLS Witnesses",
+    windowTitle: "Miner Quorum & 2PC-TLS Witnesses",
     caption:
       "Audit 1/k /24 Sybil decay, 0.25x datacenter caps, and vantage-tlsn (2PC-TLS) + PBQC RTT witnesses.",
   },
@@ -831,7 +831,7 @@ export function ProductHubSection() {
               <div className="lab-card" style={{ position: "absolute", left: 682, top: 236, width: 262 }}>
                 <div className="lab-card-head">
                   <span className="kdot" />
-                  <b>zkTLS &amp; Consensus</b>
+                  <b>2PC-TLS &amp; Consensus</b>
                   <span className="badge st lab-badge pass">
                     <i />
                     Pass

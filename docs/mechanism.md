@@ -113,6 +113,31 @@ Each sub-term is defined as:
    - `normalize_weights(ema_scores, sharpen_power=WEIGHTS_POWER)` with `WEIGHTS_POWER = 2.0` (`subnet/reward.py:26`; Rust `vantage_core::reward::WEIGHTS_POWER`) applies `EMA_i ** 2` and distributes exact integer `WEIGHT_UNITS = 1_000_000` (all `0.0` if total `<= 0.0`). A Sybil operator splitting score `s` across `N` same-prefix hotkeys gets `N * (s/N)^2 = s^2 / N`: strictly below one honest miner for every `N >= 2`.
    - `_normalise_weight_vector(..., scale=65535)` quantizes to exact `u16_sum == 65535` without promoting near-zero weights to `1`.
 
+### 3.4 Asymmetric Penalty Design: Consensus Liar EMA Decay (`0.80 * prior`) vs Canary Fabrication Reset (`0.0`)
+
+The two penalties are deliberately different because they rest on different kinds of evidence.
+
+| Signal | Who knows the truth | Per-round effect | Why |
+| :--- | :--- | :--- | :--- |
+| **Canary fabrication** (signed 2xx answer for a validator canary the miner never fetched, or a missing hotkey-bound beacon) | The validator itself: it owns the canary origin and the per-hotkey beacon, so the verdict has no false-positive path. | Hard Gate fails, `EMA_i = 0.0` immediately, and the `(uid, hotkey)` is held at `0.0` for `CANARY_FABRICATION_PENALTY_EPOCHS = 50` (`subnet/validator.py`, `subnet/reward.py:317-319`). | Provable dishonesty against ground truth. There is nothing to wait for, so the reset is total and instant. |
+| **Consensus liar** (a same-region peer reports `clean` while a verified TLSNotary + signed-RTT whistleblower reports `cloaked_malicious` on the same target) | A third party: the conviction rests on another miner's attested evidence, not on validator ground truth. | Round score `S_i(t) = 0.0` via the `asym_raw_overrides` path, so `EMA_i(t) = 0.20 * 0.0 + 0.80 * EMA_i(t-1) = 0.80 * prior` (`subnet/validator.py`, Rust `validator/mod.rs` parity). | Honest disagreement is possible: cloakers legitimately serve different content per ISP, per time window, or per A/B bucket, CDN edges can be stale, and a compromised notary key or a colluding witness could try to frame an honest peer. A single conviction must not erase an honest miner. |
+
+Why decay is still a strong penalty:
+
+- **Repeated conviction compounds fast.** After `n` consecutive convictions `EMA = 0.80^n * prior`: `0.33x` after 5 rounds, `0.11x` after 10, `0.012x` after 20. With `WEIGHTS_POWER = 2.0` the emission share scales with `EMA^2 = 0.64^n`, so a persistent liar falls to `~1%` of its prior weight share within 10 rounds.
+- **A framing attack has a bounded blast radius.** One false conviction costs an honest miner at most one round of score (`20%` of its EMA) and is recovered by later honest rounds, so a malicious whistleblower cannot zero a competitor with one forged-but-accepted report.
+- **The whistleblower is paid immediately.** The verified witness earns full round credit while the liars decay, so telling the truth is strictly dominant in every round that convicts.
+- **Canary and outlier capping still bound the tail.** A miner that lies only occasionally keeps most of its EMA from this path alone; that case is covered by masked canaries (instant `0.0`) and by the unattested-outlier correctness cap (`0.15`) in the same `evaluate_step`.
+
+### 3.5 Two Different RTT Bounds: `25 ms` Redacted TLS Presentation Cap vs Geo-RTT Regional Ceiling (`+ 45 ms` Jitter)
+
+Vantage uses two RTT numbers that answer different questions. They are not interchangeable, and the regional geo-RTT ceiling is never `25 ms`.
+
+| Bound | Constant & Code | Formula | What it checks |
+| :--- | :--- | :--- | :--- |
+| **Redacted TLS presentation cap (`vantage-tlsn` 2PC-TLS)** | `PBQC_MAX_REGIONAL_RTT_MS = 25.0` (`subnet/zktls_bridge.py:27`, Rust `vantage_core::zktls`) | `delta_t_rtt_ms <= 25 ms`, and `d_max_km = delta_t_rtt_ms * 200 / 2` must match exactly (`<= 2,500 km`) | The MPC round recorded inside a presentation, between the miner and its regional notary anchor. Presentations above `25 ms` are rejected (`pbqc_rtt_exceeds_25ms_limit`). This is the figure in the `pbqc_redacted_tls_verify` benchmark. |
+| **Geo-RTT regional ceiling (PBQC physics)** | `C_FIBER_KM_PER_MS = 200.0`, `FIBER_MEANDER_FACTOR = 1.35`, `RESIDENTIAL_JITTER_BUDGET_MS = 45.0` (`subnet/validator.py`, `evaluate_relativistic_rtt`; Rust `vantage_core::geo_rtt`) | floor `2 * max(0, d - r) / 200` (superluminal check, `0.95` tolerance); ceiling `2 * (d + r) * 1.35 / 200 + 45 ms` | The signed witness-to-miner probe RTT against the miner's claimed region (`d` = witness-to-region distance in km, `r` = region radius in km). The `45 ms` budget absorbs residential last-mile, Wi-Fi, and CGNAT jitter, so the ceiling is always `>= 45 ms`. Example: a witness at the region centre with `r = 500 km` allows up to `6.75 + 45 = 51.75 ms`. |
+
 ---
 
 ## 4. Complete 13-Row Attack -> Defense -> Test Evidence Matrix

@@ -212,6 +212,7 @@ export interface SubnetStatusReadout {
     distinctColdkeys: number;
     distinctHotkeys: number;
     crv3RevealRound: number;
+    crv3RevealPending?: boolean;
     crv3RevealedRound: number;
     extrinsicId: string;
     revealedExtrinsicId: string;
@@ -232,7 +233,10 @@ export interface SubnetStatusReadout {
       asnTier: "residential" | "mobile" | "datacenter";
       validatorPermit: boolean;
       hotkeyPrefix: string;
+      axon?: string;
       weight: number;
+      incentive?: number;
+      legacyInactive?: boolean;
     }[];
   };
 }

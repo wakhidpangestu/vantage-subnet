@@ -1,4 +1,4 @@
-"""Tests for Vantage frontier systems: zkTLS/PBQC, Asymmetric Consensus (1-vs-7),
+"""Tests for Vantage frontier systems: 2PC-TLS/PBQC, Asymmetric Consensus (1-vs-7),
 Tier-2 Lightpanda/Playwright backend wrapper, and 24/7 Synthetic Drainer Mutator.
 """
 
@@ -180,7 +180,7 @@ def test_asymmetric_consensus_1_vs_7_and_same_region_liar_slashing() -> None:
             pbqc_rtt_passed=pbqc,
         )
 
-    # 1 verified zkTLS+PBQC witness in APAC-ID vs 7 clean regions
+    # 1 verified 2PC-TLS+PBQC witness in APAC-ID vs 7 clean regions
     reports_1v7 = [
         _rep(1, "APAC-ID", "pref_id", "residential", malicious=True, zktls=True, pbqc=True),
         _rep(2, "APAC-SG", "pref_sg", "residential"),
@@ -327,7 +327,7 @@ def test_mutator_deterministic_all_vectors_regions_and_end_to_end_pipeline() -> 
     assert {c.target_region for c in suite1} == set(CANONICAL_REGIONS)
     assert set(ALL_MUTATION_VECTORS).issubset({c.vector for c in suite1})
 
-    # Round-trip every mutated challenge through Tier-0 + zkTLS/PBQC + Asymmetric Consensus
+    # Round-trip every mutated challenge through Tier-0 + 2PC-TLS/PBQC + Asymmetric Consensus
     notary = Ed25519Keypair.from_seed(bytes([0x68] * 32))
     for challenge in suite1:
         sim = simulate_tier0_local(

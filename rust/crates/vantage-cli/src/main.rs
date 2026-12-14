@@ -780,7 +780,7 @@ fn run_bench(iterations: usize) -> serde_json::Value {
     }
     let tier0_sol_ms = t6.elapsed().as_secs_f64() * 1000.0;
 
-    // 8. zkTLS .presentation.tlsn + PBQC RTT verification
+    // 8. 2PC-TLS .presentation.tlsn + PBQC RTT verification
     let tlsn_iters = iterations.clamp(1, 200);
     let tlsn_params = TlsnBuildParams {
         server_name: "claim-airdrop.example".to_string(),

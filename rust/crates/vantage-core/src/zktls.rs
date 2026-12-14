@@ -1,4 +1,4 @@
-//! Physics-bound zkTLS / TLSNotary redacted presentation (`.presentation.tlsn`)
+//! Physics-bound 2PC-TLS / TLSNotary redacted presentation (`.presentation.tlsn`)
 //! builder and verifier with PBQC RTT light-speed bounds (`c_fiber = 200 km/ms`, `<= 25 ms`).
 //!
 //! Security guarantees:

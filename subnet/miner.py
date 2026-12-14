@@ -1128,8 +1128,14 @@ def run_miner_server(
     allow_open: bool = False,
     min_validator_stake: float = 0.0,
     require_validator_permit: bool = True,
+    axon_lookup_fn: Optional[Callable[[], Any]] = None,
 ) -> None:
     """Serve miner HTTP API and announce axon on Bittensor v11 Subtensor when configured.
+
+    The axon announcement is idempotent: when the metagraph already advertises the exact
+    ``(advertised_ip, port)`` for this hotkey, ``ServeAxon`` is skipped, so fast service
+    restarts do not trip the chain's serving rate limit. ``axon_lookup_fn`` (tests) returns
+    the currently advertised axon for this hotkey, or ``None`` when it cannot be read.
 
     ``caller_policy`` must be supplied for any non-local deployment. ``allow_open`` is the
     explicit escape hatch for a local demo; without either, the probe endpoint rejects every
@@ -1148,10 +1154,14 @@ def run_miner_server(
             raise ValueError(
                 f"refusing to advertise non-routable Axon IP {advertised_ip!r} on network "
                 f"mode={mode!r}; pass --external-ip with a publicly reachable address")
-        subtensor.execute(
-            bt.ServeAxon(netuid=netuid, ip=advertised_ip, port=port),
-            wallet,
-        ).raise_for_failure()
+        _serve_axon_idempotent(
+            subtensor=subtensor,
+            wallet=wallet,
+            netuid=netuid,
+            advertised_ip=advertised_ip,
+            port=port,
+            axon_lookup_fn=axon_lookup_fn,
+        )
 
     import uvicorn
 
@@ -1170,6 +1180,128 @@ def run_miner_server(
             caller_policy = CallerPolicy(allow_open=allow_open)
     app = create_miner_app(miner, worker_fn=worker_fn, caller_policy=caller_policy)
     uvicorn.run(app, host=host, port=port)
+
+
+def _parse_axon_endpoint(axon: Any) -> Optional[Tuple[str, int]]:
+    """Normalise a metagraph axon ('ip:port', '[v6]:port', URL, or AxonInfo-like) to (ip, port)."""
+    if axon is None:
+        return None
+    if not isinstance(axon, str):
+        ip_attr = getattr(axon, "ip", None)
+        port_attr = getattr(axon, "port", None)
+        if ip_attr is not None and port_attr is not None:
+            try:
+                return str(ipaddress.ip_address(str(ip_attr).strip())), int(port_attr)
+            except (TypeError, ValueError):
+                return None
+        axon = str(axon)
+    raw = axon.strip()
+    if not raw or any(ch.isspace() for ch in raw):
+        return None
+    try:
+        parsed = urlsplit(raw if "://" in raw else f"http://{raw}")
+        host = parsed.hostname
+        port = parsed.port
+    except ValueError:
+        return None
+    if not host or port is None:
+        return None
+    try:
+        return str(ipaddress.ip_address(host)), int(port)
+    except ValueError:
+        return None
+
+
+def _axon_matches(axon: Any, ip: str, port: int) -> bool:
+    """True only when ``axon`` advertises exactly ``(ip, port)``; '0:0' and unparsable never match."""
+    parsed = _parse_axon_endpoint(axon)
+    if parsed is None:
+        return False
+    try:
+        wanted_ip = str(ipaddress.ip_address((ip or "").strip()))
+    except ValueError:
+        return False
+    return parsed == (wanted_ip, int(port)) and int(port) > 0
+
+
+def _is_serving_rate_limit_error(exc: BaseException) -> bool:
+    """Detect the chain's serving rate limit (e.g. ``ServingRateLimitExceeded``) in an error."""
+    normalised = "".join(ch for ch in str(exc).lower() if ch.isalpha())
+    normalised += "".join(ch for ch in type(exc).__name__.lower() if ch.isalpha())
+    return "ratelimit" in normalised or "toofast" in normalised
+
+
+def _default_axon_lookup(subtensor: Any, netuid: int, hotkey: str) -> Any:
+    """Read this hotkey's advertised axon via Bittensor v11 ``bt.metagraph.fetch``.
+
+    Only used with a real ``bt.Subtensor``; anything else (test doubles) returns ``None`` so
+    the caller falls back to submitting ``ServeAxon`` exactly as before.
+    """
+    subtensor_cls = getattr(bt, "Subtensor", None) if bt is not None else None
+    if not hotkey or subtensor_cls is None or not isinstance(subtensor, subtensor_cls):
+        return None
+    from subnet.validator import _fetch_metagraph_compat
+
+    network = getattr(subtensor, "network", None) or "test"
+    metagraph = _fetch_metagraph_compat(subtensor, netuid, network=network)
+    for neuron in list(getattr(metagraph, "neurons", []) or []):
+        if str(getattr(neuron, "hotkey", "") or "").strip() == hotkey:
+            return getattr(neuron, "axon", None)
+    return None
+
+
+def _emit_serve_axon_event(event: str, **fields: Any) -> None:
+    print(json.dumps({"event": event, **fields}, sort_keys=True), flush=True)
+
+
+def _serve_axon_idempotent(
+    *,
+    subtensor: Any,
+    wallet: Any,
+    netuid: int,
+    advertised_ip: str,
+    port: int,
+    axon_lookup_fn: Optional[Callable[[], Any]] = None,
+) -> str:
+    """Announce the axon only when the metagraph does not already advertise ``(ip, port)``.
+
+    Returns ``"skipped"``, ``"submitted"`` or ``"rate_limited_already_advertised"``. A serving
+    rate-limit failure is tolerated only when a fresh metagraph read confirms the exact same
+    endpoint is already advertised; every other failure is raised unchanged.
+    """
+    hotkey = str(getattr(getattr(wallet, "hotkey", None), "ss58_address", "") or "")
+    endpoint = f"{advertised_ip}:{int(port)}"
+
+    def _lookup() -> Any:
+        try:
+            if axon_lookup_fn is not None:
+                return axon_lookup_fn()
+            return _default_axon_lookup(subtensor, netuid, hotkey)
+        except Exception as exc:  # metagraph read is best-effort; never blocks serving
+            _emit_serve_axon_event(
+                "serve_axon_lookup_failed", netuid=int(netuid), error=type(exc).__name__)
+            return None
+
+    if _axon_matches(_lookup(), advertised_ip, port):
+        _emit_serve_axon_event(
+            "serve_axon_skipped", netuid=int(netuid), axon=endpoint,
+            reason="metagraph_already_advertises_endpoint")
+        return "skipped"
+
+    try:
+        subtensor.execute(
+            bt.ServeAxon(netuid=netuid, ip=advertised_ip, port=port),
+            wallet,
+        ).raise_for_failure()
+    except Exception as exc:
+        if _is_serving_rate_limit_error(exc) and _axon_matches(_lookup(), advertised_ip, port):
+            _emit_serve_axon_event(
+                "serve_axon_rate_limited", netuid=int(netuid), axon=endpoint,
+                reason="endpoint_already_advertised_continuing")
+            return "rate_limited_already_advertised"
+        raise
+    _emit_serve_axon_event("serve_axon_submitted", netuid=int(netuid), axon=endpoint)
+    return "submitted"
 
 
 def _is_unroutable_axon_ip(ip_value: str) -> bool:

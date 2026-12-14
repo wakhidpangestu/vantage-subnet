@@ -131,7 +131,7 @@ export function TelemetryBoard({
               </button>
               <span className="font-mono text-[11.5px] text-dim tabular-nums sm:text-[12px]">
                 {telemetry?.executionMode === "offline_demo"
-                  ? `Verified Snapshot · NetUID 682 (#${(subnetStatus?.blockNumber ?? telemetry?.blockNumber ?? 8616539).toLocaleString()} · ${miners.length} UIDs)`
+                  ? `Verified Snapshot · NetUID 682 (#${(subnetStatus?.blockNumber ?? telemetry?.blockNumber ?? 8655402).toLocaleString()} · ${miners.length} UIDs)`
                   : `${runtime.label} · ${telemetry?.executionMode || "Connecting..."}`}
               </span>
             </div>
@@ -184,7 +184,7 @@ export function TelemetryBoard({
             <SfRadioIcon className="mt-0.5 size-4 shrink-0 text-green" aria-hidden="true" />
             <div className="min-w-0">
               <div className="font-medium text-green">
-                Verified Finney NetUID 682 Snapshot Active ({miners.length} UIDs · Block #{(subnetStatus?.blockNumber ?? telemetry?.blockNumber ?? 8616539).toLocaleString()})
+                Verified Finney NetUID 682 Snapshot Active ({miners.length} UIDs · Block #{(subnetStatus?.blockNumber ?? telemetry?.blockNumber ?? 8655402).toLocaleString()})
               </div>
               <p className="mt-0.5 font-mono text-[12px] text-muted">
                 Displaying live Finney NetUID 682 RPC status + verified dual-validator CRv3 cohort snapshot (Epoch #{subnetStatus?.epoch ?? telemetry?.epoch ?? 28} · Chain 945 VantageThreatRegistry v3). Connect a local vantage cluster on :8080 to stream live worker probes.
@@ -231,7 +231,7 @@ export function TelemetryBoard({
               <p className="mt-0.5 font-mono text-[11.5px] text-dim tabular-nums sm:text-[12px]">
                 NetUID {telemetry?.netuid ?? subnetStatus?.netuid ?? 682} · Epoch{" "}
                 {telemetry?.epoch ?? subnetStatus?.epoch ?? 28} · Block #
-                {(telemetry?.blockNumber ?? subnetStatus?.blockNumber ?? 8616539).toLocaleString()}
+                {(telemetry?.blockNumber ?? subnetStatus?.blockNumber ?? 8655402).toLocaleString()}
               </p>
             </div>
             <span className="font-mono text-[11px] text-dim sm:text-[12px]">
@@ -614,7 +614,7 @@ export function TelemetryBoard({
           </div>
         </div>
 
-        {/* Recent Redacted zkTLS Witness Attestation Log */}
+        {/* Recent Redacted 2PC-TLS Witness Attestation Log */}
         <div
           data-testid="zktls-attestation-log"
           className="rounded-card border border-white/[.08] bg-card-grad p-4 shadow-soft sm:p-6"
@@ -622,10 +622,10 @@ export function TelemetryBoard({
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[.07] pb-3.5">
             <div>
               <h2 className="text-[16px] font-medium tracking-tight text-fg sm:text-[17px]">
-                Recent Redacted zkTLS Witness Attestations
+                Recent Redacted 2PC-TLS Witness Attestations
               </h2>
               <p className="mt-0.5 font-mono text-[11.5px] text-dim">
-                vantage-tlsn (2PC-TLS .presentation.tlsn &lt; 32 KB) + PBQC RTT (&lt;= 25 ms @ 200 km/ms)
+                vantage-tlsn (2PC-TLS .presentation.tlsn &lt; 32 KB) · presentation cap &lt;= 25 ms · geo-RTT 2(d+r)*1.35/200 + 45 ms jitter
               </p>
             </div>
             <span className="rounded-chip border border-green/35 bg-[#16261c] px-2.5 py-0.5 font-mono text-[11px] text-green">

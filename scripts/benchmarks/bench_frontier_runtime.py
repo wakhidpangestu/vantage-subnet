@@ -1,7 +1,7 @@
 """Measure real end-to-end latencies for Vantage frontier runtime components.
 
 Runs the compiled Rust release binary (`vantage bench`) plus Python Tier-0,
-zkTLS/PBQC, and MCP verification loops, emitting exact measured timings.
+2PC-TLS/PBQC, and MCP verification loops, emitting exact measured timings.
 """
 
 from __future__ import annotations
@@ -80,7 +80,7 @@ def run_benchmark(iterations: int = 2000) -> Dict[str, Any]:
         assert res["blocked"] is True
     py_tier0_ms = (time.perf_counter() - t0) * 1000.0
 
-    # Python zkTLS verify benchmark
+    # Python 2PC-TLS verify benchmark
     notary = Ed25519Keypair.from_seed(bytes([0x42] * 32))
     _, raw_tlsn = build_redacted_presentation(
         server_name="claim-airdrop.example",

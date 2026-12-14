@@ -179,23 +179,28 @@ function computeSpeedScore(
   return clamp01(1.0 - (latencyMs - floorMs) / span);
 }
 
-function computeSybilFactors(observations: SimMinerInput[]): Record<number, number> {
+/** Bucket for observations with no verified ip prefix (mirrors subnet/reward.py and vantage-core). */
+export const UNVERIFIED_PREFIX_BUCKET = "__unverified_prefix__";
+
+/**
+ * 1/k Sybil decay per ip-prefix cluster. A missing or blank ipPrefixHash is never a free pass:
+ * every such observation shares the "__unverified_prefix__" bucket and decays by 1/k together,
+ * exactly like compute_sybil_factors in subnet/reward.py and the Rust reward module.
+ */
+export function computeSybilFactors(observations: SimMinerInput[]): Record<number, number> {
   const counts: Record<string, number> = {};
-  const prefixByUid: Record<number, string | null> = {};
+  const prefixByUid: Record<number, string> = {};
 
   for (const obs of observations) {
-    if (obs.ipPrefixHash && obs.domHash) {
-      prefixByUid[obs.uid] = obs.ipPrefixHash;
-      counts[obs.ipPrefixHash] = (counts[obs.ipPrefixHash] ?? 0) + 1;
-    } else {
-      prefixByUid[obs.uid] = null;
-    }
+    const raw = typeof obs.ipPrefixHash === "string" ? obs.ipPrefixHash.trim() : "";
+    const bucket = raw || UNVERIFIED_PREFIX_BUCKET;
+    prefixByUid[obs.uid] = bucket;
+    counts[bucket] = (counts[bucket] ?? 0) + 1;
   }
 
   const out: Record<number, number> = {};
   for (const obs of observations) {
-    const pref = prefixByUid[obs.uid];
-    out[obs.uid] = pref ? 1.0 / counts[pref] : 1.0;
+    out[obs.uid] = 1.0 / counts[prefixByUid[obs.uid]];
   }
   return out;
 }

@@ -270,7 +270,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
   const activeMinersDisplay =
     health && telemetry && telemetry.executionMode !== "offline_demo"
       ? String(telemetry.miners.length)
-      : String(subnetStatus?.minersCount ?? 6);
+      : String(subnetStatus?.minersCount ?? 8);
   const flaggedCountDisplay = feed ? String(feed.items.length) : "4";
   const liveFinneyBlock =
     testnet?.finney.reachable && testnet.finney.blockNumber !== null
@@ -328,7 +328,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                 <span>
                   Live on <span className="text-fg">NetUID 682</span>{" "}
                   <span className="text-green">
-                    #{(subnetStatus?.blockNumber ?? 8616539).toLocaleString()}
+                    #{(subnetStatus?.blockNumber ?? 8655402).toLocaleString()}
                   </span>
                 </span>
               )}
@@ -389,9 +389,9 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
         >
           {[
             { value: "30.68 µs Rust Parse", note: "Tier-0/1 hot-path drainer AST" },
-            { value: "8 Witness Regions", note: "APAC · EU · US · LATAM zkTLS" },
+            { value: "8 Witness Regions", note: "APAC · EU · US · LATAM 2PC-TLS" },
             { value: "77/77 Foundry Tests", note: "Merkle Registry v3" },
-            { value: "200 km/ms PBQC RTT", note: "zkTLS <= 25 ms · geo-RTT + 45 ms jitter" },
+            { value: "200 km/ms PBQC RTT", note: "TLS presentation cap <= 25 ms · geo-RTT + 45 ms jitter" },
           ].map((metric) => (
             <div
               key={metric.value}
@@ -931,7 +931,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                         <div className="lab-prow">
                           <span className="lab-pin">
                             <i className="sock" style={{ "--c": "var(--yellow)" } as React.CSSProperties} />
-                            <em>zkTLS (.tlsn &lt;32 KB)</em>
+                            <em>2PC-TLS (.tlsn &lt;32 KB)</em>
                           </span>
                           <span className="lab-pout">
                             <em>Permit2/Seaport/ERC20</em>
@@ -998,7 +998,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                             </span>
                           </div>
                           <div className="mt-2 font-mono text-[11.5px] text-dim">
-                            block 8616375 · 6 UIDs · CRv3 34646471
+                            block 8655333 · 8 UIDs · CRv3 34802614
                           </div>
                         </div>
                       </div>
@@ -1034,7 +1034,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                             telemetry:{" "}
                             {gatewayStatus === "online"
                               ? `Live Gateway (${activeMinersDisplay} UIDs)`
-                              : `NetUID 682 Snapshot (#${(subnetStatus?.blockNumber ?? 8616539).toLocaleString()} · ${activeMinersDisplay} UIDs)`}
+                              : `NetUID 682 Snapshot (#${(subnetStatus?.blockNumber ?? 8655402).toLocaleString()} · ${activeMinersDisplay} UIDs)`}
                           </div>
                         </div>
                       </div>

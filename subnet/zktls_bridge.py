@@ -1,4 +1,4 @@
-"""Physics-bound zkTLS / TLSNotary redacted presentation bridge (`.presentation.tlsn`).
+"""Physics-bound 2PC-TLS / TLSNotary redacted presentation bridge (`.presentation.tlsn`).
 
 Mirrors `rust/crates/vantage-core/src/zktls.rs`:
 - Enforces redacted presentation wire size strictly `< 32 KB` (`32768` bytes max exclusive).
@@ -424,7 +424,7 @@ def to_merkle_threat_record(
     *,
     verdict: int = 3,
 ) -> Dict[str, Any]:
-    """Convert a verified zkTLS presentation into a record consumable by `api.threat_merkle.build_epoch_batch`."""
+    """Convert a verified 2PC-TLS presentation into a record consumable by `api.threat_merkle.build_epoch_batch`."""
     if not verification.valid:
         raise ValueError(f"cannot build Merkle threat record from invalid presentation: {verification.reason}")
     return {

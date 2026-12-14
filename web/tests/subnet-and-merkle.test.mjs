@@ -29,7 +29,7 @@ test("getSubnetStatus combines Finney NetUID 682, Chain 945 v3 Merkle root, and 
   assert.equal(fallback.statusMode, "verified_snapshot");
   assert.equal(fallback.netuid, 682);
   assert.equal(fallback.blockNumber, VERIFIED_NETUID_682_SNAPSHOT.blockNumber);
-  assert.equal(fallback.minersCount, 6);
+  assert.equal(fallback.minersCount, 8);
   assert.equal(fallback.epoch, VERIFIED_NETUID_682_SNAPSHOT.epoch);
   assert.equal(fallback.snapshot.foundryTestsPassed, 77);
 

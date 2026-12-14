@@ -939,7 +939,7 @@ metagraph:      neuron_count={escape(str(testnet.get("neuron_count", 6)))} ({esc
           <div class="card">
             <h3>Rust Hot Path (rust/crates/*)</h3>
             <ul>
-              <li><strong>vantage-core:</strong> Pure-Rust Hard Gate, 5-factor scoring, /24 Sybil 1/k decay, equivocation 0.0, EMA (alpha=0.20), ^1.5 sharpening, u16 quantization (sum=65535), prose-safe OnceLock drainer parser, Arc ASN verifier, tiny-keccak commitments, plus pure-Rust PQC (ML-DSA-65), PBQC RTT, and zkTLS Merkle modules.</li>
+              <li><strong>vantage-core:</strong> Pure-Rust Hard Gate, 5-factor scoring, /24 Sybil 1/k decay, equivocation 0.0, EMA (alpha=0.20), ^1.5 sharpening, u16 quantization (sum=65535), prose-safe OnceLock drainer parser, Arc ASN verifier, tiny-keccak commitments, plus pure-Rust PQC (ML-DSA-65), PBQC RTT, and 2PC-TLS Merkle modules.</li>
               <li><strong>vantage-services:</strong> Modularized gateway/ (incl. Seaport OrderComponents/BulkOrder, ERC20.transfer, SwapRouter02, and 1:1 Solana pre-sign RPC guard), validator/, CGNAT relay.rs, egress_witness (/witness + wired blinded_prefix_nullifier + /rtt-challenge/init &amp; /complete), and rusqlite WAL BEGIN IMMEDIATE.</li>
               <li><strong>vantage-cli:</strong> Single binary (vantage cluster, relay, miner --relay-url, validator --relay-url, witness, bench).</li>
             </ul>
@@ -1009,7 +1009,7 @@ metagraph:      neuron_count={escape(str(testnet.get("neuron_count", 6)))} ({esc
             </p>
           </div>
           <div class="card">
-            <h3>A3. zkTLS-Ready Commitments &amp; Nullifier</h3>
+            <h3>A3. 2PC-TLS-Ready Commitments &amp; Nullifier</h3>
             <p>
               Captures real TLS peer-certificate SHA-256 digests (<span class="mono">reqwest::tls::TlsInfo</span>),
               wires unlinkable epoch-scoped <span class="mono">blinded_prefix_nullifier</span> tokens in Rust
@@ -1080,7 +1080,7 @@ metagraph:      neuron_count={escape(str(testnet.get("neuron_count", 6)))} ({esc
           </div>
         </div>
       </div>
-      {footer_bar("Frontier Cryptography | Hybrid PQC + PBQC-RTT + zkTLS-Ready Commitments")}
+      {footer_bar("Frontier Cryptography | Hybrid PQC + PBQC-RTT + 2PC-TLS-Ready Commitments")}
     </section>
     """
 

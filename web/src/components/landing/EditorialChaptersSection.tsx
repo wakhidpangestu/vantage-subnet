@@ -256,13 +256,17 @@ export function EditorialChaptersSection() {
                   <div className="lab-inner space-y-1.5 text-[12px]">
                     <div className="flex items-center justify-between">
                       <span className="rounded-[5px] border border-cyan/35 bg-cyan/[.08] px-2 py-0.5 font-mono text-[10.5px] text-cyan">
-                        ZKTLS + MERKLE
+                        2PC-TLS + MERKLE
                       </span>
                       <span className="font-mono text-fg">&lt;32 KB .tlsn</span>
                     </div>
                     <div className="flex justify-between pt-2 font-mono text-[11.5px]">
-                      <span className="text-dim">pbqc_rtt</span>
-                      <span className="text-fg">&lt;= 25 ms</span>
+                      <span className="text-dim">tls_presentation</span>
+                      <span className="text-fg">&lt;= 25 ms cap</span>
+                    </div>
+                    <div className="flex justify-between font-mono text-[11.5px]">
+                      <span className="text-dim">geo_rtt</span>
+                      <span className="text-fg">2(d+r)*1.35/200 + 45 ms</span>
                     </div>
                     <div className="flex justify-between font-mono text-[11.5px]">
                       <span className="text-dim">witness</span>
@@ -402,7 +406,7 @@ export function EditorialChaptersSection() {
               </div>
               <div className="mt-1 grid grid-cols-4 items-center gap-2 text-center font-mono text-[12px] text-fg">
                 <div className="rounded-chip bg-raised py-1">Permit2</div>
-                <div>zkTLS</div>
+                <div>2PC-TLS</div>
                 <div>0x30f28b</div>
                 <div className="text-red">-32000</div>
               </div>

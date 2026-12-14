@@ -60,7 +60,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
             text: "You want a pre-click JSON-RPC firewall returning error -32000 inside MetaMask, Rabby, Phantom, OKX, Coinbase, Solflare, and EIP-6963 wallets before any signing dialog opens.",
           },
           {
-            text: "You need vantage-tlsn (2PC-TLS, tlsn 0.1.0-beta.1) witness attestations (<32 KB redacted .presentation.tlsn) bounded by 200 km/ms PBQC RTT physics (<= 25 ms), 1-vs-7 US-DC baseline vs 7 residential witness regions, and 32-byte keccak256 commitments.",
+            text: "You need vantage-tlsn (2PC-TLS, tlsn 0.1.0-beta.1) witness attestations (<32 KB redacted .presentation.tlsn) with a redacted TLS presentation cap (<= 25 ms) and geo-RTT physics (2(d+r)*1.35/200 km/ms + 45 ms jitter budget), 1-vs-7 US-DC baseline vs 7 residential witness regions, and 32-byte keccak256 commitments.",
           },
         ],
       },
@@ -77,7 +77,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
           },
           {
             lead: "Not an unverified claim set.",
-            text: "Hybrid Rust-First Runtime delivers live Finney NetUID 682 multi-UID dual-validator CRv3 proof (block 8616539, neuron_count: 6 across 4 coldkeys / 6 hotkeys; Validator #2 8616333-0008 revealed on-chain at round 34645029, Validator #1 8616375-0006 committed for round 34646471, both validator_permit: true), live Subtensor EVM Testnet VantageThreatRegistry.sol v3 deployment (Chain ID 945, 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F), pure-Rust Tier-0 revm 43.0.3 / LiteSVM 0.18.4 + Tier-1 rquickjs 0.15 (2 MiB) & tract-onnx 0.23 + Tier-2 UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) + vantage-tlsn (tlsn 0.1.0-beta.1, <32 KB .presentation.tlsn) + PBQC RTT (<= 25 ms), CGNAT outbound relay, 77/77 Foundry tests, 659 CI tests, Chrome MV3 extension, and MCP server (vantage_verify_tx).",
+            text: "Hybrid Rust-First Runtime delivers live Finney NetUID 682 multi-UID CRv3 proof (block 8655402, neuron_count: 8 across 6 coldkeys / 8 hotkeys; Azure miners UID 6 (48.193.41.41:8091, APAC-ID) and UID 7 (20.205.40.66:8092, APAC-SG) on independent coldkeys; Validator #1 CRv3 CommitWeights 8655333-0007 with reveal_round 34802614 pending, incentives still 0.0 until reveal; historical Validator #2 reveal 8616333-0008 at round 34645029), live Subtensor EVM Testnet VantageThreatRegistry.sol v3 deployment (Chain ID 945, 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F), pure-Rust Tier-0 revm 43.0.3 / LiteSVM 0.18.4 + Tier-1 rquickjs 0.15 (2 MiB) & tract-onnx 0.23 + Tier-2 UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) + vantage-tlsn (tlsn 0.1.0-beta.1, <32 KB .presentation.tlsn) + redacted TLS presentation cap (<= 25 ms) and geo-RTT (2(d+r)*1.35/200 km/ms + 45 ms jitter budget), CGNAT outbound relay, 77/77 Foundry tests, 674 CI tests, Chrome MV3 extension, and MCP server (vantage_verify_tx).",
           },
         ],
       },
@@ -219,7 +219,7 @@ curl -X POST "$VANTAGE_GATEWAY_URL/v1/scan" \\
           },
           {
             lead: "S4 vantage-tlsn (2PC-TLS), PBQC RTT & Yuma CRv3.",
-            text: "Verifies <32 KB redacted .presentation.tlsn witnesses (tlsn 0.1.0-beta.1), 200 km/ms PBQC RTT physics (<= 25 ms), 1-vs-7 asymmetric consensus, 1/k /24 Sybil decay, and Commit-Reveal v3 weights.",
+            text: "Verifies <32 KB redacted .presentation.tlsn witnesses (tlsn 0.1.0-beta.1), redacted TLS presentation cap (<= 25 ms) plus geo-RTT physics (2(d+r)*1.35/200 km/ms + 45 ms jitter budget), 1-vs-7 asymmetric consensus, 1/k /24 Sybil decay, and Commit-Reveal v3 weights.",
           },
           {
             lead: "S5 Pre-Click -32000 Gate & Merkle v3 Anchor.",
@@ -290,7 +290,7 @@ curl -X POST "$VANTAGE_GATEWAY_URL/v1/scan" \\
     id: "security",
     group: "Core Protocol",
     title: "vantage-tlsn (2PC-TLS) & PBQC RTT",
-    lead: "Redacted <32 KB vantage-tlsn (tlsn 0.1.0-beta.1) witness attestations and 200 km/ms PBQC RTT physics (<= 25 ms), with internal fips204 inter-node signing.",
+    lead: "Redacted <32 KB vantage-tlsn (tlsn 0.1.0-beta.1) witness attestations with a <= 25 ms presentation cap and geo-RTT physics (2(d+r)*1.35/200 km/ms + 45 ms jitter budget), with internal fips204 inter-node signing.",
     blocks: [
       {
         paragraphs: [
@@ -353,8 +353,8 @@ if (same_macro || d_km <= 3500.0) && rtt_ms > max_regional_rtt_ms {
           caption: "Live Bittensor Finney Testnet Commit-Reveal v3 evidence anchored in artifacts/phase3/testnet_proof.json.",
           rows: [
             { label: "Subnet NetUID & Start", value: "682 · block 8606594", note: "Registered blk 8606585; CRv3 + Yuma3 active", tone: "green" },
-            { label: "Multi-UID Cohort & Stakes", value: "neuron_count: 6 · 4 coldkeys", note: "UID 0 & UID 1 (0.4 tTAO) both validator_permit=true; UID 2-5 miners (UID 0/2/3 share owner coldkey)", tone: "green" },
-            { label: "Dual-Validator CRv3 State", value: "8616333-0008 rev / 8616375-0006 pend", note: "Blk 8616539 · Val #2 revealed rnd 34645029 (UID 2-4); Val #1 rnd 34646471", tone: "green" },
+            { label: "Multi-UID Cohort & Stakes", value: "neuron_count: 8 · 6 coldkeys", note: "UID 0 & UID 1 validator_permit=true; live Azure miners UID 6 & UID 7 on independent coldkeys; legacy UID 2-5 inactive (UID 0/2/3 share owner coldkey)", tone: "green" },
+            { label: "Dual-Validator CRv3 State", value: "8655333-0007 committed / reveal pending", note: "Val #1 CommitWeights blk 8655333 over UID 6 & 7, reveal_round 34802614; incentive 0.0 until reveal. Historical Val #2 reveal 8616333-0008", tone: "green" },
             { label: "Datacenter Cap & Gate", value: "0.25x / 0.000000", note: "1.00x residential vs 0.25x DC; 0.0 on canary/RTT fail", tone: "yellow" },
           ],
         },
@@ -494,7 +494,7 @@ function verifyThreat(
     id: "benchmarks",
     group: "Runtime & Tools",
     title: "Benchmarks, Wild Corpus & CI",
-    lead: "Measured Rust vs Python speedups, Playwright BrowserPool RAM, Live Top-20 DeFi + 20 wild drainers, and 659 unique CI tests.",
+    lead: "Measured Rust vs Python speedups, Playwright BrowserPool RAM, Live Top-20 DeFi + 20 wild drainers, and 674 unique CI tests.",
     blocks: [
       {
         paragraphs: [
@@ -523,16 +523,16 @@ function verifyThreat(
         },
       },
       {
-        heading: "6-Job Zero-Skip GitHub Actions CI Matrix (659 Unique Automated Tests)",
+        heading: "6-Job Zero-Skip GitHub Actions CI Matrix (674 Unique Automated Tests)",
         metrics: {
           caption: "Authoritative 6-job CI matrix with 0 skipped enforced on rust/parity, bittensor-v11, browser-prober, and foundry.",
           rows: [
             { label: "rust", value: "177/177 Cargo + 12/12 parity", note: "70 core + 77 services + 1 cli + 8 revm 43.0.3 + 12 rquickjs 0.15 + 7 LiteSVM 0.18.4 + 2 tract-onnx 0.23 + fmt + clippy + bench", tone: "green" },
-            { label: "python", value: "389 unique (377 job + 12 parity)", note: "377 non-parity + 12 parity (4 bittensor, 9 browser and 4 release-binary tests run zero-skip in dedicated jobs) + 73-case + 30-case wild + zero em-dash", tone: "green" },
+            { label: "python", value: "403 unique (391 job + 12 parity)", note: "391 non-parity + 12 parity (4 bittensor, 9 browser and 4 release-binary tests run zero-skip in dedicated jobs) + 73-case + 30-case wild + zero em-dash", tone: "green" },
             { label: "bittensor-v11", value: "38/38 (0 skip)", note: "Real bittensor==11.3.11 SDK, CRv3 bittensor-drand, and Subtensor weight proofs", tone: "green" },
             { label: "browser-prober", value: "17/17 (0 skip)", note: "16 BrowserPool/sandbox tests + 1 live Chrome MV3 Chromium E2E test", tone: "green" },
             { label: "foundry", value: "77/77 (0 skip)", note: "77 unit, fuzz, invariant & 3-pass security audit tests on VantageThreatRegistry.sol v3 (CI forge prints 76: two Roots invariants reported as one run)", tone: "green" },
-            { label: "web", value: "16/16 + tsc + next build", note: "pnpm --frozen-lockfile, 16/16 proxy (15 routes), contract, Merkle and Telegram tests", tone: "green" },
+            { label: "web", value: "17/17 + tsc + next build", note: "pnpm --frozen-lockfile, 17/17 proxy (15 routes), contract, Merkle, Telegram and Yuma-mirror Sybil parity tests", tone: "green" },
           ],
         },
       },

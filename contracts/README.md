@@ -48,7 +48,7 @@ Validators publish one Merkle root per strictly increasing epoch. Anyone (wallet
 leaf = keccak256(bytes.concat(keccak256(abi.encode(
     THREAT_LEAF_TAG,          // keccak256("VANTAGE_THREAT_LEAF_V1")
     domainHash,               // bytes32, keccak256 of the normalized domain
-    presentationCommitment,   // bytes32, commitment to the zkTLS presentation
+    presentationCommitment,   // bytes32, commitment to the 2PC-TLS presentation
     regionCode,               // bytes32, left-aligned ASCII, e.g. bytes32("APAC-ID")
     verdict,                  // uint8, 1 benign, 2 suspicious, 3 malicious
     epoch                     // uint64

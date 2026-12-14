@@ -576,7 +576,7 @@ impl ReplayCache {
     }
 }
 
-/// 4-leaf domain-separated transcript Merkle commitment for zkTLS-ready evidence.
+/// 4-leaf domain-separated transcript Merkle commitment for 2PC-TLS-ready evidence.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct TranscriptCommitment {
     pub leaf_hashes: [String; 4],

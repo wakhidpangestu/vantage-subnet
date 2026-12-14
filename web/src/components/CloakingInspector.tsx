@@ -694,7 +694,7 @@ export function CloakingInspector({
               </div>
             )}
 
-            {/* zkTLS Witness Attestation + Registry Commitment Card */}
+            {/* 2PC-TLS Witness Attestation + Registry Commitment Card */}
             <div
               data-testid="inspector-zktls-card"
               className="mt-5 rounded-card border border-white/[.08] bg-card-grad p-4 shadow-soft sm:mt-6 sm:p-5"
@@ -703,7 +703,7 @@ export function CloakingInspector({
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[13px] font-medium text-fg">
-                      zkTLS Witness Attestation
+                      2PC-TLS Witness Attestation
                     </span>
                     <span className="rounded-chip border border-green/35 bg-[#16261c] px-2 py-0.5 font-mono text-[10.5px] text-green">
                       {effectiveZkTls
@@ -779,7 +779,7 @@ export function CloakingInspector({
               {matchedCase && verdict.isSimulated === true ? (
                 <div className="mt-4 border-t border-white/[.07] pt-3.5">
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-1 text-[11.5px] text-dim">
-                    <span>8-Region zkTLS Reference RTT Matrix</span>
+                    <span>8-Region 2PC-TLS Reference RTT Matrix</span>
                     <span className="font-mono">US-DC baseline vs residential witnesses</span>
                   </div>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">

@@ -59,7 +59,7 @@ const STAGES: PipelineStage[] = [
     endpoint: "reward.rs",
     summary: "2PC-TLS + PBQC RTT + CRv3",
     crateModule: "vantage-tlsn + geo_rtt.rs + reward.rs",
-    latencyBudget: "<= 25 ms PBQC · u16 sum 65535",
+    latencyBudget: "TLS cap <= 25 ms · geo-RTT + 45 ms",
     guarantee: "vantage-tlsn (tlsn 0.1.0-beta.1) 2PC-TLS witness presentations, 200 km/ms PBQC RTT, 1/k /24 Sybil decay, and drand CRv3.",
   },
   {

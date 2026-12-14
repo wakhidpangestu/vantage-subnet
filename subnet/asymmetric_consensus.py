@@ -1,11 +1,11 @@
 """Asymmetric Consensus Scoring (1-vs-7) for geo-cloaked Web3 drainer detection.
 
 Mirrors `rust/crates/vantage-core/src/asymmetric_consensus.rs`:
-- 1 cryptographically verified zkTLS + PBQC RTT drainer proof from an affected region
+- 1 cryptographically verified 2PC-TLS + PBQC RTT drainer proof from an affected region
   beats 7 clean reports from other regions, convicting the threat and awarding full
   consensus + discovery weight to the discovering witness.
 - Miners in the *same* region who falsely reported CLEAN when a verified peer proved a
-  drainer with valid zkTLS + PBQC RTT are slashed to `0.0`.
+  drainer with valid 2PC-TLS + PBQC RTT are slashed to `0.0`.
 - Preserves existing `subnet.reward` invariants: `1/k` `/24` Sybil decay before `^2` (`WEIGHTS_POWER`),
   `0.25x` datacenter ASN cap vs `1.0x` residential, Canary Trap zeroing, and exact
   `u16_sum == 65535` Bittensor weight vector quantization.
@@ -32,7 +32,7 @@ U16_MAX_SCALE = 65535
 
 @dataclass(frozen=True)
 class AsymmetricProbeReport:
-    """Regional miner report paired with zkTLS and PBQC RTT verification status."""
+    """Regional miner report paired with 2PC-TLS and PBQC RTT verification status."""
 
     observation: MinerObservation
     reported_malicious: bool
@@ -118,7 +118,7 @@ def evaluate_asymmetric_consensus(
             raw_scores[uid] = 0.0
             continue
 
-        # Same-region liar slashing when a peer witness in the same region holds valid zkTLS+PBQC proof
+        # Same-region liar slashing when a peer witness in the same region holds valid 2PC-TLS+PBQC proof
         if region in convicted_regions_set and not rep.reported_malicious:
             slashed_liar_uids_set.add(uid)
             raw_scores[uid] = 0.0

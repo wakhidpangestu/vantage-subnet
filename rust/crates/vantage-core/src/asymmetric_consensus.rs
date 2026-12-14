@@ -2,11 +2,11 @@
 //!
 //! Closes the naive majority-vote trap where 7 unaffected regions observe `CLEAN`
 //! while 1 targeted region observes a geo-cloaked drainer:
-//! - 1 cryptographically verified zkTLS + PBQC RTT drainer proof from an affected
+//! - 1 cryptographically verified 2PC-TLS + PBQC RTT drainer proof from an affected
 //!   region overrides 7 clean reports from other regions, triggering full threat
 //!   conviction and full reward weight for the discovering witness.
 //! - Miners in the *same* region who falsely reported `CLEAN` when a verified peer
-//!   proved a drainer with valid zkTLS + PBQC RTT are slashed to `0.0`.
+//!   proved a drainer with valid 2PC-TLS + PBQC RTT are slashed to `0.0`.
 //! - Preserves every existing anti-gaming invariant from `crate::reward`:
 //!   `1/k` `/24` Sybil decay before `^2` (`WEIGHTS_POWER`), `0.25x` datacenter ASN cap vs `1.0x`
 //!   residential, Canary Trap zeroing, and `u16_sum == 65535` quantization.
@@ -21,7 +21,7 @@ use crate::reward::{
     passes_hard_gate, score_response, MinerObservation, U16_MAX_SCALE, WEIGHTS_POWER,
 };
 
-/// Miner probe report combining standard observation telemetry with zkTLS/PBQC proof status.
+/// Miner probe report combining standard observation telemetry with 2PC-TLS/PBQC proof status.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AsymmetricProbeReport {
     pub observation: MinerObservation,
@@ -121,7 +121,7 @@ pub fn evaluate_asymmetric_consensus(
             eff.discovery_novelty = eff.discovery_novelty.max(0.95);
             eff.evidence_quality = 1.0;
         } else if rep.reported_malicious && (!rep.zktls_verified || !rep.pbqc_rtt_passed) {
-            // Unverified drainer claim without valid zkTLS+PBQC proof cannot convict and is penalized.
+            // Unverified drainer claim without valid 2PC-TLS+PBQC proof cannot convict and is penalized.
             eff.correctness = 0.0;
             eff.consensus_score = 0.0;
             eff.evidence_quality = 0.0;
@@ -222,7 +222,7 @@ mod tests {
     #[test]
     fn test_asymmetric_1_vs_7_dominance_and_u16_sum_65535() {
         let reports = vec![
-            // 1 verified zkTLS+PBQC witness in APAC-ID discovers geo-cloaked drainer
+            // 1 verified 2PC-TLS+PBQC witness in APAC-ID discovers geo-cloaked drainer
             make_report(
                 1,
                 "APAC-ID",
@@ -309,7 +309,7 @@ mod tests {
         let out = evaluate_asymmetric_consensus(&reports).expect("asymmetric consensus");
         assert!(
             out.threat_convicted,
-            "1 verified zkTLS+PBQC witness must beat 7 clean regions"
+            "1 verified 2PC-TLS+PBQC witness must beat 7 clean regions"
         );
         assert_eq!(out.convicted_regions, vec!["APAC-ID".to_string()]);
         assert_eq!(out.verified_witness_uids, vec![1]);
@@ -332,7 +332,7 @@ mod tests {
     #[test]
     fn test_same_region_liar_slashed_while_sybil_and_canary_preserved() {
         let reports = vec![
-            // Honest APAC-ID witness with valid zkTLS + PBQC
+            // Honest APAC-ID witness with valid 2PC-TLS + PBQC
             make_report(
                 10,
                 "APAC-ID",

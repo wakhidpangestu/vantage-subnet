@@ -9,7 +9,7 @@ Exposed tools (`tools/list` and `tools/call`):
    claimed UI intent; runs Tier-0 local simulation, State-Diff, Intent Mismatch, and
    domain-less Calldata/Graph firewall; returns verdict (`ALLOW` / `WARN` / `BLOCK`),
    JSON-RPC `-32000` error payload when blocked, state diff, and latency metrics.
-2. `vantage_check_origin`: checks domain geo-cloaking status, 8-region zkTLS witness quorum,
+2. `vantage_check_origin`: checks domain geo-cloaking status, 8-region 2PC-TLS witness quorum,
    and risk telemetry from SQLite or provided observations.
 3. `vantage_verify_merkle_threat`: integrates directly with `api/threat_merkle.py` to build
    and verify OpenZeppelin StandardMerkleTree inclusion proofs matching `VantageThreatRegistry` v3.
@@ -69,7 +69,7 @@ MCP_TOOLS: List[Dict[str, Any]] = [
     {
         "name": "vantage_check_origin",
         "description": (
-            "Check domain geo-cloaking status, 8-region zkTLS witness quorum coverage, "
+            "Check domain geo-cloaking status, 8-region 2PC-TLS witness quorum coverage, "
             "and risk telemetry across canonical Vantage regions."
         ),
         "inputSchema": {
@@ -98,7 +98,7 @@ MCP_TOOLS: List[Dict[str, Any]] = [
                 "epoch": {"type": "integer", "description": "Registry epoch number"},
                 "domain": {"type": "string", "description": "Domain name (hashed with keccak256 if domain_hash omitted)"},
                 "domain_hash": {"type": "string", "description": "Optional 0x-prefixed bytes32 domainHash"},
-                "presentation_commitment": {"type": "string", "description": "0x-prefixed bytes32 zkTLS presentation commitment"},
+                "presentation_commitment": {"type": "string", "description": "0x-prefixed bytes32 2PC-TLS presentation commitment"},
                 "region": {"type": "string", "description": "Region code e.g. APAC-ID"},
                 "verdict": {"type": "integer", "description": "1=benign, 2=suspicious, 3=malicious"},
                 "root": {"type": "string", "description": "Optional published epoch Merkle root (0x bytes32)"},

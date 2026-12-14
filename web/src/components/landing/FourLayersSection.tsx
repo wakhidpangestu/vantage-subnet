@@ -42,7 +42,7 @@ const LAYERS: LayerSpec[] = [
   {
     num: "2",
     title: "vantage-tlsn & PBQC RTT",
-    summary: "Enforce 200 km/ms PBQC RTT physics (zkTLS <= 25 ms; geo-RTT ceiling + 45 ms jitter) and vantage-tlsn (2PC-TLS) proofs.",
+    summary: "Enforce 200 km/ms PBQC RTT physics (redacted TLS presentation cap <= 25 ms; geo-RTT 2(d+r)*1.35/200 + 45 ms jitter budget) and vantage-tlsn (2PC-TLS) proofs.",
     detail:
       "1-vs-7 asymmetric consensus compares a US-DC datacenter baseline against 7 residential witness regions with redacted .presentation.tlsn proofs (tlsn 0.1.0-beta.1).",
     leftPills: [
@@ -234,7 +234,7 @@ function StepWidget({ idx }: { idx: number }) {
       <div className="w-full max-w-[600px] rounded-card border border-white/[.08] bg-[#131315] p-4 shadow-soft">
         <div className="flex items-center justify-between border-b border-white/[.06] pb-2.5 font-mono text-[11.5px]">
           <span className="text-fg">yuma_crv3_epoch</span>
-          <span className="text-fg">block 8616539 · 6 UIDs</span>
+          <span className="text-fg">block 8655402 · 8 UIDs</span>
         </div>
         <pre className="mt-3 overflow-x-auto font-mono text-[11.5px] leading-relaxed text-body">
 {`S_i = (

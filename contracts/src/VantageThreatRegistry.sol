@@ -847,7 +847,7 @@ contract VantageThreatRegistry {
     ///      THREAT_LEAF_TAG as the first value. The inner hash input is 192 bytes and the outer one
     ///      32 bytes, so a leaf preimage can never collide with a 64-byte internal node preimage.
     /// @param domainHash keccak256 of the normalized domain.
-    /// @param presentationCommitment Commitment to the zkTLS presentation backing the verdict.
+    /// @param presentationCommitment Commitment to the 2PC-TLS presentation backing the verdict.
     /// @param regionCode Left-aligned ASCII region code, e.g. bytes32("APAC-ID").
     /// @param verdict Verdict code (off-chain convention: 1 benign, 2 suspicious, 3 malicious).
     /// @param epoch Epoch whose root commits to this leaf.

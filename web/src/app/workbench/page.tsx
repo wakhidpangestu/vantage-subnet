@@ -95,7 +95,7 @@ function WorkbenchShell() {
   const activeMinersDisplay =
     health && telemetry && telemetry.executionMode !== "offline_demo"
       ? String(telemetry.miners.length)
-      : String(subnetStatus?.minersCount ?? 6);
+      : String(subnetStatus?.minersCount ?? 8);
   const resolvedEpoch =
     (telemetry && telemetry.executionMode !== "offline_demo" ? telemetry.epoch : null) ??
     health?.epoch ??
