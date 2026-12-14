@@ -3,13 +3,21 @@ import assert from "node:assert/strict";
 import {
   CANONICAL_REGIONS,
   REGISTRY_CONTRACT_ADDRESS,
+  buildChecktxPresetsKeyboard,
+  buildInlineKeyboard,
+  buildMenuKeyboard,
+  buildMerklePresetsKeyboard,
+  buildRegionPickerKeyboard,
+  buildScanPresetsKeyboard,
   checkUrlForTelegram,
+  clampCallbackData,
   extractTelegramCommandAndUrl,
   getChatRegion,
   getNetworkStatusForTelegram,
   handleTelegramUpdate,
   inspectRpcTxForTelegram,
   lookupMerkleProofForTelegram,
+  normalizeTelegramBotToken,
   parseTelegramCommand,
   setChatRegion,
   validateTargetUrl,
@@ -526,4 +534,135 @@ test("zero-typing button menus, presets, reply keyboard labels, bare 0x hex, and
     { env: {} },
   );
   assert.equal(promptMerkle.reply_markup.force_reply, true);
+});
+
+test("normalizeTelegramBotToken strips whitespace, surrounding quotes, and leading bot prefix", () => {
+  assert.equal(normalizeTelegramBotToken("  123456:ABC-xyz_99  "), "123456:ABC-xyz_99");
+  assert.equal(normalizeTelegramBotToken('"123456:ABC-xyz_99"'), "123456:ABC-xyz_99");
+  assert.equal(normalizeTelegramBotToken("'123456:ABC-xyz_99'"), "123456:ABC-xyz_99");
+  assert.equal(normalizeTelegramBotToken('  "bot123456:ABC-xyz_99"  '), "123456:ABC-xyz_99");
+  assert.equal(normalizeTelegramBotToken("'Bot987654:SecretToken'"), "987654:SecretToken");
+  assert.equal(normalizeTelegramBotToken('""'), "");
+  assert.equal(normalizeTelegramBotToken("   "), "");
+});
+
+test("dispatchTelegramApi retries without reply_to_message_id on 400 reply error and exposes non-secret diagnostics", async () => {
+  const secretToken = "888777:SuperSecretTokenValue999";
+
+  // 1. Token normalization + automatic retry without reply_to_message_id on HTTP 400 reply error
+  const sendCalls = [];
+  const retryRes = await handleTelegramUpdate(
+    { message: { message_id: 77, chat: { id: 1001 }, text: "/start" } },
+    {
+      env: { TELEGRAM_BOT_TOKEN: `  "bot${secretToken}"  ` },
+      fetchImpl: async (url, init) => {
+        const u = String(url);
+        assert.equal(u, `https://api.telegram.org/bot${secretToken}/sendMessage`);
+        const body = JSON.parse(String(init.body));
+        sendCalls.push(body);
+        if (sendCalls.length === 1) {
+          assert.equal(body.reply_to_message_id, 77);
+          return new Response(
+            JSON.stringify({
+              ok: false,
+              error_code: 400,
+              description: "Bad Request: message to be replied not found",
+            }),
+            { status: 400 },
+          );
+        }
+        assert.equal("reply_to_message_id" in body, false);
+        return new Response(JSON.stringify({ ok: true, result: { message_id: 78 } }), { status: 200 });
+      },
+    },
+  );
+  assert.equal(sendCalls.length, 2);
+  assert.equal(retryRes.telegram_sent, true);
+  assert.equal("telegram_status" in retryRes, false);
+  assert.equal("telegram_error" in retryRes, false);
+
+  // 2. Non-secret error diagnostics on API failure (401/400) + network error redacting botToken
+  const logged = [];
+  const origConsoleError = console.error;
+  console.error = (...args) => logged.push(args);
+  try {
+    const authFailRes = await handleTelegramUpdate(
+      { message: { message_id: 78, chat: { id: 1001 }, text: "/start" } },
+      {
+        env: { TELEGRAM_BOT_TOKEN: secretToken },
+        fetchImpl: async () =>
+          new Response(
+            JSON.stringify({
+              ok: false,
+              error_code: 401,
+              description: "Unauthorized",
+            }),
+            { status: 401 },
+          ),
+      },
+    );
+    assert.equal(authFailRes.telegram_sent, false);
+    assert.equal(authFailRes.telegram_status, 401);
+    assert.equal(authFailRes.telegram_error, "Unauthorized");
+    assert.equal(JSON.stringify(authFailRes).includes(secretToken), false);
+
+    const netFailRes = await handleTelegramUpdate(
+      { message: { message_id: 79, chat: { id: 1001 }, text: "/start" } },
+      {
+        env: { TELEGRAM_BOT_TOKEN: secretToken },
+        fetchImpl: async () => {
+          throw new Error(`connect ETIMEDOUT https://api.telegram.org/bot${secretToken}/sendMessage`);
+        },
+      },
+    );
+    assert.equal(netFailRes.telegram_sent, false);
+    assert.equal(netFailRes.telegram_status, 0);
+    assert.match(String(netFailRes.telegram_error), /ETIMEDOUT/);
+    assert.equal(String(netFailRes.telegram_error).includes(secretToken), false);
+    assert.equal(JSON.stringify(logged).includes(secretToken), false);
+    assert.ok(logged.length >= 2);
+  } finally {
+    console.error = origConsoleError;
+  }
+});
+
+test("all inline keyboard builders strictly obey Telegram 1..64 byte callback_data limit including 120-char domains", () => {
+  const longDomain = `${"a".repeat(110)}.example.com`;
+  const unicodeLongDomain = `${"\u8d28\u62bc".repeat(20)}.example.com`;
+  const keyboards = [
+    buildMenuKeyboard("APAC-ID"),
+    buildScanPresetsKeyboard(),
+    buildChecktxPresetsKeyboard(),
+    buildMerklePresetsKeyboard(),
+    buildRegionPickerKeyboard("LATAM-BR"),
+    buildInlineKeyboard({ targetUrl: "https://arb-airdrop-claim.xyz", domain: "arb-airdrop-claim.xyz", region: "EU-DE" }),
+    buildInlineKeyboard({ targetUrl: `https://${longDomain}/claim`, domain: longDomain, region: "APAC-ID" }),
+    buildInlineKeyboard({ targetUrl: `https://${unicodeLongDomain}/claim`, domain: unicodeLongDomain, region: "APAC-SG" }),
+  ];
+
+  for (const kb of keyboards) {
+    assert.ok(Array.isArray(kb.inline_keyboard) && kb.inline_keyboard.length > 0);
+    for (const row of kb.inline_keyboard) {
+      for (const btn of row) {
+        if ("callback_data" in btn) {
+          const byteLen = Buffer.byteLength(String(btn.callback_data), "utf8");
+          assert.ok(
+            byteLen >= 1 && byteLen <= 64,
+            `callback_data "${btn.callback_data}" exceeded 1..64 bytes (${byteLen})`,
+          );
+        }
+      }
+    }
+  }
+
+  // Long domain safely omits oversized merkle callback_data and provides URL button instead
+  const longKb = buildInlineKeyboard({ targetUrl: `https://${longDomain}/`, domain: longDomain });
+  const merkleBtn = longKb.inline_keyboard[0].find((b) => b.text === "Check Merkle Proof");
+  assert.ok(merkleBtn);
+  assert.equal("callback_data" in merkleBtn, false);
+  assert.ok(typeof merkleBtn.url === "string" && merkleBtn.url.includes(encodeURIComponent(longDomain)));
+
+  // clampCallbackData safely handles multi-byte UTF-8 characters without exceeding 64 bytes
+  const clamped = clampCallbackData(`merkle:${unicodeLongDomain}`, 64);
+  assert.ok(Buffer.byteLength(clamped, "utf8") >= 1 && Buffer.byteLength(clamped, "utf8") <= 64);
 });

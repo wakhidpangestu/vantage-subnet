@@ -5,6 +5,8 @@ import { buildUpstreamHeaders, hasConfiguredGateway, resolveUpstreamBase } from 
 
 const MAX_STATIC_HTML_BYTES = 512 * 1024;
 const DEFAULT_TIMEOUT_MS = 6000;
+const TELEGRAM_API_TIMEOUT_MS = 8000;
+const MAX_CALLBACK_DATA_BYTES = 64;
 const MAX_REDIRECT_HOPS = 2;
 const MAX_TRACKED_CHATS = 2048;
 
@@ -544,80 +546,136 @@ export function buildMerkleWorkbenchUrl(domain = null) {
   return `${WORKBENCH_MERKLE_BASE}#merkle-registry`;
 }
 
+/**
+ * Normalize TELEGRAM_BOT_TOKEN defensively:
+ * - Trim outer whitespace
+ * - Strip accidental surrounding single or double quotes
+ * - Strip accidental leading `bot` prefix before numeric bot ID (e.g. `bot123456:ABC...`)
+ * @param {string | null | undefined} rawToken
+ * @returns {string}
+ */
+export function normalizeTelegramBotToken(rawToken) {
+  let token = String(rawToken || "").trim();
+  while (
+    token.length >= 2 &&
+    ((token.startsWith('"') && token.endsWith('"')) ||
+      (token.startsWith("'") && token.endsWith("'")))
+  ) {
+    token = token.slice(1, -1).trim();
+  }
+  token = token.replace(/^bot(?=\d+:)/i, "").trim();
+  return token;
+}
+
+/**
+ * Truncate callback_data safely on UTF-8 codepoint boundaries to at most maxBytes.
+ * @param {string} value
+ * @param {number} [maxBytes]
+ * @returns {string}
+ */
+export function clampCallbackData(value, maxBytes = MAX_CALLBACK_DATA_BYTES) {
+  const str = String(value || "").trim();
+  if (!str || maxBytes <= 0) return "";
+  if (Buffer.byteLength(str, "utf8") <= maxBytes) return str;
+  let out = "";
+  let used = 0;
+  for (const ch of str) {
+    const chBytes = Buffer.byteLength(ch, "utf8");
+    if (used + chBytes > maxBytes) break;
+    out += ch;
+    used += chBytes;
+  }
+  return out;
+}
+
+/**
+ * Ensure every button with callback_data in an inline keyboard obeys Telegram's 1..64 UTF-8 byte limit.
+ * @param {Array<Array<Record<string, unknown>>>} rows
+ */
+function sanitizeInlineKeyboardRows(rows) {
+  const cleanRows = [];
+  for (const row of rows) {
+    const cleanRow = [];
+    for (const btn of row) {
+      if (btn && typeof btn === "object" && "callback_data" in btn) {
+        const safe = clampCallbackData(String(btn.callback_data || ""), MAX_CALLBACK_DATA_BYTES);
+        if (!safe) continue;
+        cleanRow.push({ ...btn, callback_data: safe });
+      } else if (btn) {
+        cleanRow.push(btn);
+      }
+    }
+    if (cleanRow.length > 0) cleanRows.push(cleanRow);
+  }
+  return { inline_keyboard: cleanRows };
+}
+
 export function buildMenuKeyboard(currentRegion = DEFAULT_REGION) {
-  return {
-    inline_keyboard: [
-      [
-        { text: "Scan URL", callback_data: "menu:scan" },
-        { text: "Decode Tx", callback_data: "menu:checktx" },
-      ],
-      [
-        { text: "Live NetUID 682", callback_data: "telemetry" },
-        { text: "Merkle Proof", callback_data: "menu:merkle" },
-      ],
-      [
-        { text: `Switch Region (${currentRegion})`, callback_data: "menu:region" },
-        { text: "Open Workbench", url: WORKBENCH_INSPECTOR_BASE },
-      ],
+  return sanitizeInlineKeyboardRows([
+    [
+      { text: "Scan URL", callback_data: "menu:scan" },
+      { text: "Decode Tx", callback_data: "menu:checktx" },
     ],
-  };
+    [
+      { text: "Live NetUID 682", callback_data: "telemetry" },
+      { text: "Merkle Proof", callback_data: "menu:merkle" },
+    ],
+    [
+      { text: `Switch Region (${currentRegion})`, callback_data: "menu:region" },
+      { text: "Open Workbench", url: WORKBENCH_INSPECTOR_BASE },
+    ],
+  ]);
 }
 
 export function buildScanPresetsKeyboard() {
-  return {
-    inline_keyboard: [
-      [
-        { text: "Uniswap Clean", callback_data: "scan_preset:uniswap" },
-        { text: "Permit2 Drainer", callback_data: "scan_preset:permit2" },
-      ],
-      [
-        { text: "MoonPay Phishing", callback_data: "scan_preset:moonpay" },
-        { text: "Google Sites Lure", callback_data: "scan_preset:gsites" },
-      ],
-      [
-        { text: "Paste Custom URL", callback_data: "prompt:scan" },
-        { text: "Back to Menu", callback_data: "menu:home" },
-      ],
+  return sanitizeInlineKeyboardRows([
+    [
+      { text: "Uniswap Clean", callback_data: "scan_preset:uniswap" },
+      { text: "Permit2 Drainer", callback_data: "scan_preset:permit2" },
     ],
-  };
+    [
+      { text: "MoonPay Phishing", callback_data: "scan_preset:moonpay" },
+      { text: "Google Sites Lure", callback_data: "scan_preset:gsites" },
+    ],
+    [
+      { text: "Paste Custom URL", callback_data: "prompt:scan" },
+      { text: "Back to Menu", callback_data: "menu:home" },
+    ],
+  ]);
 }
 
 export function buildChecktxPresetsKeyboard() {
-  return {
-    inline_keyboard: [
-      [
-        { text: "Permit2 0x30f28b7a", callback_data: "checktx:0x30f28b7a" },
-        { text: "Seaport 0xfb0f3ee1", callback_data: "checktx:0xfb0f3ee1" },
-      ],
-      [
-        { text: "ERC20 Approve 0x095ea7b3", callback_data: "checktx:0x095ea7b3" },
-        { text: "SetApprovalForAll 0xa22cb465", callback_data: "checktx:0xa22cb465" },
-      ],
-      [
-        { text: "Paste Hex Calldata", callback_data: "prompt:checktx" },
-        { text: "Back to Menu", callback_data: "menu:home" },
-      ],
+  return sanitizeInlineKeyboardRows([
+    [
+      { text: "Permit2 0x30f28b7a", callback_data: "checktx:0x30f28b7a" },
+      { text: "Seaport 0xfb0f3ee1", callback_data: "checktx:0xfb0f3ee1" },
     ],
-  };
+    [
+      { text: "ERC20 Approve 0x095ea7b3", callback_data: "checktx:0x095ea7b3" },
+      { text: "SetApprovalForAll 0xa22cb465", callback_data: "checktx:0xa22cb465" },
+    ],
+    [
+      { text: "Paste Hex Calldata", callback_data: "prompt:checktx" },
+      { text: "Back to Menu", callback_data: "menu:home" },
+    ],
+  ]);
 }
 
 export function buildMerklePresetsKeyboard() {
-  return {
-    inline_keyboard: [
-      [
-        { text: "arb-airdrop-claim.xyz", callback_data: "merkle:arb-airdrop-claim.xyz" },
-        { text: "portal-moonpay-----cdn.gitbook.io", callback_data: "merkle:portal-moonpay-----cdn.gitbook.io" },
-      ],
-      [
-        { text: "sites.google.com", callback_data: "merkle:sites.google.com" },
-        { text: "Enter Domain", callback_data: "prompt:merkle" },
-      ],
-      [
-        { text: "Open Merkle Registry", url: buildMerkleWorkbenchUrl() },
-        { text: "Back to Menu", callback_data: "menu:home" },
-      ],
+  return sanitizeInlineKeyboardRows([
+    [
+      { text: "arb-airdrop-claim.xyz", callback_data: "merkle:arb-airdrop-claim.xyz" },
+      { text: "portal-moonpay-----cdn.gitbook.io", callback_data: "merkle:portal-moonpay-----cdn.gitbook.io" },
     ],
-  };
+    [
+      { text: "sites.google.com", callback_data: "merkle:sites.google.com" },
+      { text: "Enter Domain", callback_data: "prompt:merkle" },
+    ],
+    [
+      { text: "Open Merkle Registry", url: buildMerkleWorkbenchUrl() },
+      { text: "Back to Menu", callback_data: "menu:home" },
+    ],
+  ]);
 }
 
 /**
@@ -626,10 +684,18 @@ export function buildMerklePresetsKeyboard() {
 export function buildInlineKeyboard(opts = {}) {
   const { targetUrl = null, domain = null, region = null, includeRegionSwitch = true } = opts;
   const rows = [];
+  /** @type {Array<Record<string, unknown>>} */
   const topRow = [{ text: "Open in Workbench", url: buildWorkbenchUrl(targetUrl, region) }];
   if (domain) {
-    const cleanDom = String(domain).trim().toLowerCase().slice(0, 48);
-    topRow.push({ text: "Check Merkle Proof", callback_data: `merkle:${cleanDom}` });
+    const cleanDom = String(domain).trim().toLowerCase();
+    if (cleanDom) {
+      const merkleCallback = `merkle:${cleanDom}`;
+      if (Buffer.byteLength(merkleCallback, "utf8") <= MAX_CALLBACK_DATA_BYTES) {
+        topRow.push({ text: "Check Merkle Proof", callback_data: merkleCallback });
+      } else {
+        topRow.push({ text: "Check Merkle Proof", url: buildMerkleWorkbenchUrl(cleanDom) });
+      }
+    }
   }
   rows.push(topRow);
 
@@ -652,7 +718,7 @@ export function buildInlineKeyboard(opts = {}) {
       { text: "Back to Menu", callback_data: "menu:home" },
     ]);
   }
-  return { inline_keyboard: rows };
+  return sanitizeInlineKeyboardRows(rows);
 }
 
 /**
@@ -676,7 +742,7 @@ export function buildRegionPickerKeyboard(currentRegion) {
     { text: "Live NetUID 682", callback_data: "telemetry" },
     { text: "Back to Menu", callback_data: "menu:home" },
   ]);
-  return { inline_keyboard: rows };
+  return sanitizeInlineKeyboardRows(rows);
 }
 
 /**
@@ -2119,29 +2185,130 @@ export async function getTelemetryForTelegram(options = {}) {
 }
 
 /**
+ * Remove any accidental bot token or secret URL path from error descriptions.
+ * @param {string} rawText
+ * @param {string} [botToken]
+ * @returns {string}
+ */
+function sanitizeTelegramError(rawText, botToken = "") {
+  let msg = String(rawText || "").trim();
+  if (botToken) {
+    msg = msg.split(botToken).join("[REDACTED]");
+  }
+  msg = msg.replace(/\/bot\d+:[^\s/]+/gi, "/bot[REDACTED]");
+  return msg.slice(0, 240);
+}
+
+/**
+ * Parse non-secret status and description from a Telegram Bot API response.
+ * @param {Response} res
+ * @param {string} botToken
+ * @returns {Promise<{ ok: boolean; status: number; description: string | null }>}
+ */
+async function readTelegramApiResult(res, botToken) {
+  const status = typeof res.status === "number" ? res.status : 0;
+  let description = null;
+  let apiOk = res.ok;
+  try {
+    const raw = await res.text();
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") {
+          if (typeof parsed.ok === "boolean") {
+            apiOk = res.ok && parsed.ok;
+          }
+          if (typeof parsed.description === "string" && parsed.description.trim()) {
+            description = sanitizeTelegramError(parsed.description, botToken);
+          }
+        }
+      } catch {
+        if (!res.ok) {
+          description = sanitizeTelegramError(raw, botToken);
+        }
+      }
+    }
+  } catch {
+    // Ignore body read error; fall back to HTTP status
+  }
+  if (!apiOk && !description) {
+    description = `HTTP ${status || "error"}`;
+  }
+  return { ok: apiOk, status, description };
+}
+
+/**
+ * @param {typeof fetch} fetchImpl
+ * @param {string} botToken
+ * @param {Record<string, unknown>} payload
+ * @returns {Promise<{ ok: boolean; status: number; description: string | null }>}
+ */
+async function postSendMessage(fetchImpl, botToken, payload) {
+  try {
+    const tgRes = await fetchImpl(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(TELEGRAM_API_TIMEOUT_MS),
+    });
+    return await readTelegramApiResult(tgRes, botToken);
+  } catch (err) {
+    const errMsg =
+      err && typeof err === "object" && "message" in err && typeof err.message === "string"
+        ? err.message
+        : String(err || "Network error");
+    const errName =
+      err && typeof err === "object" && "name" in err && typeof err.name === "string"
+        ? err.name
+        : "";
+    const detail = errName && !errMsg.includes(errName) ? `${errName}: ${errMsg}` : errMsg;
+    return {
+      ok: false,
+      status: 0,
+      description: sanitizeTelegramError(detail || "Telegram API request failed", botToken),
+    };
+  }
+}
+
+/**
  * @param {typeof fetch} fetchImpl
  * @param {string} botToken
  * @param {{ chatId: unknown; replyText: string; messageId?: number; replyMarkup?: unknown; callbackQueryId?: string; callbackToast?: string }} params
+ * @returns {Promise<{ ok: boolean; status: number | null; description: string | null }>}
  */
 async function dispatchTelegramApi(fetchImpl, botToken, params) {
   if (params.callbackQueryId) {
     try {
-      await fetchImpl(`https://api.telegram.org/bot${botToken}/answerCallbackQuery`, {
+      const ackRes = await fetchImpl(`https://api.telegram.org/bot${botToken}/answerCallbackQuery`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           callback_query_id: params.callbackQueryId,
           text: params.callbackToast || "Done",
         }),
-        signal: AbortSignal.timeout(3500),
+        signal: AbortSignal.timeout(TELEGRAM_API_TIMEOUT_MS),
       });
-    } catch {
-      // Non-fatal callback ack failure
+      if (!ackRes.ok) {
+        const ackInfo = await readTelegramApiResult(ackRes, botToken);
+        console.error("Telegram answerCallbackQuery failed", {
+          status: ackInfo.status,
+          description: ackInfo.description,
+        });
+      }
+    } catch (err) {
+      const errMsg =
+        err && typeof err === "object" && "message" in err && typeof err.message === "string"
+          ? err.message
+          : String(err || "Network error");
+      console.error("Telegram answerCallbackQuery failed", {
+        status: 0,
+        description: sanitizeTelegramError(errMsg, botToken),
+      });
     }
   }
 
   if (params.chatId === null || params.chatId === undefined || !params.replyText) {
-    return false;
+    return { ok: false, status: null, description: null };
   }
 
   /** @type {Record<string, unknown>} */
@@ -2153,17 +2320,26 @@ async function dispatchTelegramApi(fetchImpl, botToken, params) {
   if (params.messageId !== undefined) body.reply_to_message_id = params.messageId;
   if (params.replyMarkup) body.reply_markup = params.replyMarkup;
 
-  try {
-    const tgRes = await fetchImpl(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(3500),
-    });
-    return tgRes.ok;
-  } catch {
-    return false;
+  let result = await postSendMessage(fetchImpl, botToken, body);
+  if (
+    !result.ok &&
+    result.status === 400 &&
+    body.reply_to_message_id !== undefined &&
+    typeof result.description === "string" &&
+    /reply|message to be replied/i.test(result.description)
+  ) {
+    const retryBody = { ...body };
+    delete retryBody.reply_to_message_id;
+    result = await postSendMessage(fetchImpl, botToken, retryBody);
   }
+
+  if (!result.ok) {
+    console.error("Telegram sendMessage failed", {
+      status: result.status,
+      description: result.description,
+    });
+  }
+  return result;
 }
 
 /**
@@ -2174,7 +2350,7 @@ async function dispatchTelegramApi(fetchImpl, botToken, params) {
 export async function handleTelegramUpdate(update, options = {}) {
   const env = options.env || process.env;
   const fetchImpl = options.fetchImpl || fetch;
-  const botToken = (env.TELEGRAM_BOT_TOKEN || "").trim();
+  const botToken = normalizeTelegramBotToken(env.TELEGRAM_BOT_TOKEN);
 
   // Handle inline keyboard callback_query
   const cb = update?.callback_query && typeof update.callback_query === "object" ? update.callback_query : null;
@@ -2364,14 +2540,23 @@ export async function handleTelegramUpdate(update, options = {}) {
     }
 
     let telegramSent = false;
+    /** @type {number | null} */
+    let telegramStatus = null;
+    /** @type {string | null} */
+    let telegramError = null;
     if (botToken && (cbId || (chatId !== null && replyText))) {
-      telegramSent = await dispatchTelegramApi(fetchImpl, botToken, {
+      const dispatch = await dispatchTelegramApi(fetchImpl, botToken, {
         chatId,
         replyText,
         replyMarkup,
         callbackQueryId: cbId || undefined,
         callbackToast: toast,
       });
+      telegramSent = dispatch.ok;
+      if (!dispatch.ok && (dispatch.status !== null || dispatch.description !== null)) {
+        telegramStatus = dispatch.status;
+        telegramError = dispatch.description;
+      }
     }
 
     return {
@@ -2383,6 +2568,9 @@ export async function handleTelegramUpdate(update, options = {}) {
       reply_text: replyText,
       reply_markup: replyMarkup,
       telegram_sent: telegramSent,
+      ...(!telegramSent && telegramError !== null
+        ? { telegram_status: telegramStatus, telegram_error: telegramError }
+        : {}),
     };
   }
 
@@ -2565,13 +2753,22 @@ export async function handleTelegramUpdate(update, options = {}) {
   }
 
   let telegramSent = false;
+  /** @type {number | null} */
+  let telegramStatus = null;
+  /** @type {string | null} */
+  let telegramError = null;
   if (botToken && chatId !== null && chatId !== undefined && replyText) {
-    telegramSent = await dispatchTelegramApi(fetchImpl, botToken, {
+    const dispatch = await dispatchTelegramApi(fetchImpl, botToken, {
       chatId,
       replyText,
       messageId,
       replyMarkup,
     });
+    telegramSent = dispatch.ok;
+    if (!dispatch.ok && (dispatch.status !== null || dispatch.description !== null)) {
+      telegramStatus = dispatch.status;
+      telegramError = dispatch.description;
+    }
   }
 
   return {
@@ -2582,5 +2779,8 @@ export async function handleTelegramUpdate(update, options = {}) {
     reply_text: replyText,
     reply_markup: replyMarkup,
     telegram_sent: telegramSent,
+    ...(!telegramSent && telegramError !== null
+      ? { telegram_status: telegramStatus, telegram_error: telegramError }
+      : {}),
   };
 }

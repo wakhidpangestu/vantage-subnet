@@ -6,13 +6,15 @@ import {
   FINNEY_NETUID,
   REGISTRY_CONTRACT_ADDRESS,
   handleTelegramUpdate,
+  normalizeTelegramBotToken,
   verifyTelegramWebhookSecret,
 } from "@/lib/telegram-guard.mjs";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 20;
 
 export async function GET() {
-  const botConfigured = Boolean((process.env.TELEGRAM_BOT_TOKEN || "").trim());
+  const botConfigured = Boolean(normalizeTelegramBotToken(process.env.TELEGRAM_BOT_TOKEN));
   const secretConfigured = Boolean((process.env.TELEGRAM_WEBHOOK_SECRET || "").trim());
   const gatewayConfigured = hasConfiguredGateway();
 

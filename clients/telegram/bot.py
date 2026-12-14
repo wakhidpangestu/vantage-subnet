@@ -21,6 +21,8 @@ import httpx
 
 MAX_STATIC_HTML_BYTES = 512 * 1024
 DEFAULT_TIMEOUT_S = 6.0
+TELEGRAM_API_TIMEOUT_S = 8.0
+MAX_CALLBACK_DATA_BYTES = 64
 MAX_REDIRECT_HOPS = 2
 MAX_TRACKED_CHATS = 2048
 
@@ -318,6 +320,53 @@ def build_merkle_workbench_url(domain: Optional[str] = None) -> str:
     return f"{WORKBENCH_MERKLE_BASE}#merkle-registry"
 
 
+def normalize_bot_token(raw_token: Optional[str]) -> str:
+    """Normalize TELEGRAM_BOT_TOKEN: trim, strip surrounding quotes, strip accidental leading `bot` prefix."""
+    token = (raw_token or "").strip()
+    while len(token) >= 2 and (
+        (token.startswith('"') and token.endswith('"'))
+        or (token.startswith("'") and token.endswith("'"))
+    ):
+        token = token[1:-1].strip()
+    token = re.sub(r"^bot(?=\d+:)", "", token, flags=re.IGNORECASE).strip()
+    return token
+
+
+def clamp_callback_data(value: str, max_bytes: int = MAX_CALLBACK_DATA_BYTES) -> str:
+    """Truncate callback_data safely on UTF-8 codepoint boundaries to at most max_bytes."""
+    text = (value or "").strip()
+    if not text or max_bytes <= 0:
+        return ""
+    if len(text.encode("utf-8")) <= max_bytes:
+        return text
+    out: List[str] = []
+    used = 0
+    for ch in text:
+        ch_bytes = len(ch.encode("utf-8"))
+        if used + ch_bytes > max_bytes:
+            break
+        out.append(ch)
+        used += ch_bytes
+    return "".join(out)
+
+
+def _sanitize_inline_keyboard(rows: List[List[Dict[str, str]]]) -> Dict[str, Any]:
+    clean_rows: List[List[Dict[str, str]]] = []
+    for row in rows:
+        clean_row: List[Dict[str, str]] = []
+        for btn in row:
+            if "callback_data" in btn:
+                safe = clamp_callback_data(btn["callback_data"], MAX_CALLBACK_DATA_BYTES)
+                if not safe:
+                    continue
+                clean_row.append({**btn, "callback_data": safe})
+            else:
+                clean_row.append(btn)
+        if clean_row:
+            clean_rows.append(clean_row)
+    return {"inline_keyboard": clean_rows}
+
+
 def build_persistent_reply_keyboard() -> Dict[str, Any]:
     return {
         "keyboard": [
@@ -331,8 +380,8 @@ def build_persistent_reply_keyboard() -> Dict[str, Any]:
 
 
 def build_menu_keyboard(current_region: str = DEFAULT_REGION) -> Dict[str, Any]:
-    return {
-        "inline_keyboard": [
+    return _sanitize_inline_keyboard(
+        [
             [
                 {"text": "Scan URL", "callback_data": "menu:scan"},
                 {"text": "Decode Tx", "callback_data": "menu:checktx"},
@@ -346,12 +395,12 @@ def build_menu_keyboard(current_region: str = DEFAULT_REGION) -> Dict[str, Any]:
                 {"text": "Open Workbench", "url": WORKBENCH_INSPECTOR_BASE},
             ],
         ]
-    }
+    )
 
 
 def build_scan_presets_keyboard() -> Dict[str, Any]:
-    return {
-        "inline_keyboard": [
+    return _sanitize_inline_keyboard(
+        [
             [
                 {"text": "Uniswap Clean", "callback_data": "scan_preset:uniswap"},
                 {"text": "Permit2 Drainer", "callback_data": "scan_preset:permit2"},
@@ -365,12 +414,12 @@ def build_scan_presets_keyboard() -> Dict[str, Any]:
                 {"text": "Back to Menu", "callback_data": "menu:home"},
             ],
         ]
-    }
+    )
 
 
 def build_checktx_presets_keyboard() -> Dict[str, Any]:
-    return {
-        "inline_keyboard": [
+    return _sanitize_inline_keyboard(
+        [
             [
                 {"text": "Permit2 0x30f28b7a", "callback_data": "checktx:0x30f28b7a"},
                 {"text": "Seaport 0xfb0f3ee1", "callback_data": "checktx:0xfb0f3ee1"},
@@ -384,12 +433,12 @@ def build_checktx_presets_keyboard() -> Dict[str, Any]:
                 {"text": "Back to Menu", "callback_data": "menu:home"},
             ],
         ]
-    }
+    )
 
 
 def build_merkle_presets_keyboard() -> Dict[str, Any]:
-    return {
-        "inline_keyboard": [
+    return _sanitize_inline_keyboard(
+        [
             [
                 {"text": "arb-airdrop-claim.xyz", "callback_data": "merkle:arb-airdrop-claim.xyz"},
                 {"text": "portal-moonpay-----cdn.gitbook.io", "callback_data": "merkle:portal-moonpay-----cdn.gitbook.io"},
@@ -403,7 +452,7 @@ def build_merkle_presets_keyboard() -> Dict[str, Any]:
                 {"text": "Back to Menu", "callback_data": "menu:home"},
             ],
         ]
-    }
+    )
 
 
 def build_inline_keyboard(
@@ -418,8 +467,13 @@ def build_inline_keyboard(
         {"text": "Open in Workbench", "url": build_workbench_url(target_url, region=region)}
     ]
     if domain:
-        clean_dom = domain.strip().lower()[:48]
-        top_row.append({"text": "Check Merkle Proof", "callback_data": f"merkle:{clean_dom}"})
+        clean_dom = domain.strip().lower()
+        if clean_dom:
+            merkle_cb = f"merkle:{clean_dom}"
+            if len(merkle_cb.encode("utf-8")) <= MAX_CALLBACK_DATA_BYTES:
+                top_row.append({"text": "Check Merkle Proof", "callback_data": merkle_cb})
+            else:
+                top_row.append({"text": "Check Merkle Proof", "url": build_merkle_workbench_url(clean_dom)})
     rows.append(top_row)
 
     if target_url or domain:
@@ -443,7 +497,7 @@ def build_inline_keyboard(
                 {"text": "Back to Menu", "callback_data": "menu:home"},
             ]
         )
-    return {"inline_keyboard": rows}
+    return _sanitize_inline_keyboard(rows)
 
 
 def build_region_picker_keyboard(current_region: str) -> Dict[str, Any]:
@@ -463,7 +517,7 @@ def build_region_picker_keyboard(current_region: str) -> Dict[str, Any]:
             {"text": "Back to Menu", "callback_data": "menu:home"},
         ]
     )
-    return {"inline_keyboard": rows}
+    return _sanitize_inline_keyboard(rows)
 
 
 def is_restricted_ip(raw_ip: str) -> bool:
@@ -1962,7 +2016,7 @@ async def _send_telegram_reply(
                     "callback_query_id": callback_query_id,
                     "text": callback_toast or "Done",
                 },
-                timeout=4.0,
+                timeout=TELEGRAM_API_TIMEOUT_S,
             )
         except httpx.HTTPError:
             pass
@@ -1984,9 +2038,27 @@ async def _send_telegram_reply(
         tg_res = await http_client.post(
             f"https://api.telegram.org/bot{token}/sendMessage",
             json=body,
-            timeout=4.0,
+            timeout=TELEGRAM_API_TIMEOUT_S,
         )
-        return tg_res.status_code == 200
+        if tg_res.status_code == 200:
+            return True
+        if tg_res.status_code == 400 and "reply_to_message_id" in body:
+            desc = ""
+            try:
+                err_payload = tg_res.json()
+                if isinstance(err_payload, dict):
+                    desc = str(err_payload.get("description") or "")
+            except ValueError:
+                desc = tg_res.text or ""
+            if re.search(r"reply|message to be replied", desc, re.IGNORECASE):
+                retry_body = {k: v for k, v in body.items() if k != "reply_to_message_id"}
+                retry_res = await http_client.post(
+                    f"https://api.telegram.org/bot{token}/sendMessage",
+                    json=retry_body,
+                    timeout=TELEGRAM_API_TIMEOUT_S,
+                )
+                return retry_res.status_code == 200
+        return False
     except httpx.HTTPError:
         return False
 
@@ -2223,10 +2295,10 @@ async def process_update(
             toast = "Unknown action"
 
         telegram_sent = False
-        token = (bot_token or "").strip()
+        token = normalize_bot_token(bot_token)
         if token and (cb_id or (chat_id is not None and reply_text)):
             owned = client is None
-            http_client = client or httpx.AsyncClient(timeout=4.0, follow_redirects=False)
+            http_client = client or httpx.AsyncClient(timeout=TELEGRAM_API_TIMEOUT_S, follow_redirects=False)
             try:
                 telegram_sent = await _send_telegram_reply(
                     http_client,
@@ -2457,10 +2529,10 @@ async def process_update(
         }
 
     telegram_sent = False
-    token = (bot_token or "").strip()
+    token = normalize_bot_token(bot_token)
     if token and chat_id is not None and reply_text:
         owned = client is None
-        http_client = client or httpx.AsyncClient(timeout=4.0, follow_redirects=False)
+        http_client = client or httpx.AsyncClient(timeout=TELEGRAM_API_TIMEOUT_S, follow_redirects=False)
         try:
             telegram_sent = await _send_telegram_reply(
                 http_client,
@@ -2495,7 +2567,7 @@ async def process_update(
 
 async def run_polling() -> None:
     """Poll Telegram getUpdates continuously until interrupted."""
-    bot_token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+    bot_token = normalize_bot_token(os.getenv("TELEGRAM_BOT_TOKEN", ""))
     if not bot_token:
         raise RuntimeError("TELEGRAM_BOT_TOKEN environment variable is required")
     gateway_url = os.getenv("VANTAGE_GATEWAY_URL", "").strip() or DEFAULT_GATEWAY_URL

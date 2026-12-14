@@ -11,7 +11,14 @@ from clients.telegram.bot import (
     FINNEY_EXPLORER_URL,
     FINNEY_REFERENCE_BLOCK,
     REGISTRY_CONTRACT_ADDRESS,
+    build_checktx_presets_keyboard,
+    build_inline_keyboard,
+    build_menu_keyboard,
+    build_merkle_presets_keyboard,
+    build_region_picker_keyboard,
+    build_scan_presets_keyboard,
     check_url_verdict,
+    clamp_callback_data,
     decode_calldata,
     extract_command_and_url,
     get_chat_region,
@@ -19,6 +26,7 @@ from clients.telegram.bot import (
     get_network_status,
     inspect_rpc_tx,
     lookup_merkle_proof,
+    normalize_bot_token,
     parse_telegram_command,
     process_update,
     set_chat_region,
@@ -576,5 +584,60 @@ def test_telegram_phishing_telemetry_checktx_and_zero_typing_hub() -> None:
             )
             assert reply_res["command"] == "check"
             assert reply_res["verdict"] == "HIGH RISK PHISHING"
+
+    asyncio.run(_run())
+
+
+def test_telegram_token_normalization_reply_retry_and_callback_data_byte_limits() -> None:
+    assert normalize_bot_token('  "bot123456:ABC-xyz"  ') == "123456:ABC-xyz"
+    assert normalize_bot_token("'123456:ABC-xyz'") == "123456:ABC-xyz"
+    assert normalize_bot_token('""') == ""
+
+    long_domain = ("a" * 110) + ".example.com"
+    unicode_domain = ("\u8d28\u62bc" * 20) + ".example.com"
+    keyboards = [
+        build_menu_keyboard("APAC-ID"),
+        build_scan_presets_keyboard(),
+        build_checktx_presets_keyboard(),
+        build_merkle_presets_keyboard(),
+        build_region_picker_keyboard("EU-DE"),
+        build_inline_keyboard(target_url="https://arb-airdrop-claim.xyz", domain="arb-airdrop-claim.xyz"),
+        build_inline_keyboard(target_url=f"https://{long_domain}/", domain=long_domain),
+        build_inline_keyboard(target_url=f"https://{unicode_domain}/", domain=unicode_domain),
+    ]
+    for kb in keyboards:
+        for row in kb["inline_keyboard"]:
+            for btn in row:
+                if "callback_data" in btn:
+                    byte_len = len(btn["callback_data"].encode("utf-8"))
+                    assert 1 <= byte_len <= 64
+
+    clamped = clamp_callback_data(f"merkle:{unicode_domain}", 64)
+    assert 1 <= len(clamped.encode("utf-8")) <= 64
+
+    calls = []
+
+    def retry_handler(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == "https://api.telegram.org/bot123:secret/sendMessage"
+        payload = json.loads(request.content.decode("utf-8"))
+        calls.append(payload)
+        if len(calls) == 1:
+            assert payload["reply_to_message_id"] == 99
+            return httpx.Response(
+                400,
+                json={"ok": False, "error_code": 400, "description": "Bad Request: message to be replied not found"},
+            )
+        assert "reply_to_message_id" not in payload
+        return httpx.Response(200, json={"ok": True})
+
+    async def _run() -> None:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(retry_handler)) as client:
+            res = await process_update(
+                {"message": {"message_id": 99, "chat": {"id": 500}, "text": "/start"}},
+                bot_token='  "bot123:secret"  ',
+                client=client,
+            )
+            assert res["telegram_sent"] is True
+            assert len(calls) == 2
 
     asyncio.run(_run())
