@@ -103,12 +103,13 @@ jobs:
           pytest -v -rs tests/unit/core/test_detector_and_chain.py -k bittensor --junitxml=artifacts/bt-chain-pytest.xml 2>&1 | tee artifacts/bt-chain-pytest.log
           pytest -v -rs tests/e2e/test_wave7_protocol_and_yuma.py --junitxml=artifacts/wave7-protocol-pytest.xml 2>&1 | tee artifacts/wave7-protocol-pytest.log
           pytest -v -rs tests/unit/security/test_stage_b_protocol_hardening.py -k bittensor --junitxml=artifacts/bt-btauth-pytest.xml 2>&1 | tee artifacts/bt-btauth-pytest.log
+          pytest -v -rs tests/unit/security/test_judge_audit_validator_wiring.py -k bittensor --junitxml=artifacts/bt-sr25519-interop-pytest.xml 2>&1 | tee artifacts/bt-sr25519-interop-pytest.log
 
       - name: Enforce zero skipped bittensor-v11 tests
         run: |
           python -c '
           import xml.etree.ElementTree as ET
-          for xml_path in ("artifacts/bt-chain-pytest.xml", "artifacts/wave7-protocol-pytest.xml", "artifacts/bt-btauth-pytest.xml"):
+          for xml_path in ("artifacts/bt-chain-pytest.xml", "artifacts/wave7-protocol-pytest.xml", "artifacts/bt-btauth-pytest.xml", "artifacts/bt-sr25519-interop-pytest.xml"):
               root = ET.parse(xml_path).getroot()
               suites = list(root.iter("testsuite"))
               tests = sum(int(s.attrib.get("tests", 0)) for s in suites)
@@ -258,7 +259,9 @@ jobs:
       - name: Cache Cargo workspace
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: rust
+          workspaces: |
+            rust
+            rust/tlsn-witness
 
       - name: Check Rust formatting
         run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
@@ -325,18 +328,27 @@ jobs:
           mkdir -p rust/artifacts
           pytest -v -rs tests/unit/core/test_rust_parity.py --junitxml=rust/artifacts/rust-parity-pytest.xml 2>&1 | tee rust/artifacts/rust-parity-pytest.log
 
-      - name: Enforce zero skipped Rust parity tests
+      - name: Build vantage-tlsn (real TLSNotary verifier)
+        run: cargo build --release --manifest-path rust/tlsn-witness/Cargo.toml
+
+      - name: Run live-gateway pentests and real TLSNotary verifier against release binaries
+        run: |
+          set -o pipefail
+          mkdir -p rust/artifacts
+          pytest -v -rs tests/unit/security/test_security_pentest.py tests/unit/core/test_tlsn_witness.py -k "live_gateway or gateway_sqli or witness_pqc_rtt_merkle or real_presentation_with_the_real_verifier" --junitxml=rust/artifacts/rust-pentest-pytest.xml 2>&1 | tee rust/artifacts/rust-pentest-pytest.log
+
+      - name: Enforce zero skipped Rust parity and pentest tests
         run: |
           python -c '
           import xml.etree.ElementTree as ET
-          xml_path = "rust/artifacts/rust-parity-pytest.xml"
-          root = ET.parse(xml_path).getroot()
-          suites = list(root.iter("testsuite"))
-          tests = sum(int(s.attrib.get("tests", 0)) for s in suites)
-          skipped = sum(int(s.attrib.get("skipped", 0)) for s in suites)
-          assert tests > 0, f"No tests ran in {xml_path}: {tests}"
-          assert skipped == 0, f"Skipped tests in {xml_path}: {skipped}"
-          print(f"{xml_path}: {tests} ran, {skipped} skipped")
+          for xml_path in ("rust/artifacts/rust-parity-pytest.xml", "rust/artifacts/rust-pentest-pytest.xml"):
+              root = ET.parse(xml_path).getroot()
+              suites = list(root.iter("testsuite"))
+              tests = sum(int(s.attrib.get("tests", 0)) for s in suites)
+              skipped = sum(int(s.attrib.get("skipped", 0)) for s in suites)
+              assert tests > 0, f"No tests ran in {xml_path}: {tests}"
+              assert skipped == 0, f"Skipped tests in {xml_path}: {skipped}"
+              print(f"{xml_path}: {tests} ran, {skipped} skipped")
           '
 
       - name: Upload Rust test artifacts

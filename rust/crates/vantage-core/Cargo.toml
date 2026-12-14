@@ -5,6 +5,8 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+blake2.workspace = true
+bs58.workspace = true
 chrono.workspace = true
 ed25519-dalek.workspace = true
 fips204.workspace = true
@@ -17,6 +19,7 @@ regex.workspace = true
 reqwest.workspace = true
 scraper.workspace = true
 serde.workspace = true
+schnorrkel.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 subtle.workspace = true

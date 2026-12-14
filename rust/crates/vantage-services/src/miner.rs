@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 
 use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::extract::{DefaultBodyLimit, OriginalUri, State};
+use axum::http::{HeaderMap, Method, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::Utc;
@@ -19,6 +19,7 @@ use scraper::{Html, Selector};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use vantage_core::btauth;
 use vantage_core::drainer::{
     analyze_html, analyze_script_js, compute_cloaking_delta, extract_signal_window,
     is_symmetric_static_web3_surface,
@@ -82,6 +83,12 @@ pub struct MinerConfig {
     /// canary so it can simulate geo-cloaking by region. Off by default; also enabled by the
     /// explicit `VANTAGE_CANARY_TEST_HOOK=1`. Never on for a production miner.
     pub canary_test_hook: bool,
+    /// Bittensor sr25519 hotkey (from the hotkey file's `secretSeed`). When set, it is this
+    /// miner's receiver identity for `btauth/1` and it signs responses the way the Python miner
+    /// does in Bittensor mode, so a Python validator can score a Rust miner on chain.
+    pub sr25519_signer: Option<Arc<btauth::Sr25519Signer>>,
+    /// Bittensor mode parity with the Python miner: accept only `btauth/1` callers.
+    pub require_btauth: bool,
 }
 
 /// Env vars read for the default cheat fraction (`VANTAGE_CHEAT_FRACTION` wins).
@@ -149,11 +156,13 @@ fn legacy_canary_target(cfg: &MinerConfig, url: &str) -> bool {
 }
 
 impl MinerConfig {
-    /// This miner's own hotkey (explicit `hotkey`, else the keypair's ed25519 hotkey).
+    /// This miner's own hotkey (explicit `hotkey`, else the sr25519 SS58 hotkey, else the
+    /// keypair's ed25519 hotkey).
     pub fn self_hotkey(&self) -> Option<String> {
         self.hotkey
             .clone()
             .filter(|s| !s.trim().is_empty())
+            .or_else(|| self.sr25519_signer.as_ref().map(|s| s.ss58().to_string()))
             .or_else(|| self.keypair.as_ref().map(|kp| kp.ed25519_hotkey()))
     }
 
@@ -218,6 +227,8 @@ impl Default for MinerConfig {
             cheat_fraction: cheat_fraction_from_env().unwrap_or(0.0),
             cheat_counter: Arc::new(AtomicU64::new(0)),
             canary_test_hook: canary_test_hook_enabled(),
+            sr25519_signer: None,
+            require_btauth: false,
         }
     }
 }
@@ -415,6 +426,60 @@ fn check_caller_auth(
     }
 
     Ok(())
+}
+
+/// Bittensor v11 `btauth/1` caller check (what a Python validator sends in Bittensor mode).
+///
+/// Receiver-bound to this miner's SS58 hotkey, body- and path-bound, sr25519 only, fresh
+/// nanosecond nonce, allowlisted sender, and replay-checked only after the signature verifies.
+/// Returns the authenticated sender hotkey.
+fn check_btauth_caller(
+    state: &MinerState,
+    headers: &HeaderMap,
+    body: &[u8],
+    method: &str,
+    path: &str,
+) -> Result<String, (StatusCode, Json<Value>)> {
+    let unauthorised = |detail: &str| {
+        (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"detail": format!("unauthorised: {detail}")})),
+        )
+    };
+    let Some(own) = state.cfg.self_hotkey() else {
+        return Err(unauthorised("btauth requires a configured miner hotkey"));
+    };
+    let now_ns = i128::from(Utc::now().timestamp_nanos_opt().unwrap_or(i64::MAX));
+    let caller = btauth::verify_request(
+        |name: &str| {
+            let v = header_value(headers, name);
+            (!v.is_empty()).then_some(v)
+        },
+        body,
+        method,
+        path,
+        &own,
+        now_ns,
+    )
+    .map_err(|e| unauthorised(e.detail()))?;
+
+    let allowed = state
+        .cfg
+        .allowed_hotkeys
+        .as_ref()
+        .is_some_and(|set| set.contains(&caller.hotkey_ss58));
+    if !allowed {
+        return Err(unauthorised("caller hotkey not authorised"));
+    }
+    let replay_key = format!("btauth:{}", caller.nonce_ns);
+    if !state.replay_cache.check_and_consume(
+        &caller.hotkey_ss58,
+        &replay_key,
+        Utc::now().timestamp_millis(),
+    ) {
+        return Err(unauthorised("nonce already used (replay)"));
+    }
+    Ok(caller.hotkey_ss58)
 }
 
 fn check_caller_budget(
@@ -1324,7 +1389,13 @@ async fn finalize_probe(
     synapse.evidence_hash = Some(compute_evidence_hash(&synapse));
     synapse.latency_ms = Some(elapsed_ms);
 
-    if let Some(ref kp) = cfg.keypair {
+    if let Some(ref signer) = cfg.sr25519_signer {
+        synapse.signer_hotkey = Some(
+            cfg.self_hotkey()
+                .unwrap_or_else(|| signer.ss58().to_string()),
+        );
+        btauth::sign_synapse_sr25519(&mut synapse, signer);
+    } else if let Some(ref kp) = cfg.keypair {
         let hk = cfg
             .hotkey
             .clone()
@@ -1369,10 +1440,23 @@ async fn miner_health(State(state): State<MinerState>) -> Json<Value> {
 
 async fn miner_probe(
     State(state): State<MinerState>,
+    method: Method,
+    OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<VantageProbeSynapse>, (StatusCode, Json<Value>)> {
-    if !state.cfg.allow_open {
+    let btauth_request = !state.cfg.allow_open
+        && btauth::has_btauth_headers(|name: &str| {
+            let v = header_value(&headers, name);
+            (!v.is_empty()).then_some(v)
+        });
+    if !state.cfg.allow_open && state.cfg.require_btauth && !btauth_request {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"detail": "unauthorised: btauth/1 signed request required"})),
+        ));
+    }
+    if !state.cfg.allow_open && !btauth_request {
         let missing = [HDR_HOTKEY, HDR_SIGNATURE, HDR_TIMESTAMP, HDR_NONCE]
             .iter()
             .any(|h| header_value(&headers, h).is_empty());
@@ -1404,12 +1488,18 @@ async fn miner_probe(
         )
     })?;
 
-    check_caller_auth(&state, &headers, &synapse)?;
-    check_caller_budget(
-        &state,
-        &header_value(&headers, HDR_HOTKEY),
-        &synapse.target_url,
-    )?;
+    let caller_hotkey = if btauth_request {
+        // The signature covers the raw body bytes and the request target exactly as sent.
+        let path = uri
+            .path_and_query()
+            .map(|pq| pq.as_str().to_string())
+            .unwrap_or_else(|| uri.path().to_string());
+        check_btauth_caller(&state, &headers, &body, method.as_str(), &path)?
+    } else {
+        check_caller_auth(&state, &headers, &synapse)?;
+        header_value(&headers, HDR_HOTKEY)
+    };
+    check_caller_budget(&state, &caller_hotkey, &synapse.target_url)?;
 
     let handled = handle_synapse(&state.cfg, synapse).await;
     Ok(Json(handled))

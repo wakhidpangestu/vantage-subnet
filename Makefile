@@ -82,7 +82,7 @@ test-foundry:
 	@if command -v $(FORGE) >/dev/null 2>&1; then \
 		$(FORGE) test --root contracts; \
 	else \
-		echo "SKIP: forge not found in PATH; install Foundry to run contracts/ tests (77 tests)."; \
+		echo "SKIP: forge not found in PATH; install Foundry to run contracts/ tests (77 test functions)."; \
 	fi
 
 test-web:

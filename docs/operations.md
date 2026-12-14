@@ -18,7 +18,7 @@ cargo test --manifest-path rust/Cargo.toml --workspace --all-targets
 pnpm --dir web test && pnpm --dir web exec tsc --noEmit && pnpm --dir web build
 ```
 
-Result on this branch: Foundry 77, pytest 383 (371 non-parity + 12 Rust parity; `bittensor-v11` 37 and `browser-prober` 17 run zero-skip in dedicated CI jobs), cargo 168, web 16. Total **644 unique automated tests** (includes the Stage B protocol-hardening suites: `tests/unit/security/test_stage_b_protocol_hardening.py`, `tests/unit/core/test_asymmetric_consensus_integration.py`, `tests/e2e/test_cheater_miner_e2e.py`, and Rust `rust/crates/vantage-services/tests/stage_b_hardening_tests.rs`).
+Result on this branch: Foundry 77 (the CI `forge` prints `76` because it reports the two Roots invariants as one run), pytest 389 (377 non-parity + 12 Rust parity; `bittensor-v11` 38, `browser-prober` 17, and the 4 release-binary tests in `rust` run zero-skip in dedicated CI jobs), cargo 177, web 16. Total **659 unique automated tests** (includes the Stage B protocol-hardening suites: `tests/unit/security/test_stage_b_protocol_hardening.py`, `tests/unit/core/test_asymmetric_consensus_integration.py`, `tests/e2e/test_cheater_miner_e2e.py`, and Rust `rust/crates/vantage-services/tests/stage_b_hardening_tests.rs`).
 
 ## 2. Run the stack locally
 

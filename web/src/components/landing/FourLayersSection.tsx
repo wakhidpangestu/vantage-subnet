@@ -42,7 +42,7 @@ const LAYERS: LayerSpec[] = [
   {
     num: "2",
     title: "vantage-tlsn & PBQC RTT",
-    summary: "Enforce 200 km/ms PBQC RTT physics (<= 25 ms) and vantage-tlsn (2PC-TLS) proofs.",
+    summary: "Enforce 200 km/ms PBQC RTT physics (zkTLS <= 25 ms; geo-RTT ceiling + 45 ms jitter) and vantage-tlsn (2PC-TLS) proofs.",
     detail:
       "1-vs-7 asymmetric consensus compares a US-DC datacenter baseline against 7 residential witness regions with redacted .presentation.tlsn proofs (tlsn 0.1.0-beta.1).",
     leftPills: [
@@ -217,7 +217,7 @@ function StepWidget({ idx }: { idx: number }) {
         </div>
         <div className="mt-3 space-y-2.5 font-mono text-[12px]">
           <div className="rounded-inner border border-white/[.06] bg-[#0b0b0d] p-3">
-            <div className="text-blue">POST /rtt-challenge/init -&gt; PBQC RTT &lt;= 25 ms</div>
+            <div className="text-blue">POST /rtt-challenge/init -&gt; RTT &lt;= 2(d+r) x 1.35 / 200 + 45 ms</div>
             <div className="mt-1 text-dim">fiber speed 200 km/ms · 1-vs-7 asymmetric quorum</div>
           </div>
           <div className="rounded-inner border border-white/[.06] bg-[#0b0b0d] p-3">

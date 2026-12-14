@@ -96,6 +96,13 @@ enum Commands {
         allowed_hotkeys: Vec<String>,
         #[arg(long, env = "VANTAGE_MINER_KEYPAIR_SEED_HEX")]
         keypair_seed: Option<String>,
+        /// Bittensor sr25519 hotkey seed (the hotkey file's `secretSeed`): receiver identity for
+        /// btauth/1 and sr25519 response signing, as the Python miner does in Bittensor mode.
+        #[arg(long, env = "VANTAGE_MINER_SR25519_SEED_HEX")]
+        sr25519_seed: Option<String>,
+        /// Accept only btauth/1 signed validator requests (Python Bittensor-mode parity).
+        #[arg(long, default_value_t = false)]
+        require_btauth: bool,
         #[arg(long, default_value_t = false)]
         allow_local_canary: bool,
         #[arg(long, default_value_t = false)]
@@ -1045,6 +1052,8 @@ async fn main() {
             hmac_secret,
             allowed_hotkeys,
             keypair_seed,
+            sr25519_seed,
+            require_btauth,
             allow_local_canary,
             allow_open,
             relay_url,
@@ -1077,6 +1086,32 @@ async fn main() {
                 },
                 None => (None, None),
             };
+            let sr25519_signer = match sr25519_seed
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+            {
+                Some(seed_hex) => {
+                    match vantage_core::btauth::Sr25519Signer::from_seed_hex(&seed_hex) {
+                        Ok(signer) => Some(Arc::new(signer)),
+                        Err(e) => {
+                            eprintln!(
+                                "invalid --sr25519-seed / VANTAGE_MINER_SR25519_SEED_HEX: {e}"
+                            );
+                            std::process::exit(1);
+                        }
+                    }
+                }
+                None => None,
+            };
+            if require_btauth && sr25519_signer.is_none() {
+                eprintln!("--require-btauth needs --sr25519-seed (the miner's Bittensor hotkey)");
+                std::process::exit(1);
+            }
+            // btauth/1 binds requests to the SS58 hotkey, so it is this miner's receiver identity.
+            let hotkey = sr25519_signer
+                .as_ref()
+                .map(|s| s.ss58().to_string())
+                .or(hotkey);
             let cfg = MinerConfig {
                 uid,
                 region,
@@ -1093,6 +1128,8 @@ async fn main() {
                 },
                 allow_loopback_ports: allow_ports,
                 allow_open,
+                sr25519_signer,
+                require_btauth,
                 ..Default::default()
             };
             let mut cfg = cfg;

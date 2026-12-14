@@ -391,7 +391,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
             { value: "30.68 µs Rust Parse", note: "Tier-0/1 hot-path drainer AST" },
             { value: "8 Witness Regions", note: "APAC · EU · US · LATAM zkTLS" },
             { value: "77/77 Foundry Tests", note: "Merkle Registry v3" },
-            { value: "200 km/ms PBQC RTT", note: "Fiber physics bound <= 25 ms" },
+            { value: "200 km/ms PBQC RTT", note: "zkTLS <= 25 ms · geo-RTT + 45 ms jitter" },
           ].map((metric) => (
             <div
               key={metric.value}

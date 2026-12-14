@@ -677,3 +677,247 @@ async fn test_evaluate_step_verified_tlsn_whistleblower_overrides_clean_same_reg
         assert!(w_f[&uid] > 0.0);
     }
 }
+
+fn sr25519_miner_cfg(
+    uid: i64,
+    signer: &Arc<vantage_core::btauth::Sr25519Signer>,
+    allowed: &BTreeSet<String>,
+) -> MinerConfig {
+    MinerConfig {
+        uid,
+        region: "APAC-ID".to_string(),
+        sr25519_signer: Some(signer.clone()),
+        allow_open: false,
+        allowed_hotkeys: Some(allowed.clone()),
+        require_btauth: true,
+        ..Default::default()
+    }
+}
+
+async fn post_btauth(
+    port: u16,
+    body: &[u8],
+    headers: &[(&'static str, String)],
+) -> (reqwest::StatusCode, Value) {
+    let mut req = Client::new()
+        .post(format!("http://127.0.0.1:{port}/probe"))
+        .header("Content-Type", "application/json")
+        .body(body.to_vec());
+    for (k, v) in headers {
+        req = req.header(*k, v);
+    }
+    let resp = req.send().await.expect("send");
+    let status = resp.status();
+    let json: Value = resp.json().await.unwrap_or(Value::Null);
+    (status, json)
+}
+
+/// Python Bittensor-mode parity: a Rust miner accepts `btauth/1` (bt.http_auth) requests bound
+/// to its SS58 hotkey, signs its answer with sr25519 the way the Python miner does, and rejects
+/// relays, replays and legacy-header requests when `require_btauth` is set.
+#[tokio::test]
+async fn test_rust_miner_btauth_sr25519_receiver_bound_and_replay_safe() {
+    use vantage_core::btauth::{sign_headers, verify_sr25519_ss58, Sr25519Signer};
+    use vantage_core::protocol::canonical_evidence_payload;
+
+    let validator = Sr25519Signer::from_seed(&[0x71; 32]).expect("validator seed");
+    let miner_a = Arc::new(Sr25519Signer::from_seed(&[0x61; 32]).expect("miner a"));
+    let miner_b = Arc::new(Sr25519Signer::from_seed(&[0x62; 32]).expect("miner b"));
+    let mut allowed = BTreeSet::new();
+    allowed.insert(validator.ss58().to_string());
+    let (pa, ha) = spawn(miner_router(sr25519_miner_cfg(1, &miner_a, &allowed))).await;
+    let (pb, hb) = spawn(miner_router(sr25519_miner_cfg(2, &miner_b, &allowed))).await;
+
+    let mut val = BaseValidator::new("live_probe", 0.0, None, None, true);
+    let mut syn = val.build_challenge_for(
+        "https://docs.example/claim",
+        "APAC-ID",
+        "tier2_browser",
+        Some("live_probe"),
+        None,
+        None,
+        Some(1),
+        Some(miner_a.ss58()),
+    );
+    fixture(&mut syn, CLEAN_HTML);
+    let body = serde_json::to_vec(&syn).expect("body");
+    let now_ns = i128::from(Utc::now().timestamp_nanos_opt().expect("ns"));
+    let headers = sign_headers(&validator, "POST", "/probe", &body, miner_a.ss58(), now_ns);
+
+    // Accepted by the receiver it was signed for; answer is sr25519-signed by Miner A.
+    let (status, resp) = post_btauth(pa, &body, &headers).await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{resp}");
+    let answer: VantageProbeSynapse = serde_json::from_value(resp).expect("synapse");
+    assert_eq!(answer.signer_hotkey.as_deref(), Some(miner_a.ss58()));
+    assert_eq!(answer.sig_scheme, "sr25519");
+    let sig = hex::decode(answer.signature.as_deref().expect("sig")).expect("hex");
+    assert!(verify_sr25519_ss58(
+        &canonical_evidence_payload(&answer),
+        &sig,
+        miner_a.ss58()
+    ));
+
+    // Same signed request replayed to Miner A: rejected.
+    let (replay, _) = post_btauth(pa, &body, &headers).await;
+    assert_eq!(replay, reqwest::StatusCode::UNAUTHORIZED);
+
+    // Relayed to Miner B (signed for A): rejected by receiver binding.
+    let fresh = sign_headers(
+        &validator,
+        "POST",
+        "/probe",
+        &body,
+        miner_a.ss58(),
+        now_ns + 1,
+    );
+    let (relayed, detail) = post_btauth(pb, &body, &fresh).await;
+    assert_eq!(relayed, reqwest::StatusCode::UNAUTHORIZED);
+    assert!(
+        detail.to_string().contains("different receiver"),
+        "{detail}"
+    );
+
+    // Body swapped after signing: rejected.
+    let mut forged = syn.clone();
+    forged.target_url = "https://evil.example/drain".to_string();
+    let forged_body = serde_json::to_vec(&forged).expect("body");
+    let (tampered, _) = post_btauth(pa, &forged_body, &fresh).await;
+    assert_eq!(tampered, reqwest::StatusCode::UNAUTHORIZED);
+
+    // An unknown sender with a valid btauth signature: rejected by the allowlist.
+    let stranger = Sr25519Signer::from_seed(&[0x7f; 32]).expect("stranger");
+    let foreign = sign_headers(
+        &stranger,
+        "POST",
+        "/probe",
+        &body,
+        miner_a.ss58(),
+        now_ns + 2,
+    );
+    let (unlisted, _) = post_btauth(pa, &body, &foreign).await;
+    assert_eq!(unlisted, reqwest::StatusCode::UNAUTHORIZED);
+
+    // Legacy Vantage headers are refused when require_btauth is set.
+    let legacy = vec![
+        (HDR_HOTKEY, validator.ss58().to_string()),
+        (HDR_SIGNATURE, "00".to_string()),
+        (HDR_TIMESTAMP, Utc::now().timestamp_millis().to_string()),
+        (HDR_NONCE, syn.nonce.clone()),
+        (HDR_RECEIVER, miner_a.ss58().to_string()),
+    ];
+    let (legacy_status, legacy_detail) = post_btauth(pa, &body, &legacy).await;
+    assert_eq!(legacy_status, reqwest::StatusCode::UNAUTHORIZED);
+    assert!(
+        legacy_detail.to_string().contains("btauth/1"),
+        "{legacy_detail}"
+    );
+
+    ha.abort();
+    hb.abort();
+}
+
+fn outlier_round(
+    val: &mut BaseValidator,
+    target: &str,
+    miners: &[(i64, &str, bool)],
+) -> BTreeMap<i64, f64> {
+    let clean_html = "<html><head><title>Safe DeFi Docs</title></head><body><h1>Docs</h1><p>Clean portal.</p></body></html>";
+    let rogue_html = "<html><head><title>Claim Now</title></head><body><script>const p='Permit2'; window.ethereum.request({method:'eth_sendTransaction'});</script></body></html>";
+    let clean_dom = vantage_core::drainer::analyze_html(clean_html).dom_hash;
+    let rogue_dom = vantage_core::drainer::analyze_html(rogue_html).dom_hash;
+    let chal = val.build_challenge(
+        target,
+        "APAC-ID",
+        "tier1_fast",
+        Some("live_probe"),
+        Some(clean_html.to_string()),
+        Some(200),
+    );
+    let mut resps = Vec::new();
+    let mut uids = Vec::new();
+    for &(uid, ip, is_rogue) in miners {
+        val.verified_regions.insert(uid, "APAC-ID".to_string());
+        val.observed_prefixes.insert(
+            uid,
+            vantage_core::protocol::compute_ip_prefix_hash(ip).unwrap(),
+        );
+        let mut s = chal.clone();
+        s.miner_uid = Some(uid);
+        s.claimed_region = Some("APAC-ID".to_string());
+        s.asn_tier = "residential".to_string();
+        s.ip_prefix_hash = val.observed_prefixes.get(&uid).cloned();
+        if is_rogue {
+            s.dom_hash = Some(rogue_dom.clone());
+            s.status_class = "cloaked_malicious".to_string();
+            s.drainer_signals = vec!["Permit2".to_string(), "eth_sendTransaction".to_string()];
+            s.cloaking_delta = 0.95;
+            s.result = json!({"status_code": 200, "evidence_html": rogue_html});
+        } else {
+            s.dom_hash = Some(clean_dom.clone());
+            s.status_class = "clean".to_string();
+            s.drainer_signals = Vec::new();
+            s.cloaking_delta = 0.0;
+            s.result = json!({"status_code": 200, "evidence_html": clean_html});
+        }
+        s.evidence_hash = Some(compute_evidence_hash(&s));
+        vantage_core::protocol::sign_synapse(&mut s, b"outlier-sec").unwrap();
+        resps.push(s);
+        uids.push(uid);
+    }
+    val.evaluate_step(&resps, Some(&uids), Some(&uids), None, &BTreeSet::new())
+}
+
+/// Python parity (`evaluate_step`): with only 2 distinct prefixes, one unattested malicious
+/// report against one clean peer is capped; a lone prefix is capped only for a verified DeFi
+/// origin, otherwise the lone report keeps its own score.
+#[test]
+fn test_outlier_cap_applies_to_two_prefix_groups_and_lone_verified_defi_origin() {
+    let flag = "consensus_outlier_unattested_malicious".to_string();
+
+    let mut two = BaseValidator::new(
+        "live_probe",
+        600.0,
+        None,
+        Some(b"outlier-sec".to_vec()),
+        false,
+    );
+    outlier_round(
+        &mut two,
+        "https://honest-target.example/",
+        &[(1, "1.1.1.10", false), (2, "8.8.8.20", true)],
+    );
+    let rogue = two.miner_telemetry.get(&2).expect("rogue telemetry");
+    assert_eq!(rogue.correctness, Some(0.15));
+    assert!(rogue.telemetry_flags.contains(&flag));
+
+    let mut lone = BaseValidator::new(
+        "live_probe",
+        600.0,
+        None,
+        Some(b"outlier-sec".to_vec()),
+        false,
+    );
+    outlier_round(
+        &mut lone,
+        "https://unknown-site.example/",
+        &[(3, "9.9.9.30", true)],
+    );
+    let lone_tel = lone.miner_telemetry.get(&3).expect("lone telemetry");
+    assert!(!lone_tel.telemetry_flags.contains(&flag));
+
+    let mut defi = BaseValidator::new(
+        "live_probe",
+        600.0,
+        None,
+        Some(b"outlier-sec".to_vec()),
+        false,
+    );
+    outlier_round(
+        &mut defi,
+        "https://app.uniswap.org/",
+        &[(4, "4.2.2.40", true)],
+    );
+    let defi_tel = defi.miner_telemetry.get(&4).expect("defi telemetry");
+    assert_eq!(defi_tel.correctness, Some(0.15));
+    assert!(defi_tel.telemetry_flags.contains(&flag));
+}

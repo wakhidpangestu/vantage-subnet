@@ -3,6 +3,7 @@
 
 pub mod asn_verifier;
 pub mod asymmetric_consensus;
+pub mod btauth;
 pub mod drainer;
 pub mod error;
 pub mod geo_rtt;

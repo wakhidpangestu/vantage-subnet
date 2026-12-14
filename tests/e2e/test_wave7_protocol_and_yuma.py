@@ -513,6 +513,7 @@ def test_validator_cli_rotates_targets_regions_and_dispatches_canaries(
                 "target_region": kwargs["target_region"],
                 "task_type": kwargs["task_type"],
                 "force_probe": kwargs["force_probe"],
+                "canary_registry": kwargs.get("canary_registry"),
             }
         )
         return [], {}
@@ -538,6 +539,8 @@ def test_validator_cli_rotates_targets_regions_and_dispatches_canaries(
                 "http://127.0.0.1:8090/permit2-kit",
                 "--canary-ratio",
                 "0.5",
+                "--canary-beacon-secret",
+                "wave7-beacon-secret",
                 "--allow-unsigned",
                 "--allow-unverified-geo",
             ]
@@ -551,6 +554,12 @@ def test_validator_cli_rotates_targets_regions_and_dispatches_canaries(
     assert len(live_steps) == 4
     assert all(d["force_probe"] is True for d in canary_steps)
     assert all(d["target_url"] == "http://127.0.0.1:8090/permit2-kit" for d in canary_steps)
+    # Every canary round registers per-miner beacons with the canary origin; live probes never do.
+    assert all(
+        getattr(d["canary_registry"], "origin_url", None) == "http://127.0.0.1:8090"
+        for d in canary_steps
+    )
+    assert all(d["canary_registry"] is None for d in live_steps)
     assert {d["target_region"] for d in canary_steps} == {"APAC-ID", "EU-DE"}
     assert {(d["target_url"], d["target_region"]) for d in live_steps} == {
         ("https://t1.example/", "APAC-ID"),

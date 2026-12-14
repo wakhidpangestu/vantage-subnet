@@ -7,8 +7,10 @@ import os
 from pathlib import Path
 import time
 from typing import Dict, List, Optional, Tuple
+from urllib.parse import urlparse
 
 from subnet.auth import CallerPolicy
+from subnet.canary import RemoteCanaryRegistry
 from subnet.miner import BaseMiner, resolve_cheat_fraction, run_miner_server
 from subnet.protocol import HAS_BITTENSOR, bt
 from subnet.validator import BaseValidator, normalize_target_host, run_validator_step
@@ -334,6 +336,14 @@ def build_validator_parser() -> argparse.ArgumentParser:
         help="Validator-side canary beacon secret (never sent to miners).",
     )
     parser.add_argument(
+        "--canary-register-url",
+        default=os.environ.get("VANTAGE_CANARY_REGISTER_URL"),
+        help=(
+            "Origin of the validator-controlled canary server that receives per-miner beacon "
+            "registrations (default: scheme://host[:port] of --canary-url)."
+        ),
+    )
+    parser.add_argument(
         "--witness-secret",
         default=os.environ.get("VANTAGE_WITNESS_SECRET"),
         help="Shared HMAC secret for verifying external egress/runtime witness attestations.",
@@ -377,6 +387,24 @@ def build_validator_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _build_canary_registry(
+    register_url: Optional[str], canary_url: Optional[str], beacon_secret: str
+) -> RemoteCanaryRegistry:
+    """Remote beacon registry for the validator-controlled canary origin.
+
+    Stage B removed miner-visible canary headers, so a canary round only works when each
+    miner's ``(slug, nonce, region, hotkey)`` beacon is registered with the canary server first.
+    """
+    raw = (register_url or "").strip() or (canary_url or "").strip()
+    parsed = urlparse(raw if "://" in raw else f"http://{raw}")
+    if not raw or parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError(
+            "canary probing needs a canary origin: pass --canary-url or --canary-register-url "
+            "as http(s)://host[:port]"
+        )
+    return RemoteCanaryRegistry(f"{parsed.scheme}://{parsed.netloc}", beacon_secret)
+
+
 def validator_main(argv: Optional[List[str]] = None) -> int:
     """Entrypoint for vantage-validator CLI."""
     parser = build_validator_parser()
@@ -396,6 +424,23 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
         if canary_url is not None
         else 0.0
     )
+
+    canary_registry = None
+    if canary_url is not None or args.task_type == "canary":
+        beacon_secret = (args.canary_beacon_secret or "").strip()
+        if not beacon_secret:
+            parser.error(
+                "canary probing requires --canary-beacon-secret (or VANTAGE_CANARY_BEACON_SECRET): "
+                "without a registered per-miner beacon every honest miner would fail the canary"
+            )
+        try:
+            canary_registry = _build_canary_registry(
+                args.canary_register_url,
+                canary_url or (targets[0] if targets else None),
+                beacon_secret,
+            )
+        except ValueError as exc:
+            parser.error(str(exc))
 
     wallet = None
     subtensor = None
@@ -486,6 +531,7 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
                 force_probe=step_force,
                 task_type=step_task_type,
                 canary_beacon_secret=args.canary_beacon_secret,
+                canary_registry=canary_registry if step_task_type == "canary" else None,
                 cohort_uids=cohort_uids,
                 egress_witness_url=args.egress_witness_url,
             )

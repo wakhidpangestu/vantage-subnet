@@ -252,7 +252,7 @@ cd "$INSTALL_DIR"
 
 echo "[5/5] Launching Vantage ${MODE} container stack..."
 if [[ "$MODE" == "witness" ]]; then
-  ENV_FILE="${INSTALL_DIR}/deploy/egress-witness/.env"
+  ENV_FILE="${INSTALL_DIR}/scripts/deploy/egress-witness/.env"
   cat > "$ENV_FILE" <<EOF
 VANTAGE_WITNESS_REGION=${REGION}
 VANTAGE_WITNESS_SECRET=${WITNESS_SECRET}
@@ -284,7 +284,7 @@ EOF
   echo "Next command (run from your workstation after deploying 2-3 regions):"
   echo "  python -m scripts.ops.verify_multi_region_egress --ssh-ring \"${REGION}=root@${PUBLIC_IP:-<IP>}:${PORT},...\" --uid 1 --hotkey <MINER_SS58> --out artifacts/phase3/egress_proof.json"
 else
-  ENV_FILE="${INSTALL_DIR}/deploy/vps/.env"
+  ENV_FILE="${INSTALL_DIR}/scripts/deploy/vps/.env"
   COMPOSE_ARGS=(--env-file "$ENV_FILE" -f scripts/deploy/vps/docker-compose.gateway.yml)
   LOCAL_WITNESS_SECRET="${VANTAGE_WITNESS_SECRET:-}"
   LOCAL_CALLER_SECRET="${VANTAGE_CALLER_HMAC_SECRET:-}"

@@ -40,6 +40,7 @@ use vantage_core::reward::{
 };
 
 use crate::egress_witness::verify_rtt_attestation;
+use crate::gateway::guard::is_verified_defi_origin_default;
 
 pub use client::{
     query_http_miners_async, query_http_miners_async_with_auth,
@@ -1868,15 +1869,50 @@ impl BaseValidator {
                     malicious_prefixes.insert(pref);
                 }
             }
+            // Mirrors Python `evaluate_step`: >=3 prefixes need a 2/3 clean supermajority; with
+            // 2 prefixes one malicious report is capped against one clean peer; a lone prefix is
+            // capped only when the target is a verified DeFi origin.
             let total_prefs = all_prefixes.len();
-            if total_prefs < 3 {
+            if total_prefs == 0 {
                 continue;
             }
-            let has_clean_supermajority = clean_dom_prefixes
-                .values()
-                .any(|prefs| prefs.len() * 3 >= total_prefs * 2);
-            if !has_clean_supermajority || malicious_prefixes.len() * 3 > total_prefs {
-                continue;
+            if total_prefs >= 3 {
+                let has_clean_supermajority = clean_dom_prefixes
+                    .values()
+                    .any(|prefs| prefs.len() * 3 >= total_prefs * 2);
+                if !has_clean_supermajority || malicious_prefixes.len() * 3 > total_prefs {
+                    continue;
+                }
+            } else if total_prefs == 2 {
+                let has_clean_peer = clean_dom_prefixes.values().any(|prefs| !prefs.is_empty());
+                if !(has_clean_peer && malicious_prefixes.len() == 1) {
+                    continue;
+                }
+            } else {
+                if malicious_prefixes.len() != 1 {
+                    continue;
+                }
+                let sample_url = idxs
+                    .iter()
+                    .map(|&i| {
+                        self.issued_challenges
+                            .get(&responses[i].task_id)
+                            .map(|rec| rec.target_url.trim().to_string())
+                            .filter(|u| !u.is_empty())
+                            .unwrap_or_else(|| responses[i].target_url.trim().to_string())
+                    })
+                    .find(|u| !u.is_empty())
+                    .unwrap_or_default();
+                let grp_domain = if sample_url.is_empty() {
+                    String::new()
+                } else {
+                    sanitize_target_url(&sample_url)
+                        .map(|(_, d, _)| d)
+                        .unwrap_or_default()
+                };
+                if !is_verified_defi_origin_default(&grp_domain) {
+                    continue;
+                }
             }
             for &i in &idxs {
                 if responses[i].status_class != "cloaked_malicious" || asym_witness_idx.contains(&i)

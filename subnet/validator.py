@@ -3320,13 +3320,15 @@ def query_http_miners(
             if parsed is not None:
                 results[idx] = (parsed, elapsed)
     else:
-        prepared = [_prepare(idx) for idx in range(len(endpoints))]
 
         async def _one(
             http: httpx.AsyncClient, sem: asyncio.Semaphore, idx: int
         ) -> Optional[Tuple[VantageProbeSynapse, float]]:
-            url, body, headers = prepared[idx]
             async with sem:
+                # Sign only once this request holds a concurrency slot: a request queued behind
+                # max_concurrency slow miners must not carry a btauth/1 timestamp that is already
+                # close to BTAUTH_MAX_AGE_S when it is finally sent.
+                url, body, headers = _prepare(idx)
                 start = time.perf_counter()
                 try:
                     async with http.stream("POST", url, content=body, headers=headers) as resp:
@@ -3346,12 +3348,13 @@ def query_http_miners(
 
         async def _fan_out() -> List[Optional[Tuple[VantageProbeSynapse, float]]]:
             sem = asyncio.Semaphore(max(1, int(max_concurrency)))
+            count = len(endpoints)
             if async_client is not None:
-                return list(await asyncio.gather(*(_one(async_client, sem, i) for i in range(len(prepared)))))
+                return list(await asyncio.gather(*(_one(async_client, sem, i) for i in range(count))))
             async with httpx.AsyncClient(timeout=eff_timeout) as http:
-                return list(await asyncio.gather(*(_one(http, sem, i) for i in range(len(prepared)))))
+                return list(await asyncio.gather(*(_one(http, sem, i) for i in range(count))))
 
-        if prepared:
+        if endpoints:
             results = _run_coro_sync(_fan_out)
 
     responses: List[VantageProbeSynapse] = []
@@ -3497,6 +3500,12 @@ def _issue_per_miner_challenges(
             miner_uid=uid,
             receiver_hotkey=hk,
         )
+        if slug is None and task_type == "canary":
+            # No registry means no per-miner beacon exists on the canary origin, so a beacon
+            # mismatch here proves nothing about the miner: never latch a fabrication penalty.
+            rec = validator._issued_challenges.get(syn.task_id)
+            if isinstance(rec, dict):
+                rec["canary_registration_failed"] = True
         if slug is not None:
             try:
                 canary_registry.register(slug, nonce=syn.nonce, region=target_region, hotkey=hk)

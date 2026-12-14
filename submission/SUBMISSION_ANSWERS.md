@@ -41,7 +41,7 @@ Copy-paste pack for **Checkpoint #1 Project Proposal (Completed Dec 9, 2026)**, 
 - **Project URL\*:** `https://vantage-subnet.vercel.app`
 - **Wallet Address\*:** `[To fill on final submit: non-custodial USDC payout address directly in HackQuest form - never commit payout addresses or private keys to git]`
 - **Anything else you'd like us to know? (Optional) (286 / 300 chars):**
-  `Option A ships a Rust 3-tier engine (revm 43, LiteSVM, QuickJS, ONNX, vantage-tlsn), Bittensor v11 CRv3 NetUID 682 (6 UIDs), Chain 945 MerkleRegistry v3 (77/77 Foundry), UID 10001 sandbox, MV3+MCP guard, 644 CI tests, 0% Top-20 DeFi FPR & live Vercel UI. Gate 3 egress hosts pending.`
+  `Option A ships a Rust 3-tier engine (revm 43, LiteSVM, QuickJS, ONNX, vantage-tlsn), Bittensor v11 CRv3 NetUID 682 (6 UIDs), Chain 945 MerkleRegistry v3 (77/77 Foundry), UID 10001 sandbox, MV3+MCP guard, 659 CI tests, 0% Top-20 DeFi FPR & live Vercel UI. Gate 3 egress hosts pending.`
 - **Testnet NetUID:** `682 (Finney Testnet wss://test.finney.opentensor.ai:443, 6 UIDs / 4 coldkeys / 6 hotkeys, Val#1 5FqQGQrk...GyMq & Val#2 5GqHkNaz...1B82 CRv3 commits; Chain 945 v3 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F)` `[To fill on final submit: fresh NetUID 682 block height after Stage B burn-in]`
 - **Demo & Pitch Video Link\*:** `[To fill on final submit: HackQuest pitch/demo URL recorded from submission/DEMO_VIDEO_SCRIPT.md]`
 
