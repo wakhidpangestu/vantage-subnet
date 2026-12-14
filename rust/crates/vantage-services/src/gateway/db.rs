@@ -284,7 +284,8 @@ fn query_fresh_cache_row(
         return Ok(None);
     };
     let row_is_cloaked = row.4 != 0;
-    let ttl_s = if row_is_cloaked {
+    let row_is_flagged = row_is_cloaked || row.5 == "phishing_risk";
+    let ttl_s = if row_is_flagged {
         eff_live_ttl_s
     } else {
         eff_clean_ttl_s

@@ -526,9 +526,481 @@ fn analyze_code_surface(
 
 /// Return true when signals include hard malicious indicators that never appear on benign static DeFi SDKs.
 pub fn has_hard_malicious_signal(signals: &[String]) -> bool {
-    signals
+    signals.iter().any(|s| {
+        s == "cloaking:geo"
+            || s.starts_with("obfuscation:")
+            || s == "eth_sign_phishing"
+            || s.starts_with("brand_impersonation:")
+            || s.starts_with("free_host_crypto_lure:")
+            || s.starts_with("typosquat:")
+            || s == "suspicious_multi_hyphen_host"
+            || s == "punycode_homograph"
+    })
+}
+
+/// Structured result of deterministic brand-impersonation, free-host crypto lure,
+/// multi-hyphen spoofing, and brand typosquat detection.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PhishingAnalysis {
+    pub signals: Vec<String>,
+    pub risk_score: f64,
+    pub is_phishing: bool,
+}
+
+struct ProtectedBrand {
+    name: &'static str,
+    official_roots: &'static [&'static str],
+}
+
+const PROTECTED_WEB3_BRANDS: &[ProtectedBrand] = &[
+    ProtectedBrand {
+        name: "metamask",
+        official_roots: &["metamask.io"],
+    },
+    ProtectedBrand {
+        name: "moonpay",
+        official_roots: &["moonpay.com", "moonpay.io"],
+    },
+    ProtectedBrand {
+        name: "ledger",
+        official_roots: &["ledger.com", "ledger.fr"],
+    },
+    ProtectedBrand {
+        name: "exodus",
+        official_roots: &["exodus.com", "exodus.io"],
+    },
+    ProtectedBrand {
+        name: "uniswap",
+        official_roots: &["uniswap.org", "uniswap.io"],
+    },
+    ProtectedBrand {
+        name: "opensea",
+        official_roots: &["opensea.io"],
+    },
+    ProtectedBrand {
+        name: "phantom",
+        official_roots: &["phantom.app", "phantom.com"],
+    },
+    ProtectedBrand {
+        name: "jupiter",
+        official_roots: &["jup.ag", "jup.eco"],
+    },
+    ProtectedBrand {
+        name: "trezor",
+        official_roots: &["trezor.io"],
+    },
+    ProtectedBrand {
+        name: "blur",
+        official_roots: &["blur.io"],
+    },
+    ProtectedBrand {
+        name: "arbitrum",
+        official_roots: &["arbitrum.io", "arbitrum.foundation"],
+    },
+    ProtectedBrand {
+        name: "coinbase",
+        official_roots: &["coinbase.com"],
+    },
+    ProtectedBrand {
+        name: "trustwallet",
+        official_roots: &["trustwallet.com"],
+    },
+    ProtectedBrand {
+        name: "raydium",
+        official_roots: &["raydium.io"],
+    },
+    ProtectedBrand {
+        name: "aave",
+        official_roots: &["aave.com"],
+    },
+    ProtectedBrand {
+        name: "lido",
+        official_roots: &["lido.fi"],
+    },
+    ProtectedBrand {
+        name: "pancakeswap",
+        official_roots: &["pancakeswap.finance", "pancake.xyz"],
+    },
+    ProtectedBrand {
+        name: "eigenlayer",
+        official_roots: &["eigenlayer.xyz"],
+    },
+];
+
+const OFFICIAL_SAFE_EXACT_HOSTS: &[&str] = &[
+    "vantage-subnet.vercel.app",
+    "google.com",
+    "www.google.com",
+    "github.com",
+    "www.github.com",
+];
+
+const OFFICIAL_SAFE_ROOTS: &[&str] = &[
+    "1inch.io",
+    "compound.finance",
+    "compound.xyz",
+    "curve.fi",
+    "ens.domains",
+    "safe.global",
+    "orca.so",
+    "marinade.finance",
+    "tensor.trade",
+    "magiceden.io",
+    "pendle.finance",
+    "cow.fi",
+    "morpho.org",
+    "aerodrome.finance",
+    "balancer.fi",
+    "gmx.io",
+    "ethena.fi",
+    "stargate.finance",
+    "hyperliquid.xyz",
+    "polymarket.com",
+    "etherscan.io",
+    "arbiscan.io",
+    "basescan.org",
+    "solscan.io",
+];
+
+const FREE_HOST_SUFFIXES: &[&str] = &[
+    "sites.google.com",
+    "gitbook.io",
+    "webflow.io",
+    "wixsite.com",
+    "blogspot.com",
+    "pages.dev",
+    "netlify.app",
+    "vercel.app",
+];
+
+const CRYPTO_ASSET_TOKENS: &[&str] = &[
+    "eth", "ethereum", "btc", "bitcoin", "usdt", "usdc", "sol", "solana", "bnb", "web3", "defi",
+    "wallet", "crypto", "nft", "token", "airdrop", "staking", "stake",
+];
+
+const LURE_ACTION_TOKENS: &[&str] = &[
+    "login", "signin", "verify", "claim", "airdrop", "staking", "stake", "yield", "apy", "apr",
+    "reward", "bonus", "connect", "restore", "seed", "mnemonic", "phrase", "recovery", "unlock",
+    "wallet",
+];
+
+const CJK_CRYPTO_LURE_TERMS: &[&str] = &[
+    "\u{8d28}\u{62bc}",         // 质押 (staking)
+    "\u{5e74}\u{5316}",         // 年化 (annualized APY)
+    "\u{6536}\u{76ca}",         // 收益 (yield/return)
+    "\u{7a7a}\u{6295}",         // 空投 (airdrop)
+    "\u{94b1}\u{5305}",         // 钱包 (wallet)
+    "\u{52a9}\u{8bb0}\u{8bcd}", // 助记词 (seed phrase)
+    "\u{79c1}\u{94a5}",         // 私钥 (private key)
+    "\u{767b}\u{5f55}",         // 登录 (login)
+    "\u{9a8c}\u{8bc1}",         // 验证 (verify)
+    "\u{9886}\u{53d6}",         // 领取 (claim)
+];
+
+const GENERIC_TYPOSQUAT_STOP_LABELS: &[&str] = &[
+    "www",
+    "app",
+    "portal",
+    "login",
+    "cdn",
+    "api",
+    "docs",
+    "help",
+    "support",
+    "blog",
+    "mail",
+    "static",
+    "assets",
+    "view",
+    "example",
+    "localhost",
+    "google",
+    "github",
+    "gitbook",
+    "webflow",
+    "wixsite",
+    "blogspot",
+    "pages",
+    "netlify",
+    "vercel",
+];
+
+fn host_matches_root(domain: &str, root: &str) -> bool {
+    domain == root || domain.ends_with(&format!(".{root}"))
+}
+
+fn is_official_brand_domain(domain: &str, roots: &[&str]) -> bool {
+    roots.iter().any(|root| host_matches_root(domain, root))
+}
+
+fn is_any_official_origin(domain: &str) -> bool {
+    if OFFICIAL_SAFE_EXACT_HOSTS.contains(&domain) {
+        return true;
+    }
+    if OFFICIAL_SAFE_ROOTS
         .iter()
-        .any(|s| s == "cloaking:geo" || s.starts_with("obfuscation:") || s == "eth_sign_phishing")
+        .any(|root| host_matches_root(domain, root))
+    {
+        return true;
+    }
+    if PROTECTED_WEB3_BRANDS
+        .iter()
+        .any(|b| is_official_brand_domain(domain, b.official_roots))
+    {
+        return true;
+    }
+    std::env::var("VANTAGE_VERIFIED_ORIGINS")
+        .ok()
+        .is_some_and(|raw| {
+            raw.split(',')
+                .map(|s| s.trim().trim_end_matches('.').to_lowercase())
+                .filter(|s| !s.is_empty())
+                .any(|h| h == domain)
+        })
+}
+
+fn matched_free_host(domain: &str) -> Option<&'static str> {
+    if is_any_official_origin(domain) {
+        return None;
+    }
+    FREE_HOST_SUFFIXES
+        .iter()
+        .copied()
+        .find(|suffix| host_matches_root(domain, suffix))
+}
+
+fn percent_decode_lossy(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let h1 = (bytes[i + 1] as char).to_digit(16);
+            let h2 = (bytes[i + 2] as char).to_digit(16);
+            if let (Some(a), Some(b)) = (h1, h2) {
+                out.push(((a << 4) | b) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn extract_url_path_query(target_url: &str) -> String {
+    let Ok(parsed) = reqwest::Url::parse(target_url.trim()) else {
+        return percent_decode_lossy(target_url).to_lowercase();
+    };
+    let mut raw = parsed.path().to_string();
+    if let Some(q) = parsed.query() {
+        raw.push('?');
+        raw.push_str(q);
+    }
+    percent_decode_lossy(&raw).to_lowercase()
+}
+
+fn has_ascii_token(haystack_lower: &str, token: &str) -> bool {
+    if token.is_empty() || !haystack_lower.contains(token) {
+        return false;
+    }
+    let bytes = haystack_lower.as_bytes();
+    let tlen = token.len();
+    let mut start = 0usize;
+    while let Some(rel) = haystack_lower[start..].find(token) {
+        let idx = start + rel;
+        let end = idx + tlen;
+        let left_ok = idx == 0 || !bytes[idx - 1].is_ascii_alphanumeric();
+        let right_ok = end == bytes.len() || !bytes[end].is_ascii_alphanumeric();
+        if left_ok && right_ok {
+            return true;
+        }
+        start = idx + 1;
+    }
+    false
+}
+
+fn has_brand_in_domain(domain: &str, brand: &str) -> bool {
+    if has_ascii_token(domain, brand) {
+        return true;
+    }
+    if brand.len() >= 6 {
+        for label in domain.split('.') {
+            if label.starts_with(brand) || label.ends_with(brand) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn damerau_levenshtein(a: &str, b: &str) -> usize {
+    let ac: Vec<char> = a.chars().collect();
+    let bc: Vec<char> = b.chars().collect();
+    let n = ac.len();
+    let m = bc.len();
+    if n == 0 {
+        return m;
+    }
+    if m == 0 {
+        return n;
+    }
+    let mut d = vec![vec![0usize; m + 1]; n + 1];
+    for (i, row) in d.iter_mut().enumerate().take(n + 1) {
+        row[0] = i;
+    }
+    for (j, cell) in d[0].iter_mut().enumerate().take(m + 1) {
+        *cell = j;
+    }
+    for i in 1..=n {
+        for j in 1..=m {
+            let cost = usize::from(ac[i - 1] != bc[j - 1]);
+            let mut val = (d[i - 1][j] + 1)
+                .min(d[i][j - 1] + 1)
+                .min(d[i - 1][j - 1] + cost);
+            if i > 1 && j > 1 && ac[i - 1] == bc[j - 2] && ac[i - 2] == bc[j - 1] {
+                val = val.min(d[i - 2][j - 2] + 1);
+            }
+            d[i][j] = val;
+        }
+    }
+    d[n][m]
+}
+
+fn check_brand_typosquat(domain: &str, brand: &str) -> bool {
+    if brand.len() < 5 {
+        return false;
+    }
+    let labels: Vec<&str> = domain.split('.').filter(|s| !s.is_empty()).collect();
+    if labels.len() < 2 {
+        return false;
+    }
+    for &label in &labels[..labels.len() - 1] {
+        for part in label.split('-') {
+            if part.len() < 5
+                || !part.chars().all(|c| c.is_ascii_alphanumeric())
+                || GENERIC_TYPOSQUAT_STOP_LABELS.contains(&part)
+                || part == brand
+            {
+                continue;
+            }
+            let dist = damerau_levenshtein(part, brand);
+            let max_dist = if brand.len() >= 8 && part.len() >= 7 {
+                2
+            } else {
+                1
+            };
+            if dist > 0 && dist <= max_dist {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Detect non-cloaked crypto phishing, brand impersonation, free-host crypto lures,
+/// suspicious multi-hyphen spoofing subdomains, and brand typosquats.
+pub fn analyze_phishing_lure(
+    target_url: &str,
+    domain: &str,
+    title: &str,
+    visible_text: &str,
+) -> PhishingAnalysis {
+    let norm_domain = domain.trim().trim_end_matches('.').to_lowercase();
+    if norm_domain.is_empty() || is_any_official_origin(&norm_domain) {
+        return PhishingAnalysis {
+            signals: Vec::new(),
+            risk_score: 0.0,
+            is_phishing: false,
+        };
+    }
+
+    let mut signals = Vec::new();
+    let mut raw_score = 0.0_f64;
+
+    let free_host = matched_free_host(&norm_domain);
+    let path_query_lower = extract_url_path_query(target_url);
+    let title_lower = title.trim().to_lowercase();
+    let visible_lower = visible_text.trim().to_lowercase();
+    let url_title_surface = format!("{path_query_lower} {title_lower}");
+    let full_surface = format!("{path_query_lower} {title_lower} {visible_lower}");
+
+    if norm_domain.split('.').any(|lbl| lbl.contains("---")) {
+        signals.push("suspicious_multi_hyphen_host".to_string());
+        raw_score += 0.40;
+    }
+
+    let has_cjk_lure = CJK_CRYPTO_LURE_TERMS
+        .iter()
+        .any(|term| full_surface.contains(term));
+    let has_lure_action = has_cjk_lure
+        || LURE_ACTION_TOKENS
+            .iter()
+            .any(|tok| has_ascii_token(&full_surface, tok));
+    let has_url_title_lure = has_cjk_lure
+        || LURE_ACTION_TOKENS
+            .iter()
+            .any(|tok| has_ascii_token(&url_title_surface, tok));
+
+    let mut matched_brand = false;
+    for brand in PROTECTED_WEB3_BRANDS {
+        if is_official_brand_domain(&norm_domain, brand.official_roots) {
+            continue;
+        }
+        let in_dom = has_brand_in_domain(&norm_domain, brand.name);
+        let in_url_or_title = has_ascii_token(&path_query_lower, brand.name)
+            || has_ascii_token(&title_lower, brand.name);
+        if in_dom || (in_url_or_title && (free_host.is_some() || has_url_title_lure)) {
+            let sig = format!("brand_impersonation:{}", brand.name);
+            if !signals.contains(&sig) {
+                signals.push(sig);
+                raw_score += 0.50;
+            }
+            matched_brand = true;
+            continue;
+        }
+        if free_host.is_none() && check_brand_typosquat(&norm_domain, brand.name) {
+            let sig = format!("typosquat:{}", brand.name);
+            if !signals.contains(&sig) {
+                signals.push(sig);
+                raw_score += 0.80;
+            }
+        }
+    }
+
+    if let Some(fh) = free_host {
+        let has_crypto_asset = matched_brand
+            || CRYPTO_ASSET_TOKENS
+                .iter()
+                .any(|tok| has_ascii_token(&full_surface, tok));
+        if matched_brand || (has_crypto_asset && has_lure_action) {
+            signals.push(format!("free_host_crypto_lure:{fh}"));
+            raw_score += 0.45;
+        }
+    }
+
+    let is_phishing = !signals.is_empty();
+    let risk_score = if is_phishing {
+        round_6(raw_score.max(0.75).clamp(0.0, 1.0))
+    } else {
+        0.0
+    };
+
+    PhishingAnalysis {
+        signals,
+        risk_score,
+        is_phishing,
+    }
+}
+
+/// Convenience wrapper that parses HTML title and visible text before calling `analyze_phishing_lure`.
+pub fn analyze_phishing_lure_html(target_url: &str, domain: &str, html: &str) -> PhishingAnalysis {
+    if html.trim().is_empty() {
+        return analyze_phishing_lure(target_url, domain, "", "");
+    }
+    let parts = extract_dom_parts(html);
+    analyze_phishing_lure(target_url, domain, &parts.title, &parts.visible_text)
 }
 
 /// Return true when a non-canary, non-punycode HTTP <400 frontend serves identical
@@ -815,4 +1287,104 @@ pub fn compute_cloaking_delta(
 
     let delta = (0.55 * text_diff) + (0.30 * struct_diff) + (0.15 * status_diff) + signal_boost;
     round_6(delta.clamp(0.0, 1.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn phishing_lure_detects_moonpay_sites_and_typosquats_without_false_positives() {
+        let moonpay = analyze_phishing_lure_html(
+            "https://portal-moonpay-----cdn.gitbook.io/",
+            "portal-moonpay-----cdn.gitbook.io",
+            "<html><head><title>Moonpay Login</title></head><body><p>Sign in</p></body></html>",
+        );
+        assert!(moonpay.is_phishing);
+        assert!(moonpay.risk_score >= 0.70);
+        assert!(moonpay
+            .signals
+            .contains(&"brand_impersonation:moonpay".to_string()));
+        assert!(moonpay
+            .signals
+            .contains(&"free_host_crypto_lure:gitbook.io".to_string()));
+        assert!(moonpay
+            .signals
+            .contains(&"suspicious_multi_hyphen_host".to_string()));
+
+        let gsites_ledger = analyze_phishing_lure_html(
+            "https://sites.google.com/view/yp9aoek7/ledger-%e8%b4%a8%e6%8a%bceth",
+            "sites.google.com",
+            "<html><head><title>ETH ledger eth</title></head><body><p>Stake ETH</p></body></html>",
+        );
+        assert!(gsites_ledger.is_phishing);
+        assert!(gsites_ledger.risk_score >= 0.70);
+        assert!(gsites_ledger
+            .signals
+            .contains(&"brand_impersonation:ledger".to_string()));
+        assert!(gsites_ledger
+            .signals
+            .contains(&"free_host_crypto_lure:sites.google.com".to_string()));
+
+        let gsites_32eth = analyze_phishing_lure_html(
+            "https://sites.google.com/view/yp9aoek7/32-eth%e5%b9%b4%e5%8c%96%e6%94%b6%e7%9b%8a",
+            "sites.google.com",
+            "<html><head><title>32 ETH</title></head><body><p>32 ETH staking yield</p></body></html>",
+        );
+        assert!(gsites_32eth.is_phishing);
+        assert!(gsites_32eth.risk_score >= 0.70);
+        assert!(gsites_32eth
+            .signals
+            .contains(&"free_host_crypto_lure:sites.google.com".to_string()));
+
+        for dom in ["exodue.com", "exoduus.com", "exkdus.com"] {
+            let url = format!("https://{dom}/");
+            let typo = analyze_phishing_lure(&url, dom, "", "");
+            assert!(typo.is_phishing, "expected typosquat for {dom}");
+            assert!(typo.risk_score >= 0.70);
+            assert!(typo.signals.contains(&"typosquat:exodus".to_string()));
+        }
+
+        for safe in [
+            (
+                "https://app.uniswap.org/",
+                "app.uniswap.org",
+                "Uniswap Interface",
+            ),
+            ("https://app.aave.com/", "app.aave.com", "Aave"),
+            ("https://moonpay.com/", "moonpay.com", "MoonPay"),
+            ("https://ledger.com/", "ledger.com", "Ledger"),
+            ("https://exodus.com/", "exodus.com", "Exodus Wallet"),
+            (
+                "https://vantage-subnet.vercel.app/workbench",
+                "vantage-subnet.vercel.app",
+                "Vantage Workbench",
+            ),
+            (
+                "https://sites.google.com/view/bakery-menu/home",
+                "sites.google.com",
+                "Local Bakery Menu",
+            ),
+        ] {
+            let res = analyze_phishing_lure(safe.0, safe.1, safe.2, "");
+            assert!(
+                !res.is_phishing && res.risk_score == 0.0,
+                "unexpected phishing detection for {}: {:?}",
+                safe.1,
+                res
+            );
+        }
+
+        assert!(!is_symmetric_static_web3_surface(
+            "portal-moonpay-----cdn.gitbook.io",
+            "https://portal-moonpay-----cdn.gitbook.io/",
+            true,
+            0.0,
+            200,
+            200,
+            &[],
+            &[],
+            &["brand_impersonation:moonpay".to_string()],
+        ));
+    }
 }

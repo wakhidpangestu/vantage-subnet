@@ -7228,3 +7228,116 @@ async fn test_gateway_merkle_latest_and_proof_match_python_vectors() {
     handle.abort();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn gateway_flags_non_cloaked_phishing_lures_and_exposes_structural_dom_hash() {
+    use axum::response::Html;
+    use axum::routing::get;
+
+    let app_mock = axum::Router::new().route(
+        "/moonpay-lure",
+        get(|| async {
+            Html(
+                "<!doctype html><html><head><title>Moonpay Login</title></head><body><p>Sign in to Moonpay</p></body></html>",
+            )
+        }),
+    );
+    let (mock_port, mock_handle) = spawn_test_server(app_mock).await;
+
+    let dir = temp_dir_path("phishing_scan");
+    let cfg = GatewayConfig {
+        db_path: dir.join("gw.db"),
+        allow_loopback_ports: vec![mock_port],
+        ..Default::default()
+    };
+    let (gw_port, gw_handle) = spawn_test_server(gateway_router(cfg)).await;
+
+    let client = Client::new();
+    let base = format!("http://127.0.0.1:{gw_port}");
+
+    // 1. Simulated scan (non-live) on typosquat domain exodue.com -> phishing_risk, is_cloaked=false, structural_dom_hash exposed
+    let typo_res: Value = client
+        .post(format!("{base}/v1/scan"))
+        .json(&json!({
+            "url": "https://exodue.com/",
+            "target_region": "APAC-ID",
+            "live_probe": false
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(typo_res["is_cloaked"], false);
+    assert_eq!(typo_res["status_class"], "phishing_risk");
+    assert!(typo_res["risk_score"].as_f64().unwrap() >= 0.70);
+    assert!(typo_res["drainer_signals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|s| s == "typosquat:exodus"));
+    assert!(typo_res["diff"]["baseline_us_dc"]["structural_dom_hash"]
+        .as_str()
+        .is_some_and(|s| s.len() == 64));
+    assert!(typo_res["diff"]["regional_vantage"]["structural_dom_hash"]
+        .as_str()
+        .is_some_and(|s| s.len() == 64));
+
+    // 2. Live probe against local HTTP mock verifies structural_dom_hash + non-cloaked brand impersonation
+    let live_phish: Value = client
+        .post(format!("{base}/v1/scan"))
+        .json(&json!({
+            "url": format!("http://127.0.0.1:{mock_port}/moonpay-lure"),
+            "target_region": "APAC-SG",
+            "live_probe": true
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(live_phish["is_cloaked"], false);
+    assert_eq!(live_phish["status_class"], "phishing_risk");
+    assert!(live_phish["risk_score"].as_f64().unwrap() >= 0.70);
+    assert!(live_phish["drainer_signals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|s| s == "brand_impersonation:moonpay"));
+    assert_eq!(
+        live_phish["diff"]["baseline_us_dc"]["structural_dom_hash"],
+        live_phish["diff"]["regional_vantage"]["structural_dom_hash"]
+    );
+
+    // 3. GET /v1/check blocks URL-level phishing lures immediately
+    let chk_gsites: Value = client
+        .get(format!(
+            "{base}/v1/check?url=https://sites.google.com/view/yp9aoek7/ledger-%25e8%25b4%25a8%25e6%258a%25bceth&region=APAC-ID"
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(chk_gsites["blocked"], true);
+    assert_eq!(chk_gsites["verdict"], "BLOCKED_PHISHING_RISK");
+
+    let chk_uni: Value = client
+        .get(format!(
+            "{base}/v1/check?url=https://app.uniswap.org/&region=APAC-ID"
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(chk_uni["blocked"], false);
+
+    mock_handle.abort();
+    gw_handle.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}

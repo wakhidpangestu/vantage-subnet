@@ -7,10 +7,15 @@ import httpx
 
 from clients.telegram.bot import (
     CANONICAL_REGIONS,
+    DEFAULT_GATEWAY_URL,
+    FINNEY_EXPLORER_URL,
+    FINNEY_REFERENCE_BLOCK,
     REGISTRY_CONTRACT_ADDRESS,
     check_url_verdict,
+    decode_calldata,
     extract_command_and_url,
     get_chat_region,
+    get_live_telemetry,
     get_network_status,
     inspect_rpc_tx,
     lookup_merkle_proof,
@@ -136,7 +141,10 @@ def test_telegram_two_step_check_scan_and_422_never_says_gateway_offline() -> No
             assert seen_paths == [("GET", "/v1/check"), ("POST", "/v1/scan")]
             assert "Mode: Live Gateway Consensus" in live["reply_text"]
             assert "Region: APAC-SG" in live["reply_text"]
-            assert live["reply_markup"]["inline_keyboard"][0][0]["text"] == "Inspect in Workbench"
+            assert live["reply_markup"]["inline_keyboard"][0][0]["text"] == "Open in Workbench"
+            assert live["reply_markup"]["inline_keyboard"][1][0]["text"] == "Re-scan APAC-SG"
+            assert live["reply_markup"]["inline_keyboard"][1][1]["text"] == "Re-scan EU-DE"
+            assert live["reply_markup"]["inline_keyboard"][2][0]["text"] == "Live NetUID 682"
 
         # 4. Cached hit on GET /v1/check returns immediately without POST /v1/scan
         check_hit_paths = []
@@ -411,5 +419,162 @@ def test_telegram_process_update_dispatches_send_message_with_inline_keyboard() 
             assert "reply_markup" in payload
             assert len(payload["reply_markup"]["inline_keyboard"]) >= 2
             assert "\u2014" not in payload["text"]
+
+    asyncio.run(_run())
+
+
+def test_telegram_phishing_telemetry_checktx_and_zero_typing_hub() -> None:
+    assert str(FINNEY_REFERENCE_BLOCK) in FINNEY_EXPLORER_URL
+    assert DEFAULT_GATEWAY_URL == "https://48-193-41-41.sslip.io"
+
+    dec = decode_calldata("0x30f28b7a")
+    assert dec["verdict"] == "HIGH_RISK"
+    assert "Permit2.permitTransferFrom" in dec["reply_text"]
+
+    def gw_handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/v1/check":
+            return httpx.Response(200, json={"blocked": False, "cached": False, "verdict": "UNKNOWN_UNSCANNED"})
+        if path == "/v1/scan":
+            body = json.loads(request.content.decode("utf-8"))
+            assert body["live_probe"] is True
+            return httpx.Response(
+                200,
+                json={
+                    "is_cloaked": False,
+                    "status_class": "phishing_risk",
+                    "cloaking_delta": 0.0,
+                    "risk_score": 0.85,
+                    "drainer_signals": ["brand_impersonation:moonpay", "free_host_crypto_lure:gitbook.io"],
+                    "execution_mode": "live_probe",
+                },
+            )
+        if path == "/v1/telemetry":
+            return httpx.Response(
+                200,
+                json={
+                    "netuid": 682,
+                    "epoch": 28,
+                    "block_number": 8655986,
+                    "execution_mode": "validator_consensus",
+                    "miners": [
+                        {"uid": 6, "region": "APAC-ID", "yuma_weight": 0.9679, "latency_ms": 40},
+                        {"uid": 7, "region": "APAC-SG", "yuma_weight": 0.0321, "latency_ms": 50},
+                    ],
+                },
+            )
+        if path == "/health":
+            return httpx.Response(200, json={"status": "ok", "netuid": 682, "engine": "vantage-rs"})
+        return httpx.Response(200, json={"status": "ok"})
+
+    async def _run() -> None:
+        # Offline static phishing heuristic catches non-cloaked phishing lures
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(
+                lambda _req: httpx.Response(
+                    200, text="<html><head><title>Moonpay Login</title></head><body>Wallet</body></html>"
+                )
+            )
+        ) as offline_client:
+            static_phish = await check_url_verdict(
+                "https://portal-moonpay-----cdn.gitbook.io",
+                client=offline_client,
+                lookup_fn=lambda _h: ["93.184.216.34"],
+            )
+            assert static_phish["verdict"] == "HIGH RISK PHISHING"
+            assert "\u2014" not in static_phish["reply_text"]
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(gw_handler)) as client:
+            live_phish = await check_url_verdict(
+                "https://portal-moonpay-----cdn.gitbook.io",
+                region="APAC-ID",
+                gateway_url="https://gw.example",
+                client=client,
+            )
+            assert live_phish["verdict"] == "HIGH RISK PHISHING"
+            assert "brand_impersonation:moonpay" in live_phish["reply_text"]
+
+            tel = await get_live_telemetry(
+                chat_region="APAC-ID",
+                gateway_url="https://gw.example",
+                client=client,
+            )
+            assert tel["verdict"] == "ONLINE"
+            assert "UID 6 (APAC-ID)" in tel["reply_text"]
+            assert "8655986" in tel["reply_text"]
+
+            # Zero-typing Menu + button labels + bare 0x hex + ForceReply
+            menu_res = await process_update(
+                {"message": {"message_id": 50, "chat": {"id": 910}, "text": "Menu"}},
+                gateway_url="https://gw.example",
+                client=client,
+            )
+            assert menu_res["command"] == "menu"
+            assert menu_res["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == "menu:scan"
+
+            preset_res = await process_update(
+                {
+                    "callback_query": {
+                        "id": "cb_scan_1",
+                        "data": "scan_preset:moonpay",
+                        "from": {"id": 910},
+                        "message": {"chat": {"id": 910}},
+                    }
+                },
+                gateway_url="https://gw.example",
+                client=client,
+            )
+            assert preset_res["verdict"] == "HIGH RISK PHISHING"
+
+            rescan_res = await process_update(
+                {
+                    "callback_query": {
+                        "id": "cb_rescan_1",
+                        "data": "rescan:EU-DE",
+                        "from": {"id": 910},
+                        "message": {"chat": {"id": 910}, "text": preset_res["reply_text"]},
+                    }
+                },
+                gateway_url="https://gw.example",
+                client=client,
+            )
+            assert rescan_res["verdict"] == "HIGH RISK PHISHING"
+
+            hex_res = await process_update(
+                {"message": {"message_id": 51, "chat": {"id": 910}, "text": "0xfb0f3ee1"}},
+                gateway_url="https://gw.example",
+                client=client,
+            )
+            assert hex_res["command"] == "checktx"
+            assert "Seaport.fulfillBasicOrder" in hex_res["reply_text"]
+
+            prompt_res = await process_update(
+                {
+                    "callback_query": {
+                        "id": "cb_p_1",
+                        "data": "prompt:scan",
+                        "from": {"id": 910},
+                        "message": {"chat": {"id": 910}},
+                    }
+                },
+                gateway_url="https://gw.example",
+                client=client,
+            )
+            assert prompt_res["reply_markup"]["force_reply"] is True
+
+            reply_res = await process_update(
+                {
+                    "message": {
+                        "message_id": 52,
+                        "chat": {"id": 910},
+                        "text": "exodue.com",
+                        "reply_to_message": {"text": prompt_res["reply_text"]},
+                    }
+                },
+                gateway_url="https://gw.example",
+                client=client,
+            )
+            assert reply_res["command"] == "check"
+            assert reply_res["verdict"] == "HIGH RISK PHISHING"
 
     asyncio.run(_run())

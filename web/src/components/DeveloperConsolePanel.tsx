@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   SfCheckIcon,
@@ -41,6 +41,18 @@ export function DeveloperConsolePanel({
   const [copiedKey, setCopiedKey] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [activeTab, setActiveTab] = useState<IntegrationTab>("dex");
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const syncTelegramHash = () => {
+      if (window.location.hash === "#telegram-bot") {
+        setActiveTab("telegram");
+      }
+    };
+    syncTelegramHash();
+    window.addEventListener("hashchange", syncTelegramHash);
+    return () => window.removeEventListener("hashchange", syncTelegramHash);
+  }, []);
 
   const activeKey = issuedKey?.apiKey ?? "vtk_demo_your_key_here";
 
@@ -194,10 +206,11 @@ print(res.json()["verdict"], res.json().get("metering"))`,
     }
 
     return {
-      title: "Telegram Link-Checker Bot",
+      title: "Telegram Link-Checker Bot (@vantage_subnet_bot)",
       caption:
-        "Run live on Vercel (/api/telegram webhook) or on any machine with clients/telegram/bot.py.",
-      code: `# Option 1: Vercel Serverless Webhook (/api/telegram)
+        "Chat live with @vantage_subnet_bot (https://t.me/vantage_subnet_bot) via Vercel webhook (/api/telegram) or clients/telegram/bot.py.",
+      code: `# Public Bot: https://t.me/vantage_subnet_bot (@vantage_subnet_bot)
+# Option 1: Vercel Serverless Webhook (/api/telegram)
 # Set TELEGRAM_BOT_TOKEN (from @BotFather) + TELEGRAM_WEBHOOK_SECRET in Vercel env, then run:
 curl -X POST "https://api.telegram.org/bot<YOUR_BOT_TOKEN>/setWebhook" \\
   -H "Content-Type: application/json" \\
@@ -209,8 +222,10 @@ export VANTAGE_GATEWAY_URL="https://48-193-41-41.sslip.io"
 export VANTAGE_API_KEY="${activeKey}"
 python clients/telegram/bot.py
 
-# In Telegram chat:
-# /check https://claim-airdrop.example`,
+# In Telegram chat (@vantage_subnet_bot):
+# /scan https://claim-airdrop.example
+# /telemetry
+# /checktx 0x30f28b7a`,
     };
   }, [activeTab, activeKey]);
 
@@ -364,7 +379,10 @@ python clients/telegram/bot.py
       </div>
 
       {/* 4 Integration Tabs populated live with activeKey */}
-      <div className="overflow-hidden rounded-card border border-border bg-[#0b0b0d] shadow-float">
+      <div
+        id="telegram-bot"
+        className="scroll-mt-24 overflow-hidden rounded-card border border-border bg-[#0b0b0d] shadow-float"
+      >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2.5 sm:px-4">
           <div role="tablist" aria-label="Integration guides" className="flex flex-wrap gap-1">
             {TAB_SPECS.map((tab) => {

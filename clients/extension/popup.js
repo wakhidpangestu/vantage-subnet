@@ -1,9 +1,11 @@
 (function () {
   "use strict";
 
+  const DEFAULT_GATEWAY_URL = "https://48-193-41-41.sslip.io";
   const WORKBENCH_BASE_URL = "https://vantage-subnet.vercel.app/workbench?tab=inspector";
+  const MERKLE_WORKBENCH_BASE = "https://vantage-subnet.vercel.app/workbench?tab=telemetry";
   const FINNEY_EXPLORER_URL =
-    "https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer/query/8606802";
+    "https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer/query/8655986";
   const CHAIN_945_CONTRACT_URL =
     "https://github.com/wakhidpangestu/vantage-subnet/blob/main/contracts/src/VantageThreatRegistry.sol";
 
@@ -11,10 +13,12 @@
   const healthPill = document.getElementById("health-pill");
   const statusPill = document.getElementById("status-pill");
   const activeWorkbenchLink = document.getElementById("active-workbench-link");
+  const activeMerkleLink = document.getElementById("active-merkle-link");
   const tabUrlEl = document.getElementById("tab-url");
   const riskScoreEl = document.getElementById("risk-score");
   const cloakingDeltaEl = document.getElementById("cloaking-delta");
   const execModeEl = document.getElementById("exec-mode");
+  const verdictSummaryEl = document.getElementById("verdict-summary");
   const signalsWrap = document.getElementById("signals-wrap");
   const verdictMetaEl = document.getElementById("verdict-meta");
   const quickUrlInput = document.getElementById("quick-url-input");
@@ -52,11 +56,52 @@
     }
   }
 
-  function buildWorkbenchUrl(rawUrl) {
+  function buildWorkbenchUrl(rawUrl, region) {
     if (typeof rawUrl === "string" && (rawUrl.startsWith("http://") || rawUrl.startsWith("https://"))) {
-      return WORKBENCH_BASE_URL + "&url=" + encodeURIComponent(rawUrl);
+      let out = WORKBENCH_BASE_URL + "&url=" + encodeURIComponent(rawUrl);
+      const selectedRegion = region || (regionSelect && regionSelect.value) || "";
+      if (selectedRegion) {
+        out += "&region=" + encodeURIComponent(selectedRegion);
+      }
+      return out;
     }
     return WORKBENCH_BASE_URL;
+  }
+
+  function extractDomainForMerkle(rawUrl) {
+    try {
+      return new URL(rawUrl).hostname.toLowerCase();
+    } catch (_err) {
+      return "";
+    }
+  }
+
+  function buildMerkleUrl(rawUrl) {
+    const dom = extractDomainForMerkle(rawUrl);
+    if (dom) {
+      return MERKLE_WORKBENCH_BASE + "&domain=" + encodeURIComponent(dom) + "#merkle-registry";
+    }
+    return MERKLE_WORKBENCH_BASE + "#merkle-registry";
+  }
+
+  function isThreatVerdict(item) {
+    if (!item || typeof item !== "object") {
+      return false;
+    }
+    const statusClass = String(item.status_class || "").toLowerCase();
+    const verdict = String(item.verdict || "").toUpperCase();
+    const risk = Number(item.risk_score || 0);
+    return Boolean(
+      item.blocked ||
+        item.is_cloaking ||
+        item.is_cloaked ||
+        item.punycode_homograph ||
+        statusClass === "phishing_risk" ||
+        statusClass === "brand_impersonation" ||
+        verdict === "BLOCKED_PHISHING_RISK" ||
+        verdict === "BLOCKED_CLOAKED_DRAINER" ||
+        risk >= 0.5
+    );
   }
 
   function formatDisplayMode(rawMode) {
@@ -169,26 +214,28 @@
       return;
     }
     if (!health) {
-      healthPill.textContent = "GW: ...";
+      healthPill.textContent = "NetUID 682: ...";
       healthPill.className = "pill pill-neutral";
       return;
     }
     if (health.online) {
+      const netuid = typeof health.netuid === "number" ? health.netuid : 682;
       const engine = health.engine ? String(health.engine) : "vantage";
       const latency = typeof health.latencyMs === "number" ? String(health.latencyMs) + "ms" : "";
-      healthPill.textContent = "GW: " + engine + (latency ? " " + latency : "");
+      const blockStr = typeof health.block === "number" ? " #" + String(health.block) : "";
+      healthPill.textContent = "NetUID " + String(netuid) + blockStr + " · " + engine + (latency ? " " + latency : "");
       healthPill.className = "pill pill-safe";
       if (gatewayOfflineWarning) {
         gatewayOfflineWarning.hidden = true;
       }
     } else if (health.status === "insecure") {
-      healthPill.textContent = "GW: insecure";
+      healthPill.textContent = "NetUID 682: insecure";
       healthPill.className = "pill pill-warn";
       if (gatewayOfflineWarning) {
         gatewayOfflineWarning.hidden = false;
       }
     } else {
-      healthPill.textContent = "GW: offline";
+      healthPill.textContent = "NetUID 682: offline";
       healthPill.className = "pill pill-warn";
       if (gatewayOfflineWarning) {
         gatewayOfflineWarning.hidden = false;
@@ -201,12 +248,18 @@
       statusPill.textContent = "UNSCANNED";
       statusPill.className = "pill pill-neutral";
       execModeEl.textContent = "unscanned";
+      if (verdictSummaryEl) {
+        verdictSummaryEl.hidden = true;
+        verdictSummaryEl.textContent = "";
+      }
       clearChildren(verdictMetaEl);
       return;
     }
 
-    const isRisk = Boolean(check.blocked || check.is_cloaking || check.is_cloaked);
+    const isRisk = isThreatVerdict(check);
     const isSafe = !isRisk && (check.verdict === "SAFE_PASS" || Boolean(check.cached));
+    const statusClass = String(check.status_class || "").toLowerCase();
+    const isPhishing = isRisk && !check.is_cloaked && !check.is_cloaking;
 
     if (isRisk) {
       statusPill.textContent = "RISK";
@@ -219,8 +272,9 @@
       statusPill.className = "pill pill-neutral";
     }
 
+    const deltaRatio = Number(check.cloaking_delta || 0);
     riskScoreEl.textContent = Number(check.risk_score || 0).toFixed(2);
-    cloakingDeltaEl.textContent = Number(check.cloaking_delta || 0).toFixed(2);
+    cloakingDeltaEl.textContent = (deltaRatio * 100).toFixed(2) + "%";
     execModeEl.textContent = formatDisplayMode(check.execution_mode);
 
     clearChildren(signalsWrap);
@@ -231,6 +285,34 @@
       chip.textContent = sig;
       signalsWrap.appendChild(chip);
     });
+
+    if (verdictSummaryEl) {
+      if (isPhishing || statusClass === "phishing_risk" || statusClass === "brand_impersonation") {
+        verdictSummaryEl.hidden = false;
+        verdictSummaryEl.className = "verdict-summary summary-warn";
+        verdictSummaryEl.textContent =
+          "Phishing / brand-impersonation risk detected (" +
+          (deltaRatio * 100).toFixed(2) +
+          "% geo-cloaking; non-cloaked phishing still flagged): " +
+          (signals.length > 0 ? signals.join(", ") : String(check.verdict || "phishing_risk"));
+      } else if (isRisk) {
+        verdictSummaryEl.hidden = false;
+        verdictSummaryEl.className = "verdict-summary summary-risk";
+        verdictSummaryEl.textContent =
+          "Geo-cloaked or drainer threat detected (" +
+          (deltaRatio * 100).toFixed(2) +
+          "% DOM divergence)" +
+          (signals.length > 0 ? ": " + signals.join(", ") : ".");
+      } else if (isSafe) {
+        verdictSummaryEl.hidden = false;
+        verdictSummaryEl.className = "verdict-summary summary-safe";
+        verdictSummaryEl.textContent =
+          "Consistent view verified (" + (deltaRatio * 100).toFixed(2) + "% delta). No phishing or cloaking signals.";
+      } else {
+        verdictSummaryEl.hidden = true;
+        verdictSummaryEl.textContent = "";
+      }
+    }
 
     if (verdictMetaEl) {
       clearChildren(verdictMetaEl);
@@ -374,7 +456,7 @@
     }
 
     const isPolicy422 = Boolean(data.policyBlocked || data.httpStatus === 422);
-    const isRisk = !isPolicy422 && Boolean(data.blocked || data.is_cloaked);
+    const isRisk = !isPolicy422 && isThreatVerdict(data);
     const isSafe = !isPolicy422 && !isRisk && data.verdict === "SAFE_PASS";
 
     quickCheckResult.className = isRisk
@@ -389,10 +471,12 @@
     } else if (data.targetUnreachable) {
       head.textContent = "TARGET UNREACHABLE (HTTP " + String(data.httpStatus || 502) + "): " + (data.detail || "Target host could not be fetched");
     } else {
-      const verdict = data.verdict || (isRisk ? "RISK" : "SAFE_PASS");
+      const verdict = data.verdict || (isRisk ? "BLOCKED_PHISHING_RISK" : "SAFE_PASS");
       const deltaPct =
-        typeof data.cloaking_delta === "number" ? " | Delta " + String(Math.round(data.cloaking_delta * 100)) + "%" : "";
-      head.textContent = "Verdict: " + String(verdict) + deltaPct;
+        typeof data.cloaking_delta === "number" ? " | Delta " + (data.cloaking_delta * 100).toFixed(2) + "%" : "";
+      const riskStr =
+        typeof data.risk_score === "number" ? " | Risk " + Number(data.risk_score).toFixed(2) : "";
+      head.textContent = "Verdict: " + String(verdict) + deltaPct + riskStr;
     }
     quickCheckResult.appendChild(head);
 
@@ -416,11 +500,19 @@
       linksRow.className = "history-links";
       const wbLink = document.createElement("a");
       wbLink.className = "history-link";
-      wbLink.href = buildWorkbenchUrl(data.sanitizedUrl);
+      wbLink.href = buildWorkbenchUrl(data.sanitizedUrl, regionSelect ? regionSelect.value : "");
       wbLink.target = "_blank";
       wbLink.rel = "noopener noreferrer";
-      wbLink.textContent = "Open in Workbench Inspector";
+      wbLink.textContent = "Open in Workbench";
       linksRow.appendChild(wbLink);
+
+      const merkleLink = document.createElement("a");
+      merkleLink.className = "history-link";
+      merkleLink.href = buildMerkleUrl(data.sanitizedUrl);
+      merkleLink.target = "_blank";
+      merkleLink.rel = "noopener noreferrer";
+      merkleLink.textContent = "Verify Merkle Proof";
+      linksRow.appendChild(merkleLink);
 
       const finneyLink = document.createElement("a");
       finneyLink.className = "history-link";
@@ -509,7 +601,7 @@
     }
     const val = String(gatewayInput.value || "").trim().toLowerCase();
     const isLocal = val.startsWith("http://127.0.0.1") || val.startsWith("http://localhost");
-    localDevBtn.textContent = isLocal ? "Set HTTPS URL" : "Use Local :8080";
+    localDevBtn.textContent = isLocal ? "Use Live Gateway" : "Use Local :8080";
   }
 
   function refreshHealth() {
@@ -528,11 +620,18 @@
     const url = activeTab && activeTab.url ? activeTab.url : "";
     tabUrlEl.textContent = url || "No active HTTP/HTTPS tab";
 
+    const isHttp = url.startsWith("http://") || url.startsWith("https://");
+    const activeRegion = regionSelect ? regionSelect.value : "APAC-ID";
     if (activeWorkbenchLink) {
-      const isHttp = url.startsWith("http://") || url.startsWith("https://");
       activeWorkbenchLink.hidden = !isHttp;
       if (isHttp) {
-        activeWorkbenchLink.href = buildWorkbenchUrl(url);
+        activeWorkbenchLink.href = buildWorkbenchUrl(url, activeRegion);
+      }
+    }
+    if (activeMerkleLink) {
+      activeMerkleLink.hidden = !isHttp;
+      if (isHttp) {
+        activeMerkleLink.href = buildMerkleUrl(url);
       }
     }
 
@@ -551,7 +650,10 @@
         }
         const settings = resp.settings || {};
         regionSelect.value = settings.region || "APAC-ID";
-        gatewayInput.value = settings.apiBaseUrl || "http://127.0.0.1:8080";
+        gatewayInput.value = settings.apiBaseUrl || DEFAULT_GATEWAY_URL;
+        if (activeWorkbenchLink && isHttp) {
+          activeWorkbenchLink.href = buildWorkbenchUrl(url, regionSelect.value);
+        }
         syncLocalDevToggleLabel();
         if (apiKeyInput) {
           apiKeyInput.value = settings.apiKey || "";
@@ -586,11 +688,11 @@
       const val = String(gatewayInput.value || "").trim().toLowerCase();
       const isLocal = val.startsWith("http://127.0.0.1") || val.startsWith("http://localhost");
       if (isLocal) {
-        gatewayInput.value = "https://";
+        gatewayInput.value = DEFAULT_GATEWAY_URL;
         if (typeof gatewayInput.focus === "function") {
           gatewayInput.focus();
         }
-        feedbackEl.textContent = "Enter your deployed HTTPS gateway URL and click Save Settings.";
+        feedbackEl.textContent = "Switched to live Azure NetUID 682 HTTPS gateway. Click Save Settings to apply.";
       } else {
         gatewayInput.value = "http://127.0.0.1:8080";
         feedbackEl.textContent = "Switched to local :8080 gateway. Click Save Settings to apply.";

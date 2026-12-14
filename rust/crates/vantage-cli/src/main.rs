@@ -12,7 +12,7 @@ use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
 use vantage_core::asn_verifier::classify_miner_asn_tier;
-use vantage_core::drainer::{analyze_html, compute_cloaking_delta};
+use vantage_core::drainer::{analyze_html, analyze_phishing_lure_html, compute_cloaking_delta};
 use vantage_core::pqc::{verify_hybrid, HybridKeypair, CTX_WITNESS_V1};
 use vantage_core::prober::{safe_fetch, sanitize_target_url};
 use vantage_core::protocol::{compute_ip_prefix_hash, VantageProbeSynapse};
@@ -530,6 +530,52 @@ fn build_parity_json() -> serde_json::Value {
         &vantage_core::protocol::payload_digest(&json!({"k": "v"})),
         "5ReceiverHotkey",
     );
+    let phishing_lure_vectors: Vec<serde_json::Value> = [
+        (
+            "moonpay_gitbook",
+            "https://portal-moonpay-----cdn.gitbook.io/",
+            "portal-moonpay-----cdn.gitbook.io",
+            "<html><head><title>Moonpay Login</title></head><body><p>Sign in</p></body></html>",
+        ),
+        (
+            "sites_ledger",
+            "https://sites.google.com/view/yp9aoek7/ledger-%e8%b4%a8%e6%8a%bceth",
+            "sites.google.com",
+            "<html><head><title>ETH ledger eth</title></head><body><p>Stake ETH</p></body></html>",
+        ),
+        (
+            "sites_32eth",
+            "https://sites.google.com/view/yp9aoek7/32-eth%e5%b9%b4%e5%8c%96%e6%94%b6%e7%9b%8a",
+            "sites.google.com",
+            "<html><head><title>32 ETH</title></head><body><p>32 ETH yield</p></body></html>",
+        ),
+        (
+            "typosquat_exodue",
+            "https://exodue.com/",
+            "exodue.com",
+            "<html><head><title>Home</title></head><body></body></html>",
+        ),
+        (
+            "official_uniswap",
+            "https://app.uniswap.org/",
+            "app.uniswap.org",
+            "<html><head><title>Uniswap Interface</title></head><body></body></html>",
+        ),
+    ]
+    .into_iter()
+    .map(|(label, url, domain, html)| {
+        let phish = analyze_phishing_lure_html(url, domain, html);
+        json!({
+            "label": label,
+            "url": url,
+            "domain": domain,
+            "html": html,
+            "is_phishing": phish.is_phishing,
+            "risk_score": phish.risk_score,
+            "signals": phish.signals,
+        })
+    })
+    .collect();
     json!({
         "stage_b_vectors": {
             "request_payload_hex": hex::encode(&request_payload),
@@ -592,6 +638,7 @@ fn build_parity_json() -> serde_json::Value {
         "ipv6_prefix_vectors": ipv6_prefix_vectors,
         "sybil_missing_prefix_vectors": missing_pref_sybil,
         "cold_start_ema_vectors": cold_start_ema,
+        "phishing_lure_vectors": phishing_lure_vectors,
     })
 }
 

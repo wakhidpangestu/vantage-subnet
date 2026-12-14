@@ -99,7 +99,7 @@
       <div class="header-pills">
         <div class="pill-row">
           <span id="strict-pill" class="pill pill-strict" role="status" aria-live="polite" hidden>STRICT</span>
-          <span id="health-pill" class="pill pill-neutral" role="status" aria-live="polite">GW: ...</span>
+          <span id="health-pill" class="pill pill-neutral" role="status" aria-live="polite">NetUID 682: ...</span>
         </div>
         <span id="status-pill" class="pill pill-neutral" role="status" aria-live="polite">UNSCANNED</span>
       </div>
@@ -110,7 +110,8 @@
         <span class="section-title">Active Origin</span>
         <div class="plate-head-right">
           <span class="mono-meta">EVM / Solana</span>
-          <a id="active-workbench-link" class="mini-link" href="https://vantage-subnet.vercel.app/workbench?tab=inspector" target="_blank" rel="noopener noreferrer" hidden>Inspect</a>
+          <a id="active-workbench-link" class="mini-link" href="https://vantage-subnet.vercel.app/workbench?tab=inspector" target="_blank" rel="noopener noreferrer" hidden>Open in Workbench</a>
+          <a id="active-merkle-link" class="mini-link" href="https://vantage-subnet.vercel.app/workbench?tab=telemetry#merkle-registry" target="_blank" rel="noopener noreferrer" hidden>Verify Merkle Proof</a>
         </div>
       </div>
       <div id="tab-url" class="url">Checking current page...</div>
@@ -121,13 +122,14 @@
         </div>
         <div class="metric">
           <span class="metric-label">Cloak Delta</span>
-          <strong id="cloaking-delta" class="metric-value">0.00</strong>
+          <strong id="cloaking-delta" class="metric-value">0.00%</strong>
         </div>
         <div class="metric">
           <span class="metric-label">Mode</span>
           <strong id="exec-mode" class="metric-value metric-mode">--</strong>
         </div>
       </div>
+      <div id="verdict-summary" class="verdict-summary" aria-live="polite" hidden></div>
       <div id="signals-wrap" class="signals" aria-live="polite"></div>
       <div id="verdict-meta" class="verdict-meta" aria-live="polite"></div>
       <div id="override-bar" class="override-bar">
@@ -191,7 +193,7 @@
             <label for="gateway-url">Gateway URL</label>
             <button id="local-dev-btn" type="button" class="btn-mini">Use Local :8080</button>
           </div>
-          <input id="gateway-url" type="url" placeholder="http://127.0.0.1:8080" />
+          <input id="gateway-url" type="url" placeholder="https://48-193-41-41.sslip.io" />
         </div>
         <div class="field">
           <div class="field-label-row">
@@ -202,7 +204,7 @@
           <span id="key-status" class="key-status" role="status" aria-live="polite" hidden></span>
         </div>
         <p id="gateway-offline-warning" class="policy-warning" hidden>
-          Gateway unreachable: start local vantage cluster on :8080 or set HTTPS gateway URL.
+          Gateway unreachable: verify https://48-193-41-41.sslip.io or start local vantage cluster on :8080.
         </p>
         <label class="toggle-row" for="fail-closed-toggle">
           <input id="fail-closed-toggle" type="checkbox" />
@@ -221,7 +223,7 @@
 
     <footer class="footer-links" aria-label="Explorer and workbench deep links">
       <a id="footer-workbench-link" class="footer-link" href="https://vantage-subnet.vercel.app/workbench?tab=inspector" target="_blank" rel="noopener noreferrer">Workbench</a>
-      <a id="footer-finney-link" class="footer-link" href="https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer/query/8606802" target="_blank" rel="noopener noreferrer">Finney NetUID 682</a>
+      <a id="footer-finney-link" class="footer-link" href="https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer/query/8655986" target="_blank" rel="noopener noreferrer">Finney NetUID 682</a>
       <a id="footer-chain945-link" class="footer-link" href="https://github.com/wakhidpangestu/vantage-subnet/blob/main/contracts/src/VantageThreatRegistry.sol" target="_blank" rel="noopener noreferrer">Chain 945 v3</a>
     </footer>
   </main>

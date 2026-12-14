@@ -1,10 +1,12 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   SfAlertTriangleIcon,
   SfCheckIcon,
   SfCopyIcon,
+  SfExternalLinkIcon,
   SfGuardShieldIcon,
   SfPlayIcon,
   SfRefreshIcon,
@@ -46,24 +48,33 @@ function SnapshotPane({
   side,
   heading,
   highlight = false,
+  tone,
 }: {
   side: VantageSideSnapshot;
   heading: string;
   highlight?: boolean;
+  tone?: "green" | "amber" | "red";
 }) {
+  const effectiveTone = tone ?? (highlight ? "red" : "green");
+  const isRed = effectiveTone === "red";
+  const isAmber = effectiveTone === "amber";
   return (
     <div className="lab-card min-w-0">
       <div className="lab-card-head">
-        <span className={`kdot ${highlight ? "!bg-red" : "!bg-green"}`} />
+        <span
+          className={`kdot ${isRed ? "!bg-red" : isAmber ? "!bg-yellow" : "!bg-green"}`}
+        />
         <b>{heading}</b>
-        <span className={`lab-badge ${highlight ? "revert" : "pass"}`}>
+        <span
+          className={`lab-badge ${isRed ? "revert" : isAmber ? "border-yellow/35 bg-[#292011] text-yellow" : "pass"}`}
+        >
           <i />
           HTTP {side.httpStatus || 200}
         </span>
         <span className="lab-badge dim">{formatLatencyMs(side.latencyMs)}</span>
       </div>
 
-      <div className={`lab-body ${highlight ? "run-revert" : ""}`}>
+      <div className={`lab-body ${isRed ? "run-revert" : ""}`}>
         <div className="lab-inner min-w-0 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[.06] pb-3">
             <h2 className="text-[16px] font-medium tracking-[-0.015em] text-fg">{side.region}</h2>
@@ -75,7 +86,7 @@ function SnapshotPane({
               <dt className="text-dim">Status</dt>
               <dd
                 className={`mt-0.5 truncate font-mono font-medium ${
-                  highlight ? "text-red" : "text-fg"
+                  isRed ? "text-red" : isAmber ? "text-yellow" : "text-fg"
                 }`}
               >
                 {side.statusLabel}
@@ -96,6 +107,14 @@ function SnapshotPane({
               <dd className="mt-0.5 truncate font-mono text-text" title={side.domHash}>
                 {side.domHash}
               </dd>
+              {side.structuralDomHash && (
+                <div
+                  className="mt-0.5 truncate font-mono text-[10.5px] text-dim"
+                  title={`Structural DOM Hash: ${side.structuralDomHash}`}
+                >
+                  struct: {side.structuralDomHash.slice(0, 14)}...
+                </div>
+              )}
             </div>
           </dl>
 
@@ -288,6 +307,35 @@ export function CloakingInspector({
 
   const runtime = resolveEngineRuntime(verdict?.engine);
   const isCloaked = verdict?.verdict === "CLOAKED_DRAINER";
+  const isPhishingRisk =
+    !isCloaked &&
+    Boolean(
+      verdict &&
+        (verdict.verdict === "PHISHING_RISK" ||
+          verdict.statusClass === "phishing_risk" ||
+          verdict.statusClass === "brand_impersonation" ||
+          verdict.confidence >= 0.5),
+    );
+  const hasRawNonceJitter = Boolean(
+    verdict &&
+      verdict.cloakingDelta === 0 &&
+      verdict.baseline.domHash &&
+      verdict.regional.domHash &&
+      verdict.baseline.domHash !== "--" &&
+      verdict.regional.domHash !== "--" &&
+      verdict.baseline.domHash !== verdict.regional.domHash,
+  );
+  let evidenceHostname = "";
+  if (verdict?.targetUrl) {
+    try {
+      evidenceHostname = new URL(verdict.targetUrl).hostname.toLowerCase();
+    } catch {
+      evidenceHostname = "";
+    }
+  }
+  const merkleRegistryHref = `/workbench?tab=telemetry${
+    evidenceHostname ? `&domain=${encodeURIComponent(evidenceHostname)}` : ""
+  }#merkle-registry`;
   const isDns422Replay =
     verdict?.executionMode === "verified_case_replay_422" ||
     verdict?.verdictDisclaimer === "VERIFIED_CASE_REPLAY_LIVE_DNS_422";
@@ -520,20 +568,30 @@ export function CloakingInspector({
               className={`mt-5 flex items-start gap-3 rounded-card border p-3.5 sm:px-5 sm:py-4 ${
                 isCloaked
                   ? "border-red/35 bg-[#241316]"
-                  : "border-green/30 bg-[#122118]"
+                  : isPhishingRisk
+                    ? "border-yellow/40 bg-[#292011]"
+                    : "border-green/30 bg-[#122118]"
               }`}
             >
               {isCloaked ? (
                 <SfGuardShieldIcon className="mt-0.5 size-5 shrink-0 text-red" aria-hidden="true" />
+              ) : isPhishingRisk ? (
+                <SfAlertTriangleIcon className="mt-0.5 size-5 shrink-0 text-yellow" aria-hidden="true" />
               ) : (
                 <SfShieldCheckIcon className="mt-0.5 size-5 shrink-0 text-green" aria-hidden="true" />
               )}
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className={`text-[13.5px] font-medium sm:text-[14px] ${isCloaked ? "text-red" : "text-green"}`}>
+                  <div
+                    className={`text-[13.5px] font-medium sm:text-[14px] ${
+                      isCloaked ? "text-red" : isPhishingRisk ? "text-yellow" : "text-green"
+                    }`}
+                  >
                     {isCloaked
                       ? "Safe for bots, dangerous for real users."
-                      : "Consistent view across datacenter and residential nodes."}
+                      : isPhishingRisk
+                        ? "PHISHING RISK DETECTED"
+                        : "Consistent view across datacenter and residential nodes."}
                   </div>
                   <span
                     className={`rounded-chip border px-2 py-0.5 font-mono text-[10.5px] font-medium ${
@@ -552,7 +610,15 @@ export function CloakingInspector({
                           ? `${verdict.regional.selectors[0].selector.split(".")[0]} `
                           : ""
                       }wallet-drain prompt from datacenter scanners and only shows it in ${verdict.regional.region}.`
-                    : `No hidden wallet-drain prompts or cloaked scripts were found when visiting from ${verdict.regional.region}.`}
+                    : isPhishingRisk
+                      ? `0.00% geo-cloaking does not mean safe when brand impersonation, typosquatting, or free-host phishing indicators fired (risk ${Math.round(
+                          verdict.confidence * 100,
+                        )}%${
+                          verdict.regional.selectors.length > 0
+                            ? `: ${verdict.regional.selectors.map((s) => s.selector).slice(0, 3).join(", ")}`
+                            : ""
+                        }).`
+                      : `No hidden wallet-drain prompts or cloaked scripts were found when visiting from ${verdict.regional.region}.`}
                 </p>
               </div>
             </div>
@@ -564,11 +630,13 @@ export function CloakingInspector({
                   <div className="mt-1 flex items-center gap-1.5 font-mono text-[14px] font-semibold">
                     {isCloaked ? (
                       <SfGuardShieldIcon className="size-4 shrink-0 text-red" aria-hidden="true" />
+                    ) : isPhishingRisk ? (
+                      <SfAlertTriangleIcon className="size-4 shrink-0 text-yellow" aria-hidden="true" />
                     ) : (
                       <SfShieldCheckIcon className="size-4 shrink-0 text-green" aria-hidden="true" />
                     )}
-                    <span className={isCloaked ? "text-red" : "text-green"}>
-                      {isCloaked ? "CLOAKED" : "CLEAN"}
+                    <span className={isCloaked ? "text-red" : isPhishingRisk ? "text-yellow" : "text-green"}>
+                      {isCloaked ? "CLOAKED" : isPhishingRisk ? "PHISHING RISK" : "CLEAN"}
                     </span>
                   </div>
                 </div>
@@ -580,7 +648,7 @@ export function CloakingInspector({
                   </div>
                   <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-white/[.08]">
                     <div
-                      className={`h-full rounded-full ${isCloaked ? "bg-red" : "bg-green"}`}
+                      className={`h-full rounded-full ${isCloaked ? "bg-red" : isPhishingRisk ? "bg-yellow" : "bg-green"}`}
                       style={{
                         width: `${Math.max(4, Math.min(100, verdict.cloakingDelta * 100))}%`,
                       }}
@@ -619,13 +687,23 @@ export function CloakingInspector({
               <SnapshotPane
                 side={verdict.baseline}
                 heading="Validator Baseline (US Datacenter)"
+                tone={isPhishingRisk ? "amber" : "green"}
               />
               <SnapshotPane
                 side={verdict.regional}
                 heading="Residential Quorum Vantage"
                 highlight={isCloaked}
+                tone={isCloaked ? "red" : isPhishingRisk ? "amber" : "green"}
               />
             </div>
+            {hasRawNonceJitter && (
+              <p
+                data-testid="hash-clarity-caption"
+                className="mt-2.5 rounded-inner border border-white/[.07] bg-[#131315] px-3.5 py-2 font-mono text-[11.5px] text-muted"
+              >
+                Structural DOM matched (0.00%): raw SHA-256 differs only on dynamic nonces/timestamps.
+              </p>
+            )}
 
             {/* Tier-0 State-Diff & Intent Mismatch Card */}
             {effectiveStateDiff && (
@@ -755,7 +833,7 @@ export function CloakingInspector({
                     </div>
                   )}
                 </div>
-                <div className="shrink-0">
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={handleCopyEvidence}
@@ -773,6 +851,14 @@ export function CloakingInspector({
                       </>
                     )}
                   </button>
+                  <Link
+                    href={merkleRegistryHref}
+                    data-testid="verify-in-merkle-registry"
+                    className="hdr-pill sm no-underline"
+                  >
+                    <SfExternalLinkIcon className="size-3.5 text-green" aria-hidden="true" />
+                    <span>Verify in Merkle Registry</span>
+                  </Link>
                 </div>
               </div>
 

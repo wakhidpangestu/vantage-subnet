@@ -193,7 +193,9 @@ h1 {
 .plate-head-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
 }
 
 .section-title {
@@ -273,6 +275,37 @@ h1 {
 .metric-mode {
   font-size: 11.5px;
   line-height: 1.5;
+}
+
+.verdict-summary {
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.4;
+  border: 1px solid var(--border);
+  background: #0b0b0d;
+  color: var(--fg);
+  word-break: break-word;
+}
+
+.verdict-summary.summary-risk {
+  background: var(--red-bg);
+  color: var(--red);
+  border-color: var(--red-border);
+}
+
+.verdict-summary.summary-warn {
+  background: var(--amber-bg);
+  color: var(--amber);
+  border-color: var(--amber-border);
+}
+
+.verdict-summary.summary-safe {
+  background: var(--green-bg);
+  color: var(--green);
+  border-color: var(--green-border);
 }
 
 .signals {

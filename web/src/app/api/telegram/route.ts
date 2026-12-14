@@ -27,7 +27,19 @@ export async function GET() {
       evm_chain_id: EVM_CHAIN_ID,
       registry_contract: REGISTRY_CONTRACT_ADDRESS,
       regions: CANONICAL_REGIONS,
-      commands: ["/start", "/help", "/check", "/scan", "/tx", "/rpc", "/merkle", "/status", "/region"],
+      commands: [
+        "/start",
+        "/help",
+        "/check",
+        "/scan",
+        "/tx",
+        "/rpc",
+        "/checktx",
+        "/merkle",
+        "/telemetry",
+        "/status",
+        "/region",
+      ],
       callback_queries_supported: true,
       mode: gatewayConfigured
         ? "Live Gateway Consensus"

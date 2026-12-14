@@ -24,6 +24,7 @@ interface TelemetryBoardProps {
   refreshing: boolean;
   onReload: () => Promise<void>;
   onInspectThreat?: (url: string, region: VantageRegion) => void;
+  initialMerkleDomain?: string | null;
   embedded?: boolean;
 }
 
@@ -57,6 +58,7 @@ export function TelemetryBoard({
   refreshing,
   onReload,
   onInspectThreat,
+  initialMerkleDomain = null,
   embedded = false,
 }: TelemetryBoardProps) {
   const [regionFilter, setRegionFilter] = useState<"All" | VantageRegion>("All");
@@ -664,8 +666,14 @@ export function TelemetryBoard({
         </div>
 
         {/* On-Chain Threat Registry Explorer (VantageThreatRegistry v3) */}
-        <div id="registry-explorer" className="scroll-mt-24">
-          <MerkleRegistryExplorer subnetStatus={subnetStatus} compact />
+        <div id="merkle-registry" className="scroll-mt-24">
+          <div id="registry-explorer" className="scroll-mt-24">
+            <MerkleRegistryExplorer
+              subnetStatus={subnetStatus}
+              initialDomain={initialMerkleDomain}
+              compact
+            />
+          </div>
         </div>
       </div>
     </section>

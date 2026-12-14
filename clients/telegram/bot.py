@@ -15,7 +15,7 @@ import re
 import socket
 from collections import OrderedDict
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
-from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, unquote, urlencode, urljoin, urlsplit, urlunsplit
 
 import httpx
 
@@ -41,9 +41,13 @@ FINNEY_NETUID = 682
 EVM_CHAIN_ID = 945
 FINNEY_REFERENCE_BLOCK = 8655986
 REGISTRY_CONTRACT_ADDRESS = "0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F"
+DEFAULT_GATEWAY_URL = "https://48-193-41-41.sslip.io"
+TELEGRAM_BOT_HANDLE = "@vantage_subnet_bot"
+TELEGRAM_BOT_URL = "https://t.me/vantage_subnet_bot"
 WORKBENCH_INSPECTOR_BASE = "https://vantage-subnet.vercel.app/workbench?tab=inspector"
+WORKBENCH_MERKLE_BASE = "https://vantage-subnet.vercel.app/workbench?tab=telemetry"
 FINNEY_EXPLORER_URL = (
-    "https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer/query/8606802"
+    "https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer/query/8655986"
 )
 CHAIN_945_CONTRACT_URL = (
     "https://github.com/wakhidpangestu/vantage-subnet/blob/main/contracts/src/VantageThreatRegistry.sol"
@@ -81,6 +85,39 @@ VERIFIED_DEMO_THREATS: Dict[str, Dict[str, Any]] = {
 }
 
 _CHAT_REGIONS: "OrderedDict[str, str]" = OrderedDict()
+_CHAT_LAST_URLS: "OrderedDict[str, str]" = OrderedDict()
+
+SCAN_PRESETS: Dict[str, Tuple[str, str]] = {
+    "uniswap": ("Uniswap Clean", "https://app.uniswap.org"),
+    "permit2": ("Permit2 Drainer", "https://arb-airdrop-claim.xyz"),
+    "moonpay": ("MoonPay Phishing", "https://portal-moonpay-----cdn.gitbook.io"),
+    "gsites": ("Google Sites Lure", "https://sites.google.com/view/yp9aoek7/ledger-%E8%B4%A8%E6%8A%BCeth"),
+}
+
+FORCE_REPLY_SCAN_PROMPT = (
+    "Paste a suspicious URL or hostname to scan across US-DC vs your target Vantage region "
+    "(example: exodue.com or https://portal-moonpay-----cdn.gitbook.io):"
+)
+FORCE_REPLY_CHECKTX_PROMPT = (
+    "Paste 0x hex calldata or a 4-byte selector to decode "
+    "(example: 0x30f28b7a or 0x095ea7b3...):"
+)
+FORCE_REPLY_MERKLE_PROMPT = (
+    "Enter a domain to verify in the Vantage Merkle Registry "
+    "(example: arb-airdrop-claim.xyz):"
+)
+
+TELEGRAM_BOT_COMMANDS: List[Dict[str, str]] = [
+    {"command": "start", "description": "Open zero-typing button menu"},
+    {"command": "menu", "description": "Interactive Vantage Guard hub"},
+    {"command": "scan", "description": "Scan URL across US-DC + regional miners"},
+    {"command": "checktx", "description": "Decode EVM calldata or 0x selector"},
+    {"command": "tx", "description": "Simulate EVM or Solana RPC payload"},
+    {"command": "merkle", "description": "Verify Chain 945 / Epoch Merkle proof"},
+    {"command": "telemetry", "description": "Live NetUID 682 block, epoch & UID 6/7"},
+    {"command": "region", "description": "Switch target Vantage probe region"},
+    {"command": "status", "description": "Check gateway and Finney health"},
+]
 
 BLOCKED_HOSTNAMES = frozenset(
     {
@@ -164,24 +201,65 @@ STATIC_DANGEROUS_SELECTORS: Dict[str, str] = {
     "0x3593564c": "UniversalRouter.execute",
 }
 
+CHECKTX_SELECTORS: Dict[str, Tuple[str, str, str]] = {
+    "0x30f28b7a": (
+        "Permit2.permitTransferFrom",
+        "HIGH_RISK",
+        "Signature-based token transfer via Uniswap Permit2. Verify spender and expiration.",
+    ),
+    "0xfb0f3ee1": (
+        "Seaport.fulfillBasicOrder",
+        "HIGH_RISK",
+        "NFT / ERC20 Seaport order execution. Inspect consideration recipients before signing.",
+    ),
+    "0x095ea7b3": (
+        "ERC20.approve(spender,amount)",
+        "ELEVATED_RISK",
+        "Grants token allowance to spender. Beware uint256.max (ffff...ffff) unlimited approvals.",
+    ),
+    "0xa22cb465": (
+        "setApprovalForAll(operator,approved)",
+        "HIGH_RISK",
+        "Grants full operator control over an entire NFT collection when approved=true.",
+    ),
+    "0xa9059cbb": (
+        "ERC20.transfer(to,amount)",
+        "MODERATE",
+        "Direct ERC20 token transfer to a single destination address.",
+    ),
+}
+
 TELEGRAM_HELP_TEXT = "\n".join(
     [
-        "Vantage Guard Bot protects Web3 users before clicking dApp links or signing wallet RPC calls.",
-        "Commands:",
+        f"Vantage Guard Bot ({TELEGRAM_BOT_HANDLE} | {TELEGRAM_BOT_URL}) protects Web3 users before clicking dApp links or signing wallet RPC calls.",
+        "Tap any button below to operate zero-typing mode, or use commands:",
+        "/menu - Open interactive button hub",
         "/check <url> [REGION] or /scan <url> [REGION] - Inspect URL via Vantage two-step consensus",
         "/tx <method_or_type> <origin_or_raw> [calldata_or_b64] (alias /rpc) - Pre-sign Tier-0 EVM/SVM simulation",
+        "/checktx <selector_or_calldata> - Decode Permit2, Seaport, approve, setApprovalForAll, or transfer calldata",
         "/merkle <domain> - Verify Epoch Merkle root and Chain 945 proof",
+        "/telemetry - Live Finney NetUID 682 block, epoch, and active UID 6/7 weights",
         "/status - Live Gateway, Finney NetUID 682, and Chain 945 health",
         "/region [CODE] - View or switch your chat target region (8 canonical regions)",
-        "Or paste any http:// or https:// URL directly in chat.",
+        "Or paste any http://, https:// URL, or 0x... calldata directly in chat.",
     ]
 )
 
 _CMD_RE = re.compile(
-    r"^/(start|help|check|scan|tx|rpc|merkle|status|region)(?:@[A-Za-z0-9_]+)?(?:\s+([\s\S]+))?$",
+    r"^/(start|menu|help|check|scan|tx|rpc|checktx|merkle|telemetry|status|region)(?:@[A-Za-z0-9_]+)?(?:\s+([\s\S]+))?$",
     re.IGNORECASE,
 )
 _PLAIN_URL_RE = re.compile(r"https?://[^\s<>()\"']+", re.IGNORECASE)
+_PLAIN_HEX_RE = re.compile(r"^0x[0-9a-fA-F]{8,}$")
+_BUTTON_LABEL_MAP: Dict[str, str] = {
+    "scan url": "menu_scan",
+    "decode tx": "menu_checktx",
+    "live netuid 682": "telemetry",
+    "merkle proof": "menu_merkle",
+    "region": "menu_region",
+    "switch region": "menu_region",
+    "menu": "menu",
+}
 
 
 def normalize_region(raw_region: Optional[str]) -> Optional[str]:
@@ -212,38 +290,157 @@ def set_chat_region(chat_id: Any, region: str) -> str:
     return norm
 
 
-def build_workbench_url(target_url: Optional[str] = None) -> str:
+def _remember_chat_url(chat_id: Any, sanitized_url: Optional[str]) -> None:
+    if chat_id is None or not sanitized_url:
+        return
+    key = str(chat_id)
+    if key in _CHAT_LAST_URLS:
+        _CHAT_LAST_URLS.move_to_end(key)
+    _CHAT_LAST_URLS[key] = sanitized_url
+    while len(_CHAT_LAST_URLS) > MAX_TRACKED_CHATS:
+        _CHAT_LAST_URLS.popitem(last=False)
+
+
+def build_workbench_url(target_url: Optional[str] = None, region: Optional[str] = None) -> str:
     if target_url and (target_url.startswith("http://") or target_url.startswith("https://")):
-        return f"{WORKBENCH_INSPECTOR_BASE}&url={quote(target_url, safe='')}"
+        url = f"{WORKBENCH_INSPECTOR_BASE}&url={quote(target_url, safe='')}"
+        norm = normalize_region(region)
+        if norm:
+            url += f"&region={quote(norm, safe='')}"
+        return url
     return WORKBENCH_INSPECTOR_BASE
+
+
+def build_merkle_workbench_url(domain: Optional[str] = None) -> str:
+    clean_dom = (domain or "").strip().lower()
+    if clean_dom:
+        return f"{WORKBENCH_MERKLE_BASE}&domain={quote(clean_dom, safe='')}#merkle-registry"
+    return f"{WORKBENCH_MERKLE_BASE}#merkle-registry"
+
+
+def build_persistent_reply_keyboard() -> Dict[str, Any]:
+    return {
+        "keyboard": [
+            [{"text": "Scan URL"}, {"text": "Decode Tx"}],
+            [{"text": "Live NetUID 682"}, {"text": "Merkle Proof"}],
+            [{"text": "Region"}, {"text": "Menu"}],
+        ],
+        "resize_keyboard": True,
+        "is_persistent": True,
+    }
+
+
+def build_menu_keyboard(current_region: str = DEFAULT_REGION) -> Dict[str, Any]:
+    return {
+        "inline_keyboard": [
+            [
+                {"text": "Scan URL", "callback_data": "menu:scan"},
+                {"text": "Decode Tx", "callback_data": "menu:checktx"},
+            ],
+            [
+                {"text": "Live NetUID 682", "callback_data": "telemetry"},
+                {"text": "Merkle Proof", "callback_data": "menu:merkle"},
+            ],
+            [
+                {"text": f"Switch Region ({current_region})", "callback_data": "menu:region"},
+                {"text": "Open Workbench", "url": WORKBENCH_INSPECTOR_BASE},
+            ],
+        ]
+    }
+
+
+def build_scan_presets_keyboard() -> Dict[str, Any]:
+    return {
+        "inline_keyboard": [
+            [
+                {"text": "Uniswap Clean", "callback_data": "scan_preset:uniswap"},
+                {"text": "Permit2 Drainer", "callback_data": "scan_preset:permit2"},
+            ],
+            [
+                {"text": "MoonPay Phishing", "callback_data": "scan_preset:moonpay"},
+                {"text": "Google Sites Lure", "callback_data": "scan_preset:gsites"},
+            ],
+            [
+                {"text": "Paste Custom URL", "callback_data": "prompt:scan"},
+                {"text": "Back to Menu", "callback_data": "menu:home"},
+            ],
+        ]
+    }
+
+
+def build_checktx_presets_keyboard() -> Dict[str, Any]:
+    return {
+        "inline_keyboard": [
+            [
+                {"text": "Permit2 0x30f28b7a", "callback_data": "checktx:0x30f28b7a"},
+                {"text": "Seaport 0xfb0f3ee1", "callback_data": "checktx:0xfb0f3ee1"},
+            ],
+            [
+                {"text": "ERC20 Approve 0x095ea7b3", "callback_data": "checktx:0x095ea7b3"},
+                {"text": "SetApprovalForAll 0xa22cb465", "callback_data": "checktx:0xa22cb465"},
+            ],
+            [
+                {"text": "Paste Hex Calldata", "callback_data": "prompt:checktx"},
+                {"text": "Back to Menu", "callback_data": "menu:home"},
+            ],
+        ]
+    }
+
+
+def build_merkle_presets_keyboard() -> Dict[str, Any]:
+    return {
+        "inline_keyboard": [
+            [
+                {"text": "arb-airdrop-claim.xyz", "callback_data": "merkle:arb-airdrop-claim.xyz"},
+                {"text": "portal-moonpay-----cdn.gitbook.io", "callback_data": "merkle:portal-moonpay-----cdn.gitbook.io"},
+            ],
+            [
+                {"text": "sites.google.com", "callback_data": "merkle:sites.google.com"},
+                {"text": "Enter Domain", "callback_data": "prompt:merkle"},
+            ],
+            [
+                {"text": "Open Merkle Registry", "url": build_merkle_workbench_url()},
+                {"text": "Back to Menu", "callback_data": "menu:home"},
+            ],
+        ]
+    }
 
 
 def build_inline_keyboard(
     *,
     target_url: Optional[str] = None,
     domain: Optional[str] = None,
+    region: Optional[str] = None,
     include_region_switch: bool = True,
 ) -> Dict[str, Any]:
     rows: List[List[Dict[str, str]]] = []
     top_row: List[Dict[str, str]] = [
-        {"text": "Inspect in Workbench", "url": build_workbench_url(target_url)}
+        {"text": "Open in Workbench", "url": build_workbench_url(target_url, region=region)}
     ]
     if domain:
         clean_dom = domain.strip().lower()[:48]
         top_row.append({"text": "Check Merkle Proof", "callback_data": f"merkle:{clean_dom}"})
     rows.append(top_row)
 
+    if target_url or domain:
+        rows.append(
+            [
+                {"text": "Re-scan APAC-SG", "callback_data": "rescan:APAC-SG"},
+                {"text": "Re-scan EU-DE", "callback_data": "rescan:EU-DE"},
+            ]
+        )
+
     explorer_row: List[Dict[str, str]] = [
-        {"text": "Finney NetUID 682", "url": FINNEY_EXPLORER_URL},
-        {"text": "Chain 945 Contract", "url": CHAIN_945_CONTRACT_URL},
+        {"text": "Live NetUID 682", "callback_data": "telemetry"},
+        {"text": "Finney Explorer", "url": FINNEY_EXPLORER_URL},
     ]
     rows.append(explorer_row)
 
     if include_region_switch:
         rows.append(
             [
-                {"text": "Switch Region", "callback_data": "region_menu"},
-                {"text": "Network Status", "callback_data": "status"},
+                {"text": "Switch Region", "callback_data": "menu:region"},
+                {"text": "Back to Menu", "callback_data": "menu:home"},
             ]
         )
     return {"inline_keyboard": rows}
@@ -260,7 +457,12 @@ def build_region_picker_keyboard(current_region: str) -> Dict[str, Any]:
             pair = []
     if pair:
         rows.append(pair)
-    rows.append([{"text": "Finney NetUID 682", "url": FINNEY_EXPLORER_URL}])
+    rows.append(
+        [
+            {"text": "Live NetUID 682", "callback_data": "telemetry"},
+            {"text": "Back to Menu", "callback_data": "menu:home"},
+        ]
+    )
     return {"inline_keyboard": rows}
 
 
@@ -373,7 +575,7 @@ def extract_command_and_url(raw_text: str) -> Tuple[str, Optional[str]]:
 
 
 def parse_telegram_command(raw_text: str) -> Dict[str, Any]:
-    """Parse all Vantage Telegram commands and pasted URLs."""
+    """Parse all Vantage Telegram commands, reply-keyboard labels, hex calldata, and pasted URLs."""
     text = (raw_text or "").strip()
     if not text:
         return {"command": "none", "args": [], "arg": None, "url": None, "region": None}
@@ -383,7 +585,7 @@ def parse_telegram_command(raw_text: str) -> Dict[str, Any]:
         raw_cmd = cmd_match.group(1).lower()
         rest = (cmd_match.group(2) or "").strip()
         tokens = rest.split() if rest else []
-        if raw_cmd in {"start", "help", "status"}:
+        if raw_cmd in {"start", "help", "menu", "status", "telemetry"}:
             return {"command": raw_cmd, "args": tokens, "arg": None, "url": None, "region": None}
         if raw_cmd in {"check", "scan"}:
             target_url = tokens[0] if tokens else None
@@ -405,6 +607,15 @@ def parse_telegram_command(raw_text: str) -> Dict[str, Any]:
                 "url": None,
                 "region": None,
             }
+        if raw_cmd == "checktx":
+            return {
+                "command": "checktx",
+                "raw_command": "checktx",
+                "args": tokens,
+                "arg": tokens[0] if tokens else (rest or None),
+                "url": None,
+                "region": None,
+            }
         if raw_cmd == "merkle":
             return {
                 "command": "merkle",
@@ -421,6 +632,21 @@ def parse_telegram_command(raw_text: str) -> Dict[str, Any]:
                 "url": None,
                 "region": normalize_region(tokens[0]) if tokens else None,
             }
+
+    button_cmd = _BUTTON_LABEL_MAP.get(text.lower())
+    if button_cmd:
+        return {"command": button_cmd, "args": [], "arg": None, "url": None, "region": None}
+
+    first_tok = text.split()[0] if text.split() else ""
+    if _PLAIN_HEX_RE.match(first_tok):
+        return {
+            "command": "checktx",
+            "raw_command": "hex",
+            "args": [first_tok],
+            "arg": first_tok,
+            "url": None,
+            "region": None,
+        }
 
     url_match = _PLAIN_URL_RE.search(text)
     if url_match:
@@ -512,6 +738,167 @@ def _build_demo_threat_reply(host: str, sanitized_url: str, region: str, http_no
         "reply_text": reply_text,
         "reply_markup": build_inline_keyboard(target_url=sanitized_url, domain=host),
     }
+
+
+_PHISHING_BRAND_DOMAINS: Dict[str, Tuple[str, ...]] = {
+    "metamask": ("metamask.io", "consensys.io", "consensys.net"),
+    "moonpay": ("moonpay.com", "moonpay.io"),
+    "ledger": ("ledger.com", "ledger.fr"),
+    "exodus": ("exodus.com", "exodus.io"),
+    "uniswap": ("uniswap.org", "uniswap.io"),
+    "opensea": ("opensea.io",),
+    "phantom": ("phantom.app", "phantom.com"),
+    "jupiter": ("jup.ag", "jupiterapi.com"),
+    "trezor": ("trezor.io",),
+    "blur": ("blur.io",),
+    "arbitrum": ("arbitrum.io", "arbitrum.foundation", "offchainlabs.com"),
+    "coinbase": ("coinbase.com", "base.org"),
+    "trustwallet": ("trustwallet.com",),
+    "raydium": ("raydium.io",),
+    "aave": ("aave.com",),
+    "lido": ("lido.fi",),
+    "pancakeswap": ("pancakeswap.finance",),
+    "eigenlayer": ("eigenlayer.xyz", "eigenfoundation.org"),
+}
+_TYPOSQUAT_BRANDS: Tuple[str, ...] = (
+    "metamask",
+    "moonpay",
+    "ledger",
+    "exodus",
+    "uniswap",
+    "opensea",
+    "phantom",
+    "jupiter",
+    "trezor",
+    "arbitrum",
+    "coinbase",
+    "trustwallet",
+    "raydium",
+    "pancakeswap",
+    "eigenlayer",
+)
+_FREE_HOST_SUFFIXES: Tuple[str, ...] = (
+    "sites.google.com",
+    "gitbook.io",
+    "webflow.io",
+    "wixsite.com",
+    "blogspot.com",
+    "pages.dev",
+    "netlify.app",
+    "vercel.app",
+)
+_VANTAGE_ALLOWLIST_HOSTS = frozenset({"vantage-subnet.vercel.app"})
+_CRYPTO_LURE_TERMS: Tuple[str, ...] = (
+    "wallet",
+    "login",
+    "connect",
+    "claim",
+    "airdrop",
+    "staking",
+    "stake",
+    "yield",
+    "seed",
+    "phrase",
+    "verify",
+    "sync",
+    "eth",
+    "sol",
+    "btc",
+    "\u8d28\u62bc",
+    "\u5e74\u5316\u6536\u76ca",
+    "\u6536\u76ca",
+    "\u94b1\u5305",
+    "\u7a7a\u6295",
+    "\u767b\u5f55",
+)
+_TITLE_RE = re.compile(r"<title[^>]*>([\s\S]*?)</title>", re.IGNORECASE)
+
+
+def _host_matches_domain(host: str, domain: str) -> bool:
+    return host == domain or host.endswith(f".{domain}")
+
+
+def _damerau_levenshtein(a: str, b: str) -> int:
+    m, n = len(a), len(b)
+    dp = [[0] * (n + 1) for _ in range(m + 1)]
+    for i in range(m + 1):
+        dp[i][0] = i
+    for j in range(n + 1):
+        dp[0][j] = j
+    for i in range(1, m + 1):
+        for j in range(1, n + 1):
+            cost = 0 if a[i - 1] == b[j - 1] else 1
+            dp[i][j] = min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost)
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                dp[i][j] = min(dp[i][j], dp[i - 2][j - 2] + cost)
+    return dp[m][n]
+
+
+def analyze_phishing_lure_static(url_str: str, html_text: str = "") -> List[str]:
+    """Mirror brand-impersonation, free-host crypto lure, multi-hyphen, typosquat, and punycode checks."""
+    parts = urlsplit(url_str)
+    host = (parts.hostname or "").rstrip(".").lower()
+    if not host or host in BLOCKED_HOSTNAMES or host in _VANTAGE_ALLOWLIST_HOSTS:
+        return []
+
+    signals: List[str] = []
+    if any(lbl.startswith("xn--") for lbl in host.split(".")):
+        signals.append("punycode_homograph")
+    if "---" in host:
+        signals.append("suspicious_multi_hyphen_host")
+
+    decoded_url = unquote(url_str)
+    title_match = _TITLE_RE.search(html_text or "")
+    title_text = title_match.group(1) if title_match else ""
+    combined_lower = f"{host} {decoded_url} {title_text}".lower()
+
+    free_host = next((suffix for suffix in _FREE_HOST_SUFFIXES if _host_matches_domain(host, suffix)), None)
+    is_official = any(
+        _host_matches_domain(host, dom)
+        for domains in _PHISHING_BRAND_DOMAINS.values()
+        for dom in domains
+    )
+    if not is_official:
+        for brand, domains in _PHISHING_BRAND_DOMAINS.items():
+            if any(_host_matches_domain(host, dom) for dom in domains):
+                continue
+            if brand in host or ((free_host or title_text) and brand in combined_lower):
+                signals.append(f"brand_impersonation:{brand}")
+
+        if free_host:
+            has_brand = any(s.startswith("brand_impersonation:") for s in signals)
+            has_lure = any(term in combined_lower for term in _CRYPTO_LURE_TERMS)
+            if has_brand or has_lure:
+                signals.append(f"free_host_crypto_lure:{free_host}")
+
+        labels = [lbl for lbl in host.split(".") if lbl]
+        primary_label = labels[-2] if len(labels) >= 2 else (labels[0] if labels else "")
+        if not free_host and 4 <= len(primary_label) <= 24:
+            for brand in _TYPOSQUAT_BRANDS:
+                if primary_label == brand or brand in host:
+                    continue
+                if 1 <= _damerau_levenshtein(primary_label, brand) <= 2:
+                    signals.append(f"typosquat:{brand}")
+                    break
+
+    return list(dict.fromkeys(signals))
+
+
+def _resolve_gateway_url(
+    gateway_url: Optional[str],
+    client: Optional[httpx.AsyncClient],
+    *,
+    has_lookup_mock: bool = False,
+) -> str:
+    if gateway_url is not None:
+        return gateway_url.strip().rstrip("/")
+    env_gw = os.getenv("VANTAGE_GATEWAY_URL", "").strip().rstrip("/")
+    if env_gw:
+        return env_gw
+    if client is not None or has_lookup_mock:
+        # Preserve offline MockTransport / lookup_fn fallback tests that intentionally omit gateway_url.
+        return ""
+    return DEFAULT_GATEWAY_URL
 
 
 async def inspect_url_static(
@@ -621,6 +1008,15 @@ async def inspect_url_static(
                             break
                     html_text = b"".join(chunks).decode("utf-8", errors="replace")
             except (httpx.HTTPError, ValueError):
+                phish_url_signals = analyze_phishing_lure_static(current_url, "")
+                if phish_url_signals:
+                    return {
+                        "verdict": "HIGH RISK PHISHING",
+                        "signals": phish_url_signals,
+                        "has_punycode": validation["has_punycode"],
+                        "reason": f"Phishing / brand-impersonation indicators: {', '.join(phish_url_signals)}.",
+                        "http_status": None,
+                    }
                 return {
                     "verdict": "CAUTION",
                     "signals": ["IDN punycode domain (xn--)"] if validation["has_punycode"] else [],
@@ -631,8 +1027,12 @@ async def inspect_url_static(
 
             matched = [rule for rule in STATIC_DRAINER_RULES if rule[3].search(html_text)]
             signals = [rule[2] for rule in matched]
+            phish_signals = analyze_phishing_lure_static(current_url, html_text)
+            for ps in phish_signals:
+                if ps not in signals:
+                    signals.append(ps)
             score = sum(rule[1] for rule in matched)
-            if validation["has_punycode"]:
+            if validation["has_punycode"] and "IDN punycode domain (xn--)" not in signals:
                 signals.insert(0, "IDN punycode domain (xn--)")
                 score += 2
 
@@ -642,6 +1042,14 @@ async def inspect_url_static(
                     "signals": signals,
                     "has_punycode": validation["has_punycode"],
                     "reason": f"Detected {', '.join(signals)}.",
+                    "http_status": status,
+                }
+            if phish_signals:
+                return {
+                    "verdict": "HIGH RISK PHISHING",
+                    "signals": signals,
+                    "has_punycode": validation["has_punycode"],
+                    "reason": f"Phishing / brand-impersonation indicators detected: {', '.join(signals)}.",
                     "http_status": status,
                 }
             if score >= 1 or status in {403, 429}:
@@ -686,39 +1094,63 @@ def _format_live_gateway_verdict(
     region: str,
     from_cache_check: bool = False,
 ) -> Dict[str, Any]:
+    delta = float(data.get("cloaking_delta") or 0.0)
+    risk_score = float(data.get("risk_score") or 0.0)
+    status_class = str(data.get("status_class") or ("cloaked_malicious" if data.get("is_cloaked") else "clean"))
+    signals = list(data.get("drainer_signals") or [])
+    raw_verdict = str(data.get("verdict") or "")
+
     is_cloaked = bool(
         data.get("is_cloaked")
-        or data.get("blocked") is True
-        or data.get("verdict") in {"CLOAKED_DRAINER", "BLOCKED_CLOAKED_DRAINER", "BLOCKED_PUNYCODE_HOMOGRAPH"}
+        or raw_verdict in {"CLOAKED_DRAINER", "BLOCKED_CLOAKED_DRAINER", "BLOCKED_PUNYCODE_HOMOGRAPH"}
+        or data.get("punycode_homograph") is True
     )
-    delta = float(data.get("cloaking_delta") or 0.0)
-    status_class = str(data.get("status_class") or ("cloaked_malicious" if is_cloaked else "clean"))
-    signals = data.get("drainer_signals") or []
+    is_phishing = bool(
+        not is_cloaked
+        and (
+            status_class in {"phishing_risk", "brand_impersonation"}
+            or raw_verdict in {"BLOCKED_PHISHING_RISK", "PHISHING_RISK"}
+            or risk_score >= 0.5
+            or (data.get("blocked") is True and status_class != "cloaked_malicious")
+        )
+    )
+    is_threat = is_cloaked or is_phishing
+
     verdict = (
         "HIGH RISK DRAINER"
         if is_cloaked
+        else "HIGH RISK PHISHING"
+        if is_phishing
         else "CAUTION"
         if status_class in {"waf_challenge", "waf_blocked"}
         else "SAFE"
     )
     if is_cloaked:
-        sig_note = f" Signals: {', '.join(str(s) for s in signals[:3])}." if signals else ""
-        if data.get("punycode_homograph") or data.get("verdict") == "BLOCKED_PUNYCODE_HOMOGRAPH":
+        sig_note = f" Signals: {', '.join(str(s) for s in signals[:4])}." if signals else ""
+        if data.get("punycode_homograph") or raw_verdict == "BLOCKED_PUNYCODE_HOMOGRAPH":
             summary = f"IDN punycode homograph or cloaked drainer detected.{sig_note}"
         else:
-            summary = f"Geo-cloaking detected (delta {round(delta * 100)}%).{sig_note}"
+            summary = f"Geo-cloaking detected (delta {delta * 100:.2f}%, risk {risk_score:.2f}).{sig_note}"
+    elif is_phishing:
+        sig_note = f" Signals: {', '.join(str(s) for s in signals[:4])}." if signals else ""
+        summary = (
+            f"Brand-impersonation or phishing lure detected even at {delta * 100:.2f}% geo-cloaking "
+            f"(risk {risk_score:.2f}).{sig_note}"
+        )
     elif status_class in {"waf_challenge", "waf_blocked"}:
         summary = "Site returned a WAF/challenge page without clean baseline parity."
     else:
-        summary = f"Consistent across US-DC and {region} vantage (delta {round(delta * 100)}%)."
+        summary = f"Consistent across US-DC and {region} vantage (delta {delta * 100:.2f}%)."
 
     puny_note = " (Warning: IDN punycode xn-- lookalike)" if has_punycode else ""
     lines = [
         f"Vantage Guard: {verdict}",
         f"Target: {host}{puny_note}",
-        f"Region: {region}",
+        f"Region: {region} | Risk: {risk_score:.2f} | Delta: {delta * 100:.2f}%",
         f"Summary: {summary}",
     ]
+    if signals:
+        lines.append(f"Signals: {', '.join(str(s) for s in signals[:6])}")
     tier = data.get("tier_executed") or data.get("execution_mode")
     if tier:
         lines.append(f"Tier: {tier}")
@@ -733,12 +1165,16 @@ def _format_live_gateway_verdict(
     return {
         "ok": True,
         "verdict": verdict,
+        "blocked": is_threat,
+        "status_class": status_class,
+        "risk_score": risk_score,
+        "cloaking_delta": delta,
         "mode": "live_gateway_consensus",
         "host": host,
         "sanitized_url": sanitized_url,
         "region": region,
         "reply_text": "\n".join(lines),
-        "reply_markup": build_inline_keyboard(target_url=sanitized_url, domain=host),
+        "reply_markup": build_inline_keyboard(target_url=sanitized_url, domain=host, region=region),
     }
 
 
@@ -776,7 +1212,7 @@ async def check_url_verdict(
     host = str(validated["host"])
     sanitized_url = str(validated["sanitized_url"])
     has_punycode = bool(validated["has_punycode"])
-    gw = (gateway_url or "").strip().rstrip("/")
+    gw = _resolve_gateway_url(gateway_url, client, has_lookup_mock=(lookup_fn is not None))
     owned = client is None
     http_client = client or httpx.AsyncClient(timeout=timeout_s, follow_redirects=False)
     try:
@@ -944,7 +1380,7 @@ async def check_url_verdict(
             "host": host,
             "sanitized_url": sanitized_url,
             "reply_text": reply_text,
-            "reply_markup": build_inline_keyboard(target_url=sanitized_url, domain=host),
+            "reply_markup": build_inline_keyboard(target_url=sanitized_url, domain=host, region=effective_region),
         }
     finally:
         if owned:
@@ -1069,7 +1505,7 @@ async def inspect_rpc_tx(
     req_body = built["payload"]
     origin = built["origin"]
     origin_host = built["origin_host"]
-    gw = (gateway_url or "").strip().rstrip("/")
+    gw = _resolve_gateway_url(gateway_url, client)
 
     owned = client is None
     http_client = client or httpx.AsyncClient(timeout=timeout_s, follow_redirects=False)
@@ -1203,7 +1639,7 @@ async def lookup_merkle_proof(
         }
 
     target_url = f"https://{domain}/"
-    gw = (gateway_url or "").strip().rstrip("/")
+    gw = _resolve_gateway_url(gateway_url, client)
     owned = client is None
     http_client = client or httpx.AsyncClient(timeout=timeout_s, follow_redirects=False)
     try:
@@ -1305,7 +1741,7 @@ async def get_network_status(
     timeout_s: float = DEFAULT_TIMEOUT_S,
 ) -> Dict[str, Any]:
     """Query GET /v1/network/health + report Finney NetUID 682, Chain 945, and 8 regions."""
-    gw = (gateway_url or "").strip().rstrip("/")
+    gw = _resolve_gateway_url(gateway_url, client)
     owned = client is None
     http_client = client or httpx.AsyncClient(timeout=timeout_s, follow_redirects=False)
     try:
@@ -1369,6 +1805,144 @@ async def get_network_status(
             await http_client.aclose()
 
 
+def decode_calldata(raw_input: str) -> Dict[str, Any]:
+    """Decode EVM calldata / 4-byte selectors for /checktx."""
+    cleaned = (raw_input or "").strip().lower()
+    if not cleaned:
+        return {
+            "ok": True,
+            "verdict": "USAGE",
+            "mode": "command",
+            "reply_text": (
+                "Usage: /checktx <selector_or_calldata>\n"
+                "Supported selectors: 0x30f28b7a (Permit2), 0xfb0f3ee1 (Seaport), "
+                "0x095ea7b3 (ERC20 approve), 0xa22cb465 (setApprovalForAll), 0xa9059cbb (ERC20 transfer)."
+            ),
+            "reply_markup": build_checktx_presets_keyboard(),
+        }
+    hex_str = cleaned if cleaned.startswith("0x") else f"0x{cleaned}"
+    if not re.match(r"^0x[0-9a-f]{8,}$", hex_str):
+        return {
+            "ok": True,
+            "verdict": "INVALID_CALLDATA",
+            "mode": "command",
+            "reply_text": "Invalid selector or calldata. Provide at least a 4-byte hex selector (e.g. 0x30f28b7a).",
+            "reply_markup": build_checktx_presets_keyboard(),
+        }
+    selector = hex_str[:10]
+    spec = CHECKTX_SELECTORS.get(selector)
+    args_hex = hex_str[10:]
+    lines = [
+        f"Vantage Calldata Decoder: {spec[0] if spec else f'Unknown selector ({selector})'}",
+        f"Selector: {selector} | Risk: {spec[1] if spec else 'UNKNOWN'}",
+    ]
+    if spec:
+        lines.append(f"Summary: {spec[2]}")
+    if len(args_hex) >= 64:
+        word0_addr = f"0x{args_hex[24:64]}"
+        lines.append(f"Word[0] Address: {word0_addr}")
+    if len(args_hex) >= 128:
+        word1 = args_hex[64:128]
+        if word1 == "f" * 64:
+            lines.append("Word[1] Value: UNLIMITED (uint256.max)")
+        elif selector == "0xa22cb465":
+            lines.append(f"Word[1] Approved: {int(word1, 16) != 0}")
+        else:
+            lines.append(f"Word[1] Value Hex: 0x{word1.lstrip('0') or '0'}")
+    return {
+        "ok": True,
+        "verdict": spec[1] if spec else "UNKNOWN",
+        "selector": selector,
+        "mode": "static_calldata_decode",
+        "reply_text": "\n".join(lines),
+        "reply_markup": build_inline_keyboard(include_region_switch=True),
+    }
+
+
+async def get_live_telemetry(
+    *,
+    chat_region: str = DEFAULT_REGION,
+    gateway_url: Optional[str] = None,
+    api_key: Optional[str] = None,
+    client: Optional[httpx.AsyncClient] = None,
+    timeout_s: float = DEFAULT_TIMEOUT_S,
+) -> Dict[str, Any]:
+    """Query GET /v1/telemetry + GET /health for live NetUID 682 block, epoch, and UID 6/7 weights."""
+    gw = _resolve_gateway_url(gateway_url, client)
+    owned = client is None
+    http_client = client or httpx.AsyncClient(timeout=timeout_s, follow_redirects=False)
+    try:
+        if gw:
+            headers: Dict[str, str] = {}
+            if api_key and api_key.strip():
+                headers["X-API-Key"] = api_key.strip()
+            try:
+                tel_res, health_res = await asyncio.gather(
+                    http_client.get(f"{gw}/v1/telemetry", headers=headers, timeout=timeout_s),
+                    http_client.get(f"{gw}/health", headers=headers, timeout=timeout_s),
+                )
+                if tel_res.status_code == 200:
+                    tel = tel_res.json()
+                    health = health_res.json() if health_res.status_code == 200 else {}
+                    if (
+                        isinstance(tel, dict)
+                        and tel.get("gateway_reachable") is not False
+                        and tel.get("execution_mode") != "offline_replay"
+                    ):
+                        miners = tel.get("miners") if isinstance(tel.get("miners"), list) else []
+                        uid_lines: List[str] = []
+                        for m in miners:
+                            if not isinstance(m, dict):
+                                continue
+                            uid = m.get("uid")
+                            weight = float(m.get("yuma_weight") or m.get("yumaWeight") or 0.0)
+                            if uid in {6, 7} or weight > 0.0:
+                                reg = m.get("region") or "unknown"
+                                lat = m.get("latency_ms") if m.get("latency_ms") is not None else m.get("latencyMs")
+                                lat_str = f", latency={round(float(lat))}ms" if lat is not None else ""
+                                uid_lines.append(f"UID {uid} ({reg}): weight={weight:.4f}{lat_str}")
+                                if len(uid_lines) >= 6:
+                                    break
+                        block = tel.get("block_number") or tel.get("finney_block") or FINNEY_REFERENCE_BLOCK
+                        epoch = tel.get("epoch") if tel.get("epoch") is not None else "--"
+                        netuid = (health.get("netuid") if isinstance(health, dict) else None) or tel.get("netuid") or FINNEY_NETUID
+                        engine = (health.get("engine") if isinstance(health, dict) else None) or tel.get("engine") or "vantage-rs"
+                        lines = [
+                            f"Vantage Live Telemetry: NetUID {netuid}",
+                            f"Block: #{block} | Epoch: {epoch} | Engine: {engine}",
+                            f"Active Miners: {len(miners)} | Mode: {tel.get('execution_mode') or 'live'}",
+                        ]
+                        if uid_lines:
+                            lines.append("Active UID Weights:\n" + "\n".join(uid_lines))
+                        lines.append(f"Chat Region: {chat_region}")
+                        return {
+                            "ok": True,
+                            "verdict": "ONLINE",
+                            "mode": "live_telemetry",
+                            "reply_text": "\n".join(lines),
+                            "reply_markup": build_inline_keyboard(include_region_switch=True),
+                        }
+            except (httpx.HTTPError, ValueError):
+                pass
+
+        return {
+            "ok": True,
+            "verdict": "OFFLINE",
+            "mode": "telemetry_offline",
+            "reply_text": "\n".join(
+                [
+                    f"Vantage Telemetry Snapshot: NetUID {FINNEY_NETUID}",
+                    f"Reference Block: #{FINNEY_REFERENCE_BLOCK} | Chain {EVM_CHAIN_ID}: {REGISTRY_CONTRACT_ADDRESS}",
+                    "Gateway unreachable; verify VANTAGE_GATEWAY_URL for live UID 6/7 weights.",
+                ]
+            ),
+            "reply_markup": build_inline_keyboard(include_region_switch=True),
+        }
+    finally:
+        if owned:
+            await http_client.aclose()
+
+
 async def _send_telegram_reply(
     http_client: httpx.AsyncClient,
     token: str,
@@ -1417,6 +1991,17 @@ async def _send_telegram_reply(
         return False
 
 
+async def _register_bot_commands(http_client: httpx.AsyncClient, token: str) -> None:
+    try:
+        await http_client.post(
+            f"https://api.telegram.org/bot{token}/setMyCommands",
+            json={"commands": TELEGRAM_BOT_COMMANDS},
+            timeout=4.0,
+        )
+    except httpx.HTTPError:
+        pass
+
+
 async def process_update(
     update: Dict[str, Any],
     *,
@@ -1425,6 +2010,7 @@ async def process_update(
     api_key: Optional[str] = None,
     client: Optional[httpx.AsyncClient] = None,
     lookup_fn: Optional[Callable[[str], List[str]]] = None,
+    send_reply_keyboard: bool = False,
 ) -> Dict[str, Any]:
     """Handle one Telegram update (message or callback_query) and dispatch Telegram API replies."""
     cb = update.get("callback_query")
@@ -1443,7 +2029,107 @@ async def process_update(
         reply_markup: Optional[Dict[str, Any]] = None
         toast = "Updated"
 
-        if cb_data.startswith("merkle:"):
+        if cb_data == "menu:home":
+            verdict = "MENU"
+            mode = "callback_menu"
+            reply_text = (
+                f"Vantage Guard ({TELEGRAM_BOT_HANDLE})\n"
+                f"Active target region: {current_region}\n"
+                "Choose an action below, or paste any URL / 0x calldata directly:"
+            )
+            reply_markup = build_menu_keyboard(current_region)
+            toast = "Vantage Guard Menu"
+        elif cb_data == "menu:scan":
+            verdict = "MENU_SCAN"
+            mode = "callback_menu_scan"
+            reply_text = (
+                f"Quick URL Scan (Region: {current_region})\n"
+                "Tap a preset target below for 1-tap testing or choose Paste Custom URL:"
+            )
+            reply_markup = build_scan_presets_keyboard()
+            toast = "Select URL target"
+        elif cb_data == "menu:checktx":
+            verdict = "MENU_CHECKTX"
+            mode = "callback_menu_checktx"
+            reply_text = (
+                "Decode & Inspect EVM Calldata\n"
+                "Tap a sample selector below or choose Paste Hex Calldata:"
+            )
+            reply_markup = build_checktx_presets_keyboard()
+            toast = "Select tx calldata"
+        elif cb_data == "menu:merkle":
+            verdict = "MENU_MERKLE"
+            mode = "callback_menu_merkle"
+            reply_text = (
+                f"Verify Merkle Proof (Chain {EVM_CHAIN_ID} / Gateway Epoch)\n"
+                "Tap a domain below or choose Enter Domain:"
+            )
+            reply_markup = build_merkle_presets_keyboard()
+            toast = "Select Merkle domain"
+        elif cb_data.startswith("scan_preset:"):
+            preset_key = cb_data.split(":", 1)[1].strip().lower()
+            preset = SCAN_PRESETS.get(preset_key)
+            if not preset:
+                verdict = "USAGE"
+                mode = "callback_scan_preset_unknown"
+                reply_text = "Unknown scan preset. Choose a target from the menu."
+                reply_markup = build_scan_presets_keyboard()
+                toast = "Unknown preset"
+            else:
+                label, target_url = preset
+                res = await check_url_verdict(
+                    target_url,
+                    region=current_region,
+                    gateway_url=gateway_url,
+                    api_key=api_key,
+                    client=client,
+                    lookup_fn=lookup_fn,
+                )
+                _remember_chat_url(chat_id, res.get("sanitized_url") or target_url)
+                verdict = str(res["verdict"])
+                mode = str(res["mode"])
+                reply_text = str(res["reply_text"])
+                reply_markup = res.get("reply_markup")
+                toast = f"{label}: {verdict}"
+        elif cb_data.startswith("checktx:"):
+            raw_hex = cb_data.split(":", 1)[1].strip()
+            res = decode_calldata(raw_hex)
+            verdict = str(res["verdict"])
+            mode = str(res["mode"])
+            reply_text = str(res["reply_text"])
+            reply_markup = res.get("reply_markup")
+            toast = f"Decoded: {verdict}"
+        elif cb_data == "prompt:scan":
+            verdict = "PROMPT_SCAN"
+            mode = "callback_prompt_scan"
+            reply_text = FORCE_REPLY_SCAN_PROMPT
+            reply_markup = {
+                "force_reply": True,
+                "selective": True,
+                "input_field_placeholder": "https://... or domain.com",
+            }
+            toast = "Paste URL in reply"
+        elif cb_data == "prompt:checktx":
+            verdict = "PROMPT_CHECKTX"
+            mode = "callback_prompt_checktx"
+            reply_text = FORCE_REPLY_CHECKTX_PROMPT
+            reply_markup = {
+                "force_reply": True,
+                "selective": True,
+                "input_field_placeholder": "0x30f28b7a...",
+            }
+            toast = "Paste 0x calldata"
+        elif cb_data == "prompt:merkle":
+            verdict = "PROMPT_MERKLE"
+            mode = "callback_prompt_merkle"
+            reply_text = FORCE_REPLY_MERKLE_PROMPT
+            reply_markup = {
+                "force_reply": True,
+                "selective": True,
+                "input_field_placeholder": "arb-airdrop-claim.xyz",
+            }
+            toast = "Enter domain in reply"
+        elif cb_data.startswith("merkle:"):
             domain = cb_data.split(":", 1)[1].strip()
             res = await lookup_merkle_proof(
                 domain,
@@ -1456,7 +2142,7 @@ async def process_update(
             reply_text = str(res["reply_text"])
             reply_markup = res.get("reply_markup")
             toast = f"Merkle: {verdict}"
-        elif cb_data == "region_menu":
+        elif cb_data in {"region_menu", "menu:region"}:
             verdict = "REGION_MENU"
             mode = "callback_region_menu"
             reply_text = (
@@ -1493,6 +2179,44 @@ async def process_update(
             reply_text = str(res["reply_text"])
             reply_markup = res.get("reply_markup")
             toast = f"Status: {verdict}"
+        elif cb_data == "telemetry":
+            res = await get_live_telemetry(
+                chat_region=current_region,
+                gateway_url=gateway_url,
+                api_key=api_key,
+                client=client,
+            )
+            verdict = str(res["verdict"])
+            mode = str(res["mode"])
+            reply_text = str(res["reply_text"])
+            reply_markup = res.get("reply_markup")
+            toast = f"Telemetry: {verdict}"
+        elif cb_data.startswith("rescan:"):
+            target_region = normalize_region(cb_data.split(":", 1)[1].strip()) or current_region
+            msg_text = str(cb_msg.get("text") or "")
+            target_match = re.search(r"^Target:\s*([^\s(]+)", msg_text, re.MULTILINE)
+            cached_url = _CHAT_LAST_URLS.get(str(chat_id)) if chat_id is not None else None
+            target_url = cached_url or (f"https://{target_match.group(1)}/" if target_match else None)
+            if not target_url:
+                verdict = "USAGE"
+                mode = "callback_rescan_missing"
+                reply_text = "Tap Scan URL or send a link first before re-scanning."
+                reply_markup = build_scan_presets_keyboard()
+                toast = "No target URL"
+            else:
+                res = await check_url_verdict(
+                    target_url,
+                    region=target_region,
+                    gateway_url=gateway_url,
+                    api_key=api_key,
+                    client=client,
+                    lookup_fn=lookup_fn,
+                )
+                verdict = str(res["verdict"])
+                mode = str(res["mode"])
+                reply_text = str(res["reply_text"])
+                reply_markup = res.get("reply_markup")
+                toast = f"Re-scan {target_region}: {verdict}"
         else:
             verdict = "IGNORED"
             mode = "noop"
@@ -1540,8 +2264,43 @@ async def process_update(
             "telegram_sent": False,
         }
 
-    raw_text = msg.get("text") or msg.get("caption") or ""
-    parsed = parse_telegram_command(str(raw_text))
+    raw_text = str(msg.get("text") or msg.get("caption") or "").strip()
+    parsed = parse_telegram_command(raw_text)
+    reply_parent = msg.get("reply_to_message") if isinstance(msg.get("reply_to_message"), dict) else None
+    reply_parent_text = str(reply_parent.get("text") or "").lower() if reply_parent else ""
+    if parsed["command"] == "none" and raw_text and reply_parent_text:
+        if "paste a suspicious url" in reply_parent_text or "scan across us-dc" in reply_parent_text:
+            first_tok = raw_text.split()[0]
+            explicit_region = normalize_region(raw_text.split()[1]) if len(raw_text.split()) >= 2 else None
+            parsed = {
+                "command": "check",
+                "raw_command": "reply_scan",
+                "args": raw_text.split(),
+                "arg": first_tok,
+                "url": first_tok,
+                "region": explicit_region,
+            }
+        elif "paste 0x hex calldata" in reply_parent_text or "4-byte selector" in reply_parent_text:
+            first_tok = raw_text.split()[0]
+            parsed = {
+                "command": "checktx",
+                "raw_command": "reply_checktx",
+                "args": [first_tok],
+                "arg": first_tok,
+                "url": None,
+                "region": None,
+            }
+        elif "enter a domain" in reply_parent_text or "merkle registry" in reply_parent_text:
+            first_tok = raw_text.split()[0]
+            parsed = {
+                "command": "merkle",
+                "raw_command": "reply_merkle",
+                "args": [first_tok],
+                "arg": first_tok,
+                "url": None,
+                "region": None,
+            }
+
     cmd = parsed["command"]
     chat_obj = msg.get("chat")
     chat_id = chat_obj.get("id") if isinstance(chat_obj, dict) else None
@@ -1549,18 +2308,50 @@ async def process_update(
     current_region = get_chat_region(chat_id)
 
     reply_markup: Optional[Dict[str, Any]] = None
-    if cmd in {"start", "help"}:
+    if cmd in {"start", "help", "menu"}:
         verdict = "INFO"
         mode = "command"
         reply_text = TELEGRAM_HELP_TEXT
-        reply_markup = build_inline_keyboard(include_region_switch=True)
+        reply_markup = build_menu_keyboard(current_region)
+    elif cmd == "menu_scan":
+        verdict = "MENU_SCAN"
+        mode = "button_menu"
+        reply_text = (
+            f"Quick URL Scan (Region: {current_region})\n"
+            "Tap a preset target below for 1-tap testing or choose Paste Custom URL:"
+        )
+        reply_markup = build_scan_presets_keyboard()
+    elif cmd == "menu_checktx":
+        verdict = "MENU_CHECKTX"
+        mode = "button_menu"
+        reply_text = (
+            "Decode & Inspect EVM Calldata\n"
+            "Tap a sample selector below or choose Paste Hex Calldata:"
+        )
+        reply_markup = build_checktx_presets_keyboard()
+    elif cmd == "menu_merkle":
+        verdict = "MENU_MERKLE"
+        mode = "button_menu"
+        reply_text = (
+            f"Verify Merkle Proof (Chain {EVM_CHAIN_ID} / Gateway Epoch)\n"
+            "Tap a domain below or choose Enter Domain:"
+        )
+        reply_markup = build_merkle_presets_keyboard()
+    elif cmd == "menu_region":
+        verdict = "REGION_MENU"
+        mode = "button_menu"
+        reply_text = (
+            f"Select your target Vantage probe region (current: {current_region}):\n"
+            f"Supported: {', '.join(CANONICAL_REGIONS)}"
+        )
+        reply_markup = build_region_picker_keyboard(current_region)
     elif cmd == "check":
         raw_url = parsed.get("url")
         if not raw_url:
             verdict = "USAGE"
             mode = "command"
-            reply_text = "Usage: /check <url> [REGION] or /scan <url> [REGION]"
-            reply_markup = build_inline_keyboard(include_region_switch=True)
+            reply_text = "Usage: /check <url> [REGION] or /scan <url> [REGION], or tap a preset below."
+            reply_markup = build_scan_presets_keyboard()
         else:
             target_region = parsed.get("region") or current_region
             res = await check_url_verdict(
@@ -1571,6 +2362,7 @@ async def process_update(
                 client=client,
                 lookup_fn=lookup_fn,
             )
+            _remember_chat_url(chat_id, res.get("sanitized_url"))
             verdict = str(res["verdict"])
             mode = str(res["mode"])
             reply_text = str(res["reply_text"])
@@ -1587,9 +2379,26 @@ async def process_update(
         mode = str(res["mode"])
         reply_text = str(res["reply_text"])
         reply_markup = res.get("reply_markup")
+    elif cmd == "checktx":
+        res = decode_calldata(str(parsed.get("arg") or ""))
+        verdict = str(res["verdict"])
+        mode = str(res["mode"])
+        reply_text = str(res["reply_text"])
+        reply_markup = res.get("reply_markup")
     elif cmd == "merkle":
         res = await lookup_merkle_proof(
             str(parsed.get("arg") or ""),
+            gateway_url=gateway_url,
+            api_key=api_key,
+            client=client,
+        )
+        verdict = str(res["verdict"])
+        mode = str(res["mode"])
+        reply_text = str(res["reply_text"])
+        reply_markup = res.get("reply_markup")
+    elif cmd == "telemetry":
+        res = await get_live_telemetry(
+            chat_region=current_region,
             gateway_url=gateway_url,
             api_key=api_key,
             client=client,
@@ -1661,6 +2470,14 @@ async def process_update(
                 reply_to_message_id=msg_id,
                 reply_markup=reply_markup,
             )
+            if send_reply_keyboard and cmd == "start":
+                await _send_telegram_reply(
+                    http_client,
+                    token,
+                    chat_id=chat_id,
+                    reply_text="Zero-typing shortcut bar enabled below.",
+                    reply_markup=build_persistent_reply_keyboard(),
+                )
         finally:
             if owned:
                 await http_client.aclose()
@@ -1681,11 +2498,12 @@ async def run_polling() -> None:
     bot_token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     if not bot_token:
         raise RuntimeError("TELEGRAM_BOT_TOKEN environment variable is required")
-    gateway_url = os.getenv("VANTAGE_GATEWAY_URL", "").strip() or None
+    gateway_url = os.getenv("VANTAGE_GATEWAY_URL", "").strip() or DEFAULT_GATEWAY_URL
     api_key = os.getenv("VANTAGE_API_KEY", "").strip() or None
 
     offset = 0
     async with httpx.AsyncClient(timeout=35.0, follow_redirects=False) as client:
+        await _register_bot_commands(client, bot_token)
         while True:
             try:
                 resp = await client.get(
@@ -1704,6 +2522,7 @@ async def run_polling() -> None:
                             gateway_url=gateway_url,
                             api_key=api_key,
                             client=client,
+                            send_reply_keyboard=True,
                         )
             except (httpx.HTTPError, ValueError):
                 await asyncio.sleep(2.0)

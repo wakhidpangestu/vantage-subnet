@@ -1,5 +1,5 @@
 const DEFAULT_SETTINGS = {
-  apiBaseUrl: "http://127.0.0.1:8080",
+  apiBaseUrl: "https://48-193-41-41.sslip.io",
   region: "APAC-ID",
   apiKey: "",
   failClosed: false
@@ -340,8 +340,211 @@ async function getActiveOverrideForOrigin(rawUrlOrOrigin) {
   return null;
 }
 
+const OFFICIAL_BRAND_DOMAINS = {
+  metamask: ["metamask.io", "consensys.io", "consensys.net"],
+  moonpay: ["moonpay.com", "moonpay.io"],
+  ledger: ["ledger.com", "ledger.fr"],
+  exodus: ["exodus.com", "exodus.io"],
+  uniswap: ["uniswap.org", "uniswap.io"],
+  opensea: ["opensea.io"],
+  phantom: ["phantom.app", "phantom.com"],
+  jupiter: ["jup.ag", "jupiterapi.com"],
+  trezor: ["trezor.io"],
+  blur: ["blur.io"],
+  arbitrum: ["arbitrum.io", "arbitrum.foundation", "offchainlabs.com"],
+  coinbase: ["coinbase.com", "base.org"],
+  trustwallet: ["trustwallet.com"],
+  raydium: ["raydium.io"],
+  aave: ["aave.com"],
+  lido: ["lido.fi"],
+  pancakeswap: ["pancakeswap.finance"],
+  eigenlayer: ["eigenlayer.xyz", "eigenfoundation.org"]
+};
+
+const TYPOSQUAT_BRAND_KEYS = [
+  "metamask",
+  "moonpay",
+  "ledger",
+  "exodus",
+  "uniswap",
+  "opensea",
+  "phantom",
+  "jupiter",
+  "trezor",
+  "arbitrum",
+  "coinbase",
+  "trustwallet",
+  "raydium",
+  "pancakeswap",
+  "eigenlayer"
+];
+
+const FREE_HOST_SUFFIXES = [
+  "sites.google.com",
+  "gitbook.io",
+  "webflow.io",
+  "wixsite.com",
+  "blogspot.com",
+  "pages.dev",
+  "netlify.app",
+  "vercel.app"
+];
+
+const VANTAGE_ALLOWLIST_HOSTS = new Set(["vantage-subnet.vercel.app"]);
+
+const CRYPTO_LURE_TERMS = [
+  "wallet",
+  "login",
+  "connect",
+  "claim",
+  "airdrop",
+  "staking",
+  "stake",
+  "yield",
+  "seed",
+  "phrase",
+  "verify",
+  "sync",
+  "eth",
+  "sol",
+  "btc",
+  "\u8d28\u62bc",
+  "\u5e74\u5316\u6536\u76ca",
+  "\u6536\u76ca",
+  "\u94b1\u5305",
+  "\u7a7a\u6295",
+  "\u767b\u5f55"
+];
+
+function hostMatchesDomain(host, domain) {
+  return host === domain || host.endsWith("." + domain);
+}
+
+function damerauLevenshtein(a, b) {
+  const m = a.length;
+  const n = b.length;
+  const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+  for (let i = 0; i <= m; i += 1) dp[i][0] = i;
+  for (let j = 0; j <= n; j += 1) dp[0][j] = j;
+  for (let i = 1; i <= m; i += 1) {
+    for (let j = 1; j <= n; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        dp[i][j] = Math.min(dp[i][j], dp[i - 2][j - 2] + cost);
+      }
+    }
+  }
+  return dp[m][n];
+}
+
+function detectClientPhishingLure(rawUrl) {
+  const signals = [];
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch (_err) {
+    return { isPhishing: false, signals, riskScore: 0.0, punycodeHomograph: false };
+  }
+  const host = String(parsed.hostname || "").toLowerCase().replace(/\.$/, "");
+  if (!host || host === "127.0.0.1" || host === "localhost" || VANTAGE_ALLOWLIST_HOSTS.has(host)) {
+    return { isPhishing: false, signals, riskScore: 0.0, punycodeHomograph: false };
+  }
+
+  let decodedUrl = String(rawUrl || "");
+  try {
+    decodedUrl = decodeURIComponent(decodedUrl);
+  } catch (_err) {
+    // Keep raw URL on malformed percent encoding
+  }
+  const urlLower = (host + " " + decodedUrl).toLowerCase();
+
+  let punycodeHomograph = false;
+  if (host.split(".").some((lbl) => lbl.startsWith("xn--"))) {
+    punycodeHomograph = true;
+    signals.push("punycode_homograph");
+  }
+
+  if (host.includes("---")) {
+    signals.push("suspicious_multi_hyphen_host");
+  }
+
+  const freeHost = FREE_HOST_SUFFIXES.find((suffix) => hostMatchesDomain(host, suffix)) || null;
+  let isOfficialBrandSite = false;
+  for (const domains of Object.values(OFFICIAL_BRAND_DOMAINS)) {
+    if (domains.some((dom) => hostMatchesDomain(host, dom))) {
+      isOfficialBrandSite = true;
+      break;
+    }
+  }
+
+  if (!isOfficialBrandSite) {
+    for (const [brand, domains] of Object.entries(OFFICIAL_BRAND_DOMAINS)) {
+      if (domains.some((dom) => hostMatchesDomain(host, dom))) {
+        continue;
+      }
+      if (host.includes(brand) || (freeHost && urlLower.includes(brand))) {
+        signals.push("brand_impersonation:" + brand);
+      }
+    }
+
+    if (freeHost) {
+      const hasBrandSig = signals.some((s) => s.startsWith("brand_impersonation:"));
+      const hasLure = CRYPTO_LURE_TERMS.some((term) => urlLower.includes(term));
+      if (hasBrandSig || hasLure) {
+        signals.push("free_host_crypto_lure:" + freeHost);
+      }
+    }
+
+    const parts = host.split(".").filter(Boolean);
+    const primaryLabel = parts.length >= 2 ? parts[parts.length - 2] : parts[0] || "";
+    if (!freeHost && primaryLabel.length >= 4 && primaryLabel.length <= 24) {
+      for (const brand of TYPOSQUAT_BRAND_KEYS) {
+        if (primaryLabel === brand || host.includes(brand)) {
+          continue;
+        }
+        const dist = damerauLevenshtein(primaryLabel, brand);
+        if (dist >= 1 && dist <= 2) {
+          signals.push("typosquat:" + brand);
+          break;
+        }
+      }
+    }
+  }
+
+  const deduped = Array.from(new Set(signals));
+  const isPhishing = deduped.length > 0;
+  return {
+    isPhishing,
+    punycodeHomograph,
+    signals: deduped,
+    riskScore: isPhishing ? Math.min(0.95, 0.72 + (deduped.length - 1) * 0.08) : 0.0
+  };
+}
+
+function isPhishingOrCloakedResult(data) {
+  if (!data || typeof data !== "object") {
+    return false;
+  }
+  const statusClass = String(data.status_class || "").toLowerCase();
+  const verdict = String(data.verdict || "").toUpperCase();
+  const risk = Number(data.risk_score || 0);
+  return Boolean(
+    data.blocked === true ||
+      data.is_cloaked ||
+      data.is_cloaking ||
+      data.punycode_homograph ||
+      statusClass === "phishing_risk" ||
+      statusClass === "brand_impersonation" ||
+      verdict === "BLOCKED_PHISHING_RISK" ||
+      verdict === "BLOCKED_CLOAKED_DRAINER" ||
+      risk >= 0.5
+  );
+}
+
 async function checkUrlVerdict(url, forceRefresh) {
   const safeUrl = sanitizePageUrl(url);
+  const localPhish = detectClientPhishingLure(safeUrl);
   const settings = await getSettings();
   const secErr = validateGatewaySecurity(settings);
   if (secErr) {
@@ -359,28 +562,77 @@ async function checkUrlVerdict(url, forceRefresh) {
   }
 
   const endpoint = `${settings.apiBaseUrl}/v1/check?url=${encodeURIComponent(safeUrl)}&region=${encodeURIComponent(settings.region)}`;
-  const resp = await fetchWithTimeout(
-    endpoint,
-    {
-      method: "GET",
-      headers: buildGatewayHeaders(settings)
-    },
-    CHECK_TIMEOUT_MS
-  );
-  if (!resp.ok) {
-    if (resp.status === 422) {
-      const detail = (await parseErrorDetail(resp)) || "Target URL rejected by gateway policy or DNS resolution failed";
-      const policyErr = new Error(`Policy / DNS unresolvable block (HTTP 422): ${detail}`);
-      policyErr.httpStatus = 422;
-      policyErr.policyBlocked = true;
-      policyErr.detail = detail;
-      throw policyErr;
+  let data;
+  try {
+    const resp = await fetchWithTimeout(
+      endpoint,
+      {
+        method: "GET",
+        headers: buildGatewayHeaders(settings)
+      },
+      CHECK_TIMEOUT_MS
+    );
+    if (!resp.ok) {
+      if (resp.status === 422) {
+        const detail = (await parseErrorDetail(resp)) || "Target URL rejected by gateway policy or DNS resolution failed";
+        const policyErr = new Error(`Policy / DNS unresolvable block (HTTP 422): ${detail}`);
+        policyErr.httpStatus = 422;
+        policyErr.policyBlocked = true;
+        policyErr.detail = detail;
+        throw policyErr;
+      }
+      const err = new Error(`Gateway check returned HTTP ${resp.status}`);
+      err.httpStatus = resp.status;
+      throw err;
     }
-    const err = new Error(`Gateway check returned HTTP ${resp.status}`);
-    err.httpStatus = resp.status;
+    data = await resp.json();
+  } catch (err) {
+    if (err && err.policyBlocked) {
+      throw err;
+    }
+    if (localPhish.isPhishing) {
+      return {
+        sanitizedUrl: safeUrl,
+        blocked: true,
+        is_cloaked: false,
+        status_class: "phishing_risk",
+        verdict: localPhish.punycodeHomograph ? "BLOCKED_PUNYCODE_HOMOGRAPH" : "BLOCKED_PHISHING_RISK",
+        punycode_homograph: localPhish.punycodeHomograph,
+        risk_score: localPhish.riskScore,
+        cloaking_delta: 0.0,
+        drainer_signals: localPhish.signals,
+        execution_mode: "extension_client_heuristic",
+        cached: false
+      };
+    }
     throw err;
   }
-  const data = await resp.json();
+
+  if (localPhish.isPhishing && !isPhishingOrCloakedResult(data)) {
+    const existingSignals = Array.isArray(data.drainer_signals) ? data.drainer_signals : [];
+    const mergedSignals = Array.from(new Set(existingSignals.concat(localPhish.signals)));
+    data = Object.assign({}, data, {
+      blocked: true,
+      status_class: data.status_class && data.status_class !== "clean" ? data.status_class : "phishing_risk",
+      verdict: localPhish.punycodeHomograph ? "BLOCKED_PUNYCODE_HOMOGRAPH" : "BLOCKED_PHISHING_RISK",
+      punycode_homograph: Boolean(data.punycode_homograph || localPhish.punycodeHomograph),
+      risk_score: Math.max(Number(data.risk_score || 0), localPhish.riskScore),
+      drainer_signals: mergedSignals
+    });
+  } else if (isPhishingOrCloakedResult(data) && !data.blocked) {
+    data = Object.assign({}, data, {
+      blocked: true,
+      verdict:
+        data.verdict && data.verdict !== "UNKNOWN_UNSCANNED" && data.verdict !== "SAFE_PASS"
+          ? data.verdict
+          : data.is_cloaked
+            ? "BLOCKED_CLOAKED_DRAINER"
+            : data.punycode_homograph
+              ? "BLOCKED_PUNYCODE_HOMOGRAPH"
+              : "BLOCKED_PHISHING_RISK"
+    });
+  }
+
   if (verdictCache.size >= MAX_CACHE_ENTRIES) {
     const oldestKey = verdictCache.keys().next().value;
     if (oldestKey !== undefined) {
@@ -424,10 +676,36 @@ async function checkGatewayHealth() {
       };
     }
     const body = await resp.json();
+    let netuid = body && typeof body.netuid === "number" ? body.netuid : 682;
+    let block = body && typeof body.block === "number" ? body.block : null;
+    let epoch = body && typeof body.epoch === "number" ? body.epoch : null;
+    try {
+      const telResp = await fetchWithTimeout(
+        `${settings.apiBaseUrl}/v1/telemetry`,
+        {
+          method: "GET",
+          headers: buildGatewayHeaders(settings)
+        },
+        HEALTH_TIMEOUT_MS
+      );
+      if (telResp && telResp.ok) {
+        const tel = await telResp.json();
+        if (tel && typeof tel === "object") {
+          if (typeof tel.netuid === "number") netuid = tel.netuid;
+          if (typeof tel.block === "number") block = tel.block;
+          if (typeof tel.epoch === "number") epoch = tel.epoch;
+        }
+      }
+    } catch (_err) {
+      // Optional telemetry enrichment; ignore when endpoint is unavailable
+    }
     return {
       online: true,
       status: body && body.status ? String(body.status) : "ok",
       engine: (body && (body.engine || body.mode)) || "vantage",
+      netuid,
+      block,
+      epoch,
       latencyMs,
       error: null
     };
@@ -702,19 +980,35 @@ async function quickCheckUrl(rawInput) {
     };
   }
   const scanData = await scanResp.json();
-  return Object.assign(
-    {
-      sanitizedUrl: safeUrl,
-      source: "scan",
-      blocked: Boolean(scanData.is_cloaked || scanData.punycode_homograph),
-      verdict: scanData.is_cloaked
-        ? "BLOCKED_CLOAKED_DRAINER"
-        : scanData.punycode_homograph
-          ? "BLOCKED_PUNYCODE_HOMOGRAPH"
-          : "SAFE_PASS"
-    },
-    scanData
-  );
+  const localPhish = detectClientPhishingLure(safeUrl);
+  const existingSignals = Array.isArray(scanData.drainer_signals) ? scanData.drainer_signals : [];
+  const mergedSignals = Array.from(new Set(existingSignals.concat(localPhish.signals)));
+  const effectiveRisk = Math.max(Number(scanData.risk_score || 0), localPhish.riskScore);
+  const statusClass = String(scanData.status_class || "").toLowerCase();
+  const isPhish =
+    !scanData.is_cloaked &&
+    (statusClass === "phishing_risk" ||
+      statusClass === "brand_impersonation" ||
+      effectiveRisk >= 0.5 ||
+      localPhish.isPhishing);
+  const isBlocked = Boolean(scanData.is_cloaked || scanData.punycode_homograph || isPhish);
+  const verdict = scanData.is_cloaked
+    ? "BLOCKED_CLOAKED_DRAINER"
+    : scanData.punycode_homograph || localPhish.punycodeHomograph
+      ? "BLOCKED_PUNYCODE_HOMOGRAPH"
+      : isPhish
+        ? "BLOCKED_PHISHING_RISK"
+        : "SAFE_PASS";
+  return Object.assign({}, scanData, {
+    sanitizedUrl: safeUrl,
+    source: "scan",
+    blocked: isBlocked,
+    status_class: statusClass && statusClass !== "clean" ? scanData.status_class : isPhish ? "phishing_risk" : scanData.status_class || "clean",
+    risk_score: effectiveRisk,
+    drainer_signals: mergedSignals,
+    punycode_homograph: Boolean(scanData.punycode_homograph || localPhish.punycodeHomograph),
+    verdict
+  });
 }
 
 async function triggerLiveScan(url, liveProbe) {
@@ -752,7 +1046,7 @@ function badgeStatusForCheck(data) {
   if (!data) {
     return "?";
   }
-  if (data.blocked === true) {
+  if (isPhishingOrCloakedResult(data)) {
     return "RISK";
   }
   if (data.verdict === "SAFE_PASS" || data.cached === true) {
@@ -925,7 +1219,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             });
           } else {
             state = Object.assign({}, state, {
-              gatewayError: "Gateway unreachable: start local vantage cluster on :8080 or set HTTPS gateway URL"
+              gatewayError: "Gateway unreachable: verify https://48-193-41-41.sslip.io or start local vantage cluster on :8080"
             });
             if (typeof targetTabId === "number" && targetTabId >= 0) {
               setBadge(targetTabId, "OFF");
@@ -947,19 +1241,33 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
     triggerLiveScan(message.url, message.liveProbe !== false)
       .then(async (scanData) => {
+        const localPhish = detectClientPhishingLure(sanitizePageUrl(message.url));
+        const existingSignals = Array.isArray(scanData.drainer_signals) ? scanData.drainer_signals : [];
+        const mergedSignals = Array.from(new Set(existingSignals.concat(localPhish.signals)));
+        const effectiveRisk = Math.max(Number(scanData.risk_score || 0), localPhish.riskScore);
+        const statusClass = String(scanData.status_class || "").toLowerCase();
+        const isPhish =
+          !scanData.is_cloaked &&
+          (statusClass === "phishing_risk" ||
+            statusClass === "brand_impersonation" ||
+            effectiveRisk >= 0.5 ||
+            localPhish.isPhishing);
         const mappedCheck = {
-          blocked: Boolean(scanData.is_cloaked || scanData.punycode_homograph),
+          blocked: Boolean(scanData.is_cloaked || scanData.punycode_homograph || isPhish),
+          status_class: statusClass && statusClass !== "clean" ? scanData.status_class : isPhish ? "phishing_risk" : scanData.status_class || "clean",
           verdict: scanData.is_cloaked
             ? "BLOCKED_CLOAKED_DRAINER"
-            : scanData.punycode_homograph
+            : scanData.punycode_homograph || localPhish.punycodeHomograph
               ? "BLOCKED_PUNYCODE_HOMOGRAPH"
-              : "SAFE_PASS",
-          risk_score: scanData.risk_score,
+              : isPhish
+                ? "BLOCKED_PHISHING_RISK"
+                : "SAFE_PASS",
+          risk_score: effectiveRisk,
           cloaking_delta: scanData.cloaking_delta,
-          drainer_signals: scanData.drainer_signals || [],
+          drainer_signals: mergedSignals,
           evidence_hash: scanData.evidence_hash,
           registry_commitment: scanData.registry_commitment || null,
-          punycode_homograph: Boolean(scanData.punycode_homograph),
+          punycode_homograph: Boolean(scanData.punycode_homograph || localPhish.punycodeHomograph),
           execution_mode: scanData.execution_mode,
           tier_executed: scanData.tier_executed || scanData.execution_mode || null,
           state_diff: scanData.state_diff || null,
@@ -983,7 +1291,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             origin: canonicalizeOriginKey(message.url) || sanitizePageUrl(message.url),
             method: "LIVE_SCAN",
             verdict: mappedCheck.verdict,
-            reason: mappedCheck.drainer_signals.join(", ") || "Cloaked drainer detected",
+            reason: mappedCheck.drainer_signals.join(", ") || "Phishing or cloaked drainer detected",
             tier_executed: mappedCheck.tier_executed,
             state_diff: mappedCheck.state_diff,
             intent_mismatch: mappedCheck.intent_mismatch,

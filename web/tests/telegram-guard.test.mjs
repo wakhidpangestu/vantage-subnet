@@ -141,7 +141,7 @@ test("checkUrlForTelegram performs two-step check->scan, handles HTTP 422 withou
   assert.deepEqual(seenUrls, ["GET /v1/check", "POST /v1/scan"]);
   assert.match(liveGw.reply_text, /Mode: Live Gateway Consensus/);
   assert.match(liveGw.reply_text, /Region: EU-GB/);
-  assert.equal(liveGw.reply_markup.inline_keyboard[0][0].text, "Inspect in Workbench");
+  assert.equal(liveGw.reply_markup.inline_keyboard[0][0].text, "Open in Workbench");
   assert.equal(liveGw.reply_text.includes("\u2014"), false);
 
   // HTTP 422 on unknown domain NEVER says "Gateway Offline"
@@ -329,5 +329,201 @@ test("handleTelegramUpdate returns structured JSON dry-run output without requir
   assert.match(startRes.reply_text, /\/merkle/);
   assert.match(startRes.reply_text, /\/status/);
   assert.match(startRes.reply_text, /\/region/);
+  assert.match(startRes.reply_text, /\/checktx/);
+  assert.match(startRes.reply_text, /\/telemetry/);
+  assert.match(startRes.reply_text, /@vantage_subnet_bot/);
   assert.ok(startRes.reply_markup?.inline_keyboard?.length >= 2);
+});
+
+test("telegram-guard detects phishing_risk at 0% cloaking, static lures, /telemetry, and /checktx", async () => {
+  const phishGw = await checkUrlForTelegram("https://exodue.com/", {
+    region: "APAC-ID",
+    env: { VANTAGE_API_BASE: "https://gw.vantage.test" },
+    fetchImpl: async (url, init) => {
+      if (String(url).includes("/v1/check")) {
+        return new Response(JSON.stringify({ blocked: false, cached: false, verdict: "UNKNOWN_UNSCANNED" }), {
+          status: 200,
+        });
+      }
+      const reqBody = JSON.parse(String(init.body));
+      assert.equal(reqBody.live_probe, true);
+      return new Response(
+        JSON.stringify({
+          is_cloaked: false,
+          status_class: "phishing_risk",
+          cloaking_delta: 0.0,
+          risk_score: 0.8,
+          drainer_signals: ["typosquat:exodus"],
+        }),
+        { status: 200 },
+      );
+    },
+  });
+  assert.equal(phishGw.verdict, "HIGH RISK PHISHING");
+  assert.match(phishGw.reply_text, /typosquat:exodus/);
+
+  const staticMoonpay = await checkUrlForTelegram("https://portal-moonpay-----cdn.gitbook.io/", {
+    env: {},
+    lookupImpl: async () => [{ address: "93.184.216.34", family: 4 }],
+    fetchImpl: async () =>
+      new Response("<html><head><title>Moonpay Login</title></head><body>Sign in</body></html>", {
+        status: 200,
+      }),
+  });
+  assert.equal(staticMoonpay.verdict, "HIGH RISK PHISHING");
+
+  const telRes = await handleTelegramUpdate(
+    { message: { message_id: 21, chat: { id: 888 }, text: "/telemetry" } },
+    {
+      env: { VANTAGE_API_BASE: "https://gw.vantage.test" },
+      fetchImpl: async (url) => {
+        if (String(url).endsWith("/v1/telemetry")) {
+          return new Response(
+            JSON.stringify({
+              netuid: 682,
+              epoch: 28,
+              block_number: 8655986,
+              execution_mode: "validator_consensus",
+              miners: [
+                { uid: 6, region: "APAC-ID", yuma_weight: 0.9679, latency_ms: 42 },
+                { uid: 7, region: "APAC-SG", yuma_weight: 0.0321, latency_ms: 51 },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify({ status: "ok", netuid: 682, engine: "vantage-rs" }), { status: 200 });
+      },
+    },
+  );
+  assert.equal(telRes.verdict, "ONLINE");
+  assert.match(telRes.reply_text, /UID 6 \(APAC-ID\)/);
+  assert.match(telRes.reply_text, /8655986/);
+
+  const decRes = await handleTelegramUpdate(
+    { message: { message_id: 22, chat: { id: 888 }, text: "/checktx 0x30f28b7a" } },
+    { env: {} },
+  );
+  assert.equal(decRes.verdict, "CRITICAL");
+  assert.match(decRes.reply_text, /Permit2\.permitTransferFrom/);
+});
+
+test("zero-typing button menus, presets, reply keyboard labels, bare 0x hex, and ForceReply flows", async () => {
+  const menuRes = await handleTelegramUpdate(
+    { message: { message_id: 30, chat: { id: 901 }, text: "Menu" } },
+    { env: {} },
+  );
+  assert.equal(menuRes.command, "menu");
+  assert.equal(menuRes.reply_markup.inline_keyboard[0][0].callback_data, "menu:scan");
+  assert.equal(menuRes.reply_markup.inline_keyboard[0][1].callback_data, "menu:checktx");
+  assert.equal(menuRes.reply_markup.inline_keyboard[1][0].callback_data, "telemetry");
+  assert.equal(menuRes.reply_markup.inline_keyboard[1][1].callback_data, "menu:merkle");
+
+  const scanLabel = await handleTelegramUpdate(
+    { message: { message_id: 31, chat: { id: 901 }, text: "Scan URL" } },
+    { env: {} },
+  );
+  assert.equal(scanLabel.verdict, "MENU_SCAN");
+  assert.equal(scanLabel.reply_markup.inline_keyboard[1][0].callback_data, "scan_preset:moonpay");
+  assert.equal(scanLabel.reply_markup.inline_keyboard[2][0].callback_data, "prompt:scan");
+
+  const presetRes = await handleTelegramUpdate(
+    {
+      callback_query: {
+        id: "cb_preset_1",
+        data: "scan_preset:moonpay",
+        from: { id: 901 },
+        message: { chat: { id: 901 } },
+      },
+    },
+    {
+      env: { VANTAGE_API_BASE: "https://gw.vantage.test" },
+      fetchImpl: async (url) => {
+        if (String(url).includes("/v1/check")) {
+          return new Response(JSON.stringify({ blocked: false, cached: false, verdict: "UNKNOWN_UNSCANNED" }), {
+            status: 200,
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            is_cloaked: false,
+            status_class: "phishing_risk",
+            cloaking_delta: 0.0,
+            risk_score: 0.85,
+            drainer_signals: ["brand_impersonation:moonpay", "free_host_crypto_lure:gitbook.io"],
+          }),
+          { status: 200 },
+        );
+      },
+    },
+  );
+  assert.equal(presetRes.verdict, "HIGH RISK PHISHING");
+  assert.match(presetRes.reply_text, /brand_impersonation:moonpay/);
+
+  const cbChecktxMenu = await handleTelegramUpdate(
+    { callback_query: { id: "cb_tx_m", data: "menu:checktx", from: { id: 901 }, message: { chat: { id: 901 } } } },
+    { env: {} },
+  );
+  assert.equal(cbChecktxMenu.verdict, "MENU_CHECKTX");
+  assert.equal(cbChecktxMenu.reply_markup.inline_keyboard[0][0].callback_data, "checktx:0x30f28b7a");
+
+  const cbChecktxRun = await handleTelegramUpdate(
+    { callback_query: { id: "cb_tx_1", data: "checktx:0xfb0f3ee1", from: { id: 901 }, message: { chat: { id: 901 } } } },
+    { env: {} },
+  );
+  assert.match(cbChecktxRun.reply_text, /Seaport\.fulfillBasicOrder/);
+
+  // Bare 0x calldata auto-routes to decoder without slash command
+  const bareHex = await handleTelegramUpdate(
+    { message: { message_id: 32, chat: { id: 901 }, text: "0xa22cb465" } },
+    { env: {} },
+  );
+  assert.equal(bareHex.command, "checktx");
+  assert.match(bareHex.reply_text, /setApprovalForAll/);
+
+  // ForceReply prompt + reply_to_message routing
+  const promptScan = await handleTelegramUpdate(
+    { callback_query: { id: "cb_p_scan", data: "prompt:scan", from: { id: 901 }, message: { chat: { id: 901 } } } },
+    { env: {} },
+  );
+  assert.equal(promptScan.reply_markup.force_reply, true);
+
+  const replyScan = await handleTelegramUpdate(
+    {
+      message: {
+        message_id: 33,
+        chat: { id: 901 },
+        text: "exodue.com",
+        reply_to_message: { text: promptScan.reply_text },
+      },
+    },
+    {
+      env: { VANTAGE_API_BASE: "https://gw.vantage.test" },
+      fetchImpl: async (url) => {
+        if (String(url).includes("/v1/check")) {
+          return new Response(JSON.stringify({ blocked: false, cached: false, verdict: "UNKNOWN_UNSCANNED" }), {
+            status: 200,
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            is_cloaked: false,
+            status_class: "phishing_risk",
+            cloaking_delta: 0.0,
+            risk_score: 0.8,
+            drainer_signals: ["typosquat:exodus"],
+          }),
+          { status: 200 },
+        );
+      },
+    },
+  );
+  assert.equal(replyScan.command, "check");
+  assert.equal(replyScan.verdict, "HIGH RISK PHISHING");
+
+  const promptMerkle = await handleTelegramUpdate(
+    { callback_query: { id: "cb_p_m", data: "prompt:merkle", from: { id: 901 }, message: { chat: { id: 901 } } } },
+    { env: {} },
+  );
+  assert.equal(promptMerkle.reply_markup.force_reply, true);
 });

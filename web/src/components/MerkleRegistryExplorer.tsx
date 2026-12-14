@@ -85,11 +85,79 @@ function normalizeDomainInput(raw: string): string {
   }
 }
 
+interface ParsedMerkleLookup {
+  domain: string;
+  domainHash: string | null;
+  evidenceHash: string | null;
+  displayInput: string;
+}
+
+function parseMerkleLookupInput(raw: string): ParsedMerkleLookup {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { domain: "", domainHash: null, evidenceHash: null, displayInput: "" };
+  }
+  if (trimmed.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+      const rc =
+        parsed.registry_commitment && typeof parsed.registry_commitment === "object"
+          ? (parsed.registry_commitment as Record<string, unknown>)
+          : {};
+      const targetUrl =
+        typeof parsed.target_url === "string"
+          ? parsed.target_url
+          : typeof parsed.sanitized_url === "string"
+            ? parsed.sanitized_url
+            : typeof parsed.domain === "string"
+              ? parsed.domain
+              : "";
+      const domain = targetUrl ? normalizeDomainInput(targetUrl) : "";
+      const rawDh =
+        typeof rc.domain_hash === "string"
+          ? rc.domain_hash
+          : typeof rc.domainHash === "string"
+            ? rc.domainHash
+            : typeof parsed.domain_hash === "string"
+              ? parsed.domain_hash
+              : null;
+      const rawEh =
+        typeof parsed.evidence_hash === "string"
+          ? parsed.evidence_hash
+          : typeof rc.evidence_bytes32 === "string"
+            ? rc.evidence_bytes32
+            : null;
+      return {
+        domain,
+        domainHash: rawDh ? rawDh.toLowerCase() : null,
+        evidenceHash: rawEh ? rawEh.toLowerCase() : null,
+        displayInput: domain || rawDh || rawEh || trimmed,
+      };
+    } catch {
+      // Not valid JSON; fall through to URL/hex parsing
+    }
+  }
+  const cleanHex = trimmed.toLowerCase();
+  if (/^(0x)?[0-9a-f]{64}$/.test(cleanHex)) {
+    const with0x = cleanHex.startsWith("0x") ? cleanHex : `0x${cleanHex}`;
+    return {
+      domain: "",
+      domainHash: with0x,
+      evidenceHash: cleanHex.replace(/^0x/, ""),
+      displayInput: with0x,
+    };
+  }
+  const domain = normalizeDomainInput(trimmed);
+  return { domain, domainHash: null, evidenceHash: null, displayInput: domain || trimmed };
+}
+
 export function MerkleRegistryExplorer({
   subnetStatus: passedStatus,
+  initialDomain = null,
   compact = false,
 }: {
   subnetStatus?: SubnetStatusReadout | null;
+  initialDomain?: string | null;
   compact?: boolean;
 }) {
   const hookStatus = useSubnetStatus(passedStatus === undefined ? 30000 : 0);
@@ -107,6 +175,7 @@ export function MerkleRegistryExplorer({
   const [gatewayLatest, setGatewayLatest] = useState<GatewayMerkleLatest | null>(null);
   const [copiedCalldata, setCopiedCalldata] = useState(false);
   const [copiedContract, setCopiedContract] = useState(false);
+  const autoLookedUpRef = React.useRef<string>("");
 
   const onchainLatestRoot =
     status?.evm.latestRoot && status.evm.latestRoot.root !== ZERO_ROOT
@@ -264,34 +333,47 @@ export function MerkleRegistryExplorer({
     }
   }
 
-  async function handleManualDomainLookup(e: React.FormEvent) {
-    e.preventDefault();
-    const cleaned = normalizeDomainInput(domainInput);
-    if (!cleaned) {
-      setLookupError("Enter a domain (e.g. arb-airdrop-claim.example) or click a threat chip below.");
+  async function runMerkleLookup(rawInput: string) {
+    const parsed = parseMerkleLookupInput(rawInput);
+    if (!parsed.domain && !parsed.domainHash && !parsed.evidenceHash) {
+      setLookupError(
+        "Enter a domain, URL, Copy Evidence JSON, or domain_hash/evidence_hash hex, or click a threat chip below.",
+      );
       return;
     }
 
     setLookupError(null);
     setLookupLoading(true);
     setSelectedCaseId(null);
+    if (parsed.displayInput) {
+      setDomainInput(parsed.displayInput);
+    }
 
     try {
       const matchedEntry = localTreeData.entries.find(
-        (item) => normalizeDomainInput(item.caseRecord.url) === cleaned,
+        (item) =>
+          (parsed.domain && normalizeDomainInput(item.caseRecord.url) === parsed.domain) ||
+          (parsed.domainHash && item.caseRecord.domainHash.toLowerCase() === parsed.domainHash) ||
+          (parsed.evidenceHash &&
+            item.caseRecord.evidenceHash.toLowerCase().replace(/^0x/, "") ===
+              parsed.evidenceHash.replace(/^0x/, "")),
       );
       if (matchedEntry) {
         await verifyCaseWithGateway(matchedEntry.caseRecord.id);
         return;
       }
 
+      const payload: Record<string, unknown> = { epoch: epochNumber };
+      if (parsed.domain) {
+        payload.domain = parsed.domain;
+      } else if (parsed.domainHash) {
+        payload.domain_hash = parsed.domainHash;
+      }
+
       const res = await fetch(getGatewayUrl("/v1/merkle/proof"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          epoch: epochNumber,
-          domain: cleaned,
-        }),
+        body: JSON.stringify(payload),
       });
 
       if (res.ok) {
@@ -308,17 +390,25 @@ export function MerkleRegistryExplorer({
             data.record && typeof data.record === "object"
               ? (data.record as Record<string, unknown>)
               : {};
+          const resolvedDomain =
+            typeof record.domain === "string" && record.domain
+              ? record.domain
+              : parsed.domain || parsed.displayInput;
           const localCheck = verifyThreatProof(data.root, data.leaf, proofArr);
+          const matchesOnchainRoot = Boolean(
+            onchainLatestRoot &&
+              onchainLatestRoot.root.toLowerCase() === data.root.toLowerCase(),
+          );
           setActiveProof({
             source: "live_gateway_proof",
             gatewayVerified: Boolean(data.verified ?? true),
             verified: Boolean(data.verified ?? true) && localCheck,
-            label: cleaned,
-            domain: cleaned,
+            label: resolvedDomain,
+            domain: resolvedDomain,
             domainHash:
               typeof record.domain_hash === "string"
                 ? record.domain_hash
-                : keccak256Hex(cleaned),
+                : parsed.domainHash ?? keccak256Hex(resolvedDomain),
             presentationCommitment:
               typeof record.presentation_commitment === "string"
                 ? record.presentation_commitment
@@ -333,23 +423,51 @@ export function MerkleRegistryExplorer({
               typeof data.verify_threat_calldata === "string"
                 ? data.verify_threat_calldata
                 : "--",
+            note: matchesOnchainRoot
+              ? `Root matches anchored Chain 945 Epoch #${onchainLatestRoot?.epoch} state.`
+              : `Proof generated from live Gateway SQLite Epoch #${
+                  typeof data.epoch === "number" ? data.epoch : epochNumber
+                } records (Chain 945 anchored epoch: ${onchainEpoch}).`,
           });
           return;
         }
       }
 
-      const domainHash = keccak256Hex(cleaned);
+      const targetLabel = parsed.domain || parsed.displayInput;
+      const domainHash = parsed.domain
+        ? keccak256Hex(parsed.domain)
+        : parsed.domainHash ?? "--";
       setActiveProof(null);
       setLookupError(
-        `No verified Merkle leaf found for ${cleaned} (domainHash ${shortHex(domainHash)}) in Epoch #${epochNumber}. Click a Quick Sample threat chip to inspect an inclusion proof.`,
+        `No verified Merkle leaf found for ${targetLabel} (domainHash ${shortHex(domainHash)}) in Gateway SQLite Epoch #${epochNumber} or anchored Chain 945 state. Click a Quick Sample threat chip to inspect an inclusion proof.`,
       );
     } catch {
       setActiveProof(null);
-      setLookupError("Could not query POST /api/gateway/v1/merkle/proof. Select a Quick Sample chip to verify locally.");
+      setLookupError(
+        "Could not query POST /api/gateway/v1/merkle/proof. Select a Quick Sample chip to verify locally.",
+      );
     } finally {
       setLookupLoading(false);
     }
   }
+
+  async function handleManualDomainLookup(e: React.FormEvent) {
+    e.preventDefault();
+    await runMerkleLookup(domainInput);
+  }
+
+  useEffect(() => {
+    let seed = initialDomain?.trim() || "";
+    if (!seed && typeof window !== "undefined") {
+      seed = new URLSearchParams(window.location.search).get("domain")?.trim() || "";
+    }
+    if (!seed) return;
+    if (autoLookedUpRef.current === seed) return;
+    autoLookedUpRef.current = seed;
+    setDomainInput(seed);
+    void runMerkleLookup(seed);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialDomain]);
 
   const displayRoot = onchainLatestRoot
     ? onchainLatestRoot.root
@@ -550,14 +668,14 @@ export function MerkleRegistryExplorer({
         >
           <div className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-tile border border-white/[.1] bg-[#0b0b0d] px-3 focus-within:border-white/30">
             <SfTelemetryGlobeIcon className="size-4 shrink-0 text-dim" aria-hidden="true" />
-            <input
-              type="text"
-              aria-label="Lookup domain in Merkle registry"
-              value={domainInput}
-              onChange={(e) => setDomainInput(e.target.value)}
-              placeholder="Enter domain for POST /v1/merkle/proof (e.g. arb-airdrop-claim.example)"
-              className="h-full min-w-0 flex-1 bg-transparent font-mono text-[12.5px] text-fg placeholder:text-dim focus:outline-none"
-            />
+              <input
+                type="text"
+                aria-label="Lookup domain, Copy Evidence JSON, or hash in Merkle registry"
+                value={domainInput}
+                onChange={(e) => setDomainInput(e.target.value)}
+                placeholder="Paste domain, URL, Copy Evidence JSON, or 0x domain_hash"
+                className="h-full min-w-0 flex-1 bg-transparent font-mono text-[12.5px] text-fg placeholder:text-dim focus:outline-none"
+              />
           </div>
           <button
             type="submit"
@@ -605,6 +723,12 @@ export function MerkleRegistryExplorer({
 
         {/* Proof Details (Empty until user clicks a chip or searches) */}
         {activeProof ? (
+          <>
+          {activeProof.note && (
+            <div className="mt-3 rounded-inner border border-white/[.08] bg-[#131315] px-3 py-2 font-mono text-[11px] text-muted">
+              {activeProof.note}
+            </div>
+          )}
           <div
             data-testid="merkle-proof-details"
             className="mt-3.5 grid grid-cols-1 gap-3 lg:grid-cols-2"
@@ -675,6 +799,7 @@ export function MerkleRegistryExplorer({
               </div>
             </div>
           </div>
+          </>
         ) : (
           <div
             data-testid="merkle-empty-state"

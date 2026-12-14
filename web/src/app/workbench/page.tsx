@@ -70,13 +70,34 @@ function parseRegionParam(raw: string | null): VantageRegion | null {
   return null;
 }
 
+function decodeWorkbenchUrlParam(raw: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  if (/^https?%3a/i.test(trimmed) || (trimmed.includes("%25") && !trimmed.includes("://"))) {
+    try {
+      const decoded = decodeURIComponent(trimmed);
+      if (/^https?:\/\//i.test(decoded)) {
+        return decoded;
+      }
+    } catch {
+      return trimmed;
+    }
+  }
+  return trimmed;
+}
+
 function WorkbenchShell() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
   const activeTab = parseTabParam(searchParams.get("tab"));
-  const urlParam = searchParams.get("url");
+  const urlParam = decodeWorkbenchUrlParam(searchParams.get("url"));
   const regionParam = parseRegionParam(searchParams.get("region"));
+  const domainParam = searchParams.get("domain");
 
   const [refreshTrigger, setRefreshTrigger] = useState(0);
   const [externalTarget, setExternalTarget] = useState<ExternalProbeTarget | null>(null);
@@ -328,6 +349,7 @@ function WorkbenchShell() {
                   refreshing={refreshing}
                   onReload={reload}
                   onInspectThreat={handleInspectThreat}
+                  initialMerkleDomain={domainParam}
                 />
               )}
 

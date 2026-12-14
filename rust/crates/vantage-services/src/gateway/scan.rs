@@ -14,7 +14,8 @@ use tracing::error;
 
 use vantage_core::asn_verifier::is_globally_routable_ip;
 use vantage_core::drainer::{
-    analyze_html, analyze_script_js, compute_cloaking_delta, is_symmetric_static_web3_surface,
+    analyze_html, analyze_phishing_lure_html, analyze_script_js, compute_cloaking_delta,
+    is_symmetric_static_web3_surface,
 };
 use vantage_core::prober::{
     has_punycode_label, is_canary_target, safe_fetch, sanitize_target_url, DEFAULT_MAX_REDIRECTS,
@@ -157,6 +158,52 @@ pub(crate) fn resolve_verified_miner_prefix(validator: &BaseValidator, uid: i64)
 
 fn is_waf_status(code: i64) -> bool {
     matches!(code, 403 | 429 | 503)
+}
+
+struct PhishingEvalTarget<'a> {
+    sanitized_url: &'a str,
+    domain: &'a str,
+    base_html: &'a str,
+    reg_html: &'a str,
+    is_cloaked: bool,
+}
+
+fn apply_phishing_lure_detection(
+    target: PhishingEvalTarget<'_>,
+    status_class: &mut String,
+    risk_score: &mut f64,
+    signals: &mut Vec<String>,
+    base_status_class: &mut String,
+    base_signals: &mut Vec<String>,
+) {
+    let base_phish =
+        analyze_phishing_lure_html(target.sanitized_url, target.domain, target.base_html);
+    let reg_phish =
+        analyze_phishing_lure_html(target.sanitized_url, target.domain, target.reg_html);
+    let any_phish = base_phish.is_phishing || reg_phish.is_phishing;
+    if !any_phish {
+        return;
+    }
+
+    for sig in base_phish.signals.iter().chain(reg_phish.signals.iter()) {
+        if !signals.contains(sig) {
+            signals.push(sig.clone());
+        }
+    }
+    for sig in &base_phish.signals {
+        if !base_signals.contains(sig) {
+            base_signals.push(sig.clone());
+        }
+    }
+
+    let phish_risk = base_phish.risk_score.max(reg_phish.risk_score);
+    *risk_score = round_4((*risk_score).max(phish_risk).clamp(0.70, 1.0));
+    if !target.is_cloaked {
+        *status_class = "phishing_risk".to_string();
+    }
+    if *base_status_class != "cloaked_malicious" {
+        *base_status_class = "phishing_risk".to_string();
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -807,9 +854,10 @@ pub(crate) async fn run_consensus_probe(
     });
 
     let is_cloaked = winning_status_class == "cloaked_malicious";
+    let mut final_status_class = winning_status_class.clone();
     let sum_delta: f64 = winning_idxs.iter().map(|&i| verified_items[i].delta).sum();
     let cloaking_delta = round_4(sum_delta / winning_idxs.len() as f64);
-    let risk_score = round_4(
+    let mut risk_score = round_4(
         winning_idxs
             .iter()
             .map(|&i| verified_items[i].risk)
@@ -831,13 +879,29 @@ pub(crate) async fn run_consensus_probe(
         }
     }
 
-    let base_status_class = if base_analysis.is_malicious {
+    let mut base_status_class = if base_analysis.is_malicious {
         "cloaked_malicious"
     } else if is_waf_status(base_status) {
         "waf_blocked"
     } else {
         "clean"
-    };
+    }
+    .to_string();
+    let mut base_signals = base_analysis.signals.clone();
+    apply_phishing_lure_detection(
+        PhishingEvalTarget {
+            sanitized_url,
+            domain,
+            base_html: &base_html,
+            reg_html: &rep.reg_html,
+            is_cloaked,
+        },
+        &mut final_status_class,
+        &mut risk_score,
+        &mut agg_signals,
+        &mut base_status_class,
+        &mut base_signals,
+    );
     let base_title = if base_analysis.title.is_empty() {
         format!("{domain} - Overview")
     } else {
@@ -856,8 +920,9 @@ pub(crate) async fn run_consensus_probe(
         "status_class": base_status_class,
         "title": base_title,
         "dom_hash": base_analysis.dom_hash,
+        "structural_dom_hash": base_analysis.structural_dom_hash,
         "dom_snippet": base_html.chars().take(220).collect::<String>(),
-        "drainer_signals": base_analysis.signals,
+        "drainer_signals": base_signals,
         "probe_timestamp_utc": us_res.probe_timestamp_utc,
         "resolved_target_ip": us_res.resolved_target_ip,
         "dns_answers": us_res.dns_answers,
@@ -873,9 +938,10 @@ pub(crate) async fn run_consensus_probe(
         "region": target_region,
         "asn_tier": rep.asn_tier,
         "status_code": rep.reg_status,
-        "status_class": winning_status_class,
+        "status_class": final_status_class,
         "title": reg_title,
         "dom_hash": rep.dom_hash,
+        "structural_dom_hash": rep.structural_dom_hash,
         "dom_snippet": rep.reg_html.chars().take(220).collect::<String>(),
         "drainer_signals": agg_signals,
         "latency_ms": round_2(rep.latency_ms),
@@ -909,7 +975,7 @@ pub(crate) async fn run_consensus_probe(
     Ok((
         Some(json!({
             "is_cloaked": is_cloaked,
-            "status_class": winning_status_class,
+            "status_class": final_status_class,
             "cloaking_delta": cloaking_delta,
             "risk_score": risk_score,
             "drainer_signals": agg_signals,
@@ -1054,14 +1120,14 @@ pub(crate) async fn run_diff_probe(
         reg_malicious = false;
     }
 
-    let (is_cloaked, status_class) = if reg_status >= 400 && !reg_malicious {
+    let (is_cloaked, mut status_class) = if reg_status >= 400 && !reg_malicious {
         cloaking_delta = 0.0;
         (
             false,
             if is_waf_status(reg_status) {
-                "waf_blocked"
+                "waf_blocked".to_string()
             } else {
-                "clean"
+                "clean".to_string()
             },
         )
     } else {
@@ -1076,25 +1142,41 @@ pub(crate) async fn run_diff_probe(
         (
             cloaked,
             if cloaked {
-                "cloaked_malicious"
+                "cloaked_malicious".to_string()
             } else {
-                "clean"
+                "clean".to_string()
             },
         )
     };
 
-    let risk_score = if is_cloaked {
+    let mut risk_score = if is_cloaked {
         reg_risk.max(round_4(cloaking_delta))
     } else {
         reg_risk
     };
-    let base_status_class = if base_analysis.is_malicious {
+    let mut base_status_class = if base_analysis.is_malicious {
         "cloaked_malicious"
     } else if is_waf_status(base_status) {
         "waf_blocked"
     } else {
         "clean"
-    };
+    }
+    .to_string();
+    let mut base_signals = base_analysis.signals.clone();
+    apply_phishing_lure_detection(
+        PhishingEvalTarget {
+            sanitized_url,
+            domain,
+            base_html: &base_html,
+            reg_html: &reg_html,
+            is_cloaked,
+        },
+        &mut status_class,
+        &mut risk_score,
+        &mut signals,
+        &mut base_status_class,
+        &mut base_signals,
+    );
     let base_title = if base_analysis.title.is_empty() {
         format!("{domain} - Overview")
     } else {
@@ -1113,8 +1195,9 @@ pub(crate) async fn run_diff_probe(
         "status_class": base_status_class,
         "title": base_title,
         "dom_hash": base_analysis.dom_hash,
+        "structural_dom_hash": base_analysis.structural_dom_hash,
         "dom_snippet": base_html.chars().take(220).collect::<String>(),
-        "drainer_signals": base_analysis.signals,
+        "drainer_signals": base_signals,
     });
     if let Some(ref us_res) = us_res_opt {
         if let Some(obj) = baseline_us_dc.as_object_mut() {
@@ -1141,6 +1224,7 @@ pub(crate) async fn run_diff_probe(
         "status_class": status_class,
         "title": reg_title,
         "dom_hash": reg_analysis.dom_hash,
+        "structural_dom_hash": reg_analysis.structural_dom_hash,
         "dom_snippet": reg_html.chars().take(220).collect::<String>(),
         "drainer_signals": signals,
     });
@@ -1437,7 +1521,11 @@ pub(crate) async fn scan_url(
         return Err(err);
     }
 
-    let cache_ttl_s = if is_cloaked { live_ttl_s } else { clean_ttl_s };
+    let cache_ttl_s = if is_cloaked || status_class == "phishing_risk" {
+        live_ttl_s
+    } else {
+        clean_ttl_s
+    };
 
     Ok(Json(format_scan_response(
         &domain,

@@ -246,9 +246,16 @@ function buildBaselineStatusLabel(
   httpStatus: number,
   statusClass: string,
   signalsCount: number,
-  isCloaked: boolean
+  isCloaked: boolean,
+  isPhishingRisk: boolean,
 ): string {
-  if (statusClass === "cloaked_malicious" || signalsCount > 0) {
+  if (statusClass === "cloaked_malicious") {
+    return "Drainer Signals Observed";
+  }
+  if (isPhishingRisk || statusClass === "phishing_risk" || statusClass === "brand_impersonation") {
+    return "Phishing / Impersonation Risk";
+  }
+  if (signalsCount > 0) {
     return "Drainer Signals Observed";
   }
   if (httpStatus >= 400) {
@@ -263,9 +270,10 @@ function buildBaselineStatusLabel(
 function buildRegionalStatusLabel(
   httpStatus: number,
   isCloaked: boolean,
+  isPhishingRisk: boolean,
   selectorsCount: number,
   executionMode: string,
-  isSimulated: boolean
+  isSimulated: boolean,
 ): string {
   if (isCloaked) {
     if (isSimulated) {
@@ -275,6 +283,9 @@ function buildRegionalStatusLabel(
       return selectorsCount > 0 ? "Drainer Signals Observed (Single-Host)" : "DOM Divergence (Single-Host)";
     }
     return selectorsCount > 0 ? "Geo-Cloaked Drainer Detected" : "Regional DOM Divergence";
+  }
+  if (isPhishingRisk) {
+    return "Phishing / Impersonation Risk";
   }
   if (httpStatus >= 400) {
     return `HTTP ${httpStatus} Response`;
@@ -286,13 +297,17 @@ function buildBaselineSummary(
   httpStatus: number,
   selectors: DecodedSelector[],
   isCloaked: boolean,
+  isPhishingRisk: boolean,
   cloakingDelta: number,
-  isSimulated: boolean
+  isSimulated: boolean,
 ): string {
   const prefix = isSimulated ? "Synthetic simulation baseline" : "Baseline probe";
   if (selectors.length > 0) {
     const names = selectors.slice(0, 3).map((s) => s.selector).join(", ");
     return `${prefix} returned HTTP ${httpStatus || 200} with ${selectors.length} detected signal(s): ${names}.`;
+  }
+  if (isPhishingRisk) {
+    return `${prefix} returned HTTP ${httpStatus || 200} with phishing / brand-impersonation risk indicators.`;
   }
   if (isCloaked) {
     return `${prefix} returned HTTP ${httpStatus || 200} with zero detected drainer signals while the regional response diverged (delta ${cloakingDelta.toFixed(2)}).`;
@@ -305,9 +320,10 @@ function buildRegionalSummary(
   httpStatus: number,
   selectors: DecodedSelector[],
   isCloaked: boolean,
+  isPhishingRisk: boolean,
   cloakingDelta: number,
   executionMode: string,
-  isSimulated: boolean
+  isSimulated: boolean,
 ): string {
   const sourceDesc = isSimulated
     ? "Synthetic simulation"
@@ -323,6 +339,12 @@ function buildRegionalSummary(
       return `${sourceDesc} for ${region} returned HTTP ${httpStatus || 200} with cloaking delta ${cloakingDelta.toFixed(2)} and signals: ${names}.`;
     }
     return `${sourceDesc} for ${region} returned HTTP ${httpStatus || 200} with DOM divergence (delta ${cloakingDelta.toFixed(2)}) and zero named drainer selectors.`;
+  }
+  if (isPhishingRisk) {
+    const names = selectors.slice(0, 3).map((s) => s.selector).join(", ");
+    return names
+      ? `${sourceDesc} for ${region} returned HTTP ${httpStatus || 200} with phishing/impersonation signals (${names}) despite ${(cloakingDelta * 100).toFixed(2)}% geo-cloaking delta.`
+      : `${sourceDesc} for ${region} flagged phishing/impersonation risk despite ${(cloakingDelta * 100).toFixed(2)}% geo-cloaking delta.`;
   }
   return `${sourceDesc} for ${region} returned HTTP ${httpStatus || 200} consistent with baseline (delta ${cloakingDelta.toFixed(2)}) and zero drainer signals.`;
 }
@@ -487,14 +509,22 @@ export async function runScanWithFallback(
       (executionMode === "validator_consensus" ||
         executionMode === "onchain_verified" ||
         Boolean(data.multi_region_independent));
+    const isPhishingRisk =
+      !isCloaked &&
+      (statusClass === "phishing_risk" ||
+        statusClass === "brand_impersonation" ||
+        confidence >= 0.5);
 
     return {
       targetUrl: pickNonEmptyString(data.sanitized_url ?? data.targetUrl) ?? normalizedUrl,
       verdict: isCloaked
         ? "CLOAKED_DRAINER"
+        : isPhishingRisk
+        ? "PHISHING_RISK"
         : statusClass === "waf_blocked"
         ? "WAF_CHALLENGE"
         : "CLEAN_CONSISTENT",
+      statusClass,
       cloakingDelta,
       confidence,
       consensusSlash24Count: parseFiniteNumber(
@@ -531,10 +561,14 @@ export async function runScanWithFallback(
           baseHttpStatus,
           baseStatusClass,
           baseSelectors.length,
-          isCloaked
+          isCloaked,
+          isPhishingRisk,
         ),
         latencyMs: extractSideLatencyMs(baseSide),
         domHash: pickNonEmptyString(baseSide.dom_hash ?? baseSide.domHash) ?? "--",
+        ...(pickNonEmptyString(baseSide.structural_dom_hash ?? baseSide.structuralDomHash)
+          ? { structuralDomHash: pickNonEmptyString(baseSide.structural_dom_hash ?? baseSide.structuralDomHash) }
+          : {}),
         pageTitle: pickNonEmptyString(baseSide.title ?? baseSide.pageTitle) ?? "Untitled",
         walletMocked,
         renderedSummary:
@@ -543,8 +577,9 @@ export async function runScanWithFallback(
             baseHttpStatus,
             baseSelectors,
             isCloaked,
+            isPhishingRisk,
             cloakingDelta,
-            isSimulated
+            isSimulated,
           ),
         domSnippet:
           pickNonEmptyString(baseSide.dom_snippet ?? baseSide.domSnippet) ??
@@ -561,12 +596,16 @@ export async function runScanWithFallback(
         statusLabel: buildRegionalStatusLabel(
           regHttpStatus,
           isCloaked,
+          isPhishingRisk,
           regSelectors.length,
           executionMode,
-          isSimulated
+          isSimulated,
         ),
         latencyMs: extractSideLatencyMs(regSide),
         domHash: pickNonEmptyString(regSide.dom_hash ?? regSide.domHash) ?? "--",
+        ...(pickNonEmptyString(regSide.structural_dom_hash ?? regSide.structuralDomHash)
+          ? { structuralDomHash: pickNonEmptyString(regSide.structural_dom_hash ?? regSide.structuralDomHash) }
+          : {}),
         pageTitle: pickNonEmptyString(regSide.title ?? regSide.pageTitle) ?? "Untitled",
         walletMocked,
         renderedSummary:
@@ -576,9 +615,10 @@ export async function runScanWithFallback(
             regHttpStatus,
             regSelectors,
             isCloaked,
+            isPhishingRisk,
             cloakingDelta,
             executionMode,
-            isSimulated
+            isSimulated,
           ),
         domSnippet:
           pickNonEmptyString(regSide.dom_snippet ?? regSide.domSnippet) ??

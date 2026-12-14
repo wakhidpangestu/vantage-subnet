@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { SfChevronRightIcon } from "@/components/AppleIcons";
+import { SfChevronDownIcon, SfChevronRightIcon } from "@/components/AppleIcons";
 import type { HealthReadout } from "@/lib/use-live-data";
 import { VantageLogo, VantageMark } from "@/components/brand/VantageLogo";
 import { scrollToSection } from "@/components/motion/SmoothScroll";
@@ -81,6 +81,182 @@ function GitHubGlyph({ className = "size-3.5" }: { className?: string }) {
     <svg viewBox="0 0 16 16" aria-hidden="true" className={className} fill="currentColor">
       <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z" />
     </svg>
+  );
+}
+
+function TryAppsSfIcon({ className = "size-3.5" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="none">
+      <rect x="3.5" y="3.5" width="7.25" height="7.25" rx="2.2" fill="currentColor" />
+      <rect x="13.25" y="3.5" width="7.25" height="7.25" rx="2.2" fill="currentColor" fillOpacity="0.6" />
+      <rect x="3.5" y="13.25" width="7.25" height="7.25" rx="2.2" fill="currentColor" fillOpacity="0.6" />
+      <path
+        d="M16.875 13.5v6.75M13.5 16.875h6.75"
+        stroke="currentColor"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function TelegramPaperPlaneIcon({ className = "size-5" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="currentColor">
+      <path d="M21.42 4.62a1.15 1.15 0 0 0-1.18-.18L3.02 11.46a1.1 1.1 0 0 0 .06 2.06l4.38 1.54 1.65 5.14a1.05 1.05 0 0 0 1.72.44l2.58-2.46 4.49 3.31a1.15 1.15 0 0 0 1.8-.69l2.6-15.11a1.15 1.15 0 0 0-.88-1.07ZM9.74 14.37l-.34 3.43-1.08-3.36 9.86-6.98-8.44 6.91Z" />
+    </svg>
+  );
+}
+
+function TryDropdown({
+  pathname,
+  compact = false,
+}: {
+  pathname: string;
+  compact?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  const telegramHref =
+    process.env.NEXT_PUBLIC_TELEGRAM_BOT_URL?.trim() || "https://t.me/vantage_subnet_bot";
+  const telegramExternal =
+    telegramHref.startsWith("http://") || telegramHref.startsWith("https://");
+
+  function handleDocsHashNav(hash: string) {
+    setOpen(false);
+    if (typeof window !== "undefined" && pathname === "/docs") {
+      window.location.hash = hash;
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    }
+  }
+
+  return (
+    <div ref={wrapRef} className="relative">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-haspopup="menu"
+        data-testid={compact ? "nav-try-trigger-mobile" : "nav-try-trigger"}
+        onClick={() => setOpen((prev) => !prev)}
+        className={
+          compact
+            ? "hdr-pill sm cursor-pointer"
+            : "hdr-pill cursor-pointer md:!px-3 md:text-[12.5px] lg:!px-[14px] lg:text-[13px]"
+        }
+      >
+        <TryAppsSfIcon className={compact ? "size-[14px] shrink-0" : "size-[15px] shrink-0"} />
+        <span>Try</span>
+        <SfChevronDownIcon
+          className={`size-3 text-dim transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+          aria-hidden="true"
+        />
+      </button>
+
+      {open && (
+        <div
+          role="menu"
+          aria-label="Try Vantage Guard"
+          data-testid={compact ? "nav-try-menu-mobile" : "nav-try-menu"}
+          className="absolute right-0 top-[calc(100%+10px)] z-50 w-[280px] max-w-[calc(100vw-24px)] overflow-hidden rounded-[18px] border border-white/[.14] bg-[#141417]/95 p-1.5 shadow-[0_24px_60px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(255,255,255,0.05)] backdrop-blur-2xl"
+        >
+          <div className="px-2.5 pt-1.5 pb-1 font-mono text-[10px] tracking-[0.08em] text-dim uppercase">
+            Vantage Guard Clients
+          </div>
+
+          <Link
+            href="/docs#chrome-mv3-rpc-guard"
+            role="menuitem"
+            onClick={() => handleDocsHashNav("chrome-mv3-rpc-guard")}
+            className="flex items-center gap-3 rounded-[13px] p-2 no-underline transition-colors hover:bg-white/[.08]"
+          >
+            <span className="grid size-10 shrink-0 place-items-center rounded-[11px] border border-white/[.1] bg-white/[.05]">
+              <img
+                src="/logos/tools/chrome.svg"
+                alt=""
+                width={20}
+                height={20}
+                aria-hidden="true"
+                className="size-5"
+              />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[13px] font-medium text-fg">
+                Chrome Extension
+              </span>
+              <span className="block truncate text-[11.5px] text-dim">
+                Install MV3 Guard
+              </span>
+            </span>
+            <SfChevronRightIcon className="size-3.5 shrink-0 text-dim" aria-hidden="true" />
+          </Link>
+
+          {telegramExternal ? (
+            <a
+              href={telegramHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="mt-0.5 flex items-center gap-3 rounded-[13px] p-2 no-underline transition-colors hover:bg-white/[.08]"
+            >
+              <span className="grid size-10 shrink-0 place-items-center rounded-[11px] border border-[#229ED9]/35 bg-[#229ED9]/15 text-[#38bdf8]">
+                <TelegramPaperPlaneIcon className="size-5" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[13px] font-medium text-fg">
+                  Telegram
+                </span>
+                <span className="block truncate text-[11.5px] text-dim">
+                  Try Bot in Chat
+                </span>
+              </span>
+              <SfChevronRightIcon className="size-3.5 shrink-0 text-dim" aria-hidden="true" />
+            </a>
+          ) : (
+            <Link
+              href={telegramHref}
+              role="menuitem"
+              onClick={() => handleDocsHashNav("telegram-bot")}
+              className="mt-0.5 flex items-center gap-3 rounded-[13px] p-2 no-underline transition-colors hover:bg-white/[.08]"
+            >
+              <span className="grid size-10 shrink-0 place-items-center rounded-[11px] border border-[#229ED9]/35 bg-[#229ED9]/15 text-[#38bdf8]">
+                <TelegramPaperPlaneIcon className="size-5" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[13px] font-medium text-fg">
+                  Telegram
+                </span>
+                <span className="block truncate text-[11.5px] text-dim">
+                  Try Bot in Chat
+                </span>
+              </span>
+              <SfChevronRightIcon className="size-3.5 shrink-0 text-dim" aria-hidden="true" />
+            </Link>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -305,52 +481,14 @@ export function VantageNav(_props: VantageNavProps) {
             </li>
           </ul>
 
-          {/* Mobile top-right Install extension CTA */}
+          {/* Mobile top-right Try CTA */}
           <div className="flex shrink-0 items-center md:hidden">
-            <Link
-              href="/docs#chrome-mv3-rpc-guard"
-              onClick={() => {
-                if (typeof window !== "undefined" && pathname === "/docs") {
-                  window.location.hash = "chrome-mv3-rpc-guard";
-                  window.dispatchEvent(new HashChangeEvent("hashchange"));
-                }
-              }}
-              className="hdr-pill sm no-underline"
-            >
-              <img
-                src="/logos/tools/chrome.svg"
-                alt=""
-                width={14}
-                height={14}
-                aria-hidden="true"
-                className="size-[14px] shrink-0"
-              />
-              <span>Install extension</span>
-            </Link>
+            <TryDropdown pathname={pathname} compact />
           </div>
 
-          {/* Desktop/Tablet right-side CTAs: Install extension + Launch app */}
+          {/* Desktop/Tablet right-side CTAs: Try + Launch app */}
           <div className="hidden shrink-0 items-center gap-1.5 md:flex lg:gap-2">
-            <Link
-              href="/docs#chrome-mv3-rpc-guard"
-              onClick={() => {
-                if (typeof window !== "undefined" && pathname === "/docs") {
-                  window.location.hash = "chrome-mv3-rpc-guard";
-                  window.dispatchEvent(new HashChangeEvent("hashchange"));
-                }
-              }}
-              className="hdr-pill no-underline md:!px-3 md:text-[12.5px] lg:!px-[14px] lg:text-[13px]"
-            >
-              <img
-                src="/logos/tools/chrome.svg"
-                alt=""
-                width={15}
-                height={15}
-                aria-hidden="true"
-                className="size-[15px] shrink-0"
-              />
-              <span>Install extension</span>
-            </Link>
+            <TryDropdown pathname={pathname} />
             <Link
               href="/workbench?tab=inspector"
               aria-current={activeKey === "launch" ? "page" : undefined}

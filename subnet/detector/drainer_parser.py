@@ -7,7 +7,7 @@ import json
 import os
 import re
 from typing import Dict, List, Optional, Pattern, Sequence, Set, Tuple
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from bs4 import BeautifulSoup
 
@@ -81,16 +81,21 @@ def is_verified_defi_origin(domain: str) -> bool:
 
 
 def has_hard_malicious_signal(signals: Sequence[str]) -> bool:
-    """Return True when signals include hard obfuscation, eth_sign phishing, or geo-IP evasion.
+    """Return True when signals include hard obfuscation, eth_sign phishing, brand impersonation, or geo-IP evasion.
 
     Standalone browser-detection markers (``cloaking:webdriver``) or Solana wallet adapter
     methods (``solana_drainer``) on symmetric ``delta == 0.0`` DeFi origins are captured
-    in ``detected_web3_surface`` unless paired with obfuscation or eth_sign phishing.
+    in ``detected_web3_surface`` unless paired with obfuscation, brand impersonation, or eth_sign phishing.
     """
     return any(
         s == "cloaking:geo"
         or s.startswith("obfuscation:")
         or s == "eth_sign_phishing"
+        or s.startswith("brand_impersonation:")
+        or s.startswith("free_host_crypto_lure:")
+        or s.startswith("typosquat:")
+        or s == "suspicious_multi_hyphen_host"
+        or s == "punycode_homograph"
         for s in signals
     )
 
@@ -773,3 +778,346 @@ def inspect_router_marketplace_calldata(
         return reasons
 
     return reasons
+
+
+PROTECTED_WEB3_BRANDS: Dict[str, Tuple[str, ...]] = {
+    "metamask": ("metamask.io",),
+    "moonpay": ("moonpay.com", "moonpay.io"),
+    "ledger": ("ledger.com", "ledger.fr"),
+    "exodus": ("exodus.com", "exodus.io"),
+    "uniswap": ("uniswap.org", "uniswap.io"),
+    "opensea": ("opensea.io",),
+    "phantom": ("phantom.app", "phantom.com"),
+    "jupiter": ("jup.ag", "jup.eco"),
+    "trezor": ("trezor.io",),
+    "blur": ("blur.io",),
+    "arbitrum": ("arbitrum.io", "arbitrum.foundation"),
+    "coinbase": ("coinbase.com",),
+    "trustwallet": ("trustwallet.com",),
+    "raydium": ("raydium.io",),
+    "aave": ("aave.com",),
+    "lido": ("lido.fi",),
+    "pancakeswap": ("pancakeswap.finance", "pancake.xyz"),
+    "eigenlayer": ("eigenlayer.xyz",),
+}
+
+_OFFICIAL_SAFE_EXACT_HOSTS = frozenset({
+    "vantage-subnet.vercel.app",
+    "google.com",
+    "www.google.com",
+    "github.com",
+    "www.github.com",
+})
+
+_OFFICIAL_SAFE_ROOTS = (
+    "1inch.io",
+    "compound.finance",
+    "compound.xyz",
+    "curve.fi",
+    "ens.domains",
+    "safe.global",
+    "orca.so",
+    "marinade.finance",
+    "tensor.trade",
+    "magiceden.io",
+    "pendle.finance",
+    "cow.fi",
+    "morpho.org",
+    "aerodrome.finance",
+    "balancer.fi",
+    "gmx.io",
+    "ethena.fi",
+    "stargate.finance",
+    "hyperliquid.xyz",
+    "polymarket.com",
+    "etherscan.io",
+    "arbiscan.io",
+    "basescan.org",
+    "solscan.io",
+)
+
+_FREE_HOST_SUFFIXES = (
+    "sites.google.com",
+    "gitbook.io",
+    "webflow.io",
+    "wixsite.com",
+    "blogspot.com",
+    "pages.dev",
+    "netlify.app",
+    "vercel.app",
+)
+
+_CRYPTO_ASSET_TOKENS = (
+    "eth",
+    "ethereum",
+    "btc",
+    "bitcoin",
+    "usdt",
+    "usdc",
+    "sol",
+    "solana",
+    "bnb",
+    "web3",
+    "defi",
+    "wallet",
+    "crypto",
+    "nft",
+    "token",
+    "airdrop",
+    "staking",
+    "stake",
+)
+
+_LURE_ACTION_TOKENS = (
+    "login",
+    "signin",
+    "verify",
+    "claim",
+    "airdrop",
+    "staking",
+    "stake",
+    "yield",
+    "apy",
+    "apr",
+    "reward",
+    "bonus",
+    "connect",
+    "restore",
+    "seed",
+    "mnemonic",
+    "phrase",
+    "recovery",
+    "unlock",
+    "wallet",
+)
+
+_CJK_CRYPTO_LURE_TERMS = (
+    "\u8d28\u62bc",
+    "\u5e74\u5316",
+    "\u6536\u76ca",
+    "\u7a7a\u6295",
+    "\u94b1\u5305",
+    "\u52a9\u8bb0\u8bcd",
+    "\u79c1\u94a5",
+    "\u767b\u5f55",
+    "\u9a8c\u8bc1",
+    "\u9886\u53d6",
+)
+
+_GENERIC_TYPOSQUAT_STOP_LABELS = frozenset({
+    "www",
+    "app",
+    "portal",
+    "login",
+    "cdn",
+    "api",
+    "docs",
+    "help",
+    "support",
+    "blog",
+    "mail",
+    "static",
+    "assets",
+    "view",
+    "example",
+    "localhost",
+    "google",
+    "github",
+    "gitbook",
+    "webflow",
+    "wixsite",
+    "blogspot",
+    "pages",
+    "netlify",
+    "vercel",
+})
+
+
+@dataclass
+class PhishingAnalysis:
+    """Structured result of deterministic brand-impersonation and phishing lure checks."""
+
+    signals: List[str] = field(default_factory=list)
+    risk_score: float = 0.0
+    is_phishing: bool = False
+
+
+def _host_matches_root(domain: str, root: str) -> bool:
+    return domain == root or domain.endswith(f".{root}")
+
+
+def _is_official_brand_domain(domain: str, roots: Sequence[str]) -> bool:
+    return any(_host_matches_root(domain, r) for r in roots)
+
+
+def _is_any_official_origin(domain: str) -> bool:
+    if domain in _OFFICIAL_SAFE_EXACT_HOSTS:
+        return True
+    if any(_host_matches_root(domain, r) for r in _OFFICIAL_SAFE_ROOTS):
+        return True
+    if any(_is_official_brand_domain(domain, roots) for roots in PROTECTED_WEB3_BRANDS.values()):
+        return True
+    extra = {
+        _normalize_verified_origin_token(part)
+        for part in os.getenv("VANTAGE_VERIFIED_ORIGINS", "").split(",")
+        if part.strip()
+    }
+    return domain in extra
+
+
+def _matched_free_host(domain: str) -> Optional[str]:
+    if _is_any_official_origin(domain):
+        return None
+    for suffix in _FREE_HOST_SUFFIXES:
+        if _host_matches_root(domain, suffix):
+            return suffix
+    return None
+
+
+def _has_ascii_token(haystack_lower: str, token: str) -> bool:
+    if not token or token not in haystack_lower:
+        return False
+    start = 0
+    tlen = len(token)
+    while True:
+        idx = haystack_lower.find(token, start)
+        if idx == -1:
+            return False
+        end = idx + tlen
+        left_ok = idx == 0 or not (haystack_lower[idx - 1].isascii() and haystack_lower[idx - 1].isalnum())
+        right_ok = end == len(haystack_lower) or not (
+            haystack_lower[end].isascii() and haystack_lower[end].isalnum()
+        )
+        if left_ok and right_ok:
+            return True
+        start = idx + 1
+
+
+def _has_brand_in_domain(domain: str, brand: str) -> bool:
+    if _has_ascii_token(domain, brand):
+        return True
+    if len(brand) >= 6:
+        for lbl in domain.split("."):
+            if lbl.startswith(brand) or lbl.endswith(brand):
+                return True
+    return False
+
+
+def _damerau_levenshtein(a: str, b: str) -> int:
+    n, m = len(a), len(b)
+    if n == 0:
+        return m
+    if m == 0:
+        return n
+    d = [[0] * (m + 1) for _ in range(n + 1)]
+    for i in range(n + 1):
+        d[i][0] = i
+    for j in range(m + 1):
+        d[0][j] = j
+    for i in range(1, n + 1):
+        for j in range(1, m + 1):
+            cost = 0 if a[i - 1] == b[j - 1] else 1
+            val = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost)
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                val = min(val, d[i - 2][j - 2] + 1)
+            d[i][j] = val
+    return d[n][m]
+
+
+def _check_brand_typosquat(domain: str, brand: str) -> bool:
+    if len(brand) < 5:
+        return False
+    labels = [lbl for lbl in domain.split(".") if lbl]
+    if len(labels) < 2:
+        return False
+    for label in labels[:-1]:
+        for part in label.split("-"):
+            if (
+                len(part) < 5
+                or not (part.isascii() and part.isalnum())
+                or part in _GENERIC_TYPOSQUAT_STOP_LABELS
+                or part == brand
+            ):
+                continue
+            dist = _damerau_levenshtein(part, brand)
+            max_dist = 2 if len(brand) >= 8 and len(part) >= 7 else 1
+            if 0 < dist <= max_dist:
+                return True
+    return False
+
+
+def analyze_phishing_lure(
+    target_url: str,
+    domain: str,
+    title: str = "",
+    visible_text: str = "",
+) -> PhishingAnalysis:
+    """Detect non-cloaked crypto phishing, brand impersonation, free-host lures, and typosquats."""
+    norm_domain = (domain or "").strip().rstrip(".").lower()
+    if not norm_domain or _is_any_official_origin(norm_domain):
+        return PhishingAnalysis()
+
+    signals: List[str] = []
+    raw_score = 0.0
+
+    free_host = _matched_free_host(norm_domain)
+    try:
+        parsed = urlsplit((target_url or "").strip())
+        raw_pq = parsed.path + (f"?{parsed.query}" if parsed.query else "")
+        path_query_lower = unquote(raw_pq).lower()
+    except ValueError:
+        path_query_lower = unquote(target_url or "").lower()
+
+    title_lower = (title or "").strip().lower()
+    visible_lower = (visible_text or "").strip().lower()
+    url_title_surface = f"{path_query_lower} {title_lower}"
+    full_surface = f"{path_query_lower} {title_lower} {visible_lower}"
+
+    if any("---" in lbl for lbl in norm_domain.split(".")):
+        signals.append("suspicious_multi_hyphen_host")
+        raw_score += 0.40
+
+    has_cjk_lure = any(term in full_surface for term in _CJK_CRYPTO_LURE_TERMS)
+    has_lure_action = has_cjk_lure or any(_has_ascii_token(full_surface, tok) for tok in _LURE_ACTION_TOKENS)
+    has_url_title_lure = has_cjk_lure or any(
+        _has_ascii_token(url_title_surface, tok) for tok in _LURE_ACTION_TOKENS
+    )
+
+    matched_brand = False
+    for brand, roots in PROTECTED_WEB3_BRANDS.items():
+        if _is_official_brand_domain(norm_domain, roots):
+            continue
+        in_dom = _has_brand_in_domain(norm_domain, brand)
+        in_url_or_title = _has_ascii_token(path_query_lower, brand) or _has_ascii_token(title_lower, brand)
+        if in_dom or (in_url_or_title and (free_host is not None or has_url_title_lure)):
+            sig = f"brand_impersonation:{brand}"
+            if sig not in signals:
+                signals.append(sig)
+                raw_score += 0.50
+            matched_brand = True
+            continue
+        if free_host is None and _check_brand_typosquat(norm_domain, brand):
+            sig = f"typosquat:{brand}"
+            if sig not in signals:
+                signals.append(sig)
+                raw_score += 0.80
+
+    if free_host is not None:
+        has_crypto_asset = matched_brand or any(
+            _has_ascii_token(full_surface, tok) for tok in _CRYPTO_ASSET_TOKENS
+        )
+        if matched_brand or (has_crypto_asset and has_lure_action):
+            signals.append(f"free_host_crypto_lure:{free_host}")
+            raw_score += 0.45
+
+    is_phishing = bool(signals)
+    risk_score = round(min(1.0, max(0.75, raw_score)), 6) if is_phishing else 0.0
+    return PhishingAnalysis(signals=signals, risk_score=risk_score, is_phishing=is_phishing)
+
+
+def analyze_phishing_lure_html(target_url: str, domain: str, html: str) -> PhishingAnalysis:
+    """Parse HTML title/visible text and run ``analyze_phishing_lure``."""
+    if not (html or "").strip():
+        return analyze_phishing_lure(target_url, domain, "", "")
+    visible_text, _, title, _, _, _ = _extract_dom_parts(html)
+    return analyze_phishing_lure(target_url, domain, title, visible_text)

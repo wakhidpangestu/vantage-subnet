@@ -3531,6 +3531,62 @@ function makeCaptureDoc() {
   elements["quick-check-btn"].listeners.click();
   assert.strictEqual(elements["quick-check-result"].hidden, false);
   assert.match(elements["quick-check-result"].children[0].textContent, /POLICY BLOCKED \(HTTP 422\)/);
+
+  // 4. Default HTTPS live gateway + client/gateway phishing detection even at 0.00% delta
+  const bgDefault = makeBgHarness(async (url) => {
+    if (String(url).includes("/v1/check")) {
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return {
+            blocked: false,
+            verdict: "SAFE_PASS",
+            risk_score: 0.0,
+            cloaking_delta: 0.0,
+            status_class: "clean",
+            drainer_signals: [],
+            cached: false
+          };
+        }
+      };
+    }
+    if (String(url).includes("/v1/scan")) {
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return {
+            is_cloaked: false,
+            cloaking_delta: 0.0,
+            status_class: "phishing_risk",
+            risk_score: 0.85,
+            drainer_signals: ["brand_impersonation:moonpay", "free_host_crypto_lure:gitbook.io"]
+          };
+        }
+      };
+    }
+    return { ok: true, status: 200, async json() { return { status: "ok" }; } };
+  }, { apiBaseUrl: undefined });
+  const defaultStatus = await bgDefault.sendRuntimeMsg({ type: "VANTAGE_POPUP_STATUS", tabId: 88, url: "https://exodue.com/" }, {});
+  assert.strictEqual(defaultStatus.settings.apiBaseUrl, "https://48-193-41-41.sslip.io");
+  assert.strictEqual(defaultStatus.state.check.blocked, true);
+  assert.strictEqual(defaultStatus.state.check.verdict, "BLOCKED_PHISHING_RISK");
+  assert.strictEqual(defaultStatus.state.badgeStatus, "RISK");
+
+  const moonpayScan = await bgDefault.sendRuntimeMsg({
+    type: "VANTAGE_TRIGGER_SCAN",
+    tabId: 89,
+    url: "https://portal-moonpay-----cdn.gitbook.io",
+    liveProbe: true
+  }, {});
+  assert.strictEqual(moonpayScan.ok, true);
+  const moonpayStatus = await bgDefault.sendRuntimeMsg({ type: "VANTAGE_POPUP_STATUS", tabId: 89, url: "" }, {});
+  assert.strictEqual(moonpayStatus.state.badgeStatus, "RISK");
+
+  const cleanCheck = await bgDefault.sendRuntimeMsg({ type: "VANTAGE_CHECK_URL", tabId: 90, url: "https://app.uniswap.org/" }, {});
+  assert.strictEqual(cleanCheck.ok, true);
+  assert.strictEqual(cleanCheck.data.blocked, false);
 })().then(
   () => process.exit(0),
   (err) => { console.error(err); process.exit(1); }

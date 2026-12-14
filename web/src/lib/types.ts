@@ -43,6 +43,7 @@ export interface VantageSideSnapshot {
   statusLabel: string;
   latencyMs: number | null;
   domHash: string;
+  structuralDomHash?: string;
   pageTitle: string;
   walletMocked: boolean;
   renderedSummary: string;
@@ -119,7 +120,8 @@ export interface ZkTlsWitnessMetadata {
 
 export interface ScanVerdict {
   targetUrl: string;
-  verdict: "CLOAKED_DRAINER" | "CLEAN_CONSISTENT" | "WAF_CHALLENGE";
+  verdict: "CLOAKED_DRAINER" | "PHISHING_RISK" | "CLEAN_CONSISTENT" | "WAF_CHALLENGE";
+  statusClass?: string;
   cloakingDelta: number;
   confidence: number;
   consensusSlash24Count: number | null;

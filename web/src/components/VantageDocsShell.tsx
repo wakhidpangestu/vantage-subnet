@@ -178,6 +178,11 @@ export function VantageDocsShell({
           const el = document.getElementById("chrome-mv3-rpc-guard-install");
           el?.scrollIntoView({ behavior: "smooth", block: "center" });
         });
+      } else if (hash === "#telegram-bot") {
+        window.requestAnimationFrame(() => {
+          const el = document.getElementById("telegram-bot");
+          el?.scrollIntoView({ behavior: "smooth", block: "center" });
+        });
       }
     };
     syncHash();

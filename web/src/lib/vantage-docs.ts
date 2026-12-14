@@ -127,7 +127,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
     group: "Start here",
     title: "API Keys & Integrations",
     lead: "Generate a demo API key (POST /v1/keys) and wire Vantage into DEX frontends, backends, Chrome MV3, or Telegram.",
-    aliases: ["keys", "integrations"],
+    aliases: ["keys", "integrations", "telegram-bot"],
     blocks: [
       {
         paragraphs: [
@@ -142,7 +142,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
           rows: [
             { label: "POST /v1/keys", value: "vtk_demo_...", note: "Issues SHA-256 hashed 1,000-credit demo key with per-IP rate limiting", tone: "green" },
             { label: "GET /v1/keys/me", value: "X-API-Key", note: "Returns remaining credits and auth_mode (401 on invalid/missing key)", tone: "default" },
-            { label: "POST /api/telegram", value: "Telegram Guard", note: "SSRF-safe webhook & standalone clients/telegram/bot.py runner", tone: "default" },
+            { label: "POST /api/telegram", value: "@vantage_subnet_bot", note: "Live at https://t.me/vantage_subnet_bot · Vercel /api/telegram & clients/telegram/bot.py", tone: "default" },
           ],
         },
       },

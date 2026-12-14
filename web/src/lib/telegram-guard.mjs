@@ -26,8 +26,11 @@ export const EVM_CHAIN_ID = 945;
 export const FINNEY_REFERENCE_BLOCK = 8655986;
 export const REGISTRY_CONTRACT_ADDRESS = "0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F";
 export const WORKBENCH_INSPECTOR_BASE = "https://vantage-subnet.vercel.app/workbench?tab=inspector";
+export const WORKBENCH_MERKLE_BASE = "https://vantage-subnet.vercel.app/workbench?tab=telemetry";
+export const TELEGRAM_BOT_URL = "https://t.me/vantage_subnet_bot";
+export const TELEGRAM_BOT_HANDLE = "@vantage_subnet_bot";
 export const FINNEY_EXPLORER_URL =
-  "https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer/query/8606802";
+  "https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer/query/8655986";
 export const CHAIN_945_CONTRACT_URL =
   "https://github.com/wakhidpangestu/vantage-subnet/blob/main/contracts/src/VantageThreatRegistry.sol";
 
@@ -135,7 +138,324 @@ const STATIC_DANGEROUS_SELECTORS = Object.freeze({
   "0xfb0f3ee1": "Seaport.fulfillBasicOrder",
   "0xb3a34c4c": "Seaport.fulfillOrder",
   "0x3593564c": "UniversalRouter.execute",
+  "0xa9059cbb": "ERC20.transfer",
 });
+
+const CHECKTX_SELECTORS = Object.freeze({
+  "0x30f28b7a": {
+    name: "Permit2.permitTransferFrom",
+    risk: "CRITICAL",
+    summary: "Authorizes Permit2 token transfer off-chain/on-chain; verify spender and token amount.",
+  },
+  "0xfb0f3ee1": {
+    name: "Seaport.fulfillBasicOrder",
+    risk: "CRITICAL",
+    summary: "Executes Seaport NFT/token order; drainers use zero-consideration orders to steal assets.",
+  },
+  "0x095ea7b3": {
+    name: "ERC20.approve",
+    risk: "HIGH",
+    summary: "Grants token spending allowance to a spender address; check for uint256.max unlimited approval.",
+  },
+  "0xa22cb465": {
+    name: "setApprovalForAll",
+    risk: "CRITICAL",
+    summary: "Grants full operator control over an entire ERC-721/ERC-1155 NFT collection.",
+  },
+  "0xa9059cbb": {
+    name: "ERC20.transfer",
+    risk: "MEDIUM",
+    summary: "Direct ERC-20 token transfer; verify the recipient address before signing.",
+  },
+});
+
+const PROTECTED_WEB3_BRANDS = Object.freeze({
+  metamask: ["metamask.io"],
+  moonpay: ["moonpay.com", "moonpay.io"],
+  ledger: ["ledger.com", "ledger.fr"],
+  exodus: ["exodus.com", "exodus.io"],
+  uniswap: ["uniswap.org", "uniswap.io"],
+  opensea: ["opensea.io"],
+  phantom: ["phantom.app", "phantom.com"],
+  jupiter: ["jup.ag", "jup.eco"],
+  trezor: ["trezor.io"],
+  blur: ["blur.io"],
+  arbitrum: ["arbitrum.io", "arbitrum.foundation"],
+  coinbase: ["coinbase.com"],
+  trustwallet: ["trustwallet.com"],
+  raydium: ["raydium.io"],
+  aave: ["aave.com"],
+  lido: ["lido.fi"],
+  pancakeswap: ["pancakeswap.finance", "pancake.xyz"],
+  eigenlayer: ["eigenlayer.xyz"],
+});
+
+const OFFICIAL_SAFE_HOSTS = new Set([
+  "vantage-subnet.vercel.app",
+  "google.com",
+  "www.google.com",
+  "github.com",
+  "www.github.com",
+  "1inch.io",
+  "compound.finance",
+  "compound.xyz",
+  "curve.fi",
+  "ens.domains",
+  "safe.global",
+  "orca.so",
+  "marinade.finance",
+  "tensor.trade",
+  "magiceden.io",
+  "pendle.finance",
+  "cow.fi",
+  "morpho.org",
+  "aerodrome.finance",
+  "balancer.fi",
+  "gmx.io",
+  "ethena.fi",
+  "stargate.finance",
+  "hyperliquid.xyz",
+  "polymarket.com",
+]);
+
+const FREE_HOST_SUFFIXES = [
+  "sites.google.com",
+  "gitbook.io",
+  "webflow.io",
+  "wixsite.com",
+  "blogspot.com",
+  "pages.dev",
+  "netlify.app",
+  "vercel.app",
+];
+
+const CRYPTO_ASSET_TOKENS = [
+  "eth",
+  "ethereum",
+  "btc",
+  "bitcoin",
+  "usdt",
+  "usdc",
+  "sol",
+  "solana",
+  "bnb",
+  "web3",
+  "defi",
+  "wallet",
+  "crypto",
+  "nft",
+  "token",
+  "airdrop",
+  "staking",
+  "stake",
+];
+
+const LURE_ACTION_TOKENS = [
+  "login",
+  "signin",
+  "verify",
+  "claim",
+  "airdrop",
+  "staking",
+  "stake",
+  "yield",
+  "apy",
+  "apr",
+  "reward",
+  "bonus",
+  "connect",
+  "restore",
+  "seed",
+  "mnemonic",
+  "phrase",
+  "recovery",
+  "unlock",
+  "wallet",
+];
+
+const CJK_CRYPTO_LURE_TERMS = [
+  "\u8d28\u62bc",
+  "\u5e74\u5316",
+  "\u6536\u76ca",
+  "\u7a7a\u6295",
+  "\u94b1\u5305",
+  "\u52a9\u8bb0\u8bcd",
+  "\u79c1\u94a5",
+  "\u767b\u5f55",
+  "\u9a8c\u8bc1",
+  "\u9886\u53d6",
+];
+
+const TYPOSQUAT_STOP_LABELS = new Set([
+  "www",
+  "app",
+  "portal",
+  "login",
+  "cdn",
+  "api",
+  "docs",
+  "help",
+  "support",
+  "blog",
+  "mail",
+  "static",
+  "assets",
+  "view",
+  "example",
+  "localhost",
+  "google",
+  "github",
+  "gitbook",
+  "webflow",
+  "wixsite",
+  "blogspot",
+  "pages",
+  "netlify",
+  "vercel",
+]);
+
+/** @type {Map<string, string>} */
+const chatLastUrls = new Map();
+
+function hostMatchesRoot(domain, root) {
+  return domain === root || domain.endsWith(`.${root}`);
+}
+
+function isOfficialDomain(domain) {
+  if (OFFICIAL_SAFE_HOSTS.has(domain)) return true;
+  for (const root of OFFICIAL_SAFE_HOSTS) {
+    if (root !== "google.com" && root !== "www.google.com" && root !== "vantage-subnet.vercel.app" && hostMatchesRoot(domain, root)) {
+      return true;
+    }
+  }
+  for (const roots of Object.values(PROTECTED_WEB3_BRANDS)) {
+    if (roots.some((r) => hostMatchesRoot(domain, r))) return true;
+  }
+  return false;
+}
+
+function hasAsciiToken(haystackLower, token) {
+  if (!token || !haystackLower.includes(token)) return false;
+  let start = 0;
+  while (true) {
+    const idx = haystackLower.indexOf(token, start);
+    if (idx === -1) return false;
+    const end = idx + token.length;
+    const leftOk = idx === 0 || !/[a-z0-9]/.test(haystackLower[idx - 1]);
+    const rightOk = end === haystackLower.length || !/[a-z0-9]/.test(haystackLower[end]);
+    if (leftOk && rightOk) return true;
+    start = idx + 1;
+  }
+}
+
+function damerauLevenshtein(a, b) {
+  const n = a.length;
+  const m = b.length;
+  const d = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = 0; i <= n; i += 1) d[i][0] = i;
+  for (let j = 0; j <= m; j += 1) d[0][j] = j;
+  for (let i = 1; i <= n; i += 1) {
+    for (let j = 1; j <= m; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let val = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        val = Math.min(val, d[i - 2][j - 2] + 1);
+      }
+      d[i][j] = val;
+    }
+  }
+  return d[n][m];
+}
+
+/**
+ * Deterministic brand-impersonation, free-host crypto lure, multi-hyphen, and typosquat detector.
+ * @param {string} targetUrl
+ * @param {string} domain
+ * @param {string} [htmlText]
+ */
+export function analyzePhishingLure(targetUrl, domain, htmlText = "") {
+  const normDomain = String(domain || "").trim().replace(/\.+$/, "").toLowerCase();
+  if (!normDomain || isOfficialDomain(normDomain)) {
+    return { isPhishing: false, riskScore: 0, signals: [] };
+  }
+  const signals = [];
+  let rawScore = 0;
+  const freeHost = FREE_HOST_SUFFIXES.find((s) => hostMatchesRoot(normDomain, s)) || null;
+  let pathQuery = "";
+  try {
+    const u = new URL(targetUrl);
+    pathQuery = decodeURIComponent(`${u.pathname}${u.search}`).toLowerCase();
+  } catch {
+    pathQuery = String(targetUrl || "").toLowerCase();
+  }
+  const titleMatch = String(htmlText || "").match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const titleLower = titleMatch ? titleMatch[1].replace(/\s+/g, " ").trim().toLowerCase() : "";
+  const bodyLower = String(htmlText || "")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+  const urlTitleSurface = `${pathQuery} ${titleLower}`;
+  const fullSurface = `${pathQuery} ${titleLower} ${bodyLower}`;
+
+  if (normDomain.split(".").some((lbl) => lbl.includes("---"))) {
+    signals.push("suspicious_multi_hyphen_host");
+    rawScore += 0.4;
+  }
+
+  const hasCjk = CJK_CRYPTO_LURE_TERMS.some((t) => fullSurface.includes(t));
+  const hasLure = hasCjk || LURE_ACTION_TOKENS.some((t) => hasAsciiToken(fullSurface, t));
+  const hasUrlTitleLure = hasCjk || LURE_ACTION_TOKENS.some((t) => hasAsciiToken(urlTitleSurface, t));
+
+  let matchedBrand = false;
+  for (const [brand, roots] of Object.entries(PROTECTED_WEB3_BRANDS)) {
+    if (roots.some((r) => hostMatchesRoot(normDomain, r))) continue;
+    const inDom =
+      hasAsciiToken(normDomain, brand) ||
+      (brand.length >= 6 && normDomain.split(".").some((l) => l.startsWith(brand) || l.endsWith(brand)));
+    const inUrlOrTitle = hasAsciiToken(pathQuery, brand) || hasAsciiToken(titleLower, brand);
+    if (inDom || (inUrlOrTitle && (freeHost !== null || hasUrlTitleLure))) {
+      signals.push(`brand_impersonation:${brand}`);
+      rawScore += 0.5;
+      matchedBrand = true;
+      continue;
+    }
+    if (freeHost === null && brand.length >= 5) {
+      const labels = normDomain.split(".").filter(Boolean);
+      const isTypo = labels.slice(0, -1).some((lbl) =>
+        lbl.split("-").some((part) => {
+          if (part.length < 5 || !/^[a-z0-9]+$/.test(part) || TYPOSQUAT_STOP_LABELS.has(part) || part === brand) {
+            return false;
+          }
+          const dist = damerauLevenshtein(part, brand);
+          const maxDist = brand.length >= 8 && part.length >= 7 ? 2 : 1;
+          return dist > 0 && dist <= maxDist;
+        }),
+      );
+      if (isTypo) {
+        signals.push(`typosquat:${brand}`);
+        rawScore += 0.8;
+      }
+    }
+  }
+
+  if (freeHost !== null) {
+    const hasCrypto = matchedBrand || CRYPTO_ASSET_TOKENS.some((t) => hasAsciiToken(fullSurface, t));
+    if (matchedBrand || (hasCrypto && hasLure)) {
+      signals.push(`free_host_crypto_lure:${freeHost}`);
+      rawScore += 0.45;
+    }
+  }
+
+  const isPhishing = signals.length > 0;
+  return {
+    isPhishing,
+    riskScore: isPhishing ? Math.min(1, Math.max(0.75, rawScore)) : 0,
+    signals,
+  };
+}
 
 /**
  * @param {string | null | undefined} rawRegion
@@ -184,35 +504,152 @@ export function setChatRegion(chatId, region) {
 /**
  * @param {string | null | undefined} targetUrl
  */
-export function buildWorkbenchUrl(targetUrl) {
+export function buildWorkbenchUrl(targetUrl, region = null) {
   if (typeof targetUrl === "string" && (targetUrl.startsWith("http://") || targetUrl.startsWith("https://"))) {
-    return `${WORKBENCH_INSPECTOR_BASE}&url=${encodeURIComponent(targetUrl)}`;
+    const reg = region ? `&region=${encodeURIComponent(region)}` : "";
+    return `${WORKBENCH_INSPECTOR_BASE}&url=${encodeURIComponent(targetUrl)}${reg}`;
   }
   return WORKBENCH_INSPECTOR_BASE;
 }
 
+const SCAN_PRESETS = Object.freeze({
+  uniswap: ["Uniswap Clean", "https://app.uniswap.org"],
+  permit2: ["Permit2 Drainer", "https://arb-airdrop-claim.xyz"],
+  moonpay: ["MoonPay Phishing", "https://portal-moonpay-----cdn.gitbook.io"],
+  gsites: ["Google Sites Lure", "https://sites.google.com/view/yp9aoek7/ledger-%E8%B4%A8%E6%8A%BCeth"],
+});
+
+const FORCE_REPLY_SCAN_PROMPT =
+  "Paste a suspicious URL or hostname to scan across US-DC vs your target Vantage region (example: exodue.com or https://portal-moonpay-----cdn.gitbook.io):";
+const FORCE_REPLY_CHECKTX_PROMPT =
+  "Paste 0x hex calldata or a 4-byte selector to decode (example: 0x30f28b7a or 0x095ea7b3...):";
+const FORCE_REPLY_MERKLE_PROMPT =
+  "Enter a domain to verify in the Vantage Merkle Registry (example: arb-airdrop-claim.xyz):";
+
+const BUTTON_LABEL_MAP = Object.freeze({
+  "scan url": "menu_scan",
+  "decode tx": "menu_checktx",
+  "live netuid 682": "telemetry",
+  "merkle proof": "menu_merkle",
+  region: "menu_region",
+  "switch region": "menu_region",
+  menu: "menu",
+});
+
+export function buildMerkleWorkbenchUrl(domain = null) {
+  const cleanDom = String(domain || "").trim().toLowerCase();
+  if (cleanDom) {
+    return `${WORKBENCH_MERKLE_BASE}&domain=${encodeURIComponent(cleanDom)}#merkle-registry`;
+  }
+  return `${WORKBENCH_MERKLE_BASE}#merkle-registry`;
+}
+
+export function buildMenuKeyboard(currentRegion = DEFAULT_REGION) {
+  return {
+    inline_keyboard: [
+      [
+        { text: "Scan URL", callback_data: "menu:scan" },
+        { text: "Decode Tx", callback_data: "menu:checktx" },
+      ],
+      [
+        { text: "Live NetUID 682", callback_data: "telemetry" },
+        { text: "Merkle Proof", callback_data: "menu:merkle" },
+      ],
+      [
+        { text: `Switch Region (${currentRegion})`, callback_data: "menu:region" },
+        { text: "Open Workbench", url: WORKBENCH_INSPECTOR_BASE },
+      ],
+    ],
+  };
+}
+
+export function buildScanPresetsKeyboard() {
+  return {
+    inline_keyboard: [
+      [
+        { text: "Uniswap Clean", callback_data: "scan_preset:uniswap" },
+        { text: "Permit2 Drainer", callback_data: "scan_preset:permit2" },
+      ],
+      [
+        { text: "MoonPay Phishing", callback_data: "scan_preset:moonpay" },
+        { text: "Google Sites Lure", callback_data: "scan_preset:gsites" },
+      ],
+      [
+        { text: "Paste Custom URL", callback_data: "prompt:scan" },
+        { text: "Back to Menu", callback_data: "menu:home" },
+      ],
+    ],
+  };
+}
+
+export function buildChecktxPresetsKeyboard() {
+  return {
+    inline_keyboard: [
+      [
+        { text: "Permit2 0x30f28b7a", callback_data: "checktx:0x30f28b7a" },
+        { text: "Seaport 0xfb0f3ee1", callback_data: "checktx:0xfb0f3ee1" },
+      ],
+      [
+        { text: "ERC20 Approve 0x095ea7b3", callback_data: "checktx:0x095ea7b3" },
+        { text: "SetApprovalForAll 0xa22cb465", callback_data: "checktx:0xa22cb465" },
+      ],
+      [
+        { text: "Paste Hex Calldata", callback_data: "prompt:checktx" },
+        { text: "Back to Menu", callback_data: "menu:home" },
+      ],
+    ],
+  };
+}
+
+export function buildMerklePresetsKeyboard() {
+  return {
+    inline_keyboard: [
+      [
+        { text: "arb-airdrop-claim.xyz", callback_data: "merkle:arb-airdrop-claim.xyz" },
+        { text: "portal-moonpay-----cdn.gitbook.io", callback_data: "merkle:portal-moonpay-----cdn.gitbook.io" },
+      ],
+      [
+        { text: "sites.google.com", callback_data: "merkle:sites.google.com" },
+        { text: "Enter Domain", callback_data: "prompt:merkle" },
+      ],
+      [
+        { text: "Open Merkle Registry", url: buildMerkleWorkbenchUrl() },
+        { text: "Back to Menu", callback_data: "menu:home" },
+      ],
+    ],
+  };
+}
+
 /**
- * @param {{ targetUrl?: string | null; domain?: string | null; includeRegionSwitch?: boolean }} [opts]
+ * @param {{ targetUrl?: string | null; domain?: string | null; region?: string | null; includeRegionSwitch?: boolean }} [opts]
  */
 export function buildInlineKeyboard(opts = {}) {
-  const { targetUrl = null, domain = null, includeRegionSwitch = true } = opts;
+  const { targetUrl = null, domain = null, region = null, includeRegionSwitch = true } = opts;
   const rows = [];
-  const topRow = [{ text: "Inspect in Workbench", url: buildWorkbenchUrl(targetUrl) }];
+  const topRow = [{ text: "Open in Workbench", url: buildWorkbenchUrl(targetUrl, region) }];
   if (domain) {
     const cleanDom = String(domain).trim().toLowerCase().slice(0, 48);
     topRow.push({ text: "Check Merkle Proof", callback_data: `merkle:${cleanDom}` });
   }
   rows.push(topRow);
 
+  if (targetUrl) {
+    rows.push([
+      { text: "Re-scan APAC-SG", callback_data: "rescan:APAC-SG" },
+      { text: "Re-scan EU-DE", callback_data: "rescan:EU-DE" },
+    ]);
+  }
+
   rows.push([
-    { text: "Finney NetUID 682", url: FINNEY_EXPLORER_URL },
+    { text: "Live NetUID 682", callback_data: "telemetry" },
+    { text: "Finney Explorer", url: FINNEY_EXPLORER_URL },
     { text: "Chain 945 Contract", url: CHAIN_945_CONTRACT_URL },
   ]);
 
   if (includeRegionSwitch) {
     rows.push([
-      { text: "Switch Region", callback_data: "region_menu" },
-      { text: "Network Status", callback_data: "status" },
+      { text: "Switch Region", callback_data: "menu:region" },
+      { text: "Back to Menu", callback_data: "menu:home" },
     ]);
   }
   return { inline_keyboard: rows };
@@ -235,7 +672,10 @@ export function buildRegionPickerKeyboard(currentRegion) {
     }
   }
   if (pair.length > 0) rows.push(pair);
-  rows.push([{ text: "Finney NetUID 682", url: FINNEY_EXPLORER_URL }]);
+  rows.push([
+    { text: "Live NetUID 682", callback_data: "telemetry" },
+    { text: "Back to Menu", callback_data: "menu:home" },
+  ]);
   return { inline_keyboard: rows };
 }
 
@@ -380,14 +820,14 @@ export function parseTelegramCommand(rawText) {
   if (!text) return { command: "none", args: [], rawUrl: null, arg: null, region: null };
 
   const cmdMatch = text.match(
-    /^\/(start|help|check|scan|tx|rpc|merkle|status|region)(?:@[A-Za-z0-9_]+)?(?:\s+([\s\S]+))?$/i,
+    /^\/(start|menu|help|check|scan|tx|rpc|checktx|merkle|status|telemetry|region)(?:@[A-Za-z0-9_]+)?(?:\s+([\s\S]+))?$/i,
   );
   if (cmdMatch) {
     const rawCmd = cmdMatch[1].toLowerCase();
     const rest = (cmdMatch[2] || "").trim();
     const tokens = rest ? rest.split(/\s+/) : [];
 
-    if (rawCmd === "start" || rawCmd === "help" || rawCmd === "status") {
+    if (rawCmd === "start" || rawCmd === "menu" || rawCmd === "help" || rawCmd === "status" || rawCmd === "telemetry") {
       return { command: rawCmd, args: tokens, rawUrl: null, arg: null, region: null };
     }
     if (rawCmd === "check" || rawCmd === "scan") {
@@ -412,6 +852,16 @@ export function parseTelegramCommand(rawText) {
         region: null,
       };
     }
+    if (rawCmd === "checktx") {
+      return {
+        command: "checktx",
+        rawCommand: rawCmd,
+        args: tokens,
+        rawUrl: null,
+        arg: tokens[0] || rest || null,
+        region: null,
+      };
+    }
     if (rawCmd === "merkle") {
       return {
         command: "merkle",
@@ -430,6 +880,23 @@ export function parseTelegramCommand(rawText) {
         region: tokens[0] ? normalizeRegion(tokens[0]) : null,
       };
     }
+  }
+
+  const buttonCmd = BUTTON_LABEL_MAP[text.toLowerCase()];
+  if (buttonCmd) {
+    return { command: buttonCmd, args: [], rawUrl: null, arg: null, region: null };
+  }
+
+  const firstTok = text.split(/\s+/)[0] || "";
+  if (/^0x[0-9a-f]{8,}$/i.test(firstTok)) {
+    return {
+      command: "checktx",
+      rawCommand: "hex",
+      args: [firstTok],
+      rawUrl: null,
+      arg: firstTok,
+      region: null,
+    };
   }
 
   const urlMatch = text.match(/https?:\/\/[^\s<>()"']+/i);
@@ -681,6 +1148,20 @@ export async function inspectUrlStatic(urlStr, options = {}) {
       signals.unshift("IDN punycode domain (xn--)");
       score += 2;
     }
+    const phish = analyzePhishingLure(currentUrl, bareHost, htmlText);
+    if (phish.isPhishing) {
+      for (const sig of phish.signals) {
+        if (!signals.includes(sig)) signals.push(sig);
+      }
+      return {
+        verdict: "HIGH RISK PHISHING",
+        signals,
+        hasPunycode: finalValidation.hasPunycode,
+        reason: `Phishing / brand-impersonation lure detected (${phish.signals.join(", ")}).`,
+        httpStatus: res.status,
+        reachable: true,
+      };
+    }
 
     if (score >= 3 || matched.length >= 2) {
       return {
@@ -775,27 +1256,38 @@ function formatLiveGatewayVerdict(data, meta) {
   const { host, sanitizedUrl, hasPunycode, region, fromCacheCheck = false } = meta;
   const isCloaked = Boolean(
     data.is_cloaked ||
-      data.blocked === true ||
       data.verdict === "CLOAKED_DRAINER" ||
       data.verdict === "BLOCKED_CLOAKED_DRAINER" ||
       data.verdict === "BLOCKED_PUNYCODE_HOMOGRAPH",
   );
   const delta = Number(data.cloaking_delta || 0);
+  const riskScore = Number(data.risk_score || 0);
   const statusClass = String(data.status_class || (isCloaked ? "cloaked_malicious" : "clean"));
+  const isPhishing =
+    !isCloaked &&
+    (statusClass === "phishing_risk" ||
+      statusClass === "brand_impersonation" ||
+      data.verdict === "BLOCKED_PHISHING_RISK" ||
+      riskScore >= 0.5 ||
+      data.blocked === true);
   const signals = Array.isArray(data.drainer_signals) ? data.drainer_signals : [];
   const verdict = isCloaked
     ? "HIGH RISK DRAINER"
-    : statusClass === "waf_challenge" || statusClass === "waf_blocked"
-      ? "CAUTION"
-      : "SAFE";
+    : isPhishing
+      ? "HIGH RISK PHISHING"
+      : statusClass === "waf_challenge" || statusClass === "waf_blocked"
+        ? "CAUTION"
+        : "SAFE";
 
   let summary;
+  const sigNote = signals.length ? ` Signals: ${signals.slice(0, 4).join(", ")}.` : "";
   if (isCloaked) {
-    const sigNote = signals.length ? ` Signals: ${signals.slice(0, 3).join(", ")}.` : "";
     summary =
       data.punycode_homograph || data.verdict === "BLOCKED_PUNYCODE_HOMOGRAPH"
         ? `IDN punycode homograph or cloaked drainer detected.${sigNote}`
         : `Geo-cloaking detected (delta ${Math.round(delta * 100)}%).${sigNote}`;
+  } else if (isPhishing) {
+    summary = `Phishing / brand-impersonation risk detected (risk ${Math.round(riskScore * 100)}%, delta ${Math.round(delta * 100)}%).${sigNote}`;
   } else if (statusClass === "waf_challenge" || statusClass === "waf_blocked") {
     summary = "Site returned a WAF/challenge page without clean baseline parity.";
   } else {
@@ -806,6 +1298,7 @@ function formatLiveGatewayVerdict(data, meta) {
     `Vantage Guard: ${verdict}`,
     `Target: ${host}${hasPunycode ? " (Warning: IDN punycode xn-- lookalike)" : ""}`,
     `Region: ${region}`,
+    `Risk Score: ${(riskScore * 100).toFixed(0)}% | Cloaking Delta: ${(delta * 100).toFixed(2)}%`,
     `Summary: ${summary}`,
   ];
   const tier = data.tier_executed || data.execution_mode;
@@ -824,7 +1317,7 @@ function formatLiveGatewayVerdict(data, meta) {
     region,
     mode: "live_gateway_consensus",
     reply_text: lines.join("\n"),
-    reply_markup: buildInlineKeyboard({ targetUrl: sanitizedUrl, domain: host }),
+    reply_markup: buildInlineKeyboard({ targetUrl: sanitizedUrl, domain: host, region }),
   };
 }
 
@@ -1470,15 +1963,160 @@ export async function getNetworkStatusForTelegram(options = {}) {
 }
 
 export const TELEGRAM_HELP_TEXT = [
-  "Vantage Guard Bot protects Web3 users before clicking dApp links or signing wallet RPC calls.",
+  `Vantage Guard Bot (${TELEGRAM_BOT_HANDLE} | ${TELEGRAM_BOT_URL}) protects Web3 users before clicking dApp links or signing wallet RPC calls.`,
   "Commands:",
   "/check <url> [REGION] or /scan <url> [REGION] - Inspect URL via Vantage two-step consensus",
   "/tx <method_or_type> <origin_or_raw> [calldata_or_b64] (alias /rpc) - Pre-sign Tier-0 EVM/SVM simulation",
+  "/checktx <selector_or_calldata> - Decode Permit2, Seaport, approve, setApprovalForAll, or transfer calldata",
   "/merkle <domain> - Verify Epoch Merkle root and Chain 945 proof",
+  "/telemetry - Live Finney NetUID 682 block, epoch, and active UID 6/7 weights",
   "/status - Live Gateway, Finney NetUID 682, and Chain 945 health",
   "/region [CODE] - View or switch your chat target region (8 canonical regions)",
   "Or paste any http:// or https:// URL directly in chat.",
 ].join("\n");
+
+/**
+ * Decodes EVM function selector / calldata for /checktx.
+ * @param {string} rawInput
+ */
+export function decodeCalldataForTelegram(rawInput) {
+  const cleaned = String(rawInput || "").trim().toLowerCase();
+  if (!cleaned) {
+    return {
+      ok: true,
+      verdict: "USAGE",
+      mode: "command",
+      reply_text:
+        "Usage: /checktx <selector_or_calldata>\nSupported selectors: 0x30f28b7a (Permit2), 0xfb0f3ee1 (Seaport), 0x095ea7b3 (ERC20 approve), 0xa22cb465 (setApprovalForAll), 0xa9059cbb (ERC20 transfer).",
+      reply_markup: buildInlineKeyboard({ includeRegionSwitch: true }),
+    };
+  }
+  const hex = cleaned.startsWith("0x") ? cleaned : `0x${cleaned}`;
+  if (!/^0x[0-9a-f]{8,}$/.test(hex)) {
+    return {
+      ok: true,
+      verdict: "INVALID_CALLDATA",
+      mode: "command",
+      reply_text: "Invalid selector or calldata. Provide at least a 4-byte hex selector (e.g. 0x30f28b7a).",
+      reply_markup: buildInlineKeyboard({ includeRegionSwitch: true }),
+    };
+  }
+  const selector = hex.slice(0, 10);
+  const spec = CHECKTX_SELECTORS[selector];
+  const argsHex = hex.slice(10);
+  const lines = [
+    `Vantage Calldata Decoder: ${spec ? spec.name : `Unknown selector (${selector})`}`,
+    `Selector: ${selector} | Risk: ${spec ? spec.risk : "UNKNOWN"}`,
+  ];
+  if (spec) {
+    lines.push(`Summary: ${spec.summary}`);
+  }
+  if (argsHex.length >= 64) {
+    const word0Addr = `0x${argsHex.slice(24, 64)}`;
+    lines.push(`Word[0] Address: ${word0Addr}`);
+  }
+  if (argsHex.length >= 128) {
+    const word1 = argsHex.slice(64, 128);
+    if (word1 === "f".repeat(64)) {
+      lines.push("Word[1] Value: UNLIMITED (uint256.max)");
+    } else if (selector === "0xa22cb465") {
+      lines.push(`Word[1] Approved: ${BigInt(`0x${word1}`) !== BigInt(0)}`);
+    } else {
+      lines.push(`Word[1] Value Hex: 0x${word1.replace(/^0+/, "") || "0"}`);
+    }
+  }
+  return {
+    ok: true,
+    verdict: spec ? spec.risk : "UNKNOWN",
+    selector,
+    mode: "static_calldata_decode",
+    reply_text: lines.join("\n"),
+    reply_markup: buildInlineKeyboard({ includeRegionSwitch: true }),
+  };
+}
+
+/**
+ * Queries GET /v1/telemetry + GET /health for live NetUID 682 block, epoch, and UID 6/7 weights.
+ * @param {{ chatRegion?: string; env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; timeoutMs?: number }} [options]
+ */
+export async function getTelemetryForTelegram(options = {}) {
+  const env = options.env || process.env;
+  const fetchImpl = options.fetchImpl || fetch;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const chatRegion = options.chatRegion || DEFAULT_REGION;
+
+  if (hasConfiguredGateway(env)) {
+    const gwBase = resolveUpstreamBase(env);
+    const gwHeaders = buildGatewayHeaders(env);
+    try {
+      const [telRes, healthRes] = await Promise.all([
+        fetchImpl(`${gwBase}/v1/telemetry`, {
+          method: "GET",
+          headers: gwHeaders,
+          redirect: "manual",
+          cache: "no-store",
+          signal: AbortSignal.timeout(timeoutMs),
+        }),
+        fetchImpl(`${gwBase}/health`, {
+          method: "GET",
+          headers: gwHeaders,
+          redirect: "manual",
+          cache: "no-store",
+          signal: AbortSignal.timeout(timeoutMs),
+        }),
+      ]);
+      if (telRes.ok) {
+        const tel = await telRes.json();
+        const health = healthRes.ok ? await healthRes.json() : {};
+        if (tel && tel.gateway_reachable !== false && tel.execution_mode !== "offline_replay") {
+          const miners = Array.isArray(tel.miners) ? tel.miners : [];
+          const uidLines = miners
+            .filter((m) => m && (m.uid === 6 || m.uid === 7 || Number(m.yuma_weight ?? m.yumaWeight ?? 0) > 0))
+            .slice(0, 6)
+            .map((m) => {
+              const w = Number(m.yuma_weight ?? m.yumaWeight ?? 0).toFixed(4);
+              const reg = m.region || "unknown";
+              const lat = m.latency_ms ?? m.latencyMs;
+              return `UID ${m.uid} (${reg}): weight=${w}${lat !== null && lat !== undefined ? `, latency=${Math.round(Number(lat))}ms` : ""}`;
+            });
+          const block = tel.block_number ?? tel.finney_block ?? FINNEY_REFERENCE_BLOCK;
+          const epoch = tel.epoch ?? "--";
+          const netuid = health?.netuid ?? tel.netuid ?? FINNEY_NETUID;
+          const lines = [
+            `Vantage Live Telemetry: NetUID ${netuid}`,
+            `Block: #${block} | Epoch: ${epoch} | Engine: ${health?.engine || tel.engine || "vantage-rs"}`,
+            `Active Miners: ${miners.length} | Mode: ${tel.execution_mode || "live"}`,
+          ];
+          if (uidLines.length > 0) {
+            lines.push(`Active UID Weights:\n${uidLines.join("\n")}`);
+          }
+          lines.push(`Chat Region: ${chatRegion}`);
+          return {
+            ok: true,
+            verdict: "ONLINE",
+            mode: "live_telemetry",
+            reply_text: lines.join("\n"),
+            reply_markup: buildInlineKeyboard({ includeRegionSwitch: true }),
+          };
+        }
+      }
+    } catch {
+      // Fall through cleanly
+    }
+  }
+
+  return {
+    ok: true,
+    verdict: "OFFLINE",
+    mode: "telemetry_offline",
+    reply_text: [
+      `Vantage Telemetry Snapshot: NetUID ${FINNEY_NETUID}`,
+      `Reference Block: #${FINNEY_REFERENCE_BLOCK} | Chain ${EVM_CHAIN_ID}: ${REGISTRY_CONTRACT_ADDRESS}`,
+      "Gateway unreachable; configure VANTAGE_API_BASE for live UID 6/7 weights.",
+    ].join("\n"),
+    reply_markup: buildInlineKeyboard({ includeRegionSwitch: true }),
+  };
+}
 
 /**
  * @param {typeof fetch} fetchImpl
@@ -1555,7 +2193,103 @@ export async function handleTelegramUpdate(update, options = {}) {
     let replyMarkup = null;
     let toast = "Updated";
 
-    if (cbData.startsWith("merkle:")) {
+    if (cbData === "menu:home") {
+      verdict = "MENU";
+      mode = "callback_menu";
+      replyText = [
+        `Vantage Guard (${TELEGRAM_BOT_HANDLE})`,
+        `Active target region: ${currentRegion}`,
+        "Choose an action below, or paste any URL / 0x calldata directly:",
+      ].join("\n");
+      replyMarkup = buildMenuKeyboard(currentRegion);
+      toast = "Vantage Guard Menu";
+    } else if (cbData === "menu:scan") {
+      verdict = "MENU_SCAN";
+      mode = "callback_menu_scan";
+      replyText = [
+        `Quick URL Scan (Region: ${currentRegion})`,
+        "Tap a preset target below for 1-tap testing or choose Paste Custom URL:",
+      ].join("\n");
+      replyMarkup = buildScanPresetsKeyboard();
+      toast = "Select URL target";
+    } else if (cbData === "menu:checktx") {
+      verdict = "MENU_CHECKTX";
+      mode = "callback_menu_checktx";
+      replyText = [
+        "Decode & Inspect EVM Calldata",
+        "Tap a sample selector below or choose Paste Hex Calldata:",
+      ].join("\n");
+      replyMarkup = buildChecktxPresetsKeyboard();
+      toast = "Select tx calldata";
+    } else if (cbData === "menu:merkle") {
+      verdict = "MENU_MERKLE";
+      mode = "callback_menu_merkle";
+      replyText = [
+        `Verify Merkle Proof (Chain ${EVM_CHAIN_ID} / Gateway Epoch)`,
+        "Tap a domain below or choose Enter Domain:",
+      ].join("\n");
+      replyMarkup = buildMerklePresetsKeyboard();
+      toast = "Select Merkle domain";
+    } else if (cbData.startsWith("scan_preset:")) {
+      const key = cbData.slice("scan_preset:".length).trim().toLowerCase();
+      const preset = SCAN_PRESETS[key];
+      if (!preset) {
+        verdict = "USAGE";
+        mode = "callback_scan_preset_unknown";
+        replyText = "Unknown scan preset. Choose a target from the menu.";
+        replyMarkup = buildScanPresetsKeyboard();
+        toast = "Unknown preset";
+      } else {
+        const [label, targetUrl] = preset;
+        const res = await checkUrlForTelegram(targetUrl, { ...options, region: currentRegion });
+        if (res.sanitizedUrl && chatId !== null && chatId !== undefined) {
+          chatLastUrls.set(String(chatId), res.sanitizedUrl);
+        }
+        verdict = res.verdict;
+        mode = res.mode;
+        replyText = res.reply_text;
+        replyMarkup = res.reply_markup;
+        toast = `${label}: ${verdict}`;
+      }
+    } else if (cbData.startsWith("checktx:")) {
+      const rawHex = cbData.slice("checktx:".length).trim();
+      const res = decodeCalldataForTelegram(rawHex);
+      verdict = res.verdict;
+      mode = res.mode;
+      replyText = res.reply_text;
+      replyMarkup = res.reply_markup;
+      toast = `Decoded: ${verdict}`;
+    } else if (cbData === "prompt:scan") {
+      verdict = "PROMPT_SCAN";
+      mode = "callback_prompt_scan";
+      replyText = FORCE_REPLY_SCAN_PROMPT;
+      replyMarkup = {
+        force_reply: true,
+        selective: true,
+        input_field_placeholder: "https://... or domain.com",
+      };
+      toast = "Paste URL in reply";
+    } else if (cbData === "prompt:checktx") {
+      verdict = "PROMPT_CHECKTX";
+      mode = "callback_prompt_checktx";
+      replyText = FORCE_REPLY_CHECKTX_PROMPT;
+      replyMarkup = {
+        force_reply: true,
+        selective: true,
+        input_field_placeholder: "0x30f28b7a...",
+      };
+      toast = "Paste 0x calldata";
+    } else if (cbData === "prompt:merkle") {
+      verdict = "PROMPT_MERKLE";
+      mode = "callback_prompt_merkle";
+      replyText = FORCE_REPLY_MERKLE_PROMPT;
+      replyMarkup = {
+        force_reply: true,
+        selective: true,
+        input_field_placeholder: "arb-airdrop-claim.xyz",
+      };
+      toast = "Enter domain in reply";
+    } else if (cbData.startsWith("merkle:")) {
       const domain = cbData.slice("merkle:".length).trim();
       const res = await lookupMerkleProofForTelegram(domain, options);
       verdict = res.verdict;
@@ -1563,7 +2297,7 @@ export async function handleTelegramUpdate(update, options = {}) {
       replyText = res.reply_text;
       replyMarkup = res.reply_markup;
       toast = `Merkle: ${verdict}`;
-    } else if (cbData === "region_menu") {
+    } else if (cbData === "region_menu" || cbData === "menu:region") {
       verdict = "REGION_MENU";
       mode = "callback_region_menu";
       replyText = [
@@ -1596,6 +2330,33 @@ export async function handleTelegramUpdate(update, options = {}) {
       replyText = res.reply_text;
       replyMarkup = res.reply_markup;
       toast = `Status: ${verdict}`;
+    } else if (cbData === "telemetry") {
+      const res = await getTelemetryForTelegram({ ...options, chatRegion: currentRegion });
+      verdict = res.verdict;
+      mode = res.mode;
+      replyText = res.reply_text;
+      replyMarkup = res.reply_markup;
+      toast = `Telemetry: ${verdict}`;
+    } else if (cbData.startsWith("rescan:")) {
+      const targetRegion = normalizeRegion(cbData.slice("rescan:".length).trim()) || currentRegion;
+      const msgText = typeof cbMsg.text === "string" ? cbMsg.text : "";
+      const targetMatch = msgText.match(/^Target:\s*([^\s(]+)/m);
+      const cachedUrl = chatId !== null && chatId !== undefined ? chatLastUrls.get(String(chatId)) : null;
+      const targetUrl = cachedUrl || (targetMatch ? `https://${targetMatch[1]}/` : null);
+      if (!targetUrl) {
+        verdict = "USAGE";
+        mode = "callback_rescan_missing";
+        replyText = "Send a URL or /scan <url> first before re-scanning.";
+        replyMarkup = buildInlineKeyboard({ includeRegionSwitch: true });
+        toast = "No target URL";
+      } else {
+        const res = await checkUrlForTelegram(targetUrl, { ...options, region: targetRegion });
+        verdict = res.verdict;
+        mode = res.mode;
+        replyText = res.reply_text;
+        replyMarkup = res.reply_markup;
+        toast = `Re-scan ${targetRegion}: ${verdict}`;
+      }
     } else {
       verdict = "IGNORED";
       mode = "noop";
@@ -1634,15 +2395,83 @@ export async function handleTelegramUpdate(update, options = {}) {
   const messageId = typeof msg?.message_id === "number" ? msg.message_id : undefined;
   const currentRegion = getChatRegion(chatId);
 
-  const parsed = parseTelegramCommand(rawText);
+  let parsed = parseTelegramCommand(rawText);
+  const replyParentText =
+    msg?.reply_to_message && typeof msg.reply_to_message === "object" && typeof msg.reply_to_message.text === "string"
+      ? msg.reply_to_message.text.toLowerCase()
+      : "";
+  if (parsed.command === "none" && rawText.trim() && replyParentText) {
+    const tokens = rawText.trim().split(/\s+/);
+    const firstTok = tokens[0] || "";
+    if (replyParentText.includes("paste a suspicious url") || replyParentText.includes("scan across us-dc")) {
+      parsed = {
+        command: "check",
+        rawCommand: "reply_scan",
+        args: tokens,
+        rawUrl: firstTok,
+        arg: firstTok,
+        region: tokens[1] ? normalizeRegion(tokens[1]) : null,
+      };
+    } else if (replyParentText.includes("paste 0x hex calldata") || replyParentText.includes("4-byte selector")) {
+      parsed = {
+        command: "checktx",
+        rawCommand: "reply_checktx",
+        args: [firstTok],
+        rawUrl: null,
+        arg: firstTok,
+        region: null,
+      };
+    } else if (replyParentText.includes("enter a domain") || replyParentText.includes("merkle registry")) {
+      parsed = {
+        command: "merkle",
+        args: [firstTok],
+        rawUrl: null,
+        arg: firstTok,
+        region: null,
+      };
+    }
+  }
+
   let verdict = "INFO";
   let replyText = "";
   let mode = "command";
   let replyMarkup = null;
 
-  if (parsed.command === "start" || parsed.command === "help") {
+  if (parsed.command === "start" || parsed.command === "help" || parsed.command === "menu") {
     replyText = TELEGRAM_HELP_TEXT;
-    replyMarkup = buildInlineKeyboard({ includeRegionSwitch: true });
+    replyMarkup = buildMenuKeyboard(currentRegion);
+  } else if (parsed.command === "menu_scan") {
+    verdict = "MENU_SCAN";
+    mode = "button_menu";
+    replyText = [
+      `Quick URL Scan (Region: ${currentRegion})`,
+      "Tap a preset target below for 1-tap testing or choose Paste Custom URL:",
+    ].join("\n");
+    replyMarkup = buildScanPresetsKeyboard();
+  } else if (parsed.command === "menu_checktx") {
+    verdict = "MENU_CHECKTX";
+    mode = "button_menu";
+    replyText = [
+      "Decode & Inspect EVM Calldata",
+      "Tap a sample selector below or choose Paste Hex Calldata:",
+    ].join("\n");
+    replyMarkup = buildChecktxPresetsKeyboard();
+  } else if (parsed.command === "menu_merkle") {
+    verdict = "MENU_MERKLE";
+    mode = "button_menu";
+    replyText = [
+      `Verify Merkle Proof (Chain ${EVM_CHAIN_ID} / Gateway Epoch)`,
+      "Tap a domain below or choose Enter Domain:",
+    ].join("\n");
+    replyMarkup = buildMerklePresetsKeyboard();
+  } else if (parsed.command === "menu_region") {
+    verdict = "REGION_MENU";
+    mode = "button_menu";
+    replyText = [
+      `Select your target Vantage probe region (current: ${currentRegion}):`,
+      `Supported: ${CANONICAL_REGIONS.join(", ")}`,
+    ].join("\n");
+    replyMarkup = buildRegionPickerKeyboard(currentRegion);
   } else if (parsed.command === "check") {
     if (!parsed.rawUrl) {
       verdict = "USAGE";
@@ -1653,6 +2482,13 @@ export async function handleTelegramUpdate(update, options = {}) {
         ...options,
         region: parsed.region || currentRegion,
       });
+      if (checked.sanitizedUrl && chatId !== null && chatId !== undefined) {
+        chatLastUrls.set(String(chatId), checked.sanitizedUrl);
+        if (chatLastUrls.size > MAX_TRACKED_CHATS) {
+          const oldest = chatLastUrls.keys().next().value;
+          if (oldest !== undefined) chatLastUrls.delete(oldest);
+        }
+      }
       verdict = checked.verdict;
       replyText = checked.reply_text;
       mode = checked.mode;
@@ -1667,12 +2503,24 @@ export async function handleTelegramUpdate(update, options = {}) {
     replyText = txRes.reply_text;
     mode = txRes.mode;
     replyMarkup = txRes.reply_markup;
+  } else if (parsed.command === "checktx") {
+    const decRes = decodeCalldataForTelegram(parsed.arg || "");
+    verdict = decRes.verdict;
+    replyText = decRes.reply_text;
+    mode = decRes.mode;
+    replyMarkup = decRes.reply_markup;
   } else if (parsed.command === "merkle") {
     const mRes = await lookupMerkleProofForTelegram(parsed.arg || "", options);
     verdict = mRes.verdict;
     replyText = mRes.reply_text;
     mode = mRes.mode;
     replyMarkup = mRes.reply_markup;
+  } else if (parsed.command === "telemetry") {
+    const tRes = await getTelemetryForTelegram({ ...options, chatRegion: currentRegion });
+    verdict = tRes.verdict;
+    replyText = tRes.reply_text;
+    mode = tRes.mode;
+    replyMarkup = tRes.reply_markup;
   } else if (parsed.command === "status") {
     const sRes = await getNetworkStatusForTelegram({ ...options, chatRegion: currentRegion });
     verdict = sRes.verdict;

@@ -32,7 +32,12 @@ from subnet.asn_verifier import (  # noqa: E402
     classify_miner_asn_tier,
     normalize_asn,
 )
-from subnet.detector.drainer_parser import analyze_html, compute_cloaking_delta  # noqa: E402
+from subnet.detector.drainer_parser import (  # noqa: E402
+    analyze_html,
+    analyze_phishing_lure_html,
+    compute_cloaking_delta,
+    is_symmetric_static_web3_surface,
+)
 from subnet.ed25519_pure import Ed25519Keypair, verify_ed25519_pk_hex  # noqa: E402
 from subnet.protocol import VantageProbeSynapse, canonical_evidence_payload  # noqa: E402
 from subnet.reward import (  # noqa: E402
@@ -526,6 +531,26 @@ def test_rust_parity_structural_dom_and_anti_gaming(rust_parity_payload: Dict[st
     rust_ema = {int(k): float(v) for k, v in rust_parity_payload["cold_start_ema_vectors"].items()}
     assert rust_ema[1] == pytest.approx(py_ema[1], abs=1e-6)
     assert rust_ema[99] == pytest.approx(py_ema[99], abs=1e-6)
+
+    for vec in rust_parity_payload["phishing_lure_vectors"]:
+        py_phish = analyze_phishing_lure_html(vec["url"], vec["domain"], vec["html"])
+        assert py_phish.is_phishing is bool(vec["is_phishing"]), vec["label"]
+        assert py_phish.risk_score == pytest.approx(float(vec["risk_score"]), abs=1e-6), vec["label"]
+        assert py_phish.signals == vec["signals"], vec["label"]
+    assert (
+        is_symmetric_static_web3_surface(
+            "portal-moonpay-----cdn.gitbook.io",
+            "https://portal-moonpay-----cdn.gitbook.io/",
+            same_full_body=True,
+            delta=0.0,
+            base_status=200,
+            reg_status=200,
+            base_external_scripts=[],
+            reg_external_scripts=[],
+            signals=["brand_impersonation:moonpay"],
+        )
+        is False
+    )
 
 
 def test_rust_witness_output_verifies_in_python_with_and_without_epoch_id() -> None:

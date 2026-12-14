@@ -12,6 +12,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use vantage_core::drainer::analyze_phishing_lure;
 use vantage_core::prober::{has_punycode_label, sanitize_target_url, validate_public_host};
 use vantage_core::registry::build_registry_commitment;
 use vantage_core::tier0_sim::{simulate_tier0, Tier0SimulationRequest};
@@ -190,14 +191,14 @@ pub(crate) fn lookup_preclick_verdict_sync(
 
     let mut queries = vec![
         (
-            "SELECT is_cloaked, cloaking_delta, risk_score, drainer_signals, evidence_hash, execution_mode, target_region
+            "SELECT is_cloaked, status_class, cloaking_delta, risk_score, drainer_signals, evidence_hash, execution_mode, target_region
              FROM scans
              WHERE sanitized_url = ?1 AND target_region = ?2 AND is_simulated = 0
              ORDER BY last_seen_at DESC, id DESC LIMIT 1",
             vec![sanitized_url.clone(), norm_region.to_string()],
         ),
         (
-            "SELECT is_cloaked, cloaking_delta, risk_score, drainer_signals, evidence_hash, execution_mode, target_region
+            "SELECT is_cloaked, status_class, cloaking_delta, risk_score, drainer_signals, evidence_hash, execution_mode, target_region
              FROM scans
              WHERE sanitized_url = ?1 AND is_simulated = 0
              ORDER BY last_seen_at DESC, id DESC LIMIT 1",
@@ -206,9 +207,9 @@ pub(crate) fn lookup_preclick_verdict_sync(
     ];
     if !is_loopback_host(&domain) {
         queries.push((
-            "SELECT is_cloaked, cloaking_delta, risk_score, drainer_signals, evidence_hash, execution_mode, target_region
+            "SELECT is_cloaked, status_class, cloaking_delta, risk_score, drainer_signals, evidence_hash, execution_mode, target_region
              FROM scans
-             WHERE domain = ?1 AND is_simulated = 0 AND is_cloaked = 1 AND execution_mode = 'validator_consensus'
+             WHERE domain = ?1 AND is_simulated = 0 AND (is_cloaked = 1 OR status_class = 'phishing_risk') AND execution_mode = 'validator_consensus'
              ORDER BY last_seen_at DESC, id DESC LIMIT 1",
             vec![domain.clone()],
         ));
@@ -220,12 +221,13 @@ pub(crate) fn lookup_preclick_verdict_sync(
             conn.query_row(sql, params![args[0], args[1]], |r| {
                 Ok((
                     r.get::<_, i64>(0)?,
-                    r.get::<_, f64>(1)?,
+                    r.get::<_, String>(1)?,
                     r.get::<_, f64>(2)?,
-                    r.get::<_, String>(3)?,
+                    r.get::<_, f64>(3)?,
                     r.get::<_, String>(4)?,
                     r.get::<_, String>(5)?,
                     r.get::<_, String>(6)?,
+                    r.get::<_, String>(7)?,
                 ))
             })
             .optional()
@@ -233,12 +235,13 @@ pub(crate) fn lookup_preclick_verdict_sync(
             conn.query_row(sql, params![args[0]], |r| {
                 Ok((
                     r.get::<_, i64>(0)?,
-                    r.get::<_, f64>(1)?,
+                    r.get::<_, String>(1)?,
                     r.get::<_, f64>(2)?,
-                    r.get::<_, String>(3)?,
+                    r.get::<_, f64>(3)?,
                     r.get::<_, String>(4)?,
                     r.get::<_, String>(5)?,
                     r.get::<_, String>(6)?,
+                    r.get::<_, String>(7)?,
                 ))
             })
             .optional()
@@ -249,12 +252,36 @@ pub(crate) fn lookup_preclick_verdict_sync(
         }
     }
 
-    if let Some((cloaked_int, delta, mut risk, sigs_raw, ev_hash, exec_mode, row_region)) = found {
+    if let Some((
+        cloaked_int,
+        mut row_status_class,
+        delta,
+        mut risk,
+        sigs_raw,
+        ev_hash,
+        exec_mode,
+        row_region,
+    )) = found
+    {
         let is_cloaked = cloaked_int != 0;
         let mut signals: Vec<String> = serde_json::from_str(&sigs_raw).unwrap_or_default();
+        let url_phish = analyze_phishing_lure(&sanitized_url, &domain, "", "");
+        if url_phish.is_phishing {
+            for sig in &url_phish.signals {
+                if !signals.contains(sig) {
+                    signals.push(sig.clone());
+                }
+            }
+            risk = risk.max(url_phish.risk_score).max(0.70);
+            if !is_cloaked {
+                row_status_class = "phishing_risk".to_string();
+            }
+        }
         let commitment = build_registry_commitment(&domain, &ev_hash, delta, &row_region);
         let (verdict, blocked) = if is_cloaked {
             ("BLOCKED_CLOAKED_DRAINER", true)
+        } else if row_status_class == "phishing_risk" {
+            ("BLOCKED_PHISHING_RISK", true)
         } else if punycode_homograph {
             risk = risk.max(0.75);
             if !signals.contains(&"punycode_homograph".to_string()) {
@@ -267,6 +294,7 @@ pub(crate) fn lookup_preclick_verdict_sync(
         return Ok(json!({
             "blocked": blocked,
             "verdict": verdict,
+            "status_class": row_status_class,
             "domain": domain,
             "sanitized_url": sanitized_url,
             "target_region": norm_region,
@@ -285,6 +313,7 @@ pub(crate) fn lookup_preclick_verdict_sync(
         return Ok(json!({
             "blocked": true,
             "verdict": "BLOCKED_PUNYCODE_HOMOGRAPH",
+            "status_class": "phishing_risk",
             "domain": domain,
             "sanitized_url": sanitized_url,
             "target_region": norm_region,
@@ -295,6 +324,26 @@ pub(crate) fn lookup_preclick_verdict_sync(
             "registry_commitment": Value::Null,
             "punycode_homograph": true,
             "execution_mode": "punycode_heuristic",
+            "cached": false,
+        }));
+    }
+
+    let url_phish = analyze_phishing_lure(&sanitized_url, &domain, "", "");
+    if url_phish.is_phishing {
+        return Ok(json!({
+            "blocked": true,
+            "verdict": "BLOCKED_PHISHING_RISK",
+            "status_class": "phishing_risk",
+            "domain": domain,
+            "sanitized_url": sanitized_url,
+            "target_region": norm_region,
+            "risk_score": url_phish.risk_score,
+            "cloaking_delta": 0.0,
+            "drainer_signals": url_phish.signals,
+            "evidence_hash": Value::Null,
+            "registry_commitment": Value::Null,
+            "punycode_homograph": false,
+            "execution_mode": "phishing_heuristic",
             "cached": false,
         }));
     }
