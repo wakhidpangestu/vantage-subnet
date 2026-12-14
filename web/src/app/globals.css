@@ -1849,6 +1849,11 @@ a:hover > .lp-mark,
   inset: 0;
 }
 
+.lp-city-mask {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.35) 8%, #000 20%, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.35) 8%, #000 20%, #000 100%);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .lp-beam,
   .lp-beam-core,
