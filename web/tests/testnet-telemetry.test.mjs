@@ -132,3 +132,32 @@ test("web/src contains zero dead explorer URLs and uses live Polkadot.js Finney 
   assert.equal(VERIFIED_NETUID_682_SNAPSHOT.explorerUrl, FINNEY_EXPLORER_URL);
   assert.equal(VERIFIED_NETUID_682_SNAPSHOT.registryExplorerUrl, CONTRACT_SOURCE_URL);
 });
+
+test("public UI components and pages leak zero local/dev endpoints or raw env vars", () => {
+  const publicUiDirs = [
+    path.join(SRC_DIR, "components"),
+    path.join(SRC_DIR, "app"),
+  ];
+  const bannedStrings = [
+    "127.0.0.1",
+    "localhost",
+    "$VANTAGE_",
+    "VANTAGE_VALIDATOR_STATE_PATH",
+    "VANTAGE_DISABLE_SYNTHETIC_FALLBACK",
+  ];
+
+  for (const dir of publicUiDirs) {
+    const files = collectSourceFiles(dir);
+    assert.ok(files.length > 0, `expected files under ${dir}`);
+    for (const filePath of files) {
+      const content = fs.readFileSync(filePath, "utf8");
+      for (const banned of bannedStrings) {
+        assert.equal(
+          content.includes(banned),
+          false,
+          `Found local/dev string "${banned}" in ${path.relative(SRC_DIR, filePath)}`,
+        );
+      }
+    }
+  }
+});

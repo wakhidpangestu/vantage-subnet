@@ -18,9 +18,9 @@ interface VantageFooterProps {
 
 function FooterColumns({ engineLabel }: { engineLabel: string }) {
   return (
-    <>
-      <div className="mx-auto grid max-w-[1240px] gap-8 px-4 py-10 md:grid-cols-[2fr_1fr_1fr] md:gap-10 md:px-6 md:py-14">
-        <div>
+    <div className="mx-auto max-w-[1240px] px-4 md:px-6">
+      <div className="grid grid-cols-2 gap-x-6 gap-y-8 py-10 md:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)_minmax(0,1fr)] md:gap-10 md:py-14">
+        <div className="col-span-2 md:col-span-1">
           <Link href="/" className="inline-flex items-center no-underline">
             <VantageLogo size={24} />
           </Link>
@@ -31,8 +31,8 @@ function FooterColumns({ engineLabel }: { engineLabel: string }) {
         </div>
 
         <div>
-          <p className="text-[13px] text-text">Product</p>
-          <ul className="mt-4 space-y-2.5 text-[13px] text-dim">
+          <p className="text-[13px] font-medium text-text">Product</p>
+          <ul className="mt-3.5 space-y-2.5 text-[13px] text-dim">
             <li>
               <Link href="/workbench?tab=inspector" className="no-underline transition-colors hover:text-fg">
                 Cloaking Inspector
@@ -57,8 +57,8 @@ function FooterColumns({ engineLabel }: { engineLabel: string }) {
         </div>
 
         <div>
-          <p className="text-[13px] text-text">Project</p>
-          <ul className="mt-4 space-y-2.5 text-[13px] text-dim">
+          <p className="text-[13px] font-medium text-text">Project</p>
+          <ul className="mt-3.5 space-y-2.5 text-[13px] text-dim">
             <li>
               <a
                 href="https://github.com/wakhidpangestu/vantage-subnet"
@@ -98,13 +98,13 @@ function FooterColumns({ engineLabel }: { engineLabel: string }) {
         </div>
       </div>
 
-      <div className="mx-auto flex max-w-[1240px] flex-wrap justify-between gap-2 px-4 pb-28 text-[12px] text-dim md:px-6 md:pb-8">
-        <span>© 2026 vantage</span>
-        <span className="font-mono">
+      <div className="flex flex-col gap-2 border-t border-white/[.06] pt-5 pb-[calc(7.5rem+env(safe-area-inset-bottom))] text-[12px] text-dim sm:flex-row sm:items-center sm:justify-between md:pb-8">
+        <span className="shrink-0">© 2026 vantage</span>
+        <span className="min-w-0 break-words font-mono leading-relaxed sm:text-right">
           {engineLabel} · vantage-tlsn (2PC-TLS) + PBQC RTT · NetUID 682
         </span>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -132,12 +132,12 @@ export function VantageFooter({
         scrub: 0.5,
       },
     })
-      .fromTo(q("[data-lp=city]"), { yPercent: 45 }, { yPercent: 0 }, 0)
+      .fromTo(q("[data-lp=city] svg"), { yPercent: 35 }, { yPercent: 0 }, 0)
       .fromTo(q("[data-lp=haze]"), { yPercent: 70 }, { yPercent: 5 }, 0)
       .fromTo(q(".lp-haze-grid"), { backgroundPositionY: "0px" }, { backgroundPositionY: "-320px" }, 0)
       .fromTo(
         q("[data-lp=finale-body]"),
-        { y: 90, autoAlpha: 0 },
+        { y: 40, autoAlpha: 0 },
         { y: 0, autoAlpha: 1, ease: "power2.out", duration: 0.6 },
         0,
       );
@@ -160,14 +160,81 @@ export function VantageFooter({
         <div data-lp-bg="" className="lp-haze-mist" />
       </div>
 
-      <div className="relative md:static">
-        {/* Moonlit Dawn Halo & Dense City Skyline Rising Behind Finale + Footer */}
-        <div data-lp="city" className="pointer-events-none absolute inset-0">
+      <div className="relative">
+        <div className="relative z-10">
+          <div className="relative mx-auto max-w-[1240px] px-4 pt-14 pb-10 md:px-6 md:pt-24 md:pb-12">
+            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-[46%] hidden md:block">
+              <span className="absolute left-0 h-px w-[18%] bg-gradient-to-r from-transparent to-white/20" />
+              <span className="absolute left-[18%] -mt-[4px] -ml-[4px] text-[10px] leading-none text-white/50">
+                +
+              </span>
+              <span className="absolute right-0 h-px w-[18%] bg-gradient-to-l from-transparent to-white/20" />
+              <span className="absolute right-[18%] -mt-[4px] -mr-[4px] text-[10px] leading-none text-white/50">
+                +
+              </span>
+            </div>
+
+            <div data-lp="finale-body" className="relative text-center">
+              <div>
+                <div className="lp-breathe relative mx-auto mb-8 inline-grid size-12 place-items-center">
+                  <VantageMark size={48} className="text-white" />
+                </div>
+                <h2 className="relative text-[clamp(36px,5.6vw,72px)] leading-[1.02] font-light tracking-[-0.035em] text-fg">
+                  {ctaHeading}
+                </h2>
+                <p className="relative mx-auto mt-5 max-w-[460px] text-[16px] leading-relaxed text-muted">
+                  {ctaDescription}
+                </p>
+                <div className="relative mt-9 flex flex-wrap items-center justify-center gap-3">
+                  <Link
+                    href={primaryCtaHref}
+                    className="rounded-full bg-primary px-5 py-2.5 text-[14px] font-medium text-primary-fg no-underline transition-colors hover:bg-white"
+                  >
+                    {primaryCtaLabel}
+                  </Link>
+                  {secondaryCtaLabel && secondaryCtaHref &&
+                    (isSecondaryExternal ? (
+                      <a
+                        href={secondaryCtaHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-2 rounded-full border border-white/[.09] bg-raised px-5 py-2.5 text-[14px] text-fg no-underline transition-colors hover:bg-hover"
+                      >
+                        <svg viewBox="0 0 16 16" aria-hidden="true" className="size-4" fill="currentColor">
+                          <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z" />
+                        </svg>
+                        <span>{secondaryCtaLabel}</span>
+                      </a>
+                    ) : (
+                      <Link
+                        href={secondaryCtaHref}
+                        className="inline-flex items-center gap-2 rounded-full border border-white/[.09] bg-raised px-5 py-2.5 text-[14px] text-fg no-underline transition-colors hover:bg-hover"
+                      >
+                        {secondaryCtaLabel}
+                      </Link>
+                    ))}
+                </div>
+                <p
+                  data-testid="footer-gateway-caption"
+                  className="relative mt-7 font-mono text-[12px] leading-relaxed text-dim"
+                >
+                  Vantage Live Gateway · 48-193-41-41.sslip.io · NetUID 682
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Moonlit Dawn Halo & Dense City Skyline Rising Below Finale CTA */}
+        <div
+          data-lp="city"
+          className="pointer-events-none relative z-0 -mb-px h-[200px] w-full overflow-hidden sm:h-[250px] md:h-[320px] lg:h-[380px]"
+        >
           <svg
             aria-hidden="true"
             viewBox="0 230 1600 530"
             preserveAspectRatio="xMidYMax slice"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-[340px] w-full md:h-[clamp(420px,42vw,640px)]"
+            className="pointer-events-none h-full w-full"
           >
             <defs>
               <radialGradient id="vt-dawn" cx="50%" cy="34%" r="58%">
@@ -296,71 +363,10 @@ export function VantageFooter({
             <rect y="540" width="1600" height="220" fill="url(#vt-ground)" opacity=".85" />
           </svg>
         </div>
-
-        <div className="relative">
-          <div className="relative mx-auto max-w-[1240px] px-4 pt-14 pb-[170px] md:px-6 md:pt-24 md:pb-[clamp(180px,22vw,280px)]">
-            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-[46%] hidden md:block">
-              <span className="absolute left-0 h-px w-[18%] bg-gradient-to-r from-transparent to-white/20" />
-              <span className="absolute left-[18%] -mt-[4px] -ml-[4px] text-[10px] leading-none text-white/50">
-                +
-              </span>
-              <span className="absolute right-0 h-px w-[18%] bg-gradient-to-l from-transparent to-white/20" />
-              <span className="absolute right-[18%] -mt-[4px] -mr-[4px] text-[10px] leading-none text-white/50">
-                +
-              </span>
-            </div>
-
-            <div data-lp="finale-body" className="relative text-center">
-              <div>
-                <div className="lp-breathe relative mx-auto mb-8 inline-grid size-12 place-items-center">
-                  <VantageMark size={48} className="text-white" />
-                </div>
-                <h2 className="relative text-[clamp(36px,5.6vw,72px)] leading-[1.02] font-light tracking-[-0.035em] text-fg">
-                  {ctaHeading}
-                </h2>
-                <p className="relative mx-auto mt-5 max-w-[460px] text-[16px] leading-relaxed text-muted">
-                  {ctaDescription}
-                </p>
-                <div className="relative mt-9 flex flex-wrap items-center justify-center gap-3">
-                  <Link
-                    href={primaryCtaHref}
-                    className="rounded-full bg-primary px-5 py-2.5 text-[14px] font-medium text-primary-fg no-underline transition-colors hover:bg-white"
-                  >
-                    {primaryCtaLabel}
-                  </Link>
-                  {secondaryCtaLabel && secondaryCtaHref &&
-                    (isSecondaryExternal ? (
-                      <a
-                        href={secondaryCtaHref}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-2 rounded-full border border-white/[.09] bg-raised px-5 py-2.5 text-[14px] text-fg no-underline transition-colors hover:bg-hover"
-                      >
-                        <svg viewBox="0 0 16 16" aria-hidden="true" className="size-4" fill="currentColor">
-                          <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z" />
-                        </svg>
-                        <span>{secondaryCtaLabel}</span>
-                      </a>
-                    ) : (
-                      <Link
-                        href={secondaryCtaHref}
-                        className="inline-flex items-center gap-2 rounded-full border border-white/[.09] bg-raised px-5 py-2.5 text-[14px] text-fg no-underline transition-colors hover:bg-hover"
-                      >
-                        {secondaryCtaLabel}
-                      </Link>
-                    ))}
-                </div>
-                <p className="relative mt-8 font-mono text-[12px] text-dim">
-                  Vantage Gateway ($VANTAGE_GATEWAY_URL · default http://127.0.0.1:8080) · NetUID 682
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
       </div>
 
-      <div className="relative">
-        <footer className="bg-[linear-gradient(to_bottom,transparent,rgba(0,0,0,.5)_40%)]">
+      <div className="relative z-10">
+        <footer className="bg-[linear-gradient(to_bottom,#020203,rgba(5,5,7,0.96)_35%,#09090b)]">
           <FooterColumns engineLabel={engineLabel} />
         </footer>
       </div>

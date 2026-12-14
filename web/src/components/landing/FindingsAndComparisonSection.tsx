@@ -112,9 +112,8 @@ const ASK_SURFACE_CARDS: AskSurfaceCard[] = [
       "Verify TLS peer-cert SHA-256 matches across baseline and witness hops",
       "Quarantine origin at -32000 when gateway cloaking delta >= 0.45 (0.50 miner)",
     ],
-    snippet: `// POST /v1/scan verification (default local cluster: http://127.0.0.1:8080)
-VANTAGE_GATEWAY_URL="\${VANTAGE_GATEWAY_URL:-http://127.0.0.1:8080}"
-curl -X POST "$VANTAGE_GATEWAY_URL/v1/scan" \\
+    snippet: `// POST /v1/scan verification (Live Vantage Gateway)
+curl -X POST "https://48-193-41-41.sslip.io/v1/scan" \\
   -H "Content-Type: application/json" \\
   -d '{"url":"https://arb-airdrop-claim.xyz/permit2","target_region":"LATAM-BR"}'`,
   },
@@ -140,9 +139,8 @@ curl -X POST "$VANTAGE_GATEWAY_URL/v1/scan" \\
       "Cap datacenter/cloud ASNs at 0.25x vs 1.0x residential tier",
       "Confirm normalized u16 weight vector sums strictly to 65535",
     ],
-    snippet: `// POST /v1/simulate Sybil /24 decay check (default local cluster: http://127.0.0.1:8080)
-VANTAGE_GATEWAY_URL="\${VANTAGE_GATEWAY_URL:-http://127.0.0.1:8080}"
-curl -X POST "$VANTAGE_GATEWAY_URL/v1/simulate" \\
+    snippet: `// POST /v1/simulate Sybil /24 decay check (Live Vantage Gateway)
+curl -X POST "https://48-193-41-41.sslip.io/v1/simulate" \\
   -H "Content-Type: application/json" \\
   -d '{"scenario":"sybil_slash24","miners":5}'`,
   },
@@ -168,9 +166,8 @@ curl -X POST "$VANTAGE_GATEWAY_URL/v1/simulate" \\
       "Strip sensitive query parameters and hash fragments before egress",
       "Return deterministic JSON-RPC -32000 error before wallet UI opens",
     ],
-    snippet: `// POST /v1/rpc pre-click firewall (default local cluster: http://127.0.0.1:8080)
-VANTAGE_GATEWAY_URL="\${VANTAGE_GATEWAY_URL:-http://127.0.0.1:8080}"
-curl -X POST "$VANTAGE_GATEWAY_URL/v1/rpc" \\
+    snippet: `// POST /v1/rpc pre-click firewall (Live Vantage Gateway)
+curl -X POST "https://48-193-41-41.sslip.io/v1/rpc" \\
   -H "Content-Type: application/json" \\
   -d '{"method":"eth_signTypedData_v4","origin":"https://arb-airdrop-claim.xyz/permit2"}'`,
   },

@@ -158,7 +158,7 @@ function WorkbenchShell() {
     <div className="relative min-h-screen dot-grid-veil text-fg">
       <VantageNav health={health} engineLabel={runtime.rawEngine} />
 
-      <main id="main-content" data-tone="workbench" className="pb-32 md:pb-16">
+      <main id="main-content" data-tone="workbench" className="pb-12 md:pb-16">
         {/* Top App Strip Bar */}
         <section className="border-b border-white/[.07] bg-[#0b0b0d]/90">
           <div className="mx-auto max-w-[1240px] px-4 py-2.5 md:px-6 md:py-3.5">
@@ -348,7 +348,7 @@ function WorkbenchFallback() {
   return (
     <div className="relative min-h-screen dot-grid-veil text-fg">
       <VantageNav health={undefined} engineLabel="vantage-rs" />
-      <main id="main-content" data-tone="workbench" className="pb-32 md:pb-16">
+      <main id="main-content" data-tone="workbench" className="pb-12 md:pb-16">
         <section className="border-b border-white/[.07] bg-[#0b0b0d]/90">
           <div className="mx-auto max-w-[1240px] px-4 py-2.5 md:px-6 md:py-3.5">
             <div className="flex flex-col justify-between gap-2.5 lg:flex-row lg:items-center lg:gap-4">

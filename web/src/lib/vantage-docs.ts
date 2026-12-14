@@ -157,7 +157,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
       {
         heading: "1. Connect or boot the Vantage gateway",
         paragraphs: [
-          "Configure your Next.js / Vercel dashboard via VANTAGE_GATEWAY_URL (default http://127.0.0.1:8080 for local cluster, or your deployed HTTPS gateway URL), and boot the single-binary Rust engine (vantage-rs) locally via vantage cluster to serve the HTTP gateway, cloaking inspector API, Yuma CRv3 simulator, and SQLite WAL cache.",
+          "Configure your Next.js / Vercel dashboard via VANTAGE_GATEWAY_URL (e.g. https://48-193-41-41.sslip.io for the live public gateway, or http://127.0.0.1:8080 for local self-host), and optionally boot the single-binary Rust engine (vantage-rs) via vantage cluster to serve the HTTP gateway, cloaking inspector API, Yuma CRv3 simulator, and SQLite WAL cache.",
         ],
         codeBlock: {
           title: "Terminal · Run Rust cluster",
@@ -172,10 +172,10 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
           "Dispatch POST /v1/scan against any public origin. The validator compares the US-DC datacenter baseline against regional residential witness snapshots (canonical field \"url\"; \"target_url\" is also accepted as an alias).",
         ],
         codeBlock: {
-          title: "POST /v1/scan",
+          title: "POST /v1/scan (Live Gateway)",
           language: "bash",
-          code: `export VANTAGE_GATEWAY_URL="\${VANTAGE_GATEWAY_URL:-http://127.0.0.1:8080}"
-curl -X POST "$VANTAGE_GATEWAY_URL/v1/scan" \\
+          code: `# Live public gateway (or point VANTAGE_GATEWAY_URL to a local self-host cluster)
+curl -X POST "https://48-193-41-41.sslip.io/v1/scan" \\
   -H "Content-Type: application/json" \\
   -d '{"url":"https://arb-airdrop-claim.xyz/permit2","target_region":"LATAM-BR"}'`,
           caption: "Returns cloaking_delta (quarantines at >= 0.45 gateway / 0.50 miner), decoded EVM selectors, evidence_hash, and verdict.",
@@ -184,7 +184,7 @@ curl -X POST "$VANTAGE_GATEWAY_URL/v1/scan" \\
       {
         heading: "3. Load & configure the Chrome MV3 extension",
         paragraphs: [
-          "Open chrome://extensions, enable Developer Mode, and click Load unpacked pointing at clients/extension/ (or unzip vantage-guard-mv3.zip). The extension defaults to http://127.0.0.1:8080 with advisory fail-open (so wallets never brick when no local cluster is running), or you can set a deployed HTTPS Gateway URL, add an optional X-API-Key (HTTPS or loopback only), enable Strict Fail-Closed Mode if desired, and select any of the 8 canonical regions.",
+          "Open chrome://extensions, enable Developer Mode, and click Load unpacked pointing at clients/extension/ (or unzip vantage-guard-mv3.zip). Configure Gateway URL to https://48-193-41-41.sslip.io (or a local self-host loopback cluster with advisory fail-open), add an optional X-API-Key (HTTPS or loopback only), enable Strict Fail-Closed Mode if desired, and select any of the 8 canonical regions.",
         ],
       },
     ],
@@ -480,7 +480,7 @@ function verifyThreat(
           },
           {
             lead: "8 Regions, Health Pill & Fail-Closed Policy:",
-            text: "Popup configures Gateway URL (default http://127.0.0.1:8080), all 8 canonical regions, live Gateway Health pill (GET /health), advisory Fail-Open default with 1-click Strict Fail-Closed toggle, persisted 20-entry Guard History with Clear button, and X-API-Key HTTPS transport protection (refuses plaintext non-loopback http://).",
+            text: "Popup configures Gateway URL (live HTTPS gateway https://48-193-41-41.sslip.io, or local self-host loopback), all 8 canonical regions, live Gateway Health pill (GET /health), advisory Fail-Open default with 1-click Strict Fail-Closed toggle, persisted 20-entry Guard History with Clear button, and X-API-Key HTTPS transport protection (refuses plaintext non-loopback http://).",
           },
           {
             lead: "Top-Frame Isolation, Decoded Banner & Popup-Only 5m Override:",

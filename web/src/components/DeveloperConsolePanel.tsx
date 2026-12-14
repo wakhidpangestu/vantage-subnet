@@ -154,17 +154,17 @@ export async function guardedWriteContract(walletClient: any, txParams: { to: st
         caption:
           "Send X-API-Key on /v1/scan, /v1/check, and /v1/keys/me against your Rust or Python gateway.",
         code: `# 1. Terminal cURL scan + key quota check
-curl -sS -X POST "http://127.0.0.1:8080/v1/scan" \\
+curl -sS -X POST "https://48-193-41-41.sslip.io/v1/scan" \\
   -H "Content-Type: application/json" \\
   -H "X-API-Key: ${activeKey}" \\
   -d '{"url":"https://app.uniswap.org","target_region":"APAC-SG","live_probe":true}'
 
-curl -sS "http://127.0.0.1:8080/v1/keys/me" -H "X-API-Key: ${activeKey}"
+curl -sS "https://48-193-41-41.sslip.io/v1/keys/me" -H "X-API-Key: ${activeKey}"
 
 # 2. Python httpx middleware
 import httpx
 res = httpx.post(
-    "http://127.0.0.1:8080/v1/scan",
+    "https://48-193-41-41.sslip.io/v1/scan",
     headers={"X-API-Key": "${activeKey}"},
     json={"url": "https://claim-airdrop.example", "target_region": "APAC-ID", "live_probe": True},
 )
@@ -187,7 +187,7 @@ print(res.json()["verdict"], res.json().get("metering"))`,
 // Setup steps (current limits):
 // - Load clients/extension/ unpacked via chrome://extensions (Developer Mode).
 // - Open the Vantage Guard popup and set:
-//     Gateway URL : http://127.0.0.1:8080  (or https://your-gateway.example for remote)
+//     Gateway URL : https://48-193-41-41.sslip.io  (or your local self-host gateway)
 //     API Key     : ${activeKey}
 // - Note: Non-loopback plaintext http:// gateways are rejected for X-API-Key transport security.`,
       };
@@ -203,9 +203,9 @@ curl -X POST "https://api.telegram.org/bot<YOUR_BOT_TOKEN>/setWebhook" \\
   -H "Content-Type: application/json" \\
   -d '{"url":"https://vantage-subnet.vercel.app/api/telegram","secret_token":"<YOUR_SECRET>"}'
 
-# Option 2: Standalone Python Polling Bot (1 command, works locally or on VPS)
+# Option 2: Standalone Python Polling Bot (works on VPS or local self-host)
 export TELEGRAM_BOT_TOKEN="<YOUR_BOT_TOKEN>"
-export VANTAGE_GATEWAY_URL="http://127.0.0.1:8080"
+export VANTAGE_GATEWAY_URL="https://48-193-41-41.sslip.io"
 export VANTAGE_API_KEY="${activeKey}"
 python clients/telegram/bot.py
 

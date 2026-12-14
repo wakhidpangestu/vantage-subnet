@@ -28,7 +28,7 @@ const VERIFIED_LIVE_ITEMS = [
   "Live Bittensor Finney Testnet NetUID 682 multi-UID CRv3 proof (neuron_count: 8 across 6 coldkeys / 8 hotkeys at block 8655606; Azure miners UID 6 48.193.41.41:8091 APAC-ID and UID 7 20.205.40.66:8092 APAC-SG on independent coldkeys; active Validator #1 CommitWeights 8655333-0007 and 8655557-0007 with reveal_round 34802614 pending; UID 6 and UID 7 read incentive 0.0 pending reveal settlement while legacy inactive UIDs 2, 3, and 4 still hold prior incentives (0.3375, 0.3344, 0.3282)).",
   "Hybrid Rust-First 3-Tier Runtime: Tier-0 revm 43.0.3 (EVM) + LiteSVM 0.18.4 (Solana) state-diff, Tier-1 rquickjs 0.15 (2 MiB QuickJS) + EIP-6963 honey-wallet + tract-onnx 0.23 origin signal, and Tier-2 UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible, 18 iptables + 16 ip6tables OUTPUT rules, -53.5% peak RSS).",
   "CGNAT Outbound Pull Relay (vantage relay, vantage miner --relay-url, subnet/relay.py with strict miner_uid_bindings, E2E geo_score = 1.0), Subtensor EVM Testnet VantageThreatRegistry.sol v3 (0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F, Chain ID 945), and MCP Server (vantage_verify_tx).",
-  "Empirical Corpus & CI Matrix: Live Top-20 DeFi (20/20 HTTP 200, 110 external JS, 240.40 ms p50 / 2,609.96 ms p95, 0/20 [0.0%] live DeFi FPR) + 20/20 held-out wild drainer recall (F1 = 1.0), upgraded MV3 extension (8 regions, EVM + Solana, live Chromium E2E), 77/77 Foundry tests, and 644 unique automated tests across 6 CI jobs.",
+  "Empirical Corpus & CI Matrix: Live Top-20 DeFi (20/20 HTTP 200, 110 external JS, 240.40 ms p50 / 2,609.96 ms p95, 0/20 [0.0%] live DeFi FPR) + 20/20 held-out wild drainer recall (F1 = 1.0), upgraded MV3 extension (8 regions, EVM + Solana, live Chromium E2E), 77/77 Foundry tests, and 674 unique automated tests across 6 CI jobs.",
 ];
 
 const PHASE4_ROADMAP_ITEMS = [
@@ -306,7 +306,7 @@ export function VantageDocsShell({
 
         {/* Central Editorial Article Column */}
         <main id="main-content" className="min-w-0 flex-1 scroll-mt-24">
-          <article className="min-w-0 max-w-[720px] pb-24 md:pb-16">
+          <article className="min-w-0 max-w-[720px] pb-12 md:pb-16">
             <h1 className="text-[clamp(28px,3vw,36px)] leading-tight font-medium tracking-[-0.02em] text-fg">
               {page.title}
             </h1>

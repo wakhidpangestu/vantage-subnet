@@ -170,7 +170,7 @@ export function TelemetryBoard({
                 Synthetic Cohort Fallback (No Live External Miners Persisted)
               </div>
               <p className="mt-0.5 font-mono text-[12px] text-muted">
-                Displaying the local 4-miner synthetic cohort fallback rather than live external miners. Run validator probes against registered miners or populate VANTAGE_VALIDATOR_STATE_PATH to stream real miner telemetry.
+                Displaying the 4-miner reference cohort fallback rather than live external miners. Run validator probes against registered miners or connect a persisted validator state feed on the gateway to stream real miner telemetry.
               </p>
             </div>
           </div>
@@ -187,7 +187,7 @@ export function TelemetryBoard({
                 Verified Finney NetUID 682 Snapshot Active ({miners.length} UIDs · Block #{(subnetStatus?.blockNumber ?? telemetry?.blockNumber ?? 8655606).toLocaleString()})
               </div>
               <p className="mt-0.5 font-mono text-[12px] text-muted">
-                Displaying live Finney NetUID 682 RPC status + verified dual-validator CRv3 cohort snapshot (Epoch #{subnetStatus?.epoch ?? telemetry?.epoch ?? 28} · Chain 945 VantageThreatRegistry v3). Connect a local vantage cluster on :8080 to stream live worker probes.
+                Displaying live Finney NetUID 682 RPC status + verified dual-validator CRv3 cohort snapshot (Epoch #{subnetStatus?.epoch ?? telemetry?.epoch ?? 28} · Chain 945 VantageThreatRegistry v3). Connect an upstream Vantage gateway to stream live worker probes.
               </p>
             </div>
           </div>
@@ -205,7 +205,7 @@ export function TelemetryBoard({
               </div>
               <p className="mt-0.5 font-mono text-[12px] text-muted">
                 {telemetry.errorDetail ||
-                  "VANTAGE_DISABLE_SYNTHETIC_FALLBACK=1 is active without persisted validator state."}
+                  "Strict telemetry mode is active without a persisted validator state feed."}
               </p>
             </div>
           </div>

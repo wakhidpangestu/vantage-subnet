@@ -581,12 +581,12 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                   <li className="flex items-start gap-2.5">
                     <SfCheckIcon className="mt-0.5 size-4 shrink-0 text-green" aria-hidden="true" />
                     <span>
-                      Keep default{" "}
-                      <code className="break-words font-mono text-[12px]">
-                        http://127.0.0.1:8080
+                      Enter{" "}
+                      <code className="break-all font-mono text-[12px]">
+                        https://48-193-41-41.sslip.io
                       </code>{" "}
-                      for local vantage cluster testing (or enter your deployed HTTPS gateway URL)
-                      and toggle Strict Fail-Closed Mode when needed.
+                      (or your self-hosted HTTPS gateway URL) in the extension popup and toggle
+                      Strict Fail-Closed Mode when needed.
                     </span>
                   </li>
                 </ul>
