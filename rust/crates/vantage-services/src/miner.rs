@@ -21,8 +21,8 @@ use uuid::Uuid;
 
 use vantage_core::btauth;
 use vantage_core::drainer::{
-    analyze_html, analyze_script_js, compute_cloaking_delta, extract_signal_window,
-    is_symmetric_static_web3_surface,
+    analyze_html, analyze_phishing_lure_html, analyze_script_js, compute_cloaking_delta,
+    extract_signal_window, is_symmetric_static_web3_surface,
 };
 use vantage_core::geo_rtt::{lookup_anchor_coord, RttAttestation};
 use vantage_core::pqc::{
@@ -121,6 +121,31 @@ pub fn cheat_fraction_from_env() -> Result<f64, String> {
         }
     }
     Ok(0.0)
+}
+
+/// Re-announce the axon every `AXON_REFRESH_INTERVAL_BLOCKS` (< `ACTIVITY_CUTOFF_BLOCKS`) even when
+/// the metagraph already advertises the same endpoint (mirrors Python
+/// `subnet.miner.AXON_REFRESH_INTERVAL_BLOCKS`). The Rust miner does not submit `ServeAxon`
+/// itself; this is the shared schedule its Python launcher and the docs pin.
+pub const AXON_REFRESH_INTERVAL_BLOCKS: u64 = 3600;
+pub const ACTIVITY_CUTOFF_BLOCKS: u64 = 5000;
+
+/// True once `AXON_REFRESH_INTERVAL_BLOCKS` have passed since the last `ServeAxon`.
+pub fn axon_refresh_due(current_block: u64, last_refresh_block: u64) -> bool {
+    current_block.saturating_sub(last_refresh_block) >= AXON_REFRESH_INTERVAL_BLOCKS
+}
+
+/// `"phishing_risk"` for a non-cloaked brand / free-host / typosquat lure, else `"clean"`.
+/// Mirrors Python `subnet.miner._clean_or_phishing`; the validator re-runs the same analyzer.
+pub fn clean_or_phishing(target_url: &str, evidence_html: &str) -> &'static str {
+    let domain = sanitize_target_url(target_url)
+        .map(|(_, dom, _)| dom)
+        .unwrap_or_default();
+    if analyze_phishing_lure_html(target_url, &domain, evidence_html).is_phishing {
+        "phishing_risk"
+    } else {
+        "clean"
+    }
 }
 
 /// Deterministic schedule: probe `i` cheats when `ceil((i + 1) * f) > ceil(i * f)`, so
@@ -1244,7 +1269,7 @@ async fn probe_and_finalize(
         } else if matches!(status_code, 403 | 429 | 503) {
             "waf_blocked"
         } else {
-            "clean"
+            clean_or_phishing(&synapse.target_url, &evidence_html)
         };
 
         let mut out = json!({

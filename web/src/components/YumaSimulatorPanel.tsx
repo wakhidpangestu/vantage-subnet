@@ -4,8 +4,11 @@ import React, { useCallback, useMemo, useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { SfPlayIcon, SfRefreshIcon, SfSimulatorSlidersIcon } from "@/components/AppleIcons";
 import {
+  QUALITY_EMISSION_TARGET,
+  RESERVE_BURN_UID,
   SIMULATOR_PRESETS,
   type SimAsnTier,
+  applyReserveBurn,
   buildScenarioCohort,
   computeCohortMirror,
 } from "@/lib/yuma-mirror";
@@ -42,6 +45,15 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
   );
 
   const mirrorResults = useMemo(() => computeCohortMirror(cohort), [cohort]);
+  // Quality-floored reserve burn over the mirror's epoch scores (first epoch: EMA = raw score).
+  const reserveBurn = useMemo(() => {
+    const ema: Record<number, number> = { [RESERVE_BURN_UID]: 0 };
+    for (const row of mirrorResults) ema[row.uid] = row.rawScore;
+    return applyReserveBurn(ema, {
+      burnUid: RESERVE_BURN_UID,
+      anyHardGatePass: mirrorResults.some((row) => row.hardGatePassed),
+    });
+  }, [mirrorResults]);
 
   const executeSimulation = useCallback(
     (params: {
@@ -407,6 +419,18 @@ export function YumaSimulatorPanel({ embedded = false }: { embedded?: boolean })
                 <>
                   <div className="mt-4 min-w-0 max-w-full overflow-hidden rounded-inner border border-white/[.08] bg-[#131315] px-3.5 py-2.5 text-[12.5px] leading-relaxed text-fg/90 break-words [overflow-wrap:anywhere]">
                     {outcomeSummary}
+                  </div>
+                  <div
+                    data-testid="simulator-reserve-burn"
+                    className="mt-2 min-w-0 max-w-full overflow-hidden rounded-inner border border-white/[.08] bg-[#0b0b0d] px-3.5 py-2 text-[12px] leading-relaxed text-muted break-words [overflow-wrap:anywhere]"
+                  >
+                    Reserve burn to UID {RESERVE_BURN_UID}:{" "}
+                    <span className="font-mono text-fg">{(reserveBurn.reserveBurnShare * 100).toFixed(2)}%</span>{" "}
+                    of epoch weight (miner pool {(reserveBurn.minerShare * 100).toFixed(2)}%, top score{" "}
+                    {reserveBurn.topMinerScore.toFixed(3)} vs quality target {QUALITY_EMISSION_TARGET.toFixed(2)}).
+                    {reserveBurn.triggered
+                      ? " Mediocre or unverified miners cannot be normalized up to 100% of emissions."
+                      : " Full-quality miners keep the whole miner pool."}
                   </div>
 
                   <div className="mt-4 space-y-3 sm:mt-5 sm:space-y-4">

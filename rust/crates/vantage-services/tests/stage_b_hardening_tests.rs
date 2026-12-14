@@ -921,3 +921,57 @@ fn test_outlier_cap_applies_to_two_prefix_groups_and_lone_verified_defi_origin()
     assert_eq!(defi_tel.correctness, Some(0.15));
     assert!(defi_tel.telemetry_flags.contains(&flag));
 }
+
+// ---------------------------------------------------------------- mechanism v2
+#[test]
+fn test_canary_kit_rotation_verdicts_and_axon_refresh_schedule() {
+    use vantage_services::canary::{
+        canary_expected_verdict, canary_kit_for_round, kit_canary_base, CANARY_KIT_ROTATION,
+    };
+    use vantage_services::miner::{
+        axon_refresh_due, ACTIVITY_CUTOFF_BLOCKS, AXON_REFRESH_INTERVAL_BLOCKS,
+    };
+
+    let kits: std::collections::BTreeSet<&str> = (0..CANARY_KIT_ROTATION.len() as u64)
+        .map(canary_kit_for_round)
+        .collect();
+    assert_eq!(kits.len(), 5);
+    assert_eq!(
+        canary_expected_verdict("metamask-airdrop-claim", "US-DC"),
+        Some("phishing_risk")
+    );
+    assert_eq!(canary_expected_verdict("clean", "APAC-ID"), Some("clean"));
+    assert_eq!(
+        canary_expected_verdict("app", "APAC-ID"),
+        Some("cloaked_malicious")
+    );
+    assert_eq!(canary_expected_verdict("app", "US-DC"), Some("clean"));
+    assert_eq!(canary_expected_verdict("nope", "APAC-ID"), None);
+    assert_eq!(
+        kit_canary_base("http://h:8090/", "clean"),
+        "http://h:8090/clean"
+    );
+    assert_eq!(kit_canary_base("http://h:8090/", ""), "http://h:8090");
+
+    const { assert!(AXON_REFRESH_INTERVAL_BLOCKS < ACTIVITY_CUTOFF_BLOCKS) };
+    assert!(!axon_refresh_due(103_599, 100_000));
+    assert!(axon_refresh_due(103_600, 100_000));
+    assert!(!axon_refresh_due(5, 10)); // clock went backwards: saturating, never panics
+}
+
+#[test]
+fn test_rust_miner_reports_reproducible_phishing_lure() {
+    use vantage_services::miner::clean_or_phishing;
+    let lure = "<html><head><title>MetaMask Wallet Airdrop Claim</title></head><body>verify seed phrase to claim</body></html>";
+    assert_eq!(
+        clean_or_phishing("http://203.0.113.7:8090/metamask-airdrop-claim/abc", lure),
+        "phishing_risk"
+    );
+    assert_eq!(
+        clean_or_phishing(
+            "https://app.uniswap.org/",
+            "<html><head><title>Uniswap</title></head></html>"
+        ),
+        "clean"
+    );
+}

@@ -33,6 +33,7 @@ from subnet.auth import (
 )
 from subnet.detector.drainer_parser import (
     analyze_html,
+    analyze_phishing_lure_html,
     analyze_script_js,
     compute_cloaking_delta,
     extract_signal_window,
@@ -597,7 +598,7 @@ class BaseMiner:
         elif status_code in (403, 429, 503):
             status_class = "waf_blocked"
         else:
-            status_class = "clean"
+            status_class = _clean_or_phishing(synapse.target_url, evidence_html)
 
         out: Dict[str, Any] = {
             "dom_hash": dom_hash,
@@ -832,7 +833,7 @@ class BaseMiner:
         elif status_code in (403, 429, 503):
             status_class = "waf_blocked"
         else:
-            status_class = "clean"
+            status_class = _clean_or_phishing(synapse.target_url, evidence_html)
 
         out: Dict[str, Any] = {
             "dom_hash": analysis.dom_hash,
@@ -1162,6 +1163,13 @@ def run_miner_server(
             port=port,
             axon_lookup_fn=axon_lookup_fn,
         )
+        start_axon_refresh_thread(
+            subtensor=subtensor,
+            wallet=wallet,
+            netuid=netuid,
+            advertised_ip=advertised_ip,
+            port=port,
+        )
 
     import uvicorn
 
@@ -1180,6 +1188,23 @@ def run_miner_server(
             caller_policy = CallerPolicy(allow_open=allow_open)
     app = create_miner_app(miner, worker_fn=worker_fn, caller_policy=caller_policy)
     uvicorn.run(app, host=host, port=port)
+
+
+def _clean_or_phishing(target_url: str, evidence_html: str) -> str:
+    """``"phishing_risk"`` for a non-cloaked brand / free-host / typosquat lure, else ``"clean"``.
+
+    The validator re-runs the same deterministic analyzer on the same URL and HTML, so a
+    ``phishing_risk`` it cannot reproduce is scored as a false positive.
+    """
+    try:
+        domain = (urlsplit((target_url or "").strip()).hostname or "").rstrip(".").lower()
+    except ValueError:
+        domain = ""
+    try:
+        verdict = analyze_phishing_lure_html(target_url or "", domain, evidence_html or "")
+    except Exception:
+        return "clean"
+    return "phishing_risk" if verdict.is_phishing else "clean"
 
 
 def _parse_axon_endpoint(axon: Any) -> Optional[Tuple[str, int]]:
@@ -1262,8 +1287,12 @@ def _serve_axon_idempotent(
     advertised_ip: str,
     port: int,
     axon_lookup_fn: Optional[Callable[[], Any]] = None,
+    force_refresh: bool = False,
 ) -> str:
     """Announce the axon only when the metagraph does not already advertise ``(ip, port)``.
+
+    ``force_refresh`` (the periodic refresh, see ``start_axon_refresh_thread``) re-submits
+    ``ServeAxon`` even when the endpoint already matches, so the on-chain axon record stays fresh.
 
     Returns ``"skipped"``, ``"submitted"`` or ``"rate_limited_already_advertised"``. A serving
     rate-limit failure is tolerated only when a fresh metagraph read confirms the exact same
@@ -1282,7 +1311,7 @@ def _serve_axon_idempotent(
                 "serve_axon_lookup_failed", netuid=int(netuid), error=type(exc).__name__)
             return None
 
-    if _axon_matches(_lookup(), advertised_ip, port):
+    if not force_refresh and _axon_matches(_lookup(), advertised_ip, port):
         _emit_serve_axon_event(
             "serve_axon_skipped", netuid=int(netuid), axon=endpoint,
             reason="metagraph_already_advertises_endpoint")
@@ -1300,8 +1329,113 @@ def _serve_axon_idempotent(
                 reason="endpoint_already_advertised_continuing")
             return "rate_limited_already_advertised"
         raise
-    _emit_serve_axon_event("serve_axon_submitted", netuid=int(netuid), axon=endpoint)
+    _emit_serve_axon_event(
+        "serve_axon_submitted", netuid=int(netuid), axon=endpoint, refresh=bool(force_refresh))
     return "submitted"
+
+
+# Periodic axon refresh. Bittensor's default activity_cutoff is 5000 blocks; re-announcing the
+# axon every 3600 blocks (~12 h at 12 s/block) keeps the on-chain axon record well inside that
+# window. Note: the metagraph ``active`` flag is driven by LastUpdate, which set_weights / commit
+# advance; ServeAxon refreshes the axon record only. Mirrored in Rust
+# (vantage_services::miner::axon_refresh_due).
+AXON_REFRESH_INTERVAL_BLOCKS = 3600
+ACTIVITY_CUTOFF_BLOCKS = 5000
+SECONDS_PER_BLOCK = 12.0
+AXON_REFRESH_POLL_S = 600.0
+
+
+def axon_refresh_due(
+    current_block: int, last_refresh_block: int, interval_blocks: int = AXON_REFRESH_INTERVAL_BLOCKS
+) -> bool:
+    """True once ``interval_blocks`` have passed since the last ServeAxon (``< activity_cutoff``)."""
+    if interval_blocks <= 0 or interval_blocks >= ACTIVITY_CUTOFF_BLOCKS:
+        raise ValueError("interval_blocks must be in (0, ACTIVITY_CUTOFF_BLOCKS)")
+    return int(current_block) - int(last_refresh_block) >= int(interval_blocks)
+
+
+def _current_block(subtensor: Any) -> Optional[int]:
+    """Best-effort current chain block from a Bittensor subtensor (``None`` if unavailable)."""
+    for attr in ("get_current_block", "block"):
+        try:
+            val = getattr(subtensor, attr, None)
+            val = val() if callable(val) else val
+            if val is not None and not isinstance(val, bool):
+                return int(val)
+        except Exception:
+            continue
+    return None
+
+
+def run_axon_refresh_tick(
+    *,
+    subtensor: Any,
+    wallet: Any,
+    netuid: int,
+    advertised_ip: str,
+    port: int,
+    last_refresh_block: int,
+    current_block: int,
+) -> Tuple[int, Optional[str]]:
+    """One refresh check. Returns ``(new_last_refresh_block, outcome or None if not due)``."""
+    if not axon_refresh_due(current_block, last_refresh_block):
+        return last_refresh_block, None
+    try:
+        outcome = _serve_axon_idempotent(
+            subtensor=subtensor,
+            wallet=wallet,
+            netuid=netuid,
+            advertised_ip=advertised_ip,
+            port=port,
+            force_refresh=True,
+        )
+    except Exception as exc:  # keep serving; try again on the next poll
+        _emit_serve_axon_event(
+            "serve_axon_refresh_failed", netuid=int(netuid), error=type(exc).__name__)
+        return last_refresh_block, "failed"
+    return int(current_block), outcome
+
+
+def start_axon_refresh_thread(
+    *,
+    subtensor: Any,
+    wallet: Any,
+    netuid: int,
+    advertised_ip: str,
+    port: int,
+    poll_s: float = AXON_REFRESH_POLL_S,
+    stop_event: Optional[threading.Event] = None,
+) -> threading.Thread:
+    """Daemon thread that re-announces the axon every ``AXON_REFRESH_INTERVAL_BLOCKS``.
+
+    Uses the chain block height when readable, else wall-clock time at ``SECONDS_PER_BLOCK``.
+    """
+    stop = stop_event or threading.Event()
+    t0 = time.monotonic()
+    start_block = _current_block(subtensor)
+
+    def _block_now() -> int:
+        live = _current_block(subtensor)
+        if live is not None:
+            return live
+        return int((start_block or 0) + (time.monotonic() - t0) / SECONDS_PER_BLOCK)
+
+    def _loop() -> None:
+        last = _block_now()
+        while not stop.wait(max(1.0, float(poll_s))):
+            last, _ = run_axon_refresh_tick(
+                subtensor=subtensor,
+                wallet=wallet,
+                netuid=netuid,
+                advertised_ip=advertised_ip,
+                port=port,
+                last_refresh_block=last,
+                current_block=_block_now(),
+            )
+
+    thread = threading.Thread(target=_loop, name="vantage-axon-refresh", daemon=True)
+    thread.start()
+    return thread
 
 
 def _is_unroutable_axon_ip(ip_value: str) -> bool:

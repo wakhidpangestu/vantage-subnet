@@ -10,7 +10,7 @@ from typing import Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 from subnet.auth import CallerPolicy
-from subnet.canary import RemoteCanaryRegistry
+from subnet.canary import DEFAULT_CANARY_RATIO, RemoteCanaryRegistry, canary_kit_for_round
 from subnet.miner import BaseMiner, resolve_cheat_fraction, run_miner_server
 from subnet.protocol import HAS_BITTENSOR, bt
 from subnet.validator import BaseValidator, normalize_target_host, run_validator_step
@@ -317,7 +317,46 @@ def build_validator_parser() -> argparse.ArgumentParser:
         "--canary-ratio",
         type=float,
         default=None,
-        help="Fraction of challenges in [0.0, 1.0] dispatched as canary probes (default 0.25 when --canary-url is set).",
+        help=(
+            "Fraction of challenges in [0.0, 1.0] dispatched as canary probes (default 0.25 when a "
+            "canary origin is configured, including the embedded one)."
+        ),
+    )
+    parser.add_argument(
+        "--no-embedded-canary",
+        action="store_true",
+        default=_env_flag("VANTAGE_DISABLE_EMBEDDED_CANARY"),
+        help=(
+            "Disable the in-process blind canary origin that runs by default when no --canary-url "
+            "is given (looping mode only)."
+        ),
+    )
+    parser.add_argument(
+        "--canary-bind",
+        default=os.environ.get("VANTAGE_CANARY_BIND", "0.0.0.0:8090"),
+        help="host:port the embedded canary origin listens on (default 0.0.0.0:8090).",
+    )
+    parser.add_argument(
+        "--canary-public-url",
+        default=os.environ.get("VANTAGE_CANARY_PUBLIC_URL"),
+        help=(
+            "Base URL miners use to reach the embedded canary origin (default "
+            "http://$VANTAGE_EXTERNAL_IP:<port>, else loopback for local clusters)."
+        ),
+    )
+    parser.add_argument(
+        "--reserve-burn-uid",
+        default=os.environ.get("VANTAGE_RESERVE_BURN_UID"),
+        help=(
+            "UID that receives the quality-floored reserve burn (default 0 in Bittensor mode, "
+            "disabled in HTTP mode; pass 'none' to disable)."
+        ),
+    )
+    parser.add_argument(
+        "--quality-emission-target",
+        type=float,
+        default=float(os.environ.get("VANTAGE_QUALITY_EMISSION_TARGET", "0.60")),
+        help="Top-miner EMA needed for the full miner share; below it the rest is burned (default 0.60).",
     )
     parser.add_argument(
         "--probe-tier",
@@ -405,6 +444,38 @@ def _build_canary_registry(
     return RemoteCanaryRegistry(f"{parsed.scheme}://{parsed.netloc}", beacon_secret)
 
 
+def _resolve_reserve_burn_uid(raw: Optional[str], use_bittensor: bool) -> Optional[int]:
+    """Reserve-burn UID: explicit value, ``none`` to disable, else UID 0 on chain only."""
+    text = (raw or "").strip().lower()
+    if text in ("none", "off", "disabled", "-1"):
+        return None
+    if text:
+        value = int(text)
+        if value < 0:
+            raise ValueError("--reserve-burn-uid must be >= 0 or 'none'")
+        return value
+    return 0 if use_bittensor else None
+
+
+def _parse_bind(raw: str) -> Tuple[str, int]:
+    text = (raw or "").strip()
+    host, _, port = text.rpartition(":")
+    if not host or not port.isdigit() or not (0 < int(port) < 65536):
+        raise ValueError("--canary-bind must be host:port")
+    return host.strip("[]"), int(port)
+
+
+def _embedded_canary_public_url(explicit: Optional[str], port: int) -> Tuple[str, bool]:
+    """Public base URL for the embedded canary and whether it is routable for remote miners."""
+    if isinstance(explicit, str) and explicit.strip():
+        return explicit.strip().rstrip("/"), True
+    ext_ip = (os.environ.get("VANTAGE_EXTERNAL_IP") or "").strip()
+    if ext_ip:
+        host = f"[{ext_ip}]" if ":" in ext_ip else ext_ip
+        return f"http://{host}:{int(port)}", True
+    return f"http://127.0.0.1:{int(port)}", False
+
+
 def validator_main(argv: Optional[List[str]] = None) -> int:
     """Entrypoint for vantage-validator CLI."""
     parser = build_validator_parser()
@@ -425,8 +496,81 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
         else 0.0
     )
 
+    use_bittensor = args.mode == "bittensor" or (args.mode == "auto" and HAS_BITTENSOR and bool(args.wallet_name))
+    try:
+        reserve_burn_uid = _resolve_reserve_burn_uid(args.reserve_burn_uid, use_bittensor)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if not math.isfinite(args.quality_emission_target) or args.quality_emission_target <= 0.0:
+        parser.error("--quality-emission-target must be finite and > 0.0")
+
+    # Always-on blind canaries: with no external --canary-url, a looping validator serves its own
+    # canary origin in-process, so canary_challenges_total can never sit at 0 on a live subnet.
+    embedded_canary = None
+    canary_beacon_secret = args.canary_beacon_secret
+    rotate_kits = False
+    if canary_url is None and not args.once and not args.no_embedded_canary:
+        from subnet.canary_origin import start_embedded_canary_origin
+        import secrets as _secrets
+
+        try:
+            bind_host, bind_port = _parse_bind(args.canary_bind)
+        except ValueError as exc:
+            parser.error(str(exc))
+        public_url, routable = _embedded_canary_public_url(args.canary_public_url, bind_port)
+        if not routable:
+            # A canary miners cannot reach would fail every honest miner and reset its EMA, so the
+            # embedded origin only runs with a routable public URL.
+            print(
+                json.dumps(
+                    {
+                        "event": "embedded_canary_disabled",
+                        "reason": "no_routable_public_url",
+                        "hint": "set --canary-public-url or VANTAGE_EXTERNAL_IP",
+                    }
+                ),
+                flush=True,
+            )
+        else:
+            secret = (args.canary_beacon_secret or "").strip() or _secrets.token_hex(32)
+            origin = start_embedded_canary_origin(
+                beacon_secret=secret,
+                host=bind_host,
+                port=bind_port,
+                public_base_url=public_url,
+            )
+            if not origin.wait_ready(timeout_s=10.0):
+                origin.stop()
+                print(
+                    json.dumps(
+                        {"event": "embedded_canary_disabled", "reason": "bind_failed", "bind": args.canary_bind}
+                    ),
+                    flush=True,
+                )
+            else:
+                embedded_canary = origin
+                canary_beacon_secret = secret
+                canary_url = origin.base_url
+                canary_ratio = DEFAULT_CANARY_RATIO if args.canary_ratio is None else float(args.canary_ratio)
+                rotate_kits = True
+                print(
+                    json.dumps(
+                        {
+                            "event": "embedded_canary_started",
+                            "bind": f"{bind_host}:{bind_port}",
+                            "public_url": public_url,
+                            "canary_ratio": canary_ratio,
+                        }
+                    ),
+                    flush=True,
+                )
+    elif canary_url is not None:
+        rotate_kits = urlparse(canary_url).path.strip("/") == ""
+
     canary_registry = None
-    if canary_url is not None or args.task_type == "canary":
+    if embedded_canary is not None:
+        canary_registry = embedded_canary.registry
+    elif canary_url is not None or args.task_type == "canary":
         beacon_secret = (args.canary_beacon_secret or "").strip()
         if not beacon_secret:
             parser.error(
@@ -464,6 +608,8 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
         require_rtt_attestation=bool(args.require_rtt),
         rtt_witness_secret=args.rtt_witness_secret,
         egress_witness_url=args.egress_witness_url,
+        reserve_burn_uid=reserve_burn_uid,
+        quality_emission_target=float(args.quality_emission_target),
     )
     endpoints = _parse_miners(args.miners)
     cohort_uids = _parse_cohort_uids(args.cohort_uids)
@@ -477,6 +623,7 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
     last_pair_probed: Dict[Tuple[str, str], float] = {}
 
     while True:
+        step_kit: Optional[str] = None
         if args.once:
             step_url, step_region = schedule_pairs[0]
             step_task_type = args.task_type
@@ -495,6 +642,7 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
             if dispatch_canary and canary_url is not None:
                 step_url = canary_url
                 step_region = regions[canary_idx % len(regions)]
+                step_kit = canary_kit_for_round(canary_idx) if rotate_kits else None
                 canary_idx += 1
                 step_task_type = "canary"
                 step_force = True
@@ -530,8 +678,9 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
                 network=args.network,
                 force_probe=step_force,
                 task_type=step_task_type,
-                canary_beacon_secret=args.canary_beacon_secret,
+                canary_beacon_secret=canary_beacon_secret,
                 canary_registry=canary_registry if step_task_type == "canary" else None,
+                canary_kit=step_kit,
                 cohort_uids=cohort_uids,
                 egress_witness_url=args.egress_witness_url,
             )

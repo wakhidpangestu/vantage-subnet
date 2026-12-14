@@ -29,16 +29,24 @@ from subnet import reward as reward_mod
 from subnet.asn_verifier import classify_miner_asn_tier
 from subnet.detector.drainer_parser import (
     analyze_html,
+    analyze_phishing_lure_html,
     analyze_script_js,
     compute_cloaking_delta,
     is_symmetric_static_web3_surface,
+    has_volatile_markup,
     is_verified_defi_origin,
 )
 from subnet.ed25519_pure import verify_ed25519_pk_hex
 from subnet.miner import fetch_url_compat
 from subnet.prober.browser_prober import MUTATING_RPC_METHODS
 from subnet.auth import sign_btauth_request, sign_request
-from subnet.canary import canary_beacon_token, new_slug, per_miner_canary_url
+from subnet.canary import (
+    canary_beacon_token,
+    canary_expected_verdict,
+    kit_canary_base,
+    new_slug,
+    per_miner_canary_url,
+)
 from subnet.protocol import (
     HAS_BITTENSOR,
     SPEC_VERSION,
@@ -50,7 +58,11 @@ from subnet.protocol import (
 from subnet.reward import MinerObservation
 from subnet import tlsn_witness
 
-VALID_STATUS_CLASSES = frozenset({"clean", "cloaked_malicious", "waf_blocked"})
+VALID_STATUS_CLASSES = frozenset({"clean", "cloaked_malicious", "phishing_risk", "waf_blocked"})
+# Verdicts that accuse a target. Flagging a verified benign or decoy target with one of these is a
+# false positive (reward.FALSE_POSITIVE_TRUST_PENALTY).
+MALICIOUS_VERDICTS = frozenset({"cloaked_malicious", "phishing_risk"})
+MAX_COLLUSION_HISTORY = 64
 VALID_CLEAN_HTTP_STATUS = frozenset({200, 301, 302, 304})
 VALID_WAF_HTTP_STATUS = frozenset({403, 429, 503})
 
@@ -1186,8 +1198,18 @@ class BaseValidator:
         relay_url: Optional[str] = None,
         egress_witness_url: Optional[str] = None,
         allow_uncorroborated_sync: Optional[bool] = None,
+        reserve_burn_uid: Optional[int] = None,
+        quality_emission_target: float = reward_mod.QUALITY_EMISSION_TARGET,
     ) -> None:
         self.task_type = task_type
+        # Quality-floored reserve burn (subnet.reward.apply_reserve_burn). None disables it; the
+        # live validator CLI sets it to RESERVE_BURN_UID (UID 0, the subnet owner hotkey).
+        self.reserve_burn_uid: Optional[int] = (
+            int(reserve_burn_uid) if reserve_burn_uid is not None and int(reserve_burn_uid) >= 0 else None
+        )
+        if not reward_mod._is_finite_number(quality_emission_target) or quality_emission_target <= 0.0:
+            raise ValueError("quality_emission_target must be finite and > 0.0")
+        self.quality_emission_target = float(quality_emission_target)
         self.domain_cooldown_s = domain_cooldown_s
         self.state_path = Path(state_path) if state_path is not None else None
         self.hmac_secret = hmac_secret
@@ -1543,7 +1565,7 @@ class BaseValidator:
         uid_int = int(uid)
         self._verified_regions.pop(uid_int, None)
         self.region_claim_status[uid_int] = "canary_failed"
-        if resp is None or resp.status_class not in ("clean", "cloaked_malicious"):
+        if resp is None or resp.status_class not in ("clean", "cloaked_malicious", "phishing_risk"):
             return False
         if resp.miner_uid is None or int(resp.miner_uid) != uid_int:
             return False
@@ -2196,6 +2218,11 @@ class BaseValidator:
         else:
             latency_val = deadline_cap
 
+        issued_for_resp = self._issued_challenges.get(resp.task_id) or {}
+        expected_verdict = issued_for_resp.get("expected_verdict")
+        if expected_verdict not in VALID_STATUS_CLASSES:
+            expected_verdict = None
+
         def _fail_obs(max_lat: float, region_name: str) -> MinerObservation:
             return MinerObservation(
                 uid=bound_uid,
@@ -2310,8 +2337,21 @@ class BaseValidator:
             return _fail_obs(float(auth_deadline), claimed or target)
 
         structural_dom_hash: Optional[str] = None
+        false_positive = False
+        volatile_markup = False
+        baseline_dom_hash: Optional[str] = None
+        witness_digest: Optional[str] = None
+        presentation = self._tlsn_presentation(resp)
+        if presentation:
+            witness_digest = hashlib.sha256(presentation.encode("utf-8", errors="replace")).hexdigest()
+        issued_baseline = issued_for_resp.get("baseline_html")
+        if isinstance(issued_baseline, str) and issued_baseline:
+            baseline_dom_hash = hashlib.sha256(
+                issued_baseline[:MAX_EVIDENCE_HTML_CHARS].encode("utf-8", errors="replace")
+            ).hexdigest()
         if has_evidence_html:
             assert isinstance(evidence_html, str)
+            volatile_markup = has_volatile_markup(evidence_html)
             analysis = analyze_html(evidence_html)
             sha256_html = hashlib.sha256(evidence_html.encode("utf-8", errors="replace")).hexdigest()
             if not resp.dom_hash or resp.dom_hash not in (analysis.dom_hash, sha256_html):
@@ -2393,7 +2433,26 @@ class BaseValidator:
                 else 0.0
             )
 
-            if resp.status_class == "cloaked_malicious":
+            try:
+                _, verdict_domain = _sanitize_url_for_feed(resp.target_url)
+            except Exception:
+                verdict_domain = ""
+            phish_domain = (urlparse(resp.target_url).hostname or "").rstrip(".").lower()
+            phishing_truth = analyze_phishing_lure_html(resp.target_url, phish_domain, evidence_html)
+            if resp.status_class == "phishing_risk":
+                # Non-cloaked phishing is reproducible: the validator re-runs the same analyzer on
+                # the same URL and HTML. A claim it cannot reproduce, or one against a verified
+                # benign/decoy target, is a false positive.
+                if (
+                    phishing_truth.is_phishing
+                    and expected_verdict in (None, "phishing_risk")
+                    and not is_verified_defi_origin(verdict_domain)
+                ):
+                    correctness = max(0.85, min(1.0, float(phishing_truth.risk_score)))
+                else:
+                    correctness = 0.0
+                    false_positive = True
+            elif resp.status_class == "cloaked_malicious":
                 if not combined_signals:
                     return _fail_obs(float(auth_deadline), claimed or target)
                 rpc_risk = round(min(1.0, 0.35 * len(rpc_signals)), 6)
@@ -2401,6 +2460,23 @@ class BaseValidator:
                 correctness = max(0.0, min(1.0, max(val_delta, val_risk, 0.85)))
                 if not analysis.signals and not rpc_signals:
                     correctness = min(correctness, 0.80)
+                benign_truth = expected_verdict == "clean"
+                if not benign_truth and isinstance(baseline_html, str) and is_verified_defi_origin(verdict_domain):
+                    base_fp = analyze_html(baseline_html[:MAX_EVIDENCE_HTML_CHARS])
+                    benign_truth = is_symmetric_static_web3_surface(
+                        verdict_domain,
+                        resp.target_url,
+                        same_full_body=False,
+                        delta=val_delta,
+                        base_status=baseline_status,
+                        reg_status=http_status or 200,
+                        base_external_scripts=base_fp.external_scripts,
+                        reg_external_scripts=analysis.external_scripts,
+                        signals=combined_signals,
+                    )
+                if benign_truth and not self.tlsn_witness_verified(resp):
+                    correctness = 0.0
+                    false_positive = True
             else:
                 has_drainer_claim = any(
                     not str(s).startswith(("cloaking:", "obfuscation:"))
@@ -2442,8 +2518,18 @@ class BaseValidator:
                     correctness = max(0.85, min(1.0, round(0.90 - (0.05 * eff_dyn_delta), 6)))
                 else:
                     correctness = 0.80 if val_delta == 0.0 else max(0.0, min(1.0, 0.80 - val_delta))
+                # Missed detection: a "clean" verdict on a validator-reproducible phishing lure or
+                # on a canary whose ground truth is malicious earns no correctness credit.
+                if expected_verdict in MALICIOUS_VERDICTS or (
+                    expected_verdict is None
+                    and phishing_truth.is_phishing
+                    and not is_verified_defi_origin(verdict_domain)
+                ):
+                    correctness = 0.0
         else:
             correctness = 0.0
+            if resp.status_class == "phishing_risk":
+                return _fail_obs(float(auth_deadline), claimed or target)
             if resp.status_class == "cloaked_malicious" and resp.drainer_signals:
                 correctness = max(0.0, min(1.0, max(float(resp.cloaking_delta), 0.85)))
             elif resp.status_class == "clean" and not resp.drainer_signals:
@@ -2470,6 +2556,10 @@ class BaseValidator:
             status_class="ok",
             max_latency_ms=float(auth_deadline),
             region=claimed or target,
+            false_positive=false_positive,
+            baseline_dom_hash=baseline_dom_hash,
+            volatile_markup=volatile_markup,
+            witness_digest=witness_digest,
         )
 
     def _sync_verified_cloaked_findings_to_sqlite(
@@ -3030,6 +3120,28 @@ class BaseValidator:
 
         responded_uids = {obs.uid for obs in observations if obs.uid >= 0}
         sybil_factors = reward_mod.compute_sybil_factors(observations)
+        collusion_clusters = reward_mod.compute_collusion_clusters(observations)
+        collusion_factors = reward_mod.compute_collusion_factors(observations)
+        for members in collusion_clusters:
+            for uid_c in members:
+                flags = outlier_flags_by_uid.setdefault(int(uid_c), [])
+                if "cross_prefix_mirror_collusion" not in flags:
+                    flags.append("cross_prefix_mirror_collusion")
+        if collusion_clusters:
+            history = self.runtime_metadata.setdefault("collusion_clusters", [])
+            history.append(
+                {"epoch": int(self.runtime_metadata.get("epoch_count") or 0), "clusters": collusion_clusters}
+            )
+            del history[:-MAX_COLLUSION_HISTORY]
+            self.runtime_metadata["collusion_clusters_total"] = int(
+                self.runtime_metadata.get("collusion_clusters_total") or 0
+            ) + len(collusion_clusters)
+        self.runtime_metadata["collusion_clusters_last_step"] = collusion_clusters
+        fp_uids = sorted({int(o.uid) for o in observations if o.uid >= 0 and o.false_positive})
+        self.runtime_metadata["false_positive_total"] = int(
+            self.runtime_metadata.get("false_positive_total") or 0
+        ) + len(fp_uids)
+        self.runtime_metadata["false_positive_uids_last_step"] = fp_uids
         step_ema = _compute_ema_scores(observations, previous_ema=self.ema_scores, alpha=self.ema_alpha)
         if asym_raw_overrides:
             has_prev = bool(self.ema_scores)
@@ -3079,6 +3191,8 @@ class BaseValidator:
                 "tier_multiplier": tier_mult,
                 "ip_prefix_hash": self._observed_prefixes.get(uid_int) or obs.ip_prefix_hash,
                 "sybil_factor": round(float(sybil_factors.get(uid_int, 1.0)), 4),
+                "collusion_factor": round(float(collusion_factors.get(uid_int, 1.0)), 4),
+                "false_positive": bool(obs.false_positive),
                 "hard_gate_passed": hard_gate_ok,
                 "canary_passed": canary_ok,
                 "latency_ms": float(obs.latency_ms),
@@ -3121,7 +3235,25 @@ class BaseValidator:
         if active_uids is not None:
             for missed_uid in set(int(u) for u in active_uids) - responded_uids:
                 eligible_scores[missed_uid] = 0.0
-        self.weights = reward_mod.normalize_weights(eligible_scores)
+        burn_uid = self.reserve_burn_uid
+        any_pass = any(
+            reward_mod.passes_hard_gate(o) for o in observations if o.uid >= 0 and o.uid != burn_uid
+        )
+        if burn_uid is not None and active_uids is not None and burn_uid in set(int(u) for u in active_uids):
+            eligible_scores.setdefault(burn_uid, 0.0)
+        burn = reward_mod.apply_reserve_burn(
+            eligible_scores,
+            burn_uid=burn_uid,
+            target=self.quality_emission_target,
+            any_hard_gate_pass=any_pass,
+        )
+        self.weights = burn.weights
+        self.runtime_metadata["reserve_burn_uid"] = burn.burn_uid
+        self.runtime_metadata["reserve_burn_share"] = burn.reserve_burn_share
+        self.runtime_metadata["miner_emission_share"] = burn.miner_share
+        self.runtime_metadata["top_miner_score"] = burn.top_miner_score
+        self.runtime_metadata["quality_emission_target"] = self.quality_emission_target
+        self.runtime_metadata["reserve_burn_triggered"] = burn.triggered
         self.last_step_observations = list(observations)
         self._save_state()
         if sync_sqlite:
@@ -3476,6 +3608,7 @@ def _issue_per_miner_challenges(
     task_type: str,
     payload: Dict[str, Any],
     canary_registry: Any = None,
+    canary_kit: Optional[str] = None,
 ) -> List[VantageProbeSynapse]:
     """One challenge per ``(miner_uid, hotkey)``: own ``task_id``, own 128-bit nonce.
 
@@ -3490,7 +3623,8 @@ def _issue_per_miner_challenges(
         slug: Optional[str] = None
         if canary_registry is not None and task_type == "canary":
             slug = new_slug()
-            url = per_miner_canary_url(target_url, slug)
+            base = kit_canary_base(target_url, canary_kit) if canary_kit else target_url
+            url = per_miner_canary_url(base, slug)
         syn = validator.build_challenge(
             target_url=url,
             target_region=target_region,
@@ -3500,6 +3634,12 @@ def _issue_per_miner_challenges(
             miner_uid=uid,
             receiver_hotkey=hk,
         )
+        if task_type == "canary" and canary_kit is not None:
+            # Ground truth stays validator-side; the miner only sees an ordinary URL.
+            rec = validator._issued_challenges.get(syn.task_id)
+            if isinstance(rec, dict):
+                rec["canary_kit"] = canary_kit
+                rec["expected_verdict"] = canary_expected_verdict(canary_kit, target_region)
         if slug is None and task_type == "canary":
             # No registry means no per-miner beacon exists on the canary origin, so a beacon
             # mismatch here proves nothing about the miner: never latch a fabrication penalty.
@@ -3691,6 +3831,7 @@ def run_validator_step(
     external_witness_attestations: Optional[Dict[int, Dict[str, Any]]] = None,
     witness_client: Optional[httpx.Client] = None,
     canary_registry: Any = None,
+    canary_kit: Optional[str] = None,
 ) -> Tuple[List[VantageProbeSynapse], Dict[int, float]]:
     """Run one validation cycle over Bittensor v11 Subtensor metagraph or HTTP endpoints.
 
@@ -3727,6 +3868,7 @@ def run_validator_step(
             task_type=eff_task_type,
             payload=payload,
             canary_registry=canary_registry,
+            canary_kit=canary_kit if is_canary else None,
         )
 
     use_bt = mode == "bittensor" or (mode == "auto" and HAS_BITTENSOR and wallet is not None and subtensor is not None)

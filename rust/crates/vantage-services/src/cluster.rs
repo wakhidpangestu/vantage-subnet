@@ -18,7 +18,10 @@ use vantage_core::pqc::HybridKeypair;
 use vantage_core::prober::safe_fetch;
 use vantage_core::protocol::VantageProbeSynapse;
 
-use crate::canary::{canary_router_with_registry, new_slug, per_miner_canary_url, CanaryRegistry};
+use crate::canary::{
+    canary_kit_for_round, canary_router_with_registry, kit_canary_base, new_slug,
+    per_miner_canary_url, CanaryRegistry,
+};
 use crate::gateway::{gateway_router, init_db, GatewayConfig, MinerEndpointBinding};
 use crate::miner::{miner_router, MinerConfig};
 use crate::validator::{
@@ -219,12 +222,21 @@ async fn run_validator_epoch(
     // bound to its UID and hotkey), its own opaque canary URL with the hotkey-bound beacon
     // registered on the canary origin, and all miners queried concurrently. Nothing on the wire
     // distinguishes the canary from an organic probe (same tier, no canary-only headers).
+    // The kit rotates every epoch (drainer, Permit2 kit, phishing lure, clean decoy, freshness
+    // trap); its ground-truth verdict is recorded validator-side only.
+    let epoch_idx = validator
+        .runtime_metadata
+        .get("epoch_count")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(0);
+    let kit = canary_kit_for_round(epoch_idx);
+    let kit_base = kit_canary_base(&format!("{canary_base}/"), kit);
     let mut canary_dispatches: Vec<MinerDispatch> = Vec::new();
     for (spec, ep) in DEFAULT_MINER_SPECS.iter().zip(miner_endpoints.iter()) {
         let hk = validator.miner_hotkeys.get(&spec.uid).cloned();
         let slug = new_slug();
         let can_syn = validator.build_challenge_for(
-            &per_miner_canary_url(&format!("{canary_base}/"), &slug),
+            &per_miner_canary_url(&kit_base, &slug),
             spec.region,
             CLUSTER_PROBE_TIER,
             Some("canary"),
@@ -235,6 +247,7 @@ async fn run_validator_epoch(
         );
         // Canary challenges must always be masked on the wire so miners see a standard probe.
         debug_assert_ne!(can_syn.task_type, "canary");
+        validator.tag_canary_kit(&can_syn.task_id, kit);
         canary_registry.register(
             &slug,
             &can_syn.nonce,

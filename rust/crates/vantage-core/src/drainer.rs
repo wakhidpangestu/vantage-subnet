@@ -274,6 +274,23 @@ fn structural_regexes() -> &'static StructuralRegexes {
     })
 }
 
+/// True when `html` carries per-request tokens (CSP nonce, Ray-ID, CSRF token, `ts`/`nonce`/`cb`
+/// query). SRI `integrity`, `?v=` cache busters, UUIDs and long hex strings do not count because
+/// they are often static build artifacts. Mirrors Python `drainer_parser.has_volatile_markup`.
+pub fn has_volatile_markup(html: &str) -> bool {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    if html.is_empty() {
+        return false;
+    }
+    let per_request = RE.get_or_init(|| {
+        compile(
+            r#"(?i)\b(?:nonce|data-nonce|data-request-id|data-ray-id|[a-z0-9_-]*csrf[-_]?token)\s*=\s*(?:"[^"]+"|'[^']+'|[^\s>"']+)|<meta\b[^>]*csrf[-_]?token[^>]*>|[?&](?:t|ts|nonce|cb)=[^&#"'\s>]+"#,
+        )
+    });
+    let no_comments = structural_regexes().comments.replace_all(html, "");
+    per_request.is_match(&no_comments)
+}
+
 /// Compute a canonical structural DOM hash invariant to CSP nonces, CSRF tokens,
 /// Cloudflare Ray-IDs, HTML comments, dynamic query params, and 24+ hex/UUID tokens.
 pub fn compute_structural_dom_hash(html: &str, signals: &[String], is_malicious: bool) -> String {

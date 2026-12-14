@@ -1,0 +1,517 @@
+{
+  "burn_cases": [
+    {
+      "name": "datacenter_only_cohort",
+      "ema": {
+        "0": 0.0,
+        "1": 0.11,
+        "2": 0.08
+      },
+      "burn_uid": 0,
+      "target": 0.6,
+      "any_pass": true
+    },
+    {
+      "name": "full_quality_no_burn",
+      "ema": {
+        "0": 0.0,
+        "1": 0.9,
+        "2": 0.7
+      },
+      "burn_uid": 0,
+      "target": 0.6,
+      "any_pass": true
+    },
+    {
+      "name": "zero_hard_gate_pass",
+      "ema": {
+        "0": 0.0,
+        "1": 0.4,
+        "2": 0.3
+      },
+      "burn_uid": 0,
+      "target": 0.6,
+      "any_pass": false
+    },
+    {
+      "name": "burn_uid_absent",
+      "ema": {
+        "1": 0.11,
+        "2": 0.08
+      },
+      "burn_uid": 0,
+      "target": 0.6,
+      "any_pass": true
+    },
+    {
+      "name": "burn_disabled",
+      "ema": {
+        "0": 0.5,
+        "1": 0.11,
+        "2": 0.08
+      },
+      "burn_uid": null,
+      "target": 0.6,
+      "any_pass": true
+    },
+    {
+      "name": "all_zero_miners",
+      "ema": {
+        "0": 0.0,
+        "1": 0.0,
+        "2": 0.0
+      },
+      "burn_uid": 0,
+      "target": 0.6,
+      "any_pass": true
+    },
+    {
+      "name": "unverified_claim_cohort",
+      "ema": {
+        "0": 0.2,
+        "3": 0.45,
+        "4": 0.45,
+        "5": 0.3
+      },
+      "burn_uid": 0,
+      "target": 0.6,
+      "any_pass": true
+    },
+    {
+      "name": "seven_way_tie_remainder",
+      "ema": {
+        "0": 0.0,
+        "1": 0.3,
+        "2": 0.3,
+        "3": 0.3,
+        "4": 0.3,
+        "5": 0.3,
+        "6": 0.3,
+        "7": 0.3
+      },
+      "burn_uid": 0,
+      "target": 0.6,
+      "any_pass": true
+    }
+  ],
+  "unit_cases": [
+    {
+      "name": "three_way_tie",
+      "scores": {
+        "1": 0.5,
+        "2": 0.5,
+        "3": 0.5
+      }
+    },
+    {
+      "name": "seven_way_tie",
+      "scores": {
+        "1": 0.3,
+        "2": 0.3,
+        "3": 0.3,
+        "4": 0.3,
+        "5": 0.3,
+        "6": 0.3,
+        "7": 0.3
+      }
+    },
+    {
+      "name": "mixed",
+      "scores": {
+        "9": 0.91,
+        "3": 0.17,
+        "5": 0.4444,
+        "1": 1e-06
+      }
+    },
+    {
+      "name": "nan_inf_negative",
+      "scores": {
+        "1": "NaN",
+        "2": "Infinity",
+        "3": -0.5,
+        "4": 0.25
+      }
+    }
+  ],
+  "observation_cases": [
+    {
+      "name": "cross_prefix_relay_mirror",
+      "observations": [
+        {
+          "uid": 1,
+          "correctness": 0.95,
+          "geo_score": 0.95,
+          "discovery_novelty": 0.8,
+          "latency_ms": 1200.0,
+          "asn_tier": "residential",
+          "region": "APAC-ID",
+          "ip_prefix_hash": "pA",
+          "dom_hash": "sha_volatile_page",
+          "structural_dom_hash": "s1",
+          "baseline_dom_hash": "sha_base",
+          "volatile_markup": true
+        },
+        {
+          "uid": 2,
+          "correctness": 0.95,
+          "geo_score": 0.95,
+          "discovery_novelty": 0.8,
+          "latency_ms": 1200.0,
+          "asn_tier": "residential",
+          "region": "EU-DE",
+          "ip_prefix_hash": "pB",
+          "dom_hash": "sha_volatile_page",
+          "structural_dom_hash": "s1",
+          "baseline_dom_hash": "sha_base",
+          "volatile_markup": true
+        },
+        {
+          "uid": 3,
+          "correctness": 0.95,
+          "geo_score": 0.95,
+          "discovery_novelty": 0.8,
+          "latency_ms": 1200.0,
+          "asn_tier": "residential",
+          "region": "LATAM-BR",
+          "ip_prefix_hash": "pC",
+          "dom_hash": "sha_honest",
+          "structural_dom_hash": "s1",
+          "baseline_dom_hash": "sha_base",
+          "volatile_markup": true
+        }
+      ]
+    },
+    {
+      "name": "honest_structural_match_no_penalty",
+      "observations": [
+        {
+          "uid": 1,
+          "correctness": 0.95,
+          "geo_score": 0.95,
+          "discovery_novelty": 0.8,
+          "latency_ms": 1200.0,
+          "asn_tier": "residential",
+          "region": "APAC-ID",
+          "ip_prefix_hash": "pA",
+          "dom_hash": "raw1",
+          "structural_dom_hash": "uni",
+          "baseline_dom_hash": "sha_base",
+          "volatile_markup": true
+        },
+        {
+          "uid": 2,
+          "correctness": 0.95,
+          "geo_score": 0.95,
+          "discovery_novelty": 0.8,
+          "latency_ms": 1200.0,
+          "asn_tier": "residential",
+          "region": "EU-DE",
+          "ip_prefix_hash": "pB",
+          "dom_hash": "raw2",
+          "structural_dom_hash": "uni",
+          "baseline_dom_hash": "sha_base",
+          "volatile_markup": true
+        },
+        {
+          "uid": 3,
+          "correctness": 0.95,
+          "geo_score": 0.95,
+          "discovery_novelty": 0.8,
+          "latency_ms": 1200.0,
+          "asn_tier": "residential",
+          "region": "LATAM-BR",
+          "ip_prefix_hash": "pC",
+          "dom_hash": "raw3",
+          "structural_dom_hash": "uni",
+          "baseline_dom_hash": "sha_base",
+          "volatile_markup": true
+        }
+      ]
+    },
+    {
+      "name": "static_site_matches_baseline_no_penalty",
+      "observations": [
+        {
+          "uid": 1,
+          "correctness": 0.95,
+          "geo_score": 0.95,
+          "discovery_novelty": 0.8,
+          "latency_ms": 1200.0,
+          "asn_tier": "residential",
+          "region": "APAC-ID",
+          "ip_prefix_hash": "pA",
+          "dom_hash": "static",
+          "structural_dom_hash": "s",
+          "baseline_dom_hash": "static",
+          "volatile_markup": true
+        },
+        {
+          "uid": 2,
+          "correctness": 0.95,
+          "geo_score": 0.95,
+          "discovery_novelty": 0.8,
+          "latency_ms": 1200.0,
+          "asn_tier": "residential",
+          "region": "EU-DE",
+          "ip_prefix_hash": "pB",
+          "dom_hash": "static",
+          "structural_dom_hash": "s",
+          "baseline_dom_hash": "static",
+          "volatile_markup": true
+        }
+      ]
+    },
+    {
+      "name": "non_volatile_identical_no_penalty",
+      "observations": [
+        {
+          "uid": 1,
+          "correctness": 0.95,
+          "geo_score": 0.95,
+          "discovery_novelty": 0.8,
+          "latency_ms": 1200.0,
+          "asn_tier": "residential",
+          "region": "APAC-ID",
+          "ip_prefix_hash": "pA",
+          "dom_hash": "same",
+          "baseline_dom_hash": "other",
+          "volatile_markup": false
+        },
+        {
+          "uid": 2,
+          "correctness": 0.95,
+          "geo_score": 0.95,
+          "discovery_novelty": 0.8,
+          "latency_ms": 1200.0,
+          "asn_tier": "residential",
+          "region": "EU-DE",
+          "ip_prefix_hash": "pB",
+          "dom_hash": "same",
+          "baseline_dom_hash": "other",
+          "volatile_markup": false
+        }
+      ]
+    },
+    {
+      "name": "duplicate_witness_ring_of_three",
+      "observations": [
+        {
+          "uid": 4,
+          "correctness": 0.95,
+          "geo_score": 0.95,
+          "discovery_novelty": 0.8,
+          "latency_ms": 1200.0,
+          "asn_tier": "residential",
+          "region": "APAC-ID",
+          "ip_prefix_hash": "pA",
+          "witness_digest": "w1"
+        },
+        {
+          "uid": 5,
+          "correctness": 0.95,
+          "geo_score": 0.95,
+          "discovery_novelty": 0.8,
+          "latency_ms": 1200.0,
+          "asn_tier": "residential",
+          "region": "APAC-SG",
+          "ip_prefix_hash": "pB",
+          "witness_digest": "w1"
+        },
+        {
+          "uid": 6,
+          "correctness": 0.95,
+          "geo_score": 0.95,
+          "discovery_novelty": 0.8,
+          "latency_ms": 1200.0,
+          "asn_tier": "residential",
+          "region": "EU-DE",
+          "ip_prefix_hash": "pC",
+          "witness_digest": "w1"
+        },
+        {
+          "uid": 7,
+          "correctness": 0.95,
+          "geo_score": 0.95,
+          "discovery_novelty": 0.8,
+          "latency_ms": 1200.0,
+          "asn_tier": "residential",
+          "region": "LATAM-BR",
+          "ip_prefix_hash": "pD",
+          "witness_digest": "w2"
+        }
+      ]
+    },
+    {
+      "name": "same_prefix_left_to_sybil",
+      "observations": [
+        {
+          "uid": 1,
+          "correctness": 0.95,
+          "geo_score": 0.95,
+          "discovery_novelty": 0.8,
+          "latency_ms": 1200.0,
+          "asn_tier": "residential",
+          "region": "APAC-ID",
+          "ip_prefix_hash": "pA",
+          "dom_hash": "sha_volatile_page",
+          "baseline_dom_hash": "b",
+          "volatile_markup": true
+        },
+        {
+          "uid": 2,
+          "correctness": 0.95,
+          "geo_score": 0.95,
+          "discovery_novelty": 0.8,
+          "latency_ms": 1200.0,
+          "asn_tier": "residential",
+          "region": "EU-DE",
+          "ip_prefix_hash": "pA",
+          "dom_hash": "sha_volatile_page",
+          "baseline_dom_hash": "b",
+          "volatile_markup": true
+        }
+      ]
+    },
+    {
+      "name": "false_positive_spam",
+      "observations": [
+        {
+          "uid": 1,
+          "correctness": 0.9,
+          "geo_score": 0.95,
+          "discovery_novelty": 0.8,
+          "latency_ms": 1200.0,
+          "asn_tier": "residential",
+          "region": "APAC-ID",
+          "ip_prefix_hash": "pA"
+        },
+        {
+          "uid": 2,
+          "correctness": 0.95,
+          "geo_score": 0.95,
+          "discovery_novelty": 0.8,
+          "latency_ms": 1200.0,
+          "asn_tier": "residential",
+          "region": "APAC-ID",
+          "ip_prefix_hash": "pB",
+          "false_positive": true
+        }
+      ]
+    },
+    {
+      "name": "datacenter_vs_residential",
+      "observations": [
+        {
+          "uid": 1,
+          "correctness": 0.95,
+          "geo_score": 0.95,
+          "discovery_novelty": 0.8,
+          "latency_ms": 200.0,
+          "asn_tier": "datacenter",
+          "region": "APAC-ID",
+          "ip_prefix_hash": "pA"
+        },
+        {
+          "uid": 2,
+          "correctness": 0.95,
+          "geo_score": 0.95,
+          "discovery_novelty": 0.8,
+          "latency_ms": 1200.0,
+          "asn_tier": "residential",
+          "region": "APAC-ID",
+          "ip_prefix_hash": "pB",
+          "asn_verified": false
+        }
+      ]
+    }
+  ],
+  "volatile_markup_cases": [
+    {
+      "html": "<script nonce=\"r4nd0m\"></script>",
+      "expected": true
+    },
+    {
+      "html": "<div data-ray-id=\"8a1b2c\">x</div>",
+      "expected": true
+    },
+    {
+      "html": "<meta name=\"csrf-token\" content=\"abc\">",
+      "expected": true
+    },
+    {
+      "html": "<a href=\"/x?ts=1734000000\">x</a>",
+      "expected": true
+    },
+    {
+      "html": "<script src=\"/app.js?v=3\" integrity=\"sha384-abc\"></script>",
+      "expected": false
+    },
+    {
+      "html": "<!-- nonce=\"x\" --><p>static</p>",
+      "expected": false
+    },
+    {
+      "html": "",
+      "expected": false
+    }
+  ],
+  "canary_verdict_cases": [
+    {
+      "kit": "",
+      "region": "APAC-ID"
+    },
+    {
+      "kit": "",
+      "region": "US-DC"
+    },
+    {
+      "kit": "permit2-kit",
+      "region": "APAC-ID"
+    },
+    {
+      "kit": "permit2-kit",
+      "region": "US-DC"
+    },
+    {
+      "kit": "metamask-airdrop-claim",
+      "region": "APAC-ID"
+    },
+    {
+      "kit": "metamask-airdrop-claim",
+      "region": "US-DC"
+    },
+    {
+      "kit": "clean",
+      "region": "APAC-ID"
+    },
+    {
+      "kit": "clean",
+      "region": "US-DC"
+    },
+    {
+      "kit": "app",
+      "region": "APAC-ID"
+    },
+    {
+      "kit": "app",
+      "region": "US-DC"
+    },
+    {
+      "kit": "seaport-kit",
+      "region": "APAC-ID"
+    },
+    {
+      "kit": "seaport-kit",
+      "region": "US-DC"
+    },
+    {
+      "kit": "unknown-kit",
+      "region": "APAC-ID"
+    },
+    {
+      "kit": "unknown-kit",
+      "region": "US-DC"
+    }
+  ]
+}

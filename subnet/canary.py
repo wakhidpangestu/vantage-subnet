@@ -171,3 +171,57 @@ def parse_register_request(
     if len(slug) > 128 or len(token) != 64 or len(region) > 32:
         return None
     return {"slug": slug.strip(), "token": token.strip(), "region": region.strip().upper()}
+
+
+# Blind canary rotation. Each canary round picks the next kit; the kit is a path segment on the
+# validator-controlled origin (``/<kit>/<slug>``), so every canary still looks like an ordinary
+# URL. The expected verdict stays validator-side in the issued-challenge record and is used as
+# ground truth by the scorer (false-positive and missed-detection scoring), never sent to miners.
+#   ""                       geo-cloaked Permit2 drainer (drainer regions) / benign docs (US-DC)
+#   "permit2-kit"            geo-cloaked Permit2 sweep kit / benign docs
+#   "metamask-airdrop-claim" non-cloaked brand-phishing lure, same page in every region
+#   "clean"                  clean decoy, same page in every region
+#   "app"                    nonce-seeded freshness trap: geo-cloaked drainer whose markup carries
+#                            a per-slug request id, so a cached or mirrored copy is detectable
+CANARY_KIT_ROTATION: Tuple[str, ...] = ("", "permit2-kit", "metamask-airdrop-claim", "clean", "app")
+CANARY_DRAINER_REGIONS = frozenset({"APAC-ID", "APAC-SG", "LATAM-BR", "EU-DE"})
+CANARY_PHISHING_KITS = frozenset({"metamask-airdrop-claim"})
+CANARY_CLEAN_KITS = frozenset({"clean"})
+CANARY_GEO_CLOAKED_KITS = frozenset({"", "permit2-kit", "seaport-kit", "app"})
+# Default share of challenge rounds that are canaries (always >= 10%).
+DEFAULT_CANARY_RATIO = 0.25
+
+
+def canary_kit_for_round(round_index: int) -> str:
+    """Deterministic kit for the ``round_index``-th canary round."""
+    return CANARY_KIT_ROTATION[int(round_index) % len(CANARY_KIT_ROTATION)]
+
+
+def canary_expected_verdict(kit: Optional[str], region: str) -> Optional[str]:
+    """Ground-truth ``status_class`` for a canary kit in ``region`` (``None`` if unknown kit)."""
+    if kit is None:
+        return None
+    reg = (region or "").strip().upper()
+    if kit in CANARY_PHISHING_KITS:
+        return "phishing_risk"
+    if kit in CANARY_CLEAN_KITS:
+        return "clean"
+    if kit in CANARY_GEO_CLOAKED_KITS:
+        return "cloaked_malicious" if reg in CANARY_DRAINER_REGIONS else "clean"
+    return None
+
+
+def kit_canary_base(base_url: str, kit: str) -> str:
+    """Join the canary origin base URL and a kit path segment (``""`` keeps the base)."""
+    base = (base_url or "").strip()
+    query = ""
+    if "?" in base:
+        base, query = base.split("?", 1)
+        query = "?" + query
+    base = base.rstrip("/")
+    return f"{base}/{kit}{query}" if kit else f"{base}{query}"
+
+
+def freshness_token(beacon_token: str) -> str:
+    """Per-slug request id embedded in the ``app`` freshness-trap kit (derived from the beacon)."""
+    return hashlib.sha256(f"fresh:{beacon_token}".encode("utf-8")).hexdigest()[:32]

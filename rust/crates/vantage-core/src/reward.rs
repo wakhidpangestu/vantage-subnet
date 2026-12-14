@@ -17,6 +17,14 @@ pub const UNVERIFIED_CLAIM_MULTIPLIER: f64 = 0.50;
 pub const WEIGHT_UNITS: i64 = 1_000_000;
 pub const U16_MAX_SCALE: u32 = 65535;
 const UNVERIFIED_PREFIX_BUCKET: &str = "__unverified_prefix__";
+/// Quality-floored reserve burn target (mirrors Python `QUALITY_EMISSION_TARGET`). When the
+/// strongest miner's EMA stays below it, the miner pool is capped at `top / target` and the
+/// remainder of the epoch weight goes to `RESERVE_BURN_UID`.
+pub const QUALITY_EMISSION_TARGET: f64 = 0.60;
+/// Burn sink UID (the subnet owner hotkey, mirrors Python `RESERVE_BURN_UID`).
+pub const RESERVE_BURN_UID: i64 = 0;
+/// Asymmetric false-positive trust penalty (mirrors Python `FALSE_POSITIVE_TRUST_PENALTY`).
+pub const FALSE_POSITIVE_TRUST_PENALTY: f64 = 0.50;
 
 /// Deterministic ASN tier reward multiplier. Fail closed (0.0) for unknown tiers.
 pub fn tier_multiplier(asn_tier: &str) -> f64 {
@@ -75,6 +83,18 @@ pub struct MinerObservation {
     pub max_latency_ms: f64,
     #[serde(default)]
     pub region: Option<String>,
+    /// Miner flagged a verified benign or decoy target as malicious.
+    #[serde(default)]
+    pub false_positive: bool,
+    /// SHA-256 of the validator's own baseline fetch for this target.
+    #[serde(default)]
+    pub baseline_dom_hash: Option<String>,
+    /// Returned HTML carries per-request tokens (`drainer::has_volatile_markup`).
+    #[serde(default)]
+    pub volatile_markup: bool,
+    /// Digest of the miner's unique witness artifact (TLSN presentation / signed RTT attestation).
+    #[serde(default)]
+    pub witness_digest: Option<String>,
 }
 
 fn default_one() -> f64 {
@@ -119,6 +139,10 @@ impl Default for MinerObservation {
             status_class: "ok".to_string(),
             max_latency_ms: DEFAULT_MAX_LATENCY_MS,
             region: None,
+            false_positive: false,
+            baseline_dom_hash: None,
+            volatile_markup: false,
+            witness_digest: None,
         }
     }
 }
@@ -197,6 +221,112 @@ pub fn compute_sybil_factors(observations: &[MinerObservation]) -> BTreeMap<i64,
             .unwrap_or(UNVERIFIED_PREFIX_BUCKET);
         let count = *counts.get(bucket).unwrap_or(&1) as f64;
         factors.insert(obs.uid, 1.0 / count);
+    }
+    factors
+}
+
+fn prefix_bucket(obs: &MinerObservation) -> &str {
+    obs.ip_prefix_hash
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(UNVERIFIED_PREFIX_BUCKET)
+}
+
+fn nonempty(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|s| !s.is_empty())
+}
+
+/// Cross-prefix mirror / proxy-relay clusters (size `>= 2`), each sorted ascending, ordered by
+/// first UID. Mirrors Python `subnet.reward.compute_collusion_clusters` rule for rule.
+pub fn compute_collusion_clusters(observations: &[MinerObservation]) -> Vec<Vec<i64>> {
+    let mut ordered: Vec<&MinerObservation> = observations
+        .iter()
+        .filter(|o| o.uid >= 0 && o.evidence_valid)
+        .collect();
+    ordered.sort_by_key(|o| o.uid);
+    let mut parent: BTreeMap<i64, i64> = ordered.iter().map(|o| (o.uid, o.uid)).collect();
+
+    fn find(parent: &mut BTreeMap<i64, i64>, mut uid: i64) -> i64 {
+        loop {
+            let p = parent[&uid];
+            if p == uid {
+                return uid;
+            }
+            let gp = parent[&p];
+            parent.insert(uid, gp);
+            uid = gp;
+        }
+    }
+
+    for i in 0..ordered.len() {
+        for j in (i + 1)..ordered.len() {
+            let (left, right) = (ordered[i], ordered[j]);
+            if left.uid == right.uid || prefix_bucket(left) == prefix_bucket(right) {
+                continue;
+            }
+            let linked = {
+                let l_wit = nonempty(left.witness_digest.as_deref());
+                if l_wit.is_some() && l_wit == nonempty(right.witness_digest.as_deref()) {
+                    true
+                } else if left.status_class != "ok" || right.status_class != "ok" {
+                    false
+                } else {
+                    let l_dom = nonempty(left.dom_hash.as_deref());
+                    let r_dom = nonempty(right.dom_hash.as_deref());
+                    let l_base = nonempty(left.baseline_dom_hash.as_deref());
+                    let r_base = nonempty(right.baseline_dom_hash.as_deref());
+                    l_dom.is_some()
+                        && l_dom == r_dom
+                        && region_key(left.region.as_deref()) != region_key(right.region.as_deref())
+                        && left.volatile_markup
+                        && right.volatile_markup
+                        && l_base.is_some()
+                        && r_base.is_some()
+                        && l_base != l_dom
+                        && r_base != r_dom
+                }
+            };
+            if linked {
+                let ra = find(&mut parent, left.uid);
+                let rb = find(&mut parent, right.uid);
+                if ra != rb {
+                    let (lo, hi) = if ra < rb { (ra, rb) } else { (rb, ra) };
+                    parent.insert(hi, lo);
+                }
+            }
+        }
+    }
+
+    let mut groups: BTreeMap<i64, Vec<i64>> = BTreeMap::new();
+    for obs in &ordered {
+        let root = find(&mut parent, obs.uid);
+        let members = groups.entry(root).or_default();
+        if !members.contains(&obs.uid) {
+            members.push(obs.uid);
+        }
+    }
+    let mut clusters: Vec<Vec<i64>> = groups
+        .into_values()
+        .filter(|m| m.len() >= 2)
+        .map(|mut m| {
+            m.sort_unstable();
+            m
+        })
+        .collect();
+    clusters.sort_by_key(|m| m[0]);
+    clusters
+}
+
+/// `collusion_factor = 1 / cluster_size` (`1.0` outside any cluster), applied with the `/24`
+/// Sybil factor before `WEIGHTS_POWER`.
+pub fn compute_collusion_factors(observations: &[MinerObservation]) -> BTreeMap<i64, f64> {
+    let mut factors: BTreeMap<i64, f64> = observations.iter().map(|o| (o.uid, 1.0)).collect();
+    for members in compute_collusion_clusters(observations) {
+        let f = 1.0 / members.len() as f64;
+        for uid in members {
+            factors.insert(uid, f);
+        }
     }
     factors
 }
@@ -335,7 +465,11 @@ pub fn score_response(obs: &MinerObservation, sybil_factor: f64) -> f64 {
         return round_6(finite01(WAF_PARTIAL_SCORE * tier_mult * sf, 0.0));
     }
 
-    let c_detect = finite01(obs.correctness, 0.0);
+    let c_detect = if obs.false_positive {
+        0.0
+    } else {
+        finite01(obs.correctness, 0.0)
+    };
     let s_geo = finite01(obs.geo_score, 0.0);
     let n_component = finite01(
         (0.60 * finite01(obs.consensus_score, 0.0)) + (0.40 * finite01(obs.discovery_novelty, 0.0)),
@@ -349,7 +483,11 @@ pub fn score_response(obs: &MinerObservation, sybil_factor: f64) -> f64 {
         + (0.20 * n_component)
         + (0.10 * q_evid)
         + (0.10 * l_speed);
-    round_6(finite01(weighted * tier_mult * sf, 0.0))
+    let mut final_score = weighted * tier_mult * sf;
+    if obs.false_positive {
+        final_score *= 1.0 - FALSE_POSITIVE_TRUST_PENALTY;
+    }
+    round_6(finite01(final_score, 0.0))
 }
 
 fn safe_sharpen(value: f64, power: f64) -> f64 {
@@ -370,11 +508,13 @@ fn safe_sharpen(value: f64, power: f64) -> f64 {
 /// `N * (s/N)^p = s^p * N^(1-p)`: strictly below one honest miner for `p > 1`, and `1/N` at `p = 2`.
 pub const WEIGHTS_POWER: f64 = 2.0;
 
-/// Normalize positive scores with `^sharpen_power` sharpening to exact `1.0` via `1_000_000` integer units.
-pub fn normalize_weights(
+/// Fixed-point core of `normalize_weights`: integer units summing to exactly `WEIGHT_UNITS`
+/// (all zero when nothing is positive). Remainder goes one unit at a time to the top-scoring
+/// UIDs in ascending UID order. Bit-for-bit mirror of Python `normalize_weight_units`.
+pub fn normalize_weight_units(
     scores: &BTreeMap<i64, f64>,
     sharpen_power: f64,
-) -> Result<BTreeMap<i64, f64>> {
+) -> Result<BTreeMap<i64, i64>> {
     if !sharpen_power.is_finite() || sharpen_power <= 0.0 {
         return Err(VantageError::Validation(
             "sharpen_power must be finite and > 0.0".to_string(),
@@ -390,7 +530,7 @@ pub fn normalize_weights(
         .collect();
     let total: f64 = sharpened.values().sum();
     if total <= 0.0 || !total.is_finite() {
-        return Ok(sharpened.keys().map(|&uid| (uid, 0.0)).collect());
+        return Ok(sharpened.keys().map(|&uid| (uid, 0)).collect());
     }
 
     let mut units: BTreeMap<i64, i64> = sharpened
@@ -417,11 +557,123 @@ pub fn normalize_weights(
             }
         }
     }
+    Ok(units)
+}
 
-    Ok(units
+/// Normalize positive scores with `^sharpen_power` sharpening to exact `1.0` via `1_000_000` integer units.
+pub fn normalize_weights(
+    scores: &BTreeMap<i64, f64>,
+    sharpen_power: f64,
+) -> Result<BTreeMap<i64, f64>> {
+    Ok(normalize_weight_units(scores, sharpen_power)?
         .into_iter()
         .map(|(uid, count)| (uid, count as f64 / WEIGHT_UNITS as f64))
         .collect())
+}
+
+/// Miner-pool share in fixed-point units: `trunc(clamp(top / target, 0, 1) * WEIGHT_UNITS)`,
+/// `0` when no miner passed the Hard Gate this round.
+pub fn miner_share_units(top_score: f64, target: f64, any_hard_gate_pass: bool) -> Result<i64> {
+    if !target.is_finite() || target <= 0.0 {
+        return Err(VantageError::Validation(
+            "target must be finite and > 0.0".to_string(),
+        ));
+    }
+    if !any_hard_gate_pass {
+        return Ok(0);
+    }
+    let top = finite01(top_score, 0.0);
+    if top >= target {
+        return Ok(WEIGHT_UNITS);
+    }
+    Ok((((top / target) * WEIGHT_UNITS as f64) as i64).clamp(0, WEIGHT_UNITS))
+}
+
+/// Result of `apply_reserve_burn`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReserveBurnOutcome {
+    pub weights: BTreeMap<i64, f64>,
+    pub units: BTreeMap<i64, i64>,
+    pub reserve_burn_share: f64,
+    pub miner_share: f64,
+    pub top_miner_score: f64,
+    pub burn_uid: Option<i64>,
+    pub triggered: bool,
+}
+
+/// Quality-floored reserve burn over an epoch's EMA scores (fixed-point, deterministic).
+/// Mirrors Python `subnet.reward.apply_reserve_burn` unit for unit.
+pub fn apply_reserve_burn(
+    ema_scores: &BTreeMap<i64, f64>,
+    burn_uid: Option<i64>,
+    target: f64,
+    any_hard_gate_pass: bool,
+    sharpen_power: f64,
+) -> Result<ReserveBurnOutcome> {
+    let top_of = |m: &BTreeMap<i64, f64>| {
+        m.values()
+            .map(|&v| finite01(v, 0.0))
+            .fold(0.0_f64, f64::max)
+    };
+    let Some(burn) = burn_uid.filter(|b| ema_scores.contains_key(b)) else {
+        let units = normalize_weight_units(ema_scores, sharpen_power)?;
+        let any_positive = units.values().any(|&c| c > 0);
+        return Ok(ReserveBurnOutcome {
+            weights: units
+                .iter()
+                .map(|(&u, &c)| (u, c as f64 / WEIGHT_UNITS as f64))
+                .collect(),
+            units,
+            reserve_burn_share: 0.0,
+            miner_share: if any_positive { 1.0 } else { 0.0 },
+            top_miner_score: top_of(ema_scores),
+            burn_uid: None,
+            triggered: false,
+        });
+    };
+
+    let miner_scores: BTreeMap<i64, f64> = ema_scores
+        .iter()
+        .filter(|(&u, _)| u != burn)
+        .map(|(&u, &v)| (u, v))
+        .collect();
+    let top = top_of(&miner_scores);
+    let base_units = normalize_weight_units(&miner_scores, sharpen_power)?;
+    let share = if base_units.values().any(|&c| c > 0) {
+        miner_share_units(top, target, any_hard_gate_pass)?
+    } else {
+        0
+    };
+    let mut units: BTreeMap<i64, i64> = base_units
+        .iter()
+        .map(|(&u, &c)| (u, (c * share) / WEIGHT_UNITS))
+        .collect();
+    let remainder = share - units.values().sum::<i64>();
+    let mut order: Vec<i64> = base_units
+        .iter()
+        .filter(|(_, &c)| c > 0)
+        .map(|(&u, _)| u)
+        .collect();
+    order.sort_by(|a, b| base_units[b].cmp(&base_units[a]).then_with(|| a.cmp(b)));
+    for idx in 0..remainder.max(0) as usize {
+        if let Some(entry) = units.get_mut(&order[idx % order.len()]) {
+            *entry += 1;
+        }
+    }
+    let burn_units = WEIGHT_UNITS - share;
+    units.insert(burn, burn_units);
+    Ok(ReserveBurnOutcome {
+        weights: units
+            .iter()
+            .map(|(&u, &c)| (u, c as f64 / WEIGHT_UNITS as f64))
+            .collect(),
+        units,
+        reserve_burn_share: burn_units as f64 / WEIGHT_UNITS as f64,
+        miner_share: share as f64 / WEIGHT_UNITS as f64,
+        top_miner_score: round_6(top),
+        burn_uid: Some(burn),
+        triggered: burn_units > 0,
+    })
 }
 
 /// Convert float weights to a normalised `u16` vector summing strictly to `scale` (`65535`).
@@ -517,6 +769,7 @@ pub fn compute_epoch_ema(
     }
 
     let sybil_factors = compute_sybil_factors(observations);
+    let collusion_factors = compute_collusion_factors(observations);
     let consensus_scores = compute_consensus_scores(observations);
     let has_prev = previous_ema.is_some_and(|m| !m.is_empty());
     let mut ema_scores = BTreeMap::new();
@@ -528,7 +781,8 @@ pub fn compute_epoch_ema(
         }
         let mut effective_obs = obs.clone();
         effective_obs.consensus_score = *consensus_scores.get(&obs.uid).unwrap_or(&0.0);
-        let sf = *sybil_factors.get(&obs.uid).unwrap_or(&1.0);
+        let sf = *sybil_factors.get(&obs.uid).unwrap_or(&1.0)
+            * *collusion_factors.get(&obs.uid).unwrap_or(&1.0);
         let raw = score_response(&effective_obs, sf);
         let prior = match previous_ema.and_then(|m| m.get(&obs.uid).copied()) {
             Some(p) => finite01(p, 0.0),

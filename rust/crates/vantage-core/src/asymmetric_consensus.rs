@@ -207,6 +207,7 @@ mod tests {
                 status_class: "ok".to_string(),
                 max_latency_ms: 12000.0,
                 region: Some(region.to_string()),
+                ..Default::default()
             },
             reported_malicious: malicious,
             zktls_verified: zktls,

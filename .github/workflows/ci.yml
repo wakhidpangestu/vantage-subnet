@@ -59,7 +59,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p artifacts
-          pytest -v --ignore=tests/unit/core/test_rust_parity.py --junitxml=artifacts/pytest-results.xml | tee artifacts/pytest.log
+          pytest -v --ignore=tests/unit/core/test_rust_parity.py --ignore=tests/unit/core/test_mechanism_v2_parity.py --junitxml=artifacts/pytest-results.xml | tee artifacts/pytest.log
 
       - name: Run canary local demo, incentive simulation, and audit bundle export
         run: |
@@ -326,7 +326,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p rust/artifacts
-          pytest -v -rs tests/unit/core/test_rust_parity.py --junitxml=rust/artifacts/rust-parity-pytest.xml 2>&1 | tee rust/artifacts/rust-parity-pytest.log
+          pytest -v -rs tests/unit/core/test_rust_parity.py tests/unit/core/test_mechanism_v2_parity.py --junitxml=rust/artifacts/rust-parity-pytest.xml 2>&1 | tee rust/artifacts/rust-parity-pytest.log
 
       - name: Build vantage-tlsn (real TLSNotary verifier)
         run: cargo build --release --manifest-path rust/tlsn-witness/Cargo.toml

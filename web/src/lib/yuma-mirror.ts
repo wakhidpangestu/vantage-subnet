@@ -1,5 +1,7 @@
 ﻿/**
- * Local mirror of subnet/reward.py (hard gates, /24 Sybil decay, tier caps, ^2 WEIGHTS_POWER sharpening, u16 normalisation).
+ * Local mirror of subnet/reward.py (hard gates, /24 Sybil decay, cross-prefix collusion decay,
+ * false-positive trust penalty, tier caps, ^2 WEIGHTS_POWER sharpening, fixed-point units,
+ * quality-floored reserve burn to UID 0, u16 normalisation).
  * Used only as an offline fallback and for CRv3 copier comparison; live weights come from POST /v1/simulate.
  */
 
@@ -23,6 +25,14 @@ export interface SimMinerInput {
   canaryPassed: boolean;
   statusClass: SimStatusClass;
   isSubject?: boolean;
+  /** Miner flagged a verified benign or decoy target as malicious. */
+  falsePositive?: boolean;
+  /** SHA-256 of the validator's own baseline fetch for this target. */
+  baselineDomHash?: string;
+  /** Returned HTML carries per-request tokens (nonce, Ray-ID, CSRF, ts/nonce/cb query). */
+  volatileMarkup?: boolean;
+  /** Digest of the miner's unique witness artifact. */
+  witnessDigest?: string;
 }
 
 export interface SimMinerComputed extends SimMinerInput {
@@ -30,6 +40,7 @@ export interface SimMinerComputed extends SimMinerInput {
   hardGateReason: string;
   tierMultiplier: number;
   sybilFactor: number;
+  collusionFactor: number;
   consensusScore: number;
   speedScore: number;
   rawScore: number;
@@ -68,6 +79,11 @@ export const WEIGHT_UNITS = 1_000_000;
 export const U16_SCALE = 65535;
 // Mirrors subnet/reward.py WEIGHTS_POWER and vantage_core::reward::WEIGHTS_POWER.
 export const SHARPEN_POWER = 2.0;
+// Mirrors QUALITY_EMISSION_TARGET / RESERVE_BURN_UID / FALSE_POSITIVE_TRUST_PENALTY in
+// subnet/reward.py and vantage_core::reward.
+export const QUALITY_EMISSION_TARGET = 0.6;
+export const RESERVE_BURN_UID = 0;
+export const FALSE_POSITIVE_TRUST_PENALTY = 0.5;
 
 export const SIMULATOR_PRESETS: SimulatorPreset[] = [
   {
@@ -154,6 +170,7 @@ function describeHardGate(obs: SimMinerInput, sybilFactor: number, tierMult: num
   if (obs.geoScore < GEO_GATE_THRESHOLD) return `geo_score < ${GEO_GATE_THRESHOLD.toFixed(2)}`;
   if (obs.latencyMs > obs.maxLatencyMs || obs.latencyMs < 0) return "Exceeded deadline_ms";
   if (obs.statusClass === "waf_blocked") return "WAF partial (0.30x)";
+  if (obs.falsePositive === true) return `False positive (${(1 - FALSE_POSITIVE_TRUST_PENALTY).toFixed(2)}x trust)`;
   if (sybilFactor < 1.0) return `Shared /24 (${sybilFactor.toFixed(2)}x)`;
   if (tierMult < 1.0) return `${tierMult.toFixed(2)}x datacenter cap`;
   return "All 4 gates passed";
@@ -203,6 +220,211 @@ export function computeSybilFactors(observations: SimMinerInput[]): Record<numbe
     out[obs.uid] = 1.0 / counts[prefixByUid[obs.uid]];
   }
   return out;
+}
+
+function nonEmpty(value: string | undefined): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function prefixBucket(obs: SimMinerInput): string {
+  const raw = typeof obs.ipPrefixHash === "string" ? obs.ipPrefixHash.trim() : "";
+  return raw || UNVERIFIED_PREFIX_BUCKET;
+}
+
+function regionBucket(region: string | undefined): string {
+  return typeof region === "string" && region.trim() ? region.trim() : "__global__";
+}
+
+/**
+ * Cross-prefix mirror / proxy-relay clusters (size >= 2). Same rules and order as
+ * compute_collusion_clusters in subnet/reward.py and the Rust reward module.
+ */
+export function computeCollusionClusters(observations: SimMinerInput[]): number[][] {
+  const ordered = observations
+    .filter((o) => Number.isInteger(o.uid) && o.uid >= 0 && o.evidenceValid)
+    .sort((a, b) => a.uid - b.uid);
+  const parent = new Map<number, number>();
+  for (const o of ordered) parent.set(o.uid, o.uid);
+  const find = (uid: number): number => {
+    let cur = uid;
+    while (parent.get(cur) !== cur) {
+      const p = parent.get(cur) as number;
+      const gp = parent.get(p) as number;
+      parent.set(cur, gp);
+      cur = gp;
+    }
+    return cur;
+  };
+  for (let i = 0; i < ordered.length; i += 1) {
+    for (let j = i + 1; j < ordered.length; j += 1) {
+      const left = ordered[i];
+      const right = ordered[j];
+      if (left.uid === right.uid || prefixBucket(left) === prefixBucket(right)) continue;
+      const lWit = nonEmpty(left.witnessDigest);
+      let linked = lWit !== null && lWit === nonEmpty(right.witnessDigest);
+      if (!linked && left.statusClass === "ok" && right.statusClass === "ok") {
+        const lDom = nonEmpty(left.domHash);
+        const rDom = nonEmpty(right.domHash);
+        const lBase = nonEmpty(left.baselineDomHash);
+        const rBase = nonEmpty(right.baselineDomHash);
+        linked =
+          lDom !== null &&
+          lDom === rDom &&
+          regionBucket(left.region) !== regionBucket(right.region) &&
+          left.volatileMarkup === true &&
+          right.volatileMarkup === true &&
+          lBase !== null &&
+          rBase !== null &&
+          lBase !== lDom &&
+          rBase !== rDom;
+      }
+      if (linked) {
+        const ra = find(left.uid);
+        const rb = find(right.uid);
+        if (ra !== rb) parent.set(Math.max(ra, rb), Math.min(ra, rb));
+      }
+    }
+  }
+  const groups = new Map<number, number[]>();
+  for (const o of ordered) {
+    const root = find(o.uid);
+    const members = groups.get(root) ?? [];
+    if (!members.includes(o.uid)) members.push(o.uid);
+    groups.set(root, members);
+  }
+  return Array.from(groups.values())
+    .filter((m) => m.length >= 2)
+    .map((m) => [...m].sort((a, b) => a - b))
+    .sort((a, b) => a[0] - b[0]);
+}
+
+/** collusion_factor = 1 / cluster_size (1.0 outside any cluster), applied before ^2 sharpening. */
+export function computeCollusionFactors(observations: SimMinerInput[]): Record<number, number> {
+  const out: Record<number, number> = {};
+  for (const o of observations) out[o.uid] = 1.0;
+  for (const members of computeCollusionClusters(observations)) {
+    for (const uid of members) out[uid] = 1.0 / members.length;
+  }
+  return out;
+}
+
+/** Fixed-point core of normalize_weights (Python normalize_weight_units, Rust parity). */
+export function normalizeWeightUnits(
+  scores: Record<number, number>,
+  sharpenPower = SHARPEN_POWER
+): Record<number, number> {
+  const uids = Object.keys(scores)
+    .map(Number)
+    .sort((a, b) => a - b);
+  const sharpened: Record<number, number> = {};
+  for (const uid of uids) {
+    const v = scores[uid];
+    const out = Number.isFinite(v) && v > 0 ? Math.pow(v, sharpenPower) : 0.0;
+    sharpened[uid] = Number.isFinite(out) ? out : 0.0;
+  }
+  let total = 0;
+  for (const uid of uids) total += sharpened[uid];
+  const units: Record<number, number> = {};
+  if (total <= 0.0 || !Number.isFinite(total)) {
+    for (const uid of uids) units[uid] = 0;
+    return units;
+  }
+  let sum = 0;
+  for (const uid of uids) {
+    units[uid] = Math.trunc((sharpened[uid] / total) * WEIGHT_UNITS);
+    sum += units[uid];
+  }
+  const remainder = WEIGHT_UNITS - sum;
+  if (remainder !== 0) {
+    const maxVal = Math.max(...uids.map((u) => sharpened[u]));
+    const top = uids.filter((u) => sharpened[u] === maxVal);
+    const step = remainder > 0 ? 1 : -1;
+    for (let idx = 0; idx < Math.abs(remainder); idx += 1) {
+      units[top[idx % top.length]] += step;
+    }
+  }
+  return units;
+}
+
+/** Miner-pool share in fixed-point units (Python miner_share_units). */
+export function minerShareUnits(
+  topScore: number,
+  target = QUALITY_EMISSION_TARGET,
+  anyHardGatePass = true
+): number {
+  if (!Number.isFinite(target) || target <= 0) throw new Error("target must be finite and > 0.0");
+  if (!anyHardGatePass) return 0;
+  const top = clamp01(topScore);
+  if (top >= target) return WEIGHT_UNITS;
+  return Math.max(0, Math.min(WEIGHT_UNITS, Math.trunc((top / target) * WEIGHT_UNITS)));
+}
+
+export interface ReserveBurnOutcome {
+  units: Record<number, number>;
+  weights: Record<number, number>;
+  reserveBurnShare: number;
+  minerShare: number;
+  topMinerScore: number;
+  burnUid: number | null;
+  triggered: boolean;
+}
+
+/** Quality-floored reserve burn (Python apply_reserve_burn, Rust apply_reserve_burn). */
+export function applyReserveBurn(
+  emaScores: Record<number, number>,
+  opts: { burnUid?: number | null; target?: number; anyHardGatePass?: boolean } = {}
+): ReserveBurnOutcome {
+  const burnUid = opts.burnUid === undefined ? RESERVE_BURN_UID : opts.burnUid;
+  const target = opts.target ?? QUALITY_EMISSION_TARGET;
+  const anyPass = opts.anyHardGatePass ?? true;
+  const toWeights = (units: Record<number, number>) => {
+    const w: Record<number, number> = {};
+    for (const [k, v] of Object.entries(units)) w[Number(k)] = v / WEIGHT_UNITS;
+    return w;
+  };
+  const topOf = (m: Record<number, number>) =>
+    Object.values(m).reduce((acc, v) => Math.max(acc, clamp01(v)), 0.0);
+  if (burnUid === null || !(burnUid in emaScores)) {
+    const units = normalizeWeightUnits(emaScores);
+    return {
+      units,
+      weights: toWeights(units),
+      reserveBurnShare: 0.0,
+      minerShare: Object.values(units).some((c) => c > 0) ? 1.0 : 0.0,
+      topMinerScore: topOf(emaScores),
+      burnUid: null,
+      triggered: false,
+    };
+  }
+  const minerScores: Record<number, number> = {};
+  for (const [k, v] of Object.entries(emaScores)) {
+    if (Number(k) !== burnUid) minerScores[Number(k)] = v;
+  }
+  const top = topOf(minerScores);
+  const base = normalizeWeightUnits(minerScores);
+  const share = Object.values(base).some((c) => c > 0) ? minerShareUnits(top, target, anyPass) : 0;
+  const units: Record<number, number> = {};
+  let sum = 0;
+  for (const [k, c] of Object.entries(base)) {
+    units[Number(k)] = Math.floor((c * share) / WEIGHT_UNITS);
+    sum += units[Number(k)];
+  }
+  const order = Object.keys(base)
+    .map(Number)
+    .filter((u) => base[u] > 0)
+    .sort((a, b) => base[b] - base[a] || a - b);
+  for (let idx = 0; idx < share - sum; idx += 1) units[order[idx % order.length]] += 1;
+  const burnUnits = WEIGHT_UNITS - share;
+  units[burnUid] = burnUnits;
+  return {
+    units,
+    weights: toWeights(units),
+    reserveBurnShare: burnUnits / WEIGHT_UNITS,
+    minerShare: share / WEIGHT_UNITS,
+    topMinerScore: Number(top.toFixed(6)),
+    burnUid,
+    triggered: burnUnits > 0,
+  };
 }
 
 function computeConsensusScores(observations: SimMinerInput[]): Record<number, number> {
@@ -314,6 +536,7 @@ export function normaliseU16Vector(weights: number[], scale = U16_SCALE): number
 
 export function computeCohortMirror(cohort: SimMinerInput[]): SimMinerComputed[] {
   const sybilFactors = computeSybilFactors(cohort);
+  const collusionFactors = computeCollusionFactors(cohort);
   const consensusScores = computeConsensusScores(cohort);
 
   const rawByUid: Record<number, number> = {};
@@ -321,7 +544,7 @@ export function computeCohortMirror(cohort: SimMinerInput[]): SimMinerComputed[]
   const speedByUid: Record<number, number> = {};
 
   for (const m of cohort) {
-    const sf = clamp01(sybilFactors[m.uid] ?? 1.0);
+    const sf = clamp01((sybilFactors[m.uid] ?? 1.0) * (collusionFactors[m.uid] ?? 1.0));
     const tierMult = TIER_MULTIPLIERS[m.asnTier] ?? 0.0;
     const speed = computeSpeedScore(m.latencyMs, LATENCY_FLOOR_MS, m.maxLatencyMs);
     speedByUid[m.uid] = speed;
@@ -339,7 +562,7 @@ export function computeCohortMirror(cohort: SimMinerInput[]): SimMinerComputed[]
       continue;
     }
 
-    const cDetect = clamp01(m.correctness);
+    const cDetect = m.falsePositive === true ? 0.0 : clamp01(m.correctness);
     const sGeo = clamp01(m.geoScore);
     const cCons = clamp01(consensusScores[m.uid] ?? 0.5);
     const nComp = clamp01(0.6 * cCons + 0.4 * clamp01(m.discoveryNovelty));
@@ -347,7 +570,8 @@ export function computeCohortMirror(cohort: SimMinerInput[]): SimMinerComputed[]
 
     const weighted =
       0.35 * cDetect + 0.25 * sGeo + 0.2 * nComp + 0.1 * qEvid + 0.1 * speed;
-    const raw = Number(clamp01(weighted * tierMult * sf).toFixed(6));
+    const fpFactor = m.falsePositive === true ? 1.0 - FALSE_POSITIVE_TRUST_PENALTY : 1.0;
+    const raw = Number(clamp01(weighted * tierMult * sf * fpFactor).toFixed(6));
     rawByUid[m.uid] = raw;
     sharpenedByUid[m.uid] = raw > 0 ? Math.pow(raw, SHARPEN_POWER) : 0.0;
   }
@@ -393,6 +617,7 @@ export function computeCohortMirror(cohort: SimMinerInput[]): SimMinerComputed[]
       hardGateReason: describeHardGate(m, sf, tm),
       tierMultiplier: tm,
       sybilFactor: sf,
+      collusionFactor: collusionFactors[m.uid] ?? 1.0,
       consensusScore: consensusScores[m.uid] ?? 0.0,
       speedScore: speedByUid[m.uid] ?? 0.0,
       rawScore: rawByUid[m.uid] ?? 0.0,

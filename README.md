@@ -112,7 +112,7 @@ Because multi-region browser discovery takes 5 to 12 seconds and cannot block ev
 
 ## Incentive Mechanism & Red-Team Summary (`30%` Judging Weight)
 
-All scoring math is parity-implemented in [`rust/crates/vantage-core/src/reward.rs`](rust/crates/vantage-core/src/reward.rs) and [`subnet/reward.py`](subnet/reward.py) (full formal proof and 13-row matrix in [`docs/mechanism.md`](docs/mechanism.md)).
+All scoring math is parity-implemented in [`rust/crates/vantage-core/src/reward.rs`](rust/crates/vantage-core/src/reward.rs) and [`subnet/reward.py`](subnet/reward.py) (full formal proof, mechanism v2 reserve burn / anti-collusion / false-positive rules, and 15-row matrix in [`docs/mechanism.md`](docs/mechanism.md)).
 
 <p align="center">
   <img src="./docs/assets/readme/diagram_pbqc_consensus.png" alt="Vantage Physics-Bounded Quorum Consensus, 1-vs-7 Asymmetric Override, WEIGHTS_POWER = 2.0 Sybil Curve, and Cheater EMA Decay" width="100%" />
@@ -420,7 +420,7 @@ Tracked via `scripts/ops/checkpoint2_readiness.py` (`VERIFIED_LOCAL: VERIFIED`, 
 
 ## Documentation Index
 
-- [Formal Mechanism Specification](docs/mechanism.md) : Verifier-vs-solver asymmetric cost proof, Hard Gate & scoring math, 13-row red-team Attack -> Defense -> Test matrix, `18% / 41% / 41%` emission split & Yuma3 collusion proof
+- [Formal Mechanism Specification](docs/mechanism.md) : Verifier-vs-solver asymmetric cost proof, Hard Gate & scoring math, 15-row red-team Attack -> Defense -> Test matrix, mechanism v2 (UID 0 reserve burn, blind canaries, cross-prefix collusion, false-positive penalty), `18% / 41% / 41%` emission split & Yuma3 collusion proof
 - [Operations Runbook](docs/operations.md) : Run the stack, deploy the registry to chain 945, publish epoch roots, move to quorum governance, pre-deployment checklist
 - [Configuration Reference](docs/configuration.md) : Every environment variable the code reads, with defaults and which component uses it
 - [Smart Contract](contracts/README.md) & [Security Review](contracts/audit/2026-12-13-solidity-auditor.md) : `VantageThreatRegistry` v3 API, governance model, live chain 945 deployment (`0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`, `77/77` Foundry) and 3-pass audit report

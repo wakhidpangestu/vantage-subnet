@@ -1,0 +1,392 @@
+{
+  "axon_refresh_due": [
+    false,
+    true
+  ],
+  "burn": [
+    {
+      "burn_uid": 0,
+      "miner_share": 0.183333,
+      "name": "datacenter_only_cohort",
+      "reserve_burn_share": 0.816667,
+      "top_miner_score": 0.11,
+      "triggered": true,
+      "unit_sum": 1000000,
+      "units": {
+        "0": 816667,
+        "1": 119910,
+        "2": 63423
+      }
+    },
+    {
+      "burn_uid": 0,
+      "miner_share": 1.0,
+      "name": "full_quality_no_burn",
+      "reserve_burn_share": 0.0,
+      "top_miner_score": 0.9,
+      "triggered": false,
+      "unit_sum": 1000000,
+      "units": {
+        "0": 0,
+        "1": 623077,
+        "2": 376923
+      }
+    },
+    {
+      "burn_uid": 0,
+      "miner_share": 0.0,
+      "name": "zero_hard_gate_pass",
+      "reserve_burn_share": 1.0,
+      "top_miner_score": 0.4,
+      "triggered": true,
+      "unit_sum": 1000000,
+      "units": {
+        "0": 1000000,
+        "1": 0,
+        "2": 0
+      }
+    },
+    {
+      "burn_uid": null,
+      "miner_share": 1.0,
+      "name": "burn_uid_absent",
+      "reserve_burn_share": 0.0,
+      "top_miner_score": 0.11,
+      "triggered": false,
+      "unit_sum": 1000000,
+      "units": {
+        "1": 654055,
+        "2": 345945
+      }
+    },
+    {
+      "burn_uid": null,
+      "miner_share": 1.0,
+      "name": "burn_disabled",
+      "reserve_burn_share": 0.0,
+      "top_miner_score": 0.5,
+      "triggered": false,
+      "unit_sum": 1000000,
+      "units": {
+        "0": 931099,
+        "1": 45065,
+        "2": 23836
+      }
+    },
+    {
+      "burn_uid": 0,
+      "miner_share": 0.0,
+      "name": "all_zero_miners",
+      "reserve_burn_share": 1.0,
+      "top_miner_score": 0.0,
+      "triggered": true,
+      "unit_sum": 1000000,
+      "units": {
+        "0": 1000000,
+        "1": 0,
+        "2": 0
+      }
+    },
+    {
+      "burn_uid": 0,
+      "miner_share": 0.75,
+      "name": "unverified_claim_cohort",
+      "reserve_burn_share": 0.25,
+      "top_miner_score": 0.45,
+      "triggered": true,
+      "unit_sum": 1000000,
+      "units": {
+        "0": 250000,
+        "3": 306819,
+        "4": 306818,
+        "5": 136363
+      }
+    },
+    {
+      "burn_uid": 0,
+      "miner_share": 0.5,
+      "name": "seven_way_tie_remainder",
+      "reserve_burn_share": 0.5,
+      "top_miner_score": 0.3,
+      "triggered": true,
+      "unit_sum": 1000000,
+      "units": {
+        "0": 500000,
+        "1": 71430,
+        "2": 71429,
+        "3": 71429,
+        "4": 71428,
+        "5": 71428,
+        "6": 71428,
+        "7": 71428
+      }
+    }
+  ],
+  "canary_verdicts": [
+    "cloaked_malicious",
+    "clean",
+    "cloaked_malicious",
+    "clean",
+    "phishing_risk",
+    "phishing_risk",
+    "clean",
+    "clean",
+    "cloaked_malicious",
+    "clean",
+    "cloaked_malicious",
+    "clean",
+    null,
+    null
+  ],
+  "constants": {
+    "false_positive_trust_penalty": 0.5,
+    "quality_emission_target": 0.6,
+    "reserve_burn_uid": 0,
+    "weight_units": 1000000
+  },
+  "freshness_token": "7d85ba7d0b0f1325843de5fe8ec9d196",
+  "kit_rotation": [
+    "",
+    "permit2-kit",
+    "metamask-airdrop-claim",
+    "clean",
+    "app",
+    "",
+    "permit2-kit",
+    "metamask-airdrop-claim",
+    "clean",
+    "app"
+  ],
+  "observations": [
+    {
+      "clusters": [
+        [
+          1,
+          2
+        ]
+      ],
+      "collusion_factors": {
+        "1": 0.5,
+        "2": 0.5,
+        "3": 1.0
+      },
+      "ema": {
+        "1": 0.445214,
+        "2": 0.445214,
+        "3": 0.8904290000000001
+      },
+      "name": "cross_prefix_relay_mirror",
+      "units": {
+        "1": 166666,
+        "2": 166666,
+        "3": 666668
+      }
+    },
+    {
+      "clusters": [],
+      "collusion_factors": {
+        "1": 1.0,
+        "2": 1.0,
+        "3": 1.0
+      },
+      "ema": {
+        "1": 0.8904290000000001,
+        "2": 0.8904290000000001,
+        "3": 0.8904290000000001
+      },
+      "name": "honest_structural_match_no_penalty",
+      "units": {
+        "1": 333334,
+        "2": 333333,
+        "3": 333333
+      }
+    },
+    {
+      "clusters": [],
+      "collusion_factors": {
+        "1": 1.0,
+        "2": 1.0
+      },
+      "ema": {
+        "1": 0.8904290000000001,
+        "2": 0.8904290000000001
+      },
+      "name": "static_site_matches_baseline_no_penalty",
+      "units": {
+        "1": 500000,
+        "2": 500000
+      }
+    },
+    {
+      "clusters": [],
+      "collusion_factors": {
+        "1": 1.0,
+        "2": 1.0
+      },
+      "ema": {
+        "1": 0.8904290000000001,
+        "2": 0.8904290000000001
+      },
+      "name": "non_volatile_identical_no_penalty",
+      "units": {
+        "1": 500000,
+        "2": 500000
+      }
+    },
+    {
+      "clusters": [
+        [
+          4,
+          5,
+          6
+        ]
+      ],
+      "collusion_factors": {
+        "4": 0.3333333333333333,
+        "5": 0.3333333333333333,
+        "6": 0.3333333333333333,
+        "7": 1.0
+      },
+      "ema": {
+        "4": 0.31681000000000004,
+        "5": 0.31681000000000004,
+        "6": 0.31681000000000004,
+        "7": 0.950429
+      },
+      "name": "duplicate_witness_ring_of_three",
+      "units": {
+        "4": 83333,
+        "5": 83333,
+        "6": 83333,
+        "7": 750001
+      }
+    },
+    {
+      "clusters": [],
+      "collusion_factors": {
+        "1": 1.0,
+        "2": 1.0
+      },
+      "ema": {
+        "1": 0.445214,
+        "2": 0.445214
+      },
+      "name": "same_prefix_left_to_sybil",
+      "units": {
+        "1": 500000,
+        "2": 500000
+      }
+    },
+    {
+      "clusters": [],
+      "collusion_factors": {
+        "1": 1.0,
+        "2": 1.0
+      },
+      "ema": {
+        "1": 0.9329290000000001,
+        "2": 0.308964
+      },
+      "name": "false_positive_spam",
+      "units": {
+        "1": 901163,
+        "2": 98837
+      }
+    },
+    {
+      "clusters": [],
+      "collusion_factors": {
+        "1": 1.0,
+        "2": 1.0
+      },
+      "ema": {
+        "1": 0.2385,
+        "2": 0.475214
+      },
+      "name": "datacenter_vs_residential",
+      "units": {
+        "1": 201203,
+        "2": 798797
+      }
+    }
+  ],
+  "units": [
+    {
+      "name": "three_way_tie",
+      "u16_sum": 65535,
+      "u16_weights": [
+        21845,
+        21845,
+        21845
+      ],
+      "units": {
+        "1": 333334,
+        "2": 333333,
+        "3": 333333
+      }
+    },
+    {
+      "name": "seven_way_tie",
+      "u16_sum": 65535,
+      "u16_weights": [
+        9363,
+        9362,
+        9362,
+        9362,
+        9362,
+        9362,
+        9362
+      ],
+      "units": {
+        "1": 142858,
+        "2": 142857,
+        "3": 142857,
+        "4": 142857,
+        "5": 142857,
+        "6": 142857,
+        "7": 142857
+      }
+    },
+    {
+      "name": "mixed",
+      "u16_sum": 65535,
+      "u16_weights": [
+        0,
+        1796,
+        12274,
+        51465
+      ],
+      "units": {
+        "1": 0,
+        "3": 27406,
+        "5": 187285,
+        "9": 785309
+      }
+    },
+    {
+      "name": "nan_inf_negative",
+      "u16_sum": 65535,
+      "u16_weights": [
+        0,
+        0,
+        0,
+        65535
+      ],
+      "units": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 1000000
+      }
+    }
+  ],
+  "volatile_markup": [
+    true,
+    true,
+    true,
+    true,
+    false,
+    false,
+    false
+  ]
+}

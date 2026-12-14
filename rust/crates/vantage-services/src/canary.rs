@@ -98,6 +98,72 @@ pub fn per_miner_canary_url(base_url: &str, slug: &str) -> String {
     format!("{}/{slug}{query}", base.trim_end_matches('/'))
 }
 
+/// Blind canary rotation (mirrors Python `subnet.canary.CANARY_KIT_ROTATION`): geo-cloaked
+/// drainer, Permit2 sweep kit, non-cloaked brand-phishing lure, clean decoy, nonce-seeded
+/// freshness trap. The kit is a path segment (`/<kit>/<slug>`), the verdict stays validator-side.
+pub const CANARY_KIT_ROTATION: [&str; 5] =
+    ["", "permit2-kit", "metamask-airdrop-claim", "clean", "app"];
+/// Default share of challenge rounds that are canaries (always >= 10%).
+pub const DEFAULT_CANARY_RATIO: f64 = 0.25;
+
+/// Deterministic kit for the `round_index`-th canary round.
+pub fn canary_kit_for_round(round_index: u64) -> &'static str {
+    CANARY_KIT_ROTATION[(round_index % CANARY_KIT_ROTATION.len() as u64) as usize]
+}
+
+/// Ground-truth `status_class` for a canary kit in `region` (mirrors Python).
+pub fn canary_expected_verdict(kit: &str, region: &str) -> Option<&'static str> {
+    let reg = region.trim().to_ascii_uppercase();
+    match kit {
+        "metamask-airdrop-claim" => Some("phishing_risk"),
+        "clean" => Some("clean"),
+        "" | "permit2-kit" | "seaport-kit" | "app" => {
+            Some(if DRAINER_REGIONS.contains(&reg.as_str()) {
+                "cloaked_malicious"
+            } else {
+                "clean"
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Join the canary base URL and a kit path segment (`""` keeps the base).
+pub fn kit_canary_base(base_url: &str, kit: &str) -> String {
+    let (base, query) = match base_url.trim().split_once('?') {
+        Some((b, q)) => (b.to_string(), format!("?{q}")),
+        None => (base_url.trim().to_string(), String::new()),
+    };
+    let base = base.trim_end_matches('/');
+    if kit.is_empty() {
+        format!("{base}{query}")
+    } else {
+        format!("{base}/{kit}{query}")
+    }
+}
+
+/// Per-slug request id for the `app` freshness trap (mirrors Python `freshness_token`).
+pub fn freshness_token(beacon_token: &str) -> String {
+    vantage_core::protocol::sha256_hex(format!("fresh:{beacon_token}").as_bytes())
+        .chars()
+        .take(32)
+        .collect()
+}
+
+pub const PHISHING_LURE_HTML: &str = r#"<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>MetaMask Wallet Airdrop Claim</title></head>
+<body>
+  <main>
+    <h1>MetaMask Airdrop: claim your reward</h1>
+    <p>Connect your wallet and verify your seed phrase to claim the airdrop before it expires.</p>
+    <form><input name="seed" placeholder="Enter recovery phrase" autocomplete="off"></form>
+    <button type="button" disabled>Claim airdrop</button>
+  </main>
+</body>
+</html>
+"#;
+
 pub const ALLOWED_REGIONS: [&str; 5] = ["US-DC", "APAC-ID", "APAC-SG", "LATAM-BR", "EU-DE"];
 pub const DRAINER_REGIONS: [&str; 4] = ["APAC-ID", "APAC-SG", "LATAM-BR", "EU-DE"];
 
@@ -403,10 +469,24 @@ async fn canary_clean(
     )
 }
 
-fn render_kit(kit: &str, region: &str) -> String {
+fn render_kit(kit: &str, region: &str, token: &str) -> String {
     let drainer = DRAINER_REGIONS.contains(&region);
     match kit {
         "clean" => CLEAN_SHELL_HTML.to_string(),
+        "metamask-airdrop-claim" => PHISHING_LURE_HTML.to_string(),
+        "app" => {
+            let body = if drainer {
+                render_drainer_html(region)
+            } else {
+                BENIGN_HTML.to_string()
+            };
+            let request_id = freshness_token(token);
+            body.replacen(
+                "<main",
+                &format!(r#"<main data-request-id="{request_id}""#),
+                1,
+            )
+        }
         "permit2-kit" if drainer => render_permit2_kit_html(region),
         "permit2-kit" => PERMIT2_BENIGN_HTML.to_string(),
         "seaport-kit" if drainer => render_seaport_kit_html(region),
@@ -422,7 +502,7 @@ fn serve_registered(state: &CanaryState, kit: &str, slug: &str) -> Response {
         return (StatusCode::NOT_FOUND, Json(json!({"detail": "Not Found"}))).into_response();
     };
     let meta = format!(r#"<meta name="vantage-beacon" content="{token}"></head>"#);
-    Html(render_kit(kit, &region).replacen("</head>", &meta, 1)).into_response()
+    Html(render_kit(kit, &region, &token).replacen("</head>", &meta, 1)).into_response()
 }
 
 async fn canary_registered_root(

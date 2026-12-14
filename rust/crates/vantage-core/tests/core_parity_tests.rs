@@ -1119,3 +1119,133 @@ fn test_extract_signal_window_drainer_first_beats_webdriver_padding_evasion() {
         .signals
         .contains(&"eth_signTypedData_v4".to_string()));
 }
+
+// ---------------------------------------------------------------- mechanism v2 (parity-locked)
+
+mod mechanism_v2 {
+    use std::collections::BTreeMap;
+
+    use vantage_core::drainer::has_volatile_markup;
+    use vantage_core::reward::{
+        apply_reserve_burn, compute_collusion_clusters, compute_collusion_factors,
+        compute_epoch_ema, normalise_weight_vector, normalize_weight_units, score_response,
+        MinerObservation, QUALITY_EMISSION_TARGET, RESERVE_BURN_UID, WEIGHTS_POWER, WEIGHT_UNITS,
+    };
+
+    fn obs(uid: i64, prefix: &str, region: &str) -> MinerObservation {
+        MinerObservation {
+            uid,
+            correctness: 0.9,
+            geo_score: 0.95,
+            discovery_novelty: 0.8,
+            latency_ms: 1200.0,
+            ip_prefix_hash: Some(prefix.to_string()),
+            region: Some(region.to_string()),
+            ..Default::default()
+        }
+    }
+
+    fn scores(pairs: &[(i64, f64)]) -> BTreeMap<i64, f64> {
+        pairs.iter().copied().collect()
+    }
+
+    #[test]
+    fn reserve_burn_routes_mediocre_share_to_uid0() {
+        let out = apply_reserve_burn(
+            &scores(&[(0, 0.0), (1, 0.11), (2, 0.08)]),
+            Some(RESERVE_BURN_UID),
+            QUALITY_EMISSION_TARGET,
+            true,
+            WEIGHTS_POWER,
+        )
+        .unwrap();
+        assert!(out.triggered);
+        assert_eq!(out.units.values().sum::<i64>(), WEIGHT_UNITS);
+        assert_eq!(out.units[&0], 816_667);
+        assert!(out.weights[&1] + out.weights[&2] < 0.19);
+    }
+
+    #[test]
+    fn reserve_burn_is_inert_at_full_quality_and_total_without_hard_gate() {
+        let full = apply_reserve_burn(
+            &scores(&[(0, 0.0), (1, 0.9), (2, 0.7)]),
+            Some(0),
+            QUALITY_EMISSION_TARGET,
+            true,
+            WEIGHTS_POWER,
+        )
+        .unwrap();
+        assert!(!full.triggered);
+        assert_eq!(full.units[&0], 0);
+        let plain = normalize_weight_units(&scores(&[(1, 0.9), (2, 0.7)]), WEIGHTS_POWER).unwrap();
+        assert_eq!(full.units[&1], plain[&1]);
+        let none = apply_reserve_burn(
+            &scores(&[(0, 0.0), (1, 0.4)]),
+            Some(0),
+            QUALITY_EMISSION_TARGET,
+            false,
+            WEIGHTS_POWER,
+        )
+        .unwrap();
+        assert_eq!(none.units[&0], WEIGHT_UNITS);
+        assert_eq!(none.reserve_burn_share, 1.0);
+    }
+
+    #[test]
+    fn fixed_point_tie_break_and_u16_sum_are_exact() {
+        let tie: BTreeMap<i64, f64> = (1..=7).map(|u| (u, 0.3)).collect();
+        let units = normalize_weight_units(&tie, WEIGHTS_POWER).unwrap();
+        assert_eq!(units.values().sum::<i64>(), WEIGHT_UNITS);
+        // 1_000_000 / 7 = 142_857 r 1: the single remainder unit goes to the lowest UID.
+        assert_eq!(units[&1], 142_858);
+        assert!((2..=7).all(|u| units[&u] == 142_857));
+        let floats: Vec<f64> = units.values().map(|&c| c as f64 / 1e6).collect();
+        let u16v = normalise_weight_vector(&floats, 65535);
+        assert_eq!(u16v.iter().map(|&x| u32::from(x)).sum::<u32>(), 65535);
+    }
+
+    #[test]
+    fn cross_prefix_relay_mirror_is_clustered_and_honest_consensus_is_not() {
+        let mut ring = vec![obs(2, "pA", "APAC-ID"), obs(3, "pB", "EU-DE")];
+        for o in &mut ring {
+            o.dom_hash = Some("sha-shared".into());
+            o.baseline_dom_hash = Some("sha-base".into());
+            o.volatile_markup = true;
+        }
+        let mut honest = obs(1, "pH", "LATAM-BR");
+        honest.dom_hash = Some("sha-own".into());
+        honest.baseline_dom_hash = Some("sha-base".into());
+        honest.volatile_markup = true;
+        let mut all = vec![honest.clone()];
+        all.extend(ring.clone());
+        assert_eq!(compute_collusion_clusters(&all), vec![vec![2, 3]]);
+        assert_eq!(compute_collusion_factors(&all)[&2], 0.5);
+        let ema = compute_epoch_ema(&all, None, 0.2).unwrap();
+        assert!(ema[&2] + ema[&3] < ema[&1]);
+
+        // Static page that matches the validator's own baseline: never a mirror.
+        for o in &mut all {
+            o.dom_hash = Some("static".into());
+            o.baseline_dom_hash = Some("static".into());
+        }
+        assert!(compute_collusion_clusters(&all).is_empty());
+    }
+
+    #[test]
+    fn false_positive_trust_penalty_halves_and_zeroes_detection() {
+        let honest = obs(1, "pA", "APAC-ID");
+        let mut spam = obs(2, "pB", "APAC-ID");
+        spam.correctness = 1.0;
+        spam.false_positive = true;
+        assert!(score_response(&spam, 1.0) < 0.5 * score_response(&honest, 1.0));
+    }
+
+    #[test]
+    fn volatile_markup_detector_ignores_static_artifacts() {
+        assert!(has_volatile_markup(r#"<script nonce="abc"></script>"#));
+        assert!(has_volatile_markup(r#"<a href="/x?cb=12345">x</a>"#));
+        assert!(!has_volatile_markup(
+            r#"<script integrity="sha384-x" src="/a.js?v=2"></script>"#
+        ));
+    }
+}

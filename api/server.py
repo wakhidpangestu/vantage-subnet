@@ -590,6 +590,29 @@ def _parse_validator_state(state_path: Path) -> Optional[Dict[str, Any]]:
     }
 
 
+MECHANISM_TELEMETRY_KEYS = (
+    "reserve_burn_uid",
+    "reserve_burn_share",
+    "miner_emission_share",
+    "top_miner_score",
+    "quality_emission_target",
+    "reserve_burn_triggered",
+    "collusion_clusters_last_step",
+    "collusion_clusters_total",
+    "false_positive_total",
+    "false_positive_uids_last_step",
+    "canary_challenges_total",
+    "total_challenges_total",
+    "canary_ratio_pct",
+)
+
+
+def mechanism_telemetry(runtime_metadata: Any) -> Dict[str, Any]:
+    """Mechanism v2 economics (reserve burn, collusion, false positives, canaries) for judges."""
+    runtime = runtime_metadata if isinstance(runtime_metadata, dict) else {}
+    return {key: runtime.get(key) for key in MECHANISM_TELEMETRY_KEYS}
+
+
 def _sha256_hex(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -3888,6 +3911,12 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 raw_status = meta.get("status_class")
                 status_class = str(raw_status) if raw_status is not None else "unobserved"
                 network_witness = _normalize_network_witness(meta.get("network_witness"))
+                raw_collusion = meta.get("collusion_factor")
+                collusion_factor = (
+                    round(float(raw_collusion), 4)
+                    if raw_collusion is not None and not isinstance(raw_collusion, bool)
+                    else None
+                )
 
                 miners.append(
                     {
@@ -3898,6 +3927,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                         "tier_multiplier": mult,
                         "ip_prefix_hash": str(ip_prefix) if ip_prefix is not None else None,
                         "sybil_factor": sybil_factor,
+                        "collusion_factor": collusion_factor,
+                        "false_positive": bool(meta.get("false_positive") is True),
                         "hard_gate_passed": hard_gate_passed,
                         "canary_passed": canary_passed,
                         "latency_ms": latency_ms,
@@ -4037,6 +4068,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         }
         if validator_runtime is not None:
             payload["validator_runtime"] = validator_runtime
+            payload["mechanism"] = mechanism_telemetry(validator_runtime)
         return payload
 
     auto_scan_inflight: Dict[Tuple[str, str], float] = {}

@@ -445,6 +445,8 @@ pub(crate) async fn telemetry(
                 "tier_multiplier": mult,
                 "ip_prefix_hash": ip_prefix,
                 "sybil_factor": meta.and_then(|m| m.get("sybil_factor")).cloned().unwrap_or(Value::Null),
+                "collusion_factor": meta.and_then(|m| m.get("collusion_factor")).cloned().unwrap_or(Value::Null),
+                "false_positive": meta.and_then(|m| m.get("false_positive")).and_then(Value::as_bool).unwrap_or(false),
                 "hard_gate_passed": meta.and_then(|m| m.get("hard_gate_passed")).cloned().unwrap_or(Value::Null),
                 "canary_passed": meta.and_then(|m| m.get("canary_passed")).cloned().unwrap_or(Value::Null),
                 "latency_ms": meta.and_then(|m| m.get("latency_ms")).cloned().unwrap_or(Value::Null),
@@ -500,6 +502,7 @@ pub(crate) async fn telemetry(
             "chain_verification_status": chain_verification_status,
             "is_simulated": false,
             "billing_status": "demo_metering_not_billing",
+            "mechanism": mechanism_telemetry(&runtime),
             "validator_runtime": runtime,
         })));
     }
@@ -870,4 +873,32 @@ pub(crate) async fn simulate_incentives(
         "u16_sum": u16_sum,
         "miners": miner_rows,
     })))
+}
+
+/// Mechanism v2 economics (reserve burn, collusion, false positives, canaries) for judges.
+/// Mirrors Python `api.server.mechanism_telemetry`.
+pub fn mechanism_telemetry(runtime: &Value) -> Value {
+    const KEYS: [&str; 13] = [
+        "reserve_burn_uid",
+        "reserve_burn_share",
+        "miner_emission_share",
+        "top_miner_score",
+        "quality_emission_target",
+        "reserve_burn_triggered",
+        "collusion_clusters_last_step",
+        "collusion_clusters_total",
+        "false_positive_total",
+        "false_positive_uids_last_step",
+        "canary_challenges_total",
+        "total_challenges_total",
+        "canary_ratio_pct",
+    ];
+    let mut out = serde_json::Map::new();
+    for key in KEYS {
+        out.insert(
+            key.to_string(),
+            runtime.get(key).cloned().unwrap_or(Value::Null),
+        );
+    }
+    Value::Object(out)
 }

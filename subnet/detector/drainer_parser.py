@@ -402,6 +402,29 @@ _HEX24_TOKEN_RE = re.compile(r"(^|[^0-9a-fx])[0-9a-f]{24,}\b", re.IGNORECASE)
 _TAG_NAME_RE = re.compile(r"<(/?[A-Za-z][A-Za-z0-9:-]*)")
 
 
+# Per-request tokens that two independent fetches of the same page can never share byte-for-byte.
+# Deliberately narrower than _VOLATILE_ATTR_RE: SRI ``integrity`` hashes, ``?v=`` cache busters,
+# UUIDs and long hex strings are often static build artifacts, so they do not count here.
+_PER_REQUEST_MARKUP_RE = re.compile(
+    r"""\b(?:nonce|data-nonce|data-request-id|data-ray-id|[a-z0-9_-]*csrf[-_]?token)\s*=\s*(?:"[^"]+"|'[^']+'|[^\s>"']+)"""
+    r"""|<meta\b[^>]*csrf[-_]?token[^>]*>"""
+    r"""|[?&](?:t|ts|nonce|cb)=[^&#"'\s>]+""",
+    re.IGNORECASE,
+)
+
+
+def has_volatile_markup(html: str) -> bool:
+    """True when ``html`` carries per-request tokens (CSP nonce, Ray-ID, CSRF, ts/nonce/cb query).
+
+    Used by the cross-miner mirror detector: two miners on different ``/24`` prefixes returning
+    byte-identical bytes for such a page fetched one copy and shared it. Mirrored in Rust as
+    ``vantage_core::drainer::has_volatile_markup``.
+    """
+    if not isinstance(html, str) or not html:
+        return False
+    return _PER_REQUEST_MARKUP_RE.search(_HTML_COMMENT_RE.sub("", html)) is not None
+
+
 def compute_structural_dom_hash(html: str, signals: List[str], is_malicious: bool) -> str:
     """Compute a canonical structural DOM hash invariant to volatile dynamic tokens."""
     _validate_html(html, "html")

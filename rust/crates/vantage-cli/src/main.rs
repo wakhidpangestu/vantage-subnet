@@ -639,6 +639,153 @@ fn build_parity_json() -> serde_json::Value {
         "sybil_missing_prefix_vectors": missing_pref_sybil,
         "cold_start_ema_vectors": cold_start_ema,
         "phishing_lure_vectors": phishing_lure_vectors,
+        "mechanism_v2_vectors": build_mechanism_v2_vectors(),
+    })
+}
+
+/// Shared mechanism fixture (`tests/fixtures/mechanism_parity_inputs.json`), compiled in so the
+/// Rust and Python engines score exactly the same inputs.
+const MECHANISM_PARITY_INPUTS: &str =
+    include_str!("../../../../tests/fixtures/mechanism_parity_inputs.json");
+
+fn parity_f64(v: &serde_json::Value) -> f64 {
+    match v {
+        serde_json::Value::String(s) => match s.as_str() {
+            "NaN" => f64::NAN,
+            "Infinity" => f64::INFINITY,
+            "-Infinity" => f64::NEG_INFINITY,
+            other => other.parse().unwrap_or(f64::NAN),
+        },
+        other => other.as_f64().unwrap_or(f64::NAN),
+    }
+}
+
+fn parity_score_map(v: &serde_json::Value) -> std::collections::BTreeMap<i64, f64> {
+    v.as_object()
+        .map(|m| {
+            m.iter()
+                .filter_map(|(k, val)| k.parse::<i64>().ok().map(|uid| (uid, parity_f64(val))))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn build_mechanism_v2_vectors() -> serde_json::Value {
+    use vantage_core::reward::{
+        apply_reserve_burn, compute_collusion_clusters, compute_collusion_factors,
+        compute_epoch_ema, normalise_weight_vector, normalize_weight_units, MinerObservation,
+        WEIGHTS_POWER,
+    };
+    let inputs: serde_json::Value =
+        serde_json::from_str(MECHANISM_PARITY_INPUTS).expect("mechanism parity fixture");
+
+    let burn: Vec<serde_json::Value> = inputs["burn_cases"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .map(|c| {
+            let out = apply_reserve_burn(
+                &parity_score_map(&c["ema"]),
+                c["burn_uid"].as_i64(),
+                c["target"].as_f64().unwrap_or(0.6),
+                c["any_pass"].as_bool().unwrap_or(true),
+                WEIGHTS_POWER,
+            )
+            .expect("burn");
+            json!({
+                "name": c["name"],
+                "units": out.units,
+                "reserve_burn_share": out.reserve_burn_share,
+                "miner_share": out.miner_share,
+                "top_miner_score": out.top_miner_score,
+                "burn_uid": out.burn_uid,
+                "triggered": out.triggered,
+                "unit_sum": out.units.values().sum::<i64>(),
+            })
+        })
+        .collect();
+
+    let units: Vec<serde_json::Value> = inputs["unit_cases"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .map(|c| {
+            let u = normalize_weight_units(&parity_score_map(&c["scores"]), WEIGHTS_POWER)
+                .expect("units");
+            let floats: Vec<f64> = u.values().map(|&x| x as f64 / 1_000_000.0).collect();
+            let u16v = normalise_weight_vector(&floats, 65535);
+            json!({
+                "name": c["name"],
+                "units": u,
+                "u16_weights": u16v,
+                "u16_sum": u16v.iter().map(|&x| u32::from(x)).sum::<u32>(),
+            })
+        })
+        .collect();
+
+    let observations: Vec<serde_json::Value> = inputs["observation_cases"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .map(|c| {
+            let obs: Vec<MinerObservation> =
+                serde_json::from_value(c["observations"].clone()).expect("observations");
+            let ema = compute_epoch_ema(&obs, None, 0.20).expect("ema");
+            let units = normalize_weight_units(&ema, WEIGHTS_POWER).expect("units");
+            json!({
+                "name": c["name"],
+                "clusters": compute_collusion_clusters(&obs),
+                "collusion_factors": compute_collusion_factors(&obs),
+                "ema": ema,
+                "units": units,
+            })
+        })
+        .collect();
+
+    let volatile: Vec<bool> = inputs["volatile_markup_cases"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .map(|c| vantage_core::drainer::has_volatile_markup(c["html"].as_str().unwrap_or("")))
+        .collect();
+
+    let verdicts: Vec<Option<&str>> = inputs["canary_verdict_cases"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .map(|c| {
+            vantage_services::canary::canary_expected_verdict(
+                c["kit"].as_str().unwrap_or(""),
+                c["region"].as_str().unwrap_or(""),
+            )
+        })
+        .collect();
+
+    json!({
+        "burn": burn,
+        "units": units,
+        "observations": observations,
+        "volatile_markup": volatile,
+        "canary_verdicts": verdicts,
+        "kit_rotation": (0u64..10)
+            .map(vantage_services::canary::canary_kit_for_round)
+            .collect::<Vec<&str>>(),
+        "freshness_token": vantage_services::canary::freshness_token("parity-token"),
+        "axon_refresh_due": [
+            vantage_services::miner::axon_refresh_due(103_599, 100_000),
+            vantage_services::miner::axon_refresh_due(103_600, 100_000),
+        ],
+        "constants": {
+            "quality_emission_target": vantage_core::reward::QUALITY_EMISSION_TARGET,
+            "reserve_burn_uid": vantage_core::reward::RESERVE_BURN_UID,
+            "false_positive_trust_penalty": vantage_core::reward::FALSE_POSITIVE_TRUST_PENALTY,
+            "weight_units": vantage_core::reward::WEIGHT_UNITS,
+        },
     })
 }
 

@@ -20,6 +20,7 @@ use vantage_core::asymmetric_consensus::{evaluate_asymmetric_consensus, Asymmetr
 use vantage_core::drainer::{
     analyze_html, analyze_script_js, compute_cloaking_delta, is_symmetric_static_web3_surface,
 };
+use vantage_core::drainer::{analyze_phishing_lure_html, has_volatile_markup};
 use vantage_core::geo_rtt::{
     evaluate_relativistic_rtt, lookup_anchor_coord, lookup_region_centroid, GeoRttVerdict,
     RttAttestation,
@@ -35,8 +36,9 @@ use vantage_core::protocol::{
     VantageProbeSynapse, MAX_CLOCK_SKEW_MS,
 };
 use vantage_core::reward::{
-    compute_epoch_ema, compute_sybil_factors, effective_tier_multiplier, normalize_weights,
-    passes_hard_gate, MinerObservation, WEIGHTS_POWER,
+    apply_reserve_burn, compute_collusion_clusters, compute_collusion_factors, compute_epoch_ema,
+    compute_sybil_factors, effective_tier_multiplier, passes_hard_gate, MinerObservation,
+    QUALITY_EMISSION_TARGET, WEIGHTS_POWER,
 };
 
 use crate::egress_witness::verify_rtt_attestation;
@@ -74,7 +76,12 @@ pub struct MinerEndpointBinding {
     pub expected_hybrid_pubkey: Option<HybridPublicKey>,
 }
 
-const VALID_STATUS_CLASSES: [&str; 3] = ["clean", "cloaked_malicious", "waf_blocked"];
+const VALID_STATUS_CLASSES: [&str; 4] =
+    ["clean", "cloaked_malicious", "phishing_risk", "waf_blocked"];
+/// Verdicts that accuse a target (false positive when the target is verified benign or a decoy).
+const MALICIOUS_VERDICTS: [&str; 2] = ["cloaked_malicious", "phishing_risk"];
+/// Bounded history of cross-prefix collusion clusters kept in runtime metadata.
+const MAX_COLLUSION_HISTORY: usize = 64;
 const VALID_CLEAN_HTTP_STATUS: [i64; 4] = [200, 301, 302, 304];
 const VALID_WAF_HTTP_STATUS: [i64; 3] = [403, 429, 503];
 
@@ -95,6 +102,10 @@ pub struct ChallengeRecord {
     pub receiver_hotkey: Option<String>,
     /// The canary origin never received this miner's beacon (not the miner's fault).
     pub canary_registration_failed: bool,
+    /// Canary kit served for this challenge (validator-side only).
+    pub canary_kit: Option<String>,
+    /// Ground-truth verdict for this challenge (validator-side only, never sent to miners).
+    pub expected_verdict: Option<String>,
 }
 
 /// Canary beacon for one `(nonce, region, hotkey)`: `sha256("{nonce}:{region}:{hotkey}:{secret}")`,
@@ -233,6 +244,12 @@ pub struct MinerTelemetryEntry {
     pub tier_multiplier: Option<f64>,
     pub ip_prefix_hash: Option<String>,
     pub sybil_factor: Option<f64>,
+    /// Cross-prefix mirror / relay collusion factor (`1 / cluster_size`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collusion_factor: Option<f64>,
+    /// The last scored probe flagged a verified benign or decoy target as malicious.
+    #[serde(default)]
+    pub false_positive: bool,
     pub hard_gate_passed: Option<bool>,
     pub canary_passed: bool,
     pub latency_ms: Option<f64>,
@@ -437,6 +454,10 @@ pub struct BaseValidator {
     pub tlsn_notary_keys: Vec<String>,
     /// `vantage-tlsn verify` output per `task_id:uid`, filled by `prepare_tlsn_witnesses`.
     pub tlsn_verified: HashMap<String, Result<Value, String>>,
+    /// Quality-floored reserve burn sink (`None` disables; `VANTAGE_RESERVE_BURN_UID`).
+    pub reserve_burn_uid: Option<i64>,
+    /// Top-miner EMA needed for the full miner share (`VANTAGE_QUALITY_EMISSION_TARGET`).
+    pub quality_emission_target: f64,
 }
 
 /// Maximum accepted size of a base64 TLSNotary presentation in a miner result.
@@ -517,6 +538,15 @@ impl BaseValidator {
                 .filter(|s| !s.is_empty())
                 .collect(),
             tlsn_verified: HashMap::new(),
+            reserve_burn_uid: std::env::var("VANTAGE_RESERVE_BURN_UID")
+                .ok()
+                .and_then(|v| v.trim().parse::<i64>().ok())
+                .filter(|v| *v >= 0),
+            quality_emission_target: std::env::var("VANTAGE_QUALITY_EMISSION_TARGET")
+                .ok()
+                .and_then(|v| v.trim().parse::<f64>().ok())
+                .filter(|v| v.is_finite() && *v > 0.0)
+                .unwrap_or(QUALITY_EMISSION_TARGET),
         };
         val.load_state();
         val
@@ -864,6 +894,8 @@ impl BaseValidator {
                 .filter(|h| !h.is_empty())
                 .map(ToString::to_string),
             canary_registration_failed: false,
+            canary_kit: None,
+            expected_verdict: None,
         };
         self.issued_challenges.insert(task_id.clone(), rec);
         self.issued_order.push(task_id.clone());
@@ -879,6 +911,15 @@ impl BaseValidator {
         syn.nonce = nonce;
         syn.deadline_ms = deadline_ms;
         syn
+    }
+
+    /// Tag an issued canary challenge with its kit and ground-truth verdict (validator-side).
+    pub fn tag_canary_kit(&mut self, task_id: &str, kit: &str) {
+        if let Some(rec) = self.issued_challenges.get_mut(task_id) {
+            rec.expected_verdict =
+                crate::canary::canary_expected_verdict(kit, &rec.target_region).map(str::to_string);
+            rec.canary_kit = Some(kit.to_string());
+        }
     }
 
     pub fn challenge_constraints_match(&self, resp: &VantageProbeSynapse) -> Option<i64> {
@@ -974,7 +1015,10 @@ impl BaseValidator {
         let Some(resp) = resp else {
             return false;
         };
-        if !matches!(resp.status_class.as_str(), "clean" | "cloaked_malicious") {
+        if !matches!(
+            resp.status_class.as_str(),
+            "clean" | "cloaked_malicious" | "phishing_risk"
+        ) {
             return false;
         }
         let status = resp
@@ -1208,6 +1252,8 @@ impl BaseValidator {
                 tier_multiplier: Some(mult),
                 ip_prefix_hash: resp.ip_prefix_hash.clone(),
                 sybil_factor: None,
+                collusion_factor: None,
+                false_positive: false,
                 hard_gate_passed: None,
                 canary_passed: true,
                 latency_ms: resp.latency_ms,
@@ -1559,6 +1605,33 @@ impl BaseValidator {
             return (fail_obs(deadline as f64, reg_name), rtt_eval);
         }
 
+        let issued_rec = self.issued_challenges.get(&resp.task_id);
+        let expected_verdict = issued_rec
+            .and_then(|r| r.expected_verdict.as_deref())
+            .filter(|v| VALID_STATUS_CLASSES.contains(v));
+        let baseline_dom_hash = issued_rec
+            .and_then(|r| r.baseline_html.as_deref())
+            .filter(|h| !h.is_empty())
+            .map(|h| {
+                let prefix: String = h.chars().take(MAX_EVIDENCE_HTML_CHARS).collect();
+                sha256_hex(prefix.as_bytes())
+            });
+        let witness_digest = resp
+            .result
+            .get("tlsn_witness")
+            .and_then(|w| w.get("presentation_b64"))
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(|s| sha256_hex(s.as_bytes()));
+        let volatile_markup = has_evidence_html && has_volatile_markup(evidence_html);
+        let mut false_positive = false;
+        let verdict_domain = sanitize_target_url(&resp.target_url)
+            .map(|(_, d, _)| d)
+            .unwrap_or_default();
+        let phishing_truth =
+            analyze_phishing_lure_html(&resp.target_url, &verdict_domain, evidence_html);
+        let verified_origin = is_verified_defi_origin_default(&verdict_domain);
+
         let (correctness, structural_dom_hash) = if has_evidence_html {
             let analysis = analyze_html(evidence_html);
             let sha_html = sha256_hex(evidence_html.as_bytes());
@@ -1642,13 +1715,48 @@ impl BaseValidator {
                 None => 0.0,
             };
 
-            let corr = if resp.status_class == "cloaked_malicious" {
+            let corr = if resp.status_class == "phishing_risk" {
+                // Reproducible non-cloaked phishing; anything the validator cannot reproduce,
+                // or a claim against a verified benign / decoy target, is a false positive.
+                if phishing_truth.is_phishing
+                    && matches!(expected_verdict, None | Some("phishing_risk"))
+                    && !verified_origin
+                {
+                    phishing_truth.risk_score.clamp(0.85, 1.0)
+                } else {
+                    false_positive = true;
+                    0.0
+                }
+            } else if resp.status_class == "cloaked_malicious" {
                 if combined_signals.is_empty() {
                     return (fail_obs(deadline as f64, reg_name), rtt_eval);
                 }
                 let mut c = val_delta.max(eff_risk_score).max(0.85).clamp(0.0, 1.0);
                 if analysis.signals.is_empty() && !runtime_attested {
                     c = c.min(0.80);
+                }
+                let mut benign_truth = expected_verdict == Some("clean");
+                if !benign_truth && verified_origin {
+                    if let Some(base_html) = issued.and_then(|i| i.baseline_html.as_deref()) {
+                        let base_prefix: String =
+                            base_html.chars().take(MAX_EVIDENCE_HTML_CHARS).collect();
+                        let base_analysis = analyze_html(&base_prefix);
+                        benign_truth = is_symmetric_static_web3_surface(
+                            &verdict_domain,
+                            &resp.target_url,
+                            false,
+                            val_delta,
+                            issued.map_or(200, |i| i.baseline_status),
+                            http_status,
+                            &base_analysis.external_scripts,
+                            &analysis.external_scripts,
+                            &combined_signals,
+                        );
+                    }
+                }
+                if benign_truth && !self.tlsn_witness_verified(resp) {
+                    false_positive = true;
+                    c = 0.0;
                 }
                 c
             } else {
@@ -1684,7 +1792,13 @@ impl BaseValidator {
                 {
                     return (fail_obs(deadline as f64, reg_name), rtt_eval);
                 }
-                if val_delta == 0.0 {
+                let missed = expected_verdict.is_some_and(|v| MALICIOUS_VERDICTS.contains(&v))
+                    || (expected_verdict.is_none()
+                        && phishing_truth.is_phishing
+                        && !verified_origin);
+                if missed {
+                    0.0
+                } else if val_delta == 0.0 {
                     0.80
                 } else {
                     (0.80 - val_delta).clamp(0.0, 1.0)
@@ -1712,6 +1826,10 @@ impl BaseValidator {
                 status_class: "ok".to_string(),
                 max_latency_ms: deadline as f64,
                 region: Some(reg_name),
+                false_positive,
+                baseline_dom_hash,
+                volatile_markup,
+                witness_digest,
                 ..Default::default()
             },
             rtt_eval,
@@ -1946,6 +2064,57 @@ impl BaseValidator {
             .map(|o| o.uid)
             .collect();
         let sybil_factors = compute_sybil_factors(&observations);
+        let collusion_clusters = compute_collusion_clusters(&observations);
+        let collusion_factors = compute_collusion_factors(&observations);
+        for members in &collusion_clusters {
+            for &uid in members {
+                let flags = outlier_flags_by_uid.entry(uid).or_default();
+                let tag = "cross_prefix_mirror_collusion".to_string();
+                if !flags.contains(&tag) {
+                    flags.push(tag);
+                }
+            }
+        }
+        if !collusion_clusters.is_empty() {
+            let mut history = self
+                .runtime_metadata
+                .get("collusion_clusters")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            history.push(json!({"epoch": epoch_cnt, "clusters": collusion_clusters}));
+            let excess = history.len().saturating_sub(MAX_COLLUSION_HISTORY);
+            history.drain(..excess);
+            self.runtime_metadata
+                .insert("collusion_clusters".to_string(), Value::Array(history));
+            let total = self
+                .runtime_metadata
+                .get("collusion_clusters_total")
+                .and_then(Value::as_i64)
+                .unwrap_or(0)
+                + collusion_clusters.len() as i64;
+            self.runtime_metadata
+                .insert("collusion_clusters_total".to_string(), json!(total));
+        }
+        self.runtime_metadata.insert(
+            "collusion_clusters_last_step".to_string(),
+            json!(collusion_clusters),
+        );
+        let fp_uids: BTreeSet<i64> = observations
+            .iter()
+            .filter(|o| o.uid >= 0 && o.false_positive)
+            .map(|o| o.uid)
+            .collect();
+        let fp_total = self
+            .runtime_metadata
+            .get("false_positive_total")
+            .and_then(Value::as_i64)
+            .unwrap_or(0)
+            + fp_uids.len() as i64;
+        self.runtime_metadata
+            .insert("false_positive_total".to_string(), json!(fp_total));
+        self.runtime_metadata
+            .insert("false_positive_uids_last_step".to_string(), json!(fp_uids));
         let mut step_ema = compute_epoch_ema(&observations, Some(&self.ema_scores), self.ema_alpha)
             .unwrap_or_default();
 
@@ -2109,6 +2278,10 @@ impl BaseValidator {
                     sybil_factor: Some(round_4(
                         sybil_factors.get(&obs.uid).copied().unwrap_or(1.0),
                     )),
+                    collusion_factor: Some(round_4(
+                        collusion_factors.get(&obs.uid).copied().unwrap_or(1.0),
+                    )),
+                    false_positive: obs.false_positive,
                     hard_gate_passed: Some(hard_gate_ok),
                     canary_passed: canary_ok,
                     latency_ms: Some(obs.latency_ms),
@@ -2170,7 +2343,40 @@ impl BaseValidator {
                 }
             }
         }
-        self.weights = normalize_weights(&eligible_scores, WEIGHTS_POWER).unwrap_or_default();
+        let burn_uid = self.reserve_burn_uid;
+        let any_pass = observations
+            .iter()
+            .any(|o| o.uid >= 0 && Some(o.uid) != burn_uid && passes_hard_gate(o));
+        if let (Some(burn), Some(active)) = (burn_uid, active_uids) {
+            if active.contains(&burn) {
+                eligible_scores.entry(burn).or_insert(0.0);
+            }
+        }
+        match apply_reserve_burn(
+            &eligible_scores,
+            burn_uid,
+            self.quality_emission_target,
+            any_pass,
+            WEIGHTS_POWER,
+        ) {
+            Ok(burn) => {
+                self.weights = burn.weights;
+                for (key, val) in [
+                    ("reserve_burn_uid", json!(burn.burn_uid)),
+                    ("reserve_burn_share", json!(burn.reserve_burn_share)),
+                    ("miner_emission_share", json!(burn.miner_share)),
+                    ("top_miner_score", json!(burn.top_miner_score)),
+                    (
+                        "quality_emission_target",
+                        json!(self.quality_emission_target),
+                    ),
+                    ("reserve_burn_triggered", json!(burn.triggered)),
+                ] {
+                    self.runtime_metadata.insert(key.to_string(), val);
+                }
+            }
+            Err(_) => self.weights = BTreeMap::new(),
+        }
         for (uid, entry) in &mut self.miner_telemetry {
             entry.ema = round_6(self.ema_scores.get(uid).copied().unwrap_or(0.0));
             entry.weight = round_6(self.weights.get(uid).copied().unwrap_or(0.0));
