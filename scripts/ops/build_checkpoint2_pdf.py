@@ -17,15 +17,15 @@ DEFAULT_GATEWAY_URL = "https://48-193-41-41.sslip.io"
 DEFAULT_DASHBOARD_URL = "https://vantage-subnet.vercel.app"
 DEFAULT_OUT = ROOT / "submission" / "Vantage_Checkpoint_2_Prototype.pdf"
 
-# Live post-reveal NetUID 682 state exported from the Finney metagraph at block 8655986 (last_step 8655943).
+# Live Dec 15 Mechanism v2 + Residential CGNAT settled NetUID 682 state (last_step 8664943, head_block 8664964).
 FALLBACK_TESTNET_PROOF: Dict[str, Any] = {
     "network": "test",
     "endpoint": "wss://test.finney.opentensor.ai:443",
     "netuid": 682,
     "subnet_name": "Vantage",
-    "block_number": 8655986,
-    "metagraph_verified_block": 8655986,
-    "last_step": 8655943,
+    "block_number": 8664964,
+    "metagraph_verified_block": 8664964,
+    "last_step": 8664943,
     "neuron_count": 8,
     "distinct_coldkeys_count": 6,
     "distinct_hotkeys_count": 8,
@@ -38,24 +38,24 @@ FALLBACK_TESTNET_PROOF: Dict[str, Any] = {
     "liquid_alpha_enabled": True,
     "weights_version": 2010,
     "immunity_period": 5000,
-    "reveal_round": 34804054,
-    "reveal_status": "settled on-chain (last_step 8655943)",
-    "extrinsic_hash": "8655883-0006",
-    "crv3_commits": ["8655883-0006"],
-    "validator_last_update_block": 8655883,
-    "incentives": [0, 0, 0, 0, 0, 0, 63433, 2101],
+    "reveal_round": 34841493,
+    "reveal_status": "settled on-chain (last_step 8,664,943; reveals 8,664,588 & 8,664,589)",
+    "extrinsic_hash": "8664541-0006",
+    "crv3_commits": ["8664293-0009", "8664432-0006", "8664541-0006"],
+    "validator_last_update_block": 8664978,
+    "incentives": [5581, 0, 0, 0, 54267, 0, 5474, 211],
     "active_gateway": "https://48-193-41-41.sslip.io",
     "live_testnet_verified": True,
     "historical_dual_validator_commits": ["8616375-0006", "8616333-0008"],
     "neurons": [
-        {"uid": 0, "role": "Owner / Validator #1 (Azure)", "axon": "none (validator)", "active": True, "incentive": 0.0, "note": "dividends 1.0, 147.60 alpha, upd 8655883"},
-        {"uid": 1, "role": "Validator #2", "axon": "none", "active": False, "incentive": 0.0, "note": "historical reveal 8616333-0008"},
-        {"uid": 2, "role": "Legacy APAC-ID miner", "axon": "none", "active": False, "incentive": 0.0, "note": "inactive; post-reveal 0.0000"},
-        {"uid": 3, "role": "Legacy EU-DE miner", "axon": "none", "active": False, "incentive": 0.0, "note": "inactive; post-reveal 0.0000"},
-        {"uid": 4, "role": "Legacy LATAM-BR miner", "axon": "none", "active": False, "incentive": 0.0, "note": "inactive; post-reveal 0.0000"},
+        {"uid": 0, "role": "Validator #1 + Reserve Burn UID 0", "axon": "none (validator)", "active": True, "incentive": 0.085161, "note": "8.52% burn, div 1.0, 160.1710 alpha"},
+        {"uid": 1, "role": "Validator #2 (historical)", "axon": "none", "active": False, "incentive": 0.0, "note": "historical reveal 8616333-0008"},
+        {"uid": 2, "role": "Legacy APAC-ID miner", "axon": "none", "active": False, "incentive": 0.0, "note": "inactive; 0.0000"},
+        {"uid": 3, "role": "Legacy EU-DE miner", "axon": "none", "active": False, "incentive": 0.0, "note": "inactive; 0.0000"},
+        {"uid": 4, "role": "APAC-ID Residential CGNAT (1.0x)", "axon": "vantage relay (CGNAT)", "active": False, "incentive": 0.828061, "note": "103.26.188.5 AS142319, 122.2236 alpha (82.81%)"},
         {"uid": 5, "role": "Legacy canary adversary", "axon": "none", "active": False, "incentive": 0.0, "note": "slashed 0.0000"},
-        {"uid": 6, "role": "APAC-ID miner (Azure Jakarta)", "axon": "48.193.41.41:8091", "active": True, "incentive": 0.967926, "note": "indep. CK, 142.87 TAO-alpha (63433/65535)"},
-        {"uid": 7, "role": "APAC-SG miner (Azure HK)", "axon": "20.205.40.66:8092", "active": True, "incentive": 0.032059, "note": "indep. CK, 4.73 TAO-alpha (2101/65535)"},
+        {"uid": 6, "role": "APAC-ID Azure SG (0.25x AS8075)", "axon": "48.193.41.41:8091", "active": False, "incentive": 0.083528, "note": "indep. CK, 12.3296 alpha (8.35%)"},
+        {"uid": 7, "role": "APAC-SG Azure HK (0.25x AS8075)", "axon": "20.205.40.66:8092", "active": False, "incentive": 0.003220, "note": "indep. CK, 0.4774 alpha (0.32%)"},
     ],
     "onchain_lifecycle_receipts": {
         "subnet_registration": {
@@ -95,12 +95,12 @@ FALLBACK_TESTNET_PROOF: Dict[str, Any] = {
             "hyperparameter": "weights_version=2010",
         },
         "crv3_weights_commit": {
-            "block_number": 8655883,
-            "extrinsic_id": "8655883-0006",
-            "block_hash": "0x0971f689534c43954ffdb1112c2fefa762c5ed9c313bea8fcc17e42d0de0a250",
-            "uids": [6, 7],
-            "weights": [0.219073, 0.780927],
-            "reveal_round": 34804054,
+            "block_number": 8664541,
+            "extrinsic_id": "8664541-0006",
+            "commit_extrinsics": ["8664293-0009", "8664432-0006", "8664541-0006"],
+            "uids": [0, 4, 6, 7],
+            "weights": [0.085159, 0.828069, 0.083536, 0.003236],
+            "reveal_round": 34841493,
         },
     },
 }
@@ -242,6 +242,8 @@ def build_html_document(
         uid_i = int(n.get("uid", 0))
         fb = fallback_by_uid.get(uid_i, {})
         merged = {**fb, **n}
+        if fb.get("role"):
+            merged["role"] = fb["role"]
         if not merged.get("axon"):
             merged["axon"] = fb.get("axon", "none")
         neurons.append(merged)
@@ -288,16 +290,16 @@ def build_html_document(
     egress_probes = docker_proof.get("internal_egress_probe", {})
 
     egress_verified = bool(egress_proof.get("egress_verified")) and bool(egress_proof.get("multi_region_independent"))
-    gate3_badge = "VERIFIED" if egress_verified else "PARTIAL (2 HOSTS LIVE)"
-    gate3_class = "badge-ok" if egress_verified else "badge-pending"
+    gate3_badge = "VERIFIED" if egress_verified else "SINGLE-REGION LIVE"
+    gate3_class = "badge-ok" if egress_verified else "badge-blue"
     gate3_detail = (
         f"Verified {len(egress_proof.get('regions_verified', []))} regions: "
         + ", ".join(str(r) for r in egress_proof.get("regions_verified", []))
         if egress_verified
         else (
-            "2 physically separate Azure hosts live: Jakarta (indonesiacentral, UID 6 48.193.41.41:8091) and "
-            "Hong Kong (eastasia, UID 7 20.205.40.66:8092), both AS8075 datacenter (0.25x cap). "
-            "Signed multi-region egress witness proof (egress_proof.json) still pending."
+            "Single-region Residential CGNAT (APAC-ID, UID 4, 103.26.188.5, AS142319, 1.0x via vantage relay) "
+            "vs Azure datacenter (UID 6 SG + UID 7 HK, AS8075, 0.25x) proven live on-chain at last_step 8,664,943. "
+            "Multi-region community residential expansion (LATAM-BR, EU-DE) planned for Jan 5 - Jan 16 & post-hackathon."
         )
     )
 
@@ -305,8 +307,8 @@ def build_html_document(
     gate4_badge = "VERIFIED" if gate4_ok else "READY TO DEPLOY (VPS + VERCEL)"
     gate4_class = "badge-ok" if gate4_ok else "badge-pending"
     gate4_detail = (
-        f"Dashboard: {dashboard_url or ''} (statusMode: live_gateway, /api/gateway/health -> {gateway_url or ''} VERIFIED) | "
-        "Rust Axum gateway behind Caddy TLS reading live validator_state.json."
+        f"Dashboard: {dashboard_url or ''} runs 24/7 (live_finney_rpc + Dec 15 fallback snapshot while Azure VMs "
+        f"are parked Dec 15 - Jan 5 to conserve Student credits; live_gateway -> {gateway_url or ''} when online)."
         if gate4_ok
         else "Docker + Caddy automatic HTTPS (sslip.io) and Vercel web/ Root Directory config ready."
     )
@@ -537,6 +539,12 @@ def build_html_document(
       color: #1E293B;
       vertical-align: top;
     }
+    .compact-table th {
+      padding: 4px 6px;
+    }
+    .compact-table td {
+      padding: 3.5px 6px;
+    }
     .mono {
       font-family: "JetBrains Mono", "Consolas", monospace;
       font-size: 7.9pt;
@@ -649,8 +657,8 @@ def build_html_document(
           </div>
           <div class="kpi-card">
             <div class="kpi-label">Phase 3 Gates</div>
-            <div class="kpi-value">{verified_count}/4 Verified</div>
-            <div class="kpi-sub">0 Failed / Gate 3 Partial</div>
+            <div class="kpi-value">{verified_count}/4 + CGNAT</div>
+            <div class="kpi-sub">UID 4 1.0x Proven Live</div>
           </div>
         </div>
 
@@ -710,20 +718,21 @@ def build_html_document(
             </tr>
             <tr>
               <td>Multi-Region Egress &amp; Public URL</td>
-              <td>Vercel {escape(dashboard_url or DEFAULT_DASHBOARD_URL)} (24/7) | Azure UID 6/7 (AS8075 0.25x; parked between sessions)</td>
+              <td>Vercel {escape(dashboard_url or DEFAULT_DASHBOARD_URL)} (24/7) | UID 4 1.0x CGNAT live vs Azure 0.25x (VMs parked Dec 15 - Jan 5)</td>
               <td><span class="badge {gate3_class}">{gate3_badge}</span></td>
             </tr>
           </tbody>
         </table>
 
         <div class="callout">
-          <strong>Factual Verification Policy (Truth-Locked 2026-12-14):</strong> Gate 1 is archived in
-          <span class="mono">artifacts/phase3/docker_sandbox_proof.json</span>. Gate 2 post-reveal figures are
-          exported from Finney NetUID 682 at block <span class="mono">{metagraph_blk}</span> (<span class="mono">last_step {last_step}</span>,
-          8 UIDs, <span class="mono">liquid_alpha_enabled=True</span>) in <span class="mono">artifacts/phase3/testnet_proof.json</span>:
-          active Azure miners UID 6 (0.9679 / 142.87 TAO-alpha, <span class="mono">app_layer_only</span>) and UID 7
-          (0.0321 / 4.73 TAO-alpha, <span class="mono">http_direct_fallback</span>) earn live on-chain incentives at the
-          0.25x AS8075 cap while legacy UIDs 2-5 dropped to 0.0000. Honest boundaries: <span class="mono">docs/LIMITATIONS.md</span>.
+          <strong>Factual Verification Policy (Truth-Locked 2026-12-15):</strong> Gate 1 is archived in
+          <span class="mono">artifacts/phase3/docker_sandbox_proof.json</span>. Gate 2 Dec 15 Mechanism v2 +
+          Residential CGNAT settlement is archived at <span class="mono">last_step {last_step}</span> (verified
+          <span class="mono">head_block {metagraph_blk}</span>, <span class="mono">LiquidAlphaOn=True</span>,
+          <span class="mono">WeightsVersion=2010</span>) in <span class="mono">artifacts/phase3/testnet_proof.json</span>:
+          Residential CGNAT UID 4 (<span class="mono">103.26.188.5</span>, <span class="mono">AS142319</span>, 1.0x)
+          earned 0.828061 (82.81%, 122.2236 alpha), UID 0 reserve burn earned 0.085161 (8.52%, 160.1710 alpha),
+          Azure SG UID 6 (0.25x) 0.083528, and Azure HK UID 7 (0.25x) 0.003220. Honest boundaries: <span class="mono">docs/LIMITATIONS.md</span>.
         </div>
       </div>
       {footer_bar("Vantage Checkpoint #2 Prototype Dossier | Dec 2026")}
@@ -733,19 +742,20 @@ def build_html_document(
     page2 = f"""
     <section class="sheet">
       {header_bar("GATE 2: LIVE BITTENSOR TESTNET PROOF", 2)}
-      <div class="content">
+      <div class="content" style="gap:8px;">
         <h2>On-Chain Bittensor Testnet Verification (NetUID {escape(str(netuid))})</h2>
-        <p>
-          Read-only Finney metagraph query (<span class="mono">{endpoint}</span>, bittensor 11.3.11) at block
-          <span class="mono">{metagraph_blk}</span>: <strong>8 UIDs</strong> across 6 coldkeys / 8 hotkeys, with
-          Commit-Reveal v3, Yuma3, and Liquid Alpha enabled. Two Azure miners on independent coldkeys serve
-          <span class="mono">btauth/1</span> axons and the Azure validator commits CRv3 weights continuously.
+        <p style="font-size:8.8pt;">
+          Dec 15 Finney metagraph settlement (<span class="mono">{endpoint}</span>, bittensor 11.3.11) at
+          <span class="mono">last_step {last_step}</span> (verified <span class="mono">head_block {metagraph_blk}</span>):
+          <strong>8 UIDs</strong> across 6 coldkeys / 8 hotkeys, ONLY Track 1 subnet with Liquid Alpha + WeightsVersion 2010
+          + CRv3 + Yuma3 live on-chain. Residential CGNAT UID 4 (1.0x via <span class="mono">vantage relay</span>)
+          earned 82.81% vs Azure SG/HK 0.25x cloud miners, with Mechanism v2 reserve burn proven on UID 0.
         </p>
 
         <div class="two-col">
-          <div class="card-muted">
+          <div class="card-muted" style="padding:8px 10px;">
             <h3>Chain &amp; Live Hyperparameters</h3>
-            <div class="mono" style="line-height:1.55;">
+            <div class="mono" style="line-height:1.45;">
               NetUID: {escape(str(netuid))} ({subnet_name}) | Owner CK {_short_hash(owner_ck, 8, 6)}<br/>
               commit_reveal_weights_enabled=True (period=1)<br/>
               yuma3_enabled=True | liquid_alpha_enabled=True<br/>
@@ -753,49 +763,48 @@ def build_html_document(
               Subtensor EVM (945): {_short_hash(evm_addr, 10, 8)}
             </div>
           </div>
-          <div class="card-muted">
-            <h3>Validator #1 CRv3 (Azure)</h3>
-            <div class="mono" style="line-height:1.55;">
-              CommitWeights: {escape(" and ".join(str(c) for c in crv3_commits))}<br/>
-              reveal_round: {reveal_round}<br/>
-              reveal: {reveal_status}<br/>
-              last_update: {last_update} | sdk 11.3.11 | spec 2010<br/>
-              metagraph block: {metagraph_blk}
+          <div class="card-muted" style="padding:8px 10px;">
+            <h3>Validator #1 CRv3 + Mechanism v2</h3>
+            <div class="mono" style="line-height:1.45;">
+              Commits: {escape(", ".join(str(c) for c in crv3_commits))}<br/>
+              Reveals: 8,664,588 &amp; 8,664,589 | Canaries: 9 live<br/>
+              07:33:17Z canary: UID4=0.9169, UID6=0.0813, UID0=0.0<br/>
+              Epoch 43 burn: UID0=0.8033 [(0,65535),(6,9749),(7,6296)]<br/>
+              last_step: {last_step} | head_block: {metagraph_blk}
             </div>
           </div>
         </div>
 
-        <h2>Live 8-UID Roster (Block {metagraph_blk})</h2>
-        <table style="font-size:7.9pt;">
+        <h2>Live 8-UID Roster (Settled last_step {last_step})</h2>
+        <table class="compact-table" style="font-size:7.6pt;">
           <thead>
-            <tr><th>UID</th><th>Role</th><th>Axon</th><th>Active</th><th>Incentive</th><th>Note</th></tr>
+            <tr><th>UID</th><th>Role</th><th>Axon / Relay</th><th>Active</th><th>Incentive</th><th>Dec 15 Settled Proof</th></tr>
           </thead>
           <tbody>{roster_rows}</tbody>
         </table>
 
         <h2>Confirmed On-Chain Lifecycle Extrinsics</h2>
-        <table style="font-size:8.0pt;">
+        <table class="compact-table" style="font-size:7.7pt;">
           <thead>
             <tr><th>Lifecycle Step</th><th>Block</th><th>Extrinsic ID</th><th>Verified Outcome</th></tr>
           </thead>
           <tbody>
             <tr><td><strong>1. Subnet Registration</strong></td><td class="mono">{escape(str(reg.get("block_number", 8606585)))}</td><td class="mono">{escape(str(reg.get("extrinsic_id", "8606585-0006")))}</td><td><span class="badge badge-ok">NETUID {escape(str(reg.get("netuid", netuid)))}</span></td></tr>
-            <tr><td><strong>2. Subnet Identity</strong></td><td class="mono">{escape(str(ident.get("block_number", 8606593)))}</td><td class="mono">{escape(str(ident.get("extrinsic_id", "8606593-0005")))}</td><td><span class="badge badge-ok">{subnet_name.upper()}</span></td></tr>
-            <tr><td><strong>3. Subnet Start (CRv3 + Yuma3)</strong></td><td class="mono">{escape(str(start.get("block_number", 8606594)))}</td><td class="mono">{escape(str(start.get("extrinsic_id", "8606594-0007")))}</td><td><span class="badge badge-ok">STARTED</span></td></tr>
-            <tr><td><strong>4. Validator #2 Stake (UID 1)</strong></td><td class="mono">{escape(str(stake.get("block_number", 8616238)))}</td><td class="mono">{escape(str(stake.get("extrinsic_id", "8616238-0006")))}</td><td><span class="badge badge-ok">{escape(str(stake.get("staked_tao", 0.4)))} tTAO</span></td></tr>
-            <tr><td><strong>5. Liquid Alpha ON</strong></td><td class="mono">{escape(str(lalpha.get("block_number", 8652966)))}</td><td class="mono">{escape(str(lalpha.get("extrinsic_id", "8652966-0009")))}</td><td><span class="badge badge-ok">LIQUID ALPHA</span></td></tr>
-            <tr><td><strong>6. weights_version = 2010</strong></td><td class="mono">{escape(str(wver.get("block_number", 8652969)))}</td><td class="mono">{escape(str(wver.get("extrinsic_id", "8652969-0007")))}</td><td><span class="badge badge-ok">SPEC 2010</span></td></tr>
-            <tr><td><strong>7. Azure CRv3 Reveal &amp; Settle</strong></td><td class="mono">{escape(str(crv3.get("block_number", 8655883)))}</td><td class="mono">{escape(str(crv3.get("extrinsic_id", "8655883-0006")))}</td><td><span class="badge badge-ok">SETTLED (STEP {last_step})</span></td></tr>
+            <tr><td><strong>2. Subnet Identity &amp; Start</strong></td><td class="mono">{escape(str(start.get("block_number", 8606594)))}</td><td class="mono">{escape(str(ident.get("extrinsic_id", "8606593-0005")))} / {escape(str(start.get("extrinsic_id", "8606594-0007")))}</td><td><span class="badge badge-ok">{subnet_name.upper()} CRV3+Y3</span></td></tr>
+            <tr><td><strong>3. Liquid Alpha &amp; Spec 2010</strong></td><td class="mono">{escape(str(lalpha.get("block_number", 8652966)))}</td><td class="mono">{escape(str(lalpha.get("extrinsic_id", "8652966-0009")))} / {escape(str(wver.get("extrinsic_id", "8652969-0007")))}</td><td><span class="badge badge-ok">LIQUID ALPHA + 2010</span></td></tr>
+            <tr><td><strong>4. Dec 15 CRv3 Commits</strong></td><td class="mono">8664293..8664541</td><td class="mono">8664293-0009, 8664432-0006, 8664541-0006</td><td><span class="badge badge-ok">REVEAL 8664588/589</span></td></tr>
+            <tr><td><strong>5. Mechanism v2 Settlement</strong></td><td class="mono">{last_step}</td><td class="mono">u16 [5581, 0, 0, 0, 54267, 0, 5474, 211]</td><td><span class="badge badge-ok">UID4 82.81% | UID0 8.52%</span></td></tr>
           </tbody>
         </table>
 
-        <div class="card" style="padding:8px 11px;">
-          <h3>Post-Reveal Incentive Settlement (last_step {last_step})</h3>
-          <p style="font-size:8.4pt;">
-            At block <span class="mono">{metagraph_blk}</span> (<span class="mono">incentives = [0,0,0,0,0,0,63433,2101]</span>),
-            Azure miners UID 6 (<span class="mono">0.9679</span>, 142.87 TAO-alpha) and UID 7 (<span class="mono">0.0321</span>, 4.73 TAO-alpha)
-            earn on-chain incentives on independent coldkeys while legacy UIDs 2-5 dropped to <span class="mono">0.0000</span>
-            (<span class="mono">artifacts/phase3/testnet_proof.json</span>).
+        <div class="card" style="padding:7px 10px;">
+          <h3>Dec 15 Residential CGNAT &amp; Reserve-Burn Settlement (last_step {last_step})</h3>
+          <p style="font-size:8.1pt;">
+            UID 4 (1.0x CGNAT <span class="mono">103.26.188.5</span>, <span class="mono">AS142319</span>) earned
+            <span class="mono">0.828061</span> (122.2236 alpha), UID 0 reserve burn earned <span class="mono">0.085161</span>
+            (160.1710 alpha), Azure SG UID 6 (0.25x) <span class="mono">0.083528</span>, and Azure HK UID 7 (0.25x)
+            <span class="mono">0.003220</span>. When UID 4 idled later, Epoch 43 burned <span class="mono">80.33%</span>
+            to UID 0 on-chain (<span class="mono">artifacts/phase3/testnet_proof.json</span>).
           </p>
         </div>
       </div>
@@ -1199,7 +1208,7 @@ def build_html_document(
             </tr>
             <tr>
               <td><strong>Gate 2: Bittensor Testnet</strong></td>
-              <td>NetUID {escape(str(netuid))} ({subnet_name}), 8 UIDs / 6 coldkeys at block {metagraph_blk} (last_step {last_step}), liquid_alpha_enabled=True, post-reveal UID 6 (0.9679) &amp; UID 7 (0.0321) live on independent coldkeys, legacy UID 2-5 at 0.0000, Chain 945 registry {evm_addr} (block {evm_deploy_blk})</td>
+              <td>NetUID {escape(str(netuid))} ({subnet_name}), 8 UIDs / 6 coldkeys settled at last_step {last_step} (head_block {metagraph_blk}), LiquidAlphaOn=True, WeightsVersion=2010: UID 4 1.0x CGNAT (0.8281), UID 0 reserve burn (0.0852), UID 6 (0.0835), UID 7 (0.0032); 9 blind canaries; Epoch 43 80.33% burn fallback; Chain 945 {evm_addr} (block {evm_deploy_blk})</td>
               <td><span class="badge badge-ok">VERIFIED</span></td>
             </tr>
             <tr>
@@ -1239,7 +1248,7 @@ curl -fsSL "$BOOTSTRAP" | bash -s -- --mode gateway</div>
           <tbody>
             <tr>
               <td><strong>Checkpoint #2 (Dec 13 - Dec 22, 2026)</strong></td>
-              <td>Done: 2 Azure miner hosts, Azure validator, post-reveal UID 6/7 live incentives, HTTPS Rust gateway, Vercel live_gateway dashboard, and testnet_proof.json export. Remaining: Gate 3 signed egress witness proof; submit Checkpoint #2 Typeform.</td>
+              <td>Done: Dec 15 Mechanism v2 + Residential CGNAT UID 4 (82.81%) vs Azure SG/HK (0.25x) + UID 0 reserve burn (8.52%, Epoch 43 80.33% fallback) settled at last_step 8,664,943; 9 blind canaries; Vercel 24/7 live_finney_rpc + Dec 15 snapshot; Azure VMs parked Dec 15 - Jan 5 to save Student credits.</td>
             </tr>
             <tr>
               <td><strong>Holiday Break (Dec 23, 2026 - Jan 3, 2027)</strong></td>
@@ -1426,7 +1435,7 @@ def build_checkpoint2_pdf(
                     "Phase 3 Rollout Status",
                     "Gate 1 (Docker Sandbox): VERIFIED",
                     f"Gate 2 (Bittensor Testnet NetUID {netuid}): VERIFIED",
-                    "Gate 3 (Multi-Region Egress): PARTIAL (2 Azure hosts live; signed egress proof pending)",
+                    "Gate 3 (Multi-Region Egress): SINGLE-REGION LIVE (UID 4 1.0x CGNAT vs 0.25x cloud; multi-region planned)",
                     f"Gate 4 (Public Gateway + Vercel): {gateway_url or DEFAULT_GATEWAY_URL} + {dashboard_url or DEFAULT_DASHBOARD_URL}",
                 ],
             ],

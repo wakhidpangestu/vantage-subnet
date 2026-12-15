@@ -41,7 +41,7 @@ CANONICAL_REGION_SET = frozenset(CANONICAL_REGIONS)
 
 FINNEY_NETUID = 682
 EVM_CHAIN_ID = 945
-FINNEY_REFERENCE_BLOCK = 8655986
+FINNEY_REFERENCE_BLOCK = 8664964
 REGISTRY_CONTRACT_ADDRESS = "0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F"
 DEFAULT_GATEWAY_URL = "https://48-193-41-41.sslip.io"
 TELEGRAM_BOT_HANDLE = "@vantage_subnet_bot"
@@ -49,7 +49,7 @@ TELEGRAM_BOT_URL = "https://t.me/vantage_subnet_bot"
 WORKBENCH_INSPECTOR_BASE = "https://vantage-subnet.vercel.app/workbench?tab=inspector"
 WORKBENCH_MERKLE_BASE = "https://vantage-subnet.vercel.app/workbench?tab=telemetry"
 FINNEY_EXPLORER_URL = (
-    "https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer/query/8655986"
+    "https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer/query/8664964"
 )
 CHAIN_945_CONTRACT_URL = (
     "https://github.com/wakhidpangestu/vantage-subnet/blob/main/contracts/src/VantageThreatRegistry.sol"

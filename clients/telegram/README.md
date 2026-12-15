@@ -44,7 +44,7 @@ python clients/telegram/bot.py
 - `/check <url> [REGION]` or `/scan <url> [REGION]`: Two-step lookup (`GET /v1/check` -> `POST /v1/scan` with `live_probe: true`) flagging geo-cloaking plus non-cloaked brand impersonation, typosquatting, multi-hyphen subdomains, and free-host phishing lures (`phishing_risk`), with SSRF protection and explicit HTTP 422 handling.
 - `/checktx <selector_or_calldata>`: Decodes EVM calldata selectors (`0x30f28b7a` Permit2, `0xfb0f3ee1` Seaport BulkOrder, `0x095ea7b3` ERC20 approve, `0xa22cb465` setApprovalForAll, `0xa9059cbb` transfer).
 - `/tx <method_or_type> <origin_or_raw> [calldata_or_b64]` (alias `/rpc`): Calls `POST /v1/rpc` and reports JSON-RPC `-32000` / `SAFE_PASS` verdict, `state_diff`, `intent_mismatch`, `tier_executed`, and `simulation.mode` (`revm`, `litesvm`, or `static_only`).
-- `/telemetry`: Queries `GET /v1/telemetry` and `GET /health`, reporting live Finney NetUID 682 block (reference `#8655986`), epoch, and active UID 6/7 weights.
+- `/telemetry`: Queries `GET /v1/telemetry` and `GET /health`, reporting live Finney NetUID 682 block (reference `#8664964`), epoch, and active UID 4 / UID 0 / UID 6 / UID 7 weights.
 - `/merkle <domain>`: Queries `GET /v1/merkle/latest` and `POST /v1/merkle/proof`, returning Gateway Epoch Root, proof status, and Subtensor EVM Chain 945 `VantageThreatRegistry.sol` v3 address (`0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`).
 - `/status`: Queries `GET /v1/network/health`, Finney NetUID 682 block/epoch, Chain 945 contract status, and active 8 canonical regions.
 - `/region [CODE]`: Validates and persists your per-chat target region (`APAC-ID`, `APAC-SG`, `APAC-VN`, `EU-DE`, `EU-GB`, `US-DC`, `US-EAST`, `LATAM-BR`).

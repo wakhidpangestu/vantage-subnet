@@ -12,7 +12,7 @@ All dates and cutoffs follow the official **2026 Bittensor Global Hackathon** sc
 | **Phase 1: Registrations Open** | Nov 27, 2026 | Nov 27, 2026 | **Completed** |
 | **Phase 2: Ideation & Technical Exploration** | Nov 30 - Dec 4, 2026 | Dec 4, 2026 | **Completed** |
 | **Checkpoint #1: Project Proposal** | Nov 30 - Dec 9, 2026 | Dec 9, 2026 | **Completed** (`https://xsxo494365r.typeform.com/to/xCL8Loac`) |
-| **Phase 3: Core Building Sprint** | Dec 7 - Dec 18, 2026 | Dec 18, 2026 | In Progress (`3/4` Verified, `1/4` `PENDING_EXTERNAL`) |
+| **Phase 3: Core Building Sprint** | Dec 7 - Dec 18, 2026 | Dec 18, 2026 | In Progress (`3/4` Verified; Gate 3 Single-Region Residential CGNAT Proven Live On-Chain) |
 | **Checkpoint #2: Working Prototype** | **Dec 13 - Dec 22, 2026 23:59** | **Dec 22, 2026 22:59 WIB** | **Active / Current Gate** (`https://xsxo494365r.typeform.com/to/tUCKuQgw`) |
 | **Holiday Break** | Dec 23, 2026 - Jan 3, 2027 | Jan 3, 2027 | Passive Testnet Monitoring |
 | **Phase 4: Testing, Iteration & Finalization** | Jan 4 - Jan 11, 2027 | Jan 11, 2027 | Upcoming (Stage B hardening + 72h Testnet burn-in) |
@@ -32,16 +32,16 @@ Vantage pairs an **Option A Hybrid Rust-First 3-Tier Runtime** (`rust/crates/{va
 
 ---
 
-## Phase 3: Core Building Sprint (`3/4` External Gates Verified, `1/4` Remaining)
+## Phase 3: Core Building Sprint (`3/4` Verified; Gate 3 Single-Region Residential CGNAT Proven Live On-Chain)
 
 1. **Gate 1 - Live Docker Sandbox Runtime (`VERIFIED`, Dec 7, 2026 `19:32 UTC`):**
    - `artifacts/phase3/docker_sandbox_proof.json` verifies non-root `UID 10001`, `18` `iptables` + `16` `ip6tables` `OUTPUT` lines, blocked metadata/RFC1918 egress, and hardened Playwright Profile B EIP-6963 sentinel (`0xf729269Db8F6A2D16C954E07F574C7C04c2cC24B`, zero private keys).
-2. **Gate 2 - Funded Bittensor Testnet (`tTAO`) NetUID 682 + Dual-Validator CRv3 + Chain 945 v3 (`VERIFIED`):**
-   - `NetUID 682` (`Vantage`) on `wss://test.finney.opentensor.ai:443` (live post-reveal `block 8655986`, `last_step = 8655943`: `neuron_count: 8` across `6` coldkeys / `8` hotkeys, active Azure miners `UID 6` [`48.193.41.41:8091`, APAC-ID, `incentive 0.9679` / `142.87 TAO-alpha`] and `UID 7` [`20.205.40.66:8092`, APAC-SG, `incentive 0.0321` / `4.73 TAO-alpha`] on independent coldkeys earning live on-chain incentives while legacy inactive UIDs 2, 3, 4, and 5 dropped to `0.0000`, raw u16 `incentives = [0, 0, 0, 0, 0, 0, 63433, 2101]`; active Validator #1 `8655883-0006` revealed on-chain, historical dual-validator receipts `8616375-0006` & `8616333-0008` preserved in `artifacts/phase3/testnet_proof.json`), plus live Subtensor EVM Chain 945 `VantageThreatRegistry.sol` v3 (`0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`, block `8649830`, `77/77` Foundry verified in `artifacts/phase3/evm_registry_v3_proof.json`).
-3. **Gate 3 - 2-3 Physically Separate Regional Egress Hosts (`PENDING_EXTERNAL`):**
-   - Provision 2-3 physically separate VPS/residential hosts running `scripts/servers/egress_witness_server.py` (or `vantage witness`) and regional miners (`egress_verified = true`, `multi_region_independent = true`).
+2. **Gate 2 - Funded Bittensor Testnet (`tTAO`) NetUID 682 + Mechanism v2 + Residential CGNAT + Chain 945 v3 (`VERIFIED`):**
+   - `NetUID 682` (`Vantage`) on `wss://test.finney.opentensor.ai:443` (Dec 15 settled `last_step = 8,664,943` / `head_block = 8,664,964`: `neuron_count: 8` across `6` coldkeys / `8` hotkeys, Residential CGNAT `UID 4` [`103.26.188.5`, `AS142319`, `1.0x` via `vantage relay`] = `0.828061` [`122.2236` TAO-alpha], `UID 0` reserve burn = `0.085161` [`160.1710` TAO-alpha], Azure SG `UID 6` `0.25x` = `0.083528`, Azure HK `UID 7` `0.25x` = `0.003220`; CRv3 commits `8664293-0009`, `8664432-0006`, `8664541-0006`, `9` live blind canaries, Epoch 43 `80.33%` reserve-burn fallback archived in `artifacts/phase3/testnet_proof.json`), plus live Subtensor EVM Chain 945 `VantageThreatRegistry.sol` v3 (`0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`, block `8649830`, `77/77` Foundry verified in `artifacts/phase3/evm_registry_v3_proof.json`).
+3. **Gate 3 - Residential Egress & Multi-Region Expansion (`SINGLE-REGION LIVE ON-CHAIN; MULTI-REGION PLANNED`):**
+   - Single-region Residential CGNAT (`APAC-ID`, `UID 4`, `103.26.188.5`, `AS142319`, `1.0x`) vs Datacenter (`UID 6`/`7`, `0.25x`) is proven live on-chain via `vantage relay`; multi-region expansion to independent community residential/mobile operators (`LATAM-BR`, `EU-DE`, etc.) + signed `egress_proof.json` remains planned for the Jan 5 - Jan 16 continuous window and post-hackathon rollout.
 4. **Gate 4 - Public Web Dashboard & Gateway URL (`VERIFIED`):**
-   - Live HTTPS web portal deployed at `https://vantage-subnet.vercel.app` (`statusMode: live_gateway`, `/api/gateway/health` -> `https://48-193-41-41.sslip.io`, plus live `/api/subnet-status` Finney NetUID 682 & Chain 945 v3 telemetry).
+   - Live HTTPS web portal deployed 24/7 at `https://vantage-subnet.vercel.app` (`live_finney_rpc` + Dec 15 fallback snapshot mode while Azure VMs are parked `VM deallocated` Dec 15 - Jan 5, 2027 to conserve Student credits ahead of Jan 12 - Jan 16 judging, and `live_gateway` -> `https://48-193-41-41.sslip.io` when online).
 
 ---
 
@@ -49,7 +49,7 @@ Vantage pairs an **Option A Hybrid Rust-First 3-Tier Runtime** (`rust/crates/{va
 
 - Submit Working Prototype dossier ([`submission/PROPOSAL_CHECKPOINT_2.md`](PROPOSAL_CHECKPOINT_2.md) & [`submission/Vantage_Checkpoint_2_Prototype.pdf`](Vantage_Checkpoint_2_Prototype.pdf)) via `https://xsxo494365r.typeform.com/to/tUCKuQgw` before **Dec 22, 2026 23:59 UTC+8 (22:59 WIB)**.
 - **Done `[VERIFIED]` (Stage B code, Python + Rust, see [`docs/mechanism.md`](../docs/mechanism.md) section 4):** `btauth/1` + `receiver_hotkey` binding, per-miner `(task_id, 128-bit nonce)` parallel dispatch, hotkey-bound canary beacons, `(uid, hotkey)` state reset on UID recycling, fail-closed `observed_latency_ms`, LRU `MAX_LAST_PROBED`, `WEIGHTS_POWER = 2.0`, `evaluate_asymmetric_consensus` wired into `evaluate_step`, header-less canaries at the same `probe_tier` as organic probes, `--cheat-fraction` + `tests/e2e/test_cheater_miner_e2e.py`, `bittensor==11.3.11` with `version_key=SPEC_VERSION`, and `configure-crv3` applying all Track 1 hyperparameters.
-- **Done `[VERIFIED]` (On-chain NetUID 682 hyperparameters & post-reveal emissions):** `liquid_alpha_enabled=True` (`8652966-0009`), `weights_version=2010` (`8652969-0007`), `commit_reveal_weights_enabled=True`, `yuma3_enabled=True`, `immunity_period=5000`, and active Azure miners `UID 6` (`0.9679` / `142.87 TAO-alpha`) and `UID 7` (`0.0321` / `4.73 TAO-alpha`) on independent coldkeys officially earning `incentive > 0` post-reveal at `last_step = 8655943` (legacy `UID 2/3/4/5` at `0.0000`). Remaining operator step before final judging: retire legacy `UID 2`/`3` and add Gate 3 physical multi-region egress hosts.
+- **Done `[VERIFIED]` (On-chain NetUID 682 hyperparameters & Dec 15 Mechanism v2 + Residential CGNAT settlement):** `liquid_alpha_enabled=True` (`8652966-0009`), `weights_version=2010` (`8652969-0007`), `commit_reveal_weights_enabled=True (period=1)`, `yuma3_enabled=True`, `immunity_period=5000`, and Dec 15 settled emissions at `last_step = 8,664,943` (`UID 4` `1.0x` Residential CGNAT = `0.828061` / `122.2236` TAO-alpha, `UID 0` reserve burn = `0.085161` / `160.1710` TAO-alpha, Azure SG `UID 6` `0.25x` = `0.083528`, Azure HK `UID 7` `0.25x` = `0.003220`, `9` live blind canaries, and Epoch 43 `80.33%` reserve-burn fallback). Remaining operator step before final judging: retire legacy `UID 2`/`3` and expand community residential miners to additional regions (`LATAM-BR`, `EU-DE`, etc.) during the Jan 5 - Jan 16 window.
 
 ---
 

@@ -354,7 +354,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                 <span>
                   Live on <span className="text-fg">NetUID 682</span>{" "}
                   <span className="text-green">
-                    #{(subnetStatus?.blockNumber ?? 8655986).toLocaleString()}
+                    #{(subnetStatus?.blockNumber ?? 8664964).toLocaleString()}
                   </span>
                 </span>
               )}
@@ -1069,7 +1069,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                             </span>
                           </div>
                           <div className="mt-2 font-mono text-[11.5px] text-dim">
-                            block 8655986 · 8 UIDs · UID 6/7 live incentive
+                            last_step 8,664,943 · UID 4 (82.81%) &amp; UID 0 burn (8.52%)
                           </div>
                         </div>
                       </div>
@@ -1105,7 +1105,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                             telemetry:{" "}
                             {gatewayStatus === "online"
                               ? `Live Gateway (${activeMinersDisplay} UIDs)`
-                              : `NetUID 682 Snapshot (#${(subnetStatus?.blockNumber ?? 8655986).toLocaleString()} · ${activeMinersDisplay} UIDs)`}
+                              : `NetUID 682 Snapshot (#${(subnetStatus?.blockNumber ?? 8664964).toLocaleString()} · ${activeMinersDisplay} UIDs)`}
                           </div>
                         </div>
                       </div>

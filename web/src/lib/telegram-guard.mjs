@@ -25,14 +25,14 @@ const CANONICAL_REGION_SET = new Set(CANONICAL_REGIONS);
 
 export const FINNEY_NETUID = 682;
 export const EVM_CHAIN_ID = 945;
-export const FINNEY_REFERENCE_BLOCK = 8655986;
+export const FINNEY_REFERENCE_BLOCK = 8664964;
 export const REGISTRY_CONTRACT_ADDRESS = "0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F";
 export const WORKBENCH_INSPECTOR_BASE = "https://vantage-subnet.vercel.app/workbench?tab=inspector";
 export const WORKBENCH_MERKLE_BASE = "https://vantage-subnet.vercel.app/workbench?tab=telemetry";
 export const TELEGRAM_BOT_URL = "https://t.me/vantage_subnet_bot";
 export const TELEGRAM_BOT_HANDLE = "@vantage_subnet_bot";
 export const FINNEY_EXPLORER_URL =
-  "https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer/query/8655986";
+  "https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer/query/8664964";
 export const CHAIN_945_CONTRACT_URL =
   "https://github.com/wakhidpangestu/vantage-subnet/blob/main/contracts/src/VantageThreatRegistry.sol";
 

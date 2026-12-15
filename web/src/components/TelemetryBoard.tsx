@@ -133,7 +133,7 @@ export function TelemetryBoard({
               </button>
               <span className="font-mono text-[11.5px] text-dim tabular-nums sm:text-[12px]">
                 {telemetry?.executionMode === "offline_demo"
-                  ? `Verified Snapshot · NetUID 682 (#${(subnetStatus?.blockNumber ?? telemetry?.blockNumber ?? 8655986).toLocaleString()} · ${miners.length} UIDs)`
+                  ? `Verified Snapshot · NetUID 682 (#${(subnetStatus?.blockNumber ?? telemetry?.blockNumber ?? 8664964).toLocaleString()} · ${miners.length} UIDs)`
                   : `${runtime.label} · ${telemetry?.executionMode || "Connecting..."}`}
               </span>
             </div>
@@ -186,10 +186,10 @@ export function TelemetryBoard({
             <SfRadioIcon className="mt-0.5 size-4 shrink-0 text-green" aria-hidden="true" />
             <div className="min-w-0 flex-1">
               <div className="font-medium text-green">
-                Verified Finney NetUID 682 Snapshot Active ({miners.length} UIDs · Block #{(subnetStatus?.blockNumber ?? telemetry?.blockNumber ?? 8655986).toLocaleString()})
+                Verified Finney NetUID 682 Snapshot Active ({miners.length} UIDs · Block #{(subnetStatus?.blockNumber ?? telemetry?.blockNumber ?? 8664964).toLocaleString()})
               </div>
               <p className="mt-0.5 break-words font-mono text-[12px] text-muted [overflow-wrap:anywhere]">
-                Displaying live Finney NetUID 682 RPC status + verified dual-validator CRv3 cohort snapshot (Epoch #{subnetStatus?.epoch ?? telemetry?.epoch ?? 28} · Chain 945 VantageThreatRegistry v3). Connect an upstream Vantage gateway to stream live worker probes.
+                Displaying live Finney NetUID 682 RPC status + Dec 15 Mechanism v2 &amp; Residential CGNAT settled snapshot (last_step 8,664,943 · UID 4 1.0x 82.81%, UID 0 reserve burn 8.52%, Epoch #{subnetStatus?.epoch ?? telemetry?.epoch ?? 44} · Chain 945 VantageThreatRegistry v3). Azure VMs are parked Dec 15 - Jan 5 ahead of the Jan 12 - Jan 16 judging window.
               </p>
             </div>
           </div>
@@ -232,8 +232,8 @@ export function TelemetryBoard({
               </h2>
               <p className="mt-0.5 font-mono text-[11.5px] text-dim tabular-nums sm:text-[12px]">
                 NetUID {telemetry?.netuid ?? subnetStatus?.netuid ?? 682} · Epoch{" "}
-                {telemetry?.epoch ?? subnetStatus?.epoch ?? 28} · Block #
-                {(telemetry?.blockNumber ?? subnetStatus?.blockNumber ?? 8655986).toLocaleString()}
+                {telemetry?.epoch ?? subnetStatus?.epoch ?? 44} · Block #
+                {(telemetry?.blockNumber ?? subnetStatus?.blockNumber ?? 8664964).toLocaleString()}
               </p>
             </div>
             <span className="font-mono text-[11px] text-dim sm:text-[12px]">
