@@ -26,7 +26,7 @@ import uuid
 import httpx
 
 from subnet import reward as reward_mod
-from subnet.asn_verifier import classify_miner_asn_tier
+from subnet.asn_verifier import classify_miner_asn_tier, is_globally_routable_ip
 from subnet.detector.drainer_parser import (
     analyze_html,
     analyze_phishing_lure_html,
@@ -1645,18 +1645,24 @@ class BaseValidator:
             return False
         if expected_dom_hash is not None and (not has_dom or resp.dom_hash != expected_dom_hash):
             return False
+        issued_rec = self._issued_challenges.get(resp.task_id) or {}
+        blind_canary_region: Optional[str] = None
+        if issued_rec.get("canary_slug"):
+            blind_canary_region = str(
+                issued_rec.get("target_region") or resp.target_region or claimed
+            ).strip()
         if beacon_secret is not None:
             if not has_beacon:
                 return False
             token = (resp.result or {}).get("beacon_token")
-            issued_rec = self._issued_challenges.get(resp.task_id) or {}
             beacon_hk = (
                 expected_hotkey
                 or issued_rec.get("receiver_hotkey")
                 or resp.signer_hotkey
                 or None
             )
-            expected_tok = canary_beacon_token(resp.nonce, claimed, beacon_hk, beacon_secret)
+            beacon_region = blind_canary_region or claimed
+            expected_tok = canary_beacon_token(resp.nonce, beacon_region, beacon_hk, beacon_secret)
             if not isinstance(token, str) or not hmac.compare_digest(token, expected_tok):
                 return False
 
@@ -1790,6 +1796,12 @@ class BaseValidator:
         )
         entry["network_witness"] = witness
         self._miner_telemetry[uid_int] = entry
+
+        if blind_canary_region is not None and claimed != blind_canary_region:
+            # Miner honestly fetched the blind canary URL from another region: record egress/ASN
+            # witness without falsely verifying the mismatched region or latching a fabrication penalty.
+            self._save_state()
+            return True
 
         self.mark_geo_verified(uid_int, claimed, claim_status=claim_status)
         return True
@@ -3647,6 +3659,9 @@ def _issue_per_miner_challenges(
             if isinstance(rec, dict):
                 rec["canary_registration_failed"] = True
         if slug is not None:
+            rec = validator._issued_challenges.get(syn.task_id)
+            if isinstance(rec, dict):
+                rec["canary_slug"] = slug
             try:
                 canary_registry.register(slug, nonce=syn.nonce, region=target_region, hotkey=hk)
             except Exception as exc:
@@ -3765,6 +3780,7 @@ def _run_canary_checks(
     external_witness_attestations: Optional[Dict[int, Dict[str, Any]]],
     witness_client: Optional[httpx.Client],
     pass_observed_ip: bool,
+    canary_registry: Any = None,
 ) -> set[int]:
     """Verify each canary response; silent miners fail too. Returns failed UIDs."""
     failed: set[int] = set()
@@ -3784,6 +3800,12 @@ def _run_canary_checks(
             explicit_attestations=external_witness_attestations,
             witness_http_client=witness_client,
         )
+        if ext_ip is None and canary_registry is not None and hasattr(canary_registry, "observed_ip"):
+            slug = (validator._issued_challenges.get(resp.task_id) or {}).get("canary_slug")
+            if isinstance(slug, str) and slug:
+                hit_ip = _normalize_ip_str(canary_registry.observed_ip(slug))
+                if hit_ip and is_globally_routable_ip(hit_ip):
+                    ext_ip = hit_ip
         kwargs: Dict[str, Any] = {}
         if pass_observed_ip:
             kwargs["observed_ip"] = axon_ip
@@ -3826,6 +3848,8 @@ def run_validator_step(
     canary_beacon_secret: Optional[str] = None,
     cohort_uids: Optional[Sequence[int]] = None,
     relay_url: Optional[str] = None,
+    relay_hmac_secret: Optional[bytes | str] = None,
+    relay_uids: Optional[Sequence[int]] = None,
     egress_witness_url: Optional[str] = None,
     external_witness_ips: Optional[Dict[int, str]] = None,
     external_witness_attestations: Optional[Dict[int, Dict[str, Any]]] = None,
@@ -3871,6 +3895,17 @@ def run_validator_step(
             canary_kit=canary_kit if is_canary else None,
         )
 
+    eff_relay_url = (
+        relay_url.strip().rstrip("/")
+        if isinstance(relay_url, str) and relay_url.strip()
+        else getattr(validator, "relay_url", None)
+    )
+    eff_relay_hmac = (
+        relay_hmac_secret
+        if relay_hmac_secret is not None
+        else (os.getenv("VANTAGE_RELAY_VALIDATOR_HMAC_SECRET", "").strip() or validator.hmac_secret)
+    )
+
     use_bt = mode == "bittensor" or (mode == "auto" and HAS_BITTENSOR and wallet is not None and subtensor is not None)
     if use_bt:
         if not HAS_BITTENSOR or bt is None:
@@ -3901,6 +3936,19 @@ def run_validator_step(
 
         active_uids = [int(n.uid) for n in metagraph.neurons]
         served = [n for n in metagraph.neurons if _extract_axon_host(getattr(n, "axon", None))]
+        relayed: List[Any] = []
+        if eff_relay_url:
+            explicit_relay_set = {int(u) for u in relay_uids} if relay_uids is not None else None
+            burn_uid = validator.reserve_burn_uid
+            for n in metagraph.neurons:
+                u = int(n.uid)
+                if _extract_axon_host(getattr(n, "axon", None)):
+                    continue
+                if burn_uid is not None and u == burn_uid:
+                    continue
+                if explicit_relay_set is not None and u not in explicit_relay_set:
+                    continue
+                relayed.append(n)
 
         # Restrict to an explicit cohort when one is given. A proof run on a metagraph that
         # contains other operators must never send challenges to miners who did not agree to be
@@ -3911,33 +3959,96 @@ def run_validator_step(
             if unknown:
                 validator.runtime_metadata["cohort_unknown_uids"] = sorted(unknown)
             served = [n for n in served if int(n.uid) in cohort]
+            relayed = [n for n in relayed if int(n.uid) in cohort]
             active_uids = [uid for uid in active_uids if uid in cohort]
             validator.runtime_metadata["cohort_uids"] = sorted(cohort)
-            validator.runtime_metadata["cohort_size"] = len(served)
-            if not served:
+            validator.runtime_metadata["cohort_size"] = len(served) + len(relayed)
+            if not served and not relayed:
                 validator.runtime_metadata["last_weight_tx_status"] = "empty_cohort"
                 validator._save_state()
                 return [], dict(validator.weights)
         bt_endpoints = [_format_axon_endpoint(str(n.axon)) for n in served]
         bt_uids = [int(n.uid) for n in served]
-        bt_hotkeys = {int(n.uid): str(n.hotkey) for n in served}
+        relay_bt_uids = [int(n.uid) for n in relayed]
+        all_dispatched_uids = bt_uids + relay_bt_uids
+        bt_hotkeys = {int(n.uid): str(n.hotkey) for n in (*served, *relayed)}
         bt_observed_ips = {int(n.uid): _extract_axon_ip(n.axon) for n in served}
         for uid, obs_ip in bt_observed_ips.items():
             if obs_ip is not None:
                 validator._observed_prefixes[uid] = compute_ip_prefix_hash(obs_ip)
                 validator._axon_observed_ips[uid] = obs_ip
 
-        per_miner = _issue([(uid, bt_hotkeys.get(uid)) for uid in bt_uids])
-        responses, obs_latencies = query_http_miners(
-            None,
-            bt_endpoints,
-            endpoint_uids=bt_uids,
-            client=client,
-            signer_keypair=_validator_signer_keypair(wallet),
-            synapses=per_miner,
-            receiver_hotkeys=[bt_hotkeys.get(uid) for uid in bt_uids],
-            btauth_signer=wallet,
-        )
+        per_miner = _issue([(uid, bt_hotkeys.get(uid)) for uid in all_dispatched_uids])
+        direct_synapses = per_miner[: len(bt_uids)]
+        relay_synapses = per_miner[len(bt_uids) :]
+
+        def _query_direct() -> Tuple[List[VantageProbeSynapse], List[Optional[float]]]:
+            if not bt_endpoints:
+                return [], []
+            return query_http_miners(
+                None,
+                bt_endpoints,
+                endpoint_uids=bt_uids,
+                client=client,
+                signer_keypair=_validator_signer_keypair(wallet),
+                synapses=direct_synapses,
+                receiver_hotkeys=[bt_hotkeys.get(uid) for uid in bt_uids],
+                btauth_signer=wallet,
+            )
+
+        def _query_relayed() -> Tuple[List[VantageProbeSynapse], List[Optional[float]]]:
+            if not relay_bt_uids or not eff_relay_url:
+                return [], []
+            from subnet.relay import enqueue_relay_challenge
+
+            val_hk = getattr(getattr(wallet, "hotkey", None), "ss58_address", None)
+            r_resps: List[VantageProbeSynapse] = []
+            r_lats: List[Optional[float]] = []
+
+            def _one_relay(r_uid: int, r_syn: VantageProbeSynapse) -> Optional[Tuple[VantageProbeSynapse, float]]:
+                t0 = time.perf_counter()
+                try:
+                    resp = enqueue_relay_challenge(
+                        eff_relay_url,
+                        r_syn,
+                        target_uid=r_uid,
+                        target_region=target_region,
+                        hmac_secret=eff_relay_hmac,
+                        hotkey=val_hk,
+                        client=client,
+                    )
+                except Exception:
+                    return None
+                if resp.task_id != r_syn.task_id or resp.nonce != r_syn.nonce or resp.miner_uid != r_uid:
+                    return None
+                return resp, round((time.perf_counter() - t0) * 1000.0, 3)
+
+            if len(relay_bt_uids) == 1:
+                got = _one_relay(relay_bt_uids[0], relay_synapses[0])
+                if got is not None:
+                    r_resps.append(got[0])
+                    r_lats.append(got[1])
+            else:
+                with ThreadPoolExecutor(max_workers=min(len(relay_bt_uids), MAX_PARALLEL_MINER_QUERIES)) as pool:
+                    for got in pool.map(lambda pair: _one_relay(*pair), zip(relay_bt_uids, relay_synapses)):
+                        if got is not None:
+                            r_resps.append(got[0])
+                            r_lats.append(got[1])
+            return r_resps, r_lats
+
+        if bt_endpoints and relay_bt_uids:
+            with ThreadPoolExecutor(max_workers=2) as fan:
+                fut_direct = fan.submit(_query_direct)
+                fut_relay = fan.submit(_query_relayed)
+                direct_resps, direct_lats = fut_direct.result()
+                relay_resps, relay_lats = fut_relay.result()
+            responses = direct_resps + relay_resps
+            obs_latencies = direct_lats + relay_lats
+        elif bt_endpoints:
+            responses, obs_latencies = _query_direct()
+        else:
+            responses, obs_latencies = _query_relayed()
+
         bindings = [
             (int(r.miner_uid), bt_hotkeys.get(int(r.miner_uid))) if r.miner_uid is not None else (-1, None)
             for r in responses
@@ -3948,7 +4059,7 @@ def run_validator_step(
                 validator,
                 responses=responses,
                 bindings=bindings,
-                dispatched_uids=bt_uids,
+                dispatched_uids=all_dispatched_uids,
                 observed_ips=bt_observed_ips,
                 canary_expected_dom_hash=canary_expected_dom_hash,
                 canary_beacon_secret=canary_beacon_secret,
@@ -3957,6 +4068,7 @@ def run_validator_step(
                 external_witness_attestations=external_witness_attestations,
                 witness_client=witness_client,
                 pass_observed_ip=True,
+                canary_registry=canary_registry,
             )
 
         weights = validator.evaluate_step(
@@ -3977,11 +4089,6 @@ def run_validator_step(
         validator._save_state()
         return responses, weights
 
-    eff_relay_url = (
-        relay_url.strip().rstrip("/")
-        if isinstance(relay_url, str) and relay_url.strip()
-        else getattr(validator, "relay_url", None)
-    )
     if eff_relay_url:
         from subnet.relay import enqueue_relay_challenge
 
@@ -4058,6 +4165,7 @@ def run_validator_step(
             external_witness_attestations=external_witness_attestations,
             witness_client=witness_client,
             pass_observed_ip=False,
+            canary_registry=canary_registry,
         )
 
     weights = (

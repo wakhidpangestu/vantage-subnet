@@ -83,6 +83,7 @@ class CanaryBeaconRegistry:
         self.max_entries = int(max_entries)
         self._lock = threading.Lock()
         self._entries: "OrderedDict[str, Tuple[str, str, float]]" = OrderedDict()
+        self._observed_ips: Dict[str, str] = {}
 
     def put(self, slug: str, token: str, region: str) -> None:
         now = time.monotonic()
@@ -93,6 +94,7 @@ class CanaryBeaconRegistry:
                 oldest_slug, (_, _, exp) = next(iter(self._entries.items()))
                 if exp <= now or len(self._entries) > self.max_entries:
                     self._entries.pop(oldest_slug, None)
+                    self._observed_ips.pop(oldest_slug, None)
                 else:
                     break
 
@@ -110,8 +112,25 @@ class CanaryBeaconRegistry:
             token, region, exp = entry
             if exp <= now:
                 self._entries.pop(slug, None)
+                self._observed_ips.pop(slug, None)
                 return None
             return token, region
+
+    def record_hit(self, slug: str, peer_ip: Optional[str]) -> None:
+        """Record the peer IP that fetched a registered canary slug (first hit wins)."""
+        cleaned = (peer_ip or "").strip()
+        if not slug or not cleaned:
+            return
+        with self._lock:
+            if slug in self._entries and slug not in self._observed_ips:
+                self._observed_ips[slug] = cleaned
+
+    def observed_ip(self, slug: str) -> Optional[str]:
+        """Return the peer IP observed when ``slug`` was fetched, if any."""
+        if not slug:
+            return None
+        with self._lock:
+            return self._observed_ips.get(slug)
 
     def __len__(self) -> int:
         with self._lock:

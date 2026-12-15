@@ -364,22 +364,24 @@ def create_canary_app(
         registry.put(entry["slug"], entry["token"], entry["region"])
         return {"status": "ok"}
 
-    def _serve_registered(kit: str, slug: str) -> HTMLResponse:
+    def _serve_registered(kit: str, slug: str, request: Optional[Request] = None) -> HTMLResponse:
         found = registry.lookup(slug) if registry is not None else None
         if found is None:
             # Unknown slugs look like any missing page: nothing distinguishes a canary origin.
             raise HTTPException(status_code=404, detail="Not Found")
+        if registry is not None and request is not None and request.client is not None:
+            registry.record_hit(slug, request.client.host)
         token, region = found
         html = _embed_beacon(_render_kit(kit, region, token), token)
         return HTMLResponse(content=html, status_code=200)
 
     @canary_app.get("/{slug}", response_class=HTMLResponse)
-    def registered_root(slug: str) -> HTMLResponse:
-        return _serve_registered("", slug)
+    def registered_root(slug: str, request: Request) -> HTMLResponse:
+        return _serve_registered("", slug, request)
 
     @canary_app.get("/{kit}/{slug}", response_class=HTMLResponse)
-    def registered_kit(kit: str, slug: str) -> HTMLResponse:
-        return _serve_registered(kit, slug)
+    def registered_kit(kit: str, slug: str, request: Request) -> HTMLResponse:
+        return _serve_registered(kit, slug, request)
 
     return canary_app
 

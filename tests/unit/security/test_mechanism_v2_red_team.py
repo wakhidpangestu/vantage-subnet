@@ -377,3 +377,88 @@ def test_cli_reserve_burn_and_embedded_canary_defaults(monkeypatch: pytest.Monke
     assert cli._embedded_canary_public_url(None, 8090) == ("http://48.193.41.41:8090", True)
     assert cli._embedded_canary_public_url("https://canary.example/", 8090) == ("https://canary.example", True)
     assert cli._parse_bind("0.0.0.0:8090") == ("0.0.0.0", 8090)
+
+
+def test_blind_canary_cross_region_honesty_and_observed_ip_tracking() -> None:
+    from subnet import cli
+    from subnet.canary import CanaryBeaconRegistry
+    from subnet.ed25519_pure import Ed25519Keypair
+    from subnet.protocol import compute_evidence_hash, sign_synapse
+    from subnet.validator import _issue_per_miner_challenges, _run_canary_checks
+
+    parsed = cli.build_validator_parser().parse_args(
+        [
+            "--target-url",
+            "https://example.com",
+            "--relay-url",
+            "https://48-193-41-41.sslip.io",
+            "--relay-uids",
+            "4",
+        ]
+    )
+    assert parsed.relay_url == "https://48-193-41-41.sslip.io"
+    assert cli._parse_cohort_uids(parsed.relay_uids) == [4]
+
+    secret = "b" * 64
+    reg = CanaryBeaconRegistry(secret)
+    kp = Ed25519Keypair.generate()
+    val = BaseValidator(allow_hmac=False)
+    # Issue blind canary for APAC-ID to an APAC-SG miner (UID 7)
+    chal = _issue_per_miner_challenges(
+        val,
+        bindings=[(7, kp.hotkey)],
+        target_url="http://48.193.41.41:8090",
+        target_region="APAC-ID",
+        probe_tier="tier1_fast",
+        task_type="canary",
+        payload={},
+        canary_registry=reg,
+        canary_kit="clean",
+    )[0]
+    slug = val._issued_challenges[chal.task_id]["canary_slug"]
+    token, _ = reg.lookup(slug)
+    reg.record_hit(slug, "103.26.188.5")
+    assert reg.observed_ip(slug) == "103.26.188.5"
+
+    html = f'<html><head><meta name="vantage-beacon" content="{token}"></head><body>ok</body></html>'
+    resp = VantageProbeSynapse(
+        task_id=chal.task_id,
+        task_type="live_probe",
+        target_url=chal.target_url,
+        target_region="APAC-ID",
+        probe_tier="tier1_fast",
+        nonce=chal.nonce,
+        deadline_ms=chal.deadline_ms,
+        miner_uid=7,
+        claimed_region="APAC-SG",
+        asn="AS142319",
+        asn_tier="residential",
+        ip_prefix_hash="",
+        status_class="clean",
+        dom_hash=analyze_html(html).dom_hash,
+        result={"http_status": 200, "evidence_html": html, "beacon_token": token},
+        signer_hotkey=kp.hotkey,
+    )
+    resp.evidence_hash = compute_evidence_hash(resp)
+    sign_synapse(resp, keypair=kp)
+
+    failed = _run_canary_checks(
+        val,
+        responses=[resp],
+        bindings=[(7, kp.hotkey)],
+        dispatched_uids=[7],
+        observed_ips={},
+        canary_expected_dom_hash=None,
+        canary_beacon_secret=secret,
+        eff_witness_url=None,
+        external_witness_ips=None,
+        external_witness_attestations=None,
+        witness_client=None,
+        pass_observed_ip=True,
+        canary_registry=reg,
+    )
+    assert 7 not in failed
+    assert 7 not in val.fabrication_penalized_uids()
+    assert val._resolve_miner_observed_ip(7) == "103.26.188.5"
+    # Cross-region honest fetch must NOT falsely verify APAC-SG on an APAC-ID canary.
+    assert 7 not in val._verified_regions

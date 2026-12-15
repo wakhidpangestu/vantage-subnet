@@ -408,6 +408,21 @@ def build_validator_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional comma- or space-separated miner UIDs to restrict Bittensor probing.",
     )
+    parser.add_argument(
+        "--relay-url",
+        default=os.environ.get("VANTAGE_RELAY_URL"),
+        help="Optional CGNAT relay URL for probing unserved residential miners in Bittensor/HTTP mode.",
+    )
+    parser.add_argument(
+        "--relay-hmac-secret",
+        default=os.environ.get("VANTAGE_RELAY_VALIDATOR_HMAC_SECRET"),
+        help="Optional HMAC secret for authenticating validator /relay/enqueue calls.",
+    )
+    parser.add_argument(
+        "--relay-uids",
+        default=None,
+        help="Optional comma- or space-separated unserved miner UIDs to dispatch via --relay-url.",
+    )
     parser.add_argument("--miners", nargs="+", default=["http://127.0.0.1:8091"], help="HTTP miner URLs.")
     parser.add_argument("--state-path", default=None, help="Optional JSON path for cooldown and EMA persistence.")
     parser.add_argument("--cooldown", type=float, default=600.0)
@@ -613,6 +628,7 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
     )
     endpoints = _parse_miners(args.miners)
     cohort_uids = _parse_cohort_uids(args.cohort_uids)
+    relay_uids = _parse_cohort_uids(args.relay_uids)
 
     schedule_pairs: List[Tuple[str, str]] = [
         (url, reg) for reg in regions for url in targets
@@ -682,6 +698,9 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
                 canary_registry=canary_registry if step_task_type == "canary" else None,
                 canary_kit=step_kit,
                 cohort_uids=cohort_uids,
+                relay_url=args.relay_url,
+                relay_hmac_secret=args.relay_hmac_secret,
+                relay_uids=relay_uids,
                 egress_witness_url=args.egress_witness_url,
             )
         except Exception as exc:
