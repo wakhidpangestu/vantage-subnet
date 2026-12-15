@@ -705,7 +705,7 @@ def build_html_document(
             </tr>
             <tr>
               <td>Videos &amp; Consumer UX</td>
-              <td class="mono">Pitch: https://youtu.be/4Mb46bpT8Qk (03:16) | Demo: https://youtu.be/cVYTs8IU5oM (03:20) | @vantage_subnet_bot &amp; MV3</td>
+              <td class="mono">Pitch: https://youtu.be/jQbbuxBjKwk (01:14) | Demo: https://youtu.be/bHSW1bOWP6M (02:33) | @vantage_subnet_bot &amp; MV3</td>
               <td><span class="badge badge-ok">LIVE</span></td>
             </tr>
             <tr>
@@ -1260,7 +1260,7 @@ curl -fsSL "$BOOTSTRAP" | bash -s -- --mode gateway</div>
           <strong>Reproducibility &amp; Videos:</strong>
           <span class="mono">make prove-mechanism</span> (15/15 offline, 0 drift) |
           <span class="mono">python -m scripts.ops.checkpoint2_readiness --testnet-proof artifacts/phase3/testnet_proof.json --docker-proof artifacts/phase3/docker_sandbox_proof.json</span><br/>
-          <strong>YouTube:</strong> Pitch (03:16) <span class="mono">https://youtu.be/4Mb46bpT8Qk</span> | Live Demo (03:20) <span class="mono">https://youtu.be/cVYTs8IU5oM</span>
+          <strong>YouTube:</strong> Pitch (01:14) <span class="mono">https://youtu.be/jQbbuxBjKwk</span> | Live Demo (02:33) <span class="mono">https://youtu.be/bHSW1bOWP6M</span>
         </div>
       </div>
       {footer_bar("Vantage | 2026 Bittensor Global Hackathon | Track 1: Build a Subnet")}

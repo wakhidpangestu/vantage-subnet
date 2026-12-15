@@ -42,7 +42,7 @@
 
 ## 60-Second Track 1 Judge Brief
 
-Built for the **2026 Bittensor Global Hackathon (Track 1: Build a Subnet)** ([Final Cutoff: Jan 12, 2027 15:59 UTC+8 / 14:59 WIB](submission/SUBMISSION_CHECKLIST.md); live Finney NetUID 682 neurons maintained **Jan 12 - Jan 16, 2027**). Videos: **[Pitch Video (03:16)](https://youtu.be/4Mb46bpT8Qk)** · **[Live Demo Video (03:20)](https://youtu.be/cVYTs8IU5oM)** · **[Live Portal](https://vantage-subnet.vercel.app)**.
+Built for the **2026 Bittensor Global Hackathon (Track 1: Build a Subnet)** ([Final Cutoff: Jan 12, 2027 15:59 UTC+8 / 14:59 WIB](submission/SUBMISSION_CHECKLIST.md); live Finney NetUID 682 neurons maintained **Jan 12 - Jan 16, 2027**). Videos: **[Pitch Video (01:14)](https://youtu.be/jQbbuxBjKwk)** · **[Live Demo Video (02:33)](https://youtu.be/bHSW1bOWP6M)** · **[Live Portal](https://vantage-subnet.vercel.app)**.
 
 | Track 1 Rubric Pillar | Weight | Verified Implementation on `main` (Plus Honest On-Chain Boundary) | Primary Evidence |
 | :--- | :---: | :--- | :--- |
@@ -457,7 +457,7 @@ Tracked via `scripts/ops/checkpoint2_readiness.py` (`VERIFIED_LOCAL: VERIFIED`, 
 - [Extension Guide (`clients/extension/README.md`)](clients/extension/README.md) & [Telegram Guard (`clients/telegram/README.md`)](clients/telegram/README.md) : Chrome MV3 wallet guard & Telegram bot setup
 - [Security & AUP](.github/SECURITY.md) & [Compliance & Disclosures](submission/COMPLIANCE_AND_DISCLOSURES.md) : Read-only probing, Rust/Python anti-SSRF, telemetry provenance & licensing
 - [Design System (`web/DESIGN.md`)](web/DESIGN.md) & [VPS Runbook](scripts/deploy/vps/README.md) : Visual tokens and multi-region VPS + Vercel deployment runbook
-- **Track 1 Submission Dossier (`submission/`):** [Submission Checklist](submission/SUBMISSION_CHECKLIST.md), [Hackathon Disclosure](submission/README_DISCLOSURE.md), [Demo Video Script](submission/DEMO_VIDEO_SCRIPT.md) ([Pitch Video 03:16](https://youtu.be/4Mb46bpT8Qk), [Live Demo Video 03:20](https://youtu.be/cVYTs8IU5oM)), [GTM & Market Sizing](submission/GTM_PITCH.md), [Pitch Deck (10 Slides)](submission/PITCH_DECK.md), [Execution Roadmap](submission/ROADMAP.md), [Submission Answers](submission/SUBMISSION_ANSWERS.md), [User Flows](submission/USER_FLOWS.md), [Checkpoint #2 Prototype Dossier](submission/PROPOSAL_CHECKPOINT_2.md) ([PDF Edition](submission/Vantage_Checkpoint_2_Prototype.pdf)), [Checkpoint #1 Proposal](submission/PROPOSAL_CHECKPOINT_1.md) ([PDF Edition](submission/Vantage_Checkpoint_1_Proposal.pdf))
+- **Track 1 Submission Dossier (`submission/`):** [Submission Checklist](submission/SUBMISSION_CHECKLIST.md), [Hackathon Disclosure](submission/README_DISCLOSURE.md), [Demo Video Script](submission/DEMO_VIDEO_SCRIPT.md) ([Pitch Video 01:14](https://youtu.be/jQbbuxBjKwk), [Live Demo Video 02:33](https://youtu.be/bHSW1bOWP6M)), [GTM & Market Sizing](submission/GTM_PITCH.md), [Pitch Deck (10 Slides)](submission/PITCH_DECK.md), [Execution Roadmap](submission/ROADMAP.md), [Submission Answers](submission/SUBMISSION_ANSWERS.md), [User Flows](submission/USER_FLOWS.md), [Checkpoint #2 Prototype Dossier](submission/PROPOSAL_CHECKPOINT_2.md) ([PDF Edition](submission/Vantage_Checkpoint_2_Prototype.pdf)), [Checkpoint #1 Proposal](submission/PROPOSAL_CHECKPOINT_1.md) ([PDF Edition](submission/Vantage_Checkpoint_1_Proposal.pdf))
 
 ---
 

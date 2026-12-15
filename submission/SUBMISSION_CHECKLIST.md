@@ -65,7 +65,7 @@ Comprehensive prototype dossier is ready in [`submission/PROPOSAL_CHECKPOINT_2.m
 - [ ] **Wallet Address\*** (max 300 chars): Non-custodial USDC payout address (entered securely on HackQuest form)
 - [ ] **Anything else you'd like us to know? (Optional)** (max 300 chars): Scope disclosures & 6-job CI summary (`286` chars ready in [`submission/SUBMISSION_ANSWERS.md`](SUBMISSION_ANSWERS.md))
 - [ ] **Testnet NetUID** (max 300 chars): Live Finney Testnet `NetUID 682` + dual-validator CRv3 proof + Chain 945 v3 `0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`
-- [ ] **Demo & Pitch Video Link\*** (max 300 chars): Public YouTube links live: [Pitch Video (03:16)](https://youtu.be/4Mb46bpT8Qk) and [Live Demo Video (03:20)](https://youtu.be/cVYTs8IU5oM) (script: [`submission/DEMO_VIDEO_SCRIPT.md`](DEMO_VIDEO_SCRIPT.md))
+- [ ] **Demo & Pitch Video Link\*** (max 300 chars): Public YouTube links live: [Pitch Video (01:14)](https://youtu.be/jQbbuxBjKwk) and [Live Demo Video (02:33)](https://youtu.be/bHSW1bOWP6M) (script: [`submission/DEMO_VIDEO_SCRIPT.md`](DEMO_VIDEO_SCRIPT.md))
 - [ ] **Live Judging Uptime Check (Jan 12 - Jan 16, 2027):** Verify Finney `NetUID 682` validator & miners remain continuously online throughout judging
 
 ---

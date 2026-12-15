@@ -43,7 +43,7 @@ Copy-paste pack for **Checkpoint #1 Project Proposal (Completed Dec 9, 2026)**, 
 - **Anything else you'd like us to know? (Optional) (286 / 300 chars):**
   `Option A ships a Rust 3-tier engine (revm 43, LiteSVM, QuickJS, ONNX, vantage-tlsn), Bittensor v11 CRv3 NetUID 682 (8 UIDs), Chain 945 MerkleRegistry v3 (77/77 Foundry), UID 10001 sandbox, MV3+MCP guard, 751 CI tests, 0% Top-20 DeFi FPR & live Vercel UI. Gate 3 egress hosts pending.`
 - **Testnet NetUID:** `682 (Finney Testnet wss://test.finney.opentensor.ai:443, block 8655986 / last_step 8655943, 8 UIDs / 6 coldkeys / 8 hotkeys; post-reveal live incentives on independent coldkeys: UID 6 = 0.9679 [142.87 TAO-alpha] & UID 7 = 0.0321 [4.73 TAO-alpha], legacy UID 2-5 = 0.0000; Chain 945 v3 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F)`
-- **Demo & Pitch Video Link\*:** `https://youtu.be/4Mb46bpT8Qk` (Pitch Video 03:16) and `https://youtu.be/cVYTs8IU5oM` (Live Demo Video 03:20) (script: [`submission/DEMO_VIDEO_SCRIPT.md`](DEMO_VIDEO_SCRIPT.md))
+- **Demo & Pitch Video Link\*:** `https://youtu.be/jQbbuxBjKwk` (Pitch Video 01:14) and `https://youtu.be/bHSW1bOWP6M` (Live Demo Video 02:33) (script: [`submission/DEMO_VIDEO_SCRIPT.md`](DEMO_VIDEO_SCRIPT.md))
 
 ---
 
