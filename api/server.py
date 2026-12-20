@@ -31,7 +31,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from starlette.concurrency import run_in_threadpool
 
-from api.mcp_server import handle_mcp_request
+from api.mcp_server import MAX_MCP_BODY_BYTES, handle_mcp_request
 from api.pricing import get_pricing_telemetry
 from api.registry_bridge import build_registry_commitment, compute_domain_hash, keccak256_hex
 from api.threat_merkle import (
@@ -378,6 +378,10 @@ def _parse_env_nonneg_int(name: str) -> Optional[int]:
 
 def _get_cors_origins() -> List[str]:
     raw = os.getenv("VANTAGE_CORS_ORIGINS", "").strip()
+    if _env_truthy("VANTAGE_PRODUCTION_MODE"):
+        if not raw:
+            return []
+        return [item.strip() for item in raw.split(",") if item.strip() and item.strip() != "*"]
     if not raw:
         return ["*"]
     origins = [item.strip() for item in raw.split(",") if item.strip()]
@@ -757,6 +761,41 @@ def _validate_api_key(
         raise HTTPException(status_code=401, detail="X-API-Key header required")
 
     return _sha256_hex("public-demo"), "public-demo", "open_demo_metering"
+
+
+def _require_key_issuance_auth(
+    x_api_key: Optional[str],
+    x_admin_api_key: Optional[str] = None,
+) -> None:
+    """Enforce admin/operator auth on POST /v1/keys when auth or production mode is active."""
+    prod_mode = _env_truthy("VANTAGE_PRODUCTION_MODE")
+    require_key = _env_truthy("VANTAGE_REQUIRE_API_KEY")
+    admin_key = os.getenv("VANTAGE_ADMIN_API_KEY", "").strip()
+    raw_allowlist = os.getenv("VANTAGE_API_KEYS", "").strip()
+    allowed_keys = [k.strip() for k in raw_allowlist.split(",") if k.strip()] if raw_allowlist else []
+
+    if not (prod_mode or require_key or admin_key or allowed_keys):
+        return
+
+    operator_keys = [admin_key] if admin_key else allowed_keys
+    if not operator_keys:
+        raise HTTPException(
+            status_code=403,
+            detail="Self-service POST /v1/keys is disabled when API key auth is required and no admin/operator key is configured",
+        )
+
+    supplied = x_admin_api_key if x_admin_api_key is not None else x_api_key
+    if supplied is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Admin or operator API key required for POST /v1/keys",
+        )
+    key = supplied.strip()
+    if not key or len(key) > 128 or any(ord(ch) < 32 for ch in key):
+        raise HTTPException(status_code=400, detail="Invalid X-API-Key header")
+
+    if not any(hmac.compare_digest(key, candidate) for candidate in operator_keys):
+        raise HTTPException(status_code=401, detail="Invalid admin or operator API key")
 
 
 class DemoKeyRequest(BaseModel):
@@ -4673,7 +4712,10 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     def create_demo_key(
         request: Request,
         req: Optional[DemoKeyRequest] = Body(default=None),
+        x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+        x_admin_api_key: Optional[str] = Header(default=None, alias="X-Admin-API-Key"),
     ) -> Dict[str, Any]:
+        _require_key_issuance_auth(x_api_key, x_admin_api_key)
         raw_limit = os.getenv("VANTAGE_KEY_ISSUE_RATE_LIMIT_PER_MIN", "10").strip()
         try:
             issue_limit = int(raw_limit)
@@ -4954,14 +4996,47 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         }
 
     @application.post("/mcp")
-    def mcp_jsonrpc_endpoint(
-        request: Request,
-        payload: Dict[str, Any] = Body(...),
-    ) -> Dict[str, Any]:
+    async def mcp_jsonrpc_endpoint(request: Request) -> Dict[str, Any]:
         _enforce_read_rate_limit(request)
+        content_length = request.headers.get("content-length")
+        if content_length is not None:
+            try:
+                if int(content_length) > MAX_MCP_BODY_BYTES:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"MCP request body exceeds {MAX_MCP_BODY_BYTES} byte limit",
+                    )
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Invalid Content-Length header")
+
+        chunks: List[bytes] = []
+        total_bytes = 0
+        async for chunk in request.stream():
+            total_bytes += len(chunk)
+            if total_bytes > MAX_MCP_BODY_BYTES:
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"MCP request body exceeds {MAX_MCP_BODY_BYTES} byte limit",
+                )
+            chunks.append(chunk)
+
+        raw_body = b"".join(chunks)
+        try:
+            payload = json.loads(raw_body.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            return {
+                "jsonrpc": "2.0",
+                "id": None,
+                "error": {"code": -32700, "message": "Parse error"},
+            }
+
         resp = handle_mcp_request(payload, db_path=resolved_db)
         if resp is None:
-            return {"jsonrpc": "2.0", "id": payload.get("id"), "result": {"accepted": True}}
+            return {
+                "jsonrpc": "2.0",
+                "id": payload.get("id") if isinstance(payload, dict) else None,
+                "result": {"accepted": True},
+            }
         return resp
 
     return application

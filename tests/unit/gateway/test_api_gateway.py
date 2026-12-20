@@ -1104,15 +1104,31 @@ def test_self_service_demo_key_issuance_and_strict_auth(
     import sqlite3
 
     monkeypatch.delenv("VANTAGE_API_KEYS", raising=False)
+    monkeypatch.delenv("VANTAGE_ADMIN_API_KEY", raising=False)
     monkeypatch.setenv("VANTAGE_REQUIRE_API_KEY", "1")
     monkeypatch.setenv("VANTAGE_KEY_ISSUE_RATE_LIMIT_PER_MIN", "3")
     client, db_path = _make_client(tmp_path / "keys")
 
-    # 1. Fail closed with 503 when VANTAGE_REQUIRE_API_KEY=1 and no allowlist or issued keys exist
+    # 1. Fail closed with 503 on /v1/scan and 403 on POST /v1/keys when no admin/allowlist keys exist
     assert client.post("/v1/scan", json={"url": "https://docs.example.org/"}).status_code == 503
+    assert client.post("/v1/keys", json={"label": "Unauth"}).status_code == 403
 
-    # 2. Issue a demo key via POST /v1/keys with sanitized label
-    issue_res = client.post("/v1/keys", json={"label": "  Uniswap\nRouter  v4  "})
+    # 2. Configure admin key: unauth/invalid calls fail with 401; valid admin key issues a demo key
+    monkeypatch.setenv("VANTAGE_ADMIN_API_KEY", "vtk_admin_test_secret_0001")
+    assert client.post("/v1/keys", json={"label": "Unauth"}).status_code == 401
+    assert (
+        client.post(
+            "/v1/keys",
+            json={"label": "BadAdmin"},
+            headers={"X-API-Key": "wrong-admin-key"},
+        ).status_code
+        == 401
+    )
+    issue_res = client.post(
+        "/v1/keys",
+        json={"label": "  Uniswap\nRouter  v4  "},
+        headers={"X-API-Key": "vtk_admin_test_secret_0001"},
+    )
     assert issue_res.status_code == 200
     issued = issue_res.json()
     raw_key = issued["api_key"]
@@ -1170,7 +1186,8 @@ def test_self_service_demo_key_issuance_and_strict_auth(
     assert me_body["credits_remaining"] == 999
 
     # 5. Abuse guard rate-limits POST /v1/keys creation after limit=3
-    assert client.post("/v1/keys", json={}).status_code == 200
-    assert client.post("/v1/keys", json={}).status_code == 200
-    assert client.post("/v1/keys", json={}).status_code == 429
+    admin_hdrs = {"X-API-Key": "vtk_admin_test_secret_0001"}
+    assert client.post("/v1/keys", json={}, headers=admin_hdrs).status_code == 200
+    assert client.post("/v1/keys", json={}, headers=admin_hdrs).status_code == 200
+    assert client.post("/v1/keys", json={}, headers=admin_hdrs).status_code == 429
 

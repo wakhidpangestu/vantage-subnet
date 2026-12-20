@@ -541,7 +541,7 @@ export function MerkleRegistryExplorer({
             rel="noopener noreferrer"
             className="inline-flex max-w-full items-center gap-1.5 rounded-chip border border-white/[.1] bg-white/[.04] px-2.5 py-1 text-fg no-underline transition-colors hover:border-white/25 hover:text-green"
           >
-            <span>Finney Explorer #{(liveFinneyBlock ?? 8606802).toLocaleString()}</span>
+            <span>Finney Explorer #{(liveFinneyBlock ?? 8664964).toLocaleString()}</span>
             <SfExternalLinkIcon className="size-3 shrink-0" aria-hidden="true" />
           </a>
           <span className="inline-flex max-w-full items-center gap-1.5 rounded-chip border border-white/[.08] bg-[#0b0b0d] px-2.5 py-1 text-fg">

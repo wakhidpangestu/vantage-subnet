@@ -163,7 +163,7 @@ def test_mcp_tools_call_permit2_solana_poisoning_clean_and_merkle() -> None:
     assert sc_clean["verdict"] == "ALLOW"
     assert sc_clean["blocked"] is False
 
-    # 5. Origin quorum check across 8 regions
+    # 5. Origin quorum check across 8 regions: caller-supplied witness_reports are untrusted
     r_origin = handle_mcp_request(
         {
             "jsonrpc": "2.0",
@@ -184,10 +184,11 @@ def test_mcp_tools_call_permit2_solana_poisoning_clean_and_merkle() -> None:
     )
     assert r_origin is not None
     sc_origin = r_origin["result"]["structuredContent"]
-    assert sc_origin["verdict"] == "BLOCK"
-    assert sc_origin["geo_cloaked"] is True
-    assert sc_origin["convicted_regions"] == ["APAC-ID"]
+    assert sc_origin["verdict"] == "WARN"
+    assert sc_origin["geo_cloaked"] is False
+    assert sc_origin["convicted_regions"] == []
     assert sc_origin["canonical_region_count"] == 8
+    assert all(r["zktls_verified"] is False for r in sc_origin["unverified_caller_reports"])
 
     # 6. Merkle threat proof verification matching api/threat_merkle.py
     commitment = "0x" + ("22" * 32)

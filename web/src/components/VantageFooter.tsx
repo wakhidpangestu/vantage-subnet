@@ -223,7 +223,7 @@ export function VantageFooter({
                   data-testid="footer-gateway-caption"
                   className="relative mt-7 font-mono text-[12px] leading-relaxed text-dim"
                 >
-                  Vantage Live Gateway · 48-193-41-41.sslip.io · NetUID 682
+                  Vantage Live Gateway · 48-193-41-41.sslip.io · NetUID 682 · Azure gateway parked Dec 15 to Jan 5 (returns live for Jan 12-16 judging)
                 </p>
               </div>
             </div>

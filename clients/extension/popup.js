@@ -1,6 +1,10 @@
 (function () {
   "use strict";
 
+  // NOTE (Pre-Mainnet / M-14): 48-193-41-41.sslip.io is a hackathon testnet wildcard-DNS
+  // alias bound to a single Azure VM IP. If that IP is reassigned after deallocation, the
+  // hostname follows the IP. Override with a dedicated TLS domain via the Gateway URL field
+  // (persisted in chrome.storage.local) before production mainnet use.
   const DEFAULT_GATEWAY_URL = "https://48-193-41-41.sslip.io";
   const WORKBENCH_BASE_URL = "https://vantage-subnet.vercel.app/workbench?tab=inspector";
   const MERKLE_WORKBENCH_BASE = "https://vantage-subnet.vercel.app/workbench?tab=telemetry";
