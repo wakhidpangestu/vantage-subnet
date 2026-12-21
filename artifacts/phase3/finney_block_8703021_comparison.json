@@ -1,0 +1,470 @@
+{
+  "artifact_type": "finney_testnet_track1_comparison",
+  "chain": "Bittensor Finney Testnet",
+  "rpc_endpoint": "wss://test.finney.opentensor.ai:443",
+  "snapshot_date_utc": "2026-12-20",
+  "block": 8703021,
+  "node_impl": "node-subtensor",
+  "spec_version": 600,
+  "total_networks": 750,
+  "sampled_subnet_count": 22,
+  "substrate_metadata_defaults": {
+    "CommitRevealWeightsEnabled": true,
+    "LiquidAlphaOn": false,
+    "Yuma3On": false,
+    "note": "Storage entries returning null in raw Substrate RPC inherit the runtime metadata default shown here; explicit on-chain writes appear in storage_raw."
+  },
+  "vantage_notes": {
+    "netuid": 682,
+    "liquid_alpha_enabled_netuids": [
+      682
+    ],
+    "weights_version_gt_1_netuids": [
+      682
+    ],
+    "claim_summary": "Among the 22 Track 1 subnets queried at Finney block 8,703,021, Vantage (NetUID 682) is the ONLY subnet with LiquidAlphaOn=true and WeightsVersionKey=2010 explicitly active on-chain.",
+    "vm_parking_note": "Vantage (NetUID 682) shows blocks_since_update=38043 and incentive_nz_count=0 at block 8703021 during the scheduled Dec 15, 2026 - Jan 5, 2027 Azure VM parking window to conserve Azure Student credits. Earlier settled emissions are archived in artifacts/phase3/testnet_proof.json (last_step=8,664,943); live neurons return for the Jan 12 - Jan 16, 2027 judging window."
+  },
+  "subnets": [
+    {
+      "netuid": 682,
+      "name": "Vantage",
+      "n": 8,
+      "distinct_coldkeys": 6,
+      "non_owner_coldkeys": 5,
+      "public_axon_count": 2,
+      "public_axon_ip_count": 2,
+      "commit_reveal": true,
+      "yuma3": true,
+      "liquid_alpha": true,
+      "weights_version": 2010,
+      "blocks_since_update": 38043,
+      "incentive_nz_count": 0,
+      "storage_raw": {
+        "CommitRevealWeightsEnabled": true,
+        "Yuma3On": true,
+        "LiquidAlphaOn": true
+      }
+    },
+    {
+      "netuid": 673,
+      "name": "CycleTithe",
+      "n": 5,
+      "distinct_coldkeys": 5,
+      "non_owner_coldkeys": 4,
+      "public_axon_count": 3,
+      "public_axon_ip_count": 1,
+      "commit_reveal": true,
+      "yuma3": true,
+      "liquid_alpha": false,
+      "weights_version": null,
+      "blocks_since_update": 35570,
+      "incentive_nz_count": 0,
+      "storage_raw": {
+        "CommitRevealWeightsEnabled": null,
+        "Yuma3On": true,
+        "LiquidAlphaOn": null
+      }
+    },
+    {
+      "netuid": 674,
+      "name": "TaoTell",
+      "n": 12,
+      "distinct_coldkeys": 6,
+      "non_owner_coldkeys": 5,
+      "public_axon_count": 0,
+      "public_axon_ip_count": 0,
+      "commit_reveal": true,
+      "yuma3": true,
+      "liquid_alpha": false,
+      "weights_version": null,
+      "blocks_since_update": 15,
+      "incentive_nz_count": 1,
+      "storage_raw": {
+        "CommitRevealWeightsEnabled": null,
+        "Yuma3On": true,
+        "LiquidAlphaOn": null
+      }
+    },
+    {
+      "netuid": 675,
+      "name": "TaoCast",
+      "n": 4,
+      "distinct_coldkeys": 1,
+      "non_owner_coldkeys": 0,
+      "public_axon_count": 0,
+      "public_axon_ip_count": 0,
+      "commit_reveal": true,
+      "yuma3": true,
+      "liquid_alpha": false,
+      "weights_version": null,
+      "blocks_since_update": 102789,
+      "incentive_nz_count": 0,
+      "storage_raw": {
+        "CommitRevealWeightsEnabled": null,
+        "Yuma3On": true,
+        "LiquidAlphaOn": null
+      }
+    },
+    {
+      "netuid": 677,
+      "name": "Mona",
+      "n": 8,
+      "distinct_coldkeys": 6,
+      "non_owner_coldkeys": 5,
+      "public_axon_count": 0,
+      "public_axon_ip_count": 0,
+      "commit_reveal": true,
+      "yuma3": true,
+      "liquid_alpha": false,
+      "weights_version": null,
+      "blocks_since_update": 94482,
+      "incentive_nz_count": 0,
+      "storage_raw": {
+        "CommitRevealWeightsEnabled": null,
+        "Yuma3On": true,
+        "LiquidAlphaOn": null
+      }
+    },
+    {
+      "netuid": 680,
+      "name": "Tensile",
+      "n": 3,
+      "distinct_coldkeys": 2,
+      "non_owner_coldkeys": 1,
+      "public_axon_count": 0,
+      "public_axon_ip_count": 0,
+      "commit_reveal": true,
+      "yuma3": true,
+      "liquid_alpha": false,
+      "weights_version": null,
+      "blocks_since_update": 99071,
+      "incentive_nz_count": 0,
+      "storage_raw": {
+        "CommitRevealWeightsEnabled": null,
+        "Yuma3On": true,
+        "LiquidAlphaOn": null
+      }
+    },
+    {
+      "netuid": 681,
+      "name": "Tripwire",
+      "n": 2,
+      "distinct_coldkeys": 2,
+      "non_owner_coldkeys": 1,
+      "public_axon_count": 0,
+      "public_axon_ip_count": 0,
+      "commit_reveal": true,
+      "yuma3": true,
+      "liquid_alpha": false,
+      "weights_version": null,
+      "blocks_since_update": 65379,
+      "incentive_nz_count": 0,
+      "storage_raw": {
+        "CommitRevealWeightsEnabled": null,
+        "Yuma3On": true,
+        "LiquidAlphaOn": null
+      }
+    },
+    {
+      "netuid": 683,
+      "name": "Sabi",
+      "n": 6,
+      "distinct_coldkeys": 1,
+      "non_owner_coldkeys": 0,
+      "public_axon_count": 0,
+      "public_axon_ip_count": 0,
+      "commit_reveal": true,
+      "yuma3": true,
+      "liquid_alpha": false,
+      "weights_version": null,
+      "blocks_since_update": 93412,
+      "incentive_nz_count": 0,
+      "storage_raw": {
+        "CommitRevealWeightsEnabled": null,
+        "Yuma3On": true,
+        "LiquidAlphaOn": null
+      }
+    },
+    {
+      "netuid": 689,
+      "name": "Edge5",
+      "n": 4,
+      "distinct_coldkeys": 1,
+      "non_owner_coldkeys": 0,
+      "public_axon_count": 3,
+      "public_axon_ip_count": 1,
+      "commit_reveal": true,
+      "yuma3": true,
+      "liquid_alpha": false,
+      "weights_version": null,
+      "blocks_since_update": 234,
+      "incentive_nz_count": 1,
+      "storage_raw": {
+        "CommitRevealWeightsEnabled": true,
+        "Yuma3On": true,
+        "LiquidAlphaOn": null
+      }
+    },
+    {
+      "netuid": 693,
+      "name": "TraceWarden",
+      "n": 4,
+      "distinct_coldkeys": 1,
+      "non_owner_coldkeys": 0,
+      "public_axon_count": 3,
+      "public_axon_ip_count": 1,
+      "commit_reveal": true,
+      "yuma3": true,
+      "liquid_alpha": false,
+      "weights_version": null,
+      "blocks_since_update": 30679,
+      "incentive_nz_count": 0,
+      "storage_raw": {
+        "CommitRevealWeightsEnabled": null,
+        "Yuma3On": true,
+        "LiquidAlphaOn": null
+      }
+    },
+    {
+      "netuid": 697,
+      "name": "LedgerLine",
+      "n": 15,
+      "distinct_coldkeys": 8,
+      "non_owner_coldkeys": 7,
+      "public_axon_count": 11,
+      "public_axon_ip_count": 2,
+      "commit_reveal": true,
+      "yuma3": true,
+      "liquid_alpha": false,
+      "weights_version": null,
+      "blocks_since_update": 203,
+      "incentive_nz_count": 7,
+      "storage_raw": {
+        "CommitRevealWeightsEnabled": null,
+        "Yuma3On": true,
+        "LiquidAlphaOn": null
+      }
+    },
+    {
+      "netuid": 698,
+      "name": "Specwright",
+      "n": 7,
+      "distinct_coldkeys": 1,
+      "non_owner_coldkeys": 0,
+      "public_axon_count": 0,
+      "public_axon_ip_count": 0,
+      "commit_reveal": true,
+      "yuma3": true,
+      "liquid_alpha": false,
+      "weights_version": null,
+      "blocks_since_update": 7,
+      "incentive_nz_count": 1,
+      "storage_raw": {
+        "CommitRevealWeightsEnabled": null,
+        "Yuma3On": true,
+        "LiquidAlphaOn": null
+      }
+    },
+    {
+      "netuid": 699,
+      "name": "ZeroTensor",
+      "n": 4,
+      "distinct_coldkeys": 4,
+      "non_owner_coldkeys": 3,
+      "public_axon_count": 0,
+      "public_axon_ip_count": 0,
+      "commit_reveal": true,
+      "yuma3": true,
+      "liquid_alpha": false,
+      "weights_version": null,
+      "blocks_since_update": 75695,
+      "incentive_nz_count": 0,
+      "storage_raw": {
+        "CommitRevealWeightsEnabled": true,
+        "Yuma3On": true,
+        "LiquidAlphaOn": null
+      }
+    },
+    {
+      "netuid": 701,
+      "name": "Witness",
+      "n": 5,
+      "distinct_coldkeys": 1,
+      "non_owner_coldkeys": 0,
+      "public_axon_count": 0,
+      "public_axon_ip_count": 0,
+      "commit_reveal": true,
+      "yuma3": true,
+      "liquid_alpha": false,
+      "weights_version": null,
+      "blocks_since_update": 1789,
+      "incentive_nz_count": 3,
+      "storage_raw": {
+        "CommitRevealWeightsEnabled": null,
+        "Yuma3On": true,
+        "LiquidAlphaOn": null
+      }
+    },
+    {
+      "netuid": 705,
+      "name": "Wardmoth",
+      "n": 8,
+      "distinct_coldkeys": 8,
+      "non_owner_coldkeys": 7,
+      "public_axon_count": 0,
+      "public_axon_ip_count": 0,
+      "commit_reveal": true,
+      "yuma3": true,
+      "liquid_alpha": false,
+      "weights_version": null,
+      "blocks_since_update": 69,
+      "incentive_nz_count": 1,
+      "storage_raw": {
+        "CommitRevealWeightsEnabled": null,
+        "Yuma3On": true,
+        "LiquidAlphaOn": null
+      }
+    },
+    {
+      "netuid": 709,
+      "name": "Reproof",
+      "n": 7,
+      "distinct_coldkeys": 7,
+      "non_owner_coldkeys": 6,
+      "public_axon_count": 1,
+      "public_axon_ip_count": 1,
+      "commit_reveal": true,
+      "yuma3": true,
+      "liquid_alpha": false,
+      "weights_version": null,
+      "blocks_since_update": 73,
+      "incentive_nz_count": 3,
+      "storage_raw": {
+        "CommitRevealWeightsEnabled": null,
+        "Yuma3On": true,
+        "LiquidAlphaOn": null
+      }
+    },
+    {
+      "netuid": 711,
+      "name": "BrierNet",
+      "n": 4,
+      "distinct_coldkeys": 1,
+      "non_owner_coldkeys": 0,
+      "public_axon_count": 0,
+      "public_axon_ip_count": 0,
+      "commit_reveal": true,
+      "yuma3": true,
+      "liquid_alpha": false,
+      "weights_version": null,
+      "blocks_since_update": 1047,
+      "incentive_nz_count": 3,
+      "storage_raw": {
+        "CommitRevealWeightsEnabled": null,
+        "Yuma3On": true,
+        "LiquidAlphaOn": null
+      }
+    },
+    {
+      "netuid": 718,
+      "name": "RedCell",
+      "n": 3,
+      "distinct_coldkeys": 3,
+      "non_owner_coldkeys": 2,
+      "public_axon_count": 0,
+      "public_axon_ip_count": 0,
+      "commit_reveal": true,
+      "yuma3": true,
+      "liquid_alpha": false,
+      "weights_version": null,
+      "blocks_since_update": 44302,
+      "incentive_nz_count": 0,
+      "storage_raw": {
+        "CommitRevealWeightsEnabled": null,
+        "Yuma3On": true,
+        "LiquidAlphaOn": null
+      }
+    },
+    {
+      "netuid": 722,
+      "name": "Mekke",
+      "n": 5,
+      "distinct_coldkeys": 2,
+      "non_owner_coldkeys": 1,
+      "public_axon_count": 4,
+      "public_axon_ip_count": 1,
+      "commit_reveal": true,
+      "yuma3": true,
+      "liquid_alpha": false,
+      "weights_version": null,
+      "blocks_since_update": 33733,
+      "incentive_nz_count": 0,
+      "storage_raw": {
+        "CommitRevealWeightsEnabled": null,
+        "Yuma3On": true,
+        "LiquidAlphaOn": null
+      }
+    },
+    {
+      "netuid": 726,
+      "name": "Preflight Forecast",
+      "n": 6,
+      "distinct_coldkeys": 5,
+      "non_owner_coldkeys": 4,
+      "public_axon_count": 0,
+      "public_axon_ip_count": 0,
+      "commit_reveal": true,
+      "yuma3": true,
+      "liquid_alpha": false,
+      "weights_version": 1,
+      "blocks_since_update": 22123,
+      "incentive_nz_count": 0,
+      "storage_raw": {
+        "CommitRevealWeightsEnabled": null,
+        "Yuma3On": true,
+        "LiquidAlphaOn": null
+      }
+    },
+    {
+      "netuid": 734,
+      "name": "ProofCraft",
+      "n": 2,
+      "distinct_coldkeys": 1,
+      "non_owner_coldkeys": 0,
+      "public_axon_count": 0,
+      "public_axon_ip_count": 0,
+      "commit_reveal": false,
+      "yuma3": true,
+      "liquid_alpha": false,
+      "weights_version": null,
+      "blocks_since_update": 12983,
+      "incentive_nz_count": 0,
+      "storage_raw": {
+        "CommitRevealWeightsEnabled": false,
+        "Yuma3On": true,
+        "LiquidAlphaOn": null
+      }
+    },
+    {
+      "netuid": 742,
+      "name": "TWAPcast",
+      "n": 5,
+      "distinct_coldkeys": 5,
+      "non_owner_coldkeys": 4,
+      "public_axon_count": 0,
+      "public_axon_ip_count": 0,
+      "commit_reveal": true,
+      "yuma3": true,
+      "liquid_alpha": false,
+      "weights_version": null,
+      "blocks_since_update": 8233,
+      "incentive_nz_count": 0,
+      "storage_raw": {
+        "CommitRevealWeightsEnabled": null,
+        "Yuma3On": true,
+        "LiquidAlphaOn": null
+      }
+    }
+  ]
+}
