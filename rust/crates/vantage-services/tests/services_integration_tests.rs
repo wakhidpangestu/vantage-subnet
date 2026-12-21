@@ -61,7 +61,11 @@ async fn test_canary_default_router_blocks_legacy_beacon_oracle() {
             .send()
             .await
             .unwrap();
-        assert_eq!(r.status(), 404, "legacy route {path} must be disabled by default");
+        assert_eq!(
+            r.status(),
+            404,
+            "legacy route {path} must be disabled by default"
+        );
         let body = r.text().await.unwrap();
         assert!(
             !body.contains("vantage-beacon"),
@@ -6242,7 +6246,8 @@ async fn test_wave_a_cluster_default_netuid_682_and_signed_rtt_canary_blinding()
         assert_eq!(def_cfg.netuid, 682);
     }
 
-    let (canary_port, canary_h) = spawn_test_server(canary_router_legacy(Some("bsec".to_string()))).await;
+    let (canary_port, canary_h) =
+        spawn_test_server(canary_router_legacy(Some("bsec".to_string()))).await;
     let miner_kp = Arc::new(HybridKeypair::generate());
     let witness_kp = Arc::new(HybridKeypair::generate());
     let m_cfg = MinerConfig {
@@ -6334,7 +6339,8 @@ async fn test_wave_a_cluster_default_netuid_682_and_signed_rtt_canary_blinding()
 async fn test_wave_a_miner_playwright_bridge_dispatch_and_fallback() {
     use axum::{routing::post, Json as AxumJson, Router};
 
-    let (canary_port, canary_h) = spawn_test_server(canary_router_legacy(Some("bsec".to_string()))).await;
+    let (canary_port, canary_h) =
+        spawn_test_server(canary_router_legacy(Some("bsec".to_string()))).await;
     let bridge_app = Router::new().route(
         "/probe",
         post(|AxumJson(req): AxumJson<Value>| async move {

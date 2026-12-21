@@ -373,10 +373,8 @@ pub async fn verify_tlsn_presentation(bin: &str, b64: &str) -> Result<Value, Str
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(b64.trim())
         .map_err(|_| "presentation is not base64".to_string())?;
-    let path = std::env::temp_dir().join(format!(
-        "vantage-tlsn-val-{}.tlsn",
-        Uuid::new_v4().simple()
-    ));
+    let path =
+        std::env::temp_dir().join(format!("vantage-tlsn-val-{}.tlsn", Uuid::new_v4().simple()));
     let mut file = tokio::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -2441,7 +2439,12 @@ mod tlsn_scoring_tests {
     }
 
     fn verified(nonce: &str) -> Value {
-        verified_custom(nonce, "GET", "HTTP/1.1 200 OK\r\ncontent-type: text/html", SAMPLE_HTML)
+        verified_custom(
+            nonce,
+            "GET",
+            "HTTP/1.1 200 OK\r\ncontent-type: text/html",
+            SAMPLE_HTML,
+        )
     }
 
     fn verified_custom(nonce: &str, method: &str, response_head: &str, body: &str) -> Value {

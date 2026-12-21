@@ -233,7 +233,9 @@ pub fn run_scripts(scripts: &[String], opts: &JsBoxOptions) -> JsBoxReport {
                     return;
                 }
                 let prev = tb.get();
-                let next = prev.saturating_add(params.len()).saturating_add(method.len());
+                let next = prev
+                    .saturating_add(params.len())
+                    .saturating_add(method.len());
                 if next > MAX_RECORD_TOTAL_BYTES {
                     return;
                 }
@@ -449,14 +451,16 @@ fn analyze_tx(tx: &Value, account: &str, out: &mut Vec<Finding>) {
                 ),
             });
         }
-        "a22cb465" if !word(1).is_empty() && word(1).bytes().any(|b| b != b'0') => out.push(Finding {
-            severity: Severity::Critical,
-            rule: "set_approval_for_all".into(),
-            detail: format!(
-                "setApprovalForAll on {to} to 0x{}",
-                word(0).get(24..).unwrap_or("")
-            ),
-        }),
+        "a22cb465" if !word(1).is_empty() && word(1).bytes().any(|b| b != b'0') => {
+            out.push(Finding {
+                severity: Severity::Critical,
+                rule: "set_approval_for_all".into(),
+                detail: format!(
+                    "setApprovalForAll on {to} to 0x{}",
+                    word(0).get(24..).unwrap_or("")
+                ),
+            })
+        }
         "a9059cbb" => out.push(Finding {
             severity: Severity::Critical,
             rule: "erc20_transfer".into(),
@@ -655,7 +659,10 @@ mod tests {
         </script></body></html>"#;
         let report = run_page(html, &JsBoxOptions::default());
         assert!(report.wallet_calls.len() <= 22);
-        assert!(report.wallet_calls.iter().all(|c| c.params.to_string().len() <= 4096));
+        assert!(report
+            .wallet_calls
+            .iter()
+            .all(|c| c.params.to_string().len() <= 4096));
     }
 
     #[test]

@@ -403,8 +403,14 @@ async fn run_notary(listen: &str, key_file: &Path, sessions: u32) -> Result<()> 
             .await
             .unwrap_or_else(|_| Err(anyhow!("session exceeded {SESSION_LIMIT_S} s")));
             match res {
-                Ok(n) => println!("{}", json!({"peer": peer.to_string(), "ok": true, "ms": t.elapsed().as_millis(), "sent": n.0, "recv": n.1})),
-                Err(e) => println!("{}", json!({"peer": peer.to_string(), "ok": false, "error": format!("{e:#}")})),
+                Ok(n) => println!(
+                    "{}",
+                    json!({"peer": peer.to_string(), "ok": true, "ms": t.elapsed().as_millis(), "sent": n.0, "recv": n.1})
+                ),
+                Err(e) => println!(
+                    "{}",
+                    json!({"peer": peer.to_string(), "ok": false, "error": format!("{e:#}")})
+                ),
             }
         });
         if sessions != 0 {
@@ -504,7 +510,10 @@ fn split_url(url: &str) -> Result<(String, u16, String)> {
     if authority.as_str().contains('@') {
         bail!("userinfo not allowed in URL");
     }
-    let host = authority.host().trim_matches(|c| c == '[' || c == ']').to_string();
+    let host = authority
+        .host()
+        .trim_matches(|c| c == '[' || c == ']')
+        .to_string();
     if host.is_empty() {
         bail!("missing host");
     }

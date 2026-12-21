@@ -601,12 +601,7 @@ fn render_kit(kit: &str, region: &str, token: &str) -> String {
     }
 }
 
-fn serve_registered(
-    state: &CanaryState,
-    kit: &str,
-    slug: &str,
-    peer_ip: Option<&str>,
-) -> Response {
+fn serve_registered(state: &CanaryState, kit: &str, slug: &str, peer_ip: Option<&str>) -> Response {
     let Some((token, region)) = state.registry.lookup(slug) else {
         // Unknown slugs look like any missing page: nothing marks this as a canary origin.
         return (StatusCode::NOT_FOUND, Json(json!({"detail": "Not Found"}))).into_response();

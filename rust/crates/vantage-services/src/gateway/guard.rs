@@ -1236,7 +1236,10 @@ fn inspect_router_marketplace_calldata(
         let Some(op_base) = order_base.checked_add(op_rel) else {
             return reasons;
         };
-        if op_base.checked_add(4 * 32).is_none_or(|end| end > data.len()) {
+        if op_base
+            .checked_add(4 * 32)
+            .is_none_or(|end| end > data.len())
+        {
             return reasons;
         }
         let offerer = abi_read_address(&data, op_base);

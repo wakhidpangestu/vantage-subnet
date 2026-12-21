@@ -563,9 +563,9 @@ pub fn classify_miner_asn_tier(
             .as_deref()
             .is_some_and(|asn| datacenter_provider_for_asn(asn).is_some());
     let bundled_asn_dc = db_asn_tier.is_none()
-        && norm_asn
-            .as_deref()
-            .is_some_and(|asn| bundled.asn_overrides.get(asn).map(String::as_str) == Some("datacenter"));
+        && norm_asn.as_deref().is_some_and(|asn| {
+            bundled.asn_overrides.get(asn).map(String::as_str) == Some("datacenter")
+        });
     let claimed_is_datacenter = explicit_asn_dc || bundled_asn_dc;
 
     if let Some(ip_tier) = db_ip_tier {
@@ -641,8 +641,7 @@ mod tests {
     #[test]
     fn test_bundled_datacenter_asns_json_scores_datacenter() {
         // AS7224 (Amazon legacy) is in subnet/data/datacenter_asns.json, not hardcoded match arms.
-        let (tier, src) =
-            classify_miner_asn_tier(None, Some("AS7224"), "residential", None);
+        let (tier, src) = classify_miner_asn_tier(None, Some("AS7224"), "residential", None);
         assert_eq!(tier, "datacenter");
         assert_eq!(src, "datacenter_asn_override");
         assert_eq!(

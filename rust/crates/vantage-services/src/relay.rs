@@ -391,12 +391,13 @@ fn verify_caller_signature(
         }
     } else if decode_ss58_pubkey(&hotkey).is_some() {
         let sig_hex = signature.trim();
-        let sig_bytes = hex::decode(sig_hex.strip_prefix("0x").unwrap_or(sig_hex)).map_err(|_| {
-            (
-                StatusCode::UNAUTHORIZED,
-                Json(json!({"detail": "unauthorised: invalid sr25519 signature"})),
-            )
-        })?;
+        let sig_bytes =
+            hex::decode(sig_hex.strip_prefix("0x").unwrap_or(sig_hex)).map_err(|_| {
+                (
+                    StatusCode::UNAUTHORIZED,
+                    Json(json!({"detail": "unauthorised: invalid sr25519 signature"})),
+                )
+            })?;
         if !verify_sr25519_ss58(&msg, &sig_bytes, &hotkey) {
             return Err((
                 StatusCode::UNAUTHORIZED,

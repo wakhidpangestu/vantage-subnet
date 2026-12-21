@@ -566,7 +566,7 @@ impl ReplayCache {
     /// Create a replay cache with the given TTL (in milliseconds) and maximum global capacity.
     pub fn new(ttl_ms: i64, max_entries: usize) -> Self {
         let cap = max_entries.max(1);
-        let per_caller = cap.min(DEFAULT_REPLAY_PER_CALLER_MAX).max(1);
+        let per_caller = cap.clamp(1, DEFAULT_REPLAY_PER_CALLER_MAX);
         Self::with_limits(ttl_ms, cap, per_caller, DEFAULT_REPLAY_MAX_CALLERS)
     }
 
@@ -608,18 +608,18 @@ impl ReplayCache {
         let cutoff = now_ms.saturating_sub(self.ttl_ms);
 
         // First expire stale entries in this caller's own bucket.
-        let (removed, already_seen, caller_full) = if let Some(bucket) = guard.callers.get_mut(caller)
-        {
-            let removed = bucket.expire(cutoff);
-            let seen = bucket
-                .entries
-                .get(nonce)
-                .is_some_and(|&seen_ts| seen_ts >= cutoff);
-            let full = bucket.entries.len() >= self.max_per_caller;
-            (removed, seen, full)
-        } else {
-            (0, false, false)
-        };
+        let (removed, already_seen, caller_full) =
+            if let Some(bucket) = guard.callers.get_mut(caller) {
+                let removed = bucket.expire(cutoff);
+                let seen = bucket
+                    .entries
+                    .get(nonce)
+                    .is_some_and(|&seen_ts| seen_ts >= cutoff);
+                let full = bucket.entries.len() >= self.max_per_caller;
+                (removed, seen, full)
+            } else {
+                (0, false, false)
+            };
         guard.total_entries = guard.total_entries.saturating_sub(removed);
         if already_seen || caller_full {
             return false;
