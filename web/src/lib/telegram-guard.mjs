@@ -746,14 +746,21 @@ export function buildRegionPickerKeyboard(currentRegion) {
 }
 
 /**
- * Constant-time verification of X-Telegram-Bot-Api-Secret-Token when TELEGRAM_WEBHOOK_SECRET is set.
- * Returns true if no secret is configured; false if configured and header is missing or mismatched.
+ * Constant-time verification of X-Telegram-Bot-Api-Secret-Token.
+ * Fails closed when TELEGRAM_WEBHOOK_SECRET is unset in production or preview environments;
+ * allows unset secret only in explicit local dev/test environments.
  * @param {Headers} headers
  * @param {NodeJS.ProcessEnv} [env]
  */
 export function verifyTelegramWebhookSecret(headers, env = process.env) {
   const configured = (env.TELEGRAM_WEBHOOK_SECRET || "").trim();
-  if (!configured) return true;
+  if (!configured) {
+    const isProductionOrPreview =
+      env.NODE_ENV === "production" ||
+      env.VERCEL_ENV === "production" ||
+      env.VERCEL_ENV === "preview";
+    return !isProductionOrPreview;
+  }
   const provided = (headers.get("x-telegram-bot-api-secret-token") || "").trim();
   if (!provided) return false;
   const a = crypto.createHash("sha256").update(provided, "utf8").digest();

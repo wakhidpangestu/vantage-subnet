@@ -1,6 +1,6 @@
 """Post-hackathon presentation and unit-economics reference for Vantage API (not consensus proof or live Stripe/x402 billing).
 
-FROZEN_TRACK1_EXCLUSION: Post-hackathon commercial economics reference only; excluded from Track 1 Bittensor consensus/technical proof.
+Commercial unit-economics reference for gateway metering; paid tiers, Stripe billing, and x402 settlement are roadmap-only.
 
 Hackathon MVP metering in api/server.py only enforces local SQLite credit caps
 (DEFAULT_API_CREDITS = 1000, 1 credit per completed POST /v1/scan or cache hit,

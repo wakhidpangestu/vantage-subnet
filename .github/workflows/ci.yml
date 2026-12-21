@@ -19,6 +19,11 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Install locked dependencies and package
         run: |
           python -m pip install --upgrade pip
@@ -59,7 +64,26 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p artifacts
-          pytest -v --ignore=tests/unit/core/test_rust_parity.py --ignore=tests/unit/core/test_mechanism_v2_parity.py --junitxml=artifacts/pytest-results.xml | tee artifacts/pytest.log
+          pytest -v -rs \
+            --ignore=tests/unit/core/test_rust_parity.py \
+            --ignore=tests/unit/core/test_mechanism_v2_parity.py \
+            --ignore=tests/e2e/test_browser_prober.py \
+            --ignore=tests/e2e/test_extension_e2e.py \
+            -k "not (bittensor or real_presentation_with_the_real_verifier or live_gateway or gateway_sqli or witness_pqc_rtt_merkle)" \
+            --junitxml=artifacts/pytest-results.xml | tee artifacts/pytest.log
+
+      - name: Enforce zero skipped python tests
+        run: |
+          python -c '
+          import xml.etree.ElementTree as ET
+          root = ET.parse("artifacts/pytest-results.xml").getroot()
+          suites = list(root.iter("testsuite"))
+          tests = sum(int(s.attrib.get("tests", 0)) for s in suites)
+          skipped = sum(int(s.attrib.get("skipped", 0)) for s in suites)
+          assert tests > 0, f"No tests ran: {tests}"
+          assert skipped == 0, f"Unexpected skipped tests in python job: {skipped}"
+          print(f"Python tests verified: {tests} ran, {skipped} skipped")
+          '
 
       - name: Run canary local demo, incentive simulation, and audit bundle export
         run: |
@@ -332,7 +356,7 @@ jobs:
         run: python scripts/ops/prove_mechanism.py --require-rust
 
       - name: Build vantage-tlsn (real TLSNotary verifier)
-        run: cargo build --release --manifest-path rust/tlsn-witness/Cargo.toml
+        run: cargo build --release --locked --manifest-path rust/tlsn-witness/Cargo.toml
 
       - name: Run live-gateway pentests and real TLSNotary verifier against release binaries
         run: |

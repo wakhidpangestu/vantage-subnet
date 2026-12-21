@@ -39,7 +39,8 @@ def test_pricing_tier_specs_and_billing_disclaimers() -> None:
         "FROZEN_TRACK1_EXCLUSION: Post-hackathon commercial economics reference only; "
         "excluded from Track 1 Bittensor consensus/technical proof."
     )
-    assert expected_exclusion in (pricing_module.__doc__ or "")
+    assert "FROZEN_TRACK1_EXCLUSION" not in (pricing_module.__doc__ or "")
+    assert "roadmap-only" in (pricing_module.__doc__ or "").lower()
     assert FROZEN_TRACK1_EXCLUSION_NOTE == expected_exclusion
     assert expected_exclusion in PRESENTATION_SCOPE_NOTE
 

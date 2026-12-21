@@ -24,11 +24,27 @@ import {
   verifyTelegramWebhookSecret,
 } from "../src/lib/telegram-guard.mjs";
 
-test("verifyTelegramWebhookSecret validates secret token in constant time", () => {
+test("verifyTelegramWebhookSecret validates secret token in constant time and fails closed in production", () => {
   const noSecretHeaders = new Headers();
   assert.equal(verifyTelegramWebhookSecret(noSecretHeaders, {}), true);
 
-  const env = { TELEGRAM_WEBHOOK_SECRET: "super-secret-hook" };
+  // H-7: Missing TELEGRAM_WEBHOOK_SECRET MUST fail closed in production or preview
+  for (const prodEnv of [
+    { NODE_ENV: "production" },
+    { VERCEL_ENV: "production" },
+    { VERCEL_ENV: "preview" },
+  ]) {
+    assert.equal(verifyTelegramWebhookSecret(new Headers(), prodEnv), false);
+    assert.equal(
+      verifyTelegramWebhookSecret(
+        new Headers({ "x-telegram-bot-api-secret-token": "forged-token" }),
+        prodEnv,
+      ),
+      false,
+    );
+  }
+
+  const env = { NODE_ENV: "production", TELEGRAM_WEBHOOK_SECRET: "super-secret-hook" };
   assert.equal(verifyTelegramWebhookSecret(new Headers(), env), false);
   assert.equal(
     verifyTelegramWebhookSecret(

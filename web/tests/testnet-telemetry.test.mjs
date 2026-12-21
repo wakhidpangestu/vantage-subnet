@@ -122,7 +122,7 @@ test("web/src contains zero dead explorer URLs and uses live Polkadot.js Finney 
 
   assert.equal(
     FINNEY_EXPLORER_URL,
-    "https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer/query/8606802",
+    "https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer/query/8664964",
   );
   assert.equal(
     CONTRACT_SOURCE_URL,

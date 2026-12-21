@@ -58,9 +58,9 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  if (!verifyTelegramWebhookSecret(request.headers)) {
+  if (!verifyTelegramWebhookSecret(request.headers, process.env)) {
     return NextResponse.json(
-      { ok: false, detail: "Invalid webhook secret token" },
+      { ok: false, detail: "Invalid or unconfigured webhook secret token" },
       { status: 401, headers: { "X-Content-Type-Options": "nosniff" } },
     );
   }
