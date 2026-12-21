@@ -62,6 +62,7 @@ artifacts/phase3/*
 !artifacts/phase3/tier1_domain_classifier.json
 !artifacts/phase3/tier2_tlsnotary_witness.json
 !artifacts/phase3/tier2_tlsnotary_protocol_e2e.json
+!artifacts/phase3/finney_block_8703021_comparison.json
 # Published epoch batches: proofs for an epoch are rebuilt from these exact records.
 !artifacts/roots/
 web/artifacts/

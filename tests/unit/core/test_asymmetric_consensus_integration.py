@@ -88,15 +88,16 @@ def _responses(v: BaseValidator) -> list[VantageProbeSynapse]:
     return out
 
 
-def _verified_witness(resp: VantageProbeSynapse) -> dict:
+def _verified_witness(resp: VantageProbeSynapse, *, html: str = DRAINER_HTML) -> dict:
     return {
         "verified": True,
         "notary_public_key": KEY,
         "server_name": "claim.example",
         "connection_time_unix": int(time.time()),
         "request_revealed": f"GET /airdrop HTTP/1.1\r\nhost: claim.example\r\nx-vantage-nonce: {resp.nonce}\r\n\r\n",
+        "response_head": "HTTP/1.1 200 OK\r\ncontent-type: text/html",
         "response_body_redacted": False,
-        "response_body_sha256": hashlib.sha256(DRAINER_HTML.encode()).hexdigest(),
+        "response_body_sha256": hashlib.sha256(html.encode()).hexdigest(),
     }
 
 
@@ -165,4 +166,24 @@ def test_unverified_tlsn_witness_cannot_trigger_slashing(monkeypatch: pytest.Mon
     )
     assert "asymmetric_consensus_last_step" not in v.runtime_metadata
     assert weights[1] == 0.0  # forged witness fails the response outright
+    assert all(weights[u] > 0.0 for u in (2, 3, 4, 5))
+
+
+def test_mismatched_body_hash_tlsn_witness_cannot_forge_slashing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A valid TLSNotary witness for clean HTML cannot back forged cloaked_malicious HTML (C-2)."""
+    v = _validator(tlsn_on=True)
+    resps = _responses(v)
+    monkeypatch.setattr(
+        tlsn_witness,
+        "verify_presentation",
+        lambda _b, _p: (True, _verified_witness(resps[0], html=CLEAN_HTML)),
+    )
+    weights = v.evaluate_step(
+        resps, expected_bindings=_bindings(resps), active_uids=[1, 2, 3, 4, 5],
+        observed_latencies_ms=[900.0] * 5,
+    )
+    assert v.tlsn_witness_verified(resps[0]) is False
+    assert v.tlsn_evidence_quality(resps[0]) is None
+    assert "asymmetric_consensus_last_step" not in v.runtime_metadata
+    assert weights[1] == 0.0
     assert all(weights[u] > 0.0 for u in (2, 3, 4, 5))

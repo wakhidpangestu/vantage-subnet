@@ -20,7 +20,7 @@ use vantage_core::protocol::{
     VantageProbeSynapse, HDR_HOTKEY, HDR_NONCE, HDR_RECEIVER, HDR_SIGNATURE, HDR_TIMESTAMP,
 };
 use vantage_core::reward::passes_hard_gate;
-use vantage_services::canary::canary_router;
+use vantage_services::canary::{canary_router, canary_router_legacy};
 use vantage_services::egress_witness::{
     canonical_rtt_attestation_bytes, canonical_witness_request_bytes, witness_router, WitnessConfig,
 };
@@ -48,8 +48,36 @@ async fn spawn_test_server(app: axum::Router) -> (u16, tokio::task::JoinHandle<(
 }
 
 #[tokio::test]
-async fn test_canary_all_routes_and_beacon_hmac() {
+async fn test_canary_default_router_blocks_legacy_beacon_oracle() {
     let (port, handle) = spawn_test_server(canary_router(Some("sec123".to_string()))).await;
+    let client = Client::new();
+    let base = format!("http://127.0.0.1:{port}");
+    for path in ["/", "/permit2-kit", "/seaport-kit", "/clean"] {
+        let r = client
+            .get(format!("{base}{path}"))
+            .header("X-Vantage-Region", "APAC-ID")
+            .header("X-Vantage-Nonce", "nonce99")
+            .header("X-Vantage-Canary-Hotkey", "ed25519:deadbeef")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            r.status(),
+            404,
+            "legacy route {path} must be disabled by default"
+        );
+        let body = r.text().await.unwrap();
+        assert!(
+            !body.contains("vantage-beacon"),
+            "legacy route {path} must never mint vantage-beacon"
+        );
+    }
+    handle.abort();
+}
+
+#[tokio::test]
+async fn test_canary_all_routes_and_beacon_hmac() {
+    let (port, handle) = spawn_test_server(canary_router_legacy(Some("sec123".to_string()))).await;
     let client = Client::new();
     let base = format!("http://127.0.0.1:{port}");
 
@@ -457,7 +485,7 @@ async fn test_gateway_live_consensus_and_fail_closed_ssrf_and_auth() {
     let state_path = dir.join("validator_state.json");
 
     let (canary_port, canary_handle) =
-        spawn_test_server(canary_router(Some("bsec".to_string()))).await;
+        spawn_test_server(canary_router_legacy(Some("bsec".to_string()))).await;
     let mut miner_handles = Vec::new();
     let mut miner_eps = Vec::new();
     for (uid, reg, asn, tier, pref) in [
@@ -892,7 +920,7 @@ async fn test_validator_sqlite_sync_and_17_field_snapshot() {
     init_db(&db_path).unwrap();
 
     let (canary_port, canary_handle) =
-        spawn_test_server(canary_router(Some("bsec".to_string()))).await;
+        spawn_test_server(canary_router_legacy(Some("bsec".to_string()))).await;
     let m_cfg = MinerConfig {
         uid: 1,
         region: "APAC-ID".to_string(),
@@ -1060,7 +1088,7 @@ async fn test_gateway_rpc_target_region_and_clean_path_scoping_f01() {
     let db_path = dir.join("f01.db");
 
     let (canary_port, canary_handle) =
-        spawn_test_server(canary_router(Some("bsec-f01".to_string()))).await;
+        spawn_test_server(canary_router_legacy(Some("bsec-f01".to_string()))).await;
     let m_cfg = MinerConfig {
         uid: 1,
         region: "APAC-ID".to_string(),
@@ -1191,7 +1219,7 @@ async fn test_single_region_scan_does_not_clobber_multi_region_cluster_telemetry
     let beacon_secret = "bsec-f02";
     let hmac_secret = "hmac-f02";
     let (canary_port, canary_handle) =
-        spawn_test_server(canary_router(Some(beacon_secret.to_string()))).await;
+        spawn_test_server(canary_router_legacy(Some(beacon_secret.to_string()))).await;
 
     let specs = [
         (1_i64, "APAC-ID", "AS7713", "residential", "pref_id_1", "/"),
@@ -2301,7 +2329,7 @@ fn test_validator_geo_score_integrates_relativistic_rtt_verdicts() {
 async fn test_p1_rust_consensus_integrity_hybrid_binding_and_fail_closed() {
     let dir = temp_dir_path("vantage_p1_rust");
     let (canary_port, canary_handle) =
-        spawn_test_server(canary_router(Some("p1-beacon".to_string()))).await;
+        spawn_test_server(canary_router_legacy(Some("p1-beacon".to_string()))).await;
 
     // 1. P1-A: Unsigned miner rejected even when Gateway hmac_secret is None
     let m_unsigned = MinerConfig {
@@ -2647,7 +2675,7 @@ async fn test_gateway_split_scan_cache_ttl_clean_vs_cloaked() {
     let dir = temp_dir_path("vantage_split_ttl");
     let db_path = dir.join("ttl.db");
     let (canary_port, canary_handle) =
-        spawn_test_server(canary_router(Some("ttl-beacon".to_string()))).await;
+        spawn_test_server(canary_router_legacy(Some("ttl-beacon".to_string()))).await;
 
     let cfg = GatewayConfig {
         db_path: db_path.clone(),
@@ -5406,7 +5434,7 @@ async fn test_cgnat_relay_end_to_end_authenticated_worker_scores_geo_one() {
 
     let beacon_secret = "cgnat-relay-beacon-sec";
     let (canary_port, canary_handle) =
-        spawn_test_server(canary_router(Some(beacon_secret.to_string()))).await;
+        spawn_test_server(canary_router_legacy(Some(beacon_secret.to_string()))).await;
 
     let val_kp = HybridKeypair::from_seed([0x31u8; 32]);
     let miner_kp = Arc::new(HybridKeypair::from_seed([0x42u8; 32]));
@@ -5805,7 +5833,7 @@ async fn test_cgnat_relay_uid_hotkey_binding_and_notifier_bucket_eviction() {
     let (relay_port, relay_handle) = spawn_test_server(relay_router(relay_cfg)).await;
     let relay_url = format!("http://127.0.0.1:{relay_port}");
     let (canary_port, canary_handle) =
-        spawn_test_server(canary_router(Some("rust-bind-sec".to_string()))).await;
+        spawn_test_server(canary_router_legacy(Some("rust-bind-sec".to_string()))).await;
 
     let client = Client::builder().no_proxy().build().unwrap();
 
@@ -6218,7 +6246,8 @@ async fn test_wave_a_cluster_default_netuid_682_and_signed_rtt_canary_blinding()
         assert_eq!(def_cfg.netuid, 682);
     }
 
-    let (canary_port, canary_h) = spawn_test_server(canary_router(Some("bsec".to_string()))).await;
+    let (canary_port, canary_h) =
+        spawn_test_server(canary_router_legacy(Some("bsec".to_string()))).await;
     let miner_kp = Arc::new(HybridKeypair::generate());
     let witness_kp = Arc::new(HybridKeypair::generate());
     let m_cfg = MinerConfig {
@@ -6310,7 +6339,8 @@ async fn test_wave_a_cluster_default_netuid_682_and_signed_rtt_canary_blinding()
 async fn test_wave_a_miner_playwright_bridge_dispatch_and_fallback() {
     use axum::{routing::post, Json as AxumJson, Router};
 
-    let (canary_port, canary_h) = spawn_test_server(canary_router(Some("bsec".to_string()))).await;
+    let (canary_port, canary_h) =
+        spawn_test_server(canary_router_legacy(Some("bsec".to_string()))).await;
     let bridge_app = Router::new().route(
         "/probe",
         post(|AxumJson(req): AxumJson<Value>| async move {

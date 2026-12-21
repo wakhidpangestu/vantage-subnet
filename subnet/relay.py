@@ -32,13 +32,18 @@ from subnet.auth import (
     header_value,
     payload_digest,
 )
+from subnet.canary import ALLOWED_REGIONS
 from subnet.ed25519_pure import (
     Ed25519Keypair,
     parse_ed25519_hotkey,
     verify_ed25519_pk_hex,
 )
 from subnet.miner import BaseMiner
-from subnet.protocol import VantageProbeSynapse
+from subnet.protocol import (
+    VantageProbeSynapse,
+    ss58_decode_public_key,
+    verify_sr25519_ss58,
+)
 
 MAX_PENDING_PER_MINER = 64
 MAX_TOTAL_IN_FLIGHT = 4096
@@ -87,6 +92,44 @@ def _parse_relay_int(
     if isinstance(val, bool) or not isinstance(val, int):
         raise HTTPException(status_code=422, detail=f"{key} must be an integer")
     return int(val)
+
+
+def _validate_canonical_region(region: str) -> None:
+    if region and region not in ALLOWED_REGIONS:
+        raise HTTPException(status_code=422, detail="unsupported canonical region")
+
+
+def canonical_relay_enqueue_payload(
+    *,
+    synapse: VantageProbeSynapse,
+    target_uid: Optional[int],
+    target_region: str,
+    deadline_ms: int,
+    relay_id: str,
+    caller_hotkey: str,
+    timestamp_ms: int,
+    payload_digest_hex: str,
+) -> bytes:
+    """Canonical bytes signed by validators for `POST /relay/enqueue` (matches Rust relay.rs)."""
+    body = {
+        "action": "relay_enqueue",
+        "caller_hotkey": caller_hotkey,
+        "deadline_ms": int(deadline_ms),
+        "nonce": synapse.nonce,
+        "payload_digest": payload_digest_hex,
+        "probe_tier": synapse.probe_tier,
+        "relay_id": (relay_id or "").strip(),
+        "synapse_deadline_ms": int(synapse.deadline_ms),
+        "target_region": (target_region or "").strip().upper(),
+        "target_uid": int(target_uid) if target_uid is not None else None,
+        "target_url": synapse.target_url,
+        "task_id": synapse.task_id,
+        "task_type": synapse.task_type,
+        "timestamp_ms": int(timestamp_ms),
+    }
+    return json.dumps(
+        body, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False
+    ).encode("utf-8")
 
 
 def canonical_relay_pull_payload(
@@ -140,7 +183,7 @@ def canonical_relay_submit_payload(
 def _sign_message(
     msg: bytes,
     *,
-    keypair: Optional[Ed25519Keypair] = None,
+    keypair: Optional[Any] = None,
     hmac_secret: Optional[bytes | str] = None,
     hotkey: Optional[str] = None,
     nonce: str,
@@ -148,8 +191,10 @@ def _sign_message(
 ) -> Dict[str, str]:
     ts = int(timestamp_ms if timestamp_ms is not None else time.time() * 1000)
     if keypair is not None:
-        hk = (hotkey or "").strip() or keypair.hotkey
-        sig = keypair.sign(msg).hex()
+        default_hk = getattr(keypair, "hotkey", None) or getattr(keypair, "ss58_address", None) or ""
+        hk = (hotkey or "").strip() or str(default_hk)
+        raw_sig = keypair.sign(msg)
+        sig = raw_sig.hex() if isinstance(raw_sig, (bytes, bytearray)) else str(raw_sig)
         return {
             HDR_HOTKEY: hk,
             HDR_SIGNATURE: sig,
@@ -172,27 +217,37 @@ def _sign_message(
 def sign_relay_enqueue(
     synapse: VantageProbeSynapse,
     *,
-    keypair: Optional[Ed25519Keypair] = None,
+    target_uid: Optional[int] = None,
+    target_region: Optional[str] = None,
+    deadline_ms: Optional[int] = None,
+    relay_id: str = "",
+    keypair: Optional[Any] = None,
     hmac_secret: Optional[bytes | str] = None,
     hotkey: Optional[str] = None,
     timestamp_ms: Optional[int] = None,
 ) -> Dict[str, str]:
     """Build `X-Vantage-*` validator auth headers for `POST /relay/enqueue`."""
     ts = int(timestamp_ms if timestamp_ms is not None else time.time() * 1000)
-    eff_hotkey = (hotkey or "").strip() or (
-        keypair.hotkey if keypair is not None else "vantage-relay-caller"
+    default_hk = (
+        getattr(keypair, "hotkey", None) or getattr(keypair, "ss58_address", None)
+        if keypair is not None
+        else None
     )
-    msg = canonical_request_payload(
-        task_id=synapse.task_id,
-        task_type=synapse.task_type,
-        target_url=synapse.target_url,
-        target_region=synapse.target_region,
-        probe_tier=synapse.probe_tier,
-        nonce=synapse.nonce,
-        deadline_ms=int(synapse.deadline_ms),
+    eff_hotkey = (hotkey or "").strip() or str(default_hk or "vantage-relay-caller")
+    eff_region = (target_region if target_region is not None else synapse.target_region or "").strip().upper()
+    eff_deadline = max(
+        MIN_ENQUEUE_DEADLINE_MS,
+        min(int(deadline_ms if deadline_ms is not None else synapse.deadline_ms), MAX_ENQUEUE_DEADLINE_MS),
+    )
+    msg = canonical_relay_enqueue_payload(
+        synapse=synapse,
+        target_uid=target_uid,
+        target_region=eff_region,
+        deadline_ms=eff_deadline,
+        relay_id=relay_id,
         caller_hotkey=eff_hotkey,
         timestamp_ms=ts,
-        payload_digest=payload_digest(synapse.payload),
+        payload_digest_hex=payload_digest(synapse.payload),
     )
     return _sign_message(
         msg,
@@ -279,23 +334,33 @@ def enqueue_relay_challenge(
     target_uid: Optional[int] = None,
     target_region: Optional[str] = None,
     deadline_ms: Optional[int] = None,
-    keypair: Optional[Ed25519Keypair] = None,
+    relay_id: str = "",
+    keypair: Optional[Any] = None,
     hmac_secret: Optional[bytes | str] = None,
     hotkey: Optional[str] = None,
     client: Optional[httpx.Client] = None,
 ) -> VantageProbeSynapse:
     """Validator helper to enqueue a challenge via `POST /relay/enqueue` and await response."""
     base = relay_url.strip().rstrip("/")
+    eff_region = (target_region if target_region is not None else synapse.target_region or "").strip().upper()
+    eff_deadline = max(
+        MIN_ENQUEUE_DEADLINE_MS,
+        min(int(deadline_ms if deadline_ms is not None else synapse.deadline_ms), MAX_ENQUEUE_DEADLINE_MS),
+    )
     headers = sign_relay_enqueue(
         synapse,
+        target_uid=target_uid,
+        target_region=eff_region,
+        deadline_ms=eff_deadline,
+        relay_id=relay_id,
         keypair=keypair,
         hmac_secret=hmac_secret,
         hotkey=hotkey,
     )
     body: Dict[str, Any] = {
         "target_uid": target_uid,
-        "target_region": target_region or synapse.target_region,
-        "deadline_ms": deadline_ms,
+        "target_region": eff_region,
+        "deadline_ms": eff_deadline,
         "synapse": synapse.to_dict(),
     }
     own_client = client is None
@@ -431,13 +496,71 @@ class _PyInFlight:
     expires_at: float = 0.0
 
 
+class _PartitionedReplayCache:
+    """Per-caller bounded TTL replay cache (H-5): one flooding caller cannot DoS honest callers."""
+
+    def __init__(
+        self,
+        *,
+        ttl_ms: int = MAX_CLOCK_SKEW_MS * 2,
+        max_per_caller: int = 1024,
+        max_total: int = 65536,
+        max_callers: int = 4096,
+    ) -> None:
+        self.ttl_ms = max(1, int(ttl_ms))
+        self.max_per_caller = max(1, int(max_per_caller))
+        self.max_total = max(1, int(max_total))
+        self.max_callers = max(1, int(max_callers))
+        self._buckets: Dict[str, Dict[str, int]] = {}
+        self._total = 0
+
+    def _expire_bucket(self, caller: str, cutoff: int) -> None:
+        bucket = self._buckets.get(caller)
+        if bucket is None:
+            return
+        stale = [n for n, ts in bucket.items() if ts < cutoff]
+        for n in stale:
+            bucket.pop(n, None)
+            self._total -= 1
+        if not bucket:
+            self._buckets.pop(caller, None)
+
+    def _expire_all(self, cutoff: int) -> None:
+        for c in list(self._buckets.keys()):
+            self._expire_bucket(c, cutoff)
+
+    def check_and_consume(self, caller: str, nonce: str, now_ms: int) -> bool:
+        cutoff = now_ms - self.ttl_ms
+        self._expire_bucket(caller, cutoff)
+        bucket = self._buckets.get(caller)
+        if bucket is not None:
+            if nonce in bucket:
+                return False
+            if len(bucket) >= self.max_per_caller:
+                return False
+        if self._total >= self.max_total or (
+            caller not in self._buckets and len(self._buckets) >= self.max_callers
+        ):
+            self._expire_all(cutoff)
+        if self._total >= self.max_total:
+            return False
+        if caller not in self._buckets and len(self._buckets) >= self.max_callers:
+            return False
+        bucket = self._buckets.setdefault(caller, {})
+        if nonce in bucket:
+            return False
+        bucket[nonce] = now_ms
+        self._total += 1
+        return True
+
+
 def _verify_py_relay_auth(
     *,
     headers: Any,
     expected_nonce: str,
     allowed_hotkeys: Optional[Set[str]],
     hmac_secret: Optional[bytes],
-    seen_nonces: Dict[Tuple[str, str], int],
+    replay_cache: _PartitionedReplayCache,
     build_msg: Any,
 ) -> str:
     hotkey = header_value(headers, HDR_HOTKEY)
@@ -463,6 +586,17 @@ def _verify_py_relay_auth(
     if pk_bytes is not None:
         if not verify_ed25519_pk_hex(pk_bytes.hex(), msg, signature):
             raise HTTPException(status_code=401, detail="unauthorised: invalid ed25519 signature")
+    elif ss58_decode_public_key(hotkey) is not None:
+        # H-8: SS58 hotkeys MUST verify asymmetrically (sr25519); never fall back to shared HMAC.
+        sig_hex = signature.strip()
+        if sig_hex.startswith("0x") or sig_hex.startswith("0X"):
+            sig_hex = sig_hex[2:]
+        try:
+            sig_bytes = bytes.fromhex(sig_hex)
+        except ValueError as exc:
+            raise HTTPException(status_code=401, detail="unauthorised: invalid sr25519 signature") from exc
+        if not verify_sr25519_ss58(hotkey, msg, sig_bytes):
+            raise HTTPException(status_code=401, detail="unauthorised: invalid sr25519 signature")
     else:
         if hmac_secret is None:
             raise HTTPException(status_code=401, detail="unauthorised: hmac verifier not configured")
@@ -470,13 +604,8 @@ def _verify_py_relay_auth(
         if not hmac.compare_digest(expected_sig, signature):
             raise HTTPException(status_code=401, detail="unauthorised: invalid hmac signature")
 
-    cutoff = now_ms - (MAX_CLOCK_SKEW_MS * 2)
-    for k in [key for key, seen_ts in seen_nonces.items() if seen_ts < cutoff]:
-        seen_nonces.pop(k, None)
-    rk = (hotkey, nonce)
-    if rk in seen_nonces or len(seen_nonces) >= 8192:
+    if not replay_cache.check_and_consume(hotkey, nonce, now_ms):
         raise HTTPException(status_code=401, detail="unauthorised: nonce already used (replay)")
-    seen_nonces[rk] = now_ms
     return hotkey
 
 
@@ -486,9 +615,11 @@ def create_relay_app(
     validator_allowed_hotkeys: Optional[Iterable[str]] = None,
     miner_allowed_hotkeys: Optional[Iterable[str]] = None,
     miner_uid_bindings: Optional[Dict[str, int]] = None,
+    miner_region_bindings: Optional[Dict[str, str]] = None,
     validator_hmac_secret: Optional[bytes | str] = None,
     miner_hmac_secret: Optional[bytes | str] = None,
     max_pending_per_miner: int = MAX_PENDING_PER_MINER,
+    relay_id: str = "",
 ) -> FastAPI:
     """Create a FastAPI CGNAT relay matching the Rust `relay_router` HTTP contract."""
     app = FastAPI(title="Vantage CGNAT Relay")
@@ -497,6 +628,15 @@ def create_relay_app(
     uid_bindings: Dict[str, int] = (
         {str(k).strip(): int(v) for k, v in miner_uid_bindings.items() if str(k).strip()}
         if miner_uid_bindings
+        else {}
+    )
+    region_bindings: Dict[str, str] = (
+        {
+            str(k).strip(): str(v).strip().upper()
+            for k, v in miner_region_bindings.items()
+            if str(k).strip() and str(v).strip()
+        }
+        if miner_region_bindings
         else {}
     )
     val_sec = (
@@ -510,16 +650,27 @@ def create_relay_app(
         else miner_hmac_secret
     )
     cap = max(1, int(max_pending_per_miner))
+    eff_relay_id = (relay_id or "").strip()
 
     uid_queues: Dict[int, Deque[_PyPendingTask]] = {}
     region_queues: Dict[str, Deque[_PyPendingTask]] = {}
     in_flight: Dict[str, _PyInFlight] = {}
-    uid_events: Dict[int, asyncio.Event] = {}
-    region_events: Dict[str, asyncio.Event] = {}
-    uid_waiters: Dict[int, int] = {}
-    region_waiters: Dict[str, int] = {}
-    val_nonces: Dict[Tuple[str, str], int] = {}
-    miner_nonces: Dict[Tuple[str, str], int] = {}
+    uid_waiter_events: Dict[int, Deque[asyncio.Event]] = {}
+    region_waiter_events: Dict[str, Deque[asyncio.Event]] = {}
+    val_replay = _PartitionedReplayCache()
+    miner_replay = _PartitionedReplayCache()
+
+    def _wake_one(waiter_map: Dict[Any, Deque[asyncio.Event]], key: Any) -> None:
+        q = waiter_map.get(key)
+        if not q:
+            return
+        while q:
+            ev = q.popleft()
+            if not ev.is_set():
+                ev.set()
+                break
+        if not q:
+            waiter_map.pop(key, None)
 
     def _purge() -> None:
         now = time.monotonic()
@@ -538,17 +689,17 @@ def create_relay_app(
                 q.popleft()
             if not q:
                 region_queues.pop(r_key, None)
-        for u_key in list(uid_events.keys()):
-            if u_key not in uid_queues and uid_waiters.get(u_key, 0) <= 0:
-                uid_events.pop(u_key, None)
-        for r_key in list(region_events.keys()):
-            if r_key not in region_queues and region_waiters.get(r_key, 0) <= 0:
-                region_events.pop(r_key, None)
+        for u_key in list(uid_waiter_events.keys()):
+            if not uid_waiter_events[u_key]:
+                uid_waiter_events.pop(u_key, None)
+        for r_key in list(region_waiter_events.keys()):
+            if not region_waiter_events[r_key]:
+                region_waiter_events.pop(r_key, None)
 
     def _try_claim(uid: int, region: str, hotkey: str) -> Optional[_PyPendingTask]:
         _purge()
         now = time.monotonic()
-        for q in (uid_queues.get(uid), region_queues.get(region) if region else None):
+        for q, kind in ((uid_queues.get(uid), "uid"), (region_queues.get(region) if region else None, "region")):
             if not q:
                 continue
             while q:
@@ -559,6 +710,11 @@ def create_relay_app(
                 if entry is not None and entry.claimed_by_uid is None and not entry.future.done():
                     entry.claimed_by_uid = uid
                     entry.claimed_by_hotkey = hotkey or None
+                    if q:
+                        if kind == "uid":
+                            _wake_one(uid_waiter_events, uid)
+                        elif region:
+                            _wake_one(region_waiter_events, region)
                     return task
         return None
 
@@ -573,8 +729,8 @@ def create_relay_app(
             "pending_uid_tasks": sum(len(q) for q in uid_queues.values()),
             "pending_region_tasks": sum(len(q) for q in region_queues.values()),
             "in_flight": len(in_flight),
-            "uid_notifier_buckets": len(uid_events),
-            "region_notifier_buckets": len(region_events),
+            "uid_notifier_buckets": len(uid_waiter_events),
+            "region_notifier_buckets": len(region_waiter_events),
         }
 
     @app.post("/relay/enqueue")
@@ -588,6 +744,18 @@ def create_relay_app(
         except Exception as exc:
             raise HTTPException(status_code=422, detail=f"invalid synapse: {exc}") from exc
 
+        target_uid = _parse_relay_int(body, "target_uid", required=False)
+        target_region = str(body.get("target_region") or syn.target_region or "").strip().upper()
+        if target_uid is None and not target_region:
+            raise HTTPException(status_code=422, detail="target_uid or target_region is required")
+        _validate_canonical_region(target_region)
+
+        raw_dl = _parse_relay_int(body, "deadline_ms", required=False)
+        deadline_ms = max(
+            MIN_ENQUEUE_DEADLINE_MS,
+            min(int(raw_dl if raw_dl is not None else syn.deadline_ms), MAX_ENQUEUE_DEADLINE_MS),
+        )
+
         if not allow_open:
             pd = payload_digest(syn.payload)
             _verify_py_relay_auth(
@@ -595,31 +763,19 @@ def create_relay_app(
                 expected_nonce=syn.nonce,
                 allowed_hotkeys=val_hk,
                 hmac_secret=val_sec,
-                seen_nonces=val_nonces,
-                build_msg=lambda hk, ts: canonical_request_payload(
-                    task_id=syn.task_id,
-                    task_type=syn.task_type,
-                    target_url=syn.target_url,
-                    target_region=syn.target_region,
-                    probe_tier=syn.probe_tier,
-                    nonce=syn.nonce,
-                    deadline_ms=int(syn.deadline_ms),
+                replay_cache=val_replay,
+                build_msg=lambda hk, ts: canonical_relay_enqueue_payload(
+                    synapse=syn,
+                    target_uid=target_uid,
+                    target_region=target_region,
+                    deadline_ms=deadline_ms,
+                    relay_id=eff_relay_id,
                     caller_hotkey=hk,
                     timestamp_ms=ts,
-                    payload_digest=pd,
+                    payload_digest_hex=pd,
                 ),
             )
 
-        target_uid = _parse_relay_int(body, "target_uid", required=False)
-        target_region = str(body.get("target_region") or syn.target_region or "").strip().upper()
-        if target_uid is None and not target_region:
-            raise HTTPException(status_code=422, detail="target_uid or target_region is required")
-
-        raw_dl = _parse_relay_int(body, "deadline_ms", required=False)
-        deadline_ms = max(
-            MIN_ENQUEUE_DEADLINE_MS,
-            min(int(raw_dl if raw_dl is not None else syn.deadline_ms), MAX_ENQUEUE_DEADLINE_MS),
-        )
         _purge()
         if len(in_flight) >= MAX_TOTAL_IN_FLIGHT:
             raise HTTPException(status_code=429, detail="relay in-flight capacity reached")
@@ -638,18 +794,14 @@ def create_relay_app(
                 raise HTTPException(status_code=429, detail="pending queue full for target_uid")
             q.append(task)
             in_flight[syn.task_id] = _PyInFlight(future=fut, expires_at=expires_at)
-            ev = uid_events.get(uid_int)
-            if ev is not None:
-                ev.set()
+            _wake_one(uid_waiter_events, uid_int)
         else:
             q = region_queues.setdefault(target_region, deque())
             if len(q) >= cap:
                 raise HTTPException(status_code=429, detail="pending queue full for target_region")
             q.append(task)
             in_flight[syn.task_id] = _PyInFlight(future=fut, expires_at=expires_at)
-            ev = region_events.get(target_region)
-            if ev is not None:
-                ev.set()
+            _wake_one(region_waiter_events, target_region)
 
         try:
             return await asyncio.wait_for(fut, timeout=deadline_ms / 1000.0)
@@ -667,6 +819,7 @@ def create_relay_app(
         uid = _parse_relay_int(body, "uid", required=True)
         assert uid is not None
         region = str(body.get("region") or "").strip().upper()
+        _validate_canonical_region(region)
         wait_raw = _parse_relay_int(body, "wait_ms", required=False, default=DEFAULT_PULL_WAIT_MS)
         wait_ms = max(0, min(int(wait_raw if wait_raw is not None else DEFAULT_PULL_WAIT_MS), MAX_PULL_WAIT_MS))
         nonce = str(body.get("nonce") or "")
@@ -679,7 +832,7 @@ def create_relay_app(
                 expected_nonce=nonce,
                 allowed_hotkeys=miner_hk,
                 hmac_secret=miner_sec,
-                seen_nonces=miner_nonces,
+                replay_cache=miner_replay,
                 build_msg=lambda hk, ts: canonical_relay_pull_payload(
                     uid=uid,
                     region=region,
@@ -694,6 +847,12 @@ def create_relay_app(
                     status_code=403,
                     detail="Caller hotkey is not bound to requested miner uid",
                 )
+            bound_reg = region_bindings.get(caller_hk)
+            if bound_reg and region and bound_reg != region:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Caller hotkey is not bound to requested region",
+                )
 
         deadline = time.monotonic() + (wait_ms / 1000.0)
         while True:
@@ -704,42 +863,37 @@ def create_relay_app(
             if wait_ms <= 0 or remaining <= 0:
                 _purge()
                 return Response(status_code=204)
-            if uid not in uid_events and len(uid_events) >= MAX_NOTIFIER_BUCKETS:
+            if uid not in uid_waiter_events and len(uid_waiter_events) >= MAX_NOTIFIER_BUCKETS:
                 raise HTTPException(status_code=429, detail="relay uid notifier bucket limit reached")
-            if region and region not in region_events and len(region_events) >= MAX_NOTIFIER_BUCKETS:
+            if region and region not in region_waiter_events and len(region_waiter_events) >= MAX_NOTIFIER_BUCKETS:
                 raise HTTPException(status_code=429, detail="relay region notifier bucket limit reached")
-            u_ev = uid_events.setdefault(uid, asyncio.Event())
-            u_ev.clear()
-            uid_waiters[uid] = uid_waiters.get(uid, 0) + 1
-            waiters = [asyncio.create_task(u_ev.wait())]
+            # Per-waiter asyncio.Event eliminates lost wakeups from shared Event.clear() (M-3).
+            waiter_ev = asyncio.Event()
+            uid_waiter_events.setdefault(uid, deque()).append(waiter_ev)
             if region:
-                r_ev = region_events.setdefault(region, asyncio.Event())
-                r_ev.clear()
-                region_waiters[region] = region_waiters.get(region, 0) + 1
-                waiters.append(asyncio.create_task(r_ev.wait()))
+                region_waiter_events.setdefault(region, deque()).append(waiter_ev)
             try:
-                _, pending = await asyncio.wait(
-                    waiters,
-                    timeout=remaining,
-                    return_when=asyncio.FIRST_COMPLETED,
-                )
-                for p in pending:
-                    p.cancel()
-            except Exception:
-                for w in waiters:
-                    w.cancel()
+                await asyncio.wait_for(waiter_ev.wait(), timeout=remaining)
+            except asyncio.TimeoutError:
+                pass
             finally:
-                rem_u = uid_waiters.get(uid, 1) - 1
-                if rem_u <= 0:
-                    uid_waiters.pop(uid, None)
-                else:
-                    uid_waiters[uid] = rem_u
+                uq = uid_waiter_events.get(uid)
+                if uq is not None:
+                    try:
+                        uq.remove(waiter_ev)
+                    except ValueError:
+                        pass
+                    if not uq:
+                        uid_waiter_events.pop(uid, None)
                 if region:
-                    rem_r = region_waiters.get(region, 1) - 1
-                    if rem_r <= 0:
-                        region_waiters.pop(region, None)
-                    else:
-                        region_waiters[region] = rem_r
+                    rq = region_waiter_events.get(region)
+                    if rq is not None:
+                        try:
+                            rq.remove(waiter_ev)
+                        except ValueError:
+                            pass
+                        if not rq:
+                            region_waiter_events.pop(region, None)
                 _purge()
 
     @app.post("/relay/submit")
@@ -770,7 +924,7 @@ def create_relay_app(
                 expected_nonce=nonce,
                 allowed_hotkeys=miner_hk,
                 hmac_secret=miner_sec,
-                seen_nonces=miner_nonces,
+                replay_cache=miner_replay,
                 build_msg=lambda hk, ts: canonical_relay_submit_payload(
                     uid=uid,
                     task_id=task_id,

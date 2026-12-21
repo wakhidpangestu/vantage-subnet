@@ -19,6 +19,14 @@ from urllib.parse import parse_qsl, quote, unquote, urlencode, urljoin, urlsplit
 
 import httpx
 
+from subnet.prober.http_prober import (
+    SSRFBlockedError,
+    TooManyRedirectsError,
+    _is_default_port,
+    _pin_url,
+    safe_fetch,
+)
+
 MAX_STATIC_HTML_BYTES = 512 * 1024
 DEFAULT_TIMEOUT_S = 6.0
 TELEGRAM_API_TIMEOUT_S = 8.0
@@ -43,6 +51,10 @@ FINNEY_NETUID = 682
 EVM_CHAIN_ID = 945
 FINNEY_REFERENCE_BLOCK = 8664964
 REGISTRY_CONTRACT_ADDRESS = "0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F"
+# NOTE (Pre-Mainnet / M-14): 48-193-41-41.sslip.io is a hackathon testnet wildcard-DNS
+# alias bound to a single Azure VM IP. If that IP is reassigned after deallocation, the
+# hostname follows the IP. Before production mainnet, configure a dedicated TLS domain
+# via VANTAGE_GATEWAY_URL or VANTAGE_API_BASE.
 DEFAULT_GATEWAY_URL = "https://48-193-41-41.sslip.io"
 TELEGRAM_BOT_HANDLE = "@vantage_subnet_bot"
 TELEGRAM_BOT_URL = "https://t.me/vantage_subnet_bot"
@@ -946,7 +958,10 @@ def _resolve_gateway_url(
 ) -> str:
     if gateway_url is not None:
         return gateway_url.strip().rstrip("/")
-    env_gw = os.getenv("VANTAGE_GATEWAY_URL", "").strip().rstrip("/")
+    env_gw = (
+        os.getenv("VANTAGE_GATEWAY_URL", "").strip()
+        or os.getenv("VANTAGE_API_BASE", "").strip()
+    ).rstrip("/")
     if env_gw:
         return env_gw
     if client is not None or has_lookup_mock:
@@ -962,8 +977,7 @@ async def inspect_url_static(
     lookup_fn: Optional[Callable[[str], List[str]]] = None,
     timeout_s: float = DEFAULT_TIMEOUT_S,
 ) -> Dict[str, Any]:
-    """Bounded read-only static HTML/JS drainer inspection with manual redirect SSRF checks."""
-    resolver = lookup_fn or _default_dns_lookup
+    """Bounded read-only static HTML/JS drainer inspection with IP-pinned SSRF protection."""
     current_url = url_str
     validation = validate_target_url(current_url)
     if not validation["ok"]:
@@ -975,167 +989,244 @@ async def inspect_url_static(
             "http_status": None,
         }
 
-    owned = client is None
-    http_client = client or httpx.AsyncClient(timeout=timeout_s, follow_redirects=False)
-    try:
-        for hop in range(MAX_REDIRECT_HOPS + 1):
-            host = str(validation["host"])
-            try:
-                ipaddress.ip_address(host)
-                is_ip = True
-            except ValueError:
-                is_ip = False
+    static_headers = {
+        "User-Agent": "VantageTelegramGuard/1.0 (+https://vantage-subnet.vercel.app)",
+        "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5",
+    }
+    status: int
+    html_text: str
 
-            if not is_ip:
-                try:
-                    resolved_ips = await asyncio.to_thread(resolver, host)
-                except OSError:
-                    return {
-                        "verdict": "CAUTION",
-                        "signals": ["IDN punycode domain (xn--)"] if validation["has_punycode"] else [],
-                        "has_punycode": validation["has_punycode"],
-                        "reason": "DNS resolution failed or domain does not exist.",
-                        "http_status": None,
-                    }
-                if not resolved_ips:
-                    return {
-                        "verdict": "CAUTION",
-                        "signals": ["IDN punycode domain (xn--)"] if validation["has_punycode"] else [],
-                        "has_punycode": validation["has_punycode"],
-                        "reason": "No public DNS records resolved for host.",
-                        "http_status": None,
-                    }
-                if any(is_restricted_ip(ip) for ip in resolved_ips):
-                    return {
-                        "verdict": "BLOCKED",
-                        "signals": [],
-                        "has_punycode": validation["has_punycode"],
-                        "reason": "Resolved IP belongs to a private, loopback, or metadata range (SSRF blocked).",
-                        "http_status": None,
-                    }
-
-            try:
-                async with http_client.stream(
-                    "GET",
-                    current_url,
-                    headers={
-                        "User-Agent": "VantageTelegramGuard/1.0 (+https://vantage-subnet.vercel.app)",
-                        "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5",
-                    },
-                    follow_redirects=False,
-                    timeout=timeout_s,
-                ) as resp:
-                    status = resp.status_code
-                    if 300 <= status < 400:
-                        loc = resp.headers.get("location")
-                        if not loc or hop == MAX_REDIRECT_HOPS:
-                            return {
-                                "verdict": "CAUTION",
-                                "signals": ["IDN punycode domain (xn--)"] if validation["has_punycode"] else [],
-                                "has_punycode": validation["has_punycode"],
-                                "reason": f"Exceeded safe redirect limit ({status}).",
-                                "http_status": status,
-                            }
-                        next_abs = urljoin(current_url, loc)
-                        next_val = validate_target_url(next_abs)
-                        if not next_val["ok"]:
-                            return {
-                                "verdict": "BLOCKED",
-                                "signals": [],
-                                "has_punycode": validation["has_punycode"],
-                                "reason": f"Redirect blocked: {next_val['reason']}",
-                                "http_status": status,
-                            }
-                        current_url = next_val["sanitized_url"]
-                        validation = next_val
-                        continue
-
-                    chunks: List[bytes] = []
-                    total = 0
-                    async for chunk in resp.aiter_bytes():
-                        rem = MAX_STATIC_HTML_BYTES - total
-                        if rem <= 0:
-                            break
-                        chunks.append(chunk[:rem])
-                        total += min(len(chunk), rem)
-                        if total >= MAX_STATIC_HTML_BYTES:
-                            break
-                    html_text = b"".join(chunks).decode("utf-8", errors="replace")
-            except (httpx.HTTPError, ValueError):
-                phish_url_signals = analyze_phishing_lure_static(current_url, "")
-                if phish_url_signals:
-                    return {
-                        "verdict": "HIGH RISK PHISHING",
-                        "signals": phish_url_signals,
-                        "has_punycode": validation["has_punycode"],
-                        "reason": f"Phishing / brand-impersonation indicators: {', '.join(phish_url_signals)}.",
-                        "http_status": None,
-                    }
+    if client is None and lookup_fn is None:
+        # Production path: reuse subnet.prober.http_prober.safe_fetch for DNS pre-resolution,
+        # strict IP pinning (no DNS rebinding TOCTOU), SNI/Host binding, and safe redirects.
+        try:
+            probe_res = await safe_fetch(
+                validation["sanitized_url"],
+                headers=static_headers,
+                timeout_s=timeout_s,
+                max_redirects=MAX_REDIRECT_HOPS,
+                follow_redirects=True,
+            )
+            status = probe_res.status_code
+            current_url = probe_res.final_url
+            html_text = probe_res.body[:MAX_STATIC_HTML_BYTES].decode("utf-8", errors="replace")
+        except SSRFBlockedError as exc:
+            msg_lower = str(exc).lower()
+            if "dns resolution failed" in msg_lower or "no public ips resolved" in msg_lower:
                 return {
                     "verdict": "CAUTION",
                     "signals": ["IDN punycode domain (xn--)"] if validation["has_punycode"] else [],
                     "has_punycode": validation["has_punycode"],
-                    "reason": "Target timed out or refused direct inspection.",
+                    "reason": "DNS resolution failed or domain does not exist.",
                     "http_status": None,
                 }
-
-            matched = [rule for rule in STATIC_DRAINER_RULES if rule[3].search(html_text)]
-            signals = [rule[2] for rule in matched]
-            phish_signals = analyze_phishing_lure_static(current_url, html_text)
-            for ps in phish_signals:
-                if ps not in signals:
-                    signals.append(ps)
-            score = sum(rule[1] for rule in matched)
-            if validation["has_punycode"] and "IDN punycode domain (xn--)" not in signals:
-                signals.insert(0, "IDN punycode domain (xn--)")
-                score += 2
-
-            if score >= 3 or len(matched) >= 2:
-                return {
-                    "verdict": "HIGH RISK DRAINER",
-                    "signals": signals,
-                    "has_punycode": validation["has_punycode"],
-                    "reason": f"Detected {', '.join(signals)}.",
-                    "http_status": status,
-                }
-            if phish_signals:
+            return {
+                "verdict": "BLOCKED",
+                "signals": [],
+                "has_punycode": validation["has_punycode"],
+                "reason": f"Resolved IP or target violated anti-SSRF policy ({exc}).",
+                "http_status": None,
+            }
+        except TooManyRedirectsError:
+            return {
+                "verdict": "CAUTION",
+                "signals": ["IDN punycode domain (xn--)"] if validation["has_punycode"] else [],
+                "has_punycode": validation["has_punycode"],
+                "reason": "Exceeded safe redirect limit.",
+                "http_status": None,
+            }
+        except (httpx.HTTPError, ValueError):
+            phish_url_signals = analyze_phishing_lure_static(current_url, "")
+            if phish_url_signals:
                 return {
                     "verdict": "HIGH RISK PHISHING",
-                    "signals": signals,
+                    "signals": phish_url_signals,
                     "has_punycode": validation["has_punycode"],
-                    "reason": f"Phishing / brand-impersonation indicators detected: {', '.join(signals)}.",
-                    "http_status": status,
-                }
-            if score >= 1 or status in {403, 429}:
-                reason = (
-                    f"Found wallet/homograph indicator ({', '.join(signals)}). Static HTTP check cannot measure geo-cloaking across regions while gateway is offline."
-                    if signals
-                    else f"Origin returned HTTP {status} challenge/WAF protection."
-                )
-                return {
-                    "verdict": "CAUTION",
-                    "signals": signals,
-                    "has_punycode": validation["has_punycode"],
-                    "reason": reason,
-                    "http_status": status,
+                    "reason": f"Phishing / brand-impersonation indicators: {', '.join(phish_url_signals)}.",
+                    "http_status": None,
                 }
             return {
-                "verdict": "SAFE",
-                "signals": [],
-                "has_punycode": False,
-                "reason": f"No Permit2, Seaport, or approval drainer hooks found on direct HTTP {status} fetch.",
-                "http_status": status,
+                "verdict": "CAUTION",
+                "signals": ["IDN punycode domain (xn--)"] if validation["has_punycode"] else [],
+                "has_punycode": validation["has_punycode"],
+                "reason": "Target timed out or refused direct inspection.",
+                "http_status": None,
             }
-    finally:
-        if owned:
-            await http_client.aclose()
+    else:
+        resolver = lookup_fn or _default_dns_lookup
+        owned = client is None
+        http_client = client or httpx.AsyncClient(timeout=timeout_s, follow_redirects=False)
+        status = 0
+        html_text = ""
+        try:
+            for hop in range(MAX_REDIRECT_HOPS + 1):
+                host = str(validation["host"])
+                try:
+                    ipaddress.ip_address(host)
+                    is_ip = True
+                except ValueError:
+                    is_ip = False
 
+                if is_ip:
+                    if is_restricted_ip(host):
+                        return {
+                            "verdict": "BLOCKED",
+                            "signals": [],
+                            "has_punycode": validation["has_punycode"],
+                            "reason": "Target IP belongs to a private, loopback, or metadata range (SSRF blocked).",
+                            "http_status": None,
+                        }
+                    pinned_ip = host
+                else:
+                    try:
+                        resolved_ips = await asyncio.to_thread(resolver, host)
+                    except OSError:
+                        return {
+                            "verdict": "CAUTION",
+                            "signals": ["IDN punycode domain (xn--)"] if validation["has_punycode"] else [],
+                            "has_punycode": validation["has_punycode"],
+                            "reason": "DNS resolution failed or domain does not exist.",
+                            "http_status": None,
+                        }
+                    if not resolved_ips:
+                        return {
+                            "verdict": "CAUTION",
+                            "signals": ["IDN punycode domain (xn--)"] if validation["has_punycode"] else [],
+                            "has_punycode": validation["has_punycode"],
+                            "reason": "No public DNS records resolved for host.",
+                            "http_status": None,
+                        }
+                    if any(is_restricted_ip(ip) for ip in resolved_ips):
+                        return {
+                            "verdict": "BLOCKED",
+                            "signals": [],
+                            "has_punycode": validation["has_punycode"],
+                            "reason": "Resolved IP belongs to a private, loopback, or metadata range (SSRF blocked).",
+                            "http_status": None,
+                        }
+                    pinned_ip = resolved_ips[0]
+
+                parsed = urlsplit(validation["sanitized_url"])
+                pinned_url = _pin_url(parsed, pinned_ip)
+                host_header = f"[{host}]" if ":" in host else host
+                if parsed.port is not None and not _is_default_port(parsed.scheme, parsed.port):
+                    host_header = f"{host_header}:{parsed.port}"
+                req_headers = {**static_headers, "Host": host_header}
+                extensions = {"sni_hostname": host} if parsed.scheme == "https" else {}
+
+                try:
+                    async with http_client.stream(
+                        "GET",
+                        pinned_url,
+                        headers=req_headers,
+                        extensions=extensions,
+                        follow_redirects=False,
+                        timeout=timeout_s,
+                    ) as resp:
+                        status = resp.status_code
+                        if 300 <= status < 400:
+                            loc = resp.headers.get("location")
+                            if not loc or hop == MAX_REDIRECT_HOPS:
+                                return {
+                                    "verdict": "CAUTION",
+                                    "signals": ["IDN punycode domain (xn--)"] if validation["has_punycode"] else [],
+                                    "has_punycode": validation["has_punycode"],
+                                    "reason": f"Exceeded safe redirect limit ({status}).",
+                                    "http_status": status,
+                                }
+                            next_abs = urljoin(current_url, loc)
+                            next_val = validate_target_url(next_abs)
+                            if not next_val["ok"]:
+                                return {
+                                    "verdict": "BLOCKED",
+                                    "signals": [],
+                                    "has_punycode": validation["has_punycode"],
+                                    "reason": f"Redirect blocked: {next_val['reason']}",
+                                    "http_status": status,
+                                }
+                            current_url = next_val["sanitized_url"]
+                            validation = next_val
+                            continue
+
+                        chunks: List[bytes] = []
+                        total = 0
+                        async for chunk in resp.aiter_bytes():
+                            rem = MAX_STATIC_HTML_BYTES - total
+                            if rem <= 0:
+                                break
+                            chunks.append(chunk[:rem])
+                            total += min(len(chunk), rem)
+                            if total >= MAX_STATIC_HTML_BYTES:
+                                break
+                        html_text = b"".join(chunks).decode("utf-8", errors="replace")
+                        break
+                except (httpx.HTTPError, ValueError):
+                    phish_url_signals = analyze_phishing_lure_static(current_url, "")
+                    if phish_url_signals:
+                        return {
+                            "verdict": "HIGH RISK PHISHING",
+                            "signals": phish_url_signals,
+                            "has_punycode": validation["has_punycode"],
+                            "reason": f"Phishing / brand-impersonation indicators: {', '.join(phish_url_signals)}.",
+                            "http_status": None,
+                        }
+                    return {
+                        "verdict": "CAUTION",
+                        "signals": ["IDN punycode domain (xn--)"] if validation["has_punycode"] else [],
+                        "has_punycode": validation["has_punycode"],
+                        "reason": "Target timed out or refused direct inspection.",
+                        "http_status": None,
+                    }
+        finally:
+            if owned:
+                await http_client.aclose()
+
+    matched = [rule for rule in STATIC_DRAINER_RULES if rule[3].search(html_text)]
+    signals = [rule[2] for rule in matched]
+    phish_signals = analyze_phishing_lure_static(current_url, html_text)
+    for ps in phish_signals:
+        if ps not in signals:
+            signals.append(ps)
+    score = sum(rule[1] for rule in matched)
+    if validation["has_punycode"] and "IDN punycode domain (xn--)" not in signals:
+        signals.insert(0, "IDN punycode domain (xn--)")
+        score += 2
+
+    if score >= 3 or len(matched) >= 2:
+        return {
+            "verdict": "HIGH RISK DRAINER",
+            "signals": signals,
+            "has_punycode": validation["has_punycode"],
+            "reason": f"Detected {', '.join(signals)}.",
+            "http_status": status,
+        }
+    if phish_signals:
+        return {
+            "verdict": "HIGH RISK PHISHING",
+            "signals": signals,
+            "has_punycode": validation["has_punycode"],
+            "reason": f"Phishing / brand-impersonation indicators detected: {', '.join(signals)}.",
+            "http_status": status,
+        }
+    if score >= 1 or status in {403, 429}:
+        reason = (
+            f"Found wallet/homograph indicator ({', '.join(signals)}). Static HTTP check cannot measure geo-cloaking across regions while gateway is offline."
+            if signals
+            else f"Origin returned HTTP {status} challenge/WAF protection."
+        )
+        return {
+            "verdict": "CAUTION",
+            "signals": signals,
+            "has_punycode": validation["has_punycode"],
+            "reason": reason,
+            "http_status": status,
+        }
     return {
-        "verdict": "CAUTION",
+        "verdict": "SAFE",
         "signals": [],
-        "has_punycode": validation["has_punycode"],
-        "reason": "Inspection could not complete.",
-        "http_status": None,
+        "has_punycode": False,
+        "reason": f"No Permit2, Seaport, or approval drainer hooks found on direct HTTP {status} fetch.",
+        "http_status": status,
     }
 
 
@@ -2570,7 +2661,11 @@ async def run_polling() -> None:
     bot_token = normalize_bot_token(os.getenv("TELEGRAM_BOT_TOKEN", ""))
     if not bot_token:
         raise RuntimeError("TELEGRAM_BOT_TOKEN environment variable is required")
-    gateway_url = os.getenv("VANTAGE_GATEWAY_URL", "").strip() or DEFAULT_GATEWAY_URL
+    gateway_url = (
+        os.getenv("VANTAGE_GATEWAY_URL", "").strip()
+        or os.getenv("VANTAGE_API_BASE", "").strip()
+        or DEFAULT_GATEWAY_URL
+    )
     api_key = os.getenv("VANTAGE_API_KEY", "").strip() or None
 
     offset = 0

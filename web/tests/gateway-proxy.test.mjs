@@ -83,15 +83,87 @@ test("gateway proxy prioritizes server-only VANTAGE_GATEWAY_URL and forwards X-A
     "https://public.example",
   );
 
-  // Client header x-api-key preserved
-  const h1 = buildUpstreamHeaders(new Headers({ "x-api-key": "client-key" }), {
-    VANTAGE_API_KEY: "server-key",
-  });
+  // Client header x-api-key preserved on all routes
+  const h1 = buildUpstreamHeaders(
+    new Headers({ "x-api-key": "client-key" }),
+    { VANTAGE_API_KEY: "server-key" },
+    "POST /v1/scan",
+  );
   assert.equal(h1.get("x-api-key"), "client-key");
 
-  // Falls back to server-only VANTAGE_API_KEY when client omits it
-  const h2 = buildUpstreamHeaders(new Headers(), { VANTAGE_API_KEY: "server-key" });
-  assert.equal(h2.get("x-api-key"), "server-key");
+  // M-6: Unauthenticated write, billable, and key-scoped routes NEVER inherit env.VANTAGE_API_KEY
+  for (const blockedRoute of [
+    "",
+    "POST /v1/scan",
+    "POST /v1/keys",
+    "GET /v1/keys/me",
+    "POST /v1/rpc",
+    "POST /v1/simulate",
+    "POST /mcp",
+  ]) {
+    const hBlocked = buildUpstreamHeaders(
+      new Headers(),
+      { VANTAGE_API_KEY: "server-key" },
+      blockedRoute,
+    );
+    assert.equal(
+      hBlocked.get("x-api-key"),
+      null,
+      `Expected ${blockedRoute || "<default>"} not to inherit env.VANTAGE_API_KEY`,
+    );
+  }
+
+  // Safe read-only GET routes may still inject server-only VANTAGE_API_KEY when client omits it
+  const hRead = buildUpstreamHeaders(
+    new Headers(),
+    { VANTAGE_API_KEY: "server-key" },
+    "GET /v1/telemetry",
+  );
+  assert.equal(hRead.get("x-api-key"), "server-key");
+});
+
+test("gateway proxy blocks env.VANTAGE_API_KEY auto-injection on anonymous POST /v1/scan and POST /v1/keys", async () => {
+  const seenKeys = [];
+  const fetchImpl = async (_url, init) => {
+    seenKeys.push(init.headers.get("x-api-key"));
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  };
+  const env = {
+    VANTAGE_API_BASE: "https://gw.example.test",
+    VANTAGE_API_KEY: "privileged-operator-key",
+  };
+
+  // Anonymous POST /v1/scan -> no x-api-key forwarded
+  const anonScan = new Request("http://localhost:3000/api/gateway/v1/scan", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ url: "https://example.org" }),
+  });
+  await proxyGatewayRequest(anonScan, ["v1", "scan"], { env, fetchImpl });
+
+  // Anonymous POST /v1/keys -> no x-api-key forwarded
+  const anonKeys = new Request("http://localhost:3000/api/gateway/v1/keys", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ label: "attacker" }),
+  });
+  await proxyGatewayRequest(anonKeys, ["v1", "keys"], { env, fetchImpl });
+
+  // Caller-provided x-api-key on POST /v1/scan -> forwarded intact
+  const authedScan = new Request("http://localhost:3000/api/gateway/v1/scan", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-api-key": "caller-own-key" },
+    body: JSON.stringify({ url: "https://example.org" }),
+  });
+  await proxyGatewayRequest(authedScan, ["v1", "scan"], { env, fetchImpl });
+
+  // Safe read-only GET /v1/telemetry -> inherits server key when omitted
+  const readTelemetry = new Request("http://localhost:3000/api/gateway/v1/telemetry", {
+    method: "GET",
+  });
+  await proxyGatewayRequest(readTelemetry, ["v1", "telemetry"], { env, fetchImpl });
+
+  assert.deepEqual(seenKeys, [null, null, "caller-own-key", "privileged-operator-key"]);
 });
 
 test("gateway proxy enforces 256 KiB cap, manual redirect, timeout, response headers, and 502 redaction", async () => {

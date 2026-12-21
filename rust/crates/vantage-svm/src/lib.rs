@@ -54,10 +54,14 @@ pub trait AccountSource {
     fn get_multiple(&self, keys: &[Address]) -> Result<Vec<Option<Account>>, SvmError>;
 }
 
+const MAX_SOLANA_RPC_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+const DEFAULT_SOLANA_RETRY_BUDGET: Duration = Duration::from_secs(10);
+
 /// Solana JSON-RPC `getMultipleAccounts` (base64), at the node's `confirmed` commitment.
 pub struct RpcSource {
     url: String,
     client: reqwest::blocking::Client,
+    retry_budget: Duration,
     pub requests: std::cell::Cell<u64>,
 }
 
@@ -71,28 +75,76 @@ impl RpcSource {
         Ok(Self {
             url: url.to_string(),
             client,
+            retry_budget: DEFAULT_SOLANA_RETRY_BUDGET,
+            requests: std::cell::Cell::new(0),
+        })
+    }
+
+    /// Like [`RpcSource::new`], but every request goes to `pinned` (already SSRF-validated for
+    /// `host`) with no proxy, no redirects, and a hard `timeout`. Mirrors `vantage_sim::RpcDb::new_pinned`.
+    pub fn new_pinned(
+        url: &str,
+        host: &str,
+        pinned: std::net::SocketAddr,
+        timeout: Duration,
+    ) -> Result<Self, SvmError> {
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(timeout)
+            .timeout(timeout)
+            .resolve(host, pinned)
+            .user_agent("vantage-svm/0.1")
+            .build()
+            .map_err(|e| SvmError::Rpc(e.to_string()))?;
+        Ok(Self {
+            url: url.to_string(),
+            client,
+            retry_budget: timeout,
             requests: std::cell::Cell::new(0),
         })
     }
 
     pub fn call(&self, method: &str, params: Value) -> Result<Value, SvmError> {
+        use std::io::Read;
         self.requests.set(self.requests.get() + 1);
         let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
-        // Public nodes rate-limit bursts (403/429): back off and retry a few times.
+        // Public nodes rate-limit bursts (403/429): back off and retry within a bounded deadline.
+        let deadline = std::time::Instant::now() + self.retry_budget;
         let mut last = String::new();
         let mut resp = Value::Null;
         for attempt in 0..5u64 {
             if attempt > 0 {
-                std::thread::sleep(Duration::from_millis(1_500 * attempt));
+                let now = std::time::Instant::now();
+                if now >= deadline {
+                    break;
+                }
+                let wait = Duration::from_millis(500 * attempt).min(deadline - now);
+                std::thread::sleep(wait);
             }
             match self.client.post(&self.url).json(&body).send() {
                 Ok(r) if r.status().as_u16() == 403 || r.status().as_u16() == 429 => {
                     last = format!("HTTP {}", r.status());
                 }
-                Ok(r) => match r.error_for_status().and_then(|r| r.json::<Value>()) {
-                    Ok(v) => {
-                        resp = v;
-                        break;
+                Ok(r) => match r.error_for_status() {
+                    Ok(ok_r) => {
+                        let mut buf = Vec::new();
+                        let limit = (MAX_SOLANA_RPC_RESPONSE_BYTES as u64).saturating_add(1);
+                        if let Err(e) = ok_r.take(limit).read_to_end(&mut buf) {
+                            return Err(SvmError::Rpc(e.to_string()));
+                        }
+                        if buf.len() > MAX_SOLANA_RPC_RESPONSE_BYTES {
+                            return Err(SvmError::Rpc(format!(
+                                "{method}: response exceeds {MAX_SOLANA_RPC_RESPONSE_BYTES} bytes"
+                            )));
+                        }
+                        match serde_json::from_slice::<Value>(&buf) {
+                            Ok(v) => {
+                                resp = v;
+                                break;
+                            }
+                            Err(e) => return Err(SvmError::Rpc(e.to_string())),
+                        }
                     }
                     Err(e) => return Err(SvmError::Rpc(e.to_string())),
                 },

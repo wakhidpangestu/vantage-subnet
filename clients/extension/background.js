@@ -1,3 +1,7 @@
+// NOTE (Pre-Mainnet / M-14): 48-193-41-41.sslip.io is a hackathon testnet wildcard-DNS
+// alias bound to a single Azure VM IP. If that IP is reassigned after deallocation, the
+// hostname follows the IP. Before production mainnet, migrate to a dedicated TLS domain
+// and configure it in chrome.storage.local (Extension Popup -> Gateway URL).
 const DEFAULT_SETTINGS = {
   apiBaseUrl: "https://48-193-41-41.sslip.io",
   region: "APAC-ID",
@@ -1218,8 +1222,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               policyBlocked: true
             });
           } else {
+            const configuredGateway = settings.apiBaseUrl || DEFAULT_SETTINGS.apiBaseUrl;
             state = Object.assign({}, state, {
-              gatewayError: "Gateway unreachable: verify https://48-193-41-41.sslip.io or start local vantage cluster on :8080"
+              gatewayError: `Gateway unreachable: verify ${configuredGateway} or start local vantage cluster on :8080`
             });
             if (typeof targetTabId === "number" && targetTabId >= 0) {
               setBadge(targetTabId, "OFF");

@@ -506,6 +506,33 @@ pub fn is_datacenter_ip(observed_ip: Option<&str>) -> bool {
         .any(|(net, _)| net.contains(&pub_ip))
 }
 
+const BUNDLED_DATACENTER_ASNS_JSON: &str =
+    include_str!("../../../../subnet/data/datacenter_asns.json");
+
+fn load_bundled_datacenter_db() -> &'static CachedAsnDb {
+    static BUNDLED: OnceLock<CachedAsnDb> = OnceLock::new();
+    BUNDLED.get_or_init(|| {
+        let mut asn_overrides = HashMap::new();
+        let mut cidr_overrides = Vec::new();
+        if let Ok(Value::Object(payload)) =
+            serde_json::from_str::<Value>(BUNDLED_DATACENTER_ASNS_JSON)
+        {
+            ingest_override_entries(&payload, &mut asn_overrides, &mut cidr_overrides);
+            for section in ["asns", "cidrs", "ips", "overrides"] {
+                if let Some(Value::Object(sub)) = payload.get(section) {
+                    ingest_override_entries(sub, &mut asn_overrides, &mut cidr_overrides);
+                }
+            }
+            cidr_overrides.sort_by_key(|a| std::cmp::Reverse(a.0.prefix_len()));
+        }
+        CachedAsnDb {
+            mtime_ns: 0,
+            asn_overrides,
+            cidr_overrides,
+        }
+    })
+}
+
 /// Classify a miner's effective ASN tier and return `(effective_asn_tier, verification_source)`.
 pub fn classify_miner_asn_tier(
     observed_ip: Option<&str>,
@@ -516,6 +543,7 @@ pub fn classify_miner_asn_tier(
     let pub_ip = parse_public_ip(observed_ip);
     let norm_asn = normalize_asn(claimed_asn);
     let db = load_asn_override_db(asn_db_path);
+    let bundled = load_bundled_datacenter_db();
 
     let db_ip_tier = db
         .as_ref()
@@ -530,10 +558,15 @@ pub fn classify_miner_asn_tier(
         return ("datacenter".to_string(), "asn_db_ip_datacenter".to_string());
     }
 
-    let claimed_is_datacenter = db_asn_tier == Some("datacenter")
+    let explicit_asn_dc = db_asn_tier == Some("datacenter")
         || norm_asn
             .as_deref()
             .is_some_and(|asn| datacenter_provider_for_asn(asn).is_some());
+    let bundled_asn_dc = db_asn_tier.is_none()
+        && norm_asn.as_deref().is_some_and(|asn| {
+            bundled.asn_overrides.get(asn).map(String::as_str) == Some("datacenter")
+        });
+    let claimed_is_datacenter = explicit_asn_dc || bundled_asn_dc;
 
     if let Some(ip_tier) = db_ip_tier {
         if claimed_is_datacenter {
@@ -546,7 +579,9 @@ pub fn classify_miner_asn_tier(
     }
 
     if let Some(ip) = pub_ip {
-        if datacenter_cidrs().iter().any(|(net, _)| net.contains(&ip)) {
+        if datacenter_cidrs().iter().any(|(net, _)| net.contains(&ip))
+            || match_cidr_tier(ip, &bundled.cidr_overrides) == Some("datacenter")
+        {
             return ("datacenter".to_string(), "ip_cidr_override".to_string());
         }
     }
@@ -601,5 +636,17 @@ mod tests {
                 "ip={ip} must receive 0.25x datacenter multiplier"
             );
         }
+    }
+
+    #[test]
+    fn test_bundled_datacenter_asns_json_scores_datacenter() {
+        // AS7224 (Amazon legacy) is in subnet/data/datacenter_asns.json, not hardcoded match arms.
+        let (tier, src) = classify_miner_asn_tier(None, Some("AS7224"), "residential", None);
+        assert_eq!(tier, "datacenter");
+        assert_eq!(src, "datacenter_asn_override");
+        assert_eq!(
+            effective_tier_multiplier(&tier, src != "miner_claimed_unverified"),
+            0.25
+        );
     }
 }

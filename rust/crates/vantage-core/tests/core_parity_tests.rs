@@ -1229,6 +1229,21 @@ mod mechanism_v2 {
             o.baseline_dom_hash = Some("static".into());
         }
         assert!(compute_collusion_clusters(&all).is_empty());
+
+        // Same-region pairs across distinct /24 prefixes returning byte-identical volatile HTML
+        // differing from baseline MUST also cluster (M-4).
+        let mut same_a = obs(10, "pX", "APAC-ID");
+        same_a.dom_hash = Some("sha-mirror".into());
+        same_a.baseline_dom_hash = Some("sha-base".into());
+        same_a.volatile_markup = true;
+        let mut same_b = obs(11, "pY", "APAC-ID");
+        same_b.dom_hash = Some("sha-mirror".into());
+        same_b.baseline_dom_hash = Some("sha-base".into());
+        same_b.volatile_markup = true;
+        assert_eq!(
+            compute_collusion_clusters(&[same_a, same_b]),
+            vec![vec![10, 11]]
+        );
     }
 
     #[test]

@@ -78,15 +78,24 @@ pub(crate) async fn tlsn_verify(
         ));
     }
 
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let path =
-        std::env::temp_dir().join(format!("vantage-tlsn-{}-{nonce}.tlsn", std::process::id()));
-    tokio::fs::write(&path, &bytes)
+    let path = std::env::temp_dir().join(format!(
+        "vantage-tlsn-{}.tlsn",
+        uuid::Uuid::new_v4().simple()
+    ));
+    let mut file = tokio::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
         .await
         .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, format!("temp file: {e}")))?;
+    if let Err(e) = tokio::io::AsyncWriteExt::write_all(&mut file, &bytes).await {
+        let _ = tokio::fs::remove_file(&path).await;
+        return Err(api_err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("temp file: {e}"),
+        ));
+    }
+    drop(file);
     let run = tokio::time::timeout(
         VERIFY_TIMEOUT,
         tokio::process::Command::new(&bin)

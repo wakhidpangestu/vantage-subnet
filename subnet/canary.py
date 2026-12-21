@@ -17,6 +17,7 @@ from collections import OrderedDict
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import threading
 import time
@@ -26,6 +27,11 @@ REGISTER_PATH = "/_vantage/canary/register"
 REGISTER_SIGNATURE_HEADER = "X-Vantage-Canary-Register-Signature"
 DEFAULT_TTL_S = 900.0
 DEFAULT_MAX_ENTRIES = 4096
+REGISTER_MAX_SKEW_S = 300
+REGISTER_NONCE_MAX_ENTRIES = 8192
+ALLOWED_REGIONS = frozenset({"US-DC", "APAC-ID", "APAC-SG", "LATAM-BR", "EU-DE"})
+_SAFE_SLUG_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+_HEX64_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 
 def canary_beacon_token(nonce: str, region: str, hotkey: Optional[str], beacon_secret: str) -> str:
@@ -155,7 +161,14 @@ class RemoteCanaryRegistry:
         import httpx
 
         token = canary_beacon_token(nonce, region, hotkey, self.beacon_secret)
-        body = json.dumps({"slug": slug, "token": token, "region": region}, sort_keys=True).encode("utf-8")
+        payload = {
+            "slug": slug,
+            "token": token,
+            "region": region,
+            "timestamp": int(time.time()),
+            "nonce": secrets.token_hex(16),
+        }
+        body = json.dumps(payload, sort_keys=True).encode("utf-8")
         headers = {
             "Content-Type": "application/json",
             REGISTER_SIGNATURE_HEADER: register_signature(self.beacon_secret, body),
@@ -169,8 +182,48 @@ class RemoteCanaryRegistry:
         return token
 
 
+class RegisterNonceGuard:
+    """Bounded TTL replay cache for signed ``/_vantage/canary/register`` nonces."""
+
+    def __init__(
+        self,
+        *,
+        ttl_s: float = float(REGISTER_MAX_SKEW_S * 2),
+        max_entries: int = REGISTER_NONCE_MAX_ENTRIES,
+    ) -> None:
+        self.ttl_s = float(ttl_s)
+        self.max_entries = int(max_entries)
+        self._lock = threading.Lock()
+        self._seen: "OrderedDict[str, float]" = OrderedDict()
+
+    def check_and_mark(self, nonce: str) -> bool:
+        """Return True if ``nonce`` is fresh and mark it used; False on replay or overflow."""
+        cleaned = (nonce or "").strip()
+        if not cleaned or len(cleaned) > 128:
+            return False
+        now = time.monotonic()
+        with self._lock:
+            while self._seen:
+                oldest_k, exp = next(iter(self._seen.items()))
+                if exp <= now:
+                    self._seen.pop(oldest_k, None)
+                else:
+                    break
+            if cleaned in self._seen:
+                return False
+            if len(self._seen) >= self.max_entries:
+                return False
+            self._seen[cleaned] = now + self.ttl_s
+            return True
+
+
 def parse_register_request(
-    beacon_secret: str, body: bytes, signature: Optional[str]
+    beacon_secret: str,
+    body: bytes,
+    signature: Optional[str],
+    *,
+    now_unix: Optional[int] = None,
+    max_skew_s: int = REGISTER_MAX_SKEW_S,
 ) -> Optional[Dict[str, str]]:
     """Validate a signed registration on the canary origin. Returns the entry or None."""
     if not beacon_secret or not signature:
@@ -185,11 +238,33 @@ def parse_register_request(
     if not isinstance(data, dict):
         return None
     slug, token, region = data.get("slug"), data.get("token"), data.get("region")
-    if not all(isinstance(v, str) and v.strip() for v in (slug, token, region)):
+    ts = data.get("timestamp")
+    req_nonce = data.get("nonce")
+    if not all(isinstance(v, str) and v.strip() for v in (slug, token, region, req_nonce)):
         return None
-    if len(slug) > 128 or len(token) != 64 or len(region) > 32:
+    if isinstance(ts, bool) or not isinstance(ts, int):
         return None
-    return {"slug": slug.strip(), "token": token.strip(), "region": region.strip().upper()}
+    now = int(time.time()) if now_unix is None else int(now_unix)
+    if abs(now - ts) > int(max_skew_s):
+        return None
+    slug_s = slug.strip()
+    token_s = token.strip()
+    region_s = region.strip().upper()
+    nonce_s = req_nonce.strip()
+    if not _SAFE_SLUG_RE.match(slug_s):
+        return None
+    if not _HEX64_RE.match(token_s):
+        return None
+    if region_s not in ALLOWED_REGIONS:
+        return None
+    if not nonce_s or len(nonce_s) > 128:
+        return None
+    return {
+        "slug": slug_s,
+        "token": token_s.lower(),
+        "region": region_s,
+        "nonce": nonce_s,
+    }
 
 
 # Blind canary rotation. Each canary round picks the next kit; the kit is a path segment on the

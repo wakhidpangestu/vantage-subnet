@@ -96,7 +96,7 @@ def test_full_merged_wave7_cluster_e2e(tmp_path: Path, monkeypatch: pytest.Monke
     state_path = tmp_path / "validator_state.json"
     db_path = tmp_path / "vantage_e2e.db"
 
-    canary_app = create_canary_app(beacon_secret=beacon_secret)
+    canary_app = create_canary_app(beacon_secret=beacon_secret, allow_legacy_header_mode=True)
 
     with _run_uvicorn_server(canary_app) as canary_base:
         canary_port = int(canary_base.rsplit(":", 1)[-1])

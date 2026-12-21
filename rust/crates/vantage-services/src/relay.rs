@@ -20,13 +20,14 @@ use serde_json::{json, Value};
 use tokio::sync::{oneshot, Notify};
 use uuid::Uuid;
 
+use vantage_core::btauth::{decode_ss58_pubkey, verify_sr25519_ss58};
 use vantage_core::pqc::{parse_ed25519_hotkey, verify_ed25519_pk_hex, HybridKeypair};
 use vantage_core::protocol::{
-    canonical_json_bytes, canonical_request_payload, constant_time_eq_str, hmac_sha256_hex,
-    payload_digest, ReplayCache, VantageProbeSynapse, HDR_HOTKEY, HDR_NONCE, HDR_SIGNATURE,
-    HDR_TIMESTAMP, MAX_CLOCK_SKEW_MS,
+    canonical_json_bytes, constant_time_eq_str, hmac_sha256_hex, payload_digest, ReplayCache,
+    VantageProbeSynapse, HDR_HOTKEY, HDR_NONCE, HDR_SIGNATURE, HDR_TIMESTAMP, MAX_CLOCK_SKEW_MS,
 };
 
+use crate::canary::ALLOWED_REGIONS;
 use crate::miner::{handle_synapse, MinerConfig};
 
 pub const MAX_PENDING_PER_MINER: usize = 64;
@@ -44,9 +45,11 @@ pub struct RelayConfig {
     pub validator_allowed_hotkeys: Option<BTreeSet<String>>,
     pub miner_allowed_hotkeys: Option<BTreeSet<String>>,
     pub miner_uid_bindings: HashMap<String, i64>,
+    pub miner_region_bindings: HashMap<String, String>,
     pub validator_hmac_secret: Option<Vec<u8>>,
     pub miner_hmac_secret: Option<Vec<u8>>,
     pub max_pending_per_miner: usize,
+    pub relay_id: String,
 }
 
 impl Default for RelayConfig {
@@ -56,11 +59,23 @@ impl Default for RelayConfig {
             validator_allowed_hotkeys: None,
             miner_allowed_hotkeys: None,
             miner_uid_bindings: HashMap::new(),
+            miner_region_bindings: HashMap::new(),
             validator_hmac_secret: None,
             miner_hmac_secret: None,
             max_pending_per_miner: MAX_PENDING_PER_MINER,
+            relay_id: String::new(),
         }
     }
+}
+
+fn validate_canonical_region(region: &str) -> Result<(), (StatusCode, Json<Value>)> {
+    if region.is_empty() || ALLOWED_REGIONS.contains(&region) {
+        return Ok(());
+    }
+    Err((
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Json(json!({"detail": "unsupported canonical region"})),
+    ))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -235,6 +250,38 @@ impl RelayState {
     }
 }
 
+/// Canonical JSON bytes signed by validators for `POST /relay/enqueue` (M-2 parity).
+/// Binds `target_uid`, `target_region`, effective `deadline_ms`, and `relay_id`.
+#[allow(clippy::too_many_arguments)]
+pub fn canonical_relay_enqueue_payload(
+    synapse: &VantageProbeSynapse,
+    target_uid: Option<i64>,
+    target_region: &str,
+    deadline_ms: u64,
+    relay_id: &str,
+    caller_hotkey: &str,
+    timestamp_ms: i64,
+    payload_digest_hex: &str,
+) -> Vec<u8> {
+    let val = json!({
+        "action": "relay_enqueue",
+        "caller_hotkey": caller_hotkey,
+        "deadline_ms": deadline_ms,
+        "nonce": synapse.nonce,
+        "payload_digest": payload_digest_hex,
+        "probe_tier": synapse.probe_tier,
+        "relay_id": relay_id.trim(),
+        "synapse_deadline_ms": synapse.deadline_ms,
+        "target_region": target_region.trim().to_ascii_uppercase(),
+        "target_uid": target_uid,
+        "target_url": synapse.target_url,
+        "task_id": synapse.task_id,
+        "task_type": synapse.task_type,
+        "timestamp_ms": timestamp_ms,
+    });
+    canonical_json_bytes(&val)
+}
+
 /// Canonical JSON bytes signed by miners for `POST /relay/pull`.
 pub fn canonical_relay_pull_payload(
     uid: i64,
@@ -342,6 +389,21 @@ fn verify_caller_signature(
                 Json(json!({"detail": "unauthorised: invalid ed25519 signature"})),
             ));
         }
+    } else if decode_ss58_pubkey(&hotkey).is_some() {
+        let sig_hex = signature.trim();
+        let sig_bytes =
+            hex::decode(sig_hex.strip_prefix("0x").unwrap_or(sig_hex)).map_err(|_| {
+                (
+                    StatusCode::UNAUTHORIZED,
+                    Json(json!({"detail": "unauthorised: invalid sr25519 signature"})),
+                )
+            })?;
+        if !verify_sr25519_ss58(&msg, &sig_bytes, &hotkey) {
+            return Err((
+                StatusCode::UNAUTHORIZED,
+                Json(json!({"detail": "unauthorised: invalid sr25519 signature"})),
+            ));
+        }
     } else {
         let Some(secret) = hmac_secret else {
             return Err((
@@ -427,32 +489,6 @@ async fn relay_enqueue(
         )
     })?;
 
-    if !state.cfg.allow_open {
-        let pd = payload_digest(&req.synapse.payload);
-        verify_caller_signature(
-            &headers,
-            &req.synapse.nonce,
-            state.cfg.validator_allowed_hotkeys.as_ref(),
-            state.cfg.validator_hmac_secret.as_deref(),
-            &state.validator_replay,
-            |hotkey, ts| {
-                canonical_request_payload(
-                    &req.synapse.task_id,
-                    &req.synapse.task_type,
-                    &req.synapse.target_url,
-                    &req.synapse.target_region,
-                    &req.synapse.probe_tier,
-                    &req.synapse.nonce,
-                    req.synapse.deadline_ms,
-                    hotkey,
-                    ts,
-                    &pd,
-                    "",
-                )
-            },
-        )?;
-    }
-
     let raw_deadline = req
         .deadline_ms
         .unwrap_or_else(|| u64::try_from(req.synapse.deadline_ms.max(100)).unwrap_or(10_000));
@@ -468,6 +504,30 @@ async fn relay_enqueue(
             StatusCode::UNPROCESSABLE_ENTITY,
             Json(json!({"detail": "target_uid or target_region is required"})),
         ));
+    }
+    validate_canonical_region(&target_region)?;
+
+    if !state.cfg.allow_open {
+        let pd = payload_digest(&req.synapse.payload);
+        verify_caller_signature(
+            &headers,
+            &req.synapse.nonce,
+            state.cfg.validator_allowed_hotkeys.as_ref(),
+            state.cfg.validator_hmac_secret.as_deref(),
+            &state.validator_replay,
+            |hotkey, ts| {
+                canonical_relay_enqueue_payload(
+                    &req.synapse,
+                    req.target_uid,
+                    &target_region,
+                    deadline_ms,
+                    &state.cfg.relay_id,
+                    hotkey,
+                    ts,
+                    &pd,
+                )
+            },
+        )?;
     }
 
     let task_id = req.synapse.task_id.clone();
@@ -583,6 +643,7 @@ async fn relay_pull(
         .unwrap_or(DEFAULT_PULL_WAIT_MS)
         .min(MAX_PULL_WAIT_MS);
     let region = req.region.trim().to_ascii_uppercase();
+    validate_canonical_region(&region)?;
 
     let caller_hotkey = if state.cfg.allow_open {
         header_value(&headers, HDR_HOTKEY)
@@ -605,18 +666,46 @@ async fn relay_pull(
                 Json(json!({"detail": "Caller hotkey is not bound to requested miner uid"})),
             ));
         }
+        if let Some(bound_reg) = state.cfg.miner_region_bindings.get(&hk) {
+            if !region.is_empty() && !bound_reg.trim().eq_ignore_ascii_case(&region) {
+                return Err((
+                    StatusCode::FORBIDDEN,
+                    Json(json!({"detail": "Caller hotkey is not bound to requested region"})),
+                ));
+            }
+        }
         hk
     };
 
     let deadline = Instant::now() + Duration::from_millis(wait_ms);
     loop {
-        let (maybe_task, uid_notify, reg_notify) = {
+        let (maybe_task, uid_notify, reg_notify, renotify_uid, renotify_reg) = {
             let mut guard = state
                 .broker
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             if let Some(task) = guard.try_claim(req.uid, &region, &caller_hotkey) {
-                (Some(task), None, None)
+                // Re-notify if queues still have pending work so coalesced notify_one permits never stall waiters (M-3).
+                let rn_u = if guard
+                    .uid_queues
+                    .get(&req.uid)
+                    .is_some_and(|q| !q.is_empty())
+                {
+                    guard.uid_notifiers.get(&req.uid).cloned()
+                } else {
+                    None
+                };
+                let rn_r = if !region.is_empty()
+                    && guard
+                        .region_queues
+                        .get(&region)
+                        .is_some_and(|q| !q.is_empty())
+                {
+                    guard.region_notifiers.get(&region).cloned()
+                } else {
+                    None
+                };
+                (Some(task), None, None, rn_u, rn_r)
             } else {
                 let u_n = guard.notifier_for_uid(req.uid)?;
                 let r_n = if region.is_empty() {
@@ -624,9 +713,16 @@ async fn relay_pull(
                 } else {
                     Some(guard.notifier_for_region(&region)?)
                 };
-                (None, Some(u_n), r_n)
+                (None, Some(u_n), r_n, None, None)
             }
         };
+
+        if let Some(n) = renotify_uid {
+            n.notify_one();
+        }
+        if let Some(n) = renotify_reg {
+            n.notify_one();
+        }
 
         if let Some(task) = maybe_task {
             return Ok((
@@ -862,12 +958,47 @@ pub async fn enqueue_via_relay(
     hmac_secret: Option<&[u8]>,
     caller_hotkey: Option<&str>,
 ) -> Result<VantageProbeSynapse, String> {
+    enqueue_via_relay_with_id(
+        client,
+        relay_url,
+        synapse,
+        target_uid,
+        target_region,
+        deadline_ms,
+        "",
+        caller_keypair,
+        hmac_secret,
+        caller_hotkey,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn enqueue_via_relay_with_id(
+    client: &Client,
+    relay_url: &str,
+    synapse: &VantageProbeSynapse,
+    target_uid: Option<i64>,
+    target_region: Option<&str>,
+    deadline_ms: Option<u64>,
+    relay_id: &str,
+    caller_keypair: Option<&HybridKeypair>,
+    hmac_secret: Option<&[u8]>,
+    caller_hotkey: Option<&str>,
+) -> Result<VantageProbeSynapse, String> {
     let base = relay_url.trim().trim_end_matches('/');
     let pd = payload_digest(&synapse.payload);
+    let eff_region = target_region
+        .unwrap_or(&synapse.target_region)
+        .trim()
+        .to_ascii_uppercase();
+    let eff_deadline = deadline_ms
+        .unwrap_or_else(|| u64::try_from(synapse.deadline_ms.max(100)).unwrap_or(10_000))
+        .clamp(MIN_ENQUEUE_DEADLINE_MS, MAX_ENQUEUE_DEADLINE_MS);
     let body = RelayEnqueueRequest {
         target_uid,
-        target_region: target_region.map(ToString::to_string),
-        deadline_ms,
+        target_region: Some(eff_region.clone()),
+        deadline_ms: Some(eff_deadline),
         synapse: synapse.clone(),
     };
     let mut req = client.post(format!("{base}/relay/enqueue")).json(&body);
@@ -877,18 +1008,15 @@ pub async fn enqueue_via_relay(
         caller_hotkey,
         &synapse.nonce,
         |hotkey, timestamp_ms| {
-            canonical_request_payload(
-                &synapse.task_id,
-                &synapse.task_type,
-                &synapse.target_url,
-                &synapse.target_region,
-                &synapse.probe_tier,
-                &synapse.nonce,
-                synapse.deadline_ms,
+            canonical_relay_enqueue_payload(
+                synapse,
+                target_uid,
+                &eff_region,
+                eff_deadline,
+                relay_id,
                 hotkey,
                 timestamp_ms,
                 &pd,
-                "",
             )
         },
     ) {

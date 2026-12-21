@@ -497,67 +497,173 @@ pub fn canonical_request_payload(
     canonical_json_bytes(&body)
 }
 
-/// Thread-safe bounded replay cache with TTL eviction for `(caller_key, nonce)` pairs.
+/// Default maximum entries tracked per caller in `ReplayCache` (H-5 isolation).
+pub const DEFAULT_REPLAY_PER_CALLER_MAX: usize = 1_024;
+/// Default maximum distinct callers tracked in `ReplayCache`.
+pub const DEFAULT_REPLAY_MAX_CALLERS: usize = 4_096;
+
+/// Thread-safe bounded replay cache partitioned per caller hotkey with TTL eviction.
+///
+/// Partitioning per caller ensures a single compromised or flooding hotkey hits only its own
+/// per-caller cap (failing closed for that caller) and cannot lock out honest callers.
 #[derive(Debug, Clone)]
 pub struct ReplayCache {
     ttl_ms: i64,
     max_entries: usize,
+    max_per_caller: usize,
+    max_callers: usize,
     inner: Arc<Mutex<ReplayCacheState>>,
 }
 
 #[derive(Debug, Default)]
-struct ReplayCacheState {
-    entries: HashMap<(String, String), i64>,
-    order: VecDeque<(String, String, i64)>,
+struct CallerReplayBucket {
+    entries: HashMap<String, i64>,
+    order: VecDeque<(String, i64)>,
+    last_seen: i64,
 }
 
-impl ReplayCache {
-    /// Create a replay cache with the given TTL (in milliseconds) and maximum capacity.
-    pub fn new(ttl_ms: i64, max_entries: usize) -> Self {
-        Self {
-            ttl_ms: ttl_ms.max(1),
-            max_entries: max_entries.max(1),
-            inner: Arc::new(Mutex::new(ReplayCacheState::default())),
-        }
-    }
-
-    /// Default replay cache matching Python `MAX_CLOCK_SKEW_MS * 2` (120s) and 65,536 max entries.
-    pub fn with_defaults() -> Self {
-        Self::new(MAX_CLOCK_SKEW_MS * 2, DEFAULT_REPLAY_CACHE_MAX_ENTRIES)
-    }
-
-    /// Evict expired entries and return `true` if `(caller, nonce)` was fresh (now consumed),
-    /// or `false` if already seen within TTL or if cache remains full after expiring old entries (fail-closed).
-    pub fn check_and_consume(&self, caller: &str, nonce: &str, now_ms: i64) -> bool {
-        let mut guard = self
-            .inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let cutoff = now_ms - self.ttl_ms;
-
-        while let Some((_, _, old_ts)) = guard.order.front() {
+impl CallerReplayBucket {
+    fn expire(&mut self, cutoff: i64) -> usize {
+        let mut removed = 0usize;
+        while let Some((_, old_ts)) = self.order.front() {
             if *old_ts < cutoff {
-                let (c, n, ts) = guard.order.pop_front().expect("front exists");
-                let key = (c, n);
-                if guard.entries.get(&key).copied() == Some(ts) {
-                    guard.entries.remove(&key);
+                let (n, ts) = self.order.pop_front().expect("front exists");
+                if self.entries.get(&n).copied() == Some(ts) {
+                    self.entries.remove(&n);
+                    removed += 1;
                 }
             } else {
                 break;
             }
         }
+        removed
+    }
+}
 
-        let key = (caller.to_string(), nonce.to_string());
-        if let Some(&seen_ts) = guard.entries.get(&key) {
-            if seen_ts >= cutoff {
-                return false;
+#[derive(Debug, Default)]
+struct ReplayCacheState {
+    callers: HashMap<String, CallerReplayBucket>,
+    total_entries: usize,
+}
+
+impl ReplayCacheState {
+    fn expire_all(&mut self, cutoff: i64) {
+        let mut empty_callers = Vec::new();
+        for (caller, bucket) in &mut self.callers {
+            let removed = bucket.expire(cutoff);
+            self.total_entries = self.total_entries.saturating_sub(removed);
+            if bucket.entries.is_empty() {
+                empty_callers.push(caller.clone());
             }
         }
-        if guard.entries.len() >= self.max_entries && !guard.entries.contains_key(&key) {
+        for c in empty_callers {
+            self.callers.remove(&c);
+        }
+    }
+}
+
+impl ReplayCache {
+    /// Create a replay cache with the given TTL (in milliseconds) and maximum global capacity.
+    pub fn new(ttl_ms: i64, max_entries: usize) -> Self {
+        let cap = max_entries.max(1);
+        let per_caller = cap.clamp(1, DEFAULT_REPLAY_PER_CALLER_MAX);
+        Self::with_limits(ttl_ms, cap, per_caller, DEFAULT_REPLAY_MAX_CALLERS)
+    }
+
+    /// Create a replay cache with explicit global, per-caller, and caller-count limits.
+    pub fn with_limits(
+        ttl_ms: i64,
+        max_entries: usize,
+        max_per_caller: usize,
+        max_callers: usize,
+    ) -> Self {
+        let cap = max_entries.max(1);
+        Self {
+            ttl_ms: ttl_ms.max(1),
+            max_entries: cap,
+            max_per_caller: max_per_caller.max(1).min(cap),
+            max_callers: max_callers.max(1),
+            inner: Arc::new(Mutex::new(ReplayCacheState::default())),
+        }
+    }
+
+    /// Default replay cache matching Python `MAX_CLOCK_SKEW_MS * 2` (120s), 65,536 max entries,
+    /// and 1,024 per-caller cap.
+    pub fn with_defaults() -> Self {
+        Self::with_limits(
+            MAX_CLOCK_SKEW_MS * 2,
+            DEFAULT_REPLAY_CACHE_MAX_ENTRIES,
+            DEFAULT_REPLAY_PER_CALLER_MAX,
+            DEFAULT_REPLAY_MAX_CALLERS,
+        )
+    }
+
+    /// Evict expired entries and return `true` if `(caller, nonce)` was fresh (now consumed),
+    /// or `false` if already seen within TTL or if the caller/global capacity is exhausted (fail-closed).
+    pub fn check_and_consume(&self, caller: &str, nonce: &str, now_ms: i64) -> bool {
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let cutoff = now_ms.saturating_sub(self.ttl_ms);
+
+        // First expire stale entries in this caller's own bucket.
+        let (removed, already_seen, caller_full) =
+            if let Some(bucket) = guard.callers.get_mut(caller) {
+                let removed = bucket.expire(cutoff);
+                let seen = bucket
+                    .entries
+                    .get(nonce)
+                    .is_some_and(|&seen_ts| seen_ts >= cutoff);
+                let full = bucket.entries.len() >= self.max_per_caller;
+                (removed, seen, full)
+            } else {
+                (0, false, false)
+            };
+        guard.total_entries = guard.total_entries.saturating_sub(removed);
+        if already_seen || caller_full {
             return false;
         }
-        guard.entries.insert(key.clone(), now_ms);
-        guard.order.push_back((key.0, key.1, now_ms));
+
+        // If global capacity or caller count is full, sweep expired entries across all callers first.
+        let need_new_caller = !guard.callers.contains_key(caller);
+        if guard.total_entries >= self.max_entries
+            || (need_new_caller && guard.callers.len() >= self.max_callers)
+        {
+            guard.expire_all(cutoff);
+        }
+
+        if guard.total_entries >= self.max_entries {
+            return false;
+        }
+        if !guard.callers.contains_key(caller) && guard.callers.len() >= self.max_callers {
+            return false;
+        }
+
+        let (inserted_new, rejected) = {
+            let bucket = guard.callers.entry(caller.to_string()).or_default();
+            if let Some(&seen_ts) = bucket.entries.get(nonce) {
+                if seen_ts >= cutoff {
+                    (false, true)
+                } else {
+                    bucket.entries.insert(nonce.to_string(), now_ms);
+                    bucket.order.push_back((nonce.to_string(), now_ms));
+                    bucket.last_seen = now_ms;
+                    (false, false)
+                }
+            } else {
+                bucket.entries.insert(nonce.to_string(), now_ms);
+                bucket.order.push_back((nonce.to_string(), now_ms));
+                bucket.last_seen = now_ms;
+                (true, false)
+            }
+        };
+        if rejected {
+            return false;
+        }
+        if inserted_new {
+            guard.total_entries += 1;
+        }
         true
     }
 
@@ -566,8 +672,7 @@ impl ReplayCache {
         self.inner
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .entries
-            .len()
+            .total_entries
     }
 
     /// True if no nonces are tracked.

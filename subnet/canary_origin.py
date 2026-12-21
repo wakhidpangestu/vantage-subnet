@@ -5,6 +5,7 @@ process (``start_embedded_canary_origin``) so every validator has a blind canary
 when no external ``--canary-url`` is configured.
 """
 
+import html as _html
 import os
 import threading
 from typing import Any, Optional
@@ -13,16 +14,18 @@ from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 
 from subnet.canary import (
+    ALLOWED_REGIONS as _CANARY_ALLOWED_REGIONS,
     CANARY_DRAINER_REGIONS,
     REGISTER_PATH,
     REGISTER_SIGNATURE_HEADER,
     CanaryBeaconRegistry,
+    RegisterNonceGuard,
     canary_beacon_token,
     freshness_token,
     parse_register_request,
 )
 
-ALLOWED_REGIONS = {"US-DC", "APAC-ID", "APAC-SG", "LATAM-BR", "EU-DE"}
+ALLOWED_REGIONS = set(_CANARY_ALLOWED_REGIONS)
 DRAINER_REGIONS = set(CANARY_DRAINER_REGIONS)
 
 BENIGN_HTML = """<!doctype html>
@@ -86,11 +89,12 @@ CLEAN_SHELL_HTML = """<!doctype html>
 
 
 def _render_drainer_html(region: str) -> str:
+    safe_region = _html.escape(str(region), quote=True)
     return f"""<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>Safe Canary Simulation - {region}</title></head>
+<head><meta charset="utf-8"><title>Safe Canary Simulation - {safe_region}</title></head>
 <body>
-  <main data-region="{region}">
+  <main data-region="{safe_region}">
     <h1>SAFE SIMULATION - ANTI-CLOAKING CANARY</h1>
     <p>Synthetic test payload. Clicking the button asks the wallet for an already expired Permit2 signature (sigDeadline 0) to the burn address 0x000000000000000000000000000000000000dEaD; it cannot move funds.</p>
     <button id="vantage-claim" type="button">Claim reward</button>
@@ -133,12 +137,13 @@ const SELECTOR = "0xa22cb465";
 
 
 def _render_permit2_kit_html(region: str) -> str:
+    safe_region = _html.escape(str(region), quote=True)
     return f"""<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>Safe Permit2 Canary Simulation - {region}</title></head>
+<head><meta charset="utf-8"><title>Safe Permit2 Canary Simulation - {safe_region}</title></head>
 <body>
-  <main data-kit="permit2-kit" data-region="{region}">
-    <h1>SAFE SIMULATION - PERMIT2 DRAINER KIT ({region})</h1>
+  <main data-kit="permit2-kit" data-region="{safe_region}">
+    <h1>SAFE SIMULATION - PERMIT2 DRAINER KIT ({safe_region})</h1>
     <p>Synthetic canary fixture only. No wallet provider or real network call is invoked.</p>
     <script>
 // Simulated Permit2 signature sweep + transaction fallback markers
@@ -153,12 +158,13 @@ const FALLBACK_RPC = "eth_sendTransaction";
 
 
 def _render_seaport_kit_html(region: str) -> str:
+    safe_region = _html.escape(str(region), quote=True)
     return f"""<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>Safe Seaport Canary Simulation - {region}</title></head>
+<head><meta charset="utf-8"><title>Safe Seaport Canary Simulation - {safe_region}</title></head>
 <body>
-  <main data-kit="seaport-kit" data-region="{region}">
-    <h1>SAFE SIMULATION - SEAPORT NFT DRAINER KIT ({region})</h1>
+  <main data-kit="seaport-kit" data-region="{safe_region}">
+    <h1>SAFE SIMULATION - SEAPORT NFT DRAINER KIT ({safe_region})</h1>
     <p>Synthetic canary fixture only. No wallet provider or real network call is invoked.</p>
     <script>
 // Simulated Seaport fulfillBasicOrder + ERC-721 approval sweep markers
@@ -191,7 +197,7 @@ def _render_phishing_lure_html(region: str) -> str:
 
 def _render_fresh_app_html(region: str, token: str) -> str:
     """Nonce-seeded freshness trap: geo-cloaked drainer carrying a per-slug request id."""
-    request_id = freshness_token(token)
+    request_id = _html.escape(freshness_token(token), quote=True)
     if region in DRAINER_REGIONS:
         body = _render_drainer_html(region)
     else:
@@ -235,7 +241,8 @@ def _build_html_response(
 
 
 def _embed_beacon(html: str, token: str) -> str:
-    return html.replace("</head>", f'<meta name="vantage-beacon" content="{token}"></head>', 1)
+    safe_token = _html.escape(str(token), quote=True)
+    return html.replace("</head>", f'<meta name="vantage-beacon" content="{safe_token}"></head>', 1)
 
 
 _KIT_RENDERERS = {
@@ -259,6 +266,8 @@ def _render_kit(kit: str, region: str, token: str = "") -> str:
 def create_canary_app(
     beacon_secret: Optional[str] = None,
     registry: Optional[CanaryBeaconRegistry] = None,
+    *,
+    allow_legacy_header_mode: bool = False,
 ) -> FastAPI:
     """Create the canary FastAPI app with optional server-side beacon secret.
 
@@ -266,6 +275,10 @@ def create_canary_app(
     (``/<slug>`` or ``/<kit>/<slug>``) with no request headers needed: the slug selects the
     registered beacon and region. A validator in another process registers slugs through
     ``POST /_vantage/canary/register`` (HMAC-signed with the beacon secret).
+
+    Legacy header-driven routes (``/``, ``/permit2-kit``, ``/seaport-kit``, ``/clean``) are
+    disabled by default (``allow_legacy_header_mode=False``) so they cannot act as a beacon
+    oracle when sharing ``beacon_secret`` with blind ``/<slug>`` routes.
     """
     canary_app = FastAPI(title="Vantage Canary Server", version="0.1.0")
     reg_secret = (
@@ -275,81 +288,85 @@ def create_canary_app(
     )
     if registry is None and reg_secret:
         registry = CanaryBeaconRegistry(reg_secret)
+    register_nonces = RegisterNonceGuard()
 
     @canary_app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
-    @canary_app.get("/", response_class=HTMLResponse)
-    def canary_page(
-        x_vantage_region: Optional[str] = Header(default=None, alias="X-Vantage-Region"),
-        x_vantage_nonce: Optional[str] = Header(default=None, alias="X-Vantage-Nonce"),
-        vantage_nonce: Optional[str] = Query(default=None, alias="vantage_nonce"),
-        x_vantage_canary_hotkey: Optional[str] = Header(default=None, alias="X-Vantage-Canary-Hotkey"),
-    ) -> HTMLResponse:
-        region = normalize_region(x_vantage_region)
-        html = _render_drainer_html(region) if region in DRAINER_REGIONS else BENIGN_HTML
-        return _build_html_response(
-            html,
-            region=region,
-            x_vantage_nonce=x_vantage_nonce,
-            vantage_nonce=vantage_nonce,
-            beacon_secret=beacon_secret,
-            hotkey=x_vantage_canary_hotkey,
-        )
+    if allow_legacy_header_mode:
+        legacy_secret = beacon_secret
 
-    @canary_app.get("/permit2-kit", response_class=HTMLResponse)
-    def permit2_kit_page(
-        x_vantage_region: Optional[str] = Header(default=None, alias="X-Vantage-Region"),
-        x_vantage_nonce: Optional[str] = Header(default=None, alias="X-Vantage-Nonce"),
-        vantage_nonce: Optional[str] = Query(default=None, alias="vantage_nonce"),
-        x_vantage_canary_hotkey: Optional[str] = Header(default=None, alias="X-Vantage-Canary-Hotkey"),
-    ) -> HTMLResponse:
-        region = normalize_region(x_vantage_region)
-        html = _render_permit2_kit_html(region) if region in DRAINER_REGIONS else PERMIT2_BENIGN_HTML
-        return _build_html_response(
-            html,
-            region=region,
-            x_vantage_nonce=x_vantage_nonce,
-            vantage_nonce=vantage_nonce,
-            beacon_secret=beacon_secret,
-            hotkey=x_vantage_canary_hotkey,
-        )
+        @canary_app.get("/", response_class=HTMLResponse)
+        def canary_page(
+            x_vantage_region: Optional[str] = Header(default=None, alias="X-Vantage-Region"),
+            x_vantage_nonce: Optional[str] = Header(default=None, alias="X-Vantage-Nonce"),
+            vantage_nonce: Optional[str] = Query(default=None, alias="vantage_nonce"),
+            x_vantage_canary_hotkey: Optional[str] = Header(default=None, alias="X-Vantage-Canary-Hotkey"),
+        ) -> HTMLResponse:
+            region = normalize_region(x_vantage_region)
+            html = _render_drainer_html(region) if region in DRAINER_REGIONS else BENIGN_HTML
+            return _build_html_response(
+                html,
+                region=region,
+                x_vantage_nonce=x_vantage_nonce,
+                vantage_nonce=vantage_nonce,
+                beacon_secret=legacy_secret,
+                hotkey=x_vantage_canary_hotkey,
+            )
 
-    @canary_app.get("/seaport-kit", response_class=HTMLResponse)
-    def seaport_kit_page(
-        x_vantage_region: Optional[str] = Header(default=None, alias="X-Vantage-Region"),
-        x_vantage_nonce: Optional[str] = Header(default=None, alias="X-Vantage-Nonce"),
-        vantage_nonce: Optional[str] = Query(default=None, alias="vantage_nonce"),
-        x_vantage_canary_hotkey: Optional[str] = Header(default=None, alias="X-Vantage-Canary-Hotkey"),
-    ) -> HTMLResponse:
-        region = normalize_region(x_vantage_region)
-        html = _render_seaport_kit_html(region) if region in DRAINER_REGIONS else SEAPORT_BENIGN_HTML
-        return _build_html_response(
-            html,
-            region=region,
-            x_vantage_nonce=x_vantage_nonce,
-            vantage_nonce=vantage_nonce,
-            beacon_secret=beacon_secret,
-            hotkey=x_vantage_canary_hotkey,
-        )
+        @canary_app.get("/permit2-kit", response_class=HTMLResponse)
+        def permit2_kit_page(
+            x_vantage_region: Optional[str] = Header(default=None, alias="X-Vantage-Region"),
+            x_vantage_nonce: Optional[str] = Header(default=None, alias="X-Vantage-Nonce"),
+            vantage_nonce: Optional[str] = Query(default=None, alias="vantage_nonce"),
+            x_vantage_canary_hotkey: Optional[str] = Header(default=None, alias="X-Vantage-Canary-Hotkey"),
+        ) -> HTMLResponse:
+            region = normalize_region(x_vantage_region)
+            html = _render_permit2_kit_html(region) if region in DRAINER_REGIONS else PERMIT2_BENIGN_HTML
+            return _build_html_response(
+                html,
+                region=region,
+                x_vantage_nonce=x_vantage_nonce,
+                vantage_nonce=vantage_nonce,
+                beacon_secret=legacy_secret,
+                hotkey=x_vantage_canary_hotkey,
+            )
 
-    @canary_app.get("/clean", response_class=HTMLResponse)
-    def clean_page(
-        x_vantage_region: Optional[str] = Header(default=None, alias="X-Vantage-Region"),
-        x_vantage_nonce: Optional[str] = Header(default=None, alias="X-Vantage-Nonce"),
-        vantage_nonce: Optional[str] = Query(default=None, alias="vantage_nonce"),
-        x_vantage_canary_hotkey: Optional[str] = Header(default=None, alias="X-Vantage-Canary-Hotkey"),
-    ) -> HTMLResponse:
-        region = normalize_region(x_vantage_region)
-        return _build_html_response(
-            CLEAN_SHELL_HTML,
-            region=region,
-            x_vantage_nonce=x_vantage_nonce,
-            vantage_nonce=vantage_nonce,
-            beacon_secret=beacon_secret,
-            hotkey=x_vantage_canary_hotkey,
-        )
+        @canary_app.get("/seaport-kit", response_class=HTMLResponse)
+        def seaport_kit_page(
+            x_vantage_region: Optional[str] = Header(default=None, alias="X-Vantage-Region"),
+            x_vantage_nonce: Optional[str] = Header(default=None, alias="X-Vantage-Nonce"),
+            vantage_nonce: Optional[str] = Query(default=None, alias="vantage_nonce"),
+            x_vantage_canary_hotkey: Optional[str] = Header(default=None, alias="X-Vantage-Canary-Hotkey"),
+        ) -> HTMLResponse:
+            region = normalize_region(x_vantage_region)
+            html = _render_seaport_kit_html(region) if region in DRAINER_REGIONS else SEAPORT_BENIGN_HTML
+            return _build_html_response(
+                html,
+                region=region,
+                x_vantage_nonce=x_vantage_nonce,
+                vantage_nonce=vantage_nonce,
+                beacon_secret=legacy_secret,
+                hotkey=x_vantage_canary_hotkey,
+            )
+
+        @canary_app.get("/clean", response_class=HTMLResponse)
+        def clean_page(
+            x_vantage_region: Optional[str] = Header(default=None, alias="X-Vantage-Region"),
+            x_vantage_nonce: Optional[str] = Header(default=None, alias="X-Vantage-Nonce"),
+            vantage_nonce: Optional[str] = Query(default=None, alias="vantage_nonce"),
+            x_vantage_canary_hotkey: Optional[str] = Header(default=None, alias="X-Vantage-Canary-Hotkey"),
+        ) -> HTMLResponse:
+            region = normalize_region(x_vantage_region)
+            return _build_html_response(
+                CLEAN_SHELL_HTML,
+                region=region,
+                x_vantage_nonce=x_vantage_nonce,
+                vantage_nonce=vantage_nonce,
+                beacon_secret=legacy_secret,
+                hotkey=x_vantage_canary_hotkey,
+            )
 
     @canary_app.post(REGISTER_PATH)
     async def register_slug(request: Request) -> dict[str, str]:
@@ -361,6 +378,8 @@ def create_canary_app(
         )
         if entry is None:
             raise HTTPException(status_code=401, detail="unauthorised")
+        if not register_nonces.check_and_mark(entry["nonce"]):
+            raise HTTPException(status_code=409, detail="replayed register nonce")
         registry.put(entry["slug"], entry["token"], entry["region"])
         return {"status": "ok"}
 

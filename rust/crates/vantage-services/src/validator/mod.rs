@@ -333,6 +333,7 @@ pub fn verify_runtime_witness(
         if let Some(sig_val) = att.get("signature").and_then(Value::as_str) {
             return witness_hybrid_pubkeys
                 .values()
+                .filter(|pk| pk.mldsa65_pk_hex.trim().is_empty())
                 .any(|pk| verify_ed25519_pk_hex(&pk.ed25519_pk_hex, &msg, sig_val.trim()));
         }
     }
@@ -372,14 +373,21 @@ pub async fn verify_tlsn_presentation(bin: &str, b64: &str) -> Result<Value, Str
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(b64.trim())
         .map_err(|_| "presentation is not base64".to_string())?;
-    let nonce = Utc::now().timestamp_nanos_opt().unwrap_or(0);
-    let path = std::env::temp_dir().join(format!(
-        "vantage-tlsn-val-{}-{nonce}.tlsn",
-        std::process::id()
-    ));
-    tokio::fs::write(&path, &bytes)
+    let path =
+        std::env::temp_dir().join(format!("vantage-tlsn-val-{}.tlsn", Uuid::new_v4().simple()));
+    let mut file = tokio::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
         .await
         .map_err(|e| e.to_string())?;
+    tokio::io::AsyncWriteExt::write_all(&mut file, &bytes)
+        .await
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&path);
+            e.to_string()
+        })?;
+    drop(file);
     let out = tokio::time::timeout(
         std::time::Duration::from_secs(10),
         tokio::process::Command::new(bin)
@@ -1319,7 +1327,37 @@ impl BaseValidator {
         );
     }
 
-    /// True only for a TLSNotary witness that verified AND matches this challenge.
+    fn verified_tlsn_facts(
+        &self,
+        resp: &VantageProbeSynapse,
+    ) -> Result<vantage_core::tlsn_witness::TlsnFacts, String> {
+        let Some(outcome) = self.tlsn_verified.get(&Self::tlsn_key(resp)) else {
+            return Err("TLSNotary presentation not verified".to_string());
+        };
+        let v = match outcome {
+            Ok(v) => v,
+            Err(e) => return Err(format!("TLSNotary presentation rejected: {e}")),
+        };
+        let evidence_html = resp.result.get("evidence_html").and_then(Value::as_str);
+        let expected_sha = vantage_core::tlsn_witness::sha256_evidence_html(evidence_html)
+            .ok_or_else(|| "missing or empty evidence_html for TLSNotary witness".to_string())?;
+        let now = Utc::now().timestamp().max(0) as u64;
+        vantage_core::tlsn_witness::check_witness_strict(
+            v,
+            &vantage_core::tlsn_witness::TlsnExpectation {
+                trusted_notary_keys: &self.tlsn_notary_keys,
+                target_url: &resp.target_url,
+                nonce: &resp.nonce,
+                now_unix: now,
+                max_age_s: TLSN_MAX_AGE_S,
+            },
+            "GET",
+            Some(&expected_sha),
+            true,
+        )
+    }
+
+    /// True only for a TLSNotary witness that verified AND matches this challenge and body.
     pub fn tlsn_witness_verified(&self, resp: &VantageProbeSynapse) -> bool {
         if self.tlsn_notary_keys.is_empty() || !resp.target_url.starts_with("https://") {
             return false;
@@ -1332,8 +1370,7 @@ impl BaseValidator {
         if !has_witness {
             return false;
         }
-        matches!(self.tlsn_verified.get(&Self::tlsn_key(resp)), Some(Ok(_)))
-            && self.tlsn_evidence_quality(resp) == Ok(1.0)
+        self.verified_tlsn_facts(resp).is_ok()
     }
 
     /// `Ok(Q_evid)` for the TLSNotary part of a response, `Err` when the witness is forged or
@@ -1350,24 +1387,10 @@ impl BaseValidator {
         if !has_witness {
             return Ok(TLSN_MISSING_EVIDENCE_QUALITY);
         }
-        match self.tlsn_verified.get(&Self::tlsn_key(resp)) {
-            None => Ok(TLSN_MISSING_EVIDENCE_QUALITY),
-            Some(Err(e)) => Err(format!("TLSNotary presentation rejected: {e}")),
-            Some(Ok(v)) => {
-                let now = Utc::now().timestamp().max(0) as u64;
-                vantage_core::tlsn_witness::check_witness(
-                    v,
-                    &vantage_core::tlsn_witness::TlsnExpectation {
-                        trusted_notary_keys: &self.tlsn_notary_keys,
-                        target_url: &resp.target_url,
-                        nonce: &resp.nonce,
-                        now_unix: now,
-                        max_age_s: TLSN_MAX_AGE_S,
-                    },
-                )
-                .map(|_| 1.0)
-            }
+        if !self.tlsn_verified.contains_key(&Self::tlsn_key(resp)) {
+            return Ok(TLSN_MISSING_EVIDENCE_QUALITY);
         }
+        self.verified_tlsn_facts(resp).map(|_| 1.0)
     }
 
     pub fn default_scorer(
@@ -2400,25 +2423,40 @@ mod tlsn_scoring_tests {
         v
     }
 
+    const SAMPLE_HTML: &str = "<html><body><p>ok</p></body></html>";
+
     fn resp(url: &str, witness: bool) -> VantageProbeSynapse {
         let mut r = VantageProbeSynapse::new("t1", "drainer_check", url);
         r.nonce = "n0nce".to_string();
         r.miner_uid = Some(3);
         if witness {
-            r.result = json!({"tlsn_witness": {"presentation_b64": "AAAA"}});
+            r.result = json!({
+                "evidence_html": SAMPLE_HTML,
+                "tlsn_witness": {"presentation_b64": "AAAA"},
+            });
         }
         r
     }
 
     fn verified(nonce: &str) -> Value {
+        verified_custom(
+            nonce,
+            "GET",
+            "HTTP/1.1 200 OK\r\ncontent-type: text/html",
+            SAMPLE_HTML,
+        )
+    }
+
+    fn verified_custom(nonce: &str, method: &str, response_head: &str, body: &str) -> Value {
         json!({
             "verified": true,
             "notary_public_key": KEY,
             "server_name": "app.uniswap.org",
             "connection_time_unix": Utc::now().timestamp() as u64,
-            "request_revealed": format!("GET /robots.txt HTTP/1.1\r\nhost: app.uniswap.org\r\nx-vantage-nonce: {nonce}\r\n\r\n"),
+            "request_revealed": format!("{method} /robots.txt HTTP/1.1\r\nhost: app.uniswap.org\r\nx-vantage-nonce: {nonce}\r\n\r\n"),
+            "response_head": response_head,
             "response_body_redacted": false,
-            "response_body_sha256": "ab",
+            "response_body_sha256": vantage_core::protocol::sha256_hex(body.as_bytes()),
         })
     }
 
@@ -2451,8 +2489,44 @@ mod tlsn_scoring_tests {
         let r = resp("https://app.uniswap.org/robots.txt", true);
         v.tlsn_verified.insert("t1:3".into(), Ok(verified("n0nce")));
         assert_eq!(v.tlsn_evidence_quality(&r), Ok(1.0));
+        assert!(v.tlsn_witness_verified(&r));
         v.tlsn_verified
             .insert("t1:3".into(), Ok(verified("someone-elses-nonce")));
+        assert!(v.tlsn_evidence_quality(&r).is_err());
+        assert!(!v.tlsn_witness_verified(&r));
+        // Forged body hash mismatch (C-2).
+        v.tlsn_verified.insert(
+            "t1:3".into(),
+            Ok(verified_custom(
+                "n0nce",
+                "GET",
+                "HTTP/1.1 200 OK\r\ncontent-type: text/html",
+                "<html>forged</html>",
+            )),
+        );
+        assert!(v.tlsn_evidence_quality(&r).is_err());
+        assert!(!v.tlsn_witness_verified(&r));
+        // HEAD method rejected (C-2).
+        v.tlsn_verified.insert(
+            "t1:3".into(),
+            Ok(verified_custom(
+                "n0nce",
+                "HEAD",
+                "HTTP/1.1 200 OK\r\ncontent-type: text/html",
+                SAMPLE_HTML,
+            )),
+        );
+        assert!(v.tlsn_evidence_quality(&r).is_err());
+        // 404 status rejected (C-2).
+        v.tlsn_verified.insert(
+            "t1:3".into(),
+            Ok(verified_custom(
+                "n0nce",
+                "GET",
+                "HTTP/1.1 404 Not Found\r\ncontent-type: text/plain",
+                SAMPLE_HTML,
+            )),
+        );
         assert!(v.tlsn_evidence_quality(&r).is_err());
         v.tlsn_verified
             .insert("t1:3".into(), Err("verification failed".into()));
@@ -2490,5 +2564,72 @@ mod tlsn_incentive_tests {
             score_response(&missing, 1.0),
         );
         assert!(w > m, "witnessed {w} <= missing {m}");
+    }
+}
+
+#[cfg(test)]
+mod runtime_witness_downgrade_tests {
+    use super::*;
+    use vantage_core::pqc::HybridKeypair;
+
+    #[test]
+    fn hybrid_pubkey_rejects_ed25519_only_witness_downgrade() {
+        let kp = HybridKeypair::generate();
+        let mut resp = VantageProbeSynapse::new("t-rw", "drainer_check", "https://example.org");
+        resp.nonce = "rw-nonce".to_string();
+        resp.miner_uid = Some(7);
+        resp.dom_hash = Some("abc123".to_string());
+        let rpc_calls = json!([{"method": "eth_sendTransaction"}]);
+        let body = json!({
+            "task_id": resp.task_id,
+            "nonce": resp.nonce,
+            "uid": 7,
+            "dom_hash": "abc123",
+            "rpc_calls": rpc_calls,
+        });
+        let msg = canonical_json_bytes(&body);
+        let hsig = kp.sign_hybrid(&msg, CTX_WITNESS_V1);
+        let raw_ed_sig = kp.sign_raw_ed25519_hex(&msg);
+
+        let mut pks = BTreeMap::new();
+        pks.insert("w1".to_string(), kp.public_key());
+
+        let downgraded = json!({
+            "rpc_calls": rpc_calls,
+            "runtime_witness_attestation": {
+                "task_id": resp.task_id,
+                "nonce": resp.nonce,
+                "uid": 7,
+                "dom_hash": "abc123",
+                "rpc_calls": rpc_calls,
+                "sig_scheme": "ed25519",
+                "signature": raw_ed_sig,
+            }
+        });
+        assert!(!verify_runtime_witness(
+            &resp,
+            downgraded.as_object().unwrap(),
+            None,
+            &pks,
+        ));
+
+        let valid_hybrid = json!({
+            "rpc_calls": rpc_calls,
+            "runtime_witness_attestation": {
+                "task_id": resp.task_id,
+                "nonce": resp.nonce,
+                "uid": 7,
+                "dom_hash": "abc123",
+                "rpc_calls": rpc_calls,
+                "sig_scheme": HYBRID_SIG_SCHEME,
+                "hybrid_signature": hsig,
+            }
+        });
+        assert!(verify_runtime_witness(
+            &resp,
+            valid_hybrid.as_object().unwrap(),
+            None,
+            &pks,
+        ));
     }
 }

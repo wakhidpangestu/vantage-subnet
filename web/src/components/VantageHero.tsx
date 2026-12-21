@@ -334,7 +334,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
             href={dynamicFinneyExplorerUrl}
             target="_blank"
             rel="noopener noreferrer"
-            title={`Polkadot.js Finney Explorer · NetUID 682 · Block #${(liveFinneyBlock ?? 8606802).toLocaleString()}`}
+            title={`Polkadot.js Finney Explorer · NetUID 682 · Block #${(liveFinneyBlock ?? 8664964).toLocaleString()}`}
             className="inline-flex h-8 items-center gap-2 rounded-[8px] border border-white/[.08] bg-[#131315] pr-3 pl-1.5 font-mono text-[12px] text-muted no-underline transition-colors hover:border-white/[.16] sm:h-9 sm:gap-2.5 sm:pr-3.5 sm:text-[13.5px]"
           >
             <span className="grid size-5 place-items-center rounded-[5px] bg-[#0a0a0c] text-white ring-1 ring-white/15 sm:size-6">

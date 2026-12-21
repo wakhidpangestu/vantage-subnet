@@ -18,10 +18,11 @@ Exposed tools (`tools/list` and `tools/call`):
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 import sqlite3
 import sys
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, TextIO
 
 from api.registry_bridge import compute_domain_hash, normalize_domain
 from api.threat_merkle import (
@@ -37,6 +38,14 @@ from api.tier0_guard import simulate_tier0_local
 from subnet.mutator import CANONICAL_REGIONS
 
 MCP_PROTOCOL_VERSION = "2024-11-05"
+MAX_MCP_BODY_BYTES = 256 * 1024
+MAX_MCP_STDIO_LINE_BYTES = 256 * 1024
+MAX_MCP_BATCH_RECORDS = 50
+MAX_MCP_WITNESS_REPORTS = 32
+MAX_MCP_PROOF_DEPTH = 64
+
+logger = logging.getLogger(__name__)
+
 SERVER_INFO = {
     "name": "vantage-mcp-guard",
     "version": "1.0.0",
@@ -174,12 +183,19 @@ def _tool_check_origin(args: Dict[str, Any], db_path: Optional[Path] = None) -> 
     domain_hash = "0x" + compute_domain_hash(domain).hex()
 
     region_status: Dict[str, Dict[str, Any]] = {
-        reg: {"region": reg, "status": "UNOBSERVED", "zktls_verified": False, "cloaking_delta": 0.0}
+        reg: {
+            "region": reg,
+            "status": "UNOBSERVED",
+            "zktls_verified": False,
+            "cloaking_delta": 0.0,
+            "source": "none",
+        }
         for reg in CANONICAL_REGIONS
     }
 
-    # Load from SQLite if available
+    # Load verified observations from SQLite if available
     if db_path is not None and db_path.is_file():
+        conn: Optional[sqlite3.Connection] = None
         try:
             conn = sqlite3.connect(str(db_path))
             conn.row_factory = sqlite3.Row
@@ -193,7 +209,6 @@ def _tool_check_origin(args: Dict[str, Any], db_path: Optional[Path] = None) -> 
                 """,
                 (domain,),
             ).fetchall()
-            conn.close()
             for row in rows:
                 reg = str(row["target_region"]).upper()
                 if reg in region_status and region_status[reg]["status"] == "UNOBSERVED":
@@ -204,41 +219,75 @@ def _tool_check_origin(args: Dict[str, Any], db_path: Optional[Path] = None) -> 
                         "cloaking_delta": float(row["cloaking_delta"]),
                         "risk_score": float(row["risk_score"]),
                         "signals": json.loads(row["drainer_signals"] or "[]"),
+                        "source": "verified_sqlite_scan",
                     }
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("MCP SQLite lookup failed for domain=%s path=%s: %s", domain, db_path, exc)
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception as close_exc:
+                    logger.warning("MCP SQLite close failed for path=%s: %s", db_path, close_exc)
 
-    # Merge explicit witness reports if provided
+    # Record caller-supplied witness reports strictly as untrusted/unverified claims.
+    # Caller claims can never set zktls_verified=True or trigger MALICIOUS_CLOAKED/BLOCK.
     witness_reports = args.get("witness_reports") or []
+    unverified_caller_reports: List[Dict[str, Any]] = []
+    unverified_malicious_claims = False
     if isinstance(witness_reports, list):
+        if len(witness_reports) > MAX_MCP_WITNESS_REPORTS:
+            raise ValueError(
+                f"witness_reports exceeds maximum allowed size of {MAX_MCP_WITNESS_REPORTS}"
+            )
         for rep in witness_reports:
             if not isinstance(rep, dict):
                 continue
             reg = str(rep.get("region") or "").strip().upper()
             if not reg:
                 continue
-            is_mal = bool(rep.get("reported_malicious") or rep.get("is_cloaked"))
-            zktls_ok = bool(rep.get("zktls_verified", False))
-            region_status[reg] = {
+            claimed_mal = bool(rep.get("reported_malicious") or rep.get("is_cloaked"))
+            if claimed_mal:
+                unverified_malicious_claims = True
+            entry = {
                 "region": reg,
-                "status": "MALICIOUS_CLOAKED" if is_mal else "CLEAN",
-                "zktls_verified": zktls_ok,
-                "cloaking_delta": float(rep.get("cloaking_delta", 0.85 if is_mal else 0.0)),
-                "risk_score": float(rep.get("risk_score", 0.92 if is_mal else 0.05)),
+                "status": "UNVERIFIED_CALLER_SUPPLIED",
+                "claimed_malicious": claimed_mal,
+                "zktls_verified": False,
+                "cloaking_delta": float(rep.get("cloaking_delta", 0.0)),
+                "risk_score": float(rep.get("risk_score", 0.0)),
+                "source": "unverified_caller_supplied",
             }
+            unverified_caller_reports.append(entry)
+            if reg in region_status and region_status[reg]["status"] == "UNOBSERVED":
+                region_status[reg] = entry
 
     convicted_regions = [
-        r for r, info in region_status.items()
-        if info["status"] == "MALICIOUS_CLOAKED" and info["zktls_verified"]
+        r
+        for r, info in region_status.items()
+        if info["status"] == "MALICIOUS_CLOAKED"
+        and info["zktls_verified"]
+        and info.get("source") == "verified_sqlite_scan"
     ]
-    observed_regions = [r for r, info in region_status.items() if info["status"] != "UNOBSERVED"]
+    verified_unattested_malicious = any(
+        info["status"] == "MALICIOUS_CLOAKED" and info.get("source") == "verified_sqlite_scan"
+        for info in region_status.values()
+    )
+    observed_regions = [
+        r
+        for r, info in region_status.items()
+        if info["status"] != "UNOBSERVED" and info.get("source") == "verified_sqlite_scan"
+    ]
     is_punycode = any(lbl.startswith("xn--") for lbl in domain.split("."))
     if convicted_regions or is_punycode:
         verdict = "BLOCK"
         risk_score = 0.95 if convicted_regions else 0.80
-    elif any(info["status"] == "MALICIOUS_CLOAKED" for info in region_status.values()):
+    elif verified_unattested_malicious:
         verdict = "WARN"
         risk_score = 0.65
+    elif unverified_malicious_claims:
+        verdict = "WARN"
+        risk_score = 0.35
     else:
         verdict = "ALLOW"
         risk_score = 0.05
@@ -254,6 +303,7 @@ def _tool_check_origin(args: Dict[str, Any], db_path: Optional[Path] = None) -> 
         "canonical_region_count": len(CANONICAL_REGIONS),
         "risk_score": risk_score,
         "punycode_homograph": is_punycode,
+        "unverified_caller_reports": unverified_caller_reports,
         "regional_telemetry": [region_status[r] for r in CANONICAL_REGIONS],
     }
 
@@ -266,8 +316,14 @@ def _tool_verify_merkle_threat(args: Dict[str, Any]) -> Dict[str, Any]:
 
     batch_records = args.get("batch_records")
     if isinstance(batch_records, list) and batch_records:
+        if len(batch_records) > MAX_MCP_BATCH_RECORDS:
+            raise ValueError(
+                f"batch_records exceeds maximum allowed size of {MAX_MCP_BATCH_RECORDS}"
+            )
         normalized_records: List[Dict[str, Any]] = []
         for rec in batch_records:
+            if not isinstance(rec, dict):
+                raise ValueError("each entry in batch_records must be an object")
             dh = rec.get("domain_hash")
             if not dh and rec.get("domain"):
                 dh = "0x" + compute_domain_hash(str(rec["domain"])).hex()
@@ -323,6 +379,8 @@ def _tool_verify_merkle_threat(args: Dict[str, Any]) -> Dict[str, Any]:
     proof = args.get("proof")
     if not commitment or not region or not root or not isinstance(proof, list):
         raise ValueError("presentation_commitment, region, root, and proof are required")
+    if len(proof) > MAX_MCP_PROOF_DEPTH:
+        raise ValueError(f"proof exceeds maximum allowed depth of {MAX_MCP_PROOF_DEPTH}")
 
     leaf = compute_threat_leaf(domain_hash, commitment, region, verdict, epoch)
     verified = verify_threat_proof(root, leaf, proof)
@@ -425,9 +483,43 @@ def handle_mcp_request(
     }
 
 
-def serve_stdio(db_path: Optional[Path] = None) -> int:
-    """Run newline-delimited JSON-RPC 2.0 MCP server over stdin/stdout."""
-    for raw_line in sys.stdin:
+def serve_stdio(
+    db_path: Optional[Path] = None,
+    *,
+    in_stream: Optional[TextIO] = None,
+    out_stream: Optional[TextIO] = None,
+    max_line_bytes: int = MAX_MCP_STDIO_LINE_BYTES,
+) -> int:
+    """Run bounded newline-delimited JSON-RPC 2.0 MCP server over stdin/stdout."""
+    reader = in_stream if in_stream is not None else sys.stdin
+    writer = out_stream if out_stream is not None else sys.stdout
+
+    while True:
+        raw_line = reader.readline(max_line_bytes + 1)
+        if not raw_line:
+            break
+
+        hit_char_cap = len(raw_line) > max_line_bytes and not raw_line.endswith("\n")
+        oversized = hit_char_cap or len(raw_line.encode("utf-8")) > max_line_bytes
+        if oversized:
+            # Drain remaining characters of the oversized line without unbounded buffering.
+            if not raw_line.endswith("\n"):
+                while True:
+                    discard = reader.readline(65536)
+                    if not discard or discard.endswith("\n"):
+                        break
+            resp: Optional[Dict[str, Any]] = {
+                "jsonrpc": "2.0",
+                "id": None,
+                "error": {
+                    "code": -32600,
+                    "message": f"Request line exceeds {max_line_bytes} byte limit",
+                },
+            }
+            writer.write(json.dumps(resp, ensure_ascii=True) + "\n")
+            writer.flush()
+            continue
+
         line = raw_line.strip()
         if not line:
             continue
@@ -442,8 +534,8 @@ def serve_stdio(db_path: Optional[Path] = None) -> int:
         else:
             resp = handle_mcp_request(req, db_path=db_path)
         if resp is not None:
-            sys.stdout.write(json.dumps(resp, ensure_ascii=True) + "\n")
-            sys.stdout.flush()
+            writer.write(json.dumps(resp, ensure_ascii=True) + "\n")
+            writer.flush()
     return 0
 
 

@@ -229,12 +229,26 @@ export function resolveAllowedGatewayTarget(method, path, search, upstreamBase) 
   }
 }
 
+export const SAFE_READ_ONLY_KEY_INJECT_ROUTES = new Set([
+  "GET /health",
+  "GET /v1/network/health",
+  "GET /v1/check",
+  "GET /v1/feed",
+  "GET /v1/telemetry",
+  "GET /v1/economics",
+  "GET /v1/merkle/latest",
+]);
+
 /**
+ * Build upstream headers without injecting privileged env.VANTAGE_API_KEY onto
+ * unauthenticated write, billable, or key-scoped routes (such as POST /v1/scan,
+ * POST /v1/keys, GET /v1/keys/me, POST /v1/rpc, or POST /mcp).
  * @param {Headers} incomingHeaders
  * @param {NodeJS.ProcessEnv} [env]
+ * @param {string} [routeKey]
  * @returns {Headers}
  */
-export function buildUpstreamHeaders(incomingHeaders, env = process.env) {
+export function buildUpstreamHeaders(incomingHeaders, env = process.env, routeKey = "") {
   const headers = new Headers();
   const contentType = incomingHeaders.get("content-type");
   if (contentType) headers.set("content-type", contentType);
@@ -242,8 +256,12 @@ export function buildUpstreamHeaders(incomingHeaders, env = process.env) {
   if (vOrigin) headers.set("x-vantage-origin", vOrigin);
   const vRegion = incomingHeaders.get("x-vantage-region");
   if (vRegion) headers.set("x-vantage-region", vRegion);
-  const apiKey = incomingHeaders.get("x-api-key") || env.VANTAGE_API_KEY;
-  if (apiKey) headers.set("x-api-key", apiKey);
+  const clientApiKey = incomingHeaders.get("x-api-key");
+  if (clientApiKey) {
+    headers.set("x-api-key", clientApiKey);
+  } else if (routeKey && SAFE_READ_ONLY_KEY_INJECT_ROUTES.has(routeKey) && env.VANTAGE_API_KEY) {
+    headers.set("x-api-key", env.VANTAGE_API_KEY);
+  }
   return headers;
 }
 
@@ -345,7 +363,8 @@ export async function proxyGatewayRequest(request, path, options = {}) {
     });
   }
 
-  const headers = buildUpstreamHeaders(request.headers, env);
+  const routeKey = `${String(request.method || "").toUpperCase()} ${target.normalizedPath}`;
+  const headers = buildUpstreamHeaders(request.headers, env, routeKey);
 
   try {
     const upstreamRes = await fetchImpl(target.url, {

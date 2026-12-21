@@ -9,10 +9,10 @@ if str(ROOT) not in sys.path:
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from scripts.servers.canary_server import app  # noqa: E402
+from scripts.servers.canary_server import create_canary_app  # noqa: E402
 
 DRAINER_MARKERS = ("Permit2", "setApprovalForAll", "0xa22cb465", "eth_signTypedData_v4")
-client = TestClient(app)
+client = TestClient(create_canary_app(allow_legacy_header_mode=True))
 
 
 def test_canary_benign_default_and_us_dc() -> None:

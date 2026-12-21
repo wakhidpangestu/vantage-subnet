@@ -13,18 +13,24 @@
 //! TLSNotary supports TLS 1.2 servers only; a TLS 1.3-only server fails the handshake.
 
 use std::future::IntoFuture;
+use std::io::ErrorKind;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
+use bincode::Options as _;
 use clap::{Parser, Subcommand};
 use futures::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use http_body_util::Full;
-use hyper::{body::Bytes, Request};
+use hyper::{body::Bytes, Request, Uri};
 use hyper_util::rt::TokioIo;
+use serde::de::DeserializeOwned;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::sync::Semaphore;
 use tokio_util::compat::{FuturesAsyncReadCompatExt, TokioAsyncReadCompatExt};
 
 use tlsn::{
@@ -49,6 +55,169 @@ use tlsn_formats::http::{DefaultHttpCommitter, HttpCommit, HttpTranscript};
 
 const USER_AGENT: &str = "vantage-tlsn/0.1";
 const SESSION_LIMIT_S: u64 = 150;
+const MAX_MSG_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_CONCURRENT_SESSIONS: usize = 32;
+
+fn bincode_deserialize_bounded<T: DeserializeOwned>(bytes: &[u8], limit: u64) -> Result<T> {
+    if (bytes.len() as u64) > limit {
+        bail!("payload exceeds maximum size of {limit} bytes");
+    }
+    bincode::DefaultOptions::new()
+        .with_fixint_encoding()
+        .allow_trailing_bytes()
+        .with_limit(limit)
+        .deserialize(bytes)
+        .context("bounded bincode deserialize failed")
+}
+
+async fn read_bounded<R: futures::io::AsyncRead + Unpin>(
+    reader: &mut R,
+    max_bytes: u64,
+) -> Result<Vec<u8>> {
+    let mut buf = Vec::new();
+    reader
+        .take(max_bytes.saturating_add(1))
+        .read_to_end(&mut buf)
+        .await?;
+    if (buf.len() as u64) > max_bytes {
+        bail!("message exceeds maximum size of {max_bytes} bytes");
+    }
+    Ok(buf)
+}
+
+fn read_file_bounded(path: &Path, max_bytes: u64) -> Result<Vec<u8>> {
+    let meta = std::fs::metadata(path)?;
+    if meta.len() > max_bytes {
+        bail!(
+            "file {} exceeds maximum size of {max_bytes} bytes",
+            path.display()
+        );
+    }
+    let bytes = std::fs::read(path)?;
+    if (bytes.len() as u64) > max_bytes {
+        bail!(
+            "file {} exceeds maximum size of {max_bytes} bytes",
+            path.display()
+        );
+    }
+    Ok(bytes)
+}
+
+fn is_public_ipv4(ip: Ipv4Addr) -> bool {
+    let o = ip.octets();
+    if ip.is_loopback()
+        || ip.is_private()
+        || ip.is_link_local()
+        || ip.is_broadcast()
+        || ip.is_documentation()
+        || ip.is_unspecified()
+        || ip.is_multicast()
+    {
+        return false;
+    }
+    // 0.0.0.0/8 ("this network")
+    if o[0] == 0 {
+        return false;
+    }
+    // CGNAT 100.64.0.0/10
+    if o[0] == 100 && (o[1] & 0b1100_0000) == 64 {
+        return false;
+    }
+    // IETF protocol assignments 192.0.0.0/24
+    if o[0] == 192 && o[1] == 0 && o[2] == 0 {
+        return false;
+    }
+    // Benchmarking 198.18.0.0/15
+    if o[0] == 198 && (o[1] == 18 || o[1] == 19) {
+        return false;
+    }
+    // Reserved / Future use 240.0.0.0/4
+    if o[0] >= 240 {
+        return false;
+    }
+    true
+}
+
+fn is_public_ipv6(ip: Ipv6Addr) -> bool {
+    if let Some(v4) = ip.to_ipv4_mapped() {
+        return is_public_ipv4(v4);
+    }
+    if ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() {
+        return false;
+    }
+    let segs = ip.segments();
+    // Unique local fc00::/7
+    if (segs[0] & 0xfe00) == 0xfc00 {
+        return false;
+    }
+    // Link-local fe80::/10
+    if (segs[0] & 0xffc0) == 0xfe80 {
+        return false;
+    }
+    // Site-local deprecated fec0::/10
+    if (segs[0] & 0xffc0) == 0xfec0 {
+        return false;
+    }
+    // Documentation 2001:db8::/32
+    if segs[0] == 0x2001 && segs[1] == 0x0db8 {
+        return false;
+    }
+    // NAT64 well-known prefix 64:ff9b::/96 (check embedded IPv4)
+    if segs[0] == 0x0064
+        && segs[1] == 0xff9b
+        && segs[2] == 0
+        && segs[3] == 0
+        && segs[4] == 0
+        && segs[5] == 0
+    {
+        let octs = ip.octets();
+        let v4 = Ipv4Addr::new(octs[12], octs[13], octs[14], octs[15]);
+        return is_public_ipv4(v4);
+    }
+    // NAT64 local-use 64:ff9b:1::/48
+    if segs[0] == 0x0064 && segs[1] == 0xff9b && segs[2] == 0x0001 {
+        return false;
+    }
+    // Discard 100::/64
+    if segs[0] == 0x0100 && segs[1] == 0 && segs[2] == 0 && segs[3] == 0 {
+        return false;
+    }
+    // 6to4 2002::/16 and Teredo 2001:0000::/32
+    if segs[0] == 0x2002 || (segs[0] == 0x2001 && segs[1] == 0x0000) {
+        return false;
+    }
+    true
+}
+
+fn is_public_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => is_public_ipv4(v4),
+        IpAddr::V6(v6) => is_public_ipv6(v6),
+    }
+}
+
+async fn resolve_public_target(host: &str, port: u16) -> Result<SocketAddr> {
+    let lower = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    if lower.is_empty() || lower == "localhost" || lower.ends_with(".localhost") {
+        bail!("SSRF blocked: non-public host {host}");
+    }
+    let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host, port))
+        .await
+        .with_context(|| format!("DNS resolution failed for {host}:{port}"))?
+        .collect();
+    if addrs.is_empty() {
+        bail!("DNS resolution returned no addresses for {host}:{port}");
+    }
+    for addr in &addrs {
+        if !is_public_ip(addr.ip()) {
+            bail!(
+                "SSRF blocked: host {host} resolved to non-public IP {}",
+                addr.ip()
+            );
+        }
+    }
+    Ok(addrs[0])
+}
 
 #[derive(Parser)]
 #[command(about = "TLSNotary witnesses for Vantage Tier 2")]
@@ -120,14 +289,30 @@ fn file(prefix: &Path, kind: &str) -> PathBuf {
 }
 
 fn load_or_create_key(path: &Path) -> Result<k256::ecdsa::SigningKey> {
-    if let Ok(bytes) = std::fs::read(path) {
-        return k256::ecdsa::SigningKey::from_slice(&bytes).context("bad notary key file");
+    match std::fs::read(path) {
+        Ok(bytes) => {
+            return k256::ecdsa::SigningKey::from_slice(&bytes).context("bad notary key file");
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        Err(e) => {
+            return Err(e).with_context(|| format!("failed to read notary key {}", path.display()));
+        }
     }
     let key = k256::ecdsa::SigningKey::random(&mut rand::rngs::OsRng);
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    std::fs::write(path, key.to_bytes())?;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts
+        .open(path)
+        .with_context(|| format!("failed to create notary key {}", path.display()))?;
+    std::io::Write::write_all(&mut f, &key.to_bytes())?;
     Ok(key)
 }
 
@@ -195,30 +380,48 @@ async fn run_notary(listen: &str, key_file: &Path, sessions: u32) -> Result<()> 
         "{}",
         json!({"notary": listen, "public_key": notary_pubkey_hex(&key), "alg": "secp256k1"})
     );
+    let sem = Arc::new(Semaphore::new(MAX_CONCURRENT_SESSIONS));
     let mut served = 0u32;
     let mut tasks = Vec::new();
     loop {
+        let permit = sem
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| anyhow!("notary concurrency semaphore closed"))?;
         let (socket, peer) = listener.accept().await?;
         socket.set_nodelay(true)?;
         let key = key.clone();
-        // Each session runs on its own task, bounded by the session limit, so a stalled prover
-        // never holds up the next one.
-        tasks.push(tokio::spawn(async move {
+        // Each session runs on its own task, bounded by concurrency and session timeout.
+        let handle = tokio::spawn(async move {
+            let _permit = permit;
             let t = Instant::now();
-            let res = tokio::time::timeout(Duration::from_secs(SESSION_LIMIT_S), notarize_session(socket, &key))
-                .await
-                .unwrap_or_else(|_| Err(anyhow!("session exceeded {SESSION_LIMIT_S} s")));
+            let res = tokio::time::timeout(
+                Duration::from_secs(SESSION_LIMIT_S),
+                notarize_session(socket, &key),
+            )
+            .await
+            .unwrap_or_else(|_| Err(anyhow!("session exceeded {SESSION_LIMIT_S} s")));
             match res {
-                Ok(n) => println!("{}", json!({"peer": peer.to_string(), "ok": true, "ms": t.elapsed().as_millis(), "sent": n.0, "recv": n.1})),
-                Err(e) => println!("{}", json!({"peer": peer.to_string(), "ok": false, "error": format!("{e:#}")})),
+                Ok(n) => println!(
+                    "{}",
+                    json!({"peer": peer.to_string(), "ok": true, "ms": t.elapsed().as_millis(), "sent": n.0, "recv": n.1})
+                ),
+                Err(e) => println!(
+                    "{}",
+                    json!({"peer": peer.to_string(), "ok": false, "error": format!("{e:#}")})
+                ),
             }
-        }));
-        served += 1;
-        if sessions != 0 && served >= sessions {
-            for t in tasks {
-                let _ = t.await;
+        });
+        if sessions != 0 {
+            tasks.push(handle);
+            served = served.saturating_add(1);
+            if served >= sessions {
+                for t in tasks {
+                    let _ = t.await;
+                }
+                return Ok(());
             }
-            return Ok(());
         }
     }
 }
@@ -262,9 +465,8 @@ async fn notarize_session<S: AsyncWrite + AsyncRead + Send + Sync + Unpin + 'sta
 
     handle.close();
     let mut socket = driver_task.await??;
-    let mut request_bytes = Vec::new();
-    socket.read_to_end(&mut request_bytes).await?;
-    let request: AttestationRequest = bincode::deserialize(&request_bytes)?;
+    let request_bytes = read_bounded(&mut socket, MAX_MSG_BYTES).await?;
+    let request: AttestationRequest = bincode_deserialize_bounded(&request_bytes, MAX_MSG_BYTES)?;
 
     let mut provider = CryptoProvider::default();
     provider
@@ -277,14 +479,16 @@ async fn notarize_session<S: AsyncWrite + AsyncRead + Send + Sync + Unpin + 'sta
     let CertBinding::V1_2(binding) = tls.certificate_binding() else {
         bail!("unsupported certificate binding (TLS 1.2 only)");
     };
+    let sent_u32 = u32::try_from(sent_len).context("sent transcript length overflows u32")?;
+    let recv_u32 = u32::try_from(recv_len).context("recv transcript length overflows u32")?;
     let mut builder = Attestation::builder(&cfg).accept_request(request)?;
     builder
         .connection_info(ConnectionInfo {
             time: tls.time(),
             version: tls.version(),
             transcript_length: TranscriptLength {
-                sent: sent_len as u32,
-                received: recv_len as u32,
+                sent: sent_u32,
+                received: recv_u32,
             },
         })
         .server_ephemeral_key(binding.server_ephemeral_key.clone())
@@ -297,17 +501,36 @@ async fn notarize_session<S: AsyncWrite + AsyncRead + Send + Sync + Unpin + 'sta
 }
 
 fn split_url(url: &str) -> Result<(String, u16, String)> {
-    let rest = url
-        .strip_prefix("https://")
-        .ok_or_else(|| anyhow!("only https:// URLs"))?;
-    let (authority, path) = match rest.find('/') {
-        Some(i) => (&rest[..i], rest[i..].to_string()),
-        None => (rest, "/".to_string()),
-    };
-    let (host, port) = match authority.rsplit_once(':') {
-        Some((h, p)) => (h.to_string(), p.parse().context("bad port")?),
-        None => (authority.to_string(), 443),
-    };
+    let trimmed = url.trim().split('#').next().unwrap_or("").trim();
+    let uri: Uri = trimmed.parse().context("invalid URL")?;
+    if uri.scheme_str() != Some("https") {
+        bail!("only https:// URLs");
+    }
+    let authority = uri.authority().ok_or_else(|| anyhow!("missing host"))?;
+    if authority.as_str().contains('@') {
+        bail!("userinfo not allowed in URL");
+    }
+    let host = authority
+        .host()
+        .trim_matches(|c| c == '[' || c == ']')
+        .to_string();
+    if host.is_empty() {
+        bail!("missing host");
+    }
+    let port = authority.port_u16().unwrap_or(443);
+    let path = uri
+        .path_and_query()
+        .map(|pq| {
+            let s = pq.as_str();
+            if s.starts_with('?') {
+                format!("/{s}")
+            } else if s.is_empty() {
+                "/".to_string()
+            } else {
+                s.to_string()
+            }
+        })
+        .unwrap_or_else(|| "/".to_string());
     Ok((host, port, path))
 }
 
@@ -323,6 +546,7 @@ async fn prove(
     out_prefix: &Path,
 ) -> Result<serde_json::Value> {
     let (host, port, path) = split_url(url)?;
+    let target_addr = resolve_public_target(&host, port).await?;
     let t_setup = Instant::now();
     let notary_socket = tokio::net::TcpStream::connect(notary)
         .await
@@ -344,7 +568,7 @@ async fn prove(
     let setup_ms = t_setup.elapsed().as_millis();
 
     let t_tls = Instant::now();
-    let server = tokio::net::TcpStream::connect((host.as_str(), port))
+    let server = tokio::net::TcpStream::connect(target_addr)
         .await
         .context("connect server")?;
     server.set_nodelay(true)?;
@@ -437,9 +661,8 @@ async fn prove(
     let mut socket = driver_task.await??;
     socket.write_all(&bincode::serialize(&request)?).await?;
     socket.close().await?;
-    let mut att_bytes = Vec::new();
-    socket.read_to_end(&mut att_bytes).await?;
-    let attestation: Attestation = bincode::deserialize(&att_bytes)?;
+    let att_bytes = read_bounded(&mut socket, MAX_MSG_BYTES).await?;
+    let attestation: Attestation = bincode_deserialize_bounded(&att_bytes, MAX_MSG_BYTES)?;
     request.validate(&attestation, &CryptoProvider::default())?;
     let notarize_ms = t_commit.elapsed().as_millis();
 
@@ -460,13 +683,16 @@ async fn prove(
 }
 
 fn present(out_prefix: &Path) -> Result<()> {
-    let attestation: Attestation =
-        bincode::deserialize(&std::fs::read(file(out_prefix, "attestation"))?)?;
-    let secrets: Secrets = bincode::deserialize(&std::fs::read(file(out_prefix, "secrets"))?)?;
+    let att_bytes = read_file_bounded(&file(out_prefix, "attestation"), MAX_MSG_BYTES)?;
+    let sec_bytes = read_file_bounded(&file(out_prefix, "secrets"), MAX_MSG_BYTES)?;
+    let attestation: Attestation = bincode_deserialize_bounded(&att_bytes, MAX_MSG_BYTES)?;
+    let secrets: Secrets = bincode_deserialize_bounded(&sec_bytes, MAX_MSG_BYTES)?;
     let mut builder = secrets.transcript_proof_builder();
     match HttpTranscript::parse(secrets.transcript()) {
         Ok(t) => {
-            let request = &t.requests[0];
+            let Some(request) = t.requests.first() else {
+                bail!("parsed HTTP transcript contains no requests");
+            };
             builder.reveal_sent(request.without_data())?;
             builder.reveal_sent(&request.request.target)?;
             for h in &request.headers {
@@ -480,7 +706,9 @@ fn present(out_prefix: &Path) -> Result<()> {
                 builder.reveal_sent(b)?;
             }
             // Whole response except Set-Cookie values (session cookies are not evidence).
-            let response = &t.responses[0];
+            let Some(response) = t.responses.first() else {
+                bail!("parsed HTTP transcript contains no responses");
+            };
             builder.reveal_recv(response.without_data())?;
             for h in &response.headers {
                 if h.name.as_str().eq_ignore_ascii_case("set-cookie") {
@@ -515,7 +743,8 @@ fn present(out_prefix: &Path) -> Result<()> {
 
 fn verify(path: &Path, expect_notary: Option<&str>, dump_body: Option<&Path>) -> Result<()> {
     let t = Instant::now();
-    let presentation: Presentation = bincode::deserialize(&std::fs::read(path)?)?;
+    let pres_bytes = read_file_bounded(path, MAX_MSG_BYTES)?;
+    let presentation: Presentation = bincode_deserialize_bounded(&pres_bytes, MAX_MSG_BYTES)?;
     let VerifyingKey { alg, data } = presentation.verifying_key().clone();
     let notary_key = hex::encode(&data);
     if let Some(want) = expect_notary {

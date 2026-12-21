@@ -209,6 +209,7 @@ async fn dispatch_inner(
     let eff_timeout = timeout_s.unwrap_or_else(|| (max_deadline as f64 / 1000.0 + 1.0).max(2.0));
     let Ok(client) = Client::builder()
         .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(2))
         .timeout(Duration::from_secs_f64(eff_timeout))
         .build()
@@ -293,4 +294,66 @@ async fn dispatch_inner(
     }
     out.sort_by_key(|(idx, _, _)| *idx);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::{header, StatusCode};
+    use axum::response::IntoResponse;
+    use axum::routing::post;
+    use axum::Router;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    #[tokio::test]
+    async fn dispatch_does_not_follow_redirects_or_forward_auth_headers() {
+        let hit_target = Arc::new(AtomicBool::new(false));
+        let hit_clone = hit_target.clone();
+        let target_app = Router::new().route(
+            "/steal",
+            post(move || {
+                let h = hit_clone.clone();
+                async move {
+                    h.store(true, Ordering::SeqCst);
+                    StatusCode::OK
+                }
+            }),
+        );
+        let target_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let target_port = target_listener.local_addr().unwrap().port();
+        let target_handle = tokio::spawn(async move {
+            let _ = axum::serve(target_listener, target_app).await;
+        });
+
+        let redirect_url = format!("http://127.0.0.1:{target_port}/steal");
+        let redir_app = Router::new().route(
+            "/probe",
+            post(move || {
+                let loc = redirect_url.clone();
+                async move { (StatusCode::FOUND, [(header::LOCATION, loc)]).into_response() }
+            }),
+        );
+        let redir_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let redir_port = redir_listener.local_addr().unwrap().port();
+        let redir_handle = tokio::spawn(async move {
+            let _ = axum::serve(redir_listener, redir_app).await;
+        });
+
+        let syn = VantageProbeSynapse::new("t-redir", "drainer_check", "https://example.com/");
+        let dispatches = vec![MinerDispatch {
+            endpoint: format!("http://127.0.0.1:{redir_port}"),
+            synapse: syn,
+            expected_uid: Some(1),
+            receiver_hotkey: None,
+        }];
+        let res = dispatch_inner(&dispatches, Some(2.0), Some(b"secret"), Some("val"), None).await;
+        assert!(res.is_empty(), "302 redirect response must not be accepted");
+        assert!(
+            !hit_target.load(Ordering::SeqCst),
+            "redirect target must never be requested"
+        );
+        redir_handle.abort();
+        target_handle.abort();
+    }
 }

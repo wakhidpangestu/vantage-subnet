@@ -78,6 +78,18 @@ def test_attack_02_cross_prefix_relay_mirror_crushed() -> None:
     assert sum(w[o.uid] for o in ring) < w[1]
 
 
+def test_attack_02b_same_region_cross_prefix_relay_mirror_clustered() -> None:
+    mirror = dict(dom_hash="sha-shared", structural_dom_hash="s", baseline_dom_hash="sha-base", volatile_markup=True)
+    ring = [
+        _obs(2, "pA", region="APAC-ID", **mirror),
+        _obs(3, "pB", region="APAC-ID", **mirror),
+    ]
+    honest = _obs(1, "pH", region="APAC-ID", dom_hash="sha-own", structural_dom_hash="s",
+                  baseline_dom_hash="sha-base", volatile_markup=True)
+    assert reward.compute_collusion_clusters([honest, *ring]) == [[2, 3]]
+    assert reward.compute_collusion_factors([honest, *ring])[2] == pytest.approx(0.5)
+
+
 # ------------------------------------------------------------------ 3. shared witness artifact
 def test_attack_03_duplicate_witness_artifact() -> None:
     a = _obs(2, "pA", witness_digest="tlsn-1")
