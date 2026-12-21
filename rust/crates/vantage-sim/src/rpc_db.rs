@@ -3,9 +3,29 @@
 //! `eth_getCode`, `eth_getStorageAt`) at a pinned block, then served from `CacheDB`.
 
 use std::collections::HashMap;
+use std::io::Read;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
+
+const MAX_RPC_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+
+fn read_json_bounded(
+    resp: reqwest::blocking::Response,
+    max_bytes: usize,
+) -> Result<Value, RpcDbError> {
+    let mut buf = Vec::new();
+    let limit = (max_bytes as u64).saturating_add(1);
+    resp.take(limit)
+        .read_to_end(&mut buf)
+        .map_err(|e| RpcDbError::Transport(e.to_string()))?;
+    if buf.len() > max_bytes {
+        return Err(RpcDbError::Transport(format!(
+            "rpc response exceeds {max_bytes} bytes"
+        )));
+    }
+    serde_json::from_slice(&buf).map_err(|e| RpcDbError::Transport(e.to_string()))
+}
 
 use revm::bytecode::Bytecode;
 use revm::database_interface::{DBErrorMarker, DatabaseRef};
@@ -99,15 +119,14 @@ impl RpcDb {
     pub fn call(&self, method: &str, params: Value) -> Result<Value, RpcDbError> {
         self.calls.fetch_add(1, Ordering::Relaxed);
         let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
-        let resp: Value = self
+        let raw_resp = self
             .client
             .post(&self.url)
             .json(&body)
             .send()
             .and_then(|r| r.error_for_status())
-            .map_err(|e| RpcDbError::Transport(e.to_string()))?
-            .json()
             .map_err(|e| RpcDbError::Transport(e.to_string()))?;
+        let resp: Value = read_json_bounded(raw_resp, MAX_RPC_RESPONSE_BYTES)?;
         if let Some(err) = resp.get("error") {
             return Err(RpcDbError::Rpc {
                 method: method.to_string(),
@@ -130,15 +149,14 @@ impl RpcDb {
             .enumerate()
             .map(|(i, (m, p))| json!({"jsonrpc": "2.0", "id": i, "method": m, "params": p}))
             .collect();
-        let resp: Value = self
+        let raw_resp = self
             .client
             .post(&self.url)
             .json(&body)
             .send()
             .and_then(|r| r.error_for_status())
-            .map_err(|e| RpcDbError::Transport(e.to_string()))?
-            .json()
             .map_err(|e| RpcDbError::Transport(e.to_string()))?;
+        let resp: Value = read_json_bounded(raw_resp, MAX_RPC_RESPONSE_BYTES)?;
         let items = resp.as_array().ok_or_else(|| RpcDbError::Malformed {
             method: "batch".to_string(),
             detail: format!("expected array, got {resp}"),

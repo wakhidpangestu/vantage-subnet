@@ -71,16 +71,27 @@ def _response(v: BaseValidator, witness: bool) -> VantageProbeSynapse:
     )
 
 
-def _verified(resp: VantageProbeSynapse, nonce: str | None = None, host: str = "docs.example") -> dict:
-    return {
+def _verified(
+    resp: VantageProbeSynapse,
+    nonce: str | None = None,
+    host: str = "docs.example",
+    *,
+    method: str = "GET",
+    response_head: str | None = "HTTP/1.1 200 OK\r\ncontent-type: text/html",
+    body_sha256: str | None = None,
+) -> dict:
+    out = {
         "verified": True,
         "notary_public_key": KEY,
         "server_name": host,
         "connection_time_unix": int(time.time()),
-        "request_revealed": f"GET /claim HTTP/1.1\r\nhost: {host}\r\nx-vantage-nonce: {nonce or resp.nonce}\r\n\r\n",
+        "request_revealed": f"{method} /claim HTTP/1.1\r\nhost: {host}\r\nx-vantage-nonce: {nonce or resp.nonce}\r\n\r\n",
         "response_body_redacted": False,
-        "response_body_sha256": "ab",
+        "response_body_sha256": body_sha256 or hashlib.sha256(CLEAN_HTML.encode()).hexdigest(),
     }
+    if response_head is not None:
+        out["response_head"] = response_head
+    return out
 
 
 def test_scorer_unchanged_when_tlsn_is_off() -> None:
@@ -107,10 +118,18 @@ def test_matching_witness_scores_full_and_mismatches_fail(monkeypatch: pytest.Mo
     assert obs.evidence_valid is True and obs.evidence_quality == 1.0
     assert v.runtime_metadata["tlsn_witnesses_last_step"]
 
-    for bad in (_verified(resp, nonce="another-challenge"), _verified(resp, host="evil.example")):
+    for bad in (
+        _verified(resp, nonce="another-challenge"),
+        _verified(resp, host="evil.example"),
+        _verified(resp, method="HEAD"),
+        _verified(resp, response_head="HTTP/1.1 404 Not Found\r\ncontent-type: text/plain"),
+        _verified(resp, response_head=None),
+        _verified(resp, body_sha256=hashlib.sha256(b"<html>forged</html>").hexdigest()),
+    ):
         monkeypatch.setattr(tlsn_witness, "verify_presentation", lambda b, p, bad=bad: (True, bad))
         v.prepare_tlsn_witnesses([resp])
         assert v.default_scorer(resp, expected_uid=1).evidence_valid is False
+        assert v.tlsn_witness_verified(resp) is False
 
     monkeypatch.setattr(tlsn_witness, "verify_presentation", lambda b, p: (False, "verification failed"))
     v.prepare_tlsn_witnesses([resp])
@@ -145,11 +164,21 @@ def test_real_presentation_with_the_real_verifier() -> None:
         now_unix=meta["connection_time_unix"],
         max_age_s=600,
     )
-    matched, facts = tlsn_witness.check_witness(out, nonce=meta["nonce"], **expect)
+    matched, facts = tlsn_witness.check_witness(
+        out,
+        nonce=meta["nonce"],
+        expected_method="POST",
+        expected_body_sha256=meta["response_body_sha256"],
+        require_status=True,
+        **expect,
+    )
     assert matched, facts
     assert facts["response_body_sha256"] == meta["response_body_sha256"]
-    assert tlsn_witness.check_witness(out, nonce="other", **expect)[0] is False
-    assert tlsn_witness.check_witness(out, nonce=meta["nonce"], **{**expect, "trusted_notary_keys": ["02" + "ab" * 32]})[0] is False
+    assert facts["request_method"] == "POST"
+    assert facts["response_status"] == 200
+    assert tlsn_witness.check_witness(out, nonce="other", expected_method="POST", **expect)[0] is False
+    assert tlsn_witness.check_witness(out, nonce=meta["nonce"], expected_method="GET", **expect)[0] is False
+    assert tlsn_witness.check_witness(out, nonce=meta["nonce"], expected_method="POST", **{**expect, "trusted_notary_keys": ["02" + "ab" * 32]})[0] is False
 
     tampered = bytearray(raw)
     tampered[len(tampered) // 2] ^= 1

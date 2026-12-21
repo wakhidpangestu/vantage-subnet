@@ -403,9 +403,29 @@ pub async fn safe_fetch(
     })?;
     let mut current_url = url.to_string();
     let mut redirect_chain: Vec<String> = Vec::new();
+    let mut active_headers = base_headers.clone();
+    let initial_target = parse_http_url_raw(&current_url, allow_loopback_ports)?;
+    let initial_origin = (
+        initial_target.url.scheme().to_ascii_lowercase(),
+        initial_target.host.clone(),
+        initial_target.port,
+    );
 
     for _ in 0..=max_redirects {
         let target = parse_http_url_raw(&current_url, allow_loopback_ports)?;
+        let current_origin = (
+            target.url.scheme().to_ascii_lowercase(),
+            target.host.clone(),
+            target.port,
+        );
+        if current_origin != initial_origin {
+            active_headers.retain(|name, _| {
+                matches!(
+                    name.as_str(),
+                    "user-agent" | "accept" | "accept-language" | "accept-encoding"
+                )
+            });
+        }
         let ips = validate_public_host(&current_url, allow_loopback_ports).await?;
         let pinned_ip = ips[0];
         let pinned_sock = SocketAddr::new(pinned_ip, target.port);
@@ -424,7 +444,7 @@ pub async fn safe_fetch(
             .build()
             .map_err(|e| VantageError::HttpProbe(e.to_string()))?;
 
-        let mut req_headers = base_headers.clone();
+        let mut req_headers = active_headers.clone();
         let host_hdr = if target.url.port().is_some() {
             let h = if target.host.contains(':') {
                 format!("[{}]", target.host)

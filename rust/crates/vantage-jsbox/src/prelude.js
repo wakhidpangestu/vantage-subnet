@@ -2,7 +2,12 @@
 // Every wallet request is reported to Rust through __vantage_record(kind, method, paramsJson).
 (function (G) {
   "use strict";
-  var CFG = JSON.parse(__vantage_config);
+  var _record = G.__vantage_record;
+  var _rawCfg = G.__vantage_config;
+  delete G.__vantage_record;
+  delete G.__vantage_config;
+  var _JSON_stringify = JSON.stringify;
+  var CFG = JSON.parse(_rawCfg);
   G.window = G;
   G.self = G;
   G.top = G;
@@ -27,7 +32,7 @@
   G.queueMicrotask = function (fn) { Promise.resolve().then(fn); };
   G.requestAnimationFrame = function (fn) { return addTimer(function () { fn(clock); }, 16, [], false); };
   // Runs due timers on a virtual clock; returns how many callbacks ran.
-  G.__vantage_run_timers = function (maxSteps, horizonMs) {
+  function runTimers(maxSteps, horizonMs) {
     var ran = 0;
     while (ran < maxSteps && timers.length) {
       timers.sort(function (a, b) { return a.at - b.at; });
@@ -35,11 +40,11 @@
       if (t.at > horizonMs) break;
       clock = t.at;
       if (t.repeat) { t.at = clock + t.repeat; } else { timers.shift(); }
-      try { t.fn.apply(G, t.args || []); } catch (e) { __vantage_record("error", "timer", String(e && e.stack || e)); }
+      try { t.fn.apply(G, t.args || []); } catch (e) { _record("error", "timer", String(e && e.stack || e)); }
       ran++;
     }
     return ran;
-  };
+  }
 
   // ---- events -------------------------------------------------------------------------
   function Emitter() { this.__l = {}; }
@@ -52,7 +57,7 @@
     var handler = this["on" + ev.type];
     if (typeof handler === "function") list.push(handler);
     for (var i = 0; i < list.length; i++) {
-      try { list[i].call(this, ev); } catch (e) { __vantage_record("error", "event:" + ev.type, String(e && e.stack || e)); }
+      try { list[i].call(this, ev); } catch (e) { _record("error", "event:" + ev.type, String(e && e.stack || e)); }
     }
     return true;
   };
@@ -97,8 +102,8 @@
   El.prototype.focus = El.prototype.blur = function () {};
   function runInjectedScript(el) {
     var code = el.text || el.textContent || el.innerHTML || "";
-    if (el.src) { __vantage_record("network", "script", JSON.stringify([String(el.src)])); }
-    if (code) { try { (0, eval)(code); } catch (e) { __vantage_record("error", "injected-script", String(e && e.stack || e)); } }
+    if (el.src) { _record("network", "script", _JSON_stringify([String(el.src)])); }
+    if (code) { try { (0, eval)(code); } catch (e) { _record("error", "injected-script", String(e && e.stack || e)); } }
   }
   var byId = {};
   var doc = new Emitter();
@@ -125,26 +130,26 @@
   G.Element = El;
   G.Node = El;
   // Clicks a page wires up are fired after load: drainers usually wait for "Claim".
-  G.__vantage_click_all = function (max) {
+  function clickAll(max) {
     var n = 0;
     for (var i = 0; i < elements.length && n < max; i++) {
       var el = elements[i];
       if ((el.__l.click && el.__l.click.length) || typeof el.onclick === "function") { el.click(); n++; }
     }
     return n;
-  };
-  G.__vantage_fire_load = function () {
+  }
+  function fireLoad() {
     doc.readyState = "interactive";
     doc.dispatchEvent(new G.Event("DOMContentLoaded"));
     doc.readyState = "complete";
     G.dispatchEvent(new G.Event("load"));
-  };
+  }
 
   // ---- browser objects ----------------------------------------------------------------
   G.navigator = { userAgent: CFG.userAgent, language: "en-US", languages: ["en-US", "en"], webdriver: false, platform: "Win32", hardwareConcurrency: 8, cookieEnabled: true, onLine: true, clipboard: { writeText: function () { return Promise.resolve(); } } };
   var url = String(CFG.url);
   var m = /^(https?:)\/\/([^/:?#]+)(:\d+)?([^?#]*)(\?[^#]*)?(#.*)?$/.exec(url) || [];
-  G.location = { href: url, protocol: m[1] || "https:", hostname: m[2] || "", host: (m[2] || "") + (m[3] || ""), origin: (m[1] || "https:") + "//" + (m[2] || "") + (m[3] || ""), pathname: m[4] || "/", search: m[5] || "", hash: m[6] || "", assign: function (u) { __vantage_record("network", "navigate", JSON.stringify([String(u)])); }, replace: function (u) { __vantage_record("network", "navigate", JSON.stringify([String(u)])); }, reload: function () {} };
+  G.location = { href: url, protocol: m[1] || "https:", hostname: m[2] || "", host: (m[2] || "") + (m[3] || ""), origin: (m[1] || "https:") + "//" + (m[2] || "") + (m[3] || ""), pathname: m[4] || "/", search: m[5] || "", hash: m[6] || "", assign: function (u) { _record("network", "navigate", _JSON_stringify([String(u)])); }, replace: function (u) { _record("network", "navigate", _JSON_stringify([String(u)])); }, reload: function () {} };
   G.screen = { width: 1920, height: 1080 };
   G.innerWidth = 1920; G.innerHeight = 1080; G.devicePixelRatio = 1;
   function Storage() { this.__d = {}; }
@@ -156,23 +161,24 @@
   G.sessionStorage = new Storage();
   G.console = { log: function () {}, warn: function () {}, error: function () {}, info: function () {}, debug: function () {} };
   G.fetch = function (u, opts) {
-    __vantage_record("network", "fetch", JSON.stringify([String(u && u.url || u), opts && opts.method || "GET"]));
+    _record("network", "fetch", _JSON_stringify([String(u && u.url || u), opts && opts.method || "GET"]));
     return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve({}); }, text: function () { return Promise.resolve(""); } });
   };
   G.XMLHttpRequest = function () {};
-  G.XMLHttpRequest.prototype.open = function (method, u) { __vantage_record("network", "xhr", JSON.stringify([String(u), String(method)])); };
+  G.XMLHttpRequest.prototype.open = function (method, u) { _record("network", "xhr", _JSON_stringify([String(u), String(method)])); };
   G.XMLHttpRequest.prototype.send = function () {};
   G.XMLHttpRequest.prototype.setRequestHeader = function () {};
-  G.WebSocket = function (u) { __vantage_record("network", "websocket", JSON.stringify([String(u)])); this.send = function () {}; this.close = function () {}; };
+  G.WebSocket = function (u) { _record("network", "websocket", _JSON_stringify([String(u)])); this.send = function () {}; this.close = function () {}; };
   var B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=";
-  G.btoa = function (s) {
+  function _btoa(s) {
     s = String(s); var o = "";
     for (var i = 0; i < s.length; i += 3) {
       var a = s.charCodeAt(i), b = s.charCodeAt(i + 1), c = s.charCodeAt(i + 2);
       o += B64.charAt(a >> 2) + B64.charAt(((a & 3) << 4) | (b >> 4)) + (isNaN(b) ? "=" : B64.charAt(((b & 15) << 2) | (c >> 6))) + (isNaN(c) ? "=" : B64.charAt(c & 63));
     }
     return o;
-  };
+  }
+  G.btoa = _btoa;
   G.atob = function (s) {
     s = String(s).replace(/[^A-Za-z0-9+/=]/g, ""); var o = "";
     for (var i = 0; i < s.length; i += 4) {
@@ -218,8 +224,8 @@
     var method = String(args && args.method || "");
     var params = args && args.params !== undefined ? args.params : [];
     var json;
-    try { json = JSON.stringify(params, function (k, v) { return typeof v === "bigint" ? "0x" + v.toString(16) : v; }); } catch (e) { json = "\"<unserializable>\""; }
-    __vantage_record("wallet", method, json);
+    try { json = _JSON_stringify(params, function (k, v) { return typeof v === "bigint" ? "0x" + v.toString(16) : v; }); } catch (e) { json = "\"<unserializable>\""; }
+    _record("wallet", method, json);
     return Promise.resolve(walletRespond(method));
   };
   provider.enable = function () { return provider.request({ method: "eth_requestAccounts" }); };
@@ -237,14 +243,13 @@
     G.dispatchEvent(new G.CustomEvent("eip6963:announceProvider", { detail: Object.freeze({ info: info, provider: provider }) }));
   }
   G.addEventListener("eip6963:requestProvider", announce);
-  G.__vantage_announce = announce;
 
   function solKey() { return { toString: function () { return CFG.solanaAccount; }, toBase58: function () { return CFG.solanaAccount; }, toBytes: function () { return new Uint8Array(32); } }; }
   var phantom = new Emitter();
   phantom.isPhantom = true;
   phantom.isConnected = true;
   phantom.publicKey = solKey();
-  phantom.connect = function () { __vantage_record("wallet", "solana_connect", "[]"); return Promise.resolve({ publicKey: solKey() }); };
+  phantom.connect = function () { _record("wallet", "solana_connect", "[]"); return Promise.resolve({ publicKey: solKey() }); };
   phantom.disconnect = function () { return Promise.resolve(); };
   function txCount(x) { return Array.isArray(x) ? x.length : 1; }
   // Wire form of a web3.js Transaction / VersionedTransaction (or raw bytes), base64, for Tier 0.
@@ -257,16 +262,22 @@
       if (!bytes || !bytes.length) return null;
       var s = "";
       for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i] & 255);
-      return G.btoa(s);
+      return _btoa(s);
     } catch (e) { return null; }
   }
   function wires(list) { return list.map(wire).filter(function (w) { return !!w; }); }
-  phantom.signTransaction = function (tx) { __vantage_record("wallet", "solana_signTransaction", JSON.stringify([1, wires([tx])])); return Promise.resolve(tx); };
-  phantom.signAllTransactions = function (txs) { var l = Array.isArray(txs) ? txs : [txs]; __vantage_record("wallet", "solana_signAllTransactions", JSON.stringify([txCount(txs), wires(l)])); return Promise.resolve(txs); };
-  phantom.signAndSendTransaction = function (tx) { __vantage_record("wallet", "solana_signAndSendTransaction", JSON.stringify([1, wires([tx])])); return Promise.resolve({ signature: "5" + "1".repeat(86) }); };
-  phantom.signMessage = function () { __vantage_record("wallet", "solana_signMessage", "[]"); return Promise.resolve({ signature: new Uint8Array(64) }); };
-  phantom.request = function (a) { __vantage_record("wallet", "solana_" + String(a && a.method), JSON.stringify(a && a.params || [])); return Promise.resolve(null); };
+  phantom.signTransaction = function (tx) { _record("wallet", "solana_signTransaction", _JSON_stringify([1, wires([tx])])); return Promise.resolve(tx); };
+  phantom.signAllTransactions = function (txs) { var l = Array.isArray(txs) ? txs : [txs]; _record("wallet", "solana_signAllTransactions", _JSON_stringify([txCount(txs), wires(l)])); return Promise.resolve(txs); };
+  phantom.signAndSendTransaction = function (tx) { _record("wallet", "solana_signAndSendTransaction", _JSON_stringify([1, wires([tx])])); return Promise.resolve({ signature: "5" + "1".repeat(86) }); };
+  phantom.signMessage = function () { _record("wallet", "solana_signMessage", "[]"); return Promise.resolve({ signature: new Uint8Array(64) }); };
+  phantom.request = function (a) { _record("wallet", "solana_" + String(a && a.method), _JSON_stringify(a && a.params || [])); return Promise.resolve(null); };
   phantom.on = phantom.addEventListener;
   G.solana = phantom;
   G.phantom = { solana: phantom, ethereum: provider };
+  return {
+    announce: announce,
+    fireLoad: fireLoad,
+    runTimers: runTimers,
+    clickAll: clickAll
+  };
 })(globalThis);

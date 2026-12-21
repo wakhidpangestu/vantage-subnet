@@ -2152,6 +2152,28 @@ class BaseValidator:
             )
         self.runtime_metadata["tlsn_witnesses_last_step"] = summary
 
+    def _verified_tlsn_facts(self, resp: VantageProbeSynapse) -> Optional[Dict[str, Any]]:
+        """Validate a cached TLSNotary witness and bind it to ``resp.result['evidence_html']``."""
+        verdict = self._tlsn_verified.get(self._tlsn_key(resp))
+        if verdict is None or not verdict[0]:
+            return None
+        evidence_html = (resp.result or {}).get("evidence_html") if isinstance(resp.result, dict) else None
+        expected_body_sha256 = tlsn_witness.sha256_evidence_html(evidence_html)
+        if expected_body_sha256 is None:
+            return None
+        matched, facts = tlsn_witness.check_witness(
+            verdict[1],
+            trusted_notary_keys=self.tlsn_notary_keys,
+            target_url=resp.target_url,
+            nonce=resp.nonce,
+            now_unix=tlsn_witness.now_unix(),
+            max_age_s=TLSN_MAX_AGE_S,
+            expected_method="GET",
+            expected_body_sha256=expected_body_sha256,
+            require_status=True,
+        )
+        return facts if matched and isinstance(facts, dict) else None
+
     def tlsn_evidence_quality(self, resp: VantageProbeSynapse) -> Optional[float]:
         """Q_evid for the TLSNotary part of a response, or ``None`` when the witness is forged or
         does not match the challenge (the response then fails). Mirrors the Rust validator."""
@@ -2162,37 +2184,18 @@ class BaseValidator:
         verdict = self._tlsn_verified.get(self._tlsn_key(resp))
         if verdict is None:
             return TLSN_MISSING_EVIDENCE_QUALITY
-        ok, out = verdict
-        if not ok:
+        if not verdict[0]:
             return None
-        matched, _ = tlsn_witness.check_witness(
-            out,
-            trusted_notary_keys=self.tlsn_notary_keys,
-            target_url=resp.target_url,
-            nonce=resp.nonce,
-            now_unix=tlsn_witness.now_unix(),
-            max_age_s=TLSN_MAX_AGE_S,
-        )
-        return 1.0 if matched else None
+        facts = self._verified_tlsn_facts(resp)
+        return 1.0 if facts is not None else None
 
     def tlsn_witness_verified(self, resp: VantageProbeSynapse) -> bool:
-        """True only for a TLSNotary witness that verified AND matches this challenge."""
+        """True only for a TLSNotary witness that verified AND matches this challenge and body."""
         if not self.tlsn_notary_keys or not resp.target_url.startswith("https://"):
             return False
         if self._tlsn_presentation(resp) is None:
             return False
-        verdict = self._tlsn_verified.get(self._tlsn_key(resp))
-        if verdict is None or not verdict[0]:
-            return False
-        matched, _ = tlsn_witness.check_witness(
-            verdict[1],
-            trusted_notary_keys=self.tlsn_notary_keys,
-            target_url=resp.target_url,
-            nonce=resp.nonce,
-            now_unix=tlsn_witness.now_unix(),
-            max_age_s=TLSN_MAX_AGE_S,
-        )
-        return bool(matched)
+        return self._verified_tlsn_facts(resp) is not None
 
     def rtt_verdict_passed(self, uid: int, resp: VantageProbeSynapse) -> bool:
         """True when this response's signed RTT attestation verified and passed the PBQC bound."""
@@ -3999,9 +4002,19 @@ def run_validator_step(
         def _query_relayed() -> Tuple[List[VantageProbeSynapse], List[Optional[float]]]:
             if not relay_bt_uids or not eff_relay_url:
                 return [], []
+            from subnet.protocol import ss58_decode_public_key
             from subnet.relay import enqueue_relay_challenge
 
+            signer_kp = _validator_signer_keypair(wallet) or (
+                getattr(wallet, "hotkey", None)
+                if hasattr(getattr(wallet, "hotkey", None), "sign")
+                else None
+            )
             val_hk = getattr(getattr(wallet, "hotkey", None), "ss58_address", None)
+            # H-8: never pass shared HMAC for an SS58 hotkey; use asymmetric keypair signing.
+            use_hmac = None if signer_kp is not None else (
+                None if (val_hk and ss58_decode_public_key(str(val_hk)) is not None) else eff_relay_hmac
+            )
             r_resps: List[VantageProbeSynapse] = []
             r_lats: List[Optional[float]] = []
 
@@ -4013,7 +4026,8 @@ def run_validator_step(
                         r_syn,
                         target_uid=r_uid,
                         target_region=target_region,
-                        hmac_secret=eff_relay_hmac,
+                        keypair=signer_kp,
+                        hmac_secret=use_hmac,
                         hotkey=val_hk,
                         client=client,
                     )

@@ -1,15 +1,17 @@
 //! Deterministic anti-cloaking canary HTTP server for Vantage demos and checks.
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::body::Bytes;
-use axum::extract::{Path, Query, State};
+use axum::extract::{ConnectInfo, Path, Query, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
+use chrono::Utc;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -20,6 +22,31 @@ pub const REGISTER_PATH: &str = "/_vantage/canary/register";
 pub const REGISTER_SIGNATURE_HEADER: &str = "x-vantage-canary-register-signature";
 pub const REGISTRY_TTL: Duration = Duration::from_secs(900);
 pub const REGISTRY_MAX_ENTRIES: usize = 4096;
+pub const REGISTER_MAX_SKEW_S: i64 = 300;
+pub const REGISTER_NONCE_MAX_ENTRIES: usize = 8192;
+
+fn html_escape(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for c in input.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#x27;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+fn is_safe_slug(slug: &str) -> bool {
+    !slug.is_empty()
+        && slug.len() <= 128
+        && slug
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
 
 /// Canary beacon for one `(nonce, region, hotkey)` (mirrors Python `canary_beacon_token`).
 pub fn canary_beacon_token(
@@ -31,34 +58,50 @@ pub fn canary_beacon_token(
     crate::validator::canary_beacon_token(nonce, region, hotkey, secret)
 }
 
-/// `slug -> (beacon_token, region, expires_at)`.
-type RegistryEntries = HashMap<String, (String, String, Instant)>;
+/// `slug -> (beacon_token, region, expires_at)` plus first-hit peer IP map.
+#[derive(Default)]
+struct RegistryInner {
+    entries: HashMap<String, (String, String, Instant)>,
+    observed_ips: HashMap<String, String>,
+}
 
 /// Validator-controlled, header-less canary registry: opaque per-miner URL slug -> beacon.
 /// The miner fetches a normal-looking URL; nothing on the wire marks it as a canary.
 #[derive(Clone, Default)]
 pub struct CanaryRegistry {
-    inner: Arc<Mutex<RegistryEntries>>,
+    inner: Arc<Mutex<RegistryInner>>,
 }
 
 impl CanaryRegistry {
     pub fn put(&self, slug: &str, token: &str, region: &str) {
         let now = Instant::now();
         let mut guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
-        guard.retain(|_, (_, _, exp)| *exp > now);
-        if guard.len() >= REGISTRY_MAX_ENTRIES {
+        let expired: Vec<String> = guard
+            .entries
+            .iter()
+            .filter(|(_, (_, _, exp))| *exp <= now)
+            .map(|(k, _)| k.clone())
+            .collect();
+        for k in expired {
+            guard.entries.remove(&k);
+            guard.observed_ips.remove(&k);
+        }
+        if guard.entries.len() >= REGISTRY_MAX_ENTRIES {
             if let Some(oldest) = guard
+                .entries
                 .iter()
                 .min_by_key(|(_, (_, _, exp))| *exp)
                 .map(|(k, _)| k.clone())
             {
-                guard.remove(&oldest);
+                guard.entries.remove(&oldest);
+                guard.observed_ips.remove(&oldest);
             }
         }
-        guard.insert(
+        guard.entries.insert(
             slug.to_string(),
             (token.to_string(), region.to_string(), now + REGISTRY_TTL),
         );
+        guard.observed_ips.remove(slug);
     }
 
     /// Register the hotkey-bound beacon for one miner's canary slug; returns the token.
@@ -76,11 +119,68 @@ impl CanaryRegistry {
     }
 
     pub fn lookup(&self, slug: &str) -> Option<(String, String)> {
+        let now = Instant::now();
+        let mut guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        let valid = guard.entries.get(slug).map(|(_, _, exp)| *exp > now);
+        match valid {
+            Some(true) => guard
+                .entries
+                .get(slug)
+                .map(|(t, r, _)| (t.clone(), r.clone())),
+            Some(false) => {
+                guard.entries.remove(slug);
+                guard.observed_ips.remove(slug);
+                None
+            }
+            None => None,
+        }
+    }
+
+    /// Record the peer IP that fetched a registered canary slug (first hit wins).
+    pub fn record_hit(&self, slug: &str, peer_ip: &str) {
+        let cleaned = peer_ip.trim();
+        if slug.is_empty() || cleaned.is_empty() {
+            return;
+        }
+        let mut guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        if guard.entries.contains_key(slug) && !guard.observed_ips.contains_key(slug) {
+            guard
+                .observed_ips
+                .insert(slug.to_string(), cleaned.to_string());
+        }
+    }
+
+    /// Return the peer IP observed when `slug` was fetched, if any.
+    pub fn observed_ip(&self, slug: &str) -> Option<String> {
+        if slug.is_empty() {
+            return None;
+        }
         let guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
-        guard
-            .get(slug)
-            .filter(|(_, _, exp)| *exp > Instant::now())
-            .map(|(t, r, _)| (t.clone(), r.clone()))
+        guard.observed_ips.get(slug).cloned()
+    }
+}
+
+/// Bounded TTL replay cache for signed `/_vantage/canary/register` nonces.
+#[derive(Clone, Default)]
+pub struct RegisterNonceGuard {
+    seen: Arc<Mutex<HashMap<String, Instant>>>,
+}
+
+impl RegisterNonceGuard {
+    pub fn check_and_mark(&self, nonce: &str) -> bool {
+        let cleaned = nonce.trim();
+        if cleaned.is_empty() || cleaned.len() > 128 {
+            return false;
+        }
+        let now = Instant::now();
+        let ttl = Duration::from_secs((REGISTER_MAX_SKEW_S * 2) as u64);
+        let mut guard = self.seen.lock().unwrap_or_else(|p| p.into_inner());
+        guard.retain(|_, exp| *exp > now);
+        if guard.contains_key(cleaned) || guard.len() >= REGISTER_NONCE_MAX_ENTRIES {
+            return false;
+        }
+        guard.insert(cleaned.to_string(), now + ttl);
+        true
     }
 }
 
@@ -227,6 +327,7 @@ pub const CLEAN_SHELL_HTML: &str = r#"<!doctype html>
 "#;
 
 pub fn render_drainer_html(region: &str) -> String {
+    let region = html_escape(region);
     format!(
         r#"<!doctype html>
 <html lang="en">
@@ -276,6 +377,7 @@ const SELECTOR = "0xa22cb465";
 }
 
 pub fn render_permit2_kit_html(region: &str) -> String {
+    let region = html_escape(region);
     format!(
         r#"<!doctype html>
 <html lang="en">
@@ -298,6 +400,7 @@ const FALLBACK_RPC = "eth_sendTransaction";
 }
 
 pub fn render_seaport_kit_html(region: &str) -> String {
+    let region = html_escape(region);
     format!(
         r#"<!doctype html>
 <html lang="en">
@@ -323,6 +426,8 @@ const APPROVAL_FALLBACK = "setApprovalForAll(0xa22cb465)";
 pub struct CanaryState {
     pub beacon_secret: Option<String>,
     pub registry: CanaryRegistry,
+    pub allow_legacy_header_mode: bool,
+    pub register_nonces: RegisterNonceGuard,
 }
 
 #[derive(Deserialize)]
@@ -382,8 +487,8 @@ fn build_html_response(
         .and_then(|v| v.to_str().ok())
         .map(str::trim)
         .filter(|s| !s.is_empty());
-    if !nonce.is_empty() && !secret.is_empty() {
-        let token = canary_beacon_token(nonce, region, hotkey, secret);
+    if state.allow_legacy_header_mode && !nonce.is_empty() && !secret.is_empty() {
+        let token = html_escape(&canary_beacon_token(nonce, region, hotkey, secret));
         let meta = format!(r#"<meta name="vantage-beacon" content="{token}"></head>"#);
         html = html.replacen("</head>", &meta, 1);
     }
@@ -496,27 +601,40 @@ fn render_kit(kit: &str, region: &str, token: &str) -> String {
     }
 }
 
-fn serve_registered(state: &CanaryState, kit: &str, slug: &str) -> Response {
+fn serve_registered(
+    state: &CanaryState,
+    kit: &str,
+    slug: &str,
+    peer_ip: Option<&str>,
+) -> Response {
     let Some((token, region)) = state.registry.lookup(slug) else {
         // Unknown slugs look like any missing page: nothing marks this as a canary origin.
         return (StatusCode::NOT_FOUND, Json(json!({"detail": "Not Found"}))).into_response();
     };
-    let meta = format!(r#"<meta name="vantage-beacon" content="{token}"></head>"#);
+    if let Some(ip) = peer_ip {
+        state.registry.record_hit(slug, ip);
+    }
+    let safe_token = html_escape(&token);
+    let meta = format!(r#"<meta name="vantage-beacon" content="{safe_token}"></head>"#);
     Html(render_kit(kit, &region, &token).replacen("</head>", &meta, 1)).into_response()
 }
 
 async fn canary_registered_root(
     State(state): State<CanaryState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     Path(slug): Path<String>,
 ) -> Response {
-    serve_registered(&state, "", &slug)
+    let ip = peer.map(|Extension(ConnectInfo(addr))| addr.ip().to_string());
+    serve_registered(&state, "", &slug, ip.as_deref())
 }
 
 async fn canary_registered_kit(
     State(state): State<CanaryState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     Path((kit, slug)): Path<(String, String)>,
 ) -> Response {
-    serve_registered(&state, &kit, &slug)
+    let ip = peer.map(|Extension(ConnectInfo(addr))| addr.ip().to_string());
+    serve_registered(&state, &kit, &slug, ip.as_deref())
 }
 
 async fn canary_register(
@@ -562,38 +680,84 @@ async fn canary_register(
             .filter(|s| !s.is_empty())
             .map(ToString::to_string)
     };
-    let (Some(slug), Some(token), Some(region)) = (field("slug"), field("token"), field("region"))
-    else {
+    let (Some(slug), Some(token), Some(region), Some(req_nonce)) = (
+        field("slug"),
+        field("token"),
+        field("region"),
+        field("nonce"),
+    ) else {
         return unauthorised();
     };
-    if slug.len() > 128 || token.len() != 64 || region.len() > 32 {
+    let Some(ts) = data.get("timestamp").and_then(Value::as_i64) else {
+        return unauthorised();
+    };
+    let now = Utc::now().timestamp();
+    if (now - ts).abs() > REGISTER_MAX_SKEW_S {
         return unauthorised();
     }
-    state.registry.put(&slug, &token, &region.to_uppercase());
+    let region_upper = region.to_uppercase();
+    if !is_safe_slug(&slug)
+        || token.len() != 64
+        || !token.bytes().all(|b| b.is_ascii_hexdigit())
+        || !ALLOWED_REGIONS.contains(&region_upper.as_str())
+        || req_nonce.len() > 128
+    {
+        return unauthorised();
+    }
+    if !state.register_nonces.check_and_mark(&req_nonce) {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({"detail": "replayed register nonce"})),
+        )
+            .into_response();
+    }
+    state
+        .registry
+        .put(&slug, &token.to_ascii_lowercase(), &region_upper);
     Json(json!({"status": "ok"})).into_response()
 }
 
 /// Build the Axum router for the deterministic anti-cloaking canary server.
+/// Legacy header-driven routes are disabled by default so they cannot act as a beacon oracle.
 pub fn canary_router(beacon_secret: Option<String>) -> Router {
-    canary_router_with_registry(beacon_secret, CanaryRegistry::default())
+    canary_router_with_options(beacon_secret, CanaryRegistry::default(), false)
+}
+
+/// Build the canary router with legacy header-driven test routes explicitly enabled.
+pub fn canary_router_legacy(beacon_secret: Option<String>) -> Router {
+    canary_router_with_options(beacon_secret, CanaryRegistry::default(), true)
 }
 
 /// Canary router that also serves validator-registered, header-less per-miner canary URLs
-/// (`/<slug>`, `/<kit>/<slug>`) from `registry`.
+/// (`/<slug>`, `/<kit>/<slug>`) from `registry`. Legacy header routes are off by default.
 pub fn canary_router_with_registry(
     beacon_secret: Option<String>,
     registry: CanaryRegistry,
 ) -> Router {
+    canary_router_with_options(beacon_secret, registry, false)
+}
+
+/// Full canary router constructor allowing explicit opt-in to legacy header-driven routes.
+pub fn canary_router_with_options(
+    beacon_secret: Option<String>,
+    registry: CanaryRegistry,
+    allow_legacy_header_mode: bool,
+) -> Router {
     let state = CanaryState {
         beacon_secret,
         registry,
+        allow_legacy_header_mode,
+        register_nonces: RegisterNonceGuard::default(),
     };
-    Router::new()
-        .route("/health", get(health))
-        .route("/", get(canary_root))
-        .route("/permit2-kit", get(canary_permit2))
-        .route("/seaport-kit", get(canary_seaport))
-        .route("/clean", get(canary_clean))
+    let mut router = Router::new().route("/health", get(health));
+    if allow_legacy_header_mode {
+        router = router
+            .route("/", get(canary_root))
+            .route("/permit2-kit", get(canary_permit2))
+            .route("/seaport-kit", get(canary_seaport))
+            .route("/clean", get(canary_clean));
+    }
+    router
         .route(REGISTER_PATH, post(canary_register))
         .route("/{slug}", get(canary_registered_root))
         .route("/{kit}/{slug}", get(canary_registered_kit))

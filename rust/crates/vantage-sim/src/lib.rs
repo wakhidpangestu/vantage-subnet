@@ -262,9 +262,10 @@ pub fn decode_asset_changes(sender: Address, logs: &[Log]) -> Vec<AssetChange> {
 pub fn decode_revert(output: &[u8]) -> Option<String> {
     if output.len() >= 4 + 64 && output[..4] == [0x08, 0xc3, 0x79, 0xa0] {
         let len = U256::from_be_slice(&output[36..68]).saturating_to::<usize>();
-        let start = 68;
+        let start = 68usize;
+        let end = start.checked_add(len)?;
         return output
-            .get(start..start + len)
+            .get(start..end)
             .map(|b| String::from_utf8_lossy(b).into_owned());
     }
     if output.len() == 36 && output[..4] == [0x4e, 0x48, 0x7b, 0x71] {

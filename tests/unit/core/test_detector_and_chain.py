@@ -1763,7 +1763,7 @@ def test_wave3a_miner_tier1_external_third_party_cdn_script_detection(monkeypatc
     assert handled.result["external_scripts_inspected"] == 1
 
 
-def test_extract_signal_window_drainer_first_beats_webdriver_padding_evasion() -> None:
+def test_extract_signal_window_drainer_first_beats_padding_evasion_after_cdn() -> None:
     from subnet.detector.drainer_parser import analyze_script_js, extract_signal_window
 
     padding = "const benign = 1;\n" * 4800

@@ -10,6 +10,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::protocol::{constant_time_eq_str, sha256_hex};
+
 /// Header the miner adds to the notarized request; its value is the challenge nonce.
 pub const NONCE_HEADER: &str = "x-vantage-nonce";
 
@@ -28,6 +30,8 @@ pub struct TlsnFacts {
     pub server_name: String,
     pub connection_time_unix: u64,
     pub response_body_sha256: String,
+    pub request_method: String,
+    pub response_status: Option<u16>,
 }
 
 /// `(host, path_and_query)` of an https URL, host lower-cased, default path "/".
@@ -69,8 +73,55 @@ fn trusted(keys: &[String], key: &str) -> bool {
         && keys.iter().any(|k| k.trim().eq_ignore_ascii_case(key))
 }
 
+fn parse_response_status(response_head: &str) -> Option<u16> {
+    let first_line = response_head
+        .split("\r\n")
+        .next()
+        .unwrap_or("")
+        .split('\n')
+        .next()
+        .unwrap_or("")
+        .trim();
+    let mut parts = first_line.split(' ');
+    let version = parts.next()?.trim();
+    if !version.to_ascii_uppercase().starts_with("HTTP/") {
+        return None;
+    }
+    let code_s = parts.next()?.trim();
+    if code_s.len() != 3 || !code_s.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let code: u16 = code_s.parse().ok()?;
+    if (100..=599).contains(&code) {
+        Some(code)
+    } else {
+        None
+    }
+}
+
+/// Compute SHA-256 hex digest of non-empty `evidence_html` UTF-8 bytes.
+pub fn sha256_evidence_html(evidence_html: Option<&str>) -> Option<String> {
+    let html = evidence_html?;
+    if html.is_empty() {
+        return None;
+    }
+    Some(sha256_hex(html.as_bytes()))
+}
+
 /// Check `verify_json` (the output of `vantage-tlsn verify`) against the challenge.
 pub fn check_witness(verify_json: &Value, exp: &TlsnExpectation<'_>) -> Result<TlsnFacts, String> {
+    check_witness_strict(verify_json, exp, "GET", None, false)
+}
+
+/// Strict witness check enforcing HTTP method, optional HTTP status requirement, and optional
+/// response body SHA-256 binding against the submitted `evidence_html`.
+pub fn check_witness_strict(
+    verify_json: &Value,
+    exp: &TlsnExpectation<'_>,
+    expected_method: &str,
+    expected_body_sha256: Option<&str>,
+    require_status: bool,
+) -> Result<TlsnFacts, String> {
     if verify_json.get("verified").and_then(Value::as_bool) != Some(true) {
         return Err("presentation not verified".into());
     }
@@ -97,7 +148,18 @@ pub fn check_witness(verify_json: &Value, exp: &TlsnExpectation<'_>) -> Result<T
     let mut lines = request.split("\r\n");
     let request_line = lines.next().unwrap_or("");
     let mut parts = request_line.split(' ');
-    let (_method, target) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+    let method = parts.next().unwrap_or("").trim().to_ascii_uppercase();
+    let target = parts.next().unwrap_or("");
+    let want_method = if expected_method.trim().is_empty() {
+        "GET".to_string()
+    } else {
+        expected_method.trim().to_ascii_uppercase()
+    };
+    if method != want_method {
+        return Err(format!(
+            "witness method is {method}, expected {want_method}"
+        ));
+    }
     if target != path {
         return Err(format!("witness requested {target}, challenge is {path}"));
     }
@@ -127,15 +189,38 @@ pub fn check_witness(verify_json: &Value, exp: &TlsnExpectation<'_>) -> Result<T
     {
         return Err("response body is redacted".into());
     }
+    let response_status = match verify_json.get("response_head") {
+        Some(v) if !v.is_null() => {
+            let head = v.as_str().ok_or("invalid response status line")?;
+            let code = parse_response_status(head).ok_or("invalid response status line")?;
+            if !(200..400).contains(&code) {
+                return Err(format!("witness HTTP status {code} is not acceptable"));
+            }
+            Some(code)
+        }
+        _ if require_status => return Err("missing response status line".into()),
+        _ => None,
+    };
+    let body_sha = verify_json
+        .get("response_body_sha256")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    if let Some(expected_sha) = expected_body_sha256 {
+        let want_sha = expected_sha.trim().to_ascii_lowercase();
+        let hex64 = |s: &str| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit());
+        if !hex64(&body_sha) || !hex64(&want_sha) || !constant_time_eq_str(&body_sha, &want_sha) {
+            return Err("witness response body hash does not match evidence_html".into());
+        }
+    }
     Ok(TlsnFacts {
         notary_public_key: key.to_ascii_lowercase(),
         server_name: server,
         connection_time_unix: t,
-        response_body_sha256: verify_json
-            .get("response_body_sha256")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
+        response_body_sha256: body_sha,
+        request_method: method,
+        response_status,
     })
 }
 

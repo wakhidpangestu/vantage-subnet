@@ -889,7 +889,10 @@ def test_cgnat_relay_python_worker_end_to_end_scores_geo_one(monkeypatch: pytest
 
     canary_port = _free_port()
     relay_port = _free_port()
-    canary_srv, canary_th = _start_uvicorn(create_canary_app(beacon_secret=beacon_secret), canary_port)
+    canary_srv, canary_th = _start_uvicorn(
+        create_canary_app(beacon_secret=beacon_secret, allow_legacy_header_mode=True),
+        canary_port,
+    )
     relay_app = create_relay_app(
         allow_open=False,
         validator_allowed_hotkeys=[val_kp.hotkey],
@@ -1062,7 +1065,10 @@ def test_cgnat_relay_uid_binding_body_cap_validation_and_bucket_eviction() -> No
     relay_url = f"http://127.0.0.1:{relay_port}"
 
     canary_port = _free_port()
-    canary_srv, canary_th = _start_uvicorn(create_canary_app(beacon_secret="relay-bind-sec"), canary_port)
+    canary_srv, canary_th = _start_uvicorn(
+        create_canary_app(beacon_secret="relay-bind-sec", allow_legacy_header_mode=True),
+        canary_port,
+    )
     try:
         # 1. Allowlisted Miner B attempting /relay/pull for Miner A's uid=11 -> 403 Forbidden
         pull_nonce = "bindcheck001"

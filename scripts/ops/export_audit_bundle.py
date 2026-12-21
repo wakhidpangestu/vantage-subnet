@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
 
 import httpx  # noqa: E402
 
-from scripts.servers.canary_server import app as canary_app  # noqa: E402
+from scripts.servers.canary_server import app as canary_app, create_canary_app  # noqa: E402
 from subnet.detector.drainer_parser import (  # noqa: E402
     CLOAKING_PATTERNS,
     DRAINER_PATTERNS,
@@ -31,7 +31,8 @@ CANARY_PORT = 8090
 
 
 def _verify_canary_geo_cloaking() -> Dict[str, Any]:
-    transport = httpx.ASGITransport(app=canary_app)
+    # Local offline demo only: header-driven routes with no beacon_secret (cannot mint beacons).
+    transport = httpx.ASGITransport(app=create_canary_app(allow_legacy_header_mode=True))
 
     async def _run() -> tuple[Any, Any]:
         us_probe = await safe_fetch(

@@ -1115,12 +1115,20 @@ fn inspect_router_marketplace_calldata(
         if inputs_len > 64 {
             return reasons;
         }
-        let array_base = inputs_off.saturating_add(32);
+        let Some(array_base) = inputs_off.checked_add(32) else {
+            return reasons;
+        };
         for (idx, &raw_cmd) in commands.iter().take(inputs_len).enumerate() {
-            let Some(elem_rel) = abi_read_u256_usize(&data, array_base + idx * 32) else {
+            let Some(slot_off) = idx.checked_mul(32).and_then(|o| array_base.checked_add(o)) else {
                 continue;
             };
-            let Some(elem_bytes) = abi_read_bytes(&data, array_base + elem_rel, 8192) else {
+            let Some(elem_rel) = abi_read_u256_usize(&data, slot_off) else {
+                continue;
+            };
+            let Some(elem_off) = array_base.checked_add(elem_rel) else {
+                continue;
+            };
+            let Some(elem_bytes) = abi_read_bytes(&data, elem_off, 8192) else {
                 continue;
             };
             let cmd = raw_cmd & 0x3f;
@@ -1147,13 +1155,23 @@ fn inspect_router_marketplace_calldata(
         let Some(base) = abi_read_u256_usize(&data, 0) else {
             return reasons;
         };
-        if base.saturating_add(17 * 32) > data.len() {
+        if base.checked_add(17 * 32).is_none_or(|end| end > data.len()) {
             return reasons;
         }
-        let cons_zero = abi_word_is_zero(&data, base + 2 * 32).unwrap_or(false);
-        let offerer = abi_read_address(&data, base + 3 * 32);
-        let offer_token = abi_read_address(&data, base + 5 * 32);
-        let offer_zero = abi_word_is_zero(&data, base + 7 * 32).unwrap_or(false);
+        let cons_zero = base
+            .checked_add(2 * 32)
+            .and_then(|o| abi_word_is_zero(&data, o))
+            .unwrap_or(false);
+        let offerer = base
+            .checked_add(3 * 32)
+            .and_then(|o| abi_read_address(&data, o));
+        let offer_token = base
+            .checked_add(5 * 32)
+            .and_then(|o| abi_read_address(&data, o));
+        let offer_zero = base
+            .checked_add(7 * 32)
+            .and_then(|o| abi_word_is_zero(&data, o))
+            .unwrap_or(false);
         if cons_zero {
             reasons.push(
                 "Seaport fulfillBasicOrder calldata specifies zero considerationAmount".to_string(),
@@ -1168,24 +1186,35 @@ fn inspect_router_marketplace_calldata(
                 }
             }
         }
-        if let Some(addl_rel) = abi_read_u256_usize(&data, base + 16 * 32) {
-            let arr_base = base.saturating_add(addl_rel);
-            if let Some(arr_len) = abi_read_u256_usize(&data, arr_base) {
-                if arr_len <= 32 {
-                    for j in 0..arr_len {
-                        let amt_zero =
-                            abi_word_is_zero(&data, arr_base + 32 + j * 64).unwrap_or(true);
-                        if !amt_zero {
-                            if let Some(rec) = abi_read_address(&data, arr_base + 32 + j * 64 + 32)
-                            {
-                                if rec != ZERO_EVM_ADDRESS
-                                    && !is_trusted_router_recipient(&rec, &norm_from)
+        if let Some(addl_rel) = base
+            .checked_add(16 * 32)
+            .and_then(|o| abi_read_u256_usize(&data, o))
+        {
+            if let Some(arr_base) = base.checked_add(addl_rel) {
+                if let Some(arr_len) = abi_read_u256_usize(&data, arr_base) {
+                    if arr_len <= 32 {
+                        for j in 0..arr_len {
+                            let Some(entry_base) = j
+                                .checked_mul(64)
+                                .and_then(|o| arr_base.checked_add(32)?.checked_add(o))
+                            else {
+                                continue;
+                            };
+                            let amt_zero = abi_word_is_zero(&data, entry_base).unwrap_or(true);
+                            if !amt_zero {
+                                if let Some(rec) = entry_base
+                                    .checked_add(32)
+                                    .and_then(|o| abi_read_address(&data, o))
                                 {
-                                    let msg = format!(
-                                        "Seaport fulfillBasicOrder calldata routes additionalRecipient payout to unverified third-party {rec}"
-                                    );
-                                    if !reasons.contains(&msg) {
-                                        reasons.push(msg);
+                                    if rec != ZERO_EVM_ADDRESS
+                                        && !is_trusted_router_recipient(&rec, &norm_from)
+                                    {
+                                        let msg = format!(
+                                            "Seaport fulfillBasicOrder calldata routes additionalRecipient payout to unverified third-party {rec}"
+                                        );
+                                        if !reasons.contains(&msg) {
+                                            reasons.push(msg);
+                                        }
                                     }
                                 }
                             }
@@ -1204,15 +1233,22 @@ fn inspect_router_marketplace_calldata(
         let Some(op_rel) = abi_read_u256_usize(&data, order_base) else {
             return reasons;
         };
-        let op_base = order_base.saturating_add(op_rel);
-        if op_base.saturating_add(4 * 32) > data.len() {
+        let Some(op_base) = order_base.checked_add(op_rel) else {
+            return reasons;
+        };
+        if op_base.checked_add(4 * 32).is_none_or(|end| end > data.len()) {
             return reasons;
         }
         let offerer = abi_read_address(&data, op_base);
-        let Some(cons_rel) = abi_read_u256_usize(&data, op_base + 3 * 32) else {
+        let Some(cons_rel) = op_base
+            .checked_add(3 * 32)
+            .and_then(|o| abi_read_u256_usize(&data, o))
+        else {
             return reasons;
         };
-        let cons_base = op_base.saturating_add(cons_rel);
+        let Some(cons_base) = op_base.checked_add(cons_rel) else {
+            return reasons;
+        };
         let Some(cons_len) = abi_read_u256_usize(&data, cons_base) else {
             return reasons;
         };
@@ -1225,10 +1261,24 @@ fn inspect_router_marketplace_calldata(
         }
         let mut nonzero_count = 0usize;
         for j in 0..cons_len {
-            let item_base = cons_base + 32 + j * 192;
-            let start_zero = abi_word_is_zero(&data, item_base + 3 * 32).unwrap_or(true);
-            let end_zero = abi_word_is_zero(&data, item_base + 4 * 32).unwrap_or(true);
-            let Some(rec) = abi_read_address(&data, item_base + 5 * 32) else {
+            let Some(item_base) = j
+                .checked_mul(192)
+                .and_then(|o| cons_base.checked_add(32)?.checked_add(o))
+            else {
+                continue;
+            };
+            let start_zero = item_base
+                .checked_add(3 * 32)
+                .and_then(|o| abi_word_is_zero(&data, o))
+                .unwrap_or(true);
+            let end_zero = item_base
+                .checked_add(4 * 32)
+                .and_then(|o| abi_word_is_zero(&data, o))
+                .unwrap_or(true);
+            let Some(rec) = item_base
+                .checked_add(5 * 32)
+                .and_then(|o| abi_read_address(&data, o))
+            else {
                 continue;
             };
             if !start_zero || !end_zero {
@@ -1856,14 +1906,26 @@ async fn maybe_run_solana_simulation(
     if wires.is_empty() {
         return None;
     }
-    if validate_public_host(&url, &cfg.allow_loopback_ports)
-        .await
-        .map_or(true, |ips| ips.is_empty())
-    {
+    let Ok(parsed_url) = reqwest::Url::parse(&url) else {
         return Some(
             json!({"mode": "static_only", "error": "solana_simulation_rpc_blocked_by_ssrf_policy"}),
         );
-    }
+    };
+    let Some(host) = parsed_url.host_str().map(str::to_string) else {
+        return Some(
+            json!({"mode": "static_only", "error": "solana_simulation_rpc_blocked_by_ssrf_policy"}),
+        );
+    };
+    let port = parsed_url.port_or_known_default().unwrap_or(443);
+    let pinned_ips = match validate_public_host(&url, &cfg.allow_loopback_ports).await {
+        Ok(ips) if !ips.is_empty() => ips,
+        _ => {
+            return Some(
+                json!({"mode": "static_only", "error": "solana_simulation_rpc_blocked_by_ssrf_policy"}),
+            );
+        }
+    };
+    let pinned = SocketAddr::new(pinned_ips[0], port);
     let job = tokio::task::spawn_blocking(move || -> Result<Value, String> {
         let txs: Vec<_> = wires
             .iter()
@@ -1875,7 +1937,8 @@ async fn maybe_run_solana_simulation(
             .static_account_keys()
             .first()
             .ok_or("transaction has no accounts")?;
-        let rpc = vantage_svm::RpcSource::new(&url).map_err(|e| e.to_string())?;
+        let rpc = vantage_svm::RpcSource::new_pinned(&url, &host, pinned, Duration::from_secs(5))
+            .map_err(|e| e.to_string())?;
         let out = vantage_svm::simulate(&rpc, user, &txs).map_err(|e| e.to_string())?;
         let mut v = serde_json::to_value(&out).map_err(|e| e.to_string())?;
         v["mode"] = json!("litesvm_fork");
