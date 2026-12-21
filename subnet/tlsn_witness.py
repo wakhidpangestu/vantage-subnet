@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
+import hmac
 import json
 import os
 import subprocess
@@ -56,6 +58,23 @@ def _as_str(v: Any) -> str:
     return v if isinstance(v, str) else ""
 
 
+def _parse_response_status(response_head: Any) -> Optional[int]:
+    """Parse HTTP status code from ``response_head`` (e.g. ``HTTP/1.1 200 OK\\r\\n...``)."""
+    if not isinstance(response_head, str):
+        return None
+    first_line = response_head.split("\r\n", 1)[0].split("\n", 1)[0].strip()
+    parts = first_line.split(" ")
+    if len(parts) < 2 or not parts[0].upper().startswith("HTTP/"):
+        return None
+    code_s = parts[1].strip()
+    if len(code_s) != 3 or not code_s.isdigit():
+        return None
+    code = int(code_s)
+    if 100 <= code <= 599:
+        return code
+    return None
+
+
 def check_witness(
     verify_json: Dict[str, Any],
     *,
@@ -64,6 +83,9 @@ def check_witness(
     nonce: str,
     now_unix: int,
     max_age_s: int,
+    expected_method: str = "GET",
+    expected_body_sha256: Optional[str] = None,
+    require_status: bool = False,
 ) -> Tuple[bool, Any]:
     """``(True, facts)`` if the verified presentation matches the challenge, else ``(False, reason)``."""
     if verify_json.get("verified") is not True:
@@ -80,6 +102,10 @@ def check_witness(
         return False, f"witness is for {server}, challenge is for {host}"
     lines = _as_str(verify_json.get("request_revealed")).split("\r\n")
     parts = lines[0].split(" ")
+    method = parts[0].strip().upper() if len(parts) > 0 else ""
+    want_method = (expected_method or "GET").strip().upper()
+    if method != want_method:
+        return False, f"witness method is {method}, expected {want_method}"
     target = parts[1] if len(parts) > 1 else ""
     if target != path:
         return False, f"witness requested {target}, challenge is {path}"
@@ -98,12 +124,41 @@ def check_witness(
         return False, f"connection time {t} is not fresh (now {now_unix})"
     if verify_json.get("response_body_redacted") is not False:
         return False, "response body is redacted"
+    response_status: Optional[int] = None
+    if "response_head" in verify_json and verify_json.get("response_head") is not None:
+        response_status = _parse_response_status(verify_json.get("response_head"))
+        if response_status is None:
+            return False, "invalid response status line"
+        if not (200 <= response_status < 400):
+            return False, f"witness HTTP status {response_status} is not acceptable"
+    elif require_status:
+        return False, "missing response status line"
+    body_sha = _as_str(verify_json.get("response_body_sha256")).strip().lower()
+    if expected_body_sha256 is not None:
+        want_sha = expected_body_sha256.strip().lower()
+        if (
+            len(body_sha) != 64
+            or not _is_hex(body_sha)
+            or len(want_sha) != 64
+            or not _is_hex(want_sha)
+            or not hmac.compare_digest(body_sha, want_sha)
+        ):
+            return False, "witness response body hash does not match evidence_html"
     return True, {
         "notary_public_key": key.lower(),
         "server_name": server,
         "connection_time_unix": t,
-        "response_body_sha256": _as_str(verify_json.get("response_body_sha256")),
+        "response_body_sha256": body_sha,
+        "request_method": method,
+        "response_status": response_status,
     }
+
+
+def sha256_evidence_html(evidence_html: Any) -> Optional[str]:
+    """Compute SHA-256 hex digest of non-empty ``evidence_html`` UTF-8 bytes."""
+    if not isinstance(evidence_html, str) or not evidence_html:
+        return None
+    return hashlib.sha256(evidence_html.encode("utf-8")).hexdigest()
 
 
 def verify_presentation(bin_path: str, presentation_b64: str) -> Tuple[bool, Any]:

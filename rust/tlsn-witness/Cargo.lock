@@ -2543,7 +2543,7 @@ dependencies = [
 [[package]]
 name = "tlsn"
 version = "0.1.0-beta.1"
-source = "git+https://github.com/tlsnotary/tlsn?tag=v0.1.0-beta.1#40a069565a2eaecbb5e691dbc634be20e8498daf"
+source = "git+https://github.com/tlsnotary/tlsn?rev=40a069565a2eaecbb5e691dbc634be20e8498daf#40a069565a2eaecbb5e691dbc634be20e8498daf"
 dependencies = [
  "aes 0.8.4",
  "ctr 0.9.2",
@@ -2591,7 +2591,7 @@ dependencies = [
 [[package]]
 name = "tlsn-attestation"
 version = "0.1.0-beta.1"
-source = "git+https://github.com/tlsnotary/tlsn?tag=v0.1.0-beta.1#40a069565a2eaecbb5e691dbc634be20e8498daf"
+source = "git+https://github.com/tlsnotary/tlsn?rev=40a069565a2eaecbb5e691dbc634be20e8498daf#40a069565a2eaecbb5e691dbc634be20e8498daf"
 dependencies = [
  "bcs 0.1.6",
  "blake3",
@@ -2609,7 +2609,7 @@ dependencies = [
 [[package]]
 name = "tlsn-cipher"
 version = "0.1.0-beta.1"
-source = "git+https://github.com/tlsnotary/tlsn?tag=v0.1.0-beta.1#40a069565a2eaecbb5e691dbc634be20e8498daf"
+source = "git+https://github.com/tlsnotary/tlsn?rev=40a069565a2eaecbb5e691dbc634be20e8498daf#40a069565a2eaecbb5e691dbc634be20e8498daf"
 dependencies = [
  "aes 0.8.4",
  "async-trait",
@@ -2622,7 +2622,7 @@ dependencies = [
 [[package]]
 name = "tlsn-core"
 version = "0.1.0-beta.1"
-source = "git+https://github.com/tlsnotary/tlsn?tag=v0.1.0-beta.1#40a069565a2eaecbb5e691dbc634be20e8498daf"
+source = "git+https://github.com/tlsnotary/tlsn?rev=40a069565a2eaecbb5e691dbc634be20e8498daf#40a069565a2eaecbb5e691dbc634be20e8498daf"
 dependencies = [
  "bimap",
  "blake3",
@@ -2651,7 +2651,7 @@ dependencies = [
 [[package]]
 name = "tlsn-deap"
 version = "0.1.0-beta.1"
-source = "git+https://github.com/tlsnotary/tlsn?tag=v0.1.0-beta.1#40a069565a2eaecbb5e691dbc634be20e8498daf"
+source = "git+https://github.com/tlsnotary/tlsn?rev=40a069565a2eaecbb5e691dbc634be20e8498daf#40a069565a2eaecbb5e691dbc634be20e8498daf"
 dependencies = [
  "async-trait",
  "futures",
@@ -2668,7 +2668,7 @@ dependencies = [
 [[package]]
 name = "tlsn-formats"
 version = "0.1.0-beta.1"
-source = "git+https://github.com/tlsnotary/tlsn?tag=v0.1.0-beta.1#40a069565a2eaecbb5e691dbc634be20e8498daf"
+source = "git+https://github.com/tlsnotary/tlsn?rev=40a069565a2eaecbb5e691dbc634be20e8498daf#40a069565a2eaecbb5e691dbc634be20e8498daf"
 dependencies = [
  "bytes",
  "spansy",
@@ -2679,7 +2679,7 @@ dependencies = [
 [[package]]
 name = "tlsn-hmac-sha256"
 version = "0.1.0-beta.1"
-source = "git+https://github.com/tlsnotary/tlsn?tag=v0.1.0-beta.1#40a069565a2eaecbb5e691dbc634be20e8498daf"
+source = "git+https://github.com/tlsnotary/tlsn?rev=40a069565a2eaecbb5e691dbc634be20e8498daf#40a069565a2eaecbb5e691dbc634be20e8498daf"
 dependencies = [
  "mpz-circuits",
  "mpz-core",
@@ -2693,7 +2693,7 @@ dependencies = [
 [[package]]
 name = "tlsn-key-exchange"
 version = "0.1.0-beta.1"
-source = "git+https://github.com/tlsnotary/tlsn?tag=v0.1.0-beta.1#40a069565a2eaecbb5e691dbc634be20e8498daf"
+source = "git+https://github.com/tlsnotary/tlsn?rev=40a069565a2eaecbb5e691dbc634be20e8498daf#40a069565a2eaecbb5e691dbc634be20e8498daf"
 dependencies = [
  "async-trait",
  "derive_builder 0.12.0",
@@ -2716,7 +2716,7 @@ dependencies = [
 [[package]]
 name = "tlsn-mpc-tls"
 version = "0.1.0-beta.1"
-source = "git+https://github.com/tlsnotary/tlsn?tag=v0.1.0-beta.1#40a069565a2eaecbb5e691dbc634be20e8498daf"
+source = "git+https://github.com/tlsnotary/tlsn?rev=40a069565a2eaecbb5e691dbc634be20e8498daf#40a069565a2eaecbb5e691dbc634be20e8498daf"
 dependencies = [
  "aes-gcm",
  "async-trait",
@@ -2766,7 +2766,7 @@ dependencies = [
 [[package]]
 name = "tlsn-tls-core"
 version = "0.1.0-beta.1"
-source = "git+https://github.com/tlsnotary/tlsn?tag=v0.1.0-beta.1#40a069565a2eaecbb5e691dbc634be20e8498daf"
+source = "git+https://github.com/tlsnotary/tlsn?rev=40a069565a2eaecbb5e691dbc634be20e8498daf#40a069565a2eaecbb5e691dbc634be20e8498daf"
 dependencies = [
  "futures",
  "hmac",
@@ -2942,6 +2942,7 @@ dependencies = [
  "hyper-util",
  "k256",
  "rand 0.8.6",
+ "serde",
  "serde_json",
  "sha2",
  "tlsn",

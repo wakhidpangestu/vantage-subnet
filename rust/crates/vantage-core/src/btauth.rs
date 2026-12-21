@@ -286,7 +286,10 @@ pub fn verify_request(
         return Err(BtAuthError::WrongReceiver);
     }
 
-    if now_ns - nonce_ns > MAX_AGE_NS || nonce_ns - now_ns > ALLOWED_SKEW_NS {
+    if nonce_ns < 0
+        || now_ns.saturating_sub(nonce_ns) > MAX_AGE_NS
+        || nonce_ns.saturating_sub(now_ns) > ALLOWED_SKEW_NS
+    {
         return Err(BtAuthError::Stale);
     }
 

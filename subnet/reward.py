@@ -218,8 +218,6 @@ def compute_collusion_clusters(observations: List[MinerObservation]) -> List[Lis
             l_dom, r_dom = _nonempty(left.dom_hash), _nonempty(right.dom_hash)
             if l_dom is None or l_dom != r_dom:
                 continue
-            if _region_key(left.region) == _region_key(right.region):
-                continue
             if not (left.volatile_markup and right.volatile_markup):
                 continue
             l_base, r_base = _nonempty(left.baseline_dom_hash), _nonempty(right.baseline_dom_hash)

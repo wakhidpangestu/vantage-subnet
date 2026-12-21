@@ -512,6 +512,8 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
     )
 
     use_bittensor = args.mode == "bittensor" or (args.mode == "auto" and HAS_BITTENSOR and bool(args.wallet_name))
+    if use_bittensor and args.canary_ratio is not None and float(args.canary_ratio) < 0.10:
+        parser.error("--canary-ratio must be >= 0.10 in production validator mode")
     try:
         reserve_burn_uid = _resolve_reserve_burn_uid(args.reserve_burn_uid, use_bittensor)
     except ValueError as exc:

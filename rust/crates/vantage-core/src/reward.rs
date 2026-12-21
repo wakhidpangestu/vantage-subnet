@@ -278,7 +278,6 @@ pub fn compute_collusion_clusters(observations: &[MinerObservation]) -> Vec<Vec<
                     let r_base = nonempty(right.baseline_dom_hash.as_deref());
                     l_dom.is_some()
                         && l_dom == r_dom
-                        && region_key(left.region.as_deref()) != region_key(right.region.as_deref())
                         && left.volatile_markup
                         && right.volatile_markup
                         && l_base.is_some()

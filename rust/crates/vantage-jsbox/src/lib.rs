@@ -220,11 +220,24 @@ pub fn run_scripts(scripts: &[String], opts: &JsBoxOptions) -> JsBoxReport {
     .to_string();
 
     ctx.with(|ctx| {
+        const MAX_RECORD_CALL_BYTES: usize = 4 * 1024;
+        const MAX_RECORD_TOTAL_BYTES: usize = 64 * 1024;
         let globals = ctx.globals();
         let r2 = rec.clone();
+        let total_bytes = std::rc::Rc::new(std::cell::Cell::new(0usize));
+        let tb = total_bytes.clone();
         let record = Function::new(
             ctx.clone(),
             move |kind: String, method: String, params: String| {
+                if kind.len() > 32 || method.len() > 256 || params.len() > MAX_RECORD_CALL_BYTES {
+                    return;
+                }
+                let prev = tb.get();
+                let next = prev.saturating_add(params.len()).saturating_add(method.len());
+                if next > MAX_RECORD_TOTAL_BYTES {
+                    return;
+                }
+                tb.set(next);
                 let parsed: Value = serde_json::from_str(&params).unwrap_or(Value::String(params));
                 let mut r = r2.borrow_mut();
                 match kind.as_str() {
@@ -257,10 +270,16 @@ pub fn run_scripts(scripts: &[String], opts: &JsBoxOptions) -> JsBoxReport {
                 .push(format!("bridge setup failed: {e}"));
             return;
         }
-        if let Err(e) = ctx.eval::<(), _>(PRELUDE).catch(&ctx) {
-            rec.borrow_mut().errors.push(format!("prelude failed: {e}"));
-            return;
-        }
+        let hooks: rquickjs::Object = match ctx.eval::<rquickjs::Object, _>(PRELUDE).catch(&ctx) {
+            Ok(obj) => obj,
+            Err(e) => {
+                rec.borrow_mut().errors.push(format!("prelude failed: {e}"));
+                return;
+            }
+        };
+        // Ensure temporary setup globals are removed even if prelude was partially evaluated.
+        let _ = globals.remove("__vantage_record");
+        let _ = globals.remove("__vantage_config");
         for code in scripts {
             scripts_run += 1;
             if let Err(e) = ctx.eval::<(), _>(code.as_str()).catch(&ctx) {
@@ -278,7 +297,7 @@ pub fn run_scripts(scripts: &[String], opts: &JsBoxOptions) -> JsBoxReport {
             if interrupted.load(Ordering::Relaxed) {
                 return;
             }
-            if let Ok(f) = globals.get::<_, Function>(name) {
+            if let Ok(f) = hooks.get::<_, Function>(name) {
                 let _ = f.call::<_, rquickjs::Value>(args).catch(&ctx);
             }
         };
@@ -286,7 +305,7 @@ pub fn run_scripts(scripts: &[String], opts: &JsBoxOptions) -> JsBoxReport {
             if interrupted.load(Ordering::Relaxed) {
                 return;
             }
-            if let Ok(f) = globals.get::<_, Function>(name) {
+            if let Ok(f) = hooks.get::<_, Function>(name) {
                 let _ = f.call::<_, rquickjs::Value>(()).catch(&ctx);
             }
         };
@@ -298,25 +317,19 @@ pub fn run_scripts(scripts: &[String], opts: &JsBoxOptions) -> JsBoxReport {
                 }
             }
         };
-        call0("__vantage_announce");
-        call0("__vantage_fire_load");
+        call0("announce");
+        call0("fireLoad");
         pump();
-        drive(
-            "__vantage_run_timers",
-            (opts.max_timer_steps, opts.timer_horizon_ms),
-        );
+        drive("runTimers", (opts.max_timer_steps, opts.timer_horizon_ms));
         pump();
         if opts.click_handlers {
-            if let Ok(f) = globals.get::<_, Function>("__vantage_click_all") {
+            if let Ok(f) = hooks.get::<_, Function>("clickAll") {
                 if !interrupted.load(Ordering::Relaxed) {
                     let _ = f.call::<_, rquickjs::Value>((64u32,)).catch(&ctx);
                 }
             }
             pump();
-            drive(
-                "__vantage_run_timers",
-                (opts.max_timer_steps, opts.timer_horizon_ms),
-            );
+            drive("runTimers", (opts.max_timer_steps, opts.timer_horizon_ms));
             pump();
         }
     });
@@ -436,7 +449,7 @@ fn analyze_tx(tx: &Value, account: &str, out: &mut Vec<Finding>) {
                 ),
             });
         }
-        "a22cb465" if word(1).ends_with('1') => out.push(Finding {
+        "a22cb465" if !word(1).is_empty() && word(1).bytes().any(|b| b != b'0') => out.push(Finding {
             severity: Severity::Critical,
             rule: "set_approval_for_all".into(),
             detail: format!(
@@ -604,5 +617,60 @@ mod tests {
         assert_eq!(honey_identity(7), honey_identity(7));
         assert_ne!(honey_identity(7).0, honey_identity(8).0);
         assert_eq!(honey_identity(7).0.len(), 42);
+    }
+
+    #[test]
+    fn drainer_cannot_silence_or_fingerprint_vantage_globals() {
+        let html = r#"<html><body><script>
+            var seen = typeof globalThis.__vantage_record !== "undefined"
+                || typeof globalThis.__vantage_config !== "undefined"
+                || typeof globalThis.__vantage_run_timers !== "undefined"
+                || typeof globalThis.__vantage_click_all !== "undefined"
+                || typeof globalThis.__vantage_fire_load !== "undefined"
+                || typeof globalThis.__vantage_announce !== "undefined";
+            globalThis.__vantage_record = function () {};
+            globalThis.__vantage_run_timers = function () {};
+            JSON.stringify = function () { return "[]"; };
+            if (!seen) {
+                setTimeout(function () {
+                    window.ethereum.request({ method: "eth_sign", params: ["0x0", "0x1234"] });
+                }, 10);
+            }
+        </script></body></html>"#;
+        let report = run_page(html, &JsBoxOptions::default());
+        assert!(
+            report.wallet_calls.iter().any(|c| c.method == "eth_sign"),
+            "drainer must still be recorded when attempting global tampering"
+        );
+    }
+
+    #[test]
+    fn record_enforces_per_call_and_total_byte_caps() {
+        let html = r#"<html><body><script>
+            var big = "A".repeat(10000);
+            window.ethereum.request({ method: "eth_sign", params: [big] });
+            for (var i = 0; i < 40; i++) {
+                window.ethereum.request({ method: "eth_sign", params: ["B".repeat(3000)] });
+            }
+        </script></body></html>"#;
+        let report = run_page(html, &JsBoxOptions::default());
+        assert!(report.wallet_calls.len() <= 22);
+        assert!(report.wallet_calls.iter().all(|c| c.params.to_string().len() <= 4096));
+    }
+
+    #[test]
+    fn set_approval_for_all_detects_any_nonzero_bool_word() {
+        let tx = json!({
+            "to": "0xbc4ca0eda7647a8ab7c2061c2e118a18a936f13d",
+            "data": format!("0xa22cb465{:0>64}{:0>64}", "deadbeef", "2"),
+        });
+        let findings = analyze_wallet_calls(
+            &[WalletCall {
+                method: "eth_sendTransaction".to_string(),
+                params: json!([tx]),
+            }],
+            "0x1111111111111111111111111111111111111111",
+        );
+        assert!(findings.iter().any(|f| f.rule == "set_approval_for_all"));
     }
 }

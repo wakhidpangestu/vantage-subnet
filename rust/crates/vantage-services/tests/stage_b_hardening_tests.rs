@@ -624,8 +624,9 @@ async fn test_evaluate_step_verified_tlsn_whistleblower_overrides_clean_same_reg
                     "server_name": "claim.example",
                     "connection_time_unix": Utc::now().timestamp() as u64,
                     "request_revealed": format!("GET /airdrop HTTP/1.1\r\nhost: claim.example\r\nx-vantage-nonce: {}\r\n\r\n", resp.nonce),
+                    "response_head": "HTTP/1.1 200 OK\r\ncontent-type: text/html",
                     "response_body_redacted": false,
-                    "response_body_sha256": "ab",
+                    "response_body_sha256": vantage_core::protocol::sha256_hex(drainer.as_bytes()),
                 });
                 let key = format!("{}:{}", resp.task_id, uid);
                 val.tlsn_verified.insert(

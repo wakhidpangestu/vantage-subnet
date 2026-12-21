@@ -43,6 +43,40 @@ class PinnedSr25519PublicKey:
 SPEC_VERSION = 2010
 
 
+_SS58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+_SS58_ALPHA_INDEX = {ch: idx for idx, ch in enumerate(_SS58_ALPHABET)}
+
+
+def ss58_decode_public_key(ss58_address: str) -> Optional[bytes]:
+    """Decode and checksum-verify a 32-byte Substrate SS58 public key, or return ``None``."""
+    if not isinstance(ss58_address, str):
+        return None
+    cleaned = ss58_address.strip()
+    if not cleaned or len(cleaned) > 64:
+        return None
+    num = 0
+    for ch in cleaned:
+        digit = _SS58_ALPHA_INDEX.get(ch)
+        if digit is None:
+            return None
+        num = num * 58 + digit
+    leading_zeros = len(cleaned) - len(cleaned.lstrip("1"))
+    raw_len = (num.bit_length() + 7) // 8
+    raw = (b"\x00" * leading_zeros) + num.to_bytes(raw_len, "big")
+    if len(raw) == 35 and raw[0] < 64:
+        prefix_len = 1
+    elif len(raw) == 36 and 64 <= raw[0] < 128:
+        prefix_len = 2
+    else:
+        return None
+    payload = raw[: prefix_len + 32]
+    checksum = raw[prefix_len + 32 :]
+    digest = hashlib.blake2b(b"SS58PRE" + payload, digest_size=64).digest()
+    if not hmac.compare_digest(digest[:2], checksum):
+        return None
+    return payload[prefix_len:]
+
+
 def verify_sr25519_ss58(ss58_address: str, payload: bytes, signature: bytes) -> bool:
     """Verify an sr25519 signature against an SS58 hotkey with the scheme pinned.
 

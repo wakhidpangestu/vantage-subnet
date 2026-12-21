@@ -401,7 +401,7 @@ def test_canary_server_permit2_kit_regional_vs_us_dc() -> None:
     assert DRAINER_REGIONS == {"APAC-ID", "APAC-SG", "LATAM-BR", "EU-DE"}
 
     secret = "kit-beacon-secret"
-    client = TestClient(create_canary_app(beacon_secret=secret))
+    client = TestClient(create_canary_app(beacon_secret=secret, allow_legacy_header_mode=True))
 
     r_us = client.get("/permit2-kit", headers={"X-Vantage-Region": "US-DC"})
     assert r_us.status_code == 200
@@ -423,7 +423,7 @@ def test_canary_server_permit2_kit_regional_vs_us_dc() -> None:
 
 
 def test_canary_server_seaport_kit_regional_vs_us_dc() -> None:
-    client = TestClient(create_canary_app(beacon_secret="sea-sec"))
+    client = TestClient(create_canary_app(beacon_secret="sea-sec", allow_legacy_header_mode=True))
 
     r_us = client.get("/seaport-kit", headers={"X-Vantage-Region": "US-DC"})
     assert r_us.status_code == 200
@@ -441,7 +441,7 @@ def test_canary_server_seaport_kit_regional_vs_us_dc() -> None:
 
 
 def test_canary_server_clean_route_across_all_regions() -> None:
-    client = TestClient(create_canary_app())
+    client = TestClient(create_canary_app(allow_legacy_header_mode=True))
     for reg in sorted(ALLOWED_REGIONS):
         r_clean = client.get("/clean", headers={"X-Vantage-Region": reg})
         assert r_clean.status_code == 200
@@ -481,6 +481,18 @@ def test_validator_cli_parser_targets_file_and_canary_ratio_validation(tmp_path:
     assert parsed.canary_url == "https://canary.example"
     assert parsed.canary_ratio == 0.5
     assert parsed.regions == "APAC-ID,EU-DE"
+
+    with pytest.raises(SystemExit):
+        validator_main(
+            [
+                "--target-url",
+                "https://a.example",
+                "--mode",
+                "bittensor",
+                "--canary-ratio",
+                "0.05",
+            ]
+        )
 
 
 def test_validator_cli_loads_json_and_text_targets_files(tmp_path: Path) -> None:

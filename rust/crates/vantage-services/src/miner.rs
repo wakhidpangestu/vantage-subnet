@@ -29,7 +29,7 @@ use vantage_core::pqc::{
     parse_ed25519_hotkey, verify_ed25519_pk_hex, HybridKeypair, CTX_WITNESS_V1,
 };
 use vantage_core::prober::{
-    is_canary_target, safe_fetch, sanitize_target_url, DEFAULT_MAX_REDIRECTS,
+    is_canary_target, safe_fetch, sanitize_target_url, validate_public_host, DEFAULT_MAX_REDIRECTS,
 };
 use vantage_core::protocol::{
     canonical_request_payload, compute_evidence_hash, constant_time_eq_str, hmac_sha256_hex,
@@ -605,16 +605,17 @@ async fn run_tlsn_witness(
     budget: Duration,
 ) -> Value {
     let started = Instant::now();
-    let dir = std::env::temp_dir().join(format!(
-        "vantage-tlsn-miner-{}-{}",
-        std::process::id(),
-        sha256_hex(format!("{url}{nonce}{:?}", Instant::now()).as_bytes())
-            .get(..12)
-            .unwrap_or("x")
-    ));
+    if let Err(e) = validate_public_host(&url, &[]).await {
+        return json!({
+            "error": format!("SSRF blocked: {e}"),
+            "prove_ms": started.elapsed().as_millis() as u64,
+        });
+    }
+    let dir = std::env::temp_dir().join(format!("vantage-tlsn-miner-{}", Uuid::new_v4().simple()));
     let prefix = dir.join("w");
     let run = async {
-        tokio::fs::create_dir_all(&dir)
+        // Exclusive creation prevents pre-created temp directory symlink attacks (M-12).
+        tokio::fs::create_dir(&dir)
             .await
             .map_err(|e| e.to_string())?;
         let prove = tokio::process::Command::new(&bin)
@@ -926,24 +927,29 @@ async fn probe_and_finalize(
         .and_then(Value::as_i64)
         .unwrap_or(200);
 
-    // Tier-2 TLSNotary witness runs alongside the probe (it is its own TLS session).
+    // Tier-2 TLSNotary witness runs alongside the probe (it is its own TLS session),
+    // gated by public-host SSRF validation BEFORE spawning vantage-tlsn prove (H-2).
     let tlsn_task = match (&cfg.tlsn_bin, &cfg.tlsn_notary_addr) {
         (Some(bin), Some(notary))
             if synapse.target_url.starts_with("https://")
                 && payload_obj.and_then(|m| m.get("html")).is_none() =>
         {
-            let budget = Duration::from_millis(
-                (synapse.deadline_ms.max(2000) as u64)
-                    .saturating_sub(1000)
-                    .min(20_000),
-            );
-            Some(tokio::spawn(run_tlsn_witness(
-                bin.clone(),
-                notary.clone(),
-                synapse.target_url.clone(),
-                synapse.nonce.clone(),
-                budget,
-            )))
+            if validate_public_host(&synapse.target_url, &[]).await.is_ok() {
+                let budget = Duration::from_millis(
+                    (synapse.deadline_ms.max(2000) as u64)
+                        .saturating_sub(1000)
+                        .min(20_000),
+                );
+                Some(tokio::spawn(run_tlsn_witness(
+                    bin.clone(),
+                    notary.clone(),
+                    synapse.target_url.clone(),
+                    synapse.nonce.clone(),
+                    budget,
+                )))
+            } else {
+                None
+            }
         }
         _ => None,
     };

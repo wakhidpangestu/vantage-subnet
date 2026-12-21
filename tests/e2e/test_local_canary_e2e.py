@@ -106,7 +106,7 @@ def _make_canary_worker(
 
 def test_local_simulated_multi_vantage_canary_geo_cloaking_and_loopback_opt_in() -> None:
     """Verify local simulated multi-vantage canary header differentiation, beacon meta tag, and loopback opt-in."""
-    canary_transport = httpx.ASGITransport(app=canary_app)
+    canary_transport = httpx.ASGITransport(app=create_canary_app(allow_legacy_header_mode=True))
 
     # Loopback target must remain blocked unless allow_loopback_ports explicitly opts in.
     with pytest.raises(SSRFBlockedError):
@@ -141,7 +141,9 @@ def test_local_simulated_multi_vantage_canary_geo_cloaking_and_loopback_opt_in()
     for signal in ("Permit2", "setApprovalForAll(0xa22cb465)", "eth_signTypedData_v4"):
         assert signal in apac_analysis.signals
 
-    beacon_transport = httpx.ASGITransport(app=create_canary_app(beacon_secret=BEACON_SECRET))
+    beacon_transport = httpx.ASGITransport(
+        app=create_canary_app(beacon_secret=BEACON_SECRET, allow_legacy_header_mode=True)
+    )
     expected_tok = hashlib.sha256(f"nonce-123:APAC-ID:{BEACON_SECRET}".encode("utf-8")).hexdigest()
     header_probe = asyncio.run(
         safe_fetch(
@@ -165,7 +167,9 @@ def test_local_simulated_multi_vantage_canary_geo_cloaking_and_loopback_opt_in()
 
 def test_local_simulated_multi_vantage_canary_http_e2e_roundtrip() -> None:
     """Local simulated multi-vantage canary HTTP E2E roundtrip using in-process ASGI transports."""
-    canary_transport = httpx.ASGITransport(app=create_canary_app(beacon_secret=BEACON_SECRET))
+    canary_transport = httpx.ASGITransport(
+        app=create_canary_app(beacon_secret=BEACON_SECRET, allow_legacy_header_mode=True)
+    )
 
     miner_apac = BaseMiner(
         uid=1,
@@ -301,7 +305,9 @@ def test_local_simulated_multi_vantage_canary_http_e2e_roundtrip() -> None:
 
 def test_challenge_binding_and_verified_residential_beats_datacenter() -> None:
     """Verify challenge binding and local simulated multi-vantage canary weighting without secret leakage."""
-    canary_transport = httpx.ASGITransport(app=create_canary_app(beacon_secret=BEACON_SECRET))
+    canary_transport = httpx.ASGITransport(
+        app=create_canary_app(beacon_secret=BEACON_SECRET, allow_legacy_header_mode=True)
+    )
 
     validator = BaseValidator(task_type="canary", domain_cooldown_s=600.0, hmac_secret=HMAC_SECRET)
 
