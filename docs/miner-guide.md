@@ -6,7 +6,7 @@ Run a Vantage miner on Bittensor testnet (NetUID 682) from a home or mobile conn
 
 Before you start:
 
-- The validator is paused until **Jan 5, 2027**. You can register and set up now; no challenges arrive before then.
+- The validator runs since **Dec 23, 2026** and is planned to run to Jan 23, 2027. You can register and start answering challenges now.
 - Testnet TAO and testnet alpha have no market value.
 - Your node will open suspicious URLs. It only sends read-only requests, never signs anything and blocks private addresses, but the request leaves from your IP. Read [Security and acceptable use](../.github/SECURITY.md) first.
 - Use a new wallet made for this. Never put a mainnet coldkey on a mining machine.

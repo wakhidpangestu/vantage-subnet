@@ -335,18 +335,26 @@ export const PROXY_RESPONSE_HEADERS = Object.freeze({
 export async function proxyGatewayRequest(request, path, options = {}) {
   const result = await forwardToGateway(request, path, options);
   const url = new URL(request.url);
-  const isOfflineCheck =
-    result.headers["x-vantage-gateway-status"] === "offline_replay" && (path || []).join("/") === "v1/check";
-  if (!isOfflineCheck) return result;
+  const offline = result.headers["x-vantage-gateway-status"] === "offline_replay";
+  if (result.status !== 200 || (path || []).join("/") !== "v1/check") return result;
 
-  // The blocklists do not depend on the subnet, so an offline check still gets a real answer.
+  // The gateway knows only the sites that miners opened, so the public blocklists are always read.
   const lookup = options.publicCheckImpl || publicCheck;
   const listed = await lookup(url.searchParams.get("url") || "").catch(() => null);
   if (!listed || !listed.ok) return result;
-  return {
-    ...result,
-    bodyText: JSON.stringify({ ...JSON.parse(result.bodyText), ...listed, gateway_reachable: false, status: "offline" }),
-  };
+  /** @type {Record<string, unknown>} */
+  let body;
+  try {
+    body = JSON.parse(result.bodyText);
+  } catch {
+    return result;
+  }
+  if (offline) {
+    body = { ...body, ...listed, gateway_reachable: false, status: "offline" };
+  } else if (body.blocked !== true && (listed.blocked || body.verdict === "UNKNOWN_UNSCANNED")) {
+    body = { ...body, ...listed };
+  }
+  return { ...result, bodyText: JSON.stringify(body) };
 }
 
 /** @type {typeof proxyGatewayRequest} */

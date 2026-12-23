@@ -866,6 +866,43 @@ async fn test_gateway_telemetry_strict_disabled_returns_503_when_no_state() {
 }
 
 #[tokio::test]
+async fn test_gateway_telemetry_withholds_the_address_a_miner_browses_from() {
+    let dir = temp_dir_path("vantage_tel_egress");
+    let state_path = dir.join("validator_state.json");
+    std::fs::write(
+        &state_path,
+        json!({
+            "weights": {"4": 1.0},
+            "ema_scores": {"4": 0.9},
+            "miners_snapshot": {"4": {"uid": 4, "network_witness": {
+                "axon_observed_ip": "8.8.8.20",
+                "external_witness_egress_ip": "1.1.1.10"
+            }}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let cfg = GatewayConfig {
+        db_path: dir.join("tel.db"),
+        validator_state_path: Some(state_path),
+        ..Default::default()
+    };
+    let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
+    let body = Client::new()
+        .get(format!("http://127.0.0.1:{port}/v1/telemetry"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(body.contains("8.8.8.20"), "{body}");
+    assert!(!body.contains("1.1.1.10"), "{body}");
+    handle.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
 async fn test_gateway_credit_exhaustion_returns_429() {
     let dir = temp_dir_path("vantage_429_credits");
     let db_path = dir.join("credits.db");

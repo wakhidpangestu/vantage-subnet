@@ -338,6 +338,8 @@ export function CloakingInspector({
     }
   }
 
+  // 200 means the gateway is off and the public-list answer above is all there is.
+  const errorIsNotice = [null, 200, 422].includes(errorState?.status ?? null);
   const runtime = resolveEngineRuntime(verdict?.engine);
   const isCloaked = verdict?.verdict === "CLOAKED_DRAINER";
   const isPhishingRisk =
@@ -346,8 +348,7 @@ export function CloakingInspector({
       verdict &&
         (verdict.verdict === "PHISHING_RISK" ||
           verdict.statusClass === "phishing_risk" ||
-          verdict.statusClass === "brand_impersonation" ||
-          verdict.confidence >= 0.5),
+          verdict.statusClass === "brand_impersonation"),
     );
   const hasRawNonceJitter = Boolean(
     verdict &&
@@ -580,21 +581,21 @@ export function CloakingInspector({
             <div
               role="alert"
               className={`mt-4 flex min-w-0 max-w-full items-start gap-2.5 overflow-hidden rounded-inner border p-3.5 text-[13px] text-fg ${
-                errorState.status === 422 || errorState.status === null
+                errorIsNotice
                   ? "border-yellow/35 bg-[#292011]"
                   : "border-red/35 bg-[#2a1719]"
               }`}
             >
               <SfAlertTriangleIcon
                 className={`mt-0.5 size-4 shrink-0 ${
-                  errorState.status === 422 || errorState.status === null ? "text-yellow" : "text-red"
+                  errorIsNotice ? "text-yellow" : "text-red"
                 }`}
                 aria-hidden="true"
               />
               <div className="min-w-0 flex-1">
                 <div
                   className={`font-medium break-words ${
-                    errorState.status === 422 || errorState.status === null ? "text-yellow" : "text-red"
+                    errorIsNotice ? "text-yellow" : "text-red"
                   }`}
                 >
                   {errorState.status === 503
@@ -603,7 +604,9 @@ export function CloakingInspector({
                       ? "Domain could not be probed live (unresolvable DNS or SSRF policy block)"
                       : errorState.status === null
                         ? "Invalid target URL"
-                        : `Probe request error (HTTP ${errorState.status})`}
+                        : errorState.status === 200
+                          ? "Not opened by miners yet"
+                          : `Probe request error (HTTP ${errorState.status})`}
                 </div>
                 <p className="mt-0.5 break-words font-mono text-[12px] leading-relaxed text-muted [overflow-wrap:anywhere]">
                   {errorState.detail}

@@ -25,7 +25,7 @@ const STAGES: PipelineStage[] = [
     endpoint: "POST /v1/rpc",
     summary: "revm 43.0.3 + LiteSVM 0.18.4",
     crateModule: "vantage-sim + vantage-svm",
-    latencyBudget: "< 3 ms pre-sign state-diff",
+    latencyBudget: "30 us warm EVM run · ~0.5 s first fork",
     guarantee: "Simulates EVM (revm 43.0.3) & Solana (LiteSVM 0.18.4) asset deltas, rejects RFC1918/homograph IDNA, and flags intent mismatch.",
   },
   {
@@ -43,13 +43,13 @@ const STAGES: PipelineStage[] = [
     code: "S3",
     testId: "03",
     id: "regional-quorum",
-    title: "Tier-2 1-vs-7 Quorum",
+    title: "Tier-2 Two-View Check",
     endpoint: "8 Regions",
     summary: "Permit2/Seaport/ERC20/Solana",
     crateModule: "subnet/relay.py + UID 10001",
     latencyBudget: "361 ms p50 BrowserPool (-53.5% RAM)",
     guarantee:
-      "Hardened UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) compares US-DC baseline vs 7 residential witness regions via CGNAT relay.",
+      "Hardened UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) compares a US-DC baseline with home regions via CGNAT relay. Built for 7 home regions, one (APAC-ID) has run.",
   },
   {
     code: "S4",
@@ -70,7 +70,7 @@ const STAGES: PipelineStage[] = [
     endpoint: "-32000 Guard",
     summary: "VantageThreatRegistry v3",
     crateModule: "clients/extension/ + mcp/ + contracts/",
-    latencyBudget: "< 3 ms cached JSON-RPC gate",
+    latencyBudget: "Local cache, then JSON-RPC gate",
     guarantee: "Deterministic -32000 intercept in MV3 wallets + MCP tool + per-epoch OZ Merkle root (77/77 Foundry tests).",
   },
 ];

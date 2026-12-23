@@ -8,6 +8,7 @@ import {
   resolveAllowedGatewayTarget,
   resolveUpstreamBase,
 } from "../src/lib/gateway-proxy.mjs";
+import { liveSiteAnswer } from "../src/lib/offline-guard.mjs";
 import {
   deriveFeedModeFromProvenance,
   extractLiveRpcGuardFields,
@@ -356,4 +357,33 @@ test("GET /v1/check answers from the public blocklists while the gateway is offl
   const feed = await proxyGatewayRequest(new Request("https://portal.example.com/api/gateway/v1/feed"), ["v1", "feed"], options);
   assert.equal(JSON.parse(feed.bodyText).execution_mode, "offline_replay");
   assert.equal(seen.length, 1);
+});
+
+test("a site on a public blocklist is blocked by GET /v1/check while the gateway is online too", async () => {
+  const env = { VANTAGE_API_BASE: "https://gateway.example.com" };
+  const request = new Request("https://portal.example.com/api/gateway/v1/check?url=https%3A%2F%2Fsome.example%2F");
+  const listed = { ok: true, blocked: true, verdict: "BLOCKED_PUBLIC_BLOCKLIST", reason: "Listed." };
+  const unlisted = { ok: true, blocked: false, verdict: "UNKNOWN_UNSCANNED", reason: "Not on either public list." };
+  const run = async (upstream, list) => {
+    const fetchImpl = async () => new Response(JSON.stringify(upstream), { status: 200 });
+    const result = await proxyGatewayRequest(request, ["v1", "check"], { fetchImpl, publicCheckImpl: async () => list, env });
+    return JSON.parse(result.bodyText);
+  };
+
+  for (const verdict of ["UNKNOWN_UNSCANNED", "SAFE_PASS"]) {
+    const body = await run({ blocked: false, verdict, cloaking_delta: 0 }, listed);
+    assert.equal(body.blocked, true);
+    assert.equal(body.verdict, "BLOCKED_PUBLIC_BLOCKLIST");
+    assert.equal(body.cloaking_delta, 0);
+  }
+  assert.equal((await run({ blocked: false, verdict: "UNKNOWN_UNSCANNED" }, unlisted)).reason, unlisted.reason);
+  assert.deepEqual(await run({ blocked: false, verdict: "SAFE_PASS" }, unlisted), { blocked: false, verdict: "SAFE_PASS" });
+  const own = { blocked: true, verdict: "BLOCKED_CLOAKED_DRAINER" };
+  assert.deepEqual(await run(own, listed), own);
+  assert.deepEqual(await run(own, null), own);
+
+  assert.equal(liveSiteAnswer(listed, true).blocked, true);
+  assert.equal(liveSiteAnswer(unlisted, true).verdict, "REVIEW");
+  assert.equal(liveSiteAnswer(null, true).verdict, "REVIEW");
+  assert.equal(liveSiteAnswer({ verdict: "SAFE_PASS" }, true), null);
 });

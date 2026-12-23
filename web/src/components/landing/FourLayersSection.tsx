@@ -31,7 +31,7 @@ const LAYERS: LayerSpec[] = [
     title: "Tier-0/1 Pre-Sign & Sandbox",
     summary: "Simulate EVM (revm 43.0.3) / Solana (LiteSVM 0.18.4) state-diffs and rquickjs 0.15 (2 MiB) honey-wallets.",
     detail:
-      "Validator pins DNS A/AAAA records, injects a zero-key EIP-6963 honey-wallet, and evaluates tract-onnx 0.23 origin classifiers in under 3 ms before escalating to UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible).",
+      "Validator pins DNS A/AAAA records, injects a zero-key EIP-6963 honey-wallet, and evaluates tract-onnx 0.23 origin classifiers before escalating to UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible).",
     leftPills: [
       { t: "revm 43 / LiteSVM", code: true },
       { t: "rquickjs 2 MiB", code: true },
@@ -44,14 +44,14 @@ const LAYERS: LayerSpec[] = [
     title: "vantage-tlsn & PBQC RTT",
     summary: "Enforce 200 km/ms PBQC RTT physics (redacted TLS presentation cap <= 25 ms; geo-RTT 2(d+r)*1.35/200 + 45 ms jitter budget) and vantage-tlsn (2PC-TLS) proofs.",
     detail:
-      "1-vs-7 asymmetric consensus compares a US-DC datacenter baseline against 7 residential witness regions with redacted .presentation.tlsn proofs (tlsn 0.1.0-beta.1).",
+      "Designed for one US datacenter view against 7 home regions. One home region (APAC-ID) has run so far. TLSNotary proofs (tlsn 0.1.0-beta.1) are optional and not used on NetUID 682 yet.",
     leftPills: [
       { t: "vantage-tlsn 2PC", code: true },
       { t: "200 km/ms RTT", code: true },
     ],
     rightPills: [
       { t: "<32 KB .tlsn", tone: "ok" },
-      { t: "1-vs-7 Quorum" },
+      { t: "1-vs-7 design" },
     ],
     icon: SfEyeIcon,
   },
@@ -78,7 +78,7 @@ const LAYERS: LayerSpec[] = [
     leftPills: [
       { t: "30.68 us Rust", code: true },
       { t: "77/77 Foundry", code: true },
-      { t: "Yuma CRv3 13.3x", code: true },
+      { t: "95.86 us Yuma", code: true },
     ],
     rightPills: [
       { t: "Block -32000", tone: "bad" },
@@ -218,11 +218,11 @@ function StepWidget({ idx }: { idx: number }) {
         <div className="mt-3 space-y-2.5 font-mono text-[12px]">
           <div className="rounded-inner border border-white/[.06] bg-[#0b0b0d] p-3">
             <div className="text-blue">POST /rtt-challenge/init -&gt; RTT &lt;= 2(d+r) x 1.35 / 200 + 45 ms</div>
-            <div className="mt-1 text-dim">fiber speed 200 km/ms · 1-vs-7 asymmetric quorum</div>
+            <div className="mt-1 text-dim">fiber speed 200 km/ms · 1-vs-7 regions by design, 1 home region so far</div>
           </div>
           <div className="rounded-inner border border-white/[.06] bg-[#0b0b0d] p-3">
             <div className="text-green">vantage-tlsn (2PC-TLS .presentation.tlsn)</div>
-            <div className="mt-1 text-dim">Redacted TLS 1.2 witness (tlsn 0.1.0-beta.1) + 1-vs-7 US-DC vs residential</div>
+            <div className="mt-1 text-dim">Redacted TLS 1.2 witness (tlsn 0.1.0-beta.1), optional, not used on NetUID 682 yet</div>
           </div>
         </div>
       </div>
@@ -253,14 +253,14 @@ function StepWidget({ idx }: { idx: number }) {
   return (
     <div className="w-full max-w-[600px] rounded-card border border-white/[.08] bg-[#131315] p-4 shadow-soft">
       <div className="flex items-center justify-between text-[12.5px]">
-        <span className="font-medium text-fg">Verified Rust Hot Path Speedups</span>
+        <span className="font-medium text-fg">Rust hot path, measured on Linux CI</span>
         <span className="font-mono text-[11px] text-dim">vantage.exe bench</span>
       </div>
       <div className="mt-3 space-y-2 font-mono text-[12px]">
         {[
-          { label: "Keccak-256 Registry ABI", ratio: "553x faster", pct: "96%" },
-          { label: "Yuma CRv3 Weight Math", ratio: "13.3x faster", pct: "74%" },
-          { label: "HTML Drainer Parser", ratio: "6.6x faster", pct: "56%" },
+          { label: "Keccak-256 report ID", ratio: "2.37 us", pct: "3%" },
+          { label: "HTML drainer parser", ratio: "30.68 us", pct: "32%" },
+          { label: "4-epoch Yuma weight math", ratio: "95.86 us", pct: "100%" },
         ].map((row) => (
           <div key={row.label}>
             <div className="flex justify-between text-[11.5px] text-text">

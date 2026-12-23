@@ -364,9 +364,9 @@ export function ProductHubSection() {
       <section ref={sgRef} id="product" data-tone="product" className="lp-sg overflow-hidden">
         <div data-lp="head" className="lp-sg-head px-4 text-center">
           <h2 className="text-[clamp(30px,4vw,50px)] leading-[1.04] font-medium tracking-[-0.03em] text-fg">
-            Start from real residential edges,
+            Public lists first,
             <br />
-            <span className="text-white/45">not a cloud blocklist.</span>
+            <span className="text-white/45">then a look from real homes.</span>
           </h2>
         </div>
 

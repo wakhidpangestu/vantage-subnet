@@ -104,7 +104,7 @@ export interface StateDiffPreview {
   assetSymbol: string;
   targetContract: string;
   spenderOrAuthority: string | null;
-  source?: "live_gateway" | "inferred_fallback";
+  source?: "live_gateway";
 }
 
 export interface ZkTlsWitnessMetadata {

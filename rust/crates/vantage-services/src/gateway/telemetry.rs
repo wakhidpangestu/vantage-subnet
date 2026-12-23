@@ -234,6 +234,19 @@ pub(crate) async fn network_health(State(state): State<GatewayState>) -> Json<Va
     }))
 }
 
+/// The witness without the address a miner browses from. That can be somebody's home, and this
+/// route is public. The axon address stays, because the miner publishes it on chain itself.
+fn public_network_witness(meta: Option<&serde_json::Map<String, Value>>) -> Value {
+    let mut witness = meta
+        .and_then(|m| m.get("network_witness"))
+        .cloned()
+        .unwrap_or(Value::Null);
+    if let Some(fields) = witness.as_object_mut() {
+        fields.remove("external_witness_egress_ip");
+    }
+    witness
+}
+
 pub(crate) async fn telemetry(
     State(state): State<GatewayState>,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
@@ -455,7 +468,7 @@ pub(crate) async fn telemetry(
                 "status_class": meta.and_then(|m| m.get("status_class")).and_then(Value::as_str).unwrap_or("unobserved"),
                 "ema": ema_v,
                 "weight": w,
-                "network_witness": meta.and_then(|m| m.get("network_witness")).cloned().unwrap_or(Value::Null),
+                "network_witness": public_network_witness(meta),
             }));
         }
 

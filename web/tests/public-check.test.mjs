@@ -68,7 +68,12 @@ test("a list that fails to load is reported and does not hide the other list", a
   const hit = await check("https://ss-only.example/", down);
   assert.equal(hit.blocked, true);
   const miss = await check("https://quiet-garden-notes.example/", down);
-  assert.match(miss.reason, /Could not load: metamask/);
+  assert.match(miss.reason, /^Not on the Scam Sniffer list\..*Could not load: metamask/);
+  const none = await check("https://quiet-garden-notes.example/", {
+    ...down,
+    scamsniffer: async () => new Response("", { status: 503 }),
+  });
+  assert.match(none.reason, /^No public list was checked\./);
   assert.equal(miss.lists.find((l) => l.name === "metamask").entries, 0);
 });
 

@@ -178,8 +178,8 @@ export function EditorialChaptersSection() {
             data-lp="line"
             className="mt-4 max-w-[420px] text-balance text-[15px] leading-relaxed text-muted md:mt-6 md:text-[18px]"
           >
-            Every HTTP redirect, TLS leaf hash, and wallet hook captured across real residential
-            exit points.
+            Open the same page from a datacenter and from a home connection, and record redirects,
+            scripts, and wallet requests. Example trace below.
           </p>
         </div>
 
@@ -297,7 +297,7 @@ export function EditorialChaptersSection() {
             data-lp="line"
             className="mt-4 max-w-[420px] text-balance text-[15px] leading-relaxed text-muted md:mt-6 md:ml-auto md:text-[18px]"
           >
-            Corroborate /24 residential quorums with CRv3 weights and anchor 32-byte proofs on-chain.
+            Score miners with Commit-Reveal weights and publish one 32-byte Merkle root per epoch on chain.
           </p>
         </div>
 
@@ -315,7 +315,7 @@ export function EditorialChaptersSection() {
               <span className="ml-2 rounded-md bg-white/[.06] px-2.5 py-1 font-mono text-[11.5px] text-fg">
                 VantageThreatRegistry.sol
               </span>
-              <span className="ml-auto hidden whitespace-nowrap font-mono text-[11.5px] text-dim sm:inline">Export .sol</span>
+              <span className="ml-auto hidden whitespace-nowrap font-mono text-[11.5px] text-dim sm:inline">excerpt</span>
             </div>
 
             <pre className="overflow-x-auto p-5 font-mono text-[12px] leading-[1.7] text-body">
@@ -323,22 +323,30 @@ export function EditorialChaptersSection() {
                 <span className="tok-keyword">contract</span>{" "}
                 <span className="tok-type">VantageThreatRegistry</span> {"{\n"}
                 {"  "}
-                <span className="tok-keyword">struct</span> ThreatReport {"{\n"}
+                <span className="tok-keyword">struct</span> EpochRoot {"{\n"}
                 {"    "}
-                <span className="tok-type">bytes32</span> domainHash;{" "}
-                <span className="tok-comment">// keccak256(normalizedOrigin)</span>
+                <span className="tok-type">bytes32</span> root;{" "}
+                <span className="tok-comment">// Merkle root of the epoch</span>
                 {"\n"}
                 {"    "}
-                <span className="tok-type">bytes32</span> evidenceHash;{" "}
-                <span className="tok-comment">// sha256(dom + tls + region)</span>
+                <span className="tok-type">uint32</span> leafCount;{" "}
+                <span className="tok-comment">// sites in the batch</span>
                 {"\n"}
                 {"    "}
-                <span className="tok-type">uint16</span> cloakingDeltaBps;{" "}
-                <span className="tok-number">// 0..10_000</span>
+                <span className="tok-type">uint40</span> publishedAt;{" "}
+                <span className="tok-comment">// block time</span>
+                {"\n"}
+                {"    "}
+                <span className="tok-type">uint16</span> signers;{" "}
+                <span className="tok-comment">// 1 or M-of-N</span>
                 {"\n"}
                 {"    "}
                 <span className="tok-type">bool</span> revoked;{" "}
-                <span className="tok-comment">// O(1) delist guard</span>
+                <span className="tok-comment">// delist switch</span>
+                {"\n"}
+                {"    "}
+                <span className="tok-type">address</span> publisher;{" "}
+                <span className="tok-comment">// who sent it</span>
                 {"\n"}
                 {"  }\n\n"}
                 {"  "}

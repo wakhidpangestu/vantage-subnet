@@ -814,6 +814,8 @@ def test_telemetry_forwards_network_witness_and_top_level_netuid_block(
     tel = client.get("/v1/telemetry").json()
     assert tel["netuid"] == 19
     assert tel["block_number"] == 55123
+    # The address a miner browses from can be a home, so the public route leaves it out.
+    witness_in.pop("external_witness_egress_ip")
     assert tel["miners"][0]["network_witness"] == witness_in
 
 

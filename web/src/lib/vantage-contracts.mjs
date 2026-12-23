@@ -86,6 +86,20 @@ export function deriveFeedModeFromProvenance(feedProvenance, anySimulated) {
 }
 
 /**
+ * True when a `/v1/rpc` body carries a decision. A body that could not be parsed, or that names
+ * neither a block, a pass nor an error, is no answer and must not be shown as a pass.
+ *
+ * @param {Record<string, unknown>} rpcJson
+ */
+export function hasRpcGuardDecision(rpcJson) {
+  return (
+    typeof rpcJson.blocked === "boolean" ||
+    typeof rpcJson.allowed === "boolean" ||
+    (typeof rpcJson.error === "object" && rpcJson.error !== null)
+  );
+}
+
+/**
  * @param {Record<string, unknown>} rpcJson
  * @param {Record<string, unknown> | null} checkJson
  */

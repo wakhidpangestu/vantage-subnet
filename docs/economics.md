@@ -103,7 +103,7 @@ Because multiple wallets and RPC providers frequently query the same trending ai
 
 ## 4. Transparent Hackathon MVP Budget (Nov 27, 2026 - Jan 19, 2027 23:59 UTC+8 / 22:59 WIB, 1.5 Billed VM-Months)
 
-The window runs about 8 weeks, but the VMs are parked Dec 15 - Jan 5, so `1.5` billed months is an upper estimate through the end of judging (Jan 23, 2027).
+The window runs about 8 weeks, but the VMs are off Dec 15 - Dec 23, so `1.5` billed months is an upper estimate through the end of judging (Jan 23, 2027).
 
 - 1x US-DC Validator + API Gateway + Inspector (`4 vCPU, 8 GB RAM`): `$18 - $24/mo` x `1.5 mo` = **`$27.00 - $36.00`**
 - 3x Physically Separate Regional Miner / Egress Hosts (APAC, EU/LATAM, secondary): `$15 - $25/mo` total x `1.5 mo` = **`$22.50 - $37.50`**

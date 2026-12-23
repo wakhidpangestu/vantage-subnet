@@ -223,7 +223,7 @@ export function VantageFooter({
                   data-testid="footer-gateway-caption"
                   className="relative mt-7 font-mono text-[12px] leading-relaxed text-dim"
                 >
-                  Testnet gateway · 48-193-41-41.sslip.io · NetUID 682 · Azure gateway parked Dec 15 to Jan 5 (returns live for Jan 19-23 judging)
+                  Testnet gateway · 48-193-41-41.sslip.io · NetUID 682
                 </p>
               </div>
             </div>

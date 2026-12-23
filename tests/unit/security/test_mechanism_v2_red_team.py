@@ -429,8 +429,8 @@ def test_blind_canary_cross_region_honesty_and_observed_ip_tracking() -> None:
     )[0]
     slug = val._issued_challenges[chal.task_id]["canary_slug"]
     token, _ = reg.lookup(slug)
-    reg.record_hit(slug, "103.26.188.5")
-    assert reg.observed_ip(slug) == "103.26.188.5"
+    reg.record_hit(slug, "114.124.200.12")
+    assert reg.observed_ip(slug) == "114.124.200.12"
 
     html = f'<html><head><meta name="vantage-beacon" content="{token}"></head><body>ok</body></html>'
     resp = VantageProbeSynapse(
@@ -471,6 +471,6 @@ def test_blind_canary_cross_region_honesty_and_observed_ip_tracking() -> None:
     )
     assert 7 not in failed
     assert 7 not in val.fabrication_penalized_uids()
-    assert val._resolve_miner_observed_ip(7) == "103.26.188.5"
+    assert val._resolve_miner_observed_ip(7) == "114.124.200.12"
     # Cross-region honest fetch must NOT falsely verify APAC-SG on an APAC-ID canary.
     assert 7 not in val._verified_regions
