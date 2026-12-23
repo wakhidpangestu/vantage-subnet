@@ -305,8 +305,8 @@ export async function fetchTestnetStatus(options = {}) {
 
 /**
  * Queries optional configured gateway telemetry (when VANTAGE_GATEWAY_URL / VANTAGE_API_BASE is set),
- * live Finney NetUID 682 + Chain 945 RPC, and provides the verified NetUID 682 snapshot fallback
- * so public browsers never display "Gateway offline" or "0 Miners".
+ * live Finney NetUID 682 + Chain 945 RPC, and provides the verified NetUID 682 snapshot fallback.
+ * `gateway.reachable` stays false while the gateway is down so the UI can say so.
  * @param {{ env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; timeoutMs?: number; bypassCache?: boolean }} [options]
  */
 export async function getSubnetStatus(options = {}) {

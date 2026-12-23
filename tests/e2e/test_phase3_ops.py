@@ -838,7 +838,9 @@ def test_submission_docs_and_pdf_builder_ci_drift_guard() -> None:
         "246.2 ms",
         "946.1 ms",
         "delta >= 0.65",
-        "Jan 19",
+        "Jan 12, 2027",
+        "Jan 16, 2027",
+        "Dec 22, 2026",
         "Dec 6, 2026",
         "\u2014",
     )
@@ -847,7 +849,7 @@ def test_submission_docs_and_pdf_builder_ci_drift_guard() -> None:
         for token in forbidden_tokens:
             assert token not in text, f"Stale/forbidden token {token!r} found in {rel}"
         if rel in date_guarded_files:
-            assert "Jan 16, 2027" in text, f"Expected official Reward Announcement date 'Jan 16, 2027' in {rel}"
+            assert "Jan 23, 2027" in text, f"Expected official Reward Announcement date 'Jan 23, 2027' in {rel}"
 
 
 def test_cgnat_relay_python_worker_end_to_end_scores_geo_one(monkeypatch: pytest.MonkeyPatch) -> None:

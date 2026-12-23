@@ -3,15 +3,15 @@
 **Project:** Vantage (`wakhidpangestu/vantage-subnet`)  
 **Track:** Track 1 - Build a Subnet ($11,000 Pool + Bitstarter Incubation Slot)  
 **Tagline:** *"See what scanners miss. Stop geo-cloaked drainers."*  
-**Final Submission Cutoff:** January 12, 2027, 15:59 UTC+8 (14:59 WIB) | **Reward Announcement:** January 16, 2027 UTC+8
+**Final Submission Cutoff:** January 19, 2027, 23:59 UTC+8 (22:59 WIB) | **Reward Announcement:** January 23, 2027 UTC+8
 
 ---
 
 ## Slide 1: Title & Thesis
 - **Hook:** Vantage is a Bittensor Track 1 subnet (**Finney NetUID 682**) pairing decentralized residential geo-vantage consensus with a single-binary Rust 3-tier pre-click firewall to stop geo-cloaked Web3 wallet drainers before a signing prompt ever appears.
-- **Proof 1 - Hybrid Rust-First 3-Tier Runtime (`751` Unique CI Tests):** Single-binary `vantage` engine (`revm 43`, `LiteSVM 0.18`, `QuickJS 2 MiB`, `tract-onnx`, `vantage-tlsn` MPC-TLS) + thin Python Bittensor v11 CRv3 & Playwright `UID 10001` bridge verified across **6 CI jobs (`751` unique automated tests: `187` Cargo + `451` unique Python [incl. `18` parity, `38` `bittensor-v11`, `17` `browser-prober` zero-skip] + `77/77` Foundry + `36/36` Web)**, `0/20` (`0.0%`) live Top-20 DeFi FPR, `20/20` held-out wild drainer recall (`F1 = 1.0`), and offline `make prove-mechanism` (`15/15` attacks neutralized, `0 / 1,000,000` Py/Rust/TS drift).
+- **Proof 1 - Hybrid Rust-First 3-Tier Runtime (`789` Unique CI Tests):** Single-binary `vantage` engine (`revm 43`, `LiteSVM 0.18`, `QuickJS 2 MiB`, `tract-onnx`, `vantage-tlsn` MPC-TLS) + thin Python Bittensor v11 CRv3 & Playwright `UID 10001` bridge verified across **6 CI jobs (`789` unique automated tests: `194` Cargo + `481` unique Python [incl. `18` parity, `38` `bittensor-v11`, `17` `browser-prober` zero-skip] + `77/77` Foundry + `37/37` Web)**, `0/20` (`0.0%`) live Top-20 DeFi FPR, `20/20` held-out synthetic kit-pattern recall (`F1 = 1.0`), and offline `make prove-mechanism` (`15/15` attacks neutralized, `0 / 1,000,000` Py/Rust/TS drift).
 - **Proof 2 - Adversarial Yuma3 CRv3 Incentive Math (`30%` Rubric Core):** Fail-closed Hard Gate (`0.0`), verified `1.0x` residential/mobile vs `0.25x` datacenter ASN/CIDR override (`0.50x` unverified), `/24` IPv4 & `/48` IPv6 Sybil `1/k` decay before `^2` sharpening, `800 ms` latency floor, canary EMA zeroing, `u16_sum == 65535`, and Commit-Reveal v3 (`CRv3`), formally proven in [`docs/mechanism.md`](../docs/mechanism.md).
-- **Proof 3 - Live Testnet Mechanism v2 + Residential CGNAT, Chain 945 v3 & Public Portal:** Gate 1 (Docker UID `10001`), Gate 2 (Finney `NetUID 682` Dec 15 settled `last_step = 8,664,943` / `head_block = 8,664,964`, `LiquidAlphaOn=True`, `WeightsVersion=2010`: Residential CGNAT `UID 4` `1.0x` = `0.828061` [`82.81%`, `122.2236` TAO-alpha], `UID 0` reserve burn = `0.085161` [`8.52%`, `160.1710` TAO-alpha], Azure SG `UID 6` `0.25x` = `0.083528`, Azure HK `UID 7` `0.25x` = `0.003220` + Chain 945 `VantageThreatRegistry` v3 `0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`, `77/77` Foundry), and Gate 4 (`https://vantage-subnet.vercel.app`) are `VERIFIED`; Gate 3 single-region Residential CGNAT (`APAC-ID`, `UID 4`, `1.0x`) vs Datacenter (`0.25x`) is proven live on-chain while multi-region community residential expansion (`LATAM-BR`, `EU-DE`, etc.) is planned for Jan 5 - Jan 16 and post-hackathon rollout.
+- **Proof 3 - Live Testnet Mechanism v2 + Residential CGNAT, Chain 945 v3 & Public Portal:** Gate 1 (Docker UID `10001`), Gate 2 (Finney `NetUID 682` Dec 15 settled `last_step = 8,664,943` / `head_block = 8,664,964`, `LiquidAlphaOn=True`, `WeightsVersion=2010`: Residential CGNAT `UID 4` `1.0x` = `0.828061` [`82.81%`, `122.2236` TAO-alpha], `UID 0` reserve burn = `0.085161` [`8.52%`, `160.1710` TAO-alpha], Azure SG `UID 6` `0.25x` = `0.083528`, Azure HK `UID 7` `0.25x` = `0.003220` + Chain 945 `VantageThreatRegistry` v3 `0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`, `77/77` Foundry), and Gate 4 (`https://vantage-subnet.vercel.app`) are `VERIFIED`; Gate 3 single-region Residential CGNAT (`APAC-ID`, `UID 4`, `1.0x`) vs Datacenter (`0.25x`) is proven live on-chain while multi-region community residential expansion (`LATAM-BR`, `EU-DE`, etc.) is planned for Jan 5 - Jan 23 and post-hackathon rollout.
 
 ---
 
@@ -61,6 +61,7 @@
   - `$0.35 - $0.65 / 1k` blended probe COGS (`75% - 85%` SQLite WAL cache hit rate) vs `$2.50 - $4.00 / 1k` blended revenue (**`80% - 85%` gross margin**).
   - Itemized cloud fixed ops `$1,800/mo` -> **Model A BEP = `$2,250 MRR` (`750,000` scans/mo)** (`live_billing_enabled: false` in MVP).
   - **Competitive TCO:** DIY commercial residential proxy + browser fleet (`$2,500 - $6,000+/mo`) & sales-led enterprise simulators vs Vantage (`$0` Open Feed / `$199` Builder / `$999` Growth / `$3,500+` Enterprise).
+  - **Closest competitor on cloaking:** Netcraft says it runs 250+ residential nodes. Vantage does not claim to be first; it bets on open supply (anyone can add a network) and verdicts others can recompute.
 - **dTAO & Finney Reality:** Live Finney Mainnet NetUID registration burn queried 2026-12-13 = **`192.0563 TAO`** (`tau 192.056259498`). Zero-GPU residential miners (`$5 - $15/mo`) remain profitable even at `$0.05` Alpha (`+$50/mo` net) where `0.25x` VPS operators lose money (`-$3/mo`).
 
 ---
@@ -81,17 +82,17 @@
   3. **Regional Licensed Exchanges & Autonomous Agent Subnets** (Indodax, Pintu SOC, DeFi agent teams via Vantage MCP) -> `$199` Builder / `$999` Growth.
 - **Official Schedule (`UTC+8` / `WIB`):**
   - **Checkpoint #1 (Dec 9, 2026):** Completed.
-  - **Checkpoint #2 (Dec 13 - Dec 22, 2026 23:59 UTC+8 / 22:59 WIB):** Active / Current Gate (`tUCKuQgw`).
-  - **Final Submission Cutoff:** **Jan 12, 2027, 15:59 UTC+8 (14:59 WIB)** (internal pre-submit target **12:00 WIB**; keep live NetUID 682 neurons running continuously **Jan 12 - Jan 16, 2027**).
-  - **Reward Announcement:** **Jan 16, 2027 UTC+8**.
+  - **Checkpoint #2 (Dec 13 - Dec 25, 2026 23:59 UTC+8 / 22:59 WIB):** Submitted Dec 23, 2026 (`tUCKuQgw`).
+  - **Final Submission Cutoff:** **Jan 19, 2027, 23:59 UTC+8 (22:59 WIB)** (internal pre-submit target **12:00 WIB**; keep live NetUID 682 neurons running continuously **Jan 19 - Jan 23, 2027**).
+  - **Reward Announcement:** **Jan 23, 2027 UTC+8**.
 
 ---
 
 ## Slide 10: Verification Proof & Bitstarter Ask
-- **6-Job CI Matrix (`751` Unique Automated Tests):** `rust` (`187` Cargo + `18` parity + `prove_mechanism.py --require-rust`), `python` (`451` unique Python), `bittensor-v11` (`38` zero-skip), `browser-prober` (`17` zero-skip incl. live Chromium MV3 E2E), `web` (`36/36` + `tsc` + `next build`), `foundry` (`77/77`).
+- **6-Job CI Matrix (`789` Unique Automated Tests):** `rust` (`194` Cargo + `18` parity + `prove_mechanism.py --require-rust`), `python` (`481` unique Python), `bittensor-v11` (`38` zero-skip), `browser-prober` (`17` zero-skip incl. live Chromium MV3 E2E), `web` (`37/37` + `tsc` + `next build`), `foundry` (`77/77`).
 - **External Gate Status (`3/4` Verified; Gate 3 Single-Region Residential CGNAT Proven Live On-Chain):**
   1. **Gate 1 (`VERIFIED`):** Docker `UID 10001` sandbox (`artifacts/phase3/docker_sandbox_proof.json`).
   2. **Gate 2 (`VERIFIED`):** Finney Testnet `NetUID 682` (`8` UIDs / `6` coldkeys, Dec 15 settled `last_step = 8,664,943` / `head_block = 8,664,964`: `UID 4` `1.0x` CGNAT `0.828061`, `UID 0` reserve burn `0.085161`, `UID 6` `0.25x` `0.083528`, `UID 7` `0.25x` `0.003220`; CRv3 `8664293-0009`, `8664432-0006`, `8664541-0006`; `9` live blind canaries; Epoch 43 `80.33%` reserve-burn fallback; `artifacts/phase3/testnet_proof.json`) + Chain 945 `VantageThreatRegistry` v3 (`0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`, `artifacts/phase3/evm_registry_v3_proof.json`).
-  3. **Gate 3 (`SINGLE-REGION LIVE ON-CHAIN; MULTI-REGION PLANNED`):** Single-region Residential CGNAT (`APAC-ID`, `UID 4`, `103.26.188.5`, `AS142319`, `1.0x` via `vantage relay`) vs Datacenter (`0.25x`) is proven live on-chain; multi-region community residential/mobile expansion (`LATAM-BR`, `EU-DE`, etc.) is planned for Jan 5 - Jan 16 and post-hackathon rollout.
-  4. **Gate 4 (`VERIFIED`):** Public HTTPS web portal (`https://vantage-subnet.vercel.app`, 24/7 `live_finney_rpc` + Dec 15 fallback snapshot mode while Azure VMs are parked Dec 15 - Jan 5 to conserve Student credits ahead of Jan 12 - Jan 16 judging).
+  3. **Gate 3 (`SINGLE-REGION LIVE ON-CHAIN; MULTI-REGION PLANNED`):** Single-region Residential CGNAT (`APAC-ID`, `UID 4`, `103.26.188.5`, `AS142319`, `1.0x` via `vantage relay`) vs Datacenter (`0.25x`) is proven live on-chain; multi-region community residential/mobile expansion (`LATAM-BR`, `EU-DE`, etc.) is planned for Jan 5 - Jan 23 and post-hackathon rollout.
+  4. **Gate 4 (`VERIFIED`):** Public HTTPS web portal (`https://vantage-subnet.vercel.app`, 24/7 `live_finney_rpc` + Dec 15 fallback snapshot mode while Azure VMs are parked Dec 15 - Jan 5 to conserve Student credits ahead of Jan 19 - Jan 23 judging).
 - **Bitstarter & Track 1 Ask:** Track 1 1st-place + Bitstarter incubation to fund Mainnet NetUID registration (`192.0563 TAO` live Finney benchmark), onboard 25+ residential miners across APAC/LATAM/EU, and convert 3-5 design partners across Wallets, RPCs, Exchanges, and AI Agent teams.

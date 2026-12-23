@@ -19,7 +19,7 @@ cargo test --manifest-path rust/Cargo.toml --workspace --all-targets
 pnpm --dir web test && pnpm --dir web exec tsc --noEmit && pnpm --dir web build
 ```
 
-Result on this branch: Foundry `77` (the CI `forge` prints `76` because it reports the two Roots invariants as one run), pytest `451` (`433` non-parity + `18` Rust parity [`12` core + `6` mechanism v2]; `bittensor-v11` `38`, `browser-prober` `17`, and the `4` release-binary tests in `rust` run zero-skip in dedicated CI jobs), cargo `187`, web `36`. Total **751 unique automated tests** (includes Mechanism v2 reserve burn / collusion / false-positive suites, offline `prove_mechanism.py`, integrator quickstart tests, Stage B protocol hardening, and Rust `stage_b_hardening_tests.rs`).
+Result on this branch: Foundry `77` (the CI `forge` prints `76` because it reports the two Roots invariants as one run), pytest `481` (`463` non-parity + `18` Rust parity [`12` core + `6` mechanism v2]; `bittensor-v11` `38`, `browser-prober` `17`, and the `4` release-binary tests in `rust` run zero-skip in dedicated CI jobs), cargo `194`, web `37`. Total **789 unique automated tests** (includes Mechanism v2 reserve burn / collusion / false-positive suites, offline `prove_mechanism.py`, integrator quickstart tests, Stage B protocol hardening, and Rust `stage_b_hardening_tests.rs`).
 
 ## 2. Run the stack locally
 
@@ -166,3 +166,44 @@ The web app's `/api/gateway` proxy allowlists 15 `(method, path)` routes (see
 `ALLOWED_GATEWAY_ROUTES` in `web/src/lib/gateway-proxy.mjs`), including `/v1/merkle/latest`,
 `/v1/merkle/proof`, `/v1/witness/tlsn/verify`, and `/mcp`, alongside client-side
 `StandardMerkleTree` verification and direct Chain 945 RPC reads.
+
+## 7. Public round logs
+
+With `--round-log-dir`, the Python validator writes one JSON file per epoch: every scored observation, the scoring settings, the resulting weights and the on-chain submission. Anyone can recompute the weights from it:
+
+```bash
+# Validator: refresh the blocklist snapshot daily, then run with both options
+python -m subnet.discovery_baseline --out .vantage_runtime/blocklist.json
+vantage-validator ... --discovery-blocklist .vantage_runtime/blocklist.json \
+  --round-log-dir .vantage_runtime/rounds
+
+# Anyone: exit code 0 means every file matches, 1 means a mismatch
+python -m scripts.ops.recompute_round .vantage_runtime/rounds/*.json
+```
+
+What a log proves and what it does not:
+
+- It proves the published weights follow from the published observations. It does not prove the observations are honest: that rests on canaries, signatures and more than one validator.
+- IP prefixes are replaced with per-round labels and targets with SHA-256 hashes, so a log exposes no miner network and does not mark which rounds were canaries.
+- Hotkeys and UIDs are in the log; they are already public on chain.
+
+Look at a file before you publish it. `artifacts/rounds/` is tracked by git for logs you choose to publish. The Rust `vantage validator` has neither option; it is for local runs.
+
+## 8. Field study: how many sites hide from datacenters
+
+[`scripts/ops/field_study.py`](../scripts/ops/field_study.py) measures the problem Vantage is built on. It scans the same fresh phishing URLs from a cloud VM and from a home connection and counts sites that show the threat only to the home visitor.
+
+```bash
+python -m scripts.ops.field_study sample --limit 300 --out targets.json
+
+# Within the same hour. Cloud VM, twice: the second scan measures ordinary page churn
+python -m scripts.ops.field_study scan --targets targets.json --label datacenter --out dc.jsonl.gz
+python -m scripts.ops.field_study scan --targets targets.json --label datacenter --out dc2.jsonl.gz
+# Home connection, no VPN
+python -m scripts.ops.field_study scan --targets targets.json --label residential --out home.jsonl.gz
+
+python -m scripts.ops.field_study compare --datacenter dc.jsonl.gz --residential home.jsonl.gz \
+  --control dc2.jsonl.gz --out artifacts/field_study/report.json
+```
+
+It sends plain GET requests to live phishing sites from your IP, runs no JavaScript and submits nothing. Sites that cloak in JavaScript are missed, so the result is a lower bound. The scan files hold raw phishing HTML: keep them private. The report has only defanged URLs, counts and a confidence interval. Report the number whatever it turns out to be.

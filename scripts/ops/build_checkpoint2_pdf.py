@@ -299,7 +299,7 @@ def build_html_document(
         else (
             "Single-region Residential CGNAT (APAC-ID, UID 4, 103.26.188.5, AS142319, 1.0x via vantage relay) "
             "vs Azure datacenter (UID 6 SG + UID 7 HK, AS8075, 0.25x) proven live on-chain at last_step 8,664,943. "
-            "Multi-region community residential expansion (LATAM-BR, EU-DE) planned for Jan 5 - Jan 16 & post-hackathon."
+            "Multi-region community residential expansion (LATAM-BR, EU-DE) planned for Jan 5 - Jan 23 & post-hackathon."
         )
     )
 
@@ -747,7 +747,7 @@ def build_html_document(
         <p style="font-size:8.8pt;">
           Dec 15 Finney metagraph settlement (<span class="mono">{endpoint}</span>, bittensor 11.3.11) at
           <span class="mono">last_step {last_step}</span> (verified <span class="mono">head_block {metagraph_blk}</span>):
-          <strong>8 UIDs</strong> across 6 coldkeys / 8 hotkeys, ONLY Track 1 subnet with Liquid Alpha + WeightsVersion 2010
+          <strong>8 UIDs</strong> across 6 coldkeys / 8 hotkeys, Liquid Alpha + WeightsVersion 2010 set on-chain
           + CRv3 + Yuma3 live on-chain. Residential CGNAT UID 4 (1.0x via <span class="mono">vantage relay</span>)
           earned 82.81% vs Azure SG/HK 0.25x cloud miners, with Mechanism v2 reserve burn proven on UID 0.
         </p>
@@ -1123,7 +1123,7 @@ def build_html_document(
           <tbody>
             <tr>
               <td><strong>python</strong></td>
-              <td>451 unique pytest tests (433 in python job + 18 Rust-Python parity) + 15-attack red-team + quickstarts + 73-case DeFi/drainer + 30-case wild corpus (20/20 recall, 0% DeFi FPR)</td>
+              <td>451 unique pytest tests (433 in python job + 18 Rust-Python parity) + 15-attack red-team + quickstarts + 73-case DeFi/drainer + 30-case synthetic held-out corpus (20/20 recall, 0% DeFi FPR)</td>
               <td><span class="badge badge-ok">451 + PROVER</span></td>
             </tr>
             <tr>
@@ -1154,7 +1154,7 @@ def build_html_document(
           </tbody>
         </table>
 
-        <h2>Release &amp; Empirical Benchmarks (Rust + BrowserPool + Wild DeFi)</h2>
+        <h2>Release &amp; Empirical Benchmarks (Rust + BrowserPool + Live DeFi)</h2>
         <div class="two-col">
           <div class="card-muted">
             <h3>Rust Hot Path &amp; BrowserPool RAM</h3>
@@ -1166,9 +1166,9 @@ def build_html_document(
             </div>
           </div>
           <div class="card-muted">
-            <h3>Wild Corpus, Prover &amp; MV3 / Telegram</h3>
+            <h3>Corpus, Prover &amp; MV3 / Telegram</h3>
             <p>
-              Live Top-20 DeFi (110 external JS): 20/20 HTTP 200, 0/20 (0.0%) live DeFi FPR; held-out 20/20 wild drainer recall (F1 1.0). Offline <span class="mono">make prove-mechanism</span>: 15/15 attacks neutralized, 0 / 1,000,000 Py/Rust/TS drift. Total 751 unique CI tests (187 Cargo + 451 Python + 77 Foundry + 36 Web).
+              Live Top-20 DeFi (110 external JS): 20/20 HTTP 200, 0/20 (0.0%) live DeFi FPR; held-out 20/20 synthetic kit-pattern recall (F1 1.0). Offline <span class="mono">make prove-mechanism</span>: 15/15 attacks neutralized, 0 / 1,000,000 Py/Rust/TS drift. Total 751 unique CI tests (187 Cargo + 451 Python + 77 Foundry + 36 Web).
             </p>
           </div>
         </div>
@@ -1237,7 +1237,7 @@ curl -fsSL "$BOOTSTRAP" | bash -s -- --mode witness --region APAC-SG --secret "&
 # Gate 4: Run on Gateway Ubuntu 24.04 VM (auto-provisions Let's Encrypt TLS via &lt;ip&gt;.sslip.io)
 curl -fsSL "$BOOTSTRAP" | bash -s -- --mode gateway</div>
 
-        <h2>Roadmap to Final Submission &amp; Rewards (Jan 12 - Jan 16, 2027)</h2>
+        <h2>Roadmap to Final Submission &amp; Rewards (Jan 19 - Jan 23, 2027)</h2>
         <table>
           <thead>
             <tr>
@@ -1247,7 +1247,7 @@ curl -fsSL "$BOOTSTRAP" | bash -s -- --mode gateway</div>
           </thead>
           <tbody>
             <tr>
-              <td><strong>Checkpoint #2 (Dec 13 - Dec 22, 2026)</strong></td>
+              <td><strong>Checkpoint #2 (Dec 13 - Dec 25, 2026)</strong></td>
               <td>Done: Dec 15 Mechanism v2 + Residential CGNAT UID 4 (82.81%) vs Azure SG/HK (0.25x) + UID 0 reserve burn (8.52%, Epoch 43 80.33% fallback) settled at last_step 8,664,943; 9 blind canaries; Vercel 24/7 live_finney_rpc + Dec 15 snapshot; Azure VMs parked Dec 15 - Jan 5 to save Student credits.</td>
             </tr>
             <tr>
@@ -1255,12 +1255,12 @@ curl -fsSL "$BOOTSTRAP" | bash -s -- --mode gateway</div>
               <td>Passive NetUID {escape(str(netuid))} Testnet uptime and CRv3 weight cadence monitoring.</td>
             </tr>
             <tr>
-              <td><strong>Phase 4 (Jan 4 - Jan 11, 2027)</strong></td>
+              <td><strong>Phase 4 (Jan 4 - Jan 18, 2027)</strong></td>
               <td>72-hour continuous burn-in, 2m 45s demo video recording, clean-clone verification.</td>
             </tr>
             <tr>
-              <td><strong>Final Submission (Jan 10 - Jan 12, 2027)</strong></td>
-              <td>Submit HackQuest Final Portal with live NetUID {escape(str(netuid))}, public URL, and demo video; Reward Announcement Jan 16, 2027.</td>
+              <td><strong>Final Submission (Jan 17 - Jan 19, 2027)</strong></td>
+              <td>Submit HackQuest Final Portal with live NetUID {escape(str(netuid))}, public URL, and demo video; Reward Announcement Jan 23, 2027.</td>
             </tr>
           </tbody>
         </table>
