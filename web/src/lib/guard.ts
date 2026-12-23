@@ -7,7 +7,7 @@ import type {
 } from "./types";
 import { extractLiveRpcGuardFields, hasRpcGuardDecision } from "./vantage-contracts.mjs";
 import { getGatewayUrl, normalizeTargetUrlInput } from "./vantage-data";
-import { offlineGuardAnswer } from "./offline-guard.mjs";
+import { liveSiteAnswer, offlineGuardAnswer } from "./offline-guard.mjs";
 import { type RealCaseRecord, REAL_CASE_RECORDS, findRealCaseByUrl } from "./real-cases";
 
 export interface GuardPreset {
@@ -368,13 +368,17 @@ export async function evaluateGuard(
       parsed.tierExecuted,
     );
 
+    // The gateway judges the transaction, `/v1/check` the site: a listed site is blocked either way,
+    // and a site that no miner has opened is not shown as cleared.
+    const site = parsed.blocked ? null : liveSiteAnswer(checkJson, isMutating(method));
+
     return {
-      blocked: parsed.blocked,
+      blocked: parsed.blocked || Boolean(site?.blocked),
       source: "live_rpc_gateway",
       httpStatus: rpcRes.value.status,
       latencyMs: performance.now() - startedAt,
-      verdict: parsed.verdict,
-      reasons: parsed.reasons,
+      verdict: site?.verdict ?? parsed.verdict,
+      reasons: site?.blocked ? [site.reason] : parsed.reasons,
       rpcResponse: rpcJson,
       rpcRequest,
       stateDiff: liveStateDiff,
@@ -392,11 +396,13 @@ export async function evaluateGuard(
         reportId: parsed.reportId,
         cloakingDeltaBps: Math.round(parsed.cloakingDelta * 10000),
         targetRegion: region,
-        reason: parsed.blocked
-          ? parsed.rpcErrorMessage ?? `Blocked ${method} with JSON-RPC -32000`
-          : parsed.verdict === "WARNING" && parsed.warnings.length > 0
-            ? parsed.warnings[0]
-            : "Origin cleared pre-sign verification on /v1/rpc",
+        reason: site
+          ? site.reason
+          : parsed.blocked
+            ? parsed.rpcErrorMessage ?? `Blocked ${method} with JSON-RPC -32000`
+            : parsed.verdict === "WARNING" && parsed.warnings.length > 0
+              ? parsed.warnings[0]
+              : "The gateway found nothing to block in this request, and the last scan of this site was clean.",
       },
     };
   }

@@ -58,6 +58,14 @@ const INVARIANTS = [
   },
 ];
 
+/** A gate that was not observed is neither a pass nor a fail. */
+function gateBadge(passed: boolean | null) {
+  if (passed === null) return { text: "N/A", tone: "border-white/[.1] bg-white/[.04] text-muted" };
+  return passed
+    ? { text: "PASS", tone: "border-green/35 bg-[#16261c] text-green" }
+    : { text: "FAIL", tone: "border-red/35 bg-[#2a1719] text-red" };
+}
+
 export function TelemetryBoard({
   telemetry,
   feed,
@@ -252,7 +260,7 @@ export function TelemetryBoard({
           <div className="divide-y divide-white/[.07] bg-[#131315] md:hidden">
             {miners.map((miner) => {
               const isOpen = expandedUid === miner.uid;
-              const gatePassed = miner.hardGatePassed !== false;
+              const gate = gateBadge(miner.hardGatePassed);
               return (
                 <div key={miner.uid} className="min-w-0 p-4">
                   <div className="flex items-start justify-between gap-2">
@@ -267,12 +275,10 @@ export function TelemetryBoard({
                     </div>
                     <span
                       className={`shrink-0 rounded-chip border px-2 py-0.5 font-mono text-[10.5px] font-medium ${
-                        gatePassed
-                          ? "border-green/35 bg-[#16261c] text-green"
-                          : "border-red/35 bg-[#2a1719] text-red"
+                        gate.tone
                       }`}
                     >
-                      {gatePassed ? "PASS" : "FAIL"}
+                      {gate.text}
                     </span>
                   </div>
 
@@ -394,7 +400,7 @@ export function TelemetryBoard({
               <tbody className="divide-y divide-white/[.06]">
                 {miners.map((miner) => {
                   const isOpen = expandedUid === miner.uid;
-                  const gatePassed = miner.hardGatePassed !== false;
+                  const gate = gateBadge(miner.hardGatePassed);
                   return (
                     <React.Fragment key={miner.uid}>
                       <tr className="transition-colors hover:bg-white/[.03]">
@@ -406,12 +412,10 @@ export function TelemetryBoard({
                         <td className="px-4 py-3 font-mono text-[12px]">
                           <span
                             className={`rounded-chip border px-2 py-0.5 text-[11px] font-medium ${
-                              gatePassed
-                                ? "border-green/35 bg-[#16261c] text-green"
-                                : "border-red/35 bg-[#2a1719] text-red"
+                              gate.tone
                             }`}
                           >
-                            {gatePassed ? "PASS" : "FAIL"}
+                            {gate.text}
                           </span>
                           <span className="ml-2 text-dim">{miner.hardGateReason}</span>
                         </td>

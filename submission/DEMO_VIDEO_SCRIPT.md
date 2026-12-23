@@ -4,7 +4,7 @@
 - **Pitch Video (01:14):** https://youtu.be/jQbbuxBjKwk
 - **Live Demo Video (02:33):** https://youtu.be/bHSW1bOWP6M
 
-**Live Hosted Surfaces:** `https://vantage-subnet.vercel.app` (Web Portal, 24/7 `live_finney_rpc` + Dec 15 fallback snapshot) | `https://48-193-41-41.sslip.io` (Azure HTTPS Gateway, parked `VM deallocated` Dec 15, 2026 - Jan 5, 2027 to conserve Student credits; returns live for Jan 19 - Jan 23 judging)  
+**Live Hosted Surfaces:** `https://vantage-subnet.vercel.app` (Web Portal, 24/7 `live_finney_rpc` + Dec 15 fallback snapshot) | `https://48-193-41-41.sslip.io` (Azure HTTPS Gateway, back on since Dec 23, 2026, planned to Jan 23, 2027)  
 **Target Duration (Script Shot Plan):** 2 minutes 45 seconds (1080p, 30fps, clean terminal + browser split or quick cuts; published Pitch v11 is `01:14` and Live Demo v7 is `02:33`)  
 **Prep Time:** < 15 minutes  
 **Pre-Flight Setup (local dev):**
@@ -29,7 +29,7 @@
 - **Visual Cue:** Browser Tab 2 (`/workbench`), then trigger the Chrome MV3 extension popup and a blocked `POST /v1/rpc` call, plus terminal `curl` check.
 - **Terminal Command (local dev):**
   ```bash
-  # Local dev quickstart (Azure HTTPS gateway https://48-193-41-41.sslip.io/health is parked Dec 15 - Jan 5, 2027; returns live for Jan 19 - Jan 23 judging)
+  # Local dev quickstart (Azure HTTPS gateway https://48-193-41-41.sslip.io/health is back on since Dec 23, 2026, planned to Jan 23, 2027)
   curl -sS http://127.0.0.1:8080/health
   curl -sS "http://127.0.0.1:8080/v1/check?url=https://canary.local/permit2-kit"
   ```
@@ -64,6 +64,6 @@
   ```bash
   python -m scripts.ops.checkpoint2_readiness --testnet-proof artifacts/phase3/testnet_proof.json --docker-proof artifacts/phase3/docker_sandbox_proof.json
   ```
-- **On-Screen Action:** Show `VERIFIED_LOCAL: VERIFIED`, `zero_em_dashes: VERIFIED`, and `PHASE3_EXTERNAL: 3/4 VERIFIED` from the readiness CLI, alongside the Azure HTTPS gateway (`https://48-193-41-41.sslip.io`, parked Dec 15 - Jan 5, 2027 to conserve Student credits; returns live for Jan 19 - Jan 23 judging) paired with Azure miners `UID 6/7` at the `0.25x` datacenter cap, the Vercel portal (`https://vantage-subnet.vercel.app`), and Chain 945 v3 MerkleRegistry `0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`. State clearly that the CLI's remaining proof is independent physical/residential multi-region egress; show the Ubuntu 24.04 VPS bootstrapper as the deployment path, not as completed proof.
+- **On-Screen Action:** Show `VERIFIED_LOCAL: VERIFIED`, `zero_em_dashes: VERIFIED`, and `PHASE3_EXTERNAL: 3/4 VERIFIED` from the readiness CLI, alongside the Azure HTTPS gateway (`https://48-193-41-41.sslip.io`, back on since Dec 23, 2026, planned to Jan 23, 2027) paired with Azure miners `UID 6/7` at the `0.25x` datacenter cap, the Vercel portal (`https://vantage-subnet.vercel.app`), and Chain 945 v3 MerkleRegistry `0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`. State clearly that the CLI's remaining proof is independent physical/residential multi-region egress; show the Ubuntu 24.04 VPS bootstrapper as the deployment path, not as completed proof.
 - **Voiceover:**
   > "Our 6-job CI suite is green with 789 unique tests (194 Cargo, 481 Python, 77 Foundry [CI prints 76], and 37 Web) and zero skipped tests on Rust, Bittensor v11, Playwright, and Foundry, plus an offline make prove-mechanism prover neutralizing 15 of 15 attacks with zero drift across Python, Rust, and TypeScript. Mechanism v2 adds quality-floored Reserve Burn to UID 0, 5-kit blind canary rotation, cross-prefix collusion defense, and non-cloaked phishing detection across our Workbench, Chrome MV3 extension, and @vantage_subnet_bot Telegram Guard. Gates 1 through 4 are live across our UID 10001 Docker sandbox, Finney NetUID 682, Chain 945 v3, the Azure HTTPS gateway at https://48-193-41-41.sslip.io, and Vercel. Candidly, the readiness CLI remains at 3 of 4 external proofs because our Azure miners run in AS8075 at the 0.25x datacenter tier; 1.0x residential CGNAT multi-region expansion via our Ubuntu bootstrapper is queued ahead of Final Submission on January 19, 2027. Vantage: see what scanners miss."

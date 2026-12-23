@@ -1244,6 +1244,11 @@ def _is_cache_fresh(last_seen_at: Any, ttl_s: float = LIVE_SCAN_CACHE_TTL_S) -> 
 
 
 def _normalize_network_witness(raw: Any) -> Optional[Dict[str, Any]]:
+    """Witness fields for the public telemetry route.
+
+    The address a miner browses from is left out: it can be somebody's home. The axon address stays,
+    because the miner publishes it on chain itself.
+    """
     if not isinstance(raw, dict):
         return None
 
@@ -1266,7 +1271,6 @@ def _normalize_network_witness(raw: Any) -> Optional[Dict[str, Any]]:
         "egress_binding_basis": _opt_str("egress_binding_basis"),
         "axon_matches_egress": axon_matches,
         "axon_observed_ip": _opt_str("axon_observed_ip"),
-        "external_witness_egress_ip": _opt_str("external_witness_egress_ip"),
         "probe_timestamp_utc": _opt_str("probe_timestamp_utc"),
         "resolved_target_ip": _opt_str("resolved_target_ip"),
         "dns_answers": dns_answers,

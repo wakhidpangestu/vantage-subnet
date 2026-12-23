@@ -1234,6 +1234,9 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
         ? (data.weights as Record<string, unknown>)
         : null;
 
+    const mechanism = (data.mechanism ?? {}) as Record<string, unknown>;
+    const burnUid = parseFiniteNumber(mechanism.reserve_burn_uid);
+
     // Map real backend miner rows directly without inheriting fake fields from DEMO_MINERS
     const miners: MinerTelemetryRow[] = data.miners.map((rawMiner: unknown, idx: number) => {
       const m = (rawMiner ?? {}) as Record<string, unknown>;
@@ -1269,7 +1272,10 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
       const canaryPassed: boolean | null = rawCanary != null ? Boolean(rawCanary) : null;
 
       const rawHardGate = m.hardGatePassed ?? m.hard_gate_passed;
-      const hardGatePassed: boolean | null = rawHardGate != null ? Boolean(rawHardGate) : null;
+      // UID 0 takes the share that no miner earned. It answers no probes, so no gate applies.
+      const isBurn = uidVal === burnUid;
+      const hardGatePassed: boolean | null =
+        rawHardGate != null && !isBurn ? Boolean(rawHardGate) : null;
 
       const latencyMs = parseFiniteNumber(m.latencyMs ?? m.latency_ms);
       const correctness = parseFiniteNumber(m.correctness);
@@ -1293,7 +1299,9 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
 
       const reason =
         pickNonEmptyString(m.hardGateReason ?? m.hard_gate_reason) ??
-        (canaryPassed === false
+        (isBurn
+          ? "Validator: takes and burns what miners did not earn"
+          : canaryPassed === false
           ? "Failed rotating canary"
           : hardGatePassed === false
           ? "Hard gate failed"
@@ -1311,7 +1319,7 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
 
       return {
         uid: uidVal,
-        label: pickNonEmptyString(m.label) ?? `miner_${uidVal}`,
+        label: pickNonEmptyString(m.label) ?? (isBurn ? "validator_burn" : `miner_${uidVal}`),
         region,
         ...(regionClaimStatus !== undefined ? { regionClaimStatus } : {}),
         asnTier,
