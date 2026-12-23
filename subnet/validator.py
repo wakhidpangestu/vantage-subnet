@@ -3887,10 +3887,10 @@ def _issue_per_miner_challenges(
     return out
 
 
-def _chain_epoch_index(subtensor: Any, netuid: int) -> Optional[int]:
-    """The subnet's epoch counter, or None when the client cannot read it."""
+def _chain_epoch(subtensor: Any, netuid: int) -> Optional[List[int]]:
+    """``[netuid, epoch counter]``, or None when the client cannot read it."""
     try:
-        return int(subtensor.epochs.epoch_status(int(netuid))["epoch_index"])
+        return [int(netuid), int(subtensor.epochs.epoch_status(int(netuid))["epoch_index"])]
     except Exception:
         return None
 
@@ -3902,7 +3902,7 @@ def _already_committed_this_epoch(validator: "BaseValidator", subtensor: Any, ne
     wins. With two commits in flight, older weights can overwrite newer ones.
     """
     last = validator.runtime_metadata.get("last_weight_commit_epoch")
-    return last is not None and _chain_epoch_index(subtensor, netuid) == last
+    return last is not None and _chain_epoch(subtensor, netuid) == last
 
 
 def _submit_validator_weights(
@@ -3992,10 +3992,12 @@ def _submit_validator_weights(
         validator.runtime_metadata["last_weight_tx_status"] = "crv3_committed"
         validator.runtime_metadata["last_weight_reveal_round"] = reveal_round
         # Read after the commit: it may have landed just past an epoch boundary.
-        validator.runtime_metadata["last_weight_commit_epoch"] = _chain_epoch_index(subtensor, netuid)
+        validator.runtime_metadata["last_weight_commit_epoch"] = _chain_epoch(subtensor, netuid)
     else:
         validator.runtime_metadata["last_weight_tx_status"] = inclusion["status"]
     validator.runtime_metadata["last_weight_inclusion"] = inclusion
+    # A restart before the end of the step must not forget this commit and send a second one.
+    validator._save_state()
 
 
 def _run_canary_checks(
