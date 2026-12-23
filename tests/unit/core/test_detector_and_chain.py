@@ -1923,6 +1923,36 @@ def test_validator_plain_and_crv3_timelocked_weights_commit(monkeypatch, tmp_pat
     assert v_crv3.runtime_metadata["last_weight_inclusion"]["extrinsic_id"] == "6820-2"
     assert v_crv3.runtime_metadata["last_weight_inclusion"]["block_number"] == 6820
 
+    # 2b. One sealed commit per chain epoch: a second one could open later with older weights.
+    class _EpochSubtensor(_Crv3Subtensor):
+        epoch = 7
+
+        @property
+        def epochs(self):
+            return types.SimpleNamespace(epoch_status=lambda _netuid: {"epoch_index": self.epoch})
+
+    epoch_sub = _EpochSubtensor()
+    statuses = []
+    with TestClient(create_miner_app(m_plain, caller_policy=CallerPolicy(allow_open=True))) as client:
+        for epoch in (7, 7, 8):
+            epoch_sub.epoch = epoch
+            run_validator_step(
+                validator=v_crv3,
+                target_url="https://crv3-live.example/",
+                mode="bittensor",
+                wallet=types.SimpleNamespace(hotkey=kp),
+                subtensor=epoch_sub,
+                netuid=682,
+                network="finney",
+                client=client,
+                force_probe=True,
+            )
+            statuses.append(v_crv3.runtime_metadata["last_weight_tx_status"])
+    assert statuses == ["crv3_committed", "skipped_already_committed_this_epoch", "crv3_committed"]
+    assert len(executed_intents) == 3
+    restarted = BaseValidator(state_path=tmp_path / "crv3_state.json")
+    assert restarted.runtime_metadata["last_weight_commit_epoch"] == 8
+
     # 3. No CommitWeights intent: the validator must refuse rather than hand-build a timelock
     #    commit. A JSON payload sealed for a fixed "30s" is accepted by the commit extrinsic but
     #    cannot be SCALE-decoded as WeightsTlockPayload at reveal, so the weights would be lost

@@ -3887,6 +3887,24 @@ def _issue_per_miner_challenges(
     return out
 
 
+def _chain_epoch_index(subtensor: Any, netuid: int) -> Optional[int]:
+    """The subnet's epoch counter, or None when the client cannot read it."""
+    try:
+        return int(subtensor.epochs.epoch_status(int(netuid))["epoch_index"])
+    except Exception:
+        return None
+
+
+def _already_committed_this_epoch(validator: "BaseValidator", subtensor: Any, netuid: int) -> bool:
+    """True when a sealed weight commit from this chain epoch is still waiting to open.
+
+    Commits of one epoch open together, each at its own drand round, and the last one to open
+    wins. With two commits in flight, older weights can overwrite newer ones.
+    """
+    last = validator.runtime_metadata.get("last_weight_commit_epoch")
+    return last is not None and _chain_epoch_index(subtensor, netuid) == last
+
+
 def _submit_validator_weights(
     validator: "BaseValidator",
     *,
@@ -3973,6 +3991,8 @@ def _submit_validator_weights(
         inclusion["block_number"] = block_num_val
         validator.runtime_metadata["last_weight_tx_status"] = "crv3_committed"
         validator.runtime_metadata["last_weight_reveal_round"] = reveal_round
+        # Read after the commit: it may have landed just past an epoch boundary.
+        validator.runtime_metadata["last_weight_commit_epoch"] = _chain_epoch_index(subtensor, netuid)
     else:
         validator.runtime_metadata["last_weight_tx_status"] = inclusion["status"]
     validator.runtime_metadata["last_weight_inclusion"] = inclusion
@@ -4305,7 +4325,9 @@ def run_validator_step(
             failed_canary_uids=failed_canary_uids,
         )
         nonzero = {uid: w for uid, w in weights.items() if w > 0.0}
-        if nonzero:
+        if nonzero and _already_committed_this_epoch(validator, subtensor, int(netuid)):
+            validator.runtime_metadata["last_weight_tx_status"] = "skipped_already_committed_this_epoch"
+        elif nonzero:
             try:
                 _submit_validator_weights(
                     validator, subtensor=subtensor, wallet=wallet, netuid=int(netuid), nonzero=nonzero
