@@ -247,6 +247,13 @@
     }
   }
 
+  function signalsFromPublicLists(check) {
+    return (
+      check.execution_mode === "public_lists" ||
+      (Array.isArray(check.drainer_signals) && check.drainer_signals.some((s) => String(s).startsWith("public_blocklist:")))
+    );
+  }
+
   function renderCheck(check) {
     if (!check) {
       statusPill.textContent = "UNSCANNED";
@@ -262,6 +269,8 @@
 
     const isRisk = isThreatVerdict(check);
     const isSafe = !isRisk && (check.verdict === "SAFE_PASS" || Boolean(check.cached));
+    const isCaution = !isRisk && !isSafe && /^(CAUTION|REVIEW)_/.test(String(check.verdict || ""));
+    const publicReason = check.reason && signalsFromPublicLists(check) ? String(check.reason) : "";
     const statusClass = String(check.status_class || "").toLowerCase();
     const isPhishing = isRisk && !check.is_cloaked && !check.is_cloaking;
 
@@ -271,6 +280,9 @@
     } else if (isSafe) {
       statusPill.textContent = "SAFE";
       statusPill.className = "pill pill-safe";
+    } else if (isCaution) {
+      statusPill.textContent = "CAUTION";
+      statusPill.className = "pill pill-warn";
     } else {
       statusPill.textContent = "UNSCANNED";
       statusPill.className = "pill pill-neutral";
@@ -291,7 +303,11 @@
     });
 
     if (verdictSummaryEl) {
-      if (isPhishing || statusClass === "phishing_risk" || statusClass === "brand_impersonation") {
+      if (publicReason) {
+        verdictSummaryEl.hidden = false;
+        verdictSummaryEl.className = "verdict-summary " + (isRisk || isCaution ? "summary-warn" : "summary-neutral");
+        verdictSummaryEl.textContent = publicReason;
+      } else if (isPhishing || statusClass === "phishing_risk" || statusClass === "brand_impersonation") {
         verdictSummaryEl.hidden = false;
         verdictSummaryEl.className = "verdict-summary summary-warn";
         verdictSummaryEl.textContent =

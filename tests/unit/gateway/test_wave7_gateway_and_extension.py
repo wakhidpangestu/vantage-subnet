@@ -1468,8 +1468,13 @@ const listeners = [];
 vm.runInNewContext(bgCode, {
   URL,
   Date,
-  fetch: async (_url, opts) => {
-    seenHeaders.push((opts && opts.headers) || {});
+  fetch: async (url, opts) => {
+    const headers = (opts && opts.headers) || {};
+    if (!String(url).startsWith(store.apiBaseUrl)) {
+      assert.strictEqual(headers["X-API-Key"], undefined, "the gateway key must stay on the gateway");
+      return { ok: false, status: 503, async json() { return {}; } };
+    }
+    seenHeaders.push(headers);
     return { ok: true, status: 200, async json() { return { blocked: false, verdict: "SAFE_PASS" }; } };
   },
   chrome: {
@@ -2663,7 +2668,8 @@ function makeWindow(hrefVal, opts) {
 
   // 6. VANTAGE_SET_OVERRIDE / VANTAGE_CLEAR_OVERRIDE / VANTAGE_CLEAR_HISTORY security + 5m TTL + guardHistory
   let rpcServerCalls = 0;
-  const bgOvr = makeBgHarness(async () => {
+  const bgOvr = makeBgHarness(async (url) => {
+    if (String(url).includes("/api/check")) return { ok: false, status: 503, async json() { return {}; } };
     rpcServerCalls += 1;
     return { ok: true, status: 200, async json() { return { blocked: true, reasons: ["Cloaked origin"] }; } };
   });

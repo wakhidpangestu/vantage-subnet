@@ -1,56 +1,67 @@
-"""Train the Tier-1 phishing-origin classifier and export it to ONNX for Rust inference.
+"""Train the Tier-1 phishing-origin classifier and export it to ONNX for Rust and web inference.
 
-Data (both public, recorded with their SHA-256 in the output):
-  phishing  MetaMask eth-phishing-detect `src/config.json` blacklist (curated wallet-phishing domains)
-  benign    Tranco top-1M research ranking, ranks 1..BENIGN_MAX_RANK, minus anything on the blacklist,
-            plus every protocol homepage listed by DefiLlama (api.llama.fi/protocols), weighted up so
-            the model does not learn "looks like crypto" = phishing. The live top-20 DeFi frontends
-            used as a check are removed from training by registrable domain.
+Data, all from public Git repositories and recorded with commit or SHA-256 in the output:
+  phishing  MetaMask eth-phishing-detect and Scam Sniffer scam-database, every daily snapshot up to
+            CUTOFF (see scripts/ops/blocklist_study.py, which downloads and pins them)
+  benign    Chrome UX Report top-1M sites (zakird/crux-top-lists), plus real crypto project sites from
+            ethereum-lists/chains and trustwallet/assets, weighted up so the model does not learn
+            "looks like crypto" = phishing
 
-Features (identical in rust/crates/vantage-ml, pinned by tests/parity.json there):
-  host normalized (lower case, no scheme/path/port, no leading "www.", no trailing dot), wrapped as
-  "^host$"; character 3-, 4- and 5-grams hashed with 32-bit FNV-1a into 16384 buckets, counted and
-  L2-normalized; then 6 numeric features: length/64, digit ratio, hyphens/5, dots/5, punycode flag,
-  character entropy/5 (each capped at 1).
+Split, so that the reported numbers look like production:
+  phishing test  domains that first appeared on either list AFTER the cutoff, whose site is not in training
+  benign test    15% of benign sites, held out by site. Another 15% picks the threshold.
+
+Features (identical in rust/crates/vantage-ml and web/src/lib/origin-model.mjs, pinned by
+tests/parity.json): host normalized (lower case, no scheme/path/port, no leading "www.", no trailing
+dot), wrapped as "^host$"; character 3-, 4- and 5-grams hashed with 32-bit FNV-1a into 65536 buckets,
+counted and L2-normalized; then 6 numeric features: length/64, digit ratio, hyphens/5, dots/5, punycode
+flag, character entropy/5 (each capped at 1).
 Model: L2 logistic regression, exported as MatMul + Add + Sigmoid (plain ONNX opset 13).
 
-  python scripts/ml/train_domain_classifier.py --phishing-json config.json --tranco-zip top-1m.csv.zip \
-      --defillama-json protocols.json
+  python scripts/ml/train_domain_classifier.py --snapshots DIR --cutoff 2026-12-13 --crux current.csv.gz \
+      --chains-repo chains --trustwallet-repo assets
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
+import gzip
 import hashlib
-import io
 import json
 import math
-import random
-import sys
-import zipfile
-from datetime import datetime, timezone
+from multiprocessing import Pool
 from pathlib import Path
-from typing import Dict, List, Sequence, Tuple
+import random
+import subprocess
+import sys
+from typing import Any, Dict, Iterable, List, Sequence, Set, Tuple
 
 import numpy as np
 import onnx
 from onnx import TensorProto, helper, numpy_helper
 from onnx.reference import ReferenceEvaluator
 from scipy import sparse
-from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import precision_recall_fscore_support, roc_auc_score
-from sklearn.model_selection import train_test_split
+from sklearn.linear_model import SGDClassifier
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.ops.blocklist_study import entries  # noqa: E402
+from scripts.ops.field_study import site_of, wilson_interval  # noqa: E402
+
 CRATE = ROOT / "rust" / "crates" / "vantage-ml"
-BUCKETS = 16384
+WEB_MODEL = ROOT / "web" / "data" / "origin-model.json"
+BUCKETS = 65536
 NGRAMS = (3, 4, 5)
 N_NUMERIC = 6
 FEATURES = BUCKETS + N_NUMERIC
-BENIGN_MAX_RANK = 300_000
 SEED = 42
-DEFI_WEIGHT = 8.0
-CRYPTO_WORDS = ("swap", "wallet", "finance", "bridge", "dex", "nft", "chain", "defi", "coin", "token", "crypto", "stake", "airdrop", "claim")
+CRYPTO_WEIGHT = 8.0
+CRUX_TRAIN = 450_000
+CRUX_EVAL = 100_000
+MAX_CRYPTO_FPR = 0.01
 
 
 def normalize(host: str) -> str:
@@ -66,11 +77,6 @@ def normalize(host: str) -> str:
     if h.startswith("www."):
         h = h[4:]
     return h
-
-
-def registrable(host: str) -> str:
-    parts = normalize(host).split(".")
-    return ".".join(parts[-2:])
 
 
 def fnv1a(data: bytes) -> int:
@@ -108,22 +114,6 @@ def featurize(host: str) -> Tuple[Dict[int, float], List[float]]:
     return grams, numeric
 
 
-def matrix(hosts: Sequence[str]) -> sparse.csr_matrix:
-    rows, cols, vals = [], [], []
-    for r, host in enumerate(hosts):
-        grams, numeric = featurize(host)
-        for k, v in grams.items():
-            rows.append(r)
-            cols.append(k)
-            vals.append(v)
-        for j, v in enumerate(numeric):
-            if v:
-                rows.append(r)
-                cols.append(BUCKETS + j)
-                vals.append(v)
-    return sparse.csr_matrix((np.array(vals, dtype=np.float32), (rows, cols)), shape=(len(hosts), FEATURES))
-
-
 def dense(host: str) -> np.ndarray:
     grams, numeric = featurize(host)
     x = np.zeros(FEATURES, dtype=np.float32)
@@ -131,21 +121,6 @@ def dense(host: str) -> np.ndarray:
         x[k] = v
     x[BUCKETS:] = numeric
     return x
-
-
-def metrics(y: np.ndarray, p: np.ndarray, thr: float) -> Dict[str, float]:
-    pred = (p >= thr).astype(int)
-    pr, rc, f1, _ = precision_recall_fscore_support(y, pred, average="binary", zero_division=0)
-    neg = y == 0
-    return {
-        "threshold": round(thr, 4),
-        "precision": round(float(pr), 4),
-        "recall": round(float(rc), 4),
-        "f1": round(float(f1), 4),
-        "false_positive_rate": round(float(pred[neg].mean()) if neg.any() else 0.0, 5),
-        "roc_auc": round(float(roc_auc_score(y, p)), 4) if len(set(y.tolist())) == 2 else None,
-        "n": int(len(y)),
-    }
 
 
 def export_onnx(coef: np.ndarray, intercept: float, path: Path) -> None:
@@ -168,128 +143,172 @@ def export_onnx(coef: np.ndarray, intercept: float, path: Path) -> None:
     path.write_bytes(model.SerializeToString())
 
 
+def _csr_part(hosts: Sequence[str]) -> Tuple[List[int], List[int], List[float]]:
+    indptr, cols, vals = [0], [], []
+    for host in hosts:
+        grams, numeric = featurize(host)
+        cols.extend(grams)
+        vals.extend(grams.values())
+        for j, v in enumerate(numeric):
+            if v:
+                cols.append(BUCKETS + j)
+                vals.append(v)
+        indptr.append(len(cols))
+    return indptr, cols, vals
+
+
+def _csr(hosts: Sequence[str]) -> sparse.csr_matrix:
+    indptr, cols, vals = _csr_part(hosts)
+    return sparse.csr_matrix((np.array(vals, dtype=np.float32), cols, indptr), shape=(len(hosts), FEATURES))
+
+
+def matrix(hosts: Sequence[str]) -> sparse.csr_matrix:
+    chunks = [hosts[i : i + 5000] for i in range(0, len(hosts), 5000)]
+    if len(chunks) < 4:
+        return _csr(hosts)
+    with Pool() as pool:
+        return sparse.vstack(pool.map(_csr, chunks)).tocsr()
+
+
+def listed_hosts(paths: Iterable[Path]) -> Set[str]:
+    """Listed hosts. Entries that name one page of a larger site are not a label for the site."""
+    return {normalize(e) for p in paths for e in entries(p.read_text(encoding="utf-8")) if "/" not in e}
+
+
+def crypto_sites(chains: Path, trustwallet: Path) -> Set[str]:
+    urls: List[Any] = []
+    for path in chains.glob("_data/chains/*.json"):
+        chain = json.loads(path.read_text(encoding="utf-8"))
+        urls += [chain.get("infoURL"), *(e.get("url") for e in chain.get("explorers", []))]
+    for path in trustwallet.glob("blockchains/*/info/info.json"):
+        info = json.loads(path.read_text(encoding="utf-8"))
+        urls += [info.get("website"), info.get("explorer")]
+    hosts = {normalize(u) for u in urls if isinstance(u, str)}
+    return {h for h in hosts if "." in h and h != "github.com"}
+
+
+def git_head(repo: Path) -> str:
+    return subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def rate(p: np.ndarray, threshold: float) -> Dict[str, Any]:
+    hits = int((p >= threshold).sum())
+    return {"n": len(p), "flagged": hits, "share": round(hits / len(p), 4), "ci95": wilson_interval(hits, len(p))}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--phishing-json", type=Path, required=True)
-    ap.add_argument("--tranco-zip", type=Path, required=True)
-    ap.add_argument("--defillama-json", type=Path, required=True)
-    ap.add_argument("--metrics-out", type=Path, default=ROOT / "artifacts" / "phase3" / "tier1_domain_classifier.json")
+    ap.add_argument("--snapshots", type=Path, required=True, help="Directory filled by blocklist_study download.")
+    ap.add_argument("--cutoff", required=True, help="Last snapshot date (YYYY-MM-DD) used for training.")
+    ap.add_argument("--crux", type=Path, required=True)
+    ap.add_argument("--chains-repo", type=Path, required=True)
+    ap.add_argument("--trustwallet-repo", type=Path, required=True)
+    ap.add_argument("--metrics-out", type=Path, default=ROOT / "artifacts" / "real_world" / "origin_model.json")
     args = ap.parse_args()
 
-    raw_phish = args.phishing_json.read_bytes()
-    raw_tranco = args.tranco_zip.read_bytes()
-    raw_llama = args.defillama_json.read_bytes()
-    cfg = json.loads(raw_phish)
-    phish = sorted({normalize(d) for d in cfg["blacklist"] if normalize(d)})
-    phish_set = set(phish)
-    allow = sorted({normalize(d) for d in cfg.get("whitelist", []) + cfg.get("fuzzylist", [])})
-    with zipfile.ZipFile(io.BytesIO(raw_tranco)) as z:
-        lines = z.read(z.namelist()[0]).decode().splitlines()
-    benign_all = []
-    for line in lines[:BENIGN_MAX_RANK]:
-        d = normalize(line.split(",", 1)[1])
-        if d and d not in phish_set:
-            benign_all.append(d)
+    lists = ("metamask", "scamsniffer")
+    days = {name: sorted((args.snapshots / name).glob("*.json")) for name in lists}
+    phish = listed_hosts(p for name in lists for p in days[name] if p.stem <= args.cutoff)
+    phish_sites = {site_of(h) for h in phish}
+    later = {
+        name: sorted(h for h in listed_hosts(p for p in days[name] if p.stem > args.cutoff) - phish if site_of(h) not in phish_sites)
+        for name in lists
+    }
+    listed = phish.union(*later.values())
+    config = json.loads(days["metamask"][-1].read_text(encoding="utf-8"))
+    allow = {normalize(d) for d in config["whitelist"] + config["fuzzylist"]}
+
+    crux = [normalize(r.rsplit(",", 1)[0]) for r in gzip.decompress(args.crux.read_bytes()).decode("utf-8").splitlines()[1:]]
+    crypto = crypto_sites(args.chains_repo, args.trustwallet_repo) - listed
+    popular = sorted(set(crux) - listed - crypto)
     wild = json.loads((ROOT / "artifacts" / "phase3" / "wild_corpus_benchmark.json").read_text(encoding="utf-8"))
     live = sorted({normalize(s["url"]) for s in wild["live_defi"]["sites"]})
-    live_reg = {registrable(h) for h in live}
-    defi = sorted({
-        normalize(p["url"]) for p in json.loads(raw_llama)
-        if isinstance(p.get("url"), str) and p["url"].startswith("http")
-    } - phish_set)
-    defi = [d for d in defi if d and "." in d and registrable(d) not in live_reg]
-    defi_set = set(defi)
+    live_sites = {site_of(h) for h in live}
+
     rng = random.Random(SEED)
-    tranco = set(rng.sample(benign_all, min(len(phish), len(benign_all))))
-    benign = sorted((tranco | set(allow) | defi_set) - {h for h in tranco if registrable(h) in live_reg})
-    hosts = phish + benign
-    y = np.array([1] * len(phish) + [0] * len(benign))
-    weights = np.array([1.0] * len(phish) + [DEFI_WEIGHT if h in defi_set else 1.0 for h in benign])
-    print(f"phishing {len(phish)}  benign {len(benign)} (tranco sample, {len(allow)} allowlisted, {len(defi)} DefiLlama)")
+    sites = sorted({site_of(h) for h in crypto.union(popular)} - live_sites)
+    rng.shuffle(sites)
+    cut = len(sites) * 15 // 100
+    calibration, test = set(sites[:cut]), set(sites[cut : 2 * cut])
+    rng.shuffle(popular)
 
-    idx = np.arange(len(hosts))
-    tr, te = train_test_split(idx, test_size=0.2, random_state=SEED, stratify=y)
-    X = matrix(hosts)
-    clf = LogisticRegression(C=8.0, solver="liblinear", max_iter=300)  # liblinear: deterministic
-    clf.fit(X[tr], y[tr], sample_weight=weights[tr])
-    p_te = clf.predict_proba(X[te])[:, 1]
-    y_te = y[te]
+    def pick(hosts: Iterable[str], where: Set[str], limit: int = sys.maxsize) -> List[str]:
+        return [h for h in hosts if site_of(h) in where][:limit]
 
-    # Threshold for at most 1% false positives, chosen on the training split only.
-    p_tr = clf.predict_proba(X[tr])[:, 1]
-    thr_1pct = float(np.quantile(p_tr[y[tr] == 0], 0.99))
+    train_sites = set(sites[2 * cut :])
+    crypto_sorted = sorted(crypto)
+    pop_train, crypto_train = pick(popular, train_sites, CRUX_TRAIN), pick(crypto_sorted, train_sites)
+    held = {
+        "crypto_calibration": pick(crypto_sorted, calibration),
+        "crypto_test": pick(crypto_sorted, test),
+        "popular_test": pick(popular, test, CRUX_EVAL),
+        "live_defi": live,
+        **{f"new_{name}": hosts for name, hosts in later.items()},
+    }
 
-    test_hosts = [hosts[i] for i in te]
-    crypto_benign = [i for i, h in enumerate(test_hosts) if y_te[i] == 0 and any(w in h for w in CRYPTO_WORDS)]
-    defi_test = [i for i, h in enumerate(test_hosts) if y_te[i] == 0 and h in defi_set]
-    live_p = clf.predict_proba(matrix(live))[:, 1]
+    positives = sorted(phish)
+    negatives = pop_train + sorted(allow - phish - set(live))
+    hosts = positives + negatives + crypto_train
+    y = np.array([1] * len(positives) + [0] * (len(negatives) + len(crypto_train)))
+    weights = np.array([1.0] * (len(positives) + len(negatives)) + [CRYPTO_WEIGHT] * len(crypto_train))
+    clf = SGDClassifier(loss="log_loss", alpha=1e-7, max_iter=12, tol=None, average=True, random_state=SEED)
+    clf.fit(matrix(hosts), y, sample_weight=weights)
+    coef, intercept = clf.coef_[0].astype(np.float32), float(clf.intercept_[0])
 
-    coef = clf.coef_[0].astype(np.float32)
-    intercept = float(clf.intercept_[0])
     model_path = CRATE / "model" / "domain_phishing.onnx"
-    model_path.parent.mkdir(parents=True, exist_ok=True)
     export_onnx(coef, intercept, model_path)
-
-    # The ONNX graph must reproduce the trained model exactly.
     sess = ReferenceEvaluator(str(model_path))
-    probe = test_hosts[:256]
-    xs = np.stack([dense(h) for h in probe])
-    p_onnx = sess.run(None, {"x": xs})[0][:, 0]
-    p_skl = clf.predict_proba(matrix(probe))[:, 1]
-    max_diff = float(np.max(np.abs(p_onnx - p_skl)))
-    assert max_diff < 1e-4, max_diff
 
-    parity_hosts = probe[:48] + live[:8] + ["https://www.app.uniswap.org/swap?x=1", "XN--80AK6AA92E.COM.", "claim-airdrop-uniswap.io", "metamask-wallet-restore.app"]
-    parity = [{"input": h, "normalized": normalize(h), "p": float(sess.run(None, {"x": dense(h)[None, :]})[0][0, 0])} for h in parity_hosts]
-    (CRATE / "tests").mkdir(parents=True, exist_ok=True)
+    def score(names: Sequence[str]) -> np.ndarray:
+        return clf.predict_proba(matrix(names))[:, 1]
+
+    p = {name: score(names) for name, names in held.items()}
+    # Smallest threshold that flags at most 1% of the crypto sites kept aside for this choice.
+    ranked = np.sort(p["crypto_calibration"])[::-1]
+    threshold = float(np.nextafter(np.float32(ranked[int(len(ranked) * MAX_CRYPTO_FPR)]), np.float32(1.0)))
+
+    probe = [h for hosts_ in held.values() for h in hosts_[:12]]
+    probe += ["https://www.app.uniswap.org/swap?x=1", "XN--80AK6AA92E.COM.", "claim-airdrop-uniswap.io", "metamask-wallet-restore.app"]
+    parity = [{"input": h, "normalized": normalize(h), "p": float(sess.run(None, {"x": dense(h)[None, :]})[0][0, 0])} for h in probe]
+    max_diff = float(np.max(np.abs(np.array([x["p"] for x in parity]) - score(probe))))
+    assert max_diff < 1e-4, max_diff
     (CRATE / "tests" / "parity.json").write_text(json.dumps(parity, indent=1) + "\n", encoding="utf-8")
 
     meta = {
         "model": "logistic regression over hashed character n-grams",
         "buckets": BUCKETS, "ngrams": list(NGRAMS), "numeric_features": N_NUMERIC, "features": FEATURES,
-        "hash": "fnv1a32(utf8 n-gram of '^host$') % buckets", "threshold_default": 0.5,
-        "threshold_fpr_1pct": round(thr_1pct, 4),
+        "hash": "fnv1a32(utf8 n-gram of '^host$') % buckets",
+        "threshold_high_risk": round(threshold, 6),
+        "trained_on_lists_up_to": args.cutoff,
     }
     (CRATE / "model" / "domain_phishing.meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    WEB_MODEL.parent.mkdir(parents=True, exist_ok=True)
+    web = {**meta, "intercept": intercept, "weights_f32le_base64": base64.b64encode(coef.astype("<f4").tobytes()).decode("ascii")}
+    WEB_MODEL.write_text(json.dumps(web) + "\n", encoding="utf-8")
 
+    threshold = meta["threshold_high_risk"]
     report = {
-        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "schema": "vantage-origin-model/2",
         "data": {
-            "phishing_source": "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/main/src/config.json (blacklist)",
-            "phishing_sha256": hashlib.sha256(raw_phish).hexdigest(),
-            "benign_source": f"https://tranco-list.eu/top-1m.csv.zip ranks 1..{BENIGN_MAX_RANK}, random sample, minus blacklist; plus eth-phishing-detect whitelist/fuzzylist",
-            "benign_sha256": hashlib.sha256(raw_tranco).hexdigest(),
-            "defi_benign_source": f"https://api.llama.fi/protocols homepage hosts, sample weight {DEFI_WEIGHT}",
-            "defi_benign_sha256": hashlib.sha256(raw_llama).hexdigest(),
-            "defi_benign": len(defi),
-            "excluded_from_training": sorted(live_reg),
-            "phishing": len(phish), "benign": len(benign),
-            "split": "stratified 80/20, seed 42",
+            "phishing": f"metamask and scamsniffer daily snapshots {days['metamask'][0].stem} to {args.cutoff}, pinned in blocklist_manifest.json",
+            "crux_sha256": hashlib.sha256(args.crux.read_bytes()).hexdigest(),
+            "ethereum_lists_chains_commit": git_head(args.chains_repo),
+            "trustwallet_assets_commit": git_head(args.trustwallet_repo),
+            "train": {"phishing": len(positives), "popular": len(negatives), "crypto_sites": len(crypto_train)},
+            "phishing_test_window": [args.cutoff, days["metamask"][-1].stem],
         },
         "model": {**meta, "onnx_bytes": model_path.stat().st_size, "onnx_vs_sklearn_max_abs_diff": max_diff},
-        "heldout_threshold_0_5": metrics(y_te, p_te, 0.5),
-        "heldout_threshold_fpr_1pct": metrics(y_te, p_te, thr_1pct),
-        "heldout_crypto_keyword_benign": {
-            "n": len(crypto_benign),
-            "false_positive_rate_0_5": round(float((p_te[crypto_benign] >= 0.5).mean()), 4) if crypto_benign else None,
-            "false_positive_rate_fpr_1pct": round(float((p_te[crypto_benign] >= thr_1pct).mean()), 4) if crypto_benign else None,
-            "note": "benign test domains containing " + ", ".join(CRYPTO_WORDS),
-        },
-        "heldout_defillama_benign": {
-            "n": len(defi_test),
-            "false_positive_rate_0_5": round(float((p_te[defi_test] >= 0.5).mean()), 4) if defi_test else None,
-            "false_positive_rate_fpr_1pct": round(float((p_te[defi_test] >= thr_1pct).mean()), 4) if defi_test else None,
-        },
-        "live_top20_defi": {h: round(float(p), 4) for h, p in zip(live, live_p)},
-        "live_top20_defi_flagged_0_5": int((live_p >= 0.5).sum()),
-        "live_top20_defi_flagged_fpr_1pct": int((live_p >= thr_1pct).sum()),
-        "caveat": "Benign domains are popular sites and phishing domains are curated lookalikes, so a "
-        "random split is easier than the open web. The crypto-keyword slice and the live DeFi hosts "
-        "are the harder checks; scores are a risk signal, not a block decision on their own.",
+        "at_high_risk_threshold": {name: rate(v, threshold) for name, v in p.items() if name != "crypto_calibration"},
+        "live_defi_flagged": [h for h, v in zip(live, p["live_defi"]) if v >= threshold],
+        "limits": [
+            "The score reads the domain name only. It cannot see page content.",
+            "Bucket count and regularisation were compared on this same phishing test window. Re-test on later domains.",
+            "The list operators' own choices decide what counts as phishing here.",
+            "A score is a caution, never a block on its own.",
+        ],
     }
     args.metrics_out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({k: report[k] for k in ("heldout_threshold_0_5", "heldout_threshold_fpr_1pct", "heldout_crypto_keyword_benign", "heldout_defillama_benign", "live_top20_defi_flagged_0_5", "live_top20_defi_flagged_fpr_1pct")}, indent=2))
-    print("onnx max diff", max_diff, "bytes", model_path.stat().st_size)
+    print(json.dumps(report, indent=2))
     return 0
 
 

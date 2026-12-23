@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { publicCheck } from "./public-check.mjs";
 
 export const MAX_PROXY_BODY_BYTES = 256 * 1024;
 export const UPSTREAM_TIMEOUT_MS = 15_000;
@@ -328,10 +329,28 @@ export const PROXY_RESPONSE_HEADERS = Object.freeze({
 /**
  * @param {Request} request
  * @param {string[] | undefined} path
- * @param {{ fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; maxBodyBytes?: number; timeoutMs?: number }} [options]
+ * @param {{ fetchImpl?: typeof fetch; publicCheckImpl?: typeof publicCheck; env?: NodeJS.ProcessEnv; maxBodyBytes?: number; timeoutMs?: number }} [options]
  * @returns {Promise<{ status: number; bodyText: string; headers: Record<string, string> }>}
  */
 export async function proxyGatewayRequest(request, path, options = {}) {
+  const result = await forwardToGateway(request, path, options);
+  const url = new URL(request.url);
+  const isOfflineCheck =
+    result.headers["x-vantage-gateway-status"] === "offline_replay" && (path || []).join("/") === "v1/check";
+  if (!isOfflineCheck) return result;
+
+  // The blocklists do not depend on the subnet, so an offline check still gets a real answer.
+  const lookup = options.publicCheckImpl || publicCheck;
+  const listed = await lookup(url.searchParams.get("url") || "").catch(() => null);
+  if (!listed || !listed.ok) return result;
+  return {
+    ...result,
+    bodyText: JSON.stringify({ ...JSON.parse(result.bodyText), ...listed, gateway_reachable: false, status: "offline" }),
+  };
+}
+
+/** @type {typeof proxyGatewayRequest} */
+async function forwardToGateway(request, path, options) {
   const env = options.env || process.env;
   const fetchImpl = options.fetchImpl || fetch;
   const maxBodyBytes = options.maxBodyBytes ?? MAX_PROXY_BODY_BYTES;

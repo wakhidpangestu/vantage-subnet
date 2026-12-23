@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import dns from "node:dns/promises";
 import net from "node:net";
 import { buildUpstreamHeaders, hasConfiguredGateway, resolveUpstreamBase } from "./gateway-proxy.mjs";
+import { publicCheck } from "./public-check.mjs";
 
 const MAX_STATIC_HTML_BYTES = 512 * 1024;
 const DEFAULT_TIMEOUT_MS = 6000;
@@ -1405,9 +1406,10 @@ function buildGatewayHeaders(env) {
 }
 
 /**
- * Two-step live lookup (GET /v1/check -> POST /v1/scan) with explicit HTTP 422 policy handling.
+ * Public phishing blocklists first, then the two-step live lookup (GET /v1/check -> POST /v1/scan)
+ * with explicit HTTP 422 policy handling. A listed page is never fetched.
  * @param {string} rawUrl
- * @param {{ region?: string; env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; lookupImpl?: typeof dns.lookup; timeoutMs?: number }} [options]
+ * @param {{ region?: string; env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; lookupImpl?: typeof dns.lookup; publicCheckImpl?: typeof publicCheck; timeoutMs?: number }} [options]
  */
 export async function checkUrlForTelegram(rawUrl, options = {}) {
   const env = options.env || process.env;
@@ -1431,6 +1433,28 @@ export async function checkUrlForTelegram(rawUrl, options = {}) {
       mode: "ssrf_blocked",
       reply_text: replyText,
       reply_markup: buildInlineKeyboard(),
+    };
+  }
+
+  // A caller that injects its own fetch (tests) must not reach the real blocklists.
+  const lookup = options.publicCheckImpl || (options.fetchImpl ? null : publicCheck);
+  const listed = lookup ? await lookup(validated.sanitizedUrl).catch(() => null) : null;
+  if (listed?.blocked) {
+    return {
+      ok: true,
+      verdict: "BLOCKED",
+      host: validated.host,
+      sanitizedUrl: validated.sanitizedUrl,
+      region: effectiveRegion,
+      mode: "public_blocklist",
+      reply_text: [
+        "Vantage Guard: BLOCKED (Known Phishing Site)",
+        `Target: ${validated.host}`,
+        `Reason: ${listed.reason}`,
+        "Do not connect a wallet or sign anything there.",
+        "Mode: Public Blocklists (MetaMask + Scam Sniffer)",
+      ].join("\n"),
+      reply_markup: buildInlineKeyboard({ targetUrl: validated.sanitizedUrl, domain: validated.host }),
     };
   }
 
@@ -1598,6 +1622,7 @@ export async function checkUrlForTelegram(rawUrl, options = {}) {
     `Target: ${validated.host}${staticRes.hasPunycode ? " (Warning: IDN punycode xn--)" : ""}`,
     `Region: ${effectiveRegion}`,
     `Summary: ${staticRes.reason}`,
+    ...(listed?.ok ? [`Blocklists: ${listed.reason}`] : []),
     "Mode: Static Heuristic Guard (Gateway Offline)",
   ].join("\n");
 

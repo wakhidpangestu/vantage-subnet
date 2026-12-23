@@ -1779,7 +1779,7 @@ async fn main() {
                 "{}",
                 serde_json::to_string_pretty(&serde_json::json!({
                     "model_load_ms": load_ms,
-                    "threshold_fpr_1pct": clf.meta.threshold_fpr_1pct,
+                    "threshold_high_risk": clf.meta.threshold_high_risk,
                     "results": rows
                 }))
                 .unwrap()

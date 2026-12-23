@@ -1,7 +1,7 @@
 //! Tier-1 phishing-origin classifier. The model (`model/domain_phishing.onnx`) is a logistic
 //! regression over hashed character n-grams of the host, trained by
-//! `scripts/ml/train_domain_classifier.py` on MetaMask's eth-phishing-detect blacklist against
-//! Tranco and DefiLlama hosts, and run here with tract (pure Rust ONNX inference, no network).
+//! `scripts/ml/train_domain_classifier.py` on the MetaMask and Scam Sniffer blocklists against Chrome's
+//! top sites and real crypto project sites, and run here with tract (pure Rust ONNX inference, no network).
 //! Feature extraction mirrors the Python trainer exactly; `tests/parity.json` pins it.
 //!
 //! A lexical model cannot tell a brand's real domain from its imitations, so the score is a risk
@@ -12,7 +12,7 @@ use std::io::Cursor;
 use serde::{Deserialize, Serialize};
 use tract_onnx::prelude::*;
 
-pub const BUCKETS: usize = 16384;
+pub const BUCKETS: usize = 65536;
 pub const NGRAMS: [usize; 3] = [3, 4, 5];
 pub const NUMERIC: usize = 6;
 pub const FEATURES: usize = BUCKETS + NUMERIC;
@@ -95,15 +95,14 @@ pub fn featurize(host: &str) -> Vec<f32> {
 pub struct ModelMeta {
     pub buckets: usize,
     pub features: usize,
-    pub threshold_default: f32,
-    pub threshold_fpr_1pct: f32,
+    pub threshold_high_risk: f32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OriginScore {
     pub host: String,
     pub phishing_probability: f32,
-    /// At or above the threshold that gave at most about 1% false positives in training.
+    /// At or above the threshold that flagged at most 1% of held-out crypto project sites.
     pub high_risk: bool,
     pub model: &'static str,
 }
@@ -144,7 +143,7 @@ impl DomainClassifier {
         Ok(OriginScore {
             host: normalize(host),
             phishing_probability: p,
-            high_risk: p >= self.meta.threshold_fpr_1pct,
+            high_risk: p >= self.meta.threshold_high_risk,
             model: "domain_phishing.onnx (tract)",
         })
     }

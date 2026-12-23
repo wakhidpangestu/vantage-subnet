@@ -682,3 +682,18 @@ test("all inline keyboard builders strictly obey Telegram 1..64 byte callback_da
   const clamped = clampCallbackData(`merkle:${unicodeLongDomain}`, 64);
   assert.ok(Buffer.byteLength(clamped, "utf8") >= 1 && Buffer.byteLength(clamped, "utf8") <= 64);
 });
+
+test("a site on a public blocklist is blocked before any request reaches it", async () => {
+  const never = async () => {
+    throw new Error("the listed page must not be fetched");
+  };
+  const res = await checkUrlForTelegram("https://listed-drainer.example/claim", {
+    env: {},
+    fetchImpl: never,
+    lookupImpl: never,
+    publicCheckImpl: async () => ({ ok: true, blocked: true, reason: "Listed as phishing by MetaMask." }),
+  });
+  assert.equal(res.verdict, "BLOCKED");
+  assert.equal(res.mode, "public_blocklist");
+  assert.match(res.reply_text, /Listed as phishing by MetaMask/);
+});
