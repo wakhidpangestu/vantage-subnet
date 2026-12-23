@@ -105,7 +105,8 @@
       "dividends": 0.0,
       "emission": 122.22359782,
       "axon": null,
-      "external_witness_egress_ip": "103.26.188.5",
+      "external_witness_egress_ip": null,
+      "external_witness_egress_ip_note": "Recorded by the validator. Withheld from this file on 2026-12-23 because it is a home connection.",
       "asn": "AS142319",
       "asn_tier": "residential",
       "tier_multiplier": 1.0,
@@ -401,7 +402,7 @@
       }
     ]
   },
-  "coldkey_topology_disclosure": "8 registered hotkeys across 6 distinct coldkeys on NetUID 682: at Dec 15 settlement last_step 8664943 (verified head_block 8664964), Residential CGNAT miner UID 4 (103.26.188.5, AS142319, outbound vantage relay, 1.0x tier) on independent coldkey 5EfJTPSeYF... earned incentive 0.828061 (82.81%, 122.2236 TAO-alpha); Validator #1 + Mechanism v2 reserve_burn_uid UID 0 earned incentive 0.085161 (8.52% reserve burn on-chain, div 1.0, 160.1710 TAO-alpha); Azure Indonesia UID 6 (48.193.41.41:8091, AS8075, 0.25x) earned 0.083528 (8.35%, 12.3296 TAO-alpha); Azure HK UID 7 (20.205.40.66:8092, AS8075, 0.25x) earned 0.003220 (0.32%, 0.4774 TAO-alpha). Zero private coldkeys live on cloud hosts; legacy inactive UID 2 and UID 3 share the owner coldkey with 0.0000 incentive.",
+  "coldkey_topology_disclosure": "8 registered hotkeys across 6 distinct coldkeys on NetUID 682: at Dec 15 settlement last_step 8664943 (verified head_block 8664964), Residential CGNAT miner UID 4 (AS142319, outbound vantage relay, 1.0x tier) on independent coldkey 5EfJTPSeYF... earned incentive 0.828061 (82.81%, 122.2236 TAO-alpha); Validator #1 + Mechanism v2 reserve_burn_uid UID 0 earned incentive 0.085161 (8.52% reserve burn on-chain, div 1.0, 160.1710 TAO-alpha); Azure Indonesia UID 6 (48.193.41.41:8091, AS8075, 0.25x) earned 0.083528 (8.35%, 12.3296 TAO-alpha); Azure HK UID 7 (20.205.40.66:8092, AS8075, 0.25x) earned 0.003220 (0.32%, 0.4774 TAO-alpha). Zero private coldkeys live on cloud hosts; legacy inactive UID 2 and UID 3 share the owner coldkey with 0.0000 incentive.",
   "live_testnet_verified": true,
   "timestamp_utc": "2026-12-15T08:40:00+00:00"
 }

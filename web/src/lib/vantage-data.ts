@@ -1004,7 +1004,7 @@ const VERIFIED_SNAPSHOT_MINERS: MinerTelemetryRow[] = [
     region: "APAC-ID",
     asnTier: "residential",
     tierMultiplier: 1.0,
-    ipPrefixHash: "163e3f01f4ee7912",
+    ipPrefixHash: "withheld",
     hardGatePassed: true,
     hardGateReason: "Residential CGNAT (AS142319, outbound vantage relay, 1.0x tier): CRv3 weight 0.828069, settled incentive 0.828061 (u16=54267, 82.81%, 122.2236 TAO-alpha) at last_step 8,664,943",
     canaryPassed: true,

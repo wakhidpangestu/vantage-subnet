@@ -52,7 +52,7 @@ FALLBACK_TESTNET_PROOF: Dict[str, Any] = {
         {"uid": 1, "role": "Validator #2 (historical)", "axon": "none", "active": False, "incentive": 0.0, "note": "historical reveal 8616333-0008"},
         {"uid": 2, "role": "Legacy APAC-ID miner", "axon": "none", "active": False, "incentive": 0.0, "note": "inactive; 0.0000"},
         {"uid": 3, "role": "Legacy EU-DE miner", "axon": "none", "active": False, "incentive": 0.0, "note": "inactive; 0.0000"},
-        {"uid": 4, "role": "APAC-ID Residential CGNAT (1.0x)", "axon": "vantage relay (CGNAT)", "active": False, "incentive": 0.828061, "note": "103.26.188.5 AS142319, 122.2236 alpha (82.81%)"},
+        {"uid": 4, "role": "APAC-ID Residential CGNAT (1.0x)", "axon": "vantage relay (CGNAT)", "active": False, "incentive": 0.828061, "note": "AS142319, 122.2236 alpha (82.81%)"},
         {"uid": 5, "role": "Legacy canary adversary", "axon": "none", "active": False, "incentive": 0.0, "note": "slashed 0.0000"},
         {"uid": 6, "role": "APAC-ID Azure Indonesia (0.25x AS8075)", "axon": "48.193.41.41:8091", "active": False, "incentive": 0.083528, "note": "indep. CK, 12.3296 alpha (8.35%)"},
         {"uid": 7, "role": "APAC-SG Azure HK (0.25x AS8075)", "axon": "20.205.40.66:8092", "active": False, "incentive": 0.003220, "note": "indep. CK, 0.4774 alpha (0.32%)"},
@@ -297,7 +297,7 @@ def build_html_document(
         + ", ".join(str(r) for r in egress_proof.get("regions_verified", []))
         if egress_verified
         else (
-            "Single-region Residential CGNAT (APAC-ID, UID 4, 103.26.188.5, AS142319, 1.0x via vantage relay) "
+            "Single-region Residential CGNAT (APAC-ID, UID 4, AS142319, 1.0x via vantage relay) "
             "vs Azure datacenter (UID 6 SG + UID 7 HK, AS8075, 0.25x) proven live on-chain at last_step 8,664,943. "
             "Multi-region community residential expansion (LATAM-BR, EU-DE) planned for Jan 5 - Jan 23 & post-hackathon."
         )
@@ -730,7 +730,7 @@ def build_html_document(
           Residential CGNAT settlement is archived at <span class="mono">last_step {last_step}</span> (verified
           <span class="mono">head_block {metagraph_blk}</span>, <span class="mono">LiquidAlphaOn=True</span>,
           <span class="mono">WeightsVersion=2010</span>) in <span class="mono">artifacts/phase3/testnet_proof.json</span>:
-          Residential CGNAT UID 4 (<span class="mono">103.26.188.5</span>, <span class="mono">AS142319</span>, 1.0x)
+          Residential CGNAT UID 4 (<span class="mono">AS142319</span>, 1.0x)
           earned 0.828061 (82.81%, 122.2236 alpha), UID 0 reserve burn earned 0.085161 (8.52%, 160.1710 alpha),
           Azure Indonesia UID 6 (0.25x) 0.083528, and Azure HK UID 7 (0.25x) 0.003220. Honest boundaries: <span class="mono">docs/LIMITATIONS.md</span>.
         </div>
@@ -800,7 +800,7 @@ def build_html_document(
         <div class="card" style="padding:7px 10px;">
           <h3>Dec 15 Residential CGNAT &amp; Reserve-Burn Settlement (last_step {last_step})</h3>
           <p style="font-size:8.1pt;">
-            UID 4 (1.0x CGNAT <span class="mono">103.26.188.5</span>, <span class="mono">AS142319</span>) earned
+            UID 4 (1.0x CGNAT, <span class="mono">AS142319</span>) earned
             <span class="mono">0.828061</span> (122.2236 alpha), UID 0 reserve burn earned <span class="mono">0.085161</span>
             (160.1710 alpha), Azure Indonesia UID 6 (0.25x) <span class="mono">0.083528</span>, and Azure HK UID 7 (0.25x)
             <span class="mono">0.003220</span>. When UID 4 idled later, Epoch 43 burned <span class="mono">80.33%</span>
