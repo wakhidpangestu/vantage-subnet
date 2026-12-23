@@ -19,7 +19,7 @@ cargo test --manifest-path rust/Cargo.toml --workspace --all-targets
 pnpm --dir web test && pnpm --dir web exec tsc --noEmit && pnpm --dir web build
 ```
 
-Result on this branch: Foundry `77` (the CI `forge` prints `76` because it reports the two Roots invariants as one run), pytest `502` (`484` non-parity + `18` Rust parity [`12` core + `6` mechanism v2]; `bittensor-v11` `38`, `browser-prober` `17`, and the `4` release-binary tests in `rust` run zero-skip in dedicated CI jobs), cargo `194`, web `46`. Total **819 unique automated tests** (includes Mechanism v2 reserve burn / collusion / false-positive suites, offline `prove_mechanism.py`, integrator quickstart tests, Stage B protocol hardening, and Rust `stage_b_hardening_tests.rs`).
+Result on this branch: Foundry `77` (the CI `forge` prints `76` because it reports the two Roots invariants as one run), pytest `504` (`486` non-parity + `18` Rust parity [`12` core + `6` mechanism v2]; `bittensor-v11` `38`, `browser-prober` `17`, and the `4` release-binary tests in `rust` run zero-skip in dedicated CI jobs), cargo `194`, web `46`. Total **821 unique automated tests** (includes Mechanism v2 reserve burn / collusion / false-positive suites, offline `prove_mechanism.py`, integrator quickstart tests, Stage B protocol hardening, and Rust `stage_b_hardening_tests.rs`).
 
 ## 2. Run the stack locally
 
@@ -190,6 +190,15 @@ What a log proves and what it does not:
 Look at a file before you publish it. `artifacts/rounds/` is tracked by git for logs you choose to publish. The Rust `vantage validator` has neither option; it is for local runs.
 
 To pay miners for naming threats before the public lists do, also run the daily commands in [`early-warning.md`](early-warning.md#run-it).
+
+## 7b. Review sites that send the datacenter elsewhere
+
+All six hidden sites in our [field study](real-world-evidence.md) sent the datacenter to `google.com` and looked harmless to the page detector. The Python validator now records that pattern as a lead when:
+
+- its own datacenter fetch got HTTP 200 on another owner's site, and
+- miners on two home or mobile networks (or one with a verified TLSNotary proof) got HTTP 200 on the site itself.
+
+The last 100 leads are in the validator's state file under `runtime_metadata.datacenter_redirects`. A lead changes no score and blocks nothing. Miners report their own landing URL, and a real site can redirect by country, so open the evidence yourself before you add a site to an epoch. The Rust miner does not report its landing URL yet, so its answers do not count.
 
 ## 8. Field study: how many sites hide from datacenters
 

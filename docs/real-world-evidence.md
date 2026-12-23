@@ -51,7 +51,7 @@ We fetched `1,500` freshly listed phishing sites twice from a home connection an
 - Every target was already on a list. Sites that hide well are less likely to be there, so the share among unlisted sites may be higher. We have not measured it.
 - Plain HTTP only. Sites that cloak in JavaScript are missed.
 - One country and one home connection. The six sites may come from about three operators.
-- Vantage's page detector did not flag the HTML of these pages as harmful. The study found them by where the datacenter was sent. The validator does not use that signal yet.
+- Vantage's page detector did not flag the HTML of these pages as harmful. The study found them by where the datacenter was sent. The validator now records the same signal as a lead for a person to review ([`operations.md`, section 7b](operations.md#7b-review-sites-that-send-the-datacenter-elsewhere)). It has not found a live site yet.
 
 File: [`field_study.json`](../artifacts/real_world/field_study.json). Method: [`operations.md`, section 8](operations.md#8-field-study-how-many-sites-hide-from-datacenters).
 

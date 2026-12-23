@@ -93,6 +93,25 @@ def normalize_entry(raw: str) -> str:
     return "" if host in SHARED_HOSTS else host
 
 
+def site_of(host: str) -> str:
+    """The part of a host one owner controls: ``a.b.example.com`` -> ``example.com``.
+
+    Customers of a shared host (``x.pages.dev``) are separate sites.
+    """
+    labels = host.lower().rstrip(".").split(".")
+    for i in range(1, len(labels)):
+        if ".".join(labels[i:]) in SHARED_HOSTS:
+            return ".".join(labels[i - 1 :])
+    two_part_suffix = len(labels) > 2 and len(labels[-1]) == 2 and len(labels[-2]) <= 3
+    return ".".join(labels[-3:] if two_part_suffix else labels[-2:])
+
+
+def left_the_site(asked: str, landed: str) -> bool:
+    """A visitor who asked for one URL ended up on a different owner's site."""
+    hosts = [urlsplit(url).hostname or "" for url in (asked, landed)]
+    return all(hosts) and site_of(hosts[0]) != site_of(hosts[1])
+
+
 def parse_blocklist(content: str) -> List[str]:
     """Entries from a JSON list, a ``{"blacklist"|"domains": [...]}`` object, or plain lines."""
     text = content.strip()

@@ -759,7 +759,7 @@ def test_validator_save_state_persists_runtime_metadata(monkeypatch, tmp_path) -
     monkeypatch.setattr(
         validator_mod,
         "fetch_url_compat",
-        lambda url, timeout_s=5.0: (200, "<html></html>", "h", [], None),
+        lambda url, **_kwargs: (200, "<html></html>", "h", [], None),
     )
 
     resps, weights = run_validator_step(

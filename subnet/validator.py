@@ -36,7 +36,7 @@ from subnet.detector.drainer_parser import (
     has_volatile_markup,
     is_verified_defi_origin,
 )
-from subnet.discovery_baseline import DiscoveryBaseline, grade_finding
+from subnet.discovery_baseline import DiscoveryBaseline, grade_finding, left_the_site
 from subnet.early_warning import apply_pool, load_credits, save_reveals
 from subnet.ed25519_pure import verify_ed25519_pk_hex
 from subnet.miner import fetch_url_compat
@@ -91,6 +91,8 @@ MAX_REDIRECT_CHAIN = 16
 MAX_RESULT_DEPTH = 8
 MAX_WITNESS_AGE_S = 300.0
 MAX_ISSUED_CHALLENGES = 512
+# Leads kept in the state file for a person to review (BaseValidator._datacenter_redirects).
+MAX_DATACENTER_REDIRECTS = 100
 MAX_UNVERIFIED_RPC_CLAIMS = 512
 # Bound on the per-domain cooldown map so a long-running validator cannot grow it without limit.
 MAX_LAST_PROBED = 10_000
@@ -2040,7 +2042,10 @@ class BaseValidator:
         if isinstance(payload, dict) and isinstance(payload.get("baseline_html"), str):
             challenge_record["baseline_html"] = payload["baseline_html"][:_EVIDENCE_BASELINE_MAX_CHARS]
             challenge_record["baseline_status"] = _safe_http_status({"status_code": payload.get("baseline_status", 200)}) or 200
-        # Keep baseline_html/baseline_status strictly validator-side; never leak to miners.
+            if isinstance(payload.get("baseline_final_url"), str):
+                challenge_record["baseline_final_url"] = payload["baseline_final_url"]
+        # Keep the validator's own fetch strictly validator-side; never leak it to miners.
+        outbound_payload.pop("baseline_final_url", None)
         outbound_payload.pop("baseline_html", None)
         outbound_payload.pop("baseline_status", None)
         self._issued_challenges[task_id] = challenge_record
@@ -2944,6 +2949,59 @@ class BaseValidator:
             observations[idx] = replace(observations[idx], discovery_novelty=novelty)
         return grades
 
+    def _datacenter_redirects(
+        self, responses: Sequence[VantageProbeSynapse], observations: Sequence[MinerObservation]
+    ) -> List[Dict[str, Any]]:
+        """Targets that sent the validator's datacenter fetch to another owner's site but showed miners a page.
+
+        Needs miners on two IP prefixes, or one with a verified TLSNotary proof. The result is a lead for a
+        person to review: miners report their own landing URL, and a real site can redirect by country. It
+        changes no score, and nothing is published or blocked because of it.
+        """
+        prefixes: Dict[str, set[str]] = {}
+        proven: set[str] = set()
+        landed: Dict[str, str] = {}
+        for resp, obs in zip(responses, observations):
+            issued = self._issued_challenges.get(str(resp.task_id or "").strip()) or {}
+            target, datacenter_url = str(issued.get("target_url") or ""), issued.get("baseline_final_url")
+            result = resp.result if isinstance(resp.result, dict) else {}
+            miner_url = result.get("final_url")
+            if (
+                not isinstance(datacenter_url, str)
+                or not isinstance(miner_url, str)
+                or issued.get("baseline_status") != 200
+                or issued.get("task_type") == "canary"
+                or obs.uid < 0
+                or not obs.evidence_valid
+                or not obs.canary_passed
+                or obs.asn_tier == "datacenter"
+                or _safe_http_status(result) != 200
+            ):
+                continue
+            try:
+                hidden = left_the_site(target, datacenter_url) and not left_the_site(target, miner_url)
+            except ValueError:
+                continue
+            if not hidden:
+                continue
+            landed[target] = datacenter_url
+            prefix = self._observed_prefixes.get(int(obs.uid)) or obs.ip_prefix_hash
+            if prefix:
+                prefixes.setdefault(target, set()).add(prefix)
+            if self.tlsn_witness_verified(resp):
+                proven.add(target)
+        return [
+            {
+                "target_url": target,
+                "datacenter_landed_on": urlparse(url).hostname,
+                "miner_prefixes": len(prefixes.get(target, ())),
+                "tlsnotary": target in proven,
+                "found_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            }
+            for target, url in landed.items()
+            if target in proven or len(prefixes.get(target, ())) >= 2
+        ]
+
     def _early_warning_credit(self, burn: reward_mod.ReserveBurnOutcome) -> Optional[Dict[str, Any]]:
         """Settled early-warning credit by UID, or None when the pool is off or cannot be trusted."""
         if self.early_warning_dir is None or burn.burn_uid is None:
@@ -3201,6 +3259,10 @@ class BaseValidator:
 
         discovery_grades = self._grade_discoveries(responses, observations)
         self._save_early_warning_reveals(responses, observations)
+        redirects = self._datacenter_redirects(responses, observations)
+        if redirects:
+            known = self.runtime_metadata.get("datacenter_redirects") or []
+            self.runtime_metadata["datacenter_redirects"] = [*known, *redirects][-MAX_DATACENTER_REDIRECTS:]
 
         asym_raw_overrides: Dict[int, float] = {}
         if asym_witness_idx:
@@ -4012,10 +4074,12 @@ def run_validator_step(
         return [], dict(validator.weights)
 
     payload: Dict[str, Any] = {}
-    base_status, base_body, _, _, base_err = fetch_url_compat(target_url, timeout_s=5.0)
+    base_witness: Dict[str, Any] = {}
+    base_status, base_body, _, _, base_err = fetch_url_compat(target_url, timeout_s=5.0, witness_out=base_witness)
     if not base_err and base_status > 0 and base_body:
         payload["baseline_html"] = base_body
         payload["baseline_status"] = base_status
+        payload["baseline_final_url"] = base_witness.get("final_url")
     # Keep canary_beacon_secret strictly validator-side; never include it in miner payloads.
 
     eff_task_type = task_type or validator.task_type
