@@ -2946,7 +2946,8 @@ class BaseValidator:
         meta = self.runtime_metadata
         status = meta.get("last_weight_tx_status")
         submission: Dict[str, Any] = {"status": status}
-        if status != "skipped_zero_weights":
+        # A skipped or failed epoch must not inherit the previous epoch's extrinsic.
+        if not str(status).startswith(("skipped_", "rate_limited:", "error:", "commit_reveal_required")):
             submission["extrinsic"] = meta.get("last_weight_extrinsic_hash")
             submission["version_key"] = meta.get("last_weight_version_key")
             if status == "crv3_committed":
@@ -4196,9 +4197,13 @@ def run_validator_step(
         )
         nonzero = {uid: w for uid, w in weights.items() if w > 0.0}
         if nonzero:
-            _submit_validator_weights(
-                validator, subtensor=subtensor, wallet=wallet, netuid=int(netuid), nonzero=nonzero
-            )
+            try:
+                _submit_validator_weights(
+                    validator, subtensor=subtensor, wallet=wallet, netuid=int(netuid), nonzero=nonzero
+                )
+            except Exception:
+                validator.record_round_submission()
+                raise
         else:
             validator.runtime_metadata["last_weight_tx_status"] = "skipped_zero_weights"
         validator.record_round_submission()

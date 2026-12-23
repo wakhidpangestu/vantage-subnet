@@ -1561,7 +1561,8 @@ def test_validator_strips_baseline_html_caps_maps_and_handles_commit_reveal(monk
     monkeypatch.setattr(validator_mod, "bt", fake_bt)
 
     state_file = tmp_path / "cr_state.json"
-    v_cr = BaseValidator(state_path=state_file)
+    v_cr = BaseValidator(state_path=state_file, round_log_dir=tmp_path / "rounds")
+    v_cr.runtime_metadata["last_weight_extrinsic_hash"] = "previous-epoch"
     v_cr.mark_geo_verified(1, "APAC-ID")
     m_cr = BaseMiner(uid=1, region="APAC-ID", keypair=kp)
 
@@ -1590,6 +1591,9 @@ def test_validator_strips_baseline_html_caps_maps_and_handles_commit_reveal(monk
     assert v_cr.runtime_metadata["last_weight_tx_status"] == "commit_reveal_required"
     assert v_cr.runtime_metadata["last_weight_inclusion"]["status"] == "commit_reveal_required"
     assert v_cr.runtime_metadata["last_weight_inclusion"]["submitted"] is False
+    # The public round log says the submission failed and does not reuse the previous extrinsic.
+    round_log = json.loads((tmp_path / "rounds" / "epoch-000001.json").read_text(encoding="utf-8"))
+    assert round_log["submission"] == {"status": "commit_reveal_required"}
 
 
 def test_asn_verifier_no_claimed_asn_promotion(tmp_path) -> None:
