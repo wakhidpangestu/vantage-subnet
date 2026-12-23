@@ -9,6 +9,7 @@ import ipaddress
 import json
 import math
 import os
+from pathlib import Path
 import sys
 import threading
 import time
@@ -39,6 +40,7 @@ from subnet.detector.drainer_parser import (
     extract_signal_window,
     is_symmetric_static_web3_surface,
 )
+from subnet.early_warning import load_reveals
 from subnet.protocol import (
     HAS_BITTENSOR,
     VantageProbeSynapse,
@@ -453,6 +455,9 @@ class BaseMiner:
         # Evaluation/demo only: fraction of probes answered with a fabricated clean page instead
         # of a real fetch. Default 0.0 (honest). See ``cheat_schedule_hit``.
         self.cheat_fraction = resolve_cheat_fraction(cheat_fraction)
+        # Folder with this miner's early-warning lists (scripts.ops.early_warning commit).
+        early_warning_dir = os.getenv("VANTAGE_EARLY_WARNING_DIR", "").strip()
+        self.early_warning_dir: Optional[Path] = Path(early_warning_dir) if early_warning_dir else None
         self._probe_counter = 0
         self._probe_counter_lock = threading.Lock()
         self.cheated_probes = 0
@@ -871,6 +876,9 @@ class BaseMiner:
             output = self.fabricated_probe_output()
         else:
             output = fn(synapse)
+        reveals = load_reveals(self.early_warning_dir)
+        if reveals:
+            output = {**output, "early_warning_reveals": reveals}
         elapsed_ms = (time.perf_counter() - start) * 1000.0
 
         dom_hash = str(output.get("dom_hash") or hashlib.sha256(b"").hexdigest())

@@ -15,7 +15,7 @@
 <p align="center">
   <a href="https://github.com/wakhidpangestu/vantage-subnet/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/Bittensor-NetUID%20682%20(CRv3%20%2B%20Yuma3%20%2B%20Liquid%20Alpha)-FF451A?style=flat-square" alt="Bittensor NetUID 682" /></a>
   <img src="https://img.shields.io/badge/Engine-Hybrid%20Rust--First%203--Tier-18181B?style=flat-square" alt="Hybrid Rust-First 3-Tier Runtime" />
-  <img src="https://img.shields.io/badge/CI%20Tests-810%20Passing%20(6%20Jobs)-16A34A?style=flat-square" alt="810 CI Tests" />
+  <img src="https://img.shields.io/badge/CI%20Tests-819%20Passing%20(6%20Jobs)-16A34A?style=flat-square" alt="819 CI Tests" />
   <img src="https://img.shields.io/badge/Foundry-77%2F77%20v3%20Merkle-0EA5E9?style=flat-square" alt="Foundry 77/77" />
   <img src="https://img.shields.io/badge/Witness-vantage--tlsn%20(2PC--TLS)%20%2B%20PBQC%20RTT-2563EB?style=flat-square" alt="vantage-tlsn 2PC-TLS + PBQC RTT" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-6B7280?style=flat-square" alt="MIT License" /></a>
@@ -66,6 +66,7 @@ score = (0.35 detection + 0.25 location + 0.20 consensus and novelty + 0.10 evid
 - A failed blind canary, bad signature, fake location or stale evidence scores `0.0`.
 - Hotkeys that share an IP prefix split one score, then weights are squared, so cloning loses money.
 - With a blocklist snapshot loaded, a finding pays more when it is **not** on public blocklists and the validator's datacenter fetch missed it ([`subnet/discovery_baseline.py`](subnet/discovery_baseline.py)).
+- The **early-warning pool** pays up to 30% of miner emission to miners that name a phishing site before the public lists do. It is built and tested, and not live yet ([rules and replay on real data](docs/early-warning.md)).
 - Emission goes to the owner UID as a burn when no miner reaches the quality target.
 - Each epoch can publish a [round log](docs/operations.md#7-public-round-logs) that anyone can recompute into the same weights.
 

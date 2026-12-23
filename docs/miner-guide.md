@@ -85,6 +85,8 @@ score = (0.35 detection + 0.25 location + 0.20 consensus and novelty + 0.10 evid
 
 Speed matters little: any answer under 800 ms already gets full speed credit.
 
+A second source of income is built but not live yet: name phishing sites before MetaMask or Scam Sniffer list them and share up to 30% of miner emission. The [early-warning guide](early-warning.md) has the rules and the daily command. The Rust relay miner cannot take part yet.
+
 ## 6. Check that it works
 
 ```bash

@@ -110,6 +110,8 @@ Each sub-term is defined as:
      | `novel` | Not on the snapshot, but the datacenter fetch saw it too or failed | `0.75` |
      | `listed`, `uncorroborated`, `none` | Already public, not confirmed, or not a finding | `0.50` |
 
+     This grade alone hardly rewards finding threats, which is why the [early-warning pool](early-warning.md) exists.
+
      Grades only add. The largest gain is `0.20 * 0.40 * 0.50 = 0.04` of a round score before the tier multiplier, so a miner cannot live on novelty alone. Canaries are never graded. Without a snapshot every finding stays at `0.50`.
 5. **TLSNotary Evidence Quality (`tlsn_evidence_quality`, `subnet/validator.py:2186`):**
    - When `VANTAGE_TLSN_NOTARY_KEYS` is configured and `target_url` is `https://`:

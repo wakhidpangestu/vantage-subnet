@@ -373,6 +373,11 @@ def build_validator_parser() -> argparse.ArgumentParser:
         help="Write one public round log per epoch here (see scripts.ops.recompute_round).",
     )
     parser.add_argument(
+        "--early-warning-dir",
+        default=os.environ.get("VANTAGE_EARLY_WARNING_DIR"),
+        help="Pay the early-warning pool from settlement.json in this folder (see scripts.ops.early_warning).",
+    )
+    parser.add_argument(
         "--probe-tier",
         choices=("tier1_fast", "tier2_browser", "playwright_readonly"),
         default="tier2_browser",
@@ -650,6 +655,7 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
         quality_emission_target=float(args.quality_emission_target),
         discovery_baseline=discovery_baseline,
         round_log_dir=args.round_log_dir,
+        early_warning_dir=args.early_warning_dir,
     )
     endpoints = _parse_miners(args.miners)
     cohort_uids = _parse_cohort_uids(args.cohort_uids)
