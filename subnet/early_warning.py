@@ -17,7 +17,7 @@ What the rules are for:
 * The first round to name a site owns it. Miners in the same round split one hit.
 * A miss costs a third of a hit, and pay starts at 20 resolved sites with the 95% lower bound of the
   hit rate at 25% or more. The best guessing strategy we measured on 151 days of real lists reached
-  1.2% (docs/early-warning.md), also when it is spread over many hotkeys.
+  1.3% (docs/early-warning.md), also when it is spread over many hotkeys.
 * Sites on a shared host (``x.pages.dev``) are void, because planting one there is free.
 
 Known limit: a miner can register a bad domain, commit it and report it to a list. That costs a
@@ -30,6 +30,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
+from functools import lru_cache
 import hashlib
 import json
 import math
@@ -55,20 +56,39 @@ MIN_HIT_RATE = 0.25
 POOL_UNITS = 300_000
 FULL_POOL_HITS = 100
 
+PUBLIC_SUFFIX_LIST = Path(__file__).resolve().parent / "data" / "public_suffix_list.dat"
+
 _COMMITMENT = re.compile(r"^vew1\|(\d{4}-\d{2}-\d{2})\|(\d{1,3})\|([0-9a-f]{64})$")
 _SALT = re.compile(r"^[0-9a-f]{32}$")
+
+
+@lru_cache(maxsize=1)
+def _public_suffixes() -> Tuple[FrozenSet[str], FrozenSet[str]]:
+    """Registry suffixes (``co.uk``) and suffixes whose names are handed out by a host (``pages.dev``)."""
+    registry, private = PUBLIC_SUFFIX_LIST.read_text(encoding="utf-8").split("// ===BEGIN PRIVATE DOMAINS===")
+    first, second = (
+        frozenset(line for line in part.splitlines() if line and not line.startswith("//")) for part in (registry, private)
+    )
+    return first, second | SHARED_HOSTS
 
 
 def owned_site(host: str) -> str:
     """The part of a host one owner controls (``a.b.example.com`` -> ``example.com``), or ``""``.
 
-    Shared hosts return ``""``: anyone can open a page there for free.
+    A bare public suffix (``co.uk``) returns ``""``, because every site below it would count as a hit.
+    So does a shared host (``x.pages.dev``), because anyone can open a page there for free.
     """
     labels = normalize_domain(host).split(".")
-    if len(labels) < 2 or any(".".join(labels[i:]) in SHARED_HOSTS for i in range(len(labels) - 1)):
-        return ""
-    two_part_suffix = len(labels) > 2 and len(labels[-1]) == 2 and len(labels[-2]) <= 3
-    return ".".join(labels[-3:] if two_part_suffix else labels[-2:])
+    registry, private = _public_suffixes()
+    for i in range(len(labels)):
+        name, parent = ".".join(labels[i:]), ".".join(labels[i + 1 :])
+        if f"!{name}" in registry:
+            return name
+        if name in private or (parent and f"*.{parent}" in private):
+            return ""
+        if name in registry or (parent and f"*.{parent}" in registry):
+            return ".".join(labels[i - 1 :]) if i else ""
+    return ".".join(labels[-2:]) if len(labels) > 1 else ""
 
 
 def deadline(round_day: str) -> datetime:
@@ -299,6 +319,8 @@ def load_credits(path: Path, *, netuid: Optional[int]) -> Tuple[Dict[str, int], 
         return {}, None
     raw = path.read_bytes()
     body = json.loads(raw)
+    if not isinstance(body, dict):
+        raise ValueError("settlement is not a JSON object")
     if body.get("schema") != SETTLEMENT_SCHEMA:
         raise ValueError(f"unsupported settlement schema: {body.get('schema')!r}")
     if netuid is not None and body.get("netuid") != int(netuid):

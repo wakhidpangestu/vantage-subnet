@@ -13,14 +13,14 @@
     "min_hit_rate_95_low": 0.25,
     "pool_share_of_miner_emission": 0.3
   },
-  "new_ownable_sites_listed_per_day": 428.7,
+  "new_ownable_sites_listed_per_day": 427.2,
   "strategies": [
     {
       "strategy": "copies the public lists",
       "simulated": false,
       "hits": 0,
       "misses": 0,
-      "void": 27659,
+      "void": 27652,
       "hit_rate": null,
       "mean_pool_share": 0.0,
       "max_pool_share": 0.0
@@ -29,7 +29,7 @@
       "strategy": "guesses other endings (.com, .xyz, ...)",
       "simulated": false,
       "hits": 65,
-      "misses": 28444,
+      "misses": 28441,
       "void": 0,
       "hit_rate": 0.0023,
       "mean_pool_share": 0.0,
@@ -38,41 +38,41 @@
     {
       "strategy": "guesses the next number in a name",
       "simulated": false,
-      "hits": 257,
-      "misses": 20958,
+      "hits": 267,
+      "misses": 20913,
       "void": 0,
-      "hit_rate": 0.0121,
+      "hit_rate": 0.0126,
       "mean_pool_share": 0.0,
       "max_pool_share": 0.0
     },
     {
       "strategy": "same guesses, split over 20 hotkeys",
       "simulated": false,
-      "hits": 257,
-      "misses": 20958,
+      "hits": 267,
+      "misses": 20913,
       "void": 0,
-      "hit_rate": 0.0121,
+      "hit_rate": 0.0126,
       "mean_pool_share": 0.0,
       "max_pool_share": 0.0
     },
     {
       "strategy": "same guesses, reveals only days with a hit",
       "simulated": false,
-      "hits": 257,
-      "misses": 20958,
+      "hits": 267,
+      "misses": 20913,
       "void": 0,
-      "hit_rate": 0.0121,
+      "hit_rate": 0.0126,
       "mean_pool_share": 0.0,
       "max_pool_share": 0.0
     },
     {
       "strategy": "SIMULATED scout, 10 of 20 right",
       "simulated": true,
-      "hits": 1412,
+      "hits": 1421,
       "misses": 1430,
-      "void": 18,
-      "hit_rate": 0.4968,
-      "mean_pool_share": 0.9147,
+      "void": 9,
+      "hit_rate": 0.4984,
+      "mean_pool_share": 0.9236,
       "max_pool_share": 0.9333
     },
     {
@@ -88,11 +88,11 @@
     {
       "strategy": "SIMULATED scout, 2 of 4 right",
       "simulated": true,
-      "hits": 285,
+      "hits": 286,
       "misses": 286,
-      "void": 1,
-      "hit_rate": 0.4991,
-      "mean_pool_share": 0.1856,
+      "void": 0,
+      "hit_rate": 0.5,
+      "mean_pool_share": 0.1867,
       "max_pool_share": 0.1867
     },
     {
