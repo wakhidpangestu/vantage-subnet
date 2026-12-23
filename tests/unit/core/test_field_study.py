@@ -43,7 +43,45 @@ def test_isp_filter_page_is_not_counted_as_cloaking() -> None:
     home = {**_row(url, 200, LURE), "final_host": "lamanlabuh.internetpositif.id"}
     assert fs.classify(_row(url, 200, DECOY), home, None) == "filtered_by_isp"
     report = fs.compare_scans([_row(url, 200, DECOY)], [home])
-    assert (report["live_on_residential"], report["cloaked_from_datacenter"]) == (0, 0)
+    assert (report["live_on_residential"], report["hiding_from_datacenter"]) == (0, 0)
+
+
+def test_datacenter_sent_to_another_site_counts_as_hiding_only_when_repeated() -> None:
+    url = "https://claims-portal.example/"
+    home = {**_row(url, 200, OTHER), "final_host": "www.claims-portal.example"}
+    sent_away = {**_row(url, 200, DECOY), "final_host": "www.google.com"}
+    stayed = {**_row(url, 200, OTHER), "final_host": "claims-portal.example"}
+    assert fs.classify(sent_away, home, None) == "datacenter_sent_elsewhere"
+    assert fs.classify(sent_away, home, sent_away) == "datacenter_sent_elsewhere"
+    assert fs.classify(sent_away, home, stayed) != "datacenter_sent_elsewhere"
+    both = {**_row(url, 200, DECOY), "final_host": "www.google.com"}
+    assert fs.classify(sent_away, both, None) == "same_page"
+    report = fs.compare_scans([sent_away], [home], [sent_away])
+    assert report["hiding_from_datacenter"] == 1
+    assert report["by_feed"] == {"scamsniffer": {"live": 1, "hiding": 1}}
+    assert report["findings"][0]["datacenter_landed_on"] == "www[.]google[.]com"
+
+
+@pytest.mark.parametrize(
+    ("host", "site"),
+    [
+        ("www.example.com", "example.com"),
+        ("shop.example.co.id", "example.co.id"),
+        ("a.fake-wallet.pages.dev", "fake-wallet.pages.dev"),
+        ("pages.dev", "pages.dev"),
+    ],
+)
+def test_site_of_separates_customers_of_shared_hosts(host: str, site: str) -> None:
+    assert fs.site_of(host) == site
+
+
+def test_popular_control_feed_and_excluded_hosts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    crux = gzip.compress(b"origin,rank\nhttps://known.example,1000\nhttps://www.other.example,1000\n")
+    monkeypatch.setattr(fs, "fetch_bytes", lambda url: crux)
+    earlier, out = tmp_path / "earlier.json", tmp_path / "targets.json"
+    earlier.write_text(json.dumps({"targets": [{"url": "https://known.example/", "feed": "popular"}]}), encoding="utf-8")
+    assert fs.main(["sample", "--feed", "popular", "--exclude", str(earlier), "--out", str(out)]) == 0
+    assert [t["url"] for t in json.loads(out.read_text(encoding="utf-8"))["targets"]] == ["https://www.other.example"]
 
 
 def test_scan_keeps_going_when_a_target_fails() -> None:
@@ -91,9 +129,9 @@ def test_report_counts_only_real_cloaking_and_defangs_urls(tmp_path: Path) -> No
     text = out.read_text(encoding="utf-8")
     report = json.loads(text)
     assert report["targets"] == report["live_on_residential"] == 4
-    assert report["cloaked_from_datacenter"] == 1
-    assert report["cloaked_share_of_live"] == 0.25
-    low, high = report["cloaked_share_95ci"]
+    assert report["hiding_from_datacenter"] == 1
+    assert report["hiding_share_of_live"] == 0.25
+    low, high = report["hiding_share_95ci"]
     assert low < 0.25 < high
     assert report["findings"][0]["url"] == "hxxps://site0[.]example/"
     assert urls[0] not in text and "seed phrase" not in text
