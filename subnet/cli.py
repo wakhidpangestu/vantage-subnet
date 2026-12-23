@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 
 from subnet.auth import CallerPolicy
 from subnet.canary import DEFAULT_CANARY_RATIO, RemoteCanaryRegistry, canary_kit_for_round
+from subnet.discovery_baseline import DiscoveryBaseline
 from subnet.miner import BaseMiner, resolve_cheat_fraction, run_miner_server
 from subnet.protocol import HAS_BITTENSOR, bt
 from subnet.validator import BaseValidator, normalize_target_host, run_validator_step
@@ -359,6 +360,19 @@ def build_validator_parser() -> argparse.ArgumentParser:
         help="Top-miner EMA needed for the full miner share; below it the rest is burned (default 0.60).",
     )
     parser.add_argument(
+        "--discovery-blocklist",
+        default=os.environ.get("VANTAGE_DISCOVERY_BLOCKLIST"),
+        help=(
+            "Blocklist snapshot from 'python -m subnet.discovery_baseline'. Findings that are not on "
+            "it score higher novelty; without it novelty stays neutral."
+        ),
+    )
+    parser.add_argument(
+        "--round-log-dir",
+        default=os.environ.get("VANTAGE_ROUND_LOG_DIR"),
+        help="Write one public round log per epoch here (see scripts.ops.recompute_round).",
+    )
+    parser.add_argument(
         "--probe-tier",
         choices=("tier1_fast", "tier2_browser", "playwright_readonly"),
         default="tier2_browser",
@@ -521,6 +535,13 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
     if not math.isfinite(args.quality_emission_target) or args.quality_emission_target <= 0.0:
         parser.error("--quality-emission-target must be finite and > 0.0")
 
+    discovery_baseline = None
+    if args.discovery_blocklist:
+        try:
+            discovery_baseline = DiscoveryBaseline.load(args.discovery_blocklist)
+        except (OSError, ValueError) as exc:
+            parser.error(f"invalid --discovery-blocklist: {exc}")
+
     # Always-on blind canaries: with no external --canary-url, a looping validator serves its own
     # canary origin in-process, so canary_challenges_total can never sit at 0 on a live subnet.
     embedded_canary = None
@@ -627,6 +648,8 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
         egress_witness_url=args.egress_witness_url,
         reserve_burn_uid=reserve_burn_uid,
         quality_emission_target=float(args.quality_emission_target),
+        discovery_baseline=discovery_baseline,
+        round_log_dir=args.round_log_dir,
     )
     endpoints = _parse_miners(args.miners)
     cohort_uids = _parse_cohort_uids(args.cohort_uids)

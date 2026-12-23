@@ -62,6 +62,8 @@ or your secret store, never in git.
 | `VANTAGE_REQUIRE_RTT` | py-subnet | off | Alias of `VANTAGE_REQUIRE_RTT_ATTESTATION` for the Python validator. |
 | `VANTAGE_RTT_WITNESS_SECRET` | py-subnet | empty | Secret the Python validator uses to check RTT witness signatures. |
 | `VANTAGE_EGRESS_WITNESS_URL` | py-subnet | empty | Egress witness the Python validator asks to confirm a miner's real exit IP. |
+| `VANTAGE_DISCOVERY_BLOCKLIST` | py-subnet | unset (novelty stays `0.5`) | Blocklist snapshot from `python -m subnet.discovery_baseline`, used to grade new findings. Same as `--discovery-blocklist`. |
+| `VANTAGE_ROUND_LOG_DIR` | py-subnet | unset (no logs) | Directory for one public round log per epoch. Same as `--round-log-dir`. |
 | `VANTAGE_ALLOW_UNCORROBORATED_SYNC` | py-subnet | off | Let the validator sync single-miner (uncorroborated) malicious findings to the gateway. Off keeps only quorum-backed findings. |
 
 ## Pre-click simulation and the on-chain registry

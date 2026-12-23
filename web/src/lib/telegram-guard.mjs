@@ -1591,8 +1591,10 @@ export async function checkUrlForTelegram(rawUrl, options = {}) {
     timeoutMs,
   });
 
+  // Without the gateway there is no cross-region comparison, so a quiet page is unverified.
+  const offlineVerdict = staticRes.verdict === "SAFE" ? "UNVERIFIED" : staticRes.verdict;
   const replyText = [
-    `Vantage Guard: ${staticRes.verdict}`,
+    `Vantage Guard: ${offlineVerdict}`,
     `Target: ${validated.host}${staticRes.hasPunycode ? " (Warning: IDN punycode xn--)" : ""}`,
     `Region: ${effectiveRegion}`,
     `Summary: ${staticRes.reason}`,
@@ -1601,7 +1603,7 @@ export async function checkUrlForTelegram(rawUrl, options = {}) {
 
   return {
     ok: true,
-    verdict: staticRes.verdict,
+    verdict: offlineVerdict,
     host: validated.host,
     sanitizedUrl: validated.sanitizedUrl,
     region: effectiveRegion,
@@ -1825,14 +1827,19 @@ export async function inspectRpcTxForTelegram(tokens, options = {}) {
   }
 
   const blockedStatic = reasonsStatic.length > 0;
-  const verdictStatic = blockedStatic ? "BLOCKED" : "SAFE_PASS";
+  // Offline, "nothing matched" is not a safety verdict: no simulation or cloaking check ran.
+  const verdictStatic = blockedStatic ? "BLOCKED" : "UNVERIFIED";
   const lines = [
     `Vantage RPC Guard: ${verdictStatic}${blockedStatic ? " (JSON-RPC -32000)" : ""}`,
     `Method: ${reqBody.method}`,
     `Origin: ${built.originHost || "unspecified"} | Region: ${effectiveRegion}`,
     "Tier: static_rpc_fallback | Simulation: static_only",
   ];
-  if (reasonsStatic.length > 0) lines.push(`Reasons: ${reasonsStatic.join("; ")}`);
+  lines.push(
+    reasonsStatic.length > 0
+      ? `Reasons: ${reasonsStatic.join("; ")}`
+      : "No static red flag, but this transaction was not simulated. Do not treat it as safe.",
+  );
   lines.push("Mode: Static RPC Guard (Gateway Offline)");
 
   return {

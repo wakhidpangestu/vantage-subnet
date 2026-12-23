@@ -36,6 +36,7 @@ from subnet.detector.drainer_parser import (
     has_volatile_markup,
     is_verified_defi_origin,
 )
+from subnet.discovery_baseline import DiscoveryBaseline, grade_finding
 from subnet.ed25519_pure import verify_ed25519_pk_hex
 from subnet.miner import fetch_url_compat
 from subnet.prober.browser_prober import MUTATING_RPC_METHODS
@@ -56,6 +57,7 @@ from subnet.protocol import (
     verify_synapse_signature,
 )
 from subnet.reward import MinerObservation
+from subnet.round_log import build_round_log, write_round_log
 from subnet import tlsn_witness
 
 VALID_STATUS_CLASSES = frozenset({"clean", "cloaked_malicious", "phishing_risk", "waf_blocked"})
@@ -1200,8 +1202,15 @@ class BaseValidator:
         allow_uncorroborated_sync: Optional[bool] = None,
         reserve_burn_uid: Optional[int] = None,
         quality_emission_target: float = reward_mod.QUALITY_EMISSION_TARGET,
+        discovery_baseline: Optional[DiscoveryBaseline] = None,
+        round_log_dir: Optional[str | Path] = None,
     ) -> None:
         self.task_type = task_type
+        # Public blocklist snapshot that grades discovery_novelty. None keeps the neutral 0.5.
+        self.discovery_baseline = discovery_baseline
+        # Public round logs (subnet.round_log). None disables them.
+        self.round_log_dir = Path(round_log_dir) if round_log_dir is not None else None
+        self._last_round_log: Optional[Dict[str, Any]] = None
         # Quality-floored reserve burn (subnet.reward.apply_reserve_burn). None disables it; the
         # live validator CLI sets it to RESERVE_BURN_UID (UID 0, the subnet owner hotkey).
         self.reserve_burn_uid: Optional[int] = (
@@ -2875,6 +2884,77 @@ class BaseValidator:
                 except Exception:
                     pass
 
+    def _issued_target(self, resp: VantageProbeSynapse) -> str:
+        issued = self._issued_challenges.get(str(resp.task_id or "").strip()) or {}
+        return str(issued.get("target_url") or resp.target_url or "").strip()
+
+    def _grade_discoveries(
+        self, responses: Sequence[VantageProbeSynapse], observations: List[MinerObservation]
+    ) -> List[str]:
+        """Set ``discovery_novelty`` in place from the public baseline; return one grade per answer."""
+        grades = ["none"] * len(observations)
+        baseline = self.discovery_baseline
+        if baseline is None:
+            return grades
+
+        accusers: Dict[int, str] = {}
+        prefixes_by_target: Dict[str, set[str]] = {}
+        for idx, (resp, obs) in enumerate(zip(responses, observations)):
+            issued = self._issued_challenges.get(str(resp.task_id or "").strip()) or {}
+            if (
+                obs.uid < 0
+                or resp.status_class not in MALICIOUS_VERDICTS
+                or issued.get("task_type") == "canary"
+                or obs.false_positive
+                or obs.correctness < 0.5
+                or not reward_mod.passes_hard_gate(obs)
+            ):
+                continue
+            target = self._issued_target(resp)
+            accusers[idx] = target
+            prefix = self._observed_prefixes.get(int(obs.uid)) or obs.ip_prefix_hash
+            if prefix:
+                prefixes_by_target.setdefault(target, set()).add(prefix)
+
+        datacenter_sees: Dict[str, Optional[bool]] = {}
+        for idx, target in accusers.items():
+            resp = responses[idx]
+            if target not in datacenter_sees:
+                issued = self._issued_challenges.get(str(resp.task_id or "").strip()) or {}
+                html = issued.get("baseline_html")
+                host = (urlparse(target).hostname or "").rstrip(".").lower()
+                datacenter_sees[target] = (
+                    analyze_html(html).is_malicious
+                    or analyze_phishing_lure_html(target, host, html).is_phishing
+                    if isinstance(html, str)
+                    else None
+                )
+            grades[idx], novelty = grade_finding(
+                accuses_target=True,
+                credited=True,
+                corroborated=len(prefixes_by_target.get(target, ())) >= 2 or self.tlsn_witness_verified(resp),
+                listed=baseline.is_listed(target),
+                datacenter_sees_it=datacenter_sees[target],
+            )
+            observations[idx] = replace(observations[idx], discovery_novelty=novelty)
+        return grades
+
+    def record_round_submission(self) -> None:
+        """Attach the on-chain submission of this epoch's weights to its round log."""
+        if self.round_log_dir is None or self._last_round_log is None:
+            return
+        meta = self.runtime_metadata
+        status = meta.get("last_weight_tx_status")
+        submission: Dict[str, Any] = {"status": status}
+        # A skipped or failed epoch must not inherit the previous epoch's extrinsic.
+        if not str(status).startswith(("skipped_", "rate_limited:", "error:", "commit_reveal_required")):
+            submission["extrinsic"] = meta.get("last_weight_extrinsic_hash")
+            submission["version_key"] = meta.get("last_weight_version_key")
+            if status == "crv3_committed":
+                submission["reveal_round"] = meta.get("last_weight_reveal_round")
+        self._last_round_log["submission"] = submission
+        write_round_log(self.round_log_dir, self._last_round_log)
+
     def evaluate_step(
         self,
         responses: List[VantageProbeSynapse],
@@ -2887,6 +2967,7 @@ class BaseValidator:
         sync_sqlite: bool = True,
     ) -> Dict[int, float]:
         """Score responses, prune off-metagraph UIDs, zero offline weights, and persist state."""
+        active_uids = None if active_uids is None else [int(u) for u in active_uids]
         self.prepare_tlsn_witnesses(responses)
         failed_canary_set = {int(u) for u in failed_canary_uids} if failed_canary_uids is not None else set()
         if observed_latencies_ms is not None and len(observed_latencies_ms) != len(responses):
@@ -3085,6 +3166,8 @@ class BaseValidator:
                     if "consensus_outlier_unattested_malicious" not in flags:
                         flags.append("consensus_outlier_unattested_malicious")
 
+        discovery_grades = self._grade_discoveries(responses, observations)
+
         asym_raw_overrides: Dict[int, float] = {}
         if asym_witness_idx:
             from subnet.asymmetric_consensus import AsymmetricProbeReport, evaluate_asymmetric_consensus
@@ -3157,6 +3240,7 @@ class BaseValidator:
             self.runtime_metadata.get("false_positive_total") or 0
         ) + len(fp_uids)
         self.runtime_metadata["false_positive_uids_last_step"] = fp_uids
+        previous_ema = dict(self.ema_scores)
         step_ema = _compute_ema_scores(observations, previous_ema=self.ema_scores, alpha=self.ema_alpha)
         if asym_raw_overrides:
             has_prev = bool(self.ema_scores)
@@ -3270,6 +3354,24 @@ class BaseValidator:
         self.runtime_metadata["quality_emission_target"] = self.quality_emission_target
         self.runtime_metadata["reserve_burn_triggered"] = burn.triggered
         self.last_step_observations = list(observations)
+        if self.round_log_dir is not None:
+            self._last_round_log = build_round_log(
+                epoch=int(self.runtime_metadata["epoch_count"]),
+                netuid=self.runtime_metadata.get("netuid"),
+                block=self.runtime_metadata.get("block_number"),
+                observations=observations,
+                targets=[self._issued_target(resp) for resp in responses],
+                discovery=discovery_grades,
+                blocklist_sha256=self.discovery_baseline.sha256 if self.discovery_baseline else None,
+                previous_ema=previous_ema,
+                ema_alpha=self.ema_alpha,
+                raw_overrides=asym_raw_overrides,
+                active_uids=active_uids,
+                reserve_burn_uid=self.reserve_burn_uid,
+                quality_emission_target=self.quality_emission_target,
+                weights=self.weights,
+            )
+            write_round_log(self.round_log_dir, self._last_round_log)
         self._save_state()
         if sync_sqlite:
             self._sync_verified_cloaked_findings_to_sqlite(responses, observations)
@@ -4095,11 +4197,16 @@ def run_validator_step(
         )
         nonzero = {uid: w for uid, w in weights.items() if w > 0.0}
         if nonzero:
-            _submit_validator_weights(
-                validator, subtensor=subtensor, wallet=wallet, netuid=int(netuid), nonzero=nonzero
-            )
+            try:
+                _submit_validator_weights(
+                    validator, subtensor=subtensor, wallet=wallet, netuid=int(netuid), nonzero=nonzero
+                )
+            except Exception:
+                validator.record_round_submission()
+                raise
         else:
             validator.runtime_metadata["last_weight_tx_status"] = "skipped_zero_weights"
+        validator.record_round_submission()
         validator._save_state()
         return responses, weights
 

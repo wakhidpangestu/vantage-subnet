@@ -92,7 +92,8 @@ Because multiple wallets and RPC providers frequently query the same trending ai
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **DIY Commercial Residential Proxy + Browser Fleet** | Bandwidth (`$3 - $8/GB`) + Playwright workers + engineering ops | `$2,500 - $6,000+/mo` TCO | Fingerprinted shared proxy pools | Custom build required | None (centralized) |
 | **Blockaid / Blowfish (Enterprise B2B)** | Publicly noted custom sales-led enterprise contracts | Custom enterprise pricing (typically `$2,000 - $10,000+/mo`) | Post-connect simulation focus | Post-connect signing prompt | Proprietary SaaS |
-| **Vantage (Open Feed / Builder / Growth / Enterprise)** | Self-serve tiered + metered (`$1.00 - $3.00 / 1k` probes vs `$0.35 - $0.65 / 1k` miner COGS) | `$0` Open Feed / `$199` Builder / `$999` Growth / `$3,500+` Enterprise | Native 8-region residential vs US-DC diff | Yes (`GET /v1/check`, `POST /v1/rpc`, MV3) | Yes (`vantage-tlsn` + Chain 945 Merkle v3) |
+| **Netcraft (Enterprise)** | Sales-led takedown and threat intelligence | Custom enterprise pricing | [250+ residential nodes](https://www.netcraft.com/blog/detecting-cloaking-geofencing-evasion), operated privately | No public wallet RPC guard found | Closed service |
+| **Vantage (Open Feed / Builder / Growth / Enterprise)** | Self-serve tiered + metered (`$1.00 - $3.00 / 1k` probes vs `$0.35 - $0.65 / 1k` miner COGS) | `$0` Open Feed / `$199` Builder / `$999` Growth / `$3,500+` Enterprise | Residential vs US-DC diff (8 region codes, 1 residential region live) | Yes (`GET /v1/check`, `POST /v1/rpc`, MV3) | Yes (`vantage-tlsn` + Chain 945 Merkle v3) |
 
 ### Validator Economics
 - **Infrastructure Cost:** `$80 - $180/mo` per validator (baseline probe host + external egress witness endpoints + `vantage-tlsn` notary + Rust/Python gateway).
@@ -100,7 +101,9 @@ Because multiple wallets and RPC providers frequently query the same trending ai
 
 ---
 
-## 4. Transparent Hackathon MVP Budget (Nov 27, 2026 - Jan 12, 2027 15:59 UTC+8 / 14:59 WIB, 6 Weeks = 1.5 Months)
+## 4. Transparent Hackathon MVP Budget (Nov 27, 2026 - Jan 19, 2027 23:59 UTC+8 / 22:59 WIB, 1.5 Billed VM-Months)
+
+The window runs about 8 weeks, but the VMs are parked Dec 15 - Jan 5, so `1.5` billed months is an upper estimate through the end of judging (Jan 23, 2027).
 
 - 1x US-DC Validator + API Gateway + Inspector (`4 vCPU, 8 GB RAM`): `$18 - $24/mo` x `1.5 mo` = **`$27.00 - $36.00`**
 - 3x Physically Separate Regional Miner / Egress Hosts (APAC, EU/LATAM, secondary): `$15 - $25/mo` total x `1.5 mo` = **`$22.50 - $37.50`**

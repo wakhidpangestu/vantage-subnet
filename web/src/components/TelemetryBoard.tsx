@@ -106,15 +106,15 @@ export function TelemetryBoard({
               Regional miner quorum &amp; scoring telemetry
             </h1>
             <p className="mt-1.5 text-[13px] leading-relaxed text-muted sm:text-[14px]">
-              Inspect live hard-gate checks, /24 Sybil decay factors, datacenter tier overrides,
+              Inspect hard-gate checks, /24 Sybil decay factors, datacenter tier overrides,
               and per-miner NetworkWitness attestations directly from GET /v1/telemetry.
             </p>
 
             <div className="mt-3 flex items-start gap-2 rounded-inner border border-white/[.08] bg-[#131315] px-3 py-2.5 text-[12px] leading-relaxed text-fg/85">
               <SfRadioIcon className="mt-0.5 size-4 shrink-0 text-green" aria-hidden="true" />
               <span>
-                Independent home nodes worldwide verify every site so attackers cannot fake clean
-                scans from one region.
+                Home nodes earn up to 4x what datacenter nodes earn, because cloaked sites show
+                datacenters a clean page. One residential region (APAC-ID) has run so far.
               </span>
             </div>
 
@@ -181,15 +181,15 @@ export function TelemetryBoard({
         {telemetry?.executionMode === "offline_demo" && (
           <div
             role="status"
-            className="flex min-w-0 max-w-full items-start gap-2.5 overflow-hidden rounded-inner border border-green/25 bg-[#111914] p-4 text-[13px]"
+            className="flex min-w-0 max-w-full items-start gap-2.5 overflow-hidden rounded-inner border border-yellow/35 bg-[#292011] p-4 text-[13px]"
           >
-            <SfRadioIcon className="mt-0.5 size-4 shrink-0 text-green" aria-hidden="true" />
+            <SfAlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-yellow" aria-hidden="true" />
             <div className="min-w-0 flex-1">
-              <div className="font-medium text-green">
-                Verified Finney NetUID 682 Snapshot Active ({miners.length} UIDs · Block #{(subnetStatus?.blockNumber ?? telemetry?.blockNumber ?? 8664964).toLocaleString()})
+              <div className="font-medium text-yellow">
+                Gateway offline: showing the Dec 15 on-chain snapshot ({miners.length} UIDs · Block #{(subnetStatus?.blockNumber ?? telemetry?.blockNumber ?? 8664964).toLocaleString()})
               </div>
               <p className="mt-0.5 break-words font-mono text-[12px] text-muted [overflow-wrap:anywhere]">
-                Displaying live Finney NetUID 682 RPC status + Dec 15 Mechanism v2 &amp; Residential CGNAT settled snapshot (last_step 8,664,943 · UID 4 1.0x 82.81%, UID 0 reserve burn 8.52%, Epoch #{subnetStatus?.epoch ?? telemetry?.epoch ?? 44} · Chain 945 VantageThreatRegistry v3). Azure VMs are parked Dec 15 - Jan 5 ahead of the Jan 12 - Jan 16 judging window.
+                The validator and miners are paused, so the scores below are not live. They are the settled Dec 15 values (last_step 8,664,943 · UID 4 1.0x 82.81%, UID 0 reserve burn 8.52%, Epoch #{subnetStatus?.epoch ?? telemetry?.epoch ?? 44} · Chain 945 VantageThreatRegistry v3). The Azure VMs are parked Dec 15 - Jan 5 and return ahead of the Jan 19 - Jan 23 judging window.
               </p>
             </div>
           </div>

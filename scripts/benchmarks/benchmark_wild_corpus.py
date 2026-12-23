@@ -1,4 +1,4 @@
-"""Held-out real-world live Top-20 DeFi + wild drainer kit benchmark for Vantage.
+"""Held-out real-world live Top-20 DeFi + synthetic drainer kit benchmark for Vantage.
 
 Clearly separated from the synthetic 73-case CI regression corpus in
 `scripts/benchmarks/benchmark_accuracy.py`, this script provides two distinct evaluation modes:
@@ -7,7 +7,7 @@ Clearly separated from the synthetic 73-case CI regression corpus in
    JS bundles) over HTTPS using `subnet.prober.safe_fetch` and measures honest
    real-world HTTP status breakdown, Cloudflare/WAF block rates, p50/p95 parse
    latency, and live false-positive rate (reporting `waf_blocked` transparently).
-2. `--heldout-drainers`: Offline deterministic evaluation of 20 held-out wild
+2. `--heldout-drainers`: Offline deterministic evaluation of 20 held-out synthetic
    drainer kit patterns modeled on documented campaigns (Pink Drainer, Inferno
    Drainer, Angel Drainer, MSDrainer, Monkey Drainer, Seaport 1.6 zero-consideration
    orders, Permit2 batch drains, Solana `signAllTransactions`, hex-obfuscated
@@ -320,7 +320,7 @@ def run_live_defi_benchmark(
 
 
 def build_heldout_wild_corpus() -> List[WildSpecimen]:
-    """Return 20 held-out wild drainer specimens + 10 held-out benign Web3 pages.
+    """Return 20 held-out synthetic drainer-pattern specimens + 10 held-out benign Web3 pages.
 
     None of these cases are copied from `scripts/benchmarks/benchmark_accuracy.py`.
     """
@@ -930,7 +930,7 @@ def run_heldout_drainer_benchmark() -> Dict[str, Any]:
 
 def main(argv: List[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Vantage Held-Out Real-World Top-20 DeFi + Wild Drainer Corpus Benchmark"
+        description="Vantage Held-Out Real-World Top-20 DeFi + Synthetic Drainer Corpus Benchmark"
     )
     parser.add_argument(
         "--live-defi",
@@ -940,7 +940,7 @@ def main(argv: List[str] | None = None) -> int:
     parser.add_argument(
         "--heldout-drainers",
         action="store_true",
-        help="Run deterministic offline evaluation on 20 held-out wild drainer kits + 10 benign pages",
+        help="Run deterministic offline evaluation on 20 held-out synthetic drainer-pattern kits + 10 benign pages",
     )
     parser.add_argument("--timeout", type=float, default=10.0, help="Per-request HTTP timeout (seconds)")
     parser.add_argument("--out", type=Path, default=None, help="Optional JSON output path")

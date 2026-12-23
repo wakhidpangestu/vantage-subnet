@@ -1,9 +1,9 @@
 # HackQuest Ready-to-Use Submission Answers (Vantage)
 
-Copy-paste pack for **Checkpoint #1 Project Proposal (Completed Dec 9, 2026)**, **Checkpoint #2 Working Prototype (Active Gate: Dec 13 - Dec 22, 2026 23:59 UTC+8 / 22:59 WIB)**, and the **Final Submission Form (Official Cutoff: Jan 12, 2027 15:59 UTC+8 / 14:59 WIB; internal pre-submit target 12:00 WIB)**.
+Copy-paste pack for **Checkpoint #1 Project Proposal (Completed Dec 9, 2026)**, **Checkpoint #2 Working Prototype (Submitted Dec 23, 2026; window Dec 13 - Dec 25, 2026 23:59 UTC+8 / 22:59 WIB)**, and the **Final Submission Form (Official Cutoff: Jan 19, 2027 23:59 UTC+8 / 22:59 WIB; internal pre-submit target 12:00 WIB)**.
 
 - **Checkpoint #1 Typeform (Completed):** `https://xsxo494365r.typeform.com/to/xCL8Loac` (PDF dossier: [`submission/Vantage_Checkpoint_1_Proposal.pdf`](Vantage_Checkpoint_1_Proposal.pdf), Markdown mirror: [`submission/PROPOSAL_CHECKPOINT_1.md`](PROPOSAL_CHECKPOINT_1.md))
-- **Checkpoint #2 Typeform (Active):** `https://xsxo494365r.typeform.com/to/tUCKuQgw` (full dossier: [`submission/PROPOSAL_CHECKPOINT_2.md`](PROPOSAL_CHECKPOINT_2.md), PDF: [`submission/Vantage_Checkpoint_2_Prototype.pdf`](Vantage_Checkpoint_2_Prototype.pdf))
+- **Checkpoint #2 Typeform (Submitted Dec 23, 2026):** `https://xsxo494365r.typeform.com/to/tUCKuQgw` (full dossier: [`submission/PROPOSAL_CHECKPOINT_2.md`](PROPOSAL_CHECKPOINT_2.md), PDF: [`submission/Vantage_Checkpoint_2_Prototype.pdf`](Vantage_Checkpoint_2_Prototype.pdf))
 - **Track 1 (Build a Subnet) Prize Pool:** `$11,000` (`$7,000` 1st + Bitstarter Incubation Slot, `$2,000` 2nd, `$1,000` 3rd, `10x $100` Community)
 
 ---
@@ -12,17 +12,17 @@ Copy-paste pack for **Checkpoint #1 Project Proposal (Completed Dec 9, 2026)**, 
 
 | Milestone | Official Window (UTC+8) | WIB (UTC+7) Cutoff | Status |
 | :--- | :--- | :--- | :--- |
-| Hackathon Window | Nov 27, 2026 00:00 - **Jan 12, 2027 15:59** | Nov 26 23:00 - **Jan 12, 2027 14:59 WIB** | Active |
+| Hackathon Window | Nov 27, 2026 00:00 - **Jan 19, 2027 23:59** | Nov 26 23:00 - **Jan 19, 2027 22:59 WIB** | Active |
 | Phase 1 Registrations Open | Nov 27, 2026 | Nov 27, 2026 | Completed |
 | Phase 2 Ideation & Technical Exploration | Nov 30 - Dec 4, 2026 | Dec 4, 2026 | Completed |
 | **Checkpoint #1 Project Proposal** | Nov 30 - Dec 9, 2026 | Dec 9, 2026 | **Completed** |
 | Phase 3 Core Building Sprint | Dec 7 - Dec 18, 2026 | Dec 18, 2026 | In Progress (`3/4` Verified) |
-| **Checkpoint #2 Working Prototype** | **Dec 13 - Dec 22, 2026 23:59** | **Dec 22, 2026 22:59 WIB** | **Active / Current Gate** |
+| **Checkpoint #2 Working Prototype** | **Dec 13 - Dec 25, 2026 23:59** | **Dec 25, 2026 22:59 WIB** | **Submitted Dec 23, 2026** |
 | Holiday Break | Dec 23, 2026 - Jan 3, 2027 | Jan 3, 2027 | Upcoming |
-| Phase 4 Testing, Iteration & Finalization | Jan 4 - Jan 11, 2027 | Jan 11, 2027 | Upcoming |
-| **Final Submission Cutoff** | Jan 10 - **Jan 12, 2027 15:59 UTC+8** | **Jan 12, 2027 14:59 WIB** (pre-submit **12:00 WIB**) | Roster lock end-of-day Jan 12 UTC+8 |
-| **Live Testnet Judging Window** | **Jan 12 - Jan 16, 2027 UTC+8** | **Jan 12 - Jan 16, 2027 WIB** | Keep NetUID 682 neurons running continuously |
-| **Reward Announcement** | **Jan 16, 2027 UTC+8** | **Jan 16, 2027 WIB** | Judging Results |
+| Phase 4 Testing, Iteration & Finalization | Jan 4 - Jan 18, 2027 | Jan 18, 2027 | Upcoming |
+| **Final Submission Cutoff** | Jan 17 - **Jan 19, 2027 23:59 UTC+8** | **Jan 19, 2027 22:59 WIB** (pre-submit **12:00 WIB**) | Roster lock end-of-day Jan 19 UTC+8 |
+| **Live Testnet Judging Window** | **Jan 19 - Jan 23, 2027 UTC+8** | **Jan 19 - Jan 23, 2027 WIB** | Keep NetUID 682 neurons running continuously |
+| **Reward Announcement** | **Jan 23, 2027 UTC+8** | **Jan 23, 2027 WIB** | Judging Results |
 
 ---
 
@@ -41,7 +41,7 @@ Copy-paste pack for **Checkpoint #1 Project Proposal (Completed Dec 9, 2026)**, 
 - **Project URL\*:** `https://vantage-subnet.vercel.app`
 - **Wallet Address\*:** `[To fill on final submit: non-custodial USDC payout address directly in HackQuest form - never commit payout addresses or private keys to git]`
 - **Anything else you'd like us to know? (Optional) (289 / 300 chars):**
-  `Option A ships a Rust 3-tier engine (revm 43, LiteSVM, QuickJS, ONNX, vantage-tlsn), Finney NetUID 682 (LiquidAlpha+CRv3, live UID 4 1.0x CGNAT 82.81% vs 0.25x cloud & UID 0 reserve burn at 8,664,943), Chain 945 v3 (77/77 Foundry), UID 10001 sandbox, MV3+MCP, 770 CI tests, live Vercel UI.`
+  `Option A ships a Rust 3-tier engine (revm 43, LiteSVM, QuickJS, ONNX, vantage-tlsn), Finney NetUID 682 (LiquidAlpha+CRv3, live UID 4 1.0x CGNAT 82.81% vs 0.25x cloud & UID 0 reserve burn at 8,664,943), Chain 945 v3 (77/77 Foundry), UID 10001 sandbox, MV3+MCP, 789 CI tests, live Vercel UI.`
 - **Testnet NetUID:** `682 (Finney Testnet wss://test.finney.opentensor.ai:443, last_step 8,664,943 / head_block 8,664,964, LiquidAlphaOn=True, WeightsVersion=2010; UID 4 1.0x CGNAT=0.828061, UID 0 burn=0.085161, UID 6 0.25x=0.083528, UID 7 0.25x=0.003220; Chain 945 v3 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F)`
 - **Demo & Pitch Video Link\*:** `https://youtu.be/jQbbuxBjKwk` (Pitch Video 01:14) and `https://youtu.be/bHSW1bOWP6M` (Live Demo Video 02:33) (script: [`submission/DEMO_VIDEO_SCRIPT.md`](DEMO_VIDEO_SCRIPT.md))
 
@@ -58,7 +58,7 @@ Copy-paste pack for **Checkpoint #1 Project Proposal (Completed Dec 9, 2026)**, 
 - **UID 6 (APAC-ID Datacenter Miner, Azure SG, `AS8075`, `0.25x`):** Hotkey `5ELXZ6TuUGKVPUwfyBH837oaSBaGfJbQw1pBRELFMqipu9AG` | Independent Coldkey `5EPJ5dPUzkAc6eJYCbPTgEjpouzaCWdhxTNyU8DGH79SrmaY` | Axon `48.193.41.41:8091` (`btauth/1`) | **Settled on-chain incentive `0.083528` (`8.35%`, `5474 / 65535`, `12.3296` TAO-alpha)**
 - **UID 7 (APAC-SG Datacenter Miner, Azure HK, `AS8075`, `0.25x`):** Hotkey `5DRmpwMAYY7heW5f5E6dYprPAbJfVtMm3JKY9MwscubWb4mU` | Independent Coldkey `5HKoJ7Bqr3nkaX5DMG3VLTgZZD7Hsn6f1Ho9noBu6oSVkBES` | Axon `20.205.40.66:8092` (`btauth/1`) | **Settled on-chain incentive `0.003220` (`0.32%`, `211 / 65535`, `0.4774` TAO-alpha)**
 
-*Dec 15 Mechanism v2 + Residential CGNAT settlement (`last_step = 8,664,943`, verified at `head_block = 8,664,964`, `LiquidAlphaOn = True`, `CommitReveal = True (period=1)`, `Yuma = 3`, `WeightsVersion = 2010`, archived in `artifacts/phase3/testnet_proof.json`): Validator #1 (`UID 0`) submitted CRv3 commits `8664293-0009`, `8664432-0006`, `8664541-0006` revealing at blocks `8,664,588` and `8,664,589`, plus `9` live blind canary challenges (`canary_challenges_total = 9`, `07:33:17Z` `weights={4: 0.916874, 6: 0.081323, 7: 0.001803, 0: 0.0}`). When local WSL `UID 4` later idled, Epoch 43 proved reserve-burn fallback on-chain (`ONCHAIN_WEIGHTS_UID0: [(0, 65535), (6, 9749), (7, 6296)]`, `reserve_burn_share = 0.80332`). Azure VMs are parked (`VM deallocated`) between Dec 15 and Jan 5, 2027 to conserve Azure Student credits ahead of the continuous Jan 12 - Jan 16 judging window, while `https://vantage-subnet.vercel.app` runs 24/7 in `live_finney_rpc` + Dec 15 fallback snapshot mode.*
+*Dec 15 Mechanism v2 + Residential CGNAT settlement (`last_step = 8,664,943`, verified at `head_block = 8,664,964`, `LiquidAlphaOn = True`, `CommitReveal = True (period=1)`, `Yuma = 3`, `WeightsVersion = 2010`, archived in `artifacts/phase3/testnet_proof.json`): Validator #1 (`UID 0`) submitted CRv3 commits `8664293-0009`, `8664432-0006`, `8664541-0006` revealing at blocks `8,664,588` and `8,664,589`, plus `9` live blind canary challenges (`canary_challenges_total = 9`, `07:33:17Z` `weights={4: 0.916874, 6: 0.081323, 7: 0.001803, 0: 0.0}`). When local WSL `UID 4` later idled, Epoch 43 proved reserve-burn fallback on-chain (`ONCHAIN_WEIGHTS_UID0: [(0, 65535), (6, 9749), (7, 6296)]`, `reserve_burn_share = 0.80332`). Azure VMs are parked (`VM deallocated`) between Dec 15 and Jan 5, 2027 to conserve Azure Student credits ahead of the continuous Jan 19 - Jan 23 judging window, while `https://vantage-subnet.vercel.app` runs 24/7 in `live_finney_rpc` + Dec 15 fallback snapshot mode.*
 
 ---
 
@@ -76,7 +76,7 @@ Copy-paste pack for **Checkpoint #1 Project Proposal (Completed Dec 9, 2026)**, 
 ### Technical Architecture & Phase 3/4 External Gate Status (`3/4` Verified; Gate 3 Single-Region Residential CGNAT Proven Live On-Chain)
 1. **Gate 1 - Live Docker Sandbox Runtime (`VERIFIED`):** `UID 10001`, `18` `iptables` + `16` `ip6tables` `OUTPUT` lines, zero-key EIP-6963 sentinel (`artifacts/phase3/docker_sandbox_proof.json`).
 2. **Gate 2 - Finney Testnet `NetUID 682` + Chain 945 `VantageThreatRegistry` v3 (`VERIFIED`):** `8` UIDs / `6` coldkeys, Dec 15 Mechanism v2 + CRv3 settled at `last_step = 8,664,943` (verified `head_block = 8,664,964`: `UID 4 = 0.828061` [`122.2236` TAO-alpha], `UID 0 = 0.085161` reserve burn [`160.1710` TAO-alpha], `UID 6 = 0.083528`, `UID 7 = 0.003220`, `artifacts/phase3/testnet_proof.json`), Chain 945 v3 at `0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F` (`77/77` Foundry verified in `artifacts/phase3/evm_registry_v3_proof.json`).
-3. **Gate 3 - Residential Egress & Multi-Region Expansion (`SINGLE-REGION LIVE ON-CHAIN; MULTI-REGION PLANNED`):** Single-region Residential CGNAT (`APAC-ID`, `UID 4`, `103.26.188.5`, `AS142319`, `1.0x` via `vantage relay`) vs Datacenter (`UID 6`/`7`, `0.25x`) is now proven live on-chain; multi-region community residential/mobile expansion (`LATAM-BR`, `EU-DE`, etc.) remains planned for Jan 5 - Jan 16 and post-hackathon rollout.
+3. **Gate 3 - Residential Egress & Multi-Region Expansion (`SINGLE-REGION LIVE ON-CHAIN; MULTI-REGION PLANNED`):** Single-region Residential CGNAT (`APAC-ID`, `UID 4`, `103.26.188.5`, `AS142319`, `1.0x` via `vantage relay`) vs Datacenter (`UID 6`/`7`, `0.25x`) is now proven live on-chain; multi-region community residential/mobile expansion (`LATAM-BR`, `EU-DE`, etc.) remains planned for Jan 5 - Jan 23 and post-hackathon rollout.
 4. **Gate 4 - Public Web Dashboard & Gateway URL (`VERIFIED`):** Live HTTPS portal at `https://vantage-subnet.vercel.app` running 24/7 in `live_finney_rpc` + Dec 15 fallback snapshot mode (`8,664,943` / `8,664,964`) while Azure VMs are parked between Dec 15 and Jan 5, 2027, and `live_gateway` (`/api/gateway/health` -> `https://48-193-41-41.sslip.io`) when Azure hosts are active.
 
 ---
@@ -119,7 +119,7 @@ python -m scripts.ops.testnet_ops check-env --network test
 In accordance with the **2026 Bittensor Global Hackathon (HackQuest) Submission Rules** (mirrored verbatim in [`README.md`](../README.md) and [`submission/README_DISCLOSURE.md`](README_DISCLOSURE.md)):
 
 - **Track:** Track 1 (Build a Subnet)
-- **Timeline:** November 27, 2026 00:00 UTC+8 through January 12, 2027 15:59 UTC+8 (14:59 WIB)
+- **Timeline:** November 27, 2026 00:00 UTC+8 through January 19, 2027 23:59 UTC+8 (22:59 WIB)
 - **Prior work:** None. All application source code in this repository (`rust/`, `subnet/`, `simulator/`, `api/`, `web/`, `clients/`, `contracts/`, `scripts/`, `tests/`, `docs/`, and `submission/`) is **100% net-new codebase authored during the 2026 Bittensor Global Hackathon** specifically for Track 1 (Build a Subnet). Zero pre-existing proprietary templates, legacy subnet forks, or recycled codebases were imported.
 - **Pre-existing third-party FOSS libraries only:** External dependencies consist exclusively of standard public open-source libraries, crates, and toolchains pinned in `rust/Cargo.lock`, `requirements.lock`, and `web/pnpm-lock.yaml`:
   - **Rust crates:** `tokio`, `axum`, `tower-http`, `reqwest` + `rustls`, `rusqlite` (`bundled`), `revm` (`43.0.3`), `rquickjs` (`0.15`), `litesvm`, `tract-onnx`, `tlsn` (`v0.1.0-beta.1` in `rust/tlsn-witness`), `serde` / `serde_json`, `clap`, `hmac`, `sha2`, `tiny-keccak`, `ed25519-dalek`, `fips204` (NIST FIPS 204 ML-DSA-65), `subtle`, `ipnet`, `idna`, `regex`, `chrono`, `uuid`, `tracing`.

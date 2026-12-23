@@ -1509,9 +1509,11 @@ async def check_url_verdict(
             timeout_s=timeout_s,
         )
         puny_note = " (Warning: IDN punycode xn--)" if has_punycode else ""
+        # Without the gateway there is no cross-region comparison, so a quiet page is unverified.
+        offline_verdict = "UNVERIFIED" if static_res["verdict"] == "SAFE" else static_res["verdict"]
         reply_text = "\n".join(
             [
-                f"Vantage Guard: {static_res['verdict']}",
+                f"Vantage Guard: {offline_verdict}",
                 f"Target: {host}{puny_note}",
                 f"Region: {effective_region}",
                 f"Summary: {static_res['reason']}",
@@ -1520,7 +1522,7 @@ async def check_url_verdict(
         )
         return {
             "ok": True,
-            "verdict": static_res["verdict"],
+            "verdict": offline_verdict,
             "mode": "static_heuristic_guard",
             "host": host,
             "sanitized_url": sanitized_url,
@@ -1728,7 +1730,8 @@ async def inspect_rpc_tx(
             reasons_static.append("Multi-transaction Solana drain surface (solana_signAllTransactions)")
 
         blocked_static = len(reasons_static) > 0
-        verdict_static = "BLOCKED" if blocked_static else "SAFE_PASS"
+        # Offline, "nothing matched" is not a safety verdict: no simulation or cloaking check ran.
+        verdict_static = "BLOCKED" if blocked_static else "UNVERIFIED"
         lines = [
             f"Vantage RPC Guard: {verdict_static}{' (JSON-RPC -32000)' if blocked_static else ''}",
             f"Method: {req_body['method']}",
@@ -1737,6 +1740,8 @@ async def inspect_rpc_tx(
         ]
         if reasons_static:
             lines.append(f"Reasons: {'; '.join(reasons_static)}")
+        else:
+            lines.append("No static red flag, but this transaction was not simulated. Do not treat it as safe.")
         lines.append("Mode: Static RPC Guard (Gateway Offline)")
         return {
             "ok": True,

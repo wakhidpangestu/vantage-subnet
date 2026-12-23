@@ -342,22 +342,20 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span
-                className="size-1.5 rounded-full bg-green shadow-[0_0_8px_var(--green)]"
+                className={`size-1.5 rounded-full ${
+                  gatewayStatus === "snapshot"
+                    ? "bg-yellow"
+                    : "bg-green shadow-[0_0_8px_var(--green)]"
+                }`}
                 aria-hidden="true"
               />
-              {testnet?.finney.reachable && testnet.finney.blockNumber !== null ? (
-                <span>
-                  Live on <span className="text-fg">NetUID 682</span>{" "}
-                  <span className="text-green">#{testnet.finney.blockNumber.toLocaleString()}</span>
+              <span data-testid="hero-network-status">
+                {gatewayStatus === "snapshot" ? "Gateway offline" : "Testnet"} ·{" "}
+                <span className="text-fg">NetUID 682</span>{" "}
+                <span className={gatewayStatus === "snapshot" ? "text-dim" : "text-green"}>
+                  #{(liveFinneyBlock ?? 8664964).toLocaleString()}
                 </span>
-              ) : (
-                <span>
-                  Live on <span className="text-fg">NetUID 682</span>{" "}
-                  <span className="text-green">
-                    #{(subnetStatus?.blockNumber ?? 8664964).toLocaleString()}
-                  </span>
-                </span>
-              )}
+              </span>
             </span>
           </a>
 
@@ -415,7 +413,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
         >
           {[
             { value: "30.68 µs Rust Parse", note: "Tier-0/1 hot-path drainer AST" },
-            { value: "8 Witness Regions", note: "APAC · EU · US · LATAM 2PC-TLS" },
+            { value: "8 Region Codes", note: "1 residential region live (APAC-ID)" },
             { value: "77/77 Foundry Tests", note: "Merkle Registry v3" },
             { value: "200 km/ms PBQC RTT", note: "TLS presentation cap <= 25 ms · geo-RTT + 45 ms jitter" },
           ].map((metric) => (
@@ -925,14 +923,14 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                         <b>vantage-tlsn &amp; PBQC</b>
                         <span
                           className={`lab-badge ${
-                            gatewayStatus === "connecting" ? "dim" : "pass"
+                            gatewayStatus === "online" ? "pass" : "dim"
                           }`}
                         >
                           <i />
                           {gatewayStatus === "connecting"
                             ? "..."
                             : gatewayStatus === "snapshot"
-                              ? "Verified"
+                              ? "Snapshot"
                               : "Pass"}
                         </span>
                       </div>
@@ -1105,7 +1103,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                             telemetry:{" "}
                             {gatewayStatus === "online"
                               ? `Live Gateway (${activeMinersDisplay} UIDs)`
-                              : `NetUID 682 Snapshot (#${(subnetStatus?.blockNumber ?? 8664964).toLocaleString()} · ${activeMinersDisplay} UIDs)`}
+                              : `Gateway offline · Dec 15 snapshot (#${(subnetStatus?.blockNumber ?? 8664964).toLocaleString()} · ${activeMinersDisplay} UIDs)`}
                           </div>
                         </div>
                       </div>
