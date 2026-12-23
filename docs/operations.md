@@ -155,7 +155,7 @@ VANTAGE_MINER_ENDPOINTS='6|<ss58>@http://<miner host>:<port>,4|<ss58>@relay+http
 VANTAGE_MINER_SCANS_PER_MIN=30
 ```
 
-A scan then reports `execution_mode = "validator_consensus"`, and `consensus_slash24_count` says how many networks agreed. A network counts only when the validator has verified it for that hotkey (`VANTAGE_VALIDATOR_STATE_PATH`).
+A scan then reports `execution_mode = "validator_consensus"`, and `consensus_slash24_count` says how many networks agreed. A network counts only when the validator has verified it for that hotkey (`VANTAGE_VALIDATOR_STATE_PATH`). With cloud miners alone a scan can still catch and block a site, but a quiet page stays not confirmed: that takes a miner on a home or mobile network.
 
 **Ask before you bind somebody's home connection.** A public scan opens whatever address a visitor types, so the owner of that site sees the miner's IP address. Anyone can point a scan at their own server and read it from the log. Bind only miners whose operator agreed to that. The chain validator picks its own targets and does not have this problem to the same degree.
 

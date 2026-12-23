@@ -821,6 +821,12 @@ pub(crate) async fn run_consensus_probe(
         })
         .expect("non-empty");
     let consensus_slash24_count = winning_prefixes.len();
+    // Cloud miners share the blind spot of this gateway: a site that hides from datacenters hides
+    // from them too. Only a proven home or mobile network can confirm a quiet page.
+    let opened_from_home_network = winning_idxs.iter().any(|&i| {
+        let it = &verified_items[i];
+        it.prefix.is_some() && matches!(it.asn_tier.as_str(), "residential" | "mobile")
+    });
 
     let mut dom_groups: HashMap<String, (Vec<usize>, BTreeSet<String>)> = HashMap::new();
     for &idx in &winning_idxs {
@@ -959,6 +965,7 @@ pub(crate) async fn run_consensus_probe(
     let mut reg_vantage = json!({
         "region": target_region,
         "asn_tier": rep.asn_tier,
+        "opened_from_home_network": opened_from_home_network,
         "status_code": rep.reg_status,
         "status_class": final_status_class,
         "title": reg_title,

@@ -1370,7 +1370,7 @@ function formatLiveGatewayVerdict(data, meta) {
   } else if (verdict === "SAFE") {
     summary = `Consistent across US-DC and ${region} vantage (delta ${Math.round(delta * 100)}%).`;
   } else {
-    summary = `Nothing suspicious found from our cloud server. ${NOT_OPENED_BY_MINERS}`;
+    summary = `Nothing suspicious found from cloud servers. ${NOT_OPENED_BY_MINERS}`;
   }
 
   const lines = [

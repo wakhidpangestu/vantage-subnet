@@ -5992,22 +5992,34 @@ async fn test_gateway_check_never_calls_a_page_safe_that_no_miner_opened() {
     init_db(&cfg.db_path).unwrap();
     {
         let conn = rusqlite::Connection::open(&cfg.db_path).unwrap();
-        for (domain, mode, cloaked, class, networks) in [
-            ("quiet-alone.example", "single_host_canary", 0, "clean", 0),
-            ("quiet-miners.example", "validator_consensus", 0, "clean", 1),
+        for (domain, mode, cloaked, class, home) in [
             (
-                "unverified-miners.example",
+                "quiet-alone.example",
+                "single_host_canary",
+                0,
+                "clean",
+                false,
+            ),
+            (
+                "quiet-miners.example",
                 "validator_consensus",
                 0,
                 "clean",
+                true,
+            ),
+            (
+                "cloud-miners.example",
+                "validator_consensus",
                 0,
+                "clean",
+                false,
             ),
             (
                 "bad-alone.example",
                 "single_host_canary",
                 1,
                 "cloaked_malicious",
-                0,
+                false,
             ),
         ] {
             conn.execute(
@@ -6016,7 +6028,7 @@ async fn test_gateway_check_never_calls_a_page_safe_that_no_miner_opened() {
                     cloaking_delta, risk_score, drainer_signals, us_dc_json, regional_json, evidence_hash,
                     probe_source, execution_mode, is_simulated, first_seen_at, last_seen_at, scan_count
                 ) VALUES (?1, ?2, 'APAC-ID', ?3, ?4, 0.0, 0.0, '[]', '{}', ?7, ?5, 'http_prober', ?6, 0, '2026-12-23T00:00:00Z', '2026-12-23T00:00:00Z', 1)",
-                rusqlite::params![domain, format!("https://{domain}/"), cloaked, class, "ab".repeat(32), mode, json!({"_consensus": {"consensus_slash24_count": networks}}).to_string()],
+                rusqlite::params![domain, format!("https://{domain}/"), cloaked, class, "ab".repeat(32), mode, json!({"opened_from_home_network": home}).to_string()],
             )
             .unwrap();
         }
@@ -6026,12 +6038,7 @@ async fn test_gateway_check_never_calls_a_page_safe_that_no_miner_opened() {
     for (domain, verdict, blocked, cached) in [
         ("quiet-alone.example", "UNKNOWN_UNSCANNED", false, false),
         ("quiet-miners.example", "SAFE_PASS", false, true),
-        (
-            "unverified-miners.example",
-            "UNKNOWN_UNSCANNED",
-            false,
-            false,
-        ),
+        ("cloud-miners.example", "UNKNOWN_UNSCANNED", false, false),
         ("bad-alone.example", "BLOCKED_CLOAKED_DRAINER", true, true),
     ] {
         let res: Value = client
@@ -7513,8 +7520,12 @@ async fn test_public_scan_is_opened_by_btauth_and_relayed_miners() {
         canary_test_hook: true,
         ..Default::default()
     };
-    let (miner_port, miner_handle) =
-        spawn_test_server(miner_router(miner_cfg(6, &direct_key))).await;
+    let (miner_port, miner_handle) = spawn_test_server(miner_router(MinerConfig {
+        asn: "AS24940".to_string(),
+        asn_tier: "datacenter".to_string(),
+        ..miner_cfg(6, &direct_key)
+    }))
+    .await;
     let (relay_port, relay_handle) = spawn_test_server(relay_router(RelayConfig {
         allow_open: false,
         validator_allowed_hotkeys: Some(allowed.clone()),
@@ -7553,7 +7564,7 @@ async fn test_public_scan_is_opened_by_btauth_and_relayed_miners() {
             "uid_hotkeys": {"4": home_key.ss58(), "6": direct_key.ss58()},
             "region_claim_status": {"4": "egress_verified", "6": "egress_verified"},
             "miners_snapshot": {
-                "4": snapshot("8.8.4.4"),
+                "4": snapshot("180.240.0.1"),
                 "6": snapshot("1.1.1.1"),
             },
         })
@@ -7619,6 +7630,10 @@ async fn test_public_scan_is_opened_by_btauth_and_relayed_miners() {
     assert_eq!(res[0]["miner_observations_count"], 2);
     assert_eq!(res[0]["consensus_slash24_count"], 2);
     assert_eq!(res[0]["is_cloaked"], true);
+    assert_eq!(
+        res[0]["diff"]["regional_vantage"]["opened_from_home_network"],
+        true
+    );
     // The shared budget (one scan a minute here) is spent: answered alone, and labelled so.
     assert_eq!(res[1]["execution_mode"], "single_host_canary");
     assert_eq!(res[1]["consensus_slash24_count"], 0);
@@ -7632,6 +7647,11 @@ async fn test_public_scan_is_opened_by_btauth_and_relayed_miners() {
     let res = scan("swapped", &gateway_key, swapped, vec!["APAC-ID"]).await;
     assert_eq!(res[0]["miner_observations_count"], 1);
     assert_eq!(res[0]["consensus_slash24_count"], 1);
+    // Only the cloud miner is left, and that alone never confirms a quiet page.
+    assert_eq!(
+        res[0]["diff"]["regional_vantage"]["opened_from_home_network"],
+        false
+    );
 
     worker_handle.abort();
     relay_handle.abort();

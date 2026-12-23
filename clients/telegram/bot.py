@@ -1231,12 +1231,15 @@ async def inspect_url_static(
 
 
 def _miners_opened_page(data: Dict[str, Any]) -> bool:
-    """Whether miners on a proven network opened the page.
+    """Whether miners on a proven network opened the page, a home or mobile one among them.
 
-    Otherwise the gateway fetched it itself from one cloud server, and a quiet result cannot tell a
-    clean site from one that hides from clouds. ``/v1/check`` has no network count.
+    Cloud servers alone cannot tell a clean site from one that hides from clouds. ``/v1/check`` does
+    not report the networks.
     """
     if data.get("execution_mode") not in {"validator_consensus", "onchain_verified"}:
+        return False
+    regional = (data.get("diff") or {}).get("regional_vantage")
+    if isinstance(regional, dict) and regional.get("opened_from_home_network") is False:
         return False
     networks = data.get("consensus_slash24_count")
     return networks is None or int(networks) >= 1
@@ -1303,8 +1306,8 @@ def _format_live_gateway_verdict(
         summary = f"Consistent across US-DC and {region} vantage (delta {delta * 100:.2f}%)."
     else:
         summary = (
-            "Nothing suspicious found from our cloud server. No miner has opened this page from "
-            "another network, so it is not confirmed safe."
+            "Nothing suspicious found from cloud servers. No miner on a home or mobile network has "
+            "opened this page, so it is not confirmed safe."
         )
 
     puny_note = " (Warning: IDN punycode xn-- lookalike)" if has_punycode else ""
