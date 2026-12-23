@@ -169,7 +169,7 @@ export async function publicCheck(rawUrl, options = {}) {
       : loaded.length
         ? `Not on the ${loaded.join(" or ")} list.`
         : "No public list was checked.";
-  let reason = `${looked} No miner has opened this page, so it is not confirmed safe.`;
+  let reason = `${looked} No miner on a home or mobile network has opened this page, so it is not confirmed safe.`;
   if (blocked) {
     verdict = "BLOCKED_PUBLIC_BLOCKLIST";
     reason = `Listed as phishing by ${listedBy.map((hit) => LIST_LABELS[hit.list]).join(" and ")}.`;
