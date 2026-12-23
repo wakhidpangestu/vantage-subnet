@@ -19,7 +19,7 @@ cargo test --manifest-path rust/Cargo.toml --workspace --all-targets
 pnpm --dir web test && pnpm --dir web exec tsc --noEmit && pnpm --dir web build
 ```
 
-Result on this branch: Foundry `77` (the CI `forge` prints `76` because it reports the two Roots invariants as one run), pytest `504` (`486` non-parity + `18` Rust parity [`12` core + `6` mechanism v2]; `bittensor-v11` `38`, `browser-prober` `17`, and the `4` release-binary tests in `rust` run zero-skip in dedicated CI jobs), cargo `199`, web `51`. Total **831 unique automated tests** (includes Mechanism v2 reserve burn / collusion / false-positive suites, offline `prove_mechanism.py`, integrator quickstart tests, Stage B protocol hardening, and Rust `stage_b_hardening_tests.rs`).
+Result on this branch: Foundry `77` (the CI `forge` prints `76` because it reports the two Roots invariants as one run), pytest `504` (`486` non-parity + `18` Rust parity [`12` core + `6` mechanism v2]; `bittensor-v11` `38`, `browser-prober` `17`, and the `4` release-binary tests in `rust` run zero-skip in dedicated CI jobs), cargo `200`, web `51`. Total **832 unique automated tests** (includes Mechanism v2 reserve burn / collusion / false-positive suites, offline `prove_mechanism.py`, integrator quickstart tests, Stage B protocol hardening, and Rust `stage_b_hardening_tests.rs`).
 
 ## 2. Run the stack locally
 

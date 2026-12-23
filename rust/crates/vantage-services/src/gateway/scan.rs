@@ -42,9 +42,16 @@ use super::{
     MinerEndpointBinding, CLOAKING_DELTA_THRESHOLD,
 };
 
-/// How long a public scan waits for Bittensor-mode miners. The gateway's own fetch runs first and
-/// the portal gives up after 15 seconds, so the full 12 second challenge deadline does not fit.
-const BTAUTH_SCAN_TIMEOUT_S: f64 = 8.0;
+/// Longest wait for Bittensor-mode miners. Testnet miners answer in about two seconds.
+const MAX_MINER_WAIT_S: f64 = 8.0;
+/// The portal aborts a scan after 12 seconds, so the whole answer has to fit in this.
+const PUBLIC_SCAN_BUDGET_S: f64 = 11.0;
+
+/// Seconds left for miners after the gateway's own fetch took `baseline_s`. When no miner answers
+/// the gateway fetches the page a second time, so that time is kept free as well.
+fn miner_wait_s(baseline_s: f64) -> f64 {
+    (PUBLIC_SCAN_BUDGET_S - 2.0 * baseline_s).clamp(1.0, MAX_MINER_WAIT_S)
+}
 
 const CLOAKING_KEYWORDS: [&str; 10] = [
     "airdrop",
@@ -322,6 +329,7 @@ pub(crate) async fn run_consensus_probe(
         hdrs.insert("X-Vantage-Region".to_string(), "US-DC".to_string());
     }
 
+    let started = std::time::Instant::now();
     let us_res = safe_fetch(
         sanitized_url,
         Some(&hdrs),
@@ -331,6 +339,7 @@ pub(crate) async fn run_consensus_probe(
     )
     .await
     .map_err(|exc| map_probe_error(cfg, exc))?;
+    let miner_wait = miner_wait_s(started.elapsed().as_secs_f64());
 
     let base_html = us_res.text();
     let base_status = i64::from(us_res.status_code);
@@ -494,7 +503,7 @@ pub(crate) async fn run_consensus_probe(
         .map(|d| d.synapse.nonce.clone())
         .unwrap_or_default();
     let results = if let Some(ref signer) = cfg.caller_sr25519 {
-        query_btauth_miners_per_miner(&dispatches, Some(BTAUTH_SCAN_TIMEOUT_S), signer).await
+        query_btauth_miners_per_miner(&dispatches, Some(miner_wait), signer).await
     } else {
         query_http_miners_per_miner(
             &dispatches,
@@ -1754,6 +1763,15 @@ pub(crate) fn maybe_enqueue_background_autoscan(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn miner_wait_keeps_a_public_scan_inside_the_portal_limit() {
+        assert_eq!(miner_wait_s(0.3), MAX_MINER_WAIT_S);
+        for baseline in [0.0, 1.0, 2.5, DEFAULT_TIMEOUT_S] {
+            let worst_case = 2.0 * baseline + miner_wait_s(baseline);
+            assert!(worst_case <= PUBLIC_SCAN_BUDGET_S, "{baseline}");
+        }
+    }
 
     #[test]
     fn test_resolve_verified_miner_prefix_rejects_unverified_and_private_ips() {
