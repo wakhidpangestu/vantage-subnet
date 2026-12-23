@@ -5,13 +5,13 @@
 export const GATE_EXCERPTS = {
   scan: {
     file: "rust/crates/vantage-services/src/gateway/scan.rs",
-    line: 1135,
+    line: 1158,
     lines: [
-      { n: 1134, t: "let genuine_div = !signals.is_empty()" },
-      { n: 1135, t: "    && cloaking_delta >= CLOAKING_DELTA_THRESHOLD" },
-      { n: 1136, t: "    && reg_status < 400" },
-      { n: 1137, t: "    && base_status < 400;" },
-      { n: 1138, t: "let cloaked = reg_malicious || genuine_div;" },
+      { n: 1157, t: "let genuine_div = !signals.is_empty()" },
+      { n: 1158, t: "    && cloaking_delta >= CLOAKING_DELTA_THRESHOLD" },
+      { n: 1159, t: "    && reg_status < 400" },
+      { n: 1160, t: "    && base_status < 400;" },
+      { n: 1161, t: "let cloaked = reg_malicious || genuine_div;" },
     ],
   },
   reward: {

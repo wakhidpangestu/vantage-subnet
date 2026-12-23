@@ -24,17 +24,20 @@ use serde_json::{json, Value};
 use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 use tracing::{error, warn};
 
+use vantage_core::btauth::{decode_ss58_pubkey, Sr25519Signer};
 use vantage_core::pqc::{HybridKeypair, HybridPublicKey};
 use vantage_core::pricing::get_pricing_telemetry;
 
 pub use crate::validator::MinerEndpointBinding;
-use crate::validator::{load_validator_state_from, SharedValidatorState};
+use crate::validator::{load_validator_state_from, SharedValidatorState, RELAY_ENDPOINT_PREFIX};
 
 pub use db::init_db;
 
 pub const LIVE_SCAN_CACHE_TTL_S: i64 = 600;
 pub const CLEAN_SCAN_CACHE_TTL_S: i64 = 60;
 pub const DEFAULT_READ_RATE_LIMIT_PER_MIN: usize = 180;
+/// Public scans per minute that may be handed to miners, over all callers together.
+pub const DEFAULT_MINER_SCANS_PER_MIN: usize = 30;
 pub const MAX_RATE_BUCKETS: usize = 4096;
 pub const MAX_SIMULATE_MINERS: usize = 64;
 pub const CLOAKING_DELTA_THRESHOLD: f64 = 0.45;
@@ -108,6 +111,10 @@ pub struct GatewayConfig {
     pub endpoint_config_errors: Vec<String>,
     pub hmac_secret: Option<Vec<u8>>,
     pub caller_keypair: Option<Arc<HybridKeypair>>,
+    /// The gateway's own Bittensor hotkey. When set, miners are called with `btauth/1`.
+    pub caller_sr25519: Option<Arc<Sr25519Signer>>,
+    /// Scans per minute handed to miners, over all callers. `0` turns miner scans off.
+    pub miner_scans_per_min: usize,
     pub runtime_witness_secret: Option<Vec<u8>>,
     pub runtime_witness_pubkeys: BTreeMap<String, HybridPublicKey>,
     pub scan_cache_ttl_s: i64,
@@ -148,6 +155,8 @@ impl Default for GatewayConfig {
             endpoint_config_errors: Vec::new(),
             hmac_secret: None,
             caller_keypair: None,
+            caller_sr25519: None,
+            miner_scans_per_min: DEFAULT_MINER_SCANS_PER_MIN,
             runtime_witness_secret: None,
             runtime_witness_pubkeys: BTreeMap::new(),
             scan_cache_ttl_s: LIVE_SCAN_CACHE_TTL_S,
@@ -176,9 +185,30 @@ impl Default for GatewayConfig {
     }
 }
 
+/// Miners without a public port share one relay URL, so it does not identify a single miner.
+fn is_relay_endpoint(endpoint: &str) -> bool {
+    endpoint.starts_with(RELAY_ENDPOINT_PREFIX)
+}
+
+/// The relay delivers by UID, so the reply is only trustworthy when the binding pins the hotkey.
+fn check_relay_binding(binding: &MinerEndpointBinding) -> Result<(), String> {
+    let pinned = binding
+        .expected_hotkey
+        .as_deref()
+        .is_some_and(|hk| decode_ss58_pubkey(hk).is_some());
+    if is_relay_endpoint(&binding.endpoint) && !pinned {
+        return Err(format!(
+            "relayed miner uid={} needs its SS58 hotkey",
+            binding.uid
+        ));
+    }
+    Ok(())
+}
+
 fn normalize_endpoint_url(raw: &str) -> Result<String, String> {
     let clean = raw.trim().trim_end_matches('/').to_string();
-    let parsed = reqwest::Url::parse(&clean)
+    let http_part = clean.strip_prefix(RELAY_ENDPOINT_PREFIX).unwrap_or(&clean);
+    let parsed = reqwest::Url::parse(http_part)
         .map_err(|e| format!("invalid miner endpoint URL '{clean}': {e}"))?;
     if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
         return Err(format!(
@@ -310,7 +340,7 @@ pub fn resolve_miner_bindings(
                         ));
                         continue;
                     }
-                    if !json_eps.insert(endpoint.clone()) {
+                    if !is_relay_endpoint(&endpoint) && !json_eps.insert(endpoint.clone()) {
                         errors.push(format!(
                             "duplicate endpoint {} in VANTAGE_MINER_BINDINGS",
                             endpoint
@@ -350,7 +380,10 @@ pub fn resolve_miner_bindings(
             Ok(b) => b,
             Err(err) => {
                 if let Ok(norm_ep) = normalize_endpoint_url(trimmed) {
-                    if let Some(jb) = json_bindings.iter().find(|j| j.endpoint == norm_ep) {
+                    if let Some(jb) = json_bindings
+                        .iter()
+                        .find(|j| j.endpoint == norm_ep && !is_relay_endpoint(&norm_ep))
+                    {
                         jb.clone()
                     } else {
                         warn!(endpoint = %trimmed, error = %err, "rejecting unbound miner endpoint");
@@ -365,10 +398,10 @@ pub fn resolve_miner_bindings(
             }
         };
 
-        if let Some(jb) = json_bindings
-            .iter()
-            .find(|j| j.uid == binding.uid || j.endpoint == binding.endpoint)
-        {
+        if let Some(jb) = json_bindings.iter().find(|j| {
+            j.uid == binding.uid
+                || (j.endpoint == binding.endpoint && !is_relay_endpoint(&binding.endpoint))
+        }) {
             if jb.uid != binding.uid || jb.endpoint != binding.endpoint {
                 errors.push(format!(
                     "conflicting VANTAGE_MINER_BINDINGS entry for uid={} endpoint={}",
@@ -388,8 +421,12 @@ pub fn resolve_miner_bindings(
             errors.push(format!("duplicate miner uid {} in endpoints", binding.uid));
             continue;
         }
-        if !seen_eps.insert(binding.endpoint.clone()) {
+        if !is_relay_endpoint(&binding.endpoint) && !seen_eps.insert(binding.endpoint.clone()) {
             errors.push(format!("duplicate miner endpoint {}", binding.endpoint));
+            continue;
+        }
+        if let Err(err) = check_relay_binding(&binding) {
+            errors.push(err);
             continue;
         }
         out.push(binding);
@@ -399,8 +436,14 @@ pub fn resolve_miner_bindings(
         if seen_uids.contains(&jb.uid) || seen_eps.contains(&jb.endpoint) {
             continue;
         }
+        if let Err(err) = check_relay_binding(&jb) {
+            errors.push(err);
+            continue;
+        }
         seen_uids.insert(jb.uid);
-        seen_eps.insert(jb.endpoint.clone());
+        if !is_relay_endpoint(&jb.endpoint) {
+            seen_eps.insert(jb.endpoint.clone());
+        }
         out.push(jb);
     }
 
@@ -430,7 +473,7 @@ impl GatewayConfig {
                     errs.push(format!("duplicate miner uid {}", b.uid));
                     continue;
                 }
-                if !seen_eps.insert(norm_ep.clone()) {
+                if !is_relay_endpoint(&norm_ep) && !seen_eps.insert(norm_ep.clone()) {
                     errs.push(format!("duplicate miner endpoint {norm_ep}"));
                     continue;
                 }
@@ -552,6 +595,21 @@ impl GatewayConfig {
                     None
                 }
             });
+
+        let caller_sr25519 = std::env::var("VANTAGE_GATEWAY_SR25519_SEED_HEX")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .and_then(|seed| match Sr25519Signer::from_seed_hex(&seed) {
+                Ok(signer) => Some(Arc::new(signer)),
+                Err(e) => {
+                    warn!(error = %e, "ignoring invalid VANTAGE_GATEWAY_SR25519_SEED_HEX");
+                    None
+                }
+            });
+        let miner_scans_per_min = std::env::var("VANTAGE_MINER_SCANS_PER_MIN")
+            .ok()
+            .and_then(|s| s.trim().parse::<usize>().ok())
+            .unwrap_or(DEFAULT_MINER_SCANS_PER_MIN);
 
         let runtime_witness_secret = std::env::var("VANTAGE_RUNTIME_WITNESS_SECRET")
             .ok()
@@ -678,6 +736,8 @@ impl GatewayConfig {
             endpoint_config_errors,
             hmac_secret,
             caller_keypair,
+            caller_sr25519,
+            miner_scans_per_min,
             runtime_witness_secret,
             runtime_witness_pubkeys,
             scan_cache_ttl_s,
@@ -714,7 +774,7 @@ pub struct GatewayState {
     pub(crate) host_rate_buckets: Arc<Mutex<HashMap<String, VecDeque<Instant>>>>,
     pub(crate) read_rate_buckets: Arc<Mutex<HashMap<String, VecDeque<Instant>>>>,
     pub(crate) auto_scan_inflight: Arc<Mutex<HashMap<String, Instant>>>,
-    pub(crate) auto_scan_rate: Arc<Mutex<VecDeque<Instant>>>,
+    pub(crate) miner_scan_rate: Arc<Mutex<VecDeque<Instant>>>,
 }
 
 impl GatewayState {
@@ -729,7 +789,7 @@ impl GatewayState {
             host_rate_buckets: Arc::new(Mutex::new(HashMap::new())),
             read_rate_buckets: Arc::new(Mutex::new(HashMap::new())),
             auto_scan_inflight: Arc::new(Mutex::new(HashMap::new())),
-            auto_scan_rate: Arc::new(Mutex::new(VecDeque::new())),
+            miner_scan_rate: Arc::new(Mutex::new(VecDeque::new())),
         })
     }
 

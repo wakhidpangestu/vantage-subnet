@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
+use crate::btauth::{decode_ss58_pubkey, verify_sr25519_ss58};
 use crate::error::{Result, VantageError};
 use crate::pqc::{
     parse_ed25519_hotkey, verify_ed25519_pk_hex, verify_hybrid, HybridKeypair, HybridPublicKey,
@@ -405,7 +406,7 @@ pub fn verify_synapse_hybrid_with_identity(
     verify_synapse_hybrid_signature(synapse, pk)
 }
 
-/// Verify evidence hash integrity and Ed25519 or HMAC-SHA256 signature using constant-time equality.
+/// Verify evidence hash integrity and the Ed25519, sr25519 (SS58 hotkey) or HMAC-SHA256 signature.
 pub fn verify_synapse_signature(
     synapse: &VantageProbeSynapse,
     secret: Option<&[u8]>,
@@ -434,6 +435,14 @@ pub fn verify_synapse_signature(
     }
     if synapse.sig_scheme == HYBRID_SIG_SCHEME {
         return false;
+    }
+    // Bittensor-mode miners sign with their sr25519 hotkey. The Python miner does not set
+    // `sig_scheme`, so an SS58 identity selects sr25519 wherever shared HMAC is not acceptable.
+    if let Some(ss58) = target_hk.filter(|hk| decode_ss58_pubkey(hk).is_some()) {
+        if expected_hotkey.is_some() || !allow_hmac || synapse.sig_scheme == "sr25519" {
+            return hex::decode(sig.trim())
+                .is_ok_and(|raw| verify_sr25519_ss58(&payload, &raw, ss58));
+        }
     }
     // Reject shared HMAC when strict keypair auth is required or when a specific hotkey identity was bound.
     if !allow_hmac || expected_hotkey.is_some() {

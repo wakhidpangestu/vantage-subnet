@@ -45,8 +45,9 @@ use crate::egress_witness::verify_rtt_attestation;
 use crate::gateway::guard::is_verified_defi_origin_default;
 
 pub use client::{
-    query_http_miners_async, query_http_miners_async_with_auth,
+    query_btauth_miners_per_miner, query_http_miners_async, query_http_miners_async_with_auth,
     query_http_miners_async_with_keypair, query_http_miners_per_miner, MinerDispatch,
+    RELAY_ENDPOINT_PREFIX,
 };
 pub use sqlite_sync::compute_gateway_evidence_hash;
 pub use state::load_validator_state_from;

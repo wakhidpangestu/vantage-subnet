@@ -77,7 +77,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
           },
           {
             lead: "Not an unverified claim set.",
-            text: "Hybrid Rust-First Runtime delivers live Finney NetUID 682 Mechanism v2 + Residential CGNAT settlement (last_step 8,664,943, head_block 8,664,964, LiquidAlphaOn=True, CommitReveal=True [period=1], Yuma=3, WeightsVersion=2010, neuron_count: 8 across 6 coldkeys / 8 hotkeys; Residential CGNAT UID 4 [AS142319, outbound vantage relay, 1.0x] = 0.828061 [82.81%, 122.2236 TAO-alpha], Validator #1 + reserve_burn_uid UID 0 = 0.085161 [8.52% reserve burn, div=1.0, 160.1710 TAO-alpha], Azure Indonesia UID 6 [48.193.41.41:8091, AS8075, 0.25x] = 0.083528 [12.3296 TAO-alpha], Azure HK UID 7 [20.205.40.66:8092, AS8075, 0.25x] = 0.003220 [0.4774 TAO-alpha]; CRv3 commits 8664293-0009, 8664432-0006, 8664541-0006, reveals 8,664,588 & 8,664,589, 9 live blind canaries, Epoch 43 80.33% reserve-burn fallback), live Subtensor EVM Testnet VantageThreatRegistry.sol v3 deployment (Chain ID 945, 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F), Mechanism v2 (Single-Mech + Liquid Alpha, quality-floored Reserve Burn to UID 0, 5-kit blind canary rotation, cross-prefix collusion 1/N decay, 0.50 false-positive penalty, non-cloaked phishing_risk detection, 3-way Python/Rust/TypeScript fixed-point parity), pure-Rust Tier-0 revm 43.0.3 / LiteSVM 0.18.4 + Tier-1 rquickjs 0.15 (2 MiB) & tract-onnx 0.23 + Tier-2 UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) + vantage-tlsn (tlsn 0.1.0-beta.1, <32 KB .presentation.tlsn) + redacted TLS presentation cap (<= 25 ms) and geo-RTT (2(d+r)*1.35/200 km/ms + 45 ms jitter budget), CGNAT outbound relay, 77/77 Foundry tests, 828 CI tests, Chrome MV3 extension, Telegram Guard (@vantage_subnet_bot via the Try dropdown), zero-dep Python/JS integrator quickstarts, and MCP server (vantage_verify_tx). Videos: https://youtu.be/jQbbuxBjKwk (Pitch 01:14) and https://youtu.be/bHSW1bOWP6M (Live Demo 02:33).",
+            text: "Hybrid Rust-First Runtime delivers live Finney NetUID 682 Mechanism v2 + Residential CGNAT settlement (last_step 8,664,943, head_block 8,664,964, LiquidAlphaOn=True, CommitReveal=True [period=1], Yuma=3, WeightsVersion=2010, neuron_count: 8 across 6 coldkeys / 8 hotkeys; Residential CGNAT UID 4 [AS142319, outbound vantage relay, 1.0x] = 0.828061 [82.81%, 122.2236 TAO-alpha], Validator #1 + reserve_burn_uid UID 0 = 0.085161 [8.52% reserve burn, div=1.0, 160.1710 TAO-alpha], Azure Indonesia UID 6 [48.193.41.41:8091, AS8075, 0.25x] = 0.083528 [12.3296 TAO-alpha], Azure HK UID 7 [20.205.40.66:8092, AS8075, 0.25x] = 0.003220 [0.4774 TAO-alpha]; CRv3 commits 8664293-0009, 8664432-0006, 8664541-0006, reveals 8,664,588 & 8,664,589, 9 live blind canaries, Epoch 43 80.33% reserve-burn fallback), live Subtensor EVM Testnet VantageThreatRegistry.sol v3 deployment (Chain ID 945, 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F), Mechanism v2 (Single-Mech + Liquid Alpha, quality-floored Reserve Burn to UID 0, 5-kit blind canary rotation, cross-prefix collusion 1/N decay, 0.50 false-positive penalty, non-cloaked phishing_risk detection, 3-way Python/Rust/TypeScript fixed-point parity), pure-Rust Tier-0 revm 43.0.3 / LiteSVM 0.18.4 + Tier-1 rquickjs 0.15 (2 MiB) & tract-onnx 0.23 + Tier-2 UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) + vantage-tlsn (tlsn 0.1.0-beta.1, <32 KB .presentation.tlsn) + redacted TLS presentation cap (<= 25 ms) and geo-RTT (2(d+r)*1.35/200 km/ms + 45 ms jitter budget), CGNAT outbound relay, 77/77 Foundry tests, 831 CI tests, Chrome MV3 extension, Telegram Guard (@vantage_subnet_bot via the Try dropdown), zero-dep Python/JS integrator quickstarts, and MCP server (vantage_verify_tx). Videos: https://youtu.be/jQbbuxBjKwk (Pitch 01:14) and https://youtu.be/bHSW1bOWP6M (Live Demo 02:33).",
           },
         ],
       },
@@ -498,7 +498,7 @@ function verifyThreat(
     id: "benchmarks",
     group: "Runtime & Tools",
     title: "Benchmarks, Corpus & CI",
-    lead: "Measured Rust vs Python speedups, Playwright BrowserPool RAM, Live Top-20 DeFi + 20 synthetic drainer patterns, offline 15-attack prover, and 828 unique CI tests.",
+    lead: "Measured Rust vs Python speedups, Playwright BrowserPool RAM, Live Top-20 DeFi + 20 synthetic drainer patterns, offline 15-attack prover, and 831 unique CI tests.",
     blocks: [
       {
         paragraphs: [
@@ -527,11 +527,11 @@ function verifyThreat(
         },
       },
       {
-        heading: "6-Job Zero-Skip GitHub Actions CI Matrix (828 Unique Automated Tests)",
+        heading: "6-Job Zero-Skip GitHub Actions CI Matrix (831 Unique Automated Tests)",
         metrics: {
           caption: "Authoritative 6-job CI matrix (truth-locked 2026-12-23) with 0 skipped enforced on rust/parity, bittensor-v11, browser-prober, and foundry.",
           rows: [
-            { label: "rust", value: "196/196 Cargo + 18/18 parity", note: "78 core + 85 services + 1 cli + 8 revm 43.0.3 + 15 rquickjs 0.15 + 7 LiteSVM 0.18.4 + 2 tract-onnx 0.23 + fmt + clippy + bench + prove_mechanism.py --require-rust", tone: "green" },
+            { label: "rust", value: "199/199 Cargo + 18/18 parity", note: "79 core + 87 services + 1 cli + 8 revm 43.0.3 + 15 rquickjs 0.15 + 7 LiteSVM 0.18.4 + 2 tract-onnx 0.23 + fmt + clippy + bench + prove_mechanism.py --require-rust", tone: "green" },
             { label: "python", value: "504 unique (486 job + 18 parity)", note: "486 non-parity + 18 parity (12 core + 6 mechanism v2; 17 env-gated tests run zero-skip in dedicated jobs) + 15-attack red-team + quickstart + zero em-dash", tone: "green" },
             { label: "bittensor-v11", value: "38/38 (0 skip)", note: "Real bittensor==11.3.11 SDK, CRv3 bittensor-drand, btauth/1, and Subtensor weight proofs", tone: "green" },
             { label: "browser-prober", value: "17/17 (0 skip)", note: "16 BrowserPool/sandbox tests + 1 live Chrome MV3 Chromium E2E test", tone: "green" },
