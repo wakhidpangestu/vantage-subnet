@@ -1,0 +1,114 @@
+{
+  "schema": "vantage-early-warning-replay/1",
+  "window": {
+    "from": "2026-07-27",
+    "to": "2026-12-16",
+    "rounds": 143
+  },
+  "rules": {
+    "resolve_days": 7,
+    "window_rounds": 14,
+    "miss_cost_in_hits": 0.3333,
+    "min_resolved": 20,
+    "min_hit_rate_95_low": 0.25,
+    "pool_share_of_miner_emission": 0.3
+  },
+  "new_ownable_sites_listed_per_day": 428.7,
+  "strategies": [
+    {
+      "strategy": "copies the public lists",
+      "simulated": false,
+      "hits": 0,
+      "misses": 0,
+      "void": 27659,
+      "hit_rate": null,
+      "mean_pool_share": 0.0,
+      "max_pool_share": 0.0
+    },
+    {
+      "strategy": "guesses other endings (.com, .xyz, ...)",
+      "simulated": false,
+      "hits": 65,
+      "misses": 28444,
+      "void": 0,
+      "hit_rate": 0.0023,
+      "mean_pool_share": 0.0,
+      "max_pool_share": 0.0
+    },
+    {
+      "strategy": "guesses the next number in a name",
+      "simulated": false,
+      "hits": 257,
+      "misses": 20958,
+      "void": 0,
+      "hit_rate": 0.0121,
+      "mean_pool_share": 0.0,
+      "max_pool_share": 0.0
+    },
+    {
+      "strategy": "same guesses, split over 20 hotkeys",
+      "simulated": false,
+      "hits": 257,
+      "misses": 20958,
+      "void": 0,
+      "hit_rate": 0.0121,
+      "mean_pool_share": 0.0,
+      "max_pool_share": 0.0
+    },
+    {
+      "strategy": "same guesses, reveals only days with a hit",
+      "simulated": false,
+      "hits": 257,
+      "misses": 20958,
+      "void": 0,
+      "hit_rate": 0.0121,
+      "mean_pool_share": 0.0,
+      "max_pool_share": 0.0
+    },
+    {
+      "strategy": "SIMULATED scout, 10 of 20 right",
+      "simulated": true,
+      "hits": 1412,
+      "misses": 1430,
+      "void": 18,
+      "hit_rate": 0.4968,
+      "mean_pool_share": 0.9147,
+      "max_pool_share": 0.9333
+    },
+    {
+      "strategy": "copies that scout one day later",
+      "simulated": true,
+      "hits": 0,
+      "misses": 1420,
+      "void": 1420,
+      "hit_rate": 0.0,
+      "mean_pool_share": 0.0,
+      "max_pool_share": 0.0
+    },
+    {
+      "strategy": "SIMULATED scout, 2 of 4 right",
+      "simulated": true,
+      "hits": 285,
+      "misses": 286,
+      "void": 1,
+      "hit_rate": 0.4991,
+      "mean_pool_share": 0.1856,
+      "max_pool_share": 0.1867
+    },
+    {
+      "strategy": "SIMULATED scout, 4 of 20 right",
+      "simulated": true,
+      "hits": 569,
+      "misses": 2288,
+      "void": 3,
+      "hit_rate": 0.1992,
+      "mean_pool_share": 0.0,
+      "max_pool_share": 0.0
+    }
+  ],
+  "limits": [
+    "Listing dates are real. The guessing strategies use only names that were public that day.",
+    "Rows marked simulated are told future listings. They show what the rules pay for a given skill, not that a miner has it.",
+    "The replay does not include miners that register a domain and report it themselves."
+  ]
+}

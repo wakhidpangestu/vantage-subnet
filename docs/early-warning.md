@@ -1,0 +1,92 @@
+# Early Warning: Paid for Finding Threats First
+
+A miner that names a phishing site before the public blocklists do gets paid from its own share of emission. The public lists decide who was right, seven days later. No validator opinion is involved.
+
+**Status, 23 December 2026:** built and tested, not yet run on NetUID 682. No settled round exists. The pool is off unless the validator is started with `--early-warning-dir`.
+
+## Why we added it
+
+The probe score pays for answering well, not for finding anything. We simulated 20,000 rounds with the scoring code and two equal home miners. When 0.86% of sites hide, a miner that finds every hidden site earned `1.0009x` what a miner that finds none earned. With two idle miners against one finder and no TLSNotary proof, the finder earned `0.993x`. The simulation left out canary rounds.
+
+With this pool the same finder, if it is right on 10 of 20 names a day, earns about `1.78x`.
+
+## One round
+
+A round is one UTC day and closes at `06:00`.
+
+| Step | Who | What happens |
+| :--- | :--- | :--- |
+| Commit | Miner | Writes the round, the number of sites and a SHA-256 on chain. The sites stay secret, so nobody can copy them |
+| Reveal | Miner | Attaches the list to its signed probe answers after the deadline |
+| Resolve | Public lists | Seven days later a site is a **hit** if MetaMask or Scam Sniffer listed it in between, otherwise a **miss** |
+| Pay | Validator | Pays the pool in proportion to net hits over the last 14 rounds |
+
+## Rules and what each one stops
+
+| Rule | Stops |
+| :--- | :--- |
+| A site already listed at the deadline is void | Copying a public list |
+| The commitment states the number of sites. A hidden or altered list counts as that many misses | Showing only the lucky guesses |
+| The first round to name a site owns it, and miners in the same round split one hit | Copying another miner after its reveal, or with a second hotkey |
+| A miss costs a third of a hit | Naming everything |
+| Pay starts at 20 resolved sites with the 95% lower bound of the hit rate at `25%` or more | Guessing, also when spread over many hotkeys |
+| Only sites with their own domain count | Planting free pages on shared hosts |
+| A list entry for a popular real site counts as a miss | Profiting from a list's mistakes |
+| At most 200 sites per round | Flooding |
+
+The pool is `30%` of the miners' emission. It pays in full at 100 net hits in the window. What nobody earned is burned to UID 0, so an idle subnet does not pay for it.
+
+## Tested on real list history
+
+We replayed 143 rounds, 27 July to 16 December 2026, on daily snapshots of both lists. On average `428.7` new sites with their own domain were listed each day. A guesser could only use names that were public that day.
+
+| Strategy | Hits | Misses | Hit rate | Share of the pool earned |
+| :--- | ---: | ---: | ---: | ---: |
+| Copies the public lists | `0` | `0` | none, all void | `0%` |
+| Guesses other endings (`.com`, `.xyz`, ...) | `65` | `28,444` | `0.2%` | `0%` |
+| Guesses the next number in a name | `257` | `20,958` | `1.2%` | `0%` |
+| Same guesses, split over 20 hotkeys | `257` | `20,958` | `1.2%` | `0%` |
+| *Simulated* scout, 10 of 20 right each day | `1,412` | `1,430` | `49.7%` | `91.5%` |
+| Copies that scout one day later | `0` | `1,420` | `0%` | `0%` |
+| *Simulated* scout, 2 of 4 right | `285` | `286` | `49.9%` | `18.6%` |
+| *Simulated* scout, 4 of 20 right | `569` | `2,288` | `19.9%` | `0%` |
+
+The simulated scouts are told future listings. They show what the rules pay for a given skill. They do not show that a miner has it.
+
+File: [`early_warning_replay.json`](../artifacts/real_world/early_warning_replay.json). Reproduce it with the snapshots from [real-world evidence, section 1](real-world-evidence.md#1-the-free-blocklists-do-not-cover-each-other):
+
+```bash
+python -m scripts.ops.early_warning replay --manifest artifacts/real_world/blocklist_manifest.json --snapshots /tmp/snapshots
+```
+
+## Known limits
+
+- **Planted domains.** A miner can register a bad domain, commit it, and report it to a list. Each hit then costs a domain and a list reviewer's approval. One net hit pays up to `4.2%` of one day of miner emission in total, so on a subnet that pays miners more than a few hundred dollars a day this could be profitable. It is harmless on testnet. Before mainnet, a hit needs a second signal that the miner does not control, such as stolen funds on chain.
+- **A real threat can miss.** A list may take longer than seven days or never add the site. Reporting the site to the lists is allowed and useful, because it protects their users too.
+- **Scam Sniffer's public list is seven days late by design**, so most hits will come from MetaMask.
+- **The hit rate a skilled miner can reach is unknown.** We will publish it from live rounds, also if it is zero.
+- **One validator reads the commitments.** They are on chain and the lists are public, so anyone can check a settlement, but nobody else does yet.
+- **The Python miner attaches reveals.** The Rust relay miner does not yet.
+
+## Run it
+
+Miner, once a day before `06:00` UTC. Set `VANTAGE_EARLY_WARNING_DIR` to the same folder when you start the Python miner, so it attaches the reveals. Keep the folder: a commitment whose list is lost counts as all misses.
+
+```bash
+python -m scripts.ops.early_warning commit --dir .vantage_runtime/early_warning --sites sites.txt \
+  --wallet-name vantage-miner --wallet-hotkey default --submit
+```
+
+Without `--submit` it prints the commitment and sends nothing.
+
+Validator: `watch` every few minutes, `settle` once a day after `06:00` UTC, and `--early-warning-dir` on the validator itself.
+
+```bash
+python -m scripts.ops.early_warning watch --dir .vantage_runtime/early_warning
+python -m scripts.ops.early_warning settle --dir .vantage_runtime/early_warning
+vantage-validator ... --early-warning-dir .vantage_runtime/early_warning --round-log-dir .vantage_runtime/rounds
+```
+
+`settlement.json` lists every settled round, the commit and SHA-256 of each list snapshot, and the credit per hotkey. The round log records its hash and the credit used, so `scripts.ops.recompute_round` still reaches the same weights.
+
+Code: [`subnet/early_warning.py`](../subnet/early_warning.py), [`scripts/ops/early_warning.py`](../scripts/ops/early_warning.py). Tests: [`test_early_warning.py`](../tests/unit/core/test_early_warning.py).

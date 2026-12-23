@@ -24,6 +24,7 @@ import tempfile
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
 
 from subnet import reward as reward_mod
+from subnet.early_warning import apply_pool
 from subnet.reward import MinerObservation
 
 ROUND_LOG_SCHEMA = "vantage-round-log/1"
@@ -97,6 +98,7 @@ def build_round_log(
     reserve_burn_uid: Optional[int],
     quality_emission_target: float,
     weights: Mapping[int, float],
+    early_warning: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     labels: Dict[str, str] = {}
     rows: List[Dict[str, Any]] = []
@@ -124,6 +126,9 @@ def build_round_log(
         "raw_overrides": _str_keys(raw_overrides),
         "observations": rows,
         "weights": _str_keys(weights),
+        "early_warning": None
+        if early_warning is None
+        else {**early_warning, "credit": {str(uid): n for uid, n in sorted(early_warning["credit"].items())}},
         "submission": None,
     }
 
@@ -143,7 +148,12 @@ def recompute_weights(log: Mapping[str, Any]) -> Dict[int, float]:
         reserve_burn_uid=params["reserve_burn_uid"],
         quality_emission_target=params["quality_emission_target"],
     )
-    return burn.weights
+    early_warning = log.get("early_warning")
+    if early_warning is None:
+        return burn.weights
+    credit = {int(uid): int(n) for uid, n in early_warning["credit"].items()}
+    units = apply_pool(burn.units, credit, burn.burn_uid)
+    return {uid: n / reward_mod.WEIGHT_UNITS for uid, n in units.items()}
 
 
 def write_round_log(directory: Path, log: Mapping[str, Any]) -> Path:

@@ -37,6 +37,7 @@ from subnet.detector.drainer_parser import (
     is_verified_defi_origin,
 )
 from subnet.discovery_baseline import DiscoveryBaseline, grade_finding
+from subnet.early_warning import apply_pool, load_credits, save_reveals
 from subnet.ed25519_pure import verify_ed25519_pk_hex
 from subnet.miner import fetch_url_compat
 from subnet.prober.browser_prober import MUTATING_RPC_METHODS
@@ -1204,6 +1205,7 @@ class BaseValidator:
         quality_emission_target: float = reward_mod.QUALITY_EMISSION_TARGET,
         discovery_baseline: Optional[DiscoveryBaseline] = None,
         round_log_dir: Optional[str | Path] = None,
+        early_warning_dir: Optional[str | Path] = None,
     ) -> None:
         self.task_type = task_type
         # Public blocklist snapshot that grades discovery_novelty. None keeps the neutral 0.5.
@@ -1211,6 +1213,9 @@ class BaseValidator:
         # Public round logs (subnet.round_log). None disables them.
         self.round_log_dir = Path(round_log_dir) if round_log_dir is not None else None
         self._last_round_log: Optional[Dict[str, Any]] = None
+        # Early-warning pool (subnet.early_warning): settlement.json is read from here and miners'
+        # reveals are saved here. None disables it.
+        self.early_warning_dir = Path(early_warning_dir) if early_warning_dir is not None else None
         # Quality-floored reserve burn (subnet.reward.apply_reserve_burn). None disables it; the
         # live validator CLI sets it to RESERVE_BURN_UID (UID 0, the subnet owner hotkey).
         self.reserve_burn_uid: Optional[int] = (
@@ -2939,6 +2944,34 @@ class BaseValidator:
             observations[idx] = replace(observations[idx], discovery_novelty=novelty)
         return grades
 
+    def _early_warning_credit(self, burn: reward_mod.ReserveBurnOutcome) -> Optional[Dict[str, Any]]:
+        """Settled early-warning credit by UID, or None when the pool is off or cannot be trusted."""
+        if self.early_warning_dir is None or burn.burn_uid is None:
+            return None
+        try:
+            by_hotkey, digest = load_credits(
+                self.early_warning_dir / "settlement.json", netuid=self.runtime_metadata.get("netuid")
+            )
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            logging.getLogger(__name__).error("early-warning settlement ignored: %s", exc)
+            return None
+        return {
+            "settlement_sha256": digest,
+            "credit": {uid: by_hotkey[hk] for uid, hk in self.uid_hotkeys.items() if by_hotkey.get(hk, 0) > 0},
+        }
+
+    def _save_early_warning_reveals(
+        self, responses: Sequence[VantageProbeSynapse], observations: Sequence[MinerObservation]
+    ) -> None:
+        """Keep the lists miners reveal. The daily settlement checks them against the chain."""
+        if self.early_warning_dir is None:
+            return
+        for resp, obs in zip(responses, observations):
+            hotkey = self.uid_hotkeys.get(int(obs.uid))
+            result = resp.result if isinstance(resp.result, dict) else {}
+            if hotkey and obs.evidence_valid:
+                save_reveals(self.early_warning_dir, hotkey, result.get("early_warning_reveals"))
+
     def record_round_submission(self) -> None:
         """Attach the on-chain submission of this epoch's weights to its round log."""
         if self.round_log_dir is None or self._last_round_log is None:
@@ -3167,6 +3200,7 @@ class BaseValidator:
                         flags.append("consensus_outlier_unattested_malicious")
 
         discovery_grades = self._grade_discoveries(responses, observations)
+        self._save_early_warning_reveals(responses, observations)
 
         asym_raw_overrides: Dict[int, float] = {}
         if asym_witness_idx:
@@ -3347,6 +3381,11 @@ class BaseValidator:
             any_hard_gate_pass=any_pass,
         )
         self.weights = burn.weights
+        early_warning = self._early_warning_credit(burn)
+        if early_warning is not None:
+            units = apply_pool(burn.units, early_warning["credit"], burn.burn_uid)
+            self.weights = {uid: n / reward_mod.WEIGHT_UNITS for uid, n in units.items()}
+        self.runtime_metadata["early_warning"] = early_warning
         self.runtime_metadata["reserve_burn_uid"] = burn.burn_uid
         self.runtime_metadata["reserve_burn_share"] = burn.reserve_burn_share
         self.runtime_metadata["miner_emission_share"] = burn.miner_share
@@ -3370,6 +3409,7 @@ class BaseValidator:
                 reserve_burn_uid=self.reserve_burn_uid,
                 quality_emission_target=self.quality_emission_target,
                 weights=self.weights,
+                early_warning=early_warning,
             )
             write_round_log(self.round_log_dir, self._last_round_log)
         self._save_state()
