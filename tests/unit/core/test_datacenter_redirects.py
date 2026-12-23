@@ -80,13 +80,17 @@ def test_real_probe_reports_where_each_side_ended(monkeypatch: pytest.MonkeyPatc
         return [m.handle(syn) for m, syn in zip(miners, synapses)], [10.0] * len(synapses)
 
     monkeypatch.setattr("subnet.validator.query_http_miners", deliver)
-    run_validator_step(
-        val,
-        URL,
-        probe_tier="tier1_fast",
-        mode="http",
-        endpoints=["http://a", "http://b"],
-        endpoint_bindings=[(1, None), (2, None)],
-    )
+    # A second round on the same site refreshes its lead and adds no copy.
+    for _ in range(2):
+        side["now"] = "validator"
+        run_validator_step(
+            val,
+            URL,
+            probe_tier="tier1_fast",
+            mode="http",
+            endpoints=["http://a", "http://b"],
+            endpoint_bindings=[(1, None), (2, None)],
+            force_probe=True,
+        )
     (lead,) = json.loads(state.read_text())["runtime_metadata"]["datacenter_redirects"]
     assert lead["datacenter_landed_on"] == "www.google.com"

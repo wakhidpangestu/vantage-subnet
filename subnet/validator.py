@@ -3261,7 +3261,12 @@ class BaseValidator:
         self._save_early_warning_reveals(responses, observations)
         redirects = self._datacenter_redirects(responses, observations)
         if redirects:
-            known = self.runtime_metadata.get("datacenter_redirects") or []
+            found = {lead["target_url"] for lead in redirects}
+            known = [
+                lead
+                for lead in self.runtime_metadata.get("datacenter_redirects") or []
+                if lead["target_url"] not in found
+            ]
             self.runtime_metadata["datacenter_redirects"] = [*known, *redirects][-MAX_DATACENTER_REDIRECTS:]
 
         asym_raw_overrides: Dict[int, float] = {}
