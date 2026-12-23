@@ -13,6 +13,7 @@ import {
   deriveFeedModeFromProvenance,
   extractLiveRpcGuardFields,
   parseRegistryCommitmentContract,
+  minersOpenedPage,
 } from "../src/lib/vantage-contracts.mjs";
 
 test("gateway proxy allowlists strictly the 15 (method, path) pairs", () => {
@@ -377,7 +378,12 @@ test("a site on a public blocklist is blocked by GET /v1/check while the gateway
     assert.equal(body.cloaking_delta, 0);
   }
   assert.equal((await run({ blocked: false, verdict: "UNKNOWN_UNSCANNED" }, unlisted)).reason, unlisted.reason);
-  assert.deepEqual(await run({ blocked: false, verdict: "SAFE_PASS" }, unlisted), { blocked: false, verdict: "SAFE_PASS" });
+  const seen = { blocked: false, verdict: "SAFE_PASS", execution_mode: "validator_consensus" };
+  assert.deepEqual(await run(seen, unlisted), seen);
+  const alone = await run({ ...seen, execution_mode: "single_host_canary" }, unlisted);
+  assert.equal(alone.verdict, "UNKNOWN_UNSCANNED", "no miner opened it");
+  assert.equal(minersOpenedPage({ ...seen, consensus_slash24_count: 0 }), false);
+  assert.equal(minersOpenedPage({ ...seen, consensus_slash24_count: 2 }), true);
   const own = { blocked: true, verdict: "BLOCKED_CLOAKED_DRAINER" };
   assert.deepEqual(await run(own, listed), own);
   assert.deepEqual(await run(own, null), own);

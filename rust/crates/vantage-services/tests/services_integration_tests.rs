@@ -5980,6 +5980,77 @@ async fn test_cgnat_relay_uid_hotkey_binding_and_notifier_bucket_eviction() {
     canary_handle.abort();
 }
 
+/// One cloud server cannot see what a site shows to a home network, so a quiet page that only the
+/// gateway opened must not come back as safe. The same quiet page seen by miners may.
+#[tokio::test]
+async fn test_gateway_check_never_calls_a_page_safe_that_no_miner_opened() {
+    let dir = temp_dir_path("vantage_check_unconfirmed");
+    let cfg = GatewayConfig {
+        db_path: dir.join("unconfirmed.db"),
+        ..Default::default()
+    };
+    init_db(&cfg.db_path).unwrap();
+    {
+        let conn = rusqlite::Connection::open(&cfg.db_path).unwrap();
+        for (domain, mode, cloaked, class, networks) in [
+            ("quiet-alone.example", "single_host_canary", 0, "clean", 0),
+            ("quiet-miners.example", "validator_consensus", 0, "clean", 1),
+            (
+                "unverified-miners.example",
+                "validator_consensus",
+                0,
+                "clean",
+                0,
+            ),
+            (
+                "bad-alone.example",
+                "single_host_canary",
+                1,
+                "cloaked_malicious",
+                0,
+            ),
+        ] {
+            conn.execute(
+                "INSERT INTO scans (
+                    domain, sanitized_url, target_region, is_cloaked, status_class,
+                    cloaking_delta, risk_score, drainer_signals, us_dc_json, regional_json, evidence_hash,
+                    probe_source, execution_mode, is_simulated, first_seen_at, last_seen_at, scan_count
+                ) VALUES (?1, ?2, 'APAC-ID', ?3, ?4, 0.0, 0.0, '[]', '{}', ?7, ?5, 'http_prober', ?6, 0, '2026-12-23T00:00:00Z', '2026-12-23T00:00:00Z', 1)",
+                rusqlite::params![domain, format!("https://{domain}/"), cloaked, class, "ab".repeat(32), mode, json!({"_consensus": {"consensus_slash24_count": networks}}).to_string()],
+            )
+            .unwrap();
+        }
+    }
+    let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
+    let client = Client::new();
+    for (domain, verdict, blocked, cached) in [
+        ("quiet-alone.example", "UNKNOWN_UNSCANNED", false, false),
+        ("quiet-miners.example", "SAFE_PASS", false, true),
+        (
+            "unverified-miners.example",
+            "UNKNOWN_UNSCANNED",
+            false,
+            false,
+        ),
+        ("bad-alone.example", "BLOCKED_CLOAKED_DRAINER", true, true),
+    ] {
+        let res: Value = client
+            .get(format!(
+                "http://127.0.0.1:{port}/v1/check?url=https://{domain}/"
+            ))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(res["verdict"], verdict, "{domain}");
+        assert_eq!(res["blocked"], blocked, "{domain}");
+        assert_eq!(res["cached"], cached, "{domain}");
+    }
+    handle.abort();
+}
+
 #[tokio::test]
 async fn test_gateway_rpc_solana_presign_guard() {
     let dir = temp_dir_path("vantage_rpc_solana_guard");

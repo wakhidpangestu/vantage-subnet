@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { publicCheck } from "./public-check.mjs";
+import { minersOpenedPage } from "./vantage-contracts.mjs";
 
 export const MAX_PROXY_BODY_BYTES = 256 * 1024;
 export const UPSTREAM_TIMEOUT_MS = 15_000;
@@ -351,7 +352,7 @@ export async function proxyGatewayRequest(request, path, options = {}) {
   }
   if (offline) {
     body = { ...body, ...listed, gateway_reachable: false, status: "offline" };
-  } else if (body.blocked !== true && (listed.blocked || body.verdict === "UNKNOWN_UNSCANNED")) {
+  } else if (body.blocked !== true && (listed.blocked || !minersOpenedPage(body))) {
     body = { ...body, ...listed };
   }
   return { ...result, bodyText: JSON.stringify(body) };

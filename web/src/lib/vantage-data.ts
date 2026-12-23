@@ -21,6 +21,7 @@ import {
   parseFiniteNumber as parseFiniteNumberHelper,
   parseRegistryCommitmentContract,
   pickNonEmptyString as pickNonEmptyStringHelper,
+  minersOpenedPage,
 } from "./vantage-contracts.mjs";
 import {
   REAL_CASE_PRESETS,
@@ -272,6 +273,7 @@ function buildRegionalStatusLabel(
   selectorsCount: number,
   executionMode: string,
   isSimulated: boolean,
+  isConfirmed: boolean,
 ): string {
   if (isCloaked) {
     if (isSimulated) {
@@ -288,7 +290,9 @@ function buildRegionalStatusLabel(
   if (httpStatus >= 400) {
     return `HTTP ${httpStatus} Response`;
   }
-  return `Clean ${httpStatus || 200} OK (Consistent)`;
+  return isConfirmed
+    ? `Clean ${httpStatus || 200} OK (Consistent)`
+    : `HTTP ${httpStatus || 200}, not confirmed by miners`;
 }
 
 function buildBaselineSummary(
@@ -343,6 +347,9 @@ function buildRegionalSummary(
     return names
       ? `${sourceDesc} for ${region} returned HTTP ${httpStatus || 200} with phishing/impersonation signals (${names}) despite ${(cloakingDelta * 100).toFixed(2)}% geo-cloaking delta.`
       : `${sourceDesc} for ${region} flagged phishing/impersonation risk despite ${(cloakingDelta * 100).toFixed(2)}% geo-cloaking delta.`;
+  }
+  if (executionMode === "single_host_canary") {
+    return `Our own cloud server asked again as a ${region} visitor and got HTTP ${httpStatus || 200} (delta ${cloakingDelta.toFixed(2)}). This is not a view from a home network.`;
   }
   return `${sourceDesc} for ${region} returned HTTP ${httpStatus || 200} consistent with baseline (delta ${cloakingDelta.toFixed(2)}) and zero drainer signals.`;
 }
@@ -512,6 +519,8 @@ export async function runScanWithFallback(
       (statusClass === "phishing_risk" ||
         statusClass === "brand_impersonation" ||
         confidence >= 0.5);
+    const isConfirmed =
+      isSimulated || (minersOpenedPage(data) && baseHttpStatus < 400 && regHttpStatus < 400);
 
     return {
       targetUrl: pickNonEmptyString(data.sanitized_url ?? data.targetUrl) ?? normalizedUrl,
@@ -521,7 +530,9 @@ export async function runScanWithFallback(
         ? "PHISHING_RISK"
         : statusClass === "waf_blocked"
         ? "WAF_CHALLENGE"
-        : "CLEAN_CONSISTENT",
+        : isConfirmed
+        ? "CLEAN_CONSISTENT"
+        : "NOT_CONFIRMED",
       statusClass,
       cloakingDelta,
       confidence,
@@ -598,6 +609,7 @@ export async function runScanWithFallback(
           regSelectors.length,
           executionMode,
           isSimulated,
+          isConfirmed,
         ),
         latencyMs: extractSideLatencyMs(regSide),
         domHash: pickNonEmptyString(regSide.dom_hash ?? regSide.domHash) ?? "--",

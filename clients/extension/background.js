@@ -530,6 +530,19 @@ function detectClientPhishingLure(rawUrl) {
   };
 }
 
+/**
+ * Whether miners on a proven network opened the page. Otherwise the gateway fetched it itself from one
+ * cloud server, and a quiet result cannot tell a clean site from one that hides from clouds.
+ */
+function minersOpenedPage(data) {
+  const mode = data && data.execution_mode;
+  if (mode !== "validator_consensus" && mode !== "onchain_verified") {
+    return false;
+  }
+  const networks = data.consensus_slash24_count;
+  return networks === undefined || networks === null || Number(networks) >= 1;
+}
+
 function isPhishingOrCloakedResult(data) {
   if (!data || typeof data !== "object") {
     return false;
@@ -660,6 +673,11 @@ async function checkUrlVerdict(url, forceRefresh) {
       execution_mode: "public_lists",
       cached: false
     };
+  }
+
+  // An older gateway still answers SAFE_PASS for a page that only the gateway itself opened.
+  if (data && data.verdict === "SAFE_PASS" && !minersOpenedPage(data)) {
+    data = Object.assign({}, data, { verdict: "UNKNOWN_UNSCANNED", cached: false });
   }
 
   const listed = await publicCheck;
@@ -1116,7 +1134,9 @@ async function quickCheckUrl(rawInput) {
       ? "BLOCKED_PUNYCODE_HOMOGRAPH"
       : isPhish
         ? "BLOCKED_PHISHING_RISK"
-        : "SAFE_PASS";
+        : minersOpenedPage(scanData)
+          ? "SAFE_PASS"
+          : "UNKNOWN_UNSCANNED";
   return Object.assign({}, scanData, {
     sanitizedUrl: safeUrl,
     source: "scan",
@@ -1167,7 +1187,7 @@ function badgeStatusForCheck(data) {
   if (isPhishingOrCloakedResult(data)) {
     return "RISK";
   }
-  if (data.verdict === "SAFE_PASS" || data.cached === true) {
+  if (data.verdict === "SAFE_PASS") {
     return "SAFE";
   }
   return "?";
@@ -1380,7 +1400,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               ? "BLOCKED_PUNYCODE_HOMOGRAPH"
               : isPhish
                 ? "BLOCKED_PHISHING_RISK"
-                : "SAFE_PASS",
+                : minersOpenedPage(scanData)
+                  ? "SAFE_PASS"
+                  : "UNKNOWN_UNSCANNED",
           risk_score: effectiveRisk,
           cloaking_delta: scanData.cloaking_delta,
           drainer_signals: mergedSignals,
@@ -1394,7 +1416,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           domainless_firewall: scanData.domainless_firewall || null,
           cached: Boolean(scanData.cached)
         };
-        const status = mappedCheck.blocked ? "RISK" : "SAFE";
+        const status = badgeStatusForCheck(mappedCheck);
         if (typeof tabId === "number" && tabId >= 0) {
           recordTabUpdate(tabId, {
             url: sanitizePageUrl(message.url),

@@ -1230,6 +1230,18 @@ async def inspect_url_static(
     }
 
 
+def _miners_opened_page(data: Dict[str, Any]) -> bool:
+    """Whether miners on a proven network opened the page.
+
+    Otherwise the gateway fetched it itself from one cloud server, and a quiet result cannot tell a
+    clean site from one that hides from clouds. ``/v1/check`` has no network count.
+    """
+    if data.get("execution_mode") not in {"validator_consensus", "onchain_verified"}:
+        return False
+    networks = data.get("consensus_slash24_count")
+    return networks is None or int(networks) >= 1
+
+
 def _format_live_gateway_verdict(
     data: Dict[str, Any],
     *,
@@ -1260,6 +1272,7 @@ def _format_live_gateway_verdict(
         )
     )
     is_threat = is_cloaked or is_phishing
+    consensus = _miners_opened_page(data)
 
     verdict = (
         "HIGH RISK DRAINER"
@@ -1269,6 +1282,8 @@ def _format_live_gateway_verdict(
         else "CAUTION"
         if status_class in {"waf_challenge", "waf_blocked"}
         else "SAFE"
+        if consensus
+        else "UNVERIFIED"
     )
     if is_cloaked:
         sig_note = f" Signals: {', '.join(str(s) for s in signals[:4])}." if signals else ""
@@ -1284,8 +1299,13 @@ def _format_live_gateway_verdict(
         )
     elif status_class in {"waf_challenge", "waf_blocked"}:
         summary = "Site returned a WAF/challenge page without clean baseline parity."
-    else:
+    elif consensus:
         summary = f"Consistent across US-DC and {region} vantage (delta {delta * 100:.2f}%)."
+    else:
+        summary = (
+            "Nothing suspicious found from our cloud server. No miner has opened this page from "
+            "another network, so it is not confirmed safe."
+        )
 
     puny_note = " (Warning: IDN punycode xn-- lookalike)" if has_punycode else ""
     lines = [
@@ -1303,10 +1323,8 @@ def _format_live_gateway_verdict(
     if isinstance(reg_commit, dict) and (reg_commit.get("report_id") or reg_commit.get("domain_hash")):
         rid = str(reg_commit.get("report_id") or reg_commit.get("domain_hash"))
         lines.append(f"Registry Commitment: {rid[:18]}...")
-    mode_label = (
-        "Mode: Live Gateway Consensus (Cache Hit)" if from_cache_check else "Mode: Live Gateway Consensus"
-    )
-    lines.append(mode_label)
+    source = "Live Gateway Consensus" if consensus else "Live Gateway"
+    lines.append(f"Mode: {source} (Cache Hit)" if from_cache_check else f"Mode: {source}")
     return {
         "ok": True,
         "verdict": verdict,
@@ -1314,7 +1332,7 @@ def _format_live_gateway_verdict(
         "status_class": status_class,
         "risk_score": risk_score,
         "cloaking_delta": delta,
-        "mode": "live_gateway_consensus",
+        "mode": "live_gateway_consensus" if consensus else "live_gateway_single_host",
         "host": host,
         "sanitized_url": sanitized_url,
         "region": region,

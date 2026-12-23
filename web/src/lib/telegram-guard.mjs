@@ -3,6 +3,7 @@ import dns from "node:dns/promises";
 import net from "node:net";
 import { buildUpstreamHeaders, hasConfiguredGateway, resolveUpstreamBase } from "./gateway-proxy.mjs";
 import { publicCheck } from "./public-check.mjs";
+import { minersOpenedPage, NOT_OPENED_BY_MINERS } from "./vantage-contracts.mjs";
 
 const MAX_STATIC_HTML_BYTES = 512 * 1024;
 const DEFAULT_TIMEOUT_MS = 6000;
@@ -1351,7 +1352,9 @@ function formatLiveGatewayVerdict(data, meta) {
       ? "HIGH RISK PHISHING"
       : statusClass === "waf_challenge" || statusClass === "waf_blocked"
         ? "CAUTION"
-        : "SAFE";
+        : minersOpenedPage(data)
+          ? "SAFE"
+          : "UNVERIFIED";
 
   let summary;
   const sigNote = signals.length ? ` Signals: ${signals.slice(0, 4).join(", ")}.` : "";
@@ -1364,8 +1367,10 @@ function formatLiveGatewayVerdict(data, meta) {
     summary = `Phishing / brand-impersonation risk detected (risk ${Math.round(riskScore * 100)}%, delta ${Math.round(delta * 100)}%).${sigNote}`;
   } else if (statusClass === "waf_challenge" || statusClass === "waf_blocked") {
     summary = "Site returned a WAF/challenge page without clean baseline parity.";
-  } else {
+  } else if (verdict === "SAFE") {
     summary = `Consistent across US-DC and ${region} vantage (delta ${Math.round(delta * 100)}%).`;
+  } else {
+    summary = `Nothing suspicious found from our cloud server. ${NOT_OPENED_BY_MINERS}`;
   }
 
   const lines = [
@@ -1381,7 +1386,9 @@ function formatLiveGatewayVerdict(data, meta) {
   if (rc && typeof rc === "object" && (rc.report_id || rc.domain_hash)) {
     lines.push(`Registry Commitment: ${String(rc.report_id || rc.domain_hash).slice(0, 18)}...`);
   }
-  lines.push(fromCacheCheck ? "Mode: Live Gateway Consensus (Cache Hit)" : "Mode: Live Gateway Consensus");
+  const consensus = minersOpenedPage(data);
+  const source = consensus ? "Live Gateway Consensus" : "Live Gateway";
+  lines.push(fromCacheCheck ? `Mode: ${source} (Cache Hit)` : `Mode: ${source}`);
 
   return {
     ok: true,
@@ -1389,7 +1396,7 @@ function formatLiveGatewayVerdict(data, meta) {
     host,
     sanitizedUrl,
     region,
-    mode: "live_gateway_consensus",
+    mode: consensus ? "live_gateway_consensus" : "live_gateway_single_host",
     reply_text: lines.join("\n"),
     reply_markup: buildInlineKeyboard({ targetUrl: sanitizedUrl, domain: host, region }),
   };

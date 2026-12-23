@@ -154,6 +154,19 @@ def test_telegram_two_step_check_scan_and_422_never_says_gateway_offline() -> No
             assert live["reply_markup"]["inline_keyboard"][1][1]["text"] == "Re-scan EU-DE"
             assert live["reply_markup"]["inline_keyboard"][2][0]["text"] == "Live NetUID 682"
 
+        # A page that only the gateway opened is never called safe
+        def gw_alone(request: httpx.Request) -> httpx.Response:
+            body = {"is_cloaked": False, "status_class": "clean", "execution_mode": "single_host_canary"}
+            return httpx.Response(200, json=body)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(gw_alone)) as gw_client:
+            alone = await check_url_verdict(
+                "https://app.uniswap.org/", gateway_url="https://gw.example", client=gw_client
+            )
+            assert alone["verdict"] == "UNVERIFIED"
+            assert "not confirmed safe" in alone["reply_text"]
+            assert "Consensus" not in alone["reply_text"]
+
         # 4. Cached hit on GET /v1/check returns immediately without POST /v1/scan
         check_hit_paths = []
 

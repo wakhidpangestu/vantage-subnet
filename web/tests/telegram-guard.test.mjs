@@ -156,6 +156,8 @@ test("checkUrlForTelegram performs two-step check->scan, handles HTTP 422 withou
           status_class: "clean",
           cloaking_delta: 0.0,
           drainer_signals: [],
+          execution_mode: "validator_consensus",
+          consensus_slash24_count: 2,
         }),
         { status: 200 },
       );
@@ -167,6 +169,16 @@ test("checkUrlForTelegram performs two-step check->scan, handles HTTP 422 withou
   assert.match(liveGw.reply_text, /Region: EU-GB/);
   assert.equal(liveGw.reply_markup.inline_keyboard[0][0].text, "Open in Workbench");
   assert.equal(liveGw.reply_text.includes("\u2014"), false);
+
+  // A page that only the gateway opened is never called safe
+  const alone = await checkUrlForTelegram("https://app.uniswap.org/", {
+    env: { VANTAGE_API_BASE: "https://gw.vantage.test" },
+    fetchImpl: async () =>
+      new Response(JSON.stringify({ status_class: "clean", execution_mode: "single_host_canary" }), { status: 200 }),
+  });
+  assert.equal(alone.verdict, "UNVERIFIED");
+  assert.match(alone.reply_text, /not confirmed safe/);
+  assert.doesNotMatch(alone.reply_text, /Consensus/);
 
   // HTTP 422 on unknown domain NEVER says "Gateway Offline"
   const policy422 = await checkUrlForTelegram("https://nxdomain-422.example/claim", {
