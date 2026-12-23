@@ -637,6 +637,16 @@ def test_post_v1_rpc_target_region_and_clean_path_scoping_f01(
     assert chk_clean_cross.json()["blocked"] is False
     assert chk_clean_cross.json()["verdict"] == "SAFE_PASS"
 
+    # A public page that only the gateway opened stays unconfirmed, however quiet it looked.
+    quiet = client.post(
+        "/v1/scan",
+        json={"url": "https://quiet-alone.example/", "target_region": "APAC-ID", "live_probe": True},
+    ).json()
+    assert (quiet["execution_mode"], quiet["is_cloaked"]) == ("single_host_canary", False)
+    chk_quiet = client.get("/v1/check", params={"url": "https://quiet-alone.example/"}).json()
+    assert (chk_quiet["verdict"], chk_quiet["blocked"]) == ("UNKNOWN_UNSCANNED", False)
+    assert chk_quiet["cached"] is False
+
     rpc_kit = client.post(
         "/v1/rpc",
         json={

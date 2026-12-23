@@ -72,7 +72,12 @@ const byHost = async (url) => json(url.includes("listed.example") ? LISTED : UNL
   assert.strictEqual(signed.data.blocked, true);
   assert.strictEqual(signed.data.allowed, false);
   const fine = await on.send({ type: "VANTAGE_CHECK_URL", url: "https://quiet-notes.example/" });
-  assert.strictEqual(fine.data.verdict, "SAFE_PASS");
+  assert.strictEqual(fine.data.verdict, "UNKNOWN_UNSCANNED", "no miner opened it");
+  const answer = (mode) => async () => json({ blocked: false, cached: true, verdict: "SAFE_PASS", execution_mode: mode });
+  for (const [mode, verdict] of [["single_host_canary", "UNKNOWN_UNSCANNED"], ["validator_consensus", "SAFE_PASS"]]) {
+    const seen = extension({ gateway: answer(mode), publicCheck: byHost });
+    assert.strictEqual((await seen.send({ type: "VANTAGE_CHECK_URL", url: "https://quiet-notes.example/" })).data.verdict, verdict);
+  }
 
   const dark = extension({ gateway: down, publicCheck: down });
   assert.strictEqual((await dark.send({ type: "VANTAGE_CHECK_URL", url: "https://listed.example/" })).ok, false);

@@ -2864,6 +2864,10 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             commitment = build_registry_commitment(
                 domain, evidence_hash, cloaking_delta, row["target_region"]
             )
+            # A quiet page that only the gateway itself opened proves nothing: one cloud server cannot
+            # see what a site shows to a home network. Such a row can block, but never calls a site
+            # safe. Loopback pages are the operator's own test canaries.
+            confirmed = execution_mode == "validator_consensus" or _is_loopback_host(domain)
             if is_cloaked:
                 verdict = "BLOCKED_CLOAKED_DRAINER"
                 blocked = True
@@ -2873,8 +2877,11 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 risk_score = max(risk_score, 0.75)
                 if "punycode_homograph" not in signals:
                     signals = [*signals, "punycode_homograph"]
-            else:
+            elif confirmed:
                 verdict = "SAFE_PASS"
+                blocked = False
+            else:
+                verdict = "UNKNOWN_UNSCANNED"
                 blocked = False
             return {
                 "blocked": blocked,
@@ -2889,7 +2896,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 "registry_commitment": commitment,
                 "punycode_homograph": punycode_homograph,
                 "execution_mode": execution_mode,
-                "cached": True,
+                # Clients read a cached row that blocks nothing as "safe".
+                "cached": blocked or confirmed,
             }
 
         if punycode_homograph:

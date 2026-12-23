@@ -283,6 +283,10 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
   }
 
   const isCloaked = verdict?.verdict === "CLOAKED_DRAINER";
+  const isClean = verdict?.verdict === "CLEAN_CONSISTENT";
+  const isPhishingRisk = verdict?.verdict === "PHISHING_RISK";
+  // Red only for a cloaked site, green only when miners confirmed the page.
+  const quietLabel = isClean ? "Clear" : isPhishingRisk ? "Phishing risk" : "Not confirmed";
   const isDns422Replay =
     verdict?.executionMode === "verified_case_replay_422" ||
     verdict?.verdictDisclaimer === "VERIFIED_CASE_REPLAY_LIVE_DNS_422";
@@ -746,13 +750,13 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                       />
                       <span className="kdot" />
                       <b>Call POST /v1/scan</b>
-                      <span className={`lab-badge ${!verdict ? "dim" : isCloaked ? "warn" : "ok"}`}>
+                      <span className={`lab-badge ${!verdict ? "dim" : isClean ? "ok" : "warn"}`}>
                         <i />
                         delta {deltaPct !== null ? `${deltaPct}%` : "--"}
                       </span>
-                      <span className={`lab-badge ${!verdict ? "dim" : isCloaked ? "revert" : "pass"}`}>
+                      <span className={`lab-badge ${!verdict ? "dim" : isCloaked ? "revert" : isClean ? "pass" : "warn"}`}>
                         <i />
-                        {!verdict ? "Idle" : isCloaked ? "Cloaked" : "Clear"}
+                        {!verdict ? "Idle" : isCloaked ? "Cloaked" : quietLabel}
                       </span>
                       <i
                         data-port="scan-out-flow"
@@ -761,7 +765,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                       />
                     </div>
 
-                    <div className={`lab-body ${!verdict ? "" : isCloaked ? "run-revert" : "run-pass"}`}>
+                    <div className={`lab-body ${!verdict ? "" : isCloaked ? "run-revert" : isClean ? "run-pass" : ""}`}>
                       <div className="lab-inner">
                         <div className="lab-kind">
                           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -845,7 +849,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                             </span>
                           </span>
                           <span className="lab-pout font-mono text-[11.5px]">
-                            <em className={!verdict ? "text-dim" : isCloaked ? "text-red" : "text-green"}>
+                            <em className={!verdict ? "text-dim" : isCloaked ? "text-red" : isClean ? "text-green" : "text-yellow"}>
                               {!verdict
                                 ? "awaiting target"
                                 : primarySelector || (isCloaked ? "drainer_hook" : "0 hooks")}
@@ -859,7 +863,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                                     ? "var(--dim)"
                                     : isCloaked
                                       ? "var(--red)"
-                                      : "var(--green)",
+                                      : isClean ? "var(--green)" : "var(--dim)",
                                 } as React.CSSProperties
                               }
                             />
@@ -876,12 +880,12 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                       <div className="lab-card-head">
                         <span className="kdot" />
                         <b>Pre-click RPC gate</b>
-                        <span className={`lab-badge ${!verdict ? "dim" : isCloaked ? "revert" : "pass"}`}>
+                        <span className={`lab-badge ${!verdict ? "dim" : isCloaked ? "revert" : isClean ? "pass" : "warn"}`}>
                           <i />
-                          {!verdict ? "Standby" : isCloaked ? "Blocked" : "Clear"}
+                          {!verdict ? "Standby" : isCloaked ? "Blocked" : quietLabel}
                         </span>
                       </div>
-                      <div className={`lab-body ${verdict ? (isCloaked ? "run-revert" : "run-pass") : ""}`}>
+                      <div className={`lab-body ${isCloaked ? "run-revert" : isClean ? "run-pass" : ""}`}>
                         <div className="lab-inner">
                           <div className="lab-kind">
                             {isCloaked ? (
@@ -894,7 +898,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                           <div className="lab-row-input">
                             <span>rule</span>
                             <div className="lab-field flex items-center justify-between font-mono text-[12px]">
-                              <span>{!verdict ? "awaiting probe" : isCloaked ? "error -32000" : "SAFE_PASS"}</span>
+                              <span>{!verdict ? "awaiting probe" : isCloaked ? "error -32000" : isClean ? "SAFE_PASS" : "REVIEW"}</span>
                               <span className="text-dim">EIP-6963</span>
                             </div>
                           </div>
@@ -908,10 +912,10 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                                     ? "var(--dim)"
                                     : isCloaked
                                       ? "var(--red)"
-                                      : "var(--green)",
+                                      : isClean ? "var(--green)" : "var(--dim)",
                                 } as React.CSSProperties}
                               />
-                              <em>{!verdict ? "standby" : isCloaked ? "quarantined" : "clean origin"}</em>
+                              <em>{!verdict ? "standby" : isCloaked ? "quarantined" : isClean ? "clean origin" : "review origin"}</em>
                             </span>
                             <span className="lab-pout">
                               <em>{verdict ? "enforced" : "armed"}</em>
@@ -936,19 +940,13 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                         <span className="kdot" />
                         <b>vantage-tlsn &amp; PBQC</b>
                         <span
-                          className={`lab-badge ${
-                            gatewayStatus === "online" ? "pass" : "dim"
-                          }`}
+                          className="lab-badge dim"
                         >
                           <i />
-                          {gatewayStatus === "connecting"
-                            ? "..."
-                            : gatewayStatus === "snapshot"
-                              ? "Snapshot"
-                              : "Pass"}
+                          {verdict?.zkTlsWitness ? "Demo" : "Optional"}
                         </span>
                       </div>
-                      <div className="lab-body run-pass">
+                      <div className="lab-body">
                         <div className="lab-inner">
                           <div className="lab-kind">
                             <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -960,7 +958,9 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                             <span>proof</span>
                             <div className="lab-field flex items-center justify-between truncate font-mono text-[12px]">
                               <span className="truncate">
-                                .tlsn &lt;32KB · {shortFingerprint(verdict?.evidenceHash)}
+                                {verdict?.zkTlsWitness
+                                  ? `.tlsn <32KB · ${shortFingerprint(verdict.evidenceHash)}`
+                                  : "none for this probe"}
                               </span>
                             </div>
                           </div>

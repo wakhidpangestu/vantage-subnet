@@ -268,7 +268,7 @@
     }
 
     const isRisk = isThreatVerdict(check);
-    const isSafe = !isRisk && (check.verdict === "SAFE_PASS" || Boolean(check.cached));
+    const isSafe = !isRisk && check.verdict === "SAFE_PASS";
     const isCaution = !isRisk && !isSafe && /^(CAUTION|REVIEW)_/.test(String(check.verdict || ""));
     const publicReason = check.reason && signalsFromPublicLists(check) ? String(check.reason) : "";
     const statusClass = String(check.status_class || "").toLowerCase();
@@ -329,8 +329,10 @@
         verdictSummaryEl.textContent =
           "Consistent view verified (" + (deltaRatio * 100).toFixed(2) + "% delta). No phishing or cloaking signals.";
       } else {
-        verdictSummaryEl.hidden = true;
-        verdictSummaryEl.textContent = "";
+        verdictSummaryEl.hidden = false;
+        verdictSummaryEl.className = "verdict-summary summary-neutral";
+        verdictSummaryEl.textContent =
+          "No miner has opened this page from another network, so it is not confirmed safe.";
       }
     }
 

@@ -120,7 +120,7 @@ export interface ZkTlsWitnessMetadata {
 
 export interface ScanVerdict {
   targetUrl: string;
-  verdict: "CLOAKED_DRAINER" | "PHISHING_RISK" | "CLEAN_CONSISTENT" | "WAF_CHALLENGE";
+  verdict: "CLOAKED_DRAINER" | "PHISHING_RISK" | "CLEAN_CONSISTENT" | "NOT_CONFIRMED" | "WAF_CHALLENGE";
   statusClass?: string;
   cloakingDelta: number;
   confidence: number;

@@ -192,3 +192,22 @@ export function extractLiveRpcGuardFields(rpcJson, checkJson) {
     engine,
   };
 }
+
+/** What to say about a page that looked quiet but that no miner opened. */
+export const NOT_OPENED_BY_MINERS =
+  "No miner has opened this page from another network, so it is not confirmed safe.";
+
+/**
+ * Whether miners on a proven network opened the page. Without them the gateway fetched it itself, from
+ * one cloud server, and a quiet result cannot tell a clean site from one that hides from clouds.
+ * `/v1/scan` counts the networks. `/v1/check` does not, so there the execution mode decides.
+ *
+ * @param {Record<string, unknown> | null | undefined} data Body of `/v1/scan` or `/v1/check`.
+ * @returns {boolean}
+ */
+export function minersOpenedPage(data) {
+  const mode = data?.execution_mode;
+  if (mode !== "validator_consensus" && mode !== "onchain_verified") return false;
+  const networks = data?.consensus_slash24_count;
+  return networks === undefined || networks === null || Number(networks) >= 1;
+}

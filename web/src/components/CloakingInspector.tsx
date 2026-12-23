@@ -30,6 +30,7 @@ import {
   runScanWithFallback,
 } from "@/lib/vantage-data";
 import { findRealCaseByUrl } from "@/lib/real-cases";
+import { NOT_OPENED_BY_MINERS } from "@/lib/vantage-contracts.mjs";
 import { validateUrlOrDomainInput } from "@/lib/input-validation.mjs";
 import { PublicCheckStrip } from "@/components/PublicCheckStrip";
 import { VantageSelect } from "@/components/VantageSelect";
@@ -350,6 +351,9 @@ export function CloakingInspector({
           verdict.statusClass === "phishing_risk" ||
           verdict.statusClass === "brand_impersonation"),
     );
+  const isClean = verdict?.verdict === "CLEAN_CONSISTENT";
+  // Both fetches came from the gateway's own server, with the headers of each region.
+  const isSingleHost = verdict?.executionMode === "single_host_canary";
   const hasRawNonceJitter = Boolean(
     verdict &&
       verdict.cloakingDelta === 0 &&
@@ -626,28 +630,34 @@ export function CloakingInspector({
                   ? "border-red/35 bg-[#241316]"
                   : isPhishingRisk
                     ? "border-yellow/40 bg-[#292011]"
-                    : "border-green/30 bg-[#122118]"
+                    : isClean
+                      ? "border-green/30 bg-[#122118]"
+                      : "border-white/[.12] bg-inset"
               }`}
             >
               {isCloaked ? (
                 <SfGuardShieldIcon className="mt-0.5 size-5 shrink-0 text-red" aria-hidden="true" />
               ) : isPhishingRisk ? (
                 <SfAlertTriangleIcon className="mt-0.5 size-5 shrink-0 text-yellow" aria-hidden="true" />
-              ) : (
+              ) : isClean ? (
                 <SfShieldCheckIcon className="mt-0.5 size-5 shrink-0 text-green" aria-hidden="true" />
+              ) : (
+                <SfAlertTriangleIcon className="mt-0.5 size-5 shrink-0 text-muted" aria-hidden="true" />
               )}
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <div
                     className={`text-[13.5px] font-medium sm:text-[14px] ${
-                      isCloaked ? "text-red" : isPhishingRisk ? "text-yellow" : "text-green"
+                      isCloaked ? "text-red" : isPhishingRisk ? "text-yellow" : isClean ? "text-green" : "text-fg"
                     }`}
                   >
                     {isCloaked
                       ? "Safe for bots, dangerous for real users."
                       : isPhishingRisk
                         ? "PHISHING RISK DETECTED"
-                        : "Consistent view across datacenter and residential nodes."}
+                        : isClean
+                          ? "Consistent view across datacenter and residential nodes."
+                          : "Nothing suspicious found, but not confirmed safe."}
                   </div>
                   <span
                     className={`max-w-full rounded-chip border px-2 py-0.5 font-mono text-[10.5px] font-medium break-words ${
@@ -674,7 +684,11 @@ export function CloakingInspector({
                             ? `: ${verdict.regional.selectors.map((s) => s.selector).slice(0, 3).join(", ")}`
                             : ""
                         }).`
-                      : `No hidden wallet-drain prompts or cloaked scripts were found when visiting from ${verdict.regional.region}.`}
+                      : isClean
+                        ? `No hidden wallet-drain prompts or cloaked scripts were found when visiting from ${verdict.regional.region}.`
+                        : verdict.verdict === "WAF_CHALLENGE"
+                          ? "The site answered with a bot check, so its real page was not seen."
+                          : `Only our cloud server opened this page. ${NOT_OPENED_BY_MINERS}`}
                 </p>
               </div>
             </div>
@@ -688,11 +702,17 @@ export function CloakingInspector({
                       <SfGuardShieldIcon className="size-4 shrink-0 text-red" aria-hidden="true" />
                     ) : isPhishingRisk ? (
                       <SfAlertTriangleIcon className="size-4 shrink-0 text-yellow" aria-hidden="true" />
-                    ) : (
+                    ) : isClean ? (
                       <SfShieldCheckIcon className="size-4 shrink-0 text-green" aria-hidden="true" />
+                    ) : (
+                      <SfAlertTriangleIcon className="size-4 shrink-0 text-muted" aria-hidden="true" />
                     )}
-                    <span className={isCloaked ? "text-red" : isPhishingRisk ? "text-yellow" : "text-green"}>
-                      {isCloaked ? "CLOAKED" : isPhishingRisk ? "PHISHING RISK" : "CLEAN"}
+                    <span
+                      className={
+                        isCloaked ? "text-red" : isPhishingRisk ? "text-yellow" : isClean ? "text-green" : "text-muted"
+                      }
+                    >
+                      {isCloaked ? "CLOAKED" : isPhishingRisk ? "PHISHING RISK" : isClean ? "CLEAN" : "NOT CONFIRMED"}
                     </span>
                   </div>
                 </div>
@@ -704,7 +724,7 @@ export function CloakingInspector({
                   </div>
                   <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-white/[.08]">
                     <div
-                      className={`h-full rounded-full ${isCloaked ? "bg-red" : isPhishingRisk ? "bg-yellow" : "bg-green"}`}
+                      className={`h-full rounded-full ${isCloaked ? "bg-red" : isPhishingRisk ? "bg-yellow" : isClean ? "bg-green" : "bg-white/30"}`}
                       style={{
                         width: `${Math.max(4, Math.min(100, verdict.cloakingDelta * 100))}%`,
                       }}
@@ -742,12 +762,14 @@ export function CloakingInspector({
             <div className="mt-5 grid grid-cols-1 gap-5 lg:mt-6 lg:grid-cols-2 lg:gap-6">
               <SnapshotPane
                 side={verdict.baseline}
-                heading="Validator Baseline (US Datacenter)"
+                heading={isSingleHost ? "Our server, as a US visitor" : "Validator Baseline (US Datacenter)"}
                 tone={isPhishingRisk ? "amber" : "green"}
               />
               <SnapshotPane
                 side={verdict.regional}
-                heading="Residential Quorum Vantage"
+                heading={
+                  isSingleHost ? `Our server, as a ${verdict.regional.region} visitor` : "Residential Quorum Vantage"
+                }
                 highlight={isCloaked}
                 tone={isCloaked ? "red" : isPhishingRisk ? "amber" : "green"}
               />

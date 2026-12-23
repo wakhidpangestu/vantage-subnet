@@ -278,6 +278,10 @@ pub(crate) fn lookup_preclick_verdict_sync(
             }
         }
         let commitment = build_registry_commitment(&domain, &ev_hash, delta, &row_region);
+        // A quiet page that only the gateway itself opened proves nothing: one cloud server cannot
+        // see what a site shows to a home network. Such a row can block, but never calls a site
+        // safe. Loopback pages are the operator's own test canaries.
+        let confirmed = exec_mode == "validator_consensus" || is_loopback_host(&domain);
         let (verdict, blocked) = if is_cloaked {
             ("BLOCKED_CLOAKED_DRAINER", true)
         } else if row_status_class == "phishing_risk" {
@@ -288,13 +292,15 @@ pub(crate) fn lookup_preclick_verdict_sync(
                 signals.push("punycode_homograph".to_string());
             }
             ("BLOCKED_PUNYCODE_HOMOGRAPH", true)
-        } else {
+        } else if confirmed {
             ("SAFE_PASS", false)
+        } else {
+            ("UNKNOWN_UNSCANNED", false)
         };
         return Ok(json!({
             "blocked": blocked,
             "verdict": verdict,
-            "status_class": row_status_class,
+            "status_class": if blocked || confirmed { json!(row_status_class) } else { Value::Null },
             "domain": domain,
             "sanitized_url": sanitized_url,
             "target_region": norm_region,
@@ -305,7 +311,8 @@ pub(crate) fn lookup_preclick_verdict_sync(
             "registry_commitment": commitment,
             "punycode_homograph": punycode_homograph,
             "execution_mode": exec_mode,
-            "cached": true,
+            // Clients read a cached row that blocks nothing as "safe".
+            "cached": blocked || confirmed,
         }));
     }
 
