@@ -688,7 +688,7 @@ export function CloakingInspector({
                         ? `No hidden wallet-drain prompts or cloaked scripts were found when visiting from ${verdict.regional.region}.`
                         : verdict.verdict === "WAF_CHALLENGE"
                           ? "The site answered with a bot check, so its real page was not seen."
-                          : `Only our cloud server opened this page. ${NOT_OPENED_BY_MINERS}`}
+                          : `Only cloud servers opened this page. ${NOT_OPENED_BY_MINERS}`}
                 </p>
               </div>
             </div>

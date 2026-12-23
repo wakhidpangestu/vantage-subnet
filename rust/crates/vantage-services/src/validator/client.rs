@@ -1,11 +1,13 @@
 //! HTTP fan-out client for querying regional Geo-Miners with optional Ed25519 or HMAC caller auth.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use chrono::Utc;
 use reqwest::Client;
 use tokio::task::JoinSet;
 
+use vantage_core::btauth::{decode_ss58_pubkey, sign_headers, Sr25519Signer};
 use vantage_core::pqc::HybridKeypair;
 use vantage_core::protocol::{
     canonical_request_payload, hmac_sha256_hex, payload_digest, VantageProbeSynapse, HDR_HOTKEY,
@@ -13,6 +15,10 @@ use vantage_core::protocol::{
 };
 
 use super::MAX_MINER_HTTP_BODY_BYTES;
+use crate::relay::enqueue_via_relay_sr25519;
+
+/// Endpoint prefix of a miner that has no public port: `relay+https://<relay host>`.
+pub const RELAY_ENDPOINT_PREFIX: &str = "relay+";
 
 /// Fan-out a challenge asynchronously across HTTP miner endpoints via `tokio::task::JoinSet`.
 pub async fn query_http_miners_async(
@@ -104,8 +110,21 @@ pub async fn query_http_miners_per_miner(
         hmac_secret,
         caller_hotkey,
         caller_keypair,
+        None,
     )
     .await
+}
+
+/// Fan out per-miner challenges to Bittensor-mode miners: every request is signed as `btauth/1`
+/// with the caller's sr25519 hotkey for its own receiver, and `relay+http(s)://` endpoints are
+/// reached through the CGNAT relay. Dispatches without an SS58 receiver hotkey are skipped,
+/// because their request could not be bound to one miner.
+pub async fn query_btauth_miners_per_miner(
+    dispatches: &[MinerDispatch],
+    timeout_s: Option<f64>,
+    signer: &Arc<Sr25519Signer>,
+) -> Vec<(usize, VantageProbeSynapse, f64)> {
+    dispatch_inner(dispatches, timeout_s, None, None, None, Some(signer)).await
 }
 
 async fn query_http_miners_inner(
@@ -135,6 +154,7 @@ async fn query_http_miners_inner(
         hmac_secret,
         caller_hotkey,
         caller_keypair,
+        None,
     )
     .await
 }
@@ -200,6 +220,7 @@ async fn dispatch_inner(
     hmac_secret: Option<&[u8]>,
     caller_hotkey: Option<&str>,
     caller_keypair: Option<&HybridKeypair>,
+    btauth_signer: Option<&Arc<Sr25519Signer>>,
 ) -> Vec<(usize, VantageProbeSynapse, f64)> {
     let max_deadline = dispatches
         .iter()
@@ -217,9 +238,16 @@ async fn dispatch_inner(
         return Vec::new();
     };
 
+    // Leave the relay's own answer (or timeout) half a second to travel back.
+    let relay_deadline_ms = ((eff_timeout - 0.5).max(0.5) * 1000.0) as u64;
+
     let mut join_set = JoinSet::new();
     for (idx, d) in dispatches.iter().enumerate() {
-        let clean = d.endpoint.trim().trim_end_matches('/').to_string();
+        let endpoint = d.endpoint.trim().trim_end_matches('/');
+        let (clean, via_relay) = match endpoint.strip_prefix(RELAY_ENDPOINT_PREFIX) {
+            Some(relay) => (relay.to_string(), true),
+            None => (endpoint.to_string(), false),
+        };
         if !clean.starts_with("http://") && !clean.starts_with("https://") {
             continue;
         }
@@ -229,6 +257,13 @@ async fn dispatch_inner(
             .map(str::trim)
             .unwrap_or("")
             .to_string();
+        let bt_signer = btauth_signer.cloned();
+        if bt_signer.is_some() && decode_ss58_pubkey(&receiver).is_none() {
+            continue;
+        }
+        if via_relay && (bt_signer.is_none() || d.expected_uid.is_none()) {
+            continue;
+        }
         let auth = sign_dispatch(
             &d.synapse,
             &receiver,
@@ -245,7 +280,47 @@ async fn dispatch_inner(
 
         join_set.spawn(async move {
             let start = Instant::now();
-            let mut req = client_clone.post(&url).json(&syn_clone);
+            let accept = |parsed: VantageProbeSynapse| {
+                if parsed.task_id != expected_task_id || parsed.nonce != expected_nonce {
+                    return None;
+                }
+                if exp_uid.is_some() && parsed.miner_uid != exp_uid {
+                    return None;
+                }
+                let elapsed = ((start.elapsed().as_secs_f64() * 1000.0) * 1000.0).round() / 1000.0;
+                Some((idx, parsed, elapsed))
+            };
+            if let (true, Some(signer), Some(uid)) = (via_relay, &bt_signer, exp_uid) {
+                let parsed = enqueue_via_relay_sr25519(
+                    &client_clone,
+                    &clean,
+                    &syn_clone,
+                    uid,
+                    relay_deadline_ms,
+                    signer,
+                )
+                .await
+                .map_err(|e| tracing::debug!(uid, error = %e, "relayed miner did not answer"))
+                .ok()?;
+                return accept(parsed);
+            }
+            // `btauth/1` signs the SHA-256 of the exact body bytes, so serialize once.
+            let body = serde_json::to_vec(&syn_clone).ok()?;
+            let bt_headers = match &bt_signer {
+                Some(signer) => {
+                    let path = reqwest::Url::parse(&url).ok()?.path().to_string();
+                    let now_ns = i128::from(Utc::now().timestamp_nanos_opt()?);
+                    sign_headers(signer, "POST", &path, &body, &receiver, now_ns)
+                }
+                None => Vec::new(),
+            };
+            let mut req = client_clone
+                .post(&url)
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .body(body);
+            for (name, value) in bt_headers {
+                req = req.header(name, value);
+            }
             if let Some((hk, sig, ts, nonce)) = auth {
                 req = req
                     .header(HDR_HOTKEY, hk)
@@ -273,16 +348,7 @@ async fn dispatch_inner(
                 buf.extend_from_slice(&chunk);
             }
             let parsed: VantageProbeSynapse = serde_json::from_slice(&buf).ok()?;
-            if parsed.task_id != expected_task_id || parsed.nonce != expected_nonce {
-                return None;
-            }
-            if let Some(u) = exp_uid {
-                if parsed.miner_uid != Some(u) {
-                    return None;
-                }
-            }
-            let elapsed = ((start.elapsed().as_secs_f64() * 1000.0) * 1000.0).round() / 1000.0;
-            Some((idx, parsed, elapsed))
+            accept(parsed)
         });
     }
 
@@ -304,7 +370,6 @@ mod tests {
     use axum::routing::post;
     use axum::Router;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::Arc;
 
     #[tokio::test]
     async fn dispatch_does_not_follow_redirects_or_forward_auth_headers() {
@@ -347,7 +412,15 @@ mod tests {
             expected_uid: Some(1),
             receiver_hotkey: None,
         }];
-        let res = dispatch_inner(&dispatches, Some(2.0), Some(b"secret"), Some("val"), None).await;
+        let res = dispatch_inner(
+            &dispatches,
+            Some(2.0),
+            Some(b"secret"),
+            Some("val"),
+            None,
+            None,
+        )
+        .await;
         assert!(res.is_empty(), "302 redirect response must not be accepted");
         assert!(
             !hit_target.load(Ordering::SeqCst),

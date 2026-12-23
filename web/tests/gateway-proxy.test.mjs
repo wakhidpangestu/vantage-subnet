@@ -384,6 +384,9 @@ test("a site on a public blocklist is blocked by GET /v1/check while the gateway
   assert.equal(alone.verdict, "UNKNOWN_UNSCANNED", "no miner opened it");
   assert.equal(minersOpenedPage({ ...seen, consensus_slash24_count: 0 }), false);
   assert.equal(minersOpenedPage({ ...seen, consensus_slash24_count: 2 }), true);
+  const diff = { regional_vantage: { opened_from_home_network: false } };
+  const cloudOnly = { consensus_slash24_count: 2, diff };
+  assert.equal(minersOpenedPage({ ...seen, ...cloudOnly }), false, "cloud miners alone confirm nothing");
   const own = { blocked: true, verdict: "BLOCKED_CLOAKED_DRAINER" };
   assert.deepEqual(await run(own, listed), own);
   assert.deepEqual(await run(own, null), own);

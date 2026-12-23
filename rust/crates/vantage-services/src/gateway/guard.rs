@@ -281,15 +281,13 @@ pub(crate) fn lookup_preclick_verdict_sync(
             }
         }
         let commitment = build_registry_commitment(&domain, &ev_hash, delta, &row_region);
-        // A quiet page that no miner on a verified network opened proves nothing: one cloud server
-        // cannot see what a site shows to a home network. Such a row can block, but never calls a
+        // A quiet page that no miner on a proven home or mobile network opened proves nothing: cloud
+        // servers cannot see what a site shows to a home. Such a row can block, but never calls a
         // site safe. Loopback pages are the operator's own test canaries.
-        let miner_networks = serde_json::from_str::<Value>(&regional_raw)
-            .ok()
-            .and_then(|v| v["_consensus"]["consensus_slash24_count"].as_u64())
-            .unwrap_or(0);
-        let confirmed = (exec_mode == "validator_consensus" && miner_networks >= 1)
-            || is_loopback_host(&domain);
+        let home_miner = serde_json::from_str::<Value>(&regional_raw)
+            .is_ok_and(|v| v["opened_from_home_network"] == true);
+        let confirmed =
+            (exec_mode == "validator_consensus" && home_miner) || is_loopback_host(&domain);
         let (verdict, blocked) = if is_cloaked {
             ("BLOCKED_CLOAKED_DRAINER", true)
         } else if row_status_class == "phishing_risk" {

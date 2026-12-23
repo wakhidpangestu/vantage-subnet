@@ -19,7 +19,7 @@ cargo test --manifest-path rust/Cargo.toml --workspace --all-targets
 pnpm --dir web test && pnpm --dir web exec tsc --noEmit && pnpm --dir web build
 ```
 
-Result on this branch: Foundry `77` (the CI `forge` prints `76` because it reports the two Roots invariants as one run), pytest `504` (`486` non-parity + `18` Rust parity [`12` core + `6` mechanism v2]; `bittensor-v11` `38`, `browser-prober` `17`, and the `4` release-binary tests in `rust` run zero-skip in dedicated CI jobs), cargo `196`, web `51`. Total **828 unique automated tests** (includes Mechanism v2 reserve burn / collusion / false-positive suites, offline `prove_mechanism.py`, integrator quickstart tests, Stage B protocol hardening, and Rust `stage_b_hardening_tests.rs`).
+Result on this branch: Foundry `77` (the CI `forge` prints `76` because it reports the two Roots invariants as one run), pytest `504` (`486` non-parity + `18` Rust parity [`12` core + `6` mechanism v2]; `bittensor-v11` `38`, `browser-prober` `17`, and the `4` release-binary tests in `rust` run zero-skip in dedicated CI jobs), cargo `200`, web `51`. Total **832 unique automated tests** (includes Mechanism v2 reserve burn / collusion / false-positive suites, offline `prove_mechanism.py`, integrator quickstart tests, Stage B protocol hardening, and Rust `stage_b_hardening_tests.rs`).
 
 ## 2. Run the stack locally
 
@@ -140,6 +140,24 @@ The production image is the Rust gateway (`scripts/deploy/vps/Dockerfile.gateway
 - Single host with TLS: [`scripts/deploy/vps/README.md`](../scripts/deploy/vps/README.md).
 - Web on Vercel: root directory `web`, server-only `VANTAGE_GATEWAY_URL` (and `VANTAGE_API_KEY`
   when the gateway requires keys).
+
+### Public scans through testnet miners
+
+Without miners bound to it, the gateway answers `POST /v1/scan` alone and the result is never called safe. To let testnet miners open the submitted URL:
+
+1. Create a separate Bittensor hotkey for the gateway. It needs no registration and no TAO. Do not reuse the validator's hotkey: miners cap requests per caller, and public traffic would eat the validator's share.
+2. Let each miner accept it with a second `--allowed-validator-hotkey <gateway hotkey>`, and add it to the relay's `--validator-hotkeys` for miners behind CGNAT. Restart those services.
+3. Give the gateway the seed and the miners, then restart it. Keep the seed in a root-only environment file.
+
+```bash
+VANTAGE_GATEWAY_SR25519_SEED_HEX=...   # the gateway hotkey's secretSeed
+VANTAGE_MINER_ENDPOINTS='6|<ss58>@http://<miner host>:<port>,4|<ss58>@relay+https://<relay host>'
+VANTAGE_MINER_SCANS_PER_MIN=30
+```
+
+A scan then reports `execution_mode = "validator_consensus"`, and `consensus_slash24_count` says how many networks agreed. A network counts only when the validator has verified it for that hotkey (`VANTAGE_VALIDATOR_STATE_PATH`). With cloud miners alone a scan can still catch and block a site, but a quiet page stays not confirmed: that takes a miner on a home or mobile network.
+
+**Ask before you bind somebody's home connection.** A public scan opens whatever address a visitor types, so the owner of that site sees the miner's IP address. Anyone can point a scan at their own server and read it from the log. Bind only miners whose operator agreed to that. The chain validator picks its own targets and does not have this problem to the same degree.
 
 ## 5. Pre-deployment checklist
 

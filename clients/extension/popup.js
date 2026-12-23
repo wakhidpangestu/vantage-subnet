@@ -332,7 +332,7 @@
         verdictSummaryEl.hidden = false;
         verdictSummaryEl.className = "verdict-summary summary-neutral";
         verdictSummaryEl.textContent =
-          "No miner has opened this page from another network, so it is not confirmed safe.";
+          "No miner on a home or mobile network has opened this page, so it is not confirmed safe.";
       }
     }
 

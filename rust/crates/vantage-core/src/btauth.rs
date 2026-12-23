@@ -483,6 +483,31 @@ mod tests {
     }
 
     #[test]
+    fn synapse_signature_accepts_only_the_bound_sr25519_hotkey() {
+        use crate::protocol::{compute_evidence_hash, verify_synapse_signature};
+        let signer = Sr25519Signer::from_seed(&[0x11; 32]).expect("seed");
+        let other = Sr25519Signer::from_seed(&[0x12; 32]).expect("seed");
+        let mut syn = VantageProbeSynapse::new("t1", "live_probe", "https://example.com/");
+        syn.signer_hotkey = Some(signer.ss58().to_string());
+        syn.evidence_hash = Some(compute_evidence_hash(&syn));
+        sign_synapse_sr25519(&mut syn, &signer);
+        // The Python miner leaves the scheme at its default.
+        syn.sig_scheme = "hmac".to_string();
+        let ok = |s: &VantageProbeSynapse, hk: &str| {
+            verify_synapse_signature(s, Some(b"secret"), Some(hk), false)
+        };
+        assert!(ok(&syn, signer.ss58()));
+        assert!(!ok(&syn, other.ss58()));
+        let mut forged = syn.clone();
+        sign_synapse_sr25519(&mut forged, &other);
+        assert!(!ok(&forged, signer.ss58()));
+        let mut tampered = syn.clone();
+        tampered.status_class = "cloaked_malicious".to_string();
+        tampered.evidence_hash = Some(compute_evidence_hash(&tampered));
+        assert!(!ok(&tampered, signer.ss58()));
+    }
+
+    #[test]
     fn non_sr25519_scheme_and_bad_ss58_rejected() {
         let mut h = golden_headers();
         h.insert(HEADER_CRYPTO.to_ascii_lowercase(), "ed25519".into());

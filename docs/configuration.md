@@ -50,10 +50,12 @@ or your secret store, never in git.
 
 | Variable | Used by | Default | Purpose |
 | --- | --- | --- | --- |
-| `VANTAGE_MINER_ENDPOINTS` | py-gw, rs-gw | empty | Comma list `uid@url` or `uid\|ed25519:<64hex>@url` of miners the gateway queries for live consensus scans. |
+| `VANTAGE_MINER_ENDPOINTS` | py-gw, rs-gw | empty | Comma list `uid@url` or `uid\|ed25519:<64hex>@url` of miners the gateway queries for live consensus scans. rs-gw also takes `uid\|<ss58>@url`, and `uid\|<ss58>@relay+https://<relay>` for a miner behind the CGNAT relay. See [public scans through testnet miners](operations.md#public-scans-through-testnet-miners). |
 | `VANTAGE_MINER_BINDINGS` | py-gw, rs-gw | empty | Same as above as a JSON array of `{"uid", "endpoint", "hotkey"}`. |
 | `VANTAGE_HMAC_SECRET` | py-gw, rs-gw, py-subnet, rs-cli | empty | Shared secret for HMAC-signed miner responses (local and demo setups; production uses Ed25519 hotkeys). |
 | `VANTAGE_VALIDATOR_CALLER_SEED_HEX` | py-gw, rs-gw, rs-cli | empty | 32-byte hex seed of the Ed25519 caller key the gateway or validator signs miner requests with. |
+| `VANTAGE_GATEWAY_SR25519_SEED_HEX` | rs-gw | empty | 32-byte hex seed of the gateway's own Bittensor hotkey. When set, every bound miner is called with `btauth/1` and needs an SS58 hotkey in its binding. Use a separate hotkey, never a copy of the validator's. |
+| `VANTAGE_MINER_SCANS_PER_MIN` | rs-gw | `30` | Public scans per minute handed to miners, over all callers together. Past the limit the gateway answers alone (`single_host_canary`). `0` turns miner scans off. |
 | `VANTAGE_CALLER_HOTKEY` | rs-cli | derived from the seed | Override the caller hotkey string sent to miners. |
 | `VANTAGE_WITNESS_SECRET` | py-gw, rs-gw, py-subnet, witness | empty | Shared secret for signed egress-witness attestations. |
 | `VANTAGE_RUNTIME_WITNESS_SECRET` | py-gw, rs-gw, py-subnet | empty | Secret for runtime (Tier-1/Tier-2 sandbox) witness attestations. |

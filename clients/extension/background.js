@@ -539,6 +539,10 @@ function minersOpenedPage(data) {
   if (mode !== "validator_consensus" && mode !== "onchain_verified") {
     return false;
   }
+  const regional = data.diff && data.diff.regional_vantage;
+  if (regional && regional.opened_from_home_network === false) {
+    return false;
+  }
   const networks = data.consensus_slash24_count;
   return networks === undefined || networks === null || Number(networks) >= 1;
 }

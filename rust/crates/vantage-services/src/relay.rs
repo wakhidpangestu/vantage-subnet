@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 use tokio::sync::{oneshot, Notify};
 use uuid::Uuid;
 
-use vantage_core::btauth::{decode_ss58_pubkey, verify_sr25519_ss58};
+use vantage_core::btauth::{decode_ss58_pubkey, verify_sr25519_ss58, Sr25519Signer};
 use vantage_core::pqc::{parse_ed25519_hotkey, verify_ed25519_pk_hex, HybridKeypair};
 use vantage_core::protocol::{
     canonical_json_bytes, constant_time_eq_str, hmac_sha256_hex, payload_digest, ReplayCache,
@@ -1034,6 +1034,54 @@ pub async fn enqueue_via_relay_with_id(
     if !status.is_success() {
         let text = resp.text().await.unwrap_or_default();
         return Err(format!("relay enqueue HTTP {}: {text}", status.as_u16()));
+    }
+    resp.json::<VantageProbeSynapse>()
+        .await
+        .map_err(|e| format!("invalid relay enqueue response json: {e}"))
+}
+
+/// Caller helper for Bittensor mode: enqueue a challenge for one bound miner UID, signed with the
+/// caller's sr25519 hotkey. Same canonical bytes as Python `sign_relay_enqueue`.
+pub async fn enqueue_via_relay_sr25519(
+    client: &Client,
+    relay_url: &str,
+    synapse: &VantageProbeSynapse,
+    target_uid: i64,
+    deadline_ms: u64,
+    signer: &Sr25519Signer,
+) -> Result<VantageProbeSynapse, String> {
+    let base = relay_url.trim().trim_end_matches('/');
+    let region = synapse.target_region.trim().to_ascii_uppercase();
+    let deadline_ms = deadline_ms.clamp(MIN_ENQUEUE_DEADLINE_MS, MAX_ENQUEUE_DEADLINE_MS);
+    let ts = Utc::now().timestamp_millis();
+    let msg = canonical_relay_enqueue_payload(
+        synapse,
+        Some(target_uid),
+        &region,
+        deadline_ms,
+        "",
+        signer.ss58(),
+        ts,
+        &payload_digest(&synapse.payload),
+    );
+    let resp = client
+        .post(format!("{base}/relay/enqueue"))
+        .header(HDR_HOTKEY, signer.ss58())
+        .header(HDR_SIGNATURE, hex::encode(signer.sign(&msg)))
+        .header(HDR_TIMESTAMP, ts.to_string())
+        .header(HDR_NONCE, &synapse.nonce)
+        .json(&RelayEnqueueRequest {
+            target_uid: Some(target_uid),
+            target_region: Some(region),
+            deadline_ms: Some(deadline_ms),
+            synapse: synapse.clone(),
+        })
+        .send()
+        .await
+        .map_err(|e| format!("relay enqueue request failed: {e}"))?;
+    let status = resp.status();
+    if !status.is_success() {
+        return Err(format!("relay enqueue HTTP {}", status.as_u16()));
     }
     resp.json::<VantageProbeSynapse>()
         .await

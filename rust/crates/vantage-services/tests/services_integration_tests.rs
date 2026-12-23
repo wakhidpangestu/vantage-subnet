@@ -5992,22 +5992,34 @@ async fn test_gateway_check_never_calls_a_page_safe_that_no_miner_opened() {
     init_db(&cfg.db_path).unwrap();
     {
         let conn = rusqlite::Connection::open(&cfg.db_path).unwrap();
-        for (domain, mode, cloaked, class, networks) in [
-            ("quiet-alone.example", "single_host_canary", 0, "clean", 0),
-            ("quiet-miners.example", "validator_consensus", 0, "clean", 1),
+        for (domain, mode, cloaked, class, home) in [
             (
-                "unverified-miners.example",
+                "quiet-alone.example",
+                "single_host_canary",
+                0,
+                "clean",
+                false,
+            ),
+            (
+                "quiet-miners.example",
                 "validator_consensus",
                 0,
                 "clean",
+                true,
+            ),
+            (
+                "cloud-miners.example",
+                "validator_consensus",
                 0,
+                "clean",
+                false,
             ),
             (
                 "bad-alone.example",
                 "single_host_canary",
                 1,
                 "cloaked_malicious",
-                0,
+                false,
             ),
         ] {
             conn.execute(
@@ -6016,7 +6028,7 @@ async fn test_gateway_check_never_calls_a_page_safe_that_no_miner_opened() {
                     cloaking_delta, risk_score, drainer_signals, us_dc_json, regional_json, evidence_hash,
                     probe_source, execution_mode, is_simulated, first_seen_at, last_seen_at, scan_count
                 ) VALUES (?1, ?2, 'APAC-ID', ?3, ?4, 0.0, 0.0, '[]', '{}', ?7, ?5, 'http_prober', ?6, 0, '2026-12-23T00:00:00Z', '2026-12-23T00:00:00Z', 1)",
-                rusqlite::params![domain, format!("https://{domain}/"), cloaked, class, "ab".repeat(32), mode, json!({"_consensus": {"consensus_slash24_count": networks}}).to_string()],
+                rusqlite::params![domain, format!("https://{domain}/"), cloaked, class, "ab".repeat(32), mode, json!({"opened_from_home_network": home}).to_string()],
             )
             .unwrap();
         }
@@ -6026,12 +6038,7 @@ async fn test_gateway_check_never_calls_a_page_safe_that_no_miner_opened() {
     for (domain, verdict, blocked, cached) in [
         ("quiet-alone.example", "UNKNOWN_UNSCANNED", false, false),
         ("quiet-miners.example", "SAFE_PASS", false, true),
-        (
-            "unverified-miners.example",
-            "UNKNOWN_UNSCANNED",
-            false,
-            false,
-        ),
+        ("cloud-miners.example", "UNKNOWN_UNSCANNED", false, false),
         ("bad-alone.example", "BLOCKED_CLOAKED_DRAINER", true, true),
     ] {
         let res: Value = client
@@ -7478,4 +7485,201 @@ async fn gateway_flags_non_cloaked_phishing_lures_and_exposes_structural_dom_has
     mock_handle.abort();
     gw_handle.abort();
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Public scans in Bittensor mode: the gateway signs `btauth/1` with its own hotkey, reaches one
+/// miner directly and one through the CGNAT relay, and only trusts replies signed by the bound
+/// sr25519 hotkeys.
+#[tokio::test]
+async fn test_public_scan_is_opened_by_btauth_and_relayed_miners() {
+    use vantage_core::btauth::Sr25519Signer;
+    use vantage_core::pqc::HybridKeypair;
+    use vantage_services::gateway::resolve_miner_bindings;
+    use vantage_services::relay::{relay_router, run_relay_worker_once, RelayConfig};
+
+    let dir = temp_dir_path("vantage_btauth_scan");
+    let gateway_key = Arc::new(Sr25519Signer::from_seed(&[0x21; 32]).unwrap());
+    let stranger_key = Arc::new(Sr25519Signer::from_seed(&[0x22; 32]).unwrap());
+    let direct_key = Arc::new(Sr25519Signer::from_seed(&[0x23; 32]).unwrap());
+    let home_key = Arc::new(Sr25519Signer::from_seed(&[0x24; 32]).unwrap());
+    let home_relay_kp = Arc::new(HybridKeypair::from_seed([0x25; 32]));
+    let allowed = BTreeSet::from([gateway_key.ss58().to_string()]);
+
+    let (site_port, site_handle) =
+        spawn_test_server(canary_router_legacy(Some("bsec".to_string()))).await;
+    let miner_cfg = |uid: i64, key: &Arc<Sr25519Signer>| MinerConfig {
+        uid,
+        region: "APAC-ID".to_string(),
+        asn: "AS7713".to_string(),
+        asn_tier: "residential".to_string(),
+        ip_prefix_hash: format!("p{uid}"),
+        sr25519_signer: Some(key.clone()),
+        require_btauth: true,
+        allowed_hotkeys: Some(allowed.clone()),
+        allow_loopback_ports: vec![site_port],
+        canary_test_hook: true,
+        ..Default::default()
+    };
+    let (miner_port, miner_handle) = spawn_test_server(miner_router(MinerConfig {
+        asn: "AS24940".to_string(),
+        asn_tier: "datacenter".to_string(),
+        ..miner_cfg(6, &direct_key)
+    }))
+    .await;
+    let (relay_port, relay_handle) = spawn_test_server(relay_router(RelayConfig {
+        allow_open: false,
+        validator_allowed_hotkeys: Some(allowed.clone()),
+        miner_allowed_hotkeys: Some(BTreeSet::from([home_relay_kp.ed25519_hotkey()])),
+        ..Default::default()
+    }))
+    .await;
+    let relay_url = format!("http://127.0.0.1:{relay_port}");
+    let home_cfg = MinerConfig {
+        keypair: Some(home_relay_kp.clone()),
+        ..miner_cfg(4, &home_key)
+    };
+    let worker_url = relay_url.clone();
+    let worker_handle = tokio::spawn(async move {
+        let client = Client::new();
+        loop {
+            let _ = run_relay_worker_once(&client, &home_cfg, &worker_url, 200, None).await;
+        }
+    });
+
+    let state_path = dir.join("validator_state.json");
+    std::fs::create_dir_all(&dir).unwrap();
+    let snapshot = |ip: &str| {
+        json!({"network_witness": {
+            "external_witness_egress_ip": ip,
+            "dns_answers": [],
+            "egress_verified_signed": false,
+            "egress_binding_basis": "validator_external_witness_ip",
+        }})
+    };
+    std::fs::write(
+        &state_path,
+        json!({
+            "weights": {"4": 0.5, "6": 0.5},
+            "ema_scores": {"4": 0.5, "6": 0.5},
+            "uid_hotkeys": {"4": home_key.ss58(), "6": direct_key.ss58()},
+            "region_claim_status": {"4": "egress_verified", "6": "egress_verified"},
+            "miners_snapshot": {
+                "4": snapshot("180.240.0.1"),
+                "6": snapshot("1.1.1.1"),
+            },
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let bindings = json!([
+        {"uid": 4, "endpoint": format!("relay+{relay_url}"), "hotkey": home_key.ss58()},
+        {"uid": 6, "endpoint": format!("http://127.0.0.1:{miner_port}"), "hotkey": direct_key.ss58()},
+    ])
+    .to_string();
+    let scan =
+        |name: &str, key: &Arc<Sr25519Signer>, bindings: String, scans: Vec<&'static str>| {
+            let (miner_bindings, errors) = resolve_miner_bindings(&[], Some(&bindings));
+            assert!(errors.is_empty(), "{errors:?}");
+            let cfg = GatewayConfig {
+                db_path: dir.join(format!("{name}.db")),
+                validator_state_path: Some(state_path.clone()),
+                miner_bindings,
+                caller_sr25519: Some(key.clone()),
+                miner_scans_per_min: 1,
+                allow_loopback_ports: vec![site_port],
+                disable_synthetic_fallback: true,
+                ..Default::default()
+            };
+            async move {
+                let (port, handle) = spawn_test_server(gateway_router(cfg)).await;
+                let mut out = Vec::new();
+                for region in scans {
+                    let res: Value = Client::new()
+                        .post(format!("http://127.0.0.1:{port}/v1/scan"))
+                        .json(&json!({
+                            "url": format!("http://127.0.0.1:{site_port}/"),
+                            "target_region": region,
+                            "live_probe": true
+                        }))
+                        .send()
+                        .await
+                        .unwrap()
+                        .json()
+                        .await
+                        .unwrap();
+                    out.push(res);
+                }
+                handle.abort();
+                out
+            }
+        };
+
+    let res = scan(
+        "ok",
+        &gateway_key,
+        bindings.clone(),
+        vec!["APAC-ID", "EU-DE"],
+    )
+    .await;
+    assert_eq!(
+        res[0]["execution_mode"], "validator_consensus",
+        "{}",
+        res[0]
+    );
+    assert_eq!(res[0]["miner_observations_count"], 2);
+    assert_eq!(res[0]["consensus_slash24_count"], 2);
+    assert_eq!(res[0]["is_cloaked"], true);
+    assert_eq!(
+        res[0]["diff"]["regional_vantage"]["opened_from_home_network"],
+        true
+    );
+    // The shared budget (one scan a minute here) is spent: answered alone, and labelled so.
+    assert_eq!(res[1]["execution_mode"], "single_host_canary");
+    assert_eq!(res[1]["consensus_slash24_count"], 0);
+
+    // Miners and the relay refuse a caller hotkey they do not allow.
+    let res = scan("stranger", &stranger_key, bindings.clone(), vec!["APAC-ID"]).await;
+    assert_eq!(res[0]["execution_mode"], "single_host_canary");
+
+    // A reply signed by another hotkey than the bound one does not count.
+    let swapped = bindings.replace(home_key.ss58(), stranger_key.ss58());
+    let res = scan("swapped", &gateway_key, swapped, vec!["APAC-ID"]).await;
+    assert_eq!(res[0]["miner_observations_count"], 1);
+    assert_eq!(res[0]["consensus_slash24_count"], 1);
+    // Only the cloud miner is left, and that alone never confirms a quiet page.
+    assert_eq!(
+        res[0]["diff"]["regional_vantage"]["opened_from_home_network"],
+        false
+    );
+
+    worker_handle.abort();
+    relay_handle.abort();
+    miner_handle.abort();
+    site_handle.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_relay_bindings_share_a_url_but_need_an_ss58_hotkey() {
+    use vantage_core::btauth::Sr25519Signer;
+    use vantage_services::gateway::resolve_miner_bindings;
+    let a = Sr25519Signer::from_seed(&[1; 32]).unwrap();
+    let b = Sr25519Signer::from_seed(&[2; 32]).unwrap();
+    let raw = [
+        format!("4|{}@relay+https://relay.example", a.ss58()),
+        format!("5|{}@relay+https://relay.example/", b.ss58()),
+        "7@relay+https://relay.example".to_string(),
+    ];
+    let (bindings, errors) = resolve_miner_bindings(&raw, None);
+    assert_eq!(bindings.iter().map(|b| b.uid).collect::<Vec<_>>(), [4, 5]);
+    assert!(bindings
+        .iter()
+        .all(|b| b.endpoint == "relay+https://relay.example"));
+    assert_eq!(errors.len(), 1);
+    let cfg = GatewayConfig {
+        miner_bindings: bindings,
+        ..Default::default()
+    };
+    assert_eq!(cfg.effective_miner_bindings().0.len(), 2);
 }

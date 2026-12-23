@@ -2108,6 +2108,10 @@ async def _run_consensus_probe(
     regional_vantage: Dict[str, Any] = {
         "region": target_region,
         "asn_tier": str(rep.get("asn_tier") or getattr(rep["resp"], "asn_tier", "residential") or "residential"),
+        # Cloud miners share the gateway's blind spot, so only a proven home or mobile network counts.
+        "opened_from_home_network": any(
+            it["prefix"] and it["asn_tier"] in ("residential", "mobile") for it in winning_items
+        ),
         "status_code": rep["reg_status"],
         "status_class": winning_status_class,
         "title": reg_title,
@@ -2864,14 +2868,13 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             commitment = build_registry_commitment(
                 domain, evidence_hash, cloaking_delta, row["target_region"]
             )
-            # A quiet page that no miner on a verified network opened proves nothing: one cloud server
-            # cannot see what a site shows to a home network. Such a row can block, but never calls a
+            # A quiet page that no miner on a proven home or mobile network opened proves nothing: cloud
+            # servers cannot see what a site shows to a home. Such a row can block, but never calls a
             # site safe. Loopback pages are the operator's own test canaries.
             regional = json.loads(row["regional_json"] or "{}")
-            consensus_meta = regional.get("_consensus") if isinstance(regional, dict) else None
-            miner_networks = int((consensus_meta or {}).get("consensus_slash24_count") or 0)
+            home_miner = isinstance(regional, dict) and regional.get("opened_from_home_network") is True
             confirmed = (
-                execution_mode == "validator_consensus" and miner_networks >= 1
+                execution_mode == "validator_consensus" and home_miner
             ) or _is_loopback_host(domain)
             if is_cloaked:
                 verdict = "BLOCKED_CLOAKED_DRAINER"

@@ -646,15 +646,15 @@ def test_post_v1_rpc_target_region_and_clean_path_scoping_f01(
     chk_quiet = client.get("/v1/check", params={"url": "https://quiet-alone.example/"}).json()
     assert (chk_quiet["verdict"], chk_quiet["blocked"]) == ("UNKNOWN_UNSCANNED", False)
     assert chk_quiet["cached"] is False
-    # Miners alone are not enough either: at least one must sit on a network the validator verified.
-    for networks, verdict in ((0, "UNKNOWN_UNSCANNED"), (1, "SAFE_PASS")):
+    # Miners alone are not enough either: one must sit on a home or mobile network that is proven.
+    for home, verdict in ((False, "UNKNOWN_UNSCANNED"), (True, "SAFE_PASS")):
         with sqlite3.connect(str(db_path)) as conn:
             conn.execute(
                 "UPDATE scans SET execution_mode = 'validator_consensus', regional_json = ? WHERE domain = ?",
-                (json.dumps({"_consensus": {"consensus_slash24_count": networks}}), "quiet-alone.example"),
+                (json.dumps({"opened_from_home_network": home}), "quiet-alone.example"),
             )
         chk_quiet = client.get("/v1/check", params={"url": "https://quiet-alone.example/"}).json()
-        assert (chk_quiet["verdict"], chk_quiet["cached"]) == (verdict, networks >= 1)
+        assert (chk_quiet["verdict"], chk_quiet["cached"]) == (verdict, home)
 
     rpc_kit = client.post(
         "/v1/rpc",

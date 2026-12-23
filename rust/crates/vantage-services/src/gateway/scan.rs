@@ -27,8 +27,9 @@ use vantage_core::VantageError;
 
 use crate::miner::EVIDENCE_HTML_MAX_CHARS;
 use crate::validator::{
-    compute_gateway_evidence_hash, load_validator_state_from, query_http_miners_per_miner,
-    verify_runtime_witness, BaseValidator, MinerDispatch, NetworkWitness,
+    compute_gateway_evidence_hash, load_validator_state_from, query_btauth_miners_per_miner,
+    query_http_miners_per_miner, verify_runtime_witness, BaseValidator, MinerDispatch,
+    NetworkWitness, RELAY_ENDPOINT_PREFIX,
 };
 
 use super::auth::{check_sliding_bucket, client_ip_str, validate_api_key};
@@ -40,6 +41,17 @@ use super::{
     api_err, join_err, normalize_region, round_2, round_4, ApiErr, GatewayConfig, GatewayState,
     MinerEndpointBinding, CLOAKING_DELTA_THRESHOLD,
 };
+
+/// Longest wait for Bittensor-mode miners. Testnet miners answer in about two seconds.
+const MAX_MINER_WAIT_S: f64 = 8.0;
+/// The portal aborts a scan after 12 seconds, so the whole answer has to fit in this.
+const PUBLIC_SCAN_BUDGET_S: f64 = 11.0;
+
+/// Seconds left for miners after the gateway's own fetch took `baseline_s`. When no miner answers
+/// the gateway fetches the page a second time, so that time is kept free as well.
+fn miner_wait_s(baseline_s: f64) -> f64 {
+    (PUBLIC_SCAN_BUDGET_S - 2.0 * baseline_s).clamp(1.0, MAX_MINER_WAIT_S)
+}
 
 const CLOAKING_KEYWORDS: [&str; 10] = [
     "airdrop",
@@ -108,6 +120,10 @@ pub(crate) fn synthetic_html_pair(
 }
 
 fn is_loopback_endpoint(ep: &str) -> bool {
+    // A relay address says where the relay runs, not where the miner browses from.
+    if ep.trim().starts_with(RELAY_ENDPOINT_PREFIX) {
+        return false;
+    }
     let Ok(u) = Url::parse(ep.trim()) else {
         return false;
     };
@@ -313,6 +329,7 @@ pub(crate) async fn run_consensus_probe(
         hdrs.insert("X-Vantage-Region".to_string(), "US-DC".to_string());
     }
 
+    let started = std::time::Instant::now();
     let us_res = safe_fetch(
         sanitized_url,
         Some(&hdrs),
@@ -322,6 +339,7 @@ pub(crate) async fn run_consensus_probe(
     )
     .await
     .map_err(|exc| map_probe_error(cfg, exc))?;
+    let miner_wait = miner_wait_s(started.elapsed().as_secs_f64());
 
     let base_html = us_res.text();
     let base_status = i64::from(us_res.status_code);
@@ -356,6 +374,15 @@ pub(crate) async fn run_consensus_probe(
     )
     .await;
     if let Some(ref vs) = val_state_opt {
+        // The network facts below belong to these hotkeys. A binding to another hotkey on the same
+        // UID resets them instead of inheriting them.
+        if let Some(hks) = vs.get("uid_hotkeys").and_then(Value::as_object) {
+            for (k, v) in hks {
+                if let (Ok(uid), Some(s)) = (k.parse::<i64>(), v.as_str()) {
+                    validator.miner_hotkeys.insert(uid, s.to_string());
+                }
+            }
+        }
         if let Some(vr) = vs.get("verified_regions").and_then(Value::as_object) {
             for (k, v) in vr {
                 if let (Ok(uid), Some(s)) = (k.parse::<i64>(), v.as_str()) {
@@ -475,14 +502,18 @@ pub(crate) async fn run_consensus_probe(
         .first()
         .map(|d| d.synapse.nonce.clone())
         .unwrap_or_default();
-    let results = query_http_miners_per_miner(
-        &dispatches,
-        None,
-        cfg.caller_keypair.as_deref(),
-        cfg.hmac_secret.as_deref(),
-        None,
-    )
-    .await;
+    let results = if let Some(ref signer) = cfg.caller_sr25519 {
+        query_btauth_miners_per_miner(&dispatches, Some(miner_wait), signer).await
+    } else {
+        query_http_miners_per_miner(
+            &dispatches,
+            None,
+            cfg.caller_keypair.as_deref(),
+            cfg.hmac_secret.as_deref(),
+            None,
+        )
+        .await
+    };
     if let Some((_, first, _)) = results.first() {
         challenge_nonce = first.nonce.clone();
     }
@@ -799,6 +830,12 @@ pub(crate) async fn run_consensus_probe(
         })
         .expect("non-empty");
     let consensus_slash24_count = winning_prefixes.len();
+    // Cloud miners share the blind spot of this gateway: a site that hides from datacenters hides
+    // from them too. Only a proven home or mobile network can confirm a quiet page.
+    let opened_from_home_network = winning_idxs.iter().any(|&i| {
+        let it = &verified_items[i];
+        it.prefix.is_some() && matches!(it.asn_tier.as_str(), "residential" | "mobile")
+    });
 
     let mut dom_groups: HashMap<String, (Vec<usize>, BTreeSet<String>)> = HashMap::new();
     for &idx in &winning_idxs {
@@ -937,6 +974,7 @@ pub(crate) async fn run_consensus_probe(
     let mut reg_vantage = json!({
         "region": target_region,
         "asn_tier": rep.asn_tier,
+        "opened_from_home_network": opened_from_home_network,
         "status_code": rep.reg_status,
         "status_class": final_status_class,
         "title": reg_title,
@@ -1000,6 +1038,7 @@ pub(crate) async fn run_diff_probe(
     domain: &str,
     target_region: &str,
     live_probe: bool,
+    use_miners: bool,
 ) -> Result<Value, ApiErr> {
     if cfg.disable_synthetic_fallback && !live_probe {
         return Err(api_err(
@@ -1009,7 +1048,7 @@ pub(crate) async fn run_diff_probe(
     }
 
     let mut pre_fetched_us = None;
-    if live_probe && (!cfg.miner_endpoints.is_empty() || !cfg.miner_bindings.is_empty()) {
+    if live_probe && use_miners {
         let (consensus_opt, us_res) =
             run_consensus_probe(cfg, sanitized_url, domain, target_region).await?;
         if let Some(verdict) = consensus_opt {
@@ -1358,12 +1397,15 @@ pub(crate) async fn scan_url(
         ReserveOutcome::Reserved(m) => m,
     };
 
+    // Out of miner budget is not an error: the gateway answers alone and says so.
+    let use_miners = req.live_probe && has_miners(&state.cfg) && take_miner_scan_slot(&state);
     let verdict = match run_diff_probe(
         &state.cfg,
         &sanitized_url,
         &domain,
         &target_region,
         req.live_probe,
+        use_miners,
     )
     .await
     {
@@ -1556,7 +1598,32 @@ pub(crate) async fn scan_url(
 
 const AUTO_SCAN_DEDUP_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(60);
 const AUTO_SCAN_MAX_INFLIGHT_ENTRIES: usize = 2048;
-const AUTO_SCAN_RATE_LIMIT_PER_MIN: usize = 30;
+
+fn has_miners(cfg: &GatewayConfig) -> bool {
+    !cfg.miner_endpoints.is_empty() || !cfg.miner_bindings.is_empty()
+}
+
+/// One minute-long budget for every scan that reaches miners (`/v1/scan` and the background scan
+/// of `/v1/check`), over all callers together, so public traffic cannot flood the miners or push
+/// the gateway's hotkey over the per-caller cap that miners enforce themselves.
+fn take_miner_scan_slot(state: &GatewayState) -> bool {
+    let now = std::time::Instant::now();
+    let mut rate = state
+        .miner_scan_rate
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+    while rate
+        .front()
+        .is_some_and(|t| now.duration_since(*t) >= std::time::Duration::from_secs(60))
+    {
+        rate.pop_front();
+    }
+    if rate.len() >= state.cfg.miner_scans_per_min {
+        return false;
+    }
+    rate.push_back(now);
+    true
+}
 
 /// Enqueue a non-blocking, deduplicated, rate-limited background consensus scan when
 /// `GET /v1/check` hits `UNKNOWN_UNSCANNED` on a public HTTPS origin with configured miners.
@@ -1592,21 +1659,9 @@ pub(crate) fn maybe_enqueue_background_autoscan(
         if inflight.len() >= AUTO_SCAN_MAX_INFLIGHT_ENTRIES {
             return false;
         }
-        let mut rate = state
-            .auto_scan_rate
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
-        while let Some(&front) = rate.front() {
-            if now.duration_since(front) >= std::time::Duration::from_secs(60) {
-                rate.pop_front();
-            } else {
-                break;
-            }
-        }
-        if rate.len() >= AUTO_SCAN_RATE_LIMIT_PER_MIN {
+        if !take_miner_scan_slot(state) {
             return false;
         }
-        rate.push_back(now);
         inflight.insert(dedup_key, now);
     }
 
@@ -1708,6 +1763,15 @@ pub(crate) fn maybe_enqueue_background_autoscan(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn miner_wait_keeps_a_public_scan_inside_the_portal_limit() {
+        assert_eq!(miner_wait_s(0.3), MAX_MINER_WAIT_S);
+        for baseline in [0.0, 1.0, 2.5, DEFAULT_TIMEOUT_S] {
+            let worst_case = 2.0 * baseline + miner_wait_s(baseline);
+            assert!(worst_case <= PUBLIC_SCAN_BUDGET_S, "{baseline}");
+        }
+    }
 
     #[test]
     fn test_resolve_verified_miner_prefix_rejects_unverified_and_private_ips() {
