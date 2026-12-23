@@ -33,6 +33,19 @@ def test_feed_parsing_and_sampling_takes_one_url_per_host_from_each_feed() -> No
     assert len(fs.build_sample({"scamsniffer": drainers, "openphish": general}, limit=99)) == 4
 
 
+def test_metamask_config_is_read_newest_first() -> None:
+    config = json.dumps({"version": 2, "whitelist": ["good.example"], "blacklist": ["old.example", "new.example"]})
+    assert fs.parse_feed(config) == ["https://new.example/", "https://old.example/"]
+
+
+def test_isp_filter_page_is_not_counted_as_cloaking() -> None:
+    url = "https://claims-portal.example/"
+    home = {**_row(url, 200, LURE), "final_host": "lamanlabuh.internetpositif.id"}
+    assert fs.classify(_row(url, 200, DECOY), home, None) == "filtered_by_isp"
+    report = fs.compare_scans([_row(url, 200, DECOY)], [home])
+    assert (report["live_on_residential"], report["cloaked_from_datacenter"]) == (0, 0)
+
+
 def test_scan_keeps_going_when_a_target_fails() -> None:
     async def fetch(url: str) -> SimpleNamespace:
         if "dead" in url:

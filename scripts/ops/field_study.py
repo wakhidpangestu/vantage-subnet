@@ -46,7 +46,9 @@ from subnet.discovery_baseline import fetch_bytes  # noqa: E402
 from subnet.prober.http_prober import safe_fetch  # noqa: E402
 
 FEEDS: Dict[str, str] = {
-    # Wallet-drainer domains, newest first.
+    # Wallet-phishing domains, updated many times a day. New entries go to the end of the list.
+    "metamask": "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/main/src/config.json",
+    # Wallet-drainer domains, newest first. The public copy is published seven days late.
     "scamsniffer": "https://raw.githubusercontent.com/scamsniffer/scam-database/main/blacklist/domains.json",
     # General phishing URLs, refreshed through the day.
     "openphish": "https://raw.githubusercontent.com/openphish/public_feed/refs/heads/main/feed.txt",
@@ -63,6 +65,8 @@ MAX_HTML_CHARS = 65536
 BLOCKED_STATUSES = frozenset({401, 403, 406, 429, 451, 503})
 DIFFERENT_CONTENT_DELTA = 0.35
 MAX_SCAN_GAP_MINUTES = 120.0
+# Landing hosts of national and ISP content filters. They replace the page for a home visitor.
+ISP_FILTER_HOSTS = ("internetpositif.id", "internet-positif.org", "komdigi.go.id", "kominfo.go.id", "uzone.id")
 
 Fetch = Callable[[str], Awaitable[Any]]
 
@@ -76,8 +80,11 @@ def defang(url: str) -> str:
 
 
 def parse_feed(body: str) -> List[str]:
-    """URLs in feed order. Bare domains become ``https://`` URLs."""
-    items = json.loads(body) if body.lstrip().startswith("[") else body.splitlines()
+    """URLs, newest first. Bare domains become ``https://`` URLs."""
+    if body.lstrip().startswith("{"):
+        items = json.loads(body)["blacklist"][::-1]
+    else:
+        items = json.loads(body) if body.lstrip().startswith("[") else body.splitlines()
     urls = []
     for item in items:
         text = str(item).strip()
@@ -144,9 +151,16 @@ def page_delta(a: Dict[str, Any], b: Dict[str, Any]) -> float:
     return compute_cloaking_delta(a["html"], b["html"], base_status=a["status"], reg_status=b["status"])
 
 
+def is_isp_filter(row: Dict[str, Any]) -> bool:
+    host = row.get("final_host") or ""
+    return any(host == h or host.endswith(f".{h}") for h in ISP_FILTER_HOSTS)
+
+
 def classify(dc: Dict[str, Any], home: Dict[str, Any], control: Optional[Dict[str, Any]]) -> str:
     if home["status"] == 0 and dc["status"] == 0:
         return "dead"
+    if is_isp_filter(home):
+        return "filtered_by_isp"
     if home["status"] != 200:
         return "not_served_to_home"
     if dc["status"] in BLOCKED_STATUSES:
@@ -213,7 +227,7 @@ def compare_scans(
                     "delta": page_delta(dc, home),
                 }
             )
-    live = sum(1 for r in home_by_url.values() if r["status"] == 200)
+    live = sum(1 for r in home_by_url.values() if r["status"] == 200 and not is_isp_filter(r))
     cloaked = outcomes["cloaked_from_datacenter"]
     warnings = []
     if gap > MAX_SCAN_GAP_MINUTES:
