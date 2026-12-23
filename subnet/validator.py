@@ -2952,7 +2952,7 @@ class BaseValidator:
             by_hotkey, digest = load_credits(
                 self.early_warning_dir / "settlement.json", netuid=self.runtime_metadata.get("netuid")
             )
-        except (OSError, ValueError, KeyError, TypeError) as exc:
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             logging.getLogger(__name__).error("early-warning settlement ignored: %s", exc)
             return None
         return {

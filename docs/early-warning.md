@@ -8,7 +8,7 @@ A miner that names a phishing site before the public blocklists do gets paid fro
 
 The probe score pays for answering well, not for finding anything. We simulated 20,000 rounds with the scoring code and two equal home miners. When 0.86% of sites hide, a miner that finds every hidden site earned `1.0009x` what a miner that finds none earned. With two idle miners against one finder and no TLSNotary proof, the finder earned `0.993x`. The simulation left out canary rounds.
 
-With this pool the same finder, if it is right on 10 of 20 names a day, earns about `1.78x`.
+With this pool the same finder, if it is right on 10 of 20 names a day, earns about `1.79x`.
 
 ## One round
 
@@ -30,7 +30,7 @@ A round is one UTC day and closes at `06:00`.
 | The first round to name a site owns it, and miners in the same round split one hit | Copying another miner after its reveal, or with a second hotkey |
 | A miss costs a third of a hit | Naming everything |
 | Pay starts at 20 resolved sites with the 95% lower bound of the hit rate at `25%` or more | Guessing, also when spread over many hotkeys |
-| Only sites with their own domain count | Planting free pages on shared hosts |
+| Only sites with their own domain count, by the [Public Suffix List](../subnet/data/public_suffix_list.dat) | Planting free pages on shared hosts, and naming `co.uk` to collect every new site below it |
 | A list entry for a popular real site counts as a miss | Profiting from a list's mistakes |
 | At most 200 sites per round | Flooding |
 
@@ -38,17 +38,17 @@ The pool is `30%` of the miners' emission. It pays in full at 100 net hits in th
 
 ## Tested on real list history
 
-We replayed 143 rounds, 27 July to 16 December 2026, on daily snapshots of both lists. On average `428.7` new sites with their own domain were listed each day. A guesser could only use names that were public that day.
+We replayed 143 rounds, 27 July to 16 December 2026, on daily snapshots of both lists. On average `427.2` new sites with their own domain were listed each day. A guesser could only use names that were public that day.
 
 | Strategy | Hits | Misses | Hit rate | Share of the pool earned |
 | :--- | ---: | ---: | ---: | ---: |
 | Copies the public lists | `0` | `0` | none, all void | `0%` |
-| Guesses other endings (`.com`, `.xyz`, ...) | `65` | `28,444` | `0.2%` | `0%` |
-| Guesses the next number in a name | `257` | `20,958` | `1.2%` | `0%` |
-| Same guesses, split over 20 hotkeys | `257` | `20,958` | `1.2%` | `0%` |
-| *Simulated* scout, 10 of 20 right each day | `1,412` | `1,430` | `49.7%` | `91.5%` |
+| Guesses other endings (`.com`, `.xyz`, ...) | `65` | `28,441` | `0.2%` | `0%` |
+| Guesses the next number in a name | `267` | `20,913` | `1.3%` | `0%` |
+| Same guesses, split over 20 hotkeys | `267` | `20,913` | `1.3%` | `0%` |
+| *Simulated* scout, 10 of 20 right each day | `1,421` | `1,430` | `49.8%` | `92.4%` |
 | Copies that scout one day later | `0` | `1,420` | `0%` | `0%` |
-| *Simulated* scout, 2 of 4 right | `285` | `286` | `49.9%` | `18.6%` |
+| *Simulated* scout, 2 of 4 right | `286` | `286` | `50.0%` | `18.7%` |
 | *Simulated* scout, 4 of 20 right | `569` | `2,288` | `19.9%` | `0%` |
 
 The simulated scouts are told future listings. They show what the rules pay for a given skill. They do not show that a miner has it.

@@ -35,6 +35,12 @@ def test_sites_are_reduced_to_what_one_owner_controls() -> None:
     assert ew.owned_site("https://Claim.Evil.example/x?y=1") == "evil.example"
     assert ew.owned_site("a.evil.com.cn") == "evil.com.cn"
     assert ew.owned_site("free-page.pages.dev") == "" == ew.owned_site("localhost")
+    # Naming a whole public suffix would turn every new listing below it into a hit.
+    for suffix in ("co.uk", "com.au", "asso.fr", "com", "ck", "anything.ck", "duckdns.org"):
+        assert ew.owned_site(suffix) == "", suffix
+    assert ew.owned_site("a.evil.asso.fr") == "evil.asso.fr"
+    assert ew.owned_site("a.www.ck") == "www.ck"
+    assert ew.owned_site("a.app.io") == "app.io"
     assert _claims(["a.evil.example", "b.evil.example"])["sites"] == ["evil.example"]
     with pytest.raises(ValueError):
         _claims(["only.pages.dev"])
@@ -151,10 +157,11 @@ def test_validator_pays_the_scout_and_the_round_log_recomputes(tmp_path: Path) -
     # An edited or foreign settlement is ignored, never paid.
     path = tmp_path / "ew" / "settlement.json"
     body = json.loads(path.read_text())
-    path.write_text(json.dumps({**body, "credits": {IDLE: 10**9}}))
-    ignored = _epoch(val)
-    assert ignored[1] == pytest.approx(ignored[2], abs=2e-6)
-    assert val.runtime_metadata["early_warning"] is None
+    for bad in ({**body, "credits": {IDLE: 10**9}}, [], {**body, "rounds": {DAY: []}}):
+        path.write_text(json.dumps(bad))
+        ignored = _epoch(val)
+        assert ignored[1] == pytest.approx(ignored[2], abs=2e-6)
+        assert val.runtime_metadata["early_warning"] is None
 
 
 def test_commit_reveal_and_settle_end_to_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
