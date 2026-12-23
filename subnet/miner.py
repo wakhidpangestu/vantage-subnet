@@ -237,13 +237,18 @@ def _normalize_witness_fields(
     raw_sb = _get("sandbox_mode")
     sandbox_mode = raw_sb.strip() if isinstance(raw_sb, str) and raw_sb.strip() else default_sandbox_mode
 
-    return {
+    out = {
         "probe_timestamp_utc": probe_timestamp_utc,
         "resolved_target_ip": resolved_ip,
         "dns_answers": dns_answers,
         "tls_cert_sha256": tls_cert_sha256,
         "sandbox_mode": sandbox_mode,
     }
+    # Where the visit ended. The validator compares it with where its own datacenter fetch ended.
+    final_url = _get("final_url")
+    if isinstance(final_url, str) and final_url.strip():
+        out["final_url"] = final_url.strip()
+    return out
 
 
 def _extract_vantage_beacon(html: str) -> Optional[str]:

@@ -980,6 +980,7 @@ async def probe_with_browser(
             open_pages_count = len(context.pages)
 
             html = await page.content()
+            final_url = page.url or ""
             rpc_calls: List[Dict[str, Any]] = list(captured_rpc_calls)
             status_code = int(response.status) if response is not None else 0
         finally:
@@ -989,6 +990,7 @@ async def probe_with_browser(
     dom_hash, title, drainer_signals = _extract_signals_with_rpc(html, rpc_calls)
     return {
         "status_code": status_code,
+        "final_url": final_url,
         "html": html,
         "dom_hash": dom_hash,
         "title": title,

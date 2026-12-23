@@ -42,7 +42,7 @@ from subnet.detector.drainer_parser import (  # noqa: E402
     analyze_phishing_lure_html,
     compute_cloaking_delta,
 )
-from subnet.discovery_baseline import SHARED_HOSTS, fetch_bytes  # noqa: E402
+from subnet.discovery_baseline import fetch_bytes, site_of  # noqa: E402
 from subnet.prober.http_prober import safe_fetch  # noqa: E402
 
 FEEDS: Dict[str, str] = {
@@ -165,19 +165,6 @@ def is_harmful(row: Dict[str, Any]) -> bool:
 
 def page_delta(a: Dict[str, Any], b: Dict[str, Any]) -> float:
     return compute_cloaking_delta(a["html"], b["html"], base_status=a["status"], reg_status=b["status"])
-
-
-def site_of(host: str) -> str:
-    """The part of a host one owner controls: ``a.b.example.com`` -> ``example.com``.
-
-    Customers of a shared host (``x.pages.dev``) are separate sites.
-    """
-    labels = host.lower().rstrip(".").split(".")
-    for i in range(1, len(labels)):
-        if ".".join(labels[i:]) in SHARED_HOSTS:
-            return ".".join(labels[i - 1 :])
-    two_part_suffix = len(labels) > 2 and len(labels[-1]) == 2 and len(labels[-2]) <= 3
-    return ".".join(labels[-3:] if two_part_suffix else labels[-2:])
 
 
 def left_the_site(row: Dict[str, Any]) -> bool:
