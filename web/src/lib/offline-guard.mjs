@@ -1,11 +1,11 @@
 /**
  * What the pre-click guard may say while the subnet gateway is off. Nothing was simulated and no
  * miner opened the page, so the only evidence is the public-list answer from `/v1/check`. It can
- * block a listed site or ask for care. It never says "safe".
+ * block a listed site or ask for care. It never calls a site safe.
  */
 
 export const GATEWAY_OFF_NOTE =
-  "The subnet gateway is off until 5 Jan 2027, so no transaction was simulated and no miner opened the page.";
+  "The subnet gateway gave no answer (it is off until 5 Jan 2027), so no transaction was simulated.";
 
 /**
  * @param {Record<string, unknown> | null} check JSON body of `/v1/check`, or null when it failed.
@@ -25,8 +25,6 @@ export function offlineGuardAnswer(check, signs) {
     verdict: "NOT_CHECKED",
     blocked: false,
     flagged: false,
-    reason: verdict
-      ? `Not on either public phishing list. ${GATEWAY_OFF_NOTE}`
-      : `The public phishing lists could not be read. ${GATEWAY_OFF_NOTE}`,
+    reason: `${reason || "The public phishing lists could not be read."} ${GATEWAY_OFF_NOTE}`,
   };
 }

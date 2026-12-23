@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { GATE_EXCERPTS } from "../src/lib/gate-excerpts.mjs";
+import { hasRpcGuardDecision } from "../src/lib/vantage-contracts.mjs";
 import { GATEWAY_OFF_NOTE, offlineGuardAnswer } from "../src/lib/offline-guard.mjs";
 
 const REPO = new URL("../../", import.meta.url);
@@ -46,7 +47,19 @@ test("while the gateway is off the guard blocks listed sites and never calls any
     assert.equal(answer.verdict, "NOT_CHECKED");
     assert.equal(answer.blocked, false);
     assert.ok(answer.reason.includes(GATEWAY_OFF_NOTE));
-    assert.doesNotMatch(answer.reason, /\bsafe\b/i);
+    assert.doesNotMatch(answer.reason, /\bsafe\b|not on/i);
+  }
+
+  const partial = "Not on the Scam Sniffer list. Could not load: metamask.";
+  const answer = offlineGuardAnswer({ verdict: "UNKNOWN_UNSCANNED", reason: partial }, true);
+  assert.equal(answer.verdict, "NOT_CHECKED");
+  assert.ok(answer.reason.startsWith(partial));
+
+  for (const body of [{}, { jsonrpc: "2.0", id: 1 }, { error: null }, { blocked: "no" }]) {
+    assert.equal(hasRpcGuardDecision(body), false);
+  }
+  for (const body of [{ blocked: false }, { allowed: true }, { error: { code: -32000 } }]) {
+    assert.equal(hasRpcGuardDecision(body), true);
   }
 });
 

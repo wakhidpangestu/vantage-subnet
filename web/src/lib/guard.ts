@@ -5,7 +5,7 @@ import type {
   StateDiffPreview,
   VantageRegion,
 } from "./types";
-import { extractLiveRpcGuardFields } from "./vantage-contracts.mjs";
+import { extractLiveRpcGuardFields, hasRpcGuardDecision } from "./vantage-contracts.mjs";
 import { getGatewayUrl, normalizeTargetUrlInput } from "./vantage-data";
 import { offlineGuardAnswer } from "./offline-guard.mjs";
 import { type RealCaseRecord, REAL_CASE_RECORDS, findRealCaseByUrl } from "./real-cases";
@@ -352,6 +352,10 @@ export async function evaluateGuard(
     const rpcJson = asRecord(await rpcRes.value.json().catch(() => null));
     if (rpcJson.gateway_reachable === false || rpcJson.execution_mode === "offline_replay") {
       return offline(rpcJson);
+    }
+
+    if (!hasRpcGuardDecision(rpcJson)) {
+      return offline({ gateway_reachable: true, detail: "POST /v1/rpc returned no readable decision." });
     }
 
     const parsed = extractLiveRpcGuardFields(rpcJson, checkJson);

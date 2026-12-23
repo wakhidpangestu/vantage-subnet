@@ -162,7 +162,14 @@ export async function publicCheck(rawUrl, options = {}) {
   const blocked = listedBy.length > 0 && !disputed;
 
   let verdict = "UNKNOWN_UNSCANNED";
-  let reason = "Not on either public list. No miner has opened this page, so it is not confirmed safe.";
+  const loaded = lists.filter((list) => list.entries).map((list) => LIST_LABELS[list.name]);
+  const looked =
+    loaded.length === lists.length
+      ? "Not on either public list."
+      : loaded.length
+        ? `Not on the ${loaded.join(" or ")} list.`
+        : "No public list was checked.";
+  let reason = `${looked} No miner has opened this page, so it is not confirmed safe.`;
   if (blocked) {
     verdict = "BLOCKED_PUBLIC_BLOCKLIST";
     reason = `Listed as phishing by ${listedBy.map((hit) => LIST_LABELS[hit.list]).join(" and ")}.`;
