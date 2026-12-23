@@ -814,9 +814,9 @@ export function FindingsAndComparisonSection({
 
   const livePillsRow1 = useMemo(() => {
     const base = [
-      "NetUID 682 · Live CRv3",
-      "8 UIDs · Post-Reveal UID 6/7 Live",
-      "8-Region 2PC-TLS · <32 KB .tlsn",
+      "NetUID 682 · CRv3 settled Dec 15",
+      "8 UIDs · UID 4/6/7 earned Dec 15",
+      "8 Region Codes · <32 KB .tlsn",
       "77/77 Foundry · Merkle v3",
       "TLS cap <= 25 ms · geo-RTT + 45 ms",
     ];
@@ -953,11 +953,11 @@ export function FindingsAndComparisonSection({
       <section
         ref={driftRef}
         data-tone="tests"
-        aria-label="Verified gates running on Bittensor NetUID 682"
+        aria-label="Verified gates for Bittensor testnet NetUID 682"
         className="overflow-hidden py-8 md:py-14"
       >
         <p className="mb-5 px-4 text-center font-mono text-[13px] text-dim md:mb-7">
-          verified gates running on Bittensor NetUID 682
+          verified gates for Bittensor testnet NetUID 682
         </p>
 
         <div className="flex flex-col gap-3" aria-hidden="true">

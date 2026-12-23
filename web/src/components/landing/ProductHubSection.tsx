@@ -842,7 +842,7 @@ export function ProductHubSection() {
                     <div className="lab-prow">
                       <span className="lab-pin">
                         <i className="sock on" style={{ "--c": "var(--green)" } as React.CSSProperties} />
-                        <em>8-Region .tlsn</em>
+                        <em>2PC-TLS .tlsn</em>
                       </span>
                       <span className="lab-pout text-fg">NetUID 682</span>
                     </div>
