@@ -47,6 +47,10 @@ contracts/forge-test.log
 
 # CI Artifacts (track verified Phase 3 proof receipts only)
 artifacts/*
+!artifacts/rounds/
+!artifacts/field_study/
+artifacts/field_study/*
+!artifacts/field_study/report.json
 !artifacts/phase3/
 artifacts/phase3/*
 !artifacts/phase3/testnet_proof.json
@@ -75,3 +79,6 @@ trash/
 Thumbs.db
 .vscode/
 .idea/
+
+# Raw field-study scans (live phishing HTML)
+*.jsonl.gz
