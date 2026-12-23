@@ -15,7 +15,7 @@
 <p align="center">
   <a href="https://github.com/wakhidpangestu/vantage-subnet/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/Bittensor-NetUID%20682%20(CRv3%20%2B%20Yuma3%20%2B%20Liquid%20Alpha)-FF451A?style=flat-square" alt="Bittensor NetUID 682" /></a>
   <img src="https://img.shields.io/badge/Engine-Hybrid%20Rust--First%203--Tier-18181B?style=flat-square" alt="Hybrid Rust-First 3-Tier Runtime" />
-  <img src="https://img.shields.io/badge/CI%20Tests-821%20Passing%20(6%20Jobs)-16A34A?style=flat-square" alt="821 CI Tests" />
+  <img src="https://img.shields.io/badge/CI%20Tests-825%20Passing%20(6%20Jobs)-16A34A?style=flat-square" alt="825 CI Tests" />
   <img src="https://img.shields.io/badge/Foundry-77%2F77%20v3%20Merkle-0EA5E9?style=flat-square" alt="Foundry 77/77" />
   <img src="https://img.shields.io/badge/Witness-vantage--tlsn%20(2PC--TLS)%20%2B%20PBQC%20RTT-2563EB?style=flat-square" alt="vantage-tlsn 2PC-TLS + PBQC RTT" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-6B7280?style=flat-square" alt="MIT License" /></a>

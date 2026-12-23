@@ -18,6 +18,7 @@ import {
   REGISTRY_CONTRACT_ADDRESS,
   getFinneyExplorerUrl,
 } from "@/lib/testnet-telemetry.mjs";
+import { GATE_EXCERPTS } from "@/lib/gate-excerpts.mjs";
 import { MOTION_MQ, Reveal, scrollToY, useStage } from "@/components/motion/SmoothScroll";
 
 interface VectorCard {
@@ -62,7 +63,7 @@ const VECTOR_CARDS: VectorCard[] = [
     severity: "High",
     tag: "Cloaking",
     title: "Datacenter ASN evasion",
-    meta: "AS16509 decoy · 94% delta",
+    meta: "Decoy for cloud IPs · example",
     description:
       "Serves harmless documentation pages to cloud security bots while attacking home ISP users.",
   },
@@ -81,9 +82,9 @@ interface AskSurfaceCard {
   id: string;
   name: string;
   system: string;
+  file: string;
   line: number;
-  alerts: number;
-  lines: { n: number; t: string; alert?: number }[];
+  lines: { n: number; t: string }[];
   explain: string[];
   checklist: string[];
   snippet: string;
@@ -92,101 +93,71 @@ interface AskSurfaceCard {
 const ASK_SURFACE_CARDS: AskSurfaceCard[] = [
   {
     id: "scan-rs",
-    name: "execute_cloaking_scan()",
+    name: "Cloaking verdict",
     system: "Rust Gateway",
-    line: 42,
-    alerts: 2,
-    lines: [
-      { n: 39, t: "let base = fetch_pinned(url, US_DC).await?;" },
-      { n: 40, t: "let edge = fetch_pinned(url, region).await?;" },
-      { n: 41, t: "let delta = dom_diff(&base, &edge);", alert: 1 },
-      { n: 42, t: "if delta >= 0.45 && selectors.len() > 0 {", alert: 1 },
-      { n: 43, t: "  return Verdict::CloakedDrainer;" },
-    ],
+    ...GATE_EXCERPTS.scan,
     explain: [
-      "Compares US-DC datacenter responses against decentralized residential witnesses using pinned DNS records and TLS leaf SHA-256.",
-      "Connected to: ssrf_guard(), dom_diff(), vantage_threat_registry().",
+      "A site counts as cloaked when the home view carries drainer signals and differs enough from the datacenter view, or when the home view is malicious by itself.",
+      "An error page on either side is not counted as cloaking.",
     ],
     checklist: [
       "Pin resolved A/AAAA records before TCP connect to block DNS rebinding",
-      "Verify TLS peer-cert SHA-256 matches across baseline and witness hops",
-      "Quarantine origin at -32000 when gateway cloaking delta >= 0.45 (0.50 miner)",
+      "Threshold is 0.45 on the gateway and 0.50 in the miner",
+      "Without home miners in a region, the gateway probes from its own host only",
     ],
-    snippet: `// POST /v1/scan verification (Live Vantage Gateway)
-curl -X POST "https://48-193-41-41.sslip.io/v1/scan" \\
+    snippet: `# Needs your own gateway: vantage cluster
+curl -X POST "https://your-gateway.example/v1/scan" \\
   -H "Content-Type: application/json" \\
-  -d '{"url":"https://arb-airdrop-claim.xyz/permit2","target_region":"LATAM-BR"}'`,
+  -d '{"url":"https://app.uniswap.org","target_region":"APAC-ID"}'`,
   },
   {
     id: "reward-rs",
-    name: "score_yuma_crv3()",
+    name: "passes_hard_gate()",
     system: "Yuma Consensus",
-    line: 118,
-    alerts: 1,
-    lines: [
-      { n: 115, t: "if !canary_ok || geo_score < 0.70 {" },
-      { n: 116, t: "  return 0.0; // Hard Gate zero-out" },
-      { n: 117, t: "}" },
-      { n: 118, t: "let raw = base_score * tier_mult * (1.0 / k_24);", alert: 1 },
-      { n: 119, t: "normalize_u16_sum_65535(raw)" },
-    ],
+    ...GATE_EXCERPTS.reward,
     explain: [
-      "Evaluates miner probes through deterministic Hard Gates, relativistic 200 km/ms RTT checks, and linear 1/k /24 Sybil decay.",
-      "Connected to: rtt_bounds(), canary_trap(), crv3_commit_reveal().",
+      "A miner that fails one gate earns zero for the round: bad evidence, a failed canary, a location score below 0.70 or a late answer.",
+      "Miners that pass are scored, then divided by the number of hotkeys on the same /24 network.",
     ],
     checklist: [
-      "Verify vantage-tlsn (2PC-TLS) notary witnesses and PBQC RTT bounds before scoring",
+      "A missing TLSNotary witness costs up to 0.05 of the score. A forged one scores zero",
       "Cap datacenter/cloud ASNs at 0.25x vs 1.0x residential tier",
       "Confirm normalized u16 weight vector sums strictly to 65535",
     ],
-    snippet: `// POST /v1/simulate Sybil /24 decay check (Live Vantage Gateway)
-curl -X POST "https://48-193-41-41.sslip.io/v1/simulate" \\
+    snippet: `# Two miners on one /24 split the score. Needs your own gateway: vantage cluster
+curl -X POST "https://your-gateway.example/v1/simulate" \\
   -H "Content-Type: application/json" \\
-  -d '{"scenario":"sybil_slash24","miners":5}'`,
+  -d '{"miners":[{"uid":1,"ip_prefix_hash":"a"},{"uid":2,"ip_prefix_hash":"a"}]}'`,
   },
   {
     id: "rpc-gate",
-    name: "enforce_preclick_rpc()",
+    name: "Pre-click block",
     system: "JSON-RPC Gate",
-    line: 74,
-    alerts: 2,
-    lines: [
-      { n: 71, t: "if is_mutating_rpc(method) {" },
-      { n: 72, t: "  let q = query_quorum(origin, calldata).await;" },
-      { n: 73, t: "  if q.blocked || fail_closed {", alert: 1 },
-      { n: 74, t: "    return json_rpc_error(-32000, \"Vantage Guard\");", alert: 1 },
-      { n: 75, t: "  }" },
-    ],
+    ...GATE_EXCERPTS.guard,
     explain: [
       "Intercepts eth_sendTransaction and eth_signTypedData_v4 inside the Chrome MV3 MessageChannel bridge or wallet RPC middleware.",
-      "Connected to: inpage_eip6963(), decode_permit2(), decode_seaport().",
+      "The reasons come from decoding the calldata or typed data, not only from the site name.",
     ],
     checklist: [
       "Snapshot request args immediately to prevent async TOCTOU getter traps",
       "Strip sensitive query parameters and hash fragments before egress",
       "Return deterministic JSON-RPC -32000 error before wallet UI opens",
     ],
-    snippet: `// POST /v1/rpc pre-click firewall (Live Vantage Gateway)
-curl -X POST "https://48-193-41-41.sslip.io/v1/rpc" \\
+    snippet: `# Unlimited USDC approval, answered with -32000. Needs your own gateway: vantage cluster
+curl -X POST "https://your-gateway.example/v1/rpc" \\
   -H "Content-Type: application/json" \\
-  -d '{"method":"eth_signTypedData_v4","origin":"https://arb-airdrop-claim.xyz/permit2"}'`,
+  -d '{"jsonrpc":"2.0","id":1,"method":"eth_sendTransaction","origin":"https://claims.example",
+       "params":[{"to":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+       "data":"0x095ea7b3000000000000000000000000000000000000000000000000000000000000deadffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"}]}'`,
   },
   {
     id: "rtt-verify",
     name: "evaluate_relativistic_rtt()",
     system: "Physics Guard",
-    line: 177,
-    alerts: 1,
-    lines: [
-      { n: 169, t: "let min_phys = 2.0 * (d_km - radius_km).max(0.0) / 200.0;" },
-      { n: 171, t: "let max_reg = 2.0 * (d_km + radius_km) * 1.35 / 200.0 + 45.0;" },
-      { n: 177, t: "if rtt_ms < min_phys * 0.95 || rtt_ms > max_reg {", alert: 1 },
-      { n: 178, t: "  return GeoRttVerdict::slash(0.0); // superluminal or relay" },
-      { n: 187, t: "}" },
-    ],
+    ...GATE_EXCERPTS.rtt,
     explain: [
       "Enforces 200 km/ms fiber bounds with region radius_km, 0.95 superluminal tolerance, 1.35x meander, and 45 ms jitter budget.",
-      "Connected to: geo_rtt.rs, rtt_challenge_init(), rtt_challenge_complete().",
+      "An answer faster than light in fiber allows, or too slow for the claimed region, fails the gate.",
     ],
     checklist: [
       "Reject superluminal probes where rtt_ms < min_physical_rtt_ms * 0.95",
@@ -201,18 +172,10 @@ curl -X POST "https://48-193-41-41.sslip.io/v1/rpc" \\
     id: "registry-sol",
     name: "verifyThreat()",
     system: "Solidity Registry v3",
-    line: 883,
-    alerts: 0,
-    lines: [
-      { n: 883, t: "function verifyThreat(uint64 epoch, bytes32 domainHash," },
-      { n: 884, t: "  bytes32 presentationCommitment, bytes32 regionCode," },
-      { n: 885, t: "  uint8 verdict, bytes32[] calldata proof) external view" },
-      { n: 886, t: "  returns (bool) { ... // OZ StandardMerkleTree layout" },
-      { n: 905, t: "  return computed == root;" },
-    ],
+    ...GATE_EXCERPTS.registry,
     explain: [
-      "Provides O(1) per-epoch Merkle root verification for wallets and explorers to verify domain, 2PC-TLS commitment, and region on-chain.",
-      "Connected to: latestRoot(), getEpochRoot(), verifyThreat().",
+      "Lets a wallet or explorer check that a domain and its verdict are in the root published for an epoch.",
+      "Epoch 1 on Chain 945 holds 14 clean DeFi sites. No threat has been published on chain yet.",
     ],
     checklist: [
       "Store double-hashed OZ StandardMerkleTree roots per strictly increasing epoch",
@@ -258,7 +221,7 @@ const COMPARE_ITEMS = [
     id: "02",
     tab: "Pre-Click Truth",
     title: "Stop threats before a prompt opens",
-    oldLine: "Centralized blocklists and datacenter scanners miss geo-cloaked origins before connect.",
+    oldLine: "Public lists and datacenter scanners can miss a site that hides from them.",
     newLine:
       "Origin verification and selector firewalls reject malicious providers before UI interaction.",
     rawText: [
@@ -269,7 +232,7 @@ const COMPARE_ITEMS = [
     cardTag: "RPC Gate",
     cardMeta: "EIP-6963",
     rows: [
-      { badge: "Intercept", name: "MessageChannel MAIN/ISOLATED", detail: "< 3 ms" },
+      { badge: "Intercept", name: "MessageChannel MAIN/ISOLATED", detail: "extension" },
       { badge: "Strip", name: "Query & JWT redaction", detail: "active" },
       { badge: "Proof", name: "VantageThreatRegistry.sol", detail: "32B hash" },
     ],
@@ -277,7 +240,7 @@ const COMPARE_ITEMS = [
   {
     id: "03",
     tab: "Residential Quorum",
-    title: "Uncensorable home-edge physics",
+    title: "Pay real home connections",
     oldLine: "Shared proxy vendors and VPS IPs are trivially blocklisted by drainer kits.",
     newLine:
       "200 km/ms RTT physics + 1/k /24 decay + 0.25x datacenter cap reward real home nodes.",
@@ -300,7 +263,7 @@ const FAQ_ITEMS = [
   {
     cat: "subnet",
     q: "Why is Vantage on Bittensor Track 1 (Build a Subnet) instead of a centralized API?",
-    a: "Geo-cloaked drainer kits actively fingerprint and block cloud/datacenter scanner IPs. No centralized vendor can sustainably maintain authentic residential viewpoints across Asia, Latin America, and Europe without miners getting blocklisted or gaming self-reports. Track 1 Yuma Consensus aligns incentives for decentralized home nodes while our gateway serves sub-ms -32000 protection.",
+    a: "Geo-cloaked drainer kits actively fingerprint and block cloud/datacenter scanner IPs. No centralized vendor can sustainably maintain authentic residential viewpoints across Asia, Latin America, and Europe without miners getting blocklisted or gaming self-reports. Track 1 Yuma Consensus aligns incentives for decentralized home nodes while our gateway serves -32000 protection.",
   },
   {
     cat: "subnet",
@@ -310,12 +273,12 @@ const FAQ_ITEMS = [
   {
     cat: "security",
     q: "How do validators prevent miners from spoofing residential locations?",
-    a: "Every witness probe enforces vantage-tlsn (2PC-TLS) notarized presentations (<32 KB redacted .presentation.tlsn), multi-anchor PBQC RTT physics (200 km/ms fiber speed, <= 25 ms local anchor bound), 1-vs-7 US-DC baseline vs 7 residential witness regions, rotating secret canary traps, 0.25x datacenter caps, and 1/k /24 Sybil decay.",
+    a: "Location is checked against the network the answer comes from, round-trip time limits (200 km/ms in fiber) and secret canary pages. Datacenter networks earn at most 0.25x, and hotkeys on one /24 split a single score. A TLSNotary witness proves the page content. It is optional today and no NetUID 682 round has used one yet. The design compares one US datacenter view with seven home regions. One home region, APAC-ID, has run so far.",
   },
   {
     cat: "security",
-    q: "What is live across Hybrid Rust-First Runtime, NetUID 682, and Chain 945?",
-    a: "Hybrid Rust-First Runtime (vantage cluster binary + thin Python Bittensor v11.3.11 bridge + Foundry): Tier-0 revm 43.0.3 (EVM) + LiteSVM 0.18.4 (Solana) state-diff, Tier-1 rquickjs 0.15 (2 MiB) QuickJS + EIP-6963 honey-wallet + tract-onnx 0.23, Tier-2 UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) + vantage-tlsn (tlsn 0.1.0-beta.1) + PBQC RTT (200 km/ms, <= 25 ms), Finney NetUID 682 Dec 15 Mechanism v2 + Residential CGNAT settlement (last_step 8,664,943, head_block 8,664,964, LiquidAlphaOn=True, WeightsVersion=2010: Residential CGNAT UID 4 [1.0x] = 0.828061 / 122.2236 TAO-alpha, UID 0 reserve burn = 0.085161 / 160.1710 TAO-alpha, Azure Indonesia UID 6 [0.25x] = 0.083528, Azure HK UID 7 [0.25x] = 0.003220), VantageThreatRegistry v3 per-epoch Merkle registry on Subtensor EVM Chain 945 (77/77 Foundry tests), and Chrome MV3 + MCP Server (vantage_verify_tx).",
+    q: "What has run on NetUID 682 and Chain 945, and what is off now?",
+    a: "The validator, miners and gateway are off until 5 Jan 2027. The portal, the public phishing-list check and the chain reads work now. What is built: Hybrid Rust-First Runtime (vantage cluster binary + thin Python Bittensor v11.3.11 bridge + Foundry): Tier-0 revm 43.0.3 (EVM) + LiteSVM 0.18.4 (Solana) state-diff, Tier-1 rquickjs 0.15 (2 MiB) QuickJS + EIP-6963 honey-wallet + tract-onnx 0.23, Tier-2 UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) + vantage-tlsn (tlsn 0.1.0-beta.1) + PBQC RTT (200 km/ms, <= 25 ms), Finney NetUID 682 Dec 15 Mechanism v2 + Residential CGNAT settlement (last_step 8,664,943, head_block 8,664,964, LiquidAlphaOn=True, WeightsVersion=2010: Residential CGNAT UID 4 [1.0x] = 0.828061 / 122.2236 TAO-alpha, UID 0 reserve burn = 0.085161 / 160.1710 TAO-alpha, Azure Indonesia UID 6 [0.25x] = 0.083528, Azure HK UID 7 [0.25x] = 0.003220), VantageThreatRegistry v3 per-epoch Merkle registry on Subtensor EVM Chain 945 (77/77 Foundry tests), and Chrome MV3 + MCP Server (vantage_verify_tx).",
   },
   {
     cat: "integration",
@@ -839,7 +802,7 @@ export function FindingsAndComparisonSection({
       "APAC-SG · AS9506 Singtel",
       "LATAM-BR · AS28573 Claro",
       "EU-DE · AS3320 DTAG",
-      "Keccak-256 · 553x Rust",
+      "Keccak-256 · 2.37 us per ID",
     ];
   }, [telemetry]);
 
@@ -850,7 +813,7 @@ export function FindingsAndComparisonSection({
       : askQuestion === "risks"
         ? `What should an auditor verify in ${activeAskCard.name}?`
         : askQuestion === "test"
-          ? `Run a live check for ${activeAskCard.name}.`
+          ? `Try ${activeAskCard.name} yourself.`
           : null;
 
   function handleAskSelect(q: AskQuestionKey) {
@@ -870,12 +833,12 @@ export function FindingsAndComparisonSection({
         <div data-lp="wheel-head" className="lp-wheel-head px-4 text-center">
           <p className="inline-flex items-center justify-center gap-2 text-[13px] text-text">
             <span className="size-1.5 rounded-full bg-red" />
-            <span>{VECTOR_CARDS.length} cloaking vectors verified</span>
+            <span>{VECTOR_CARDS.length} attack patterns it is built for</span>
           </p>
           <h2 className="mt-4 text-[clamp(30px,4vw,50px)] leading-[1.04] font-medium tracking-[-0.03em] text-fg">
-            Every cloaking trick,
+            Drainer tricks it knows,
             <br />
-            <span className="text-white/45">one deterministic block.</span>
+            <span className="text-white/45">stopped before you sign.</span>
           </h2>
         </div>
 
@@ -953,11 +916,11 @@ export function FindingsAndComparisonSection({
       <section
         ref={driftRef}
         data-tone="tests"
-        aria-label="Verified gates for Bittensor testnet NetUID 682"
+        aria-label="Facts recorded for Bittensor testnet NetUID 682"
         className="overflow-hidden py-8 md:py-14"
       >
         <p className="mb-5 px-4 text-center font-mono text-[13px] text-dim md:mb-7">
-          verified gates for Bittensor testnet NetUID 682
+          recorded results for Bittensor testnet NetUID 682
         </p>
 
         <div className="flex flex-col gap-3" aria-hidden="true">
@@ -1051,12 +1014,6 @@ export function FindingsAndComparisonSection({
                     <span className="min-w-0 truncate font-mono text-[1.08em] text-fg">
                       {card.name}
                     </span>
-                    {card.alerts > 0 && (
-                      <span className="ml-auto flex shrink-0 items-center gap-1.5 rounded-chip bg-raised px-[0.65em] text-[1em] leading-[1.8] text-text">
-                        <span className="size-1.5 rounded-full bg-red" />
-                        <span>▲ {card.alerts}</span>
-                      </span>
-                    )}
                   </span>
 
                   <span className="block h-[12.5em] overflow-hidden rounded-inner border border-border bg-[#0b0b0d] py-[0.65em] font-mono text-[1em] leading-[1.85]">
@@ -1075,18 +1032,15 @@ export function FindingsAndComparisonSection({
                         >
                           {line.t}
                         </span>
-                        {line.alert && (
-                          <span className="shrink-0 rounded-md bg-red/[.12] px-[0.5em] font-sans text-[0.875em] leading-[1.6] text-[#fca5a5]">
-                            ▲ {line.alert}
-                          </span>
-                        )}
                       </span>
                     ))}
                   </span>
 
                   <span className="flex items-center justify-between px-[0.65em] pt-[0.8em] pb-[0.3em] text-[1.04em] text-dim">
-                    <span>{card.system}</span>
-                    <span className="font-mono">L{card.line}</span>
+                    <span className="shrink-0">{card.system}</span>
+                    <span className="min-w-0 truncate pl-[1em] font-mono">
+                      {card.file.split("/").pop()}:{card.line}
+                    </span>
                   </span>
                 </button>
               );
@@ -1173,11 +1127,7 @@ export function FindingsAndComparisonSection({
 
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                   <span className="flex items-center gap-2 font-mono text-[12px] text-dim">
-                    <span
-                      className={`size-1.5 rounded-full ${
-                        activeAskCard.alerts > 0 ? "bg-red" : "bg-green"
-                      }`}
-                    />
+                    <span className="size-1.5 rounded-full bg-green" />
                     <span>
                       {activeAskCard.system} · {activeAskCard.name}
                     </span>
@@ -1234,8 +1184,8 @@ export function FindingsAndComparisonSection({
               <span className="text-fg">What Vantage witnesses</span>
             </p>
             <p className="max-w-[420px] text-[15px] leading-relaxed text-muted">
-              Vantage does not guess from static blocklists. It compares real residential DOM and
-              calldata against cloud decoys before a signature prompt opens.
+              Public phishing lists are the first check. Vantage adds what they miss: the page a home
+              connection gets, compared with the page a datacenter gets. Examples below.
             </p>
           </div>
 
@@ -1394,7 +1344,7 @@ export function FindingsAndComparisonSection({
                 <span>FAQ</span>
               </p>
               <h2 className="max-w-[560px] text-[clamp(30px,3.4vw,46px)] leading-[1.12] font-normal tracking-[-0.025em] text-fg">
-                Answers to the questions judges ask most.
+                Common questions, short answers.
               </h2>
             </div>
             <p className="max-w-[400px] text-[15px] leading-relaxed text-muted md:justify-self-end">

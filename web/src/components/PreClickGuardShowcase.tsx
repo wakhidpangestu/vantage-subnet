@@ -2,6 +2,7 @@
 
 import React, { useCallback, useRef, useState } from "react";
 import {
+  SfAlertTriangleIcon,
   SfCheckIcon,
   SfCopyIcon,
   SfGuardShieldIcon,
@@ -49,6 +50,7 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
     intercepted: boolean;
     code: number | null;
     summary: string;
+    cleared: boolean;
   } | null>(null);
   const seqRef = useRef(0);
 
@@ -184,15 +186,26 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
         wallet: activeWallet,
         intercepted: guardRes.blocked,
         code: guardRes.blocked ? -32000 : null,
+        cleared: guardRes.verdict.startsWith("SAFE_PASS"),
         summary: guardRes.blocked
-          ? `Vantage intercepted ${method} before ${activeWallet.name} opened any signing prompt (JSON-RPC -32000).`
-          : `Origin cleared pre-sign firewall; ${method} is safe to forward to ${activeWallet.name}.`,
+          ? `Vantage would stop ${guardRes.rpcRequest.method} before ${activeWallet.name} opens a signing prompt (JSON-RPC -32000). Nothing was sent to the wallet.`
+          : guardRes.verdict.startsWith("SAFE_PASS")
+            ? `The check found nothing wrong, so ${guardRes.rpcRequest.method} would go on to ${activeWallet.name}. Nothing was sent to the wallet.`
+            : `${guardRes.check.reason} Nothing was sent to the wallet.`,
       });
     } finally {
       setWalletTestLoading(false);
     }
   }
 
+  const cleared = Boolean(result && !result.blocked && result.verdict.startsWith("SAFE_PASS"));
+  const verdictTone = !result
+    ? "text-dim"
+    : result.blocked
+      ? "text-red"
+      : cleared
+        ? "text-green"
+        : "text-yellow";
   const guardRuntime = resolveEngineRuntime(result?.engine ?? health?.engine);
   const liveRpcEngineLabel =
     guardRuntime.isRust || guardRuntime.isPython
@@ -211,8 +224,9 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
           </h1>
           <p className="mt-1.5 text-[13px] leading-relaxed text-muted sm:text-[14px]">
             Test POST /v1/rpc and GET /v1/check with Permit2, Seaport, ERC-20 approval, Solana
-            signing, and verified clean payloads. Dangerous signing calls on flagged or unverified
-            origins return deterministic JSON-RPC -32000 blocks.
+            signing, and clean demo payloads. A running gateway answers dangerous signing calls with
+            JSON-RPC -32000. While it is off, a site you type is checked against the two public
+            phishing lists only.
           </p>
         </div>
 
@@ -394,7 +408,9 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                 className={`mt-4 flex min-w-0 max-w-full items-start gap-3 overflow-hidden rounded-inner border p-3.5 text-[12.5px] ${
                   walletStatus.intercepted
                     ? "border-red/35 bg-[#241316]"
-                    : "border-green/35 bg-[#122118]"
+                    : walletStatus.cleared
+                      ? "border-green/35 bg-[#122118]"
+                      : "border-yellow/35 bg-[#292011]"
                 }`}
               >
                 {walletStatus.wallet.icon ? (
@@ -408,7 +424,11 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                 ) : (
                   <SfGuardShieldIcon
                     className={`mt-0.5 size-4 shrink-0 ${
-                      walletStatus.intercepted ? "text-red" : "text-green"
+                      walletStatus.intercepted
+                        ? "text-red"
+                        : walletStatus.cleared
+                          ? "text-green"
+                          : "text-yellow"
                     }`}
                     aria-hidden="true"
                   />
@@ -436,7 +456,7 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
 
             <div className="mt-4 border-t border-white/[.07] pt-3.5">
               <div className="mb-2 flex items-center justify-between gap-2 text-[11.5px] text-dim">
-                <span className="font-medium">Quick sample payloads</span>
+                <span className="font-medium">Demo payloads (synthetic, no live site)</span>
               </div>
               <div
                 data-testid="guard-quick-samples"
@@ -469,37 +489,41 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                   className={`flex min-w-0 max-w-full flex-wrap items-center justify-between gap-3 overflow-hidden rounded-inner border p-3.5 sm:p-4 ${
                     result.blocked
                       ? "border-red/40 bg-[#2a1719]"
-                      : "border-green/35 bg-[#16261c]"
+                      : cleared
+                        ? "border-green/35 bg-[#16261c]"
+                        : "border-yellow/35 bg-[#292011]"
                   }`}
                 >
                   <div className="flex min-w-0 flex-1 items-start gap-2.5">
                     {result.blocked ? (
                       <SfGuardShieldIcon className="mt-0.5 size-5 shrink-0 text-red" aria-hidden="true" />
-                    ) : (
+                    ) : cleared ? (
                       <SfShieldCheckIcon className="mt-0.5 size-5 shrink-0 text-green" aria-hidden="true" />
+                    ) : (
+                      <SfAlertTriangleIcon className="mt-0.5 size-5 shrink-0 text-yellow" aria-hidden="true" />
                     )}
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className={`text-[14px] font-medium ${result.blocked ? "text-red" : "text-green"}`}>
+                        <span className={`text-[14px] font-medium ${verdictTone}`}>
                           {result.blocked
-                            ? "Blocked before wallet popup opened"
-                            : result.verdict === "WARNING"
-                              ? "Flagged for manual review"
-                              : "Allowed: safe origin verified"}
+                            ? "Blocked before the wallet popup"
+                            : cleared
+                              ? "Allowed: no risk found"
+                              : result.verdict === "NOT_CHECKED"
+                                ? "Not checked by miners"
+                                : "Check this site yourself first"}
                         </span>
                         <span
                           data-testid="guard-verdict"
                           className={`rounded-chip border px-2 py-0.5 font-mono text-[11px] font-semibold ${
                             result.blocked
                               ? "border-red/40 bg-red/10 text-red"
-                              : "border-green/35 bg-green/10 text-green"
+                              : cleared
+                                ? "border-green/35 bg-green/10 text-green"
+                                : "border-yellow/35 bg-yellow/[.08] text-yellow"
                           }`}
                         >
-                          {result.blocked
-                            ? "BLOCKED (-32000)"
-                            : result.verdict === "WARNING"
-                              ? "WARNING"
-                              : "SAFE_PASS"}
+                          {result.blocked ? "BLOCKED (-32000)" : result.verdict}
                         </span>
                       </div>
                       <div className="mt-1 break-words text-[12.5px] text-fg/85 [overflow-wrap:anywhere]">
@@ -508,18 +532,21 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                     </div>
                   </div>
                   <div
-                    className="min-w-0 break-words font-mono text-[11.5px] text-green tabular-nums [overflow-wrap:anywhere] sm:text-[12px]"
+                    data-testid="guard-source"
+                    className={`min-w-0 break-words font-mono text-[11.5px] tabular-nums [overflow-wrap:anywhere] sm:text-[12px] ${
+                      result.source === "live_rpc_gateway" ? "text-green" : "text-yellow"
+                    }`}
                   >
                     {result.source === "live_rpc_gateway"
-                      ? liveRpcEngineLabel
-                      : result.source === "scan_backed_mirror"
-                        ? "Live Gateway Scan (POST /v1/scan)"
-                        : "Deterministic Policy Engine · NetUID 682"}{" "}
-                    · {formatLatencyMs(result.latencyMs)}
+                      ? `${liveRpcEngineLabel} · ${formatLatencyMs(result.latencyMs)}`
+                      : result.source === "synthetic_demo"
+                        ? "Synthetic demo (no live site)"
+                        : "Public lists only, gateway off"}
                   </div>
                 </div>
 
                 {/* Tier-0 State-Diff & Intent Mismatch + Calldata/Graph Firewall */}
+                {result.stateDiff && (
                 <div
                   data-testid="guard-state-diff-panel"
                   className="min-w-0 max-w-full overflow-hidden rounded-inner border border-white/[.08] bg-[#131315] p-3.5 sm:p-4"
@@ -533,7 +560,9 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                         ? "Address Poisoning Detected"
                         : result.tierExecuted
                           ? `Tier: ${result.tierExecuted}`
-                          : "Calldata / Graph Firewall: Active"}
+                          : result.source === "synthetic_demo"
+                            ? "Synthetic demo"
+                            : "Calldata / Graph Firewall: Active"}
                     </span>
                   </div>
                   <div className="mt-2.5 grid grid-cols-1 gap-2.5 font-mono text-[11.5px] sm:grid-cols-2">
@@ -560,9 +589,10 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                     Asset: <span className="text-text">{result.stateDiff.assetSymbol}</span>
                     {result.stateDiff.source === "live_gateway"
                       ? " · Live gateway state_diff preserved"
-                      : " · Domain-less raw RPC requests are still inspected by the Calldata & Graph Firewall."}
+                      : " · Example values written for this demo, not a simulation run."}
                   </div>
                 </div>
+                )}
 
                 <div className="min-w-0">
                   <div className="mb-1.5 text-[12px] text-dim">
@@ -608,7 +638,7 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
 
                 <CircuitFlash
                   className="mt-4"
-                  verdictMode={result ? (result.blocked ? "blocked" : "safe") : "idle"}
+                  verdictMode={result?.blocked ? "blocked" : cleared ? "safe" : "idle"}
                   targetLabel={originUrl || "awaiting-origin"}
                   region={result?.check.targetRegion ?? region}
                   deltaBps={result?.check.cloakingDeltaBps ?? 0}
@@ -643,7 +673,7 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                       <code className="break-all font-mono text-[12px]">
                         https://48-193-41-41.sslip.io
                       </code>{" "}
-                      (or your self-hosted HTTPS gateway URL) in the extension popup and toggle
+                      (off until 5 Jan 2027; or your self-hosted HTTPS gateway URL) in the extension popup and toggle
                       Strict Fail-Closed Mode when needed.
                     </span>
                   </li>
@@ -653,22 +683,30 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
               <div className="mt-5 rounded-inner border border-white/[.07] bg-[#0b0b0d] p-4 font-mono text-[12px]">
                 <div
                   className={`flex items-center justify-between ${
-                    !result ? "text-dim" : result.blocked ? "text-red" : "text-green"
+                    verdictTone
                   }`}
                 >
                   <span className="font-semibold">
-                    {!result ? "VANTAGE ARMED" : result.blocked ? "VANTAGE INTERCEPT" : "VANTAGE CLEAR"}
+                    {!result
+                      ? "VANTAGE ARMED"
+                      : result.blocked
+                        ? "VANTAGE INTERCEPT"
+                        : cleared
+                          ? "VANTAGE CLEAR"
+                          : "VANTAGE UNSURE"}
                   </span>
                   <span>
-                    {!result ? "STANDBY" : result.blocked ? "code -32000" : "SAFE_PASS"}
+                    {!result ? "STANDBY" : result.blocked ? "code -32000" : result.verdict}
                   </span>
                 </div>
                 <div className="mt-1.5 truncate text-fg">
                   {!result
                     ? "Select a Quick Sample or submit an origin to evaluate"
                     : result.blocked
-                      ? `${method} blocked on flagged origin`
-                      : `${method} cleared on verified baseline`}
+                      ? `${method} blocked`
+                      : cleared
+                        ? `${method} would be forwarded to the wallet`
+                        : `${method}: no miner answer for this site`}
                 </div>
                 <div className="mt-1 truncate text-[11px] text-dim">
                   {result?.check.reason ||

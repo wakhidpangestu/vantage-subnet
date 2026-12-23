@@ -418,6 +418,9 @@ export function MerkleRegistryExplorer({
       ? gatewayLatest.leafCount
       : localTreeData.leafCount;
 
+  // Epoch 1 on Chain 945 holds 14 benign DeFi sites (artifacts/roots/epoch-1.json, verdict 1).
+  const batchLabel = onchainLatestRoot?.epoch === 1 ? "clean sites, 0 threats" : "sites";
+
   const rootProvenanceLabel = onchainLatestRoot
     ? `Chain 945 Epoch #${onchainLatestRoot.epoch} Root`
     : gatewayLatest?.reachable && gatewayLatest.root
@@ -584,7 +587,7 @@ export function MerkleRegistryExplorer({
         <div className="min-w-0 bg-[#0b0b0d] px-4 py-3">
           <div className="text-[11px] text-dim">Batch Leaf Count</div>
           <div className="mt-0.5 truncate font-mono text-[13px] font-semibold text-fg tabular-nums sm:text-[13.5px]">
-            {displayLeafCount} threats · OZ v3
+            {displayLeafCount} {batchLabel} · OZ v3
           </div>
         </div>
         <div className="min-w-0 bg-[#0b0b0d] px-4 py-3">

@@ -447,7 +447,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
           style={{ "--d": "0.32s" } as React.CSSProperties}
         >
           <div data-testid="powered-by-row" className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            <span className="mr-0.5 shrink-0 text-[11px] sm:mr-1 sm:text-[12px]">Powered by</span>
+            <span className="mr-0.5 shrink-0 text-[11px] sm:mr-1 sm:text-[12px]">Works with</span>
             {POWERED_BY_CHAINS.map((chain) => (
               <a
                 key={chain.name}
@@ -583,7 +583,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
           {errorDetail && (
             <div
               role="alert"
-              className="mt-4 min-w-0 max-w-full overflow-hidden rounded-inner border border-red/35 bg-[#2a1719] px-4 py-2.5 font-mono text-[12px] leading-relaxed text-red break-words [overflow-wrap:anywhere]"
+              className="mt-4 min-w-0 max-w-full overflow-hidden rounded-inner border border-yellow/35 bg-[#292011] px-4 py-2.5 text-[12.5px] leading-relaxed text-yellow break-words [overflow-wrap:anywhere]"
             >
               {errorDetail}
             </div>
@@ -841,7 +841,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                                     : isOfflineReplay
                                       ? "Synthetic demo (no live site)"
                                       : `${scanRuntime.label} (POST /v1/scan)`
-                                  : "Ready · 1-vs-7 regional quorum"}
+                                  : "Ready · datacenter vs home view"}
                             </span>
                           </span>
                           <span className="lab-pout font-mono text-[11.5px]">

@@ -1084,7 +1084,7 @@ export function SignalMap({
           </div>
         </div>
         <div className="min-w-0 bg-[#131315] px-3.5 py-2.5 sm:px-4 sm:py-3">
-          <div className="text-[11px] text-dim">Active Miners</div>
+          <div className="text-[11px] text-dim">Registered Miners</div>
           <div className="mt-0.5 font-mono text-[12.5px] font-medium text-fg tabular-nums sm:text-[13px]">
             {activeStats.activeMiners}
           </div>

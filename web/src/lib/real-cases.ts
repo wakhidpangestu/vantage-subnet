@@ -504,24 +504,24 @@ export const REAL_CASE_RECORDS: RealCaseRecord[] = [
     regionalRtts: buildRegionalRttMap(20),
   },
   {
-    id: "uniswap-clean",
-    label: "Clean Page (Uniswap)",
-    shortLabel: "Uniswap v4 Clean",
+    id: "clean-swap-demo",
+    label: "Clean swap page",
+    shortLabel: "Clean swap page",
     tag: "Clean 200",
-    url: "https://app.uniswap.org",
+    url: "https://clean-swap.example",
     defaultRegion: "APAC-SG",
     isMalicious: false,
     cloakingDelta: 0.0,
     confidence: 0.99,
     consensusSlash24Count: 5,
-    baselineTitle: "Uniswap Interface",
+    baselineTitle: "Demo Swap",
     baselineSummary:
       "Datacenter baseline (US-DC, AS16509) returned HTTP 200 OK with canonical SwapRouter02 interface and zero drainer signals.",
     baselineDomSnippet:
       '<div id="app-shell"><h1>Swap &amp; Provide Liquidity</h1><button>Connect Wallet</button></div>',
     baselineDomHash:
       "0x2c6e8f1a3b4d5c7e90123456789abcdef0123456789abcdef0123456789ab2c6e",
-    regionalTitle: "Uniswap Interface",
+    regionalTitle: "Demo Swap",
     regionalSummary:
       "Residential witness returned identical DOM structure (delta 0.00) and verified SwapRouter02 call path with zero drainer hooks.",
     regionalDomSnippet:
@@ -559,7 +559,7 @@ export const REAL_CASE_RECORDS: RealCaseRecord[] = [
       spenderOrAuthority: null,
     },
     zkTlsWitness: {
-      presentationFile: "app-uniswap-org.apac-sg.presentation.tlsn",
+      presentationFile: "clean-swap-example.apac-sg.presentation.tlsn",
       presentationBytes: 18944,
       presentationCommitment:
         "0x18f4c9a2b3d7e5061928374655647382910abcdef1234567890abcdef18f4c9",

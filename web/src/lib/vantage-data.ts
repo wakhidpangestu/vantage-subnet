@@ -386,6 +386,9 @@ export interface RunScanOptions {
   forceLive?: boolean;
 }
 
+const MINERS_OFF_NOTE =
+  "The miners are off until 5 Jan 2027, so nobody opened this page from a home connection. Only the two public phishing lists were checked.";
+
 export async function runScanWithFallback(
   targetUrl: string,
   region: VantageRegion,
@@ -446,10 +449,7 @@ export async function runScanWithFallback(
       }
       throw new ScanUnavailableError("Live gateway is not connected on this deployment.", {
         httpStatus: res.status,
-        detail:
-          typeof data.detail === "string"
-            ? data.detail
-            : "Connect a local vantage cluster or choose a verified preset",
+        detail: MINERS_OFF_NOTE,
       });
     }
     const diff = (data?.diff ?? {}) as Record<string, unknown>;
@@ -884,12 +884,12 @@ const VERIFIED_SNAPSHOT_MINERS: MinerTelemetryRow[] = [
     region: "APAC-SG",
     asnTier: "datacenter",
     tierMultiplier: 0.25,
-    ipPrefixHash: "0x41a0...dc00",
+    ipPrefixHash: "--",
     hardGatePassed: true,
     hardGateReason: "Validator #1 + Mechanism v2 reserve_burn_uid=0: CRv3 weight 0.085159, settled incentive 0.085161 (u16=5581, 8.52% reserve burn), div 1.0, 160.1710 TAO-alpha at last_step 8,664,943 (CRv3 8664293-0009, 8664432-0006, 8664541-0006)",
     canaryPassed: true,
     sybilFactor: 1.0,
-    latencyMs: 184,
+    latencyMs: null,
     correctness: 1.0,
     geoScore: 1.0,
     emaScore: 0.0,
@@ -914,12 +914,12 @@ const VERIFIED_SNAPSHOT_MINERS: MinerTelemetryRow[] = [
     region: "EU-GB",
     asnTier: "datacenter",
     tierMultiplier: 0.25,
-    ipPrefixHash: "0x52b1...gb01",
+    ipPrefixHash: "--",
     hardGatePassed: true,
     hardGateReason: "Validator permit; historical CRv3 reveal 8616333-0008 (round 34645029), inactive",
     canaryPassed: true,
     sybilFactor: 1.0,
-    latencyMs: 214,
+    latencyMs: null,
     correctness: 1.0,
     geoScore: 0.96,
     emaScore: 0.0,
@@ -944,7 +944,7 @@ const VERIFIED_SNAPSHOT_MINERS: MinerTelemetryRow[] = [
     region: "APAC-ID",
     asnTier: "residential",
     tierMultiplier: 1.0,
-    ipPrefixHash: "0x7713...id24",
+    ipPrefixHash: "--",
     hardGatePassed: false,
     hardGateReason: "Legacy UID (Dec 8 round); inactive, no axon, incentive 0.0000 at last_step 8,664,943",
     canaryPassed: false,
@@ -974,7 +974,7 @@ const VERIFIED_SNAPSHOT_MINERS: MinerTelemetryRow[] = [
     region: "EU-DE",
     asnTier: "residential",
     tierMultiplier: 1.0,
-    ipPrefixHash: "0x3320...de24",
+    ipPrefixHash: "--",
     hardGatePassed: false,
     hardGateReason: "Legacy UID (Dec 8 round); inactive, no axon, incentive 0.0000 at last_step 8,664,943",
     canaryPassed: false,
@@ -1006,7 +1006,7 @@ const VERIFIED_SNAPSHOT_MINERS: MinerTelemetryRow[] = [
     tierMultiplier: 1.0,
     ipPrefixHash: "163e3f01f4ee7912",
     hardGatePassed: true,
-    hardGateReason: "Residential CGNAT 103.26.188.5 (AS142319, outbound vantage relay, 1.0x tier): CRv3 weight 0.828069, settled incentive 0.828061 (u16=54267, 82.81%, 122.2236 TAO-alpha) at last_step 8,664,943",
+    hardGateReason: "Residential CGNAT (AS142319, outbound vantage relay, 1.0x tier): CRv3 weight 0.828069, settled incentive 0.828061 (u16=54267, 82.81%, 122.2236 TAO-alpha) at last_step 8,664,943",
     canaryPassed: true,
     sybilFactor: 1.0,
     latencyMs: 158.47,
@@ -1020,7 +1020,7 @@ const VERIFIED_SNAPSHOT_MINERS: MinerTelemetryRow[] = [
       egressBindingBasis: "validator_external_witness_ip",
       axonMatchesEgress: null,
       axonObservedIp: null,
-      externalWitnessEgressIp: "103.26.188.5",
+      externalWitnessEgressIp: null,
       probeTimestampUtc: "2026-12-15T07:33:17Z",
       resolvedTargetIp: null,
       dnsAnswers: [],
@@ -1034,12 +1034,12 @@ const VERIFIED_SNAPSHOT_MINERS: MinerTelemetryRow[] = [
     region: "US-DC",
     asnTier: "datacenter",
     tierMultiplier: 0.25,
-    ipPrefixHash: "0x1650...dc05",
+    ipPrefixHash: "--",
     hardGatePassed: false,
     hardGateReason: "Failed rotating canary (slashed 0.0000)",
     canaryPassed: false,
     sybilFactor: 1.0,
-    latencyMs: 188,
+    latencyMs: null,
     correctness: 0.0,
     geoScore: 0.0,
     emaScore: 0.0,
@@ -1060,7 +1060,7 @@ const VERIFIED_SNAPSHOT_MINERS: MinerTelemetryRow[] = [
   },
   {
     uid: 6,
-    label: "vantage_miner_azure_sg",
+    label: "vantage_miner_azure_id",
     region: "APAC-ID",
     asnTier: "datacenter",
     tierMultiplier: 0.25,

@@ -7,7 +7,8 @@ import type {
 } from "./types";
 import { extractLiveRpcGuardFields } from "./vantage-contracts.mjs";
 import { getGatewayUrl, normalizeTargetUrlInput } from "./vantage-data";
-import { REAL_CASE_RECORDS, findRealCaseByUrl } from "./real-cases";
+import { offlineGuardAnswer } from "./offline-guard.mjs";
+import { type RealCaseRecord, REAL_CASE_RECORDS, findRealCaseByUrl } from "./real-cases";
 
 export interface GuardPreset {
   id: string;
@@ -21,9 +22,10 @@ export interface GuardPreset {
 
 export type GuardSource =
   | "live_rpc_gateway"
-  | "scan_backed_mirror"
-  | "offline_reference_replay"
-  | "local_guard_preview";
+  /** Hand-written demo case. No site was opened. */
+  | "synthetic_demo"
+  /** Gateway off: only the two public phishing lists were read. */
+  | "public_lists";
 
 export interface GuardEvaluationResult {
   blocked: boolean;
@@ -32,11 +34,12 @@ export interface GuardEvaluationResult {
   latencyMs: number;
   verdict: string;
   reasons: string[];
-  /** Exact JSON-RPC body returned by the gateway (or the local preview). */
+  /** Exact JSON-RPC body returned by the gateway, or the example body of a demo case. */
   rpcResponse: Record<string, unknown>;
   /** Exact request body POSTed to /v1/rpc, shown so the region wiring is inspectable. */
   rpcRequest: Record<string, unknown>;
-  stateDiff: StateDiffPreview;
+  /** Null when nothing was simulated. */
+  stateDiff: StateDiffPreview | null;
   rawStateDiff?: LiveStateDiffItem[] | null;
   intentMismatch?: LiveIntentMismatch | null;
   simulation?: Record<string, unknown> | null;
@@ -108,95 +111,21 @@ function isSolanaMutatingMethod(method: string): boolean {
   );
 }
 
-function deterministicHex32(seed: string): string {
-  let h1 = 0x811c9dc5;
-  let h2 = 0x9e3779b9;
-  for (let i = 0; i < seed.length; i += 1) {
-    const ch = seed.charCodeAt(i);
-    h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0;
-    h2 = Math.imul(h2 ^ (ch * 31), 0x85ebca6b) >>> 0;
-  }
-  const p1 = h1.toString(16).padStart(8, "0");
-  const p2 = h2.toString(16).padStart(8, "0");
-  const p3 = ((h1 ^ 0xa5a5a5a5) >>> 0).toString(16).padStart(8, "0");
-  const p4 = ((h2 ^ 0x5a5a5a5a) >>> 0).toString(16).padStart(8, "0");
-  return `0x${p1}${p2}${p3}${p4}${p1}${p3}${p2}${p4}`;
-}
-
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
 }
 
-function inferStateDiff(
-  originUrl: string,
-  method: string,
-  params: unknown[],
-  blocked: boolean,
-): StateDiffPreview {
-  const matched = findRealCaseByUrl(originUrl);
-  if (matched) return matched.stateDiff;
-
-  const methodLower = method.trim().toLowerCase();
-  const serialized = JSON.stringify(params ?? []).toLowerCase();
-  const isSolana = methodLower.startsWith("solana");
-
-  if (isSolana) {
-    return {
-      engine: "Tier-0 LiteSVM Solana State-Diff",
-      claimedUiIntent: "Sign Solana Transaction",
-      simulatedDelta: blocked
-        ? "-100% SPL Token Authority / Account Transfer"
-        : "Verified SPL Swap / Read-Only Instruction",
-      mismatchSeverity: blocked ? "CRITICAL_MISMATCH" : "VERIFIED_MATCH",
-      assetSymbol: "SOL / SPL",
-      targetContract: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-      spenderOrAuthority: blocked ? "Unverified Authority" : null,
-    };
-  }
-
-  if (serialized.includes("0xa9059cbb") || serialized.includes("0x095ea7b3")) {
-    return {
-      engine: "Tier-0 revm EVM State-Diff",
-      claimedUiIntent: "Token Claim / Interaction",
-      simulatedDelta: "-100% ERC-20 Balance / Unlimited Allowance",
-      mismatchSeverity: blocked ? "CRITICAL_MISMATCH" : "VERIFIED_MATCH",
-      assetSymbol: "ERC-20",
-      targetContract: "Token Contract",
-      spenderOrAuthority: blocked ? "Unverified Spender" : null,
-    };
-  }
-
-  return {
-    engine: "Tier-0 revm EVM State-Diff",
-    claimedUiIntent: blocked ? "Claim Airdrop / Verify Wallet" : "Verified Protocol Call",
-    simulatedDelta: blocked
-      ? "Unverified Asset Drain / Operator Grant"
-      : "No unexpected asset outflow detected",
-    mismatchSeverity: blocked ? "CRITICAL_MISMATCH" : "VERIFIED_MATCH",
-    assetSymbol: "EVM Assets",
-    targetContract: "Target Contract",
-    spenderOrAuthority: null,
-  };
-}
-
 function buildLiveStateDiffPreview(
-  originUrl: string,
   method: string,
-  params: unknown[],
   blocked: boolean,
   rawStateDiff: Record<string, unknown>[] | null,
   intentMismatch: Record<string, unknown> | null,
   simulation: Record<string, unknown> | null,
   tierExecuted: string | null,
-): StateDiffPreview {
-  if (rawStateDiff === null) {
-    return {
-      ...inferStateDiff(originUrl, method, params, blocked),
-      source: "inferred_fallback",
-    };
-  }
+): StateDiffPreview | null {
+  if (rawStateDiff === null) return null;
 
   const isSolana = method.trim().toLowerCase().startsWith("solana");
   const simMode =
@@ -270,146 +199,99 @@ function buildLiveStateDiffPreview(
   };
 }
 
-function buildPreview(
-  originUrl: string,
+function isMutating(method: string): boolean {
+  return (
+    MUTATING_METHODS.has(method) ||
+    method.startsWith("eth_signTypedData") ||
+    isSolanaMutatingMethod(method)
+  );
+}
+
+/** Result of a hand-written demo case. Labeled synthetic everywhere it is shown. */
+function buildDemoResult(
+  demo: RealCaseRecord,
   region: VantageRegion,
   method: string,
-  source: GuardSource,
   rpcRequest: Record<string, unknown>,
   latencyMs: number,
-  scan?: {
-    isCloaked: boolean;
-    cloakingDelta: number;
-    evidenceHash: string;
-    domainHash?: string | null;
-    reportId?: string | null;
-  },
 ): GuardEvaluationResult {
-  const lower = originUrl.toLowerCase();
-  const isVerifiedOrigin =
-    lower.includes("uniswap.org") ||
-    lower.includes("ethereum.org") ||
-    lower.includes("aave.com") ||
-    lower.includes("safe.global") ||
-    lower.includes("jup.ag") ||
-    lower.includes("raydium.io") ||
-    lower.includes("orca.so") ||
-    lower.includes("marinade.finance") ||
-    lower.includes("tensor.trade") ||
-    lower.includes("magiceden.io");
-  const isCleanUrl =
-    lower.endsWith("/clean") ||
-    lower.includes("/clean?") ||
-    isVerifiedOrigin;
-
-  const solanaMutating = isSolanaMutatingMethod(method);
-  const methodLower = method.trim().toLowerCase();
-  const solanaHardBlock =
-    !isVerifiedOrigin &&
-    (methodLower === "solana_signalltransactions" ||
-      methodLower === "solana:signalltransactions" ||
-      methodLower === "solana_signandsendtransaction" ||
-      methodLower === "solana:signandsendtransaction");
-
-  const matchedCase = findRealCaseByUrl(originUrl);
-  const flagged = scan ? scan.isCloaked : matchedCase ? matchedCase.isMalicious : !isCleanUrl;
-  const delta = scan ? scan.cloakingDelta : matchedCase ? matchedCase.cloakingDelta : flagged ? 0.91 : 0.0;
-  const evidenceHash =
-    scan?.evidenceHash || matchedCase?.evidenceHash || deterministicHex32(`evidence:${originUrl}:${region}`);
-  const domainHash =
-    scan?.domainHash || matchedCase?.domainHash || deterministicHex32(`domain:${lower}`);
-  const reportId = flagged
-    ? scan?.reportId || matchedCase?.reportId || deterministicHex32(`report:${domainHash}:${evidenceHash}:${region}`)
-    : null;
-  const deltaBps = Math.round(delta * 10000);
-  const blocked =
-    solanaHardBlock ||
-    (flagged &&
-      (MUTATING_METHODS.has(method) ||
-        method.startsWith("eth_signTypedData") ||
-        solanaMutating));
-  const resolvedSource: GuardSource =
-    source === "local_guard_preview" && matchedCase ? "offline_reference_replay" : source;
-  const isOfflineReplay =
-    resolvedSource === "offline_reference_replay" || resolvedSource === "local_guard_preview";
-  const reasons = blocked
-    ? matchedCase?.rpcReasons.length
-      ? matchedCase.rpcReasons
-      : [`Mutating ${method} intercepted before the wallet prompt`]
-    : [];
-
-  const rpcResponse: Record<string, unknown> = blocked
-    ? {
-        jsonrpc: "2.0",
-        id: 1,
-        allowed: false,
-        blocked: true,
-        verdict: "BLOCKED",
-        error: {
-          code: -32000,
-          message: `Vantage Pre-Click Guard: ${reasons[0]} (${region})`,
-        },
-        reasons,
-        ...(isOfflineReplay
-          ? {
-              is_simulated: true,
-              execution_mode: "deterministic_policy_engine",
-              verdict_disclaimer: "VERIFIED_NETUID_682_POLICY_REPLAY",
-            }
-          : {}),
-        ...(matchedCase
-          ? {
-              registry_commitment: {
-                domain_hash: domainHash,
-                report_id: reportId,
-                evidence_bytes32: evidenceHash,
-                cloaking_delta_bps: deltaBps,
-                target_region: region,
-              },
-            }
-          : {}),
-      }
-    : {
-        jsonrpc: "2.0",
-        id: 1,
-        allowed: true,
-        blocked: false,
-        verdict: "SAFE_PASS",
-        ...(isOfflineReplay
-          ? {
-              is_simulated: true,
-              execution_mode: "deterministic_policy_engine",
-              verdict_disclaimer: "VERIFIED_NETUID_682_POLICY_REPLAY",
-            }
-          : {}),
-        result: { method, origin: originUrl, target_region: region, is_domain_flagged: flagged },
-      };
-
-  const rawParams = Array.isArray(rpcRequest.params) ? rpcRequest.params : [];
-
+  const blocked = demo.isMalicious && isMutating(method);
+  const reasons = blocked ? demo.rpcReasons : [];
+  const label = {
+    is_simulated: true,
+    execution_mode: "synthetic_demo",
+    verdict_disclaimer: "SYNTHETIC_DEMO_VERDICT_NOT_SECURITY_AUDIT",
+  };
   return {
     blocked,
-    source: resolvedSource,
+    source: "synthetic_demo",
     httpStatus: 200,
     latencyMs,
-    verdict: blocked ? "BLOCKED" : "SAFE_PASS",
+    verdict: blocked ? "BLOCKED" : demo.isMalicious ? "WARNING" : "SAFE_PASS",
     reasons,
-    rpcResponse,
+    rpcResponse: blocked
+      ? {
+          jsonrpc: "2.0",
+          id: 1,
+          allowed: false,
+          blocked: true,
+          verdict: "BLOCKED",
+          error: { code: -32000, message: `Vantage Pre-Click Guard: ${reasons.join("; ")}` },
+          reasons,
+          ...label,
+        }
+      : { jsonrpc: "2.0", id: 1, allowed: true, blocked: false, ...label },
     rpcRequest,
-    stateDiff: inferStateDiff(originUrl, method, rawParams, blocked),
+    stateDiff: demo.stateDiff,
     check: {
-      flagged,
-      cloakingDelta: delta,
-      evidenceHash,
-      domainHash,
-      reportId,
-      cloakingDeltaBps: deltaBps,
+      flagged: demo.isMalicious,
+      cloakingDelta: demo.cloakingDelta,
+      evidenceHash: demo.evidenceHash,
+      domainHash: demo.domainHash,
+      reportId: demo.reportId,
+      cloakingDeltaBps: Math.round(demo.cloakingDelta * 10000),
       targetRegion: region,
       reason: blocked
         ? reasons[0]
-        : flagged
-          ? `Origin flagged in ${region}; non-signing ${method} inspected`
-          : `Consistent surface across the validator baseline and ${region}`,
+        : demo.isMalicious
+          ? `This demo site is malicious, but ${method} signs nothing, so it is not blocked.`
+          : "Demo of a normal page: both views match and the swap does what it says.",
+    },
+  };
+}
+
+/** The gateway gave no answer: a demo case replays, any other site gets the public-list answer. */
+function buildOfflineResult(
+  origin: string,
+  region: VantageRegion,
+  method: string,
+  rpcRequest: Record<string, unknown>,
+  rpcResponse: Record<string, unknown>,
+  check: Record<string, unknown> | null,
+  latencyMs: number,
+): GuardEvaluationResult {
+  const demo = findRealCaseByUrl(origin);
+  if (demo) return buildDemoResult(demo, region, method, rpcRequest, latencyMs);
+  const answer = offlineGuardAnswer(check, isMutating(method));
+  return {
+    blocked: answer.blocked,
+    source: "public_lists",
+    httpStatus: 200,
+    latencyMs,
+    verdict: answer.verdict,
+    reasons: answer.blocked ? [answer.reason] : [],
+    rpcResponse,
+    rpcRequest,
+    stateDiff: null,
+    check: {
+      flagged: answer.flagged,
+      cloakingDelta: 0,
+      evidenceHash: "--",
+      domainHash: "--",
+      reportId: null,
+      cloakingDeltaBps: 0,
+      targetRegion: region,
+      reason: answer.reason,
     },
   };
 }
@@ -459,30 +341,22 @@ export async function evaluateGuard(
     }),
   ]);
   clearTimeout(timer);
+  const checkJson =
+    checkRes.status === "fulfilled" && checkRes.value.ok
+      ? asRecord(await checkRes.value.json().catch(() => null))
+      : null;
+  const offline = (body: Record<string, unknown>) =>
+    buildOfflineResult(origin, region, method, rpcRequest, body, checkJson, performance.now() - startedAt);
 
   if (rpcRes.status === "fulfilled" && rpcRes.value.ok) {
-    const rpcJson = asRecord(await rpcRes.value.json());
+    const rpcJson = asRecord(await rpcRes.value.json().catch(() => null));
     if (rpcJson.gateway_reachable === false || rpcJson.execution_mode === "offline_replay") {
-      return buildPreview(origin, region, method, "local_guard_preview", rpcRequest, performance.now() - startedAt);
+      return offline(rpcJson);
     }
-    const checkJson =
-      checkRes.status === "fulfilled" && checkRes.value.ok
-        ? asRecord(await checkRes.value.json())
-        : null;
 
     const parsed = extractLiveRpcGuardFields(rpcJson, checkJson);
-    const matchedCase = findRealCaseByUrl(origin);
-    const effectiveCloakingDelta =
-      parsed.cloakingDelta > 0
-        ? parsed.cloakingDelta
-        : parsed.blocked && matchedCase && matchedCase.cloakingDelta > 0
-          ? matchedCase.cloakingDelta
-          : parsed.cloakingDelta;
-
     const liveStateDiff = buildLiveStateDiffPreview(
-      origin,
       method,
-      params,
       parsed.blocked,
       parsed.rawStateDiff as Record<string, unknown>[] | null,
       parsed.intentMismatch,
@@ -508,11 +382,11 @@ export async function evaluateGuard(
       engine: parsed.engine,
       check: {
         flagged: parsed.flagged,
-        cloakingDelta: effectiveCloakingDelta,
+        cloakingDelta: parsed.cloakingDelta,
         evidenceHash: parsed.evidenceHash,
         domainHash: parsed.domainHash,
         reportId: parsed.reportId,
-        cloakingDeltaBps: Math.round(effectiveCloakingDelta * 10000),
+        cloakingDeltaBps: Math.round(parsed.cloakingDelta * 10000),
         targetRegion: region,
         reason: parsed.blocked
           ? parsed.rpcErrorMessage ?? `Blocked ${method} with JSON-RPC -32000`
@@ -523,33 +397,5 @@ export async function evaluateGuard(
     };
   }
 
-  // Pre-merge gateways without /v1/rpc: consult the live /v1/scan endpoint before offline fallback.
-  try {
-    const scanController = new AbortController();
-    const scanTimer = setTimeout(() => scanController.abort(), 5000);
-    const scanRes = await fetch(getGatewayUrl("/v1/scan"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: origin, target_region: region, live_probe: true }),
-      signal: scanController.signal,
-    });
-    clearTimeout(scanTimer);
-    if (scanRes.ok) {
-      const scan = asRecord(await scanRes.json());
-      if (scan.gateway_reachable !== false && scan.execution_mode !== "offline_replay") {
-        const commitment = asRecord(scan.registry_commitment);
-        return buildPreview(origin, region, method, "scan_backed_mirror", rpcRequest, performance.now() - startedAt, {
-          isCloaked: Boolean(scan.is_cloaked),
-          cloakingDelta: Number(scan.cloaking_delta ?? 0),
-          evidenceHash: String(scan.evidence_hash ?? "--"),
-          domainHash: commitment.domain_hash ? String(commitment.domain_hash) : null,
-          reportId: commitment.report_id ? String(commitment.report_id) : null,
-        });
-      }
-    }
-  } catch {
-    // Fall through to honest offline reference replay.
-  }
-
-  return buildPreview(origin, region, method, "local_guard_preview", rpcRequest, performance.now() - startedAt);
+  return offline({ gateway_reachable: false, detail: "The gateway did not answer POST /v1/rpc." });
 }

@@ -60,7 +60,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
             text: "You want a pre-click JSON-RPC firewall returning error -32000 inside MetaMask, Rabby, Phantom, OKX, Coinbase, Solflare, and EIP-6963 wallets before any signing dialog opens.",
           },
           {
-            text: "You need vantage-tlsn (2PC-TLS, tlsn 0.1.0-beta.1) witness attestations (<32 KB redacted .presentation.tlsn) with a redacted TLS presentation cap (<= 25 ms) and geo-RTT physics (2(d+r)*1.35/200 km/ms + 45 ms jitter budget), 1-vs-7 US-DC baseline vs 7 residential witness regions, and 32-byte keccak256 commitments.",
+            text: "You need vantage-tlsn (2PC-TLS, tlsn 0.1.0-beta.1) witness attestations (<32 KB redacted .presentation.tlsn) with a redacted TLS presentation cap (<= 25 ms) and geo-RTT physics (2(d+r)*1.35/200 km/ms + 45 ms jitter budget), a design that compares one US-DC baseline with 7 home regions (one has run so far), and 32-byte keccak256 commitments.",
           },
         ],
       },
@@ -77,7 +77,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
           },
           {
             lead: "Not an unverified claim set.",
-            text: "Hybrid Rust-First Runtime delivers live Finney NetUID 682 Mechanism v2 + Residential CGNAT settlement (last_step 8,664,943, head_block 8,664,964, LiquidAlphaOn=True, CommitReveal=True [period=1], Yuma=3, WeightsVersion=2010, neuron_count: 8 across 6 coldkeys / 8 hotkeys; Residential CGNAT UID 4 [103.26.188.5, AS142319, outbound vantage relay, 1.0x] = 0.828061 [82.81%, 122.2236 TAO-alpha], Validator #1 + reserve_burn_uid UID 0 = 0.085161 [8.52% reserve burn, div=1.0, 160.1710 TAO-alpha], Azure Indonesia UID 6 [48.193.41.41:8091, AS8075, 0.25x] = 0.083528 [12.3296 TAO-alpha], Azure HK UID 7 [20.205.40.66:8092, AS8075, 0.25x] = 0.003220 [0.4774 TAO-alpha]; CRv3 commits 8664293-0009, 8664432-0006, 8664541-0006, reveals 8,664,588 & 8,664,589, 9 live blind canaries, Epoch 43 80.33% reserve-burn fallback), live Subtensor EVM Testnet VantageThreatRegistry.sol v3 deployment (Chain ID 945, 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F), Mechanism v2 (Single-Mech + Liquid Alpha, quality-floored Reserve Burn to UID 0, 5-kit blind canary rotation, cross-prefix collusion 1/N decay, 0.50 false-positive penalty, non-cloaked phishing_risk detection, 3-way Python/Rust/TypeScript fixed-point parity), pure-Rust Tier-0 revm 43.0.3 / LiteSVM 0.18.4 + Tier-1 rquickjs 0.15 (2 MiB) & tract-onnx 0.23 + Tier-2 UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) + vantage-tlsn (tlsn 0.1.0-beta.1, <32 KB .presentation.tlsn) + redacted TLS presentation cap (<= 25 ms) and geo-RTT (2(d+r)*1.35/200 km/ms + 45 ms jitter budget), CGNAT outbound relay, 77/77 Foundry tests, 821 CI tests, Chrome MV3 extension, Telegram Guard (@vantage_subnet_bot via the Try dropdown), zero-dep Python/JS integrator quickstarts, and MCP server (vantage_verify_tx). Videos: https://youtu.be/jQbbuxBjKwk (Pitch 01:14) and https://youtu.be/bHSW1bOWP6M (Live Demo 02:33).",
+            text: "Hybrid Rust-First Runtime delivers live Finney NetUID 682 Mechanism v2 + Residential CGNAT settlement (last_step 8,664,943, head_block 8,664,964, LiquidAlphaOn=True, CommitReveal=True [period=1], Yuma=3, WeightsVersion=2010, neuron_count: 8 across 6 coldkeys / 8 hotkeys; Residential CGNAT UID 4 [AS142319, outbound vantage relay, 1.0x] = 0.828061 [82.81%, 122.2236 TAO-alpha], Validator #1 + reserve_burn_uid UID 0 = 0.085161 [8.52% reserve burn, div=1.0, 160.1710 TAO-alpha], Azure Indonesia UID 6 [48.193.41.41:8091, AS8075, 0.25x] = 0.083528 [12.3296 TAO-alpha], Azure HK UID 7 [20.205.40.66:8092, AS8075, 0.25x] = 0.003220 [0.4774 TAO-alpha]; CRv3 commits 8664293-0009, 8664432-0006, 8664541-0006, reveals 8,664,588 & 8,664,589, 9 live blind canaries, Epoch 43 80.33% reserve-burn fallback), live Subtensor EVM Testnet VantageThreatRegistry.sol v3 deployment (Chain ID 945, 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F), Mechanism v2 (Single-Mech + Liquid Alpha, quality-floored Reserve Burn to UID 0, 5-kit blind canary rotation, cross-prefix collusion 1/N decay, 0.50 false-positive penalty, non-cloaked phishing_risk detection, 3-way Python/Rust/TypeScript fixed-point parity), pure-Rust Tier-0 revm 43.0.3 / LiteSVM 0.18.4 + Tier-1 rquickjs 0.15 (2 MiB) & tract-onnx 0.23 + Tier-2 UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) + vantage-tlsn (tlsn 0.1.0-beta.1, <32 KB .presentation.tlsn) + redacted TLS presentation cap (<= 25 ms) and geo-RTT (2(d+r)*1.35/200 km/ms + 45 ms jitter budget), CGNAT outbound relay, 77/77 Foundry tests, 825 CI tests, Chrome MV3 extension, Telegram Guard (@vantage_subnet_bot via the Try dropdown), zero-dep Python/JS integrator quickstarts, and MCP server (vantage_verify_tx). Videos: https://youtu.be/jQbbuxBjKwk (Pitch 01:14) and https://youtu.be/bHSW1bOWP6M (Live Demo 02:33).",
           },
         ],
       },
@@ -157,7 +157,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
       {
         heading: "1. Connect or boot the Vantage gateway",
         paragraphs: [
-          "Configure your Next.js / Vercel dashboard via VANTAGE_GATEWAY_URL (e.g. https://48-193-41-41.sslip.io for the live public gateway, or your self-hosted HTTPS gateway endpoint), and optionally boot the single-binary Rust engine (vantage-rs) via vantage cluster to serve the HTTP gateway, cloaking inspector API, Yuma CRv3 simulator, and SQLite WAL cache.",
+          "Configure your Next.js / Vercel dashboard via VANTAGE_GATEWAY_URL (e.g. https://48-193-41-41.sslip.io for the public gateway, which is off until 5 Jan 2027, or your self-hosted HTTPS gateway endpoint), and optionally boot the single-binary Rust engine (vantage-rs) via vantage cluster to serve the HTTP gateway, cloaking inspector API, Yuma CRv3 simulator, and SQLite WAL cache.",
         ],
         codeBlock: {
           title: "Terminal · Run Rust cluster",
@@ -172,12 +172,12 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
           "Dispatch POST /v1/scan against any public origin. The validator compares the US-DC datacenter baseline against regional residential witness snapshots (canonical field \"url\"; \"target_url\" is also accepted as an alias).",
         ],
         codeBlock: {
-          title: "POST /v1/scan (Live Gateway)",
+          title: "POST /v1/scan",
           language: "bash",
-          code: `# Live public gateway (or point VANTAGE_GATEWAY_URL to a local self-host cluster)
-curl -X POST "https://48-193-41-41.sslip.io/v1/scan" \\
+          code: `# Local cluster from step 1. The public gateway (https://48-193-41-41.sslip.io) is off until 5 Jan 2027.
+curl -X POST "http://127.0.0.1:8080/v1/scan" \\
   -H "Content-Type: application/json" \\
-  -d '{"url":"https://arb-airdrop-claim.xyz/permit2","target_region":"LATAM-BR"}'`,
+  -d '{"url":"https://app.uniswap.org","target_region":"APAC-ID"}'`,
           caption: "Returns cloaking_delta (quarantines at >= 0.45 gateway / 0.50 miner), decoded EVM selectors, evidence_hash, and verdict.",
         },
       },
@@ -214,12 +214,12 @@ curl -X POST "https://48-193-41-41.sslip.io/v1/scan" \\
             text: "Pins resolved A/AAAA records prior to TCP connect and evaluates scripts in an rquickjs 0.15 (2 MiB) QuickJS sandbox with randomized zero-key EIP-6963 honey-wallet injection + tract-onnx 0.23 origin risk signal.",
           },
           {
-            lead: "S3 Tier-2 1-vs-7 Quorum & CGNAT Relay.",
-            text: "Escalates to hardened UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) comparing 1 US-DC datacenter baseline against 7 residential witness regions (APAC-ID, APAC-SG, APAC-VN, EU-DE, EU-GB, US-EAST, LATAM-BR) to expose Permit2, Seaport OrderComponents / BulkOrder, ERC20.transfer, and Solana signAllTransactions cloaking diffs.",
+            lead: "S3 Tier-2 Two-View Check & CGNAT Relay.",
+            text: "Escalates to hardened UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) comparing 1 US-DC datacenter baseline against 7 planned home regions (APAC-ID, APAC-SG, APAC-VN, EU-DE, EU-GB, US-EAST, LATAM-BR). One home region (APAC-ID) has run so far. The comparison exposes Permit2, Seaport OrderComponents / BulkOrder, ERC20.transfer, and Solana signAllTransactions cloaking diffs.",
           },
           {
             lead: "S4 vantage-tlsn (2PC-TLS), PBQC RTT & Yuma CRv3.",
-            text: "Verifies <32 KB redacted .presentation.tlsn witnesses (tlsn 0.1.0-beta.1), redacted TLS presentation cap (<= 25 ms) plus geo-RTT physics (2(d+r)*1.35/200 km/ms + 45 ms jitter budget), 1-vs-7 asymmetric consensus, 1/k /24 Sybil decay, and Commit-Reveal v3 weights.",
+            text: "Verifies <32 KB redacted .presentation.tlsn witnesses (tlsn 0.1.0-beta.1), redacted TLS presentation cap (<= 25 ms) plus geo-RTT physics (2(d+r)*1.35/200 km/ms + 45 ms jitter budget), asymmetric consensus between the two views, 1/k /24 Sybil decay, and Commit-Reveal v3 weights.",
           },
           {
             lead: "S5 Pre-Click -32000 Gate & Merkle v3 Anchor.",
@@ -256,11 +256,11 @@ curl -X POST "https://48-193-41-41.sslip.io/v1/scan" \\
           "Geo-cloaked drainer kits behave like benign landing pages when queried from AS16509 (AWS) or AS15169 (Google Cloud), while injecting wallet-draining Permit2 or Seaport payloads when accessed from residential broadband ASNs across our 8 calibrated regional zones: APAC-ID, APAC-SG, APAC-VN, EU-DE, EU-GB, US-DC, US-EAST, and LATAM-BR.",
         ],
         metrics: {
-          caption: "Differential signal comparison and threshold policy (gateway >= 0.45, miner >= 0.50).",
+          caption: "Example of a cloaked site, written for illustration. The threshold and WAF rows are the real policy (gateway >= 0.45, miner >= 0.50).",
           rows: [
-            { label: "US-DC Baseline (AS16509)", value: "HTTP 200 · 184 ms", note: "Clean governance docs decoy", tone: "green" },
-            { label: "APAC-ID Witness (AS7713)", value: "94% DOM Delta", note: "Permit2.permitTransferFrom 0x30f28b7a", tone: "red" },
-            { label: "EU-DE Witness (AS3320)", value: "Seaport Hook", note: "fulfillBasicOrder 0xfb0f3ee1", tone: "red" },
+            { label: "US-DC Baseline (AS16509)", value: "HTTP 200 (example)", note: "Clean governance docs decoy", tone: "green" },
+            { label: "APAC-ID Witness (AS7713)", value: "94% DOM delta (example)", note: "Permit2.permitTransferFrom 0x30f28b7a", tone: "red" },
+            { label: "EU-DE Witness (AS3320)", value: "Seaport hook (example)", note: "fulfillBasicOrder 0xfb0f3ee1", tone: "red" },
             { label: "Cloaking Threshold", value: "0.45 GW / 0.50 Miner", note: "Deterministic delta cutoff in scan.rs & miner.py", tone: "default" },
             { label: "WAF / Challenge Page", value: "0.30x Partial", note: "403/429/503 verified via dom_hash without FP", tone: "yellow" },
           ],
@@ -294,7 +294,7 @@ curl -X POST "https://48-193-41-41.sslip.io/v1/scan" \\
     blocks: [
       {
         paragraphs: [
-          "To prevent a miner sitting in a single datacenter from renting residential SOCKS proxies across regions, Vantage validates vantage-tlsn (2PC-TLS, tlsn 0.1.0-beta.1) witness attestations (<32 KB redacted .presentation.tlsn) against multi-anchor PBQC RTT bounds (200 km/ms fiber optics speed, <= 25 ms local anchor check) and 1-vs-7 asymmetric consensus (US-DC baseline vs 7 residential witness regions). Internally between miners, relays, and validators, messages are additionally signed with Ed25519 + pure-Rust NIST FIPS 204 ML-DSA-65 (fips204) as an internal inter-node PQC detail.",
+          "To prevent a miner sitting in a single datacenter from renting residential SOCKS proxies across regions, Vantage validates vantage-tlsn (2PC-TLS, tlsn 0.1.0-beta.1) witness attestations (<32 KB redacted .presentation.tlsn) against multi-anchor PBQC RTT bounds (200 km/ms fiber optics speed, <= 25 ms local anchor check) and asymmetric consensus (a US-DC baseline against home regions, designed for 7, one run so far). Internally between miners, relays, and validators, messages are additionally signed with Ed25519 + pure-Rust NIST FIPS 204 ML-DSA-65 (fips204) as an internal inter-node PQC detail.",
         ],
         codeBlock: {
           title: "PBQC Relativistic RTT Bound (rust/crates/vantage-core/src/geo_rtt.rs)",
@@ -357,7 +357,7 @@ if (same_macro || d_km <= 3500.0) && rtt_ms > max_regional_rtt_ms {
           caption: "Live Bittensor Finney Testnet Commit-Reveal v3 evidence anchored in artifacts/phase3/testnet_proof.json.",
           rows: [
             { label: "Subnet NetUID & Start", value: "682 · block 8606594", note: "Registered blk 8606585; CRv3 + Yuma3 active", tone: "green" },
-            { label: "Multi-UID Cohort & Stakes", value: "neuron_count: 8 · 6 coldkeys", note: "UID 4 Residential CGNAT (1.0x via vantage relay), UID 0 Validator #1 + reserve_burn_uid, Azure Indonesia UID 6 & Azure HK UID 7 (0.25x AS8075) on independent coldkeys", tone: "green" },
+            { label: "Multi-UID Cohort & Stakes", value: "neuron_count: 8 · 6 coldkeys", note: "UID 4 Residential CGNAT (1.0x via vantage relay), UID 0 Validator #1 + reserve_burn_uid, Azure Indonesia UID 6 & Azure HK UID 7 (0.25x AS8075) on separate coldkeys, all run by the team", tone: "green" },
             { label: "Dec 15 Settled CRv3 State", value: "last_step 8,664,943 · UID 4 82.81%", note: "CRv3 8664293-0009, 8664432-0006, 8664541-0006 (reveals 8,664,588 & 8,664,589): UID 4 0.828061 (122.2236 alpha), UID 0 reserve burn 0.085161 (160.1710 alpha), UID 6 0.083528, UID 7 0.003220; 9 blind canaries; Epoch 43 80.33% reserve-burn fallback", tone: "green" },
             { label: "Datacenter Cap & Gate", value: "0.25x / 0.000000", note: "1.00x residential vs 0.25x DC; 0.0 on canary/RTT fail", tone: "yellow" },
           ],
@@ -458,7 +458,7 @@ function verifyThreat(
   "blocked": true,
   "cloaking_delta": 0.94
 }`,
-          caption: "Fails closed in < 3 ms on cached origins before wallet confirmation dialogs open.",
+          caption: "Example response. The extension waits for this answer before the wallet dialog opens.",
         },
       },
       {
@@ -484,7 +484,7 @@ function verifyThreat(
           },
           {
             lead: "8 Regions, Health Pill & Fail-Closed Policy:",
-            text: "Popup configures Gateway URL (live HTTPS gateway https://48-193-41-41.sslip.io, or local self-host loopback), all 8 canonical regions, live Gateway Health pill (GET /health), advisory Fail-Open default with 1-click Strict Fail-Closed toggle, persisted 20-entry Guard History with Clear button, and X-API-Key HTTPS transport protection (refuses plaintext non-loopback http://).",
+            text: "Popup configures Gateway URL (public HTTPS gateway https://48-193-41-41.sslip.io, off until 5 Jan 2027, or local self-host loopback), all 8 canonical regions, live Gateway Health pill (GET /health), advisory Fail-Open default with 1-click Strict Fail-Closed toggle, persisted 20-entry Guard History with Clear button, and X-API-Key HTTPS transport protection (refuses plaintext non-loopback http://).",
           },
           {
             lead: "Top-Frame Isolation, Decoded Banner & Popup-Only 5m Override:",
@@ -498,7 +498,7 @@ function verifyThreat(
     id: "benchmarks",
     group: "Runtime & Tools",
     title: "Benchmarks, Corpus & CI",
-    lead: "Measured Rust vs Python speedups, Playwright BrowserPool RAM, Live Top-20 DeFi + 20 synthetic drainer patterns, offline 15-attack prover, and 821 unique CI tests.",
+    lead: "Measured Rust vs Python speedups, Playwright BrowserPool RAM, Live Top-20 DeFi + 20 synthetic drainer patterns, offline 15-attack prover, and 825 unique CI tests.",
     blocks: [
       {
         paragraphs: [
@@ -507,9 +507,9 @@ function verifyThreat(
         metrics: {
           caption: "Verified vantage bench release timings (2,000 iters, Linux CI vs Windows baseline).",
           rows: [
-            { label: "Drainer HTML Parse", value: "30.68 us (CI) / 51.58 us (Win)", note: "32,592 ops/s on Linux CI (6.6x faster than Python)", tone: "green" },
-            { label: "Keccak-256 Report ID", value: "2.37 us (CI) / 3.65 us (Win)", note: "421,775 ops/s zero-allocation tiny-keccak (553x faster)", tone: "green" },
-            { label: "4-Epoch Yuma CRv3 Math", value: "95.86 us (CI) / 204.85 us (Win)", note: "10,432 ops/s normalized u16 sum=65535 (13.3x faster)", tone: "green" },
+            { label: "Drainer HTML Parse", value: "30.68 us (CI) / 51.58 us (Win)", note: "32,592 ops/s on Linux CI", tone: "green" },
+            { label: "Keccak-256 Report ID", value: "2.37 us (CI) / 3.65 us (Win)", note: "421,775 ops/s zero-allocation tiny-keccak", tone: "green" },
+            { label: "4-Epoch Yuma CRv3 Math", value: "95.86 us (CI) / 204.85 us (Win)", note: "10,432 ops/s normalized u16 sum=65535", tone: "green" },
             { label: "Hybrid PQC Sign + Verify", value: "1,645.64 us (607.67 ops/s)", note: "Pure-Rust FIPS 204 ML-DSA-65 + Ed25519", tone: "default" },
           ],
         },
@@ -527,7 +527,7 @@ function verifyThreat(
         },
       },
       {
-        heading: "6-Job Zero-Skip GitHub Actions CI Matrix (821 Unique Automated Tests)",
+        heading: "6-Job Zero-Skip GitHub Actions CI Matrix (825 Unique Automated Tests)",
         metrics: {
           caption: "Authoritative 6-job CI matrix (truth-locked 2026-12-23) with 0 skipped enforced on rust/parity, bittensor-v11, browser-prober, and foundry.",
           rows: [
@@ -536,7 +536,7 @@ function verifyThreat(
             { label: "bittensor-v11", value: "38/38 (0 skip)", note: "Real bittensor==11.3.11 SDK, CRv3 bittensor-drand, btauth/1, and Subtensor weight proofs", tone: "green" },
             { label: "browser-prober", value: "17/17 (0 skip)", note: "16 BrowserPool/sandbox tests + 1 live Chrome MV3 Chromium E2E test", tone: "green" },
             { label: "foundry", value: "77/77 (0 skip)", note: "77 unit, fuzz, invariant & 3-pass security audit tests on VantageThreatRegistry.sol v3 (CI forge prints 76: two Roots invariants reported as one run)", tone: "green" },
-            { label: "web", value: "46/46 + tsc + next build", note: "pnpm --frozen-lockfile, 46/46 proxy (15 routes), integrator quickstarts, Yuma v2 mirror parity, Merkle, Telegram @vantage_subnet_bot, and UI validation tests", tone: "green" },
+            { label: "web", value: "50/50 + tsc + next build", note: "pnpm --frozen-lockfile, 50/50 proxy (15 routes), integrator quickstarts, Yuma v2 mirror parity, Merkle, Telegram @vantage_subnet_bot, and UI validation tests", tone: "green" },
           ],
         },
       },

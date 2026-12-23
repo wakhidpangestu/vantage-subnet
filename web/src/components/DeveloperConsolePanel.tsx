@@ -119,7 +119,7 @@ export function DeveloperConsolePanel({
       return {
         title: "TypeScript (viem / wagmi / ethers.js)",
         caption:
-          "Run GET /v1/check on page load and POST /v1/rpc right before writeContract or signTypedData.",
+          "Run GET /v1/check on page load and POST /v1/rpc right before writeContract or signTypedData. /v1/check reads the public phishing lists now. /v1/rpc needs the gateway, which is off until 5 Jan 2027.",
         code: `// 1. Check the origin & guard wallet writes before signing (Next.js / React / viem)
 const VANTAGE_API_KEY = "${activeKey}";
 const VANTAGE_GATEWAY = "https://vantage-subnet.vercel.app/api/gateway";
@@ -155,6 +155,9 @@ export async function guardedWriteContract(walletClient: any, txParams: { to: st
   if (guard.blocked || guard.error?.code === -32000) {
     throw new Error(guard.error?.message || "Blocked by Vantage Pre-Sign Guard (-32000)");
   }
+  if (guard.gateway_reachable === false || !rpcRes.ok) {
+    throw new Error("Vantage could not check this transaction. Ask the user before continuing.");
+  }
 
   return walletClient.sendTransaction(txParams);
 }`,
@@ -165,7 +168,7 @@ export async function guardedWriteContract(walletClient: any, txParams: { to: st
       return {
         title: "curl · Node.js · Python (X-API-Key)",
         caption:
-          "Send X-API-Key on /v1/scan, /v1/check, and /v1/keys/me against your Rust or Python gateway.",
+          "Send X-API-Key on /v1/scan, /v1/check, and /v1/keys/me against your Rust or Python gateway. The hosted gateway below is off until 5 Jan 2027.",
         code: `# 1. Terminal cURL scan + key quota check
 curl -sS -X POST "https://48-193-41-41.sslip.io/v1/scan" \\
   -H "Content-Type: application/json" \\
@@ -200,7 +203,7 @@ print(res.json()["verdict"], res.json().get("metering"))`,
 // Setup steps (current limits):
 // - Load clients/extension/ unpacked via chrome://extensions (Developer Mode).
 // - Open the Vantage Guard popup and set:
-//     Gateway URL : https://48-193-41-41.sslip.io  (or your local self-host gateway)
+//     Gateway URL : https://48-193-41-41.sslip.io  (off until 5 Jan 2027, or your self-host gateway)
 //     API Key     : ${activeKey}
 // - Note: Non-loopback plaintext http:// gateways are rejected for X-API-Key transport security.`,
       };
@@ -286,8 +289,8 @@ python clients/telegram/bot.py
               <span>Demo API Key Console (POST /v1/keys)</span>
             </div>
             <p className="mt-1 text-[13px] leading-relaxed text-dim">
-              Issue a 1,000-credit demo key hashed with SHA-256 in SQLite (or preview locally when
-              gateway is unreachable). Populate live snippets below in one click.
+              Issue a 1,000-credit demo key hashed with SHA-256 in SQLite. The gateway is off until 5 Jan
+              2027. Until then you get a preview key that only fills in the snippets below.
             </p>
           </div>
           <Link
@@ -295,7 +298,7 @@ python clients/telegram/bot.py
             className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/[.1] bg-white/[.04] px-3 py-1.5 text-[12px] text-fg no-underline transition-colors hover:border-white/[.2]"
           >
             <SfShieldCheckIcon className="size-3.5 text-green" aria-hidden="true" />
-            <span>Try Live RPC Guard</span>
+            <span>Try RPC Guard</span>
           </Link>
         </div>
 
@@ -354,7 +357,7 @@ python clients/telegram/bot.py
                 }`}
               >
                 {issuedKey.isOfflinePreview
-                  ? "Local Demo Preview Key (Snapshot Mode)"
+                  ? "Preview key: no gateway accepts it"
                   : "Live Issued Demo Key (SHA-256 Hashed in SQLite)"}
               </span>
               <span className="font-mono text-[11.5px] text-dim">
