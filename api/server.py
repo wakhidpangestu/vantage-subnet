@@ -2864,10 +2864,15 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             commitment = build_registry_commitment(
                 domain, evidence_hash, cloaking_delta, row["target_region"]
             )
-            # A quiet page that only the gateway itself opened proves nothing: one cloud server cannot
-            # see what a site shows to a home network. Such a row can block, but never calls a site
-            # safe. Loopback pages are the operator's own test canaries.
-            confirmed = execution_mode == "validator_consensus" or _is_loopback_host(domain)
+            # A quiet page that no miner on a verified network opened proves nothing: one cloud server
+            # cannot see what a site shows to a home network. Such a row can block, but never calls a
+            # site safe. Loopback pages are the operator's own test canaries.
+            regional = json.loads(row["regional_json"] or "{}")
+            consensus_meta = regional.get("_consensus") if isinstance(regional, dict) else None
+            miner_networks = int((consensus_meta or {}).get("consensus_slash24_count") or 0)
+            confirmed = (
+                execution_mode == "validator_consensus" and miner_networks >= 1
+            ) or _is_loopback_host(domain)
             if is_cloaked:
                 verdict = "BLOCKED_CLOAKED_DRAINER"
                 blocked = True

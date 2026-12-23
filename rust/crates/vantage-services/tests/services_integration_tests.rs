@@ -5992,14 +5992,22 @@ async fn test_gateway_check_never_calls_a_page_safe_that_no_miner_opened() {
     init_db(&cfg.db_path).unwrap();
     {
         let conn = rusqlite::Connection::open(&cfg.db_path).unwrap();
-        for (domain, mode, cloaked, class) in [
-            ("quiet-alone.example", "single_host_canary", 0, "clean"),
-            ("quiet-miners.example", "validator_consensus", 0, "clean"),
+        for (domain, mode, cloaked, class, networks) in [
+            ("quiet-alone.example", "single_host_canary", 0, "clean", 0),
+            ("quiet-miners.example", "validator_consensus", 0, "clean", 1),
+            (
+                "unverified-miners.example",
+                "validator_consensus",
+                0,
+                "clean",
+                0,
+            ),
             (
                 "bad-alone.example",
                 "single_host_canary",
                 1,
                 "cloaked_malicious",
+                0,
             ),
         ] {
             conn.execute(
@@ -6007,8 +6015,8 @@ async fn test_gateway_check_never_calls_a_page_safe_that_no_miner_opened() {
                     domain, sanitized_url, target_region, is_cloaked, status_class,
                     cloaking_delta, risk_score, drainer_signals, us_dc_json, regional_json, evidence_hash,
                     probe_source, execution_mode, is_simulated, first_seen_at, last_seen_at, scan_count
-                ) VALUES (?1, ?2, 'APAC-ID', ?3, ?4, 0.0, 0.0, '[]', '{}', '{}', ?5, 'http_prober', ?6, 0, '2026-12-23T00:00:00Z', '2026-12-23T00:00:00Z', 1)",
-                rusqlite::params![domain, format!("https://{domain}/"), cloaked, class, "ab".repeat(32), mode],
+                ) VALUES (?1, ?2, 'APAC-ID', ?3, ?4, 0.0, 0.0, '[]', '{}', ?7, ?5, 'http_prober', ?6, 0, '2026-12-23T00:00:00Z', '2026-12-23T00:00:00Z', 1)",
+                rusqlite::params![domain, format!("https://{domain}/"), cloaked, class, "ab".repeat(32), mode, json!({"_consensus": {"consensus_slash24_count": networks}}).to_string()],
             )
             .unwrap();
         }
@@ -6018,6 +6026,12 @@ async fn test_gateway_check_never_calls_a_page_safe_that_no_miner_opened() {
     for (domain, verdict, blocked, cached) in [
         ("quiet-alone.example", "UNKNOWN_UNSCANNED", false, false),
         ("quiet-miners.example", "SAFE_PASS", false, true),
+        (
+            "unverified-miners.example",
+            "UNKNOWN_UNSCANNED",
+            false,
+            false,
+        ),
         ("bad-alone.example", "BLOCKED_CLOAKED_DRAINER", true, true),
     ] {
         let res: Value = client

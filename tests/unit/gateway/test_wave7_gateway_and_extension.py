@@ -588,7 +588,7 @@ def test_post_v1_rpc_target_region_and_clean_path_scoping_f01(
     monkeypatch.setenv("VANTAGE_ALLOW_LOCAL_CANARY", "1")
     monkeypatch.setenv("VANTAGE_ALLOW_LOOPBACK_PORTS", "8090")
     monkeypatch.setattr("subnet.prober.http_prober.safe_fetch", _fetch)
-    client, _ = _make_client(tmp_path)
+    client, db_path = _make_client(tmp_path)
 
     scan_kit = client.post(
         "/v1/scan",
@@ -646,6 +646,15 @@ def test_post_v1_rpc_target_region_and_clean_path_scoping_f01(
     chk_quiet = client.get("/v1/check", params={"url": "https://quiet-alone.example/"}).json()
     assert (chk_quiet["verdict"], chk_quiet["blocked"]) == ("UNKNOWN_UNSCANNED", False)
     assert chk_quiet["cached"] is False
+    # Miners alone are not enough either: at least one must sit on a network the validator verified.
+    for networks, verdict in ((0, "UNKNOWN_UNSCANNED"), (1, "SAFE_PASS")):
+        with sqlite3.connect(str(db_path)) as conn:
+            conn.execute(
+                "UPDATE scans SET execution_mode = 'validator_consensus', regional_json = ? WHERE domain = ?",
+                (json.dumps({"_consensus": {"consensus_slash24_count": networks}}), "quiet-alone.example"),
+            )
+        chk_quiet = client.get("/v1/check", params={"url": "https://quiet-alone.example/"}).json()
+        assert (chk_quiet["verdict"], chk_quiet["cached"]) == (verdict, networks >= 1)
 
     rpc_kit = client.post(
         "/v1/rpc",

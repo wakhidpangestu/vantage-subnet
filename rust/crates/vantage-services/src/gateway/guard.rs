@@ -191,14 +191,14 @@ pub(crate) fn lookup_preclick_verdict_sync(
 
     let mut queries = vec![
         (
-            "SELECT is_cloaked, status_class, cloaking_delta, risk_score, drainer_signals, evidence_hash, execution_mode, target_region
+            "SELECT is_cloaked, status_class, cloaking_delta, risk_score, drainer_signals, evidence_hash, execution_mode, target_region, regional_json
              FROM scans
              WHERE sanitized_url = ?1 AND target_region = ?2 AND is_simulated = 0
              ORDER BY last_seen_at DESC, id DESC LIMIT 1",
             vec![sanitized_url.clone(), norm_region.to_string()],
         ),
         (
-            "SELECT is_cloaked, status_class, cloaking_delta, risk_score, drainer_signals, evidence_hash, execution_mode, target_region
+            "SELECT is_cloaked, status_class, cloaking_delta, risk_score, drainer_signals, evidence_hash, execution_mode, target_region, regional_json
              FROM scans
              WHERE sanitized_url = ?1 AND is_simulated = 0
              ORDER BY last_seen_at DESC, id DESC LIMIT 1",
@@ -207,7 +207,7 @@ pub(crate) fn lookup_preclick_verdict_sync(
     ];
     if !is_loopback_host(&domain) {
         queries.push((
-            "SELECT is_cloaked, status_class, cloaking_delta, risk_score, drainer_signals, evidence_hash, execution_mode, target_region
+            "SELECT is_cloaked, status_class, cloaking_delta, risk_score, drainer_signals, evidence_hash, execution_mode, target_region, regional_json
              FROM scans
              WHERE domain = ?1 AND is_simulated = 0 AND (is_cloaked = 1 OR status_class = 'phishing_risk') AND execution_mode = 'validator_consensus'
              ORDER BY last_seen_at DESC, id DESC LIMIT 1",
@@ -228,6 +228,7 @@ pub(crate) fn lookup_preclick_verdict_sync(
                     r.get::<_, String>(5)?,
                     r.get::<_, String>(6)?,
                     r.get::<_, String>(7)?,
+                    r.get::<_, String>(8)?,
                 ))
             })
             .optional()
@@ -242,6 +243,7 @@ pub(crate) fn lookup_preclick_verdict_sync(
                     r.get::<_, String>(5)?,
                     r.get::<_, String>(6)?,
                     r.get::<_, String>(7)?,
+                    r.get::<_, String>(8)?,
                 ))
             })
             .optional()
@@ -261,6 +263,7 @@ pub(crate) fn lookup_preclick_verdict_sync(
         ev_hash,
         exec_mode,
         row_region,
+        regional_raw,
     )) = found
     {
         let is_cloaked = cloaked_int != 0;
@@ -278,10 +281,15 @@ pub(crate) fn lookup_preclick_verdict_sync(
             }
         }
         let commitment = build_registry_commitment(&domain, &ev_hash, delta, &row_region);
-        // A quiet page that only the gateway itself opened proves nothing: one cloud server cannot
-        // see what a site shows to a home network. Such a row can block, but never calls a site
-        // safe. Loopback pages are the operator's own test canaries.
-        let confirmed = exec_mode == "validator_consensus" || is_loopback_host(&domain);
+        // A quiet page that no miner on a verified network opened proves nothing: one cloud server
+        // cannot see what a site shows to a home network. Such a row can block, but never calls a
+        // site safe. Loopback pages are the operator's own test canaries.
+        let miner_networks = serde_json::from_str::<Value>(&regional_raw)
+            .ok()
+            .and_then(|v| v["_consensus"]["consensus_slash24_count"].as_u64())
+            .unwrap_or(0);
+        let confirmed = (exec_mode == "validator_consensus" && miner_networks >= 1)
+            || is_loopback_host(&domain);
         let (verdict, blocked) = if is_cloaked {
             ("BLOCKED_CLOAKED_DRAINER", true)
         } else if row_status_class == "phishing_risk" {
