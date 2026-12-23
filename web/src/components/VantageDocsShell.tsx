@@ -25,10 +25,10 @@ import { ExtensionAndMcpPanel } from "@/components/ExtensionAndMcpPanel";
 
 const VERIFIED_LIVE_ITEMS = [
   "vantage-tlsn (2PC-TLS, tlsn 0.1.0-beta.1) + PBQC RTT: Rust miners and validators notarize and score redacted <32 KB .presentation.tlsn witnesses (plus POST /v1/witness/tlsn/verify), bounded by 200 km/ms PBQC RTT (<= 25 ms) and 1-vs-7 US-DC baseline vs 7 residential witness regions, with fips204 ML-DSA-65 + Ed25519 internal inter-node signing.",
-  "Live Bittensor Finney Testnet NetUID 682 Mechanism v2 + Residential CGNAT settlement (last_step 8,664,943, head_block 8,664,964, LiquidAlphaOn=True, CommitReveal=True [period=1], Yuma=3, WeightsVersion=2010: Residential CGNAT UID 4 [103.26.188.5, AS142319, 1.0x via vantage relay] = 0.828061 [82.81%, 122.2236 TAO-alpha], Validator #1 + reserve_burn_uid UID 0 = 0.085161 [8.52% reserve burn, 160.1710 TAO-alpha], Azure SG UID 6 [0.25x] = 0.083528, Azure HK UID 7 [0.25x] = 0.003220; 9 live blind canaries; Epoch 43 80.33% reserve-burn fallback).",
+  "Live Bittensor Finney Testnet NetUID 682 Mechanism v2 + Residential CGNAT settlement (last_step 8,664,943, head_block 8,664,964, LiquidAlphaOn=True, CommitReveal=True [period=1], Yuma=3, WeightsVersion=2010: Residential CGNAT UID 4 [103.26.188.5, AS142319, 1.0x via vantage relay] = 0.828061 [82.81%, 122.2236 TAO-alpha], Validator #1 + reserve_burn_uid UID 0 = 0.085161 [8.52% reserve burn, 160.1710 TAO-alpha], Azure Indonesia UID 6 [0.25x] = 0.083528, Azure HK UID 7 [0.25x] = 0.003220; 9 live blind canaries; Epoch 43 80.33% reserve-burn fallback).",
   "Hybrid Rust-First 3-Tier Runtime: Tier-0 revm 43.0.3 (EVM) + LiteSVM 0.18.4 (Solana) state-diff, Tier-1 rquickjs 0.15 (2 MiB QuickJS) + EIP-6963 honey-wallet + tract-onnx 0.23 origin signal, and Tier-2 UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible, 18 iptables + 16 ip6tables OUTPUT rules, -53.5% peak RSS).",
   "CGNAT Outbound Pull Relay (vantage relay, vantage miner --relay-url, subnet/relay.py with strict miner_uid_bindings, E2E geo_score = 1.0), Subtensor EVM Testnet VantageThreatRegistry.sol v3 (0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F, Chain ID 945), and MCP Server (vantage_verify_tx).",
-  "Empirical Corpus & CI Matrix: Live Top-20 DeFi (20/20 HTTP 200, 110 external JS, 240.40 ms p50 / 2,609.96 ms p95, 0/20 [0.0%] live DeFi FPR) + 20/20 held-out synthetic kit-pattern recall (F1 = 1.0), offline make prove-mechanism (15/15 attacks neutralized, 0 / 1,000,000 Py/Rust/TS drift), upgraded MV3 extension + @vantage_subnet_bot Telegram Guard, 77/77 Foundry tests, and 789 unique automated tests across 6 CI jobs.",
+  "Empirical Corpus & CI Matrix: Live Top-20 DeFi (20/20 HTTP 200, 110 external JS, 240.40 ms p50 / 2,609.96 ms p95, 0/20 [0.0%] live DeFi FPR) + 20/20 held-out synthetic kit-pattern recall (F1 = 1.0), offline make prove-mechanism (15/15 attacks neutralized, 0 / 1,000,000 Py/Rust/TS drift), upgraded MV3 extension + @vantage_subnet_bot Telegram Guard, 77/77 Foundry tests, and 810 unique automated tests across 6 CI jobs.",
 ];
 
 const PHASE4_ROADMAP_ITEMS = [
@@ -468,10 +468,10 @@ export function VantageDocsShell({
                         <div className="p-5">
                           <div className="flex items-center justify-between border-b border-border pb-3">
                             <span className="text-[14px] font-medium text-fg">
-                              Verified Live (Checkpoint #2)
+                              Built and tested
                             </span>
                             <span className="rounded-chip border border-green/35 bg-[#16261c] px-2 py-0.5 font-mono text-[11px] text-green">
-                              LIVE
+                              CHECKPOINT #2
                             </span>
                           </div>
                           <ul className="mt-3 space-y-2.5 text-[13px] leading-relaxed text-body">

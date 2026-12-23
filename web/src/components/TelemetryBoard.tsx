@@ -12,10 +12,17 @@ import {
 } from "@/components/AppleIcons";
 import type { FeedPayload, TelemetryPayload, VantageRegion } from "@/lib/types";
 import type { SubnetStatusReadout } from "@/lib/use-live-data";
-import { REAL_CASE_RECORDS } from "@/lib/real-cases";
 import { VANTAGE_REGIONS, formatLatencyMs, resolveEngineRuntime } from "@/lib/vantage-data";
 import { SignalMap } from "@/components/motion/SignalMap";
 import { MerkleRegistryExplorer } from "@/components/MerkleRegistryExplorer";
+
+/** Copied from artifacts/phase3/tier2_tlsnotary_witness.json. */
+const TLS_WITNESS_RECEIPTS = [
+  { server: "test.chain.opentensor.ai", what: "Chain 945 chain ID", bytes: 10005, totalMs: 2480, bodySha256: "9a5e6d355703a48846ebd371faac73b8222c1ea6d11d67f66946f96778773bbe" },
+  { server: "ethereum-rpc.publicnode.com", what: "Ethereum block number", bytes: 10429, totalMs: 1312, bodySha256: "29f14225c15655ad5993ecbee44b1e8ea0ee1b41d861c3f319fdaa5265a8d280" },
+  { server: "api.coinbase.com", what: "ETH to USD spot price", bytes: 15105, totalMs: 1298, bodySha256: "e62f302223b01ce354e7b7f268e3dd7807de3d7e17162e7f78fc2e77550f6122" },
+  { server: "app.uniswap.org", what: "robots.txt", bytes: 9919, totalMs: 827, bodySha256: "5a1a11fb25bd616072c00a504f7701b9be994e2681df0efb31185f7ea4fcd2ec" },
+] as const;
 
 interface TelemetryBoardProps {
   telemetry: TelemetryPayload | null;
@@ -515,11 +522,11 @@ export function TelemetryBoard({
             <div className="flex items-start justify-between gap-3 sm:block">
               <div className="min-w-0">
                 <h2 className="text-[17px] font-medium tracking-tight text-fg sm:text-[18px]">
-                  Verified Cloaked Threat Feed
+                  Cloaked Site Feed
                 </h2>
                 <p className="mt-0.5 font-mono text-[11.5px] text-dim sm:text-[12px]">
                   {feed?.isOfflineFallback
-                    ? `Source: Verified NetUID 682 Threat Index (${filteredFeed.length} reference items)`
+                    ? "Off while the miners are paused"
                     : `Source: ${feed?.feedProvenance || "GET /v1/feed"} (${filteredFeed.length} items)`}
                 </p>
               </div>
@@ -610,7 +617,22 @@ export function TelemetryBoard({
 
             {filteredFeed.length === 0 && (
               <div className="col-span-full rounded-inner border border-white/[.07] bg-[#0b0b0d] p-6 text-center font-mono text-[12px] text-dim">
-                No flagged cloaked targets in {regionFilter}.
+                {feed?.isOfflineFallback ? (
+                  <>
+                    The live feed returns with the miners. On 23 Dec 2026 we found{" "}
+                    <a
+                      href="https://github.com/wakhidpangestu/vantage-subnet/blob/main/artifacts/real_world/field_study.json"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-fg underline underline-offset-2"
+                    >
+                      6 live phishing sites that hid from our cloud machine
+                    </a>
+                    .
+                  </>
+                ) : (
+                  <>No flagged cloaked targets in {regionFilter}.</>
+                )}
               </div>
             )}
           </div>
@@ -624,41 +646,34 @@ export function TelemetryBoard({
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[.07] pb-3.5">
             <div className="min-w-0">
               <h2 className="text-[16px] font-medium tracking-tight text-fg sm:text-[17px]">
-                Recent Redacted 2PC-TLS Witness Attestations
+                TLS Witness Proofs, Recorded Dec 13
               </h2>
               <p className="mt-0.5 break-words font-mono text-[11.5px] text-dim [overflow-wrap:anywhere]">
-                vantage-tlsn (2PC-TLS .presentation.tlsn &lt; 32 KB) · presentation cap &lt;= 25 ms · geo-RTT 2(d+r)*1.35/200 + 45 ms jitter
+                Made and verified by vantage-tlsn against real public servers, with notary and prover on one
+                machine
               </p>
             </div>
             <span className="rounded-chip border border-green/35 bg-[#16261c] px-2.5 py-0.5 font-mono text-[11px] text-green">
-              1-vs-7 Asymmetric Quorum
+              Source: artifacts/phase3
             </span>
           </div>
 
           <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-            {REAL_CASE_RECORDS.map((c) => (
+            {TLS_WITNESS_RECEIPTS.map((r) => (
               <div
-                key={c.id}
+                key={r.server}
                 className="min-w-0 rounded-inner border border-white/[.07] bg-[#0b0b0d] p-3.5 font-mono text-[11.5px]"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="truncate font-medium text-fg">
-                    {c.zkTlsWitness.presentationFile}
-                  </span>
-                  <span className="shrink-0 text-green">
-                    {(c.zkTlsWitness.presentationBytes / 1024).toFixed(1)} KB
-                  </span>
+                  <span className="truncate font-medium text-fg">{r.server}</span>
+                  <span className="shrink-0 text-green">{(r.bytes / 1024).toFixed(1)} KB</span>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-dim">
-                  <span>
-                    {c.zkTlsWitness.witnessRegion} · {c.zkTlsWitness.residentialAsn}
-                  </span>
-                  <span className="text-fg">
-                    PBQC {c.zkTlsWitness.pbqcRttMs.toFixed(1)} ms &lt;= {c.zkTlsWitness.pbqcFiberBoundMs} ms
-                  </span>
+                  <span>{r.what}</span>
+                  <span className="text-fg">proved in {(r.totalMs / 1000).toFixed(2)} s</span>
                 </div>
-                <div className="mt-1 truncate text-[10.5px] text-muted" title={c.zkTlsWitness.presentationCommitment}>
-                  commitment: {c.zkTlsWitness.presentationCommitment}
+                <div className="mt-1 truncate text-[10.5px] text-muted" title={r.bodySha256}>
+                  response SHA-256: {r.bodySha256}
                 </div>
               </div>
             ))}

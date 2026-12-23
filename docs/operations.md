@@ -19,7 +19,7 @@ cargo test --manifest-path rust/Cargo.toml --workspace --all-targets
 pnpm --dir web test && pnpm --dir web exec tsc --noEmit && pnpm --dir web build
 ```
 
-Result on this branch: Foundry `77` (the CI `forge` prints `76` because it reports the two Roots invariants as one run), pytest `481` (`463` non-parity + `18` Rust parity [`12` core + `6` mechanism v2]; `bittensor-v11` `38`, `browser-prober` `17`, and the `4` release-binary tests in `rust` run zero-skip in dedicated CI jobs), cargo `194`, web `37`. Total **789 unique automated tests** (includes Mechanism v2 reserve burn / collusion / false-positive suites, offline `prove_mechanism.py`, integrator quickstart tests, Stage B protocol hardening, and Rust `stage_b_hardening_tests.rs`).
+Result on this branch: Foundry `77` (the CI `forge` prints `76` because it reports the two Roots invariants as one run), pytest `493` (`475` non-parity + `18` Rust parity [`12` core + `6` mechanism v2]; `bittensor-v11` `38`, `browser-prober` `17`, and the `4` release-binary tests in `rust` run zero-skip in dedicated CI jobs), cargo `194`, web `46`. Total **810 unique automated tests** (includes Mechanism v2 reserve burn / collusion / false-positive suites, offline `prove_mechanism.py`, integrator quickstart tests, Stage B protocol hardening, and Rust `stage_b_hardening_tests.rs`).
 
 ## 2. Run the stack locally
 
@@ -207,3 +207,5 @@ python -m scripts.ops.field_study compare --datacenter dc.jsonl.gz --residential
 ```
 
 It sends plain GET requests to live phishing sites from your IP, runs no JavaScript and submits nothing. Sites that cloak in JavaScript are missed, so the result is a lower bound. The scan files hold raw phishing HTML: keep them private. The report has only defanged URLs, counts and a confidence interval. Report the number whatever it turns out to be.
+
+The first published result is in [real-world evidence](real-world-evidence.md). Add a control run on popular sites (`sample --feed popular`) to see how often ordinary sites trip the same rules.

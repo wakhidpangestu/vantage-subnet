@@ -1,0 +1,120 @@
+{
+  "schema": "vantage-field-study-summary/1",
+  "measured_on": "2026-12-23",
+  "question": "How many listed phishing sites show a home visitor a page that they keep from a datacenter?",
+  "vantage_points": {
+    "home": "consumer connection in Indonesia, AS142319, no VPN",
+    "datacenter": "Azure virtual machine in Indonesia, AS8075"
+  },
+  "method": "Plain HTTP GET with the same browser headers, two scans per side, minutes apart. No JavaScript, so sites that cloak in JavaScript are missed.",
+  "code_commit": "e4aeb9cf31f2412a32e4fe7cc798a3e6016260f1",
+  "phishing": {
+    "targets": 1500,
+    "targets_by_feed": {
+      "metamask": 662,
+      "scamsniffer": 662,
+      "openphish": 176
+    },
+    "targets_sha256": "b8926434ac162a699ebc02e694757c9a2a65e98068168b05e7a54e0a2e41bdee",
+    "outcomes": {
+      "blocked_for_datacenter": 11,
+      "datacenter_sent_elsewhere": 10,
+      "dead": 476,
+      "different_page": 15,
+      "not_served_to_home": 328,
+      "same_page": 654,
+      "unavailable_to_datacenter": 6
+    },
+    "live_at_home": 696,
+    "live_by_feed": {
+      "metamask": 285,
+      "openphish": 83,
+      "scamsniffer": 328
+    },
+    "script_result": {
+      "hiding": 10,
+      "share": 0.0144,
+      "ci95": [
+        0.0078,
+        0.0262
+      ]
+    },
+    "after_review": {
+      "hiding": 6,
+      "share": 0.0086,
+      "ci95": [
+        0.004,
+        0.0187
+      ],
+      "why": "Four of the ten are Blogspot pages where Google itself answered the datacenter with HTTP 429. That is a rate limit, not cloaking. The review happened after the result was known, so both numbers are given. The script now requires HTTP 200 for this outcome."
+    }
+  },
+  "popular_control": {
+    "targets": 300,
+    "targets_sha256": "283c6369168bc2981a952fd05334066908ca44703a0260e49ec615036bb43f3e",
+    "live_at_home": 219,
+    "hiding": 0,
+    "share": 0.0,
+    "ci95": [
+      0.0,
+      0.0172
+    ],
+    "blocked_for_datacenter": 29
+  },
+  "sites_that_hid": [
+    {
+      "host": "anthorpic[.]xyz",
+      "feed": "scamsniffer",
+      "title_at_home": "Home \\ Anthropic",
+      "datacenter_landed_on": "www.google.com"
+    },
+    {
+      "host": "exclusive911[.]live",
+      "feed": "metamask",
+      "title_at_home": "Porsche NFT claim page",
+      "datacenter_landed_on": "www.google.com"
+    },
+    {
+      "host": "pionnerporschecircle[.]com",
+      "feed": "metamask",
+      "title_at_home": "",
+      "datacenter_landed_on": "www.google.com"
+    },
+    {
+      "host": "sdcsidvsiudvsdbv[.]com",
+      "feed": "scamsniffer",
+      "title_at_home": "Index",
+      "datacenter_landed_on": "www.google.com"
+    },
+    {
+      "host": "svsdvnsdjvnsdvsd[.]com",
+      "feed": "scamsniffer",
+      "title_at_home": "Index",
+      "datacenter_landed_on": "www.google.com"
+    },
+    {
+      "host": "sdovhsodhsdhsdvsdvsvd[.]com",
+      "feed": "scamsniffer",
+      "title_at_home": "Index",
+      "datacenter_landed_on": "www.google.com"
+    }
+  ],
+  "excluded_google_rate_limits": [
+    "www[.]pemenangshopee324[.]blogspot[.]com",
+    "z-facebook[.]blogspot[.]com",
+    "eu-facebook[.]blogspot[.]com",
+    "instagram-jennifer[.]blogspot[.]com"
+  ],
+  "pilot": {
+    "targets": 300,
+    "targets_sha256": "bea7a13fdb8dbf5314515a00c31da32115a94d75f42572e0d2e3671126af5747",
+    "live_at_home": 97,
+    "note": "First run, same day. The script counted 0. Reading the results by hand found two sites that sent the datacenter to google.com or the real 1inch: qvotes[.]xyz and the1inch[.]com. The rule was added because of them, so the pilot is not part of the measured share."
+  },
+  "limits": [
+    "Every target was already on a public list. Sites that hide well are less likely to be listed, so the share among unlisted sites may differ.",
+    "One country and one home connection. Sites aimed at another country may treat both sides alike.",
+    "The three random-looking hosts served the same small page and the two Porsche sites share a theme, so the six sites may come from about three operators.",
+    "Vantage's own page detector did not flag the HTML of any of these home pages as harmful."
+  ]
+}

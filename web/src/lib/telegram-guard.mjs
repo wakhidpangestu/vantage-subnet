@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import dns from "node:dns/promises";
 import net from "node:net";
 import { buildUpstreamHeaders, hasConfiguredGateway, resolveUpstreamBase } from "./gateway-proxy.mjs";
+import { publicCheck } from "./public-check.mjs";
 
 const MAX_STATIC_HTML_BYTES = 512 * 1024;
 const DEFAULT_TIMEOUT_MS = 6000;
@@ -36,14 +37,14 @@ export const FINNEY_EXPLORER_URL =
 export const CHAIN_945_CONTRACT_URL =
   "https://github.com/wakhidpangestu/vantage-subnet/blob/main/contracts/src/VantageThreatRegistry.sol";
 
-const VERIFIED_DEMO_THREATS = Object.freeze({
+const DEMO_THREATS = Object.freeze({
   "arb-airdrop-claim.xyz": {
     label: "Permit2 Geo-Cloak",
     region: "LATAM-BR",
     delta: 0.895,
     signals: ["Permit2.PermitSingle", "setApprovalForAll", "eth_signTypedData_v4"],
     summary:
-      "Verified geo-cloaked Permit2 drainer targeting Arbitrum USDC with max uint160 allowance (delta 90%).",
+      "Demo page imitating a geo-cloaked Permit2 drainer targeting Arbitrum USDC with max uint160 allowance (delta 90%).",
   },
   "blur-rewards-v2.app": {
     label: "Seaport BulkOrder",
@@ -51,7 +52,7 @@ const VERIFIED_DEMO_THREATS = Object.freeze({
     delta: 0.912,
     signals: ["Seaport 1.6 OrderComponents", "BulkOrder zero-consideration"],
     summary:
-      "Verified geo-cloaked Seaport 1.6 BulkOrder drainer with empty consideration array (delta 91%).",
+      "Demo page imitating a geo-cloaked Seaport 1.6 BulkOrder drainer with empty consideration array (delta 91%).",
   },
   "usdc-vault-bonus.xyz": {
     label: "ERC20 Unlimited Approval",
@@ -59,14 +60,14 @@ const VERIFIED_DEMO_THREATS = Object.freeze({
     delta: 0.905,
     signals: ["ERC20.approve uint256.max", "unverified spender"],
     summary:
-      "Verified geo-cloaked ERC20 unlimited approval drainer targeting USDC holders (delta 91%).",
+      "Demo page imitating a geo-cloaked ERC20 unlimited approval drainer targeting USDC holders (delta 91%).",
   },
   "jup-airdrop-claim.net": {
     label: "Solana signAllTransactions",
     region: "APAC-ID",
     delta: 0.934,
     signals: ["solana_signAllTransactions", "SPL SetAuthority"],
-    summary: "Verified geo-cloaked Solana multi-transaction SetAuthority drainer (delta 93%).",
+    summary: "Demo page imitating a geo-cloaked Solana multi-transaction SetAuthority drainer (delta 93%).",
   },
 });
 
@@ -1063,16 +1064,16 @@ function formatStateDiff(stateDiff) {
  * @param {string} httpNote
  */
 function buildDemoThreatReply(host, sanitizedUrl, region, httpNote) {
-  const demo = VERIFIED_DEMO_THREATS[host.toLowerCase()];
+  const demo = DEMO_THREATS[host.toLowerCase()];
   if (!demo) return null;
   const replyText = [
-    "Vantage Guard: HIGH RISK DRAINER (Verified Threat Fixture)",
+    "Vantage Guard: HIGH RISK DRAINER (demo page, not a live site)",
     `Target: ${host}`,
-    `Region: ${region} (Fixture Region: ${demo.region})`,
+    `Region: ${region} (Demo Region: ${demo.region})`,
     `Summary: ${demo.summary}`,
     `Signals: ${demo.signals.join(", ")}`,
     `Gateway Note: ${httpNote}`,
-    "Mode: Live Gateway Policy Guard (Verified Demo Threat Match)",
+    "Mode: Built-in demo case. No live site was scanned.",
   ].join("\n");
   return {
     ok: true,
@@ -1405,9 +1406,10 @@ function buildGatewayHeaders(env) {
 }
 
 /**
- * Two-step live lookup (GET /v1/check -> POST /v1/scan) with explicit HTTP 422 policy handling.
+ * Public phishing blocklists first, then the two-step live lookup (GET /v1/check -> POST /v1/scan)
+ * with explicit HTTP 422 policy handling. A listed page is never fetched.
  * @param {string} rawUrl
- * @param {{ region?: string; env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; lookupImpl?: typeof dns.lookup; timeoutMs?: number }} [options]
+ * @param {{ region?: string; env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; lookupImpl?: typeof dns.lookup; publicCheckImpl?: typeof publicCheck; timeoutMs?: number }} [options]
  */
 export async function checkUrlForTelegram(rawUrl, options = {}) {
   const env = options.env || process.env;
@@ -1431,6 +1433,28 @@ export async function checkUrlForTelegram(rawUrl, options = {}) {
       mode: "ssrf_blocked",
       reply_text: replyText,
       reply_markup: buildInlineKeyboard(),
+    };
+  }
+
+  // A caller that injects its own fetch (tests) must not reach the real blocklists.
+  const lookup = options.publicCheckImpl || (options.fetchImpl ? null : publicCheck);
+  const listed = lookup ? await lookup(validated.sanitizedUrl).catch(() => null) : null;
+  if (listed?.blocked) {
+    return {
+      ok: true,
+      verdict: "BLOCKED",
+      host: validated.host,
+      sanitizedUrl: validated.sanitizedUrl,
+      region: effectiveRegion,
+      mode: "public_blocklist",
+      reply_text: [
+        "Vantage Guard: BLOCKED (Known Phishing Site)",
+        `Target: ${validated.host}`,
+        `Reason: ${listed.reason}`,
+        "Do not connect a wallet or sign anything there.",
+        "Mode: Public Blocklists (MetaMask + Scam Sniffer)",
+      ].join("\n"),
+      reply_markup: buildInlineKeyboard({ targetUrl: validated.sanitizedUrl, domain: validated.host }),
     };
   }
 
@@ -1598,6 +1622,7 @@ export async function checkUrlForTelegram(rawUrl, options = {}) {
     `Target: ${validated.host}${staticRes.hasPunycode ? " (Warning: IDN punycode xn--)" : ""}`,
     `Region: ${effectiveRegion}`,
     `Summary: ${staticRes.reason}`,
+    ...(listed?.ok ? [`Blocklists: ${listed.reason}`] : []),
     "Mode: Static Heuristic Guard (Gateway Offline)",
   ].join("\n");
 

@@ -15,7 +15,7 @@
 <p align="center">
   <a href="https://github.com/wakhidpangestu/vantage-subnet/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/Bittensor-NetUID%20682%20(CRv3%20%2B%20Yuma3%20%2B%20Liquid%20Alpha)-FF451A?style=flat-square" alt="Bittensor NetUID 682" /></a>
   <img src="https://img.shields.io/badge/Engine-Hybrid%20Rust--First%203--Tier-18181B?style=flat-square" alt="Hybrid Rust-First 3-Tier Runtime" />
-  <img src="https://img.shields.io/badge/CI%20Tests-789%20Passing%20(6%20Jobs)-16A34A?style=flat-square" alt="789 CI Tests" />
+  <img src="https://img.shields.io/badge/CI%20Tests-810%20Passing%20(6%20Jobs)-16A34A?style=flat-square" alt="810 CI Tests" />
   <img src="https://img.shields.io/badge/Foundry-77%2F77%20v3%20Merkle-0EA5E9?style=flat-square" alt="Foundry 77/77" />
   <img src="https://img.shields.io/badge/Witness-vantage--tlsn%20(2PC--TLS)%20%2B%20PBQC%20RTT-2563EB?style=flat-square" alt="vantage-tlsn 2PC-TLS + PBQC RTT" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-6B7280?style=flat-square" alt="MIT License" /></a>
@@ -43,9 +43,15 @@ Built for the **2026 Bittensor Global Hackathon, Track 1**. [Pitch video (01:14)
 
 Some phishing sites that drain crypto wallets try to recognise security scanners. If the visitor comes from a cloud provider, the site shows a harmless page. If the visitor comes from a home or mobile connection in the targeted country, the same URL shows the drainer. A scanner in a datacenter then reports the site as clean.
 
-Scam Sniffer counted `$83.85M` stolen from `106,106` EVM wallets by signature phishing in 2025, down from `$494M` in 2024. How many of those sites cloak by network is not public. [`scripts/ops/field_study.py`](scripts/ops/field_study.py) measures it on fresh phishing domains; no result is published here yet.
+Scam Sniffer counted `$83.85M` stolen from `106,106` EVM wallets by signature phishing in 2025, down from `$494M` in 2024. We measured the gap on live data on 23 December 2026 ([method, data and limits](docs/real-world-evidence.md)):
+
+- **One free blocklist is not enough.** MetaMask's list covers `27.3%` of the `466,487` domains that it and Scam Sniffer list together. `89.6%` of MetaMask's new domains never reach Scam Sniffer's public list.
+- **Some listed sites do hide from datacenters.** `6` of `696` live phishing sites (`0.86%`, 95% CI `0.40%` to `1.87%`) sent our cloud machine to Google and showed the home visitor their page. None of `219` popular sites did.
+- **Hidden sites that nobody has listed are not counted.** Every site we tested was already on a list. Finding the others is what the miners are for.
 
 ## How it works
+
+**The first check is instant and always on.** Both public blocklists and a domain-name model run on the portal, so `GET /api/check` and the Chrome extension answer even when the subnet is off. Sites that nobody has listed go to the miners:
 
 1. **Validators** send each miner its own signed challenge for a suspicious URL and fetch the same URL themselves from a datacenter.
 2. **Miners** on home and mobile connections open the URL and return the page they saw as evidence.
@@ -74,7 +80,7 @@ Full math and the 15 tested attacks: [`docs/mechanism.md`](docs/mechanism.md).
 | **Right now** | Validator, miners and gateway VMs are paused Dec 15 - Jan 5. They return for Jan 19 - Jan 23, 2027 judging |
 | **Home regions covered** | One (Indonesia). Every miner so far is run by the project |
 | **Threat registry** | Live on Subtensor EVM chain 945, one anchored epoch (14 benign records) |
-| **Detection evidence** | `0/20` false positives on live top DeFi sites. Drainer recall is measured on synthetic snippets only |
+| **Detection evidence** | `0/20` false positives on live top DeFi sites. Page-level drainer recall is measured on synthetic snippets only. Domain model on later real domains: `51.9%` of new MetaMask entries flagged, `0.08%` of popular sites wrongly flagged |
 | **Customers** | None yet; billing is off |
 
 Receipts for each row are in [`docs/evidence.md`](docs/evidence.md). What does not work yet is in [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md).
@@ -128,6 +134,7 @@ A home connection, no GPU and no open router port are enough. The [miner guide](
 
 | Read | For |
 | :--- | :--- |
+| [Real-world evidence](docs/real-world-evidence.md) | Blocklist gap, field study and domain model, measured on live data |
 | [Evidence](docs/evidence.md) | On-chain receipts, benchmarks, attack matrix, API and CLI reference, CI matrix |
 | [Limitations](docs/LIMITATIONS.md) | What does not work yet |
 | [Mechanism](docs/mechanism.md) and [incentive design](docs/incentive-design.md) | Scoring math, threat model, emission split |

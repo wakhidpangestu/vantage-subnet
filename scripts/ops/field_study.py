@@ -42,12 +42,16 @@ from subnet.detector.drainer_parser import (  # noqa: E402
     analyze_phishing_lure_html,
     compute_cloaking_delta,
 )
-from subnet.discovery_baseline import fetch_bytes  # noqa: E402
+from subnet.discovery_baseline import SHARED_HOSTS, fetch_bytes  # noqa: E402
 from subnet.prober.http_prober import safe_fetch  # noqa: E402
 
 FEEDS: Dict[str, str] = {
-    # Wallet-drainer domains, newest first.
+    # Wallet-phishing domains, updated many times a day. New entries go to the end of the list.
+    "metamask": "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/main/src/config.json",
+    # Wallet-drainer domains, newest first. The public copy is published seven days late.
     "scamsniffer": "https://raw.githubusercontent.com/scamsniffer/scam-database/main/blacklist/domains.json",
+    # Popular real sites, as a control group: how often does an honest site trip the same rule?
+    "popular": "https://raw.githubusercontent.com/zakird/crux-top-lists/main/data/global/current.csv.gz",
     # General phishing URLs, refreshed through the day.
     "openphish": "https://raw.githubusercontent.com/openphish/public_feed/refs/heads/main/feed.txt",
 }
@@ -63,6 +67,11 @@ MAX_HTML_CHARS = 65536
 BLOCKED_STATUSES = frozenset({401, 403, 406, 429, 451, 503})
 DIFFERENT_CONTENT_DELTA = 0.35
 MAX_SCAN_GAP_MINUTES = 120.0
+# Landing hosts of national and ISP content filters. They replace the page for a home visitor.
+ISP_FILTER_HOSTS = ("internetpositif.id", "internet-positif.org", "komdigi.go.id", "kominfo.go.id", "uzone.id")
+
+# The home visitor gets a page that the datacenter visitor is kept away from.
+HIDING_OUTCOMES = ("cloaked_from_datacenter", "datacenter_sent_elsewhere")
 
 Fetch = Callable[[str], Awaitable[Any]]
 
@@ -76,14 +85,31 @@ def defang(url: str) -> str:
 
 
 def parse_feed(body: str) -> List[str]:
-    """URLs in feed order. Bare domains become ``https://`` URLs."""
-    items = json.loads(body) if body.lstrip().startswith("[") else body.splitlines()
+    """URLs, newest first. Bare domains become ``https://`` URLs."""
+    if body.lstrip().startswith("{"):
+        items = json.loads(body)["blacklist"][::-1]
+    else:
+        items = json.loads(body) if body.lstrip().startswith("[") else body.splitlines()
     urls = []
     for item in items:
         text = str(item).strip()
         if text and not text.startswith("#"):
             urls.append(text if "://" in text else f"https://{text}/")
     return list(dict.fromkeys(urls))
+
+
+def _feed_text(body: bytes) -> str:
+    if body[:2] == b"\x1f\x8b":
+        rows = gzip.decompress(body).decode("utf-8").splitlines()[1:]
+        return "\n".join(row.rsplit(",", 1)[0] for row in rows)
+    return body.decode("utf-8")
+
+
+def _host_or_empty(url: str) -> str:
+    try:
+        return urlsplit(url).hostname or ""
+    except ValueError:
+        return ""
 
 
 def build_sample(feeds: Dict[str, List[str]], limit: int) -> List[Dict[str, str]]:
@@ -94,10 +120,7 @@ def build_sample(feeds: Dict[str, List[str]], limit: int) -> List[Dict[str, str]
     while queues and len(picked) < limit:
         for name in list(queues):
             for url in queues[name]:
-                try:
-                    host = urlsplit(url).hostname
-                except ValueError:
-                    continue
+                host = _host_or_empty(url)
                 if host and host not in seen:
                     seen.add(host)
                     picked.append({"url": url, "feed": name})
@@ -121,7 +144,7 @@ async def scan_targets(
             try:
                 res = await fetch(target["url"])
             except Exception as exc:
-                return {**row, "status": 0, "error": type(exc).__name__, "html": ""}
+                return {**row, "status": 0, "error": type(exc).__name__, "error_detail": str(exc)[:200], "html": ""}
         return {
             **row,
             "status": res.status_code,
@@ -144,11 +167,45 @@ def page_delta(a: Dict[str, Any], b: Dict[str, Any]) -> float:
     return compute_cloaking_delta(a["html"], b["html"], base_status=a["status"], reg_status=b["status"])
 
 
+def site_of(host: str) -> str:
+    """The part of a host one owner controls: ``a.b.example.com`` -> ``example.com``.
+
+    Customers of a shared host (``x.pages.dev``) are separate sites.
+    """
+    labels = host.lower().rstrip(".").split(".")
+    for i in range(1, len(labels)):
+        if ".".join(labels[i:]) in SHARED_HOSTS:
+            return ".".join(labels[i - 1 :])
+    two_part_suffix = len(labels) > 2 and len(labels[-1]) == 2 and len(labels[-2]) <= 3
+    return ".".join(labels[-3:] if two_part_suffix else labels[-2:])
+
+
+def left_the_site(row: Dict[str, Any]) -> bool:
+    """The visitor was redirected to a different owner's site."""
+    asked = urlsplit(row["url"]).hostname or ""
+    return bool(row["status"]) and site_of(row.get("final_host") or asked) != site_of(asked)
+
+
+def is_isp_filter(row: Dict[str, Any]) -> bool:
+    host = row.get("final_host") or ""
+    return any(host == h or host.endswith(f".{h}") for h in ISP_FILTER_HOSTS)
+
+
 def classify(dc: Dict[str, Any], home: Dict[str, Any], control: Optional[Dict[str, Any]]) -> str:
     if home["status"] == 0 and dc["status"] == 0:
         return "dead"
+    if is_isp_filter(home):
+        return "filtered_by_isp"
     if home["status"] != 200:
         return "not_served_to_home"
+    # A 4xx or 5xx is a rate limit or an error, not a decoy: Google answers datacenters with a 429 page.
+    if (
+        dc["status"] == 200
+        and left_the_site(dc)
+        and not left_the_site(home)
+        and (control is None or left_the_site(control))
+    ):
+        return "datacenter_sent_elsewhere"
     if dc["status"] in BLOCKED_STATUSES:
         return "blocked_for_datacenter"
     if dc["status"] != 200:
@@ -174,6 +231,10 @@ def wilson_interval(hits: int, total: int, z: float = 1.96) -> List[float]:
     return [round(max(0.0, (centre - margin) / scale), 4), round(min(1.0, (centre + margin) / scale), 4)]
 
 
+def _is_live(home: Dict[str, Any]) -> bool:
+    return home["status"] == 200 and not is_isp_filter(home)
+
+
 def _gap_minutes(a: Dict[str, Any], b: Dict[str, Any]) -> float:
     t = [datetime.fromisoformat(r["scanned_at"].replace("Z", "+00:00")) for r in (a, b)]
     return abs((t[0] - t[1]).total_seconds()) / 60.0
@@ -195,6 +256,7 @@ def compare_scans(
         raise ValueError("the control scan covers different targets")
 
     outcomes: Counter[str] = Counter()
+    outcome_by_url: Dict[str, str] = {}
     findings: List[Dict[str, Any]] = []
     gap = 0.0
     for url, dc in dc_by_url.items():
@@ -202,19 +264,21 @@ def compare_scans(
         gap = max(gap, _gap_minutes(dc, home))
         outcome = classify(dc, home, control_by_url.get(url))
         outcomes[outcome] += 1
-        if outcome in ("cloaked_from_datacenter", "blocked_for_datacenter"):
+        outcome_by_url[url] = outcome
+        if outcome in HIDING_OUTCOMES or outcome == "blocked_for_datacenter":
             findings.append(
                 {
                     "url": defang(url),
                     "feed": dc.get("feed"),
                     "outcome": outcome,
                     "datacenter_status": dc["status"],
+                    "datacenter_landed_on": defang(dc.get("final_host") or ""),
                     "residential_harmful": is_harmful(home),
                     "delta": page_delta(dc, home),
                 }
             )
-    live = sum(1 for r in home_by_url.values() if r["status"] == 200)
-    cloaked = outcomes["cloaked_from_datacenter"]
+    live = sum(1 for r in home_by_url.values() if _is_live(r))
+    hiding = sum(outcomes[name] for name in HIDING_OUTCOMES)
     warnings = []
     if gap > MAX_SCAN_GAP_MINUTES:
         warnings.append(f"scans are up to {gap:.0f} minutes apart; some differences may be page changes")
@@ -226,9 +290,16 @@ def compare_scans(
         "targets": len(dc_by_url),
         "live_on_residential": live,
         "outcomes": dict(sorted(outcomes.items())),
-        "cloaked_from_datacenter": cloaked,
-        "cloaked_share_of_live": round(cloaked / live, 4) if live else 0.0,
-        "cloaked_share_95ci": wilson_interval(cloaked, live),
+        "hiding_from_datacenter": hiding,
+        "hiding_share_of_live": round(hiding / live, 4) if live else 0.0,
+        "hiding_share_95ci": wilson_interval(hiding, live),
+        "by_feed": {
+            feed: {
+                "live": sum(1 for u, h in home_by_url.items() if _is_live(h) and dc_by_url[u].get("feed") == feed),
+                "hiding": sum(1 for u, o in outcome_by_url.items() if o in HIDING_OUTCOMES and dc_by_url[u].get("feed") == feed),
+            }
+            for feed in sorted({str(r.get("feed")) for r in datacenter})
+        },
         "max_scan_gap_minutes": round(gap, 1),
         "warnings": warnings,
         "method": "Plain HTTP GET, no JavaScript: JavaScript cloaking is not counted, so this is a lower bound.",
@@ -245,7 +316,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Measure datacenter cloaking on fresh phishing sites.")
     sub = parser.add_subparsers(dest="command", required=True)
     p_sample = sub.add_parser("sample", help="Freeze a target list from public phishing feeds.")
-    p_sample.add_argument("--feed", action="append", choices=sorted(FEEDS), help="Repeatable; default all feeds.")
+    p_sample.add_argument("--feed", action="append", choices=sorted(FEEDS), help="Repeatable; default all phishing feeds.")
+    p_sample.add_argument("--exclude", type=Path, action="append", default=[], help="Skip hosts in an earlier targets file.")
     p_sample.add_argument("--limit", type=int, default=300)
     p_sample.add_argument("--out", type=Path, required=True)
     p_scan = sub.add_parser("scan", help="Fetch every target from this machine's network.")
@@ -265,8 +337,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.command == "sample":
         if args.limit < 1:
             parser.error("--limit must be positive")
-        names = args.feed or sorted(FEEDS)
-        feeds = {name: parse_feed(fetch_bytes(FEEDS[name]).decode("utf-8")) for name in names}
+        names = args.feed or [name for name in sorted(FEEDS) if name != "popular"]
+        feeds = {name: parse_feed(_feed_text(fetch_bytes(FEEDS[name]))) for name in names}
+        used = {
+            urlsplit(t["url"]).hostname
+            for path in args.exclude
+            for t in json.loads(path.read_text(encoding="utf-8"))["targets"]
+        }
+        feeds = {name: [u for u in urls if _host_or_empty(u) not in used] for name, urls in feeds.items()}
         targets = build_sample(feeds, args.limit)
         args.out.write_text(json.dumps({"sampled_at": _now(), "targets": targets}, indent=1), encoding="utf-8")
         print(f"{len(targets)} targets -> {args.out}")

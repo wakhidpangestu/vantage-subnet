@@ -335,3 +335,25 @@ test("live parser contract helpers handle evidence_bytes32, blocked, no FNV hash
   assert.equal(guardParsed.domainlessFirewall.address_poisoning_detected, false);
   assert.equal(guardParsed.simulation.engine, "revm-43");
 });
+
+test("GET /v1/check answers from the public blocklists while the gateway is offline", async () => {
+  const seen = [];
+  const publicCheckImpl = async (url) => {
+    seen.push(url);
+    return { ok: true, blocked: true, verdict: "BLOCKED_PUBLIC_BLOCKLIST", execution_mode: "public_lists" };
+  };
+  const down = async () => {
+    throw new Error("connect timeout");
+  };
+  const options = { fetchImpl: down, publicCheckImpl, env: { VANTAGE_API_BASE: "https://gateway.example.com" } };
+  const request = new Request("https://portal.example.com/api/gateway/v1/check?url=https%3A%2F%2Flisted.example%2F");
+  const body = JSON.parse((await proxyGatewayRequest(request, ["v1", "check"], options)).bodyText);
+  assert.deepEqual(seen, ["https://listed.example/"]);
+  assert.equal(body.blocked, true);
+  assert.equal(body.execution_mode, "public_lists");
+  assert.equal(body.gateway_reachable, false);
+
+  const feed = await proxyGatewayRequest(new Request("https://portal.example.com/api/gateway/v1/feed"), ["v1", "feed"], options);
+  assert.equal(JSON.parse(feed.bodyText).execution_mode, "offline_replay");
+  assert.equal(seen.length, 1);
+});

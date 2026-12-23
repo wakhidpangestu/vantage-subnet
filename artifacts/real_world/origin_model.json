@@ -1,0 +1,100 @@
+{
+  "schema": "vantage-origin-model/2",
+  "data": {
+    "phishing": "metamask and scamsniffer daily snapshots 2026-07-26 to 2026-12-13, pinned in blocklist_manifest.json",
+    "crux_sha256": "68ea8076febd92a87c13e7d9f66c00d66e35c8c8359b5ab7dfe3d56cd5f82d66",
+    "ethereum_lists_chains_commit": "9208aeeacc41ec990b8f156434000c4f1ddd95e6",
+    "trustwallet_assets_commit": "bb183f793875162bf24b464831a8a80a3ca90381",
+    "train": {
+      "phishing": 535235,
+      "popular": 450056,
+      "crypto_sites": 2996
+    },
+    "phishing_test_window": [
+      "2026-12-13",
+      "2026-12-23"
+    ]
+  },
+  "model": {
+    "model": "logistic regression over hashed character n-grams",
+    "buckets": 65536,
+    "ngrams": [
+      3,
+      4,
+      5
+    ],
+    "numeric_features": 6,
+    "features": 65542,
+    "hash": "fnv1a32(utf8 n-gram of '^host$') % buckets",
+    "threshold_high_risk": 0.999971,
+    "trained_on_lists_up_to": "2026-12-13",
+    "onnx_bytes": 262348,
+    "onnx_vs_sklearn_max_abs_diff": 2.384185791015625e-07
+  },
+  "at_high_risk_threshold": {
+    "crypto_test": {
+      "n": 650,
+      "flagged": 10,
+      "share": 0.0154,
+      "ci95": [
+        0.0084,
+        0.0281
+      ]
+    },
+    "popular_test": {
+      "n": 100000,
+      "flagged": 84,
+      "share": 0.0008,
+      "ci95": [
+        0.0007,
+        0.001
+      ]
+    },
+    "live_defi": {
+      "n": 20,
+      "flagged": 11,
+      "share": 0.55,
+      "ci95": [
+        0.3421,
+        0.7418
+      ]
+    },
+    "new_metamask": {
+      "n": 4147,
+      "flagged": 2152,
+      "share": 0.5189,
+      "ci95": [
+        0.5037,
+        0.5341
+      ]
+    },
+    "new_scamsniffer": {
+      "n": 2064,
+      "flagged": 278,
+      "share": 0.1347,
+      "ci95": [
+        0.1206,
+        0.1501
+      ]
+    }
+  },
+  "live_defi_flagged": [
+    "aerodrome.finance",
+    "app.morpho.org",
+    "app.pendle.finance",
+    "app.uniswap.org",
+    "curve.finance",
+    "eigencloud.xyz",
+    "jup.ag",
+    "pancake.xyz",
+    "polymarket.com",
+    "stake.lido.fi",
+    "stargate.finance"
+  ],
+  "limits": [
+    "The score reads the domain name only. It cannot see page content.",
+    "Bucket count and regularisation were compared on this same phishing test window. Re-test on later domains.",
+    "The list operators' own choices decide what counts as phishing here.",
+    "A score is a caution, never a block on its own."
+  ]
+}

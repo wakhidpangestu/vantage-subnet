@@ -448,7 +448,7 @@ export function EditorialChaptersSection() {
                   <span className="size-1.5 rounded-full bg-fg" />
                   Vantage Flow
                 </span>
-                <span className="font-mono text-[11.5px] text-dim">8 canonical regions</span>
+                <span className="font-mono text-[11.5px] text-dim">8 region codes, 1 with a home miner</span>
               </div>
               <div className="space-y-2.5 font-mono text-[12px]">
                 {[

@@ -15,7 +15,7 @@ const PREVIEW_TABS = [
     breadcrumb: "/workbench · Inspector",
     windowTitle: "Differential Probe",
     caption:
-      "Compare US-DC datacenter decoys against regional residential witnesses across 8 canonical zones (APAC-ID/SG/VN, EU-DE/GB, US-DC/EAST, LATAM-BR).",
+      "Compare US-DC datacenter decoys against regional residential witnesses by region code. One region (APAC-ID) has a home miner so far.",
   },
   {
     id: "telemetry",
@@ -478,7 +478,7 @@ export function ProductHubSection() {
               <div className="dot-grid flex-1 overflow-y-auto p-3.5 sm:p-8">
                 <div className="flex flex-col justify-between gap-3 border-b border-white/[.07] pb-3.5 sm:flex-row sm:items-center sm:gap-4 sm:pb-5">
                   <div className="text-left">
-                    <div className="font-mono text-[11.5px] text-dim">{currentTab.windowTitle}</div>
+                    <div className="font-mono text-[11.5px] text-dim">{currentTab.windowTitle}{currentTab.id === "globe" ? "" : " · example data"}</div>
                     <p className="mt-1 max-w-[60ch] text-[13px] text-body sm:text-[14px]">{currentTab.caption}</p>
                   </div>
                   <Link
@@ -594,14 +594,14 @@ export function ProductHubSection() {
                   <div className="mt-6 rounded-card border border-white/[.07] bg-inner-grad p-5 text-left">
                     <div className="grid grid-cols-2 gap-3 font-mono text-[12px] sm:grid-cols-4">
                       {[
-                        { reg: "APAC-ID", city: "Jakarta", bound: "200 km/ms verified", ms: "1,420 ms" },
-                        { reg: "APAC-SG", city: "Singapore", bound: "200 km/ms verified", ms: "1,180 ms" },
-                        { reg: "APAC-VN", city: "Ho Chi Minh", bound: "200 km/ms verified", ms: "1,310 ms" },
-                        { reg: "EU-DE", city: "Frankfurt", bound: "200 km/ms verified", ms: "980 ms" },
-                        { reg: "EU-GB", city: "London", bound: "200 km/ms verified", ms: "1,020 ms" },
-                        { reg: "US-DC", city: "Washington DC", bound: "Baseline anchor", ms: "184 ms" },
-                        { reg: "US-EAST", city: "Ashburn", bound: "200 km/ms verified", ms: "210 ms" },
-                        { reg: "LATAM-BR", city: "Sao Paulo", bound: "200 km/ms verified", ms: "1,690 ms" },
+                        { reg: "APAC-ID", city: "Jakarta", bound: "Home miner, scored Dec 15" },
+                        { reg: "APAC-SG", city: "Singapore", bound: "Held by a Hong Kong VM" },
+                        { reg: "APAC-VN", city: "Ho Chi Minh", bound: "No miner yet" },
+                        { reg: "EU-DE", city: "Frankfurt", bound: "No miner yet" },
+                        { reg: "EU-GB", city: "London", bound: "No miner yet" },
+                        { reg: "US-DC", city: "Washington DC", bound: "Validator baseline" },
+                        { reg: "US-EAST", city: "Ashburn", bound: "No miner yet" },
+                        { reg: "LATAM-BR", city: "Sao Paulo", bound: "No miner yet" },
                       ].map((node) => (
                         <div
                           key={node.reg}
@@ -613,7 +613,7 @@ export function ProductHubSection() {
                           </div>
                           <div className="mt-1 text-muted">{node.city}</div>
                           <div className="mt-2 text-[11px] text-dim">
-                            {node.ms} · {node.bound}
+                            {node.bound}
                           </div>
                         </div>
                       ))}
@@ -842,7 +842,7 @@ export function ProductHubSection() {
                     <div className="lab-prow">
                       <span className="lab-pin">
                         <i className="sock on" style={{ "--c": "var(--green)" } as React.CSSProperties} />
-                        <em>8-Region .tlsn</em>
+                        <em>2PC-TLS .tlsn</em>
                       </span>
                       <span className="lab-pout text-fg">NetUID 682</span>
                     </div>

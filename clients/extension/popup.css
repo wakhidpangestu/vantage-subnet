@@ -302,6 +302,11 @@ h1 {
   border-color: var(--amber-border);
 }
 
+.verdict-summary.summary-neutral {
+  background: transparent;
+  color: inherit;
+}
+
 .verdict-summary.summary-safe {
   background: var(--green-bg);
   color: var(--green);

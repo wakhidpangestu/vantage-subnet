@@ -1002,7 +1002,7 @@ export function SignalMap({
             Geo-Vantage 3D Signal Globe
           </span>
           <span className="hidden font-mono text-[11px] text-dim sm:inline">
-            US-DC baseline across 8 canonical regions
+            US-DC baseline and 8 region codes
           </span>
         </div>
 

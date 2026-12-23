@@ -31,6 +31,7 @@ import {
 } from "@/lib/vantage-data";
 import { findRealCaseByUrl } from "@/lib/real-cases";
 import { validateUrlOrDomainInput } from "@/lib/input-validation.mjs";
+import { PublicCheckStrip } from "@/components/PublicCheckStrip";
 import { VantageSelect } from "@/components/VantageSelect";
 
 interface CloakingInspectorProps {
@@ -201,6 +202,7 @@ export function CloakingInspector({
   const [errorState, setErrorState] = useState<{ status: number | null; detail: string } | null>(
     null,
   );
+  const [checkedUrl, setCheckedUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const seqRef = useRef(0);
   const lastHandledNonceRef = useRef<number | null>(null);
@@ -215,7 +217,7 @@ export function CloakingInspector({
       if (!targetUrl.trim()) {
         setErrorState({
           status: null,
-          detail: "Enter a dApp URL or click a Quick Sample case below to run a differential probe.",
+          detail: "Enter a dApp URL or click a demo case below to run a differential probe.",
         });
         return;
       }
@@ -229,6 +231,8 @@ export function CloakingInspector({
         });
         return;
       }
+      // Demo cases are recorded replays, so only a site the visitor typed is looked up.
+      setCheckedUrl(findRealCaseByUrl(targetUrl) ? null : targetUrl.trim());
       const seq = ++seqRef.current;
       setLoading(true);
       setErrorState(null);
@@ -380,9 +384,9 @@ export function CloakingInspector({
       ? "Probing..."
       : "Standby"
     : isDns422Replay
-      ? "Verified Case Replay (Domain Sinkholed / Live DNS 422)"
+      ? "Synthetic demo (no live site)"
       : isOfflineReplay
-        ? "Deterministic Proof · NetUID 682"
+        ? "Synthetic demo (no live site)"
         : `${runtime.label} (POST /v1/scan)`;
   const matchedCase = verdict ? findRealCaseByUrl(verdict.targetUrl) : null;
   const effectiveStateDiff = verdict?.stateDiff ?? matchedCase?.stateDiff ?? null;
@@ -543,7 +547,7 @@ export function CloakingInspector({
 
           <div className="mt-4 border-t border-white/[.07] pt-3.5">
             <div className="mb-2 flex items-center justify-between gap-2 text-[11.5px] text-dim">
-              <span className="font-medium">Quick sample cases</span>
+              <span className="font-medium">Demo cases (synthetic pages, not live sites)</span>
             </div>
             <div
               data-testid="inspector-quick-samples"
@@ -569,6 +573,8 @@ export function CloakingInspector({
               })}
             </div>
           </div>
+
+          <PublicCheckStrip url={checkedUrl} className="mt-4" />
 
           {errorState && (
             <div
@@ -713,7 +719,7 @@ export function CloakingInspector({
                 <div className="min-w-0 bg-[#19191c] p-3.5 sm:p-4">
                   <div className="text-[11.5px] text-dim">Probe Cache</div>
                   <div className="mt-1 font-mono text-[13.5px] font-medium text-fg sm:text-[14px]">
-                    {verdict.cached ? "Cached (<1ms)" : "Fresh Probe"}
+                    {isOfflineReplay ? "Not probed (demo)" : verdict.cached ? "Cached (<1ms)" : "Fresh Probe"}
                   </div>
                 </div>
 
@@ -721,10 +727,10 @@ export function CloakingInspector({
                   <div className="text-[11.5px] text-dim">Engine Runtime</div>
                   <div
                     className={`mt-1 truncate font-mono text-[13.5px] font-medium sm:text-[14px] ${
-                      isOfflineReplay ? "text-green" : "text-green"
+                      isOfflineReplay ? "text-yellow" : "text-green"
                     }`}
                   >
-                    {isOfflineReplay ? "Snapshot · NetUID 682" : runtime.label}
+                    {isOfflineReplay ? "None (demo)" : runtime.label}
                   </div>
                 </div>
               </div>
@@ -912,7 +918,7 @@ export function CloakingInspector({
               {matchedCase && verdict.isSimulated === true ? (
                 <div className="mt-4 border-t border-white/[.07] pt-3.5">
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-1 text-[11.5px] text-dim">
-                    <span>8-Region 2PC-TLS Reference RTT Matrix</span>
+                    <span>Example round-trip times by region (demo)</span>
                     <span className="font-mono">US-DC baseline vs residential witnesses</span>
                   </div>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
@@ -981,8 +987,8 @@ export function CloakingInspector({
               Ready to compare US-DC baseline vs residential witnesses
             </div>
             <p className="mx-auto mt-1.5 max-w-lg text-[13px] leading-relaxed text-dim">
-              Paste any dApp URL above or click one of the Quick Sample cases to run a differential
-              cloaking inspection across 8 global regions.
+              Paste any dApp URL above or click one of the demo cases to see what a
+              cloaked page looks like.
             </p>
           </div>
         )}
@@ -1010,8 +1016,8 @@ export function CloakingInspector({
               Ready to compare US-DC baseline vs residential witnesses
             </div>
             <p className="mx-auto mt-1.5 max-w-lg text-[13px] leading-relaxed text-dim">
-              Paste any dApp URL above or click one of the Quick Sample cases to run a differential
-              cloaking inspection across 8 global regions.
+              Paste any dApp URL above or click one of the demo cases to see what a
+              cloaked page looks like.
             </p>
           </div>
         )}

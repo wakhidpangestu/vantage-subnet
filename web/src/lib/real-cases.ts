@@ -2,7 +2,6 @@ import type {
   DecodedSelector,
   ScanVerdict,
   StateDiffPreview,
-  ThreatFeedItem,
   VantagePreset,
   VantageRegion,
   ZkTlsWitnessMetadata,
@@ -123,6 +122,7 @@ function buildRegionalRttMap(offsetMs: number) {
   };
 }
 
+/** Hand-written demo cases. None of these pages, hashes or witnesses was captured from a live site. */
 export const REAL_CASE_RECORDS: RealCaseRecord[] = [
   {
     id: "permit2-geo",
@@ -505,7 +505,7 @@ export const REAL_CASE_RECORDS: RealCaseRecord[] = [
   },
   {
     id: "uniswap-clean",
-    label: "Verified Clean Baseline (Uniswap v4)",
+    label: "Clean Page (Uniswap)",
     shortLabel: "Uniswap v4 Clean",
     tag: "Clean 200",
     url: "https://app.uniswap.org",
@@ -634,12 +634,12 @@ export function buildRealCaseScanVerdict(
       residentialAsn: regionMeta.asnLabel,
       pbqcRttMs: regionMeta.pbqcLocalMs,
     },
-    probeSource: isDns422 ? "verified_case_replay_422" : "deterministic_proof_replay",
+    probeSource: isDns422 ? "verified_case_replay_422" : "synthetic_demo_replay",
     executionMode: isDns422 ? "verified_case_replay_422" : "verified_snapshot",
     isSimulated: true,
     verdictDisclaimer: isDns422
       ? "VERIFIED_CASE_REPLAY_LIVE_DNS_422"
-      : "VERIFIED_NETUID_682_SNAPSHOT_REPLAY",
+      : "SYNTHETIC_DEMO_REPLAY",
     mode: "demo",
     checkedAt: new Date().toISOString(),
     baseline: {
@@ -676,23 +676,3 @@ export function buildRealCaseScanVerdict(
     },
   };
 }
-
-export const REAL_CASE_FEED_ITEMS: ThreatFeedItem[] = REAL_CASE_RECORDS.filter(
-  (c) => c.isMalicious,
-).map((c, idx) => ({
-  id: `vt-real-${idx + 1}`,
-  domain: c.url.replace(/^https?:\/\//, ""),
-  sanitizedUrl: c.url,
-  targetRegion: c.defaultRegion,
-  cloakingDelta: c.cloakingDelta,
-  primarySelector: c.selectors[0]
-    ? `${c.selectors[0].selector} (${c.tag})`
-    : "DOM divergence",
-  evidenceHash: `${c.evidenceHash.slice(0, 8)}...${c.evidenceHash.slice(-6)}`,
-  fullEvidenceHash: c.evidenceHash,
-  distinctSlash24: c.consensusSlash24Count,
-  scanCount: c.consensusSlash24Count + 2,
-  detectedAgo: idx === 0 ? "18s ago" : idx === 1 ? "2m ago" : idx === 2 ? "4m ago" : "6m ago",
-  anchoredOnChain: idx === 0,
-  isSimulated: true,
-}));

@@ -79,7 +79,7 @@ export const VERIFIED_NETUID_682_SNAPSHOT = Object.freeze({
     { uid: 3, role: "Legacy EU-DE Miner", region: "EU-DE", asnTier: "residential", validatorPermit: false, hotkeyPrefix: "5HgBmYKm", weight: 0.0, incentive: 0.0, legacyInactive: true },
     { uid: 4, role: "APAC-ID Residential CGNAT Miner (1.0x via vantage relay, AS142319)", region: "APAC-ID", asnTier: "residential", validatorPermit: true, hotkeyPrefix: "5FvErcTz", egressIp: "103.26.188.5", weight: 0.828069, incentive: 0.828061, emissionAlpha: 122.2236 },
     { uid: 5, role: "Legacy US-DC Canary Adversary", region: "US-DC", asnTier: "datacenter", validatorPermit: false, hotkeyPrefix: "5G6ttbtw", weight: 0.0, incentive: 0.0, legacyInactive: true },
-    { uid: 6, role: "APAC-ID Azure SG Miner (0.25x AS8075, independent coldkey)", region: "APAC-ID", asnTier: "datacenter", validatorPermit: true, hotkeyPrefix: "5ELXZ6Tu", axon: "48.193.41.41:8091", weight: 0.083536, incentive: 0.083528, emissionAlpha: 12.3296 },
+    { uid: 6, role: "APAC-ID Azure Indonesia Miner (0.25x AS8075, independent coldkey)", region: "APAC-ID", asnTier: "datacenter", validatorPermit: true, hotkeyPrefix: "5ELXZ6Tu", axon: "48.193.41.41:8091", weight: 0.083536, incentive: 0.083528, emissionAlpha: 12.3296 },
     { uid: 7, role: "APAC-SG Azure HK Miner (0.25x AS8075, independent coldkey)", region: "APAC-SG", asnTier: "datacenter", validatorPermit: true, hotkeyPrefix: "5DRmpwMA", axon: "20.205.40.66:8092", weight: 0.003236, incentive: 0.003220, emissionAlpha: 0.4774 },
   ],
 });

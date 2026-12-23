@@ -23,7 +23,6 @@ import {
   pickNonEmptyString as pickNonEmptyStringHelper,
 } from "./vantage-contracts.mjs";
 import {
-  REAL_CASE_FEED_ITEMS,
   REAL_CASE_PRESETS,
   REAL_CASE_RECORDS,
   buildRealCaseScanVerdict,
@@ -70,7 +69,6 @@ const CANONICAL_REGION_ORDER: readonly string[] = [
   "LATAM-BR",
 ];
 
-const DEMO_FEED: ThreatFeedItem[] = REAL_CASE_FEED_ITEMS;
 
 function shortHash(seed: string): string {
   let h = 2166136261;
@@ -1068,7 +1066,7 @@ const VERIFIED_SNAPSHOT_MINERS: MinerTelemetryRow[] = [
     tierMultiplier: 0.25,
     ipPrefixHash: "a258f7b2a59b9232",
     hardGatePassed: true,
-    hardGateReason: "Azure SG 48.193.41.41:8091 (AS8075, 0.25x datacenter cap): CRv3 weight 0.083536, settled incentive 0.083528 (u16=5474, 8.35%, 12.3296 TAO-alpha) at last_step 8,664,943",
+    hardGateReason: "Azure Indonesia 48.193.41.41:8091 (AS8075, 0.25x datacenter cap): CRv3 weight 0.083536, settled incentive 0.083528 (u16=5474, 8.35%, 12.3296 TAO-alpha) at last_step 8,664,943",
     canaryPassed: true,
     sybilFactor: 1.0,
     latencyMs: 1835.68,
@@ -1389,7 +1387,7 @@ export function formatRelativeTimestamp(isoString: unknown): string {
 
 export async function fetchFeedWithFallback(): Promise<FeedPayload> {
   const offlineFallback: FeedPayload = {
-    items: DEMO_FEED,
+    items: [],
     mode: "demo",
     isOfflineFallback: true,
     isStrictDisabled: false,

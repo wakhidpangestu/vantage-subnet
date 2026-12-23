@@ -47,6 +47,7 @@ contracts/forge-test.log
 
 # CI Artifacts (track verified Phase 3 proof receipts only)
 artifacts/*
+!artifacts/real_world/
 !artifacts/rounds/
 !artifacts/field_study/
 artifacts/field_study/*
@@ -63,7 +64,6 @@ artifacts/phase3/*
 !artifacts/phase3/tier0_revm_mainnet_fork.json
 !artifacts/phase3/tier1_quickjs_benchmark.json
 !artifacts/phase3/tier0_solana_litesvm_mainnet_fork.json
-!artifacts/phase3/tier1_domain_classifier.json
 !artifacts/phase3/tier2_tlsnotary_witness.json
 !artifacts/phase3/tier2_tlsnotary_protocol_e2e.json
 !artifacts/phase3/finney_block_8703021_comparison.json

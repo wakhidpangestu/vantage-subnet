@@ -49,6 +49,10 @@ const RPC_TIMEOUT_MS = 7500;
 const HEALTH_TIMEOUT_MS = 3000;
 const KEY_VERIFY_TIMEOUT_MS = 5000;
 const SCAN_TIMEOUT_MS = 15000;
+// Checks both public phishing blocklists. Runs on the portal host, so it works while the subnet is off.
+const PUBLIC_CHECK_URL = "https://vantage-subnet.vercel.app/api/check";
+// Longer than the portal's own list download limit (8 s), shorter than the page's wait (10.5 s).
+const PUBLIC_CHECK_TIMEOUT_MS = 9500;
 
 const verdictCache = new Map();
 const tabState = new Map();
@@ -546,6 +550,35 @@ function isPhishingOrCloakedResult(data) {
   );
 }
 
+/** Public blocklist answer for a page, or null when it cannot be reached. Never throws. */
+async function fetchPublicCheck(rawUrl) {
+  try {
+    const page = new URL(String(rawUrl || ""));
+    if (!page.hostname.includes(".") || isLoopbackHostname(page.hostname)) {
+      return null;
+    }
+    // Host and path only: query strings can hold private values.
+    const target = page.origin + page.pathname;
+    const resp = await fetchWithTimeout(
+      `${PUBLIC_CHECK_URL}?url=${encodeURIComponent(target)}`,
+      { method: "GET" },
+      PUBLIC_CHECK_TIMEOUT_MS
+    );
+    if (!resp.ok) {
+      return null;
+    }
+    const data = await resp.json();
+    return data && data.ok === true && data.execution_mode === "public_lists" ? data : null;
+  } catch (_err) {
+    return null;
+  }
+}
+
+function publicCheckSignals(pub) {
+  const listed = Array.isArray(pub.listed_by) ? pub.listed_by : [];
+  return listed.map((hit) => "public_blocklist:" + String(hit.list));
+}
+
 async function checkUrlVerdict(url, forceRefresh) {
   const safeUrl = sanitizePageUrl(url);
   const localPhish = detectClientPhishingLure(safeUrl);
@@ -566,6 +599,7 @@ async function checkUrlVerdict(url, forceRefresh) {
   }
 
   const endpoint = `${settings.apiBaseUrl}/v1/check?url=${encodeURIComponent(safeUrl)}&region=${encodeURIComponent(settings.region)}`;
+  const publicCheck = fetchPublicCheck(safeUrl);
   let data;
   try {
     const resp = await fetchWithTimeout(
@@ -609,7 +643,35 @@ async function checkUrlVerdict(url, forceRefresh) {
         cached: false
       };
     }
-    throw err;
+    const pub = await publicCheck;
+    if (!pub) {
+      throw err;
+    }
+    data = {
+      sanitizedUrl: safeUrl,
+      blocked: pub.blocked === true,
+      is_cloaked: false,
+      status_class: pub.status_class,
+      verdict: pub.verdict,
+      reason: pub.reason,
+      risk_score: pub.blocked === true ? 0.95 : 0.0,
+      cloaking_delta: 0.0,
+      drainer_signals: publicCheckSignals(pub),
+      execution_mode: "public_lists",
+      cached: false
+    };
+  }
+
+  const listed = await publicCheck;
+  if (listed && listed.blocked === true && !isPhishingOrCloakedResult(data)) {
+    data = Object.assign({}, data, {
+      blocked: true,
+      status_class: "phishing_risk",
+      verdict: listed.verdict,
+      reason: listed.reason,
+      risk_score: Math.max(Number(data.risk_score || 0), 0.95),
+      drainer_signals: (Array.isArray(data.drainer_signals) ? data.drainer_signals : []).concat(publicCheckSignals(listed))
+    });
   }
 
   if (localPhish.isPhishing && !isPhishingOrCloakedResult(data)) {
@@ -764,6 +826,7 @@ async function guardRpcPayload(payload, tabId) {
     }
   }
 
+  const publicCheck = originKey ? fetchPublicCheck(originKey) : Promise.resolve(null);
   let resp;
   try {
     resp = await fetchWithTimeout(
@@ -783,15 +846,26 @@ async function guardRpcPayload(payload, tabId) {
     const rawMsg = err && err.message ? err.message : timedOut ? "Request aborted on timeout" : "Gateway unreachable";
     // Offline, the built-in lure check still applies: never fail open on a look-alike origin.
     const originLure = originKey ? detectClientPhishingLure(originKey) : { isPhishing: false, signals: [] };
-    if (originLure.isPhishing) {
-      const verdict = originLure.punycodeHomograph ? "BLOCKED_PUNYCODE_HOMOGRAPH" : "BLOCKED_PHISHING_RISK";
-      const reasons = ["Look-alike or impersonating origin (offline check): " + originLure.signals.join(", ")];
+    const listed = await publicCheck;
+    const onPublicList = Boolean(listed && listed.blocked === true);
+    if (originLure.isPhishing || onPublicList) {
+      const verdict = onPublicList
+        ? listed.verdict
+        : originLure.punycodeHomograph
+          ? "BLOCKED_PUNYCODE_HOMOGRAPH"
+          : "BLOCKED_PHISHING_RISK";
+      const reasons = [
+        onPublicList
+          ? listed.reason
+          : "Look-alike or impersonating origin (offline check): " + originLure.signals.join(", ")
+      ];
+      const tierExecuted = onPublicList ? "public_lists" : "extension_client_heuristic";
       await appendGuardHistory({
         origin: originKey,
         method: body.method || "unknown",
         verdict,
         reason: reasons[0],
-        tier_executed: "extension_client_heuristic"
+        tier_executed: tierExecuted
       });
       if (typeof tabId === "number" && tabId >= 0) {
         recordTabUpdate(tabId, { badgeStatus: "BLK", gatewayError: rawMsg });
@@ -804,8 +878,12 @@ async function guardRpcPayload(payload, tabId) {
         blocked: true,
         verdict,
         reasons,
-        warnings: ["Gateway unreachable: decided by the built-in check only"],
-        tier_executed: "extension_client_heuristic"
+        warnings: [
+          onPublicList
+            ? "Gateway unreachable: decided by public phishing blocklists"
+            : "Gateway unreachable: decided by the built-in check only"
+        ],
+        tier_executed: tierExecuted
       };
     }
     const errMsg = timedOut
@@ -844,7 +922,16 @@ async function guardRpcPayload(payload, tabId) {
     throw err;
   }
 
-  const data = await resp.json();
+  let data = await resp.json();
+  const listed = data.blocked === true ? null : await publicCheck;
+  if (listed && listed.blocked === true) {
+    data = Object.assign({}, data, {
+      allowed: false,
+      blocked: true,
+      verdict: listed.verdict,
+      reasons: (Array.isArray(data.reasons) ? data.reasons : []).concat(listed.reason)
+    });
+  }
   if (data.blocked === true) {
     const reasons = Array.isArray(data.reasons) ? data.reasons : [];
     await appendGuardHistory({

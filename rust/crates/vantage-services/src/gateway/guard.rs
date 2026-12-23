@@ -1969,7 +1969,11 @@ fn origin_ml_score(origin: Option<&str>) -> Value {
         return Value::Null;
     };
     match clf.score(origin) {
-        Ok(s) => serde_json::to_value(s).unwrap_or(Value::Null),
+        Ok(mut s) => {
+            // Phishing copies brand names, so the model scores real brand hosts high as well.
+            s.high_risk &= !is_verified_defi_origin_default(&s.host);
+            serde_json::to_value(s).unwrap_or(Value::Null)
+        }
         Err(_) => Value::Null,
     }
 }

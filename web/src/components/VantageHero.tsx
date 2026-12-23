@@ -30,6 +30,7 @@ import { REAL_CASE_RECORDS } from "@/lib/real-cases";
 import { BUILT_WITH_TOOLS, BittensorTauMark, POWERED_BY_CHAINS } from "@/components/brand/BrandStackIcons";
 import { VantageMark } from "@/components/brand/VantageLogo";
 import { MOTION_MQ, useStage } from "@/components/motion/SmoothScroll";
+import { PublicCheckStrip } from "@/components/PublicCheckStrip";
 import { VantageSelect } from "@/components/VantageSelect";
 
 interface VantageHeroProps {
@@ -88,6 +89,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
   const [verdict, setVerdict] = useState<ScanVerdict | null>(null);
   const [loading, setLoading] = useState(false);
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
+  const [checkedUrl, setCheckedUrl] = useState<string | null>(null);
   const seqRef = useRef(0);
   const subnetStatus = useSubnetStatus();
   const testnet = subnetStatus;
@@ -147,7 +149,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
 
   const runDispatch = useCallback(async (targetUrl: string, targetRegion: VantageRegion) => {
     if (!targetUrl.trim()) {
-      setErrorDetail("Paste a dApp URL or click a Quick Sample below to probe across 8 global regions.");
+      setErrorDetail("Paste a dApp URL or click a demo case below.");
       return;
     }
     const validated = validateUrlOrDomainInput(targetUrl);
@@ -231,6 +233,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
     setActivePresetId(presetId);
     const found = HERO_DISPATCH_PRESETS.find((p) => p.id === presetId);
     if (!found) return;
+    setCheckedUrl(null);
     setUrlInput(found.url);
     setRegion(found.region);
     void runDispatch(found.url, found.region);
@@ -238,6 +241,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
 
   function handleRunSubmit(e?: React.FormEvent) {
     if (e) e.preventDefault();
+    setCheckedUrl(validateUrlOrDomainInput(urlInput).ok ? urlInput.trim() : null);
     void runDispatch(urlInput, region);
   }
 
@@ -297,7 +301,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
     health && telemetry && telemetry.executionMode !== "offline_demo"
       ? String(telemetry.miners.length)
       : String(subnetStatus?.minersCount ?? 8);
-  const flaggedCountDisplay = feed ? String(feed.items.length) : "4";
+  const flaggedCountDisplay = feed && !feed.isOfflineFallback ? String(feed.items.length) : null;
   const liveFinneyBlock =
     testnet?.finney.reachable && testnet.finney.blockNumber !== null
       ? testnet.finney.blockNumber
@@ -402,7 +406,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
           className="lh-up mt-1 text-[clamp(14px,1.5vw,20px)] leading-tight text-dim sm:text-[clamp(16px,1.5vw,20px)]"
           style={{ "--d": "0.22s" } as React.CSSProperties}
         >
-          Hybrid Rust-First Runtime · Tier-0 revm/LiteSVM + 2 MiB QuickJS + vantage-tlsn (2PC-TLS) + PBQC RTT
+          Paste a link. We check it against two public phishing lists right away, and home miners open the sites nobody has listed.
         </p>
 
         {/* Deterministic Proof Strip Above the Fold */}
@@ -412,10 +416,10 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
           style={{ "--d": "0.27s" } as React.CSSProperties}
         >
           {[
-            { value: "30.68 µs Rust Parse", note: "Tier-0/1 hot-path drainer AST" },
-            { value: "8 Region Codes", note: "1 residential region live (APAC-ID)" },
-            { value: "77/77 Foundry Tests", note: "Merkle Registry v3" },
-            { value: "200 km/ms PBQC RTT", note: "TLS presentation cap <= 25 ms · geo-RTT + 45 ms jitter" },
+            { value: "466,487 domains", note: "Reported phishing, checked on every link" },
+            { value: "27.3% on MetaMask", note: "What its list alone covers of the two" },
+            { value: "6 of 696 hid", note: "Live phishing sites that dodged our cloud" },
+            { value: "0.08% false alarms", note: "Domain model on 100,000 popular sites" },
           ].map((metric) => (
             <div
               key={metric.value}
@@ -424,10 +428,18 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
               <div className="truncate font-mono text-[12px] font-medium text-green sm:text-[12.5px]">
                 {metric.value}
               </div>
-              <div className="mt-0.5 truncate text-[11px] text-dim">{metric.note}</div>
+              <div className="mt-0.5 text-[11px] leading-snug text-dim">{metric.note}</div>
             </div>
           ))}
         </div>
+        <a
+          href="https://github.com/wakhidpangestu/vantage-subnet/blob/main/docs/real-world-evidence.md"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-1.5 inline-block text-[11.5px] text-dim underline underline-offset-2 hover:text-fg"
+        >
+          Measured on live data, 23 Dec 2026. Method and limits
+        </a>
 
         {/* Powered by / Built with Row */}
         <div
@@ -566,6 +578,8 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
             </Link>
           </div>
 
+          <PublicCheckStrip url={checkedUrl} className="mt-4" />
+
           {errorDetail && (
             <div
               role="alert"
@@ -677,7 +691,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                               value={activePresetId ?? "custom"}
                               onChange={(val) => handlePresetChange(val)}
                               options={[
-                                { value: "custom", label: "Select Quick Sample..." },
+                                { value: "custom", label: "Select a demo case..." },
                                 ...HERO_DISPATCH_PRESETS.map((p) => ({
                                   value: p.id,
                                   label: p.label,
@@ -761,7 +775,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                             data-testid="hero-idle-prompt"
                             className="my-2 rounded-inner border border-white/[.07] bg-[#0b0b0d]/90 px-3 py-2.5 text-[12px] leading-relaxed text-muted"
                           >
-                            Paste a dApp URL or click a Quick Sample below to probe across 8 global regions.
+                            Paste a dApp URL or click a demo case below.
                           </div>
                         ) : null}
 
@@ -823,9 +837,9 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                                 ? "probing..."
                                 : verdict
                                   ? isDns422Replay
-                                    ? "Verified Case Replay (Live DNS 422)"
+                                    ? "Synthetic demo (no live site)"
                                     : isOfflineReplay
-                                      ? "Verified Snapshot · NetUID 682"
+                                      ? "Synthetic demo (no live site)"
                                       : `${scanRuntime.label} (POST /v1/scan)`
                                   : "Ready · 1-vs-7 regional quorum"}
                             </span>
@@ -952,7 +966,8 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                           </div>
                           <div className="lab-prow mt-1">
                             <span className="font-mono text-[11px] text-dim">
-                              Miners {activeMinersDisplay} · Flagged {flaggedCountDisplay}
+                              UIDs {activeMinersDisplay}
+                              {flaggedCountDisplay !== null && ` · Flagged ${flaggedCountDisplay}`}
                             </span>
                             <span className="lab-pout">
                               <em>PBQC RTT</em>
@@ -1023,7 +1038,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                         <span className="kdot" />
                         <b>witness_quorum[]</b>
                         <span className="lab-badge dim">
-                          <i />8 regions
+                          <i />8 region codes
                         </span>
                       </div>
                       <div className="lab-body">
@@ -1115,7 +1130,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
 
             {/* Quick Sample Chips */}
             <div className="mt-4 flex flex-wrap items-center justify-center gap-2" data-testid="hero-quick-samples">
-              <span className="mr-1 font-mono text-[11px] text-dim">Quick Samples:</span>
+              <span className="mr-1 font-mono text-[11px] text-dim">Demo cases (synthetic):</span>
               {HERO_DISPATCH_PRESETS.map((preset) => {
                 const active = activePresetId === preset.id;
                 return (

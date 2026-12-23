@@ -54,7 +54,7 @@ FALLBACK_TESTNET_PROOF: Dict[str, Any] = {
         {"uid": 3, "role": "Legacy EU-DE miner", "axon": "none", "active": False, "incentive": 0.0, "note": "inactive; 0.0000"},
         {"uid": 4, "role": "APAC-ID Residential CGNAT (1.0x)", "axon": "vantage relay (CGNAT)", "active": False, "incentive": 0.828061, "note": "103.26.188.5 AS142319, 122.2236 alpha (82.81%)"},
         {"uid": 5, "role": "Legacy canary adversary", "axon": "none", "active": False, "incentive": 0.0, "note": "slashed 0.0000"},
-        {"uid": 6, "role": "APAC-ID Azure SG (0.25x AS8075)", "axon": "48.193.41.41:8091", "active": False, "incentive": 0.083528, "note": "indep. CK, 12.3296 alpha (8.35%)"},
+        {"uid": 6, "role": "APAC-ID Azure Indonesia (0.25x AS8075)", "axon": "48.193.41.41:8091", "active": False, "incentive": 0.083528, "note": "indep. CK, 12.3296 alpha (8.35%)"},
         {"uid": 7, "role": "APAC-SG Azure HK (0.25x AS8075)", "axon": "20.205.40.66:8092", "active": False, "incentive": 0.003220, "note": "indep. CK, 0.4774 alpha (0.32%)"},
     ],
     "onchain_lifecycle_receipts": {
@@ -732,7 +732,7 @@ def build_html_document(
           <span class="mono">WeightsVersion=2010</span>) in <span class="mono">artifacts/phase3/testnet_proof.json</span>:
           Residential CGNAT UID 4 (<span class="mono">103.26.188.5</span>, <span class="mono">AS142319</span>, 1.0x)
           earned 0.828061 (82.81%, 122.2236 alpha), UID 0 reserve burn earned 0.085161 (8.52%, 160.1710 alpha),
-          Azure SG UID 6 (0.25x) 0.083528, and Azure HK UID 7 (0.25x) 0.003220. Honest boundaries: <span class="mono">docs/LIMITATIONS.md</span>.
+          Azure Indonesia UID 6 (0.25x) 0.083528, and Azure HK UID 7 (0.25x) 0.003220. Honest boundaries: <span class="mono">docs/LIMITATIONS.md</span>.
         </div>
       </div>
       {footer_bar("Vantage Checkpoint #2 Prototype Dossier | Dec 2026")}
@@ -749,7 +749,7 @@ def build_html_document(
           <span class="mono">last_step {last_step}</span> (verified <span class="mono">head_block {metagraph_blk}</span>):
           <strong>8 UIDs</strong> across 6 coldkeys / 8 hotkeys, Liquid Alpha + WeightsVersion 2010 set on-chain
           + CRv3 + Yuma3 live on-chain. Residential CGNAT UID 4 (1.0x via <span class="mono">vantage relay</span>)
-          earned 82.81% vs Azure SG/HK 0.25x cloud miners, with Mechanism v2 reserve burn proven on UID 0.
+          earned 82.81% vs Azure Indonesia/HK 0.25x cloud miners, with Mechanism v2 reserve burn proven on UID 0.
         </p>
 
         <div class="two-col">
@@ -802,7 +802,7 @@ def build_html_document(
           <p style="font-size:8.1pt;">
             UID 4 (1.0x CGNAT <span class="mono">103.26.188.5</span>, <span class="mono">AS142319</span>) earned
             <span class="mono">0.828061</span> (122.2236 alpha), UID 0 reserve burn earned <span class="mono">0.085161</span>
-            (160.1710 alpha), Azure SG UID 6 (0.25x) <span class="mono">0.083528</span>, and Azure HK UID 7 (0.25x)
+            (160.1710 alpha), Azure Indonesia UID 6 (0.25x) <span class="mono">0.083528</span>, and Azure HK UID 7 (0.25x)
             <span class="mono">0.003220</span>. When UID 4 idled later, Epoch 43 burned <span class="mono">80.33%</span>
             to UID 0 on-chain (<span class="mono">artifacts/phase3/testnet_proof.json</span>).
           </p>
@@ -1248,7 +1248,7 @@ curl -fsSL "$BOOTSTRAP" | bash -s -- --mode gateway</div>
           <tbody>
             <tr>
               <td><strong>Checkpoint #2 (Dec 13 - Dec 25, 2026)</strong></td>
-              <td>Done: Dec 15 Mechanism v2 + Residential CGNAT UID 4 (82.81%) vs Azure SG/HK (0.25x) + UID 0 reserve burn (8.52%, Epoch 43 80.33% fallback) settled at last_step 8,664,943; 9 blind canaries; Vercel 24/7 live_finney_rpc + Dec 15 snapshot; Azure VMs parked Dec 15 - Jan 5 to save Student credits.</td>
+              <td>Done: Dec 15 Mechanism v2 + Residential CGNAT UID 4 (82.81%) vs Azure Indonesia/HK (0.25x) + UID 0 reserve burn (8.52%, Epoch 43 80.33% fallback) settled at last_step 8,664,943; 9 blind canaries; Vercel 24/7 live_finney_rpc + Dec 15 snapshot; Azure VMs parked Dec 15 - Jan 5 to save Student credits.</td>
             </tr>
             <tr>
               <td><strong>Holiday Break (Dec 23, 2026 - Jan 3, 2027)</strong></td>

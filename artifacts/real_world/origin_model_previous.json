@@ -1,0 +1,15 @@
+{
+  "schema": "vantage-origin-model-previous/1",
+  "model": "domain_phishing.onnx at commit b33e6cc, at the high-risk threshold it shipped with",
+  "test_window": ["2026-12-13", "2026-12-23"],
+  "flagged_share": {
+    "new_metamask": 0.768,
+    "new_scamsniffer": 0.28,
+    "crypto_sites": 0.31,
+    "popular_sites": 0.085
+  },
+  "flagged_share_at_1pct_crypto_false_flags": {
+    "new_metamask": 0.36,
+    "new_scamsniffer": 0.078
+  }
+}
