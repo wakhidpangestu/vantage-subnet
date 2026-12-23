@@ -233,13 +233,13 @@
         gatewayOfflineWarning.hidden = true;
       }
     } else if (health.status === "insecure") {
-      healthPill.textContent = "NetUID 682: insecure";
+      healthPill.textContent = "Gateway URL insecure";
       healthPill.className = "pill pill-warn";
       if (gatewayOfflineWarning) {
         gatewayOfflineWarning.hidden = false;
       }
     } else {
-      healthPill.textContent = "NetUID 682: offline";
+      healthPill.textContent = "Gateway offline";
       healthPill.className = "pill pill-warn";
       if (gatewayOfflineWarning) {
         gatewayOfflineWarning.hidden = false;
@@ -605,7 +605,7 @@
     }
     const val = String(gatewayInput.value || "").trim().toLowerCase();
     const isLocal = val.startsWith("http://127.0.0.1") || val.startsWith("http://localhost");
-    localDevBtn.textContent = isLocal ? "Use Live Gateway" : "Use Local :8080";
+    localDevBtn.textContent = isLocal ? "Use Hosted Gateway" : "Use Local :8080";
   }
 
   function refreshHealth() {
@@ -669,6 +669,11 @@
 
         const state = resp.state || {};
         renderCheck(state.check || null);
+        if (state.gatewayError && !state.policyBlocked && !state.check) {
+          statusPill.textContent = "NOT CHECKED";
+          statusPill.className = "pill pill-warn";
+          execModeEl.textContent = "gateway offline";
+        }
         renderAlerts(state.alerts || []);
         renderHistory(resp.guardHistory || []);
         renderOverrideState(resp.activeOverride || null);
@@ -696,7 +701,7 @@
         if (typeof gatewayInput.focus === "function") {
           gatewayInput.focus();
         }
-        feedbackEl.textContent = "Switched to live Azure NetUID 682 HTTPS gateway. Click Save Settings to apply.";
+        feedbackEl.textContent = "Switched to the hosted testnet gateway. Click Save Settings to apply.";
       } else {
         gatewayInput.value = "http://127.0.0.1:8080";
         feedbackEl.textContent = "Switched to local :8080 gateway. Click Save Settings to apply.";

@@ -2610,6 +2610,15 @@ function makeWindow(hrefVal, opts) {
   assert.strictEqual(defaultDownStatus.settings.failClosed, false);
   assert.match(defaultDownStatus.state.gatewayError, /Gateway unreachable/i);
   assert.strictEqual(defaultDownStatus.guardHistory[0].verdict, "FAIL_OPEN_ALLOW");
+  // Fail-open never covers an origin the built-in lure check already recognises.
+  const rpcOfflineLure = await bgDownDefault.sendRuntimeMsg(
+    { type: "VANTAGE_RPC_GUARD", payload: { method: "eth_sendTransaction", params: [{ to: "0x1", data: "0x" }], origin: "https://metamask-claim.example" } },
+    { tab: { id: 3 } }
+  );
+  assert.strictEqual(rpcOfflineLure.ok, true);
+  assert.strictEqual(rpcOfflineLure.data.blocked, true);
+  assert.strictEqual(rpcOfflineLure.data.verdict, "BLOCKED_PHISHING_RISK");
+  assert.strictEqual(bgDownDefault.badges[bgDownDefault.badges.length - 1].text, "BLK");
 
   const bgStrictFailClosed = makeBgHarness(
     async () => { throw new Error("ECONNREFUSED"); },

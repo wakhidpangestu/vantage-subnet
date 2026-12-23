@@ -781,6 +781,33 @@ async function guardRpcPayload(payload, tabId) {
   } catch (err) {
     const timedOut = isTimeoutError(err);
     const rawMsg = err && err.message ? err.message : timedOut ? "Request aborted on timeout" : "Gateway unreachable";
+    // Offline, the built-in lure check still applies: never fail open on a look-alike origin.
+    const originLure = originKey ? detectClientPhishingLure(originKey) : { isPhishing: false, signals: [] };
+    if (originLure.isPhishing) {
+      const verdict = originLure.punycodeHomograph ? "BLOCKED_PUNYCODE_HOMOGRAPH" : "BLOCKED_PHISHING_RISK";
+      const reasons = ["Look-alike or impersonating origin (offline check): " + originLure.signals.join(", ")];
+      await appendGuardHistory({
+        origin: originKey,
+        method: body.method || "unknown",
+        verdict,
+        reason: reasons[0],
+        tier_executed: "extension_client_heuristic"
+      });
+      if (typeof tabId === "number" && tabId >= 0) {
+        recordTabUpdate(tabId, { badgeStatus: "BLK", gatewayError: rawMsg });
+        setBadge(tabId, "BLK");
+      }
+      return {
+        jsonrpc: "2.0",
+        id: body.id,
+        allowed: false,
+        blocked: true,
+        verdict,
+        reasons,
+        warnings: ["Gateway unreachable: decided by the built-in check only"],
+        tier_executed: "extension_client_heuristic"
+      };
+    }
     const errMsg = timedOut
       ? `Gateway RPC guard timed out after ${Math.round(RPC_TIMEOUT_MS / 100) / 10}s (${rawMsg})`
       : "Gateway unreachable: start local vantage cluster on :8080 or set HTTPS gateway URL (" +
