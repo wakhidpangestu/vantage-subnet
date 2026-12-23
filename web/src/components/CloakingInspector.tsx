@@ -31,6 +31,7 @@ import {
 } from "@/lib/vantage-data";
 import { findRealCaseByUrl } from "@/lib/real-cases";
 import { validateUrlOrDomainInput } from "@/lib/input-validation.mjs";
+import { PublicCheckStrip } from "@/components/PublicCheckStrip";
 import { VantageSelect } from "@/components/VantageSelect";
 
 interface CloakingInspectorProps {
@@ -201,6 +202,7 @@ export function CloakingInspector({
   const [errorState, setErrorState] = useState<{ status: number | null; detail: string } | null>(
     null,
   );
+  const [checkedUrl, setCheckedUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const seqRef = useRef(0);
   const lastHandledNonceRef = useRef<number | null>(null);
@@ -229,6 +231,8 @@ export function CloakingInspector({
         });
         return;
       }
+      // Demo cases are recorded replays, so only a site the visitor typed is looked up.
+      setCheckedUrl(findRealCaseByUrl(targetUrl) ? null : targetUrl.trim());
       const seq = ++seqRef.current;
       setLoading(true);
       setErrorState(null);
@@ -569,6 +573,8 @@ export function CloakingInspector({
               })}
             </div>
           </div>
+
+          <PublicCheckStrip url={checkedUrl} className="mt-4" />
 
           {errorState && (
             <div

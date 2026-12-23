@@ -30,6 +30,7 @@ import { REAL_CASE_RECORDS } from "@/lib/real-cases";
 import { BUILT_WITH_TOOLS, BittensorTauMark, POWERED_BY_CHAINS } from "@/components/brand/BrandStackIcons";
 import { VantageMark } from "@/components/brand/VantageLogo";
 import { MOTION_MQ, useStage } from "@/components/motion/SmoothScroll";
+import { PublicCheckStrip } from "@/components/PublicCheckStrip";
 import { VantageSelect } from "@/components/VantageSelect";
 
 interface VantageHeroProps {
@@ -88,6 +89,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
   const [verdict, setVerdict] = useState<ScanVerdict | null>(null);
   const [loading, setLoading] = useState(false);
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
+  const [checkedUrl, setCheckedUrl] = useState<string | null>(null);
   const seqRef = useRef(0);
   const subnetStatus = useSubnetStatus();
   const testnet = subnetStatus;
@@ -231,6 +233,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
     setActivePresetId(presetId);
     const found = HERO_DISPATCH_PRESETS.find((p) => p.id === presetId);
     if (!found) return;
+    setCheckedUrl(null);
     setUrlInput(found.url);
     setRegion(found.region);
     void runDispatch(found.url, found.region);
@@ -238,6 +241,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
 
   function handleRunSubmit(e?: React.FormEvent) {
     if (e) e.preventDefault();
+    setCheckedUrl(validateUrlOrDomainInput(urlInput).ok ? urlInput.trim() : null);
     void runDispatch(urlInput, region);
   }
 
@@ -565,6 +569,8 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
               <SfChevronRightIcon className="size-3 text-dim" aria-hidden="true" />
             </Link>
           </div>
+
+          <PublicCheckStrip url={checkedUrl} className="mt-4" />
 
           {errorDetail && (
             <div
