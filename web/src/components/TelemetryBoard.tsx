@@ -196,7 +196,7 @@ export function TelemetryBoard({
                 Gateway offline: showing the Dec 15 on-chain snapshot ({miners.length} UIDs · Block #{(telemetry.blockNumber ?? 8664964).toLocaleString("en-US")})
               </div>
               <p className="mt-0.5 break-words font-mono text-[12px] text-muted [overflow-wrap:anywhere]">
-                The validator and miners are paused, so the scores below are not live. They are the settled Dec 15 values (last_step 8,664,943 · UID 4 1.0x 82.81%, UID 0 reserve burn 8.52%, Epoch #{telemetry.epoch ?? 44} · Chain 945 VantageThreatRegistry v3). The Azure VMs are parked Dec 15 - Jan 5 and return ahead of the Jan 19 - Jan 23 judging window.
+                The gateway does not answer, so the scores below are not live. They are the settled Dec 15 values (last_step 8,664,943 · UID 4 1.0x 82.81%, UID 0 reserve burn 8.52%, Epoch #{telemetry.epoch ?? 44} · Chain 945 VantageThreatRegistry v3).
               </p>
             </div>
           </div>
@@ -526,7 +526,7 @@ export function TelemetryBoard({
                 </h2>
                 <p className="mt-0.5 font-mono text-[11.5px] text-dim sm:text-[12px]">
                   {feed?.isOfflineFallback
-                    ? "Off while the miners are paused"
+                    ? "Off while the gateway does not answer"
                     : `Source: ${feed?.feedProvenance || "GET /v1/feed"} (${filteredFeed.length} items)`}
                 </p>
               </div>

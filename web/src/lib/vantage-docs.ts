@@ -157,7 +157,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
       {
         heading: "1. Connect or boot the Vantage gateway",
         paragraphs: [
-          "Configure your Next.js / Vercel dashboard via VANTAGE_GATEWAY_URL (e.g. https://48-193-41-41.sslip.io for the public gateway, which is off until 5 Jan 2027, or your self-hosted HTTPS gateway endpoint), and optionally boot the single-binary Rust engine (vantage-rs) via vantage cluster to serve the HTTP gateway, cloaking inspector API, Yuma CRv3 simulator, and SQLite WAL cache.",
+          "Configure your Next.js / Vercel dashboard via VANTAGE_GATEWAY_URL (e.g. https://48-193-41-41.sslip.io for the public testnet gateway, or your self-hosted HTTPS gateway endpoint), and optionally boot the single-binary Rust engine (vantage-rs) via vantage cluster to serve the HTTP gateway, cloaking inspector API, Yuma CRv3 simulator, and SQLite WAL cache.",
         ],
         codeBlock: {
           title: "Terminal · Run Rust cluster",
@@ -174,7 +174,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
         codeBlock: {
           title: "POST /v1/scan",
           language: "bash",
-          code: `# Local cluster from step 1. The public gateway (https://48-193-41-41.sslip.io) is off until 5 Jan 2027.
+          code: `# Local cluster from step 1. The public testnet gateway is https://48-193-41-41.sslip.io
 curl -X POST "http://127.0.0.1:8080/v1/scan" \\
   -H "Content-Type: application/json" \\
   -d '{"url":"https://app.uniswap.org","target_region":"APAC-ID"}'`,
@@ -484,7 +484,7 @@ function verifyThreat(
           },
           {
             lead: "8 Regions, Health Pill & Fail-Closed Policy:",
-            text: "Popup configures Gateway URL (public HTTPS gateway https://48-193-41-41.sslip.io, off until 5 Jan 2027, or local self-host loopback), all 8 canonical regions, live Gateway Health pill (GET /health), advisory Fail-Open default with 1-click Strict Fail-Closed toggle, persisted 20-entry Guard History with Clear button, and X-API-Key HTTPS transport protection (refuses plaintext non-loopback http://).",
+            text: "Popup configures Gateway URL (public HTTPS gateway https://48-193-41-41.sslip.io, or local self-host loopback), all 8 canonical regions, live Gateway Health pill (GET /health), advisory Fail-Open default with 1-click Strict Fail-Closed toggle, persisted 20-entry Guard History with Clear button, and X-API-Key HTTPS transport protection (refuses plaintext non-loopback http://).",
           },
           {
             lead: "Top-Frame Isolation, Decoded Banner & Popup-Only 5m Override:",

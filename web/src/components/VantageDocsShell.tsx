@@ -36,7 +36,7 @@ const PHASE4_ROADMAP_ITEMS = [
   "TLSNotary witnesses from the Python miner and Phase 4 mainnet selective vantage-tlsn escalation for disputed high-value verdicts (Rust miners produce them; both Rust and Python validators verify and score them).",
   "zkVM STARK proofs (SP1 / RISC Zero) + Noir /24 set-membership proofs for verifiable consensus.",
   "Permissionless ZK verifier upgrade to VantageThreatRegistry removing trusted relayer assumptions.",
-  "Gate 4 web portal runs 24/7 at https://vantage-subnet.vercel.app (live_finney_rpc + Dec 15 fallback snapshot while Azure VMs are parked Dec 15 - Jan 5, 2027); Gate 3 single-region Residential CGNAT (APAC-ID UID 4 1.0x vs 0.25x cloud) is proven live on-chain, while multi-region community residential expansion (LATAM-BR, EU-DE, etc.) and live x402 commercial billing (live_billing_enabled: false) remain planned.",
+  "Gate 4 web portal runs 24/7 at https://vantage-subnet.vercel.app (live_gateway when the Azure gateway answers, live_finney_rpc + Dec 15 fallback snapshot when it does not); Gate 3 single-region Residential CGNAT (APAC-ID UID 4 1.0x vs 0.25x cloud) is proven live on-chain, while multi-region community residential expansion (LATAM-BR, EU-DE, etc.) and live x402 commercial billing (live_billing_enabled: false) remain planned.",
 ];
 
 function resolvePageFromHash(hash: string, fallbackId: string = DOC_PAGES[0].id): string {

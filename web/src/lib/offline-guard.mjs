@@ -5,7 +5,7 @@
  */
 
 export const GATEWAY_OFF_NOTE =
-  "The subnet gateway gave no answer (it is off until 5 Jan 2027), so no transaction was simulated.";
+  "The subnet gateway gave no answer, so no transaction was simulated.";
 
 /**
  * @param {Record<string, unknown> | null} check JSON body of `/v1/check`, or null when it failed.

@@ -673,7 +673,7 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                       <code className="break-all font-mono text-[12px]">
                         https://48-193-41-41.sslip.io
                       </code>{" "}
-                      (off until 5 Jan 2027; or your self-hosted HTTPS gateway URL) in the extension popup and toggle
+                      (testnet, or your self-hosted HTTPS gateway URL) in the extension popup and toggle
                       Strict Fail-Closed Mode when needed.
                     </span>
                   </li>

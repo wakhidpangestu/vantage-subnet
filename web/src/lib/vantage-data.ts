@@ -387,7 +387,7 @@ export interface RunScanOptions {
 }
 
 const MINERS_OFF_NOTE =
-  "The miners are off until 5 Jan 2027, so nobody opened this page from a home connection. Only the two public phishing lists were checked.";
+  "No miner answered, so nobody opened this page from a home connection. Only the two public phishing lists were checked.";
 
 export async function runScanWithFallback(
   targetUrl: string,
