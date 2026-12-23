@@ -239,7 +239,7 @@ const COMPARE_ITEMS = [
     title: "Catch what cloud scanners miss",
     oldLine: "Automated US-East cloud crawlers receive a clean whitepaper landing page.",
     newLine:
-      "Eight calibrated regional zones witness the real Permit2 payload and block it at -32000.",
+      "A home connection in the targeted country receives the real Permit2 payload, and the guard blocks it at -32000.",
     rawText: [
       "$ curl -s https://arb-airdrop-claim.xyz/permit2",
       "<title>Arbitrum Ecosystem Docs</title>",
@@ -247,10 +247,10 @@ const COMPARE_ITEMS = [
       "No malicious scripts detected.",
     ].join("\n"),
     cardTag: "Verdict",
-    cardMeta: "APAC-ID + LATAM-BR",
+    cardMeta: "Example",
     rows: [
       { badge: "Cloaked", name: "Permit2.permitTransferFrom", detail: "delta 94%" },
-      { badge: "2PC-TLS", name: "8-region .presentation.tlsn", detail: "<32 KB" },
+      { badge: "2PC-TLS", name: ".presentation.tlsn proof", detail: "<32 KB" },
       { badge: "Gate", name: "JSON-RPC error -32000", detail: "blocked" },
     ],
   },

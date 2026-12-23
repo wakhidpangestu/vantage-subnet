@@ -54,7 +54,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
         heading: "When to use Vantage",
         bullets: [
           {
-            text: "A dApp or airdrop claim looks clean from a cloud server, and you want deterministic DOM, JS AST, and calldata diffs across 8 calibrated regional zones (APAC-ID, APAC-SG, APAC-VN, EU-DE, EU-GB, US-DC, US-EAST, LATAM-BR).",
+            text: "A dApp or airdrop claim looks clean from a cloud server, and you want deterministic DOM, JS AST, and calldata diffs across 8 region codes (APAC-ID, APAC-SG, APAC-VN, EU-DE, EU-GB, US-DC, US-EAST, LATAM-BR).",
           },
           {
             text: "You want a pre-click JSON-RPC firewall returning error -32000 inside MetaMask, Rabby, Phantom, OKX, Coinbase, Solflare, and EIP-6963 wallets before any signing dialog opens.",

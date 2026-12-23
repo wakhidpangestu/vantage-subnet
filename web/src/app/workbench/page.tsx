@@ -123,7 +123,7 @@ function WorkbenchShell() {
     subnetStatus?.epoch ??
     28;
   const epochLabel = `Epoch #${resolvedEpoch}`;
-  const flaggedCount = feed ? feed.items.length : 4;
+  const flaggedCount = feed && !feed.isOfflineFallback ? feed.items.length : null;
 
   const inspectorKeySeed = useMemo(() => {
     if (externalTarget) return externalTarget;
@@ -270,7 +270,7 @@ function WorkbenchShell() {
                     </span>
                     <span className="hidden truncate font-medium text-fg md:inline">
                       {gatewayStatus === "snapshot"
-                        ? "Verified Snapshot"
+                        ? "Dec 15 snapshot"
                         : gatewayStatus === "connecting"
                           ? "Connecting..."
                           : runtime.label}
@@ -281,7 +281,7 @@ function WorkbenchShell() {
                   </span>
                   <span className="shrink-0 text-muted">
                     <span className="font-medium text-fg">{activeMinersDisplay}</span>{" "}
-                    Miners
+                    UIDs
                   </span>
                   <span aria-hidden="true" className="text-white/20">
                     ·

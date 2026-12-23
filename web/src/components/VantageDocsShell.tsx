@@ -468,10 +468,10 @@ export function VantageDocsShell({
                         <div className="p-5">
                           <div className="flex items-center justify-between border-b border-border pb-3">
                             <span className="text-[14px] font-medium text-fg">
-                              Verified Live (Checkpoint #2)
+                              Built and tested
                             </span>
                             <span className="rounded-chip border border-green/35 bg-[#16261c] px-2 py-0.5 font-mono text-[11px] text-green">
-                              LIVE
+                              CHECKPOINT #2
                             </span>
                           </div>
                           <ul className="mt-3 space-y-2.5 text-[13px] leading-relaxed text-body">

@@ -182,7 +182,7 @@ function StepWidget({ idx }: { idx: number }) {
           <span className="rounded-md bg-white/[.06] px-2.5 py-0.5 font-mono text-[11px] text-fg">
             dual-asn probe
           </span>
-          <span className="font-mono text-[11px] text-dim">8 regions</span>
+          <span className="font-mono text-[11px] text-dim">example</span>
         </div>
         <div className="mt-3 space-y-2 font-mono text-[12px]">
           {[
@@ -213,7 +213,7 @@ function StepWidget({ idx }: { idx: number }) {
       <div className="w-full max-w-[600px] rounded-card border border-white/[.08] bg-[#131315] p-4 shadow-soft">
         <div className="flex items-center justify-between border-b border-white/[.06] pb-2.5 font-mono text-[11.5px]">
           <span className="text-fg">tlsn_2pc_witness + pbqc_rtt</span>
-          <span className="text-green">8 regions · &lt;32 KB .tlsn</span>
+          <span className="text-green">8 region codes · &lt;32 KB .tlsn</span>
         </div>
         <div className="mt-3 space-y-2.5 font-mono text-[12px]">
           <div className="rounded-inner border border-white/[.06] bg-[#0b0b0d] p-3">

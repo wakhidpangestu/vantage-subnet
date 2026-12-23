@@ -376,12 +376,12 @@ export function MerkleRegistryExplorer({
         : parsed.domainHash ?? "--";
       setActiveProof(null);
       setLookupError(
-        `No verified Merkle leaf found for ${targetLabel} (domainHash ${shortHex(domainHash)}) in Gateway SQLite Epoch #${epochNumber} or anchored Chain 945 state. Click a Quick Sample threat chip to inspect an inclusion proof.`,
+        `No verified Merkle leaf found for ${targetLabel} (domainHash ${shortHex(domainHash)}) in Gateway SQLite Epoch #${epochNumber} or anchored Chain 945 state. Click a demo leaf to see how an inclusion proof is checked.`,
       );
     } catch {
       setActiveProof(null);
       setLookupError(
-        "Could not query POST /api/gateway/v1/merkle/proof. Select a Quick Sample chip to verify locally.",
+        "Could not query POST /api/gateway/v1/merkle/proof. Select a demo leaf to verify locally.",
       );
     } finally {
       setLookupLoading(false);
@@ -715,7 +715,7 @@ export function MerkleRegistryExplorer({
           data-testid="merkle-quick-samples"
           className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-white/[.07] pt-3.5"
         >
-          <span className="w-full font-mono text-[11px] text-dim sm:w-auto">Quick Samples:</span>
+          <span className="w-full font-mono text-[11px] text-dim sm:w-auto">Demo leaves (synthetic, not anchored):</span>
           {maliciousCases.map((c) => {
             const active = c.id === selectedCaseId;
             return (
@@ -830,7 +830,7 @@ export function MerkleRegistryExplorer({
             data-testid="merkle-empty-state"
             className="mt-3.5 min-w-0 max-w-full overflow-hidden rounded-inner border border-dashed border-white/[.1] bg-[#0b0b0d] px-4 py-5 text-center font-mono text-[12px] leading-relaxed text-dim break-words"
           >
-            Click a Quick Sample threat chip or enter a domain above to generate and verify an
+            Click a demo leaf or enter a domain above to generate and verify an
             OpenZeppelin StandardMerkleTree inclusion proof.
           </div>
         )}

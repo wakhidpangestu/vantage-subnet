@@ -67,34 +67,34 @@ CHAIN_945_CONTRACT_URL = (
     "https://github.com/wakhidpangestu/vantage-subnet/blob/main/contracts/src/VantageThreatRegistry.sol"
 )
 
-VERIFIED_DEMO_THREATS: Dict[str, Dict[str, Any]] = {
+DEMO_THREATS: Dict[str, Dict[str, Any]] = {
     "arb-airdrop-claim.xyz": {
         "label": "Permit2 Geo-Cloak",
         "region": "LATAM-BR",
         "delta": 0.895,
         "signals": ["Permit2.PermitSingle", "setApprovalForAll", "eth_signTypedData_v4"],
-        "summary": "Verified geo-cloaked Permit2 drainer targeting Arbitrum USDC with max uint160 allowance (delta 90%).",
+        "summary": "Demo page imitating a geo-cloaked Permit2 drainer targeting Arbitrum USDC with max uint160 allowance (delta 90%).",
     },
     "blur-rewards-v2.app": {
         "label": "Seaport BulkOrder",
         "region": "EU-DE",
         "delta": 0.912,
         "signals": ["Seaport 1.6 OrderComponents", "BulkOrder zero-consideration"],
-        "summary": "Verified geo-cloaked Seaport 1.6 BulkOrder drainer with empty consideration array (delta 91%).",
+        "summary": "Demo page imitating a geo-cloaked Seaport 1.6 BulkOrder drainer with empty consideration array (delta 91%).",
     },
     "usdc-vault-bonus.xyz": {
         "label": "ERC20 Unlimited Approval",
         "region": "APAC-VN",
         "delta": 0.905,
         "signals": ["ERC20.approve uint256.max", "unverified spender"],
-        "summary": "Verified geo-cloaked ERC20 unlimited approval drainer targeting USDC holders (delta 91%).",
+        "summary": "Demo page imitating a geo-cloaked ERC20 unlimited approval drainer targeting USDC holders (delta 91%).",
     },
     "jup-airdrop-claim.net": {
         "label": "Solana signAllTransactions",
         "region": "APAC-ID",
         "delta": 0.934,
         "signals": ["solana_signAllTransactions", "SPL SetAuthority"],
-        "summary": "Verified geo-cloaked Solana multi-transaction SetAuthority drainer (delta 93%).",
+        "summary": "Demo page imitating a geo-cloaked Solana multi-transaction SetAuthority drainer (delta 93%).",
     },
 }
 
@@ -780,19 +780,19 @@ def _format_state_diff(state_diff: Any) -> str:
 
 
 def _build_demo_threat_reply(host: str, sanitized_url: str, region: str, http_note: str) -> Optional[Dict[str, Any]]:
-    demo = VERIFIED_DEMO_THREATS.get(host.lower())
+    demo = DEMO_THREATS.get(host.lower())
     if not demo:
         return None
     signals = ", ".join(demo["signals"])
     reply_text = "\n".join(
         [
-            "Vantage Guard: HIGH RISK DRAINER (Verified Threat Fixture)",
+            "Vantage Guard: HIGH RISK DRAINER (demo page, not a live site)",
             f"Target: {host}",
-            f"Region: {region} (Fixture Region: {demo['region']})",
+            f"Region: {region} (Demo Region: {demo['region']})",
             f"Summary: {demo['summary']}",
             f"Signals: {signals}",
             f"Gateway Note: {http_note}",
-            "Mode: Live Gateway Policy Guard (Verified Demo Threat Match)",
+            "Mode: Built-in demo case. No live site was scanned.",
         ]
     )
     return {

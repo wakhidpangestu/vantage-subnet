@@ -23,7 +23,6 @@ import {
   pickNonEmptyString as pickNonEmptyStringHelper,
 } from "./vantage-contracts.mjs";
 import {
-  REAL_CASE_FEED_ITEMS,
   REAL_CASE_PRESETS,
   REAL_CASE_RECORDS,
   buildRealCaseScanVerdict,
@@ -70,7 +69,6 @@ const CANONICAL_REGION_ORDER: readonly string[] = [
   "LATAM-BR",
 ];
 
-const DEMO_FEED: ThreatFeedItem[] = REAL_CASE_FEED_ITEMS;
 
 function shortHash(seed: string): string {
   let h = 2166136261;
@@ -1389,7 +1387,7 @@ export function formatRelativeTimestamp(isoString: unknown): string {
 
 export async function fetchFeedWithFallback(): Promise<FeedPayload> {
   const offlineFallback: FeedPayload = {
-    items: DEMO_FEED,
+    items: [],
     mode: "demo",
     isOfflineFallback: true,
     isStrictDisabled: false,

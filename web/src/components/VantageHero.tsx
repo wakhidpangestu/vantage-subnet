@@ -149,7 +149,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
 
   const runDispatch = useCallback(async (targetUrl: string, targetRegion: VantageRegion) => {
     if (!targetUrl.trim()) {
-      setErrorDetail("Paste a dApp URL or click a Quick Sample below to probe across 8 global regions.");
+      setErrorDetail("Paste a dApp URL or click a demo case below.");
       return;
     }
     const validated = validateUrlOrDomainInput(targetUrl);
@@ -301,7 +301,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
     health && telemetry && telemetry.executionMode !== "offline_demo"
       ? String(telemetry.miners.length)
       : String(subnetStatus?.minersCount ?? 8);
-  const flaggedCountDisplay = feed ? String(feed.items.length) : "4";
+  const flaggedCountDisplay = feed && !feed.isOfflineFallback ? String(feed.items.length) : null;
   const liveFinneyBlock =
     testnet?.finney.reachable && testnet.finney.blockNumber !== null
       ? testnet.finney.blockNumber
@@ -683,7 +683,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                               value={activePresetId ?? "custom"}
                               onChange={(val) => handlePresetChange(val)}
                               options={[
-                                { value: "custom", label: "Select Quick Sample..." },
+                                { value: "custom", label: "Select a demo case..." },
                                 ...HERO_DISPATCH_PRESETS.map((p) => ({
                                   value: p.id,
                                   label: p.label,
@@ -767,7 +767,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                             data-testid="hero-idle-prompt"
                             className="my-2 rounded-inner border border-white/[.07] bg-[#0b0b0d]/90 px-3 py-2.5 text-[12px] leading-relaxed text-muted"
                           >
-                            Paste a dApp URL or click a Quick Sample below to probe across 8 global regions.
+                            Paste a dApp URL or click a demo case below.
                           </div>
                         ) : null}
 
@@ -829,9 +829,9 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                                 ? "probing..."
                                 : verdict
                                   ? isDns422Replay
-                                    ? "Verified Case Replay (Live DNS 422)"
+                                    ? "Synthetic demo (no live site)"
                                     : isOfflineReplay
-                                      ? "Verified Snapshot · NetUID 682"
+                                      ? "Synthetic demo (no live site)"
                                       : `${scanRuntime.label} (POST /v1/scan)`
                                   : "Ready · 1-vs-7 regional quorum"}
                             </span>
@@ -958,7 +958,8 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                           </div>
                           <div className="lab-prow mt-1">
                             <span className="font-mono text-[11px] text-dim">
-                              Miners {activeMinersDisplay} · Flagged {flaggedCountDisplay}
+                              UIDs {activeMinersDisplay}
+                              {flaggedCountDisplay !== null && ` · Flagged ${flaggedCountDisplay}`}
                             </span>
                             <span className="lab-pout">
                               <em>PBQC RTT</em>
@@ -1029,7 +1030,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                         <span className="kdot" />
                         <b>witness_quorum[]</b>
                         <span className="lab-badge dim">
-                          <i />8 regions
+                          <i />8 region codes
                         </span>
                       </div>
                       <div className="lab-body">
@@ -1121,7 +1122,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
 
             {/* Quick Sample Chips */}
             <div className="mt-4 flex flex-wrap items-center justify-center gap-2" data-testid="hero-quick-samples">
-              <span className="mr-1 font-mono text-[11px] text-dim">Quick Samples:</span>
+              <span className="mr-1 font-mono text-[11px] text-dim">Demo cases (synthetic):</span>
               {HERO_DISPATCH_PRESETS.map((preset) => {
                 const active = activePresetId === preset.id;
                 return (

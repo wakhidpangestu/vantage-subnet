@@ -37,14 +37,14 @@ export const FINNEY_EXPLORER_URL =
 export const CHAIN_945_CONTRACT_URL =
   "https://github.com/wakhidpangestu/vantage-subnet/blob/main/contracts/src/VantageThreatRegistry.sol";
 
-const VERIFIED_DEMO_THREATS = Object.freeze({
+const DEMO_THREATS = Object.freeze({
   "arb-airdrop-claim.xyz": {
     label: "Permit2 Geo-Cloak",
     region: "LATAM-BR",
     delta: 0.895,
     signals: ["Permit2.PermitSingle", "setApprovalForAll", "eth_signTypedData_v4"],
     summary:
-      "Verified geo-cloaked Permit2 drainer targeting Arbitrum USDC with max uint160 allowance (delta 90%).",
+      "Demo page imitating a geo-cloaked Permit2 drainer targeting Arbitrum USDC with max uint160 allowance (delta 90%).",
   },
   "blur-rewards-v2.app": {
     label: "Seaport BulkOrder",
@@ -52,7 +52,7 @@ const VERIFIED_DEMO_THREATS = Object.freeze({
     delta: 0.912,
     signals: ["Seaport 1.6 OrderComponents", "BulkOrder zero-consideration"],
     summary:
-      "Verified geo-cloaked Seaport 1.6 BulkOrder drainer with empty consideration array (delta 91%).",
+      "Demo page imitating a geo-cloaked Seaport 1.6 BulkOrder drainer with empty consideration array (delta 91%).",
   },
   "usdc-vault-bonus.xyz": {
     label: "ERC20 Unlimited Approval",
@@ -60,14 +60,14 @@ const VERIFIED_DEMO_THREATS = Object.freeze({
     delta: 0.905,
     signals: ["ERC20.approve uint256.max", "unverified spender"],
     summary:
-      "Verified geo-cloaked ERC20 unlimited approval drainer targeting USDC holders (delta 91%).",
+      "Demo page imitating a geo-cloaked ERC20 unlimited approval drainer targeting USDC holders (delta 91%).",
   },
   "jup-airdrop-claim.net": {
     label: "Solana signAllTransactions",
     region: "APAC-ID",
     delta: 0.934,
     signals: ["solana_signAllTransactions", "SPL SetAuthority"],
-    summary: "Verified geo-cloaked Solana multi-transaction SetAuthority drainer (delta 93%).",
+    summary: "Demo page imitating a geo-cloaked Solana multi-transaction SetAuthority drainer (delta 93%).",
   },
 });
 
@@ -1064,16 +1064,16 @@ function formatStateDiff(stateDiff) {
  * @param {string} httpNote
  */
 function buildDemoThreatReply(host, sanitizedUrl, region, httpNote) {
-  const demo = VERIFIED_DEMO_THREATS[host.toLowerCase()];
+  const demo = DEMO_THREATS[host.toLowerCase()];
   if (!demo) return null;
   const replyText = [
-    "Vantage Guard: HIGH RISK DRAINER (Verified Threat Fixture)",
+    "Vantage Guard: HIGH RISK DRAINER (demo page, not a live site)",
     `Target: ${host}`,
-    `Region: ${region} (Fixture Region: ${demo.region})`,
+    `Region: ${region} (Demo Region: ${demo.region})`,
     `Summary: ${demo.summary}`,
     `Signals: ${demo.signals.join(", ")}`,
     `Gateway Note: ${httpNote}`,
-    "Mode: Live Gateway Policy Guard (Verified Demo Threat Match)",
+    "Mode: Built-in demo case. No live site was scanned.",
   ].join("\n");
   return {
     ok: true,
