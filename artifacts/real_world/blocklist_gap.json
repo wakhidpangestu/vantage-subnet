@@ -1,0 +1,39 @@
+{
+  "schema": "vantage-blocklist-gap/1",
+  "window": {
+    "from": "2026-07-26",
+    "to": "2026-12-23",
+    "daily_snapshots": 151
+  },
+  "today": {
+    "metamask_entries": 125975,
+    "scamsniffer_entries": 351943,
+    "on_both": 11431,
+    "either": 466487,
+    "metamask_covers_share": 0.2726,
+    "scamsniffer_covers_share": 0.7545
+  },
+  "new_on_metamask": {
+    "new_domains": 84255,
+    "already_on_other_list": 1234,
+    "added_later_by_other_list": 7493,
+    "never_on_other_list": 75528,
+    "never_share": 0.8964,
+    "median_days_late": 7
+  },
+  "new_on_scamsniffer": {
+    "new_domains": 13701,
+    "already_on_other_list": 8334,
+    "added_later_by_other_list": 636,
+    "never_on_other_list": 4731,
+    "never_share": 0.3453,
+    "median_days_late": 5.0
+  },
+  "follow_up_days": 30,
+  "limits": [
+    "Scam Sniffer publishes its public list seven days late; its paid API is not measured here.",
+    "Daily snapshots: a domain added and removed on the same day is missed.",
+    "A listed domain is a claim by the list, not proof. Neither list is ground truth.",
+    "Lists also remove dead domains, so 'today' undercounts what each has ever covered."
+  ]
+}

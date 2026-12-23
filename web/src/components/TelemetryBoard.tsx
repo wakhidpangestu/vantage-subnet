@@ -522,11 +522,11 @@ export function TelemetryBoard({
             <div className="flex items-start justify-between gap-3 sm:block">
               <div className="min-w-0">
                 <h2 className="text-[17px] font-medium tracking-tight text-fg sm:text-[18px]">
-                  Verified Cloaked Threat Feed
+                  Cloaked Site Feed
                 </h2>
                 <p className="mt-0.5 font-mono text-[11.5px] text-dim sm:text-[12px]">
                   {feed?.isOfflineFallback
-                    ? `Source: Verified NetUID 682 Threat Index (${filteredFeed.length} reference items)`
+                    ? "Off while the miners are paused"
                     : `Source: ${feed?.feedProvenance || "GET /v1/feed"} (${filteredFeed.length} items)`}
                 </p>
               </div>
@@ -617,7 +617,22 @@ export function TelemetryBoard({
 
             {filteredFeed.length === 0 && (
               <div className="col-span-full rounded-inner border border-white/[.07] bg-[#0b0b0d] p-6 text-center font-mono text-[12px] text-dim">
-                No flagged cloaked targets in {regionFilter}.
+                {feed?.isOfflineFallback ? (
+                  <>
+                    The live feed returns with the miners. On 23 Dec 2026 we found{" "}
+                    <a
+                      href="https://github.com/wakhidpangestu/vantage-subnet/blob/main/artifacts/real_world/field_study.json"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-fg underline underline-offset-2"
+                    >
+                      6 live phishing sites that hid from our cloud machine
+                    </a>
+                    .
+                  </>
+                ) : (
+                  <>No flagged cloaked targets in {regionFilter}.</>
+                )}
               </div>
             )}
           </div>

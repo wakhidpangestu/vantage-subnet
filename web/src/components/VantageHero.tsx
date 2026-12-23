@@ -406,7 +406,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
           className="lh-up mt-1 text-[clamp(14px,1.5vw,20px)] leading-tight text-dim sm:text-[clamp(16px,1.5vw,20px)]"
           style={{ "--d": "0.22s" } as React.CSSProperties}
         >
-          Hybrid Rust-First Runtime · Tier-0 revm/LiteSVM + 2 MiB QuickJS + vantage-tlsn (2PC-TLS) + PBQC RTT
+          Paste a link. We check it against two public phishing lists right away, and home miners open the sites nobody has listed.
         </p>
 
         {/* Deterministic Proof Strip Above the Fold */}
@@ -416,10 +416,10 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
           style={{ "--d": "0.27s" } as React.CSSProperties}
         >
           {[
-            { value: "30.68 µs Rust Parse", note: "Tier-0/1 hot-path drainer AST" },
-            { value: "8 Region Codes", note: "1 residential region live (APAC-ID)" },
-            { value: "77/77 Foundry Tests", note: "Merkle Registry v3" },
-            { value: "200 km/ms PBQC RTT", note: "TLS presentation cap <= 25 ms · geo-RTT + 45 ms jitter" },
+            { value: "466,487 domains", note: "Reported phishing, checked on every link" },
+            { value: "27.3% on MetaMask", note: "What its list alone covers of the two" },
+            { value: "6 of 696 hid", note: "Live phishing sites that dodged our cloud" },
+            { value: "0.08% false alarms", note: "Domain model on 100,000 popular sites" },
           ].map((metric) => (
             <div
               key={metric.value}
@@ -428,10 +428,18 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
               <div className="truncate font-mono text-[12px] font-medium text-green sm:text-[12.5px]">
                 {metric.value}
               </div>
-              <div className="mt-0.5 truncate text-[11px] text-dim">{metric.note}</div>
+              <div className="mt-0.5 text-[11px] leading-snug text-dim">{metric.note}</div>
             </div>
           ))}
         </div>
+        <a
+          href="https://github.com/wakhidpangestu/vantage-subnet/blob/main/docs/real-world-evidence.md"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-1.5 inline-block text-[11.5px] text-dim underline underline-offset-2 hover:text-fg"
+        >
+          Measured on live data, 23 Dec 2026. Method and limits
+        </a>
 
         {/* Powered by / Built with Row */}
         <div

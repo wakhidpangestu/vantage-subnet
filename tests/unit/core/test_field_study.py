@@ -56,6 +56,8 @@ def test_datacenter_sent_to_another_site_counts_as_hiding_only_when_repeated() -
     assert fs.classify(sent_away, home, stayed) != "datacenter_sent_elsewhere"
     both = {**_row(url, 200, DECOY), "final_host": "www.google.com"}
     assert fs.classify(sent_away, both, None) == "same_page"
+    rate_limited = {**sent_away, "status": 429}
+    assert fs.classify(rate_limited, home, rate_limited) == "blocked_for_datacenter"
     report = fs.compare_scans([sent_away], [home], [sent_away])
     assert report["hiding_from_datacenter"] == 1
     assert report["by_feed"] == {"scamsniffer": {"live": 1, "hiding": 1}}

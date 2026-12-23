@@ -719,7 +719,7 @@ export function CloakingInspector({
                 <div className="min-w-0 bg-[#19191c] p-3.5 sm:p-4">
                   <div className="text-[11.5px] text-dim">Probe Cache</div>
                   <div className="mt-1 font-mono text-[13.5px] font-medium text-fg sm:text-[14px]">
-                    {verdict.cached ? "Cached (<1ms)" : "Fresh Probe"}
+                    {isOfflineReplay ? "Not probed (demo)" : verdict.cached ? "Cached (<1ms)" : "Fresh Probe"}
                   </div>
                 </div>
 
@@ -727,10 +727,10 @@ export function CloakingInspector({
                   <div className="text-[11.5px] text-dim">Engine Runtime</div>
                   <div
                     className={`mt-1 truncate font-mono text-[13.5px] font-medium sm:text-[14px] ${
-                      isOfflineReplay ? "text-green" : "text-green"
+                      isOfflineReplay ? "text-yellow" : "text-green"
                     }`}
                   >
-                    {isOfflineReplay ? "Snapshot · NetUID 682" : runtime.label}
+                    {isOfflineReplay ? "None (demo)" : runtime.label}
                   </div>
                 </div>
               </div>

@@ -287,15 +287,19 @@ function WorkbenchShell() {
                     ·
                   </span>
                   <span className="shrink-0 text-muted">{epochLabel}</span>
-                  <span aria-hidden="true" className="text-white/20">
-                    ·
-                  </span>
-                  <span className="shrink-0 text-muted">
-                    <span className={`font-medium ${flaggedCount && flaggedCount > 0 ? "text-red" : "text-green"}`}>
-                      {flaggedCount === null ? "--" : flaggedCount}
-                    </span>{" "}
-                    Flagged
-                  </span>
+                  {flaggedCount !== null && (
+                    <>
+                      <span aria-hidden="true" className="text-white/20">
+                        ·
+                      </span>
+                      <span className="shrink-0 text-muted">
+                        <span className={`font-medium ${flaggedCount > 0 ? "text-red" : "text-green"}`}>
+                          {flaggedCount}
+                        </span>{" "}
+                        Flagged
+                      </span>
+                    </>
+                  )}
                   <span aria-hidden="true" className="hidden text-white/20 sm:inline">
                     ·
                   </span>

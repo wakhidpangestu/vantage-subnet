@@ -1,0 +1,227 @@
+{
+ "schema": "vantage-popular-sites-on-blocklists/1",
+ "sources": {
+  "crux_sha256": "68ea8076febd92a87c13e7d9f66c00d66e35c8c8359b5ab7dfe3d56cd5f82d66",
+  "crux_max_rank": 50000,
+  "ethereum_lists_chains_commit": "9208aeeacc41ec990b8f156434000c4f1ddd95e6",
+  "trustwallet_assets_commit": "bb183f793875162bf24b464831a8a80a3ca90381",
+  "snapshot_date": "2026-12-23"
+ },
+ "chrome_top_100k_sites_named": {
+  "metamask": {
+   "count": 7,
+   "sites": [
+    {
+     "site": "cricfy.net",
+     "chrome_rank_bucket": 50000
+    },
+    {
+     "site": "pikashowsapks.pro",
+     "chrome_rank_bucket": 50000
+    },
+    {
+     "site": "vanced.to",
+     "chrome_rank_bucket": 50000
+    },
+    {
+     "site": "winvest.com",
+     "chrome_rank_bucket": 50000
+    },
+    {
+     "site": "cricfy.pro",
+     "chrome_rank_bucket": 100000
+    },
+    {
+     "site": "cricfytvap.net",
+     "chrome_rank_bucket": 100000
+    },
+    {
+     "site": "picassoapk.pro",
+     "chrome_rank_bucket": 100000
+    }
+   ]
+  },
+  "scamsniffer": {
+   "count": 44,
+   "sites": [
+    {
+     "site": "bing.com",
+     "chrome_rank_bucket": 1000
+    },
+    {
+     "site": "item.rakuten.co.jp",
+     "chrome_rank_bucket": 1000
+    },
+    {
+     "site": "apkpure.net",
+     "chrome_rank_bucket": 5000
+    },
+    {
+     "site": "surveymonkey.com",
+     "chrome_rank_bucket": 5000
+    },
+    {
+     "site": "boundhub.com",
+     "chrome_rank_bucket": 10000
+    },
+    {
+     "site": "earnbitmoon.club",
+     "chrome_rank_bucket": 10000
+    },
+    {
+     "site": "freecash.com",
+     "chrome_rank_bucket": 10000
+    },
+    {
+     "site": "ru20.bongacams.com",
+     "chrome_rank_bucket": 10000
+    },
+    {
+     "site": "storage.googleapis.com",
+     "chrome_rank_bucket": 10000
+    },
+    {
+     "site": "airpaz.com",
+     "chrome_rank_bucket": 50000
+    },
+    {
+     "site": "cosme.com",
+     "chrome_rank_bucket": 50000
+    },
+    {
+     "site": "dbpia.co.kr",
+     "chrome_rank_bucket": 50000
+    },
+    {
+     "site": "dirtyship.com",
+     "chrome_rank_bucket": 50000
+    },
+    {
+     "site": "edisciplinas.usp.br",
+     "chrome_rank_bucket": 50000
+    },
+    {
+     "site": "es.bongacams.com",
+     "chrome_rank_bucket": 50000
+    },
+    {
+     "site": "inews.co.uk",
+     "chrome_rank_bucket": 50000
+    },
+    {
+     "site": "lejanbrand.com",
+     "chrome_rank_bucket": 50000
+    },
+    {
+     "site": "meuespaco.magazineluiza.com.br",
+     "chrome_rank_bucket": 50000
+    },
+    {
+     "site": "printify.com",
+     "chrome_rank_bucket": 50000
+    },
+    {
+     "site": "qrco.de",
+     "chrome_rank_bucket": 50000
+    },
+    {
+     "site": "rackroomshoes.com",
+     "chrome_rank_bucket": 50000
+    },
+    {
+     "site": "ru3.bonga16.com",
+     "chrome_rank_bucket": 50000
+    },
+    {
+     "site": "ru8.runetki6.com",
+     "chrome_rank_bucket": 50000
+    },
+    {
+     "site": "ru9.runetki6.com",
+     "chrome_rank_bucket": 50000
+    },
+    {
+     "site": "s2.e-get.jp",
+     "chrome_rank_bucket": 50000
+    },
+    {
+     "site": "share.google",
+     "chrome_rank_bucket": 50000
+    },
+    {
+     "site": "shop.mts.by",
+     "chrome_rank_bucket": 50000
+    },
+    {
+     "site": "v2.streameast.ga",
+     "chrome_rank_bucket": 50000
+    },
+    {
+     "site": "weekly.chosun.com",
+     "chrome_rank_bucket": 50000
+    },
+    {
+     "site": "9096vip.com",
+     "chrome_rank_bucket": 100000
+    },
+    {
+     "site": "9kh53d.com",
+     "chrome_rank_bucket": 100000
+    },
+    {
+     "site": "billboard-live.com",
+     "chrome_rank_bucket": 100000
+    },
+    {
+     "site": "cuckoo.co.kr",
+     "chrome_rank_bucket": 100000
+    },
+    {
+     "site": "fruugoaustralia.com",
+     "chrome_rank_bucket": 100000
+    },
+    {
+     "site": "homelux.hu",
+     "chrome_rank_bucket": 100000
+    },
+    {
+     "site": "justingredients.com",
+     "chrome_rank_bucket": 100000
+    },
+    {
+     "site": "lms.pppkpetra.sch.id",
+     "chrome_rank_bucket": 100000
+    },
+    {
+     "site": "manysex.com",
+     "chrome_rank_bucket": 100000
+    },
+    {
+     "site": "manzoku.or.jp",
+     "chrome_rank_bucket": 100000
+    },
+    {
+     "site": "pinkoi.com",
+     "chrome_rank_bucket": 100000
+    },
+    {
+     "site": "robbreport.com",
+     "chrome_rank_bucket": 100000
+    },
+    {
+     "site": "ru5.bongacams6.com",
+     "chrome_rank_bucket": 100000
+    },
+    {
+     "site": "signalhire.com",
+     "chrome_rank_bucket": 100000
+    },
+    {
+     "site": "targetoptical.com",
+     "chrome_rank_bucket": 100000
+    }
+   ]
+  }
+ },
+ "note": "A popular site on a list is not always a mistake: some are piracy, betting or lookalike sites. Vantage shows these for review instead of blocking when only Scam Sniffer names them."
+}

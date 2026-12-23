@@ -198,8 +198,10 @@ def classify(dc: Dict[str, Any], home: Dict[str, Any], control: Optional[Dict[st
         return "filtered_by_isp"
     if home["status"] != 200:
         return "not_served_to_home"
+    # A 4xx or 5xx is a rate limit or an error, not a decoy: Google answers datacenters with a 429 page.
     if (
-        left_the_site(dc)
+        dc["status"] == 200
+        and left_the_site(dc)
         and not left_the_site(home)
         and (control is None or left_the_site(control))
     ):
