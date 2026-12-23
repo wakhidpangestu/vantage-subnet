@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 import shutil
 import subprocess
 
@@ -82,7 +83,20 @@ const byHost = async (url) => json(url.includes("listed.example") ? LISTED : UNL
 """
 
 
+def _milliseconds(path: Path, name: str) -> int:
+    found = re.search(rf"const {name} = ([\d_]+);", path.read_text(encoding="utf-8"))
+    assert found, f"{name} not found in {path.name}"
+    return int(found.group(1).replace("_", ""))
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
 def test_public_lists_block_with_the_gateway_on_or_off() -> None:
     done = subprocess.run(["node", "-e", HARNESS, str(BACKGROUND_JS)], capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
+
+    # A cold portal downloads the lists first; giving up sooner would let a listed site through.
+    root = BACKGROUND_JS.parents[2]
+    download = _milliseconds(root / "web" / "src" / "lib" / "public-check.mjs", "LIST_TIMEOUT_MS")
+    client = _milliseconds(BACKGROUND_JS, "PUBLIC_CHECK_TIMEOUT_MS")
+    page = _milliseconds(BACKGROUND_JS.with_name("inpage.js"), "RPC_TIMEOUT_MS")
+    assert download < client < page

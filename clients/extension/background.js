@@ -51,7 +51,8 @@ const KEY_VERIFY_TIMEOUT_MS = 5000;
 const SCAN_TIMEOUT_MS = 15000;
 // Checks both public phishing blocklists. Runs on the portal host, so it works while the subnet is off.
 const PUBLIC_CHECK_URL = "https://vantage-subnet.vercel.app/api/check";
-const PUBLIC_CHECK_TIMEOUT_MS = 3000;
+// Longer than the portal's own list download limit (8 s), shorter than the page's wait (10.5 s).
+const PUBLIC_CHECK_TIMEOUT_MS = 9500;
 
 const verdictCache = new Map();
 const tabState = new Map();
