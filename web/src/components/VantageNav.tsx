@@ -547,7 +547,7 @@ export function VantageNav(_props: VantageNavProps) {
         <i />
         <i />
       </div>
-      <div className="pointer-events-none fixed inset-x-3 bottom-[var(--dock-bottom)] z-50 flex items-center gap-2.5 md:hidden">
+      <div className="pointer-events-none fixed left-[max(12px,env(safe-area-inset-left))] right-[max(12px,env(safe-area-inset-right))] bottom-[var(--dock-bottom)] z-50 flex items-center gap-2.5 md:hidden">
         <MobileDockNav
           items={internalItems.map((item) => ({
             ...item,

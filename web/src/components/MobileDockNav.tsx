@@ -70,7 +70,21 @@ export function MobileDockNav({ items, external }: MobileDockNavProps) {
     setPreviewIndex(null);
   }, [activeIndex, position, reduceMotion]);
 
-  useEffect(() => () => window.clearTimeout(holdTimer.current), []);
+  useEffect(() => {
+    // Before the hold fires there is no pointer capture, so a release outside the bar only reaches the window.
+    const dropPendingPress = (e: PointerEvent) => {
+      if (press.current?.pointerId !== e.pointerId || press.current.grabbed) return;
+      window.clearTimeout(holdTimer.current);
+      press.current = null;
+    };
+    window.addEventListener("pointerup", dropPendingPress);
+    window.addEventListener("pointercancel", dropPendingPress);
+    return () => {
+      window.clearTimeout(holdTimer.current);
+      window.removeEventListener("pointerup", dropPendingPress);
+      window.removeEventListener("pointercancel", dropPendingPress);
+    };
+  }, []);
 
   /** Pointer x as a fractional item index, where 0 is the center of the first cell. */
   function indexAt(clientX: number) {
