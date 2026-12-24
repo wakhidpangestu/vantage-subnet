@@ -14,10 +14,11 @@ from typing import Any
 
 from scripts.ops.publish_rounds import public_log
 from subnet import reward
-from subnet.early_warning import HIT_UNITS, apply_pool
+from subnet.early_warning import HIT_UNITS, apply_pool, apply_pool_v1
 from subnet.reward import MinerObservation
-from subnet.round_log import build_round_log, recompute_weights, settle_round
+from subnet.round_log import ROUND_LOG_SCHEMA_V1, build_round_log, recompute_weights, settle_round
 
+LIVE_FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "live_round_logs.json"
 FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "public_round_logs.json"
 ROUNDS = 60
 
@@ -66,12 +67,14 @@ def build_logs() -> list[dict[str, Any]]:
         )
         ema, burn = settle_round(observations, **settle)
         weights, pool = burn.weights, None
+        version_1 = settle["skill"] is None and burn.burn_uid is not None
         if rng.random() < 0.5:
             pool = {
                 "settlement_sha256": "0" * 64,
                 "credit": {uid: rng.randint(1, 80) * HIT_UNITS // 3 for uid in rng.sample(range(1, 9), 3)},
             }
-            units = apply_pool(burn.units, pool["credit"], burn.burn_uid)
+            pool_rule = apply_pool_v1 if version_1 else apply_pool
+            units = pool_rule(burn.units, pool["credit"], burn.burn_uid)
             weights = {uid: n / reward.WEIGHT_UNITS for uid, n in units.items()}
         log = build_round_log(
             epoch=epoch,
@@ -85,6 +88,9 @@ def build_logs() -> list[dict[str, Any]]:
             early_warning=pool,
             **settle,
         )
+        if version_1:
+            log["schema"] = ROUND_LOG_SCHEMA_V1
+            del log["skill"]
         logs.append(public_log(json.loads(json.dumps(log))))
     return logs
 
@@ -97,6 +103,13 @@ def test_fixture_is_current_and_every_round_recomputes() -> None:
     # The rounds reach every branch the portal mirrors.
     assert any(log["skill"] for log in logs) and any(log["early_warning"] for log in logs)
     assert any(log["raw_overrides"] for log in logs) and any(log["active_uids"] is None for log in logs)
+    assert any(log["schema"] == ROUND_LOG_SCHEMA_V1 and log["early_warning"] for log in logs)
+
+    # Rounds the live validator published under version 1, with the pool on and no credit yet.
+    live = json.loads(LIVE_FIXTURE.read_text(encoding="utf-8"))
+    assert all(log["schema"] == ROUND_LOG_SCHEMA_V1 and log["early_warning"] for log in live)
+    for log in live:
+        assert recompute_weights(log) == {int(uid): w for uid, w in log["weights"].items()}
 
 
 if __name__ == "__main__":
