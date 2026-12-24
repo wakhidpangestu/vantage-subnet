@@ -36,6 +36,11 @@ _LOG_FIELDS = {
     "schema", "epoch", "netuid", "metagraph_block", "blocklist_sha256", "params", "active_uids",
     "previous_ema", "raw_overrides", "observations", "weights", "early_warning", "submission",
 }  # fmt: skip
+_NESTED_FIELDS = {
+    "params": {"ema_alpha", "reserve_burn_uid", "quality_emission_target"},
+    "early_warning": {"settlement_sha256", "credit"},
+    "submission": {"status", "extrinsic", "version_key", "reveal_round"},
+}
 _ROW_FIELDS = {*_OBSERVATION_FIELDS, "target_sha256", "discovery"}
 
 
@@ -44,6 +49,8 @@ def public_log(log: Mapping[str, Any]) -> Dict[str, Any]:
     if log.get("schema") != ROUND_LOG_SCHEMA:
         raise ValueError(f"unsupported schema {log.get('schema')!r}")
     unknown = set(log) - _LOG_FIELDS
+    for name, allowed in _NESTED_FIELDS.items():
+        unknown |= {f"{name}.{key}" for key in set(log[name] or {}) - allowed}
     for row in log["observations"]:
         unknown |= set(row) - _ROW_FIELDS
         label = row["ip_prefix_hash"]

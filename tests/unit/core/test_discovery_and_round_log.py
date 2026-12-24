@@ -248,6 +248,8 @@ def _check_public_folder(paths: list[Path], out: Path, cmd: list[str]) -> None:
         public_log(log)
     with pytest.raises(ValueError, match="unknown fields"):
         public_log({**log, "observations": [], "miner_host": "x"})
+    with pytest.raises(ValueError, match="submission.relay"):
+        public_log({**log, "observations": [], "submission": {"status": "ok", "relay": "10.0.0.4"}})
 
 
 def test_round_log_covers_asymmetric_consensus_overrides(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
