@@ -1550,6 +1550,14 @@ class BaseValidator:
     def sync_uid_hotkeys(self, bindings: Dict[int, Optional[str]]) -> List[int]:
         """Apply ``observe_uid_hotkey`` for every metagraph ``uid -> hotkey``; return reset UIDs."""
         reset_uids = [int(uid) for uid, hk in bindings.items() if self.observe_uid_hotkey(uid, hk)]
+        # A hotkey that came back on another UID must not stay listed under its old one: the
+        # relay reads this map as its miner roster.
+        listed = {int(uid) for uid in bindings}
+        registered = {(hk or "").strip() for hk in bindings.values()}
+        for uid in [u for u, hk in self.uid_hotkeys.items() if u not in listed and hk in registered]:
+            self._reset_uid_state(uid)
+            del self.uid_hotkeys[uid]
+            reset_uids.append(uid)
         if reset_uids:
             self._save_state()
         return reset_uids
