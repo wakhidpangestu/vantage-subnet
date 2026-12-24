@@ -65,6 +65,7 @@ VALID_STATUS_CLASSES = frozenset({"clean", "cloaked_malicious", "phishing_risk",
 # Verdicts that accuse a target. Flagging a verified benign or decoy target with one of these is a
 # false positive (reward.FALSE_POSITIVE_TRUST_PENALTY).
 MALICIOUS_VERDICTS = frozenset({"cloaked_malicious", "phishing_risk"})
+VERDICT_CLASSES = MALICIOUS_VERDICTS | {"clean"}
 MAX_COLLUSION_HISTORY = 64
 VALID_CLEAN_HTTP_STATUS = frozenset({200, 301, 302, 304})
 VALID_WAF_HTTP_STATUS = frozenset({403, 429, 503})
@@ -102,6 +103,8 @@ MAX_PARALLEL_MINER_QUERIES = 64
 # successful fetch it did not do) is provably fabricating. Its (uid, hotkey) is held at the canary
 # reset for this many epochs; a new hotkey on the UID clears it.
 CANARY_FABRICATION_PENALTY_EPOCHS = 50
+# The public canary counter moves once in this many epochs, never on the canary round itself.
+CANARY_COUNTER_EPOCHS = 24
 
 C_FIBER_KM_PER_MS = 200.0
 FIBER_MEANDER_FACTOR = 1.35
@@ -1286,6 +1289,10 @@ class BaseValidator:
         self.uid_hotkeys: Dict[int, str] = {}
         # uid -> last epoch (inclusive) of the canary-fabrication penalty.
         self._fabrication_penalty: Dict[int, int] = {}
+        # uid -> the last graded canaries, 1 for a right verdict, split by what the page was.
+        self._canary_grades: Dict[int, Dict[str, List[int]]] = {}
+        # Canary counters as last published. The live count would tell a miner which round was one.
+        self._published_canaries: Dict[str, int] = {"epoch": 0, "canary": 0, "total": 0}
         self._issued_challenges: Dict[str, Dict[str, Any]] = {}
         self._counted_challenge_ids: Dict[str, str] = {}
         self.ema_alpha = ema_alpha
@@ -1523,6 +1530,36 @@ class BaseValidator:
         self._network_witnesses.pop(uid_int, None)
         self._miner_telemetry.pop(uid_int, None)
         self._fabrication_penalty.pop(uid_int, None)
+        self._canary_grades.pop(uid_int, None)
+
+    def _grade_canaries(
+        self, responses: Sequence[VantageProbeSynapse], observations: Sequence[MinerObservation]
+    ) -> None:
+        """Record whether each miner that fetched a canary named it correctly.
+
+        A silent miner or one that failed the beacon is not graded: it already loses the round.
+        """
+        for resp, obs in zip(responses, observations):
+            issued = self._issued_challenges.get(resp.task_id) or {}
+            truth = issued.get("expected_verdict")
+            if obs.uid < 0 or not obs.canary_passed or truth not in VERDICT_CLASSES:
+                continue
+            kind = "threat" if truth in MALICIOUS_VERDICTS else "clean"
+            grades = self._canary_grades.setdefault(int(obs.uid), {"threat": [], "clean": []})
+            grades[kind] = [*grades[kind], int(resp.status_class == truth)][-reward_mod.SKILL_WINDOW :]
+
+    def detection_skills(self, uids: Iterable[int]) -> Optional[Dict[int, float]]:
+        """Skill per UID, or None while no canary was ever graded (a validator without canaries)."""
+        if not self._canary_grades:
+            return None
+        none: Dict[str, List[int]] = {"threat": [], "clean": []}
+        out: Dict[int, float] = {}
+        for uid in uids:
+            grades = self._canary_grades.get(uid, none)
+            out[uid] = reward_mod.detection_skill(
+                sum(grades["threat"]), len(grades["threat"]), sum(grades["clean"]), len(grades["clean"])
+            )
+        return out
 
     def observe_uid_hotkey(self, uid: int, hotkey: Optional[str]) -> bool:
         """Record the hotkey bound to ``uid``; reset all UID state when it changed.
@@ -1900,6 +1937,12 @@ class BaseValidator:
         raw_penalty = raw.get("fabrication_penalty", {})
         if isinstance(raw_penalty, dict):
             self._fabrication_penalty = {int(k): int(v) for k, v in raw_penalty.items()}
+        raw_grades = raw.get("canary_grades", {})
+        if isinstance(raw_grades, dict):
+            self._canary_grades = {
+                int(k): {kind: [int(g) for g in v.get(kind, [])] for kind in ("threat", "clean")}
+                for k, v in raw_grades.items()
+            }
         self.ema_scores = {int(k): float(v) for k, v in raw.get("ema_scores", {}).items()}
         self.weights = {int(k): float(v) for k, v in raw.get("weights", {}).items()}
         saved_regions = {int(k): str(v) for k, v in raw.get("verified_regions", {}).items()}
@@ -1928,6 +1971,10 @@ class BaseValidator:
                             self._axon_observed_ips.setdefault(uid_int, axon_ip)
         if isinstance(saved_meta, dict):
             self.runtime_metadata.update(saved_meta)
+            private = raw.get("canary_counters")
+            if isinstance(private, dict):
+                self.runtime_metadata["canary_challenges_total"] = int(private["canary"])
+                self._published_canaries = {k: int(v) for k, v in private["published"].items()}
         epoch_cnt = int(self.runtime_metadata.get("epoch_count") or self.runtime_metadata.get("epoch") or 0)
         canary_tot = int(self.runtime_metadata.get("canary_challenges_total") or 0)
         total_tot = int(self.runtime_metadata.get("total_challenges_total") or 0)
@@ -1961,10 +2008,13 @@ class BaseValidator:
         total_tot = max(0, int(runtime_meta.get("total_challenges_total") or 0))
         runtime_meta["epoch_count"] = epoch_cnt
         runtime_meta["epoch"] = epoch_cnt
-        runtime_meta["canary_challenges_total"] = canary_tot
+        published = self._published_canaries
+        if not published["total"] or epoch_cnt - published["epoch"] >= CANARY_COUNTER_EPOCHS:
+            published.update(epoch=epoch_cnt, canary=canary_tot, total=total_tot)
+        runtime_meta["canary_challenges_total"] = published["canary"]
         runtime_meta["total_challenges_total"] = total_tot
         runtime_meta["canary_ratio_pct"] = (
-            round((canary_tot / total_tot) * 100.0, 1) if total_tot > 0 else 0.0
+            round((published["canary"] / published["total"]) * 100.0, 1) if published["total"] > 0 else 0.0
         )
         runtime_meta["verified_regions"] = verified_regions_str
         runtime_meta["region_claim_status"] = claim_status_str
@@ -1973,6 +2023,8 @@ class BaseValidator:
             "last_probed": dict(self._last_probed),
             "uid_hotkeys": {str(k): v for k, v in self.uid_hotkeys.items()},
             "fabrication_penalty": {str(k): v for k, v in self._fabrication_penalty.items()},
+            "canary_grades": {str(k): v for k, v in self._canary_grades.items()},
+            "canary_counters": {"canary": canary_tot, "published": dict(published)},
             "ema_scores": {str(k): v for k, v in self.ema_scores.items()},
             "weights": {str(k): v for k, v in self.weights.items()},
             "verified_regions": verified_regions_str,
@@ -3138,6 +3190,7 @@ class BaseValidator:
                 obs = replace(obs, asn_tier=eff_tier, asn_verified=asn_verified)
             normalized_observations.append(obs)
         observations = normalized_observations
+        self._grade_canaries(responses, observations)
 
         # Epoch-level consensus outlier defense: unattested minority cloaked_malicious vs >=2/3 clean.
         # Group by (target_url, region) using _issued_challenges[task_id] so multi-miner probes of
@@ -3423,13 +3476,14 @@ class BaseValidator:
                 self._axon_observed_ips.pop(stale_uid, None)
                 self._network_witnesses.pop(stale_uid, None)
                 self._miner_telemetry.pop(stale_uid, None)
+                self._canary_grades.pop(stale_uid, None)
             # Decay missed active UIDs and ensure offline UIDs receive 0.0 weight for this epoch
             for missed_uid in active_set - responded_uids:
                 prior = self.ema_scores.get(missed_uid, 0.0)
                 self.ema_scores[missed_uid] = (1.0 - self.ema_alpha) * prior
                 entry = dict(self._miner_telemetry.get(missed_uid, {"uid": missed_uid}))
                 entry["hard_gate_passed"] = False
-                entry["status_class"] = "canary_slashed"
+                entry["status_class"] = "offline"
                 if "network_witness" not in entry:
                     entry["network_witness"] = dict(
                         self._network_witnesses.get(missed_uid)
@@ -3443,6 +3497,9 @@ class BaseValidator:
         if active_uids is not None:
             for missed_uid in set(int(u) for u in active_uids) - responded_uids:
                 eligible_scores[missed_uid] = 0.0
+        skill = self.detection_skills(eligible_scores)
+        if skill is not None:
+            eligible_scores = {uid: score * skill[uid] for uid, score in eligible_scores.items()}
         burn_uid = self.reserve_burn_uid
         any_pass = any(
             reward_mod.passes_hard_gate(o) for o in observations if o.uid >= 0 and o.uid != burn_uid
@@ -3485,6 +3542,7 @@ class BaseValidator:
                 quality_emission_target=self.quality_emission_target,
                 weights=self.weights,
                 early_warning=early_warning,
+                skill=skill,
             )
             write_round_log(self.round_log_dir, self._last_round_log)
         self._save_state()

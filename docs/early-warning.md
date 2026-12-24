@@ -2,13 +2,13 @@
 
 A miner that names a phishing site before the public blocklists do gets paid from its own share of emission. The public lists decide who was right, seven days later. No validator opinion is involved.
 
-**Status, 23 December 2026:** built and tested, not yet run on NetUID 682. No settled round exists. The pool is off unless the validator is started with `--early-warning-dir`.
+**Status, 25 December 2026:** built and tested, not yet run on NetUID 682. No settled round exists. The pool is off unless the validator is started with `--early-warning-dir`.
 
 ## Why we added it
 
 The probe score pays for answering well, not for finding anything. We simulated 20,000 rounds with the scoring code and two equal home miners. When 0.86% of sites hide, a miner that finds every hidden site earned `1.0009x` what a miner that finds none earned. With two idle miners against one finder and no TLSNotary proof, the finder earned `0.993x`. The simulation left out canary rounds.
 
-With this pool the same finder, if it is right on 10 of 20 names a day, earns about `1.79x`.
+With this pool the same finder, if it is right on 10 of 20 names a day, earns about `1.78x`.
 
 ## One round
 
@@ -34,7 +34,7 @@ A round is one UTC day and closes at `06:00`.
 | A list entry for a popular real site counts as a miss | Profiting from a list's mistakes |
 | At most 200 sites per round | Flooding |
 
-The pool is `30%` of the miners' emission. It pays in full at 100 net hits in the window. What nobody earned is burned to UID 0, so an idle subnet does not pay for it.
+The pool is up to `30%` of the miners' emission and pays in full at 100 net hits in the window. It takes only what was earned: with no net hits the weights do not change, so the pool costs nothing while nobody uses it. Until 25 December 2026 the unearned part was burned.
 
 ## Tested on real list history
 
@@ -85,7 +85,7 @@ sudo scripts/deploy/early-warning.sh --python "$PWD/.venv/bin/python" --user <va
 vantage-validator ... --early-warning-dir .vantage_runtime/early_warning --round-log-dir .vantage_runtime/rounds
 ```
 
-The timers run `watch` every five minutes and `settle` daily at 06:20 UTC. Once the option is on, 30% of the miners' emission goes to the pool at once, and all of it is burned until the first miner earns credit. That takes at least seven days, because a round settles a week after it closes. Install the timers first and switch the option on when the first miner commits.
+The timers run `watch` every five minutes and `settle` daily at 06:20 UTC. The option is safe to switch on right away: no weight moves until a miner earns credit. That takes at least seven days, because a round settles a week after it closes.
 
 `settlement.json` lists every settled round, the commit and SHA-256 of each list snapshot, and the credit per hotkey. The round log records its hash and the credit used, so `scripts.ops.recompute_round` still reaches the same weights.
 

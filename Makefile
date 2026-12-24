@@ -37,7 +37,7 @@ help:
 	@echo "  make test-web          Run Next.js web unit tests"
 	@echo "  make hygiene           Assert zero em-dashes, zero forbidden legacy v10 imports, and clean tracked state"
 	@echo "  make e2e               Run end-to-end verification (pytest tests/e2e -v + Rust runtime smoke check)"
-	@echo "  make prove-mechanism   Offline 15-attack prover + Python/Rust/TS parity checksum (zero network; ARGS=--json)"
+	@echo "  make prove-mechanism   Offline 16-attack prover + Python/Rust/TS parity checksum (zero network; ARGS=--json)"
 	@echo ""
 	@echo "Local cluster & Subtensor localnet targets:"
 	@echo "  make localnet          Start local Subtensor Docker container (ws://127.0.0.1:9944)"

@@ -53,6 +53,11 @@ function FooterColumns({ engineLabel }: { engineLabel: string }) {
                 Pre-Click RPC Guard
               </Link>
             </li>
+            <li>
+              <Link href="/verify" className="no-underline transition-colors hover:text-fg">
+                Check the Payouts
+              </Link>
+            </li>
           </ul>
         </div>
 

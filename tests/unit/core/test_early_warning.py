@@ -104,17 +104,17 @@ def test_credit_needs_enough_sites_and_a_hit_rate_no_guesser_reaches() -> None:
     assert ew.credits([good, *[{} for _ in range(ew.WINDOW_ROUNDS)]]) == {}
 
 
-def test_pool_conserves_weight_and_burns_what_nobody_earned() -> None:
+def test_pool_conserves_weight_and_takes_only_what_was_earned() -> None:
     units = {0: 100_000, 1: 450_000, 2: 450_000}
     nobody = ew.apply_pool(units, {}, 0)
-    assert nobody == {0: 370_000, 1: 315_000, 2: 315_000}
+    assert nobody == units
     half = ew.apply_pool(units, {1: ew.FULL_POOL_HITS * ew.HIT_UNITS // 2}, 0)
-    assert half == {0: 235_000, 1: 450_000, 2: 315_000}
+    assert half == {0: 100_000, 1: 517_500, 2: 382_500}
     full = ew.apply_pool(units, {1: 10 * ew.FULL_POOL_HITS * ew.HIT_UNITS, 7: ew.HIT_UNITS}, 0)
     assert full == {0: 100_000, 1: 585_000, 2: 315_000}
     assert all(sum(x.values()) == 1_000_000 for x in (nobody, half, full))
-    with pytest.raises(ValueError):
-        ew.apply_pool(units, {}, None)
+    # Credit for a miner that earned nothing this round, or for the burn UID, is not paid.
+    assert ew.apply_pool({**units, 3: 0}, {0: 500, 3: 500}, 0) == {**units, 3: 0}
 
 
 def _validator(tmp_path: Path) -> BaseValidator:

@@ -771,7 +771,19 @@ fn build_mechanism_v2_vectors() -> serde_json::Value {
         })
         .collect();
 
+    let skills: Vec<f64> = inputs["skill_cases"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .map(|c| {
+            let n = |i: usize| c[i].as_u64().unwrap_or(0) as u32;
+            vantage_core::reward::detection_skill(n(0), n(1), n(2), n(3))
+        })
+        .collect();
+
     json!({
+        "detection_skill": skills,
         "burn": burn,
         "units": units,
         "observations": observations,

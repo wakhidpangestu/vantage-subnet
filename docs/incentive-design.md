@@ -1,6 +1,6 @@
 # Incentive Mechanism Design (30% Judging Weight)
 
-This specification documents the exact reward, consensus, ASN verification, anti-Sybil, and Yuma CRv3 rules implemented identically across the Rust core (`rust/crates/vantage-core`) and the Python bridge (`subnet/reward.py`, `subnet/asn_verifier.py`, `subnet/validator.py`, `simulator/yuma_sim.py`), followed by an explicit threat model separating implemented defenses from Phase 3/4 external infrastructure. For the formal verifier-vs-solver asymmetric cost proof, full 15-row Attack -> Defense -> Test matrix, mechanism v2 (reserve burn, blind canary rotation, anti-collusion, false-positive penalty), and `18% / 41% / 41%` dTAO emission rationale, see [`docs/mechanism.md`](mechanism.md).
+This specification documents the exact reward, consensus, ASN verification, anti-Sybil, and Yuma CRv3 rules implemented identically across the Rust core (`rust/crates/vantage-core`) and the Python bridge (`subnet/reward.py`, `subnet/asn_verifier.py`, `subnet/validator.py`, `simulator/yuma_sim.py`), followed by an explicit threat model separating implemented defenses from Phase 3/4 external infrastructure. For the formal verifier-vs-solver asymmetric cost proof, full 16-row Attack -> Defense -> Test matrix, mechanism v2 (reserve burn, blind canary rotation, anti-collusion, false-positive penalty), and `18% / 41% / 41%` dTAO emission rationale, see [`docs/mechanism.md`](mechanism.md).
 
 ---
 
@@ -36,6 +36,8 @@ S_i = (
   + 0.10 * speed_score
 ) * tier_multiplier * sybil_factor
 ```
+
+Before weights are squared, the EMA of `S_i` is multiplied by the miner's **detection skill** on blind canaries: recall on threats plus pass rate on clean pages, minus one, never below zero. A fixed verdict or a coin flip is worth nothing ([`mechanism.md` section 3.8](mechanism.md#38-detection-skill-looking-is-the-job)).
 
 `discovery_novelty` is `0.5` by default. A validator that loads a public blocklist snapshot raises it to `0.75` for a confirmed finding no public list has, and to `1.0` when its own datacenter fetch missed the threat as well ([`mechanism.md` section 3.3](mechanism.md)).
 

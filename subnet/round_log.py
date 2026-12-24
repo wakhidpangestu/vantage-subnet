@@ -29,7 +29,9 @@ from subnet import reward as reward_mod
 from subnet.early_warning import apply_pool
 from subnet.reward import MinerObservation
 
-ROUND_LOG_SCHEMA = "vantage-round-log/1"
+ROUND_LOG_SCHEMA = "vantage-round-log/2"
+# Version 1 has no ``skill`` field: those rounds were paid without the detection-skill factor.
+SUPPORTED_SCHEMAS = ("vantage-round-log/1", ROUND_LOG_SCHEMA)
 _OBSERVATION_FIELDS = tuple(f.name for f in fields(MinerObservation))
 
 
@@ -50,8 +52,9 @@ def settle_round(
     active_uids: Optional[Iterable[int]],
     reserve_burn_uid: Optional[int],
     quality_emission_target: float,
+    skill: Optional[Mapping[int, float]] = None,
 ) -> tuple[Dict[int, float], reward_mod.ReserveBurnOutcome]:
-    """Pure replay of the EMA, offline-miner and reserve-burn steps of ``evaluate_step``."""
+    """Pure replay of the EMA, offline-miner, skill and reserve-burn steps of ``evaluate_step``."""
     ema = dict(previous_ema)
     step_ema = reward_mod.compute_epoch_ema(list(observations), previous_ema=ema, alpha=ema_alpha)
     for obs in observations:
@@ -73,6 +76,8 @@ def settle_round(
         eligible.update({uid: 0.0 for uid in active - responded})
         if reserve_burn_uid is not None and reserve_burn_uid in active:
             eligible.setdefault(reserve_burn_uid, 0.0)
+    if skill is not None:
+        eligible = {uid: score * skill.get(uid, reward_mod.UNPROVEN_SKILL) for uid, score in eligible.items()}
     burn = reward_mod.apply_reserve_burn(
         eligible,
         burn_uid=reserve_burn_uid,
@@ -101,6 +106,7 @@ def build_round_log(
     quality_emission_target: float,
     weights: Mapping[int, float],
     early_warning: Optional[Mapping[str, Any]] = None,
+    skill: Optional[Mapping[int, float]] = None,
 ) -> Dict[str, Any]:
     labels: Dict[str, str] = {}
     rows: List[Dict[str, Any]] = []
@@ -126,6 +132,7 @@ def build_round_log(
         "active_uids": None if active_uids is None else sorted(int(u) for u in active_uids),
         "previous_ema": _str_keys(previous_ema),
         "raw_overrides": _str_keys(raw_overrides),
+        "skill": None if skill is None else _str_keys(skill),
         "observations": rows,
         "weights": _str_keys(weights),
         "early_warning": None
@@ -137,10 +144,11 @@ def build_round_log(
 
 def recompute_weights(log: Mapping[str, Any]) -> Dict[int, float]:
     """Recompute the weight vector from a round log alone."""
-    if log.get("schema") != ROUND_LOG_SCHEMA:
+    if log.get("schema") not in SUPPORTED_SCHEMAS:
         raise ValueError(f"unsupported round log schema: {log.get('schema')!r}")
     observations = [MinerObservation(**{k: row[k] for k in _OBSERVATION_FIELDS}) for row in log["observations"]]
     params = log["params"]
+    skill = log.get("skill")
     _, burn = settle_round(
         observations,
         previous_ema=_int_keys(log["previous_ema"]),
@@ -149,6 +157,7 @@ def recompute_weights(log: Mapping[str, Any]) -> Dict[int, float]:
         active_uids=log["active_uids"],
         reserve_burn_uid=params["reserve_burn_uid"],
         quality_emission_target=params["quality_emission_target"],
+        skill=None if skill is None else _int_keys(skill),
     )
     early_warning = log.get("early_warning")
     if early_warning is None:

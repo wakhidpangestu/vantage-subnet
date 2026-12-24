@@ -15,7 +15,7 @@
 <p align="center">
   <a href="https://github.com/wakhidpangestu/vantage-subnet/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/Bittensor-NetUID%20682%20(CRv3%20%2B%20Yuma3%20%2B%20Liquid%20Alpha)-FF451A?style=flat-square" alt="Bittensor NetUID 682" /></a>
   <img src="https://img.shields.io/badge/Engine-Hybrid%20Rust--First%203--Tier-18181B?style=flat-square" alt="Hybrid Rust-First 3-Tier Runtime" />
-  <img src="https://img.shields.io/badge/CI%20Tests-839%20Passing%20(6%20Jobs)-16A34A?style=flat-square" alt="839 CI Tests" />
+  <img src="https://img.shields.io/badge/CI%20Tests-845%20Passing%20(6%20Jobs)-16A34A?style=flat-square" alt="845 CI Tests" />
   <img src="https://img.shields.io/badge/Foundry-77%2F77%20v3%20Merkle-0EA5E9?style=flat-square" alt="Foundry 77/77" />
   <img src="https://img.shields.io/badge/Witness-vantage--tlsn%20(2PC--TLS)%20%2B%20PBQC%20RTT-2563EB?style=flat-square" alt="vantage-tlsn 2PC-TLS + PBQC RTT" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-6B7280?style=flat-square" alt="MIT License" /></a>
@@ -74,14 +74,15 @@ score = (0.35 detection + 0.25 location + 0.20 consensus and novelty + 0.10 evid
   <img src="./docs/assets/readme/04-home-answers-count-more.jpg" alt="A home answer counts 4x: network weight 1.0 for home miners and 0.25 for datacenter miners. Every miner is run by the project so far." width="70%" />
 </p>
 
+- **Looking is the job.** Hidden test pages measure how well each miner tells threats from clean pages, and pay is multiplied by that skill. A miner that always answers "clean" earned 70% of an honest miner's pay before; now it earns nothing ([numbers](docs/mechanism.md#38-detection-skill-looking-is-the-job)).
 - A failed blind canary, bad signature, fake location or stale evidence scores `0.0`.
 - Hotkeys that share an IP prefix split one score, then weights are squared, so cloning loses money.
 - With a blocklist snapshot loaded, a finding pays more when it is **not** on public blocklists and the validator's datacenter fetch missed it ([`subnet/discovery_baseline.py`](subnet/discovery_baseline.py)).
 - The **early-warning pool** pays up to 30% of miner emission to miners that name a phishing site before the public lists do. It is built and tested, and not live yet ([rules and replay on real data](docs/early-warning.md)).
 - Emission goes to the owner UID as a burn when no miner reaches the quality target.
-- The validator publishes a [round log](docs/operations.md#7-public-round-logs) for each epoch, three hours later. Anyone can recompute the same weights from it with one command.
+- The validator publishes a [round log](docs/operations.md#7-public-round-logs) for each epoch, three hours later. Anyone can recompute the same weights [in the browser](https://vantage-subnet.vercel.app/verify) or with one command.
 
-Full math and the 15 tested attacks: [`docs/mechanism.md`](docs/mechanism.md).
+Full math and the 16 tested attacks: [`docs/mechanism.md`](docs/mechanism.md).
 
 ## Where it stands
 
@@ -117,7 +118,7 @@ You need Rust (`1.100` or newer), Python `3.10+`, Node.js `20+` with pnpm, and o
 git clone https://github.com/wakhidpangestu/vantage-subnet.git && cd vantage-subnet
 make install
 make test              # Rust, Python and web tests, plus repo hygiene
-make prove-mechanism   # 15 attacks against the real scoring code, offline
+make prove-mechanism   # 16 attacks against the real scoring code, offline
 ```
 
 | Run | Command |

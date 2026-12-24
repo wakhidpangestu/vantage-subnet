@@ -1,6 +1,6 @@
 # Known Limitations & Honest Boundaries
 
-Last checked on **2026-12-24** against `main`. On-chain scores are the settled Dec 15 values. This page lists what Vantage does **not** yet do, where a live deployment differs from the code, and which numbers come from archived snapshots rather than a live feed. It is kept consistent with the judge disclosures in [`submission/README_DISCLOSURE.md`](../submission/README_DISCLOSURE.md); if the two ever disagree, treat that as a bug and report it.
+Last checked on **2026-12-25** against `main`. On-chain scores are the settled Dec 15 values. This page lists what Vantage does **not** yet do, where a live deployment differs from the code, and which numbers come from archived snapshots rather than a live feed. It is kept consistent with the judge disclosures in [`submission/README_DISCLOSURE.md`](../submission/README_DISCLOSURE.md); if the two ever disagree, treat that as a bug and report it.
 
 Cross-references: [README](../README.md) | [Mechanism](mechanism.md) (Section 6 threat model) | [Architecture](architecture.md) | [Operations](operations.md) | [Security & AUP](../.github/SECURITY.md)
 
@@ -81,7 +81,8 @@ Cross-references: [README](../README.md) | [Mechanism](mechanism.md) (Section 6 
 - **The public check depends on two lists it does not control.** If both lists are wrong or late, `GET /api/check` is too. The domain model only adds a caution.
 - **Public scans are opened by cloud miners only.** Since Dec 24, 2026 two testnet miners, UID 6 and UID 7, open the address a visitor submits to `POST /v1/scan` ([setup](operations.md#public-scans-through-testnet-miners)). Both run in datacenters, and cloud servers cannot see what a site shows to a home network. A quiet result counts as safe only when a miner on a proven home or mobile network opened the page too (`opened_from_home_network`), and the home miner (UID 4) stays out of public scans to keep its operator's IP address private. So `GET /v1/check` returns `UNKNOWN_UNSCANNED` for a quiet page, and the portal, the extension and the bots never call it safe. Scans above 30 a minute are answered by the gateway alone (`execution_mode = "single_host_canary"`).
 - **Novelty grading and round logs are new on testnet.** Both live in the Python chain validator (`--discovery-blocklist`, `--round-log-dir`) and run there since Dec 23, 2026. The settled epochs documented before that date did not use them. "Not on a public list" means not on the MetaMask and Scam Sniffer lists in that snapshot; commercial vendors may already know the site.
-- **Finding threats is barely paid until the early-warning pool is live.** In a 20,000-round simulation a miner that found every hidden site earned `1.0009x` what an idle one earned. The pool that fixes this is built and tested, has no settled round yet, and can be gamed by planted domains on a high-value subnet ([details](early-warning.md#known-limits)).
+- **Finding threats is barely paid until the early-warning pool is live.** In a 20,000-round simulation a miner that found every hidden site earned `1.0009x` what an idle one earned. The pool that fixes this is built and tested, has no settled round yet, and can be gamed by planted domains on a high-value subnet ([details](early-warning.md#known-limits)). It takes no emission while nobody earns from it.
+- **Detection skill needs blind canaries, and ours are easy to spot.** Pay is multiplied by how well a miner names hidden test pages ([mechanism, section 3.8](mechanism.md#38-detection-skill-looking-is-the-job)). On testnet those pages sit on the validator's own IP address and port `8090`, so a miner could learn the address, answer well there and stop looking elsewhere. Closing this needs neutral hostnames that rotate. The factor is new in the code and has no settled testnet round yet.
 - **Round logs prove arithmetic, not honesty.** Recomputing a log shows that the weights follow from the observations. One validator still reports those observations.
 - **No outside miner yet.** Every miner on NetUID 682 today is run by the project. Since Dec 24, 2026 the code lets anyone who registers join through the relay without its operator ([miner guide](miner-guide.md#3-start-mining)); before that each hotkey was added by hand. Until Dec 25, 2026 the default miner settings still failed every blind canary, so an outside miner would have stayed at a score of zero.
 - **Commercial traction & billing.** `live_billing_enabled: false`. Unit economics are modeled, there are **zero paying customers and zero LOIs today**, and pricing tiers are targets.
@@ -90,7 +91,7 @@ Cross-references: [README](../README.md) | [Mechanism](mechanism.md) (Section 6 
 ## How to Re-Check These Claims
 
 ```bash
-make prove-mechanism              # 15 attacks + Python/Rust/TS parity, zero network
+make prove-mechanism              # 16 attacks + Python/Rust/TS parity, zero network
 python -m scripts.ops.checkpoint2_readiness --testnet-proof artifacts/phase3/testnet_proof.json --docker-proof artifacts/phase3/docker_sandbox_proof.json
 btcli query metagraph --netuid 682 -n test    # live roster when the VMs are up
 ```

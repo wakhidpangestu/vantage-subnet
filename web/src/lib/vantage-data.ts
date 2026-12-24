@@ -1301,6 +1301,7 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
         rawStatus === "ok" ||
         rawStatus === "waf_blocked" ||
         rawStatus === "canary_slashed" ||
+        rawStatus === "offline" ||
         rawStatus === "unobserved"
           ? rawStatus
           : weight > 0
@@ -1313,6 +1314,8 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
         pickNonEmptyString(m.hardGateReason ?? m.hard_gate_reason) ??
         (isBurn
           ? "Validator: takes and burns what miners did not earn"
+          : statusClass === "offline"
+          ? "Did not answer the last probe"
           : canaryPassed === false
           ? "Failed rotating canary"
           : hardGatePassed === false

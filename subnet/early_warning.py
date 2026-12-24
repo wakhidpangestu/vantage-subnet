@@ -264,32 +264,31 @@ def credits(rounds: Sequence[Mapping[str, Tally]]) -> Dict[str, int]:
 def apply_pool(
     units: Mapping[int, int], credit: Mapping[int, int], burn_uid: Optional[int]
 ) -> Dict[int, int]:
-    """Move ``POOL_UNITS`` of the miners' units into the pool and pay it out by credit.
+    """Move up to ``POOL_UNITS`` of the miners' units into the pool and pay it out by credit.
 
-    The pool pays in proportion to net hits and is full at ``FULL_POOL_HITS``. What nobody earned goes
-    to ``burn_uid``. Only miners that already earned something for this round's probes can be paid.
+    The pool grows with the net hits and is full at ``FULL_POOL_HITS``. The part nobody earned is
+    never taken, so with no credit the weights do not change. Only miners that already earned
+    something for this round's probes can be paid, and ``burn_uid`` is not a miner.
     """
-    if burn_uid is None or burn_uid not in units:
-        raise ValueError("the early-warning pool needs a burn UID for what nobody earned")
     miners = {uid: n for uid, n in units.items() if uid != burn_uid and n > 0}
-    total = sum(miners.values())
     out = dict(units)
-    if total <= 0:
-        return out
-    pool = 0
-    for uid, n in miners.items():
-        held = n * POOL_UNITS // WEIGHT_UNITS
-        out[uid] = n - held
-        pool += held
     payable = {uid: credit[uid] for uid in sorted(miners) if credit.get(uid, 0) > 0}
     earned = sum(payable.values())
-    scale = max(earned, FULL_POOL_HITS * HIT_UNITS)
+    if earned <= 0:
+        return out
+    full = FULL_POOL_HITS * HIT_UNITS
+    pool = 0
+    for uid, n in miners.items():
+        held = n * POOL_UNITS * min(earned, full) // (full * WEIGHT_UNITS)
+        out[uid] = n - held
+        pool += held
     paid = 0
     for uid, value in payable.items():
-        share = pool * value // scale
+        share = pool * value // earned
         out[uid] += share
         paid += share
-    out[burn_uid] += pool - paid
+    # Rounding dust goes to the largest credit, the lowest UID on a tie.
+    out[max(payable, key=lambda uid: (payable[uid], -uid))] += pool - paid
     return out
 
 

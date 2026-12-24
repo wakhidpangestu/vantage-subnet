@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import Link from "next/link";
 import {
   SfAlertTriangleIcon,
   SfChevronDownIcon,
@@ -41,6 +42,11 @@ const FILTER_REGIONS: ("All" | VantageRegion)[] = [
 ];
 
 const INVARIANTS = [
+  {
+    value: "0",
+    title: "Pay for Not Looking",
+    detail: "Hidden test pages measure each miner. One fixed verdict, clean or malicious, earns nothing.",
+  },
   {
     value: "1/k",
     title: "/24 Sybil Decay",
@@ -146,6 +152,9 @@ export function TelemetryBoard({
                 />
                 <span>{refreshing ? "Refreshing..." : "Refresh Telemetry"}</span>
               </button>
+              <Link href="/verify" className="hdr-pill sm no-underline">
+                Check the payouts
+              </Link>
               <span className="font-mono text-[11.5px] text-dim tabular-nums sm:text-[12px]">
                 {telemetry?.executionMode === "offline_demo"
                   ? `Dec 15 snapshot · NetUID 682 (#${(telemetry.blockNumber ?? 8664964).toLocaleString("en-US")} · ${miners.length} UIDs)`
