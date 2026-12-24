@@ -102,7 +102,7 @@ const byHost = async (url) => json(url.includes("listed.example") ? LISTED : UNL
   // Pages on this computer or home network are never sent to the gateway.
   const calls = [];
   const watched = extension({ gateway: async (url) => { calls.push(url); return json({}); }, publicCheck: byHost });
-  for (const url of ["http://192.168.1.1/admin", "http://printer.local/"]) {
+  for (const url of ["http://192.168.1.1/admin", "http://printer.local/", "http://[::ffff:127.0.0.1]/", "http://[::ffff:192.168.1.5]/"]) {
     const res = await watched.send({ type: "VANTAGE_CHECK_URL", url });
     assert.strictEqual(res.data.verdict, "LOCAL_SITE");
   }

@@ -133,6 +133,13 @@ function isPrivateHost(hostname) {
   if (!h || isLoopbackHostname(h) || /\.(localhost|local|internal|lan|home|corp|intranet|home\.arpa)$/.test(h)) {
     return true;
   }
+  // An IPv4 address written as IPv6: [::ffff:127.0.0.1] arrives here as ::ffff:7f00:1.
+  const mapped = /^::(?:ffff:)?([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h);
+  if (mapped) {
+    const high = parseInt(mapped[1], 16);
+    const low = parseInt(mapped[2], 16);
+    return isPrivateHost([high >> 8, high & 255, low >> 8, low & 255].join("."));
+  }
   if (h.includes(":")) {
     return /^(::1?$|f[cd]|fe[89ab])/.test(h);
   }
