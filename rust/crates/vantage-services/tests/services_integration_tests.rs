@@ -5837,6 +5837,80 @@ async fn test_gateway_rpc_seaport_ordercomponents_and_bulkorder_drain_guard() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A miner that registered on the subnet can join the relay without its operator, but only for the
+/// UID the metagraph gives it.
+#[tokio::test]
+async fn test_relay_admits_registered_hotkeys_from_the_roster() {
+    use std::time::Duration;
+    use vantage_core::btauth::Sr25519Signer;
+    use vantage_services::relay::{
+        canonical_relay_pull_payload, relay_router, RelayConfig, MAX_OPEN_PULLS_PER_UID,
+    };
+
+    let miner = Sr25519Signer::from_seed(&[0x71; 32]).unwrap();
+    let successor = Sr25519Signer::from_seed(&[0x72; 32]).unwrap();
+    let dir = temp_dir_path("vantage_relay_roster");
+    std::fs::create_dir_all(&dir).unwrap();
+    let roster = dir.join("validator_state.json");
+    let write_roster = |body: String, age_s: u64| {
+        std::fs::write(&roster, body).unwrap();
+        let modified = std::time::SystemTime::now() - Duration::from_secs(age_s);
+        std::fs::File::options()
+            .write(true)
+            .open(&roster)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+    };
+    write_roster(json!({"uid_hotkeys": {"9": miner.ss58()}}).to_string(), 60);
+
+    let (port, handle) = spawn_test_server(relay_router(RelayConfig {
+        miner_roster_path: Some(roster.clone()),
+        ..Default::default()
+    }))
+    .await;
+    let pull = |signer: &Sr25519Signer, uid: i64, wait_ms: u64| {
+        let nonce = uuid::Uuid::new_v4().simple().to_string();
+        let ts = chrono::Utc::now().timestamp_millis();
+        let msg = canonical_relay_pull_payload(uid, "APAC-ID", wait_ms, &nonce, signer.ss58(), ts);
+        let req = Client::new()
+            .post(format!("http://127.0.0.1:{port}/relay/pull"))
+            .header("X-Vantage-Hotkey", signer.ss58())
+            .header("X-Vantage-Signature", hex::encode(signer.sign(&msg)))
+            .header("X-Vantage-Timestamp", ts.to_string())
+            .header("X-Vantage-Nonce", &nonce)
+            .json(&json!({"uid": uid, "region": "APAC-ID", "wait_ms": wait_ms, "nonce": nonce}));
+        async move { req.send().await.unwrap().status().as_u16() }
+    };
+
+    assert_eq!(pull(&miner, 9, 0).await, 204);
+    assert_eq!(pull(&miner, 4, 0).await, 403, "another miner's UID");
+    assert_eq!(pull(&successor, 9, 0).await, 401, "not registered");
+
+    // A half-written file keeps the last good roster. The next good one replaces it.
+    write_roster("{\"uid_hotkeys\": {".to_string(), 40);
+    assert_eq!(pull(&miner, 9, 0).await, 204);
+    write_roster(
+        json!({"uid_hotkeys": {"9": successor.ss58()}}).to_string(),
+        20,
+    );
+    assert_eq!(pull(&successor, 9, 0).await, 204);
+    assert_eq!(pull(&miner, 9, 0).await, 401, "UID was taken over");
+
+    let held: Vec<_> = (0..MAX_OPEN_PULLS_PER_UID)
+        .map(|_| tokio::spawn(pull(&successor, 9, 1_000)))
+        .collect();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(pull(&successor, 9, 0).await, 429);
+    for task in held {
+        assert_eq!(task.await.unwrap(), 204);
+    }
+    assert_eq!(pull(&successor, 9, 0).await, 204);
+
+    handle.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[tokio::test]
 async fn test_cgnat_relay_uid_hotkey_binding_and_notifier_bucket_eviction() {
     use std::collections::HashMap;
@@ -7493,16 +7567,15 @@ async fn gateway_flags_non_cloaked_phishing_lures_and_exposes_structural_dom_has
 #[tokio::test]
 async fn test_public_scan_is_opened_by_btauth_and_relayed_miners() {
     use vantage_core::btauth::Sr25519Signer;
-    use vantage_core::pqc::HybridKeypair;
     use vantage_services::gateway::resolve_miner_bindings;
     use vantage_services::relay::{relay_router, run_relay_worker_once, RelayConfig};
 
     let dir = temp_dir_path("vantage_btauth_scan");
+    let state_path = dir.join("validator_state.json");
     let gateway_key = Arc::new(Sr25519Signer::from_seed(&[0x21; 32]).unwrap());
     let stranger_key = Arc::new(Sr25519Signer::from_seed(&[0x22; 32]).unwrap());
     let direct_key = Arc::new(Sr25519Signer::from_seed(&[0x23; 32]).unwrap());
     let home_key = Arc::new(Sr25519Signer::from_seed(&[0x24; 32]).unwrap());
-    let home_relay_kp = Arc::new(HybridKeypair::from_seed([0x25; 32]));
     let allowed = BTreeSet::from([gateway_key.ss58().to_string()]);
 
     let (site_port, site_handle) =
@@ -7529,15 +7602,13 @@ async fn test_public_scan_is_opened_by_btauth_and_relayed_miners() {
     let (relay_port, relay_handle) = spawn_test_server(relay_router(RelayConfig {
         allow_open: false,
         validator_allowed_hotkeys: Some(allowed.clone()),
-        miner_allowed_hotkeys: Some(BTreeSet::from([home_relay_kp.ed25519_hotkey()])),
+        // The home miner is in no list: the relay knows it from the metagraph roster alone.
+        miner_roster_path: Some(state_path.clone()),
         ..Default::default()
     }))
     .await;
     let relay_url = format!("http://127.0.0.1:{relay_port}");
-    let home_cfg = MinerConfig {
-        keypair: Some(home_relay_kp.clone()),
-        ..miner_cfg(4, &home_key)
-    };
+    let home_cfg = miner_cfg(4, &home_key);
     let worker_url = relay_url.clone();
     let worker_handle = tokio::spawn(async move {
         let client = Client::new();
@@ -7546,7 +7617,6 @@ async fn test_public_scan_is_opened_by_btauth_and_relayed_miners() {
         }
     });
 
-    let state_path = dir.join("validator_state.json");
     std::fs::create_dir_all(&dir).unwrap();
     let snapshot = |ip: &str| {
         json!({"network_witness": {

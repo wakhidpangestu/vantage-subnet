@@ -58,16 +58,15 @@ Most mobile and many home connections cannot accept inbound traffic. The Rust mi
 cargo build --release --manifest-path rust/Cargo.toml -p vantage-cli
 
 export VANTAGE_MINER_SR25519_SEED_HEX=<hotkey secretSeed, hex>
-export VANTAGE_RELAY_MINER_HMAC_SECRET=<secret from the relay operator>
 ./rust/target/release/vantage miner \
   --uid <YOUR_UID> --region <REGION> --asn <YOUR_ASN> --asn-tier residential \
-  --allowed-hotkeys <VALIDATOR_HOTKEY> --require-btauth \
-  --relay-url <RELAY_URL>
+  --allowed-hotkeys 5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq --require-btauth \
+  --relay-url https://48-193-41-41.sslip.io
 ```
 
-The seed is the `secretSeed` field of your **hotkey** file. Keep it on your machine and send nobody the seed; the coldkey is never needed here.
+The seed is the `secretSeed` field of your **hotkey** file. Keep it on your machine and send nobody the seed; the coldkey is never needed here. The address after `--allowed-hotkeys` is the public hotkey of the validator (UID 0).
 
-The relay is not self-service yet. Its operator has to bind your hotkey to your UID first (`vantage relay --miner-uid-bindings HOTKEY=UID`) and give you the relay URL, the validator hotkey and the relay secret. Open a [GitHub issue](https://github.com/wakhidpangestu/vantage-subnet/issues) with your UID, hotkey address and region. Do not post secrets there.
+You need nobody's approval. The relay takes the list of registered hotkeys from the validator and lets yours pull the work of your own UID. That list is refreshed once per round, so for about 20 minutes after you register the log can show `relay pull HTTP 401`. The miner keeps trying by itself.
 
 ## 5. What you are paid for
 
@@ -95,8 +94,9 @@ btcli subnets show 682 -n test
 
 | Symptom | Likely cause |
 | :--- | :--- |
-| No requests arrive | The validator is paused, the port is not reachable from outside, or the relay has not bound your hotkey |
-| `401` in the log | The caller is not a permitted validator, or your clock is more than 60 seconds off |
+| No requests arrive | The validator is paused, the port is not reachable from outside, or your first round after registering has not come yet |
+| `401` in the log | The caller is not a permitted validator, or your clock is more than 60 seconds off. From the relay: you registered minutes ago, or the seed belongs to another hotkey |
+| `403` from the relay | `--uid` is not the UID of your hotkey |
 | Score stays at a quarter of what you expect | Your IP is in a datacenter range, or a VPN is on |
 | Score is `0` | Region claim does not match your IP, a canary failed, or answers arrive after the deadline |
 | `active = False` on chain | Normal for miners: only weight setting updates that flag |
