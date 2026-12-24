@@ -35,6 +35,7 @@
   const isArray = Array.isArray;
   const arrayJoin = Array.prototype.join;
   const arraySlice = Array.prototype.slice;
+  const stringFromCharCode = String.fromCharCode;
   const objDefineProperty = Object.defineProperty;
   const objGetOwnPropDesc = Object.getOwnPropertyDescriptor;
   const objIsExtensible = Object.isExtensible;
@@ -385,6 +386,20 @@
     }
   }
 
+  // Wallets sign messages as bytes. The gateway looks for phishing wording, so it needs the words too.
+  function readableText(bytes) {
+    let text = "";
+    const length = bytes.length > 4096 ? 4096 : bytes.length;
+    for (let i = 0; i < length; i += 1) {
+      const code = bytes[i];
+      if ((code < 32 && code !== 9 && code !== 10 && code !== 13) || code === 127) {
+        return "";
+      }
+      text += stringFromCharCode(code);
+    }
+    return text;
+  }
+
   function summarizeSolanaArg(arg, depth) {
     if (arg === null || arg === undefined) {
       return null;
@@ -400,6 +415,10 @@
       };
       if (b64 !== null) {
         out.serialized_tx_b64 = b64;
+      }
+      const text = readableText(arg);
+      if (text) {
+        out.text = text;
       }
       return out;
     }
@@ -1215,6 +1234,180 @@
       },
       true
     );
+  }
+
+  // ---- Wallet Standard ----------------------------------------------------------------------------
+  // Most Solana dApps never touch window.solana: they receive wallets through these two window events
+  // and call wallet.features["solana:signTransaction"]. Each wallet is wrapped on its way to the dApp.
+
+  const STANDARD_SIGN_FEATURES = {
+    "solana:signTransaction": { fn: "signTransaction", one: "solana_signTransaction", key: "transaction" },
+    "solana:signAndSendTransaction": { fn: "signAndSendTransaction", one: "solana_signAndSendTransaction", key: "transaction" },
+    "solana:signAndSendAllTransactions": { fn: "signAndSendAllTransactions", one: "solana_signAllTransactions", key: "transaction" },
+    "solana:signMessage": { fn: "signMessage", one: "solana_signMessage", key: "message" }
+  };
+  const standardWallets = new WeakMap();
+  const weakMapGet = WeakMap.prototype.get;
+  const weakMapSet = WeakMap.prototype.set;
+  const relayedEvents = new WeakSet();
+
+  function copyBytes(value) {
+    return typeof Uint8Array === "function" && value instanceof Uint8Array ? new Uint8Array(value) : value;
+  }
+
+  function copyStandardInput(input, key) {
+    if (!input || typeof input !== "object" || isArray(input)) {
+      return input;
+    }
+    const copy = {};
+    const names = objKeys(input);
+    for (let i = 0; i < names.length; i += 1) {
+      copy[names[i]] = input[names[i]];
+    }
+    copy[key] = copyBytes(input[key]);
+    return copy;
+  }
+
+  function wrapStandardFeature(feature, spec) {
+    const original = feature && feature[spec.fn];
+    if (typeof original !== "function") {
+      return feature;
+    }
+    const wrapped = {};
+    const names = objKeys(feature);
+    for (let i = 0; i < names.length; i += 1) {
+      wrapped[names[i]] = feature[names[i]];
+    }
+    wrapped[spec.fn] = async function () {
+      const rawArgs = arraySlice.call(arguments);
+      const safeArgs = [];
+      const summaries = [];
+      const payloads = [];
+      for (let i = 0; i < rawArgs.length; i += 1) {
+        const arg = rawArgs[i];
+        if (isArray(arg)) {
+          // signAndSendAllTransactions(inputs, options)
+          const list = [];
+          for (let j = 0; j < arg.length; j += 1) {
+            list[j] = copyStandardInput(arg[j], spec.key);
+            payloads[payloads.length] = list[j][spec.key];
+          }
+          safeArgs[i] = list;
+        } else {
+          safeArgs[i] = copyStandardInput(arg, spec.key);
+          if (arg && typeof arg === "object" && arg[spec.key] !== undefined) {
+            payloads[payloads.length] = safeArgs[i][spec.key];
+          }
+        }
+      }
+      const b64 = [];
+      for (let i = 0; i < payloads.length; i += 1) {
+        const summary = summarizeSolanaArg(payloads[i], 0);
+        summaries[i] = summary;
+        if (summary && typeof summary.serialized_tx_b64 === "string") {
+          b64[b64.length] = summary.serialized_tx_b64;
+        }
+      }
+      const isBatch = spec.key === "transaction" && summaries.length > 1;
+      const first = summaries[0] && typeof summaries[0] === "object" ? summaries[0] : {};
+      if (spec.key === "transaction" && !isBatch) {
+        first.transactions_b64 = b64;
+      }
+      await verifyPayloadAllowed({
+        method: isBatch ? "solana_signAllTransactions" : spec.one,
+        params: [isBatch ? { transactions: summaries, transactions_b64: b64 } : first]
+      });
+      return reflectApply(original, feature, safeArgs);
+    };
+    return wrapped;
+  }
+
+  function wrapStandardWallet(wallet) {
+    if (!wallet || typeof wallet !== "object") {
+      return wallet;
+    }
+    const known = weakMapGet.call(standardWallets, wallet);
+    if (known) {
+      return known;
+    }
+    let seenFeatures = null;
+    let wrappedFeatures = null;
+    const proxy = new Proxy(objCreate(objGetProto(wallet)), {
+      get: function (_target, prop) {
+        const value = reflectGet(wallet, prop, wallet);
+        if (prop !== "features" || !value || typeof value !== "object") {
+          return typeof value === "function" ? value.bind(wallet) : value;
+        }
+        if (value !== seenFeatures) {
+          const next = {};
+          const names = objKeys(value);
+          for (let i = 0; i < names.length; i += 1) {
+            const name = names[i];
+            next[name] = hasOwnProp.call(STANDARD_SIGN_FEATURES, name)
+              ? wrapStandardFeature(value[name], STANDARD_SIGN_FEATURES[name])
+              : value[name];
+          }
+          seenFeatures = value;
+          wrappedFeatures = next;
+        }
+        return wrappedFeatures;
+      },
+      has: function (_target, prop) {
+        return reflectHas(wallet, prop);
+      },
+      set: function (_target, prop, value) {
+        return reflectSet(wallet, prop, value, wallet);
+      }
+    });
+    weakMapSet.call(standardWallets, wallet, proxy);
+    weakMapSet.call(standardWallets, proxy, proxy);
+    return proxy;
+  }
+
+  function wrapRegisterApi(api) {
+    const register = api && api.register;
+    if (typeof register !== "function") {
+      return api;
+    }
+    return objFreeze({
+      register: function () {
+        const wallets = [];
+        for (let i = 0; i < arguments.length; i += 1) {
+          wallets[i] = wrapStandardWallet(arguments[i]);
+        }
+        return reflectApply(register, api, wallets);
+      }
+    });
+  }
+
+  function relayStandardEvent(type, wrapDetail) {
+    addWinListener(
+      type,
+      function (event) {
+        if (!event || !event.detail || weakSetHas.call(relayedEvents, event)) {
+          return;
+        }
+        const relayed = new CustomEventCtor(type, { detail: wrapDetail(event.detail) });
+        weakSetAdd.call(relayedEvents, relayed);
+        event.stopImmediatePropagation();
+        dispatchWinEvent(relayed);
+      },
+      true
+    );
+  }
+
+  if (addWinListener && dispatchWinEvent && CustomEventCtor) {
+    // A wallet announces itself with a callback that receives the dApp's register().
+    relayStandardEvent("wallet-standard:register-wallet", function (callback) {
+      if (typeof callback !== "function") {
+        return callback;
+      }
+      return function (api) {
+        return callback(wrapRegisterApi(api));
+      };
+    });
+    // A dApp that loads later announces register() itself.
+    relayStandardEvent("wallet-standard:app-ready", wrapRegisterApi);
   }
 
   if (dispatchWinEvent && EventCtor) {

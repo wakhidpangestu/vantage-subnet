@@ -7,6 +7,11 @@ import { minersOpenedPage, NOT_OPENED_BY_MINERS } from "./vantage-contracts.mjs"
 
 const MAX_STATIC_HTML_BYTES = 512 * 1024;
 const DEFAULT_TIMEOUT_MS = 6000;
+// A cached lookup is quick; a live scan opens the page from several networks and often takes 4 to 6 seconds.
+const CHECK_TIMEOUT_MS = 4000;
+const SCAN_TIMEOUT_MS = 11000;
+const MAX_LINKS_PER_MESSAGE = 3;
+const MAX_DETAIL_CHARS = 2400;
 const TELEGRAM_API_TIMEOUT_MS = 8000;
 const MAX_CALLBACK_DATA_BYTES = 64;
 const MAX_REDIRECT_HOPS = 2;
@@ -318,9 +323,6 @@ const TYPOSQUAT_STOP_LABELS = new Set([
   "vercel",
 ]);
 
-/** @type {Map<string, string>} */
-const chatLastUrls = new Map();
-
 function hostMatchesRoot(domain, root) {
   return domain === root || domain.endsWith(`.${root}`);
 }
@@ -523,18 +525,31 @@ const SCAN_PRESETS = Object.freeze({
   gsites: ["Google Sites Lure", "https://sites.google.com/view/yp9aoek7/ledger-%E8%B4%A8%E6%8A%BCeth"],
 });
 
-const FORCE_REPLY_SCAN_PROMPT =
-  "Paste a suspicious URL or hostname to scan across US-DC vs your target Vantage region (example: exodue.com or https://portal-moonpay-----cdn.gitbook.io):";
-const FORCE_REPLY_CHECKTX_PROMPT =
-  "Paste 0x hex calldata or a 4-byte selector to decode (example: 0x30f28b7a or 0x095ea7b3...):";
+const REGION_NAMES = Object.freeze({
+  "APAC-ID": "Indonesia",
+  "APAC-SG": "Singapore",
+  "APAC-VN": "Vietnam",
+  "EU-DE": "Germany",
+  "EU-GB": "United Kingdom",
+  "US-DC": "US, Washington DC",
+  "US-EAST": "US, East",
+  "LATAM-BR": "Brazil",
+});
+
+// The reply handler recognises these prompts by their wording. The region travels in the text because
+// a serverless instance may not remember the chat.
+const FORCE_REPLY_SCAN_PROMPT = "Paste a suspicious URL or domain, for example exodue.com";
+const FORCE_REPLY_CHECKTX_PROMPT = "Paste 0x hex calldata or a 4-byte selector, for example 0x095ea7b3";
 const FORCE_REPLY_MERKLE_PROMPT =
-  "Enter a domain to verify in the Vantage Merkle Registry (example: arb-airdrop-claim.xyz):";
+  "Enter a domain to look up in the threat registry, for example arb-airdrop-claim.xyz";
 
 const BUTTON_LABEL_MAP = Object.freeze({
   "scan url": "menu_scan",
   "decode tx": "menu_checktx",
   "live netuid 682": "telemetry",
   "merkle proof": "menu_merkle",
+  "check a link": "menu_scan",
+  "read a transaction": "menu_checktx",
   region: "menu_region",
   "switch region": "menu_region",
   menu: "menu",
@@ -615,33 +630,33 @@ function sanitizeInlineKeyboardRows(rows) {
 export function buildMenuKeyboard(currentRegion = DEFAULT_REGION) {
   return sanitizeInlineKeyboardRows([
     [
-      { text: "Scan URL", callback_data: "menu:scan" },
-      { text: "Decode Tx", callback_data: "menu:checktx" },
+      { text: "Check a link", callback_data: "menu:scan" },
+      { text: "Read a transaction", callback_data: "menu:checktx" },
     ],
     [
-      { text: "Live NetUID 682", callback_data: "telemetry" },
-      { text: "Merkle Proof", callback_data: "menu:merkle" },
+      { text: "Network status", callback_data: "telemetry" },
+      { text: "Threat registry", callback_data: "menu:merkle" },
     ],
     [
-      { text: `Switch Region (${currentRegion})`, callback_data: "menu:region" },
-      { text: "Open Workbench", url: WORKBENCH_INSPECTOR_BASE },
+      { text: `Region: ${REGION_NAMES[currentRegion] || currentRegion}`, callback_data: "menu:region" },
+      { text: "Add to a group", url: `${TELEGRAM_BOT_URL}?startgroup=true` },
     ],
   ]);
 }
 
-export function buildScanPresetsKeyboard() {
+export function buildScanPresetsKeyboard(region = DEFAULT_REGION) {
   return sanitizeInlineKeyboardRows([
     [
-      { text: "Uniswap Clean", callback_data: "scan_preset:uniswap" },
-      { text: "Permit2 Drainer", callback_data: "scan_preset:permit2" },
+      { text: "Real: Uniswap", callback_data: "scan_preset:uniswap" },
+      { text: "Demo: drainer", callback_data: "scan_preset:permit2" },
     ],
     [
-      { text: "MoonPay Phishing", callback_data: "scan_preset:moonpay" },
-      { text: "Google Sites Lure", callback_data: "scan_preset:gsites" },
+      { text: "Fake MoonPay", callback_data: "scan_preset:moonpay" },
+      { text: "Fake Ledger", callback_data: "scan_preset:gsites" },
     ],
     [
-      { text: "Paste Custom URL", callback_data: "prompt:scan" },
-      { text: "Back to Menu", callback_data: "menu:home" },
+      { text: "Paste a link", callback_data: `prompt:scan:${region}` },
+      { text: "Menu", callback_data: "menu:home" },
     ],
   ]);
 }
@@ -649,16 +664,16 @@ export function buildScanPresetsKeyboard() {
 export function buildChecktxPresetsKeyboard() {
   return sanitizeInlineKeyboardRows([
     [
-      { text: "Permit2 0x30f28b7a", callback_data: "checktx:0x30f28b7a" },
-      { text: "Seaport 0xfb0f3ee1", callback_data: "checktx:0xfb0f3ee1" },
+      { text: "Permit2 transfer", callback_data: "checktx:0x30f28b7a" },
+      { text: "Seaport order", callback_data: "checktx:0xfb0f3ee1" },
     ],
     [
-      { text: "ERC20 Approve 0x095ea7b3", callback_data: "checktx:0x095ea7b3" },
-      { text: "SetApprovalForAll 0xa22cb465", callback_data: "checktx:0xa22cb465" },
+      { text: "Token approval", callback_data: "checktx:0x095ea7b3" },
+      { text: "NFT approval", callback_data: "checktx:0xa22cb465" },
     ],
     [
-      { text: "Paste Hex Calldata", callback_data: "prompt:checktx" },
-      { text: "Back to Menu", callback_data: "menu:home" },
+      { text: "Paste data", callback_data: "prompt:checktx" },
+      { text: "Menu", callback_data: "menu:home" },
     ],
   ]);
 }
@@ -671,11 +686,11 @@ export function buildMerklePresetsKeyboard() {
     ],
     [
       { text: "sites.google.com", callback_data: "merkle:sites.google.com" },
-      { text: "Enter Domain", callback_data: "prompt:merkle" },
+      { text: "Enter a domain", callback_data: "prompt:merkle" },
     ],
     [
-      { text: "Open Merkle Registry", url: buildMerkleWorkbenchUrl() },
-      { text: "Back to Menu", callback_data: "menu:home" },
+      { text: "Open registry", url: buildMerkleWorkbenchUrl() },
+      { text: "Menu", callback_data: "menu:home" },
     ],
   ]);
 }
@@ -687,37 +702,36 @@ export function buildInlineKeyboard(opts = {}) {
   const { targetUrl = null, domain = null, region = null, includeRegionSwitch = true } = opts;
   const rows = [];
   /** @type {Array<Record<string, unknown>>} */
-  const topRow = [{ text: "Open in Workbench", url: buildWorkbenchUrl(targetUrl, region) }];
+  const topRow = [{ text: targetUrl ? "Full report" : "Open Workbench", url: buildWorkbenchUrl(targetUrl, region) }];
   if (domain) {
     const cleanDom = String(domain).trim().toLowerCase();
     if (cleanDom) {
       const merkleCallback = `merkle:${cleanDom}`;
       if (Buffer.byteLength(merkleCallback, "utf8") <= MAX_CALLBACK_DATA_BYTES) {
-        topRow.push({ text: "Check Merkle Proof", callback_data: merkleCallback });
+        topRow.push({ text: "Registry proof", callback_data: merkleCallback });
       } else {
-        topRow.push({ text: "Check Merkle Proof", url: buildMerkleWorkbenchUrl(cleanDom) });
+        topRow.push({ text: "Registry proof", url: buildMerkleWorkbenchUrl(cleanDom) });
       }
     }
   }
   rows.push(topRow);
 
   if (targetUrl) {
-    rows.push([
-      { text: "Re-scan APAC-SG", callback_data: "rescan:APAC-SG" },
-      { text: "Re-scan EU-DE", callback_data: "rescan:EU-DE" },
-    ]);
+    const others = ["APAC-SG", "EU-DE", "APAC-ID"].filter((code) => code !== (region || DEFAULT_REGION)).slice(0, 2);
+    rows.push(others.map((code) => ({ text: `Scan from ${REGION_NAMES[code]}`, callback_data: `rescan:${code}` })));
+    rows.push([{ text: "Menu", callback_data: "menu:home" }]);
+    return sanitizeInlineKeyboardRows(rows);
   }
 
   rows.push([
-    { text: "Live NetUID 682", callback_data: "telemetry" },
     { text: "Finney Explorer", url: FINNEY_EXPLORER_URL },
     { text: "Chain 945 Contract", url: CHAIN_945_CONTRACT_URL },
   ]);
 
   if (includeRegionSwitch) {
     rows.push([
-      { text: "Switch Region", callback_data: "menu:region" },
-      { text: "Back to Menu", callback_data: "menu:home" },
+      { text: "Region", callback_data: "menu:region" },
+      { text: "Menu", callback_data: "menu:home" },
     ]);
   }
   return sanitizeInlineKeyboardRows(rows);
@@ -731,7 +745,7 @@ export function buildRegionPickerKeyboard(currentRegion) {
   let pair = [];
   for (const code of CANONICAL_REGIONS) {
     pair.push({
-      text: code === currentRegion ? `${code} *` : code,
+      text: code === currentRegion ? `\u2713 ${REGION_NAMES[code]}` : REGION_NAMES[code],
       callback_data: `region:${code}`,
     });
     if (pair.length === 2) {
@@ -741,8 +755,8 @@ export function buildRegionPickerKeyboard(currentRegion) {
   }
   if (pair.length > 0) rows.push(pair);
   rows.push([
-    { text: "Live NetUID 682", callback_data: "telemetry" },
-    { text: "Back to Menu", callback_data: "menu:home" },
+    { text: "Check a link", callback_data: `prompt:scan:${currentRegion}` },
+    { text: "Menu", callback_data: "menu:home" },
   ]);
   return sanitizeInlineKeyboardRows(rows);
 }
@@ -976,12 +990,13 @@ export function parseTelegramCommand(rawText) {
 
   const urlMatch = text.match(/https?:\/\/[^\s<>()"']+/i);
   if (urlMatch) {
+    const found = urlMatch[0].replace(/[.,;:!?]+$/, "");
     return {
       command: "check",
       rawCommand: "url",
-      args: [urlMatch[0]],
-      rawUrl: urlMatch[0],
-      arg: urlMatch[0],
+      args: [found],
+      rawUrl: found,
+      arg: found,
       region: null,
     };
   }
@@ -1397,6 +1412,10 @@ function formatLiveGatewayVerdict(data, meta) {
     sanitizedUrl,
     region,
     mode: consensus ? "live_gateway_consensus" : "live_gateway_single_host",
+    signals,
+    cloaked: isCloaked,
+    homograph: Boolean(data.punycode_homograph || data.verdict === "BLOCKED_PUNYCODE_HOMOGRAPH"),
+    status_class: statusClass,
     reply_text: lines.join("\n"),
     reply_markup: buildInlineKeyboard({ targetUrl: sanitizedUrl, domain: host, region }),
   };
@@ -1413,15 +1432,46 @@ function buildGatewayHeaders(env) {
 }
 
 /**
+ * @param {Record<string, any>} result
+ * @param {Record<string, any> | null} listed
+ */
+function applyListKnowledge(result, listed) {
+  if (!listed?.ok) return result;
+  const signals = Array.isArray(result.signals) ? result.signals : [];
+  const nameOnly = signals.length > 0 && signals.every((sig) => /^(brand_impersonation|typosquat|suspicious_multi)/.test(sig));
+  if (listed.known_site === true && result.verdict === "HIGH RISK PHISHING" && nameOnly) {
+    return {
+      ...result,
+      verdict: "UNVERIFIED",
+      reply_text: result.reply_text
+        .replace("Vantage Guard: HIGH RISK PHISHING", "Vantage Guard: UNVERIFIED")
+        .concat("\nNote: an established site whose name only resembles another brand."),
+    };
+  }
+  if (result.verdict === "UNVERIFIED" && String(listed.verdict || "").startsWith("CAUTION_")) {
+    return {
+      ...result,
+      verdict: "CAUTION",
+      lookalike: true,
+      reply_text: result.reply_text
+        .replace("Vantage Guard: UNVERIFIED", "Vantage Guard: CAUTION")
+        .concat(`\nBlocklists: ${listed.reason}`),
+    };
+  }
+  return listed.known_site === true ? { ...result, known_site: true } : result;
+}
+
+/**
  * Public phishing blocklists first, then the two-step live lookup (GET /v1/check -> POST /v1/scan)
  * with explicit HTTP 422 policy handling. A listed page is never fetched.
  * @param {string} rawUrl
- * @param {{ region?: string; env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; lookupImpl?: typeof dns.lookup; publicCheckImpl?: typeof publicCheck; timeoutMs?: number }} [options]
+ * @param {{ region?: string; env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; lookupImpl?: typeof dns.lookup; publicCheckImpl?: (url: string) => Promise<Record<string, any> | null>; timeoutMs?: number }} [options]
  */
 export async function checkUrlForTelegram(rawUrl, options = {}) {
   const env = options.env || process.env;
   const fetchImpl = options.fetchImpl || fetch;
-  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const checkTimeoutMs = options.timeoutMs ?? CHECK_TIMEOUT_MS;
+  const scanTimeoutMs = options.timeoutMs ?? SCAN_TIMEOUT_MS;
   const effectiveRegion = normalizeRegion(options.region) || DEFAULT_REGION;
 
   const validated = validateTargetUrl(rawUrl, { defaultHttps: true });
@@ -1465,6 +1515,10 @@ export async function checkUrlForTelegram(rawUrl, options = {}) {
     };
   }
 
+  // The lists also know when a name merely resembles listed phishing sites, and when a site is well known.
+  const settle = (result) => applyListKnowledge(result, listed);
+  let gatewayAnswered = false;
+
   if (hasConfiguredGateway(env)) {
     const gwBase = resolveUpstreamBase(env);
     const gwHeaders = buildGatewayHeaders(env);
@@ -1477,9 +1531,10 @@ export async function checkUrlForTelegram(rawUrl, options = {}) {
         headers: gwHeaders,
         redirect: "manual",
         cache: "no-store",
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(checkTimeoutMs),
       });
 
+      gatewayAnswered = checkRes.status < 500;
       if (checkRes.status === 422) {
         const detail = await extractErrorDetail(checkRes);
         const demoMatch = buildDemoThreatReply(
@@ -1520,13 +1575,13 @@ export async function checkUrlForTelegram(rawUrl, options = {}) {
               checkData.verdict === "SAFE_PASS",
           );
           if (isHit && checkData.verdict !== "UNKNOWN_UNSCANNED") {
-            return formatLiveGatewayVerdict(checkData, {
+            return settle(formatLiveGatewayVerdict(checkData, {
               host: validated.host,
               sanitizedUrl: validated.sanitizedUrl,
               hasPunycode: validated.hasPunycode,
               region: effectiveRegion,
               fromCacheCheck: true,
-            });
+            }));
           }
         }
       }
@@ -1542,7 +1597,7 @@ export async function checkUrlForTelegram(rawUrl, options = {}) {
         }),
         redirect: "manual",
         cache: "no-store",
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(scanTimeoutMs),
       });
 
       if (scanRes.status === 422) {
@@ -1602,13 +1657,13 @@ export async function checkUrlForTelegram(rawUrl, options = {}) {
       if (scanRes.ok) {
         const data = await scanRes.json();
         if (data && data.gateway_reachable !== false && data.execution_mode !== "offline_replay") {
-          return formatLiveGatewayVerdict(data, {
+          return settle(formatLiveGatewayVerdict(data, {
             host: validated.host,
             sanitizedUrl: validated.sanitizedUrl,
             hasPunycode: validated.hasPunycode,
             region: effectiveRegion,
             fromCacheCheck: false,
-          });
+          }));
         }
       }
     } catch {
@@ -1619,7 +1674,7 @@ export async function checkUrlForTelegram(rawUrl, options = {}) {
   const staticRes = await inspectUrlStatic(validated.sanitizedUrl, {
     fetchImpl,
     lookupImpl: options.lookupImpl,
-    timeoutMs,
+    timeoutMs: options.timeoutMs ?? CHECK_TIMEOUT_MS,
   });
 
   // Without the gateway there is no cross-region comparison, so a quiet page is unverified.
@@ -1630,11 +1685,14 @@ export async function checkUrlForTelegram(rawUrl, options = {}) {
     `Region: ${effectiveRegion}`,
     `Summary: ${staticRes.reason}`,
     ...(listed?.ok ? [`Blocklists: ${listed.reason}`] : []),
-    "Mode: Static Heuristic Guard (Gateway Offline)",
+    `Mode: Static Heuristic Guard (${gatewayAnswered ? "Live Scan Did Not Finish" : "Gateway Offline"})`,
   ].join("\n");
 
-  return {
+  return settle({
     ok: true,
+    signals: staticRes.signals,
+    scan_finished: false,
+    reachable: staticRes.reachable,
     verdict: offlineVerdict,
     host: validated.host,
     sanitizedUrl: validated.sanitizedUrl,
@@ -1642,7 +1700,7 @@ export async function checkUrlForTelegram(rawUrl, options = {}) {
     mode: "static_heuristic_guard",
     reply_text: replyText,
     reply_markup: buildInlineKeyboard({ targetUrl: validated.sanitizedUrl, domain: validated.host }),
-  };
+  });
 }
 
 /**
@@ -2039,7 +2097,7 @@ export async function getNetworkStatusForTelegram(options = {}) {
   if (healthData) {
     const engine = String(healthData.engine || "vantage");
     const netuid = healthData.netuid ?? FINNEY_NETUID;
-    const finneyBlock = healthData.finney_block ?? healthData.block_number ?? FINNEY_REFERENCE_BLOCK;
+    const finneyBlock = healthData.finney_block ?? healthData.block_number;
     const epoch = healthData.epoch;
     const miners = healthData.miner_count ?? 0;
     const execMode = String(healthData.execution_mode || "live");
@@ -2049,7 +2107,7 @@ export async function getNetworkStatusForTelegram(options = {}) {
       mode: "live_network_health",
       reply_text: [
         `Vantage Network Status: ONLINE (${engine})`,
-        `Finney Testnet: NetUID ${netuid} | Block #${finneyBlock}${epoch !== null && epoch !== undefined ? ` | Epoch ${epoch}` : ""}`,
+        `Finney Testnet: NetUID ${netuid}${finneyBlock ? ` | Block #${finneyBlock}` : ""}${epoch !== null && epoch !== undefined ? ` | Epoch ${epoch}` : ""}`,
         `Miners Active: ${miners} | Mode: ${execMode}`,
         `Subtensor EVM Chain ${EVM_CHAIN_ID}: VantageThreatRegistry v3 (${REGISTRY_CONTRACT_ADDRESS})`,
         `Active Regions (8): ${CANONICAL_REGIONS.join(", ")}`,
@@ -2075,17 +2133,28 @@ export async function getNetworkStatusForTelegram(options = {}) {
 }
 
 export const TELEGRAM_HELP_TEXT = [
-  `Vantage Guard Bot (${TELEGRAM_BOT_HANDLE} | ${TELEGRAM_BOT_URL}) protects Web3 users before clicking dApp links or signing wallet RPC calls.`,
-  "Commands:",
-  "/check <url> [REGION] or /scan <url> [REGION] - Inspect URL via Vantage two-step consensus",
-  "/tx <method_or_type> <origin_or_raw> [calldata_or_b64] (alias /rpc) - Pre-sign Tier-0 EVM/SVM simulation",
-  "/checktx <selector_or_calldata> - Decode Permit2, Seaport, approve, setApprovalForAll, or transfer calldata",
-  "/merkle <domain> - Verify Epoch Merkle root and Chain 945 proof",
-  "/telemetry - Live Finney NetUID 682 block, epoch, and active UID 6/7 weights",
-  "/status - Live Gateway, Finney NetUID 682, and Chain 945 health",
-  "/region [CODE] - View or switch your chat target region (8 canonical regions)",
-  "Or paste any http:// or https:// URL directly in chat.",
+  `Vantage Guard (${TELEGRAM_BOT_HANDLE})`,
+  "Send me a link before you open it. I check two public phishing lists, then ask miners on other networks whether the site shows them the same page.",
+  "",
+  "In this chat: paste a link, or forward the message it came in.",
+  "In a group: reply /check to a message. Make me an admin and I also warn when someone posts a dangerous link. I stay quiet about the rest.",
+  "",
+  "All commands:",
+  "/check <url> [REGION] or /scan: check a link",
+  "/tx <type> <site> [data] or /rpc: test what a wallet request would do",
+  "/checktx <0x data>: read transaction data",
+  "/merkle <domain>: look up the threat registry",
+  "/status and /telemetry: network health and miners",
+  "/region [CODE]: choose where pages are compared from",
 ].join("\n");
+
+const BOT_COMMANDS = [
+  { command: "check", description: "Check a link, or reply to a message with it" },
+  { command: "checktx", description: "Read transaction data" },
+  { command: "region", description: "Choose where pages are compared from" },
+  { command: "status", description: "Network health" },
+  { command: "help", description: "What this bot can do" },
+];
 
 /**
  * Decodes EVM function selector / calldata for /checktx.
@@ -2110,6 +2179,18 @@ export function decodeCalldataForTelegram(rawInput) {
       verdict: "INVALID_CALLDATA",
       mode: "command",
       reply_text: "Invalid selector or calldata. Provide at least a 4-byte hex selector (e.g. 0x30f28b7a).",
+      reply_markup: buildInlineKeyboard({ includeRegionSwitch: true }),
+    };
+  }
+  if (hex.length === 42 || hex.length === 66) {
+    return {
+      ok: true,
+      verdict: "NOT_CALLDATA",
+      mode: "command",
+      reply_text: [
+        hex.length === 42 ? "That is an address, not transaction data" : "That is a transaction hash, not transaction data",
+        "Paste the data field from the wallet popup. It starts with 0x and a 4-byte selector.",
+      ].join("\n"),
       reply_markup: buildInlineKeyboard({ includeRegionSwitch: true }),
     };
   }
@@ -2191,12 +2272,12 @@ export async function getTelemetryForTelegram(options = {}) {
               const lat = m.latency_ms ?? m.latencyMs;
               return `UID ${m.uid} (${reg}): weight=${w}${lat !== null && lat !== undefined ? `, latency=${Math.round(Number(lat))}ms` : ""}`;
             });
-          const block = tel.block_number ?? tel.finney_block ?? FINNEY_REFERENCE_BLOCK;
+          const block = tel.block_number ?? tel.finney_block;
           const epoch = tel.epoch ?? "--";
           const netuid = health?.netuid ?? tel.netuid ?? FINNEY_NETUID;
           const lines = [
             `Vantage Live Telemetry: NetUID ${netuid}`,
-            `Block: #${block} | Epoch: ${epoch} | Engine: ${health?.engine || tel.engine || "vantage-rs"}`,
+            `${block ? `Block: #${block} | ` : ""}Epoch: ${epoch} | Engine: ${health?.engine || tel.engine || "vantage-rs"}`,
             `Active Miners: ${miners.length} | Mode: ${tel.execution_mode || "live"}`,
           ];
           if (uidLines.length > 0) {
@@ -2249,11 +2330,12 @@ function sanitizeTelegramError(rawText, botToken = "") {
  * Parse non-secret status and description from a Telegram Bot API response.
  * @param {Response} res
  * @param {string} botToken
- * @returns {Promise<{ ok: boolean; status: number; description: string | null }>}
+ * @returns {Promise<{ ok: boolean; status: number; description: string | null; messageId?: number }>}
  */
 async function readTelegramApiResult(res, botToken) {
   const status = typeof res.status === "number" ? res.status : 0;
   let description = null;
+  let messageId;
   let apiOk = res.ok;
   try {
     const raw = await res.text();
@@ -2264,6 +2346,7 @@ async function readTelegramApiResult(res, botToken) {
           if (typeof parsed.ok === "boolean") {
             apiOk = res.ok && parsed.ok;
           }
+          if (typeof parsed.result?.message_id === "number") messageId = parsed.result.message_id;
           if (typeof parsed.description === "string" && parsed.description.trim()) {
             description = sanitizeTelegramError(parsed.description, botToken);
           }
@@ -2280,18 +2363,19 @@ async function readTelegramApiResult(res, botToken) {
   if (!apiOk && !description) {
     description = `HTTP ${status || "error"}`;
   }
-  return { ok: apiOk, status, description };
+  return { ok: apiOk, status, description, messageId };
 }
 
 /**
  * @param {typeof fetch} fetchImpl
  * @param {string} botToken
+ * @param {string} method
  * @param {Record<string, unknown>} payload
  * @returns {Promise<{ ok: boolean; status: number; description: string | null }>}
  */
-async function postSendMessage(fetchImpl, botToken, payload) {
+async function callTelegram(fetchImpl, botToken, method, payload) {
   try {
-    const tgRes = await fetchImpl(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+    const tgRes = await fetchImpl(`https://api.telegram.org/bot${botToken}/${method}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
@@ -2316,43 +2400,208 @@ async function postSendMessage(fetchImpl, botToken, payload) {
   }
 }
 
+/** @param {unknown} value */
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+const BRAND_NAMES = Object.freeze({
+  metamask: "MetaMask",
+  moonpay: "MoonPay",
+  opensea: "OpenSea",
+  trustwallet: "Trust Wallet",
+  pancakeswap: "PancakeSwap",
+  eigenlayer: "EigenLayer",
+});
+
+/** @param {unknown} signals */
+function imitatedBrand(signals) {
+  for (const sig of Array.isArray(signals) ? signals : []) {
+    const hit = /^(?:brand_impersonation|typosquat):([a-z0-9]+)/.exec(String(sig));
+    if (hit) return BRAND_NAMES[hit[1]] || hit[1][0].toUpperCase() + hit[1].slice(1);
+  }
+  return null;
+}
+
+const DANGER = "\u{1F534}";
+const CARE = "\u{1F7E1}";
+const GOOD = "\u{1F7E2}";
+const UNSURE = "\u26AA";
+const STAY_AWAY = "Do not connect a wallet or sign anything there.";
+
 /**
+ * The verdict of a link check in plain words.
+ * @param {Record<string, any>} res
+ */
+function describeCheck(res) {
+  if (res.mode === "ssrf_blocked") {
+    const reason = /^Reason: (.*)$/m.exec(res.reply_text)?.[1] || "";
+    return { icon: UNSURE, title: "I cannot check that link", text: reason };
+  }
+  if (res.mode === "public_blocklist") {
+    const reason = /^Reason: (.*)$/m.exec(res.reply_text)?.[1] || "";
+    return { icon: DANGER, title: "Known phishing site", text: `${reason} ${STAY_AWAY}` };
+  }
+  if (res.mode === "gateway_policy_422_demo_match") {
+    return {
+      icon: DANGER,
+      title: "Wallet drainer (demo page)",
+      text: "This is our built-in example, not a live site. A real one would try to empty your wallet with one signature.",
+    };
+  }
+  if (res.verdict === "POLICY BLOCKED") {
+    return {
+      icon: UNSURE,
+      title: "Could not open this address",
+      text: "The domain does not resolve or is not allowed, so nothing is confirmed about it. New scam sites often vanish like this.",
+    };
+  }
+  if (res.homograph) {
+    return {
+      icon: DANGER,
+      title: "This address is a look-alike",
+      text: `It swaps normal letters for near-identical ones to pass as another site. ${STAY_AWAY}`,
+    };
+  }
+  if (res.verdict === "HIGH RISK DRAINER") {
+    return res.cloaked
+      ? {
+          icon: DANGER,
+          title: "This site hides its real page from scanners",
+          text: `Visitors get a different page than scanners do. Wallet drainers hide this way. ${STAY_AWAY}`,
+        }
+      : { icon: DANGER, title: "This page looks like a wallet drainer", text: `Its code asks for risky wallet permissions. ${STAY_AWAY}` };
+  }
+  if (res.verdict === "HIGH RISK PHISHING" || res.verdict === "BLOCKED") {
+    const brand = imitatedBrand(res.signals);
+    return brand
+      ? {
+          icon: DANGER,
+          title: `This site imitates ${brand}`,
+          text: `It uses the ${brand} name but does not belong to ${brand}. ${STAY_AWAY}`,
+        }
+      : { icon: DANGER, title: "This site looks like phishing", text: STAY_AWAY };
+  }
+  if (res.lookalike) {
+    return {
+      icon: CARE,
+      title: "Check the address first",
+      text: "It is on no list yet, but the name closely resembles known phishing sites. Open the official site from your own bookmark instead.",
+    };
+  }
+  if (res.verdict === "CAUTION") {
+    return res.mode === "gateway_target_unreachable" || res.reachable === false
+      ? { icon: CARE, title: "The site did not answer", text: "It may be down or may be hiding from scanners. Nothing is confirmed about it." }
+      : { icon: CARE, title: "Be careful with this site", text: "It blocked the scan or asks for wallet permissions, so I cannot confirm what it shows you." };
+  }
+  if (res.verdict === "SAFE") {
+    return {
+      icon: GOOD,
+      title: "Same page everywhere",
+      text: "Miners on other networks saw the same page, with no phishing signs. Still read what you sign.",
+    };
+  }
+  if (res.known_site) {
+    return {
+      icon: UNSURE,
+      title: "Well-known site, no warning found",
+      text: "The address is an established one. No home or mobile miner has compared the page yet, so still read what you sign.",
+    };
+  }
+  return {
+    icon: UNSURE,
+    title: "Not confirmed yet",
+    text:
+      res.scan_finished === false
+        ? "I found no warning, but the live scan did not finish. Try again in a minute before you sign anything."
+        : "I found no warning, but no home or mobile miner has opened this page. Be careful before you sign anything.",
+  };
+}
+
+const TX_MEANING = Object.freeze({
+  "0x30f28b7a": "It lets the other side move your tokens through Permit2.",
+  "0xfb0f3ee1": "It fills an NFT order. Fake orders give your NFT away for nothing.",
+  "0x095ea7b3": "It lets another address spend your tokens. Check who, and how much.",
+  "0xa22cb465": "It lets another address move every NFT you own in this collection.",
+  "0xa9059cbb": "It sends your tokens to another address. Check the address.",
+});
+
+/** @param {Record<string, any>} res */
+function describe(res) {
+  if (res.host !== undefined && res.sanitizedUrl !== undefined) return { ...describeCheck(res), subject: res.host };
+  const lines = String(res.reply_text || "").split("\n");
+  switch (res.mode) {
+    case "live_rpc_guard":
+    case "static_rpc_guard": {
+      const why = /^(?:Reasons|Warnings): (.*)$/m.exec(res.reply_text)?.[1];
+      return res.blocked
+        ? { icon: DANGER, title: "Do not sign this", text: why || "It matches a known way to empty wallets." }
+        : { icon: UNSURE, title: "No red flag found", text: why || "That is not a guarantee. Check the amount and the address before you sign." };
+    }
+    case "static_calldata_decode":
+      return {
+        icon: res.verdict === "CRITICAL" ? DANGER : res.verdict === "UNKNOWN" ? UNSURE : CARE,
+        title: lines[0].replace("Vantage Calldata Decoder: ", ""),
+        text: /UNLIMITED/.test(res.reply_text)
+          ? "It gives another address permission to spend an unlimited amount of your tokens."
+          : TX_MEANING[res.selector] || "I do not know this function. Do not sign what you cannot read.",
+      };
+    case "live_merkle_proof":
+      return res.verified
+        ? { icon: DANGER, title: "In the threat registry", subject: res.domain, text: `Miners flagged this domain and the proof checks out. ${STAY_AWAY}` }
+        : { icon: UNSURE, title: "The proof did not check out", subject: res.domain, text: "Treat this domain as unconfirmed." };
+    case "live_merkle_not_found":
+      return { icon: UNSURE, title: "Not in the threat registry", subject: res.domain, text: "That does not mean it is safe. Send me the link to check it." };
+    case "merkle_gateway_offline":
+      return { icon: UNSURE, title: "The registry is not answering", subject: res.domain, text: "Try again in a few minutes." };
+    case "live_telemetry":
+    case "live_network_health":
+      return { icon: GOOD, title: "The network is online", text: "Links are compared from several networks." };
+    case "telemetry_offline":
+    case "network_status_offline":
+      return { icon: CARE, title: "The network is not answering", text: "I still check both public phishing lists and the page itself." };
+    default:
+      return null;
+  }
+}
+
+/**
+ * Telegram HTML: the answer first, the technical fields folded underneath.
+ * @param {Record<string, any>} res
+ * @param {string[]} [notes]
+ */
+export function renderReplyHtml(res, notes = []) {
+  const plain = String(res.reply_text || "");
+  const said = describe(res);
+  if (!said) {
+    const [first, ...rest] = plain.split("\n");
+    return [`<b>${escapeHtml(first)}</b>`, ...rest.map(escapeHtml)].join("\n");
+  }
+  const out = [`${said.icon} <b>${escapeHtml(said.title)}</b>`];
+  // Inside <code> Telegram does not turn the address into a tappable link.
+  if (said.subject) out.push(`<code>${escapeHtml(String(said.subject).slice(0, 253))}</code>`);
+  out.push("", escapeHtml(String(said.text).slice(0, 700)));
+  for (const note of notes) out.push("", escapeHtml(note));
+  const details = plain
+    .split("\n")
+    .filter((line) => !/^(Target|Domain): /.test(line))
+    .join("\n")
+    .slice(0, MAX_DETAIL_CHARS);
+  out.push("", `<blockquote expandable>${escapeHtml(details)}</blockquote>`);
+  return out.join("\n");
+}
+
+/**
+ * Sends a reply, or replaces an existing message when editMessageId is given.
  * @param {typeof fetch} fetchImpl
  * @param {string} botToken
- * @param {{ chatId: unknown; replyText: string; messageId?: number; replyMarkup?: unknown; callbackQueryId?: string; callbackToast?: string }} params
- * @returns {Promise<{ ok: boolean; status: number | null; description: string | null }>}
+ * @param {{ chatId: unknown; replyText: string; replyHtml: string; messageId?: number; editMessageId?: number; replyMarkup?: unknown }} params
+ * @returns {Promise<{ ok: boolean; status: number | null; description: string | null; messageId?: number }>}
  */
 async function dispatchTelegramApi(fetchImpl, botToken, params) {
-  if (params.callbackQueryId) {
-    try {
-      const ackRes = await fetchImpl(`https://api.telegram.org/bot${botToken}/answerCallbackQuery`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          callback_query_id: params.callbackQueryId,
-          text: params.callbackToast || "Done",
-        }),
-        signal: AbortSignal.timeout(TELEGRAM_API_TIMEOUT_MS),
-      });
-      if (!ackRes.ok) {
-        const ackInfo = await readTelegramApiResult(ackRes, botToken);
-        console.error("Telegram answerCallbackQuery failed", {
-          status: ackInfo.status,
-          description: ackInfo.description,
-        });
-      }
-    } catch (err) {
-      const errMsg =
-        err && typeof err === "object" && "message" in err && typeof err.message === "string"
-          ? err.message
-          : String(err || "Network error");
-      console.error("Telegram answerCallbackQuery failed", {
-        status: 0,
-        description: sanitizeTelegramError(errMsg, botToken),
-      });
-    }
-  }
-
   if (params.chatId === null || params.chatId === undefined || !params.replyText) {
     return { ok: false, status: null, description: null };
   }
@@ -2360,13 +2609,31 @@ async function dispatchTelegramApi(fetchImpl, botToken, params) {
   /** @type {Record<string, unknown>} */
   const body = {
     chat_id: params.chatId,
-    text: params.replyText,
+    text: params.replyHtml,
+    parse_mode: "HTML",
     disable_web_page_preview: true,
   };
-  if (params.messageId !== undefined) body.reply_to_message_id = params.messageId;
   if (params.replyMarkup) body.reply_markup = params.replyMarkup;
 
-  let result = await postSendMessage(fetchImpl, botToken, body);
+  /** @param {string} method @param {Record<string, unknown>} payload */
+  const deliver = async (method, payload) => {
+    const first = await callTelegram(fetchImpl, botToken, method, payload);
+    if (first.ok || first.status !== 400 || !/parse entities|unsupported start tag/i.test(first.description || "")) {
+      return first;
+    }
+    const plain = { ...payload, text: params.replyText };
+    delete plain.parse_mode;
+    return callTelegram(fetchImpl, botToken, method, plain);
+  };
+
+  if (params.editMessageId !== undefined) {
+    const edited = await deliver("editMessageText", { ...body, message_id: params.editMessageId });
+    if (edited.ok || /not modified/i.test(edited.description || "")) return { ...edited, ok: true };
+    // The message is gone or too old to edit: send a new one below.
+  }
+
+  if (params.messageId !== undefined) body.reply_to_message_id = params.messageId;
+  let result = await deliver("sendMessage", body);
   if (
     !result.ok &&
     result.status === 400 &&
@@ -2376,7 +2643,7 @@ async function dispatchTelegramApi(fetchImpl, botToken, params) {
   ) {
     const retryBody = { ...body };
     delete retryBody.reply_to_message_id;
-    result = await postSendMessage(fetchImpl, botToken, retryBody);
+    result = await deliver("sendMessage", retryBody);
   }
 
   if (!result.ok) {
@@ -2388,236 +2655,317 @@ async function dispatchTelegramApi(fetchImpl, botToken, params) {
   return result;
 }
 
+/** @param {string} text */
+function hostInText(text) {
+  const hit = /^\s*(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?:[/?#:]|\s*$)/i.exec(String(text || ""));
+  return hit ? hit[1].toLowerCase().replace(/^www\./, "") : null;
+}
+
+/**
+ * Every link a message carries: typed, hidden behind words, or on its buttons.
+ * @param {Record<string, any> | null | undefined} msg
+ * @returns {Array<{ url: string; shownAs: string | null }>}
+ */
+export function collectMessageLinks(msg) {
+  if (!msg || typeof msg !== "object") return [];
+  const found = [];
+  const seen = new Set();
+  const add = (rawUrl, shownAs = null) => {
+    const valid = validateTargetUrl(String(rawUrl || "").replace(/[.,;:!?]+$/, ""), { defaultHttps: true });
+    if (valid.ok === false || seen.has(valid.sanitizedUrl)) return;
+    if (hostMatchesRoot(valid.host, "t.me") || hostMatchesRoot(valid.host, "telegram.me")) return;
+    seen.add(valid.sanitizedUrl);
+    const shownHost = hostInText(shownAs);
+    found.push({ url: valid.sanitizedUrl, shownAs: shownHost && !hostMatchesRoot(valid.host, shownHost) ? shownHost : null });
+  };
+  for (const [text, entities] of [
+    [msg.text, msg.entities],
+    [msg.caption, msg.caption_entities],
+  ]) {
+    if (typeof text !== "string") continue;
+    for (const entity of Array.isArray(entities) ? entities : []) {
+      const words = text.substring(entity?.offset, entity?.offset + entity?.length);
+      if (entity?.type === "text_link") add(entity.url, words);
+      else if (entity?.type === "url") add(words);
+    }
+    for (const raw of text.match(/https?:\/\/[^\s<>()"']+/gi) || []) add(raw);
+  }
+  const rows = Array.isArray(msg.reply_markup?.inline_keyboard) ? msg.reply_markup.inline_keyboard : [];
+  for (const button of rows.flat()) {
+    if (typeof button?.url === "string") add(button.url, button.text);
+  }
+  return found;
+}
+
+const VERDICT_WEIGHT = Object.freeze({
+  BLOCKED: 5,
+  "HIGH RISK DRAINER": 5,
+  "HIGH RISK PHISHING": 4,
+  CAUTION: 3,
+  "POLICY BLOCKED": 2,
+  UNVERIFIED: 1,
+  SAFE: 0,
+});
+
+/** @param {Record<string, any>} res */
+function worthWarningAGroup(res) {
+  if (res.mode === "ssrf_blocked") return false;
+  return VERDICT_WEIGHT[res.verdict] >= 4 || res.lookalike === true;
+}
+
+/** @param {Record<string, any>} msg The site a verdict message is about, read from its own report button. */
+function urlFromVerdictMessage(msg) {
+  const rows = Array.isArray(msg?.reply_markup?.inline_keyboard) ? msg.reply_markup.inline_keyboard : [];
+  for (const button of rows.flat()) {
+    if (typeof button?.url !== "string" || !button.url.startsWith(WORKBENCH_INSPECTOR_BASE)) continue;
+    const target = new URL(button.url).searchParams.get("url");
+    if (target) return target;
+  }
+  const named = /^Target:\s*([^\s(]+)/m.exec(typeof msg?.text === "string" ? msg.text : "");
+  return named ? `https://${named[1]}/` : null;
+}
+
+/** @param {Record<string, any>} msg */
+function isVerdictMessage(msg) {
+  const rows = Array.isArray(msg?.reply_markup?.inline_keyboard) ? msg.reply_markup.inline_keyboard : [];
+  return rows.flat().some((button) => String(button?.callback_data || "").startsWith("rescan:"));
+}
+
+/** @param {string} verdict @param {string} mode @param {string} text @param {unknown} markup */
+function screen(verdict, mode, text, markup) {
+  return { verdict, mode, reply_text: text, reply_markup: markup };
+}
+
+/** @param {string} region */
+function menuScreen(region) {
+  return screen("MENU", "menu", "Vantage Guard\nPaste a link or 0x transaction data, or pick one:", buildMenuKeyboard(region));
+}
+
+/** @param {string} region */
+function scanScreen(region) {
+  return screen(
+    "MENU_SCAN",
+    "menu_scan",
+    `Check a link\nPages are compared with ${REGION_NAMES[region] || region}. Paste your own link, or try an example:`,
+    buildScanPresetsKeyboard(region),
+  );
+}
+
+function checktxScreen() {
+  return screen(
+    "MENU_CHECKTX",
+    "menu_checktx",
+    "Read a transaction\nPaste the data field from your wallet popup, or see what a common one means:",
+    buildChecktxPresetsKeyboard(),
+  );
+}
+
+function merkleScreen() {
+  return screen(
+    "MENU_MERKLE",
+    "menu_merkle",
+    "Threat registry\nDomains that miners flagged, recorded on Chain 945. Pick an example or enter a domain:",
+    buildMerklePresetsKeyboard(),
+  );
+}
+
+/** @param {string} region */
+function regionScreen(region) {
+  return screen(
+    "REGION_MENU",
+    "menu_region",
+    `Compare pages from: ${REGION_NAMES[region] || region}\nSome scam sites only show their real page in one country. Pick where to look from:`,
+    buildRegionPickerKeyboard(region),
+  );
+}
+
+/** @param {unknown} chatId @param {string} rawRegion @param {string} currentRegion */
+function chooseRegion(chatId, rawRegion, currentRegion) {
+  const norm = normalizeRegion(rawRegion);
+  if (!norm) {
+    return screen(
+      "INVALID_REGION",
+      "region_invalid",
+      `I do not know the region ${rawRegion}\nPick one below, or use a code: ${CANONICAL_REGIONS.join(", ")}`,
+      buildRegionPickerKeyboard(currentRegion),
+    );
+  }
+  setChatRegion(/** @type {string | number | null} */ (chatId), norm);
+  return screen(
+    "REGION_SET",
+    "region_set",
+    `Now comparing from ${REGION_NAMES[norm]}\nTo be sure of the region later, add its code after the link: /check example.com ${norm}`,
+    buildRegionPickerKeyboard(norm),
+  );
+}
+
+/** @param {string} kind @param {string} region */
+function promptScreen(kind, region) {
+  const [verdict, text, placeholder] = {
+    scan: ["PROMPT_SCAN", `${FORCE_REPLY_SCAN_PROMPT}\nRegion: ${region}`, "https://... or domain.com"],
+    checktx: ["PROMPT_CHECKTX", FORCE_REPLY_CHECKTX_PROMPT, "0x095ea7b3..."],
+    merkle: ["PROMPT_MERKLE", FORCE_REPLY_MERKLE_PROMPT, "arb-airdrop-claim.xyz"],
+  }[kind];
+  return screen(verdict, `prompt_${kind}`, text, {
+    force_reply: true,
+    selective: true,
+    input_field_placeholder: placeholder,
+  });
+}
+
+/** @param {string} data @param {string} region */
+function callbackToast(data, region) {
+  if (data.startsWith("rescan:")) {
+    const code = normalizeRegion(data.slice("rescan:".length)) || region;
+    return `Scanning from ${REGION_NAMES[code]}...`;
+  }
+  if (data.startsWith("scan_preset:")) return "Checking...";
+  if (data.startsWith("merkle:")) return "Looking it up...";
+  return "";
+}
+
+/**
+ * @param {string} data
+ * @param {Record<string, any>} msg The message that carries the button.
+ * @param {unknown} chatId
+ * @param {string} region
+ * @param {Record<string, any>} options
+ */
+async function answerCallback(data, msg, chatId, region, options) {
+  const [head, ...tail] = data.split(":");
+  const rest = tail.join(":").trim();
+  if (data === "menu:home") return menuScreen(region);
+  if (data === "menu:scan") return scanScreen(region);
+  if (data === "menu:checktx") return checktxScreen();
+  if (data === "menu:merkle") return merkleScreen();
+  if (data === "menu:region" || data === "region_menu") return regionScreen(region);
+  if (data === "telemetry") return getTelemetryForTelegram({ ...options, chatRegion: region });
+  if (data === "status") return getNetworkStatusForTelegram({ ...options, chatRegion: region });
+  if (head === "region") return chooseRegion(chatId, rest, region);
+  if (head === "checktx") return decodeCalldataForTelegram(rest);
+  if (head === "merkle") return lookupMerkleProofForTelegram(rest, options);
+  if (head === "prompt" && ["scan", "checktx", "merkle"].includes(tail[0])) {
+    return promptScreen(tail[0], normalizeRegion(tail[1]) || region);
+  }
+  if (head === "scan_preset" && SCAN_PRESETS[rest.toLowerCase()]) {
+    return checkUrlForTelegram(SCAN_PRESETS[rest.toLowerCase()][1], { ...options, region });
+  }
+  if (head === "rescan") {
+    const target = urlFromVerdictMessage(msg);
+    if (target) return checkUrlForTelegram(target, { ...options, region: normalizeRegion(rest) || region });
+    return screen("USAGE", "callback_rescan_missing", "I lost track of that link\nPlease send it again.", buildMenuKeyboard(region));
+  }
+  return screen("IGNORED", "noop", "", null);
+}
+
+/**
+ * Checks up to three links and answers with the worst one.
+ * @param {Array<{ url: string; shownAs: string | null }>} links
+ * @param {Record<string, any>} options
+ */
+async function checkLinks(links, options) {
+  const chosen = links.slice(0, MAX_LINKS_PER_MESSAGE);
+  const results = await Promise.all(chosen.map((link) => checkUrlForTelegram(link.url, options)));
+  let worst = 0;
+  results.forEach((res, index) => {
+    if (VERDICT_WEIGHT[res.verdict] > VERDICT_WEIGHT[results[worst].verdict]) worst = index;
+  });
+  const notes = [];
+  if (chosen[worst].shownAs) {
+    notes.push(`The message shows ${defang(chosen[worst].shownAs)}, but the link opens a different site.`);
+  }
+  const others = results.filter((_res, index) => index !== worst);
+  if (others.length > 0) {
+    notes.push(`Also checked: ${others.map((res) => `${defang(res.host)} (${describeCheck(res).title.toLowerCase()})`).join(", ")}.`);
+  }
+  if (links.length > chosen.length) {
+    notes.push(`The message has ${links.length} links. I checked the first ${chosen.length}.`);
+  }
+  return { ...results[worst], notes };
+}
+
+/** Keeps Telegram from turning a name into a tappable link. @param {unknown} host */
+function defang(host) {
+  return String(host || "").replace(/\./g, "[.]");
+}
+
+let commandsPublished = false;
+
+/** Puts the commands in Telegram's own menu button. Once per instance is enough. */
+async function publishCommands(fetchImpl, botToken) {
+  if (commandsPublished) return;
+  const res = await callTelegram(fetchImpl, botToken, "setMyCommands", { commands: BOT_COMMANDS });
+  commandsPublished = res.ok;
+}
+
 /**
  * Processes one Telegram webhook update (message or callback_query).
- * @param {Record<string, unknown>} update
- * @param {{ env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; lookupImpl?: typeof dns.lookup; timeoutMs?: number }} [options]
+ * @param {Record<string, any>} update
+ * @param {{ env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; lookupImpl?: typeof dns.lookup; publicCheckImpl?: (url: string) => Promise<Record<string, any> | null>; timeoutMs?: number }} [options]
  */
 export async function handleTelegramUpdate(update, options = {}) {
   const env = options.env || process.env;
   const fetchImpl = options.fetchImpl || fetch;
   const botToken = normalizeTelegramBotToken(env.TELEGRAM_BOT_TOKEN);
 
-  // Handle inline keyboard callback_query
-  const cb = update?.callback_query && typeof update.callback_query === "object" ? update.callback_query : null;
-  if (cb) {
-    const cbId = typeof cb.id === "string" ? cb.id : "";
-    const cbData = typeof cb.data === "string" ? cb.data.trim() : "";
-    const cbMsg = cb.message && typeof cb.message === "object" ? cb.message : {};
-    const cbChat = cbMsg.chat && typeof cbMsg.chat === "object" ? cbMsg.chat : {};
-    const cbFrom = cb.from && typeof cb.from === "object" ? cb.from : {};
-    const chatId = cbChat.id !== undefined ? cbChat.id : cbFrom.id ?? null;
-    const currentRegion = getChatRegion(chatId);
-
-    let verdict = "INFO";
-    let mode = "callback";
-    let replyText = "";
-    let replyMarkup = null;
-    let toast = "Updated";
-
-    if (cbData === "menu:home") {
-      verdict = "MENU";
-      mode = "callback_menu";
-      replyText = [
-        `Vantage Guard (${TELEGRAM_BOT_HANDLE})`,
-        `Active target region: ${currentRegion}`,
-        "Choose an action below, or paste any URL / 0x calldata directly:",
-      ].join("\n");
-      replyMarkup = buildMenuKeyboard(currentRegion);
-      toast = "Vantage Guard Menu";
-    } else if (cbData === "menu:scan") {
-      verdict = "MENU_SCAN";
-      mode = "callback_menu_scan";
-      replyText = [
-        `Quick URL Scan (Region: ${currentRegion})`,
-        "Tap a preset target below for 1-tap testing or choose Paste Custom URL:",
-      ].join("\n");
-      replyMarkup = buildScanPresetsKeyboard();
-      toast = "Select URL target";
-    } else if (cbData === "menu:checktx") {
-      verdict = "MENU_CHECKTX";
-      mode = "callback_menu_checktx";
-      replyText = [
-        "Decode & Inspect EVM Calldata",
-        "Tap a sample selector below or choose Paste Hex Calldata:",
-      ].join("\n");
-      replyMarkup = buildChecktxPresetsKeyboard();
-      toast = "Select tx calldata";
-    } else if (cbData === "menu:merkle") {
-      verdict = "MENU_MERKLE";
-      mode = "callback_menu_merkle";
-      replyText = [
-        `Verify Merkle Proof (Chain ${EVM_CHAIN_ID} / Gateway Epoch)`,
-        "Tap a domain below or choose Enter Domain:",
-      ].join("\n");
-      replyMarkup = buildMerklePresetsKeyboard();
-      toast = "Select Merkle domain";
-    } else if (cbData.startsWith("scan_preset:")) {
-      const key = cbData.slice("scan_preset:".length).trim().toLowerCase();
-      const preset = SCAN_PRESETS[key];
-      if (!preset) {
-        verdict = "USAGE";
-        mode = "callback_scan_preset_unknown";
-        replyText = "Unknown scan preset. Choose a target from the menu.";
-        replyMarkup = buildScanPresetsKeyboard();
-        toast = "Unknown preset";
-      } else {
-        const [label, targetUrl] = preset;
-        const res = await checkUrlForTelegram(targetUrl, { ...options, region: currentRegion });
-        if (res.sanitizedUrl && chatId !== null && chatId !== undefined) {
-          chatLastUrls.set(String(chatId), res.sanitizedUrl);
-        }
-        verdict = res.verdict;
-        mode = res.mode;
-        replyText = res.reply_text;
-        replyMarkup = res.reply_markup;
-        toast = `${label}: ${verdict}`;
-      }
-    } else if (cbData.startsWith("checktx:")) {
-      const rawHex = cbData.slice("checktx:".length).trim();
-      const res = decodeCalldataForTelegram(rawHex);
-      verdict = res.verdict;
-      mode = res.mode;
-      replyText = res.reply_text;
-      replyMarkup = res.reply_markup;
-      toast = `Decoded: ${verdict}`;
-    } else if (cbData === "prompt:scan") {
-      verdict = "PROMPT_SCAN";
-      mode = "callback_prompt_scan";
-      replyText = FORCE_REPLY_SCAN_PROMPT;
-      replyMarkup = {
-        force_reply: true,
-        selective: true,
-        input_field_placeholder: "https://... or domain.com",
-      };
-      toast = "Paste URL in reply";
-    } else if (cbData === "prompt:checktx") {
-      verdict = "PROMPT_CHECKTX";
-      mode = "callback_prompt_checktx";
-      replyText = FORCE_REPLY_CHECKTX_PROMPT;
-      replyMarkup = {
-        force_reply: true,
-        selective: true,
-        input_field_placeholder: "0x30f28b7a...",
-      };
-      toast = "Paste 0x calldata";
-    } else if (cbData === "prompt:merkle") {
-      verdict = "PROMPT_MERKLE";
-      mode = "callback_prompt_merkle";
-      replyText = FORCE_REPLY_MERKLE_PROMPT;
-      replyMarkup = {
-        force_reply: true,
-        selective: true,
-        input_field_placeholder: "arb-airdrop-claim.xyz",
-      };
-      toast = "Enter domain in reply";
-    } else if (cbData.startsWith("merkle:")) {
-      const domain = cbData.slice("merkle:".length).trim();
-      const res = await lookupMerkleProofForTelegram(domain, options);
-      verdict = res.verdict;
-      mode = res.mode;
-      replyText = res.reply_text;
-      replyMarkup = res.reply_markup;
-      toast = `Merkle: ${verdict}`;
-    } else if (cbData === "region_menu" || cbData === "menu:region") {
-      verdict = "REGION_MENU";
-      mode = "callback_region_menu";
-      replyText = [
-        `Select your target Vantage probe region (current: ${currentRegion}):`,
-        `Supported: ${CANONICAL_REGIONS.join(", ")}`,
-      ].join("\n");
-      replyMarkup = buildRegionPickerKeyboard(currentRegion);
-      toast = "Choose a region";
-    } else if (cbData.startsWith("region:")) {
-      const chosen = cbData.slice("region:".length).trim();
-      const norm = normalizeRegion(chosen);
-      if (norm) {
-        setChatRegion(chatId, norm);
-        verdict = "REGION_SET";
-        mode = "callback_region_set";
-        replyText = `Target Vantage region updated to ${norm} for this chat.`;
-        replyMarkup = buildRegionPickerKeyboard(norm);
-        toast = `Region set: ${norm}`;
-      } else {
-        verdict = "INVALID_REGION";
-        mode = "callback_region_invalid";
-        replyText = `Invalid region '${chosen}'. Choose one of: ${CANONICAL_REGIONS.join(", ")}`;
-        replyMarkup = buildRegionPickerKeyboard(currentRegion);
-        toast = "Invalid region";
-      }
-    } else if (cbData === "status") {
-      const res = await getNetworkStatusForTelegram({ ...options, chatRegion: currentRegion });
-      verdict = res.verdict;
-      mode = res.mode;
-      replyText = res.reply_text;
-      replyMarkup = res.reply_markup;
-      toast = `Status: ${verdict}`;
-    } else if (cbData === "telemetry") {
-      const res = await getTelemetryForTelegram({ ...options, chatRegion: currentRegion });
-      verdict = res.verdict;
-      mode = res.mode;
-      replyText = res.reply_text;
-      replyMarkup = res.reply_markup;
-      toast = `Telemetry: ${verdict}`;
-    } else if (cbData.startsWith("rescan:")) {
-      const targetRegion = normalizeRegion(cbData.slice("rescan:".length).trim()) || currentRegion;
-      const msgText = typeof cbMsg.text === "string" ? cbMsg.text : "";
-      const targetMatch = msgText.match(/^Target:\s*([^\s(]+)/m);
-      const cachedUrl = chatId !== null && chatId !== undefined ? chatLastUrls.get(String(chatId)) : null;
-      const targetUrl = cachedUrl || (targetMatch ? `https://${targetMatch[1]}/` : null);
-      if (!targetUrl) {
-        verdict = "USAGE";
-        mode = "callback_rescan_missing";
-        replyText = "Send a URL or /scan <url> first before re-scanning.";
-        replyMarkup = buildInlineKeyboard({ includeRegionSwitch: true });
-        toast = "No target URL";
-      } else {
-        const res = await checkUrlForTelegram(targetUrl, { ...options, region: targetRegion });
-        verdict = res.verdict;
-        mode = res.mode;
-        replyText = res.reply_text;
-        replyMarkup = res.reply_markup;
-        toast = `Re-scan ${targetRegion}: ${verdict}`;
-      }
-    } else {
-      verdict = "IGNORED";
-      mode = "noop";
-      toast = "Unknown action";
-    }
-
-    let telegramSent = false;
-    /** @type {number | null} */
-    let telegramStatus = null;
-    /** @type {string | null} */
-    let telegramError = null;
-    if (botToken && (cbId || (chatId !== null && replyText))) {
-      const dispatch = await dispatchTelegramApi(fetchImpl, botToken, {
-        chatId,
-        replyText,
-        replyMarkup,
-        callbackQueryId: cbId || undefined,
-        callbackToast: toast,
-      });
-      telegramSent = dispatch.ok;
-      if (!dispatch.ok && (dispatch.status !== null || dispatch.description !== null)) {
-        telegramStatus = dispatch.status;
-        telegramError = dispatch.description;
-      }
-    }
-
+  /**
+   * @param {string} command
+   * @param {Record<string, any>} res
+   * @param {{ chatId: unknown; messageId?: number; editMessageId?: number }} where
+   * @param {Record<string, unknown>} [extra]
+   */
+  const finish = async (command, res, where, extra = {}) => {
+    const replyText = String(res.reply_text || "");
+    const sent =
+      botToken && replyText
+        ? await dispatchTelegramApi(fetchImpl, botToken, {
+            ...where,
+            replyText,
+            replyHtml: renderReplyHtml(res, res.notes),
+            replyMarkup: res.reply_markup,
+          })
+        : null;
     return {
       ok: true,
-      command: "callback_query",
-      callback_data: cbData,
-      verdict,
-      mode,
+      command,
+      ...extra,
+      verdict: String(res.verdict),
+      mode: String(res.mode),
       reply_text: replyText,
-      reply_markup: replyMarkup,
-      telegram_sent: telegramSent,
-      ...(!telegramSent && telegramError !== null
-        ? { telegram_status: telegramStatus, telegram_error: telegramError }
+      reply_markup: res.reply_markup,
+      telegram_sent: Boolean(sent?.ok),
+      ...(sent && !sent.ok && sent.description !== null
+        ? { telegram_status: sent.status, telegram_error: sent.description }
         : {}),
     };
+  };
+
+  const cb = update?.callback_query && typeof update.callback_query === "object" ? update.callback_query : null;
+  if (cb) {
+    const data = typeof cb.data === "string" ? cb.data.trim() : "";
+    const cbMsg = cb.message && typeof cb.message === "object" ? cb.message : {};
+    const chatId = cbMsg.chat?.id ?? cb.from?.id ?? null;
+    const region = getChatRegion(chatId);
+
+    // Answer the tap first: Telegram shows a spinner on the button until then.
+    const ack =
+      botToken && typeof cb.id === "string" && cb.id
+        ? callTelegram(fetchImpl, botToken, "answerCallbackQuery", {
+            callback_query_id: cb.id,
+            text: callbackToast(data, region),
+          }).then((res) => {
+            if (!res.ok) {
+              console.error("Telegram answerCallbackQuery failed", { status: res.status, description: res.description });
+            }
+          })
+        : null;
+
+    const [res] = await Promise.all([answerCallback(data, cbMsg, chatId, region, options), ack]);
+    // A verdict stays on screen: only a re-scan of the same site may replace it.
+    const mayReplace = data.startsWith("rescan:") || !isVerdictMessage(cbMsg);
+    const isPrompt = String(res.mode).startsWith("prompt_");
+    const editMessageId = mayReplace && !isPrompt && typeof cbMsg.message_id === "number" ? cbMsg.message_id : undefined;
+    return finish("callback_query", res, { chatId, editMessageId }, { callback_data: data });
   }
 
   const msg =
@@ -2627,206 +2975,105 @@ export async function handleTelegramUpdate(update, options = {}) {
   const rawText = typeof msg?.text === "string" ? msg.text : typeof msg?.caption === "string" ? msg.caption : "";
   const chatId = msg?.chat && typeof msg.chat === "object" ? msg.chat.id : null;
   const messageId = typeof msg?.message_id === "number" ? msg.message_id : undefined;
+  const inGroup = msg?.chat?.type === "group" || msg?.chat?.type === "supergroup";
   const currentRegion = getChatRegion(chatId);
+  const parent = msg?.reply_to_message && typeof msg.reply_to_message === "object" ? msg.reply_to_message : null;
 
   let parsed = parseTelegramCommand(rawText);
-  const replyParentText =
-    msg?.reply_to_message && typeof msg.reply_to_message === "object" && typeof msg.reply_to_message.text === "string"
-      ? msg.reply_to_message.text.toLowerCase()
-      : "";
-  if (parsed.command === "none" && rawText.trim() && replyParentText) {
-    const tokens = rawText.trim().split(/\s+/);
-    const firstTok = tokens[0] || "";
-    if (replyParentText.includes("paste a suspicious url") || replyParentText.includes("scan across us-dc")) {
-      parsed = {
-        command: "check",
-        rawCommand: "reply_scan",
-        args: tokens,
-        rawUrl: firstTok,
-        arg: firstTok,
-        region: tokens[1] ? normalizeRegion(tokens[1]) : null,
-      };
-    } else if (replyParentText.includes("paste 0x hex calldata") || replyParentText.includes("4-byte selector")) {
-      parsed = {
-        command: "checktx",
-        rawCommand: "reply_checktx",
-        args: [firstTok],
-        rawUrl: null,
-        arg: firstTok,
-        region: null,
-      };
-    } else if (replyParentText.includes("enter a domain") || replyParentText.includes("merkle registry")) {
-      parsed = {
-        command: "merkle",
-        args: [firstTok],
-        rawUrl: null,
-        arg: firstTok,
-        region: null,
-      };
+  let region = parsed.region || currentRegion;
+  const parentText = typeof parent?.text === "string" ? parent.text.toLowerCase() : "";
+  if ((parsed.command === "none" || parsed.rawCommand === "url") && rawText.trim() && parentText) {
+    const [firstTok, secondTok] = rawText.trim().split(/\s+/);
+    if (parentText.includes("paste a suspicious url")) {
+      region = normalizeRegion(secondTok) || normalizeRegion(/region: ([a-z-]+)/.exec(parentText)?.[1]) || currentRegion;
+      parsed = { command: "check", rawCommand: "reply_scan", args: [firstTok], rawUrl: firstTok, arg: firstTok, region };
+    } else if (parentText.includes("paste 0x hex calldata")) {
+      parsed = { command: "checktx", rawCommand: "reply_checktx", args: [firstTok], rawUrl: null, arg: firstTok, region: null };
+    } else if (parentText.includes("enter a domain")) {
+      parsed = { command: "merkle", args: [firstTok], rawUrl: null, arg: firstTok, region: null };
     }
   }
 
-  let verdict = "INFO";
-  let replyText = "";
-  let mode = "command";
-  let replyMarkup = null;
-
-  if (parsed.command === "start" || parsed.command === "help" || parsed.command === "menu") {
-    replyText = TELEGRAM_HELP_TEXT;
-    replyMarkup = buildMenuKeyboard(currentRegion);
-  } else if (parsed.command === "menu_scan") {
-    verdict = "MENU_SCAN";
-    mode = "button_menu";
-    replyText = [
-      `Quick URL Scan (Region: ${currentRegion})`,
-      "Tap a preset target below for 1-tap testing or choose Paste Custom URL:",
-    ].join("\n");
-    replyMarkup = buildScanPresetsKeyboard();
-  } else if (parsed.command === "menu_checktx") {
-    verdict = "MENU_CHECKTX";
-    mode = "button_menu";
-    replyText = [
-      "Decode & Inspect EVM Calldata",
-      "Tap a sample selector below or choose Paste Hex Calldata:",
-    ].join("\n");
-    replyMarkup = buildChecktxPresetsKeyboard();
-  } else if (parsed.command === "menu_merkle") {
-    verdict = "MENU_MERKLE";
-    mode = "button_menu";
-    replyText = [
-      `Verify Merkle Proof (Chain ${EVM_CHAIN_ID} / Gateway Epoch)`,
-      "Tap a domain below or choose Enter Domain:",
-    ].join("\n");
-    replyMarkup = buildMerklePresetsKeyboard();
-  } else if (parsed.command === "menu_region") {
-    verdict = "REGION_MENU";
-    mode = "button_menu";
-    replyText = [
-      `Select your target Vantage probe region (current: ${currentRegion}):`,
-      `Supported: ${CANONICAL_REGIONS.join(", ")}`,
-    ].join("\n");
-    replyMarkup = buildRegionPickerKeyboard(currentRegion);
+  // Links the message carries itself. Nobody asked for a check, so a group only hears about danger.
+  const unprompted = parsed.command === "none" || parsed.rawCommand === "url";
+  /** @type {Array<{ url: string; shownAs: string | null }>} */
+  let links = [];
+  if (unprompted) {
+    links = collectMessageLinks(msg);
+  } else if (parsed.command === "check" && !parsed.rawUrl) {
+    links = collectMessageLinks(parent);
   } else if (parsed.command === "check") {
-    if (!parsed.rawUrl) {
-      verdict = "USAGE";
-      replyText = "Usage: /check <url> [REGION] or /scan <url> [REGION]";
-      replyMarkup = buildInlineKeyboard({ includeRegionSwitch: true });
-    } else {
-      const checked = await checkUrlForTelegram(parsed.rawUrl, {
-        ...options,
-        region: parsed.region || currentRegion,
+    links = [{ url: String(parsed.rawUrl), shownAs: null }];
+  }
+
+  const where = { chatId, messageId };
+  if (links.length > 0) {
+    const quiet = inGroup && unprompted;
+    let editMessageId;
+    if (botToken && chatId !== null && !quiet) {
+      const waiting = await callTelegram(fetchImpl, botToken, "sendMessage", {
+        chat_id: chatId,
+        text: "Checking. This can take a few seconds.",
+        ...(messageId !== undefined ? { reply_parameters: { message_id: messageId, allow_sending_without_reply: true } } : {}),
       });
-      if (checked.sanitizedUrl && chatId !== null && chatId !== undefined) {
-        chatLastUrls.set(String(chatId), checked.sanitizedUrl);
-        if (chatLastUrls.size > MAX_TRACKED_CHATS) {
-          const oldest = chatLastUrls.keys().next().value;
-          if (oldest !== undefined) chatLastUrls.delete(oldest);
-        }
-      }
-      verdict = checked.verdict;
-      replyText = checked.reply_text;
-      mode = checked.mode;
-      replyMarkup = checked.reply_markup;
+      if (waiting.ok) editMessageId = waiting.messageId;
     }
-  } else if (parsed.command === "tx") {
-    const txRes = await inspectRpcTxForTelegram(parsed.args, {
-      ...options,
-      region: currentRegion,
-    });
-    verdict = txRes.verdict;
-    replyText = txRes.reply_text;
-    mode = txRes.mode;
-    replyMarkup = txRes.reply_markup;
-  } else if (parsed.command === "checktx") {
-    const decRes = decodeCalldataForTelegram(parsed.arg || "");
-    verdict = decRes.verdict;
-    replyText = decRes.reply_text;
-    mode = decRes.mode;
-    replyMarkup = decRes.reply_markup;
-  } else if (parsed.command === "merkle") {
-    const mRes = await lookupMerkleProofForTelegram(parsed.arg || "", options);
-    verdict = mRes.verdict;
-    replyText = mRes.reply_text;
-    mode = mRes.mode;
-    replyMarkup = mRes.reply_markup;
-  } else if (parsed.command === "telemetry") {
-    const tRes = await getTelemetryForTelegram({ ...options, chatRegion: currentRegion });
-    verdict = tRes.verdict;
-    replyText = tRes.reply_text;
-    mode = tRes.mode;
-    replyMarkup = tRes.reply_markup;
-  } else if (parsed.command === "status") {
-    const sRes = await getNetworkStatusForTelegram({ ...options, chatRegion: currentRegion });
-    verdict = sRes.verdict;
-    replyText = sRes.reply_text;
-    mode = sRes.mode;
-    replyMarkup = sRes.reply_markup;
-  } else if (parsed.command === "region") {
-    if (!parsed.arg) {
-      verdict = "REGION_INFO";
-      replyText = [
-        `Current Vantage target region: ${currentRegion}`,
-        `Valid regions: ${CANONICAL_REGIONS.join(", ")}`,
-        "Usage: /region APAC-SG or tap a button below.",
-      ].join("\n");
-      replyMarkup = buildRegionPickerKeyboard(currentRegion);
-    } else {
-      const norm = normalizeRegion(parsed.arg);
-      if (norm) {
-        setChatRegion(chatId, norm);
-        verdict = "REGION_SET";
-        replyText = `Target Vantage region set to ${norm} for this chat.`;
-        replyMarkup = buildRegionPickerKeyboard(norm);
-      } else {
-        verdict = "INVALID_REGION";
-        replyText = [
-          `Unsupported region '${parsed.arg}'.`,
-          `Choose one of: ${CANONICAL_REGIONS.join(", ")}`,
-        ].join("\n");
-        replyMarkup = buildRegionPickerKeyboard(currentRegion);
-      }
+    const res = await checkLinks(links, { ...options, region });
+    if (quiet && !worthWarningAGroup(res)) {
+      return { ...(await finish("check", { ...res, reply_text: "" }, where)), mode: "group_quiet" };
     }
-  } else {
-    return {
-      ok: true,
-      command: "ignored",
-      verdict: "IGNORED",
-      mode: "noop",
-      reply_text: "",
-      reply_markup: null,
-      telegram_sent: false,
-    };
+    return finish("check", res, { ...where, editMessageId });
   }
 
-  let telegramSent = false;
-  /** @type {number | null} */
-  let telegramStatus = null;
-  /** @type {string | null} */
-  let telegramError = null;
-  if (botToken && chatId !== null && chatId !== undefined && replyText) {
-    const dispatch = await dispatchTelegramApi(fetchImpl, botToken, {
-      chatId,
-      replyText,
-      messageId,
-      replyMarkup,
-    });
-    telegramSent = dispatch.ok;
-    if (!dispatch.ok && (dispatch.status !== null || dispatch.description !== null)) {
-      telegramStatus = dispatch.status;
-      telegramError = dispatch.description;
+  const usage = (text) => screen("USAGE", "command", text, buildMenuKeyboard(currentRegion));
+  switch (inGroup && parsed.rawCommand === "hex" ? "none" : parsed.command) {
+    case "start":
+    case "help":
+    case "menu": {
+      const done = await finish(parsed.command, screen("INFO", "command", TELEGRAM_HELP_TEXT, buildMenuKeyboard(currentRegion)), where);
+      if (done.telegram_sent) await publishCommands(fetchImpl, botToken);
+      return done;
     }
+    case "menu_scan":
+      return finish(parsed.command, scanScreen(currentRegion), where);
+    case "menu_checktx":
+      return finish(parsed.command, checktxScreen(), where);
+    case "menu_merkle":
+      return finish(parsed.command, merkleScreen(), where);
+    case "menu_region":
+      return finish(parsed.command, regionScreen(currentRegion), where);
+    case "check":
+      return finish("check", usage("Which link?\nSend /check followed by the link, or reply /check to a message that has one."), where);
+    case "tx":
+      return finish("tx", await inspectRpcTxForTelegram(parsed.args, { ...options, region: currentRegion }), where);
+    case "checktx":
+      return finish("checktx", decodeCalldataForTelegram(parsed.arg || ""), where);
+    case "merkle":
+      return finish("merkle", await lookupMerkleProofForTelegram(parsed.arg || "", options), where);
+    case "telemetry":
+      return finish("telemetry", await getTelemetryForTelegram({ ...options, chatRegion: currentRegion }), where);
+    case "status":
+      return finish("status", await getNetworkStatusForTelegram({ ...options, chatRegion: currentRegion }), where);
+    case "region":
+      return finish(
+        "region",
+        parsed.arg ? chooseRegion(chatId, parsed.arg, currentRegion) : regionScreen(currentRegion),
+        where,
+      );
+    default:
+      break;
   }
 
+  if (msg?.chat?.type === "private") {
+    return finish("hint", usage("Send me a link and I will check it\nYou can also forward the message it came in."), where);
+  }
   return {
     ok: true,
-    command: parsed.command,
-    verdict,
-    mode,
-    reply_text: replyText,
-    reply_markup: replyMarkup,
-    telegram_sent: telegramSent,
-    ...(!telegramSent && telegramError !== null
-      ? { telegram_status: telegramStatus, telegram_error: telegramError }
-      : {}),
+    command: "ignored",
+    verdict: "IGNORED",
+    mode: "noop",
+    reply_text: "",
+    reply_markup: null,
+    telegram_sent: false,
   };
 }

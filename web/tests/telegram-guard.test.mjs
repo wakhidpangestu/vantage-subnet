@@ -10,6 +10,7 @@ import {
   buildRegionPickerKeyboard,
   buildScanPresetsKeyboard,
   checkUrlForTelegram,
+  collectMessageLinks,
   clampCallbackData,
   extractTelegramCommandAndUrl,
   getChatRegion,
@@ -19,6 +20,7 @@ import {
   lookupMerkleProofForTelegram,
   normalizeTelegramBotToken,
   parseTelegramCommand,
+  renderReplyHtml,
   setChatRegion,
   validateTargetUrl,
   verifyTelegramWebhookSecret,
@@ -167,7 +169,7 @@ test("checkUrlForTelegram performs two-step check->scan, handles HTTP 422 withou
   assert.deepEqual(seenUrls, ["GET /v1/check", "POST /v1/scan"]);
   assert.match(liveGw.reply_text, /Mode: Live Gateway Consensus/);
   assert.match(liveGw.reply_text, /Region: EU-GB/);
-  assert.equal(liveGw.reply_markup.inline_keyboard[0][0].text, "Open in Workbench");
+  assert.equal(liveGw.reply_markup.inline_keyboard[0][0].text, "Full report");
   assert.equal(liveGw.reply_text.includes("\u2014"), false);
 
   // A page that only the gateway opened is never called safe
@@ -461,7 +463,7 @@ test("zero-typing button menus, presets, reply keyboard labels, bare 0x hex, and
   );
   assert.equal(scanLabel.verdict, "MENU_SCAN");
   assert.equal(scanLabel.reply_markup.inline_keyboard[1][0].callback_data, "scan_preset:moonpay");
-  assert.equal(scanLabel.reply_markup.inline_keyboard[2][0].callback_data, "prompt:scan");
+  assert.equal(scanLabel.reply_markup.inline_keyboard[2][0].callback_data, "prompt:scan:APAC-ID");
 
   const presetRes = await handleTelegramUpdate(
     {
@@ -685,7 +687,7 @@ test("all inline keyboard builders strictly obey Telegram 1..64 byte callback_da
 
   // Long domain safely omits oversized merkle callback_data and provides URL button instead
   const longKb = buildInlineKeyboard({ targetUrl: `https://${longDomain}/`, domain: longDomain });
-  const merkleBtn = longKb.inline_keyboard[0].find((b) => b.text === "Check Merkle Proof");
+  const merkleBtn = longKb.inline_keyboard[0].find((b) => b.text === "Registry proof");
   assert.ok(merkleBtn);
   assert.equal("callback_data" in merkleBtn, false);
   assert.ok(typeof merkleBtn.url === "string" && merkleBtn.url.includes(encodeURIComponent(longDomain)));
@@ -708,4 +710,170 @@ test("a site on a public blocklist is blocked before any request reaches it", as
   assert.equal(res.verdict, "BLOCKED");
   assert.equal(res.mode, "public_blocklist");
   assert.match(res.reply_text, /Listed as phishing by MetaMask/);
+});
+
+/** A fake Telegram plus a fake gateway. Hosts containing "evil" are cloaked, everything else is unknown. */
+function fakeWorld() {
+  const sent = [];
+  const scanned = [];
+  let nextId = 100;
+  const fetchImpl = async (url, init) => {
+    const u = String(url);
+    if (u.startsWith("https://api.telegram.org/")) {
+      const method = u.split("/").pop();
+      sent.push({ method, ...JSON.parse(String(init.body)) });
+      return new Response(JSON.stringify({ ok: true, result: { message_id: (nextId += 1) } }), { status: 200 });
+    }
+    if (u.includes("/v1/check")) {
+      return new Response(JSON.stringify({ blocked: false, verdict: "UNKNOWN_UNSCANNED" }), { status: 200 });
+    }
+    const body = JSON.parse(String(init.body));
+    scanned.push([body.url, body.target_region]);
+    return new Response(
+      JSON.stringify({
+        is_cloaked: body.url.includes("evil"),
+        cloaking_delta: body.url.includes("evil") ? 0.9 : 0,
+        drainer_signals: body.url.includes("evil") ? ["<b>permit2</b> & more"] : [],
+        execution_mode: "single_host_canary",
+      }),
+      { status: 200 },
+    );
+  };
+  const env = { VANTAGE_API_BASE: "https://gw.vantage.test", TELEGRAM_BOT_TOKEN: "999:secret" };
+  return { sent, scanned, options: { env, fetchImpl } };
+}
+
+test("a pasted link gets one message: a placeholder that turns into a plain verdict", async () => {
+  const { sent, options } = fakeWorld();
+  await handleTelegramUpdate(
+    { message: { message_id: 1, chat: { id: 1, type: "private" }, text: "is https://evil-mint.example/claim ok?" } },
+    options,
+  );
+  assert.deepEqual(sent.map((c) => c.method), ["sendMessage", "editMessageText"]);
+  assert.equal(sent[1].message_id, 101);
+  assert.equal(sent[1].parse_mode, "HTML");
+  assert.match(sent[1].text, /^\u{1F534} <b>This site hides its real page from scanners<\/b>\n<code>evil-mint\.example<\/code>/u);
+  assert.match(sent[1].text, /&lt;b&gt;permit2&lt;\/b&gt; &amp; more/);
+  assert.match(sent[1].text, /<blockquote expandable>/);
+});
+
+test("a group hears about dangerous links only, unless someone asks", async () => {
+  const { sent, options } = fakeWorld();
+  const chat = { id: -5, type: "supergroup" };
+  const calm = await handleTelegramUpdate({ message: { message_id: 1, chat, text: "https://quiet.example/" } }, options);
+  assert.equal(calm.mode, "group_quiet");
+  await handleTelegramUpdate({ message: { message_id: 2, chat, text: `0x${"ab".repeat(32)}` } }, options);
+  await handleTelegramUpdate({ message: { message_id: 3, chat, text: "good morning" } }, options);
+  assert.equal(sent.length, 0);
+
+  await handleTelegramUpdate({ message: { message_id: 4, chat, text: "https://evil.example/" } }, options);
+  assert.deepEqual(sent.map((c) => [c.method, c.reply_to_message_id]), [["sendMessage", 4]]);
+
+  const asked = await handleTelegramUpdate(
+    { message: { message_id: 6, chat, text: "/check", reply_to_message: { message_id: 5, text: "see https://quiet.example/" } } },
+    options,
+  );
+  assert.equal(asked.verdict, "UNVERIFIED");
+});
+
+test("links hidden behind words and on buttons are checked, and the worst one decides", async () => {
+  const text = "Claim on uniswap.org or read the docs";
+  const message = {
+    message_id: 9,
+    chat: { id: 7, type: "private" },
+    text,
+    entities: [{ type: "text_link", offset: 9, length: 11, url: "https://evil-swap.example/x" }],
+    reply_markup: { inline_keyboard: [[{ text: "Docs", url: "https://docs.example/" }, { text: "Chat", url: "https://t.me/x" }]] },
+  };
+  assert.deepEqual(collectMessageLinks(message), [
+    { url: "https://evil-swap.example/x", shownAs: "uniswap.org" },
+    { url: "https://docs.example/", shownAs: null },
+  ]);
+  const { sent, options } = fakeWorld();
+  const res = await handleTelegramUpdate({ message }, options);
+  assert.equal(res.verdict, "HIGH RISK DRAINER");
+  assert.match(sent.at(-1).text, /shows uniswap\[\.\]org, but the link opens a different site/);
+  assert.match(sent.at(-1).text, /Also checked: docs\[\.\]example/);
+});
+
+test("a re-scan reads its site from the message, and other buttons leave the verdict alone", async () => {
+  const { sent, scanned, options } = fakeWorld();
+  const message = {
+    message_id: 50,
+    chat: { id: 8, type: "private" },
+    text: "Not confirmed yet",
+    reply_markup: buildInlineKeyboard({ targetUrl: "https://older.example/path", domain: "older.example" }),
+  };
+  await handleTelegramUpdate({ message: { message_id: 49, chat: message.chat, text: "https://newer.example/" } }, options);
+  sent.length = 0;
+  await handleTelegramUpdate({ callback_query: { id: "a", data: "rescan:EU-DE", from: { id: 8 }, message } }, options);
+  assert.deepEqual(scanned.at(-1), ["https://older.example/path", "EU-DE"]);
+  assert.equal(sent[0].method, "answerCallbackQuery");
+  assert.deepEqual([sent[1].method, sent[1].message_id], ["editMessageText", 50]);
+  sent.length = 0;
+  await handleTelegramUpdate({ callback_query: { id: "b", data: "menu:home", from: { id: 8 }, message } }, options);
+  assert.ok(sent.some((c) => c.method === "sendMessage"));
+  assert.ok(!sent.some((c) => c.method === "editMessageText"));
+});
+
+test("the region chosen on a button survives in the prompt", async () => {
+  const { scanned, options } = fakeWorld();
+  const chat = { id: 11, type: "private" };
+  const prompt = await handleTelegramUpdate(
+    { callback_query: { id: "p", data: "prompt:scan:LATAM-BR", from: { id: 11 }, message: { message_id: 1, chat } } },
+    options,
+  );
+  await handleTelegramUpdate(
+    { message: { message_id: 2, chat, text: "some-site.example", reply_to_message: { message_id: 1, text: prompt.reply_text } } },
+    options,
+  );
+  assert.deepEqual(scanned, [["https://some-site.example/", "LATAM-BR"]]);
+});
+
+test("a slow scan is not reported as an offline gateway, and rejected HTML is sent as plain text", async () => {
+  const slow = await checkUrlForTelegram("https://slow.example/", {
+    env: { VANTAGE_API_BASE: "https://gw.vantage.test" },
+    lookupImpl: async () => [{ address: "93.184.216.34", family: 4 }],
+    fetchImpl: async (url) => {
+      if (String(url).includes("/v1/check")) return new Response(JSON.stringify({ verdict: "UNKNOWN_UNSCANNED" }), { status: 200 });
+      if (String(url).includes("/v1/scan")) throw new DOMException("timed out", "TimeoutError");
+      return new Response("<p>hi</p>", { status: 200 });
+    },
+  });
+  assert.equal(slow.verdict, "UNVERIFIED");
+  assert.doesNotMatch(slow.reply_text, /Offline/);
+  assert.match(renderReplyHtml(slow), /the live scan did not finish/);
+
+  const bodies = [];
+  const res = await handleTelegramUpdate(
+    { message: { message_id: 1, chat: { id: 1, type: "private" }, text: "hello" } },
+    {
+      env: { TELEGRAM_BOT_TOKEN: "999:secret" },
+      fetchImpl: async (_url, init) => {
+        bodies.push(JSON.parse(String(init.body)));
+        return bodies.length === 1
+          ? new Response(JSON.stringify({ ok: false, description: "Bad Request: can't parse entities" }), { status: 400 })
+          : new Response(JSON.stringify({ ok: true, result: { message_id: 2 } }), { status: 200 });
+      },
+    },
+  );
+  assert.equal(res.telegram_sent, true);
+  assert.equal("parse_mode" in bodies[1], false);
+});
+
+test("list knowledge: a look-alike becomes a caution, an established site is not called phishing for its name", async () => {
+  const gateway = (body) => async () => new Response(JSON.stringify(body), { status: 200 });
+  const env = { VANTAGE_API_BASE: "https://gw.vantage.test" };
+  const lookalike = await checkUrlForTelegram("https://coinbase-news.example/", {
+    env,
+    fetchImpl: gateway({ cached: true, verdict: "SAFE_PASS", execution_mode: "single_host_canary" }),
+    publicCheckImpl: async () => ({ ok: true, blocked: false, verdict: "CAUTION_LOOKALIKE_DOMAIN", reason: "Resembles." }),
+  });
+  assert.equal(lookalike.verdict, "CAUTION");
+  const known = await checkUrlForTelegram("https://ledgerlive-news.example/", {
+    env,
+    fetchImpl: gateway({ blocked: true, verdict: "BLOCKED_PHISHING_RISK", drainer_signals: ["brand_impersonation:ledger"] }),
+    publicCheckImpl: async () => ({ ok: true, blocked: false, known_site: true, verdict: "UNKNOWN_UNSCANNED" }),
+  });
+  assert.equal(known.verdict, "UNVERIFIED");
 });

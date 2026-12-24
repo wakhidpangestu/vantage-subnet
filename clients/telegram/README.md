@@ -2,7 +2,14 @@
 
 Live bot handle: `@vantage_subnet_bot` (`https://t.me/vantage_subnet_bot`).
 
-Inspect suspicious Web3 airdrop, claim, phishing, and DEX URLs, simulate EVM/Solana wallet RPC payloads, verify Epoch Merkle proofs on Chain 945, and switch regional probes directly inside Telegram DMs or group chats using either slash commands or zero-typing interactive tap buttons.
+Send the bot a link before you open it. The reply starts with a plain verdict; the technical fields are folded underneath.
+
+- **Private chat:** paste a link, or forward the message it came in. Links hidden behind words and on buttons are checked too, up to 3 per message, and the worst one decides the verdict.
+- **Group:** reply `/check` to a message. If the bot is an admin (or its privacy mode is off) it also reads plain links, and speaks up only when one is dangerous or a close look-alike.
+- **Transactions:** paste `0x` data, or use `/checktx` and `/tx`.
+- **Region:** pick where pages are compared from. The webhook keeps no database, so a chat's region can reset; `/check example.com APAC-SG` always uses the region you name.
+
+The live bot is Option A. Option B is an older runner with plain-text replies and without the group, button and hidden-link handling above.
 
 ## Option A: Vercel Serverless Webhook (`/api/telegram`)
 
@@ -10,7 +17,7 @@ Set these environment variables in Vercel (or `.env.local`):
 
 - `TELEGRAM_BOT_TOKEN`: Token issued by `@BotFather`
 - `TELEGRAM_WEBHOOK_SECRET`: Random secret token checked in constant time on `X-Telegram-Bot-Api-Secret-Token`
-- `VANTAGE_API_BASE` *(optional)*: Your deployed Vantage gateway HTTPS URL (defaults to `https://48-193-41-41.sslip.io`, falling back cleanly to `Static Heuristic Guard (Gateway Offline)` when unreachable; HTTP 422 policy/DNS responses are reported cleanly without claiming gateway offline)
+- `VANTAGE_API_BASE` *(optional)*: Your deployed Vantage gateway HTTPS URL (defaults to `https://48-193-41-41.sslip.io`, falling back to a static check when unreachable; HTTP 422 policy/DNS responses are reported cleanly without claiming gateway offline)
 - `VANTAGE_GATEWAY_API_KEY` *(optional)*: Issued or allowlisted `X-API-Key` for gateway calls
 
 Register the webhook once:

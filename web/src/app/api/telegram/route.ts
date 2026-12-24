@@ -11,7 +11,7 @@ import {
 } from "@/lib/telegram-guard.mjs";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 20;
+export const maxDuration = 60;
 
 export async function GET() {
   const botConfigured = Boolean(normalizeTelegramBotToken(process.env.TELEGRAM_BOT_TOKEN));
