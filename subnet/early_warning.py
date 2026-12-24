@@ -292,6 +292,31 @@ def apply_pool(
     return out
 
 
+def apply_pool_v1(
+    units: Mapping[int, int], credit: Mapping[int, int], burn_uid: int
+) -> Dict[int, int]:
+    """The pool rule behind ``vantage-round-log/1``, kept only to recheck those rounds.
+
+    It always took the full pool from the miners and burned the part nobody earned.
+    """
+    miners = {uid: n for uid, n in units.items() if uid != burn_uid and n > 0}
+    out = dict(units)
+    pool = 0
+    for uid, n in miners.items():
+        held = n * POOL_UNITS // WEIGHT_UNITS
+        out[uid] = n - held
+        pool += held
+    payable = {uid: credit[uid] for uid in sorted(miners) if credit.get(uid, 0) > 0}
+    scale = max(sum(payable.values()), FULL_POOL_HITS * HIT_UNITS)
+    paid = 0
+    for uid, value in payable.items():
+        share = pool * value // scale
+        out[uid] += share
+        paid += share
+    out[burn_uid] += pool - paid
+    return out
+
+
 # --------------------------------------------------------------------------- files
 def write_settlement(
     path: Path, *, netuid: int, snapshots: Mapping[str, Any], rounds: Mapping[str, Mapping[str, Tally]]

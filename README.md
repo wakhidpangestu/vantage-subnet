@@ -78,7 +78,7 @@ score = (0.35 detection + 0.25 location + 0.20 consensus and novelty + 0.10 evid
 - A failed blind canary, bad signature, fake location or stale evidence scores `0.0`.
 - Hotkeys that share an IP prefix split one score, then weights are squared, so cloning loses money.
 - With a blocklist snapshot loaded, a finding pays more when it is **not** on public blocklists and the validator's datacenter fetch missed it ([`subnet/discovery_baseline.py`](subnet/discovery_baseline.py)).
-- The **early-warning pool** pays up to 30% of miner emission to miners that name a phishing site before the public lists do. It is built and tested, and not live yet ([rules and replay on real data](docs/early-warning.md)).
+- The **early-warning pool** pays up to 30% of miner emission to miners that name a phishing site before the public lists do. It is switched on for NetUID 682, and nobody has earned from it yet ([rules and replay on real data](docs/early-warning.md)).
 - Emission goes to the owner UID as a burn when no miner reaches the quality target.
 - The validator publishes a [round log](docs/operations.md#7-public-round-logs) for each epoch, three hours later. Anyone can recompute the same weights [in the browser](https://vantage-subnet.vercel.app/verify) or with one command.
 

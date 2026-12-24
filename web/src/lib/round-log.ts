@@ -17,7 +17,8 @@ import {
   type SimMinerInput,
 } from "./yuma-mirror.ts";
 
-const SUPPORTED_SCHEMAS = ["vantage-round-log/1", "vantage-round-log/2"];
+const SCHEMA_V1 = "vantage-round-log/1";
+const SUPPORTED_SCHEMAS = [SCHEMA_V1, "vantage-round-log/2"];
 // Mirrors POOL_UNITS and FULL_POOL_HITS * HIT_UNITS.
 const POOL_UNITS = 300_000n;
 const FULL_POOL_CREDIT = 100n * 3_000_000n;
@@ -94,6 +95,29 @@ function applyPool(units: UidMap, credit: UidMap, burnUid: number | null): UidMa
   return out;
 }
 
+/** The rule behind version 1 logs: always take the full pool, burn the part nobody earned. */
+function applyPoolV1(units: UidMap, credit: UidMap, burnUid: number): UidMap {
+  const out = { ...units };
+  const miners = Object.keys(units).filter((uid) => Number(uid) !== burnUid && units[uid] > 0);
+  let pool = 0n;
+  for (const uid of miners) {
+    const held = (BigInt(units[uid]) * POOL_UNITS) / BigInt(WEIGHT_UNITS);
+    out[uid] -= Number(held);
+    pool += held;
+  }
+  const payable = miners.filter((uid) => (credit[uid] ?? 0) > 0);
+  const earned = payable.reduce((sum, uid) => sum + BigInt(credit[uid]), 0n);
+  const scale = earned > FULL_POOL_CREDIT ? earned : FULL_POOL_CREDIT;
+  let paid = 0n;
+  for (const uid of payable) {
+    const share = (pool * BigInt(credit[uid])) / scale;
+    out[uid] += Number(share);
+    paid += share;
+  }
+  out[burnUid] += Number(pool - paid);
+  return out;
+}
+
 /** Weights that follow from the observations in the log. */
 export function recomputeWeights(log: PublicRoundLog): UidMap {
   if (!SUPPORTED_SCHEMAS.includes(log.schema)) throw new Error(`Unsupported round log: ${log.schema}`);
@@ -137,7 +161,14 @@ export function recomputeWeights(log: PublicRoundLog): UidMap {
     target: log.params.quality_emission_target,
     anyHardGatePass: observations.some((o) => o.uid >= 0 && o.uid !== burnUid && passesHardGate(o)),
   });
-  const units = log.early_warning ? applyPool(burn.units, log.early_warning.credit, burn.burnUid) : burn.units;
+  let units: UidMap = burn.units;
+  if (log.early_warning) {
+    const { credit } = log.early_warning;
+    units =
+      log.schema === SCHEMA_V1 && burn.burnUid !== null
+        ? applyPoolV1(units, credit, burn.burnUid)
+        : applyPool(units, credit, burn.burnUid);
+  }
   return Object.fromEntries(Object.entries(units).map(([uid, n]) => [uid, n / WEIGHT_UNITS]));
 }
 

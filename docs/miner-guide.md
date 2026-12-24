@@ -95,7 +95,7 @@ Speed matters little: any answer under 800 ms already gets full speed credit.
 
 **Report what you see.** About a quarter of the pages are hidden tests. Your pay is multiplied by how well you name them, so answering "clean" every time earns nothing. A new miner is paid at half rate until it has seen three threats and one clean page.
 
-A second source of income is built but not live yet: name phishing sites before MetaMask or Scam Sniffer list them and share up to 30% of miner emission. The [early-warning guide](early-warning.md) has the rules and the daily command. `vantage-join` attaches your lists by itself.
+A second source of income is open and nobody has earned from it yet: name phishing sites before MetaMask or Scam Sniffer list them and share up to 30% of miner emission. The [early-warning guide](early-warning.md) has the rules and the daily command. `vantage-join` attaches your lists by itself.
 
 ## 6. Check that it works
 

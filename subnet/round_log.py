@@ -26,12 +26,13 @@ import tempfile
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
 
 from subnet import reward as reward_mod
-from subnet.early_warning import apply_pool
+from subnet.early_warning import apply_pool, apply_pool_v1
 from subnet.reward import MinerObservation
 
 ROUND_LOG_SCHEMA = "vantage-round-log/2"
-# Version 1 has no ``skill`` field: those rounds were paid without the detection-skill factor.
-SUPPORTED_SCHEMAS = ("vantage-round-log/1", ROUND_LOG_SCHEMA)
+# Version 1 has no ``skill`` field and burned the part of the early-warning pool nobody earned.
+ROUND_LOG_SCHEMA_V1 = "vantage-round-log/1"
+SUPPORTED_SCHEMAS = (ROUND_LOG_SCHEMA_V1, ROUND_LOG_SCHEMA)
 _OBSERVATION_FIELDS = tuple(f.name for f in fields(MinerObservation))
 
 
@@ -163,7 +164,8 @@ def recompute_weights(log: Mapping[str, Any]) -> Dict[int, float]:
     if early_warning is None:
         return burn.weights
     credit = {int(uid): int(n) for uid, n in early_warning["credit"].items()}
-    units = apply_pool(burn.units, credit, burn.burn_uid)
+    pool_rule = apply_pool_v1 if log["schema"] == ROUND_LOG_SCHEMA_V1 else apply_pool
+    units = pool_rule(burn.units, credit, burn.burn_uid)
     return {uid: n / reward_mod.WEIGHT_UNITS for uid, n in units.items()}
 
 

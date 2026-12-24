@@ -10,6 +10,12 @@ const logs = JSON.parse(readFileSync(fileURLToPath(fixture), "utf8"));
 test("the browser reproduces every weight the Python validator wrote", () => {
   assert.equal(logs.length, 60);
   for (const log of logs) assert.deepEqual(recomputeWeights(log), log.weights, `epoch ${log.epoch}`);
+
+  // Rounds the live validator published under version 1.
+  const live = new URL("../../tests/fixtures/live_round_logs.json", import.meta.url);
+  const rounds = JSON.parse(readFileSync(fileURLToPath(live), "utf8"));
+  assert.equal(rounds.length, 8);
+  for (const log of rounds) assert.deepEqual(recomputeWeights(log), log.weights, `epoch ${log.epoch}`);
 });
 
 test("an edited weight or an edited observation is caught", () => {
