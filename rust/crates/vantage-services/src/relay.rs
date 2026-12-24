@@ -5,8 +5,9 @@
 //! exclusively via outbound HTTPS connections, with zero open inbound TCP ports.
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, State};
@@ -38,6 +39,10 @@ pub const MAX_ENQUEUE_DEADLINE_MS: u64 = 15_000;
 pub const MIN_ENQUEUE_DEADLINE_MS: u64 = 100;
 pub const MAX_PULL_WAIT_MS: u64 = 5_000;
 pub const DEFAULT_PULL_WAIT_MS: u64 = 3_000;
+/// One miner needs one open pull. The rest covers reconnects.
+pub const MAX_OPEN_PULLS_PER_UID: usize = 4;
+/// Pause after the relay refused the miner's hotkey, so a new miner does not hammer it.
+const REFUSED_RETRY: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone)]
 pub struct RelayConfig {
@@ -46,6 +51,9 @@ pub struct RelayConfig {
     pub miner_allowed_hotkeys: Option<BTreeSet<String>>,
     pub miner_uid_bindings: HashMap<String, i64>,
     pub miner_region_bindings: HashMap<String, String>,
+    /// Validator state JSON whose `uid_hotkeys` mirror the metagraph. When set, every registered
+    /// SS58 hotkey may pull the work of its own UID, with no entry in the lists above.
+    pub miner_roster_path: Option<PathBuf>,
     pub validator_hmac_secret: Option<Vec<u8>>,
     pub miner_hmac_secret: Option<Vec<u8>>,
     pub max_pending_per_miner: usize,
@@ -60,6 +68,7 @@ impl Default for RelayConfig {
             miner_allowed_hotkeys: None,
             miner_uid_bindings: HashMap::new(),
             miner_region_bindings: HashMap::new(),
+            miner_roster_path: None,
             validator_hmac_secret: None,
             miner_hmac_secret: None,
             max_pending_per_miner: MAX_PENDING_PER_MINER,
@@ -134,6 +143,7 @@ struct RelayBroker {
     region_queues: HashMap<String, VecDeque<PendingTask>>,
     uid_notifiers: HashMap<i64, Arc<Notify>>,
     region_notifiers: HashMap<String, Arc<Notify>>,
+    open_pulls: HashMap<i64, usize>,
     in_flight: HashMap<String, InFlightEntry>,
 }
 
@@ -231,12 +241,78 @@ impl RelayBroker {
     }
 }
 
+/// Counts one long poll until it is answered or the miner hangs up.
+struct OpenPull {
+    broker: Arc<Mutex<RelayBroker>>,
+    uid: i64,
+}
+
+impl OpenPull {
+    fn start(
+        broker: &Arc<Mutex<RelayBroker>>,
+        uid: i64,
+    ) -> Result<Self, (StatusCode, Json<Value>)> {
+        let mut guard = broker
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let open = guard.open_pulls.entry(uid).or_default();
+        if *open >= MAX_OPEN_PULLS_PER_UID {
+            return Err((
+                StatusCode::TOO_MANY_REQUESTS,
+                Json(json!({"detail": "too many open pulls for this miner uid"})),
+            ));
+        }
+        *open += 1;
+        Ok(Self {
+            broker: broker.clone(),
+            uid,
+        })
+    }
+}
+
+impl Drop for OpenPull {
+    fn drop(&mut self) {
+        let mut guard = self
+            .broker
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(open) = guard.open_pulls.get_mut(&self.uid) {
+            *open -= 1;
+            if *open == 0 {
+                guard.open_pulls.remove(&self.uid);
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct MinerRoster {
+    modified: Option<SystemTime>,
+    uids: HashMap<String, i64>,
+}
+
+fn read_roster(path: &Path) -> Option<HashMap<String, i64>> {
+    let state: Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    let uids = state
+        .get("uid_hotkeys")?
+        .as_object()?
+        .iter()
+        .filter_map(|(uid, hotkey)| {
+            let hotkey = hotkey.as_str()?.trim();
+            decode_ss58_pubkey(hotkey)?;
+            Some((hotkey.to_string(), uid.parse().ok()?))
+        })
+        .collect();
+    Some(uids)
+}
+
 #[derive(Clone)]
 pub struct RelayState {
     pub cfg: Arc<RelayConfig>,
     validator_replay: ReplayCache,
     miner_replay: ReplayCache,
     broker: Arc<Mutex<RelayBroker>>,
+    roster: Arc<Mutex<MinerRoster>>,
 }
 
 impl RelayState {
@@ -246,7 +322,52 @@ impl RelayState {
             validator_replay: ReplayCache::with_defaults(),
             miner_replay: ReplayCache::with_defaults(),
             broker: Arc::new(Mutex::new(RelayBroker::default())),
+            roster: Arc::new(Mutex::new(MinerRoster::default())),
         }
+    }
+
+    /// UID the metagraph gives this hotkey. The file is read again only after it changed, and a
+    /// missing or half-written file keeps the last good roster.
+    fn roster_uid(&self, hotkey: &str) -> Option<i64> {
+        let path = self.cfg.miner_roster_path.as_deref()?;
+        let mut roster = self
+            .roster
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+        if modified.is_some() && modified != roster.modified {
+            if let Some(uids) = read_roster(path) {
+                *roster = MinerRoster { modified, uids };
+            }
+        }
+        roster.uids.get(hotkey).copied()
+    }
+
+    fn miner_listed(&self, hotkey: &str) -> bool {
+        self.cfg
+            .miner_allowed_hotkeys
+            .as_ref()
+            .is_some_and(|set| set.contains(hotkey))
+    }
+
+    /// Refuse a miner that asks for the work of another UID.
+    fn check_miner_uid(&self, hotkey: &str, uid: i64) -> Result<(), (StatusCode, Json<Value>)> {
+        if self.cfg.miner_uid_bindings.is_empty() && self.cfg.miner_roster_path.is_none() {
+            return Ok(());
+        }
+        let bound = self
+            .cfg
+            .miner_uid_bindings
+            .get(hotkey)
+            .copied()
+            .or_else(|| self.roster_uid(hotkey));
+        if bound == Some(uid) {
+            return Ok(());
+        }
+        Err((
+            StatusCode::FORBIDDEN,
+            Json(json!({"detail": "Caller hotkey is not bound to requested miner uid"})),
+        ))
     }
 }
 
@@ -335,7 +456,7 @@ fn header_value(headers: &HeaderMap, name: &str) -> String {
 fn verify_caller_signature(
     headers: &HeaderMap,
     expected_nonce: &str,
-    allowed_hotkeys: Option<&BTreeSet<String>>,
+    is_allowed: impl FnOnce(&str) -> bool,
     hmac_secret: Option<&[u8]>,
     replay_cache: &ReplayCache,
     build_msg: impl FnOnce(&str, i64) -> Vec<u8>,
@@ -352,8 +473,7 @@ fn verify_caller_signature(
         ));
     }
 
-    let allowed = allowed_hotkeys.is_some_and(|set| set.contains(&hotkey));
-    if !allowed {
+    if !is_allowed(&hotkey) {
         return Err((
             StatusCode::UNAUTHORIZED,
             Json(json!({"detail": "unauthorised: caller hotkey not authorised"})),
@@ -512,7 +632,13 @@ async fn relay_enqueue(
         verify_caller_signature(
             &headers,
             &req.synapse.nonce,
-            state.cfg.validator_allowed_hotkeys.as_ref(),
+            |hotkey| {
+                state
+                    .cfg
+                    .validator_allowed_hotkeys
+                    .as_ref()
+                    .is_some_and(|set| set.contains(hotkey))
+            },
             state.cfg.validator_hmac_secret.as_deref(),
             &state.validator_replay,
             |hotkey, ts| {
@@ -642,7 +768,7 @@ async fn relay_pull(
         .wait_ms
         .unwrap_or(DEFAULT_PULL_WAIT_MS)
         .min(MAX_PULL_WAIT_MS);
-    let region = req.region.trim().to_ascii_uppercase();
+    let mut region = req.region.trim().to_ascii_uppercase();
     validate_canonical_region(&region)?;
 
     let caller_hotkey = if state.cfg.allow_open {
@@ -651,21 +777,14 @@ async fn relay_pull(
         let hk = verify_caller_signature(
             &headers,
             &req.nonce,
-            state.cfg.miner_allowed_hotkeys.as_ref(),
+            |hotkey| state.miner_listed(hotkey) || state.roster_uid(hotkey).is_some(),
             state.cfg.miner_hmac_secret.as_deref(),
             &state.miner_replay,
             |hotkey, ts| {
                 canonical_relay_pull_payload(req.uid, &region, wait_ms, &req.nonce, hotkey, ts)
             },
         )?;
-        if !state.cfg.miner_uid_bindings.is_empty()
-            && state.cfg.miner_uid_bindings.get(&hk) != Some(&req.uid)
-        {
-            return Err((
-                StatusCode::FORBIDDEN,
-                Json(json!({"detail": "Caller hotkey is not bound to requested miner uid"})),
-            ));
-        }
+        state.check_miner_uid(&hk, req.uid)?;
         if let Some(bound_reg) = state.cfg.miner_region_bindings.get(&hk) {
             if !region.is_empty() && !bound_reg.trim().eq_ignore_ascii_case(&region) {
                 return Err((
@@ -674,8 +793,14 @@ async fn relay_pull(
                 ));
             }
         }
+        // The relay cannot check a stranger's region, so a miner known only from the metagraph
+        // gets the work addressed to its UID and none addressed to a whole region.
+        if !state.miner_listed(&hk) {
+            region.clear();
+        }
         hk
     };
+    let _open_pull = OpenPull::start(&state.broker, req.uid)?;
 
     let deadline = Instant::now() + Duration::from_millis(wait_ms);
     loop {
@@ -813,7 +938,7 @@ async fn relay_submit(
         let hk = verify_caller_signature(
             &headers,
             &req.nonce,
-            state.cfg.miner_allowed_hotkeys.as_ref(),
+            |hotkey| state.miner_listed(hotkey) || state.roster_uid(hotkey).is_some(),
             state.cfg.miner_hmac_secret.as_deref(),
             &state.miner_replay,
             |hotkey, ts| {
@@ -827,14 +952,7 @@ async fn relay_submit(
                 )
             },
         )?;
-        if !state.cfg.miner_uid_bindings.is_empty()
-            && state.cfg.miner_uid_bindings.get(&hk) != Some(&req.uid)
-        {
-            return Err((
-                StatusCode::FORBIDDEN,
-                Json(json!({"detail": "Caller hotkey is not bound to requested miner uid"})),
-            ));
-        }
+        state.check_miner_uid(&hk, req.uid)?;
         hk
     };
 
@@ -902,6 +1020,7 @@ pub fn relay_router(cfg: RelayConfig) -> Router {
 }
 
 fn sign_outbound_headers(
+    sr25519: Option<&Sr25519Signer>,
     keypair: Option<&HybridKeypair>,
     hmac_secret: Option<&[u8]>,
     hotkey_override: Option<&str>,
@@ -909,6 +1028,12 @@ fn sign_outbound_headers(
     build_msg: impl FnOnce(&str, i64) -> Vec<u8>,
 ) -> Option<(String, String, String, String)> {
     let ts = Utc::now().timestamp_millis();
+    // The relay verifies an SS58 hotkey by its own signature only, never by a shared secret.
+    if let Some(signer) = sr25519 {
+        let hk = signer.ss58().to_string();
+        let sig = hex::encode(signer.sign(&build_msg(&hk, ts)));
+        return Some((hk, sig, ts.to_string(), nonce.to_string()));
+    }
     if let Some(kp) = keypair {
         let default_hk = kp.ed25519_hotkey();
         let hk = hotkey_override
@@ -1003,6 +1128,7 @@ pub async fn enqueue_via_relay_with_id(
     };
     let mut req = client.post(format!("{base}/relay/enqueue")).json(&body);
     if let Some((hk, sig, ts, nonce)) = sign_outbound_headers(
+        None,
         caller_keypair,
         hmac_secret,
         caller_hotkey,
@@ -1109,6 +1235,7 @@ pub async fn run_relay_worker_once(
     let eff_hmac = relay_hmac_secret.or(cfg.caller_hmac_secret.as_deref());
     let mut pull_req = client.post(format!("{base}/relay/pull")).json(&pull_body);
     if let Some((hk, sig, ts, nonce)) = sign_outbound_headers(
+        cfg.sr25519_signer.as_deref(),
         cfg.keypair.as_deref(),
         eff_hmac,
         cfg.hotkey.as_deref(),
@@ -1160,6 +1287,7 @@ pub async fn run_relay_worker_once(
         .post(format!("{base}/relay/submit"))
         .json(&submit_body);
     if let Some((hk, sig, ts, nonce)) = sign_outbound_headers(
+        cfg.sr25519_signer.as_deref(),
         cfg.keypair.as_deref(),
         eff_hmac,
         cfg.hotkey.as_deref(),
@@ -1234,7 +1362,13 @@ pub async fn run_relay_worker(
             Ok(None) => {}
             Err(err) => {
                 tracing::warn!("relay worker poll error: {err}");
-                tokio::time::sleep(Duration::from_millis(500)).await;
+                let refused = err.contains("HTTP 401") || err.contains("HTTP 403");
+                tokio::time::sleep(if refused {
+                    REFUSED_RETRY
+                } else {
+                    Duration::from_millis(500)
+                })
+                .await;
             }
         }
     }

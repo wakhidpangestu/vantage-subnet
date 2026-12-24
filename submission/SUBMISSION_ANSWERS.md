@@ -41,7 +41,7 @@ Copy-paste pack for **Checkpoint #1 Project Proposal (Completed Dec 9, 2026)**, 
 - **Project URL\*:** `https://vantage-subnet.vercel.app`
 - **Wallet Address\*:** `[To fill on final submit: non-custodial USDC payout address directly in HackQuest form - never commit payout addresses or private keys to git]`
 - **Anything else you'd like us to know? (Optional) (289 / 300 chars):**
-  `Option A ships a Rust 3-tier engine (revm 43, LiteSVM, QuickJS, ONNX, vantage-tlsn), Finney NetUID 682 (LiquidAlpha+CRv3, live UID 4 1.0x CGNAT 82.81% vs 0.25x cloud & UID 0 reserve burn at 8,664,943), Chain 945 v3 (77/77 Foundry), UID 10001 sandbox, MV3+MCP, 832 CI tests, live Vercel UI.`
+  `Option A ships a Rust 3-tier engine (revm 43, LiteSVM, QuickJS, ONNX, vantage-tlsn), Finney NetUID 682 (LiquidAlpha+CRv3, live UID 4 1.0x CGNAT 82.81% vs 0.25x cloud & UID 0 reserve burn at 8,664,943), Chain 945 v3 (77/77 Foundry), UID 10001 sandbox, MV3+MCP, 833 CI tests, live Vercel UI.`
 - **Testnet NetUID:** `682 (Finney Testnet wss://test.finney.opentensor.ai:443, last_step 8,664,943 / head_block 8,664,964, LiquidAlphaOn=True, WeightsVersion=2010; UID 4 1.0x CGNAT=0.828061, UID 0 burn=0.085161, UID 6 0.25x=0.083528, UID 7 0.25x=0.003220; Chain 945 v3 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F)`
 - **Demo & Pitch Video Link\*:** `https://youtu.be/jQbbuxBjKwk` (Pitch Video 01:14) and `https://youtu.be/bHSW1bOWP6M` (Live Demo Video 02:33) (script: [`submission/DEMO_VIDEO_SCRIPT.md`](DEMO_VIDEO_SCRIPT.md))
 

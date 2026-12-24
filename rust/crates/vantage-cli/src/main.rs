@@ -133,6 +133,10 @@ enum Commands {
         miner_hotkeys: Vec<String>,
         #[arg(long, env = "VANTAGE_RELAY_MINER_UID_BINDINGS", value_delimiter = ',')]
         miner_uid_bindings: Vec<String>,
+        /// Validator state JSON. Every hotkey registered on the subnet may then pull the work of
+        /// its own UID, without an entry in the two lists above.
+        #[arg(long, env = "VANTAGE_RELAY_MINER_ROSTER")]
+        miner_roster: Option<PathBuf>,
         #[arg(long, env = "VANTAGE_RELAY_VALIDATOR_HMAC_SECRET")]
         validator_hmac_secret: Option<String>,
         #[arg(long, env = "VANTAGE_RELAY_MINER_HMAC_SECRET")]
@@ -1373,6 +1377,7 @@ async fn main() {
             validator_hotkeys,
             miner_hotkeys,
             miner_uid_bindings,
+            miner_roster,
             validator_hmac_secret,
             miner_hmac_secret,
             allow_open,
@@ -1412,6 +1417,7 @@ async fn main() {
                     Some(miner_hk)
                 },
                 miner_uid_bindings: parsed_uid_bindings,
+                miner_roster_path: miner_roster,
                 validator_hmac_secret: validator_hmac_secret
                     .map(|s| s.trim().to_string())
                     .filter(|s| !s.is_empty())
@@ -1940,6 +1946,8 @@ mod tests {
             &hk,
             "--miner-uid-bindings",
             &format!("{hk}=7"),
+            "--miner-roster",
+            "validator_state.json",
         ])
         .expect("cli parse relay");
         match relay_cli.command {
@@ -1948,9 +1956,11 @@ mod tests {
                 validator_hotkeys,
                 miner_hotkeys,
                 miner_uid_bindings,
+                miner_roster,
                 allow_open,
                 ..
             } => {
+                assert_eq!(miner_roster, Some(PathBuf::from("validator_state.json")));
                 assert_eq!(port, 8099);
                 assert_eq!(validator_hotkeys, vec![hk.clone()]);
                 assert_eq!(miner_hotkeys, vec![hk.clone()]);

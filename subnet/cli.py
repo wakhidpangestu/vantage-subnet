@@ -428,6 +428,11 @@ def build_validator_parser() -> argparse.ArgumentParser:
         help="Optional comma- or space-separated miner UIDs to restrict Bittensor probing.",
     )
     parser.add_argument(
+        "--exclude-uids",
+        default=None,
+        help="Optional comma- or space-separated UIDs never to probe, such as retired miners.",
+    )
+    parser.add_argument(
         "--relay-url",
         default=os.environ.get("VANTAGE_RELAY_URL"),
         help="Optional CGNAT relay URL for probing unserved residential miners in Bittensor/HTTP mode.",
@@ -729,6 +734,7 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
                 canary_registry=canary_registry if step_task_type == "canary" else None,
                 canary_kit=step_kit,
                 cohort_uids=cohort_uids,
+                exclude_uids=_parse_cohort_uids(args.exclude_uids),
                 relay_url=args.relay_url,
                 relay_hmac_secret=args.relay_hmac_secret,
                 relay_uids=relay_uids,

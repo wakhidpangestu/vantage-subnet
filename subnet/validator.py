@@ -4081,6 +4081,7 @@ def run_validator_step(
     canary_expected_dom_hash: Optional[str] = None,
     canary_beacon_secret: Optional[str] = None,
     cohort_uids: Optional[Sequence[int]] = None,
+    exclude_uids: Optional[Sequence[int]] = None,
     relay_url: Optional[str] = None,
     relay_hmac_secret: Optional[bytes | str] = None,
     relay_uids: Optional[Sequence[int]] = None,
@@ -4189,6 +4190,9 @@ def run_validator_step(
         # Restrict to an explicit cohort when one is given. A proof run on a metagraph that
         # contains other operators must never send challenges to miners who did not agree to be
         # part of the test.
+        if exclude_uids:
+            allowed = active_uids if cohort_uids is None else cohort_uids
+            cohort_uids = [uid for uid in allowed if uid not in set(exclude_uids)]
         if cohort_uids is not None:
             cohort = {int(uid) for uid in cohort_uids}
             unknown = cohort - set(active_uids)
