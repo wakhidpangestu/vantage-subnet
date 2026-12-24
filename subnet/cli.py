@@ -5,6 +5,7 @@ import json
 import math
 import os
 from pathlib import Path
+import random
 import time
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import urlparse
@@ -671,7 +672,6 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
     ]
     pair_idx = 0
     canary_idx = 0
-    canary_acc = 0.0
     last_pair_probed: Dict[Tuple[str, str], float] = {}
 
     while True:
@@ -683,13 +683,8 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
         else:
             dispatch_canary = False
             if canary_url is not None and canary_ratio > 0.0:
-                if canary_ratio >= 1.0:
-                    dispatch_canary = True
-                else:
-                    canary_acc = round(canary_acc + canary_ratio, 9)
-                    if canary_acc >= 1.0 - 1e-9:
-                        dispatch_canary = True
-                        canary_acc = max(0.0, round(canary_acc - 1.0, 9))
+                # Drawn fresh every round: a fixed "every fourth round" could be read off the past.
+                dispatch_canary = random.SystemRandom().random() < canary_ratio
 
             if dispatch_canary and canary_url is not None:
                 step_url = canary_url

@@ -9,8 +9,10 @@ Two fields are redacted before writing:
 
 * IP prefixes become per-round labels (``p1``, ``p2``, ...). Sybil and collusion rules only compare
   prefixes for equality, so the score is unchanged while a miner's network is not published.
-* Targets are logged as a SHA-256, for every round alike, so a log never reveals which rounds were
-  blind canaries.
+* Targets are logged as a SHA-256.
+
+Do not publish a raw log: a known site can be hashed and compared, which names the canary rounds.
+``scripts.ops.publish_rounds`` takes those hashes out.
 """
 
 from __future__ import annotations

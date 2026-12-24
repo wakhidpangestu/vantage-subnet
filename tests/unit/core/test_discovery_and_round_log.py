@@ -241,6 +241,12 @@ def _check_public_folder(paths: list[Path], out: Path, cmd: list[str]) -> None:
         server.server_close()
 
     log = json.loads(paths[0].read_text(encoding="utf-8"))
+    # Nothing a reader could hash a known site against, and equal hashes stay equal.
+    first, second = log["observations"]
+    first["dom_hash"], second["dom_hash"], first["baseline_dom_hash"] = "aa" * 32, "aa" * 32, "bb" * 32
+    shown = public_log(log)["observations"]
+    assert shown[0]["dom_hash"] == shown[1]["dom_hash"] != shown[0]["baseline_dom_hash"]
+    assert "aa" * 32 not in json.dumps(shown) and "target_sha256" not in shown[0]
     log["submission"] = {"status": "error: no route to 10.0.0.4"}
     assert public_log(log)["submission"] == {"status": "error"}
     log["observations"][0]["ip_prefix_hash"] = "secret-prefix"

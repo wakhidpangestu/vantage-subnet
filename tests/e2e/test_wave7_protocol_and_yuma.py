@@ -13,6 +13,7 @@ import math
 from pathlib import Path
 import socket
 import types
+from types import SimpleNamespace
 from typing import Any, Dict, List
 
 from fastapi.testclient import TestClient
@@ -539,6 +540,9 @@ def test_validator_cli_rotates_targets_regions_and_dispatches_canaries(
 
     monkeypatch.setattr("subnet.cli.run_validator_step", _fake_step)
     monkeypatch.setattr("subnet.cli.time.sleep", _fake_sleep)
+    # Each round draws for itself, so the draws decide the order and not a fixed step.
+    draws = iter([0.5, 0.1, 0.4, 0.9, 0.7, 0.0, 0.49, 0.6])
+    monkeypatch.setattr("subnet.cli.random.SystemRandom", lambda: SimpleNamespace(random=lambda: next(draws)))
 
     with pytest.raises(KeyboardInterrupt):
         validator_main(
@@ -559,7 +563,9 @@ def test_validator_cli_rotates_targets_regions_and_dispatches_canaries(
         )
 
     capsys.readouterr()
-    assert len(dispatched) == 8
+    assert [d["task_type"] == "canary" for d in dispatched] == [
+        False, True, True, False, False, True, True, False,
+    ]  # fmt: skip
     canary_steps = [d for d in dispatched if d["task_type"] == "canary"]
     live_steps = [d for d in dispatched if d["task_type"] == "live_probe"]
     assert len(canary_steps) == 4

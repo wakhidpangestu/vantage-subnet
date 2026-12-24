@@ -238,7 +238,8 @@ handle /rounds/* {
 What a log proves and what it does not:
 
 - It proves the published weights follow from the published observations. It does not prove the observations are honest: that rests on canaries, signatures and more than one validator.
-- IP prefixes are replaced with per-round labels and targets with SHA-256 hashes, so a log exposes no miner network and does not mark which rounds were canaries.
+- IP prefixes and page hashes are replaced with per-round labels, and the target is left out. A log exposes no miner network and names no site.
+- The scores can still hint that a finished round was a blind canary. That does not help with the next one: each round is drawn at random, by default with a chance of one in four.
 - Hotkeys and UIDs are in the log; they are already public on chain.
 
 The Rust `vantage validator` has neither option; it is for local runs.
