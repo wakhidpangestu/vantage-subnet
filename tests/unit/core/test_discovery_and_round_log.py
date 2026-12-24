@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import partial
+import hashlib
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
+import threading
 
 import pytest
 
+from scripts.ops.publish_rounds import public_log, publish
 from subnet.asymmetric_consensus import AsymmetricConsensusOutcome
 import subnet.asymmetric_consensus as asymmetric_mod
 from subnet.discovery_baseline import (
@@ -196,6 +202,8 @@ def test_round_logs_recompute_to_the_published_weights(tmp_path: Path) -> None:
     assert ok.returncode == 0, ok.stdout + ok.stderr
     assert ok.stdout.strip().endswith("MATCH")
 
+    _check_public_folder(paths, tmp_path / "public", cmd)
+
     # A validator that publishes weights its own evidence does not support is caught.
     forged = json.loads(paths[0].read_text(encoding="utf-8"))
     forged["weights"]["1"], forged["weights"]["2"] = 1.0, 0.0
@@ -203,6 +211,45 @@ def test_round_logs_recompute_to_the_published_weights(tmp_path: Path) -> None:
     bad_run = subprocess.run([*cmd, str(paths[0])], cwd=ROOT, capture_output=True, text=True)
     assert bad_run.returncode == 1
     assert "MISMATCH" in bad_run.stdout
+
+
+def _check_public_folder(paths: list[Path], out: Path, cmd: list[str]) -> None:
+    """Publish the logs, serve them and check them from the outside."""
+    source = paths[0].parent
+    assert publish(source, out) == [] and not list(out.glob("epoch-*"))  # Weights still sealed.
+    for path in paths[:3]:
+        os.utime(path, (0, 0))
+    assert publish(source, out) == []
+    index = json.loads((out / "index.json").read_text(encoding="utf-8"))
+    assert [r["epoch"] for r in index["rounds"]] == [1, 2, 3]
+    assert all(r["recomputes"] for r in index["rounds"])
+    for entry in index["rounds"]:
+        assert hashlib.sha256((out / entry["file"]).read_bytes()).hexdigest() == entry["sha256"]
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(out)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        site = [*cmd, "--from", f"http://127.0.0.1:{server.server_port}"]
+        ok = subprocess.run(site, cwd=ROOT, capture_output=True, text=True)
+        assert ok.returncode == 0, ok.stdout + ok.stderr
+        assert "3 rounds, epochs 1 to 3, missing: none" in ok.stdout
+        (out / "epoch-000002.json").write_bytes((out / "epoch-000002.json").read_bytes() + b"\n")
+        changed = subprocess.run(site, cwd=ROOT, capture_output=True, text=True)
+        assert changed.returncode == 1 and "SHA-256" in changed.stdout
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    log = json.loads(paths[0].read_text(encoding="utf-8"))
+    log["submission"] = {"status": "error: no route to 10.0.0.4"}
+    assert public_log(log)["submission"] == {"status": "error"}
+    log["observations"][0]["ip_prefix_hash"] = "secret-prefix"
+    with pytest.raises(ValueError, match="not redacted"):
+        public_log(log)
+    with pytest.raises(ValueError, match="unknown fields"):
+        public_log({**log, "observations": [], "miner_host": "x"})
+    with pytest.raises(ValueError, match="submission.relay"):
+        public_log({**log, "observations": [], "submission": {"status": "ok", "relay": "10.0.0.4"}})
 
 
 def test_round_log_covers_asymmetric_consensus_overrides(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
