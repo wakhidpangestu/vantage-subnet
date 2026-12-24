@@ -206,13 +206,42 @@ vantage-validator ... --discovery-blocklist .vantage_runtime/blocklist.json \
 python -m scripts.ops.recompute_round .vantage_runtime/rounds/*.json
 ```
 
+To check every public round of the testnet validator from any machine:
+
+```bash
+python -m scripts.ops.recompute_round --from https://48-193-41-41.sslip.io/rounds
+```
+
+It downloads each file listed in [`index.json`](https://48-193-41-41.sslip.io/rounds/index.json), checks its SHA-256, recomputes the weights and names any missing epoch.
+
+### Publish them
+
+Run the publisher on a timer, about once an hour, and serve its folder as static files:
+
+```bash
+python -m scripts.ops.publish_rounds --source .vantage_runtime/rounds --out /srv/vantage-public/rounds
+```
+
+```caddyfile
+# Inside the site block, before the gateway's reverse_proxy
+handle /rounds/* {
+	root * /srv/vantage-public
+	header Access-Control-Allow-Origin "*"
+	file_server
+}
+```
+
+- A log is published three hours after its round. Weights are committed sealed and open one tempo later. An earlier log would let another validator copy them.
+- A log that does not recompute is published too, with `"recomputes": false` in the index.
+- A log with an unredacted IP prefix or an unknown field is refused, and the command exits with 1. Error text of a failed submission is cut to its kind.
+
 What a log proves and what it does not:
 
 - It proves the published weights follow from the published observations. It does not prove the observations are honest: that rests on canaries, signatures and more than one validator.
 - IP prefixes are replaced with per-round labels and targets with SHA-256 hashes, so a log exposes no miner network and does not mark which rounds were canaries.
 - Hotkeys and UIDs are in the log; they are already public on chain.
 
-Look at a file before you publish it. `artifacts/rounds/` is tracked by git for logs you choose to publish. The Rust `vantage validator` has neither option; it is for local runs.
+The Rust `vantage validator` has neither option; it is for local runs.
 
 To pay miners for naming threats before the public lists do, also run the daily commands in [`early-warning.md`](early-warning.md#run-it).
 

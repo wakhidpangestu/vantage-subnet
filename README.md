@@ -79,7 +79,7 @@ score = (0.35 detection + 0.25 location + 0.20 consensus and novelty + 0.10 evid
 - With a blocklist snapshot loaded, a finding pays more when it is **not** on public blocklists and the validator's datacenter fetch missed it ([`subnet/discovery_baseline.py`](subnet/discovery_baseline.py)).
 - The **early-warning pool** pays up to 30% of miner emission to miners that name a phishing site before the public lists do. It is built and tested, and not live yet ([rules and replay on real data](docs/early-warning.md)).
 - Emission goes to the owner UID as a burn when no miner reaches the quality target.
-- Each epoch can publish a [round log](docs/operations.md#7-public-round-logs) that anyone can recompute into the same weights.
+- The validator publishes a [round log](docs/operations.md#7-public-round-logs) for each epoch, three hours later. Anyone can recompute the same weights from it with one command.
 
 Full math and the 15 tested attacks: [`docs/mechanism.md`](docs/mechanism.md).
 
