@@ -9,6 +9,10 @@ A log holds the weights of its round. Weights are committed sealed and open one 
 log younger than ``--min-age-hours`` stays private: publishing it earlier would let another
 validator copy the weights that commit-reveal hides. A log that does not recompute is published and
 marked, never dropped.
+
+Page hashes become per-round labels (``h1``, ``h2``, ...) and the target hash is left out. Scoring
+only compares hashes for equality, so the weights are unchanged. With the raw values anyone could
+hash the few sites the validator visits and name the blind canary among the rest.
 """
 
 from __future__ import annotations
@@ -41,6 +45,7 @@ _NESTED_FIELDS = {
     "early_warning": {"settlement_sha256", "credit"},
     "submission": {"status", "extrinsic", "version_key", "reveal_round"},
 }
+_HASH_FIELDS = ("dom_hash", "structural_dom_hash", "baseline_dom_hash", "witness_digest")
 _ROW_FIELDS = {*_OBSERVATION_FIELDS, "target_sha256", "discovery"}
 
 
@@ -49,6 +54,8 @@ def public_log(log: Mapping[str, Any]) -> Dict[str, Any]:
     if log.get("schema") != ROUND_LOG_SCHEMA:
         raise ValueError(f"unsupported schema {log.get('schema')!r}")
     unknown = set(log) - _LOG_FIELDS
+    labels: Dict[str, str] = {}
+    rows = []
     for name, allowed in _NESTED_FIELDS.items():
         unknown |= {f"{name}.{key}" for key in set(log[name] or {}) - allowed}
     for row in log["observations"]:
@@ -56,13 +63,21 @@ def public_log(log: Mapping[str, Any]) -> Dict[str, Any]:
         label = row["ip_prefix_hash"]
         if label is not None and not (label[:1] == "p" and label[1:].isdigit()):
             raise ValueError("an IP prefix is not redacted")
+        row = {key: value for key, value in row.items() if key != "target_sha256"}
+        for key in _HASH_FIELDS:
+            if row[key]:
+                row[key] = labels.setdefault(row[key], f"h{len(labels) + 1}")
+        rows.append(row)
     if unknown:
         raise ValueError(f"unknown fields {sorted(unknown)}")
     submission = log["submission"]
     if submission is not None:
         # Error text can name internal hosts. Its kind is enough for a reader.
         submission = {**submission, "status": str(submission["status"]).split(":", 1)[0]}
-    return {**log, "submission": submission}
+    public = {**log, "observations": rows, "submission": submission}
+    if recompute_weights(public) != recompute_weights(log):
+        raise ValueError("redaction changes the weights")
+    return public
 
 
 def _write(path: Path, data: bytes) -> None:
