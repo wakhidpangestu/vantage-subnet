@@ -8,8 +8,6 @@ Cross-references: [README](../README.md) | [Incentive Design](incentive-design.m
 
 ## 1. Overview & Core Loop Diagram
 
-![Vantage Physics-Bounded Quorum Consensus & Stage B Mechanism](./assets/readme/diagram_pbqc_consensus.png)
-
 Vantage decouples **asynchronous multi-region geo-cloaking discovery** (5 to 12 seconds across residential and mobile ISPs) from **sub-millisecond pre-click wallet firewalling** (`GET /v1/check`, `POST /v1/rpc` `-32000` blocks). Validators challenge geographically distributed miners with authenticated, nonced `VantageProbeSynapse` envelopes (one challenge per `(round, miner_uid, hotkey)` with its own `task_id` and 128-bit nonce, signed for the receiving miner's hotkey, canary `task_type` masked as `"live_probe"` on the wire at `subnet/validator.py:2021`), independently re-verify returned DOM/script/TLS/RTT evidence, score responses through a fail-closed Hard Gate and 5-factor formula, and commit quantized `u16` weights (`u16_sum == 65535`) to Bittensor Subtensor under **Yuma3 + Commit-Reveal v3 (CRv3) + Liquid Alpha ON** (`weights_version = 2010`, `commit_reveal_period = 1`, `immunity_period = 5000`).
 
 ---

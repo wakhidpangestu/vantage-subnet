@@ -46,7 +46,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
     blocks: [
       {
         paragraphs: [
-          "Vantage is a decentralized geo-cloaking detection and pre-click wallet firewall subnet built for Bittensor Track 1 (NetUID 682) on a Hybrid Rust-First Runtime (vantage cluster binary + thin Python Bittensor v11.3.11 bridge + Foundry + Next.js 16 + Chrome MV3 + MCP Server). Modern wallet drainers inspect visitor IP reputation and autonomous system numbers: US datacenter security crawlers receive a harmless documentation page, while real users in residential ISPs across APAC, LATAM, and Europe receive Permit2, Seaport OrderComponents / BulkOrder, ERC20.transfer, or Solana signAllTransactions signature traps.",
+          "Vantage is a decentralized geo-cloaking detection and pre-click wallet firewall subnet built for Bittensor Track 1 (NetUID 682) on a Hybrid Rust-First Runtime (vantage cluster binary + thin Python Bittensor v11.3.11 bridge + Foundry + Next.js 16 + Chrome MV3 + MCP Server). Some wallet drainers check where a visitor connects from: a security crawler in a datacenter receives a harmless page, while a home user receives Permit2, Seaport OrderComponents / BulkOrder, ERC20.transfer, or Solana signAllTransactions signature traps.",
         ],
         figureKind: "pipeline",
       },
@@ -77,7 +77,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
           },
           {
             lead: "Not an unverified claim set.",
-            text: "Hybrid Rust-First Runtime delivers live Finney NetUID 682 Mechanism v2 + Residential CGNAT settlement (last_step 8,664,943, head_block 8,664,964, LiquidAlphaOn=True, CommitReveal=True [period=1], Yuma=3, WeightsVersion=2010, neuron_count: 8 across 6 coldkeys / 8 hotkeys; Residential CGNAT UID 4 [AS142319, outbound vantage relay, 1.0x] = 0.828061 [82.81%, 122.2236 TAO-alpha], Validator #1 + reserve_burn_uid UID 0 = 0.085161 [8.52% reserve burn, div=1.0, 160.1710 TAO-alpha], Azure Indonesia UID 6 [48.193.41.41:8091, AS8075, 0.25x] = 0.083528 [12.3296 TAO-alpha], Azure HK UID 7 [20.205.40.66:8092, AS8075, 0.25x] = 0.003220 [0.4774 TAO-alpha]; CRv3 commits 8664293-0009, 8664432-0006, 8664541-0006, reveals 8,664,588 & 8,664,589, 9 live blind canaries, Epoch 43 80.33% reserve-burn fallback), live Subtensor EVM Testnet VantageThreatRegistry.sol v3 deployment (Chain ID 945, 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F), Mechanism v2 (Single-Mech + Liquid Alpha, quality-floored Reserve Burn to UID 0, 5-kit blind canary rotation, cross-prefix collusion 1/N decay, 0.50 false-positive penalty, non-cloaked phishing_risk detection, 3-way Python/Rust/TypeScript fixed-point parity), pure-Rust Tier-0 revm 43.0.3 / LiteSVM 0.18.4 + Tier-1 rquickjs 0.15 (2 MiB) & tract-onnx 0.23 + Tier-2 UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) + vantage-tlsn (tlsn 0.1.0-beta.1, <32 KB .presentation.tlsn) + redacted TLS presentation cap (<= 25 ms) and geo-RTT (2(d+r)*1.35/200 km/ms + 45 ms jitter budget), CGNAT outbound relay, 77/77 Foundry tests, 832 CI tests, Chrome MV3 extension, Telegram Guard (@vantage_subnet_bot via the Try dropdown), zero-dep Python/JS integrator quickstarts, and MCP server (vantage_verify_tx). Videos: https://youtu.be/jQbbuxBjKwk (Pitch 01:14) and https://youtu.be/bHSW1bOWP6M (Live Demo 02:33).",
+            text: "Hybrid Rust-First Runtime delivers live Finney NetUID 682 Mechanism v2 + Residential CGNAT settlement (last_step 8,664,943, head_block 8,664,964, LiquidAlphaOn=True, CommitReveal=True [period=1], Yuma=3, WeightsVersion=2010, neuron_count: 8 across 6 coldkeys / 8 hotkeys; Residential CGNAT UID 4 [AS142319, outbound vantage relay, 1.0x] = 0.828061 [82.81%, 122.2236 TAO-alpha], Validator #1 + reserve_burn_uid UID 0 = 0.085161 [8.52% reserve burn, div=1.0, 160.1710 TAO-alpha], Azure Indonesia UID 6 [48.193.41.41:8091, AS8075, 0.25x] = 0.083528 [12.3296 TAO-alpha], Azure HK UID 7 [20.205.40.66:8092, AS8075, 0.25x] = 0.003220 [0.4774 TAO-alpha]; CRv3 commits 8664293-0009, 8664432-0006, 8664541-0006, reveals 8,664,588 & 8,664,589, 9 live blind canaries, Epoch 43 80.33% reserve-burn fallback), live Subtensor EVM Testnet VantageThreatRegistry.sol v3 deployment (Chain ID 945, 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F), Mechanism v2 (Single-Mech + Liquid Alpha, quality-floored Reserve Burn to UID 0, 5-kit blind canary rotation, cross-prefix collusion 1/N decay, 0.50 false-positive penalty, non-cloaked phishing_risk detection, 3-way Python/Rust/TypeScript fixed-point parity), pure-Rust Tier-0 revm 43.0.3 / LiteSVM 0.18.4 + Tier-1 rquickjs 0.15 (2 MiB) & tract-onnx 0.23 + Tier-2 UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible) + vantage-tlsn (tlsn 0.1.0-beta.1, <32 KB .presentation.tlsn) + redacted TLS presentation cap (<= 25 ms) and geo-RTT (2(d+r)*1.35/200 km/ms + 45 ms jitter budget), CGNAT outbound relay, 77/77 Foundry tests, 832 CI tests, Chrome MV3 extension, Telegram Guard (@vantage_subnet_bot via the Try dropdown), zero-dep Python/JS integrator quickstarts, and MCP server (vantage_verify_tx). Videos: https://youtu.be/LKQM5ia4DPQ (Pitch 01:03) and https://youtu.be/PQmQoMI1eAA (Demo 01:50).",
           },
         ],
       },
@@ -169,7 +169,7 @@ export const DOC_PAGES: readonly DocPageSpec[] = [
       {
         heading: "2. Run a differential probe",
         paragraphs: [
-          "Dispatch POST /v1/scan against any public origin. A gateway with miners configured compares its datacenter view with what the miners saw. The public testnet gateway has none configured yet, so it opens the page only from its own server and the portal marks a quiet result as not confirmed (canonical field \"url\"; \"target_url\" is also accepted as an alias).",
+          "Dispatch POST /v1/scan against any public origin. A gateway with miners configured compares its datacenter view with what the miners saw. On the public testnet gateway two cloud miners (UID 6 and UID 7) open the page since Dec 24, 2026. No home miner does, so the portal marks a quiet result as not confirmed (canonical field \"url\"; \"target_url\" is also accepted as an alias).",
         ],
         codeBlock: {
           title: "POST /v1/scan",
@@ -253,7 +253,7 @@ curl -X POST "http://127.0.0.1:8080/v1/scan" \\
     blocks: [
       {
         paragraphs: [
-          "Geo-cloaked drainer kits behave like benign landing pages when queried from AS16509 (AWS) or AS15169 (Google Cloud), while injecting wallet-draining Permit2 or Seaport payloads when accessed from residential broadband ASNs across our 8 calibrated regional zones: APAC-ID, APAC-SG, APAC-VN, EU-DE, EU-GB, US-DC, US-EAST, and LATAM-BR.",
+          "A geo-cloaked drainer kit behaves like a benign landing page when queried from a cloud network such as AS16509 (AWS) or AS15169 (Google Cloud), and serves a Permit2 or Seaport payload to home connections. On Dec 23, 2026, 6 of 696 live listed phishing sites (0.86%) hid from our cloud machine. The protocol has 8 region codes: APAC-ID, APAC-SG, APAC-VN, EU-DE, EU-GB, US-DC, US-EAST, and LATAM-BR. One home region (APAC-ID) has run so far.",
         ],
         metrics: {
           caption: "Example of a cloaked site, written for illustration. The threshold and WAF rows are the real policy (gateway >= 0.45, miner >= 0.50).",
@@ -269,7 +269,7 @@ curl -X POST "http://127.0.0.1:8080/v1/scan" \\
       {
         heading: "Hardened UID 10001 Docker Sandbox (Dec 7, 2026)",
         paragraphs: [
-          "Playwright miners execute inside an unprivileged Docker Engine 29.9.2 container (UID 10001) hardened with 18 iptables + 16 ip6tables OUTPUT lines (17 IPv4 + 15 IPv6 active DROP rules), blocking cloud metadata (169.254.169.254), RFC1918 private ranges, ::ffff:0.0.0.0/96, NAT64 (64:ff9b::/96 & 64:ff9b:1::/48), Teredo (2001::/32), and 6to4 (2002::/16). A randomized per-session zero-key EIP-6963 sentinel (e.g. 0xf729269Db8F6A2D16C954E07F574C7C04c2cC24B, stealth_globals_hidden: true, no_real_keys: true) and Solana stub capture RPC calls without signing authority.",
+          "The sandbox image runs Playwright inside an unprivileged Docker Engine 29.9.2 container (UID 10001) hardened with 18 iptables + 16 ip6tables OUTPUT lines (17 IPv4 + 15 IPv6 active DROP rules), blocking cloud metadata (169.254.169.254), RFC1918 private ranges, ::ffff:0.0.0.0/96, NAT64 (64:ff9b::/96 & 64:ff9b:1::/48), Teredo (2001::/32), and 6to4 (2002::/16). A randomized per-session zero-key EIP-6963 sentinel (e.g. 0xf729269Db8F6A2D16C954E07F574C7C04c2cC24B, stealth_globals_hidden: true, no_real_keys: true) and Solana stub capture RPC calls without signing authority. This was verified in Docker; the live testnet miners do not run in this container yet.",
         ],
       },
       {
@@ -374,7 +374,7 @@ if (same_macro || d_km <= 3500.0) && rtt_ms > max_regional_rtt_ms {
     blocks: [
       {
         paragraphs: [
-          "When a /24 residential quorum corroborates cloaking above threshold, a validator publishes one Merkle root per strictly increasing epoch (at most 256 epochs ahead) on Subtensor EVM Testnet (Chain ID 945, contract 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F) via VantageThreatRegistry.sol v3, using python -m scripts.ops.publish_epoch_root, which builds the batch from verified scans, sends publishRoot (or publishRootQuorum with M-of-N signatures) and checks every leaf with verifyThreat afterwards. Wallets, DEXs, and explorers check inclusion via latestRoot(), getEpochRoot(uint64), and free eth_call verifyThreat(...) using the OpenZeppelin StandardMerkleTree double-hash layout.",
+          "One epoch is anchored so far, with 14 clean sites and no threats. By design, when a /24 residential quorum corroborates cloaking above threshold, a validator publishes one Merkle root per strictly increasing epoch (at most 256 epochs ahead) on Subtensor EVM Testnet (Chain ID 945, contract 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F) via VantageThreatRegistry.sol v3, using python -m scripts.ops.publish_epoch_root, which builds the batch from verified scans, sends publishRoot (or publishRootQuorum with M-of-N signatures) and checks every leaf with verifyThreat afterwards. Wallets, DEXs, and explorers check inclusion via latestRoot(), getEpochRoot(uint64), and free eth_call verifyThreat(...) using the OpenZeppelin StandardMerkleTree double-hash layout.",
         ],
         codeBlock: {
           title: "contracts/src/VantageThreatRegistry.sol (v3 Per-Epoch Merkle)",
@@ -498,7 +498,7 @@ function verifyThreat(
     id: "benchmarks",
     group: "Runtime & Tools",
     title: "Benchmarks, Corpus & CI",
-    lead: "Measured Rust vs Python speedups, Playwright BrowserPool RAM, Live Top-20 DeFi + 20 synthetic drainer patterns, offline 15-attack prover, and 832 unique CI tests.",
+    lead: "Measured Rust timings, Playwright BrowserPool RAM, Live Top-20 DeFi + 20 synthetic drainer patterns, offline 15-attack prover, and 832 unique CI tests.",
     blocks: [
       {
         paragraphs: [

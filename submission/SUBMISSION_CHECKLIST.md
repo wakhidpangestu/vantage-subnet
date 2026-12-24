@@ -14,8 +14,8 @@ Official deadlines are in **UTC+8**, with **WIB (UTC+7)** equivalents.
 | **Checkpoint #1: Project Proposal** | Nov 30 - Dec 9, 2026 | Dec 9, 2026 | **Completed** (`https://xsxo494365r.typeform.com/to/xCL8Loac`) |
 | **Phase 3: Core Building Sprint** | Dec 7 - Dec 18, 2026 | Dec 18, 2026 | Live NetUID 682 Mechanism v2 + Residential CGNAT (`UID 4` `1.0x` vs `0.25x`), Docker UID 10001, Chain 945 v3, Vercel portal (Gate 3 single-region residential live; multi-region planned) |
 | **Checkpoint #2: Working Prototype** | **Dec 13 - Dec 25, 2026 23:59** | **Dec 25, 2026 22:59 WIB** | **Submitted Dec 23, 2026** (`https://xsxo494365r.typeform.com/to/tUCKuQgw`) |
-| **Holiday Break** | Dec 23, 2026 - Jan 3, 2027 | Jan 3, 2027 | Passive Testnet uptime monitoring |
-| **Phase 4: Testing, Iteration & Finalization** | Jan 4 - Jan 18, 2027 | Jan 18, 2027 | Stage B hardening, 72-hour burn-in, Demo Video, clean-clone check (`make install && make test && make e2e`) |
+| **Holiday Break** | Dec 23, 2026 - Jan 3, 2027 | Jan 3, 2027 | Testnet running since Dec 23, 2026 |
+| **Phase 4: Testing, Iteration & Finalization** | Jan 4 - Jan 18, 2027 | Jan 18, 2027 | Continuous testnet run (since Dec 23), outside miners, clean-clone check (`make install && make test && make e2e`) |
 | **Final Submission Cutoff** | Jan 17 - **Jan 19, 2027 23:59 UTC+8** | **Jan 19, 2027 22:59 WIB** | HackQuest Portal (internal pre-submit target **12:00 WIB**; roster lock end-of-day Jan 19 UTC+8) |
 | **Live Testnet Judging Window** | **Jan 19 - Jan 23, 2027 UTC+8** | **Jan 19 - Jan 23, 2027 WIB** | Keep Finney Testnet `NetUID 682` validator & miners running continuously |
 | **Reward Announcement** | **Jan 23, 2027 UTC+8** | **Jan 23, 2027 WIB** | Track 1 Pool: `$11,000` (`$7k` 1st + Bitstarter, `$2k` 2nd, `$1k` 3rd, `10x $100`) |
@@ -29,7 +29,7 @@ Archived in [`submission/PROPOSAL_CHECKPOINT_1.md`](PROPOSAL_CHECKPOINT_1.md) (P
 - [x] **1. Your Name:** `Wakhid Pangestu`
 - [x] **2. Project Name:** `Vantage`
 - [x] **3. Your Telegram Account:** Operator Telegram handle (entered on form)
-- [x] **4. Your E-mail Address:** `wakhidpangestu1@gmail.com`
+- [x] **4. Your E-mail Address:** Entered on the form (not kept in git)
 - [x] **5. Project Description:** Short (288 chars) + full description
 - [x] **6. Selected Track:** `Track 1: Build a Subnet`
 - [x] **7. Doc Link:** `submission/Vantage_Checkpoint_1_Proposal.pdf`
@@ -58,14 +58,14 @@ Comprehensive prototype dossier is ready in [`submission/PROPOSAL_CHECKPOINT_2.m
 - [ ] **Your Name\*** (max 300 chars): `Wakhid Pangestu`
 - [ ] **Project Name\*** (max 300 chars): `Vantage`
 - [ ] **Telegram Account\*** (max 300 chars): Verified operator Telegram handle (entered on HackQuest form)
-- [ ] **E-mail Address\*** (max 300 chars): `wakhidpangestu1@gmail.com`
+- [ ] **E-mail Address\*** (max 300 chars): Entered on the form (not kept in git)
 - [ ] **GitHub Repository Link\*** (max 300 chars): `https://github.com/wakhidpangestu/vantage-subnet`
 - [ ] **Project Description\*** (max 300 chars): Concise pitch within 300 chars (`288` chars ready in [`submission/SUBMISSION_ANSWERS.md`](SUBMISSION_ANSWERS.md))
 - [ ] **Project URL\*** (max 300 chars): `https://vantage-subnet.vercel.app`
 - [ ] **Wallet Address\*** (max 300 chars): Non-custodial USDC payout address (entered securely on HackQuest form)
 - [ ] **Anything else you'd like us to know? (Optional)** (max 300 chars): Scope disclosures & 6-job CI summary (`289` chars ready in [`submission/SUBMISSION_ANSWERS.md`](SUBMISSION_ANSWERS.md))
 - [ ] **Testnet NetUID** (max 300 chars): Live Finney Testnet `NetUID 682` + dual-validator CRv3 proof + Chain 945 v3 `0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`
-- [ ] **Demo & Pitch Video Link\*** (max 300 chars): Public YouTube links live: [Pitch Video (01:14)](https://youtu.be/jQbbuxBjKwk) and [Live Demo Video (02:33)](https://youtu.be/bHSW1bOWP6M) (script: [`submission/DEMO_VIDEO_SCRIPT.md`](DEMO_VIDEO_SCRIPT.md))
+- [ ] **Demo & Pitch Video Link\*** (max 300 chars): Unlisted YouTube links: [Pitch Video (01:03)](https://youtu.be/LKQM5ia4DPQ) and [Demo Video (01:50)](https://youtu.be/PQmQoMI1eAA)
 - [ ] **Live Judging Uptime Check (Jan 19 - Jan 23, 2027):** Verify Finney `NetUID 682` validator & miners remain continuously online throughout judging
 
 ---

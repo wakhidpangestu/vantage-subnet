@@ -32,12 +32,12 @@
 </p>
 
 <p align="center">
-  <img src="./docs/assets/readme/vantage_hero_banner.png" alt="Vantage: Geo-Cloaking Web3 Drainer Detection Subnet Flagship Banner" width="100%" />
+  <img src="./docs/assets/readme/01-check-before-you-sign.jpg" alt="Check before you sign: the Vantage Chrome extension warns on a listed phishing address. The page shown is a test stand-in." width="100%" />
 </p>
 
 ---
 
-Built for the **2026 Bittensor Global Hackathon, Track 1**. [Pitch video (01:14)](https://youtu.be/jQbbuxBjKwk) · [Demo video (02:33)](https://youtu.be/bHSW1bOWP6M) · [Portal](https://vantage-subnet.vercel.app) · [What was built when](submission/README_DISCLOSURE.md)
+Built for the **2026 Bittensor Global Hackathon, Track 1**. [Pitch video (01:03)](https://youtu.be/LKQM5ia4DPQ) · [Demo video (01:50)](https://youtu.be/PQmQoMI1eAA) · [Portal](https://vantage-subnet.vercel.app) · [What was built when](submission/README_DISCLOSURE.md)
 
 ## The problem
 
@@ -49,6 +49,11 @@ Scam Sniffer counted `$83.85M` stolen from `106,106` EVM wallets by signature ph
 - **Some listed sites do hide from datacenters.** `6` of `696` live phishing sites (`0.86%`, 95% CI `0.40%` to `1.87%`) sent our cloud machine to Google and showed the home visitor their page. None of `219` popular sites did.
 - **Hidden sites that nobody has listed are not counted.** Every site we tested was already on a list. Finding the others is what the miners are for.
 
+<p align="center">
+  <img src="./docs/assets/readme/02-blocklists-barely-overlap.jpg" alt="Of 466,487 listed phishing domains, only 11,431 are on both the MetaMask and the Scam Sniffer list" width="49%" />
+  <img src="./docs/assets/readme/03-same-address-two-answers.jpg" alt="6 of 696 live phishing sites showed their page to a home visitor and sent our cloud server to Google. Page contents are an illustration." width="49%" />
+</p>
+
 ## How it works
 
 **The first check is instant and always on.** Both public blocklists and a domain-name model run on the portal, so `GET /api/check` and the Chrome extension answer even when the subnet is off. Sites that nobody has listed go to the miners:
@@ -58,10 +63,16 @@ Scam Sniffer counted `$83.85M` stolen from `106,106` EVM wallets by signature ph
 3. **Scoring** re-parses that evidence. A claim the returned evidence does not support earns nothing.
 4. **Verified findings** go to a feed that the [Chrome extension](clients/extension/README.md), [Telegram bot](clients/telegram/README.md), HTTP API and MCP server check before a wallet signs.
 
+**A URL you type in the portal is opened by two testnet miners** since 24 December 2026. Both run on cloud servers, so a page that looks quiet is shown as "not confirmed", never as safe. The home miner stays out of public scans, because a scanned site would see its operator's IP address.
+
 ```text
 score = (0.35 detection + 0.25 location + 0.20 consensus and novelty + 0.10 evidence + 0.10 speed)
         x network tier (home 1.0, unverified 0.5, datacenter 0.25) x Sybil decay
 ```
+
+<p align="center">
+  <img src="./docs/assets/readme/04-home-answers-count-more.jpg" alt="A home answer counts 4x: network weight 1.0 for home miners and 0.25 for datacenter miners. Every miner is run by the project so far." width="70%" />
+</p>
 
 - A failed blind canary, bad signature, fake location or stale evidence scores `0.0`.
 - Hotkeys that share an IP prefix split one score, then weights are squared, so cloning loses money.
@@ -78,9 +89,10 @@ Full math and the 15 tested attacks: [`docs/mechanism.md`](docs/mechanism.md).
 | :--- | :--- |
 | **Testnet subnet** | Registered as NetUID 682 with commit-reveal v3, Yuma3 and Liquid Alpha on |
 | **Last settled scores** | Dec 15, 2026: home miner `82.81%`, datacenter miners `8.35%` and `0.32%`, reserve burn `8.52%` |
-| **Right now** | Validator, miners and gateway VMs are running since Dec 23, 2026, planned to Jan 23, 2027. They were paused Dec 15 - Dec 23 |
+| **Right now** | Validator, gateway and two cloud miners run since Dec 23, 2026, planned to Jan 23, 2027 (round 74 on Dec 24). They were off Dec 15 - Dec 23. The home miner runs when its operator's laptop is on |
+| **Public scans** | Two cloud miners (UID 6 and UID 7) open each submitted URL since Dec 24, 2026. No site is called safe yet, because that takes a home miner |
 | **Home regions covered** | One (Indonesia). Every miner so far is run by the project |
-| **Threat registry** | Live on Subtensor EVM chain 945, one anchored epoch (14 benign records) |
+| **Threat registry** | Live on Subtensor EVM chain 945, one anchored epoch (14 clean sites, no threats yet) |
 | **Detection evidence** | `0/20` false positives on live top DeFi sites. Page-level drainer recall is measured on synthetic snippets only. Domain model on later real domains: `51.9%` of new MetaMask entries flagged, `0.08%` of popular sites wrongly flagged |
 | **Customers** | None yet; billing is off |
 
@@ -121,15 +133,6 @@ Call it from your own code with the dependency-free [Python](examples/integrator
 ## Run a miner
 
 A home connection, no GPU and no open router port are enough. The [miner guide](docs/miner-guide.md) goes from wallet to first score on testnet.
-
-## Screens
-
-<p align="center">
-  <a href="./docs/assets/readme/01_vantage_overview_3tier.png"><img src="./docs/assets/readme/01_vantage_overview_3tier.png" alt="Vantage Differential Geo-Cloaking Oracle" width="49%" /></a>
-  <a href="./docs/assets/readme/02_vantage_cloaking_inspector.png"><img src="./docs/assets/readme/02_vantage_cloaking_inspector.png" alt="Vantage 3-Tier Rust Execution Stack" width="49%" /></a>
-  <a href="./docs/assets/readme/03_vantage_preclick_rpc_guard.png"><img src="./docs/assets/readme/03_vantage_preclick_rpc_guard.png" alt="Vantage Decentralized Geo-Vantage Consensus" width="49%" /></a>
-  <a href="./docs/assets/readme/04_vantage_telemetry_merkle_v3.png"><img src="./docs/assets/readme/04_vantage_telemetry_merkle_v3.png" alt="Vantage Pre-Click Protection and Chain 945 v3 Anchor" width="49%" /></a>
-</p>
 
 ## Documentation
 
