@@ -19,7 +19,7 @@ cargo test --manifest-path rust/Cargo.toml --workspace --all-targets
 pnpm --dir web test && pnpm --dir web exec tsc --noEmit && pnpm --dir web build
 ```
 
-Result on this branch: Foundry `77` (the CI `forge` prints `76` because it reports the two Roots invariants as one run), pytest `504` (`486` non-parity + `18` Rust parity [`12` core + `6` mechanism v2]; `bittensor-v11` `38`, `browser-prober` `17`, and the `4` release-binary tests in `rust` run zero-skip in dedicated CI jobs), cargo `200`, web `51`. Total **832 unique automated tests** (includes Mechanism v2 reserve burn / collusion / false-positive suites, offline `prove_mechanism.py`, integrator quickstart tests, Stage B protocol hardening, and Rust `stage_b_hardening_tests.rs`).
+Result on this branch: Foundry `77` (the CI `forge` prints `76` because it reports the two Roots invariants as one run), pytest `504` (`486` non-parity + `18` Rust parity [`12` core + `6` mechanism v2]; `bittensor-v11` `38`, `browser-prober` `17`, and the `4` release-binary tests in `rust` run zero-skip in dedicated CI jobs), cargo `201`, web `51`. Total **833 unique automated tests** (includes Mechanism v2 reserve burn / collusion / false-positive suites, offline `prove_mechanism.py`, integrator quickstart tests, Stage B protocol hardening, and Rust `stage_b_hardening_tests.rs`).
 
 ## 2. Run the stack locally
 
@@ -158,6 +158,13 @@ VANTAGE_MINER_SCANS_PER_MIN=30
 A scan then reports `execution_mode = "validator_consensus"`, and `consensus_slash24_count` says how many networks agreed. A network counts only when the validator has verified it for that hotkey (`VANTAGE_VALIDATOR_STATE_PATH`). With cloud miners alone a scan can still catch and block a site, but a quiet page stays not confirmed: that takes a miner on a home or mobile network.
 
 **Ask before you bind somebody's home connection.** A public scan opens whatever address a visitor types, so the owner of that site sees the miner's IP address. Anyone can point a scan at their own server and read it from the log. Bind only miners whose operator agreed to that. The chain validator picks its own targets and does not have this problem to the same degree.
+
+### Open the subnet to outside miners
+
+1. Start the relay with `--miner-roster <validator state JSON>` (the file given to the validator as `--state-path`). Every registered hotkey may then pull the work of its own UID, and of no other. The relay needs read access to the file.
+2. Start the validator without `--cohort-uids` and `--relay-uids`. With them it challenges only the UIDs on the list, so a new miner would be admitted and never asked. Name retired UIDs in `--exclude-uids 1,2,3,5` instead: they are never challenged, and everyone else is.
+
+A miner is known to the relay after the next validator round. If the UID is later taken over by another hotkey, the old one is refused from the round after that. Each UID may hold 4 open requests.
 
 ## 5. Pre-deployment checklist
 

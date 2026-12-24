@@ -317,6 +317,14 @@ def test_new_hotkey_on_uid_resets_score(tmp_path) -> None:
     assert validator.uid_hotkeys[1] == kp_new.hotkey
     assert validator.ema_scores[2] == two_ema  # other UIDs untouched
 
+    # The same hotkey comes back on another UID: its old entry goes, so the relay roster built
+    # from this map cannot bind the hotkey to the UID it left.
+    validator.observe_uid_hotkey(9, kp_new.hotkey)
+    validator.ema_scores[9] = 0.5
+    assert validator.sync_uid_hotkeys({1: kp_new.hotkey, 2: kp_two.hotkey}) == [9]
+    assert validator.uid_hotkeys == {1: kp_new.hotkey, 2: kp_two.hotkey}
+    assert 9 not in validator.ema_scores
+
     # Through evaluate_step: restore the old binding and trust, then rotate inside the step.
     validator.observe_uid_hotkey(1, kp_old.hotkey)
     validator.mark_geo_verified(1, "APAC-ID")

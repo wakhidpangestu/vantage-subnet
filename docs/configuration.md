@@ -91,11 +91,12 @@ or your secret store, never in git.
 | `VANTAGE_MINER_KEYPAIR_SEED_HEX` | rs-cli miner | empty | 32-byte hex seed of the miner's Ed25519 + ML-DSA-65 egress-witness identity (separate from Bittensor sr25519 hotkey auth). |
 | `VANTAGE_PLAYWRIGHT_BRIDGE_URL` | rs miner | empty | Tier-2 browser bridge the Rust miner forwards `playwright_readonly` probes to. |
 | `VANTAGE_RELAY_URL` | rs-cli miner, validator | empty | CGNAT relay; the miner pulls work from it instead of binding an inbound port. |
-| `VANTAGE_RELAY_MINER_HMAC_SECRET` | rs-cli miner, relay | empty | Secret miners use to authenticate to the relay. |
+| `VANTAGE_RELAY_MINER_HMAC_SECRET` | rs-cli miner, relay | empty | Secret for miners without a Bittensor hotkey. A miner started with `VANTAGE_MINER_SR25519_SEED_HEX` signs with that hotkey and needs no secret. |
 | `VANTAGE_RELAY_VALIDATOR_HMAC_SECRET` | rs-cli relay | empty | Secret validators use to authenticate to the relay. |
 | `VANTAGE_RELAY_MINER_HOTKEYS` | rs-cli relay | empty | Comma list of miner hotkeys the relay accepts. |
 | `VANTAGE_RELAY_VALIDATOR_HOTKEYS` | rs-cli relay | empty | Comma list of validator hotkeys the relay accepts. |
 | `VANTAGE_RELAY_MINER_UID_BINDINGS` | rs-cli relay | empty | Comma list `HOTKEY=UID`: which miner hotkey may serve which UID. |
+| `VANTAGE_RELAY_MINER_ROSTER` | rs-cli relay | unset | Path of the validator state JSON. Every hotkey in its `uid_hotkeys` may then pull the work of its own UID, without an entry in the lists above. Same as `--miner-roster`. |
 | `VANTAGE_CANARY_BEACON_SECRET` | rs-cli canary and cluster, py validator (`--canary-beacon-secret`) | empty (beacon not checked); `vantage cluster` falls back to a fixed local value | Secret the canary signs its beacon with, so a miner cannot fake a canary visit. Never sent to miners. Always set your own outside a local demo. |
 | `VANTAGE_ASN_DB_PATH` | rs-core, py-subnet, witness | unset (built-in ASN rules only) | Optional ASN override database for the datacenter (0.25x) tier check. |
 | `VANTAGE_BROWSER_BACKEND` | py-subnet | `playwright` | Tier-2 backend: `playwright` or `lightpanda`. |

@@ -1955,6 +1955,21 @@ def test_validator_plain_and_crv3_timelocked_weights_commit(monkeypatch, tmp_pat
     assert validator_mod._already_committed_this_epoch(restarted, epoch_sub, 682) is True
     assert validator_mod._already_committed_this_epoch(restarted, epoch_sub, 683) is False
 
+    # 2c. An open subnet probes everyone on the metagraph except the UIDs its operator retired.
+    asked, _ = run_validator_step(
+        validator=v_crv3,
+        target_url="https://crv3-live.example/",
+        mode="bittensor",
+        wallet=types.SimpleNamespace(hotkey=kp),
+        subtensor=epoch_sub,
+        netuid=682,
+        exclude_uids=[1],
+        force_probe=True,
+    )
+    assert asked == []
+    assert 1 not in v_crv3.runtime_metadata["cohort_uids"]
+    assert v_crv3.runtime_metadata["last_weight_tx_status"] == "empty_cohort"
+
     # 3. No CommitWeights intent: the validator must refuse rather than hand-build a timelock
     #    commit. A JSON payload sealed for a fixed "30s" is accepted by the commit extrinsic but
     #    cannot be SCALE-decoded as WeightsTlockPayload at reveal, so the weights would be lost
