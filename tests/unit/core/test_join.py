@@ -39,7 +39,7 @@ def ready(monkeypatch: pytest.MonkeyPatch):
     wallet = SimpleNamespace(ss58_address=KEY.hotkey, sign=KEY.sign)
     monkeypatch.setattr(join, "load_hotkey", lambda _args: wallet)
     monkeypatch.setattr(join, "_has_chromium", lambda: True)
-    monkeypatch.setattr(join.httpx, "get", lambda *_a, **_k: httpx.Response(200))
+    monkeypatch.setattr(join.httpx, "get", lambda url, **_k: httpx.Response(200, request=httpx.Request("GET", url)))
 
     def run(*argv: str, seen: dict | None = None, uid: int | None = 9):
         said: list[str] = []
@@ -70,11 +70,16 @@ def test_join_says_when_the_network_is_a_datacenter(ready) -> None:
     assert worker.miner.asn_tier == "datacenter" and "quarter" in said
 
 
-def test_join_stops_with_the_next_step(ready) -> None:
+def test_join_stops_with_the_next_step(ready, monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(join.SetupError, match="btcli subnets register --netuid 682 -n test -w vantage-miner"):
         ready(uid=None)
     with pytest.raises(join.SetupError, match="no Vantage region covers FR"):
         ready(seen={"ip": "", "country": "FR", "asn": "AS3215"})
+    with monkeypatch.context() as patch:
+        sick = httpx.Response(502, request=httpx.Request("GET", "http://relay.example/health"))
+        patch.setattr(join.httpx, "get", lambda *_a, **_k: sick)
+        with pytest.raises(join.SetupError, match="cannot reach the relay"):
+            ready()
     # An operator can still name the region and network; then nothing is looked up.
     worker, _ = ready("--region", "EU-DE", "--asn", "AS3320", seen={})
     assert worker.miner.region == "EU-DE"

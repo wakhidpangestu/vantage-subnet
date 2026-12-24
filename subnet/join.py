@@ -120,7 +120,7 @@ def prepare(
         say("note  this is a datacenter network or a VPN: its scores count a quarter of a home connection's")
 
     try:
-        httpx.get(f"{args.relay_url.rstrip('/')}/health", timeout=10.0)
+        httpx.get(f"{args.relay_url.rstrip('/')}/health", timeout=10.0).raise_for_status()
     except httpx.HTTPError as exc:
         raise SetupError(f"cannot reach the relay at {args.relay_url} ({type(exc).__name__})") from exc
     say(f"ok    relay {args.relay_url}")
