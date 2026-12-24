@@ -1,11 +1,13 @@
-# Vantage Checkpoint #2 Judge Demo Script (2m 45s)
+# Vantage Checkpoint #2 Judge Demo Script (2m 45s, archived)
 
-**Published Videos (Public YouTube):**
-- **Pitch Video (01:14):** https://youtu.be/jQbbuxBjKwk
-- **Live Demo Video (02:33):** https://youtu.be/bHSW1bOWP6M
+> **Archived.** This is the script of the first demo, written before Dec 23, 2026. Its numbers and wording are out of date (for example the test count, and an example that no longer reflects what we measured). Current facts: [README](../README.md) and [real-world evidence](../docs/real-world-evidence.md).
+
+**Current videos (YouTube, unlisted), not made from this script:**
+- **Pitch Video (01:03):** https://youtu.be/LKQM5ia4DPQ
+- **Demo Video (01:50):** https://youtu.be/PQmQoMI1eAA
 
 **Live Hosted Surfaces:** `https://vantage-subnet.vercel.app` (Web Portal, 24/7 `live_finney_rpc` + Dec 15 fallback snapshot) | `https://48-193-41-41.sslip.io` (Azure HTTPS Gateway, back on since Dec 23, 2026, planned to Jan 23, 2027)  
-**Target Duration (Script Shot Plan):** 2 minutes 45 seconds (1080p, 30fps, clean terminal + browser split or quick cuts; published Pitch v11 is `01:14` and Live Demo v7 is `02:33`)  
+**Target Duration (Script Shot Plan):** 2 minutes 45 seconds (1080p, 30fps, clean terminal + browser split or quick cuts)  
 **Prep Time:** < 15 minutes  
 **Pre-Flight Setup (local dev):**
 1. For local dev, run `vantage cluster` (or `cargo run --manifest-path rust/Cargo.toml -p vantage-cli -- cluster`) and `pnpm --dir web dev` so local Gateway `:8080` and Next.js `:3000` are live (or open the live Vercel portal at `https://vantage-subnet.vercel.app`).

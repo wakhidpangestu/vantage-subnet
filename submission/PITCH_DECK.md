@@ -17,16 +17,16 @@
 
 ## Slide 2: The Problem & Sourced Market Reality
 - **Crypto Scams & Phishing at Scale:**
-  - **Chainalysis 2026 Crypto Crime Report (2025 full-year):** On-chain crypto scams received at least **`$14B`** (projected **`$17B+`** after attribution lag) with a **`+1,400%` YoY surge in AI-enabled impersonation scams**, plus **`>$3.4B`** in direct crypto hacks.
+  - **Chainalysis 2026 Crypto Crime Report (2025 full-year):** On-chain crypto scams received at least **`$14B`** (projected **`$17B+`** after attribution lag) with a **`+1,400%` YoY growth in impersonation scams**, plus **`>$3.4B`** in direct crypto hacks.
   - **Scam Sniffer 2025 Annual Report:** **`$83.85M`** stolen across **`106,106` EVM victims** (after `$494M` across `332k+` addresses in 2024), with **`Permit` / `Permit2` representing `38%` of incidents `>$1M`** and **`EIP-7702`** emerging post-Pectra.
   - **Grand View Research:** Global blockchain security market is **`$6.37B` in 2025** (`$7.6B` est. 2026), reaching **`$31.3B` by 2033 (`22.4% CAGR`)**, with Asia Pacific the fastest-growing region.
-- **Why Datacenter Scanners Fail:** Modern drainer kits fingerprint US cloud ASNs (AWS/GCP/Azure) and serve benign decoy pages to scanners while delivering `Permit2`, `Seaport`, `EIP-7702`, and Solana `signAllTransactions` drainers to residential users in APAC, LATAM, and EU.
+- **Why Datacenter Scanners Fail:** Some drainer kits recognise cloud networks (AWS/GCP/Azure) and serve benign decoy pages to scanners while delivering `Permit2`, `Seaport`, `EIP-7702`, and Solana `signAllTransactions` drainers to home users. We measured it on Dec 23, 2026: `6` of `696` live listed phishing sites (`0.86%`) hid from our cloud machine, and MetaMask's blocklist covers only `27.3%` of the domains that it and Scam Sniffer list together ([method](../docs/real-world-evidence.md)).
 
 ---
 
 ## Slide 3: The Solution - Right Runtime for Each Boundary
 - **Layer 1: Async Bittensor v11 CRv3 Discovery Subnet (Thin Python + Playwright + `vantage-tlsn`):**
-  - Multi-region residential miners across 8 canonical regions (including zero-port home-lab nodes behind ISP CGNAT via outbound pull relay) run 5-12s differential probes, comparing a US-DC baseline against regional DOM, QuickJS honey-wallet, and `vantage-tlsn` MPC-TLS witnesses.
+  - Designed for home miners across 8 region codes (one home region, Indonesia, has run so far), including zero-port nodes behind ISP CGNAT via the outbound pull relay. Miners run 5-12s differential probes, comparing a US-DC baseline against regional DOM, QuickJS honey-wallet, and `vantage-tlsn` MPC-TLS witnesses.
 - **Layer 2: Sub-ms Rust 3-Tier Pre-Click Firewall (`vantage` Binary + Chrome MV3 + MCP):**
   - **Tier 0:** `revm 43` live EVM fork (`30 us` warm) + `LiteSVM 0.18` Solana fork (`7.9 ms` warm) behind `3.19 us` calldata/SPL pre-filters.
   - **Tier 1:** `QuickJS` 2 MiB honey wallet (`1.7 ms` p50, `F1 = 1.000` on 28 kits, `0` FP on live Top-20 DeFi) + `tract-onnx` origin risk signal (flags `51.9%` of later MetaMask domains and `0.08%` of popular sites).
@@ -45,7 +45,7 @@
 ## Slide 5: Incentive Design & Yuma3 CRv3 Anti-Gaming (`30%` Weight)
 - **Fail-Closed Hard Gate (`subnet/reward.py` & `vantage-core`):** Immediate `0.0` on invalid evidence, failed canary, `geo_score < 0.70`, non-finite `NaN`/`Inf`/bool inputs, or bounded latency breach.
 - **5-Factor Score + Tier Multipliers:** Verified `residential`/`mobile` = **`1.0x`**, unverified claims capped at **`0.50x`**, `datacenter` overridden to **`0.25x`** across 26 cloud/VPS ASNs & CIDRs (`subnet/asn_verifier.py`).
-- **Sybil, Collusion & Weight-Copying Immunity:** `/24` IPv4 & `/48` IPv6 `1/k` decay before `^2` sharpening, same-prefix equivocation rejection (`0.0`), `800 ms` latency floor, canary EMA reset (`0.0`), Yuma `kappa = 0.50` minority clipping (`W_bar_ij = min(W_ij, W_c_j)`), and live **Commit-Reveal v3 (`CRv3`)** on NetUID 682 (`18%` Owner / `41%` Validators / `41%` Miners). Stage B hardening targets (`btauth/1` receiver binding, per-miner nonces, `(uid, hotkey)` EMA reset, `asymmetric_consensus` validator wiring, `liquid_alpha_enabled=True`) are tracked in [`docs/mechanism.md`](../docs/mechanism.md).
+- **Sybil, Collusion & Weight-Copying Immunity:** `/24` IPv4 & `/48` IPv6 `1/k` decay before `^2` sharpening, same-prefix equivocation rejection (`0.0`), `800 ms` latency floor, canary EMA reset (`0.0`), Yuma `kappa = 0.50` minority clipping (`W_bar_ij = min(W_ij, W_c_j)`), and live **Commit-Reveal v3 (`CRv3`)** on NetUID 682 (`18%` Owner / `41%` Validators / `41%` Miners). Stage B hardening (`btauth/1` receiver binding, per-miner nonces, `(uid, hotkey)` EMA reset, `asymmetric_consensus` validator wiring, `liquid_alpha_enabled=True`) is implemented and documented in [`docs/mechanism.md`](../docs/mechanism.md).
 
 ---
 
@@ -83,7 +83,7 @@
 - **Official Schedule (`UTC+8` / `WIB`):**
   - **Checkpoint #1 (Dec 9, 2026):** Completed.
   - **Checkpoint #2 (Dec 13 - Dec 25, 2026 23:59 UTC+8 / 22:59 WIB):** Submitted Dec 23, 2026 (`tUCKuQgw`).
-  - **Final Submission Cutoff:** **Jan 19, 2027, 23:59 UTC+8 (22:59 WIB)** (internal pre-submit target **12:00 WIB**; keep live NetUID 682 neurons running continuously **Jan 19 - Jan 23, 2027**).
+  - **Final Submission Cutoff:** **Jan 19, 2027, 23:59 UTC+8 (22:59 WIB)** (internal pre-submit target **12:00 WIB**; NetUID 682 neurons run since **Dec 23, 2026**, planned to **Jan 23, 2027**).
   - **Reward Announcement:** **Jan 23, 2027 UTC+8**.
 
 ---

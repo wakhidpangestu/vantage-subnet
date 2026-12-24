@@ -39,7 +39,7 @@ pnpm --dir web start      # Serve production bundle
 
 1. Import the repository into Vercel and set **Root Directory** to `web` (`web/vercel.json` configures `framework: "nextjs"`, `pnpm install --frozen-lockfile`, and `pnpm build`).
 2. Add server-only environment variables `VANTAGE_GATEWAY_URL=https://<your-gateway-host>` and (if enabled on your gateway) `VANTAGE_API_KEY`.
-3. Browser clients route through `/api/gateway/[...path]` (`maxDuration = 30`), enforcing the strict 8-route allowlist, 256 KiB body cap, `manual` redirect handling, and redacted 502 responses.
+3. Browser clients route through `/api/gateway/[...path]` (`maxDuration = 30`), enforcing the strict 15-route allowlist, 256 KiB body cap, `manual` redirect handling, and redacted 502 responses.
 
 ## Application Routes
 

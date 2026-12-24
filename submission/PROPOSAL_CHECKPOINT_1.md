@@ -21,7 +21,7 @@
 | **Q1** | Your Name | `Wakhid Pangestu` |
 | **Q2** | Project Name | `Vantage` |
 | **Q3** | Your Telegram Account | `@wakhidpangestu` |
-| **Q4** | Your E-mail Address | `wakhidpangestu1@gmail.com` |
+| **Q4** | Your E-mail Address | Entered on the form (not kept in git) |
 | **Q5** | Project Description | See Section `01` (`288 / 300` char short version or full summary) |
 | **Q6** | Selected Track | `Track 1: Build a Subnet` |
 | **Q7** | Doc Link | `https://github.com/wakhidpangestu/vantage-subnet/blob/main/submission/Vantage_Checkpoint_1_Proposal.pdf` (Sections `01-07` below; synced Markdown mirror `submission/PROPOSAL_CHECKPOINT_1.md`) |

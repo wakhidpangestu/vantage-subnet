@@ -12,10 +12,10 @@ All dates and cutoffs follow the official **2026 Bittensor Global Hackathon** sc
 | **Phase 1: Registrations Open** | Nov 27, 2026 | Nov 27, 2026 | **Completed** |
 | **Phase 2: Ideation & Technical Exploration** | Nov 30 - Dec 4, 2026 | Dec 4, 2026 | **Completed** |
 | **Checkpoint #1: Project Proposal** | Nov 30 - Dec 9, 2026 | Dec 9, 2026 | **Completed** (`https://xsxo494365r.typeform.com/to/xCL8Loac`) |
-| **Phase 3: Core Building Sprint** | Dec 7 - Dec 18, 2026 | Dec 18, 2026 | In Progress (`3/4` Verified; Gate 3 Single-Region Residential CGNAT Proven Live On-Chain) |
+| **Phase 3: Core Building Sprint** | Dec 7 - Dec 18, 2026 | Dec 18, 2026 | **Completed** (`3/4` gates verified; Gate 3 Single-Region Residential CGNAT Proven Live On-Chain) |
 | **Checkpoint #2: Working Prototype** | **Dec 13 - Dec 25, 2026 23:59** | **Dec 25, 2026 22:59 WIB** | **Submitted Dec 23, 2026** (`https://xsxo494365r.typeform.com/to/tUCKuQgw`) |
-| **Holiday Break** | Dec 23, 2026 - Jan 3, 2027 | Jan 3, 2027 | Passive Testnet Monitoring |
-| **Phase 4: Testing, Iteration & Finalization** | Jan 4 - Jan 18, 2027 | Jan 18, 2027 | Upcoming (Stage B hardening + 72h Testnet burn-in) |
+| **Holiday Break** | Dec 23, 2026 - Jan 3, 2027 | Jan 3, 2027 | Active, testnet running since Dec 23 |
+| **Phase 4: Testing, Iteration & Finalization** | Jan 4 - Jan 18, 2027 | Jan 18, 2027 | Upcoming (outside miners, final checks) |
 | **Final Submission Cutoff** | Jan 17 - **Jan 19, 2027 23:59 UTC+8** | **Jan 19, 2027 22:59 WIB** | Internal pre-submit target **12:00 WIB** (roster lock end-of-day Jan 19 UTC+8) |
 | **Live Judging Uptime Window** | **Jan 19 - Jan 23, 2027 UTC+8** | **Jan 19 - Jan 23, 2027 WIB** | Keep live Finney NetUID 682 validator & miners running continuously |
 | **Reward Announcement** | **Jan 23, 2027 UTC+8** | **Jan 23, 2027 WIB** | Judging Results (`$11,000` Track 1 pool + Bitstarter slot) |
@@ -45,9 +45,9 @@ Vantage pairs an **Option A Hybrid Rust-First 3-Tier Runtime** (`rust/crates/{va
 
 ---
 
-## Checkpoint #2 Gate: Working Prototype (Submitted Dec 23, 2026; window closed Dec 25, 2026 23:59 UTC+8 / 22:59 WIB)
+## Checkpoint #2 Gate: Working Prototype (Submitted Dec 23, 2026; window closes Dec 25, 2026 23:59 UTC+8 / 22:59 WIB)
 
-- Submit Working Prototype dossier ([`submission/PROPOSAL_CHECKPOINT_2.md`](PROPOSAL_CHECKPOINT_2.md) & [`submission/Vantage_Checkpoint_2_Prototype.pdf`](Vantage_Checkpoint_2_Prototype.pdf)) via `https://xsxo494365r.typeform.com/to/tUCKuQgw` before **Dec 25, 2026 23:59 UTC+8 (22:59 WIB)**.
+- Submitted Working Prototype dossier ([`submission/PROPOSAL_CHECKPOINT_2.md`](PROPOSAL_CHECKPOINT_2.md) & [`submission/Vantage_Checkpoint_2_Prototype.pdf`](Vantage_Checkpoint_2_Prototype.pdf)) via `https://xsxo494365r.typeform.com/to/tUCKuQgw` before **Dec 25, 2026 23:59 UTC+8 (22:59 WIB)**.
 - **Done `[VERIFIED]` (Stage B code, Python + Rust, see [`docs/mechanism.md`](../docs/mechanism.md) section 4):** `btauth/1` + `receiver_hotkey` binding, per-miner `(task_id, 128-bit nonce)` parallel dispatch, hotkey-bound canary beacons, `(uid, hotkey)` state reset on UID recycling, fail-closed `observed_latency_ms`, LRU `MAX_LAST_PROBED`, `WEIGHTS_POWER = 2.0`, `evaluate_asymmetric_consensus` wired into `evaluate_step`, header-less canaries at the same `probe_tier` as organic probes, `--cheat-fraction` + `tests/e2e/test_cheater_miner_e2e.py`, `bittensor==11.3.11` with `version_key=SPEC_VERSION`, and `configure-crv3` applying all Track 1 hyperparameters.
 - **Done `[VERIFIED]` (On-chain NetUID 682 hyperparameters & Dec 15 Mechanism v2 + Residential CGNAT settlement):** `liquid_alpha_enabled=True` (`8652966-0009`), `weights_version=2010` (`8652969-0007`), `commit_reveal_weights_enabled=True (period=1)`, `yuma3_enabled=True`, `immunity_period=5000`, and Dec 15 settled emissions at `last_step = 8,664,943` (`UID 4` `1.0x` Residential CGNAT = `0.828061` / `122.2236` TAO-alpha, `UID 0` reserve burn = `0.085161` / `160.1710` TAO-alpha, Azure Indonesia `UID 6` `0.25x` = `0.083528`, Azure HK `UID 7` `0.25x` = `0.003220`, `9` live blind canaries, and Epoch 43 `80.33%` reserve-burn fallback). Remaining operator step before final judging: retire legacy `UID 2`/`3` and expand community residential miners to additional regions (`LATAM-BR`, `EU-DE`, etc.) during the Dec 23 - Jan 23 window.
 
@@ -55,16 +55,17 @@ Vantage pairs an **Option A Hybrid Rust-First 3-Tier Runtime** (`rust/crates/{va
 
 ## Holiday Break (Dec 23, 2026 - Jan 3, 2027 UTC+8)
 
-- Passive Testnet uptime monitoring for NetUID 682 validators and regional miners.
-- Expand neutral canary fixtures and log epoch weight stability without breaking protocol changes.
+- NetUID 682 runs without a break since Dec 23, 2026: validator, two cloud miners and the gateway, plus one home miner while its operator's laptop is on.
+- Since Dec 24, 2026 a URL typed in the portal is opened by the two cloud miners.
+- Next: let outside miners join without an operator.
 
 ---
 
 ## Phase 4: Testing, Iteration & Finalization (Jan 4 - Jan 18, 2027 UTC+8)
 
-- **Jan 4 - Jan 10:** Execute 72-hour continuous Testnet burn-in on NetUID 682 and verify multi-validator Yuma3 + CRv3 weight convergence.
+- **Jan 4 - Jan 10:** Publish results from the continuous run on NetUID 682 and onboard outside miners.
 - **Jan 14 (Hard Code Freeze):** Freeze codebase; verify clean-clone setup (`make install && make test && make e2e && make test-foundry`, secret scan, 6/6 CI green).
-- **Jan 15 - Jan 17:** Record crisp 2m 45s Demo & Pitch Video following [`submission/DEMO_VIDEO_SCRIPT.md`](DEMO_VIDEO_SCRIPT.md).
+- **Jan 15 - Jan 17:** Refresh the [pitch](https://youtu.be/LKQM5ia4DPQ) and [demo](https://youtu.be/PQmQoMI1eAA) videos if results changed.
 - **Jan 18:** Audit all public URLs (`https://vantage-subnet.vercel.app`, GitHub repo, NetUID 682 explorer, Chain 945 v3 contract) and [`submission/SUBMISSION_CHECKLIST.md`](SUBMISSION_CHECKLIST.md) character limits.
 
 ---

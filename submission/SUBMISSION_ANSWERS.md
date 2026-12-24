@@ -16,12 +16,12 @@ Copy-paste pack for **Checkpoint #1 Project Proposal (Completed Dec 9, 2026)**, 
 | Phase 1 Registrations Open | Nov 27, 2026 | Nov 27, 2026 | Completed |
 | Phase 2 Ideation & Technical Exploration | Nov 30 - Dec 4, 2026 | Dec 4, 2026 | Completed |
 | **Checkpoint #1 Project Proposal** | Nov 30 - Dec 9, 2026 | Dec 9, 2026 | **Completed** |
-| Phase 3 Core Building Sprint | Dec 7 - Dec 18, 2026 | Dec 18, 2026 | In Progress (`3/4` Verified) |
+| Phase 3 Core Building Sprint | Dec 7 - Dec 18, 2026 | Dec 18, 2026 | Completed (`3/4` gates verified; more home regions open) |
 | **Checkpoint #2 Working Prototype** | **Dec 13 - Dec 25, 2026 23:59** | **Dec 25, 2026 22:59 WIB** | **Submitted Dec 23, 2026** |
-| Holiday Break | Dec 23, 2026 - Jan 3, 2027 | Jan 3, 2027 | Upcoming |
+| Holiday Break | Dec 23, 2026 - Jan 3, 2027 | Jan 3, 2027 | Active, testnet running |
 | Phase 4 Testing, Iteration & Finalization | Jan 4 - Jan 18, 2027 | Jan 18, 2027 | Upcoming |
 | **Final Submission Cutoff** | Jan 17 - **Jan 19, 2027 23:59 UTC+8** | **Jan 19, 2027 22:59 WIB** (pre-submit **12:00 WIB**) | Roster lock end-of-day Jan 19 UTC+8 |
-| **Live Testnet Judging Window** | **Jan 19 - Jan 23, 2027 UTC+8** | **Jan 19 - Jan 23, 2027 WIB** | Keep NetUID 682 neurons running continuously |
+| **Live Testnet Judging Window** | **Jan 19 - Jan 23, 2027 UTC+8** | **Jan 19 - Jan 23, 2027 WIB** | NetUID 682 neurons running since Dec 23, planned to Jan 23 |
 | **Reward Announcement** | **Jan 23, 2027 UTC+8** | **Jan 23, 2027 WIB** | Judging Results |
 
 ---
@@ -34,7 +34,7 @@ Copy-paste pack for **Checkpoint #1 Project Proposal (Completed Dec 9, 2026)**, 
 - **Your Name\*:** `Wakhid Pangestu`
 - **Project Name\*:** `Vantage`
 - **Telegram Account\*:** `@wakhidpangestu` *(confirm exact active handle on HackQuest submission form)*
-- **E-mail Address\*:** `wakhidpangestu1@gmail.com`
+- **E-mail Address\*:** Entered on the HackQuest form (not kept in git)
 - **GitHub Repository Link\*:** `https://github.com/wakhidpangestu/vantage-subnet`
 - **Project Description\* (288 / 300 chars):**
   `Vantage is a Bittensor Track 1 subnet catching geo-cloaked Web3 drainers missed by US scanners. A single-binary Rust runtime powers sub-ms /v1/check & /v1/rpc pre-click firewalling, backed by thin Python Bittensor v11 CRv3 consensus, Hard Gate /24 rewards, and isolated Playwright probes.`
@@ -43,7 +43,7 @@ Copy-paste pack for **Checkpoint #1 Project Proposal (Completed Dec 9, 2026)**, 
 - **Anything else you'd like us to know? (Optional) (289 / 300 chars):**
   `Option A ships a Rust 3-tier engine (revm 43, LiteSVM, QuickJS, ONNX, vantage-tlsn), Finney NetUID 682 (LiquidAlpha+CRv3, live UID 4 1.0x CGNAT 82.81% vs 0.25x cloud & UID 0 reserve burn at 8,664,943), Chain 945 v3 (77/77 Foundry), UID 10001 sandbox, MV3+MCP, 833 CI tests, live Vercel UI.`
 - **Testnet NetUID:** `682 (Finney Testnet wss://test.finney.opentensor.ai:443, last_step 8,664,943 / head_block 8,664,964, LiquidAlphaOn=True, WeightsVersion=2010; UID 4 1.0x CGNAT=0.828061, UID 0 burn=0.085161, UID 6 0.25x=0.083528, UID 7 0.25x=0.003220; Chain 945 v3 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F)`
-- **Demo & Pitch Video Link\*:** `https://youtu.be/jQbbuxBjKwk` (Pitch Video 01:14) and `https://youtu.be/bHSW1bOWP6M` (Live Demo Video 02:33) (script: [`submission/DEMO_VIDEO_SCRIPT.md`](DEMO_VIDEO_SCRIPT.md))
+- **Demo & Pitch Video Link\*:** `https://youtu.be/LKQM5ia4DPQ` (Pitch Video 01:03) and `https://youtu.be/PQmQoMI1eAA` (Demo Video 01:50)
 
 ---
 
@@ -51,12 +51,12 @@ Copy-paste pack for **Checkpoint #1 Project Proposal (Completed Dec 9, 2026)**, 
 
 - **UID 0 (Owner / Validator #1 + `reserve_burn_uid = 0`, `validator_permit=true`, Mechanism v2 CRv3):** Hotkey `5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq` | Coldkey `5FWWN9pvuSCcta7a9HtuFNWPvD7JTCmqU3nfoyZeNVq8yzxQ` | Active (`div = 1.000000`, **settled incentive `0.085161` [`8.52%` reserve burn on-chain], `160.1710` TAO-alpha**); CRv3 commits `8664293-0009`, `8664432-0006`, `8664541-0006` (reveals `8,664,588` & `8,664,589`, settled `last_step = 8,664,943`)
 - **UID 1 (Validator #2, `validator_permit=true`):** Hotkey `5GqHkNazZZYh9QGKGwsryciCMACgXPFmUBx6cyGQepQP1B82` | Coldkey `5Ca1uHkUFSAf8pxeCEnMa84PsSDtSx5U5Rbxg51zRKrmCT3u` | Historical reveal `8616333-0008`; inactive
-- **UID 2 (Legacy APAC-ID Miner, inactive, incentive `0.0000`):** Hotkey `5HDku9dz9En1C3E9EdmhAEta2gopQzF3Q89DE3EGdF4Q1gjL` *(shares owner coldkey; retire or re-register on an independent coldkey before judging)*
-- **UID 3 (Legacy EU-DE Miner, inactive, incentive `0.0000`):** Hotkey `5HgBmYKmAVtxAzgikW1YW1zyHbbv7ZbNgzkZR5FL6eNhy1g3` *(shares owner coldkey; retire or re-register on an independent coldkey before judging)*
-- **UID 4 (APAC-ID Residential CGNAT Miner, `AS142319`, outbound `vantage relay`, `1.0x` tier):** Hotkey `5FvErcTzsCnD16NZZFGFwnV1mBWYLeJH5KVecSAPhN3fpwf9` | Independent Coldkey `5EfJTPSeYFCSbqPU25Hxn1T2gbUWBit1qG13bwLwy27sTfS1` | **Settled on-chain incentive `0.828061` (`82.81%`, `54267 / 65535`, `122.2236` TAO-alpha)**
+- **UID 2 (Legacy APAC-ID Miner, inactive, incentive `0.0000`):** Hotkey `5HDku9dz9En1C3E9EdmhAEta2gopQzF3Q89DE3EGdF4Q1gjL` *(shares owner coldkey; to be retired)*
+- **UID 3 (Legacy EU-DE Miner, inactive, incentive `0.0000`):** Hotkey `5HgBmYKmAVtxAzgikW1YW1zyHbbv7ZbNgzkZR5FL6eNhy1g3` *(shares owner coldkey; to be retired)*
+- **UID 4 (APAC-ID Residential CGNAT Miner, `AS142319`, outbound `vantage relay`, `1.0x` tier):** Hotkey `5FvErcTzsCnD16NZZFGFwnV1mBWYLeJH5KVecSAPhN3fpwf9` | Separate project coldkey `5EfJTPSeYFCSbqPU25Hxn1T2gbUWBit1qG13bwLwy27sTfS1` | **Settled on-chain incentive `0.828061` (`82.81%`, `54267 / 65535`, `122.2236` TAO-alpha)**
 - **UID 5 (Legacy US-DC Canary-Failing Adversary, inactive, incentive `0.0000`):** Hotkey `5G6ttbtwr3mWDtgE1QJTgBgmYEX9mmviwzYmCQZXoeGQkP22` | Coldkey `5GNNDknvaE4kCASvmV2hribP6KvSTHZ6qAkXz4CxGukZKnf6`
-- **UID 6 (APAC-ID Datacenter Miner, Azure Indonesia, `AS8075`, `0.25x`):** Hotkey `5ELXZ6TuUGKVPUwfyBH837oaSBaGfJbQw1pBRELFMqipu9AG` | Independent Coldkey `5EPJ5dPUzkAc6eJYCbPTgEjpouzaCWdhxTNyU8DGH79SrmaY` | Axon `48.193.41.41:8091` (`btauth/1`) | **Settled on-chain incentive `0.083528` (`8.35%`, `5474 / 65535`, `12.3296` TAO-alpha)**
-- **UID 7 (APAC-SG Datacenter Miner, Azure HK, `AS8075`, `0.25x`):** Hotkey `5DRmpwMAYY7heW5f5E6dYprPAbJfVtMm3JKY9MwscubWb4mU` | Independent Coldkey `5HKoJ7Bqr3nkaX5DMG3VLTgZZD7Hsn6f1Ho9noBu6oSVkBES` | Axon `20.205.40.66:8092` (`btauth/1`) | **Settled on-chain incentive `0.003220` (`0.32%`, `211 / 65535`, `0.4774` TAO-alpha)**
+- **UID 6 (APAC-ID Datacenter Miner, Azure Indonesia, `AS8075`, `0.25x`):** Hotkey `5ELXZ6TuUGKVPUwfyBH837oaSBaGfJbQw1pBRELFMqipu9AG` | Separate project coldkey `5EPJ5dPUzkAc6eJYCbPTgEjpouzaCWdhxTNyU8DGH79SrmaY` | Axon `48.193.41.41:8091` (`btauth/1`) | **Settled on-chain incentive `0.083528` (`8.35%`, `5474 / 65535`, `12.3296` TAO-alpha)**
+- **UID 7 (APAC-SG Datacenter Miner, Azure HK, `AS8075`, `0.25x`):** Hotkey `5DRmpwMAYY7heW5f5E6dYprPAbJfVtMm3JKY9MwscubWb4mU` | Separate project coldkey `5HKoJ7Bqr3nkaX5DMG3VLTgZZD7Hsn6f1Ho9noBu6oSVkBES` | Axon `20.205.40.66:8092` (`btauth/1`) | **Settled on-chain incentive `0.003220` (`0.32%`, `211 / 65535`, `0.4774` TAO-alpha)**
 
 *Dec 15 Mechanism v2 + Residential CGNAT settlement (`last_step = 8,664,943`, verified at `head_block = 8,664,964`, `LiquidAlphaOn = True`, `CommitReveal = True (period=1)`, `Yuma = 3`, `WeightsVersion = 2010`, archived in `artifacts/phase3/testnet_proof.json`): Validator #1 (`UID 0`) submitted CRv3 commits `8664293-0009`, `8664432-0006`, `8664541-0006` revealing at blocks `8,664,588` and `8,664,589`, plus `9` live blind canary challenges (`canary_challenges_total = 9`, `07:33:17Z` `weights={4: 0.916874, 6: 0.081323, 7: 0.001803, 0: 0.0}`). When local WSL `UID 4` later idled, Epoch 43 proved reserve-burn fallback on-chain (`ONCHAIN_WEIGHTS_UID0: [(0, 65535), (6, 9749), (7, 6296)]`, `reserve_burn_share = 0.80332`). Azure VMs were off (`VM deallocated`) from Dec 15 to Dec 23, 2026 to save Azure Student credits. They have run since then and are planned to run to Jan 23, 2027, while `https://vantage-subnet.vercel.app` runs 24/7 in `live_finney_rpc` + Dec 15 fallback snapshot mode.*
 
@@ -71,12 +71,12 @@ Copy-paste pack for **Checkpoint #1 Project Proposal (Completed Dec 9, 2026)**, 
   1. **Consumer Self-Custody Browser Wallets** (Rabby, Backpack, regional APAC wallets) -> `$999/mo Growth` to `$3,500+/mo Enterprise`.
   2. **Web3 RPC & Transaction Security Infrastructure Providers** (Alchemy, QuickNode, Ankr, complementary pre-click intelligence for Blockaid/Blowfish) -> `$3,500+/mo Enterprise` metered (`$1.00 - $3.00 / 1k`).
   3. **Regional Licensed Exchanges & Bittensor Autonomous Agent Subnets** (Indodax, Pintu Brand-Protection SOC, DeFi agent teams via Vantage MCP) -> `$199/mo Builder` to `$999/mo Growth`.
-- **Verified Sourced Market & Unit Economics ([`docs/economics.md`](../docs/economics.md)):** Global blockchain security market `$6.37B` (2025) / `$7.6B` est. (2026) -> `$31.3B` by 2033 (`22.4% CAGR`, Grand View Research); `$14B - $17B+` crypto scams (`+1,400%` YoY AI impersonation) & `>$3.4B` hacks (Chainalysis 2026); `$83.85M` EVM phishing across `106,106` victims in 2025 (`38%` Permit/Permit2 `>$1M`, Scam Sniffer 2025). Model A break-even = `$2,250 MRR` (`750,000` scans/mo, `80% - 85%` GM, `live_billing_enabled: false`); live Finney Mainnet NetUID registration burn = **`192.0563 TAO`** (queried 2026-12-13).
+- **Verified Sourced Market & Unit Economics ([`docs/economics.md`](../docs/economics.md)):** Global blockchain security market `$6.37B` (2025) / `$7.6B` est. (2026) -> `$31.3B` by 2033 (`22.4% CAGR`, Grand View Research); `$14B - $17B+` crypto scams (impersonation scams `+1,400%` YoY) & `>$3.4B` hacks (Chainalysis 2026); `$83.85M` EVM phishing across `106,106` victims in 2025 (`38%` Permit/Permit2 `>$1M`, Scam Sniffer 2025). Model A break-even = `$2,250 MRR` (`750,000` scans/mo, `80% - 85%` GM, `live_billing_enabled: false`); live Finney Mainnet NetUID registration burn = **`192.0563 TAO`** (queried 2026-12-13).
 
 ### Technical Architecture & Phase 3/4 External Gate Status (`3/4` Verified; Gate 3 Single-Region Residential CGNAT Proven Live On-Chain)
 1. **Gate 1 - Live Docker Sandbox Runtime (`VERIFIED`):** `UID 10001`, `18` `iptables` + `16` `ip6tables` `OUTPUT` lines, zero-key EIP-6963 sentinel (`artifacts/phase3/docker_sandbox_proof.json`).
 2. **Gate 2 - Finney Testnet `NetUID 682` + Chain 945 `VantageThreatRegistry` v3 (`VERIFIED`):** `8` UIDs / `6` coldkeys, Dec 15 Mechanism v2 + CRv3 settled at `last_step = 8,664,943` (verified `head_block = 8,664,964`: `UID 4 = 0.828061` [`122.2236` TAO-alpha], `UID 0 = 0.085161` reserve burn [`160.1710` TAO-alpha], `UID 6 = 0.083528`, `UID 7 = 0.003220`, `artifacts/phase3/testnet_proof.json`), Chain 945 v3 at `0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F` (`77/77` Foundry verified in `artifacts/phase3/evm_registry_v3_proof.json`).
-3. **Gate 3 - Residential Egress & Multi-Region Expansion (`SINGLE-REGION LIVE ON-CHAIN; MULTI-REGION PLANNED`):** Single-region Residential CGNAT (`APAC-ID`, `UID 4`, `AS142319`, `1.0x` via `vantage relay`) vs Datacenter (`UID 6`/`7`, `0.25x`) is now proven live on-chain; multi-region community residential/mobile expansion (`LATAM-BR`, `EU-DE`, etc.) remains planned for Dec 23 - Jan 23 and post-hackathon rollout.
+3. **Gate 3 - Residential Egress & Multi-Region Expansion (`SINGLE-REGION LIVE ON-CHAIN; MULTI-REGION PLANNED`):** Single-region Residential CGNAT (`APAC-ID`, `UID 4`, `AS142319`, `1.0x` via `vantage relay`) vs Datacenter (`UID 6`/`7`, `0.25x`) settled live on-chain; multi-region community residential/mobile expansion (`LATAM-BR`, `EU-DE`, etc.) remains planned for Dec 23 - Jan 23 and post-hackathon rollout.
 4. **Gate 4 - Public Web Dashboard & Gateway URL (`VERIFIED`):** Live HTTPS portal at `https://vantage-subnet.vercel.app` running 24/7 in `live_finney_rpc` + Dec 15 fallback snapshot mode (`8,664,943` / `8,664,964`) whenever the Azure gateway does not answer, and `live_gateway` (`/api/gateway/health` -> `https://48-193-41-41.sslip.io`) when Azure hosts are active.
 
 ---
