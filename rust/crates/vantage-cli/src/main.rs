@@ -84,7 +84,8 @@ enum Commands {
         asn: String,
         #[arg(long, default_value = "residential")]
         asn_tier: String,
-        #[arg(long, default_value = "prefix_local")]
+        /// Leave empty: the validator reads the address itself, and a wrong claim fails its canaries.
+        #[arg(long, default_value = "")]
         ip_prefix_hash: String,
         #[arg(long, default_value = "127.0.0.1")]
         host: String,

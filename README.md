@@ -15,7 +15,7 @@
 <p align="center">
   <a href="https://github.com/wakhidpangestu/vantage-subnet/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/Bittensor-NetUID%20682%20(CRv3%20%2B%20Yuma3%20%2B%20Liquid%20Alpha)-FF451A?style=flat-square" alt="Bittensor NetUID 682" /></a>
   <img src="https://img.shields.io/badge/Engine-Hybrid%20Rust--First%203--Tier-18181B?style=flat-square" alt="Hybrid Rust-First 3-Tier Runtime" />
-  <img src="https://img.shields.io/badge/CI%20Tests-833%20Passing%20(6%20Jobs)-16A34A?style=flat-square" alt="833 CI Tests" />
+  <img src="https://img.shields.io/badge/CI%20Tests-839%20Passing%20(6%20Jobs)-16A34A?style=flat-square" alt="839 CI Tests" />
   <img src="https://img.shields.io/badge/Foundry-77%2F77%20v3%20Merkle-0EA5E9?style=flat-square" alt="Foundry 77/77" />
   <img src="https://img.shields.io/badge/Witness-vantage--tlsn%20(2PC--TLS)%20%2B%20PBQC%20RTT-2563EB?style=flat-square" alt="vantage-tlsn 2PC-TLS + PBQC RTT" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-6B7280?style=flat-square" alt="MIT License" /></a>
@@ -132,7 +132,7 @@ Call it from your own code with the dependency-free [Python](examples/integrator
 
 ## Run a miner
 
-A home connection, no GPU and no open router port are enough. The [miner guide](docs/miner-guide.md) goes from wallet to first score on testnet.
+A home connection, no GPU and no open router port are enough. Once your hotkey is registered, `vantage-join` checks the setup and starts mining. The [miner guide](docs/miner-guide.md) goes from wallet to first score on testnet.
 
 ## Documentation
 

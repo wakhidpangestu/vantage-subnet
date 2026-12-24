@@ -73,7 +73,7 @@ Comprehensive prototype dossier is ready in [`submission/PROPOSAL_CHECKPOINT_2.m
 ## Track 1 Judging Rubric Reference
 
 - **Incentive Mechanism Design:** 30% ([`docs/mechanism.md`](../docs/mechanism.md), [`docs/incentive-design.md`](../docs/incentive-design.md))
-- **Technical Execution:** 25% ([`docs/architecture.md`](../docs/architecture.md), [`Makefile`](../Makefile), `833` CI tests)
+- **Technical Execution:** 25% ([`docs/architecture.md`](../docs/architecture.md), [`Makefile`](../Makefile), `839` CI tests)
 - **Market Relevance & Commercial Potential:** 15% ([`submission/GTM_PITCH.md`](GTM_PITCH.md), [`submission/PITCH_DECK.md`](PITCH_DECK.md))
 - **Suitability for Bittensor:** 10% ([`docs/mechanism.md`](../docs/mechanism.md), Finney `NetUID 682`)
 - **Scalability & Economic Sustainability:** 10% ([`docs/economics.md`](../docs/economics.md))

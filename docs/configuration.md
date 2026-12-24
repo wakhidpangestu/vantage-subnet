@@ -89,6 +89,7 @@ or your secret store, never in git.
 | --- | --- | --- | --- |
 | `VANTAGE_ALLOWED_HOTKEYS` | rs-cli miner, witness | empty | Comma list of validator hotkeys a miner (or witness) accepts requests from. Empty means no caller is accepted unless `--allow-open`. |
 | `VANTAGE_MINER_KEYPAIR_SEED_HEX` | rs-cli miner | empty | 32-byte hex seed of the miner's Ed25519 + ML-DSA-65 egress-witness identity (separate from Bittensor sr25519 hotkey auth). |
+| `VANTAGE_EARLY_WARNING_DIR` | py miner, rs miner | empty | Folder with this miner's [early-warning](early-warning.md) lists. Lists whose deadline has passed are attached to probe answers. |
 | `VANTAGE_PLAYWRIGHT_BRIDGE_URL` | rs miner | empty | Tier-2 browser bridge the Rust miner forwards `playwright_readonly` probes to. |
 | `VANTAGE_RELAY_URL` | rs-cli miner, validator | empty | CGNAT relay; the miner pulls work from it instead of binding an inbound port. |
 | `VANTAGE_RELAY_MINER_HMAC_SECRET` | rs-cli miner, relay | empty | Secret for miners without a Bittensor hotkey. A miner started with `VANTAGE_MINER_SR25519_SEED_HEX` signs with that hotkey and needs no secret. |

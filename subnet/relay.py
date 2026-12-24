@@ -16,7 +16,7 @@ import hmac
 import json
 import threading
 import time
-from typing import Any, Deque, Dict, Iterable, Optional, Set, Tuple
+from typing import Any, Callable, Deque, Dict, Iterable, Optional, Set, Tuple
 import uuid
 
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -53,6 +53,8 @@ MAX_ENQUEUE_DEADLINE_MS = 15_000
 MIN_ENQUEUE_DEADLINE_MS = 100
 MAX_PULL_WAIT_MS = 5_000
 DEFAULT_PULL_WAIT_MS = 3_000
+# Pause after the relay refused the miner's hotkey, so a new miner does not hammer it.
+REFUSED_RETRY_S = 15.0
 
 
 async def _read_bounded_relay_json(request: Request) -> Dict[str, Any]:
@@ -463,8 +465,12 @@ class RelayPullWorker:
         stop_event: Optional[threading.Event] = None,
         max_tasks: Optional[int] = None,
         error_backoff_s: float = 0.25,
+        on_result: Optional[Callable[[Optional[VantageProbeSynapse], Optional[Exception]], None]] = None,
     ) -> int:
-        """Run outbound pull loop until stopped or `max_tasks` probes are completed."""
+        """Run outbound pull loop until stopped or `max_tasks` probes are completed.
+
+        `on_result` gets every handled probe and every error; idle polls are not reported.
+        """
         completed = 0
         while True:
             if stop_event is not None and stop_event.is_set():
@@ -475,10 +481,19 @@ class RelayPullWorker:
                 handled = self.poll_once()
                 if handled is not None:
                     completed += 1
-            except Exception:
+                    if on_result is not None:
+                        on_result(handled, None)
+            except Exception as exc:
                 if stop_event is not None and stop_event.is_set():
                     return completed
-                time.sleep(error_backoff_s)
+                if on_result is not None:
+                    on_result(None, exc)
+                refused = isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code in (401, 403)
+                pause = REFUSED_RETRY_S if refused else error_backoff_s
+                if stop_event is not None:
+                    stop_event.wait(pause)
+                else:
+                    time.sleep(pause)
 
 
 @dataclass

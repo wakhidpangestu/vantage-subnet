@@ -13,12 +13,12 @@ Before you start:
 
 ## 1. Install
 
-You need Python `3.10+` and git. Rust (`1.100` or newer) is needed only for the no-open-port setup in step 4.
+You need Python `3.10+` and git.
 
 ```bash
 git clone https://github.com/wakhidpangestu/vantage-subnet.git && cd vantage-subnet
 python3 -m venv .venv && source .venv/bin/activate
-pip install -e ".[browser]" "bittensor>=11.3.11,<12"
+pip install -e ".[subnet,browser]"
 playwright install chromium
 ```
 
@@ -29,15 +29,28 @@ Without Chromium the miner still answers with a plain HTTP fetch, but it misses 
 ```bash
 btcli wallet create -w vantage-miner -H default
 btcli subnets burn-cost 682 -n test
-btcli subnets register 682 -n test -w vantage-miner -H default
-btcli subnets show 682 -n test
+btcli subnets register --netuid 682 -n test -w vantage-miner -H default
 ```
 
-Registration is paid in testnet TAO, which you can ask for in the Bittensor Discord. The last command lists the subnet: find your hotkey and note its **UID**.
+Registration is paid in testnet TAO, which you can ask for in the Bittensor Discord.
 
-## 3. If your router can forward a port
+## 3. Start mining
 
-Forward TCP `8091` to the machine, then start the miner:
+```bash
+vantage-join --check   # look, change nothing
+vantage-join           # mine
+```
+
+It opens the hotkey made in step 2, finds your UID on chain and your region and provider from your IP address, checks the relay, and says what to fix if something is missing. It asks `ipinfo.io` for the region and provider; pass `--region` and `--asn` to skip that. On a phone hotspot or SIM router, add `--mobile`.
+
+- **No open port is needed.** The miner fetches its work from a relay, so it runs behind CGNAT and on mobile connections.
+- **Your keys stay on your machine.** The hotkey signs locally, and the coldkey is never used.
+- **You need nobody's approval.** The relay takes the list of registered hotkeys from the validator. That list is refreshed once per round, so for about 20 minutes after you register you can see `relay answered 401`. The miner keeps trying by itself.
+- **Covered countries today:** Indonesia, Singapore, Brazil, Germany and the United States. From anywhere else `vantage-join` stops, because a miner must not claim a region it is not in.
+
+## 4. Other ways to run
+
+**With an open port.** Forward TCP `8091` to the machine and start `vantage-miner`. The validator then calls you directly:
 
 ```bash
 vantage-miner --mode bittensor --network test --netuid 682 \
@@ -46,13 +59,9 @@ vantage-miner --mode bittensor --network test --netuid 682 \
   --host 0.0.0.0 --port 8091 --external-ip <YOUR_PUBLIC_IP>
 ```
 
-- `--region` is where the connection really is, for example `APAC-ID`, `LATAM-BR` or `EU-DE`. The validator checks the claim, and a false one scores `0.0`.
-- `--asn` is your provider's network number. `curl -s https://ipinfo.io/org` prints it.
-- The miner publishes its address on chain and accepts only signed requests from validators that hold a permit. Leave `--allow-open` and `--allow-local-canary` off: both are for local demos.
+It publishes its address on chain and accepts only signed requests from validators that hold a permit. Leave `--allow-open` and `--allow-local-canary` off: both are for local demos.
 
-## 4. If you are behind CGNAT or cannot open a port
-
-Most mobile and many home connections cannot accept inbound traffic. The Rust miner can pull work from a relay instead:
+**With the Rust miner.** It uses less memory, needs Rust `1.100` or newer, and has no browser of its own:
 
 ```bash
 cargo build --release --manifest-path rust/Cargo.toml -p vantage-cli
@@ -64,9 +73,9 @@ export VANTAGE_MINER_SR25519_SEED_HEX=<hotkey secretSeed, hex>
   --relay-url https://48-193-41-41.sslip.io
 ```
 
-The seed is the `secretSeed` field of your **hotkey** file. Keep it on your machine and send nobody the seed; the coldkey is never needed here. The address after `--allowed-hotkeys` is the public hotkey of the validator (UID 0).
+The seed is the `secretSeed` field of your **hotkey** file. Send it to nobody. The address after `--allowed-hotkeys` is the public hotkey of the validator (UID 0).
 
-You need nobody's approval. The relay takes the list of registered hotkeys from the validator and lets yours pull the work of your own UID. That list is refreshed once per round, so for about 20 minutes after you register the log can show `relay pull HTTP 401`. The miner keeps trying by itself.
+**Do not set `--ip-prefix-hash`.** Before 25 December 2026 both miners sent a placeholder there by default. The validator compares it with the address it sees, so every blind canary failed and the score went back to `0`. Update if your copy is older.
 
 ## 5. What you are paid for
 
@@ -84,7 +93,7 @@ score = (0.35 detection + 0.25 location + 0.20 consensus and novelty + 0.10 evid
 
 Speed matters little: any answer under 800 ms already gets full speed credit.
 
-A second source of income is built but not live yet: name phishing sites before MetaMask or Scam Sniffer list them and share up to 30% of miner emission. The [early-warning guide](early-warning.md) has the rules and the daily command. The Rust relay miner cannot take part yet.
+A second source of income is built but not live yet: name phishing sites before MetaMask or Scam Sniffer list them and share up to 30% of miner emission. The [early-warning guide](early-warning.md) has the rules and the daily command. `vantage-join` attaches your lists by itself.
 
 ## 6. Check that it works
 
@@ -96,7 +105,7 @@ btcli subnets show 682 -n test
 | :--- | :--- |
 | No requests arrive | The validator is paused, the port is not reachable from outside, or your first round after registering has not come yet |
 | `401` in the log | The caller is not a permitted validator, or your clock is more than 60 seconds off. From the relay: you registered minutes ago, or the seed belongs to another hotkey |
-| `403` from the relay | `--uid` is not the UID of your hotkey |
+| `403` from the relay | The UID belongs to another hotkey now. Run `vantage-join --check` |
 | Score stays at a quarter of what you expect | Your IP is in a datacenter range, or a VPN is on |
-| Score is `0` | Region claim does not match your IP, a canary failed, or answers arrive after the deadline |
+| Score is `0` | A canary failed, or answers arrive after the deadline. Check that your copy is newer than 25 December 2026 |
 | `active = False` on chain | Normal for miners: only weight setting updates that flag |

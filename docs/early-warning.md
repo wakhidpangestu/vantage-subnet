@@ -66,11 +66,10 @@ python -m scripts.ops.early_warning replay --manifest artifacts/real_world/block
 - **Scam Sniffer's public list is seven days late by design**, so most hits will come from MetaMask.
 - **The hit rate a skilled miner can reach is unknown.** We will publish it from live rounds, also if it is zero.
 - **One validator reads the commitments.** They are on chain and the lists are public, so anyone can check a settlement, but nobody else does yet.
-- **The Python miner attaches reveals.** The Rust relay miner does not yet.
 
 ## Run it
 
-Miner, once a day before `06:00` UTC. Set `VANTAGE_EARLY_WARNING_DIR` to the same folder when you start the Python miner, so it attaches the reveals. Keep the folder: a commitment whose list is lost counts as all misses.
+Miner, once a day before `06:00` UTC. `vantage-join` reads the same folder and attaches the reveals. For `vantage-miner` and the Rust miner, set `VANTAGE_EARLY_WARNING_DIR` to it. Keep the folder: a commitment whose list is lost counts as all misses.
 
 ```bash
 python -m scripts.ops.early_warning commit --dir .vantage_runtime/early_warning --sites sites.txt \
@@ -79,13 +78,14 @@ python -m scripts.ops.early_warning commit --dir .vantage_runtime/early_warning 
 
 Without `--submit` it prints the commitment and sends nothing.
 
-Validator: `watch` every few minutes, `settle` once a day after `06:00` UTC, and `--early-warning-dir` on the validator itself.
+Validator: install the timers, then add one option to the validator and restart it. The timers alone pay nobody.
 
 ```bash
-python -m scripts.ops.early_warning watch --dir .vantage_runtime/early_warning
-python -m scripts.ops.early_warning settle --dir .vantage_runtime/early_warning
+sudo scripts/deploy/early-warning.sh --python "$PWD/.venv/bin/python" --user <validator user>
 vantage-validator ... --early-warning-dir .vantage_runtime/early_warning --round-log-dir .vantage_runtime/rounds
 ```
+
+The timers run `watch` every five minutes and `settle` daily at 06:20 UTC. Once the option is on, 30% of the miners' emission goes to the pool at once, and all of it is burned until the first miner earns credit. That takes at least seven days, because a round settles a week after it closes. Install the timers first and switch the option on when the first miner commits.
 
 `settlement.json` lists every settled round, the commit and SHA-256 of each list snapshot, and the credit per hotkey. The round log records its hash and the credit used, so `scripts.ops.recompute_round` still reaches the same weights.
 
