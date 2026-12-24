@@ -62,7 +62,11 @@ def build_miner_parser() -> argparse.ArgumentParser:
     parser.add_argument("--region", default="APAC-ID")
     parser.add_argument("--asn", default="AS7713")
     parser.add_argument("--asn-tier", choices=["residential", "mobile", "datacenter"], default="residential")
-    parser.add_argument("--ip-prefix-hash", default="prefix_local")
+    parser.add_argument(
+        "--ip-prefix-hash",
+        default="",
+        help="Leave empty: the validator reads the address itself, and a wrong claim fails its canaries.",
+    )
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--external-ip", default=None)
     parser.add_argument("--port", type=int, default=8091)

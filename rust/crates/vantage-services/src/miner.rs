@@ -3,6 +3,7 @@
 //! beacon extraction, and signed `VantageProbeSynapse` responses.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -14,7 +15,7 @@ use axum::extract::{DefaultBodyLimit, OriginalUri, State};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use chrono::Utc;
+use chrono::{NaiveDate, TimeDelta, Utc};
 use scraper::{Html, Selector};
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -89,6 +90,8 @@ pub struct MinerConfig {
     pub sr25519_signer: Option<Arc<btauth::Sr25519Signer>>,
     /// Bittensor mode parity with the Python miner: accept only `btauth/1` callers.
     pub require_btauth: bool,
+    /// Folder with this miner's early-warning lists (`scripts.ops.early_warning commit`).
+    pub early_warning_dir: Option<PathBuf>,
 }
 
 /// Env vars read for the default cheat fraction (`VANTAGE_CHEAT_FRACTION` wins).
@@ -228,6 +231,7 @@ impl Default for MinerConfig {
         let playwright_bridge_url = env_opt("VANTAGE_PLAYWRIGHT_BRIDGE_URL");
         let tlsn_bin = env_opt("VANTAGE_TLSN_BIN");
         let tlsn_notary_addr = env_opt("VANTAGE_TLSN_NOTARY_ADDR");
+        let early_warning_dir = env_opt("VANTAGE_EARLY_WARNING_DIR").map(PathBuf::from);
         Self {
             uid: 1,
             region: "APAC-ID".to_string(),
@@ -254,6 +258,7 @@ impl Default for MinerConfig {
             canary_test_hook: canary_test_hook_enabled(),
             sr25519_signer: None,
             require_btauth: false,
+            early_warning_dir,
         }
     }
 }
@@ -1332,6 +1337,34 @@ async fn probe_and_finalize(
     finalize_probe(cfg, synapse, output, start, tlsn_task).await
 }
 
+/// This miner's own early-warning lists whose deadline (06:00 UTC on the round's day) has passed and
+/// that are not settled yet, newest first. Mirrors Python `subnet.early_warning.load_reveals`.
+fn load_reveals(dir: &std::path::Path) -> Vec<Value> {
+    const RESOLVE_DAYS: i64 = 7;
+    let Ok(entries) = std::fs::read_dir(dir.join("claims")) else {
+        return Vec::new();
+    };
+    let mut paths: Vec<PathBuf> = entries
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .collect();
+    paths.sort_unstable_by(|a, b| b.cmp(a));
+    let now = Utc::now().naive_utc();
+    paths
+        .iter()
+        .take(RESOLVE_DAYS as usize + 2)
+        .filter_map(|p| serde_json::from_slice::<Value>(&std::fs::read(p).ok()?).ok())
+        .filter(|claims| {
+            let deadline = claims
+                .get("round")
+                .and_then(Value::as_str)
+                .and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
+                .and_then(|d| d.and_hms_opt(6, 0, 0));
+            deadline.is_some_and(|d| d <= now && now - d <= TimeDelta::days(RESOLVE_DAYS))
+        })
+        .collect()
+}
+
 async fn finalize_probe(
     cfg: &MinerConfig,
     mut synapse: VantageProbeSynapse,
@@ -1341,6 +1374,12 @@ async fn finalize_probe(
 ) -> VantageProbeSynapse {
     let elapsed_ms = ((start.elapsed().as_secs_f64() * 1000.0) * 1000.0).round() / 1000.0;
     let mut output = output;
+    if let (Some(dir), Some(obj)) = (&cfg.early_warning_dir, output.as_object_mut()) {
+        let reveals = load_reveals(dir);
+        if !reveals.is_empty() {
+            obj.insert("early_warning_reveals".to_string(), json!(reveals));
+        }
+    }
     if cfg.witness_keypair.is_some() || cfg.witness_secret.is_some() {
         let miner_hk = cfg
             .hotkey
@@ -1545,4 +1584,33 @@ pub fn miner_router(cfg: MinerConfig) -> Router {
         .route("/VantageProbeSynapse", post(miner_probe))
         .layer(DefaultBodyLimit::max(MAX_PROBE_REQUEST_BYTES))
         .with_state(state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reveals_only_own_lists_between_deadline_and_settlement() {
+        let dir = std::env::temp_dir().join(format!("vantage-ew-{}", Uuid::new_v4().simple()));
+        let claims = dir.join("claims");
+        assert!(load_reveals(&dir).is_empty());
+        std::fs::create_dir_all(&claims).unwrap();
+        let day = |ago: i64| {
+            (Utc::now() - TimeDelta::days(ago))
+                .format("%Y-%m-%d")
+                .to_string()
+        };
+        for ago in [-1, 2, 9] {
+            let body = json!({"round": day(ago), "sites": ["evil.example"]});
+            std::fs::write(claims.join(format!("{}.json", day(ago))), body.to_string()).unwrap();
+        }
+        std::fs::write(claims.join("broken.json"), "{").unwrap();
+        let found = load_reveals(&dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(
+            found,
+            vec![json!({"round": day(2), "sites": ["evil.example"]})]
+        );
+    }
 }
