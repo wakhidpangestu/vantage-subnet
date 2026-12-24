@@ -5,7 +5,7 @@ One command, zero network, deterministic output:
     make prove-mechanism                      # human-readable report
     python scripts/ops/prove_mechanism.py --json
 
-It runs 15 adversarial scenarios through the real scoring code (``subnet.reward``,
+It runs 16 adversarial scenarios through the real scoring code (``subnet.reward``,
 ``subnet.validator.BaseValidator``, ``subnet.prober.http_prober``, ``subnet.tlsn_witness``,
 ``subnet.asn_verifier``) and then checks bit-for-bit parity of the mechanism v2 fixed-point
 engine across Python (``subnet/reward.py``), Rust (``vantage parity-json``) and the TypeScript
@@ -50,6 +50,7 @@ import httpx  # noqa: E402
 
 from subnet import reward  # noqa: E402
 from subnet.asn_verifier import classify_miner_asn_tier  # noqa: E402
+from subnet.canary import canary_expected_verdict, canary_kit_for_round  # noqa: E402
 from subnet.detector.drainer_parser import analyze_html  # noqa: E402
 from subnet.miner import BaseMiner  # noqa: E402
 from subnet.prober.http_prober import SSRFBlockedError, safe_fetch  # noqa: E402
@@ -182,7 +183,7 @@ def _result(
     }
 
 
-# --------------------------------------------------------------------------- 15 attacks
+# --------------------------------------------------------------------------- 16 attacks
 def attack_sybil_slash24() -> Dict[str, Any]:
     honest = _obs(1, "pH")
     clones = [_obs(10 + i, "pS", region="EU-DE") for i in range(4)]
@@ -460,6 +461,30 @@ def attack_hotkey_rotation() -> Dict[str, Any]:
     )
 
 
+def attack_fixed_verdict() -> Dict[str, Any]:
+    """Real fetches, but the same verdict every time. Over 20 graded canaries of the live rotation."""
+    truths = [canary_expected_verdict(canary_kit_for_round(i), "APAC-ID") for i in range(20)]
+    threats = sum(t != "clean" for t in truths)
+    clean = len(truths) - threats
+    honest = reward.detection_skill(threats, threats, clean, clean)
+    lazy = {
+        "always clean": reward.detection_skill(0, threats, clean, clean),
+        "always malicious": reward.detection_skill(threats, threats, 0, clean),
+        "coin flip": reward.detection_skill(threats // 2, threats, clean // 2, clean),
+    }
+    best = max(lazy.values())
+    units = reward.normalize_weight_units({1: 0.9 * honest, 2: 0.9 * best})
+    return _result(
+        "fixed verdict without looking",
+        "detection skill = recall + specificity - 1 on blind canaries",
+        "skill factor",
+        best,
+        _gain(units[2] / reward.WEIGHT_UNITS, 0.0),
+        honest == 1.0 and best == 0.0 and units[2] == 0,
+        f"honest={honest:.2f}; " + "; ".join(f"{name}={value:.2f}" for name, value in lazy.items()),
+    )
+
+
 ATTACKS: List[Callable[[], Dict[str, Any]]] = [
     attack_sybil_slash24,
     attack_proxy_relay_collusion,
@@ -476,6 +501,7 @@ ATTACKS: List[Callable[[], Dict[str, Any]]] = [
     attack_brand_phishing_miss,
     attack_all_subpar_burn,
     attack_hotkey_rotation,
+    attack_fixed_verdict,
 ]
 
 

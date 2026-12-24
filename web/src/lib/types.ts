@@ -176,7 +176,7 @@ export interface MinerTelemetryRow {
   geoScore: number | null;
   emaScore?: number | null;
   yumaWeight: number;
-  statusClass: "ok" | "waf_blocked" | "canary_slashed" | "unobserved";
+  statusClass: "ok" | "waf_blocked" | "canary_slashed" | "offline" | "unobserved";
   networkWitness?: NetworkWitness | null;
 }
 

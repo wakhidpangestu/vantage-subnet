@@ -6,6 +6,7 @@ import {
   applyReserveBurn,
   computeCollusionClusters,
   computeCohortMirror,
+  detectionSkill,
   normalizeWeightUnits,
   normaliseU16Vector,
   QUALITY_EMISSION_TARGET,
@@ -28,6 +29,10 @@ test("constants mirror Python and Rust", () => {
   assert.equal(RESERVE_BURN_UID, golden.constants.reserve_burn_uid);
   assert.equal(FALSE_POSITIVE_TRUST_PENALTY, golden.constants.false_positive_trust_penalty);
   assert.equal(WEIGHT_UNITS, golden.constants.weight_units);
+});
+
+test("detection skill matches Rust exactly", () => {
+  assert.deepEqual(inputs.skill_cases.map((c) => detectionSkill(...c)), golden.detection_skill);
 });
 
 test("quality-floored reserve burn matches Rust unit for unit", () => {

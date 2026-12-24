@@ -424,6 +424,53 @@
           "asn_verified": false
         }
       ]
+    },
+    {
+      "name": "same_region_relay_mirror",
+      "observations": [
+        {
+          "uid": 1,
+          "correctness": 0.95,
+          "geo_score": 0.95,
+          "discovery_novelty": 0.8,
+          "latency_ms": 1200.0,
+          "asn_tier": "residential",
+          "region": "APAC-ID",
+          "ip_prefix_hash": "pA",
+          "dom_hash": "sha_volatile_page",
+          "structural_dom_hash": "s1",
+          "baseline_dom_hash": "sha_base",
+          "volatile_markup": true
+        },
+        {
+          "uid": 2,
+          "correctness": 0.95,
+          "geo_score": 0.95,
+          "discovery_novelty": 0.8,
+          "latency_ms": 1200.0,
+          "asn_tier": "residential",
+          "region": "APAC-ID",
+          "ip_prefix_hash": "pB",
+          "dom_hash": "sha_volatile_page",
+          "structural_dom_hash": "s1",
+          "baseline_dom_hash": "sha_base",
+          "volatile_markup": true
+        },
+        {
+          "uid": 3,
+          "correctness": 0.95,
+          "geo_score": 0.95,
+          "discovery_novelty": 0.8,
+          "latency_ms": 1200.0,
+          "asn_tier": "residential",
+          "region": "LATAM-BR",
+          "ip_prefix_hash": "pC",
+          "dom_hash": "sha_honest",
+          "structural_dom_hash": "s1",
+          "baseline_dom_hash": "sha_base",
+          "volatile_markup": true
+        }
+      ]
     }
   ],
   "volatile_markup_cases": [
@@ -513,5 +560,18 @@
       "kit": "unknown-kit",
       "region": "US-DC"
     }
+  ],
+  "skill_cases": [
+    [0, 0, 0, 0],
+    [2, 2, 1, 1],
+    [0, 1, 0, 0],
+    [3, 3, 1, 1],
+    [16, 16, 4, 4],
+    [0, 16, 4, 4],
+    [16, 16, 0, 4],
+    [8, 16, 2, 4],
+    [15, 17, 3, 4],
+    [19, 20, 20, 20],
+    [1, 3, 1, 3]
   ]
 }

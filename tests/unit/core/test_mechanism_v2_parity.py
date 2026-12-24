@@ -122,6 +122,16 @@ def test_volatile_markup_canary_rotation_and_axon_schedule(
     ] == [False, True]
 
 
+def test_detection_skill_zero_drift(inputs: Dict[str, Any], rust: Dict[str, Any]) -> None:
+    skills = [reward.detection_skill(*case) for case in inputs["skill_cases"]]
+    assert skills == rust["detection_skill"]
+    named = dict(zip(map(tuple, inputs["skill_cases"]), skills))
+    assert named[(0, 0, 0, 0)] == named[(2, 2, 1, 1)] == reward.UNPROVEN_SKILL
+    assert named[(16, 16, 4, 4)] == 1.0
+    # Always clean, always malicious and a coin flip are worth nothing.
+    assert named[(0, 16, 4, 4)] == named[(16, 16, 0, 4)] == named[(8, 16, 2, 4)] == 0.0
+
+
 def test_golden_expected_file_matches_rust(rust: Dict[str, Any]) -> None:
     """The committed golden file (read by the TypeScript Yuma mirror test) tracks the Rust engine."""
     golden = json.loads((ROOT / "tests" / "fixtures" / "mechanism_parity_expected.json").read_text("utf-8"))

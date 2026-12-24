@@ -570,6 +570,25 @@ pub fn normalize_weights(
         .collect())
 }
 
+/// Detection skill on blind canaries. Mirrors `subnet/reward.py`.
+pub const SKILL_MIN_THREATS: u32 = 3;
+pub const SKILL_MIN_CLEAN: u32 = 1;
+pub const UNPROVEN_SKILL: f64 = 0.50;
+
+/// Pay multiplier in `[0, 1]`: recall on threats plus specificity on clean pages, minus one.
+/// A verdict that ignores the page is worth zero, and a short record is capped at `UNPROVEN_SKILL`.
+pub fn detection_skill(threats_caught: u32, threats: u32, clean_passed: u32, clean: u32) -> f64 {
+    let rate = |right: u32, seen: u32| match seen {
+        0 => 1.0,
+        _ => (f64::from(right) / f64::from(seen)).clamp(0.0, 1.0),
+    };
+    let skill = (rate(threats_caught, threats) + rate(clean_passed, clean) - 1.0).clamp(0.0, 1.0);
+    if threats < SKILL_MIN_THREATS || clean < SKILL_MIN_CLEAN {
+        return skill.min(UNPROVEN_SKILL);
+    }
+    skill
+}
+
 /// Miner-pool share in fixed-point units: `trunc(clamp(top / target, 0, 1) * WEIGHT_UNITS)`,
 /// `0` when no miner passed the Hard Gate this round.
 pub fn miner_share_units(top_score: f64, target: f64, any_hard_gate_pass: bool) -> Result<i64> {

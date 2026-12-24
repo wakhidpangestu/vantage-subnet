@@ -36,12 +36,12 @@ Copy-paste pack for **Checkpoint #1 Project Proposal (Completed Dec 9, 2026)**, 
 - **Telegram Account\*:** `@wakhidpangestu` *(confirm exact active handle on HackQuest submission form)*
 - **E-mail Address\*:** Entered on the HackQuest form (not kept in git)
 - **GitHub Repository Link\*:** `https://github.com/wakhidpangestu/vantage-subnet`
-- **Project Description\* (288 / 300 chars):**
-  `Vantage is a Bittensor Track 1 subnet catching geo-cloaked Web3 drainers missed by US scanners. A single-binary Rust runtime powers sub-ms /v1/check & /v1/rpc pre-click firewalling, backed by thin Python Bittensor v11 CRv3 consensus, Hard Gate /24 rewards, and isolated Playwright probes.`
+- **Project Description\* (277 / 300 chars):**
+  `Vantage finds crypto phishing sites that show security scanners a clean page and show victims the trap. Bittensor miners open each site from real home networks and send back proof. Wallets, a Chrome extension, a Telegram bot and AI agents check the verdict before a user signs.`
 - **Project URL\*:** `https://vantage-subnet.vercel.app`
 - **Wallet Address\*:** `[To fill on final submit: non-custodial USDC payout address directly in HackQuest form - never commit payout addresses or private keys to git]`
-- **Anything else you'd like us to know? (Optional) (289 / 300 chars):**
-  `Option A ships a Rust 3-tier engine (revm 43, LiteSVM, QuickJS, ONNX, vantage-tlsn), Finney NetUID 682 (LiquidAlpha+CRv3, live UID 4 1.0x CGNAT 82.81% vs 0.25x cloud & UID 0 reserve burn at 8,664,943), Chain 945 v3 (77/77 Foundry), UID 10001 sandbox, MV3+MCP, 839 CI tests, live Vercel UI.`
+- **Anything else you'd like us to know? (Optional) (296 / 300 chars):**
+  `Judges can check us: open /verify and your browser scores the validator's public rounds again. Miners are paid for looking: hidden test pages set a skill factor, so always answering "clean" earns 0 instead of 70%. Live on NetUID 682. No outside miner and no customer yet. See docs/LIMITATIONS.md.`
 - **Testnet NetUID:** `682 (Finney Testnet wss://test.finney.opentensor.ai:443, last_step 8,664,943 / head_block 8,664,964, LiquidAlphaOn=True, WeightsVersion=2010; UID 4 1.0x CGNAT=0.828061, UID 0 burn=0.085161, UID 6 0.25x=0.083528, UID 7 0.25x=0.003220; Chain 945 v3 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F)`
 - **Demo & Pitch Video Link\*:** `https://youtu.be/LKQM5ia4DPQ` (Pitch Video 01:03) and `https://youtu.be/PQmQoMI1eAA` (Demo Video 01:50)
 

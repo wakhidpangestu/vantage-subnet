@@ -33,6 +33,10 @@ export interface SimMinerInput {
   volatileMarkup?: boolean;
   /** Digest of the miner's unique witness artifact. */
   witnessDigest?: string;
+  /** False caps a home or mobile claim at UNVERIFIED_CLAIM_MULTIPLIER. */
+  asnVerified?: boolean;
+  /** Page hash without per-request markup. Consensus compares it before domHash. */
+  structuralDomHash?: string;
 }
 
 export interface SimMinerComputed extends SimMinerInput {
@@ -74,6 +78,7 @@ export const LATENCY_FLOOR_MS = 800.0;
 export const DEFAULT_MAX_LATENCY_MS = 12000.0;
 export const GEO_GATE_THRESHOLD = 0.7;
 const WAF_PARTIAL_SCORE = 0.3;
+const UNVERIFIED_CLAIM_MULTIPLIER = 0.5;
 const UNCORROBORATED_MINORITY_CONSENSUS = 0.5;
 export const WEIGHT_UNITS = 1_000_000;
 export const U16_SCALE = 65535;
@@ -84,6 +89,23 @@ export const SHARPEN_POWER = 2.0;
 export const QUALITY_EMISSION_TARGET = 0.6;
 export const RESERVE_BURN_UID = 0;
 export const FALSE_POSITIVE_TRUST_PENALTY = 0.5;
+// Mirrors SKILL_MIN_THREATS / SKILL_MIN_CLEAN / UNPROVEN_SKILL.
+export const SKILL_MIN_THREATS = 3;
+export const SKILL_MIN_CLEAN = 1;
+export const UNPROVEN_SKILL = 0.5;
+
+/** Pay multiplier from graded blind canaries: recall plus specificity minus one, never below zero. */
+export function detectionSkill(
+  threatsCaught: number,
+  threats: number,
+  cleanPassed: number,
+  clean: number,
+): number {
+  const recall = threats > 0 ? clamp01(threatsCaught / threats) : 1.0;
+  const specificity = clean > 0 ? clamp01(cleanPassed / clean) : 1.0;
+  const skill = clamp01(recall + specificity - 1.0);
+  return threats < SKILL_MIN_THREATS || clean < SKILL_MIN_CLEAN ? Math.min(UNPROVEN_SKILL, skill) : skill;
+}
 
 export const SIMULATOR_PRESETS: SimulatorPreset[] = [
   {
@@ -149,8 +171,9 @@ function clamp01(val: number): number {
   return Math.max(0.0, Math.min(1.0, val));
 }
 
-function passesHardGate(obs: SimMinerInput): boolean {
+export function passesHardGate(obs: SimMinerInput): boolean {
   if (!obs.evidenceValid || !obs.canaryPassed) return false;
+  if (obs.statusClass !== "ok" && obs.statusClass !== "waf_blocked") return false;
   if (!Number.isFinite(obs.geoScore) || obs.geoScore < GEO_GATE_THRESHOLD) return false;
   if (
     !Number.isFinite(obs.latencyMs) ||
@@ -231,10 +254,6 @@ function prefixBucket(obs: SimMinerInput): string {
   return raw || UNVERIFIED_PREFIX_BUCKET;
 }
 
-function regionBucket(region: string | undefined): string {
-  return typeof region === "string" && region.trim() ? region.trim() : "__global__";
-}
-
 /**
  * Cross-prefix mirror / proxy-relay clusters (size >= 2). Same rules and order as
  * compute_collusion_clusters in subnet/reward.py and the Rust reward module.
@@ -270,7 +289,6 @@ export function computeCollusionClusters(observations: SimMinerInput[]): number[
         linked =
           lDom !== null &&
           lDom === rDom &&
-          regionBucket(left.region) !== regionBucket(right.region) &&
           left.volatileMarkup === true &&
           right.volatileMarkup === true &&
           lBase !== null &&
@@ -308,6 +326,11 @@ export function computeCollusionFactors(observations: SimMinerInput[]): Record<n
   return out;
 }
 
+/** v * v is the exact rounding Python and Rust give for v ** 2; Math.pow may be one bit off. */
+function sharpen(value: number, power = SHARPEN_POWER): number {
+  return power === 2 ? value * value : Math.pow(value, power);
+}
+
 /** Fixed-point core of normalize_weights (Python normalize_weight_units, Rust parity). */
 export function normalizeWeightUnits(
   scores: Record<number, number>,
@@ -319,7 +342,7 @@ export function normalizeWeightUnits(
   const sharpened: Record<number, number> = {};
   for (const uid of uids) {
     const v = scores[uid];
-    const out = Number.isFinite(v) && v > 0 ? Math.pow(v, sharpenPower) : 0.0;
+    const out = Number.isFinite(v) && v > 0 ? sharpen(v, sharpenPower) : 0.0;
     sharpened[uid] = Number.isFinite(out) ? out : 0.0;
   }
   let total = 0;
@@ -427,15 +450,19 @@ export function applyReserveBurn(
   };
 }
 
-function computeConsensusScores(observations: SimMinerInput[]): Record<number, number> {
+function consensusDom(obs: SimMinerInput): string {
+  return obs.structuralDomHash || obs.domHash;
+}
+
+export function computeConsensusScores(observations: SimMinerInput[]): Record<number, number> {
   const prefixDoms = new Map<string, Set<string>>();
   for (const obs of observations) {
-    if (!passesHardGate(obs) || obs.statusClass !== "ok" || !obs.domHash) continue;
+    if (!passesHardGate(obs) || obs.statusClass !== "ok" || !consensusDom(obs)) continue;
     const regKey = obs.region.trim() || "__global__";
-    const prefKey = obs.ipPrefixHash || `uid:${obs.uid}`;
+    const prefKey = obs.ipPrefixHash || "__unverified__";
     const composite = `${regKey}::${prefKey}`;
     const set = prefixDoms.get(composite) ?? new Set<string>();
-    set.add(obs.domHash);
+    set.add(consensusDom(obs));
     prefixDoms.set(composite, set);
   }
 
@@ -466,12 +493,12 @@ function computeConsensusScores(observations: SimMinerInput[]): Record<number, n
       scores[obs.uid] = 0.0;
       continue;
     }
-    if (obs.statusClass === "waf_blocked" || !obs.domHash) {
+    if (obs.statusClass === "waf_blocked" || !consensusDom(obs)) {
       scores[obs.uid] = 1.0;
       continue;
     }
     const regKey = obs.region.trim() || "__global__";
-    const prefKey = obs.ipPrefixHash || `uid:${obs.uid}`;
+    const prefKey = obs.ipPrefixHash || "__unverified__";
     if (conflicted.has(`${regKey}::${prefKey}`)) {
       scores[obs.uid] = 0.0;
       continue;
@@ -482,7 +509,7 @@ function computeConsensusScores(observations: SimMinerInput[]): Record<number, n
     } else if (totalPrefixes === 1) {
       scores[obs.uid] = UNCORROBORATED_MINORITY_CONSENSUS;
     } else {
-      const agreed = domPrefixes.get(`${regKey}::${obs.domHash}`)?.size ?? 0;
+      const agreed = domPrefixes.get(`${regKey}::${consensusDom(obs)}`)?.size ?? 0;
       scores[obs.uid] = clamp01(agreed / totalPrefixes);
     }
   }
@@ -534,6 +561,33 @@ export function normaliseU16Vector(weights: number[], scale = U16_SCALE): number
   return floors.map((v) => Math.min(scale, Math.max(0, v)));
 }
 
+/** Network multiplier (Python effective_tier_multiplier). */
+export function tierMultiplier(obs: SimMinerInput): number {
+  const base = TIER_MULTIPLIERS[obs.asnTier] ?? 0.0;
+  return obs.asnVerified === false ? Math.min(base, UNVERIFIED_CLAIM_MULTIPLIER) : base;
+}
+
+/** Round score of one answer (Python score_response). */
+export function scoreResponse(obs: SimMinerInput, consensus: number, sybilFactor: number): number {
+  const tierMult = tierMultiplier(obs);
+  if (!passesHardGate(obs) || tierMult <= 0.0) return 0.0;
+  const sf = clamp01(sybilFactor);
+  if (obs.statusClass === "waf_blocked") {
+    return Number(clamp01(WAF_PARTIAL_SCORE * tierMult * sf).toFixed(6));
+  }
+  const cDetect = obs.falsePositive === true ? 0.0 : clamp01(obs.correctness);
+  const nComp = clamp01(0.6 * clamp01(consensus) + 0.4 * clamp01(obs.discoveryNovelty));
+  const speed = computeSpeedScore(obs.latencyMs, LATENCY_FLOOR_MS, obs.maxLatencyMs);
+  const weighted =
+    0.35 * cDetect +
+    0.25 * clamp01(obs.geoScore) +
+    0.2 * nComp +
+    0.1 * clamp01(obs.evidenceQuality) +
+    0.1 * speed;
+  const fpFactor = obs.falsePositive === true ? 1.0 - FALSE_POSITIVE_TRUST_PENALTY : 1.0;
+  return Number(clamp01(weighted * tierMult * sf * fpFactor).toFixed(6));
+}
+
 export function computeCohortMirror(cohort: SimMinerInput[]): SimMinerComputed[] {
   const sybilFactors = computeSybilFactors(cohort);
   const collusionFactors = computeCollusionFactors(cohort);
@@ -544,36 +598,14 @@ export function computeCohortMirror(cohort: SimMinerInput[]): SimMinerComputed[]
   const speedByUid: Record<number, number> = {};
 
   for (const m of cohort) {
-    const sf = clamp01((sybilFactors[m.uid] ?? 1.0) * (collusionFactors[m.uid] ?? 1.0));
-    const tierMult = TIER_MULTIPLIERS[m.asnTier] ?? 0.0;
-    const speed = computeSpeedScore(m.latencyMs, LATENCY_FLOOR_MS, m.maxLatencyMs);
-    speedByUid[m.uid] = speed;
-
-    if (!passesHardGate(m) || tierMult <= 0.0) {
-      rawByUid[m.uid] = 0.0;
-      sharpenedByUid[m.uid] = 0.0;
-      continue;
-    }
-
-    if (m.statusClass === "waf_blocked") {
-      const wafScore = Number(clamp01(WAF_PARTIAL_SCORE * tierMult * sf).toFixed(6));
-      rawByUid[m.uid] = wafScore;
-      sharpenedByUid[m.uid] = wafScore > 0 ? Math.pow(wafScore, SHARPEN_POWER) : 0.0;
-      continue;
-    }
-
-    const cDetect = m.falsePositive === true ? 0.0 : clamp01(m.correctness);
-    const sGeo = clamp01(m.geoScore);
-    const cCons = clamp01(consensusScores[m.uid] ?? 0.5);
-    const nComp = clamp01(0.6 * cCons + 0.4 * clamp01(m.discoveryNovelty));
-    const qEvid = clamp01(m.evidenceQuality);
-
-    const weighted =
-      0.35 * cDetect + 0.25 * sGeo + 0.2 * nComp + 0.1 * qEvid + 0.1 * speed;
-    const fpFactor = m.falsePositive === true ? 1.0 - FALSE_POSITIVE_TRUST_PENALTY : 1.0;
-    const raw = Number(clamp01(weighted * tierMult * sf * fpFactor).toFixed(6));
+    speedByUid[m.uid] = computeSpeedScore(m.latencyMs, LATENCY_FLOOR_MS, m.maxLatencyMs);
+    const raw = scoreResponse(
+      m,
+      consensusScores[m.uid] ?? 0.5,
+      (sybilFactors[m.uid] ?? 1.0) * (collusionFactors[m.uid] ?? 1.0)
+    );
     rawByUid[m.uid] = raw;
-    sharpenedByUid[m.uid] = raw > 0 ? Math.pow(raw, SHARPEN_POWER) : 0.0;
+    sharpenedByUid[m.uid] = sharpen(raw);
   }
 
   const totalSharpened = Object.values(sharpenedByUid).reduce((acc, v) => acc + v, 0);

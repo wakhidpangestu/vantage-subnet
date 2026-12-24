@@ -42,6 +42,26 @@ RESERVE_BURN_UID = 0
 FALSE_POSITIVE_TRUST_PENALTY = 0.50
 
 
+# Detection skill, measured on blind canaries where the validator knows the answer. Skill is recall on
+# threats plus specificity on clean pages, minus one, and it multiplies a miner's pay. An answer
+# that does not depend on the page (always "clean", always "malicious", or a coin flip) is worth zero.
+# Mirrored in Rust (vantage_core::reward) and TypeScript (web/src/lib/yuma-mirror.ts).
+SKILL_WINDOW = 20
+SKILL_MIN_THREATS = 3
+SKILL_MIN_CLEAN = 1
+UNPROVEN_SKILL = 0.50
+
+
+def detection_skill(threats_caught: int, threats: int, clean_passed: int, clean: int) -> float:
+    """Pay multiplier in [0, 1] from graded canaries; at most ``UNPROVEN_SKILL`` on a short record."""
+    recall = _finite01(threats_caught / threats) if threats > 0 else 1.0
+    specificity = _finite01(clean_passed / clean) if clean > 0 else 1.0
+    skill = _finite01(recall + specificity - 1.0)
+    if threats < SKILL_MIN_THREATS or clean < SKILL_MIN_CLEAN:
+        return min(UNPROVEN_SKILL, skill)
+    return skill
+
+
 def effective_tier_multiplier(asn_tier: str, asn_verified: bool = True) -> float:
     """Return tier multiplier, capping unverified residential/mobile claims at 0.50x."""
     base = VANTAGE_TIER_MULTIPLIERS.get(asn_tier, 0.0) if isinstance(asn_tier, str) else 0.0
@@ -175,7 +195,7 @@ def compute_collusion_clusters(observations: List[MinerObservation]) -> List[Lis
 
     Two miners on DIFFERENT ``/24`` prefixes are linked when either:
 
-    a) both claim different regions and return byte-identical raw HTML (``dom_hash``) for a page
+    a) both return byte-identical raw HTML (``dom_hash``) for a page
        that carries per-request volatile markup (``volatile_markup``), while the validator's own
        baseline fetch of the same target produced different bytes (``baseline_dom_hash`` present
        and not equal). Independent fetches of a volatile page can never collide byte-for-byte;

@@ -31,14 +31,14 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from subnet.round_log import _OBSERVATION_FIELDS, ROUND_LOG_SCHEMA, recompute_weights  # noqa: E402
+from subnet.round_log import _OBSERVATION_FIELDS, SUPPORTED_SCHEMAS, recompute_weights  # noqa: E402
 
 INDEX_SCHEMA = "vantage-round-index/1"
 # Two tempos of 360 blocks: the longest a commit can wait for its reveal, plus a margin.
 MIN_AGE_HOURS = 3.0
 _LOG_FIELDS = {
     "schema", "epoch", "netuid", "metagraph_block", "blocklist_sha256", "params", "active_uids",
-    "previous_ema", "raw_overrides", "observations", "weights", "early_warning", "submission",
+    "previous_ema", "raw_overrides", "skill", "observations", "weights", "early_warning", "submission",
 }  # fmt: skip
 _NESTED_FIELDS = {
     "params": {"ema_alpha", "reserve_burn_uid", "quality_emission_target"},
@@ -51,7 +51,7 @@ _ROW_FIELDS = {*_OBSERVATION_FIELDS, "target_sha256", "discovery"}
 
 def public_log(log: Mapping[str, Any]) -> Dict[str, Any]:
     """The log as it may be published, or ValueError when it holds anything unexpected."""
-    if log.get("schema") != ROUND_LOG_SCHEMA:
+    if log.get("schema") not in SUPPORTED_SCHEMAS:
         raise ValueError(f"unsupported schema {log.get('schema')!r}")
     unknown = set(log) - _LOG_FIELDS
     labels: Dict[str, str] = {}

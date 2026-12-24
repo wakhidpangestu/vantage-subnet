@@ -12,14 +12,14 @@ Use the root [`Makefile`](../Makefile) (`make install && make test && make e2e &
 ```bash
 (cd contracts && forge fmt --check && forge test)
 pytest                                   # needs the Python deps from pyproject.toml
-python scripts/ops/prove_mechanism.py    # offline 15-attack prover + Py/Rust/TS parity
+python scripts/ops/prove_mechanism.py    # offline 16-attack prover + Py/Rust/TS parity
 cargo fmt --manifest-path rust/Cargo.toml --all -- --check
 cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
 cargo test --manifest-path rust/Cargo.toml --workspace --all-targets
 pnpm --dir web test && pnpm --dir web exec tsc --noEmit && pnpm --dir web build
 ```
 
-Result on this branch: Foundry `77` (the CI `forge` prints `76` because it reports the two Roots invariants as one run), pytest `509` (`491` non-parity + `18` Rust parity [`12` core + `6` mechanism v2]; `bittensor-v11` `38`, `browser-prober` `17`, and the `4` release-binary tests in `rust` run zero-skip in dedicated CI jobs), cargo `202`, web `51`. Total **839 unique automated tests** (includes Mechanism v2 reserve burn / collusion / false-positive suites, offline `prove_mechanism.py`, integrator quickstart tests, Stage B protocol hardening, and Rust `stage_b_hardening_tests.rs`).
+Result on this branch: Foundry `77` (the CI `forge` prints `76` because it reports the two Roots invariants as one run), pytest `512` (`493` non-parity + `19` Rust parity [`12` core + `7` mechanism v2]; `bittensor-v11` `38`, `browser-prober` `17`, and the `4` release-binary tests in `rust` run zero-skip in dedicated CI jobs), cargo `202`, web `54`. Total **845 unique automated tests** (includes Mechanism v2 reserve burn / collusion / false-positive suites, offline `prove_mechanism.py`, integrator quickstart tests, Stage B protocol hardening, and Rust `stage_b_hardening_tests.rs`).
 
 ## 2. Run the stack locally
 
@@ -206,7 +206,7 @@ vantage-validator ... --discovery-blocklist .vantage_runtime/blocklist.json \
 python -m scripts.ops.recompute_round .vantage_runtime/rounds/*.json
 ```
 
-To check every public round of the testnet validator from any machine:
+In a browser, [vantage-subnet.vercel.app/verify](https://vantage-subnet.vercel.app/verify) downloads the public rounds, checks each SHA-256 and scores them again on your side. To check every public round of the testnet validator from any machine:
 
 ```bash
 python -m scripts.ops.recompute_round --from https://48-193-41-41.sslip.io/rounds

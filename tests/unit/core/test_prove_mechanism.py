@@ -26,11 +26,11 @@ def test_prove_mechanism_json_cli_passes_with_zero_errors() -> None:
     assert report["ok"] is True
     assert report["errors"] == []
     assert report["network_calls"] == 0
-    assert report["summary"]["attacks_total"] == 15
-    assert report["summary"]["attacks_neutralized"] == 15
+    assert report["summary"]["attacks_total"] == 16
+    assert report["summary"]["attacks_neutralized"] == 16
     assert report["summary"]["max_attack_gain"] == 0.0
     assert report["summary"]["max_unit_drift"] == 0
-    assert [a["id"] for a in report["attacks"]] == list(range(1, 16))
+    assert [a["id"] for a in report["attacks"]] == list(range(1, 17))
     assert all(a["passed"] for a in report["attacks"])
     burns = {a["id"]: a for a in report["attacks"] if a["metric"] == "reserve_burn_share"}
     assert burns[14]["metric_value"] == 1.0 and burns[11]["metric_value"] > 0.6
@@ -42,7 +42,7 @@ def test_prove_mechanism_json_cli_passes_with_zero_errors() -> None:
 def test_human_report_names_every_attack_and_the_verdict() -> None:
     report = prove_mechanism.prove()
     text = prove_mechanism.render(report)
-    assert "15/15 attacks neutralized" in text and "-> PASS" in text
+    assert "16/16 attacks neutralized" in text and "-> PASS" in text
     assert "\u2014" not in text
 
 

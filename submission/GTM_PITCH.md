@@ -81,9 +81,9 @@ A Bittensor geo-vantage subnet succeeds only when **supply** (geographically div
 
 ---
 
-## 6. Scope Honesty Snapshot (`839` CI Tests, Dec 15 Residential CGNAT + Mechanism v2 Live On-Chain)
+## 6. Scope Honesty Snapshot (`845` CI Tests, Dec 15 Residential CGNAT + Mechanism v2 Live On-Chain)
 
-- **Verified Codebase & CI Matrix (`839` Unique Automated Tests across 6 CI Jobs, Truth-Locked 2026-12-24):** `202` Cargo (`79` core + `90` services + `1` cli + `8` revm sim + `15` QuickJS sandbox + `7` LiteSVM + `2` ONNX classifier) + `509` unique Python (`491` non-parity + `18` Rust-Python parity [`12` core + `6` mechanism v2]; `38` `bittensor-v11` + `17` `browser-prober` + `4` release-binary pentest/TLSN zero-skip in dedicated CI jobs) + `77/77` Foundry (`VantageThreatRegistry` v3) + `51/51` Web tests (incl. integrator quickstarts and Yuma v2 mirror), plus `0/20` (`0.0%`) live Top-20 DeFi FPR, `20/20` synthetic kit-pattern recall (`F1 = 1.0`), and offline `make prove-mechanism` (`15/15` attacks neutralized, `0 / 1,000,000` Py/Rust/TS drift).
+- **Verified Codebase & CI Matrix (`845` Unique Automated Tests across 6 CI Jobs, Truth-Locked 2026-12-24):** `202` Cargo (`79` core + `90` services + `1` cli + `8` revm sim + `15` QuickJS sandbox + `7` LiteSVM + `2` ONNX classifier) + `512` unique Python (`493` non-parity + `19` Rust-Python parity [`12` core + `7` mechanism v2]; `38` `bittensor-v11` + `17` `browser-prober` + `4` release-binary pentest/TLSN zero-skip in dedicated CI jobs) + `77/77` Foundry (`VantageThreatRegistry` v3) + `54/54` Web tests (incl. integrator quickstarts and Yuma v2 mirror), plus `0/20` (`0.0%`) live Top-20 DeFi FPR, `20/20` synthetic kit-pattern recall (`F1 = 1.0`), and offline `make prove-mechanism` (`16/16` attacks neutralized, `0 / 1,000,000` Py/Rust/TS drift).
 - **Published Videos:** [Pitch Video (01:03)](https://youtu.be/LKQM5ia4DPQ) and [Demo Video (01:50)](https://youtu.be/PQmQoMI1eAA).
 - **Phase 3/4 External Gate Status (`3/4` Verified; Gate 3 Single-Region Residential CGNAT Proven Live On-Chain):**
   1. **Gate 1 (`VERIFIED`):** Live Docker Sandbox (`UID 10001`, `18 iptables + 16 ip6tables` `OUTPUT` lines, `artifacts/phase3/docker_sandbox_proof.json`).
