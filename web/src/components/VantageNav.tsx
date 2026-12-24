@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { SfChevronDownIcon, SfChevronRightIcon } from "@/components/AppleIcons";
 import type { HealthReadout } from "@/lib/use-live-data";
+import { MobileDockNav } from "@/components/MobileDockNav";
 import { VantageLogo, VantageMark } from "@/components/brand/VantageLogo";
 import { scrollToSection } from "@/components/motion/SmoothScroll";
 
@@ -384,6 +385,13 @@ export function VantageNav(_props: VantageNavProps) {
     };
   }, [isHome]);
 
+  function goToSection(key: HomeSection, sectionId: string) {
+    const now = performance.now();
+    navLockRef.current = { key, until: now + 1250, startedAt: now };
+    setHomeSection(key);
+    void scrollToSection(sectionId);
+  }
+
   function handleSectionClick(
     e: React.MouseEvent<HTMLAnchorElement>,
     key: "product" | "how",
@@ -391,10 +399,7 @@ export function VantageNav(_props: VantageNavProps) {
   ) {
     if (!isHome) return;
     e.preventDefault();
-    const now = performance.now();
-    navLockRef.current = { key, until: now + 1250, startedAt: now };
-    setHomeSection(key);
-    void scrollToSection(sectionId);
+    goToSection(key, sectionId);
   }
 
   const internalItems = [
@@ -536,49 +541,27 @@ export function VantageNav(_props: VantageNavProps) {
       </header>
 
       {/* Mobile: Apple iOS 26 Liquid Glass Split Floating Bottom Dock */}
-      <div className="pointer-events-none fixed inset-x-3 bottom-[max(12px,env(safe-area-inset-bottom))] z-50 flex items-center gap-2.5 md:hidden">
-        <nav
-          aria-label="Mobile navigation"
-          className="ios-liquid-glass pointer-events-auto grid h-[56px] flex-1 grid-cols-4 items-center rounded-full p-1"
-        >
-          {internalItems.map((item) => {
-            const Icon = item.Icon;
-            return (
-              <Link
-                key={item.id}
-                href={item.href}
-                aria-current={item.active ? "page" : undefined}
-                onClick={
-                  item.sectionId
-                    ? (e) => handleSectionClick(e, item.key, item.sectionId)
-                    : undefined
-                }
-                className={`flex h-[48px] flex-col items-center justify-center gap-1 rounded-full px-1 no-underline transition-colors ${
-                  item.active
-                    ? "bg-white/[0.11] text-[#FF5A33] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]"
-                    : "text-white/65 hover:text-white/90"
-                }`}
-              >
-                <Icon className="size-[18px] shrink-0" />
-                <span className="whitespace-nowrap text-[10px] font-medium leading-none tracking-[-0.01em]">
-                  {item.label}
-                </span>
-              </Link>
-            );
-          })}
-
-          <a
-            href="https://github.com/wakhidpangestu/vantage-subnet"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex h-[48px] flex-col items-center justify-center gap-1 rounded-full px-1 text-white/65 no-underline transition-colors hover:text-white/90"
-          >
-            <GitHubGlyph className="size-[17px] shrink-0" />
-            <span className="whitespace-nowrap text-[10px] font-medium leading-none tracking-[-0.01em]">
-              GitHub
-            </span>
-          </a>
-        </nav>
+      <div aria-hidden="true" className="dock-edge-glass md:hidden">
+        <i />
+        <i />
+        <i />
+        <i />
+      </div>
+      <div className="pointer-events-none fixed left-[max(12px,env(safe-area-inset-left))] right-[max(12px,env(safe-area-inset-right))] bottom-[var(--dock-bottom)] z-50 flex items-center gap-2.5 md:hidden">
+        <MobileDockNav
+          items={internalItems.map((item) => ({
+            ...item,
+            onSelect:
+              isHome && item.sectionId
+                ? () => goToSection(item.key, item.sectionId)
+                : undefined,
+          }))}
+          external={{
+            href: "https://github.com/wakhidpangestu/vantage-subnet",
+            label: "GitHub",
+            Icon: GitHubGlyph,
+          }}
+        />
 
         <Link
           href="/workbench?tab=inspector"

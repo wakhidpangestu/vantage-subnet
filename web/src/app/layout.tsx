@@ -34,6 +34,8 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  // Exposes env(safe-area-inset-*), which the mobile dock needs to clear the home gesture bar.
+  viewportFit: "cover",
   themeColor: "#0e0e10",
 };
 
