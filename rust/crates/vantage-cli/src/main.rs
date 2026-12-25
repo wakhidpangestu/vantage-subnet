@@ -591,6 +591,12 @@ fn build_parity_json() -> serde_json::Value {
             "<html><head><title>Saturn</title><link rel=\"canonical\" href=\"https://saturn.example/\"></head><body>Connect wallet <a href='https://saturn.example/'>Home</a></body></html>",
         ),
         (
+            "real_site_numbered_mirror",
+            "https://goal7.co/",
+            "goal7.co",
+            "<html><head><title>Goal</title><link rel=\"canonical\" href=\"https://goal.example/\"></head><body></body></html>",
+        ),
+        (
             "real_article_about_a_brand",
             "https://some-diary.blogspot.com/",
             "some-diary.blogspot.com",

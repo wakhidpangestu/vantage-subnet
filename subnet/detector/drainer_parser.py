@@ -1191,7 +1191,8 @@ def posing_signals(domain: str, title: str, visible_text: str, html: str) -> Lis
 
     def named_after(other: str) -> bool:
         name = other.split(".")[0].replace("-", "")
-        return len(name) >= 4 and name != squeezed and name in squeezed
+        # A name that only adds digits is usually the owner's own mirror (goal.example, goal7.example).
+        return len(name) >= 4 and name in squeezed and not squeezed.replace(name, "", 1).isdigit() and name != squeezed
 
     def others(hosts: Iterable[str]) -> List[str]:
         found = (_site_owner(h) for h in hosts if "." in h.strip("."))

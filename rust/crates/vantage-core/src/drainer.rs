@@ -1111,7 +1111,12 @@ pub fn posing_signals(domain: &str, title: &str, visible_text: &str, html: &str)
     let squeezed = label.replace('-', "");
     let named_after = |other: &str| {
         let name = other.split('.').next().unwrap_or_default().replace('-', "");
-        name.len() >= 4 && name != squeezed && squeezed.contains(&name)
+        // A name that only adds digits is usually the owner's own mirror (goal.example, goal7.example).
+        let rest = squeezed.replacen(&name, "", 1);
+        name.len() >= 4
+            && squeezed.contains(&name)
+            && name != squeezed
+            && !rest.chars().all(|c| c.is_ascii_digit())
     };
     let other_owner = |found: &str| {
         let other = site_owner(found);
