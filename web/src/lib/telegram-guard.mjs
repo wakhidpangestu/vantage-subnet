@@ -2918,7 +2918,10 @@ export async function getTelegramDelivery(options = {}) {
     const [me, hook] = await Promise.all([ask("getMe"), ask("getWebhookInfo")]);
     const time = (seconds) => (seconds ? new Date(seconds * 1000).toISOString() : null);
     value = {
-      ok: String(hook.url || "").endsWith("/api/telegram"),
+      // Telegram keeps the last error after it recovers, so an error counts only while messages are stuck.
+      ok:
+        String(hook.url || "").endsWith("/api/telegram") &&
+        !(hook.last_error_message && Number(hook.pending_update_count) > 0),
       bot: `@${me.username}`,
       reads_all_group_messages: me.can_read_all_group_messages === true,
       webhook_host: hook.url ? new URL(hook.url).host : null,

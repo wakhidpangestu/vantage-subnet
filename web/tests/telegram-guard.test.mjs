@@ -881,6 +881,7 @@ test("list knowledge: a look-alike becomes a caution, an established site is not
 
 test("the health check reports Telegram delivery without leaking the token", async () => {
   let calls = 0;
+  let pending = 0;
   const options = {
     env: { TELEGRAM_BOT_TOKEN: "999:secret" },
     now: 1,
@@ -890,7 +891,7 @@ test("the health check reports Telegram delivery without leaking the token", asy
         ? { username: "vantage_subnet_bot", can_read_all_group_messages: false }
         : {
             url: "https://vantage-subnet.vercel.app/api/telegram",
-            pending_update_count: 0,
+            pending_update_count: pending,
             last_error_date: 1,
             last_error_message: "failed /bot999:secret/x",
           };
@@ -903,4 +904,6 @@ test("the health check reports Telegram delivery without leaking the token", asy
   assert.equal(JSON.stringify(first).includes("secret"), false);
   await getTelegramDelivery({ ...options, now: 2 });
   assert.equal(calls, 2, "the second request is answered from memory");
+  pending = 3;
+  assert.equal((await getTelegramDelivery({ ...options, now: 70_000 })).ok, false, "stuck messages are not healthy");
 });
