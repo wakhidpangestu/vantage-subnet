@@ -306,6 +306,9 @@ def _check_public_folder(paths: list[Path], out: Path, cmd: list[str]) -> None:
     log["observations"][0]["ip_prefix_hash"] = "secret-prefix"
     with pytest.raises(ValueError, match="not redacted"):
         public_log(log)
+    # A blank prefix (the attack-test miner has one) publishes as unknown and keeps the same weights.
+    log["observations"][0]["ip_prefix_hash"] = ""
+    assert public_log(log)["observations"][0]["ip_prefix_hash"] is None
     with pytest.raises(ValueError, match="unknown fields"):
         public_log({**log, "observations": [], "miner_host": "x"})
     with pytest.raises(ValueError, match="submission.relay"):
