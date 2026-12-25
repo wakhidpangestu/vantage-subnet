@@ -20,11 +20,11 @@ A Bittensor incentive mechanism is secure against validator resource exhaustion 
 
 | Stage | Miner (Solver) Work | Validator (Verifier) Work | Cost Ratio (Solver / Verifier) | Source / Measurement |
 | :--- | :--- | :--- | :--- | :--- |
-| **Payload & Signature Envelope** | Generate/serialize DOM + witness + sign Ed25519/sr25519 | Parse JSON (`1.80 us`) + SHA-256 `evidence_hash` + Ed25519 verify | `> 10x` | `vantage bench` (`README.md:43`) |
-| **Static DOM & Drainer Re-Parse** | Full network round-trip + HTML/JS fetch (`240 ms - 2,610 ms` p50/p95 across 110 scripts) | Re-parse capped `evidence_html` (`37.97 us` Rust release, `<= 65,536` chars) | `~6,300x - 68,700x` | `vantage bench` (`README.md:52`) + `wild_corpus_benchmark.json` |
-| **Tier-1 Script Sandbox** | Execute untrusted page scripts in QuickJS 2 MiB (`1.7 ms - 19 ms` p50) | Static pre-filter (`4.54 us`) + bounded signal check (`MAX_DRAINER_SIGNALS = 32`) | `~375x - 4,185x` | `tier1_quickjs_benchmark.json` (`README.md:49,51`) |
-| **Tier-2 Browser + MPC-TLS Witness** | Playwright Chromium UID 10001 probe (`361 ms` pooled p50 to `5-12 s` full dApp) + `vantage-tlsn` MPC-TLS notarization (`1.3 s` at 16 KiB to `18.8 s` at 160 KiB) | `vantage-tlsn verify` (`2 ms` median) + PBQC RTT check (`235.79 us`) | `~650x - 9,400x` | `tier2_tlsnotary_witness.json` + `browser_pool_benchmark.json` (`README.md:54,55`) |
-| **Epoch Consensus & Weight Commit** | Maintain residential ISP vantage + respond across full epoch | 4-epoch Yuma + CRv3 scoring (`110.28 us`) + Keccak report ID (`2.30 us`) | `> 10,000x` | `vantage bench` (`README.md:44,53`) |
+| **Payload & Signature Envelope** | Generate/serialize DOM + witness + sign Ed25519/sr25519 | Parse JSON (`1.80 us`) + SHA-256 `evidence_hash` + Ed25519 verify | `> 10x` | `vantage bench` ([benchmarks](evidence.md#verification--benchmarks)) |
+| **Static DOM & Drainer Re-Parse** | Full network round-trip + HTML/JS fetch (`240 ms - 2,610 ms` p50/p95 across 110 scripts) | Re-parse capped `evidence_html` (`37.97 us` Rust release, `<= 65,536` chars) | `~6,300x - 68,700x` | `vantage bench` ([benchmarks](evidence.md#verification--benchmarks)) + `wild_corpus_benchmark.json` |
+| **Tier-1 Script Sandbox** | Execute untrusted page scripts in QuickJS 2 MiB (`1.7 ms - 19 ms` p50) | Static pre-filter (`4.54 us`) + bounded signal check (`MAX_DRAINER_SIGNALS = 32`) | `~375x - 4,185x` | `tier1_quickjs_benchmark.json` ([benchmarks](evidence.md#verification--benchmarks)) |
+| **Tier-2 Browser + MPC-TLS Witness** | Playwright Chromium UID 10001 probe (`361 ms` pooled p50 to `5-12 s` full dApp) + `vantage-tlsn` MPC-TLS notarization (`1.3 s` at 16 KiB to `18.8 s` at 160 KiB) | `vantage-tlsn verify` (`2 ms` median) + PBQC RTT check (`235.79 us`) | `~650x - 9,400x` | `tier2_tlsnotary_witness.json` + `browser_pool_benchmark.json` ([benchmarks](evidence.md#verification--benchmarks)) |
+| **Epoch Consensus & Weight Commit** | Maintain residential ISP vantage + respond across full epoch | 4-epoch Yuma + CRv3 scoring (`110.28 us`) + Keccak report ID (`2.30 us`) | `> 10,000x` | `vantage bench` ([benchmarks](evidence.md#verification--benchmarks)) |
 
 ### Bounded DoS Immunity on the Validator Path
 
@@ -211,7 +211,7 @@ Reproduce it with `python -m scripts.ops.skill_economics`. Over real HTTP: `test
 | 153 | threat canary | failed | `0` | `0` | `0.272` / `0.057` / `0.051` |
 | 154 | ordinary page | passed | `0` | `0` | `0.266` / `0.057` / `0.053` |
 
-On the ordinary pages it passed every gate and its EMA climbed to `0.264`, yet it was paid nothing: only the skill factor held it at zero. The three honest miners passed every round. The rest of the weight is the reserve burn. The rounds are in the [public logs](https://vantage-subnet.vercel.app/verify) from three hours after each round, and the weights of epochs 147, 151 and 154 were committed in extrinsics `8735154-0007`, `8735580-0006` and `8735900-0008`.
+On the ordinary pages it passed every gate and its EMA climbed to `0.264`, yet it was paid nothing: only the skill factor held it at zero. The three honest miners passed every round. The rest of the weight is the reserve burn. The rounds are in the [public logs](https://vantage-subnet.vercel.app/verify) from three hours after each round, except epoch 147, whose log is missing there, and the weights of epochs 147, 151 and 154 were committed in extrinsics `8735154-0007`, `8735580-0006` and `8735900-0008`.
 
 What this test does not show: attacker and miners are all ours, it ran for eight rounds with two threat canaries, and the honest miners were still at the unproven factor of `0.5` because no clean canary had been graded yet. `UID 5` shared an internet connection with `UID 4`, so the Sybil rule halved the score of both from epoch 148 to 154.
 
@@ -226,7 +226,7 @@ What this test does not show: attacker and miners are all ours, it ran for eight
 
 ## 4. Complete 16-Row Attack -> Defense -> Test Evidence Matrix
 
-Covers all 10 Track 1 red-team attack classes plus NaN/Inf bounds, validator Memory/CPU DoS, organic-vs-canary indistinguishability, cross-prefix relay collusion, and false-positive spam. The deterministic 15-attack simulation suite `tests/unit/security/test_mechanism_v2_red_team.py` (`test_attack_01` to `test_attack_15`) runs every class through the real scoring engine and asserts `u16_sum == 65535` with the honest miner ahead in each scenario.
+Covers all 10 Track 1 red-team attack classes plus NaN/Inf bounds, validator Memory/CPU DoS, organic-vs-canary indistinguishability, cross-prefix relay collusion, and false-positive spam. The deterministic simulation suite `tests/unit/security/test_mechanism_v2_red_team.py` (`test_attack_01` to `test_attack_15`, plus the variant `test_attack_02b`) runs its scenarios through the real scoring engine and asserts `u16_sum == 65535` with the honest miner ahead in each scenario.
 
 | # | Attack Class | Current Defense (Code & File:Line) | Status | Verified Passing Tests (Current `main`) |
 | :-: | :--- | :--- | :--- | :--- |

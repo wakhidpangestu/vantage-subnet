@@ -29,7 +29,7 @@ pnpm --dir web dev
 Verification & production build commands:
 
 ```bash
-pnpm --dir web test       # Node contract & proxy tests (tests/unit/gateway-proxy.test.mjs)
+pnpm --dir web test       # Node contract & proxy tests (tests/*.test.mjs)
 pnpm --dir web typecheck  # Strict TypeScript check (tsc --noEmit)
 pnpm --dir web build      # Production Next.js build (offline-safe bundled Geist fonts)
 pnpm --dir web start      # Serve production bundle

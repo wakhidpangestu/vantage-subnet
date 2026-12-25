@@ -1082,7 +1082,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                             </span>
                           </div>
                           <div className="mt-2 font-mono text-[11.5px] text-dim">
-                            last_step 8,664,943 · UID 4 (82.81%) &amp; UID 0 burn (8.52%)
+                            Dec 15 settlement · UID 4 (82.81%) &amp; UID 0 burn (8.52%)
                           </div>
                         </div>
                       </div>

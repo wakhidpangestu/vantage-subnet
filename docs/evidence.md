@@ -2,7 +2,7 @@
 
 Cross-references: [README](../README.md) | [Mechanism](mechanism.md) | [Limitations](LIMITATIONS.md) | [Operations](operations.md)
 
-The detailed proof behind the README: on-chain receipts, benchmarks, the attack matrix, the API and CLI reference, the repository map, the CI matrix and the testnet roster. On-chain scores are the settled Dec 15, 2026 values unless a row says otherwise, not a live feed.
+The detailed proof behind the README: on-chain receipts, benchmarks, the attack matrix, the API and CLI reference, the repository map, the CI matrix and the testnet roster. On-chain scores are the settled Dec 15, 2026 values unless a row says otherwise, not a live feed. The newest reading, from Dec 25, is under the [roster](#live-testnet-netuid-682-identities--phase-34-status-dec-15-mechanism-v2--residential-cgnat-live-settlement).
 
 ## On-chain proof summary and rubric map
 
@@ -109,6 +109,7 @@ All scoring math is parity-implemented in [`rust/crates/vantage-core/src/reward.
 | **Fake Low Latency Self-Reporting** | `[VERIFIED]` `LATENCY_FLOOR_MS = 800.0` + validator-side RTT; missing `observed_latency_ms` pins latency to the deadline (zero speed credit), never the miner's claim. | `tests/unit/security/test_stage_b_protocol_hardening.py:341`; Rust `stage_b_hardening_tests.rs:344`; `tests/unit/core/test_incentive.py:101` |
 | **Validator Weight Copying & Minority Collusion** | `[VERIFIED]` Live CRv3 (`bittensor-drand`, `commit_reveal_period=1`) + Yuma3 `kappa = 0.50` clipping (`W_bar_ij = min(W_ij, W_c_j)`) + `liquid_alpha_enabled=True` + `immunity_period=5000`; weights via `bt.SetWeights` / `bt.CommitWeights` with `version_key=2010`. | `tests/e2e/test_wave7_protocol_and_yuma.py:688,724` |
 | **`NaN`/`Inf`/Bool Poisoning & Validator DoS** | `[Verified]` `_finite01` fail-closed + `512 KiB` streaming body, `65536` HTML char, depth `<= 8`, `MAX_SEEN_NONCES = 8192` bounds. | `tests/unit/core/test_reward_audit.py:33,468`, `test_adversarial_matrix.py:398,559`, `test_stage_b_protocol_hardening.py:395` (LRU `MAX_LAST_PROBED`) |
+| **Fixed Verdict Without Looking** | `[VERIFIED]` `detection_skill` multiplies pay by recall plus specificity minus one on blind canaries, so a miner that always answers "clean" or always "malicious" has a skill of `0`. | `tests/e2e/test_detection_skill_e2e.py`, `tests/unit/core/test_mechanism_v2_parity.py` |
 
 ---
 
@@ -214,7 +215,7 @@ vantage-subnet/
 
 | CI Job | Scope & Commands | Verified Count |
 | :--- | :--- | :--- |
-| **`rust`** | `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --workspace --all-targets` (`79` core + `90` services + `1` cli + `8` revm sim + `15` QuickJS sandbox + `7` LiteSVM + `2` ONNX classifier), `vantage bench`, `19/19` cross-language parity (`12` `test_rust_parity.py` + `6` `test_mechanism_v2_parity.py`), `python scripts/ops/prove_mechanism.py --require-rust`, plus the `4` release-binary pytest (`3` live-gateway pentests + real `vantage-tlsn` TLSNotary verifier) (`0` skips) | `202` Cargo + `19` Parity |
+| **`rust`** | `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --workspace --all-targets` (`79` core + `90` services + `1` cli + `8` revm sim + `15` QuickJS sandbox + `7` LiteSVM + `2` ONNX classifier), `vantage bench`, `19/19` cross-language parity (`12` `test_rust_parity.py` + `7` `test_mechanism_v2_parity.py`), `python scripts/ops/prove_mechanism.py --require-rust`, plus the `4` release-binary pytest (`3` live-gateway pentests + real `vantage-tlsn` TLSNotary verifier) (`0` skips) | `202` Cargo + `19` Parity |
 | **`python`** | `pytest -v --ignore=tests/unit/core/test_rust_parity.py --ignore=tests/unit/core/test_mechanism_v2_parity.py` (`494` collected incl. Mechanism v2 red-team 16-attack suite, `test_prove_mechanism.py`, `test_integrator_quickstart.py`, gateway audit hardening, frontier systems, MCP/Merkle API, `api/threat_merkle.py`, epoch-root publisher, Stage B protocol hardening and the `--cheat-fraction 0.5` cheater E2E; `467` of them run in this job and the other `27` run zero-skip in `bittensor-v11`, `browser-prober` and `rust`; `513` unique Python tests total incl. `19` parity), zero em-dash & repo hygiene guards | `494` Python + `19` Parity = `513` |
 | **`bittensor-v11`** | `tests/unit/core/test_detector_and_chain.py -k bittensor` (`2`) + `tests/e2e/test_wave7_protocol_and_yuma.py` (`34`) + `tests/unit/security/test_stage_b_protocol_hardening.py -k bittensor` (`1`, real `btauth/1`) + `tests/unit/security/test_judge_audit_validator_wiring.py -k bittensor` (`1`, Rust sr25519 signature verified by the SDK) on `bittensor==11.3.11` (`0` skips enforced) | `38` Passed (`0` skips) |
 | **`browser-prober`** | `tests/e2e/test_browser_prober.py` (`16`) + live Chrome MV3 Chromium E2E `tests/e2e/test_extension_e2e.py` (`2`) on Playwright `1.65.3` (`0` skips enforced) | `18` Passed (`0` skips) |

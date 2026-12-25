@@ -1,3 +1,5 @@
+> **Archive Notice:** this mirrors the Checkpoint #2 PDF as submitted on Dec 23, 2026. Test counts, on-chain scores and plans below are from that time. Current facts: [README](../README.md), [evidence](../docs/evidence.md) and [limitations](../docs/LIMITATIONS.md).
+
 # Vantage - Checkpoint #2 Working Prototype Dossier (Track 1: Build a Subnet)
 
 **Hackathon:** 2026 Bittensor Global Hackathon (Nov 27, 2026 00:00 UTC+8 - **Jan 19, 2027 23:59 UTC+8** | Nov 26 23:00 - **Jan 19, 2027 22:59 WIB**)  

@@ -30,7 +30,7 @@ Archived in [`submission/PROPOSAL_CHECKPOINT_1.md`](PROPOSAL_CHECKPOINT_1.md) (P
 - [x] **2. Project Name:** `Vantage`
 - [x] **3. Your Telegram Account:** Operator Telegram handle (entered on form)
 - [x] **4. Your E-mail Address:** Entered on the form (not kept in git)
-- [x] **5. Project Description:** Short (288 chars) + full description
+- [x] **5. Project Description:** Short (277 chars) + full description
 - [x] **6. Selected Track:** `Track 1: Build a Subnet`
 - [x] **7. Doc Link:** `submission/Vantage_Checkpoint_1_Proposal.pdf`
 
@@ -40,7 +40,7 @@ Archived in [`submission/PROPOSAL_CHECKPOINT_1.md`](PROPOSAL_CHECKPOINT_1.md) (P
 
 Comprehensive prototype dossier is ready in [`submission/PROPOSAL_CHECKPOINT_2.md`](PROPOSAL_CHECKPOINT_2.md) (PDF: [`submission/Vantage_Checkpoint_2_Prototype.pdf`](Vantage_Checkpoint_2_Prototype.pdf)) and [`submission/PITCH_DECK.md`](PITCH_DECK.md):
 
-- [x] Working local cluster, 3-tier Rust runtime, offline prover & `Makefile` verified (`make install && make test && make e2e && make prove-mechanism && make test-foundry`; **`833` unique automated tests** across 6 CI jobs: `202` Cargo + `512` unique Python + `77/77` Foundry + `54/54` Web; `0/20` [`0.0%`] live Top-20 DeFi FPR; `20/20` synthetic kit-pattern recall; `16/16` attacks neutralized with `0 / 1,000,000` Py/Rust/TS drift)
+- [x] Working local cluster, 3-tier Rust runtime, offline prover & `Makefile` verified (`make install && make test && make e2e && make prove-mechanism && make test-foundry`; **`833` unique automated tests at submission time** (now `854`) across 6 CI jobs: `202` Cargo + `512` unique Python + `77/77` Foundry + `54/54` Web; `0/20` [`0.0%`] live Top-20 DeFi FPR; `20/20` synthetic kit-pattern recall; `16/16` attacks neutralized with `0 / 1,000,000` Py/Rust/TS drift)
 - [x] Formal mechanism spec & honest boundaries authored in [`docs/mechanism.md`](../docs/mechanism.md) and [`docs/LIMITATIONS.md`](../docs/LIMITATIONS.md) (Single-Mech + Liquid Alpha rationale, verifier-vs-solver asymmetric cost proof, 16-row red-team matrix, Mechanism v2 Reserve Burn UID 0 / 5-type blind canaries / cross-prefix collusion / false-positive penalty parity-locked across Python, Rust and TypeScript, `18% / 41% / 41%` emission rationale, Yuma3 collusion proof)
 - [x] Live Bittensor Testnet `NetUID 682` Mechanism v2 + Residential CGNAT + Subtensor EVM Chain 945 `VantageThreatRegistry.sol` v3 (`artifacts/phase3/testnet_proof.json`, Dec 15 settled `last_step = 8,664,943` / `head_block = 8,664,964`, `LiquidAlphaOn=True`, `WeightsVersion=2010`: Residential CGNAT `UID 4` `1.0x` [`0.828061` / `122.2236` TAO-alpha], `UID 0` reserve burn [`0.085161` / `160.1710` TAO-alpha], Azure Indonesia `UID 6` `0.25x` [`0.083528`], Azure HK `UID 7` `0.25x` [`0.003220`]; CRv3 `8664293-0009`, `8664432-0006`, `8664541-0006`; `9` live blind canaries; Epoch 43 `80.33%` reserve-burn fallback; `artifacts/phase3/evm_registry_v3_proof.json`, `0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`)
 - [x] Live Docker browser sandbox firewall runtime proof (`artifacts/phase3/docker_sandbox_proof.json`, non-root `UID 10001`, `18 iptables + 16 ip6tables` `OUTPUT` lines, `stealth_globals_hidden: true`, `0xf729269Db8F6A2D16C954E07F574C7C04c2cC24B`)
@@ -60,10 +60,10 @@ Comprehensive prototype dossier is ready in [`submission/PROPOSAL_CHECKPOINT_2.m
 - [ ] **Telegram Account\*** (max 300 chars): Verified operator Telegram handle (entered on HackQuest form)
 - [ ] **E-mail Address\*** (max 300 chars): Entered on the form (not kept in git)
 - [ ] **GitHub Repository Link\*** (max 300 chars): `https://github.com/wakhidpangestu/vantage-subnet`
-- [ ] **Project Description\*** (max 300 chars): Concise pitch within 300 chars (`288` chars ready in [`submission/SUBMISSION_ANSWERS.md`](SUBMISSION_ANSWERS.md))
+- [ ] **Project Description\*** (max 300 chars): Concise pitch within 300 chars (`277` chars ready in [`submission/SUBMISSION_ANSWERS.md`](SUBMISSION_ANSWERS.md))
 - [ ] **Project URL\*** (max 300 chars): `https://vantage-subnet.vercel.app`
 - [ ] **Wallet Address\*** (max 300 chars): Non-custodial USDC payout address (entered securely on HackQuest form)
-- [ ] **Anything else you'd like us to know? (Optional)** (max 300 chars): Scope disclosures & 6-job CI summary (`289` chars ready in [`submission/SUBMISSION_ANSWERS.md`](SUBMISSION_ANSWERS.md))
+- [ ] **Anything else you'd like us to know? (Optional)** (max 300 chars): Scope disclosures & 6-job CI summary (`296` chars ready in [`submission/SUBMISSION_ANSWERS.md`](SUBMISSION_ANSWERS.md))
 - [ ] **Testnet NetUID** (max 300 chars): Live Finney Testnet `NetUID 682` + dual-validator CRv3 proof + Chain 945 v3 `0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`
 - [ ] **Demo & Pitch Video Link\*** (max 300 chars): Unlisted YouTube links: [Pitch Video (01:12)](https://youtu.be/QcQGquOzdqk) and [Demo Video (01:07)](https://youtu.be/C5SYoOmjCgY)
 - [ ] **Live Judging Uptime Check (Jan 19 - Jan 23, 2027):** Verify Finney `NetUID 682` validator & miners remain continuously online throughout judging

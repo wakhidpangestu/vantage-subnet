@@ -6,7 +6,7 @@ This specification documents the exact reward, consensus, ASN verification, anti
 
 ## 1. Hard Gate (`passes_hard_gate` in `vantage-core` & `subnet/reward.py`)
 
-Every miner observation must pass four mandatory, fail-closed checks or immediately score **`0.0`** (non-finite inputs such as `NaN`, `Inf`, or boolean values also fail closed to `0.0`):
+Every miner observation must pass five mandatory, fail-closed checks or immediately score **`0.0`** (non-finite inputs such as `NaN`, `Inf`, or boolean values also fail closed to `0.0`):
 
 1. **Cryptographic & Evidence Integrity (`evidence_valid == True`):**
    - Valid sr25519 hotkey signature (`allow_hmac=False` strictly enforced in Bittensor mode; `subtle::ConstantTimeEq` for HMAC local gateway verification) bound to `expected_hotkey` and canonical SHA-256 `evidence_hash` covering immutable challenge fields (`task_id`, `task_type`, `target_url`, `target_region`, `probe_tier`, `nonce`, `deadline_ms`).
@@ -20,6 +20,8 @@ Every miner observation must pass four mandatory, fail-closed checks or immediat
    - Tier-1 fast HTTP probe bound: `5000 ms`.
    - Tier-2 / `playwright_readonly` browser probe bound (`DEFAULT_MAX_LATENCY_MS`): `12000 ms`.
    - Validator measures end-to-end RTT on the validator side so miners cannot self-report fake low latencies.
+5. **Usable Status (`status_class in ("ok", "waf_blocked")`):**
+   - Any other status, such as an error or a timeout, scores `0.0`.
 
 ---
 
@@ -95,7 +97,7 @@ Within each `(region_key, prefix_key)` per challenge:
 | Attack Vector | Defense Implemented in Rust & Python | External Infra Needed in Phase 3/4 |
 | :--- | :--- | :--- |
 | **Forged `rpc_calls` / Fake Labels** | Validator re-parses `evidence_html` with prose-safe `drainer_parser`; unattested `rpc_calls` are never scored unless signed via `sign_runtime_witness` / `verify_runtime_witness`. | Live container runtime attestation on distributed hosts. |
-| **Canary Detection & Selective Honesty** | Rotating canary kits (`/`, `/permit2-kit`, `/seaport-kit`) embed `<meta name="vantage-beacon">` without leaking secrets; failing any canary resets `EMA_i(t) = 0.0`. | Deploy neutral public canary origins blended into B2B traffic. |
+| **Canary Detection & Selective Honesty** | Rotating canary pages at unmarked `/<slug>` URLs, with the per-miner beacon in an ordinary `csrf-token` meta tag and no kit name; failing any canary resets `EMA_i(t) = 0.0`. | Deploy neutral public canary origins blended into B2B traffic. |
 | **Self-Reported ASN / Datacenter Spoofing** | `vantage-core` & `subnet/asn_verifier.py` automatically override 26 cloud/VPS ASNs (`DATACENTER_ASNS`), `DATACENTER_CIDRS`, and `VANTAGE_ASN_DB_PATH` entries to `datacenter` (`0.25x`), cap `miner_claimed_unverified` claims at `0.50x`, and keep `egress_verified` separate from `canary_beacon_passed`. | Deploy `scripts/servers/egress_witness_server.py` on 2-3 physical hosts so `external_witness_egress_ip` is verified on live public traffic. |
 | **Commercial Residential Proxy Farms (Residual Threat)** | IPv4 `/24` + IPv6 `/48` Sybil `1/k` decay, shared `__unverified_prefix__` bucketing, cross-prefix consensus (`>= 2` prefixes), `800ms` latency floor, cold-start EMA ramp-up (`prior = 0.0` on epoch 2+), PBQC relativistic RTT bounds, and behavioral/canary variance compress proxy-farm ROI. | Commercial residential proxy pools routing through genuine home IPs remain an honest residual threat; full physical residency hardware / 2PC-TLS (`vantage-tlsn` + Phase 4 `TranscriptCommitment`) attestation is documented in [`mechanism.md`](mechanism.md). |
 | **Validator Weight Copying** | `simulator/yuma_sim.py` models Yuma clipping + CRv3 weight-copying penalty; `scripts/ops/testnet_ops.py configure-crv3` configures CRv3 (`bittensor-drand`). On-chain NetUID 682 hyperparameters are LIVE (`commit_reveal_weights_enabled=True`, `commit_reveal_period=1`, `yuma3_enabled=True`, `liquid_alpha_enabled=True`, `weights_version=2010`, `immunity_period=5000`) with dual-validator commits (Validator #2 `8616333-0008` revealed at round `34645029`; Validator #1 `8616375-0006` committed for round `34646471`). | Retire `UID 2` and `UID 3`, which share the owner coldkey. The subnet runs without a break since Dec 23, 2026, planned to Jan 23, 2027. |

@@ -234,7 +234,7 @@ function StepWidget({ idx }: { idx: number }) {
       <div className="w-full max-w-[600px] rounded-card border border-white/[.08] bg-[#131315] p-4 shadow-soft">
         <div className="flex items-center justify-between border-b border-white/[.06] pb-2.5 font-mono text-[11.5px]">
           <span className="text-fg">yuma_crv3_epoch</span>
-          <span className="text-fg">block 8,664,964 · 8 UIDs</span>
+          <span className="text-fg">Dec 15 · block 8,664,964</span>
         </div>
         <pre className="mt-3 overflow-x-auto font-mono text-[11.5px] leading-relaxed text-body">
 {`S_i = (
@@ -244,7 +244,7 @@ function StepWidget({ idx }: { idx: number }) {
 ) * tier_mult * sybil_1_over_k;`}
         </pre>
         <div className="mt-2 font-mono text-[11px] text-green">
-          NetUID 682 CRv3 · last_step 8,664,943 · UID 4 (0.8281, 1.0x) &amp; UID 0 burn (0.0852)
+          NetUID 682 CRv3 · settled Dec 15 · UID 4 (0.8281, 1.0x) &amp; UID 0 burn (0.0852)
         </div>
       </div>
     );
