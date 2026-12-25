@@ -94,7 +94,7 @@ Full math and the 16 tested attacks: [`docs/mechanism.md`](docs/mechanism.md).
 | **Public scans** | Two cloud miners (UID 6 and UID 7) open each submitted URL since Dec 24, 2026. No site is called safe yet, because that takes a home miner |
 | **Home regions covered** | One (Indonesia). Every miner so far is run by the project |
 | **Threat registry** | Live on Subtensor EVM chain 945, one anchored epoch (14 clean sites, no threats yet) |
-| **Detection evidence** | `0/20` false positives on live top DeFi sites. Page-level drainer recall is measured on synthetic snippets only. Domain model on later real domains: `51.9%` of new MetaMask entries flagged, `0.08%` of popular sites wrongly flagged |
+| **Detection evidence** | `0/20` false positives on live top DeFi sites. The page detector flags `13.0%` of `685` readable pages from public phishing lists and misses the rest ([test](docs/real-world-evidence.md#5-how-many-real-phishing-pages-the-page-detector-recognises)). Domain model on later real domains: `51.9%` of new MetaMask entries flagged, `0.08%` of popular sites wrongly flagged |
 | **Customers** | None yet; billing is off |
 
 Receipts for each row are in [`docs/evidence.md`](docs/evidence.md). What does not work yet is in [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md).

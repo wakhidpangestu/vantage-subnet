@@ -550,6 +550,7 @@ pub fn has_hard_malicious_signal(signals: &[String]) -> bool {
             || s.starts_with("brand_impersonation:")
             || s.starts_with("free_host_crypto_lure:")
             || s.starts_with("typosquat:")
+            || s.starts_with("posing:")
             || s == "suspicious_multi_hyphen_host"
             || s == "punycode_homograph"
     })
@@ -1011,13 +1012,180 @@ pub fn analyze_phishing_lure(
     }
 }
 
-/// Convenience wrapper that parses HTML title and visible text before calling `analyze_phishing_lure`.
+const LURE_NAME_STARTS: &[&str] = &[
+    "claim",
+    "airdrop",
+    "vote",
+    "voting",
+    "presale",
+    "migrat",
+    "reward",
+    "verif",
+    "proposal",
+    "allocation",
+];
+const LURE_NAME_ENDS: &[&str] = &["vote", "voter", "claim", "airdrop", "rewards", "presale"];
+const LURE_NAME_WORDS: &[&str] = &["advent", "bonus", "event", "secure", "support", "recovery"];
+const NOT_LURE_WORDS: &[&str] = &["devote", "reclaim", "disclaim"];
+const LOGIN_BRANDS: &[&str] = &[
+    "amazon",
+    "apple",
+    "coinbase",
+    "facebook",
+    "google",
+    "instagram",
+    "kraken",
+    "meta",
+    "microsoft",
+    "netflix",
+    "office 365",
+    "outlook",
+    "paypal",
+    "roblox",
+    "shopee",
+    "telegram",
+    "whatsapp",
+    "yahoo",
+];
+
+struct PosingRegexes {
+    copy_comment: Regex,
+    own_address_tag: Regex,
+    address_value: Regex,
+    anchor_host: Regex,
+    password_input: Regex,
+}
+
+fn posing_regexes() -> &'static PosingRegexes {
+    static RE: OnceLock<PosingRegexes> = OnceLock::new();
+    RE.get_or_init(|| {
+        let re = |pattern: &str| Regex::new(pattern).expect("valid posing regex");
+        PosingRegexes {
+            copy_comment: re(
+                r"(?i)(?:saved from url=\([0-9]+\)|mirrored from )[ ]*(?:https?://)?([a-z0-9.-]+)",
+            ),
+            own_address_tag: re(
+                r"(?i)<link\b[^>]*\bcanonical\b[^>]*>|<meta\b[^>]*\bog:url\b[^>]*>",
+            ),
+            address_value: re(r#"(?i)\b(?:href|content)[ ]*=[ ]*["']?https?://([a-z0-9.-]+)"#),
+            anchor_host: re(r#"(?i)<a\b[^>]*\bhref[ ]*=[ ]*["']?https?://([a-z0-9.-]+)"#),
+            password_input: re(r#"(?i)<input\b[^>]*\btype[ ]*=[ ]*["']?password"#),
+        }
+    })
+}
+
+/// The part of a host one owner controls. Customers of a free host are separate owners.
+fn site_owner(host: &str) -> String {
+    let host = host.to_lowercase();
+    let labels: Vec<&str> = host.trim_matches('.').split('.').collect();
+    for i in 1..labels.len() {
+        if FREE_HOST_SUFFIXES.contains(&labels[i..].join(".").as_str()) {
+            return labels[i - 1..].join(".");
+        }
+    }
+    let n = labels.len();
+    let two_part_suffix = n > 2 && labels[n - 1].len() == 2 && labels[n - 2].len() <= 3;
+    labels[n.saturating_sub(if two_part_suffix { 3 } else { 2 })..].join(".")
+}
+
+fn is_lure_name(label: &str) -> bool {
+    label.split('-').any(|part| {
+        LURE_NAME_WORDS.contains(&part)
+            || (!NOT_LURE_WORDS.contains(&part)
+                && (LURE_NAME_STARTS.iter().any(|s| part.starts_with(s))
+                    || LURE_NAME_ENDS.iter().any(|s| part.ends_with(s))))
+    })
+}
+
+/// Signs that the page at `domain` is a copy of, or stands in for, another owner's site.
+/// Mirrors `subnet.detector.drainer_parser.posing_signals`.
+pub fn posing_signals(domain: &str, title: &str, visible_text: &str, html: &str) -> Vec<String> {
+    let host = domain.trim().trim_end_matches('.').to_lowercase();
+    if host.is_empty() || is_any_official_origin(&host) {
+        return Vec::new();
+    }
+    let re = posing_regexes();
+    let owner = site_owner(&host);
+    let label = owner.split('.').next().unwrap_or_default();
+    let lure = is_lure_name(label);
+    let squeezed = label.replace('-', "");
+    let named_after = |other: &str| {
+        let name = other.split('.').next().unwrap_or_default().replace('-', "");
+        // A name that only adds digits is usually the owner's own mirror (goal.example, goal7.example).
+        let rest = squeezed.replacen(&name, "", 1);
+        name.len() >= 4
+            && squeezed.contains(&name)
+            && name != squeezed
+            && !rest.chars().all(|c| c.is_ascii_digit())
+    };
+    let other_owner = |found: &str| {
+        let other = site_owner(found);
+        (found.trim_matches('.').contains('.') && other != owner).then_some(other)
+    };
+
+    let mut signals = Vec::new();
+    if re
+        .copy_comment
+        .captures_iter(html)
+        .any(|c| other_owner(&c[1]).is_some())
+    {
+        signals.push("posing:copied_page".to_string());
+    }
+    if re.own_address_tag.find_iter(html).any(|tag| {
+        re.address_value
+            .captures_iter(tag.as_str())
+            .filter_map(|c| other_owner(&c[1]))
+            .any(|other| lure || named_after(&other))
+    }) {
+        signals.push("posing:claims_other_address".to_string());
+    }
+    if lure
+        && re
+            .anchor_host
+            .captures_iter(html)
+            .filter_map(|c| other_owner(&c[1]))
+            .any(|other| named_after(&other))
+    {
+        signals.push("posing:lure_name_of_linked_site".to_string());
+    }
+    let squash = |text: &str| {
+        text.to_lowercase()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let text = squash(visible_text);
+    if lure && (text.contains("connect wallet") || text.contains("connect your wallet")) {
+        signals.push("posing:wallet_prompt_on_lure_name".to_string());
+    }
+    if matched_free_host(&host).is_some() {
+        let head = squash(title);
+        if LOGIN_BRANDS.iter().any(|brand| {
+            has_ascii_token(&head, brand)
+                && (head == *brand
+                    || squeezed.contains(&brand.replace(' ', ""))
+                    || re.password_input.is_match(html))
+        }) {
+            signals.push("posing:brand_page_on_free_host".to_string());
+        }
+    }
+    signals
+}
+
+/// Parses HTML title and visible text for `analyze_phishing_lure`, then runs `posing_signals` on the page.
 pub fn analyze_phishing_lure_html(target_url: &str, domain: &str, html: &str) -> PhishingAnalysis {
     if html.trim().is_empty() {
         return analyze_phishing_lure(target_url, domain, "", "");
     }
     let parts = extract_dom_parts(html);
-    analyze_phishing_lure(target_url, domain, &parts.title, &parts.visible_text)
+    let mut found = analyze_phishing_lure(target_url, domain, &parts.title, &parts.visible_text);
+    let posing = posing_signals(domain, &parts.title, &parts.visible_text, html);
+    if !posing.is_empty() {
+        found.signals.extend(posing);
+        found.risk_score = found.risk_score.max(0.80);
+        found.is_phishing = true;
+    }
+    found
 }
 
 /// Return true when a non-canary, non-punycode HTTP <400 frontend serves identical

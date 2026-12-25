@@ -46,6 +46,7 @@ It opens the hotkey made in step 2, finds your UID on chain and your region and 
 - **No open port is needed.** The miner fetches its work from a relay, so it runs behind CGNAT and on mobile connections.
 - **Your keys stay on your machine.** The hotkey signs locally, and the coldkey is never used.
 - **You need nobody's approval.** The relay takes the list of registered hotkeys from the validator. That list is refreshed once per round, so for about 20 minutes after you register you can see `relay answered 401`. The miner keeps trying by itself.
+- **Your miner opens real phishing pages.** That is the job. It only reads them: it submits nothing and holds no browser wallet. The owner of such a page sees your IP address, and with Chromium installed the page's scripts run in a separate headless browser. Do not mine from a network where such visits are not allowed.
 - **Covered countries today:** Indonesia, Singapore, Brazil, Germany and the United States. From anywhere else `vantage-join` stops, because a miner must not claim a region it is not in.
 
 ## 4. Other ways to run

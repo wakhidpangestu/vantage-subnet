@@ -537,6 +537,13 @@ def test_rust_parity_structural_dom_and_anti_gaming(rust_parity_payload: Dict[st
         assert py_phish.is_phishing is bool(vec["is_phishing"]), vec["label"]
         assert py_phish.risk_score == pytest.approx(float(vec["risk_score"]), abs=1e-6), vec["label"]
         assert py_phish.signals == vec["signals"], vec["label"]
+    posing = {v["label"]: v["signals"] for v in rust_parity_payload["phishing_lure_vectors"]}
+    assert posing["posing_saved_copy"] == ["posing:copied_page"]
+    assert posing["posing_canonical"] == ["posing:claims_other_address"]
+    assert posing["posing_lure_name"] == ["posing:lure_name_of_linked_site", "posing:wallet_prompt_on_lure_name"]
+    assert posing["posing_brand_on_free_host"] == ["posing:brand_page_on_free_host"]
+    assert posing["real_site_second_address"] == posing["real_site_numbered_mirror"] == []
+    assert posing["real_article_about_a_brand"] == []
     assert (
         is_symmetric_static_web3_surface(
             "portal-moonpay-----cdn.gitbook.io",

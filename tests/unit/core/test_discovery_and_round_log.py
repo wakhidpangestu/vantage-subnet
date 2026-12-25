@@ -28,6 +28,7 @@ from subnet.discovery_baseline import (
 )
 from subnet.reward import MinerObservation
 from subnet.round_log import recompute_weights
+from subnet.target_feed import CHAIN_LIST, THREAT_FEEDS, TargetFeed
 from subnet.validator import BaseValidator
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -108,6 +109,54 @@ def test_snapshot_build_and_load(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="no domains"):
         build_snapshot(PUBLIC_BLOCKLISTS, lambda _url: b"[]")
+
+    # The same lists feed ordinary rounds with real sites. Only a certain answer is graded.
+    lure = "<title>MetaMask airdrop</title><p>Claim your airdrop, connect wallet now.</p>" + "<p>text</p>" * 30
+    plain = "<title>Weather</title><p>Sunny.</p>" + "<p>text</p>" * 30
+    pages = {
+        "https://metamask-gift.example/": (200, lure),
+        "https://emptied.example/": (200, plain),
+        "https://dead.example/": (404, lure),
+        "https://chain.example/": (200, plain),
+        "https://listed-chain.example/": (200, plain),
+        "https://live-listed.example/": (200, plain),
+    }
+    chains = [{"infoURL": "https://chain.example/docs"}, {"infoURL": "https://listed-chain.example"}, {"name": "x"}]
+    chains.append({"infoURL": "https://live-listed.example"})  # only today's list names it, not the snapshot
+    lists = {
+        THREAT_FEEDS[0][1]: b'{"blacklist": ["dead.example", "metamask-gift.example"]}',
+        THREAT_FEEDS[1][1]: b'["emptied.example", "live-listed.example"]',
+        CHAIN_LIST: json.dumps(chains).encode(),
+    }
+
+    def fetch(url: str, **_kw: object) -> tuple[int, str, str, list[str], None]:
+        status, html = pages.get(url, (0, ""))
+        return status, html, "", [], None
+
+    known = DiscoveryBaseline.from_domains(["listed-chain.example"])
+    feed = TargetFeed(blocklist=known, download=lists.__getitem__, fetch=fetch)
+    drawn = {(t.url, t.truth) for t in (feed.draw() for _ in range(400)) if t}
+    assert drawn == {
+        ("https://metamask-gift.example/", "phishing_risk"),
+        ("https://emptied.example/", None),
+        ("https://live-listed.example/", None),
+        ("https://chain.example/", "clean"),
+    }
+    # Without any download the round still gets an answer: nothing to draw, never an exception.
+    assert TargetFeed(download=lambda _url: b"broken", fetch=lambda *_a, **_k: (0, "", "", [], "down")).draw() is None
+    # A missing threat list means nobody can call a real site clean.
+    partial = {**lists, THREAT_FEEDS[1][1]: b"broken"}
+    feed = TargetFeed(download=partial.__getitem__, fetch=fetch)
+    assert "clean" not in {t.truth for t in (feed.draw() for _ in range(100)) if t}
+    # Dead sites cost at most the time budget plus the one fetch that was running.
+    now = [0.0]
+
+    def slow(*_a: object, **_k: object) -> tuple[int, str, str, list[str], str]:
+        now[0] += 5.0
+        return 0, "", "", [], "timeout"
+
+    assert TargetFeed(download=lists.__getitem__, fetch=slow, clock=lambda: now[0]).draw() is None
+    assert now[0] <= 65.0
 
 
 def test_grades_only_ever_add_to_the_neutral_score() -> None:

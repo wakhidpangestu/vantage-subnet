@@ -215,10 +215,10 @@ def build_snapshot(sources: Sequence[Tuple[str, str]], fetch: Any) -> Dict[str, 
     }
 
 
-def fetch_bytes(url: str) -> bytes:
+def fetch_bytes(url: str, timeout_s: float = 60.0) -> bytes:
     import httpx
 
-    resp = httpx.get(url, timeout=60.0, follow_redirects=True)
+    resp = httpx.get(url, timeout=timeout_s, follow_redirects=True)
     resp.raise_for_status()
     return resp.content
 

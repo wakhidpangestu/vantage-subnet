@@ -63,7 +63,7 @@ def test_a_fixed_verdict_earns_nothing_and_an_honest_one_keeps_full_skill(
             )
             wallet = type("W", (), {"hotkey": val_kp})()
 
-            def step(target: str, kit: str | None) -> dict[int, float]:
+            def step(target: str, kit: str | None, truth: str | None = None) -> dict[int, float]:
                 is_canary = kit is not None
                 responses, weights = run_validator_step(
                     validator,
@@ -79,6 +79,7 @@ def test_a_fixed_verdict_earns_nothing_and_an_honest_one_keeps_full_skill(
                     canary_beacon_secret=SECRET if is_canary else None,
                     canary_registry=registry if is_canary else None,
                     canary_kit=kit,
+                    known_truth=truth,
                 )
                 assert len(responses) == 3
                 if is_canary:
@@ -89,11 +90,27 @@ def test_a_fixed_verdict_earns_nothing_and_an_honest_one_keeps_full_skill(
             for kit in CANARY_KIT_ROTATION:
                 step(canary, kit)
             weights = step(f"{organic}/docs", None)
+            canary_only = {uid: dict(grades) for uid, grades in validator._canary_grades.items()}
+
+            # Real sites with a certain answer count too, so spotting the test pages is not enough.
+            step(f"{organic}/docs", None, "clean")
+            step(f"{organic}/metamask-airdrop-claim", None, "phishing_risk")
+            step(f"{organic}/docs", None, "phishing_risk")  # the page shows no threat, so nobody is graded
 
     assert validator._miner_telemetry[HONEST]["geo_score"] == 1.0
     assert not validator.fabrication_penalized_uids()
     assert validator.detection_skills(keys) == {HONEST: 1.0, ALWAYS_CLEAN: 0.0, ALWAYS_MALICIOUS: 0.0}
     assert weights == {HONEST: 1.0, ALWAYS_CLEAN: 0.0, ALWAYS_MALICIOUS: 0.0}
+
+    added = {
+        uid: {kind: grades[kind][len(canary_only[uid][kind]) :] for kind in grades}
+        for uid, grades in validator._canary_grades.items()
+    }
+    assert added == {
+        HONEST: {"threat": [1], "clean": [1]},
+        ALWAYS_CLEAN: {"threat": [0], "clean": [1]},
+        ALWAYS_MALICIOUS: {"threat": [1], "clean": [0]},
+    }
 
     logs = [json.loads(p.read_text()) for p in sorted((tmp_path / "rounds").glob("*.json"))]
     assert all(recompute_weights(log) == {int(k): v for k, v in log["weights"].items()} for log in logs)
