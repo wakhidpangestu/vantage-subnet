@@ -31,7 +31,13 @@ from subnet.detector.drainer_parser import (
     analyze_html,
     analyze_phishing_lure_html,
 )
-from subnet.discovery_baseline import DiscoveryBaseline, fetch_bytes, left_the_site, normalize_domain
+from subnet.discovery_baseline import (
+    DiscoveryBaseline,
+    fetch_bytes,
+    left_the_site,
+    normalize_domain,
+    parse_blocklist,
+)
 from subnet.miner import fetch_url_compat
 
 THREAT_FEEDS: Tuple[Tuple[str, str], ...] = (
@@ -45,6 +51,9 @@ NEWEST_PER_FEED = 1000
 REFRESH_S = 6 * 3600.0
 RETRY_S = 900.0
 MAX_TRIES = 12
+# After this many seconds the round goes to the fallback targets instead of waiting for a dead list or site.
+DRAW_BUDGET_S = 60.0
+DOWNLOAD_TIMEOUT_S = 15.0
 MIN_PAGE_CHARS = 200
 
 # What answers on a dead or guarded address: hosting placeholders, takedown notes and bot checks.
@@ -85,6 +94,10 @@ def chain_sites(body: bytes) -> List[str]:
     return sorted(hosts - {""})
 
 
+def download_list(url: str) -> bytes:
+    return fetch_bytes(url, timeout_s=DOWNLOAD_TIMEOUT_S)
+
+
 def page_flagged(url: str, html: str) -> bool:
     host = (urlsplit(url).hostname or "").rstrip(".").lower()
     return analyze_html(html).is_malicious or analyze_phishing_lure_html(url, host, html).is_phishing
@@ -97,7 +110,7 @@ class TargetFeed:
         self,
         *,
         blocklist: Optional[DiscoveryBaseline] = None,
-        download: Callable[[str], bytes] = fetch_bytes,
+        download: Callable[[str], bytes] = download_list,
         fetch: Callable[..., Tuple[int, str, str, List[str], Optional[str]]] = fetch_url_compat,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -108,19 +121,28 @@ class TargetFeed:
         self._fetch = fetch
         self._clock = clock
         self._threats: Dict[str, List[str]] = {}
+        self._listed: Dict[str, DiscoveryBaseline] = {}  # every entry of each list, not only the newest
         self._refresh_at = float("-inf")
 
-    def _refresh(self) -> None:
+    def _refresh(self, deadline: float) -> None:
         if self._clock() < self._refresh_at:
             return
         failed = False
         for name, url in THREAT_FEEDS:
+            if self._clock() >= deadline:
+                failed = True
+                break
             try:
-                self._threats[name] = newest_entries(name, self._download(url))
+                body = self._download(url)
+                newest = newest_entries(name, body)
+                self._listed[name] = DiscoveryBaseline.from_domains(parse_blocklist(body.decode("utf-8")))
+                self._threats[name] = newest
             except Exception as exc:
                 failed = True
                 log.warning("target_feed_download_failed feed=%s err=%s", name, type(exc).__name__)
         try:
+            if self._clock() >= deadline:
+                raise TimeoutError
             self._real = sorted({*self._brands, *chain_sites(self._download(CHAIN_LIST))})
         except Exception as exc:
             failed = True
@@ -138,12 +160,22 @@ class TargetFeed:
             return None
         return None if left_the_site(url, str(seen.get("final_url") or url)) else html
 
+    def _on_no_list(self, url: str) -> bool:
+        """No threat list names the site. False too while a list is missing: then nobody can say."""
+        if len(self._listed) < len(THREAT_FEEDS):
+            return False
+        known = [*self._listed.values(), *([self._blocklist] if self._blocklist else [])]
+        return not any(entries.is_listed(url) for entries in known)
+
     def draw(self) -> Optional[RoundTarget]:
-        """A live site for this round, or None when nothing could be opened."""
-        self._refresh()
+        """A live site for this round, or None when nothing could be opened in time."""
+        deadline = self._clock() + DRAW_BUDGET_S
+        self._refresh(deadline)
         lists = [urls for urls in self._threats.values() if urls]
         threat = secrets.randbelow(2) == 1
         for attempt in range(2 * MAX_TRIES):
+            if self._clock() >= deadline:
+                break
             if attempt == MAX_TRIES:
                 threat = not threat  # one side has nothing alive right now, so use the other
             if threat and not lists:
@@ -156,6 +188,6 @@ class TargetFeed:
             if threat:
                 return RoundTarget(url, "phishing_risk" if flagged else None)
             # A real site that trips the analyzer or a list would teach miners to accuse it.
-            if not flagged and not (self._blocklist and self._blocklist.is_listed(url)):
+            if not flagged and self._on_no_list(url):
                 return RoundTarget(url, "clean")
         return None
