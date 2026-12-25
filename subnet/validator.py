@@ -43,6 +43,7 @@ from subnet.miner import fetch_url_compat
 from subnet.prober.browser_prober import MUTATING_RPC_METHODS
 from subnet.auth import sign_btauth_request, sign_request
 from subnet.canary import (
+    ALLOWED_REGIONS,
     canary_beacon_token,
     canary_expected_verdict,
     kit_canary_base,
@@ -3459,7 +3460,7 @@ class BaseValidator:
                 "latency_ms": float(obs.latency_ms),
                 "correctness": float(obs.correctness),
                 "geo_score": float(obs.geo_score),
-                "status_class": obs.status_class if hard_gate_ok else "canary_slashed",
+                "status_class": obs.status_class if obs.canary_passed else "canary_slashed",
                 "network_witness": witness,
             }
             if uid_int in outlier_flags_by_uid:
@@ -3902,6 +3903,11 @@ def _issue_per_miner_challenges(
 ) -> List[VantageProbeSynapse]:
     """One challenge per ``(miner_uid, hotkey)``: own ``task_id``, own 128-bit nonce.
 
+    Each miner is asked about the region it claimed in its last answer, and ``target_region`` is for
+    a miner that has not answered yet. A miner fails the geo gate for any region but its own, so
+    asking everybody about one region would zero the miners of every other region that round. The
+    claim earns nothing by itself: only a canary for that region verifies it.
+
     For canary rounds with a ``canary_registry``, each miner also gets its own canary URL with an
     opaque slug, and the beacon for that miner's ``(nonce, region, hotkey)`` is registered with
     the validator-controlled canary origin. The miner sees an ordinary URL and no special
@@ -3910,6 +3916,9 @@ def _issue_per_miner_challenges(
     out: List[VantageProbeSynapse] = []
     for uid, hk in bindings:
         url = target_url
+        last_seen = validator._miner_telemetry.get(int(uid), {}) if uid is not None else {}
+        claimed = str(last_seen.get("region") or "").strip()
+        region = claimed if claimed in ALLOWED_REGIONS else target_region
         slug: Optional[str] = None
         if canary_registry is not None and task_type == "canary":
             slug = new_slug()
@@ -3917,7 +3926,7 @@ def _issue_per_miner_challenges(
             url = per_miner_canary_url(base, slug)
         syn = validator.build_challenge(
             target_url=url,
-            target_region=target_region,
+            target_region=region,
             probe_tier=probe_tier,
             task_type=task_type,
             payload=payload,
@@ -3929,7 +3938,7 @@ def _issue_per_miner_challenges(
             rec = validator._issued_challenges.get(syn.task_id)
             if isinstance(rec, dict):
                 rec["canary_kit"] = canary_kit
-                rec["expected_verdict"] = canary_expected_verdict(canary_kit, target_region)
+                rec["expected_verdict"] = canary_expected_verdict(canary_kit, region)
         if slug is None and task_type == "canary":
             # No registry means no per-miner beacon exists on the canary origin, so a beacon
             # mismatch here proves nothing about the miner: never latch a fabrication penalty.
@@ -3941,7 +3950,7 @@ def _issue_per_miner_challenges(
             if isinstance(rec, dict):
                 rec["canary_slug"] = slug
             try:
-                canary_registry.register(slug, nonce=syn.nonce, region=target_region, hotkey=hk)
+                canary_registry.register(slug, nonce=syn.nonce, region=region, hotkey=hk)
             except Exception as exc:
                 rec = validator._issued_challenges.get(syn.task_id)
                 if isinstance(rec, dict):
@@ -4328,7 +4337,7 @@ def run_validator_step(
                         eff_relay_url,
                         r_syn,
                         target_uid=r_uid,
-                        target_region=target_region,
+                        target_region=r_syn.target_region,
                         keypair=signer_kp,
                         hmac_secret=use_hmac,
                         hotkey=val_hk,
@@ -4430,7 +4439,7 @@ def run_validator_step(
                     eff_relay_url,
                     sub_chal,
                     target_uid=target_uid,
-                    target_region=target_region,
+                    target_region=sub_chal.target_region,
                     keypair=signer_kp,
                     hmac_secret=validator.hmac_secret,
                     client=client,
