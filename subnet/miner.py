@@ -665,9 +665,11 @@ class BaseMiner:
         if synapse.probe_tier == "tier2_browser" and not isinstance(payload.get("html"), str):
             strict_tier2 = os.getenv("VANTAGE_REQUIRE_PLAYWRIGHT_FOR_TIER2", "").strip() == "1"
             if strict_tier2 or not _is_unit_mocked_http_prober():
-                # Give the browser only part of the deadline. If it cannot load the page in
-                # that time, the plain HTTP fetch below gets what is left of the deadline.
-                browser_budget_s = min(TIER2_BROWSER_BUDGET_S, deadline_s * 0.6)
+                # Give the browser only part of the deadline, so the plain HTTP fetch below can
+                # use what is left. Strict mode has no HTTP fallback, so it keeps the full deadline.
+                browser_budget_s = deadline_s
+                if not strict_tier2:
+                    browser_budget_s = min(TIER2_BROWSER_BUDGET_S, deadline_s * 0.6)
                 try:
                     browser_out = self._probe_playwright_readonly(
                         synapse,

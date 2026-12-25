@@ -826,6 +826,12 @@ def test_tier2_browser_budget_leaves_deadline_for_http_fallback(
     assert http_timeouts["timeout_s"] >= 12.0 - TIER2_BROWSER_BUDGET_S - 0.5
     assert http_timeouts["timeout_s"] <= 12.0
 
+    # Strict mode has no HTTP fallback, so the browser keeps the whole deadline.
+    monkeypatch.setenv("VANTAGE_REQUIRE_PLAYWRIGHT_FOR_TIER2", "1")
+    miner.handle(VantageProbeSynapse.from_dict(syn.to_dict()))
+    assert seen["browser_timeout_s"] == pytest.approx(12.0)
+    monkeypatch.delenv("VANTAGE_REQUIRE_PLAYWRIGHT_FOR_TIER2", raising=False)
+
 
 def test_browser_pool_reuses_and_recycles_chromium_and_bounds_concurrency(
     monkeypatch: pytest.MonkeyPatch,
