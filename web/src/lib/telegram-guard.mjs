@@ -2891,6 +2891,49 @@ function defang(host) {
 
 let commandsPublished = false;
 
+/** @type {{ at: number; value: Record<string, unknown> } | null} */
+let deliveryCache = null;
+
+/**
+ * Whether Telegram itself delivers messages to this webhook. Holds nothing secret; asked at most once a minute.
+ * @param {{ env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; now?: number }} [options]
+ */
+export async function getTelegramDelivery(options = {}) {
+  const env = options.env || process.env;
+  const fetchImpl = options.fetchImpl || fetch;
+  const now = options.now ?? Date.now();
+  const botToken = normalizeTelegramBotToken(env.TELEGRAM_BOT_TOKEN);
+  if (!botToken) return { ok: false, detail: "No bot token configured" };
+  if (deliveryCache && now - deliveryCache.at < 60_000) return deliveryCache.value;
+  const ask = async (method) => {
+    const res = await fetchImpl(`https://api.telegram.org/bot${botToken}/${method}`, {
+      signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
+    });
+    const body = await res.json();
+    if (!body?.ok) throw new Error(body?.description || `HTTP ${res.status}`);
+    return body.result;
+  };
+  let value;
+  try {
+    const [me, hook] = await Promise.all([ask("getMe"), ask("getWebhookInfo")]);
+    const time = (seconds) => (seconds ? new Date(seconds * 1000).toISOString() : null);
+    value = {
+      ok: String(hook.url || "").endsWith("/api/telegram"),
+      bot: `@${me.username}`,
+      reads_all_group_messages: me.can_read_all_group_messages === true,
+      webhook_host: hook.url ? new URL(hook.url).host : null,
+      pending_updates: hook.pending_update_count ?? null,
+      allowed_updates: hook.allowed_updates ?? "default",
+      last_error_at: time(hook.last_error_date),
+      last_error: hook.last_error_message ? sanitizeTelegramError(hook.last_error_message, botToken) : null,
+    };
+  } catch (err) {
+    value = { ok: false, detail: sanitizeTelegramError(err instanceof Error ? err.message : String(err), botToken) };
+  }
+  deliveryCache = { at: now, value };
+  return value;
+}
+
 /** Puts the commands in Telegram's own menu button. Once per instance is enough. */
 async function publishCommands(fetchImpl, botToken) {
   if (commandsPublished) return;

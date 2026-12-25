@@ -14,6 +14,7 @@ import {
   clampCallbackData,
   extractTelegramCommandAndUrl,
   getChatRegion,
+  getTelegramDelivery,
   getNetworkStatusForTelegram,
   handleTelegramUpdate,
   inspectRpcTxForTelegram,
@@ -876,4 +877,30 @@ test("list knowledge: a look-alike becomes a caution, an established site is not
     publicCheckImpl: async () => ({ ok: true, blocked: false, known_site: true, verdict: "UNKNOWN_UNSCANNED" }),
   });
   assert.equal(known.verdict, "UNVERIFIED");
+});
+
+test("the health check reports Telegram delivery without leaking the token", async () => {
+  let calls = 0;
+  const options = {
+    env: { TELEGRAM_BOT_TOKEN: "999:secret" },
+    now: 1,
+    fetchImpl: async (url) => {
+      calls += 1;
+      const result = String(url).endsWith("getMe")
+        ? { username: "vantage_subnet_bot", can_read_all_group_messages: false }
+        : {
+            url: "https://vantage-subnet.vercel.app/api/telegram",
+            pending_update_count: 0,
+            last_error_date: 1,
+            last_error_message: "failed /bot999:secret/x",
+          };
+      return new Response(JSON.stringify({ ok: true, result }), { status: 200 });
+    },
+  };
+  const first = await getTelegramDelivery(options);
+  assert.equal(first.ok, true);
+  assert.equal(first.pending_updates, 0);
+  assert.equal(JSON.stringify(first).includes("secret"), false);
+  await getTelegramDelivery({ ...options, now: 2 });
+  assert.equal(calls, 2, "the second request is answered from memory");
 });

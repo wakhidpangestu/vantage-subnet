@@ -873,7 +873,9 @@ function decideVerdict(gatewayData, pub, local) {
     });
   }
 
-  const namePlausible = known || (data.punycode_homograph === true && !local.isPhishing && !local.punycodeHomograph);
+  // Without the list, the gateway's wider name match needs the stricter local check to agree.
+  const unconfirmed = !pub && !local.isPhishing;
+  const namePlausible = known || unconfirmed || (data.punycode_homograph === true && !local.isPhishing && !local.punycodeHomograph);
   if (isPhishingOrCloakedResult(data) && namePlausible && isNameOnlyThreat(data)) {
     return Object.assign(data, {
       blocked: false,
@@ -882,7 +884,9 @@ function decideVerdict(gatewayData, pub, local) {
       verdict: "CAUTION_LOOKALIKE_DOMAIN",
       reason: known
         ? "The name resembles a wallet brand, but this is a known site."
-        : "The address uses international characters. Make sure it is the site you meant.",
+        : data.punycode_homograph === true
+          ? "The address uses international characters. Make sure it is the site you meant."
+          : "The name resembles a wallet brand. Check the address before you connect a wallet.",
       risk_score: Math.min(Number(data.risk_score || 0), 0.35)
     });
   }
@@ -1040,9 +1044,10 @@ async function fetchUrlVerdict(safeUrl, settings) {
     gatewayErr = err;
   }
 
-  // When the name check or the gateway already says danger, warn now: a slow list lookup must not hold
-  // the warning back while the page is usable.
-  const alreadyDangerous = local.isPhishing || Boolean(data && (data.blocked === true || data.is_cloaked === true));
+  // When the danger is already clear, warn now: a slow list lookup must not hold the warning back while
+  // the page is usable. A gateway block for the name alone waits, because the list knows real sites.
+  const alreadyDangerous =
+    local.isPhishing || Boolean(data && isPhishingOrCloakedResult(data) && !isNameOnlyThreat(data));
   const pub = alreadyDangerous
     ? await Promise.race([publicCheck, new Promise((resolve) => setTimeout(resolve, LIST_GRACE_MS, null))])
     : await publicCheck;
