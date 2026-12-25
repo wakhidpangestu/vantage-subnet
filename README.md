@@ -15,7 +15,7 @@
 <p align="center">
   <a href="https://github.com/wakhidpangestu/vantage-subnet/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/Bittensor-NetUID%20682%20(CRv3%20%2B%20Yuma3%20%2B%20Liquid%20Alpha)-FF451A?style=flat-square" alt="Bittensor NetUID 682" /></a>
   <img src="https://img.shields.io/badge/Engine-Hybrid%20Rust--First%203--Tier-18181B?style=flat-square" alt="Hybrid Rust-First 3-Tier Runtime" />
-  <img src="https://img.shields.io/badge/CI%20Tests-845%20Passing%20(6%20Jobs)-16A34A?style=flat-square" alt="845 CI Tests" />
+  <img src="https://img.shields.io/badge/CI%20Tests-854%20Passing%20(6%20Jobs)-16A34A?style=flat-square" alt="854 CI Tests" />
   <img src="https://img.shields.io/badge/Foundry-77%2F77%20v3%20Merkle-0EA5E9?style=flat-square" alt="Foundry 77/77" />
   <img src="https://img.shields.io/badge/Witness-vantage--tlsn%20(2PC--TLS)%20%2B%20PBQC%20RTT-2563EB?style=flat-square" alt="vantage-tlsn 2PC-TLS + PBQC RTT" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-6B7280?style=flat-square" alt="MIT License" /></a>
@@ -27,6 +27,7 @@
   <a href="#where-it-stands">Status</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#run-a-miner">Run a miner</a> ·
+  <a href="#repository-map">Repository map</a> ·
   <a href="docs/evidence.md">Evidence</a> ·
   <a href="docs/LIMITATIONS.md">Limitations</a>
 </p>
@@ -89,13 +90,24 @@ Full math and the 16 tested attacks: [`docs/mechanism.md`](docs/mechanism.md).
 | | State |
 | :--- | :--- |
 | **Testnet subnet** | Registered as NetUID 682 with commit-reveal v3, Yuma3 and Liquid Alpha on |
-| **Last settled scores** | Dec 15, 2026: home miner `82.81%`, datacenter miners `8.35%` and `0.32%`, reserve burn `8.52%` |
-| **Right now** | Validator, gateway and two cloud miners run since Dec 23, 2026, planned to Jan 23, 2027 (round 155 on Dec 25). They were off Dec 15 - Dec 23. The home miner starts by itself whenever its operator's laptop is on |
+| **Last settled scores** | Dec 25, 2026, block `8,736,583`: home miner `26.56%`, cloud miners `5.72%` and `5.26%`, reserve burn `62.46%`. The chain runs several rounds behind the validator |
+| **Right now** | Validator, gateway and two cloud miners run since Dec 23, 2026, planned to Jan 23, 2027. They were off Dec 15 to Dec 23. In round 163 (Dec 25) all three miners passed every gate, with weights `0.844` for home and `0.078` and `0.079` for cloud, and no burn. The home miner starts by itself whenever its operator's laptop is on |
 | **Public scans** | Two cloud miners (UID 6 and UID 7) open each submitted URL since Dec 24, 2026. No site is called safe yet, because that takes a home miner |
 | **Home regions covered** | One (Indonesia). Every miner so far is run by the project |
 | **Threat registry** | Live on Subtensor EVM chain 945, one anchored epoch (14 clean sites, no threats yet) |
 | **Detection evidence** | `0/20` false positives on live top DeFi sites. The page detector flags `13.0%` of `685` readable pages from public phishing lists and misses the rest ([test](docs/real-world-evidence.md#5-how-many-real-phishing-pages-the-page-detector-recognises)). Domain model on later real domains: `51.9%` of new MetaMask entries flagged, `0.08%` of popular sites wrongly flagged |
 | **Customers** | None yet; billing is off |
+
+**Testnet identities.** Check them yourself with `btcli query metagraph --netuid 682 -n test`. Four registered UIDs are in use, all run by the project:
+
+| UID | Role | Hotkey |
+| :-: | :--- | :--- |
+| `0` | Owner and validator, also the reserve burn address | `5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq` |
+| `4` | Home miner, Indonesia | `5FvErcTzsCnD16NZZFGFwnV1mBWYLeJH5KVecSAPhN3fpwf9` |
+| `6` | Cloud miner, Azure Indonesia | `5ELXZ6TuUGKVPUwfyBH837oaSBaGfJbQw1pBRELFMqipu9AG` |
+| `7` | Cloud miner, Azure Hong Kong | `5DRmpwMAYY7heW5f5E6dYprPAbJfVtMm3JKY9MwscubWb4mU` |
+
+UIDs 1, 2, 3 and 5 are our own older or test neurons and earn nothing.
 
 Receipts for each row are in [`docs/evidence.md`](docs/evidence.md). What does not work yet is in [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md).
 
@@ -116,10 +128,13 @@ You need Rust (`1.100` or newer), Python `3.10+`, Node.js `20+` with pnpm, and o
 
 ```bash
 git clone https://github.com/wakhidpangestu/vantage-subnet.git && cd vantage-subnet
-make install
+python3 -m venv .venv && source .venv/bin/activate
+make install           # Python and web packages, and the first Rust build
 make test              # Rust, Python and web tests, plus repo hygiene
 make prove-mechanism   # 16 attacks against the real scoring code, offline
 ```
+
+`make help` lists every target, including a local chain (`make localnet`) and the testnet commands.
 
 | Run | Command |
 | :--- | :--- |
@@ -134,6 +149,38 @@ Call it from your own code with the dependency-free [Python](examples/integrator
 ## Run a miner
 
 A home connection, no GPU and no open router port are enough. Once your hotkey is registered, `vantage-join` checks the setup and starts mining. The [miner guide](docs/miner-guide.md) goes from wallet to first score on testnet.
+
+## Repository map
+
+```text
+vantage-subnet/
+├── subnet/        Python miner, validator and vantage-join on Bittensor 11: scoring, probers, detector
+├── rust/          Rust engine: gateway, relay, local cluster, transaction and page-script sandboxes
+├── api/           Python reference gateway and the MCP server for AI agents
+├── simulator/     Yuma and commit-reveal simulator
+├── clients/       Chrome extension and Telegram bot
+├── web/           Next.js portal: live check, round verifier, docs
+├── contracts/     Threat registry in Solidity, with Foundry tests
+├── examples/      Python and JavaScript integration examples
+├── scripts/       Testnet operations, deployment, benchmarks, model training
+├── tests/         Unit, security, gateway and end-to-end tests
+├── artifacts/     Saved proofs, benchmark results and study data
+├── docs/          Mechanism, evidence, limitations, guides
+└── submission/    Hackathon checklist, pitch, go-to-market, disclosure
+```
+
+The layout follows the [Track 1 Master Repo](https://github.com/abhirupinspace/Bittensor-Global-Hackathon-Track-1-Master-Repo), with the same `make` targets for install, test, localnet, miners, validator and testnet. The code is our own, not a fork. Its `core/` corresponds to `subnet/` and `rust/crates/vantage-core/` here ([full mapping](docs/evidence.md#11-mapping-to-track-1-master-repo-structure)).
+
+**For judges**, by criterion:
+
+| Criterion | Weight | Start here |
+| :--- | :-: | :--- |
+| Incentive mechanism | 30% | [Mechanism](docs/mechanism.md), then `make prove-mechanism`. Code: [`subnet/reward.py`](subnet/reward.py), [`subnet/validator.py`](subnet/validator.py) |
+| Technical execution | 25% | [Evidence](docs/evidence.md), [architecture](docs/architecture.md), [recompute a live round](https://vantage-subnet.vercel.app/verify) |
+| Market | 15% | [Pitch deck](submission/PITCH_DECK.md), [real-world evidence](docs/real-world-evidence.md) |
+| Fit with Bittensor | 10% | [Incentive design](docs/incentive-design.md) |
+| Scale and sustainability | 10% | [Economics](docs/economics.md) |
+| Go-to-market | 10% | [Go-to-market](submission/GTM_PITCH.md), [roadmap](submission/ROADMAP.md) |
 
 ## Documentation
 
