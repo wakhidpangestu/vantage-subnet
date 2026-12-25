@@ -413,6 +413,9 @@ def fetch_url_compat(
 
 _ORIG_FETCH_URL_COMPAT = fetch_url_compat
 
+# Seconds of the probe deadline the browser may use before the HTTP fallback takes over.
+TIER2_BROWSER_BUDGET_S = 7.0
+
 
 def _is_unit_mocked_http_prober() -> bool:
     if fetch_url_compat is not _ORIG_FETCH_URL_COMPAT:
@@ -517,11 +520,14 @@ class BaseMiner:
         synapse: VantageProbeSynapse,
         *,
         raise_on_unavailable: bool = False,
+        timeout_s_override: Optional[float] = None,
     ) -> Dict[str, Any]:
         payload = synapse.payload or {}
         baseline_html = payload.get("baseline_html")
         baseline_status = int(payload.get("baseline_status", 200))
         timeout_s = max(1.0, min(30.0, float(synapse.deadline_ms) / 1000.0))
+        if timeout_s_override is not None:
+            timeout_s = max(1.0, float(timeout_s_override))
         trigger_wallet_prompt = bool(payload.get("trigger_wallet_prompt", False))
         accept_lang = _REGION_ACCEPT_LANGUAGE.get(self.region.strip().upper(), "en-US,en;q=0.9")
         browser_headers: Dict[str, str] = {"Accept-Language": accept_lang}
@@ -652,13 +658,25 @@ class BaseMiner:
         if synapse.probe_tier == "playwright_readonly":
             return self._probe_playwright_readonly(synapse)
 
+        started = time.monotonic()
+        deadline_s = max(1.0, min(30.0, float(synapse.deadline_ms) / 1000.0))
         payload = synapse.payload or {}
         tier2_http_fallback = False
         if synapse.probe_tier == "tier2_browser" and not isinstance(payload.get("html"), str):
             strict_tier2 = os.getenv("VANTAGE_REQUIRE_PLAYWRIGHT_FOR_TIER2", "").strip() == "1"
             if strict_tier2 or not _is_unit_mocked_http_prober():
+                # Give the browser only part of the deadline. If it cannot load the page in
+                # that time, the plain HTTP fetch below gets what is left of the deadline.
+                browser_budget_s = min(TIER2_BROWSER_BUDGET_S, deadline_s * 0.6)
                 try:
-                    return self._probe_playwright_readonly(synapse, raise_on_unavailable=True)
+                    browser_out = self._probe_playwright_readonly(
+                        synapse,
+                        raise_on_unavailable=True,
+                        timeout_s_override=browser_budget_s,
+                    )
+                    if strict_tier2 or browser_out.get("status_class") != "error":
+                        return browser_out
+                    tier2_http_fallback = True
                 except Exception as exc:
                     if strict_tier2:
                         witness_meta = _normalize_witness_fields(
@@ -694,7 +712,7 @@ class BaseMiner:
             witness_meta = _normalize_witness_fields(payload, default_sandbox_mode="fixture")
         else:
             is_http_direct = True
-            timeout_s = max(1.0, min(30.0, float(synapse.deadline_ms) / 1000.0))
+            timeout_s = max(1.0, deadline_s - (time.monotonic() - started))
             accept_lang = _REGION_ACCEPT_LANGUAGE.get(self.region.strip().upper(), "en-US,en;q=0.9")
             probe_headers = {
                 "Accept-Language": accept_lang,
