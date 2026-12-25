@@ -15,6 +15,7 @@ from subnet.canary import DEFAULT_CANARY_RATIO, RemoteCanaryRegistry, draw_canar
 from subnet.discovery_baseline import DiscoveryBaseline
 from subnet.miner import BaseMiner, resolve_cheat_fraction, run_miner_server
 from subnet.protocol import HAS_BITTENSOR, bt
+from subnet.target_feed import TargetFeed
 from subnet.validator import BaseValidator, normalize_target_host, run_validator_step
 
 
@@ -287,8 +288,8 @@ class _ValidatorArgumentParser(argparse.ArgumentParser):
         parsed = super().parse_args(args=args, namespace=namespace)
         has_url = isinstance(getattr(parsed, "target_url", None), str) and bool(parsed.target_url.strip())
         has_file = isinstance(getattr(parsed, "targets_file", None), str) and bool(parsed.targets_file.strip())
-        if not has_url and not has_file:
-            self.error("one of --target-url or --targets-file is required")
+        if not has_url and not has_file and not getattr(parsed, "target_feed", False):
+            self.error("one of --target-url, --targets-file or --target-feed is required")
         raw_ratio = getattr(parsed, "canary_ratio", None)
         if raw_ratio is not None:
             if not math.isfinite(float(raw_ratio)) or float(raw_ratio) < 0.0 or float(raw_ratio) > 1.0:
@@ -307,6 +308,14 @@ def build_validator_parser() -> argparse.ArgumentParser:
         "--targets-file",
         default=None,
         help="Path to newline-delimited or JSON list of target URLs to rotate across.",
+    )
+    parser.add_argument(
+        "--target-feed",
+        action="store_true",
+        help=(
+            "Open a new real site every ordinary round: freshly listed phishing pages and real crypto "
+            "projects (subnet/target_feed.py). --targets-file is the fallback when none can be opened."
+        ),
     )
     parser.add_argument("--target-region", default="APAC-ID")
     parser.add_argument(
@@ -529,7 +538,7 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
         targets = _resolve_targets(args.target_url, args.targets_file)
     except (OSError, ValueError, TypeError) as exc:
         parser.error(f"invalid --targets-file: {exc}")
-    if not targets:
+    if not targets and (args.once or not args.target_feed):
         parser.error("no valid target URLs found in --target-url / --targets-file")
 
     regions = _parse_regions(args.regions, args.target_region)
@@ -676,10 +685,12 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
     ]
     pair_idx = 0
     canary_idx = 0
+    target_feed = TargetFeed(blocklist=discovery_baseline) if args.target_feed and not args.once else None
     last_pair_probed: Dict[Tuple[str, str], float] = {}
 
     while True:
         step_kit: Optional[str] = None
+        step_truth: Optional[str] = None
         if args.once:
             step_url, step_region = schedule_pairs[0]
             step_task_type = args.task_type
@@ -697,6 +708,15 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
                 canary_idx += 1
                 step_task_type = "canary"
                 step_force = True
+            elif (drawn := target_feed.draw() if target_feed is not None else None) is not None:
+                step_url, step_truth = drawn.url, drawn.truth
+                step_region = regions[pair_idx % len(regions)]
+                pair_idx += 1
+                step_task_type = args.task_type
+                step_force = True
+            elif not schedule_pairs:
+                time.sleep(max(1.0, args.interval))
+                continue
             else:
                 step_url, step_region = schedule_pairs[pair_idx % len(schedule_pairs)]
                 pair_idx += 1
@@ -732,6 +752,7 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
                 canary_beacon_secret=canary_beacon_secret,
                 canary_registry=canary_registry if step_task_type == "canary" else None,
                 canary_kit=step_kit,
+                known_truth=step_truth,
                 cohort_uids=cohort_uids,
                 exclude_uids=_parse_cohort_uids(args.exclude_uids),
                 relay_url=args.relay_url,

@@ -15,19 +15,12 @@ import argparse
 from collections import Counter, defaultdict
 import json
 from pathlib import Path
-import re
 from typing import Any, Dict, List, Optional, Sequence
 from urllib.parse import urlsplit
 
 from scripts.ops.field_study import _read_scan, is_isp_filter, left_the_site, wilson_interval
 from subnet.detector.drainer_parser import _extract_dom_parts, analyze_html, analyze_phishing_lure_html
-
-PARKED = re.compile(
-    r"domain (is |name )?(for sale|has expired|is parked|parking)|buy this domain|suspected phishing"
-    r"|account (has been )?suspended|deceptive site|site not found|there isn.t a github pages site"
-    r"|default web site page|welcome to nginx|index of /|coming soon|under construction",
-    re.IGNORECASE,
-)
+from subnet.target_feed import not_the_site
 
 
 def page_kind(row: Dict[str, Any]) -> str:
@@ -40,8 +33,8 @@ def page_kind(row: Dict[str, Any]) -> str:
         return "redirected_elsewhere"
     html = row.get("html") or ""
     text, scripts, title, external, _, _ = _extract_dom_parts(html) if html.strip() else ("", [], "", [], 0, "")
-    if PARKED.search(f"{title} {text}"[:4000]):
-        return "parked_or_removed"
+    if html.strip() and not_the_site(html):
+        return "placeholder_or_bot_check"
     if len(f"{title} {text}".split()) < 5:
         return "needs_javascript" if scripts or external else "empty"
     return "page"

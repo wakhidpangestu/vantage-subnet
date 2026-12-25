@@ -1536,18 +1536,35 @@ class BaseValidator:
     def _grade_canaries(
         self, responses: Sequence[VantageProbeSynapse], observations: Sequence[MinerObservation]
     ) -> None:
-        """Record whether each miner that fetched a canary named it correctly.
+        """Record whether each miner that opened a page with a certain answer named it correctly.
 
         A silent miner or one that failed the beacon is not graded: it already loses the round.
+        Real pages (``known_truth``, see ``subnet.target_feed``) can differ between visitors, so
+        such an answer is graded only when the page the miner signed shows the same thing.
         """
         for resp, obs in zip(responses, observations):
             issued = self._issued_challenges.get(resp.task_id) or {}
-            truth = issued.get("expected_verdict")
+            truth = issued.get("expected_verdict") or issued.get("known_truth")
             if obs.uid < 0 or not obs.canary_passed or truth not in VERDICT_CLASSES:
                 continue
+            right = resp.status_class == truth
+            if not issued.get("expected_verdict"):
+                if resp.status_class not in VERDICT_CLASSES or not self._signed_page_shows(resp, truth):
+                    continue
+                right = (resp.status_class in MALICIOUS_VERDICTS) == (truth in MALICIOUS_VERDICTS)
             kind = "threat" if truth in MALICIOUS_VERDICTS else "clean"
             grades = self._canary_grades.setdefault(int(obs.uid), {"threat": [], "clean": []})
-            grades[kind] = [*grades[kind], int(resp.status_class == truth)][-reward_mod.SKILL_WINDOW :]
+            grades[kind] = [*grades[kind], int(right)][-reward_mod.SKILL_WINDOW :]
+
+    def _signed_page_shows(self, resp: VantageProbeSynapse, truth: str) -> bool:
+        """Does our own analyzer reach ``truth`` on the page copy this miner signed?"""
+        html = resp.result.get("evidence_html") if isinstance(resp.result, dict) else None
+        if not isinstance(html, str) or not html.strip():
+            return False
+        target = self._issued_target(resp)
+        host = (urlparse(target).hostname or "").rstrip(".").lower()
+        flagged = analyze_html(html).is_malicious or analyze_phishing_lure_html(target, host, html).is_phishing
+        return flagged == (truth in MALICIOUS_VERDICTS)
 
     def detection_skills(self, uids: Iterable[int]) -> Optional[Dict[int, float]]:
         """Skill per UID, or None while no canary was ever graded (a validator without canaries)."""
@@ -2539,13 +2556,18 @@ class BaseValidator:
             phishing_truth = analyze_phishing_lure_html(resp.target_url, phish_domain, evidence_html)
             if resp.status_class == "phishing_risk":
                 # Non-cloaked phishing is reproducible: the validator re-runs the same analyzer on
-                # the same URL and HTML. A claim it cannot reproduce, or one against a verified
-                # benign/decoy target, is a false positive.
+                # the same URL and HTML. A claim it cannot reproduce on a site no public list names, or
+                # one against a verified benign/decoy target, is a false positive.
+                publicly_listed = (
+                    self.discovery_baseline is not None and self.discovery_baseline.is_listed(resp.target_url)
+                )
                 if (
-                    phishing_truth.is_phishing
+                    (phishing_truth.is_phishing or publicly_listed)
                     and expected_verdict in (None, "phishing_risk")
                     and not is_verified_defi_origin(verdict_domain)
                 ):
+                    # A listed page our analyzer finds nothing on pays the same as "clean" would, so a
+                    # miner with a better detector is not punished and copying the list gains nothing.
                     correctness = max(0.85, min(1.0, float(phishing_truth.risk_score)))
                 else:
                     correctness = 0.0
@@ -3903,6 +3925,7 @@ def _issue_per_miner_challenges(
     payload: Dict[str, Any],
     canary_registry: Any = None,
     canary_kit: Optional[str] = None,
+    known_truth: Optional[str] = None,
 ) -> List[VantageProbeSynapse]:
     """One challenge per ``(miner_uid, hotkey)``: own ``task_id``, own 128-bit nonce.
 
@@ -3939,6 +3962,9 @@ def _issue_per_miner_challenges(
             miner_uid=uid,
             receiver_hotkey=hk,
         )
+        if known_truth in VERDICT_CLASSES:
+            # Never sent to the miner: build_challenge already made the outbound payload.
+            validator._issued_challenges[syn.task_id]["known_truth"] = known_truth
         if task_type == "canary" and canary_kit is not None:
             # Ground truth stays validator-side; the miner only sees an ordinary URL.
             rec = validator._issued_challenges.get(syn.task_id)
@@ -4174,6 +4200,7 @@ def run_validator_step(
     witness_client: Optional[httpx.Client] = None,
     canary_registry: Any = None,
     canary_kit: Optional[str] = None,
+    known_truth: Optional[str] = None,
 ) -> Tuple[List[VantageProbeSynapse], Dict[int, float]]:
     """Run one validation cycle over Bittensor v11 Subtensor metagraph or HTTP endpoints.
 
@@ -4213,6 +4240,7 @@ def run_validator_step(
             payload=payload,
             canary_registry=canary_registry,
             canary_kit=canary_kit if is_canary else None,
+            known_truth=None if is_canary else known_truth,
         )
 
     eff_relay_url = (
