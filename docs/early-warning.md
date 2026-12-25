@@ -68,12 +68,13 @@ No. We checked on 25 December 2026, because a miner that only forwards someone e
 | OpenPhish public feed | all | `36` of `5,794` (`0.6%`) | `28` of `4,940` (`0.6%`) |
 | OpenPhish public feed | crypto brand or word | `11` of `206` (`5.3%`) | `7` of `137` (`5.1%`) |
 | Phishing.Database, active list | all | `0` of `312` | `10` of `558` (`1.8%`) |
+| Phishing.Database, active list | crypto brand or word | `0` of `6` | `8` of `20` (`40%`, all from one batch) |
 | Phishing.Database, submissions | all | `1` of `316` (`0.3%`) | `29` of `712` (`4.1%`) |
 | Phishing.Database, submissions | crypto brand or word | `0` of `7` | `18` of `39` (`46%`) |
 
 We picked the best filter on the first half and read the second half once: `4` hits and `109` misses, so no pay. No filter on any source reached the 20 resolved sites and the `25%` lower bound in any 14-round window, so none earned a share. OpenPhish had shown only `0.3%` of the newly listed sites before MetaMask or Scam Sniffer did.
 
-The last row looks good but is not a result. We saw it after opening the second half, the names come in small batches, and there were never more than 15 resolved names in a window. Earning the pool takes a source of your own, such as pages found by probing. We have not shown one yet.
+The two Phishing.Database rows with a crypto word look good but are not a result. We saw them after opening the second half, and the names come in small batches. The submissions row never had more than 15 resolved names in a window. Earning the pool takes a source of your own, such as pages found by probing. We have not shown one yet.
 
 File: [`early_warning_sources.json`](../artifacts/real_world/early_warning_sources.json). It applies the limit of 200 sites per round, which the table does not. Research scripts, pinned snapshots and daily counts: [commit `a519fc1`](https://github.com/wakhidpangestu/vantage-subnet/tree/a519fc1feee6160fb81bd08b4aeb80c0dd1bed2d/scripts/ops/early_warning_sources).
 
