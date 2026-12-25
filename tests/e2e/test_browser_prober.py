@@ -780,6 +780,59 @@ def test_wave3a_tier2_browser_wires_playwright_with_strict_and_fallback_modes(
     assert handled_fb.result["sandbox_mode"] == "http_direct_fallback"
 
 
+def test_tier2_browser_budget_leaves_deadline_for_http_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A browser load that runs out of its share must not use up the whole deadline.
+
+    Regression: a browser probe that timed out at the full 12 s deadline returned an
+    error with no time left for the HTTP fallback, so the miner failed the gate.
+    """
+    from subnet.miner import TIER2_BROWSER_BUDGET_S
+
+    miner = BaseMiner(uid=6, region="APAC-ID", hmac_secret="tier2-budget")
+    syn = VantageProbeSynapse(
+        task_id="t-tier2-budget",
+        task_type="live_probe",
+        target_url="https://sites-scam.example/",
+        probe_tier="tier2_browser",
+        nonce="n-tier2-budget",
+        deadline_ms=12000,
+    )
+    seen: Dict[str, float] = {}
+
+    def _slow_browser(url: str, **kwargs: object) -> Dict[str, object]:
+        seen["browser_timeout_s"] = float(kwargs["timeout_s"])  # type: ignore[arg-type]
+        # Like a page that never finishes loading: the prober reports status 0.
+        return {"status_code": 0, "html": "", "probe_backend": "playwright_chromium"}
+
+    http_timeouts: Dict[str, float] = {}
+
+    def _http(url: str, **kw: object) -> tuple:
+        http_timeouts["timeout_s"] = float(kw["timeout_s"])  # type: ignore[arg-type]
+        return (200, "<html><head><title>Late</title></head><body><p>Clean</p></body></html>", "h", [], None)
+
+    monkeypatch.setattr("subnet.prober.browser_prober.probe_with_browser_sync", _slow_browser)
+    monkeypatch.setattr("subnet.miner._is_unit_mocked_http_prober", lambda: False)
+    monkeypatch.delenv("VANTAGE_REQUIRE_PLAYWRIGHT_FOR_TIER2", raising=False)
+    monkeypatch.setattr("subnet.miner.fetch_url_compat", _http)
+
+    handled = miner.handle(VantageProbeSynapse.from_dict(syn.to_dict()))
+
+    assert seen["browser_timeout_s"] == pytest.approx(TIER2_BROWSER_BUDGET_S)
+    assert handled.result["sandbox_mode"] == "http_direct_fallback"
+    assert handled.status_class == "clean"
+    # The HTTP fallback gets the rest of the 12 s deadline, not a fixed 5 s.
+    assert http_timeouts["timeout_s"] >= 12.0 - TIER2_BROWSER_BUDGET_S - 0.5
+    assert http_timeouts["timeout_s"] <= 12.0
+
+    # Strict mode has no HTTP fallback, so the browser keeps the whole deadline.
+    monkeypatch.setenv("VANTAGE_REQUIRE_PLAYWRIGHT_FOR_TIER2", "1")
+    miner.handle(VantageProbeSynapse.from_dict(syn.to_dict()))
+    assert seen["browser_timeout_s"] == pytest.approx(12.0)
+    monkeypatch.delenv("VANTAGE_REQUIRE_PLAYWRIGHT_FOR_TIER2", raising=False)
+
+
 def test_browser_pool_reuses_and_recycles_chromium_and_bounds_concurrency(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
