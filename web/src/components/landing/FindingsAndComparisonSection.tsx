@@ -802,7 +802,7 @@ export function FindingsAndComparisonSection({
       "APAC-SG · AS9506 Singtel",
       "LATAM-BR · AS28573 Claro",
       "EU-DE · AS3320 DTAG",
-      "Keccak-256 · 2.37 us per ID",
+      "Keccak-256 · 2.13 us per ID",
     ];
   }, [telemetry]);
 

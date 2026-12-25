@@ -1008,7 +1008,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                             <em>Tier-0 revm/LiteSVM + QuickJS</em>
                           </span>
                           <span className="lab-pout">
-                            <em>30.68 µs Rust parse</em>
+                            <em>28.58 µs Rust parse</em>
                             <i data-port="g-scan-baseline" className="sock on" style={{ "--c": "var(--port)" } as React.CSSProperties} />
                           </span>
                         </div>
