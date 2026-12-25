@@ -60,6 +60,9 @@ def public_log(log: Mapping[str, Any]) -> Dict[str, Any]:
         unknown |= {f"{name}.{key}" for key in set(log[name] or {}) - allowed}
     for row in log["observations"]:
         unknown |= set(row) - _ROW_FIELDS
+        # A blank prefix is a miner with no verified prefix, the same as None: nothing to redact.
+        if isinstance(row["ip_prefix_hash"], str) and not row["ip_prefix_hash"].strip():
+            row = {**row, "ip_prefix_hash": None}
         label = row["ip_prefix_hash"]
         if label is not None and not (label[:1] == "p" and label[1:].isdigit()):
             raise ValueError("an IP prefix is not redacted")
