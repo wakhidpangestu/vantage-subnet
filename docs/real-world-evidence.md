@@ -1,12 +1,13 @@
 # Real-World Evidence
 
-Measured on 23 December 2026 on live data. Every number here comes from a file in [`artifacts/real_world/`](../artifacts/real_world/), and the scripts that made them are in this repository.
+Measured on 23 and 25 December 2026 on live data. Every number here comes from a file in [`artifacts/real_world/`](../artifacts/real_world/), and the scripts that made them are in this repository.
 
 | Question | Result |
 | :--- | :--- |
 | Is one free blocklist enough? | No. MetaMask's list covers `27.3%` of all listed domains, Scam Sniffer's public list `75.5%` |
 | Do the lists catch up with each other? | Mostly not. `89.6%` of new MetaMask domains never reached Scam Sniffer's public list |
 | Do phishing sites hide from datacenters? | Few of the listed ones do: `6` of `696` live sites (`0.86%`, 95% CI `0.40%` to `1.87%`) |
+| Does the page detector recognise real phishing pages? | Few of them: `13.0%` of `685` readable listed pages (`6.3%` before 25 December), with `0` of `334` popular and `3` of `261` crypto sites flagged by mistake |
 | Can the domain name alone warn earlier? | Partly. It flags `51.9%` of domains MetaMask added in the following ten days, and `0.08%` of popular sites |
 
 ## 1. The free blocklists do not cover each other
@@ -72,7 +73,30 @@ The old model caught more because it flagged almost a third of real crypto sites
 
 Files: [`origin_model.json`](../artifacts/real_world/origin_model.json), [`origin_model_previous.json`](../artifacts/real_world/origin_model_previous.json), training script [`train_domain_classifier.py`](../scripts/ml/train_domain_classifier.py).
 
-## 5. What the product does with this
+## 5. How many real phishing pages the page detector recognises
+
+Until 25 December 2026 we had only tested the page detector on patterns we wrote ourselves. We then ran it on real pages from the MetaMask, Scam Sniffer and OpenPhish lists.
+
+The first run was poor: it flagged about one readable page in ten. Most kits are copies of the real site, and the copy still names the original: in a "saved from" comment, in its canonical address, or in its links. We added rules for that, froze them, and ran them once on sites that were in none of our earlier lists.
+
+| Test set, sites not used before | Old detector | New detector |
+| :--- | :---: | :---: |
+| Listed phishing pages flagged (`685` readable) | `6.3%` | `13.0%` (95% CI `10.7%` to `15.7%`) |
+| Popular sites wrongly flagged (`334`) | `0` | `0` |
+| Crypto project sites wrongly flagged (`261`) | `3` | `3` |
+
+**What this means.** The detector now finds twice as many, and it still misses most of them. The public lists and the domain model do most of the work of the product. On the data we used to choose the rules the new detector reached `20.0%`; the lower test number is the one that counts.
+
+**Limits**
+
+- A listed site is not always still a phishing page. This is a share of listed readable pages, not of confirmed phishing pages.
+- The hosts are new, but they come from the same lists, so one campaign can be in both sets.
+- Plain HTTP from a datacenter. Pages that need JavaScript are counted apart (`13` of `90` flagged), and sites that hide from datacenters are not in the test.
+- One known false alarm from the earlier scan is not fixed: a crypto site that calls `eth_sendTransaction` in its own page code.
+
+File: [`page_recall.json`](../artifacts/real_world/page_recall.json), script [`page_recall.py`](../scripts/ops/page_recall.py). The scans hold phishing HTML and stay private.
+
+## 6. What the product does with this
 
 `GET https://vantage-subnet.vercel.app/api/check?url=<site>` needs no key and runs on the portal, so it keeps working when the subnet's machines are off. The Chrome extension, the Telegram bot and the portal use it.
 

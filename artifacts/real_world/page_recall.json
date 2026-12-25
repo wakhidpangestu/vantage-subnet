@@ -1,0 +1,164 @@
+{
+  "schema": "vantage-page-recall-summary/1",
+  "measured_on": "2026-12-25",
+  "question": "How many readable pages of publicly listed phishing sites does the page detector flag, and how many real sites does it flag by mistake?",
+  "method": "Plain HTTP GET, no JavaScript. The rules were chosen on the development scans, frozen at rules_commit, then run once on scans of sites that were in no earlier list. Script: scripts/ops/page_recall.py.",
+  "rules_commit": "c5243f7ac418fd983c87a7ccf8e174f999ae8b3a",
+  "old_rules_commit": "4aedc345d2acb2cf1d2d86baee359db5f83f556e",
+  "test": {
+    "phishing": {
+      "scan_sha256": "9f846bc3d1826dbe946a098a047a04f19da0bd3b33768e6cc5fd2aacb5a26672",
+      "scanned_from": "Azure virtual machine",
+      "targets": 1500,
+      "targets_by_feed": {
+        "metamask": 625,
+        "scamsniffer": 625,
+        "openphish": 250
+      },
+      "kinds": {
+        "empty": 4,
+        "needs_javascript": 90,
+        "not_live": 680,
+        "page": 685,
+        "placeholder_or_bot_check": 20,
+        "redirected_elsewhere": 21
+      },
+      "old": {
+        "readable_pages": 685,
+        "flagged": 43,
+        "share": 0.0628,
+        "ci95": [
+          0.0469,
+          0.0835
+        ]
+      },
+      "new": {
+        "readable_pages": 685,
+        "flagged": 89,
+        "share": 0.1299,
+        "ci95": [
+          0.1068,
+          0.1572
+        ]
+      },
+      "needs_javascript": {
+        "seen": 90,
+        "old_flagged": 5,
+        "new_flagged": 13
+      }
+    },
+    "popular_sites": {
+      "scan_sha256": "6124c76b63e1581aa9916d720518983a8e869000dcc5fa54bd9d9e1c1f1d0799",
+      "scanned_from": "home connection",
+      "targets": 600,
+      "old": {
+        "readable_pages": 334,
+        "flagged": 0,
+        "share": 0.0,
+        "ci95": [
+          0.0,
+          0.0114
+        ]
+      },
+      "new": {
+        "readable_pages": 334,
+        "flagged": 0,
+        "share": 0.0,
+        "ci95": [
+          0.0,
+          0.0114
+        ]
+      }
+    },
+    "crypto_projects": {
+      "scan_sha256": "5386aa084b0aab20827109177b8d6698238c9d87b0b68142da6bf7a240cb8c4d",
+      "scanned_from": "home connection",
+      "source": "home pages in chainid.network/chains.json",
+      "targets": 600,
+      "old": {
+        "readable_pages": 261,
+        "flagged": 3,
+        "share": 0.0115,
+        "ci95": [
+          0.0039,
+          0.0332
+        ]
+      },
+      "new": {
+        "readable_pages": 261,
+        "flagged": 3,
+        "share": 0.0115,
+        "ci95": [
+          0.0039,
+          0.0332
+        ]
+      },
+      "flagged": [
+        "karchain[.]vercel[.]app",
+        "genlayer[.]com",
+        "ledger[.]swiss"
+      ]
+    }
+  },
+  "development": {
+    "phishing": {
+      "scan_sha256": "6a446a86ec639abf71ff8af1dcef7f28bb116d290c09e3c790a0b426966535ea",
+      "old": {
+        "readable_pages": 489,
+        "flagged": 50,
+        "share": 0.1022,
+        "ci95": [
+          0.0784,
+          0.1323
+        ]
+      },
+      "new": {
+        "readable_pages": 489,
+        "flagged": 98,
+        "share": 0.2004,
+        "ci95": [
+          0.1673,
+          0.2382
+        ]
+      }
+    },
+    "popular_sites": {
+      "scan_sha256": "19de62a207e751591e6f5e4946928f4db2439f5037305afb8941ee7ba3a5fd71",
+      "new": {
+        "readable_pages": 179,
+        "flagged": 0,
+        "share": 0.0,
+        "ci95": [
+          0.0,
+          0.021
+        ]
+      }
+    },
+    "crypto_projects": {
+      "scan_sha256": "3aa42470d9f0ffc93313bcd7dc08cdbd95452910c1093827ada529b5bf553516",
+      "new": {
+        "readable_pages": 267,
+        "flagged": 0,
+        "share": 0.0,
+        "ci95": [
+          0.0,
+          0.0142
+        ]
+      },
+      "needs_javascript": {
+        "seen": 55,
+        "flagged": 1,
+        "flagged_sites": [
+          "diode[.]io"
+        ]
+      }
+    }
+  },
+  "limits": [
+    "A listed site is not always still a phishing page, so this is the share of listed readable pages, not of confirmed phishing pages.",
+    "The hosts are new but the lists are the same, so one campaign can be in both the development and the test scan.",
+    "The phishing test scan was made from a datacenter, so sites that hide from datacenters are not in it.",
+    "The chain list is written by the projects themselves. The three flagged crypto sites count as false alarms and were not checked by hand.",
+    "The scans contain phishing HTML and stay private."
+  ]
+}
