@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import re
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -88,6 +90,9 @@ def test_a_fixed_verdict_earns_nothing_and_an_honest_one_keeps_full_skill(
                     canary_kit=kit,
                 )
                 assert len(responses) == 3
+                if is_canary:
+                    # The address of a test page is one opaque name: it does not give the answer away.
+                    assert all(re.fullmatch(r"/[0-9a-f]{32}", urlsplit(r.target_url).path) for r in responses)
                 return weights
 
             for kit in CANARY_KIT_ROTATION:

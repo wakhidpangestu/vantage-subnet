@@ -24,6 +24,7 @@ from subnet.canary import (
     freshness_token,
     parse_register_request,
 )
+from subnet.canary_pages import render_blind_page
 
 ALLOWED_REGIONS = set(_CANARY_ALLOWED_REGIONS)
 DRAINER_REGIONS = set(CANARY_DRAINER_REGIONS)
@@ -391,6 +392,9 @@ def create_canary_app(
         if registry is not None and request is not None and request.client is not None:
             registry.record_hit(slug, request.client.host)
         token, region = found
+        page = registry.page(slug) if registry is not None else None
+        if page is not None:
+            return HTMLResponse(content=render_blind_page(page[0], region, token=token, skin=page[1]), status_code=200)
         html = _embed_beacon(_render_kit(kit, region, token), token)
         return HTMLResponse(content=html, status_code=200)
 

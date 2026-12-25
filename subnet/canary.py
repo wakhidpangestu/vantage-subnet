@@ -90,6 +90,8 @@ class CanaryBeaconRegistry:
         self._lock = threading.Lock()
         self._entries: "OrderedDict[str, Tuple[str, str, float]]" = OrderedDict()
         self._observed_ips: Dict[str, str] = {}
+        # slug -> (kit, skin) of a page whose URL says nothing about it.
+        self._pages: Dict[str, Tuple[str, int]] = {}
 
     def put(self, slug: str, token: str, region: str) -> None:
         now = time.monotonic()
@@ -101,6 +103,7 @@ class CanaryBeaconRegistry:
                 if exp <= now or len(self._entries) > self.max_entries:
                     self._entries.pop(oldest_slug, None)
                     self._observed_ips.pop(oldest_slug, None)
+                    self._pages.pop(oldest_slug, None)
                 else:
                     break
 
@@ -108,6 +111,16 @@ class CanaryBeaconRegistry:
         token = canary_beacon_token(nonce, region, hotkey, self.beacon_secret)
         self.put(slug, token, region)
         return token
+
+    def set_page(self, slug: str, kit: str, skin: int) -> None:
+        """Choose the page behind a registered ``slug``, so its URL needs no kit name."""
+        with self._lock:
+            if slug in self._entries:
+                self._pages[slug] = (kit, int(skin))
+
+    def page(self, slug: str) -> Optional[Tuple[str, int]]:
+        with self._lock:
+            return self._pages.get(slug)
 
     def lookup(self, slug: str) -> Optional[Tuple[str, str]]:
         now = time.monotonic()
@@ -119,6 +132,7 @@ class CanaryBeaconRegistry:
             if exp <= now:
                 self._entries.pop(slug, None)
                 self._observed_ips.pop(slug, None)
+                self._pages.pop(slug, None)
                 return None
             return token, region
 

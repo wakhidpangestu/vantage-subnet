@@ -1716,7 +1716,6 @@ class BaseValidator:
         if beacon_secret is not None:
             if not has_beacon:
                 return False
-            token = (resp.result or {}).get("beacon_token")
             beacon_hk = (
                 expected_hotkey
                 or issued_rec.get("receiver_hotkey")
@@ -1725,7 +1724,11 @@ class BaseValidator:
             )
             beacon_region = blind_canary_region or claimed
             expected_tok = canary_beacon_token(resp.nonce, beacon_region, beacon_hk, beacon_secret)
-            if not isinstance(token, str) or not hmac.compare_digest(token, expected_tok):
+            answer = resp.result if isinstance(resp.result, dict) else {}
+            token, fetched = answer.get("beacon_token"), answer.get("evidence_html")
+            # A blind page does not name its token. The miner's signed copy of the page holds it.
+            reported = isinstance(token, str) and hmac.compare_digest(token, expected_tok)
+            if not reported and not (isinstance(fetched, str) and expected_tok in fetched):
                 return False
 
         result_map = resp.result if isinstance(resp.result, dict) else {}
@@ -3914,6 +3917,9 @@ def _issue_per_miner_challenges(
     headers, so a canary is indistinguishable from an organic probe.
     """
     out: List[VantageProbeSynapse] = []
+    # Our own origin keeps the kit to itself. One in another process still needs it in the URL.
+    blind = canary_kit is not None and hasattr(canary_registry, "set_page")
+    skin = secrets.randbits(32)
     for uid, hk in bindings:
         url = target_url
         last_seen = validator._miner_telemetry.get(int(uid), {}) if uid is not None else {}
@@ -3922,7 +3928,7 @@ def _issue_per_miner_challenges(
         slug: Optional[str] = None
         if canary_registry is not None and task_type == "canary":
             slug = new_slug()
-            base = kit_canary_base(target_url, canary_kit) if canary_kit else target_url
+            base = kit_canary_base(target_url, canary_kit) if canary_kit and not blind else target_url
             url = per_miner_canary_url(base, slug)
         syn = validator.build_challenge(
             target_url=url,
@@ -3951,6 +3957,8 @@ def _issue_per_miner_challenges(
                 rec["canary_slug"] = slug
             try:
                 canary_registry.register(slug, nonce=syn.nonce, region=region, hotkey=hk)
+                if blind:
+                    canary_registry.set_page(slug, canary_kit, skin)
             except Exception as exc:
                 rec = validator._issued_challenges.get(syn.task_id)
                 if isinstance(rec, dict):

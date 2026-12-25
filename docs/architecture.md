@@ -81,7 +81,7 @@ Vantage is a Bittensor Track 1 subnet for asynchronous geo-vantage threat discov
 ### Local Cluster, Egress Witness & Testnet Ops Harnesses (`vantage-cli`, `scripts/`)
 
 - **`vantage cluster` (`rust/crates/vantage-cli`):** One-command 5-miner cluster orchestration (`canary :8090`, 5 miners `:8091..8095`, validator loop, API `:8080`, web `:3000`).
-- **`subnet/canary_origin.py`** (standalone launcher `scripts/servers/canary_server.py`): Deterministic canary origin (`/`, `/permit2-kit`, `/seaport-kit`, `/clean`, plus registered `/<kit>/<slug>` URLs including the `metamask-airdrop-claim` phishing lure and the `app` freshness trap, across `US-DC`, `APAC-ID`, `APAC-SG`, `LATAM-BR`, `EU-DE`), also embedded in the looping validator by default.
+- **`subnet/canary_origin.py`** (standalone launcher `scripts/servers/canary_server.py`): Deterministic canary origin (`/`, `/permit2-kit`, `/seaport-kit`, `/clean`, plus registered `/<kit>/<slug>` URLs including the `metamask-airdrop-claim` phishing lure and the `app` freshness trap, across `US-DC`, `APAC-ID`, `APAC-SG`, `LATAM-BR`, `EU-DE`), also embedded in the looping validator by default. The embedded origin serves unmarked pages at `/<slug>` (`subnet/canary_pages.py`).
 - **`scripts/servers/egress_witness_server.py`:** Standalone regional egress witness microservice issuing replay-protected cryptographic egress IP attestations (`POST /witness`).
 - **`scripts/ops/testnet_ops.py`, `scripts/ops/run_subtensor_localnet_proof.py`, `scripts/ops/prove_bittensor_runtime.py`:** Operational CLIs for Testnet preflight, wallet creation, NetUID registration, CRv3 configuration, and proof export (failing closed when unreachable or unfunded).
 

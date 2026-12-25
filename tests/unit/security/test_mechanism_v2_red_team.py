@@ -7,6 +7,7 @@ exactly ``65535`` with the honest miner strictly ahead of the attacker.
 
 from __future__ import annotations
 
+import re
 import socket
 import time
 from typing import Dict, List
@@ -15,8 +16,9 @@ import httpx
 import pytest
 
 from subnet import reward
-from subnet.canary import CANARY_KIT_ROTATION, canary_kit_for_round
-from subnet.detector.drainer_parser import analyze_html
+from subnet.canary import CANARY_KIT_ROTATION, canary_expected_verdict, canary_kit_for_round
+from subnet.canary_pages import render_blind_page
+from subnet.detector.drainer_parser import analyze_html, analyze_phishing_lure_html
 from subnet.miner import BaseMiner
 from subnet.protocol import VantageProbeSynapse
 from subnet.reward import MinerObservation
@@ -347,6 +349,16 @@ def test_evaluate_step_reports_reserve_burn_collusion_and_fp_telemetry() -> None
 def test_canary_rotation_covers_all_five_kinds() -> None:
     kits = {canary_kit_for_round(i) for i in range(len(CANARY_KIT_ROTATION))}
     assert kits == {"", "permit2-kit", "metamask-airdrop-claim", "clean", "app"}
+
+    # Every page reads as the verdict we grade it by, and nothing on it says that it is a test.
+    for kit in (*CANARY_KIT_ROTATION, "seaport-kit"):
+        for region in ("APAC-ID", "US-DC"):
+            for skin in range(40):
+                page = render_blind_page(kit, region, token="ab" * 32, skin=skin)
+                lure = analyze_phishing_lure_html("http://203.0.113.7/a1", "203.0.113.7", page).is_phishing
+                seen = "cloaked_malicious" if analyze_html(page).is_malicious else "phishing_risk" if lure else "clean"
+                assert seen == canary_expected_verdict(kit, region), (kit, region, skin)
+                assert not re.search(r"canary|simulat|vantage|safe|drainer|\bkit\b|APAC|US-DC", page, re.IGNORECASE)
 
 
 def test_embedded_canary_origin_serves_registered_rotation() -> None:
