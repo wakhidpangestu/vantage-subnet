@@ -561,6 +561,42 @@ fn build_parity_json() -> serde_json::Value {
             "<html><head><title>Home</title></head><body></body></html>",
         ),
         (
+            "posing_saved_copy",
+            "https://infinitiassests.com/",
+            "infinitiassests.com",
+            "<!-- saved from url=(0022)https://www.example.org/ --><html><head><title>Home</title></head><body></body></html>",
+        ),
+        (
+            "posing_canonical",
+            "https://saturn-desktop.org/",
+            "saturn-desktop.org",
+            "<html><head><title>Saturn</title><link rel=\"canonical\" href=\"https://saturn.example/\"></head><body></body></html>",
+        ),
+        (
+            "posing_lure_name",
+            "https://sceptre-advent.icu/",
+            "sceptre-advent.icu",
+            "<html><head><title>Advent Vault</title></head><body><a href='https://docs.sceptre.example/'>Docs</a><button>Connect  Wallet</button></body></html>",
+        ),
+        (
+            "posing_brand_on_free_host",
+            "https://x-facebook.blogspot.com/",
+            "x-facebook.blogspot.com",
+            "<html><head><title>Facebook</title></head><body></body></html>",
+        ),
+        (
+            "real_site_second_address",
+            "https://www.saturn.co.id/",
+            "www.saturn.co.id",
+            "<html><head><title>Saturn</title><link rel=\"canonical\" href=\"https://saturn.example/\"></head><body>Connect wallet <a href='https://saturn.example/'>Home</a></body></html>",
+        ),
+        (
+            "real_article_about_a_brand",
+            "https://some-diary.blogspot.com/",
+            "some-diary.blogspot.com",
+            "<html><head><title>How I left Facebook</title></head><body>We devote a page to it.</body></html>",
+        ),
+        (
             "official_uniswap",
             "https://app.uniswap.org/",
             "app.uniswap.org",

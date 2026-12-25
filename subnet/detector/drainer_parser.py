@@ -6,7 +6,7 @@ import hashlib
 import json
 import os
 import re
-from typing import Dict, List, Optional, Pattern, Sequence, Set, Tuple
+from typing import Dict, Iterable, List, Optional, Pattern, Sequence, Set, Tuple
 from urllib.parse import unquote, urlsplit
 
 from bs4 import BeautifulSoup
@@ -94,6 +94,7 @@ def has_hard_malicious_signal(signals: Sequence[str]) -> bool:
         or s.startswith("brand_impersonation:")
         or s.startswith("free_host_crypto_lure:")
         or s.startswith("typosquat:")
+        or s.startswith("posing:")
         or s == "suspicious_multi_hyphen_host"
         or s == "punycode_homograph"
         for s in signals
@@ -956,6 +957,28 @@ _GENERIC_TYPOSQUAT_STOP_LABELS = frozenset({
 })
 
 
+# A page that poses as somebody else's site. Kits are mostly copies of the real page, and the copy still
+# names the original: in a "saved from" comment, in its canonical address, or in its links. Regexes and
+# lists are mirrored in Rust (vantage_core::drainer::posing_signals).
+_COPY_COMMENT_RE = re.compile(
+    r"(?i)(?:saved from url=\([0-9]+\)|mirrored from )[ ]*(?:https?://)?([a-z0-9.-]+)"
+)
+_OWN_ADDRESS_TAG_RE = re.compile(r"(?i)<link\b[^>]*\bcanonical\b[^>]*>|<meta\b[^>]*\bog:url\b[^>]*>")
+_ADDRESS_VALUE_RE = re.compile(r"(?i)\b(?:href|content)[ ]*=[ ]*[\"']?https?://([a-z0-9.-]+)")
+_ANCHOR_HOST_RE = re.compile(r"(?i)<a\b[^>]*\bhref[ ]*=[ ]*[\"']?https?://([a-z0-9.-]+)")
+_PASSWORD_INPUT_RE = re.compile(r"(?i)<input\b[^>]*\btype[ ]*=[ ]*[\"']?password")
+
+_LURE_NAME_STARTS = ("claim", "airdrop", "vote", "voting", "presale", "migrat", "reward", "verif", "proposal", "allocation")
+_LURE_NAME_ENDS = ("vote", "voter", "claim", "airdrop", "rewards", "presale")
+_LURE_NAME_WORDS = frozenset({"advent", "bonus", "event", "secure", "support", "recovery"})
+_NOT_LURE_WORDS = frozenset({"devote", "reclaim", "disclaim"})
+
+_LOGIN_BRANDS = (
+    "amazon", "apple", "coinbase", "facebook", "google", "instagram", "kraken", "meta", "microsoft",
+    "netflix", "office 365", "outlook", "paypal", "roblox", "shopee", "telegram", "whatsapp", "yahoo",
+)
+
+
 @dataclass
 class PhishingAnalysis:
     """Structured result of deterministic brand-impersonation and phishing lure checks."""
@@ -1138,9 +1161,73 @@ def analyze_phishing_lure(
     return PhishingAnalysis(signals=signals, risk_score=risk_score, is_phishing=is_phishing)
 
 
+def _site_owner(host: str) -> str:
+    """The part of a host one owner controls. Customers of a free host are separate owners."""
+    labels = host.lower().strip(".").split(".")
+    for i in range(1, len(labels)):
+        if ".".join(labels[i:]) in _FREE_HOST_SUFFIXES:
+            return ".".join(labels[i - 1 :])
+    two_part_suffix = len(labels) > 2 and len(labels[-1]) == 2 and len(labels[-2]) <= 3
+    return ".".join(labels[-3:] if two_part_suffix else labels[-2:])
+
+
+def _is_lure_name(label: str) -> bool:
+    return any(
+        part in _LURE_NAME_WORDS
+        or (part not in _NOT_LURE_WORDS and (part.startswith(_LURE_NAME_STARTS) or part.endswith(_LURE_NAME_ENDS)))
+        for part in label.split("-")
+    )
+
+
+def posing_signals(domain: str, title: str, visible_text: str, html: str) -> List[str]:
+    """Signs that the page at ``domain`` is a copy of, or stands in for, another owner's site."""
+    host = (domain or "").strip().rstrip(".").lower()
+    if not host or _is_any_official_origin(host):
+        return []
+    owner = _site_owner(host)
+    label = owner.split(".")[0]
+    lure = _is_lure_name(label)
+    squeezed = label.replace("-", "")
+
+    def named_after(other: str) -> bool:
+        name = other.split(".")[0].replace("-", "")
+        return len(name) >= 4 and name != squeezed and name in squeezed
+
+    def others(hosts: Iterable[str]) -> List[str]:
+        found = (_site_owner(h) for h in hosts if "." in h.strip("."))
+        return [o for o in dict.fromkeys(found) if o != owner]
+
+    signals: List[str] = []
+    if others(_COPY_COMMENT_RE.findall(html)):
+        signals.append("posing:copied_page")
+    claimed = [h for tag in _OWN_ADDRESS_TAG_RE.findall(html) for h in _ADDRESS_VALUE_RE.findall(tag)]
+    if any(lure or named_after(o) for o in others(claimed)):
+        signals.append("posing:claims_other_address")
+    if lure and any(named_after(o) for o in others(_ANCHOR_HOST_RE.findall(html))):
+        signals.append("posing:lure_name_of_linked_site")
+    text = " ".join((visible_text or "").lower().split())
+    if lure and ("connect wallet" in text or "connect your wallet" in text):
+        signals.append("posing:wallet_prompt_on_lure_name")
+    if _matched_free_host(host) is not None:
+        head = " ".join((title or "").lower().split())
+        for brand in _LOGIN_BRANDS:
+            if _has_ascii_token(head, brand) and (
+                head == brand or brand.replace(" ", "") in squeezed or _PASSWORD_INPUT_RE.search(html)
+            ):
+                signals.append("posing:brand_page_on_free_host")
+                break
+    return signals
+
+
 def analyze_phishing_lure_html(target_url: str, domain: str, html: str) -> PhishingAnalysis:
-    """Parse HTML title/visible text and run ``analyze_phishing_lure``."""
+    """Run ``analyze_phishing_lure`` on the title and visible text, then ``posing_signals`` on the page."""
     if not (html or "").strip():
         return analyze_phishing_lure(target_url, domain, "", "")
     visible_text, _, title, _, _, _ = _extract_dom_parts(html)
-    return analyze_phishing_lure(target_url, domain, title, visible_text)
+    found = analyze_phishing_lure(target_url, domain, title, visible_text)
+    posing = posing_signals(domain, title, visible_text, html)
+    if not posing:
+        return found
+    return PhishingAnalysis(
+        signals=[*found.signals, *posing], risk_score=max(found.risk_score, 0.80), is_phishing=True
+    )
