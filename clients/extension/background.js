@@ -782,6 +782,23 @@ function isNameOnlyThreat(data) {
   return signals.every((s) => NAME_ONLY_SIGNAL.test(String(s))) && (signals.length > 0 || data.punycode_homograph === true);
 }
 
+// Below this, the public check's name model sees no copy of a listed phishing name (jupyter.org 0.9973).
+const NAME_MODEL_AGREES = 0.998;
+
+/** True when neither the built-in check nor the name model backs a gateway block for the name alone. */
+function onlyGatewayDoubtsName(pub, local) {
+  return !local.isPhishing && Number(pub && pub.domain_model && pub.domain_model.score) < NAME_MODEL_AGREES;
+}
+
+/**
+ * The page differed for scanners and the only sign in its code is a test for automated browsers. Big
+ * real sites do that to keep bots out (pypi.org), so on a known site it is not proof of a drainer.
+ */
+function isBotCheckOnly(data) {
+  const signals = Array.isArray(data.drainer_signals) ? data.drainer_signals : [];
+  return data.punycode_homograph !== true && signals.length > 0 && signals.every((s) => s === "cloaking:webdriver");
+}
+
 const BRAND_NAMES = {
   metamask: "MetaMask", moonpay: "MoonPay", opensea: "OpenSea", trustwallet: "Trust Wallet",
   pancakeswap: "PancakeSwap", eigenlayer: "EigenLayer"
@@ -822,6 +839,9 @@ function explainVerdict(data) {
       };
     }
     return { title: "This site is dangerous", text: "It matches known wallet phishing patterns." + advice };
+  }
+  if (verdict === "CAUTION_BOT_CHECK") {
+    return { title: "Known site, but scanners see another page", text: String(data.reason) };
   }
   if (/^(CAUTION|REVIEW)_/.test(verdict)) {
     return { title: "Check the address first", text: String(data.reason || "The name resembles a known brand.") };
@@ -874,7 +894,7 @@ function decideVerdict(gatewayData, pub, local) {
   }
 
   // Without the list, the gateway's wider name match needs the stricter local check to agree.
-  const unconfirmed = !pub && !local.isPhishing;
+  const unconfirmed = pub ? onlyGatewayDoubtsName(pub, local) : !local.isPhishing;
   const namePlausible = known || unconfirmed || (data.punycode_homograph === true && !local.isPhishing && !local.punycodeHomograph);
   if (isPhishingOrCloakedResult(data) && namePlausible && isNameOnlyThreat(data)) {
     return Object.assign(data, {
@@ -887,6 +907,18 @@ function decideVerdict(gatewayData, pub, local) {
         : data.punycode_homograph === true
           ? "The address uses international characters. Make sure it is the site you meant."
           : "The name resembles a wallet brand. Check the address before you connect a wallet.",
+      risk_score: Math.min(Number(data.risk_score || 0), 0.35)
+    });
+  }
+
+  if (known && isPhishingOrCloakedResult(data) && isBotCheckOnly(data)) {
+    return Object.assign(data, {
+      blocked: false,
+      is_cloaked: false,
+      is_cloaking: false,
+      status_class: "unknown",
+      verdict: "CAUTION_BOT_CHECK",
+      reason: "This is an established site that checks for bots, which is common. Still read what you sign.",
       risk_score: Math.min(Number(data.risk_score || 0), 0.35)
     });
   }
@@ -1045,9 +1077,9 @@ async function fetchUrlVerdict(safeUrl, settings) {
   }
 
   // When the danger is already clear, warn now: a slow list lookup must not hold the warning back while
-  // the page is usable. A gateway block for the name alone waits, because the list knows real sites.
+  // the page is usable. A gateway block for the name or a bot check alone waits: the list knows real sites.
   const alreadyDangerous =
-    local.isPhishing || Boolean(data && isPhishingOrCloakedResult(data) && !isNameOnlyThreat(data));
+    local.isPhishing || Boolean(data && isPhishingOrCloakedResult(data) && !isNameOnlyThreat(data) && !isBotCheckOnly(data));
   const pub = alreadyDangerous
     ? await Promise.race([publicCheck, new Promise((resolve) => setTimeout(resolve, LIST_GRACE_MS, null))])
     : await publicCheck;

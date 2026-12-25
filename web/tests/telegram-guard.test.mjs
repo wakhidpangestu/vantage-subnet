@@ -877,6 +877,27 @@ test("list knowledge: a look-alike becomes a caution, an established site is not
     publicCheckImpl: async () => ({ ok: true, blocked: false, known_site: true, verdict: "UNKNOWN_UNSCANNED" }),
   });
   assert.equal(known.verdict, "UNVERIFIED");
+
+  const named = (score) =>
+    checkUrlForTelegram("https://jupyter.org/", {
+      env,
+      fetchImpl: gateway({ blocked: true, verdict: "BLOCKED_PHISHING_RISK", drainer_signals: ["typosquat:jupiter"] }),
+      publicCheckImpl: async () => ({ ok: true, blocked: false, verdict: "UNKNOWN_UNSCANNED", domain_model: { score } }),
+    });
+  assert.equal((await named(0.9973)).verdict, "CAUTION");
+  assert.equal((await named(0.9999)).verdict, "HIGH RISK PHISHING");
+
+  const cloaked = (signals, known_site) =>
+    checkUrlForTelegram("https://packages.example/", {
+      env,
+      fetchImpl: gateway({ blocked: true, verdict: "BLOCKED_CLOAKED_DRAINER", cloaking_delta: 0.46, drainer_signals: signals }),
+      publicCheckImpl: async () => ({ ok: true, blocked: false, known_site, verdict: "UNKNOWN_UNSCANNED" }),
+    });
+  const botCheck = await cloaked(["cloaking:webdriver"], true);
+  assert.equal(botCheck.verdict, "CAUTION", "a bot check on a known site is not a drainer");
+  assert.equal(botCheck.cloaked, false);
+  assert.equal((await cloaked(["cloaking:webdriver"], false)).verdict, "HIGH RISK DRAINER");
+  assert.equal((await cloaked(["cloaking:webdriver", "permit2"], true)).verdict, "HIGH RISK DRAINER");
 });
 
 test("the health check reports Telegram delivery without leaking the token", async () => {
