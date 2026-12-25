@@ -27,7 +27,7 @@ from subnet.discovery_baseline import (
     parse_blocklist,
 )
 from subnet.reward import MinerObservation
-from subnet.round_log import recompute_weights
+from subnet.round_log import ROUND_LOG_SCHEMA, recompute_weights
 from subnet.target_feed import CHAIN_LIST, THREAT_FEEDS, TargetFeed
 from subnet.validator import BaseValidator
 
@@ -243,6 +243,8 @@ def test_round_logs_recompute_to_the_published_weights(tmp_path: Path) -> None:
         log = json.loads(text)
         assert recompute_weights(log) == {int(k): v for k, v in log["weights"].items()}
         assert "secret-prefix" not in text
+        # Version 3 names the known answer of each row; a round with no graded real page has none.
+        assert log["schema"] == ROUND_LOG_SCHEMA and all(row["known_truth"] is None for row in log["observations"])
         assert ".example" not in text
     assert json.loads(paths[-1].read_text(encoding="utf-8"))["weights"] == {
         str(k): v for k, v in val.weights.items()

@@ -46,7 +46,7 @@ _NESTED_FIELDS = {
     "submission": {"status", "extrinsic", "version_key", "reveal_round"},
 }
 _HASH_FIELDS = ("dom_hash", "structural_dom_hash", "baseline_dom_hash", "witness_digest")
-_ROW_FIELDS = {*_OBSERVATION_FIELDS, "target_sha256", "discovery"}
+_ROW_FIELDS = {*_OBSERVATION_FIELDS, "target_sha256", "discovery", "known_truth"}
 
 
 def public_log(log: Mapping[str, Any]) -> Dict[str, Any]:
