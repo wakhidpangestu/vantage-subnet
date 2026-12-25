@@ -164,6 +164,8 @@ A scan then reports `execution_mode = "validator_consensus"`, and `consensus_sla
 1. Start the relay with `--miner-roster <validator state JSON>` (the file given to the validator as `--state-path`). Every registered hotkey may then pull the work of its own UID, and of no other. The relay needs read access to the file.
 2. Start the validator without `--cohort-uids` and `--relay-uids`. With them it challenges only the UIDs on the list, so a new miner would be admitted and never asked. Name retired UIDs in `--exclude-uids 1,2,3,5` instead: they are never challenged, and everyone else is.
 
+3. Start the validator with `--target-feed`, so ordinary rounds open freshly listed phishing pages and real crypto sites instead of a fixed list. Keep `--targets-file` as the fallback. The validator's machine and every miner then fetch live phishing pages with plain read-only requests, and the owner of such a page sees their IP address. Tell your miners.
+
 A miner is known to the relay after the next validator round. If the UID is later taken over by another hotkey, the old one is refused from the round after that. Each UID may hold 4 open requests.
 
 ## 5. Pre-deployment checklist
