@@ -3,8 +3,8 @@
 > **Archived.** This is the script of the first demo, written before Dec 23, 2026. Its numbers and wording are out of date (for example the test count, and an example that no longer reflects what we measured). Current facts: [README](../README.md) and [real-world evidence](../docs/real-world-evidence.md).
 
 **Current videos (YouTube, unlisted), not made from this script:**
-- **Pitch Video (01:03):** https://youtu.be/LKQM5ia4DPQ
-- **Demo Video (01:50):** https://youtu.be/PQmQoMI1eAA
+- **Pitch Video (01:12):** https://youtu.be/QcQGquOzdqk
+- **Demo Video (01:07):** https://youtu.be/C5SYoOmjCgY
 
 **Live Hosted Surfaces:** `https://vantage-subnet.vercel.app` (Web Portal, 24/7 `live_finney_rpc` + Dec 15 fallback snapshot) | `https://48-193-41-41.sslip.io` (Azure HTTPS Gateway, back on since Dec 23, 2026, planned to Jan 23, 2027)  
 **Target Duration (Script Shot Plan):** 2 minutes 45 seconds (1080p, 30fps, clean terminal + browser split or quick cuts)  
