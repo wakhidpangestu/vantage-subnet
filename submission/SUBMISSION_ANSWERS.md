@@ -42,12 +42,14 @@ Copy-paste pack for **Checkpoint #1 Project Proposal (Completed Dec 9, 2026)**, 
 - **Wallet Address\*:** `[To fill on final submit: non-custodial USDC payout address directly in HackQuest form - never commit payout addresses or private keys to git]`
 - **Anything else you'd like us to know? (Optional) (296 / 300 chars):**
   `Judges can check us: open /verify and your browser scores the validator's public rounds again. Miners are paid for looking: hidden test pages set a skill factor, so always answering "clean" earns 0 instead of 70%. Live on NetUID 682. No outside miner and no customer yet. See docs/LIMITATIONS.md.`
-- **Testnet NetUID:** `682 (Finney Testnet wss://test.finney.opentensor.ai:443, last_step 8,664,943 / head_block 8,664,964, LiquidAlphaOn=True, WeightsVersion=2010; UID 4 1.0x CGNAT=0.828061, UID 0 burn=0.085161, UID 6 0.25x=0.083528, UID 7 0.25x=0.003220; Chain 945 v3 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F)`
+- **Testnet NetUID:** `682 (Finney Testnet wss://test.finney.opentensor.ai:443, read Dec 25, 2026 at last_step 8,736,583, LiquidAlphaOn=True, WeightsVersion=2010; UID 4 home=26.56%, UID 0 burn=62.46%, UID 6 cloud=5.72%, UID 7 cloud=5.26%; Chain 945 v3 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F)` *(read the chain again right before the final submit)*
 - **Demo & Pitch Video Link\*:** `https://youtu.be/QcQGquOzdqk` (Pitch Video 01:12) and `https://youtu.be/C5SYoOmjCgY` (Demo Video 01:07)
 
 ---
 
 ## Part 2: Live Finney Testnet NetUID 682 Roster (`8` UIDs, Dec 15 Settled `last_step = 8,664,943`, Verified `head_block = 8,664,964`)
+
+**Latest reading, Dec 25, 2026:** `last_step = 8,736,583`: `UID 0` reserve burn `62.46%`, home miner `UID 4` `26.56%`, cloud miners `UID 6` `5.72%` and `UID 7` `5.26%`. The per-UID lines below are the Dec 15 values.
 
 - **UID 0 (Owner / Validator #1 + `reserve_burn_uid = 0`, `validator_permit=true`, Mechanism v2 CRv3):** Hotkey `5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq` | Coldkey `5FWWN9pvuSCcta7a9HtuFNWPvD7JTCmqU3nfoyZeNVq8yzxQ` | Active (`div = 1.000000`, **settled incentive `0.085161` [`8.52%` reserve burn on-chain], `160.1710` TAO-alpha**); CRv3 commits `8664293-0009`, `8664432-0006`, `8664541-0006` (reveals `8,664,588` & `8,664,589`, settled `last_step = 8,664,943`)
 - **UID 1 (Validator #2, `validator_permit=true`):** Hotkey `5GqHkNazZZYh9QGKGwsryciCMACgXPFmUBx6cyGQepQP1B82` | Coldkey `5Ca1uHkUFSAf8pxeCEnMa84PsSDtSx5U5Rbxg51zRKrmCT3u` | Historical reveal `8616333-0008`; inactive

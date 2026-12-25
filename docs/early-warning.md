@@ -2,7 +2,7 @@
 
 A miner that names a phishing site before the public blocklists do gets paid from its own share of emission. The public lists decide who was right, seven days later. No validator opinion is involved.
 
-**Status, 25 December 2026:** the pool is switched on in the NetUID 682 validator (every public round from epoch 48 carries it), and no miner has earned from it yet. Those rounds ran under the first rule, which burned the 30% nobody earned. The rule below replaces it once the validator runs the new code.
+**Status, 25 December 2026:** the pool is switched on in the NetUID 682 validator (every public round from epoch 48 carries it), and no miner has earned from it yet. Rounds up to epoch 141 ran under the first rule, which burned the 30% nobody earned. The rule below has applied since epoch 142, so an unused pool no longer changes the weights.
 
 ## Why we added it
 

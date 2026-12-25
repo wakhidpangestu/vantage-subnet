@@ -69,7 +69,7 @@
 ---
 
 ## Slide 8: Live Portal, Workbench & 1-Command Verification
-- **Public Portal (`https://vantage-subnet.vercel.app`):** 4-route Next.js 16 App Router UI (`/`, `/workbench` 4-tab Cloaking Diff Inspector + 3D Signal Globe + Chain 945 v3 Merkle Explorer + Yuma Simulator + EIP-6963 Pre-Click Guard, `/architecture`, `/docs`).
+- **Public Portal (`https://vantage-subnet.vercel.app`):** 5-route Next.js 16 App Router UI (`/`, `/workbench` 4-tab Cloaking Diff Inspector + 3D Signal Globe + Chain 945 v3 Merkle Explorer + Yuma Simulator + EIP-6963 Pre-Click Guard, `/architecture`, `/docs`, `/verify`).
 - **One-Command Judge Verification (`Makefile`):**
   - `git clone https://github.com/wakhidpangestu/vantage-subnet.git && cd vantage-subnet`
   - `make install && make test && make e2e && make test-foundry`
