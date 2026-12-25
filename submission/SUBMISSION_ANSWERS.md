@@ -43,7 +43,7 @@ Copy-paste pack for **Checkpoint #1 Project Proposal (Completed Dec 9, 2026)**, 
 - **Anything else you'd like us to know? (Optional) (296 / 300 chars):**
   `Judges can check us: open /verify and your browser scores the validator's public rounds again. Miners are paid for looking: hidden test pages set a skill factor, so always answering "clean" earns 0 instead of 70%. Live on NetUID 682. No outside miner and no customer yet. See docs/LIMITATIONS.md.`
 - **Testnet NetUID:** `682 (Finney Testnet wss://test.finney.opentensor.ai:443, last_step 8,664,943 / head_block 8,664,964, LiquidAlphaOn=True, WeightsVersion=2010; UID 4 1.0x CGNAT=0.828061, UID 0 burn=0.085161, UID 6 0.25x=0.083528, UID 7 0.25x=0.003220; Chain 945 v3 0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F)`
-- **Demo & Pitch Video Link\*:** `https://youtu.be/LKQM5ia4DPQ` (Pitch Video 01:03) and `https://youtu.be/PQmQoMI1eAA` (Demo Video 01:50)
+- **Demo & Pitch Video Link\*:** `https://youtu.be/QcQGquOzdqk` (Pitch Video 01:12) and `https://youtu.be/C5SYoOmjCgY` (Demo Video 01:07)
 
 ---
 

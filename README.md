@@ -37,7 +37,7 @@
 
 ---
 
-Built for the **2026 Bittensor Global Hackathon, Track 1**. [Pitch video (01:03)](https://youtu.be/LKQM5ia4DPQ) · [Demo video (01:50)](https://youtu.be/PQmQoMI1eAA) · [Portal](https://vantage-subnet.vercel.app) · [What was built when](submission/README_DISCLOSURE.md)
+Built for the **2026 Bittensor Global Hackathon, Track 1**. [Pitch video (01:12)](https://youtu.be/QcQGquOzdqk) · [Demo video (01:07)](https://youtu.be/C5SYoOmjCgY) · [Portal](https://vantage-subnet.vercel.app) · [What was built when](submission/README_DISCLOSURE.md)
 
 ## The problem
 

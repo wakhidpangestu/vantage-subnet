@@ -6,7 +6,7 @@ The detailed proof behind the README: on-chain receipts, benchmarks, the attack 
 
 ## On-chain proof summary and rubric map
 
-Built for the **2026 Bittensor Global Hackathon (Track 1: Build a Subnet)** ([Final Cutoff: Jan 19, 2027 23:59 UTC+8 / 22:59 WIB](../submission/SUBMISSION_CHECKLIST.md); Finney NetUID 682 neurons running since **Dec 23, 2026**, planned to **Jan 23, 2027**). Videos: **[Pitch Video (01:03)](https://youtu.be/LKQM5ia4DPQ)** · **[Demo Video (01:50)](https://youtu.be/PQmQoMI1eAA)** · **[Live Portal](https://vantage-subnet.vercel.app)**.
+Built for the **2026 Bittensor Global Hackathon (Track 1: Build a Subnet)** ([Final Cutoff: Jan 19, 2027 23:59 UTC+8 / 22:59 WIB](../submission/SUBMISSION_CHECKLIST.md); Finney NetUID 682 neurons running since **Dec 23, 2026**, planned to **Jan 23, 2027**). Videos: **[Pitch Video (01:12)](https://youtu.be/QcQGquOzdqk)** · **[Demo Video (01:07)](https://youtu.be/C5SYoOmjCgY)** · **[Live Portal](https://vantage-subnet.vercel.app)**.
 
 ### Verify Everything in 60 Seconds (Live On-Chain Proof Summary)
 

@@ -65,7 +65,7 @@ Vantage pairs an **Option A Hybrid Rust-First 3-Tier Runtime** (`rust/crates/{va
 
 - **Jan 4 - Jan 10:** Publish results from the continuous run on NetUID 682 and onboard outside miners.
 - **Jan 14 (Hard Code Freeze):** Freeze codebase; verify clean-clone setup (`make install && make test && make e2e && make test-foundry`, secret scan, 6/6 CI green).
-- **Jan 15 - Jan 17:** Refresh the [pitch](https://youtu.be/LKQM5ia4DPQ) and [demo](https://youtu.be/PQmQoMI1eAA) videos if results changed.
+- **Jan 15 - Jan 17:** Refresh the [pitch](https://youtu.be/QcQGquOzdqk) and [demo](https://youtu.be/C5SYoOmjCgY) videos if results changed.
 - **Jan 18:** Audit all public URLs (`https://vantage-subnet.vercel.app`, GitHub repo, NetUID 682 explorer, Chain 945 v3 contract) and [`submission/SUBMISSION_CHECKLIST.md`](SUBMISSION_CHECKLIST.md) character limits.
 
 ---
