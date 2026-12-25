@@ -14,28 +14,18 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from scripts.ops.attack_fixed_verdict import fix_verdict
 from scripts.servers.canary_server import create_canary_app
 from subnet.auth import CallerGuard, CallerPolicy
 from subnet.canary import CANARY_KIT_ROTATION, CanaryBeaconRegistry
 from subnet.ed25519_pure import Ed25519Keypair
 from subnet.miner import BaseMiner, create_miner_app
-from subnet.protocol import VantageProbeSynapse
 from subnet.round_log import recompute_weights
 from subnet.validator import BaseValidator, run_validator_step
 from tests.e2e.test_cheater_miner_e2e import _organic_app, _serve
 
 SECRET = "skill-e2e-beacon-secret"
 HONEST, ALWAYS_CLEAN, ALWAYS_MALICIOUS = 1, 2, 3
-
-
-class FixedVerdictMiner(BaseMiner):
-    """Fetches the page like an honest miner, then signs the same verdict whatever it saw."""
-
-    verdict = "clean"
-
-    def default_probe(self, synapse: VantageProbeSynapse) -> dict:
-        signals = [] if self.verdict == "clean" else ["Permit2"]
-        return {**super().default_probe(synapse), "status_class": self.verdict, "drainer_signals": signals}
 
 
 @pytest.mark.e2e
@@ -54,12 +44,13 @@ def test_a_fixed_verdict_earns_nothing_and_an_honest_one_keeps_full_skill(
     ) as organic:
         ports = tuple(int(base.rsplit(":", 1)[1]) for base in (canary, organic))
         miners = {
-            uid: (BaseMiner if uid == HONEST else FixedVerdictMiner)(
+            uid: BaseMiner(
                 uid=uid, region="APAC-SG" if uid == HONEST else "APAC-ID", ip_prefix_hash=f"pref_{uid}", keypair=key, allow_loopback_ports=ports
             )
             for uid, key in keys.items()
         }
-        miners[ALWAYS_MALICIOUS].verdict = "cloaked_malicious"
+        for uid, verdict in ((ALWAYS_CLEAN, "clean"), (ALWAYS_MALICIOUS, "cloaked_malicious")):
+            miners[uid].default_probe = fix_verdict(miners[uid].default_probe, verdict)
         with _serve(create_miner_app(miners[1], caller_guard=guard())) as one, _serve(
             create_miner_app(miners[2], caller_guard=guard())
         ) as two, _serve(create_miner_app(miners[3], caller_guard=guard())) as three:

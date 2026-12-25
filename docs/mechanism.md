@@ -199,7 +199,7 @@ A verdict that ignores the page raises one of the two rates by exactly what it c
 | Wrong on 10% of pages | `82.0%` | `51.6%` |
 | Wrong on 5% of pages | `90.6%` | `72.4%` |
 
-Reproduce it with `python -m scripts.ops.skill_economics`. Over real HTTP: `tests/e2e/test_detection_skill_e2e.py`.
+Reproduce it with `python -m scripts.ops.skill_economics`. Over real HTTP: `tests/e2e/test_detection_skill_e2e.py`. To run the same attack against the live testnet with a registered hotkey: `python -m scripts.ops.attack_fixed_verdict`. It has not been run on chain yet.
 
 - **What is graded.** Every canary the miner fetched, over its last `SKILL_WINDOW = 20` threat pages and 20 clean pages. The exact verdict class has to match. A miner that stays silent or fails the beacon is not graded; it loses that round anyway.
 - **New miners.** Until a miner has seen `3` threat pages and `1` clean page its skill is at most `UNPROVEN_SKILL = 0.50`. A new hotkey starts over, so a bad record cannot be washed off for free.
