@@ -305,6 +305,14 @@ def canary_kit_for_round(round_index: int) -> str:
     return CANARY_KIT_ROTATION[int(round_index) % len(CANARY_KIT_ROTATION)]
 
 
+def draw_canary_kit() -> str:
+    """Kit for the next live canary round, drawn fresh so that no miner can count its way to it.
+
+    A fixed order also restarted with the validator, so the only clean kit always came fourth.
+    """
+    return secrets.choice(CANARY_KIT_ROTATION)
+
+
 def canary_expected_verdict(kit: Optional[str], region: str) -> Optional[str]:
     """Ground-truth ``status_class`` for a canary kit in ``region`` (``None`` if unknown kit)."""
     if kit is None:

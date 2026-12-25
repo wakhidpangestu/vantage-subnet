@@ -16,7 +16,7 @@ import httpx
 import pytest
 
 from subnet import reward
-from subnet.canary import CANARY_KIT_ROTATION, canary_expected_verdict, canary_kit_for_round
+from subnet.canary import CANARY_KIT_ROTATION, canary_expected_verdict, canary_kit_for_round, draw_canary_kit
 from subnet.canary_pages import render_blind_page
 from subnet.detector.drainer_parser import analyze_html, analyze_phishing_lure_html
 from subnet.miner import BaseMiner
@@ -349,6 +349,11 @@ def test_evaluate_step_reports_reserve_burn_collusion_and_fp_telemetry() -> None
 def test_canary_rotation_covers_all_five_kinds() -> None:
     kits = {canary_kit_for_round(i) for i in range(len(CANARY_KIT_ROTATION))}
     assert kits == {"", "permit2-kit", "metamask-airdrop-claim", "clean", "app"}
+
+    # Live rounds draw the kit at random: all five turn up, in an order that differs between runs.
+    draws = [[draw_canary_kit() for _ in range(200)] for _ in range(2)]
+    assert set(draws[0]) == set(draws[1]) == kits
+    assert draws[0] != draws[1]
 
     # Every page reads as the verdict we grade it by, and nothing on it says that it is a test.
     for kit in (*CANARY_KIT_ROTATION, "seaport-kit"):
