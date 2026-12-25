@@ -199,7 +199,21 @@ A verdict that ignores the page raises one of the two rates by exactly what it c
 | Wrong on 10% of pages | `82.0%` | `51.6%` |
 | Wrong on 5% of pages | `90.6%` | `72.4%` |
 
-Reproduce it with `python -m scripts.ops.skill_economics`. Over real HTTP: `tests/e2e/test_detection_skill_e2e.py`. To run the same attack against the live testnet with a registered hotkey: `python -m scripts.ops.attack_fixed_verdict`. It has not been run on chain yet.
+Reproduce it with `python -m scripts.ops.skill_economics`. Over real HTTP: `tests/e2e/test_detection_skill_e2e.py`.
+
+**Tried on the live testnet, 25 December 2026.** We ran the attack on NetUID 682 with our own spare hotkey, `UID 5` (`python -m scripts.ops.attack_fixed_verdict`). It opened every page, signed real evidence and always answered "clean".
+
+| Epoch | Round | `UID 5` gates | `UID 5` skill | Weight of `UID 5` | Weights of `UID 4` / `6` / `7` |
+| :---: | :--- | :---: | :---: | ---: | :---: |
+| 147 | ordinary page | passed | `0.5` | `0.009` | `0.348` / `0.046` / `0.024` |
+| 148 | threat canary | failed | `0` | `0` | `0.335` / `0.051` / `0.031` |
+| 149 to 152 | ordinary pages | passed | `0` | `0` | `0.277` / `0.056` / `0.048` in 152 |
+| 153 | threat canary | failed | `0` | `0` | `0.272` / `0.057` / `0.051` |
+| 154 | ordinary page | passed | `0` | `0` | `0.266` / `0.057` / `0.053` |
+
+On the ordinary pages it passed every gate and its EMA climbed to `0.264`, yet it was paid nothing: only the skill factor held it at zero. The three honest miners passed every round. The rest of the weight is the reserve burn. The rounds are in the [public logs](https://vantage-subnet.vercel.app/verify) from three hours after each round, and the weights of epochs 147, 151 and 154 were committed in extrinsics `8735154-0007`, `8735580-0006` and `8735900-0008`.
+
+What this test does not show: attacker and miners are all ours, it ran for eight rounds with two threat canaries, and the honest miners were still at the unproven factor of `0.5` because no clean canary had been graded yet. `UID 5` shared an internet connection with `UID 4`, so the Sybil rule halved the score of both from epoch 148 to 154.
 
 - **What is graded.** Every canary the miner fetched, over its last `SKILL_WINDOW = 20` threat pages and 20 clean pages. The exact verdict class has to match. A miner that stays silent or fails the beacon is not graded; it loses that round anyway.
 - **New miners.** Until a miner has seen `3` threat pages and `1` clean page its skill is at most `UNPROVEN_SKILL = 0.50`. A new hotkey starts over, so a bad record cannot be washed off for free.

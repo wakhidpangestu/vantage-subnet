@@ -74,7 +74,7 @@ score = (0.35 detection + 0.25 location + 0.20 consensus and novelty + 0.10 evid
   <img src="./docs/assets/readme/04-home-answers-count-more.jpg" alt="A home answer counts 4x: network weight 1.0 for home miners and 0.25 for datacenter miners. Every miner is run by the project so far." width="70%" />
 </p>
 
-- **Looking is the job.** Hidden test pages measure how well each miner tells threats from clean pages, and pay is multiplied by that skill. A miner that always answers "clean" earned 70% of an honest miner's pay before; now it earns nothing ([numbers](docs/mechanism.md#38-detection-skill-looking-is-the-job)).
+- **Looking is the job.** Hidden test pages measure how well each miner tells threats from clean pages, and pay is multiplied by that skill. A miner that always answers "clean" earned 70% of an honest miner's pay before; now it earns nothing. We ran that attack on the live testnet with our own spare miner: its pay went to zero at the first hidden threat page and stayed there ([numbers](docs/mechanism.md#38-detection-skill-looking-is-the-job)).
 - A failed blind canary, bad signature, fake location or stale evidence scores `0.0`.
 - Hotkeys that share an IP prefix split one score, then weights are squared, so cloning loses money.
 - With a blocklist snapshot loaded, a finding pays more when it is **not** on public blocklists and the validator's datacenter fetch missed it ([`subnet/discovery_baseline.py`](subnet/discovery_baseline.py)).
@@ -90,7 +90,7 @@ Full math and the 16 tested attacks: [`docs/mechanism.md`](docs/mechanism.md).
 | :--- | :--- |
 | **Testnet subnet** | Registered as NetUID 682 with commit-reveal v3, Yuma3 and Liquid Alpha on |
 | **Last settled scores** | Dec 15, 2026: home miner `82.81%`, datacenter miners `8.35%` and `0.32%`, reserve burn `8.52%` |
-| **Right now** | Validator, gateway and two cloud miners run since Dec 23, 2026, planned to Jan 23, 2027 (round 74 on Dec 24). They were off Dec 15 - Dec 23. The home miner runs when its operator's laptop is on |
+| **Right now** | Validator, gateway and two cloud miners run since Dec 23, 2026, planned to Jan 23, 2027 (round 155 on Dec 25). They were off Dec 15 - Dec 23. The home miner starts by itself whenever its operator's laptop is on |
 | **Public scans** | Two cloud miners (UID 6 and UID 7) open each submitted URL since Dec 24, 2026. No site is called safe yet, because that takes a home miner |
 | **Home regions covered** | One (Indonesia). Every miner so far is run by the project |
 | **Threat registry** | Live on Subtensor EVM chain 945, one anchored epoch (14 clean sites, no threats yet) |
