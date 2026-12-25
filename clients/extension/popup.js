@@ -46,6 +46,12 @@
   const scanBtn = document.getElementById("scan-btn");
   const saveBtn = document.getElementById("save-btn");
   const feedbackEl = document.getElementById("feedback");
+  const heroEl = document.getElementById("hero");
+  const heroTitleEl = document.getElementById("hero-title");
+  const leaveBtn = document.getElementById("leave-btn");
+  const regionButton = document.getElementById("region-button");
+  const regionValueEl = document.getElementById("region-value");
+  const regionList = document.getElementById("region-list");
 
   let activeTab = null;
   let activeOverride = null;
@@ -113,7 +119,15 @@
     if (!val || val === "cache_miss") {
       return "unscanned";
     }
-    return val;
+    const names = {
+      validator_consensus: "Miners on several networks",
+      onchain_verified: "Miners, recorded on chain",
+      single_host_canary: "Gateway server only",
+      public_lists: "Public phishing lists",
+      extension_client_heuristic: "Built-in name check",
+      not_checked: "Not checked"
+    };
+    return names[val] || val.replace(/_/g, " ");
   }
 
   function formatStateDiff(stateDiff) {
@@ -165,7 +179,7 @@
     }
     const lines = [];
     const tierParts = [];
-    if (item.tier_executed) {
+    if (item.tier_executed && item.tier_executed !== "cache_miss") {
       tierParts.push("Tier: " + String(item.tier_executed));
     }
     const simMode =
@@ -218,75 +232,79 @@
       return;
     }
     if (!health) {
-      healthPill.textContent = "NetUID 682: ...";
+      healthPill.textContent = "Connecting";
       healthPill.className = "pill pill-neutral";
       return;
     }
     if (health.online) {
-      const netuid = typeof health.netuid === "number" ? health.netuid : 682;
-      const engine = health.engine ? String(health.engine) : "vantage";
-      const latency = typeof health.latencyMs === "number" ? String(health.latencyMs) + "ms" : "";
-      const blockStr = typeof health.block === "number" ? " #" + String(health.block) : "";
-      healthPill.textContent = "NetUID " + String(netuid) + blockStr + " · " + engine + (latency ? " " + latency : "");
+      healthPill.textContent = "Online";
       healthPill.className = "pill pill-safe";
-      if (gatewayOfflineWarning) {
-        gatewayOfflineWarning.hidden = true;
-      }
-    } else if (health.status === "insecure") {
-      healthPill.textContent = "Gateway URL insecure";
-      healthPill.className = "pill pill-warn";
-      if (gatewayOfflineWarning) {
-        gatewayOfflineWarning.hidden = false;
-      }
+      healthPill.title =
+        "NetUID " +
+        String(typeof health.netuid === "number" ? health.netuid : 682) +
+        (typeof health.block === "number" ? " at block " + String(health.block) : "") +
+        (typeof health.latencyMs === "number" ? ", " + String(health.latencyMs) + " ms" : "");
     } else {
-      healthPill.textContent = "Gateway offline";
+      healthPill.textContent = health.status === "insecure" ? "Gateway URL insecure" : "Offline";
       healthPill.className = "pill pill-warn";
-      if (gatewayOfflineWarning) {
-        gatewayOfflineWarning.hidden = false;
-      }
+    }
+    if (gatewayOfflineWarning) {
+      gatewayOfflineWarning.hidden = Boolean(health.online);
     }
   }
 
-  function signalsFromPublicLists(check) {
-    return (
-      check.execution_mode === "public_lists" ||
-      (Array.isArray(check.drainer_signals) && check.drainer_signals.some((s) => String(s).startsWith("public_blocklist:")))
-    );
+  const TONES = {
+    risk: { pill: "DANGER", pillClass: "pill pill-risk", title: "This site is dangerous" },
+    warn: { pill: "CAUTION", pillClass: "pill pill-warn", title: "Check the address first" },
+    safe: { pill: "SAFE", pillClass: "pill pill-safe", title: "Same page everywhere" },
+    local: { pill: "LOCAL", pillClass: "pill pill-neutral", title: "Local page" },
+    neutral: { pill: "NOT CONFIRMED", pillClass: "pill pill-neutral", title: "Not confirmed yet" }
+  };
+
+  function toneFor(check) {
+    if (isThreatVerdict(check)) {
+      return "risk";
+    }
+    const verdict = String((check && check.verdict) || "");
+    if (verdict === "SAFE_PASS") {
+      return "safe";
+    }
+    if (verdict === "LOCAL_SITE") {
+      return "local";
+    }
+    return /^(CAUTION|REVIEW)_/.test(verdict) ? "warn" : "neutral";
+  }
+
+  function setHero(toneName, titleText, bodyText) {
+    const tone = TONES[toneName];
+    statusPill.textContent = tone.pill;
+    statusPill.className = tone.pillClass;
+    if (heroEl) {
+      heroEl.setAttribute("data-tone", toneName === "local" ? "neutral" : toneName);
+    }
+    if (heroTitleEl) {
+      heroTitleEl.textContent = titleText || tone.title;
+    }
+    if (verdictSummaryEl) {
+      verdictSummaryEl.textContent = bodyText || "";
+      verdictSummaryEl.hidden = !bodyText;
+    }
+    if (leaveBtn) {
+      leaveBtn.hidden = toneName !== "risk";
+      scanBtn.hidden = toneName === "risk" || toneName === "local";
+    }
   }
 
   function renderCheck(check) {
     if (!check) {
-      statusPill.textContent = "UNSCANNED";
-      statusPill.className = "pill pill-neutral";
+      setHero("neutral", "Not checked", "");
       execModeEl.textContent = "unscanned";
-      if (verdictSummaryEl) {
-        verdictSummaryEl.hidden = true;
-        verdictSummaryEl.textContent = "";
-      }
       clearChildren(verdictMetaEl);
       return;
     }
 
-    const isRisk = isThreatVerdict(check);
-    const isSafe = !isRisk && check.verdict === "SAFE_PASS";
-    const isCaution = !isRisk && !isSafe && /^(CAUTION|REVIEW)_/.test(String(check.verdict || ""));
-    const publicReason = check.reason && signalsFromPublicLists(check) ? String(check.reason) : "";
-    const statusClass = String(check.status_class || "").toLowerCase();
-    const isPhishing = isRisk && !check.is_cloaked && !check.is_cloaking;
-
-    if (isRisk) {
-      statusPill.textContent = "RISK";
-      statusPill.className = "pill pill-risk";
-    } else if (isSafe) {
-      statusPill.textContent = "SAFE";
-      statusPill.className = "pill pill-safe";
-    } else if (isCaution) {
-      statusPill.textContent = "CAUTION";
-      statusPill.className = "pill pill-warn";
-    } else {
-      statusPill.textContent = "UNSCANNED";
-      statusPill.className = "pill pill-neutral";
-    }
+    const explain = check.explain || {};
+    setHero(toneFor(check), explain.title, explain.text || check.reason);
 
     const deltaRatio = Number(check.cloaking_delta || 0);
     riskScoreEl.textContent = Number(check.risk_score || 0).toFixed(2);
@@ -298,61 +316,81 @@
     signals.forEach(function (sig) {
       const chip = document.createElement("span");
       chip.className = "signal-chip";
-      chip.textContent = sig;
+      chip.textContent = String(sig).replace(/_/g, " ");
       signalsWrap.appendChild(chip);
     });
-
-    if (verdictSummaryEl) {
-      if (publicReason) {
-        verdictSummaryEl.hidden = false;
-        verdictSummaryEl.className = "verdict-summary " + (isRisk || isCaution ? "summary-warn" : "summary-neutral");
-        verdictSummaryEl.textContent = publicReason;
-      } else if (isPhishing || statusClass === "phishing_risk" || statusClass === "brand_impersonation") {
-        verdictSummaryEl.hidden = false;
-        verdictSummaryEl.className = "verdict-summary summary-warn";
-        verdictSummaryEl.textContent =
-          "Phishing / brand-impersonation risk detected (" +
-          (deltaRatio * 100).toFixed(2) +
-          "% geo-cloaking; non-cloaked phishing still flagged): " +
-          (signals.length > 0 ? signals.join(", ") : String(check.verdict || "phishing_risk"));
-      } else if (isRisk) {
-        verdictSummaryEl.hidden = false;
-        verdictSummaryEl.className = "verdict-summary summary-risk";
-        verdictSummaryEl.textContent =
-          "Geo-cloaked or drainer threat detected (" +
-          (deltaRatio * 100).toFixed(2) +
-          "% DOM divergence)" +
-          (signals.length > 0 ? ": " + signals.join(", ") : ".");
-      } else if (isSafe) {
-        verdictSummaryEl.hidden = false;
-        verdictSummaryEl.className = "verdict-summary summary-safe";
-        verdictSummaryEl.textContent =
-          "Consistent view verified (" + (deltaRatio * 100).toFixed(2) + "% delta). No phishing or cloaking signals.";
-      } else {
-        verdictSummaryEl.hidden = false;
-        verdictSummaryEl.className = "verdict-summary summary-neutral";
-        verdictSummaryEl.textContent =
-          "No miner on a home or mobile network has opened this page, so it is not confirmed safe.";
-      }
-    }
 
     if (verdictMetaEl) {
       clearChildren(verdictMetaEl);
       const metaLines = buildRichMetaLines(check);
       metaLines.forEach(function (entry) {
         const div = document.createElement("div");
-        div.className =
-          entry.tone === "risk"
-            ? "meta-line meta-risk"
-            : entry.tone === "warn"
-              ? "meta-line meta-warn"
-              : entry.tone === "safe"
-                ? "meta-line meta-safe"
-                : "meta-line";
+        div.className = "meta-line";
         div.textContent = entry.text;
         verdictMetaEl.appendChild(div);
       });
     }
+  }
+
+  // Older history entries hold raw signal names such as "brand_impersonation:metamask".
+  function plainReason(raw) {
+    return String(raw || "")
+      .replace(/brand_impersonation:(\w+)/g, "imitates $1")
+      .replace(/_/g, " ")
+      .replace(/^./, (c) => c.toUpperCase());
+  }
+
+  function requestName(method) {
+    const m = String(method || "").toLowerCase();
+    if (m === "url_check" || m === "live_scan") {
+      return "Site";
+    }
+    if (/transaction|sendcalls/.test(m)) {
+      return "Transaction";
+    }
+    return /sign/.test(m) ? "Signature" : "Wallet request";
+  }
+
+  function historyTitle(item) {
+    const verdict = String((item && item.verdict) || "");
+    const what = requestName(item && item.method);
+    if (verdict === "OVERRIDDEN") {
+      return what + " allowed while the guard was paused";
+    }
+    if (verdict === "FAIL_OPEN_ALLOW") {
+      return what + " allowed, gateway was offline";
+    }
+    if (verdict === "FAIL_CLOSED_BLOCK") {
+      return what + " stopped by strict mode";
+    }
+    if (verdict === "PROCEEDED") {
+      return "You opened a blocked site";
+    }
+    return what + (what === "Site" ? " blocked" : " stopped");
+  }
+
+  function timeLabel(timestamp) {
+    const at = new Date(timestamp || "");
+    if (isNaN(at.getTime())) {
+      return "";
+    }
+    const pad = (n) => String(n).padStart(2, "0");
+    const clock = pad(at.getHours()) + ":" + pad(at.getMinutes());
+    return at.toDateString() === new Date().toDateString()
+      ? clock
+      : pad(at.getDate()) + "/" + pad(at.getMonth() + 1) + " " + clock;
+  }
+
+  function feedHead(titleText, timestamp) {
+    const head = document.createElement("div");
+    head.className = "feed-head";
+    const title = document.createElement("span");
+    title.textContent = titleText;
+    head.appendChild(title);
+    const time = document.createElement("time");
+    time.textContent = timeLabel(timestamp);
+    head.appendChild(time);
+    return head;
   }
 
   function renderAlerts(alerts) {
@@ -360,16 +398,19 @@
     if (!Array.isArray(alerts) || alerts.length === 0) {
       const li = document.createElement("li");
       li.className = "muted";
-      li.textContent = "No blocked RPC calls on this tab.";
+      li.textContent = "Nothing stopped on this tab.";
       alertsList.appendChild(li);
       return;
     }
     alerts.forEach(function (alertItem) {
       const li = document.createElement("li");
-      const reasons = Array.isArray(alertItem.reasons) ? alertItem.reasons.join("; ") : "";
-      const head = document.createElement("div");
-      head.textContent = (alertItem.method || "RPC") + ": " + reasons;
-      li.appendChild(head);
+      const reasons = Array.isArray(alertItem.reasons) ? alertItem.reasons.map(plainReason).join("; ") : "";
+      li.appendChild(feedHead(requestName(alertItem.method) + " stopped", alertItem.ts));
+      if (reasons) {
+        const why = document.createElement("div");
+        why.textContent = reasons;
+        li.appendChild(why);
+      }
 
       const metaLines = buildRichMetaLines(alertItem);
       metaLines.forEach(function (m) {
@@ -390,35 +431,25 @@
     if (!Array.isArray(historyItems) || historyItems.length === 0) {
       const li = document.createElement("li");
       li.className = "muted";
-      li.textContent = "No guard activity recorded yet.";
+      li.textContent = "Nothing here yet.";
       historyList.appendChild(li);
       return;
     }
     historyItems.forEach(function (item) {
       const li = document.createElement("li");
-      const verdict = item && item.verdict ? String(item.verdict) : "UNKNOWN";
-      if (verdict === "OVERRIDDEN" || verdict === "FAIL_OPEN_ALLOW") {
-        li.className = "history-override";
-      } else {
-        li.className = "history-block";
-      }
-      const method = item && item.method ? String(item.method) : "";
       const origin = item && item.origin ? String(item.origin) : "";
-      const reason = item && item.reason ? String(item.reason) : "";
-      const timeLabel = item && item.timestamp ? String(item.timestamp).slice(11, 19) + "Z" : "";
-      const parts = [verdict];
-      if (method) {
-        parts.push(method);
-      }
+      li.appendChild(feedHead(historyTitle(item), item && item.timestamp));
       if (origin) {
-        parts.push(origin);
+        const site = document.createElement("div");
+        site.className = "feed-site";
+        site.textContent = origin.replace(/^https?:\/\//, "");
+        li.appendChild(site);
       }
-      if (timeLabel) {
-        parts.push(timeLabel);
+      if (item && item.reason) {
+        const why = document.createElement("div");
+        why.textContent = plainReason(item.reason);
+        li.appendChild(why);
       }
-      const titleDiv = document.createElement("div");
-      titleDiv.textContent = parts.join(" | ") + (reason ? " - " + reason : "");
-      li.appendChild(titleDiv);
 
       const metaLines = buildRichMetaLines(item);
       metaLines.forEach(function (m) {
@@ -437,7 +468,7 @@
         wbLink.href = buildWorkbenchUrl(origin);
         wbLink.target = "_blank";
         wbLink.rel = "noopener noreferrer";
-        wbLink.textContent = "Inspect in Workbench";
+        wbLink.textContent = "Full report";
         linksRow.appendChild(wbLink);
 
         if (item && item.registry_commitment) {
@@ -477,37 +508,27 @@
       return;
     }
 
-    const isPolicy422 = Boolean(data.policyBlocked || data.httpStatus === 422);
-    const isRisk = !isPolicy422 && isThreatVerdict(data);
-    const isSafe = !isPolicy422 && !isRisk && data.verdict === "SAFE_PASS";
-
-    quickCheckResult.className = isRisk
-      ? "quick-result quick-risk"
-      : isSafe
-        ? "quick-result quick-safe"
-        : "quick-result quick-warn";
+    let tone = toneFor(data);
+    let title = (data.explain && data.explain.title) || TONES[tone].title;
+    let body = (data.explain && data.explain.text) || data.reason || "";
+    if (data.policyBlocked || data.httpStatus === 422) {
+      tone = "warn";
+      title = "Could not open this address";
+      body = (data.detail || "The domain does not resolve or is not allowed") + " (HTTP 422)";
+    } else if (data.httpStatus >= 400) {
+      tone = "warn";
+      title = data.targetUnreachable ? "The site did not answer" : "The scan did not finish";
+      body = (data.detail || "Try again in a moment") + " (HTTP " + String(data.httpStatus) + ")";
+    }
+    quickCheckResult.className = "quick-result quick-" + tone;
 
     const head = document.createElement("div");
-    if (isPolicy422) {
-      head.textContent = "POLICY BLOCKED (HTTP 422): " + (data.detail || "DNS unresolvable or disallowed URL");
-    } else if (data.targetUnreachable) {
-      head.textContent = "TARGET UNREACHABLE (HTTP " + String(data.httpStatus || 502) + "): " + (data.detail || "Target host could not be fetched");
-    } else {
-      const verdict = data.verdict || (isRisk ? "BLOCKED_PHISHING_RISK" : "SAFE_PASS");
-      const deltaPct =
-        typeof data.cloaking_delta === "number" ? " | Delta " + (data.cloaking_delta * 100).toFixed(2) + "%" : "";
-      const riskStr =
-        typeof data.risk_score === "number" ? " | Risk " + Number(data.risk_score).toFixed(2) : "";
-      head.textContent = "Verdict: " + String(verdict) + deltaPct + riskStr;
-    }
+    head.className = "quick-title";
+    head.textContent = title;
     quickCheckResult.appendChild(head);
-
-    if (Array.isArray(data.drainer_signals) && data.drainer_signals.length > 0) {
-      const sigLine = document.createElement("div");
-      sigLine.className = "history-sub";
-      sigLine.textContent = "Signals: " + data.drainer_signals.join(", ");
-      quickCheckResult.appendChild(sigLine);
-    }
+    const why = document.createElement("div");
+    why.textContent = body;
+    quickCheckResult.appendChild(why);
 
     const metaLines = buildRichMetaLines(data);
     metaLines.forEach(function (m) {
@@ -525,24 +546,8 @@
       wbLink.href = buildWorkbenchUrl(data.sanitizedUrl, regionSelect ? regionSelect.value : "");
       wbLink.target = "_blank";
       wbLink.rel = "noopener noreferrer";
-      wbLink.textContent = "Open in Workbench";
+      wbLink.textContent = "Full report";
       linksRow.appendChild(wbLink);
-
-      const merkleLink = document.createElement("a");
-      merkleLink.className = "history-link";
-      merkleLink.href = buildMerkleUrl(data.sanitizedUrl);
-      merkleLink.target = "_blank";
-      merkleLink.rel = "noopener noreferrer";
-      merkleLink.textContent = "Verify Merkle Proof";
-      linksRow.appendChild(merkleLink);
-
-      const finneyLink = document.createElement("a");
-      finneyLink.className = "history-link";
-      finneyLink.href = FINNEY_EXPLORER_URL;
-      finneyLink.target = "_blank";
-      finneyLink.rel = "noopener noreferrer";
-      finneyLink.textContent = "NetUID 682";
-      linksRow.appendChild(finneyLink);
 
       quickCheckResult.appendChild(linksRow);
     }
@@ -568,20 +573,26 @@
         return;
       }
       if (!activeOverride || typeof activeOverride.expiresAt !== "number") {
-        overrideStatusEl.textContent = "Origin override: inactive";
+        overrideStatusEl.textContent = "Stops dangerous requests";
         overrideStatusEl.className = "override-status";
         if (revokeOverrideBtn) {
           revokeOverrideBtn.hidden = true;
+        }
+        if (overrideBtn) {
+          overrideBtn.hidden = false;
         }
         return;
       }
       const remainingMs = activeOverride.expiresAt - Date.now();
       if (remainingMs <= 0) {
         activeOverride = null;
-        overrideStatusEl.textContent = "Origin override: inactive";
+        overrideStatusEl.textContent = "Stops dangerous requests";
         overrideStatusEl.className = "override-status";
         if (revokeOverrideBtn) {
           revokeOverrideBtn.hidden = true;
+        }
+        if (overrideBtn) {
+          overrideBtn.hidden = false;
         }
         if (overrideTimerId !== null && typeof clearInterval === "function") {
           clearInterval(overrideTimerId);
@@ -593,10 +604,13 @@
       const mins = Math.floor(totalSec / 60);
       const secs = totalSec % 60;
       overrideStatusEl.textContent =
-        "Override active: " + String(mins) + "m " + String(secs).padStart(2, "0") + "s";
+        "Paused here for " + String(mins) + ":" + String(secs).padStart(2, "0");
       overrideStatusEl.className = "override-status active";
       if (revokeOverrideBtn) {
         revokeOverrideBtn.hidden = false;
+      }
+      if (overrideBtn) {
+        overrideBtn.hidden = true;
       }
     }
 
@@ -626,6 +640,11 @@
     localDevBtn.textContent = isLocal ? "Use Hosted Gateway" : "Use Local :8080";
   }
 
+  function displayUrl(url) {
+    const short = url.replace(/^https?:\/\//, "").replace(/[?#].*$/, "").replace(/\/$/, "");
+    return short.length > 90 ? short.slice(0, 89) + "\u2026" : short;
+  }
+
   function refreshHealth() {
     chrome.runtime.sendMessage({ type: "VANTAGE_GET_HEALTH" }, function (resp) {
       if (chrome.runtime.lastError || !resp) {
@@ -640,9 +659,8 @@
     const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
     activeTab = tabs[0] || null;
     const url = activeTab && activeTab.url ? activeTab.url : "";
-    tabUrlEl.textContent = url || "No active HTTP/HTTPS tab";
-
     const isHttp = url.startsWith("http://") || url.startsWith("https://");
+    tabUrlEl.textContent = isHttp ? displayUrl(url) : "Open a website to check it";
     const activeRegion = regionSelect ? regionSelect.value : "APAC-ID";
     if (activeWorkbenchLink) {
       activeWorkbenchLink.hidden = !isHttp;
@@ -667,7 +685,7 @@
       },
       function (resp) {
         if (chrome.runtime.lastError || !resp || !resp.ok) {
-          feedbackEl.textContent = "Unable to query background worker.";
+          feedbackEl.textContent = "The extension did not answer. Close and reopen this window.";
           return;
         }
         const settings = resp.settings || {};
@@ -688,18 +706,146 @@
         const state = resp.state || {};
         renderCheck(state.check || null);
         if (state.gatewayError && !state.policyBlocked && !state.check) {
-          statusPill.textContent = "NOT CHECKED";
-          statusPill.className = "pill pill-warn";
+          setHero("neutral", "Could not check this page", "Neither the gateway nor the phishing lists answered. Do not treat this page as safe.");
           execModeEl.textContent = "gateway offline";
         }
         renderAlerts(state.alerts || []);
         renderHistory(resp.guardHistory || []);
         renderOverrideState(resp.activeOverride || null);
-        if (state.gatewayError) {
-          feedbackEl.textContent = "Gateway warning: " + state.gatewayError;
+        if (state.policyBlocked && !state.check) {
+          setHero("neutral", "Could not check this page", "The gateway could not open this address, so nothing is confirmed about it.");
         }
+        syncRegionPicker();
       }
     );
+  }
+
+  // ---- Tabs -------------------------------------------------------------------------------------
+
+  const TAB_NAMES = ["site", "activity", "settings"];
+
+  function selectTab(name, moveFocus) {
+    TAB_NAMES.forEach(function (key) {
+      const tab = document.getElementById("tab-" + key);
+      const panel = document.getElementById("panel-" + key);
+      if (!tab || !panel) {
+        return;
+      }
+      const on = key === name;
+      tab.setAttribute("aria-selected", String(on));
+      tab.tabIndex = on ? 0 : -1;
+      panel.hidden = !on;
+      if (on && moveFocus) {
+        tab.focus();
+      }
+    });
+    feedbackEl.textContent = "";
+  }
+
+  TAB_NAMES.forEach(function (key, index) {
+    const tab = document.getElementById("tab-" + key);
+    if (!tab) {
+      return;
+    }
+    tab.addEventListener("click", function () {
+      selectTab(key, false);
+    });
+    tab.addEventListener("keydown", function (ev) {
+      const step = ev.key === "ArrowRight" ? 1 : ev.key === "ArrowLeft" ? -1 : 0;
+      if (step !== 0) {
+        ev.preventDefault();
+        selectTab(TAB_NAMES[(index + step + TAB_NAMES.length) % TAB_NAMES.length], true);
+      }
+    });
+  });
+
+  // ---- Region picker: a glass listbox on top of the hidden select that holds the value -----------
+
+  let activeRegionIndex = -1;
+
+  function markActiveRegion(index) {
+    const items = regionList.children;
+    activeRegionIndex = Math.max(0, Math.min(items.length - 1, index));
+    for (let i = 0; i < items.length; i += 1) {
+      items[i].classList.toggle("active", i === activeRegionIndex);
+    }
+    regionButton.setAttribute("aria-activedescendant", items[activeRegionIndex].id);
+  }
+
+  function openRegionList(open) {
+    regionList.hidden = !open;
+    regionButton.setAttribute("aria-expanded", String(open));
+    if (open) {
+      markActiveRegion(regionSelect.selectedIndex);
+      regionList.children[activeRegionIndex].scrollIntoView({ block: "nearest" });
+    } else {
+      regionButton.removeAttribute("aria-activedescendant");
+    }
+  }
+
+  function chooseRegion(index) {
+    regionSelect.selectedIndex = index;
+    syncRegionPicker();
+    openRegionList(false);
+    feedbackEl.textContent = "Press Save to keep this change.";
+  }
+
+  function syncRegionPicker() {
+    if (!regionButton || !regionList) {
+      return;
+    }
+    const chosen = regionSelect.selectedIndex;
+    regionValueEl.textContent = regionSelect.options[chosen] ? regionSelect.options[chosen].textContent : "";
+    for (let i = 0; i < regionList.children.length; i += 1) {
+      regionList.children[i].setAttribute("aria-selected", String(i === chosen));
+    }
+  }
+
+  if (regionButton && regionList) {
+    Array.from(regionSelect.options).forEach(function (option, index) {
+      const li = document.createElement("li");
+      li.id = "region-" + option.value;
+      li.setAttribute("role", "option");
+      li.textContent = option.textContent;
+      li.addEventListener("click", function () {
+        chooseRegion(index);
+      });
+      regionList.appendChild(li);
+    });
+    regionButton.addEventListener("click", function () {
+      openRegionList(regionList.hidden);
+    });
+    regionButton.addEventListener("keydown", function (ev) {
+      const isOpen = !regionList.hidden;
+      if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+        ev.preventDefault();
+        if (isOpen) {
+          markActiveRegion(activeRegionIndex + (ev.key === "ArrowDown" ? 1 : -1));
+        } else {
+          openRegionList(true);
+        }
+      } else if (isOpen && (ev.key === "Enter" || ev.key === " ")) {
+        ev.preventDefault();
+        chooseRegion(activeRegionIndex);
+      } else if (isOpen && ev.key === "Escape") {
+        ev.preventDefault();
+        openRegionList(false);
+      }
+    });
+    document.addEventListener("click", function (ev) {
+      if (!regionList.hidden && !document.getElementById("region-picker").contains(ev.target)) {
+        openRegionList(false);
+      }
+    });
+  }
+
+  if (leaveBtn) {
+    leaveBtn.addEventListener("click", function () {
+      if (activeTab && typeof activeTab.id === "number") {
+        chrome.tabs.update(activeTab.id, { url: "chrome://newtab/" });
+        window.close();
+      }
+    });
   }
 
   if (failClosedToggle) {
@@ -779,11 +925,11 @@
     const runQuickCheck = function () {
       const raw = String(quickUrlInput.value || "").trim();
       if (!raw) {
-        renderQuickResult(null, "Type a URL before clicking Check.");
+        renderQuickResult(null, "Paste a link first.");
         return;
       }
       quickCheckBtn.disabled = true;
-      renderQuickResult(null, "Checking URL against Vantage gateway...");
+      renderQuickResult(null, "Checking. This can take a few seconds.");
       chrome.runtime.sendMessage(
         { type: "VANTAGE_QUICK_CHECK", url: raw },
         function (resp) {
@@ -838,7 +984,7 @@
       return;
     }
     scanBtn.disabled = true;
-    feedbackEl.textContent = "Running live probe...";
+    feedbackEl.textContent = "Miners are opening the page. This can take a few seconds.";
     chrome.runtime.sendMessage(
       {
         type: "VANTAGE_TRIGGER_SCAN",
@@ -852,7 +998,7 @@
           feedbackEl.textContent = "Scan failed: " + ((resp && resp.error) || "gateway error");
           return;
         }
-        feedbackEl.textContent = "Live scan complete.";
+        feedbackEl.textContent = "Live scan done.";
         refreshStatus();
       }
     );
@@ -874,7 +1020,7 @@
             feedbackEl.textContent = (resp && resp.error) || "Failed to set override.";
             return;
           }
-          feedbackEl.textContent = "Temporary 5-minute override enabled for this origin.";
+          feedbackEl.textContent = "Wallet guard paused on this site for 5 minutes.";
           renderOverrideState(resp.override || null);
         }
       );
@@ -896,7 +1042,7 @@
             feedbackEl.textContent = (resp && resp.error) || "Failed to revoke override.";
             return;
           }
-          feedbackEl.textContent = "Temporary origin override revoked.";
+          feedbackEl.textContent = "Wallet guard is back on.";
           renderOverrideState(null);
         }
       );

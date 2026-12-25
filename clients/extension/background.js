@@ -53,9 +53,57 @@ const SCAN_TIMEOUT_MS = 15000;
 const PUBLIC_CHECK_URL = "https://vantage-subnet.vercel.app/api/check";
 // Longer than the portal's own list download limit (8 s), shorter than the page's wait (10.5 s).
 const PUBLIC_CHECK_TIMEOUT_MS = 9500;
+const LIST_GRACE_MS = 800;
 
 const verdictCache = new Map();
+const pendingChecks = new Map();
 const tabState = new Map();
+// Origins where the user read the full-page warning and chose to go on. Signing stays guarded there.
+const proceededOrigins = new Set();
+const cautionedOrigins = new Set();
+
+// Chrome stops this worker after about 30 idle seconds, so per-tab results also live in session storage.
+const sessionArea = (chrome && chrome.storage && chrome.storage.session) || null;
+let sessionLoaded = !sessionArea;
+const sessionReady = sessionArea
+  ? sessionArea
+      .get(["tabState", "proceededOrigins", "cautionedOrigins"])
+      .then((stored) => {
+        for (const [id, value] of Object.entries(stored.tabState || {})) {
+          if (!tabState.has(Number(id))) tabState.set(Number(id), value);
+        }
+        for (const origin of stored.proceededOrigins || []) proceededOrigins.add(origin);
+        for (const origin of stored.cautionedOrigins || []) cautionedOrigins.add(origin);
+      })
+      .catch(() => {})
+      .then(() => {
+        sessionLoaded = true;
+      })
+  : Promise.resolve();
+
+function saveSession() {
+  if (!sessionArea) {
+    return;
+  }
+  sessionReady
+    .then(() =>
+      sessionArea.set({
+        tabState: Object.fromEntries(tabState),
+        proceededOrigins: Array.from(proceededOrigins),
+        cautionedOrigins: Array.from(cautionedOrigins)
+      })
+    )
+    .catch(() => {});
+}
+
+function whenSessionReady(run) {
+  if (sessionLoaded) {
+    run();
+  } else {
+    sessionReady.then(run);
+  }
+}
+
 let historyWriteQueue = Promise.resolve();
 
 function normalizeBaseUrl(rawUrl) {
@@ -77,6 +125,37 @@ function normalizeRegion(rawRegion) {
 function isLoopbackHostname(hostname) {
   const h = String(hostname || "").trim().toLowerCase();
   return h === "localhost" || h === "127.0.0.1" || h === "[::1]" || h === "::1";
+}
+
+/** A host that only exists on this computer or this network. Its address is never sent anywhere. */
+function isPrivateHost(hostname) {
+  const h = String(hostname || "").trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (!h || isLoopbackHostname(h) || /\.(localhost|local|internal|lan|home|corp|intranet|home\.arpa)$/.test(h)) {
+    return true;
+  }
+  // An IPv4 address written as IPv6: [::ffff:127.0.0.1] arrives here as ::ffff:7f00:1.
+  const mapped = /^::(?:ffff:)?([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h);
+  if (mapped) {
+    const high = parseInt(mapped[1], 16);
+    const low = parseInt(mapped[2], 16);
+    return isPrivateHost([high >> 8, high & 255, low >> 8, low & 255].join("."));
+  }
+  if (h.includes(":")) {
+    return /^(::1?$|f[cd]|fe[89ab])/.test(h);
+  }
+  if (!h.includes(".")) {
+    return true;
+  }
+  const v4 = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(h);
+  if (!v4) {
+    return false;
+  }
+  const a = Number(v4[1]);
+  const b = Number(v4[2]);
+  return (
+    a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+  );
 }
 
 function validateGatewaySecurity(settings) {
@@ -216,6 +295,9 @@ function setBadge(tabId, status) {
   } else if (status === "BLK") {
     chrome.action.setBadgeText({ tabId, text: "BLK" });
     setBg({ tabId, color: "#DC2626" });
+  } else if (status === "!") {
+    chrome.action.setBadgeText({ tabId, text: "!" });
+    setBg({ tabId, color: "#CA8A04" });
   } else if (status === "SAFE") {
     chrome.action.setBadgeText({ tabId, text: "SAFE" });
     setBg({ tabId, color: "#16A34A" });
@@ -237,6 +319,17 @@ function recordTabUpdate(tabId, patch) {
   const prev = tabState.get(tabId) || { alerts: [] };
   const next = Object.assign({}, prev, patch);
   tabState.set(tabId, next);
+  saveSession();
+}
+
+function pushTabAlert(tabId, alert) {
+  if (typeof tabId !== "number" || tabId < 0) {
+    return;
+  }
+  const prev = tabState.get(tabId) || { alerts: [] };
+  const alerts = [Object.assign({ ts: new Date().toISOString() }, alert), ...(prev.alerts || [])].slice(0, 10);
+  recordTabUpdate(tabId, { alerts, badgeStatus: "BLK" });
+  setBadge(tabId, "BLK");
 }
 
 async function getGuardHistory() {
@@ -287,6 +380,18 @@ function appendGuardHistory(entry) {
   historyWriteQueue = historyWriteQueue
     .then(async () => {
       const existing = await getGuardHistory();
+      const last = existing[0];
+      // Reloading a blocked page is one event, not twenty.
+      if (
+        entry.method === "URL_CHECK" &&
+        last &&
+        last.method === entry.method &&
+        last.origin === entry.origin &&
+        last.verdict === entry.verdict &&
+        Date.now() - Date.parse(last.timestamp) < CACHE_TTL_MS
+      ) {
+        return existing;
+      }
       const item = {
         timestamp: new Date().toISOString(),
         origin: entry.origin || "",
@@ -369,23 +474,15 @@ const OFFICIAL_BRAND_DOMAINS = {
   eigenlayer: ["eigenlayer.xyz", "eigenfoundation.org"]
 };
 
-const TYPOSQUAT_BRAND_KEYS = [
-  "metamask",
-  "moonpay",
-  "ledger",
-  "exodus",
-  "uniswap",
-  "opensea",
-  "phantom",
-  "jupiter",
-  "trezor",
-  "arbitrum",
-  "coinbase",
-  "trustwallet",
-  "raydium",
-  "pancakeswap",
-  "eigenlayer"
-];
+// Real words and projects one or two letters away from a brand. Never treated as a typosquat.
+const NOT_TYPOSQUATS = new Set(["jupyter", "tremor", "fantom", "tenor", "tezos", "razor", "lodger", "fledger"]);
+
+// Words that turn a brand name in a domain into bait.
+const HOST_BAIT_TOKENS = new Set([
+  "airdrop", "airdrops", "app", "auth", "bonus", "claim", "claims", "connect", "drop", "help", "login", "mint",
+  "official", "portal", "recover", "recovery", "restore", "reward", "rewards", "secure", "signin", "stake",
+  "staking", "support", "sync", "unlock", "update", "validate", "verify", "wallet", "web3"
+]);
 
 const FREE_HOST_SUFFIXES = [
   "sites.google.com",
@@ -400,22 +497,11 @@ const FREE_HOST_SUFFIXES = [
 
 const VANTAGE_ALLOWLIST_HOSTS = new Set(["vantage-subnet.vercel.app"]);
 
-const CRYPTO_LURE_TERMS = [
-  "wallet",
-  "login",
-  "connect",
-  "claim",
-  "airdrop",
-  "staking",
-  "stake",
-  "yield",
-  "seed",
-  "phrase",
-  "verify",
-  "sync",
-  "eth",
-  "sol",
-  "btc",
+const CRYPTO_TERMS = new Set([
+  "airdrop", "bitcoin", "bnb", "btc", "crypto", "defi", "eth", "ethereum", "nft", "seed", "sol", "solana", "token",
+  "usdc", "usdt", "wallet", "web3"
+]);
+const CJK_LURE_TERMS = [
   "\u8d28\u62bc",
   "\u5e74\u5316\u6536\u76ca",
   "\u6536\u76ca",
@@ -423,6 +509,57 @@ const CRYPTO_LURE_TERMS = [
   "\u7a7a\u6295",
   "\u767b\u5f55"
 ];
+
+// Letters from other scripts that look like a Latin letter in a browser's address bar.
+const LOOKALIKE_LETTERS = {
+  "\u0430": "a", "\u0432": "b", "\u0435": "e", "\u043a": "k", "\u043c": "m", "\u043d": "h", "\u043e": "o",
+  "\u0440": "p", "\u0441": "c", "\u0442": "t", "\u0443": "y", "\u0445": "x", "\u0455": "s", "\u0456": "i",
+  "\u0458": "j", "\u0501": "d", "\u051b": "q", "\u051d": "w", "\u03b1": "a", "\u03bf": "o", "\u03c1": "p",
+  "\u03bd": "v", "\u03b9": "i", "\u03ba": "k", "\u03c4": "t", "\u0131": "i", "\u0269": "i", "\u0261": "g",
+  "\u0142": "l", "\u00f8": "o", "\u0111": "d", "\u00df": "b"
+};
+
+/** RFC 3492 decoder for one label without its xn-- prefix. Null when the label is not valid punycode. */
+function decodePunycodeLabel(encoded) {
+  const split = encoded.lastIndexOf("-");
+  const out = split > 0 ? Array.from(encoded.slice(0, split), (ch) => ch.codePointAt(0)) : [];
+  let n = 128;
+  let i = 0;
+  let bias = 72;
+  let first = true;
+  for (let pos = split > 0 ? split + 1 : 0; pos < encoded.length; ) {
+    const before = i;
+    let weight = 1;
+    for (let k = 36; ; k += 36) {
+      const code = encoded.charCodeAt(pos);
+      pos += 1;
+      const digit = code >= 97 && code <= 122 ? code - 97 : code >= 48 && code <= 57 ? code - 22 : -1;
+      if (digit < 0) return null;
+      i += digit * weight;
+      const threshold = k <= bias ? 1 : k >= bias + 26 ? 26 : k - bias;
+      if (digit < threshold) break;
+      weight *= 36 - threshold;
+    }
+    const size = out.length + 1;
+    let delta = first ? Math.floor((i - before) / 700) : Math.floor((i - before) / 2);
+    first = false;
+    delta += Math.floor(delta / size);
+    let k = 0;
+    for (; delta > 455; k += 36) delta = Math.floor(delta / 35);
+    bias = k + Math.floor((36 * delta) / (delta + 38));
+    n += Math.floor(i / size);
+    i %= size;
+    if (n > 0x10ffff) return null;
+    out.splice(i, 0, n);
+    i += 1;
+  }
+  return out.map((cp) => String.fromCodePoint(cp)).join("");
+}
+
+/** What a reader sees: accents dropped and foreign look-alike letters mapped to Latin. */
+function readableSkeleton(text) {
+  return Array.from(text.normalize("NFD").replace(/[\u0300-\u036f]/g, ""), (ch) => LOOKALIKE_LETTERS[ch] || ch).join("");
+}
 
 function hostMatchesDomain(host, domain) {
   return host === domain || host.endsWith("." + domain);
@@ -446,87 +583,125 @@ function damerauLevenshtein(a, b) {
   return dp[m][n];
 }
 
+const NO_LURE = { isPhishing: false, isSuspicious: false, signals: [], riskScore: 0.0, punycodeHomograph: false };
+
+/**
+ * Judges a URL by its name alone. `isPhishing` blocks the page, so it needs an unmistakable imitation;
+ * `isSuspicious` only shows a caution. A real site must never be blocked for a coincidental name.
+ */
 function detectClientPhishingLure(rawUrl) {
-  const signals = [];
   let parsed;
   try {
     parsed = new URL(rawUrl);
   } catch (_err) {
-    return { isPhishing: false, signals, riskScore: 0.0, punycodeHomograph: false };
+    return NO_LURE;
   }
   const host = String(parsed.hostname || "").toLowerCase().replace(/\.$/, "");
-  if (!host || host === "127.0.0.1" || host === "localhost" || VANTAGE_ALLOWLIST_HOSTS.has(host)) {
-    return { isPhishing: false, signals, riskScore: 0.0, punycodeHomograph: false };
+  if (!host || isPrivateHost(host) || VANTAGE_ALLOWLIST_HOSTS.has(host)) {
+    return NO_LURE;
+  }
+  for (const domains of Object.values(OFFICIAL_BRAND_DOMAINS)) {
+    if (domains.some((dom) => hostMatchesDomain(host, dom))) {
+      return NO_LURE;
+    }
   }
 
-  let decodedUrl = String(rawUrl || "");
+  const strong = [];
+  const weak = [];
+  const freeHost = FREE_HOST_SUFFIXES.find((suffix) => hostMatchesDomain(host, suffix)) || null;
+  const ownName = freeHost ? host.slice(0, -freeHost.length - 1) : host;
+  const labels = ownName.split(".").filter(Boolean);
+  const nameTokens = labels.join("-").split("-").filter(Boolean);
+
+  let path = parsed.pathname;
   try {
-    decodedUrl = decodeURIComponent(decodedUrl);
+    path = decodeURIComponent(path);
   } catch (_err) {
-    // Keep raw URL on malformed percent encoding
+    // Keep the raw path on malformed percent encoding
   }
-  const urlLower = (host + " " + decodedUrl).toLowerCase();
+  const pathTokens = path.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const bait = nameTokens.some((t) => HOST_BAIT_TOKENS.has(t));
 
   let punycodeHomograph = false;
-  if (host.split(".").some((lbl) => lbl.startsWith("xn--"))) {
-    punycodeHomograph = true;
-    signals.push("punycode_homograph");
+  let hasForeignLabel = false;
+  const readableTokens = [];
+  for (const label of labels) {
+    if (!label.startsWith("xn--")) continue;
+    hasForeignLabel = true;
+    const decoded = decodePunycodeLabel(label.slice(4));
+    if (decoded) {
+      readableTokens.push(...readableSkeleton(decoded).split("-").filter(Boolean));
+    }
+  }
+
+  const brands = Object.keys(OFFICIAL_BRAND_DOMAINS);
+  for (const token of readableTokens) {
+    if (brands.some((brand) => token === brand || (brand.length >= 6 && damerauLevenshtein(token, brand) === 1))) {
+      punycodeHomograph = true;
+    }
+  }
+  if (punycodeHomograph) {
+    strong.push("punycode_homograph");
+  } else if (hasForeignLabel) {
+    weak.push("international_domain");
+  }
+
+  let brandHit = false;
+  for (const brand of brands) {
+    const asToken = nameTokens.includes(brand);
+    // "metamaskio" imitates MetaMask, but "solidoak" has nothing to do with Lido.
+    const glued =
+      !asToken &&
+      brand.length >= 7 &&
+      nameTokens.some((t) => t.startsWith(brand) || t.endsWith(brand));
+    const onFreeHostPath = freeHost !== null && pathTokens.includes(brand);
+    if (!asToken && !glued && !onFreeHostPath) continue;
+    brandHit = true;
+    const signal = "brand_impersonation:" + brand;
+    if (freeHost !== null || bait || host.includes("---")) {
+      strong.push(signal);
+    } else {
+      weak.push(signal);
+    }
   }
 
   if (host.includes("---")) {
-    signals.push("suspicious_multi_hyphen_host");
+    (brandHit ? strong : weak).push("suspicious_multi_hyphen_host");
   }
 
-  const freeHost = FREE_HOST_SUFFIXES.find((suffix) => hostMatchesDomain(host, suffix)) || null;
-  let isOfficialBrandSite = false;
-  for (const domains of Object.values(OFFICIAL_BRAND_DOMAINS)) {
-    if (domains.some((dom) => hostMatchesDomain(host, dom))) {
-      isOfficialBrandSite = true;
-      break;
+  if (freeHost !== null) {
+    const words = nameTokens.concat(pathTokens);
+    const cjk = CJK_LURE_TERMS.some((term) => path.includes(term));
+    const lure = cjk || (words.some((t) => CRYPTO_TERMS.has(t)) && words.some((t) => HOST_BAIT_TOKENS.has(t)));
+    if (brandHit) {
+      strong.push("free_host_crypto_lure:" + freeHost);
+    } else if (lure) {
+      weak.push("free_host_crypto_lure:" + freeHost);
     }
-  }
-
-  if (!isOfficialBrandSite) {
-    for (const [brand, domains] of Object.entries(OFFICIAL_BRAND_DOMAINS)) {
-      if (domains.some((dom) => hostMatchesDomain(host, dom))) {
-        continue;
-      }
-      if (host.includes(brand) || (freeHost && urlLower.includes(brand))) {
-        signals.push("brand_impersonation:" + brand);
-      }
-    }
-
-    if (freeHost) {
-      const hasBrandSig = signals.some((s) => s.startsWith("brand_impersonation:"));
-      const hasLure = CRYPTO_LURE_TERMS.some((term) => urlLower.includes(term));
-      if (hasBrandSig || hasLure) {
-        signals.push("free_host_crypto_lure:" + freeHost);
-      }
-    }
-
-    const parts = host.split(".").filter(Boolean);
-    const primaryLabel = parts.length >= 2 ? parts[parts.length - 2] : parts[0] || "";
-    if (!freeHost && primaryLabel.length >= 4 && primaryLabel.length <= 24) {
-      for (const brand of TYPOSQUAT_BRAND_KEYS) {
-        if (primaryLabel === brand || host.includes(brand)) {
-          continue;
-        }
-        const dist = damerauLevenshtein(primaryLabel, brand);
-        if (dist >= 1 && dist <= 2) {
-          signals.push("typosquat:" + brand);
-          break;
+  } else if (!brandHit && labels.length >= 2) {
+    const primary = labels[labels.length - 2];
+    for (const part of primary.startsWith("xn--") ? [] : primary.split("-")) {
+      if (part.length < 5 || NOT_TYPOSQUATS.has(part)) continue;
+      for (const brand of brands) {
+        if (brand.length < 6) continue;
+        const dist = damerauLevenshtein(part, brand);
+        if (dist === 1) {
+          strong.push("typosquat:" + brand);
+        } else if (dist === 2 && brand.length >= 8) {
+          weak.push("typosquat:" + brand);
         }
       }
     }
   }
 
-  const deduped = Array.from(new Set(signals));
-  const isPhishing = deduped.length > 0;
+  const isPhishing = strong.length > 0;
+  const signals = Array.from(new Set(strong.concat(weak)));
   return {
     isPhishing,
+    isSuspicious: !isPhishing && signals.length > 0,
     punycodeHomograph,
-    signals: deduped,
-    riskScore: isPhishing ? Math.min(0.95, 0.72 + (deduped.length - 1) * 0.08) : 0.0
+    signals,
+    riskScore: isPhishing ? Math.min(0.95, 0.72 + (signals.length - 1) * 0.08) : signals.length > 0 ? 0.35 : 0.0
   };
 }
 
@@ -596,28 +771,250 @@ function publicCheckSignals(pub) {
   return listed.map((hit) => "public_blocklist:" + String(hit.list));
 }
 
-async function checkUrlVerdict(url, forceRefresh) {
-  const safeUrl = sanitizePageUrl(url);
-  const localPhish = detectClientPhishingLure(safeUrl);
+// Signals that come from the domain name alone. A real, well-known site can trip them by coincidence.
+const NAME_ONLY_SIGNAL = /^(typosquat:|brand_impersonation:|free_host_crypto_lure:|suspicious_multi_hyphen_host|punycode)/;
+
+function isNameOnlyThreat(data) {
+  const signals = Array.isArray(data.drainer_signals) ? data.drainer_signals : [];
+  if (data.is_cloaked || data.is_cloaking || data.verdict === "BLOCKED_CLOAKED_DRAINER") {
+    return false;
+  }
+  return signals.every((s) => NAME_ONLY_SIGNAL.test(String(s))) && (signals.length > 0 || data.punycode_homograph === true);
+}
+
+const BRAND_NAMES = {
+  metamask: "MetaMask", moonpay: "MoonPay", opensea: "OpenSea", trustwallet: "Trust Wallet",
+  pancakeswap: "PancakeSwap", eigenlayer: "EigenLayer"
+};
+
+function imitatedBrand(data) {
+  const hit = (Array.isArray(data.drainer_signals) ? data.drainer_signals : [])
+    .map((s) => /^(?:typosquat|brand_impersonation):([a-z]+)$/.exec(String(s)))
+    .find(Boolean);
+  return hit ? BRAND_NAMES[hit[1]] || hit[1][0].toUpperCase() + hit[1].slice(1) : "";
+}
+
+/** A verdict in two plain sentences, shared by the page warning and the toolbar popup. */
+function explainVerdict(data) {
+  const verdict = String(data.verdict || "");
+  const brand = imitatedBrand(data);
+  if (data.blocked === true) {
+    const advice = " Do not connect a wallet or sign anything here.";
+    if (data.is_cloaked || data.is_cloaking || verdict === "BLOCKED_CLOAKED_DRAINER") {
+      return {
+        title: "This site shows a different page to scanners",
+        text: "Security scanners see a harmless page while visitors get another one. Wallet drainers hide this way." + advice
+      };
+    }
+    if (verdict === "BLOCKED_PUBLIC_BLOCKLIST") {
+      return { title: "This is a known phishing site", text: String(data.reason || "It is on a public phishing list.") + advice };
+    }
+    if (verdict === "BLOCKED_PUNYCODE_HOMOGRAPH") {
+      return {
+        title: "This address is a look-alike",
+        text: "It swaps normal letters for near-identical ones to pass as another site." + advice
+      };
+    }
+    if (brand) {
+      return {
+        title: "This site imitates " + brand,
+        text: "The address copies the " + brand + " name but does not belong to " + brand + "." + advice
+      };
+    }
+    return { title: "This site is dangerous", text: "It matches known wallet phishing patterns." + advice };
+  }
+  if (/^(CAUTION|REVIEW)_/.test(verdict)) {
+    return { title: "Check the address first", text: String(data.reason || "The name resembles a known brand.") };
+  }
+  if (verdict === "SAFE_PASS") {
+    return {
+      title: "Same page everywhere",
+      text: "Miners on other networks saw the same page, with no phishing signs. Still read what you sign."
+    };
+  }
+  if (verdict === "LOCAL_SITE") {
+    return { title: "Local page", text: String(data.reason) };
+  }
+  return {
+    title: "Not confirmed yet",
+    text: "No warning on file, but no home or mobile miner has opened this page. Run a live scan before you sign."
+  };
+}
+
+/**
+ * One verdict from the three sources: the gateway (or a live scan), the public blocklists and the
+ * built-in name check. Every path uses this, so a rescan can never quietly clear a listed site.
+ */
+function mergeVerdict(gatewayData, pub, local) {
+  const merged = decideVerdict(gatewayData, pub, local);
+  merged.explain = explainVerdict(merged);
+  return merged;
+}
+
+function decideVerdict(gatewayData, pub, local) {
+  let data = Object.assign({}, gatewayData);
+  const signals = () => (Array.isArray(data.drainer_signals) ? data.drainer_signals : []);
+  const known = Boolean(pub && pub.known_site === true);
+
+  // An older gateway still answers SAFE_PASS for a page that only the gateway itself opened.
+  if (data.verdict === "SAFE_PASS" && !minersOpenedPage(data)) {
+    data = Object.assign(data, { verdict: "UNKNOWN_UNSCANNED", cached: false });
+  }
+
+  if (pub && pub.blocked === true) {
+    const alreadyThreat = isPhishingOrCloakedResult(data);
+    return Object.assign(data, {
+      blocked: true,
+      status_class: alreadyThreat ? data.status_class : "phishing_risk",
+      verdict: alreadyThreat && /^BLOCKED_/.test(String(data.verdict || "")) ? data.verdict : pub.verdict,
+      reason: pub.reason,
+      risk_score: Math.max(Number(data.risk_score || 0), 0.95),
+      drainer_signals: Array.from(new Set(signals().concat(publicCheckSignals(pub))))
+    });
+  }
+
+  const namePlausible = known || (data.punycode_homograph === true && !local.isPhishing && !local.punycodeHomograph);
+  if (isPhishingOrCloakedResult(data) && namePlausible && isNameOnlyThreat(data)) {
+    return Object.assign(data, {
+      blocked: false,
+      punycode_homograph: false,
+      status_class: "unknown",
+      verdict: "CAUTION_LOOKALIKE_DOMAIN",
+      reason: known
+        ? "The name resembles a wallet brand, but this is a known site."
+        : "The address uses international characters. Make sure it is the site you meant.",
+      risk_score: Math.min(Number(data.risk_score || 0), 0.35)
+    });
+  }
+
+  if (local.isPhishing && !known && !isPhishingOrCloakedResult(data)) {
+    return Object.assign(data, {
+      blocked: true,
+      status_class: data.status_class && data.status_class !== "clean" ? data.status_class : "phishing_risk",
+      verdict: local.punycodeHomograph ? "BLOCKED_PUNYCODE_HOMOGRAPH" : "BLOCKED_PHISHING_RISK",
+      punycode_homograph: Boolean(data.punycode_homograph || local.punycodeHomograph),
+      risk_score: Math.max(Number(data.risk_score || 0), local.riskScore),
+      drainer_signals: Array.from(new Set(signals().concat(local.signals)))
+    });
+  }
+
+  if (isPhishingOrCloakedResult(data)) {
+    if (local.isPhishing || local.isSuspicious) {
+      data.drainer_signals = Array.from(new Set(signals().concat(local.signals)));
+    }
+    if (!data.blocked || !/^BLOCKED/.test(String(data.verdict || ""))) {
+      data.verdict = data.is_cloaked
+        ? "BLOCKED_CLOAKED_DRAINER"
+        : data.punycode_homograph
+          ? "BLOCKED_PUNYCODE_HOMOGRAPH"
+          : "BLOCKED_PHISHING_RISK";
+    }
+    data.blocked = true;
+    return data;
+  }
+
+  const listCaution = pub && /^(CAUTION|REVIEW)_/.test(String(pub.verdict || "")) ? pub : null;
+  const disputed = Boolean(listCaution && listCaution.verdict.startsWith("REVIEW_"));
+  if (listCaution && !(disputed && data.verdict === "SAFE_PASS")) {
+    return Object.assign(data, { blocked: false, verdict: listCaution.verdict, reason: listCaution.reason });
+  }
+  if (local.isSuspicious && !known) {
+    return Object.assign(data, {
+      blocked: false,
+      verdict: "CAUTION_LOOKALIKE_DOMAIN",
+      reason: local.signals.includes("international_domain")
+        ? "The address uses international characters. Make sure it is the site you meant."
+        : "The name resembles a wallet brand. Check the address before you connect a wallet.",
+      risk_score: Math.max(Number(data.risk_score || 0), local.riskScore),
+      drainer_signals: Array.from(new Set(signals().concat(local.signals)))
+    });
+  }
+  return data;
+}
+
+function verdictCacheKey(settings, safeUrl) {
+  return `${settings.apiBaseUrl}|${settings.region}|${safeUrl}`;
+}
+
+function storeVerdict(cacheKey, data) {
+  if (verdictCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = verdictCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      verdictCache.delete(oldestKey);
+    }
+  }
+  verdictCache.set(cacheKey, { ts: Date.now(), data });
+}
+
+/** Private addresses are only ever sent to a gateway that runs on this same computer. */
+function staysOnThisComputer(safeUrl, settings) {
+  try {
+    return isPrivateHost(new URL(safeUrl).hostname) && !isLoopbackHostname(new URL(settings.apiBaseUrl).hostname);
+  } catch (_err) {
+    return false;
+  }
+}
+
+/** Host and path. Pages are checked automatically, so search terms and form values must stay here. */
+function withoutQuery(rawUrl) {
+  const parsed = new URL(sanitizePageUrl(rawUrl));
+  parsed.search = "";
+  return parsed.toString();
+}
+
+/**
+ * @param {string} url
+ * @param {boolean} [askedByUser] True for an address the user typed: it is checked exactly as given.
+ */
+async function checkUrlVerdict(url, askedByUser) {
+  const safeUrl = askedByUser ? sanitizePageUrl(url) : withoutQuery(url);
   const settings = await getSettings();
   const secErr = validateGatewaySecurity(settings);
   if (secErr) {
     throw new Error(secErr);
   }
-  const cacheKey = `${settings.apiBaseUrl}|${settings.region}|${safeUrl}`;
-  const now = Date.now();
-
-  if (!forceRefresh && verdictCache.has(cacheKey)) {
+  if (staysOnThisComputer(safeUrl, settings)) {
+    const localSite = {
+      sanitizedUrl: safeUrl,
+      blocked: false,
+      verdict: "LOCAL_SITE",
+      status_class: "unknown",
+      reason: "This address only exists on your own network, so it was not sent anywhere.",
+      risk_score: 0,
+      cloaking_delta: 0,
+      drainer_signals: [],
+      execution_mode: "not_checked"
+    };
+    return Object.assign(localSite, { explain: explainVerdict(localSite) });
+  }
+  const cacheKey = verdictCacheKey(settings, safeUrl);
+  if (!askedByUser) {
     const entry = verdictCache.get(cacheKey);
-    if (now - entry.ts < CACHE_TTL_MS) {
+    if (entry && Date.now() - entry.ts < CACHE_TTL_MS) {
       return entry.data;
     }
     verdictCache.delete(cacheKey);
+    // The page and the tab listener ask about the same address at the same moment.
+    if (pendingChecks.has(cacheKey)) {
+      return pendingChecks.get(cacheKey);
+    }
   }
+  const run = fetchUrlVerdict(safeUrl, settings)
+    .then((data) => {
+      storeVerdict(cacheKey, data);
+      return data;
+    })
+    .finally(() => pendingChecks.delete(cacheKey));
+  pendingChecks.set(cacheKey, run);
+  return run;
+}
 
-  const endpoint = `${settings.apiBaseUrl}/v1/check?url=${encodeURIComponent(safeUrl)}&region=${encodeURIComponent(settings.region)}`;
+async function fetchUrlVerdict(safeUrl, settings) {
+  const local = detectClientPhishingLure(safeUrl);
   const publicCheck = fetchPublicCheck(safeUrl);
-  let data;
+  const endpoint = `${settings.apiBaseUrl}/v1/check?url=${encodeURIComponent(safeUrl)}&region=${encodeURIComponent(settings.region)}`;
+  let data = null;
+  let gatewayErr = null;
   try {
     const resp = await fetchWithTimeout(
       endpoint,
@@ -627,108 +1024,49 @@ async function checkUrlVerdict(url, forceRefresh) {
       },
       CHECK_TIMEOUT_MS
     );
-    if (!resp.ok) {
-      if (resp.status === 422) {
-        const detail = (await parseErrorDetail(resp)) || "Target URL rejected by gateway policy or DNS resolution failed";
-        const policyErr = new Error(`Policy / DNS unresolvable block (HTTP 422): ${detail}`);
-        policyErr.httpStatus = 422;
-        policyErr.policyBlocked = true;
-        policyErr.detail = detail;
-        throw policyErr;
-      }
-      const err = new Error(`Gateway check returned HTTP ${resp.status}`);
-      err.httpStatus = resp.status;
-      throw err;
+    if (resp.status === 422) {
+      const detail = (await parseErrorDetail(resp)) || "Target URL rejected by gateway policy or DNS resolution failed";
+      gatewayErr = new Error(`Policy / DNS unresolvable block (HTTP 422): ${detail}`);
+      gatewayErr.httpStatus = 422;
+      gatewayErr.policyBlocked = true;
+      gatewayErr.detail = detail;
+    } else if (!resp.ok) {
+      gatewayErr = new Error(`Gateway check returned HTTP ${resp.status}`);
+      gatewayErr.httpStatus = resp.status;
+    } else {
+      data = await resp.json();
     }
-    data = await resp.json();
   } catch (err) {
-    if (err && err.policyBlocked) {
-      throw err;
-    }
-    if (localPhish.isPhishing) {
-      return {
-        sanitizedUrl: safeUrl,
-        blocked: true,
-        is_cloaked: false,
-        status_class: "phishing_risk",
-        verdict: localPhish.punycodeHomograph ? "BLOCKED_PUNYCODE_HOMOGRAPH" : "BLOCKED_PHISHING_RISK",
-        punycode_homograph: localPhish.punycodeHomograph,
-        risk_score: localPhish.riskScore,
-        cloaking_delta: 0.0,
-        drainer_signals: localPhish.signals,
-        execution_mode: "extension_client_heuristic",
-        cached: false
-      };
-    }
-    const pub = await publicCheck;
-    if (!pub) {
-      throw err;
+    gatewayErr = err;
+  }
+
+  // When the name check or the gateway already says danger, warn now: a slow list lookup must not hold
+  // the warning back while the page is usable.
+  const alreadyDangerous = local.isPhishing || Boolean(data && (data.blocked === true || data.is_cloaked === true));
+  const pub = alreadyDangerous
+    ? await Promise.race([publicCheck, new Promise((resolve) => setTimeout(resolve, LIST_GRACE_MS, null))])
+    : await publicCheck;
+  if (!data) {
+    // A gateway that cannot open the page says nothing about it: the other two checks still decide.
+    const decided = local.isPhishing || Boolean(pub && (pub.blocked === true || !gatewayErr.policyBlocked));
+    if (!decided) {
+      throw gatewayErr;
     }
     data = {
       sanitizedUrl: safeUrl,
-      blocked: pub.blocked === true,
+      blocked: false,
       is_cloaked: false,
-      status_class: pub.status_class,
-      verdict: pub.verdict,
-      reason: pub.reason,
-      risk_score: pub.blocked === true ? 0.95 : 0.0,
-      cloaking_delta: 0.0,
-      drainer_signals: publicCheckSignals(pub),
-      execution_mode: "public_lists",
+      status_class: "unknown",
+      verdict: "UNKNOWN_UNSCANNED",
+      reason: pub ? pub.reason : undefined,
+      risk_score: 0,
+      cloaking_delta: 0,
+      drainer_signals: [],
+      execution_mode: pub ? "public_lists" : "extension_client_heuristic",
       cached: false
     };
   }
-
-  // An older gateway still answers SAFE_PASS for a page that only the gateway itself opened.
-  if (data && data.verdict === "SAFE_PASS" && !minersOpenedPage(data)) {
-    data = Object.assign({}, data, { verdict: "UNKNOWN_UNSCANNED", cached: false });
-  }
-
-  const listed = await publicCheck;
-  if (listed && listed.blocked === true && !isPhishingOrCloakedResult(data)) {
-    data = Object.assign({}, data, {
-      blocked: true,
-      status_class: "phishing_risk",
-      verdict: listed.verdict,
-      reason: listed.reason,
-      risk_score: Math.max(Number(data.risk_score || 0), 0.95),
-      drainer_signals: (Array.isArray(data.drainer_signals) ? data.drainer_signals : []).concat(publicCheckSignals(listed))
-    });
-  }
-
-  if (localPhish.isPhishing && !isPhishingOrCloakedResult(data)) {
-    const existingSignals = Array.isArray(data.drainer_signals) ? data.drainer_signals : [];
-    const mergedSignals = Array.from(new Set(existingSignals.concat(localPhish.signals)));
-    data = Object.assign({}, data, {
-      blocked: true,
-      status_class: data.status_class && data.status_class !== "clean" ? data.status_class : "phishing_risk",
-      verdict: localPhish.punycodeHomograph ? "BLOCKED_PUNYCODE_HOMOGRAPH" : "BLOCKED_PHISHING_RISK",
-      punycode_homograph: Boolean(data.punycode_homograph || localPhish.punycodeHomograph),
-      risk_score: Math.max(Number(data.risk_score || 0), localPhish.riskScore),
-      drainer_signals: mergedSignals
-    });
-  } else if (isPhishingOrCloakedResult(data) && !data.blocked) {
-    data = Object.assign({}, data, {
-      blocked: true,
-      verdict:
-        data.verdict && data.verdict !== "UNKNOWN_UNSCANNED" && data.verdict !== "SAFE_PASS"
-          ? data.verdict
-          : data.is_cloaked
-            ? "BLOCKED_CLOAKED_DRAINER"
-            : data.punycode_homograph
-              ? "BLOCKED_PUNYCODE_HOMOGRAPH"
-              : "BLOCKED_PHISHING_RISK"
-    });
-  }
-
-  if (verdictCache.size >= MAX_CACHE_ENTRIES) {
-    const oldestKey = verdictCache.keys().next().value;
-    if (oldestKey !== undefined) {
-      verdictCache.delete(oldestKey);
-    }
-  }
-  verdictCache.set(cacheKey, { ts: now, data });
-  return data;
+  return mergeVerdict(data, pub, local);
 }
 
 async function checkGatewayHealth() {
@@ -870,7 +1208,8 @@ async function guardRpcPayload(payload, tabId) {
     const originLure = originKey ? detectClientPhishingLure(originKey) : { isPhishing: false, signals: [] };
     const listed = await publicCheck;
     const onPublicList = Boolean(listed && listed.blocked === true);
-    if (originLure.isPhishing || onPublicList) {
+    const knownSite = Boolean(listed && listed.known_site === true);
+    if (onPublicList || (originLure.isPhishing && !knownSite)) {
       const verdict = onPublicList
         ? listed.verdict
         : originLure.punycodeHomograph
@@ -889,10 +1228,8 @@ async function guardRpcPayload(payload, tabId) {
         reason: reasons[0],
         tier_executed: tierExecuted
       });
-      if (typeof tabId === "number" && tabId >= 0) {
-        recordTabUpdate(tabId, { badgeStatus: "BLK", gatewayError: rawMsg });
-        setBadge(tabId, "BLK");
-      }
+      recordTabUpdate(tabId, { gatewayError: rawMsg });
+      pushTabAlert(tabId, { method: body.method || "unknown", verdict, reasons, tier_executed: tierExecuted });
       return {
         jsonrpc: "2.0",
         id: body.id,
@@ -945,14 +1282,24 @@ async function guardRpcPayload(payload, tabId) {
   }
 
   let data = await resp.json();
-  const listed = data.blocked === true ? null : await publicCheck;
-  if (listed && listed.blocked === true) {
-    data = Object.assign({}, data, {
-      allowed: false,
-      blocked: true,
-      verdict: listed.verdict,
-      reasons: (Array.isArray(data.reasons) ? data.reasons : []).concat(listed.reason)
-    });
+  if (data.blocked !== true && originKey) {
+    const pub = await publicCheck;
+    const lure = detectClientPhishingLure(originKey);
+    const listed = Boolean(pub && pub.blocked === true);
+    if (listed || (lure.isPhishing && !(pub && pub.known_site === true))) {
+      data = Object.assign({}, data, {
+        allowed: false,
+        blocked: true,
+        verdict: listed
+          ? pub.verdict
+          : lure.punycodeHomograph
+            ? "BLOCKED_PUNYCODE_HOMOGRAPH"
+            : "BLOCKED_PHISHING_RISK",
+        reasons: (Array.isArray(data.reasons) ? data.reasons : []).concat(
+          listed ? pub.reason : "This site imitates a wallet brand: " + lure.signals.join(", ")
+        )
+      });
+    }
   }
   if (data.blocked === true) {
     const reasons = Array.isArray(data.reasons) ? data.reasons : [];
@@ -968,26 +1315,18 @@ async function guardRpcPayload(payload, tabId) {
       domainless_firewall: data.domainless_firewall || null,
       registry_commitment: data.registry_commitment || null
     });
-    if (typeof tabId === "number" && tabId >= 0) {
-      const prev = tabState.get(tabId) || { alerts: [] };
-      const nextAlerts = [
-        {
-          method: body.method || "unknown",
-          verdict: data.verdict || "BLOCKED",
-          reasons,
-          tier_executed: data.tier_executed || null,
-          simulation: data.simulation || null,
-          state_diff: data.state_diff || null,
-          intent_mismatch: data.intent_mismatch || null,
-          domainless_firewall: data.domainless_firewall || null,
-          registry_commitment: data.registry_commitment || null,
-          ts: new Date().toISOString()
-        },
-        ...(prev.alerts || [])
-      ].slice(0, 10);
-      recordTabUpdate(tabId, { alerts: nextAlerts, lastRpcVerdict: data, badgeStatus: "BLK" });
-      setBadge(tabId, "BLK");
-    }
+    recordTabUpdate(tabId, { lastRpcVerdict: data });
+    pushTabAlert(tabId, {
+      method: body.method || "unknown",
+      verdict: data.verdict || "BLOCKED",
+      reasons,
+      tier_executed: data.tier_executed || null,
+      simulation: data.simulation || null,
+      state_diff: data.state_diff || null,
+      intent_mismatch: data.intent_mismatch || null,
+      domainless_firewall: data.domainless_firewall || null,
+      registry_commitment: data.registry_commitment || null
+    });
   }
   return data;
 }
@@ -1080,20 +1419,32 @@ async function quickCheckUrl(rawInput) {
     return Object.assign({ sanitizedUrl: safeUrl, source: "check" }, checkData);
   }
 
-  const scanResp = await fetchWithTimeout(
-    `${settings.apiBaseUrl}/v1/scan`,
-    {
-      method: "POST",
-      headers: buildGatewayHeaders(settings, { "Content-Type": "application/json" }),
-      body: JSON.stringify({
-        url: safeUrl,
-        target_region: settings.region,
-        live_probe: true,
-        force_refresh: false
-      })
-    },
-    SCAN_TIMEOUT_MS
-  );
+  if (checkData && checkData.verdict === "LOCAL_SITE") {
+    return checkData;
+  }
+
+  let scanResp;
+  try {
+    scanResp = await fetchWithTimeout(
+      `${settings.apiBaseUrl}/v1/scan`,
+      {
+        method: "POST",
+        headers: buildGatewayHeaders(settings, { "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          url: safeUrl,
+          target_region: settings.region,
+          live_probe: true,
+          force_refresh: false
+        })
+      },
+      SCAN_TIMEOUT_MS
+    );
+  } catch (_err) {
+    // No live scan, but the blocklists and the name check did answer.
+    return Object.assign({ sanitizedUrl: safeUrl, source: "check" }, checkData, {
+      reason: "The live scan did not answer. " + (checkData.reason || "This page is not confirmed safe.")
+    });
+  }
   if (scanResp.status === 422) {
     const detail =
       (await parseErrorDetail(scanResp)) || "Target URL rejected by policy or DNS unresolvable";
@@ -1120,37 +1471,20 @@ async function quickCheckUrl(rawInput) {
     };
   }
   const scanData = await scanResp.json();
-  const localPhish = detectClientPhishingLure(safeUrl);
-  const existingSignals = Array.isArray(scanData.drainer_signals) ? scanData.drainer_signals : [];
-  const mergedSignals = Array.from(new Set(existingSignals.concat(localPhish.signals)));
-  const effectiveRisk = Math.max(Number(scanData.risk_score || 0), localPhish.riskScore);
-  const statusClass = String(scanData.status_class || "").toLowerCase();
-  const isPhish =
-    !scanData.is_cloaked &&
-    (statusClass === "phishing_risk" ||
-      statusClass === "brand_impersonation" ||
-      effectiveRisk >= 0.5 ||
-      localPhish.isPhishing);
-  const isBlocked = Boolean(scanData.is_cloaked || scanData.punycode_homograph || isPhish);
-  const verdict = scanData.is_cloaked
-    ? "BLOCKED_CLOAKED_DRAINER"
-    : scanData.punycode_homograph || localPhish.punycodeHomograph
-      ? "BLOCKED_PUNYCODE_HOMOGRAPH"
-      : isPhish
-        ? "BLOCKED_PHISHING_RISK"
-        : minersOpenedPage(scanData)
-          ? "SAFE_PASS"
-          : "UNKNOWN_UNSCANNED";
-  return Object.assign({}, scanData, {
-    sanitizedUrl: safeUrl,
-    source: "scan",
-    blocked: isBlocked,
-    status_class: statusClass && statusClass !== "clean" ? scanData.status_class : isPhish ? "phishing_risk" : scanData.status_class || "clean",
-    risk_score: effectiveRisk,
-    drainer_signals: mergedSignals,
-    punycode_homograph: Boolean(scanData.punycode_homograph || localPhish.punycodeHomograph),
-    verdict
+  return Object.assign(await verdictFromScan(scanData, safeUrl), { sanitizedUrl: safeUrl, source: "scan" });
+}
+
+/** Turns a raw scan into a verdict with the same rules as the page check. */
+async function verdictFromScan(scanData, safeUrl) {
+  const quiet = minersOpenedPage(scanData) ? "SAFE_PASS" : "UNKNOWN_UNSCANNED";
+  const base = Object.assign({}, scanData, {
+    blocked: false,
+    verdict: scanData.is_cloaked ? "BLOCKED_CLOAKED_DRAINER" : quiet,
+    status_class: scanData.status_class || "clean",
+    drainer_signals: Array.isArray(scanData.drainer_signals) ? scanData.drainer_signals : [],
+    tier_executed: scanData.tier_executed || scanData.execution_mode || null
   });
+  return mergeVerdict(base, await fetchPublicCheck(safeUrl), detectClientPhishingLure(safeUrl));
 }
 
 async function triggerLiveScan(url, liveProbe) {
@@ -1159,6 +1493,9 @@ async function triggerLiveScan(url, liveProbe) {
   const secErr = validateGatewaySecurity(settings);
   if (secErr) {
     throw new Error(secErr);
+  }
+  if (staysOnThisComputer(safeUrl, settings)) {
+    throw new Error("This address only exists on your own network, so miners cannot open it.");
   }
   const resp = await fetchWithTimeout(
     `${settings.apiBaseUrl}/v1/scan`,
@@ -1175,13 +1512,12 @@ async function triggerLiveScan(url, liveProbe) {
     SCAN_TIMEOUT_MS
   );
   if (!resp.ok) {
-    const text = await resp.text();
-    throw new Error(text || `Scan returned HTTP ${resp.status}`);
+    throw new Error((await parseErrorDetail(resp)) || `Scan returned HTTP ${resp.status}`);
   }
   const scanData = await resp.json();
-  const cacheKey = `${settings.apiBaseUrl}|${settings.region}|${safeUrl}`;
-  verdictCache.delete(cacheKey);
-  return scanData;
+  const check = await verdictFromScan(scanData, safeUrl);
+  storeVerdict(verdictCacheKey(settings, withoutQuery(safeUrl)), check);
+  return { scanData, check };
 }
 
 function badgeStatusForCheck(data) {
@@ -1194,12 +1530,16 @@ function badgeStatusForCheck(data) {
   if (data.verdict === "SAFE_PASS") {
     return "SAFE";
   }
-  return "?";
+  if (/^(CAUTION|REVIEW)_/.test(String(data.verdict || ""))) {
+    return "!";
+  }
+  return data.verdict === "LOCAL_SITE" ? "" : "?";
 }
 
 if (chrome && chrome.tabs && chrome.tabs.onRemoved && typeof chrome.tabs.onRemoved.addListener === "function") {
   chrome.tabs.onRemoved.addListener((tabId) => {
     tabState.delete(tabId);
+    saveSession();
   });
 }
 
@@ -1208,14 +1548,16 @@ if (chrome && chrome.tabs && chrome.tabs.onActivated && typeof chrome.tabs.onAct
     if (!activeInfo || typeof activeInfo.tabId !== "number") {
       return;
     }
-    const state = tabState.get(activeInfo.tabId);
-    if (state && state.badgeStatus) {
-      setBadge(activeInfo.tabId, state.badgeStatus);
-    } else if (state && state.check) {
-      setBadge(activeInfo.tabId, badgeStatusForCheck(state.check));
-    } else {
-      setBadge(activeInfo.tabId, "?");
-    }
+    whenSessionReady(() => {
+      const state = tabState.get(activeInfo.tabId);
+      if (state && typeof state.badgeStatus === "string") {
+        setBadge(activeInfo.tabId, state.badgeStatus);
+      } else if (state && state.check) {
+        setBadge(activeInfo.tabId, badgeStatusForCheck(state.check));
+      } else {
+        setBadge(activeInfo.tabId, "?");
+      }
+    });
   });
 }
 
@@ -1225,18 +1567,23 @@ if (chrome && chrome.tabs && chrome.tabs.onUpdated && typeof chrome.tabs.onUpdat
       return;
     }
     if (changeInfo && changeInfo.status === "loading" && changeInfo.url) {
-      const prev = tabState.get(tabId);
-      if (!prev || prev.url !== changeInfo.url) {
-        tabState.delete(tabId);
-        setBadge(tabId, "?");
-      }
+      whenSessionReady(() => {
+        const prev = tabState.get(tabId);
+        if (!prev || prev.url !== changeInfo.url) {
+          tabState.delete(tabId);
+          saveSession();
+          setBadge(tabId, "?");
+        }
+      });
       return;
     }
     if (changeInfo && changeInfo.status === "complete" && tab && tab.url) {
       if (tab.url.startsWith("http://") || tab.url.startsWith("https://")) {
-        checkUrlVerdict(tab.url, false)
+        checkUrlVerdict(tab.url)
           .then((data) => {
-            const status = badgeStatusForCheck(data);
+            const prev = tabState.get(tabId);
+            // A transaction blocked while the page loaded outranks the page verdict.
+            const status = prev && prev.badgeStatus === "BLK" ? "BLK" : badgeStatusForCheck(data);
             recordTabUpdate(tabId, {
               url: sanitizePageUrl(tab.url),
               check: data,
@@ -1259,8 +1606,32 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   const isSubframe = Boolean(sender && typeof sender.frameId === "number" && sender.frameId !== 0);
   const tabId = hasSenderTab ? sender.tab.id : message && message.tabId;
 
+  if (message && (message.type === "VANTAGE_PROCEED" || message.type === "VANTAGE_LEAVE")) {
+    // Only the warning page that our own content script draws in a tab's top frame may ask for these.
+    if (!hasSenderTab || isSubframe) {
+      sendResponse({ ok: false, error: "Forbidden: only a page warning can send this" });
+      return false;
+    }
+    if (message.type === "VANTAGE_LEAVE") {
+      if (chrome.tabs && typeof chrome.tabs.update === "function") {
+        chrome.tabs.update(tabId, { url: "chrome://newtab/" });
+      }
+      sendResponse({ ok: true });
+      return false;
+    }
+    const originKey = canonicalizeOriginKey(sender.url || sender.tab.url || message.url);
+    if (originKey) {
+      proceededOrigins.add(originKey);
+      saveSession();
+      appendGuardHistory({ origin: originKey, method: "URL_CHECK", verdict: "PROCEEDED", reason: "You opened this site after the warning" });
+    }
+    sendResponse({ ok: Boolean(originKey) });
+    return false;
+  }
+
   if (message && message.type === "VANTAGE_CHECK_URL") {
-    checkUrlVerdict(message.url, Boolean(message.forceRefresh))
+    sessionReady
+      .then(() => checkUrlVerdict(message.url))
       .then(async (data) => {
         if (!isSubframe) {
           const status = badgeStatusForCheck(data);
@@ -1278,7 +1649,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               origin: canonicalizeOriginKey(message.url) || sanitizePageUrl(message.url),
               method: "URL_CHECK",
               verdict: data.verdict || "RISK",
-              reason: signals.join(", ") || "URL threat detected",
+              reason: data.reason || signals.join(", ") || "URL threat detected",
               tier_executed: data.tier_executed || data.execution_mode || null,
               state_diff: data.state_diff || null,
               intent_mismatch: data.intent_mismatch || null,
@@ -1287,7 +1658,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             });
           }
         }
-        sendResponse({ ok: true, data });
+        const originKey = canonicalizeOriginKey(message.url);
+        // A caution is said once per site and browser session.
+        let showCaution = false;
+        if (!isSubframe && hasSenderTab && badgeStatusForCheck(data) === "!" && !cautionedOrigins.has(originKey)) {
+          showCaution = true;
+          cautionedOrigins.add(originKey);
+          saveSession();
+        }
+        sendResponse({ ok: true, data, showCaution, proceeded: proceededOrigins.has(originKey) });
       })
       .catch((err) => {
         if (!isSubframe && typeof tabId === "number" && tabId >= 0) {
@@ -1299,7 +1678,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message && message.type === "VANTAGE_RPC_GUARD") {
-    guardRpcPayload(message.payload, tabId)
+    sessionReady
+      .then(() => guardRpcPayload(message.payload, tabId))
       .then((data) => sendResponse({ ok: true, data }))
       .catch((err) => sendResponse({ ok: false, error: err.message }));
     return true;
@@ -1327,6 +1707,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return false;
     }
     (async () => {
+      await sessionReady;
       const settings = await getSettings();
       const targetTabId = typeof (message && message.tabId) === "number" ? message.tabId : tabId;
       let state = (typeof targetTabId === "number" && tabState.get(targetTabId)) || { alerts: [] };
@@ -1339,7 +1720,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       ) {
         try {
           const safeUrl = sanitizePageUrl(message.url);
-          const checkData = await checkUrlVerdict(safeUrl, false);
+          const checkData = await checkUrlVerdict(safeUrl);
           const status = badgeStatusForCheck(checkData);
           if (typeof targetTabId === "number" && targetTabId >= 0) {
             recordTabUpdate(targetTabId, {
@@ -1383,43 +1764,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return false;
     }
     triggerLiveScan(message.url, message.liveProbe !== false)
-      .then(async (scanData) => {
-        const localPhish = detectClientPhishingLure(sanitizePageUrl(message.url));
-        const existingSignals = Array.isArray(scanData.drainer_signals) ? scanData.drainer_signals : [];
-        const mergedSignals = Array.from(new Set(existingSignals.concat(localPhish.signals)));
-        const effectiveRisk = Math.max(Number(scanData.risk_score || 0), localPhish.riskScore);
-        const statusClass = String(scanData.status_class || "").toLowerCase();
-        const isPhish =
-          !scanData.is_cloaked &&
-          (statusClass === "phishing_risk" ||
-            statusClass === "brand_impersonation" ||
-            effectiveRisk >= 0.5 ||
-            localPhish.isPhishing);
-        const mappedCheck = {
-          blocked: Boolean(scanData.is_cloaked || scanData.punycode_homograph || isPhish),
-          status_class: statusClass && statusClass !== "clean" ? scanData.status_class : isPhish ? "phishing_risk" : scanData.status_class || "clean",
-          verdict: scanData.is_cloaked
-            ? "BLOCKED_CLOAKED_DRAINER"
-            : scanData.punycode_homograph || localPhish.punycodeHomograph
-              ? "BLOCKED_PUNYCODE_HOMOGRAPH"
-              : isPhish
-                ? "BLOCKED_PHISHING_RISK"
-                : minersOpenedPage(scanData)
-                  ? "SAFE_PASS"
-                  : "UNKNOWN_UNSCANNED",
-          risk_score: effectiveRisk,
-          cloaking_delta: scanData.cloaking_delta,
-          drainer_signals: mergedSignals,
-          evidence_hash: scanData.evidence_hash,
-          registry_commitment: scanData.registry_commitment || null,
-          punycode_homograph: Boolean(scanData.punycode_homograph || localPhish.punycodeHomograph),
-          execution_mode: scanData.execution_mode,
-          tier_executed: scanData.tier_executed || scanData.execution_mode || null,
-          state_diff: scanData.state_diff || null,
-          intent_mismatch: scanData.intent_mismatch || null,
-          domainless_firewall: scanData.domainless_firewall || null,
-          cached: Boolean(scanData.cached)
-        };
+      .then(async ({ scanData, check: mappedCheck }) => {
         const status = badgeStatusForCheck(mappedCheck);
         if (typeof tabId === "number" && tabId >= 0) {
           recordTabUpdate(tabId, {

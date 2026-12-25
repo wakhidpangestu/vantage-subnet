@@ -102,6 +102,28 @@ def _serve_single_page(path: str, html: str) -> Iterator[Tuple[int, str]]:
         thread.join(timeout=2.0)
 
 
+async def _closed_shadow_text(page: Any, host_id: str) -> str:
+    """Text inside the guard's closed shadow root, which only the debugger can see."""
+    session = await page.context.new_cdp_session(page)
+    root = (await session.send("DOM.getDocument", {"depth": -1, "pierce": True}))["root"]
+
+    def find(node: Dict[str, Any]) -> Any:
+        if host_id in node.get("attributes", []):
+            return node
+        for child in node.get("children", []) + node.get("shadowRoots", []):
+            hit = find(child)
+            if hit:
+                return hit
+        return None
+
+    def text(node: Dict[str, Any]) -> str:
+        parts = [node["nodeValue"]] if node.get("nodeType") == 3 else []
+        return "\n".join(parts + [text(c) for c in node.get("children", []) + node.get("shadowRoots", [])])
+
+    host = find(root)
+    return text(host) if host else ""
+
+
 def _mock_wallet_page_html(title: str) -> str:
     return f"""<!doctype html>
 <html>
@@ -276,10 +298,11 @@ def test_chrome_mv3_extension_blocks_drainers_and_allows_safe_defi_e2e(tmp_path:
                     [PERMIT2_ADDR, USDC_ADDR, ATTACKER_EOA, UINT160_MAX_DEC],
                 )
 
-                drainer_banner_text = await drainer_page.evaluate(
+                drainer_banner_text = await _closed_shadow_text(drainer_page, "vantage-guard-warning-banner")
+                page_can_read_warning = await drainer_page.evaluate(
                     """() => {
                       const el = document.getElementById("vantage-guard-warning-banner");
-                      return el ? el.textContent : "";
+                      return Boolean(el && (el.shadowRoot || el.textContent));
                     }"""
                 )
 
@@ -307,6 +330,43 @@ def test_chrome_mv3_extension_blocks_drainers_and_allows_safe_defi_e2e(tmp_path:
                 )
 
                 drainer_wallet_calls = await drainer_page.evaluate("() => window.__walletReceivedCalls")
+
+                # Wallets found through Wallet Standard events never touch window.solana: they must be guarded too.
+                standard_drain_res = await drainer_page.evaluate(
+                    """async () => {
+                      const calls = (window.__standardCalls = []);
+                      const wallet = Object.freeze({
+                        version: "1.0.0",
+                        name: "Standard Wallet",
+                        chains: ["solana:mainnet"],
+                        accounts: [],
+                        features: Object.freeze({
+                          "solana:signMessage": Object.freeze({
+                            version: "1.0.0",
+                            signMessage: async (input) => {
+                              calls.push(input);
+                              return [{ signature: new Uint8Array(64) }];
+                            }
+                          })
+                        })
+                      });
+                      const found = [];
+                      const app = { register: (...w) => { found.push(...w); return () => {}; } };
+                      const announce = ({ register }) => register(wallet);
+                      window.addEventListener("wallet-standard:app-ready", (e) => announce(e.detail));
+                      window.dispatchEvent(new CustomEvent("wallet-standard:app-ready", { detail: app }));
+                      try {
+                        await found[0].features["solana:signMessage"].signMessage({
+                          account: { address: "11111111111111111111111111111111" },
+                          message: new TextEncoder().encode("Verify wallet and claim airdrop")
+                        });
+                        return { found: found.length, rejected: false };
+                      } catch (err) {
+                        return { found: found.length, rejected: true, message: String(err && err.message) };
+                      }
+                    }"""
+                )
+                standard_wallet_calls = await drainer_page.evaluate("() => window.__standardCalls.length")
 
                 # 2. Visit legitimate DeFi page and verify eth_chainId + clean swap pass through
                 legit_page = await context.new_page()
@@ -356,6 +416,9 @@ def test_chrome_mv3_extension_blocks_drainers_and_allows_safe_defi_e2e(tmp_path:
                     "provider_list_sign": provider_list_sign_res,
                     "drainer_wallet_calls": drainer_wallet_calls,
                     "drainer_banner_text": drainer_banner_text,
+                    "page_can_read_warning": page_can_read_warning,
+                    "standard_drain": standard_drain_res,
+                    "standard_wallet_calls": standard_wallet_calls,
                     "chain_id": chain_id_res,
                     "safe_swap": safe_swap_res,
                     "solana_sign": solana_sign_res,
@@ -384,7 +447,11 @@ def test_chrome_mv3_extension_blocks_drainers_and_allows_safe_defi_e2e(tmp_path:
     assert outcome["drainer_wallet_calls"] == [], (
         f"Mock wallet must NEVER receive blocked drainer calls: {outcome['drainer_wallet_calls']}"
     )
-    assert "Vantage Pre-Sign RPC Guard Blocked Request" in outcome["drainer_banner_text"]
+    assert "Signature stopped" in outcome["drainer_banner_text"]
+    assert outcome["standard_drain"]["found"] == 1
+    assert outcome["standard_drain"]["rejected"] is True, outcome["standard_drain"]
+    assert outcome["standard_wallet_calls"] == 0
+    assert outcome["page_can_read_warning"] is False, "The page must not be able to read the warning"
     assert "Method: eth_signTypedData_v4" in outcome["drainer_banner_text"]
     assert "PermitSingle (Permit2)" in outcome["drainer_banner_text"]
 
@@ -400,3 +467,85 @@ def test_chrome_mv3_extension_blocks_drainers_and_allows_safe_defi_e2e(tmp_path:
         "wallet_requestPermissions",
     ]
     assert outcome["legit_banner_present"] is False
+
+
+@pytest.mark.skipif(not HAS_PLAYWRIGHT, reason="playwright Chromium runtime not installed")
+def test_look_alike_site_is_covered_until_the_user_insists(tmp_path: Path) -> None:
+    from playwright.async_api import async_playwright
+
+    host = "metamask-claim-airdrop.example"
+
+    async def _click(page: Any, label: str) -> None:
+        """Real mouse click on a button inside the closed shadow root."""
+        session = await page.context.new_cdp_session(page)
+        root = (await session.send("DOM.getDocument", {"depth": -1, "pierce": True}))["root"]
+
+        def find(node: Dict[str, Any]) -> Any:
+            kids = node.get("children", [])
+            if node["nodeName"] == "BUTTON" and any(k.get("nodeValue") == label for k in kids):
+                return node
+            return next((hit for k in kids + node.get("shadowRoots", []) if (hit := find(k))), None)
+
+        node = find(root)
+        assert node, f"No button {label!r}"
+        await session.send("DOM.scrollIntoViewIfNeeded", {"nodeId": node["nodeId"]})
+        quad = (await session.send("DOM.getBoxModel", {"nodeId": node["nodeId"]}))["model"]["border"]
+        await page.mouse.click((quad[0] + quad[4]) / 2, (quad[1] + quad[5]) / 2)
+
+    async def _run(gateway_url: str, port: int) -> None:
+        shown = '() => Boolean(document.getElementById("vantage-guard-warning-banner"))'
+        async with async_playwright() as pw:
+            context = await pw.chromium.launch_persistent_context(
+                str(tmp_path / "profile"),
+                channel="chromium",
+                headless=True,
+                args=[
+                    f"--disable-extensions-except={EXTENSION_DIR}",
+                    f"--load-extension={EXTENSION_DIR}",
+                    "--no-sandbox",
+                    "--no-proxy-server",
+                    f"--host-resolver-rules=MAP {host} 127.0.0.1:{port}, MAP *.vercel.app ~NOTFOUND",
+                ],
+            )
+            try:
+                worker = (
+                    context.service_workers[0]
+                    if context.service_workers
+                    else await context.wait_for_event("serviceworker", timeout=15_000)
+                )
+                await worker.evaluate("(u) => chrome.storage.local.set({ apiBaseUrl: u })", gateway_url)
+                page = await context.new_page()
+                await page.goto(f"http://{host}/claim")
+                await page.wait_for_function(shown, timeout=10_000)
+                assert "This site imitates MetaMask" in await _closed_shadow_text(page, "vantage-guard-warning-banner")
+
+                # The page can neither remove the warning nor click through it, and Escape does not close it.
+                await page.evaluate('() => document.getElementById("vantage-guard-warning-banner").remove()')
+                await page.keyboard.press("Escape")
+                await page.wait_for_timeout(700)
+                assert await page.evaluate(shown) is True
+
+                await _click(page, "Details")
+                await page.wait_for_timeout(200)
+                await _click(page, "Open this site anyway")
+                assert await page.evaluate(shown) is True, "One click must not be enough"
+                await _click(page, "I know the risk. Click again to open")
+                await page.wait_for_function("() => !document.getElementById('vantage-guard-warning-banner')", timeout=5_000)
+
+                await page.reload()
+                await page.wait_for_timeout(1500)
+                assert await page.evaluate(shown) is False, "The choice must survive a reload"
+                blocked = await page.evaluate(
+                    """() => window.ethereum.request({ method: "personal_sign", params: ["0x68690a", "0x1"] })
+                      .then(() => false, () => true)"""
+                )
+                assert blocked is True, "Opening the page must not switch off the wallet guard"
+                assert await page.evaluate("() => window.__walletReceivedCalls.length") == 0
+            finally:
+                await context.close()
+
+    with (
+        _run_gateway_server(tmp_path / "warn.db") as (_gw, gateway_url),
+        _serve_single_page("/claim", _mock_wallet_page_html("Claim")) as (port, _url),
+    ):
+        asyncio.run(_run(gateway_url, port))

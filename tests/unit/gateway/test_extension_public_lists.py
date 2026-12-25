@@ -47,7 +47,8 @@ function extension({ gateway, publicCheck }) {
     }
   });
   const send = (msg) => new Promise((resolve) => listeners[0](msg, { tab: { id: 1 } }, resolve));
-  return { send, asked };
+  const fromPopup = (msg) => new Promise((resolve) => listeners[0](msg, {}, resolve));
+  return { send, fromPopup, asked };
 }
 const down = async () => { throw new Error("ECONNREFUSED"); };
 const byHost = async (url) => json(url.includes("listed.example") ? LISTED : UNLISTED);
@@ -84,6 +85,41 @@ const byHost = async (url) => json(url.includes("listed.example") ? LISTED : UNL
   const local = extension({ gateway: calm, publicCheck: byHost });
   await local.send({ type: "VANTAGE_CHECK_URL", url: "http://localhost:3000/" });
   assert.deepStrictEqual(local.asked, []);
+
+  // A gateway that refuses to open the page (HTTP 422) must not hide what the lists know.
+  const refuses = async () => ({ ok: false, status: 422, async json() { return { detail: "DNS failed" }; } });
+  const refused = extension({ gateway: refuses, publicCheck: byHost });
+  const stillListed = await refused.send({ type: "VANTAGE_CHECK_URL", url: "https://listed.example/" });
+  assert.strictEqual(stillListed.data.verdict, "BLOCKED_PUBLIC_BLOCKLIST");
+
+  // A quiet live scan must not clear a listed site.
+  const scans = async () => json({ is_cloaked: false, status_class: "clean", execution_mode: "validator_consensus" });
+  const rescanned = extension({ gateway: scans, publicCheck: byHost });
+  await rescanned.fromPopup({ type: "VANTAGE_TRIGGER_SCAN", tabId: 1, url: "https://listed.example/" });
+  const after = await rescanned.fromPopup({ type: "VANTAGE_POPUP_STATUS", tabId: 1, url: "https://listed.example/" });
+  assert.strictEqual(after.state.check.blocked, true);
+
+  // Pages on this computer or home network are never sent to the gateway.
+  const calls = [];
+  const watched = extension({ gateway: async (url) => { calls.push(url); return json({}); }, publicCheck: byHost });
+  for (const url of ["http://192.168.1.1/admin", "http://printer.local/", "http://[::ffff:127.0.0.1]/", "http://[::ffff:192.168.1.5]/"]) {
+    const res = await watched.send({ type: "VANTAGE_CHECK_URL", url });
+    assert.strictEqual(res.data.verdict, "LOCAL_SITE");
+  }
+  assert.deepStrictEqual(calls, []);
+
+  // Real sites whose names merely contain a brand or a crypto word stay open.
+  for (const host of ["tezos.com", "openstax.org", "moonpig.com", "forms.monday.com"]) {
+    const res = await off.send({ type: "VANTAGE_CHECK_URL", url: "https://" + host + "/" });
+    assert.strictEqual(res.data.blocked, false, host);
+  }
+
+  // A look-alike is reported without waiting for a slow list.
+  const slow = extension({ gateway: calm, publicCheck: () => new Promise((r) => setTimeout(r, 5000, json(UNLISTED))) });
+  const began = Date.now();
+  const lure = await slow.send({ type: "VANTAGE_CHECK_URL", url: "https://metamask-claim-airdrop.example/" });
+  assert.strictEqual(lure.data.blocked, true);
+  assert.ok(Date.now() - began < 3000, "the warning waited for the list");
 })().then(() => process.exit(0), (err) => { console.error(err); process.exit(1); });
 """
 

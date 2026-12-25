@@ -91,141 +91,146 @@
           />
           <path d="M40 24.8 L44.9 41.0 L40 57.2 L35.1 41.0 Z" fill="#FFFFFF" />
         </svg>
-        <div class="brand-copy">
-          <h1>vantage</h1>
-          <span class="brand-sub">NetUID 682 · Guard</span>
-        </div>
+        <h1>vantage</h1>
       </div>
       <div class="header-pills">
-        <div class="pill-row">
-          <span id="strict-pill" class="pill pill-strict" role="status" aria-live="polite" hidden>STRICT</span>
-          <span id="health-pill" class="pill pill-neutral" role="status" aria-live="polite">NetUID 682: ...</span>
-        </div>
-        <span id="status-pill" class="pill pill-neutral" role="status" aria-live="polite">UNSCANNED</span>
+        <span id="strict-pill" class="pill pill-strict" role="status" hidden>STRICT</span>
+        <span id="health-pill" class="pill pill-neutral" role="status" aria-live="polite">Connecting</span>
       </div>
     </header>
 
-    <section class="plate" aria-label="Active tab verification">
-      <div class="plate-head">
-        <span class="section-title">Active Origin</span>
-        <div class="plate-head-right">
-          <span class="mono-meta">EVM / Solana</span>
-          <a id="active-workbench-link" class="mini-link" href="https://vantage-subnet.vercel.app/workbench?tab=inspector" target="_blank" rel="noopener noreferrer" hidden>Open in Workbench</a>
-          <a id="active-merkle-link" class="mini-link" href="https://vantage-subnet.vercel.app/workbench?tab=telemetry#merkle-registry" target="_blank" rel="noopener noreferrer" hidden>Verify Merkle Proof</a>
-        </div>
-      </div>
-      <div id="tab-url" class="url">Checking current page...</div>
-      <div class="metrics">
-        <div class="metric">
-          <span class="metric-label">Risk Score</span>
-          <strong id="risk-score" class="metric-value">0.00</strong>
-        </div>
-        <div class="metric">
-          <span class="metric-label">Cloak Delta</span>
-          <strong id="cloaking-delta" class="metric-value">0.00%</strong>
-        </div>
-        <div class="metric">
-          <span class="metric-label">Mode</span>
-          <strong id="exec-mode" class="metric-value metric-mode">--</strong>
-        </div>
-      </div>
-      <div id="verdict-summary" class="verdict-summary" aria-live="polite" hidden></div>
-      <div id="signals-wrap" class="signals" aria-live="polite"></div>
-      <div id="verdict-meta" class="verdict-meta" aria-live="polite"></div>
-      <div id="override-bar" class="override-bar">
-        <span id="override-status" class="override-status">Origin override: inactive</span>
-        <div class="override-actions">
-          <button id="override-btn" type="button" class="btn-mini">Allow 5m</button>
-          <button id="revoke-override-btn" type="button" class="btn-mini btn-mini-danger" hidden>Revoke</button>
-        </div>
-      </div>
-    </section>
+    <nav class="tabs" role="tablist" aria-label="Sections">
+      <button id="tab-site" class="tab" type="button" role="tab" aria-selected="true" aria-controls="panel-site">This site</button>
+      <button id="tab-activity" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-activity" tabindex="-1">Activity</button>
+      <button id="tab-settings" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-settings" tabindex="-1">Settings</button>
+    </nav>
 
-    <section class="plate" aria-label="Quick URL check">
-      <div class="plate-head">
-        <span class="section-title">Quick URL Check</span>
-        <span class="mono-meta">GET /check + POST /scan</span>
-      </div>
-      <div class="quick-row">
-        <input id="quick-url-input" type="url" value="" placeholder="Paste URL to inspect (e.g. https://...)" autocomplete="off" />
-        <button id="quick-check-btn" type="button" class="btn-mini btn-mini-accent">Check</button>
-      </div>
-      <div id="quick-check-result" class="quick-result" aria-live="polite" hidden></div>
-    </section>
+    <div id="panel-site" class="panel" role="tabpanel" aria-labelledby="tab-site">
+      <section id="hero" class="card hero" data-tone="neutral" aria-label="Verdict for this tab">
+        <div class="hero-top">
+          <span class="hero-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" class="glyph glyph-neutral"><path fill="currentColor" fill-rule="evenodd" d="M11 3.4a7.6 7.6 0 1 0 4.5 13.7l3 3a1.5 1.5 0 0 0 2.1-2.1l-3-3A7.6 7.6 0 0 0 11 3.4Zm0 3a4.6 4.6 0 1 1 0 9.2 4.6 4.6 0 0 1 0-9.2Z" /></svg>
+            <svg viewBox="0 0 24 24" class="glyph glyph-safe"><path d="m5.6 12.6 4.2 4.2 8.6-9.4" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            <svg viewBox="0 0 24 24" class="glyph glyph-alert"><path fill="currentColor" d="M12 4.2c1 0 1.7.8 1.6 1.8l-.5 7c0 .7-.5 1.1-1.1 1.1s-1.1-.4-1.1-1.1l-.5-7c-.1-1 .6-1.8 1.6-1.8Zm0 12.2a1.7 1.7 0 1 1 0 3.4 1.7 1.7 0 0 1 0-3.4Z" /></svg>
+          </span>
+          <span id="status-pill" class="pill pill-neutral" role="status" aria-live="polite">CHECKING</span>
+        </div>
+        <h2 id="hero-title">Checking this page</h2>
+        <div id="tab-url" class="url">...</div>
+        <p id="verdict-summary" class="hero-text" aria-live="polite"></p>
+        <div class="actions">
+          <button id="scan-btn" type="button" class="btn-primary">Run live scan</button>
+          <button id="leave-btn" type="button" class="btn-primary" hidden>Leave this site</button>
+          <a id="active-workbench-link" class="btn-glass" href="https://vantage-subnet.vercel.app/workbench?tab=inspector" target="_blank" rel="noopener noreferrer" hidden>Full report</a>
+        </div>
+        <details class="more">
+          <summary>Technical details</summary>
+          <div class="metrics">
+            <div class="metric"><span>Risk score</span><strong id="risk-score">0.00</strong></div>
+            <div class="metric"><span>Page difference</span><strong id="cloaking-delta">0.00%</strong></div>
+            <div class="metric"><span>Checked by</span><strong id="exec-mode">--</strong></div>
+          </div>
+          <div id="signals-wrap" class="signals"></div>
+          <div id="verdict-meta" class="verdict-meta"></div>
+          <a id="active-merkle-link" class="text-link" href="https://vantage-subnet.vercel.app/workbench?tab=telemetry#merkle-registry" target="_blank" rel="noopener noreferrer" hidden>Verify Merkle proof</a>
+        </details>
+      </section>
 
-    <section class="plate" aria-label="Pre-sign selector alerts">
-      <div class="plate-head">
-        <span class="section-title">Pre-Sign RPC Intercepts</span>
-        <span class="mono-meta">-32000</span>
-      </div>
-      <ul id="alerts-list" class="alerts">
-        <li class="muted">No blocked RPC calls on this tab.</li>
-      </ul>
-    </section>
+      <section id="override-card" class="card slim">
+        <div class="slim-copy">
+          <strong>Wallet guard is on</strong>
+          <span id="override-status" class="override-status">Stops dangerous requests</span>
+        </div>
+        <button id="override-btn" type="button" class="btn-mini">Pause 5 min</button>
+        <button id="revoke-override-btn" type="button" class="btn-mini btn-mini-solid" hidden>Turn on</button>
+      </section>
 
-    <section class="plate" aria-label="Recent guard activity">
-      <div class="plate-head">
-        <span class="section-title">Recent Activity</span>
-        <button id="clear-history-btn" type="button" class="btn-mini">Clear</button>
-      </div>
-      <ul id="history-list" class="history">
-        <li class="muted">No guard activity recorded yet.</li>
-      </ul>
-    </section>
+      <section class="card" aria-label="Check another link">
+        <label class="section-title" for="quick-url-input">Check a link before you open it</label>
+        <div class="quick-row">
+          <input id="quick-url-input" type="text" inputmode="url" value="" placeholder="Paste a link or domain" autocomplete="off" spellcheck="false" />
+          <button id="quick-check-btn" type="button" class="btn-mini btn-mini-solid">Check</button>
+        </div>
+        <div id="quick-check-result" class="quick-result" aria-live="polite" hidden></div>
+      </section>
+    </div>
 
-    <section class="plate controls" aria-label="Gateway settings">
-      <div class="field-grid">
+    <div id="panel-activity" class="panel" role="tabpanel" aria-labelledby="tab-activity" hidden>
+      <section class="card" aria-label="Stopped on this tab">
+        <span class="section-title">Stopped on this tab</span>
+        <ul id="alerts-list" class="feed"><li class="muted">Nothing stopped on this tab.</li></ul>
+      </section>
+      <section class="card" aria-label="Recent activity">
+        <div class="card-head">
+          <span class="section-title">Recent activity</span>
+          <button id="clear-history-btn" type="button" class="btn-mini">Clear</button>
+        </div>
+        <ul id="history-list" class="feed"><li class="muted">Nothing here yet.</li></ul>
+      </section>
+    </div>
+
+    <div id="panel-settings" class="panel" role="tabpanel" aria-labelledby="tab-settings" hidden>
+      <section class="card settings" aria-label="Settings">
+        <label class="switch-row" for="fail-closed-toggle">
+          <span class="slim-copy">
+            <strong>Strict mode</strong>
+            <span>Stop every signature while the gateway cannot answer</span>
+          </span>
+          <input id="fail-closed-toggle" class="switch" type="checkbox" role="switch" />
+        </label>
+        <p id="fail-open-warning" class="note" hidden>Off: your wallet keeps working if the gateway is down, with blocklists and name checks only.</p>
+
         <div class="field">
-          <label for="region-select">Vantage Region</label>
-          <select id="region-select">
-            <option value="APAC-ID">APAC-ID</option>
-            <option value="APAC-SG">APAC-SG</option>
-            <option value="APAC-VN">APAC-VN</option>
-            <option value="EU-DE">EU-DE</option>
-            <option value="EU-GB">EU-GB</option>
-            <option value="US-DC">US-DC</option>
-            <option value="US-EAST">US-EAST</option>
-            <option value="LATAM-BR">LATAM-BR</option>
+          <span id="region-label" class="field-label">Compare pages from</span>
+          <div id="region-picker" class="picker">
+            <button id="region-button" class="picker-button" type="button" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="region-list" aria-labelledby="region-label region-button">
+              <span id="region-value">Indonesia</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6.5 9.5 5.5 5.5 5.5-5.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            </button>
+            <ul id="region-list" class="picker-list" role="listbox" aria-labelledby="region-label" tabindex="-1" hidden></ul>
+          </div>
+          <select id="region-select" hidden>
+            <option value="APAC-ID">Indonesia</option>
+            <option value="APAC-SG">Singapore</option>
+            <option value="APAC-VN">Vietnam</option>
+            <option value="EU-DE">Germany</option>
+            <option value="EU-GB">United Kingdom</option>
+            <option value="US-DC">US, Washington DC</option>
+            <option value="US-EAST">US, East</option>
+            <option value="LATAM-BR">Brazil</option>
           </select>
         </div>
-        <div class="field">
-          <div class="field-label-row">
-            <label for="gateway-url">Gateway URL</label>
-            <button id="local-dev-btn" type="button" class="btn-mini">Use Local :8080</button>
-          </div>
-          <input id="gateway-url" type="url" placeholder="https://48-193-41-41.sslip.io" />
-        </div>
-        <div class="field">
-          <div class="field-label-row">
-            <label for="api-key">Gateway API Key (optional)</label>
-            <button id="verify-key-btn" type="button" class="btn-mini">Verify Key</button>
-          </div>
-          <input id="api-key" type="password" placeholder="X-API-Key (HTTPS or local dev)" autocomplete="off" />
-          <span id="key-status" class="key-status" role="status" aria-live="polite" hidden></span>
-        </div>
-        <p id="gateway-offline-warning" class="policy-warning" hidden>
-          Gateway offline. Only the built-in checks run: look-alike domains, brand impersonation, and punycode. Pages are not scanned for cloaking and transactions are not simulated. To restore full protection, set a working Gateway URL or start a local vantage cluster on :8080.
-        </p>
-        <label class="toggle-row" for="fail-closed-toggle">
-          <input id="fail-closed-toggle" type="checkbox" />
-          <span>Strict Fail-Closed Mode (block mutating calls if gateway offline)</span>
-        </label>
-        <p id="fail-open-warning" class="policy-warning" hidden>
-          Advisory Fail-Open active: wallets stay usable if gateway is unreachable. Enable Strict Fail-Closed above to block offline signing.
-        </p>
-      </div>
-      <div class="actions">
-        <button id="scan-btn" type="button" class="btn-primary">Run Live Scan</button>
-        <button id="save-btn" type="button" class="btn-secondary">Save Settings</button>
-      </div>
-      <p id="feedback" class="feedback" role="status" aria-live="polite"></p>
-    </section>
 
-    <footer class="footer-links" aria-label="Explorer and workbench deep links">
-      <a id="footer-workbench-link" class="footer-link" href="https://vantage-subnet.vercel.app/workbench?tab=inspector" target="_blank" rel="noopener noreferrer">Workbench</a>
-      <a id="footer-finney-link" class="footer-link" href="https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer/query/8655986" target="_blank" rel="noopener noreferrer">Finney NetUID 682</a>
-      <a id="footer-chain945-link" class="footer-link" href="https://github.com/wakhidpangestu/vantage-subnet/blob/main/contracts/src/VantageThreatRegistry.sol" target="_blank" rel="noopener noreferrer">Chain 945 v3</a>
-    </footer>
+        <details class="more">
+          <summary>Advanced</summary>
+          <div class="field">
+            <div class="card-head">
+              <label class="field-label" for="gateway-url">Gateway URL</label>
+              <button id="local-dev-btn" type="button" class="btn-mini">Use Local :8080</button>
+            </div>
+            <input id="gateway-url" type="text" inputmode="url" placeholder="https://48-193-41-41.sslip.io" autocomplete="off" spellcheck="false" />
+          </div>
+          <div class="field">
+            <div class="card-head">
+              <label class="field-label" for="api-key">API key (optional)</label>
+              <button id="verify-key-btn" type="button" class="btn-mini">Verify</button>
+            </div>
+            <input id="api-key" type="password" placeholder="Only sent over HTTPS or to this computer" autocomplete="off" />
+            <span id="key-status" class="key-status" role="status" aria-live="polite" hidden></span>
+          </div>
+        </details>
+        <button id="save-btn" type="button" class="btn-primary">Save</button>
+      </section>
+
+      <footer class="footer-links" aria-label="Explorer links">
+        <a id="footer-workbench-link" href="https://vantage-subnet.vercel.app/workbench?tab=inspector" target="_blank" rel="noopener noreferrer">Workbench</a>
+        <a id="footer-finney-link" href="https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer/query/8655986" target="_blank" rel="noopener noreferrer">Finney NetUID 682</a>
+        <a id="footer-chain945-link" href="https://github.com/wakhidpangestu/vantage-subnet/blob/main/contracts/src/VantageThreatRegistry.sol" target="_blank" rel="noopener noreferrer">Chain 945 v3</a>
+      </footer>
+    </div>
+
+    <p id="gateway-offline-warning" class="note note-warn" hidden>The gateway is not answering. Blocklists and name checks still work, but pages are not compared and transactions are not simulated.</p>
+    <p id="feedback" class="feedback" role="status" aria-live="polite"></p>
   </main>
   <script src="popup.js"></script>
 </body>

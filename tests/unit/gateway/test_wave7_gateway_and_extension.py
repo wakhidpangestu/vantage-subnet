@@ -1072,7 +1072,7 @@ function makeBgHarness(fetchImpl) {
   const checkParams = new URL(checkCall.url).searchParams;
   const checkedTarget = new URL(checkParams.get("url"));
   assert.strictEqual(checkedTarget.hash, "");
-  assert.strictEqual(checkedTarget.search, "?keep=1");
+  assert.strictEqual(checkedTarget.search, "", "automatic page checks send host and path only");
 
   // Popup scan allowed (sender.tab absent) and strips sensitive params
   const popupScan = await bg.sendRuntimeMsg(
@@ -1506,7 +1506,7 @@ vm.runInNewContext(bgCode, {
 (async () => {
   await new Promise((r) => listeners[0]({ type: "VANTAGE_TRIGGER_SCAN", url: "https://example.com", liveProbe: true }, {}, r));
   await new Promise((r) => listeners[0]({ type: "VANTAGE_RPC_GUARD", payload: { method: "eth_chainId", params: [] } }, {}, r));
-  await new Promise((r) => listeners[0]({ type: "VANTAGE_CHECK_URL", url: "https://example.com" }, {}, r));
+  await new Promise((r) => listeners[0]({ type: "VANTAGE_CHECK_URL", url: "https://example.org" }, {}, r));
   assert.strictEqual(seenHeaders.length, 3);
   for (const h of seenHeaders) {
     assert.strictEqual(h["X-API-Key"], "ext-prod-key-99");
@@ -2887,7 +2887,7 @@ function makeWindow(hrefVal, opts) {
   await new Promise((r) => setTimeout(r, 15));
   assert.strictEqual(elements["status-pill"].textContent, "SAFE");
   assert.strictEqual(elements["status-pill"].className, "pill pill-safe");
-  assert.match(elements["health-pill"].textContent, /vantage-rs/i);
+  assert.match(elements["health-pill"].textContent, /^Online$/);
   assert.strictEqual(elements["region-select"].value, "EU-GB");
   assert.strictEqual(elements["history-list"].children.length, 1);
 })().then(
@@ -3564,7 +3564,8 @@ function makeCaptureDoc() {
   elements["quick-url-input"].value = "https://nx.example/";
   elements["quick-check-btn"].listeners.click();
   assert.strictEqual(elements["quick-check-result"].hidden, false);
-  assert.match(elements["quick-check-result"].children[0].textContent, /POLICY BLOCKED \(HTTP 422\)/);
+  assert.match(elements["quick-check-result"].children[0].textContent, /Could not open this address/);
+  assert.match(elements["quick-check-result"].children[1].textContent, /DNS failed \(HTTP 422\)/);
 
   // 4. Default HTTPS live gateway + client/gateway phishing detection even at 0.00% delta
   const bgDefault = makeBgHarness(async (url) => {
