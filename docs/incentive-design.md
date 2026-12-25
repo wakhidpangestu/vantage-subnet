@@ -13,7 +13,7 @@ Every miner observation must pass four mandatory, fail-closed checks or immediat
    - Payload passes structural bounds (`MAX_MINER_HTTP_BODY_BYTES = 512 KiB`, `MAX_EVIDENCE_HTML_CHARS = 65536`, `MAX_DRAINER_SIGNALS = 32`, `MAX_RPC_CALLS = 64`, `MAX_REDIRECT_CHAIN = 16`, `MAX_RESULT_DEPTH = 8`).
    - Validator independently re-parses `evidence_html` via `drainer_parser` and verifies `dom_hash` matches the HTML rather than trusting miner-reported verdicts.
 2. **Canary Integrity (`canary_passed == True`):**
-   - Miner passes rotating validator canary challenges (server-side `<meta name="vantage-beacon">` tag, with zero beacon secret sent in the challenge payload). Failing a canary trap also resets the miner's EMA to `0.0`.
+   - Miner passes rotating validator canary challenges (a per-miner beacon in the page, which its signed copy must contain, with zero beacon secret sent in the challenge payload). Failing a canary trap also resets the miner's EMA to `0.0`.
 3. **Geographic Gate (`geo_score >= 0.70`):**
    - Controlled by `GEO_GATE_THRESHOLD = 0.70`. Verified region match scores `1.0`; explicit dev-only `--allow-unverified-geo` scores `0.75`; unverified or mismatched region scores `0.50` and fails the Hard Gate.
 4. **Bounded Latency (`0.0 <= latency_ms <= max_latency_ms`):**
