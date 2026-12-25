@@ -1,7 +1,8 @@
 """End to end over real HTTP: detection skill on blind canaries decides the pay.
 
 Three miners open the same pages. One reports what it sees, one always says "clean" and one always
-says "malicious". All three fetch the page for real, so they pass the beacon and every other gate.
+says "malicious". All three fetch the page for real, so they pass the beacon and every other gate. The
+honest one sits in another region than the one the round names, and must still be paid.
 """
 
 from __future__ import annotations
@@ -52,7 +53,7 @@ def test_a_fixed_verdict_earns_nothing_and_an_honest_one_keeps_full_skill(
         ports = tuple(int(base.rsplit(":", 1)[1]) for base in (canary, organic))
         miners = {
             uid: (BaseMiner if uid == HONEST else FixedVerdictMiner)(
-                uid=uid, region="APAC-ID", ip_prefix_hash=f"pref_{uid}", keypair=key, allow_loopback_ports=ports
+                uid=uid, region="APAC-SG" if uid == HONEST else "APAC-ID", ip_prefix_hash=f"pref_{uid}", keypair=key, allow_loopback_ports=ports
             )
             for uid, key in keys.items()
         }
@@ -93,6 +94,7 @@ def test_a_fixed_verdict_earns_nothing_and_an_honest_one_keeps_full_skill(
                 step(canary, kit)
             weights = step(f"{organic}/docs", None)
 
+    assert validator._miner_telemetry[HONEST]["geo_score"] == 1.0
     assert not validator.fabrication_penalized_uids()
     assert validator.detection_skills(keys) == {HONEST: 1.0, ALWAYS_CLEAN: 0.0, ALWAYS_MALICIOUS: 0.0}
     assert weights == {HONEST: 1.0, ALWAYS_CLEAN: 0.0, ALWAYS_MALICIOUS: 0.0}

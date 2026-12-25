@@ -1319,7 +1319,7 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
           : canaryPassed === false
           ? "Failed rotating canary"
           : hardGatePassed === false
-          ? "Hard gate failed"
+          ? "Failed a pay gate last round"
           : hardGatePassed === null
           ? "Gate unobserved"
           : statusClass === "waf_blocked"

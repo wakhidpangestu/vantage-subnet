@@ -58,6 +58,8 @@ A `MinerObservation` immediately scores **`0.0`** unless ALL conditions hold:
 4. `obs.geo_score >= GEO_GATE_THRESHOLD` (`0.70`, finite).
 5. `0.0 <= obs.latency_ms <= obs.max_latency_ms` (`DEFAULT_MAX_LATENCY_MS = 12000.0`, finite, `max_latency_ms > 0.0`). Only validator-measured latency is used; a missing measurement is pinned to the challenge deadline (zero speed credit), never to the miner's self-reported `latency_ms` (`subnet/validator.py`).
 
+Each miner is asked about the region it claimed in its last answer, so miners in different regions can pass the same round. A claimed region counts only after a canary for that region confirms it. Before 25 December 2026 every round named one region for everybody, and miners in the other regions scored `0.50` and failed this gate. In the 88 public rounds from epoch 48 to 135 that hit at least one of the live miners every time. Replayed with each miner asked about its own region, the average burn falls from 47% to 32% (early-warning pool left out).
+
 ### 3.3 5-Factor Weighted Score (`score_response`, `subnet/reward.py`)
 
 For `status_class == "ok"` passing the Hard Gate:
