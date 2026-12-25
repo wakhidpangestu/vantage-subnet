@@ -505,12 +505,12 @@ function verifyThreat(
           "Moving hot-path ABI Keccak-256 hashing, HTML selector parsing, and Yuma CRv3 weight normalization into pure Rust removes Python GIL bottlenecks, while Playwright BrowserPool slashes browser probe RSS by 53.5%.",
         ],
         metrics: {
-          caption: "Verified vantage bench release timings (2,000 iters, Linux CI vs Windows baseline).",
+          caption: "Verified vantage bench release timings (2,000 iters, 200 for the hybrid signature, Linux CI, Dec 25, 2026).",
           rows: [
-            { label: "Drainer HTML Parse", value: "30.68 us (CI) / 51.58 us (Win)", note: "32,592 ops/s on Linux CI", tone: "green" },
-            { label: "Keccak-256 Report ID", value: "2.37 us (CI) / 3.65 us (Win)", note: "421,775 ops/s zero-allocation tiny-keccak", tone: "green" },
-            { label: "4-Epoch Yuma CRv3 Math", value: "95.86 us (CI) / 204.85 us (Win)", note: "10,432 ops/s normalized u16 sum=65535", tone: "green" },
-            { label: "Hybrid PQC Sign + Verify", value: "1,645.64 us (607.67 ops/s)", note: "Pure-Rust FIPS 204 ML-DSA-65 + Ed25519", tone: "default" },
+            { label: "Drainer HTML Parse", value: "28.58 us", note: "34,991 ops/s on Linux CI", tone: "green" },
+            { label: "Keccak-256 Report ID", value: "2.13 us", note: "468,974 ops/s zero-allocation tiny-keccak", tone: "green" },
+            { label: "4-Epoch Yuma CRv3 Math", value: "75.60 us", note: "13,228 ops/s normalized u16 sum=65535", tone: "green" },
+            { label: "Hybrid PQC Sign + Verify", value: "775.06 us (1,290 ops/s)", note: "Pure-Rust FIPS 204 ML-DSA-65 + Ed25519", tone: "default" },
           ],
         },
       },

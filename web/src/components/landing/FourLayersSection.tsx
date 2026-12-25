@@ -76,9 +76,9 @@ const LAYERS: LayerSpec[] = [
     detail:
       "Corroborated /24 detections block Permit2, Seaport BulkOrder, ERC20.transfer, and Solana signAllTransactions while anchoring OZ StandardMerkleTree roots (77/77 Foundry tests).",
     leftPills: [
-      { t: "30.68 us Rust", code: true },
+      { t: "28.58 us Rust", code: true },
       { t: "77/77 Foundry", code: true },
-      { t: "95.86 us Yuma", code: true },
+      { t: "75.60 us Yuma", code: true },
     ],
     rightPills: [
       { t: "Block -32000", tone: "bad" },
@@ -254,13 +254,13 @@ function StepWidget({ idx }: { idx: number }) {
     <div className="w-full max-w-[600px] rounded-card border border-white/[.08] bg-[#131315] p-4 shadow-soft">
       <div className="flex items-center justify-between text-[12.5px]">
         <span className="font-medium text-fg">Rust hot path, measured on Linux CI</span>
-        <span className="font-mono text-[11px] text-dim">vantage.exe bench</span>
+        <span className="font-mono text-[11px] text-dim">vantage bench</span>
       </div>
       <div className="mt-3 space-y-2 font-mono text-[12px]">
         {[
-          { label: "Keccak-256 report ID", ratio: "2.37 us", pct: "3%" },
-          { label: "HTML drainer parser", ratio: "30.68 us", pct: "32%" },
-          { label: "4-epoch Yuma weight math", ratio: "95.86 us", pct: "100%" },
+          { label: "Keccak-256 report ID", ratio: "2.13 us", pct: "3%" },
+          { label: "HTML drainer parser", ratio: "28.58 us", pct: "38%" },
+          { label: "4-epoch Yuma weight math", ratio: "75.60 us", pct: "100%" },
         ].map((row) => (
           <div key={row.label}>
             <div className="flex justify-between text-[11.5px] text-text">

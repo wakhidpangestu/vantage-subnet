@@ -20,11 +20,11 @@ A Bittensor incentive mechanism is secure against validator resource exhaustion 
 
 | Stage | Miner (Solver) Work | Validator (Verifier) Work | Cost Ratio (Solver / Verifier) | Source / Measurement |
 | :--- | :--- | :--- | :--- | :--- |
-| **Payload & Signature Envelope** | Generate/serialize DOM + witness + sign Ed25519/sr25519 | Parse JSON (`1.80 us`) + SHA-256 `evidence_hash` + Ed25519 verify | `> 10x` | `vantage bench` ([benchmarks](evidence.md#verification--benchmarks)) |
-| **Static DOM & Drainer Re-Parse** | Full network round-trip + HTML/JS fetch (`240 ms - 2,610 ms` p50/p95 across 110 scripts) | Re-parse capped `evidence_html` (`37.97 us` Rust release, `<= 65,536` chars) | `~6,300x - 68,700x` | `vantage bench` ([benchmarks](evidence.md#verification--benchmarks)) + `wild_corpus_benchmark.json` |
-| **Tier-1 Script Sandbox** | Execute untrusted page scripts in QuickJS 2 MiB (`1.7 ms - 19 ms` p50) | Static pre-filter (`4.54 us`) + bounded signal check (`MAX_DRAINER_SIGNALS = 32`) | `~375x - 4,185x` | `tier1_quickjs_benchmark.json` ([benchmarks](evidence.md#verification--benchmarks)) |
-| **Tier-2 Browser + MPC-TLS Witness** | Playwright Chromium UID 10001 probe (`361 ms` pooled p50 to `5-12 s` full dApp) + `vantage-tlsn` MPC-TLS notarization (`1.3 s` at 16 KiB to `18.8 s` at 160 KiB) | `vantage-tlsn verify` (`2 ms` median) + PBQC RTT check (`235.79 us`) | `~650x - 9,400x` | `tier2_tlsnotary_witness.json` + `browser_pool_benchmark.json` ([benchmarks](evidence.md#verification--benchmarks)) |
-| **Epoch Consensus & Weight Commit** | Maintain residential ISP vantage + respond across full epoch | 4-epoch Yuma + CRv3 scoring (`110.28 us`) + Keccak report ID (`2.30 us`) | `> 10,000x` | `vantage bench` ([benchmarks](evidence.md#verification--benchmarks)) |
+| **Payload & Signature Envelope** | Generate/serialize DOM + witness + sign Ed25519/sr25519 | Parse JSON (`0.97 us`) + SHA-256 `evidence_hash` + Ed25519 verify | `> 10x` | `vantage bench` ([benchmarks](evidence.md#verification--benchmarks)) |
+| **Static DOM & Drainer Re-Parse** | Full network round-trip + HTML/JS fetch (`240 ms - 2,610 ms` p50/p95 across 110 scripts) | Re-parse capped `evidence_html` (`28.58 us` Rust release, `<= 65,536` chars) | `~8,400x - 91,300x` | `vantage bench` ([benchmarks](evidence.md#verification--benchmarks)) + `wild_corpus_benchmark.json` |
+| **Tier-1 Script Sandbox** | Execute untrusted page scripts in QuickJS 2 MiB (`1.7 ms - 19 ms` p50) | Static pre-filter (`3.33 us`) + bounded signal check (`MAX_DRAINER_SIGNALS = 32`) | `~510x - 5,700x` | `tier1_quickjs_benchmark.json` ([benchmarks](evidence.md#verification--benchmarks)) |
+| **Tier-2 Browser + MPC-TLS Witness** | Playwright Chromium UID 10001 probe (`361 ms` pooled p50 to `5-12 s` full dApp) + `vantage-tlsn` MPC-TLS notarization (`1.3 s` at 16 KiB to `18.8 s` at 160 KiB) | `vantage-tlsn verify` (`2 ms` median) + PBQC RTT check (`232.05 us`) | `~650x - 9,400x` | `tier2_tlsnotary_witness.json` + `browser_pool_benchmark.json` ([benchmarks](evidence.md#verification--benchmarks)) |
+| **Epoch Consensus & Weight Commit** | Maintain residential ISP vantage + respond across full epoch | 4-epoch Yuma + CRv3 scoring (`75.60 us`) + Keccak report ID (`2.13 us`) | `> 10,000x` | `vantage bench` ([benchmarks](evidence.md#verification--benchmarks)) |
 
 ### Bounded DoS Immunity on the Validator Path
 
@@ -58,7 +58,7 @@ A `MinerObservation` immediately scores **`0.0`** unless ALL conditions hold:
 4. `obs.geo_score >= GEO_GATE_THRESHOLD` (`0.70`, finite).
 5. `0.0 <= obs.latency_ms <= obs.max_latency_ms` (`DEFAULT_MAX_LATENCY_MS = 12000.0`, finite, `max_latency_ms > 0.0`). Only validator-measured latency is used; a missing measurement is pinned to the challenge deadline (zero speed credit), never to the miner's self-reported `latency_ms` (`subnet/validator.py`).
 
-Each miner is asked about the region it claimed in its last answer, so miners in different regions can pass the same round. A claimed region counts only after a canary for that region confirms it. Before 25 December 2026 every round named one region for everybody, and miners in the other regions scored `0.50` and failed this gate. In the 88 public rounds from epoch 48 to 135 that hit at least one of the live miners every time. Replayed with each miner asked about its own region, the average burn falls from 47% to 32% (early-warning pool left out).
+Each miner is asked about the region it claimed in its last answer, so miners in different regions can pass the same round. A claimed region counts only after a canary for that region confirms it. Before 25 December 2026 every round named one region for everybody, and miners in the other regions scored `0.50` and failed this gate. In the 88 public rounds from epoch 48 to 135 that hit at least one of the live miners every time. Replayed with each miner asked about its own region, the average burn falls from 48% to 32% (early-warning pool left out).
 
 ### 3.3 5-Factor Weighted Score (`score_response`, `subnet/reward.py`)
 

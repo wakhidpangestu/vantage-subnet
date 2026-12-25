@@ -18,7 +18,7 @@
 ## Slide 2: The Problem & Sourced Market Reality
 - **Crypto Scams & Phishing at Scale:**
   - **Chainalysis 2026 Crypto Crime Report (2025 full-year):** On-chain crypto scams received at least **`$14B`** (projected **`$17B+`** after attribution lag) with a **`+1,400%` YoY growth in impersonation scams**, plus **`>$3.4B`** in direct crypto hacks.
-  - **Scam Sniffer 2025 Annual Report:** **`$83.85M`** stolen across **`106,106` EVM victims** (after `$494M` across `332k+` addresses in 2024), with **`Permit` / `Permit2` representing `38%` of incidents `>$1M`** and **`EIP-7702`** emerging post-Pectra.
+  - **Scam Sniffer 2025 Annual Report:** **`$83.85M`** stolen across **`106,106` EVM victims** (after `$494M` across `332k+` addresses in 2024), with **`Permit` / `Permit2` behind `38%` of the losses in cases `>$1M`** and **`EIP-7702`** emerging post-Pectra.
   - **Grand View Research:** Global blockchain security market is **`$6.37B` in 2025** (`$7.6B` est. 2026), reaching **`$31.3B` by 2033 (`22.4% CAGR`)**, with Asia Pacific the fastest-growing region.
 - **Why Datacenter Scanners Fail:** Some drainer kits recognise cloud networks (AWS/GCP/Azure) and serve benign decoy pages to scanners while delivering `Permit2`, `Seaport`, `EIP-7702`, and Solana `signAllTransactions` drainers to home users. We measured it on Dec 23, 2026: `6` of `696` live listed phishing sites (`0.86%`) hid from our cloud machine, and MetaMask's blocklist covers only `27.3%` of the domains that it and Scam Sniffer list together ([method](../docs/real-world-evidence.md)).
 
@@ -28,7 +28,7 @@
 - **Layer 1: Async Bittensor v11 CRv3 Discovery Subnet (Thin Python + Playwright + `vantage-tlsn`):**
   - Designed for home miners across 8 region codes (one home region, Indonesia, has run so far), including zero-port nodes behind ISP CGNAT via the outbound pull relay. Miners run 5-12s differential probes, comparing a US-DC baseline against regional DOM, QuickJS honey-wallet, and `vantage-tlsn` MPC-TLS witnesses.
 - **Layer 2: Sub-ms Rust 3-Tier Pre-Click Firewall (`vantage` Binary + Chrome MV3 + MCP):**
-  - **Tier 0:** `revm 43` live EVM fork (`30 us` warm) + `LiteSVM 0.18` Solana fork (`7.9 ms` warm) behind `3.19 us` calldata/SPL pre-filters.
+  - **Tier 0:** `revm 43` live EVM fork (`30 us` warm) + `LiteSVM 0.18` Solana fork (`7.9 ms` warm) behind `2.07 us` calldata/SPL pre-filters.
   - **Tier 1:** `QuickJS` 2 MiB honey wallet (`1.7 ms` p50, `F1 = 1.000` on 28 kits we wrote, `0` FP on live Top-20 DeFi) + `tract-onnx` origin risk signal (flags `51.9%` of later MetaMask domains and `0.08%` of popular sites).
   - **Enforcement:** Chrome MV3 guard (`clients/extension/`) & JSON-RPC 2.0 MCP server (`api/mcp_server.py`) block malicious calls with `-32000` before signing prompts open.
 
@@ -38,7 +38,7 @@
 - **Tier-2 Hardened Browser Sandbox (`scripts/deploy/`):** Non-root **UID `10001`** Docker container with `18` `iptables` + `16` `ip6tables` `OUTPUT` rules blocking cloud metadata, RFC1918, NAT64, Teredo, 6to4, and UDP leaks, plus zero-key EIP-6963 & Solana sentinels (`BrowserPool`: `2.38x` throughput, `-53.5%` peak RAM).
 - **Cryptographic Provenance (`vantage-tlsn` + PBQC RTT + Hybrid PQC):**
   - `vantage-tlsn` (`tlsn v0.1.0-beta.1` MPC-TLS) notarizes real HTTPS responses bound to `X-Vantage-Nonce` (`1.3 s` prove / `2 ms` verify, 7/8 live servers verified).
-  - PBQC relativistic RTT (`200 km/ms` fiber physics, `1.35` meander) + egress-witness hybrid `ML-DSA-65 + Ed25519` (`730.16 us`, witness layer only, separate from Bittensor sr25519 hotkey auth).
+  - PBQC relativistic RTT (`200 km/ms` fiber physics, `1.35` meander) + egress-witness hybrid `ML-DSA-65 + Ed25519` (`775.06 us`, witness layer only, separate from Bittensor sr25519 hotkey auth).
 
 ---
 
@@ -53,7 +53,7 @@
 
 ## Slide 6: Pre-Click MV3 Guard, MCP Agent Firewall & Chain 945 Merkle v3
 - **Chrome MV3 Extension (`clients/extension/`):** Wraps EIP-6963, `window.ethereum`, Phantom, Rabby, OKX, Coinbase, and Solflare via `MessageChannel` + `bridgeSecret`, blocking EVM & Solana drainers with `-32000` (live Chromium E2E verified).
-- **MCP Server (`api/mcp_server.py`):** Exposes `vantage_verify_tx`, `vantage_check_origin`, and `vantage_verify_merkle_threat` (`383.26 us` avg) so autonomous AI agents verify transactions before signing.
+- **MCP Server (`api/mcp_server.py`):** Exposes `vantage_verify_tx`, `vantage_check_origin`, and `vantage_verify_merkle_threat` (`323.33 us` avg) so autonomous AI agents verify transactions before signing.
 - **Chain 945 `VantageThreatRegistry.sol` v3 (`0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F`):** 3-pass audit-hardened OpenZeppelin `StandardMerkleTree` per-epoch root registry (`77/77` Foundry unit/fuzz/audit/invariant tests), exact leaf parity across Solidity, Rust, Python, and TypeScript (`web/`), while Subtensor remains sole consensus truth.
 
 ---
