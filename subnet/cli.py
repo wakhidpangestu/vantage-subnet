@@ -11,7 +11,7 @@ from typing import Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 from subnet.auth import CallerPolicy
-from subnet.canary import DEFAULT_CANARY_RATIO, RemoteCanaryRegistry, canary_kit_for_round
+from subnet.canary import DEFAULT_CANARY_RATIO, RemoteCanaryRegistry, draw_canary_kit
 from subnet.discovery_baseline import DiscoveryBaseline
 from subnet.miner import BaseMiner, resolve_cheat_fraction, run_miner_server
 from subnet.protocol import HAS_BITTENSOR, bt
@@ -693,7 +693,7 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
             if dispatch_canary and canary_url is not None:
                 step_url = canary_url
                 step_region = regions[canary_idx % len(regions)]
-                step_kit = canary_kit_for_round(canary_idx) if rotate_kits else None
+                step_kit = draw_canary_kit() if rotate_kits else None
                 canary_idx += 1
                 step_task_type = "canary"
                 step_force = True

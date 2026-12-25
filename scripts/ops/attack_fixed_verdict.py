@@ -45,6 +45,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     except SetupError as exc:
         print(f"stop  {exc}", file=sys.stderr)
         return 1
+    worker.miner.cheat_fraction = 0.0  # VANTAGE_CHEAT_FRACTION would mix in answers without a page visit
     worker.miner.default_probe = fix_verdict(worker.miner.default_probe, args.verdict)
     if args.check:
         print("Ready. Run the same command without --check to start the attack.")
