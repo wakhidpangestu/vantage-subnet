@@ -114,6 +114,17 @@ const byHost = async (url) => json(url.includes("listed.example") ? LISTED : UNL
     assert.strictEqual(res.data.blocked, false, host);
   }
 
+  // The gateway matches brand names loosely. For a real site it has to wait for the list, slow or down.
+  const loose = async () => json({ blocked: true, verdict: "BLOCKED_PHISHING_RISK", drainer_signals: ["typosquat:jupiter"] });
+  const KNOWN = { ...UNLISTED, known_site: true };
+  const lateList = () => new Promise((r) => setTimeout(r, 1500, json(KNOWN)));
+  for (const publicCheck of [lateList, down]) {
+    const real = extension({ gateway: loose, publicCheck });
+    const res = await real.send({ type: "VANTAGE_CHECK_URL", url: "https://jupyter.org/" });
+    assert.strictEqual(res.data.blocked, false);
+    assert.strictEqual(res.data.verdict, "CAUTION_LOOKALIKE_DOMAIN");
+  }
+
   // A look-alike is reported without waiting for a slow list.
   const slow = extension({ gateway: calm, publicCheck: () => new Promise((r) => setTimeout(r, 5000, json(UNLISTED))) });
   const began = Date.now();
