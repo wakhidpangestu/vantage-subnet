@@ -125,6 +125,26 @@ const byHost = async (url) => json(url.includes("listed.example") ? LISTED : UNL
     assert.strictEqual(res.data.verdict, "CAUTION_LOOKALIKE_DOMAIN");
   }
 
+  // A real site the list does not know, with the scores the live name model gives.
+  const scored = (score, extra) => async () => json({ ...UNLISTED, domain_model: { score }, ...extra });
+  const verdictFor = async (gateway, publicCheck, host) =>
+    (await extension({ gateway, publicCheck }).send({ type: "VANTAGE_CHECK_URL", url: "https://" + host + "/" })).data;
+  assert.strictEqual((await verdictFor(loose, scored(0.9973), "jupyter.org")).verdict, "CAUTION_LOOKALIKE_DOMAIN");
+  assert.strictEqual((await verdictFor(loose, scored(0.9999), "jupitor-swap.example")).blocked, true);
+  assert.strictEqual((await verdictFor(loose, scored(0.9), "exodue.com")).blocked, true, "the built-in check agrees");
+
+  // A bot check on a known site is not a drainer. Anywhere else, or with a drainer sign, it still blocks.
+  const cloaks = (signals) => async () =>
+    json({ blocked: true, is_cloaked: true, verdict: "BLOCKED_CLOAKED_DRAINER", risk_score: 0.46, drainer_signals: signals });
+  const isKnown = scored(0.6, { known_site: true });
+  const pypi = await verdictFor(cloaks(["cloaking:webdriver"]), isKnown, "pypi.org");
+  assert.strictEqual(pypi.verdict, "CAUTION_BOT_CHECK");
+  assert.strictEqual(pypi.blocked || pypi.is_cloaked, false);
+  assert.strictEqual((await verdictFor(cloaks(["cloaking:webdriver"]), scored(0.6), "quiet-notes.example")).blocked, true);
+  for (const signals of [["cloaking:webdriver", "permit2"], ["cloaking:geo"], []]) {
+    assert.strictEqual((await verdictFor(cloaks(signals), isKnown, "pypi.org")).blocked, true, signals.join());
+  }
+
   // A look-alike is reported without waiting for a slow list.
   const slow = extension({ gateway: calm, publicCheck: () => new Promise((r) => setTimeout(r, 5000, json(UNLISTED))) });
   const began = Date.now();

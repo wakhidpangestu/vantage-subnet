@@ -1431,6 +1431,9 @@ function buildGatewayHeaders(env) {
   return gwHeaders;
 }
 
+// Same limit as the browser extension: jupyter.org scores 0.9973.
+const NAME_MODEL_AGREES = 0.998;
+
 /**
  * @param {Record<string, any>} result
  * @param {Record<string, any> | null} listed
@@ -1446,6 +1449,31 @@ function applyListKnowledge(result, listed) {
       reply_text: result.reply_text
         .replace("Vantage Guard: HIGH RISK PHISHING", "Vantage Guard: UNVERIFIED")
         .concat("\nNote: an established site whose name only resembles another brand."),
+    };
+  }
+  // The gateway matches brand names loosely (jupyter.org for Jupiter). When the name model sees no copy
+  // of a listed phishing name, that is a reason to check the address, not to call the site phishing.
+  if (result.verdict === "HIGH RISK PHISHING" && nameOnly && Number(listed.domain_model?.score) < NAME_MODEL_AGREES) {
+    return {
+      ...result,
+      verdict: "CAUTION",
+      lookalike: true,
+      reply_text: result.reply_text
+        .replace("Vantage Guard: HIGH RISK PHISHING", "Vantage Guard: CAUTION")
+        .concat("\nNote: only the name resembles a wallet brand."),
+    };
+  }
+  // Big real sites test for automated browsers to keep bots out, so that alone is not a drainer there.
+  const botCheckOnly = signals.length > 0 && signals.every((sig) => sig === "cloaking:webdriver");
+  if (listed.known_site === true && result.verdict === "HIGH RISK DRAINER" && botCheckOnly && !result.homograph) {
+    return {
+      ...result,
+      verdict: "CAUTION",
+      cloaked: false,
+      bot_check: true,
+      reply_text: result.reply_text
+        .replace("Vantage Guard: HIGH RISK DRAINER", "Vantage Guard: CAUTION")
+        .concat("\nNote: an established site that checks for bots."),
     };
   }
   if (result.verdict === "UNVERIFIED" && String(listed.verdict || "").startsWith("CAUTION_")) {
@@ -2489,7 +2517,14 @@ function describeCheck(res) {
     return {
       icon: CARE,
       title: "Check the address first",
-      text: "It is on no list yet, but the name closely resembles known phishing sites. Open the official site from your own bookmark instead.",
+      text: "It is on no phishing list, but the name resembles a wallet brand or a known phishing site. Open the official site from your own bookmark instead.",
+    };
+  }
+  if (res.bot_check) {
+    return {
+      icon: CARE,
+      title: "Known site, but scanners see another page",
+      text: "This is an established site that checks for bots, which is common. Still read what you sign.",
     };
   }
   if (res.verdict === "CAUTION") {
