@@ -92,6 +92,8 @@ The first run was poor: it flagged about one readable page in ten. Most kits are
 - A listed site is not always still a phishing page. This is a share of listed readable pages, not of confirmed phishing pages.
 - The hosts are new, but they come from the same lists, so one campaign can be in both sets.
 - Plain HTTP from a datacenter. Pages that need JavaScript are counted apart (`13` of `90` flagged), and sites that hide from datacenters are not in the test.
+- Not every listed page is a crypto trick. In the scan we used to choose the rules, `137` of `489` readable pages were copies of one video streaming spam page without a crypto word.
+- We also tried a text classifier and a mix of the domain model with page words on that scan. Neither is used: both would accuse real crypto projects for a few points more.
 - One known false alarm from the earlier scan is not fixed: a crypto site that calls `eth_sendTransaction` in its own page code.
 
 File: [`page_recall.json`](../artifacts/real_world/page_recall.json), script [`page_recall.py`](../scripts/ops/page_recall.py). The scans hold phishing HTML and stay private.

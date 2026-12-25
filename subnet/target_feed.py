@@ -11,11 +11,13 @@ Some pages also have a certain answer, and those are graded like canaries (``kno
 - a real project's site that no list names and on which the analyzer finds nothing is clean
 
 A listed page the analyzer finds nothing on is asked but not graded: it may be emptied by now, or
-the analyzer may be too weak, and neither is the miner's fault.
+the analyzer may be too weak, and neither is the miner's fault. The feed therefore looks through
+several listed pages for one with a certain answer before it settles for such a page.
 """
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import json
 import logging
@@ -51,6 +53,9 @@ NEWEST_PER_FEED = 1000
 REFRESH_S = 6 * 3600.0
 RETRY_S = 900.0
 MAX_TRIES = 12
+# Most listed pages are dead or beyond the analyzer, so one threat round looks through many of them.
+THREAT_CANDIDATES = 48
+OPEN_AT_ONCE = 8
 # After this many seconds the round goes to the fallback targets instead of waiting for a dead list or site.
 DRAW_BUDGET_S = 60.0
 DOWNLOAD_TIMEOUT_S = 15.0
@@ -167,27 +172,41 @@ class TargetFeed:
         known = [*self._listed.values(), *([self._blocklist] if self._blocklist else [])]
         return not any(entries.is_listed(url) for entries in known)
 
+    def _draw_threat(self, deadline: float) -> Optional[RoundTarget]:
+        """A listed page the analyzer recognises too, else any listed page that is alive."""
+        lists = [urls for urls in self._threats.values() if urls]
+        if not lists:
+            return None
+        picks = list(dict.fromkeys(secrets.choice(secrets.choice(lists)) for _ in range(THREAT_CANDIDATES)))
+        ungraded: Optional[RoundTarget] = None
+        with ThreadPoolExecutor(max_workers=OPEN_AT_ONCE) as pool:
+            for start in range(0, len(picks), OPEN_AT_ONCE):
+                if self._clock() >= deadline:
+                    break
+                batch = picks[start : start + OPEN_AT_ONCE]
+                for url, html in zip(batch, pool.map(self._open, batch)):
+                    if html is None:
+                        continue
+                    if page_flagged(url, html):
+                        return RoundTarget(url, "phishing_risk")
+                    ungraded = ungraded or RoundTarget(url, None)
+        return ungraded
+
+    def _draw_clean(self, deadline: float) -> Optional[RoundTarget]:
+        for _ in range(MAX_TRIES):
+            if self._clock() >= deadline:
+                break
+            url = f"https://{secrets.choice(self._real)}/"
+            html = self._open(url)
+            # A real site that trips the analyzer or a list would teach miners to accuse it.
+            if html is not None and not page_flagged(url, html) and self._on_no_list(url):
+                return RoundTarget(url, "clean")
+        return None
+
     def draw(self) -> Optional[RoundTarget]:
         """A live site for this round, or None when nothing could be opened in time."""
         deadline = self._clock() + DRAW_BUDGET_S
         self._refresh(deadline)
-        lists = [urls for urls in self._threats.values() if urls]
-        threat = secrets.randbelow(2) == 1
-        for attempt in range(2 * MAX_TRIES):
-            if self._clock() >= deadline:
-                break
-            if attempt == MAX_TRIES:
-                threat = not threat  # one side has nothing alive right now, so use the other
-            if threat and not lists:
-                continue
-            url = secrets.choice(secrets.choice(lists)) if threat else f"https://{secrets.choice(self._real)}/"
-            html = self._open(url)
-            if html is None:
-                continue
-            flagged = page_flagged(url, html)
-            if threat:
-                return RoundTarget(url, "phishing_risk" if flagged else None)
-            # A real site that trips the analyzer or a list would teach miners to accuse it.
-            if not flagged and self._on_no_list(url):
-                return RoundTarget(url, "clean")
-        return None
+        if secrets.randbelow(2):
+            return self._draw_threat(deadline) or self._draw_clean(deadline)
+        return self._draw_clean(deadline) or self._draw_threat(deadline)

@@ -136,8 +136,11 @@ def test_snapshot_build_and_load(tmp_path: Path) -> None:
     known = DiscoveryBaseline.from_domains(["listed-chain.example"])
     feed = TargetFeed(blocklist=known, download=lists.__getitem__, fetch=fetch)
     drawn = {(t.url, t.truth) for t in (feed.draw() for _ in range(400)) if t}
+    # A listed page with a certain answer wins over listed pages the analyzer finds nothing on.
+    assert drawn == {("https://metamask-gift.example/", "phishing_risk"), ("https://chain.example/", "clean")}
+    pages["https://metamask-gift.example/"] = (404, lure)
+    drawn = {(t.url, t.truth) for t in (feed.draw() for _ in range(400)) if t}
     assert drawn == {
-        ("https://metamask-gift.example/", "phishing_risk"),
         ("https://emptied.example/", None),
         ("https://live-listed.example/", None),
         ("https://chain.example/", "clean"),
@@ -148,7 +151,7 @@ def test_snapshot_build_and_load(tmp_path: Path) -> None:
     partial = {**lists, THREAT_FEEDS[1][1]: b"broken"}
     feed = TargetFeed(download=partial.__getitem__, fetch=fetch)
     assert "clean" not in {t.truth for t in (feed.draw() for _ in range(100)) if t}
-    # Dead sites cost at most the time budget plus the one fetch that was running.
+    # Dead sites cost at most the time budget plus the batch that was running.
     now = [0.0]
 
     def slow(*_a: object, **_k: object) -> tuple[int, str, str, list[str], str]:
@@ -156,7 +159,7 @@ def test_snapshot_build_and_load(tmp_path: Path) -> None:
         return 0, "", "", [], "timeout"
 
     assert TargetFeed(download=lists.__getitem__, fetch=slow, clock=lambda: now[0]).draw() is None
-    assert now[0] <= 65.0
+    assert now[0] <= 60.0 + 8 * 5.0
 
 
 def test_grades_only_ever_add_to_the_neutral_score() -> None:
