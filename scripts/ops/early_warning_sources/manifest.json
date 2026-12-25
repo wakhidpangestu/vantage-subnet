@@ -1,0 +1,1537 @@
+{
+ "schema": "vantage-blocklist-manifest/1",
+ "lists": {
+  "metamask": {
+   "repo": "MetaMask/eth-phishing-detect",
+   "path": "src/config.json",
+   "snapshots": [
+    {
+     "date": "2026-07-26",
+     "commit": "64ac49d0529019b99681779d5e0553d2b0beba4a",
+     "sha256": "044a2293b9c64bcf1b6f3794a23205d8cfbb62f6a6e5e6d191799e57a87c325e"
+    },
+    {
+     "date": "2026-07-27",
+     "commit": "db073228466e04ba7d42f11065d91c3eb6eb8a37",
+     "sha256": "20da43dfbe8c38b2147b8dc49d6fa8049ed79011e120643b118d3527c2324157"
+    },
+    {
+     "date": "2026-07-28",
+     "commit": "04beb25f461a0e2233ce487cc41dd4a57bed4324",
+     "sha256": "1f0365f6b67b2a68f2b99ba262dbf0f3325f9d64baf7b27d823668d21fbfac4c"
+    },
+    {
+     "date": "2026-07-29",
+     "commit": "17443f68913bbd6d4068d485128b401fce761e80",
+     "sha256": "742de5d8ae985800d50fc3721bbf9b69944ae0035125ca128f743a780b00b8dc"
+    },
+    {
+     "date": "2026-07-30",
+     "commit": "3cf92a8cd64f642408203dc85a80865550d4d013",
+     "sha256": "fe56251fedba907c87b30781f739882e38f918ea9196941a2ef3e98f21d69c23"
+    },
+    {
+     "date": "2026-07-31",
+     "commit": "ea7598574730cb05e10da429bee036b5e9d6dd46",
+     "sha256": "9a823f1d1910e451ec304b9ce7d0b8d3ae4c85d5f9747a792cd9fe8a385553aa"
+    },
+    {
+     "date": "2026-08-01",
+     "commit": "ba7fa2cfc15333ea262f5034ccf23e409b5e866e",
+     "sha256": "57be31da334cbe4e966f8646c60dcab3985bfb867dfc85c89eabcb3bf6906b3f"
+    },
+    {
+     "date": "2026-08-02",
+     "commit": "d5dd2f844fd33f3c3c2a912735e8868ae0b846a5",
+     "sha256": "74a98da7007fae065beeb9d6445fe740480ae0600838e7937866dc9a6eeaaca6"
+    },
+    {
+     "date": "2026-08-03",
+     "commit": "e2c348d5dcb692db5b570e57fa9b161a68f0c0b4",
+     "sha256": "d06b114bb3a90208138a0eb2bebacebbd1728a59d7b06a19748d764dae63f214"
+    },
+    {
+     "date": "2026-08-04",
+     "commit": "cba6db4cb96a6db9ed84d0145874af6a8cfe2ce2",
+     "sha256": "f86c978ea8d463536d2bd44da4c49c27c1462c4ed0f4d3005065201a8b49fed5"
+    },
+    {
+     "date": "2026-08-05",
+     "commit": "ff3e34e4bd81301e7df1790324ff9d4c92b92601",
+     "sha256": "9f868c37614ab2b9750fc3572e29b53f86e4ec87793653583a2c9c4f11c6eab6"
+    },
+    {
+     "date": "2026-08-06",
+     "commit": "5df8641148f9d11e1488466e6c5f5a330d85fa81",
+     "sha256": "cc1da879a40147fd67c6a54eacf0b4d1a34134ef782fa093c5af1e7a442dacaf"
+    },
+    {
+     "date": "2026-08-07",
+     "commit": "44062a5b2676998344bb9436cb67242622a5ae5b",
+     "sha256": "1d582abe164fb17cf34c06c09e51b5fb9d096ada1be331329a03c4d1a4d37170"
+    },
+    {
+     "date": "2026-08-08",
+     "commit": "d7125ba454af52414cfe7f0b77d67fc08af985d6",
+     "sha256": "3950f1bf28b5c36000fbf68153ec962d7e267f29ae6cf6ce19285b474512c80e"
+    },
+    {
+     "date": "2026-08-09",
+     "commit": "546f8a6af38ad7ef3d0176dc88f84b728f59e51e",
+     "sha256": "fd4c7c4747de9c954f20ab8837956021980ea614a8c97981de60430763794aba"
+    },
+    {
+     "date": "2026-08-10",
+     "commit": "6a9982a7be9ee75e5c2fb196e6238066ca8e8c33",
+     "sha256": "b189dc4e9907c5c1115ca05fbb9c83887e5d8605fc5bdd246aeac28f16e14c69"
+    },
+    {
+     "date": "2026-08-11",
+     "commit": "366c5a330b3db45d581d3e2c98f236bf4cf9ad8f",
+     "sha256": "f11ce77d178605566b1e949fab236a06de0b879688279d57ab7c74a77ba82e97"
+    },
+    {
+     "date": "2026-08-12",
+     "commit": "e799e3140bb6daa102be12a76d2caea7024c06c1",
+     "sha256": "483771be7383b2e91bf26a753ff92dbaaf59cc7e12c2e3e931b8a804e5117cf6"
+    },
+    {
+     "date": "2026-08-13",
+     "commit": "19cfea8fb834495cf01b3a4c7ca9202ea2e5ac49",
+     "sha256": "7981f0f413d3846c135e24a3d30157cedd13c3c2eb94c99362797179087af405"
+    },
+    {
+     "date": "2026-08-14",
+     "commit": "37376d82ad9833e5e4501c8179e91e3709d9b4d2",
+     "sha256": "be703a426e2c1ad4b863c0cc1eb736a4869a6058600260350699f7cc0ede2c82"
+    },
+    {
+     "date": "2026-08-15",
+     "commit": "f2b6777c445b1408c2e0d982b0906cc3122fa865",
+     "sha256": "4eedff8b1abde84c274b5c85fb639f6ba1ae4cddec104f8b8d361ba44060e390"
+    },
+    {
+     "date": "2026-08-16",
+     "commit": "9e22995e65f0646ade89af1b90c0fb0af479ee53",
+     "sha256": "84c2ef9164d8d7890977f760ac8f0d0ce37dc17ef979cd32ca2dfdd3a129a0dd"
+    },
+    {
+     "date": "2026-08-17",
+     "commit": "a003d80b471d46c97be057c016466b54f05df82f",
+     "sha256": "beb5f7ca3649dfb493ea33bc8609fa0a2bb4948e134f4b8dafd8a73abda3d329"
+    },
+    {
+     "date": "2026-08-18",
+     "commit": "64a2c56f5626b9c817101af3c7ffae94d7ea556c",
+     "sha256": "dbd843b25858d63f89d57154f799dc9a5eec9668629e9ef8f9d0f46dbed6fe23"
+    },
+    {
+     "date": "2026-08-19",
+     "commit": "edda6177cf7681714fc3a0eaba679204f84b3a74",
+     "sha256": "876c11a2c863d0a0ced9bc96c2afe7fa67bbc3b401c63a63aa6587d9bbaa68dc"
+    },
+    {
+     "date": "2026-08-20",
+     "commit": "b9ec4181554a172bb56820208897b2646273057f",
+     "sha256": "f569fefb60af7e33c67c9511838a8ef3da1a4aee964c3405f3c8f1e9d472d028"
+    },
+    {
+     "date": "2026-08-21",
+     "commit": "feedc778fd32561f49121ac261356b099d9a44c6",
+     "sha256": "d6ac5b17cab19df0a88774753f93a020ddbd2a821de061a3adf3fbafb1e64176"
+    },
+    {
+     "date": "2026-08-22",
+     "commit": "d2ded6a5ee608407e32d566155d7165516dc270e",
+     "sha256": "54eae2375f82bcd3c9b6785fd5d14f1ff651d14fd9fa345588d9e6704410e22c"
+    },
+    {
+     "date": "2026-08-23",
+     "commit": "903c80cbad34cb8f0be3883b39f606d55b1c761f",
+     "sha256": "d20f440f53c84a3a89124be1b7ac9fccf474d6bc54832244740923eaecbfa3fd"
+    },
+    {
+     "date": "2026-08-24",
+     "commit": "3a3d4deaa621b514d8fa23316b51c4dbef0fac12",
+     "sha256": "4d2c8c3d3a912e1db1e4bfc752db1636e809c3b9ec38b994c6ec0ce9a6742ee2"
+    },
+    {
+     "date": "2026-08-25",
+     "commit": "d2063ab610fa22bec94f582630900c60bed8de5a",
+     "sha256": "b10dda5709eeeec253f89dbde30f2027f6673bcdc28bb0e05a4143c613903609"
+    },
+    {
+     "date": "2026-08-26",
+     "commit": "7d5d6afbae6e0edf6898e988765755f2da1b5bd7",
+     "sha256": "0317ab1d76a3a6ac56de73067f9b27a562f7edf02840e068cfe3cd6ff3abd1e1"
+    },
+    {
+     "date": "2026-08-27",
+     "commit": "b4f151793332507a91fa1354a04bc6e7428be06d",
+     "sha256": "64eaa83deb0a9707d0d8be34bd879820245083463d64ea8fdce0c0b1f4080b81"
+    },
+    {
+     "date": "2026-08-28",
+     "commit": "73475b52eb08495557b1040c8ca00e8a881748a3",
+     "sha256": "13712da80e4f0799bb23c14556acfca77156e856e62755699f165fdcf7f0b791"
+    },
+    {
+     "date": "2026-08-29",
+     "commit": "a5aae157cd4f476321c7f05ff12520a3d472c347",
+     "sha256": "d2ef42788345f4b3affd7e6452ee843280247be7312ed71a8543851c8207f5cf"
+    },
+    {
+     "date": "2026-08-30",
+     "commit": "e704b0e1605b2ba78bc097a162dbea36c12ed172",
+     "sha256": "8ba7a40287c62c9bf46dd1aa5d1a68daa00dc8cbd68ad28550093382ac2ebe9c"
+    },
+    {
+     "date": "2026-08-31",
+     "commit": "c6c39b2c390898a3c4c2cda8a9d961fb24463e30",
+     "sha256": "faf0c352502a27f5fba1abb6b9d52371eafc3c3de03f75aa1b731def0359f8e5"
+    },
+    {
+     "date": "2026-09-01",
+     "commit": "6a5ae1dea36997170b4178c2e538bbfc58b484b0",
+     "sha256": "ada3beb671d4ead3eda977caab4edb26a8297db7b41e0789262eafb94cbcf3d1"
+    },
+    {
+     "date": "2026-09-02",
+     "commit": "936e1ace96e5b374a18c13bfc5ee99997db9401b",
+     "sha256": "4eab786a4a1563d1fb517eef123115279859fa2b3e3c6dfebc30d2a2430f790f"
+    },
+    {
+     "date": "2026-09-03",
+     "commit": "ffb27499fe43e6bc4cc8660562ffb8769ae3ec5f",
+     "sha256": "26b7317d34c8553b29667c4eb80ddd89a148667ec0b63025adf6c826b355255f"
+    },
+    {
+     "date": "2026-09-04",
+     "commit": "cc2537fbb2805358aefb5260be3fbbcf0162bfba",
+     "sha256": "26a8b3735d525c8cb2ef9ac7ad529a9208315be416ef13f706ee72c56ad2a99c"
+    },
+    {
+     "date": "2026-09-05",
+     "commit": "4aaf52124f373d3c02b8cd02b610b20af5ba916e",
+     "sha256": "949630fea577e617d51aa8da0490df4976a4e9f2eed411ccd44cf25c1690e5d1"
+    },
+    {
+     "date": "2026-09-06",
+     "commit": "0441b9239ece245029273b67f09ea60ce60a8022",
+     "sha256": "ebfdbfb648ea5058e105b2b9524044df91abaf51b4505a0495794f4391ee7430"
+    },
+    {
+     "date": "2026-09-07",
+     "commit": "e9265d7f6be8ac10d0920c69fd8f5a1a59fc90da",
+     "sha256": "5506ff10f7721629b2e29812cd75df28050cc55ac154c0dc3386fde28469d623"
+    },
+    {
+     "date": "2026-09-08",
+     "commit": "cff50f1060e67bc6e3ad11e186f15672e511fa3d",
+     "sha256": "46da103087032bb335ef84321cf7286cd23d3dcf8a331f7db8fff94029cd434d"
+    },
+    {
+     "date": "2026-09-09",
+     "commit": "929312703d77a4286ebbe633925ac1452c136e03",
+     "sha256": "668831b96f9c113bee470988b0c81308d90f7fccdfa10b95292670e85797acd2"
+    },
+    {
+     "date": "2026-09-10",
+     "commit": "068f35ea42a5faf154effb05b395b1449983da38",
+     "sha256": "550c8b9746373afa8fabd0f1cd939b39339c0e5046323093afe6ae800bf6e88b"
+    },
+    {
+     "date": "2026-09-11",
+     "commit": "fb8062bc6731a871defb3b8e1b4262d37ae434b8",
+     "sha256": "2f4705aca783de587b019d4b1c6fa42feb3afae9fe548257cdbdcbf7d99166e5"
+    },
+    {
+     "date": "2026-09-12",
+     "commit": "2541c249c81ee9652cf10d33a0d025ab9b4ab0ec",
+     "sha256": "8ad12464c4964fecc14a215166de489bded57d25d30cd6874ad186e3234aedd2"
+    },
+    {
+     "date": "2026-09-13",
+     "commit": "e711e47b8b1ece913cdf2b7b9d12ecb49cd517a5",
+     "sha256": "25298f45123935ddaa4ad3b51abc8e4d35251bf2a74b3a27bb1af935a39e850a"
+    },
+    {
+     "date": "2026-09-14",
+     "commit": "d34e94c12ffbc9a98f23d92f27d7779e756de495",
+     "sha256": "c599215ed4ae7cee591900dc2cf6943580e1fef855284d01d9da07bf343cb61b"
+    },
+    {
+     "date": "2026-09-15",
+     "commit": "8e3fb82c9234668ccfdbca6ebfc43ba70e7c4060",
+     "sha256": "f46e4f150de7c15c35ae93398f35a75905acf5dd73ccbc41d58eba49cf150363"
+    },
+    {
+     "date": "2026-09-16",
+     "commit": "1c0e14c98f2fdbf4b4d00730d1462fb8533384d6",
+     "sha256": "a9379c56ba8f341454edc79750969715771436c502aff55d37206e2d1aa409f3"
+    },
+    {
+     "date": "2026-09-17",
+     "commit": "c02bb36756e070bd8c9b93f37d58da0693cc2358",
+     "sha256": "fc99f3f3d561e7ef658f3a93b3c5c147ff15ddf6d74204a33e9a2b9ea6ed3e47"
+    },
+    {
+     "date": "2026-09-18",
+     "commit": "bdd85ebeac926ea492f5c7df9d2b70f286ea9661",
+     "sha256": "d22455213e66c4ced9593dad5a83f46c45ae5453868b35a82c966d782504ab43"
+    },
+    {
+     "date": "2026-09-19",
+     "commit": "24c6650f2e534004f8a052600be0cb4cbe6dceb2",
+     "sha256": "9ae520d01a31899425d553141456343c8a311282e525263170cdc6eb11f40f0c"
+    },
+    {
+     "date": "2026-09-20",
+     "commit": "7b3538f1223e50030c1fbeae3942e7482bbfcb7f",
+     "sha256": "0be4ffdf610a3fe67f0b769c3e80e43f54aadc2cf799d46ddba3d09222702f87"
+    },
+    {
+     "date": "2026-09-21",
+     "commit": "8a855a303196decf724664af0994e1da385db4b1",
+     "sha256": "aafb1f98e153ee758f4510859d0c4bd0863a3efa45b23e54e39cc0172aafd546"
+    },
+    {
+     "date": "2026-09-22",
+     "commit": "f2c0876d3103d6a5e47a526b48bcfef5ac877ae5",
+     "sha256": "65a5aefa85d45699ec8bf3ccd1a031a328f7219b0480af1963a8a9ff2563e051"
+    },
+    {
+     "date": "2026-09-23",
+     "commit": "59a90c624663d62e08be09a75ae96484f152c547",
+     "sha256": "f2468600def7d710286a01fbad16090a57b436da1463ee7987a45f2fda82851f"
+    },
+    {
+     "date": "2026-09-24",
+     "commit": "7216914161f73511ad9e79e5e22e2e8276527c94",
+     "sha256": "e8ad07fa0c10d463604c2f4c001cc72ef6d9215aebe5322ddb8175069d1d0309"
+    },
+    {
+     "date": "2026-09-25",
+     "commit": "3690e2cbcb353700df60181c5c9034033c6d16ae",
+     "sha256": "16e96e4b625cab5edd3f02efe178d0ae86d8bea02186b3e1d9f3de380938e817"
+    },
+    {
+     "date": "2026-09-26",
+     "commit": "39777625631ecb0c3fc162468d9fe3f18e56613e",
+     "sha256": "d188233c0e1536270af709223b79cf7569ed08061d8ce7b9243ee2b609d419a2"
+    },
+    {
+     "date": "2026-09-27",
+     "commit": "5163f0c69512fde0ce7ca1781a29896baa00d4b4",
+     "sha256": "225723692c464e214b4745b6372709ad12c54e82cfe99556de6793fc5837b384"
+    },
+    {
+     "date": "2026-09-28",
+     "commit": "842e5496e53be3056eb3b9a935fa4471626723d9",
+     "sha256": "936ff10b63b3f7dd51226f8223d6c93495c0f2836f1d5ff550224294dfe93fef"
+    },
+    {
+     "date": "2026-09-29",
+     "commit": "f8852da3588511af307fb2310e550ba1bb389ef4",
+     "sha256": "550b2f5aeb1b2cd19ac2bc48e05fc88f96149ae4c3a320381f9b494ddda1c8b8"
+    },
+    {
+     "date": "2026-09-30",
+     "commit": "85861305763b2dc16bc9adca5876d685fc50f3d3",
+     "sha256": "43afccdb505bdd46e7d328614709dc4d5aee2c963b0627e9c8d1b3d89934b832"
+    },
+    {
+     "date": "2026-10-01",
+     "commit": "cd63d7ada6e0368694514a2905f8e5e36fe7d4eb",
+     "sha256": "b91cef3479fec78941443e5d1cd2dd16bd1e3507c0b4ba7161c146328ff5949e"
+    },
+    {
+     "date": "2026-10-02",
+     "commit": "7b1b724b70dab05d2a33bc3a1c48a06f98955162",
+     "sha256": "0d8357d5370d562963ef79fb2da0bd8fa3de8f8cd3e28ae75743f72805fbc6d2"
+    },
+    {
+     "date": "2026-10-03",
+     "commit": "6278413301bdfd0f7ac62de6a475690b83e81162",
+     "sha256": "a03649c6e1b08d3ac64c3ce28e6c85521f476c5a492863792f29c02ab11d46ac"
+    },
+    {
+     "date": "2026-10-04",
+     "commit": "3bf67a13c7c5404322ffdb264a62e9bfdd180eb4",
+     "sha256": "92ff3ef3798390d11346f32f37e97fd39e67b6e0de40ca092724375bf9b0494e"
+    },
+    {
+     "date": "2026-10-05",
+     "commit": "e6e5c46b9fcda78c79c562a212d6ca939f3b7837",
+     "sha256": "822f680171ff363737562ae9fa984fa9efce30920f02579b0c4c8f239ccb4645"
+    },
+    {
+     "date": "2026-10-06",
+     "commit": "fa5dc4bdc39cc31b5392755640661c85f401c9ca",
+     "sha256": "3d34afa85983fef5f167a2d608543e1d8cd25aa05f1c5a529a7312aba6b78d79"
+    },
+    {
+     "date": "2026-10-07",
+     "commit": "3d0032204e50525af96216ccce9cdf43818ba06c",
+     "sha256": "7b6ffe35f81085921ed620bc0f875d69b3d3bf60985f996454ee912b04ff4c73"
+    },
+    {
+     "date": "2026-10-08",
+     "commit": "3bd2d4719f9d1d7ada15715a93c9572ea731549f",
+     "sha256": "000c49501e3d3a7592b7b48e9444e6fada7b83d91b35cf86d554dd905f1be690"
+    },
+    {
+     "date": "2026-10-09",
+     "commit": "6df092c6ce07b3c6f8529994ecaa112e4d7e12e4",
+     "sha256": "bb0c02b57109a18b5dd3d0c9c60cd239278e5584e273e7495b9cfdb34dbdfe62"
+    },
+    {
+     "date": "2026-10-10",
+     "commit": "b7d9f001ca4d4801991ac16b4912df067233fbd1",
+     "sha256": "19a3c79d91f8c9db2d4853090799ecf94e217c2f719b4afe0b5dd68578246bfe"
+    },
+    {
+     "date": "2026-10-11",
+     "commit": "310a1904df914a0008426cce6325ed4d1c690e3e",
+     "sha256": "0ca2b934fb643571d4bbd93af79b823b52e45005bb2544c7a3e9f72784ea57c5"
+    },
+    {
+     "date": "2026-10-12",
+     "commit": "5331e5ef99207f0468c46764b7fab139ccdf9f82",
+     "sha256": "f0105d21c17f1341bb0753fd394991a6fcd482204f258581c08970ff5d2d4d2d"
+    },
+    {
+     "date": "2026-10-13",
+     "commit": "81c0d61bf30c9706902a6fdcbfdba648df5886ec",
+     "sha256": "99bd46e7c1164301f4a14d949c0da9989ecd6b5a127cacd7a879ae47061691db"
+    },
+    {
+     "date": "2026-10-14",
+     "commit": "c36a9cff814022bf0f72a5f55f790acfedccf011",
+     "sha256": "fa2b010ee7dd399d3c785bc43869ca1625e54d0aa3028c5f0aa9cdeac33a9c31"
+    },
+    {
+     "date": "2026-10-15",
+     "commit": "f772b5837a123f0baca8efd6120b8929b31915d6",
+     "sha256": "ae9b1da7c57c39838621a0ecca325df197dd9b73b00dc312d2211333fbc1e496"
+    },
+    {
+     "date": "2026-10-16",
+     "commit": "c09980e4dd43d4478906d510ddc2b3b3db0ad82f",
+     "sha256": "89ff696071d33f21692e51e2e23f483f9e7fd0dabf8dc65f42c3413ebd6e7405"
+    },
+    {
+     "date": "2026-10-17",
+     "commit": "b1f23e34df8f15d29ceb96e8b23b8fdb3c511f26",
+     "sha256": "ad65de48ca43b43ee544d86d0047b867bf595391702f259a1e43df62c521f68a"
+    },
+    {
+     "date": "2026-10-18",
+     "commit": "af658e1e8454c6c3c94d7dbc0dcb08f33f3785c5",
+     "sha256": "cf5908c48c60ee1190cafe17b8948d9b7dcb0af308c8b6c5c3c30f038291ef98"
+    },
+    {
+     "date": "2026-10-19",
+     "commit": "53298d9f8de84cf7f19a41964971186f335bee93",
+     "sha256": "da0198231eb1ed718dd9f5c78ad7c382c24a0fe9f5c6fa2fd1534a9095c18dd4"
+    },
+    {
+     "date": "2026-10-20",
+     "commit": "a2b47edc7f66dcb2239c1f65260ade5bc3fbcb3e",
+     "sha256": "220e75a8c725c2205413b68e2f4e26515c50b1f85ed299482b93219a8464a86b"
+    },
+    {
+     "date": "2026-10-21",
+     "commit": "3549a930e7fc6c3974c2aea09d0e588b43cac8c9",
+     "sha256": "c975cf0cf22a2d0082499bce252e5f3c3b514c4031ed973508c9a01ef2302bf1"
+    },
+    {
+     "date": "2026-10-22",
+     "commit": "7b7a56650d43498e7bc11a702b3b50b9f82efb5a",
+     "sha256": "3f68c787bde076fd04739423f34899a62061a0a9c5132d25206e188ec3765134"
+    },
+    {
+     "date": "2026-10-23",
+     "commit": "614b4392355a335b7869b2ec0958ce4be6a637e9",
+     "sha256": "26a2759629c3861d47acb4b6416047b343635205775c9989a6b8b8aca641d804"
+    },
+    {
+     "date": "2026-10-24",
+     "commit": "75fbb4c20db6b2af1f09a63e43d0507a031b0427",
+     "sha256": "72af21647b93979364915756a60a755918b3f77d9895ce4166bb06d0ff8bd592"
+    },
+    {
+     "date": "2026-10-25",
+     "commit": "54aada4682a12d9a543d90ae5b76c1173ce0c227",
+     "sha256": "2f6aa57214b511eb8ea34eec365c7c1e4a1da387d8887393706e85dd683a943c"
+    },
+    {
+     "date": "2026-10-26",
+     "commit": "7ea635e97468a13f790c2a676677efc68a4869f6",
+     "sha256": "a7ea128619bf17375a46c1b415d242f0f7ccb39a8d6d21b9c3be699e221c2cf9"
+    },
+    {
+     "date": "2026-10-27",
+     "commit": "1dece15887211cd310b2fdbb8f5b12742849e677",
+     "sha256": "8a5707fe83800c38f5c220374479630220e85963c9dfe98384e18975a268a849"
+    },
+    {
+     "date": "2026-10-28",
+     "commit": "cae2c239f78978eeecbbd1ec182f2362289fa268",
+     "sha256": "79ee49abe1800a6c0cfa4e29f392be56c303072c43973bdf0b9b8c1faa6281ef"
+    },
+    {
+     "date": "2026-10-29",
+     "commit": "4fe1e4fbcda98b19beb9edbe96a19e082c9ef2bb",
+     "sha256": "0df3fe9ed247fda8ae80164a2f9b63dccc5f0544b867c2579d8ffd332d034b22"
+    },
+    {
+     "date": "2026-10-30",
+     "commit": "05139bcc0fc58f1cb666b0440d97655d16a9aef8",
+     "sha256": "74620e4e1f4fbe61e722671a6184b9fa9bee09c8173704ba4601aae2d4d2d14c"
+    },
+    {
+     "date": "2026-10-31",
+     "commit": "e4854b6fa862f11c18b159eb688f04a72e8842d3",
+     "sha256": "d38be89a1847ae8e0771ca9e7f83d80f4c5d94e4199436da86bc2baee1f10420"
+    },
+    {
+     "date": "2026-11-01",
+     "commit": "9b9c429994b60a6e5b7bf54e8861a6ff27e84efa",
+     "sha256": "7d7b3c5599f5d1d79462723b79bc703987295f3b47800054114370fed4e03f56"
+    },
+    {
+     "date": "2026-11-02",
+     "commit": "b47656c67a26f0a0145e7dd61fe9d59e56b96596",
+     "sha256": "7a3a2287b41afe098d914c0069ebf746b2d445699963cea14057c11f1a4b1d1d"
+    },
+    {
+     "date": "2026-11-03",
+     "commit": "d2c6d65cf5ab80e558b54a53d57b2190fc197d6b",
+     "sha256": "06ccf0f11ae483c4850e950c0d77109ba4ed14ede751fd0f81db2ac9bd0e4760"
+    },
+    {
+     "date": "2026-11-04",
+     "commit": "59b2dcd9819cc88c80c4c21348caf9af6c21754a",
+     "sha256": "6808997bd8944e8f469882388f7397d98db7da801b66c339b5239bef3039fb0c"
+    },
+    {
+     "date": "2026-11-05",
+     "commit": "9f527a2f023a7e7aa63de4dcfa029d9770a76e80",
+     "sha256": "86ee41df724e812c18b8aced58828c08a721fcda2091ac8f2c329b84f923fca1"
+    },
+    {
+     "date": "2026-11-06",
+     "commit": "a674e58417b440b3f5d7483c7768430792eab81c",
+     "sha256": "9841dbfb87ca51dcacdc72d8437950b89ba023c0d0ec21c5a88625c3f8a89f77"
+    },
+    {
+     "date": "2026-11-07",
+     "commit": "c9b6bc48de9d97629d32e48032c1ed8382f3300a",
+     "sha256": "4161e4453bd3ba16e08085e335f5b14abab6e9776a2e19b104a8b0de8dbca525"
+    },
+    {
+     "date": "2026-11-08",
+     "commit": "4863883d33929d012a113ce65609f7c3d3b83dc4",
+     "sha256": "ce425cb98027d088f9919c30d3c213521d712aa5e7dd0b38126518b4a158a706"
+    },
+    {
+     "date": "2026-11-09",
+     "commit": "41ed3028815da52d17026d4a2fc47fa8122bf7a2",
+     "sha256": "b1da5d5bc5e334b9770f9cf3963287927d65ccb27231db631aee173f45b9b3f7"
+    },
+    {
+     "date": "2026-11-10",
+     "commit": "cdef22a501961f20a806f4929aefe6c3087a231d",
+     "sha256": "a57d925c3bcbd802bb92ad172343590117ee26009e0f5c1b5e2d746f95413492"
+    },
+    {
+     "date": "2026-11-11",
+     "commit": "d6dda03af814556e304e56af76dfd45ec675a4b2",
+     "sha256": "6acd697009dc78157b86a7b8251ed97f865c7629bcaa28aeee589ae817c58685"
+    },
+    {
+     "date": "2026-11-12",
+     "commit": "222d0ed8ea2878ecc0669b35247bc94351d581a9",
+     "sha256": "8a48641c511a3e356b071ea1d63ea9c76ec7af204273d578901de5476cee6184"
+    },
+    {
+     "date": "2026-11-13",
+     "commit": "88c8d4a4286a0ef57bec00daa517b839c6ef52bb",
+     "sha256": "f3b278356e38775d5019f524b5dc596acd98498ff1608a186cf99d3780690159"
+    },
+    {
+     "date": "2026-11-14",
+     "commit": "e3c23c82260bfd25f2cfaf5a87a9e38d7ce2a456",
+     "sha256": "3cfdaa1610a26375d2f93b4d65c9cc898c5a0d142884538150b5508fbb40cf2b"
+    },
+    {
+     "date": "2026-11-15",
+     "commit": "4edd33e4ba42d41697fbe708172ca87672d863fb",
+     "sha256": "743c2b4941f9b0bfaf549228071a63f72dd1e23a0be88ca80de269e5617ddfe8"
+    },
+    {
+     "date": "2026-11-16",
+     "commit": "b7cc108dbea4d4c046a1b0aaab4344b5c07da175",
+     "sha256": "db706f5e9902dfc0169887b030059307de8dc3f98cd5f1625182aeb55d9f8d65"
+    },
+    {
+     "date": "2026-11-17",
+     "commit": "fea3e7ac51b52f81fb39474132461c78b85e6f58",
+     "sha256": "cd6f6848a3cf1ca3edfa4a2a3f7d44a469e7b7f254a0668de64a0ae1799da632"
+    },
+    {
+     "date": "2026-11-18",
+     "commit": "2f4524cd328704406cdcc94b7d17d050bca99331",
+     "sha256": "ed3ef8b7eb06abbdc92d2cb50c596195878b23faad035ae7fc39ce4ce34e7a98"
+    },
+    {
+     "date": "2026-11-19",
+     "commit": "7fc4aa50903352a9a2d0ae2883e08f2513129ce6",
+     "sha256": "5c5b4690b73d2b3c7fb7fce816f417d50f93bc08a3b5b3a1f23134029a776684"
+    },
+    {
+     "date": "2026-11-20",
+     "commit": "e015f5037e8147289544c72b63d1ce9901d19516",
+     "sha256": "a5a25a4abf6f79dce492e376a8db470521460e577e40eca7fcb2abdd35bc91a4"
+    },
+    {
+     "date": "2026-11-21",
+     "commit": "4e509390b4de0768bf89a564fb050bb9e1043ce1",
+     "sha256": "ee251d9a2c3bb3118a7984297e824b7881c278297921942eda1fa5fd0f1708bc"
+    },
+    {
+     "date": "2026-11-22",
+     "commit": "36661e3ca76cd09e89d664ee3a693f452d12b809",
+     "sha256": "527464989ef183aa8bb7598b561cfa7203b50f4efa37e568470bac4702d85965"
+    },
+    {
+     "date": "2026-11-23",
+     "commit": "41702199d0f00fb4088a60a29944e1df6eb8706b",
+     "sha256": "82add72bf56881dad7580632105ddcfa0d23dc3c912c4be81b61d85a0d3b948f"
+    },
+    {
+     "date": "2026-11-24",
+     "commit": "c0e23e20aed3ce8e9bb1f98ad04ec53ce175f70a",
+     "sha256": "7ac3adfe55dd04960df4a0be36c19204713c665ecec90f0f49a33fbbfc5b9d21"
+    },
+    {
+     "date": "2026-11-25",
+     "commit": "4aa10701867076b5183996ab01c66735326461cb",
+     "sha256": "a0183eed546f34545324806756583fbc0a84b30894137dbf907f5df39b215a4c"
+    },
+    {
+     "date": "2026-11-26",
+     "commit": "f04d1b53f3e7d1f68579eff38704243de2131815",
+     "sha256": "da79e65a53e2ac7ca53278da486b22cff42948bb80660cb1169303657519ece2"
+    },
+    {
+     "date": "2026-11-27",
+     "commit": "4e0f290225945ddc7a2057b6d9f0d6adc08ddde0",
+     "sha256": "9f740dcd9d06928c72bbc1b6e42768bad040634280441cac69f426a867d370f3"
+    },
+    {
+     "date": "2026-11-28",
+     "commit": "db254f626a6370fc25e0d4ef46c077165825a897",
+     "sha256": "fb79198aa7132949ee9a2920b54ad987e6bc348616a64dd4827cff29a4d36df5"
+    },
+    {
+     "date": "2026-11-29",
+     "commit": "4041632d5c60eb78525905660e3c9abc767e68d9",
+     "sha256": "a6109934f95f3fd84a036805ec18dd094880d109885f50215478468d6639f2e0"
+    },
+    {
+     "date": "2026-11-30",
+     "commit": "9b72ee3fb735f908ea24830876a20f1c29a73728",
+     "sha256": "632a227d017c0c62c00173b57fcf662095fd143bec62f0415241e458ddb72c93"
+    },
+    {
+     "date": "2026-12-01",
+     "commit": "f4e57d9b20b74c2be586a31c750d15e41d998b22",
+     "sha256": "d92a2ab8a49d054ead8b653fece500b7bd5ab8c5dd64ded7fe8dcf544a05c908"
+    },
+    {
+     "date": "2026-12-02",
+     "commit": "344200afa170c7abae0d577226441c5149f12a94",
+     "sha256": "6d1dfb54c5bc1921df159c2246704fab95e61015376ab6101ba9ff9eeac5b148"
+    },
+    {
+     "date": "2026-12-03",
+     "commit": "ca98cda1ee1b52f1b91ca52a115c85b3d2ed60e5",
+     "sha256": "4ff6e3a4af2e3c6987ac0405d824ecc9b7edcbf1d46880681c8b9a86c6a80b50"
+    },
+    {
+     "date": "2026-12-04",
+     "commit": "8dddc0c4c84b7286440cfbfd39ccea6ac8ef7658",
+     "sha256": "4e737a1b9803741431a5506ee78f53cb152f2a9340efc58cf82fe405a009c181"
+    },
+    {
+     "date": "2026-12-05",
+     "commit": "cb4c22113d15b8e4de53c3c57fbb0c75e884ff6a",
+     "sha256": "83ae4c6d133272cf521d0cdbc5229931d508c0eee050f2087ba390c28429aadc"
+    },
+    {
+     "date": "2026-12-06",
+     "commit": "4156761414d7a966088c3cc06c49910c641783b5",
+     "sha256": "b16411daf2ecb71a01e3dcfec21f4004f58171ded042fbeb5e982745c0f4854c"
+    },
+    {
+     "date": "2026-12-07",
+     "commit": "ed420aa53cbbf5e3ea3b0757248674e7a8a52b4c",
+     "sha256": "b5784ad3e0d50190ecd3567999dc7c2bdff221780cd00aa8c379edea5c113357"
+    },
+    {
+     "date": "2026-12-08",
+     "commit": "3251c324488ed3dfbc86d257fec0cceeddca97b1",
+     "sha256": "fe23ee78ae11cb56079bd55056161d2d1e4abcc3820ba0a8dbdb27f7930f62b0"
+    },
+    {
+     "date": "2026-12-09",
+     "commit": "6e3f3246e845bce25a6298a5219fcba715f5f265",
+     "sha256": "59a8b3a8fe8c5e2744a6db93e421bb6d1312012222a3fbc5557cf70eb0f549fc"
+    },
+    {
+     "date": "2026-12-10",
+     "commit": "2184fdeaa8243992c034b0394f08fc5bcd2973d9",
+     "sha256": "d39d5d9c977a2221b170f8de1e40087ba159ccd89ed97d8e0e1ed52398d6dd9f"
+    },
+    {
+     "date": "2026-12-11",
+     "commit": "b2b95e9f13455e54c983a604d76b9ab9bc0cbb09",
+     "sha256": "86faff568e564d110ffa54915fdeaaa684322a310539c7a4cc3e22f24c8419e7"
+    },
+    {
+     "date": "2026-12-12",
+     "commit": "205551ae53ee4250db86df42e386bf523e00a7a6",
+     "sha256": "3b5d97c7a0014bd6c20c4cb5ffbed01123a42e6b3cf2de821b9e386d452e02f8"
+    },
+    {
+     "date": "2026-12-13",
+     "commit": "6af121111900f3032009ae5baceef19dc22fb0f1",
+     "sha256": "a533b9f643820872e2b077d91b78d13819474efa26ff615bec54ab2f573d4932"
+    },
+    {
+     "date": "2026-12-14",
+     "commit": "089797b9bfebdd71f078dfb1090274c4cf9ce8eb",
+     "sha256": "fd9b12c8318cbd76bacb2cc22405dc598e6bf8d157a99a832164d8056426bc51"
+    },
+    {
+     "date": "2026-12-15",
+     "commit": "1a76c08762ad06d8263394563475520ebf114760",
+     "sha256": "67e7f1599e6247ab8ee76eedf0009c7ad593155cc4001358c5e63c7a8d858a1c"
+    },
+    {
+     "date": "2026-12-16",
+     "commit": "1023252fb8e1be8d7c9f8b08490337e99a6e300b",
+     "sha256": "c663b960a10893b339288eb35bfa9a5e72f3be43ba9ce70757968063529a9dc7"
+    },
+    {
+     "date": "2026-12-17",
+     "commit": "db24bb1fc8dc39e91922aba1455421e6d57d515d",
+     "sha256": "582117bfef654be5fdb82e283a926dbf4c0f510863fe7462d045a217e60b222d"
+    },
+    {
+     "date": "2026-12-18",
+     "commit": "8d8d43537292d8a490c3e959678f2791b382e48a",
+     "sha256": "a739ca5db93ce99fdaf6ebc99f0252cc255d9f16661e35dde26711719a69d4e6"
+    },
+    {
+     "date": "2026-12-19",
+     "commit": "d71785570db27347989623feaf4217184040c94d",
+     "sha256": "c185ece2ef073e2b880fe71cbfe65abdb490448a42671f85302587f827d65fd6"
+    },
+    {
+     "date": "2026-12-20",
+     "commit": "9d7ed3cbe74badc81ed237de1d2565313b9aa0f9",
+     "sha256": "5e815194890f5a1d5e91c5fb65155c19fdf823c4033b833992ce1f94b663314c"
+    },
+    {
+     "date": "2026-12-21",
+     "commit": "6d76a6ce592ac15a8d85736f31222e1616fc60b4",
+     "sha256": "5bd521b8293afbdc23024342d389963f008f5e51fff0d2615d641b700913e2b1"
+    },
+    {
+     "date": "2026-12-22",
+     "commit": "6bfc7ff50226838053d068465c57e59d012e8a40",
+     "sha256": "46e87d4c2e9f1b9205b0da8ca7db96c04f6dfe3a323bd0c75d0bbfe76a7a8245"
+    },
+    {
+     "date": "2026-12-23",
+     "commit": "9008758769c67da1f41fe1e2d09bca53d8028c6e",
+     "sha256": "47997fa8b0e348a1fd04e093c7f19862c32f34043a44151871294c13689526fa"
+    },
+    {
+     "date": "2026-12-24",
+     "commit": "b374e693249a4d6acf900dd93fcb63c7b7f8bef1",
+     "sha256": "cdf888d6f7b9cc8bb2aeaefa53a671b3e2d36483988e6a6807ac83f9c9faefcd"
+    }
+   ]
+  },
+  "scamsniffer": {
+   "repo": "scamsniffer/scam-database",
+   "path": "blacklist/domains.json",
+   "snapshots": [
+    {
+     "date": "2026-07-26",
+     "commit": "b3153dc8579d0f570bbbce0104ece8d4dc816a91",
+     "sha256": "ceabfaa14081af98c3323fe52f1521edd429fa6109e46a75f990a25c4b4afc30"
+    },
+    {
+     "date": "2026-07-27",
+     "commit": "b6b4c0baed7ee5c6f412d84413fddd69d7abe818",
+     "sha256": "ad7fadf1a25fdd2a5ab01ee7bc9b5fffdb705a057cc120f2efcf38a97744cd5e"
+    },
+    {
+     "date": "2026-07-28",
+     "commit": "278aa8fef4df5a5bf8981540a0e0f42c1d2ba95c",
+     "sha256": "7761112251441522cdd85fd0f91bf55b025db83e238afe9f3c599bfa158ded68"
+    },
+    {
+     "date": "2026-07-29",
+     "commit": "b142a05542b6c0388ba8ed563180e9483ed37a1c",
+     "sha256": "1e525a92b32ebb952606c087f55a53c565b8a3888269294d763c09c5812e6025"
+    },
+    {
+     "date": "2026-07-30",
+     "commit": "b142a05542b6c0388ba8ed563180e9483ed37a1c",
+     "sha256": "1e525a92b32ebb952606c087f55a53c565b8a3888269294d763c09c5812e6025"
+    },
+    {
+     "date": "2026-07-31",
+     "commit": "196dbbc22fb6a172ef3c0bbc09bbf6d8f9525025",
+     "sha256": "1e0c7850c42e7e42e2181118a2e84bcdcaeb1a7fd7a710a67c193e9045c8c5c6"
+    },
+    {
+     "date": "2026-08-01",
+     "commit": "1434e99b444bb02f596748069122c058225fc126",
+     "sha256": "8801d103c31c4932c50a77636f3c317b67b482fd424ad3a3c58cade53857e3ac"
+    },
+    {
+     "date": "2026-08-02",
+     "commit": "010f2cba7b55b46bc131dd36420263eaf4444ab6",
+     "sha256": "a0def9a1906026a2a1623b2163cc63956b46d52269e6aac7dcc2a342cd958ebe"
+    },
+    {
+     "date": "2026-08-03",
+     "commit": "8e8e81ac1cac0a3e5ff2419aae65d7f26460df12",
+     "sha256": "7b5695af5b7c614a9b43d324eadb7f96d9ee46677848287afcc557e9503fd61b"
+    },
+    {
+     "date": "2026-08-04",
+     "commit": "eac2df303713723b081aaf38dcecab52214cc23a",
+     "sha256": "275eff57f0ac06f91f99078453e91d3f57d779a379a7b60da9be6b52634b31de"
+    },
+    {
+     "date": "2026-08-05",
+     "commit": "413917d51f30b1316ae1bdcb8771787c4f33ed67",
+     "sha256": "ecb7afc86609db21a2dbeef6c6ed62f60c01ec9a0d3fea01731fceb047f337df"
+    },
+    {
+     "date": "2026-08-06",
+     "commit": "dd1ee9e0a0ec672f013e6faae39e97c78bcbf60b",
+     "sha256": "2fc4d3a9eba06520a82e4b3905e07933dcaca6e1bc703061c96b5cbb839b58f2"
+    },
+    {
+     "date": "2026-08-07",
+     "commit": "b40098797548d70a4c097c0b493d236db39f5fc9",
+     "sha256": "a2c4f5ece56d18497f07e1440814f09e3fe95c6b407a79b43490f7cf9c14682a"
+    },
+    {
+     "date": "2026-08-08",
+     "commit": "874498d1d8df130f5eea2f385b99f51d216e0247",
+     "sha256": "70867c4585f465cf08ec5ca7a82596f7012863a26bfccebc98cb77498642bbf8"
+    },
+    {
+     "date": "2026-08-09",
+     "commit": "6c006e2628837df4d9df5362cd8cb0bf3d6516e2",
+     "sha256": "38e4d9a6b6f15089f207db661ac6c7283c7ee0a1df9dcfa336c4d55e2b98793e"
+    },
+    {
+     "date": "2026-08-10",
+     "commit": "7dd4b5075d343d1ca7c04e6c77020cb73eb5e722",
+     "sha256": "3e1a2c08a5802b0f8ed9b0c70e0812a0815576ed94e83ca2457eaef77388a48a"
+    },
+    {
+     "date": "2026-08-11",
+     "commit": "7dd4b5075d343d1ca7c04e6c77020cb73eb5e722",
+     "sha256": "3e1a2c08a5802b0f8ed9b0c70e0812a0815576ed94e83ca2457eaef77388a48a"
+    },
+    {
+     "date": "2026-08-12",
+     "commit": "406a70200b997fab2bf75da32b124bf282a60749",
+     "sha256": "914881dcf6285a7e94dda310df040e60919fea6ff0e82a5040aa131b5cc8449a"
+    },
+    {
+     "date": "2026-08-13",
+     "commit": "ad586ff46ceefda57812b3c81539fead73a7159c",
+     "sha256": "d619d347200d0d0e059f3a5f7a04150aa740c153ba7a1c6cf87f140b284d71ae"
+    },
+    {
+     "date": "2026-08-14",
+     "commit": "ad586ff46ceefda57812b3c81539fead73a7159c",
+     "sha256": "d619d347200d0d0e059f3a5f7a04150aa740c153ba7a1c6cf87f140b284d71ae"
+    },
+    {
+     "date": "2026-08-15",
+     "commit": "d37cc98c0d6c01a77a27d879bee7fc6ec8af8c6e",
+     "sha256": "b3deca9b01bedb9555b38dafd7de4d988faa558acfe7ef456d391f97f61a3922"
+    },
+    {
+     "date": "2026-08-16",
+     "commit": "9bfe3ce0bf895f989fa73d6a5a18263dbda58d50",
+     "sha256": "81259a552ae41f0916ea2094dd95269aeaf9da9286dd7def1bf4709ebb163a61"
+    },
+    {
+     "date": "2026-08-17",
+     "commit": "c4f5a5cb7a1fc7a01d0568bb68aa4ce454a8abf4",
+     "sha256": "3421276efe15436c423075e949ba34ce4597cfb026ed23b6e1041f3317052d9e"
+    },
+    {
+     "date": "2026-08-18",
+     "commit": "d89fa0362631432dd1f123810c80aa207ed986c5",
+     "sha256": "a2a2ac50d58e5b0bf348137df76e4a93ce8fcacc75a28b675ccf77464c831e64"
+    },
+    {
+     "date": "2026-08-19",
+     "commit": "e8a50fa362b27de5bac138adfd058aede2c415b3",
+     "sha256": "1c9ebfcbe4c1e0c2e24e1c6a33685297ada03bd2b2ee881b2b3b278ee5e0dde0"
+    },
+    {
+     "date": "2026-08-20",
+     "commit": "5412ac296d7644b668800e801cdce58cc6d3531e",
+     "sha256": "e8f018d7041c4a98f2fbbd76a35bf4aeda7c611fe23ffbb6940f4acdeb393f1d"
+    },
+    {
+     "date": "2026-08-21",
+     "commit": "f0bfbe70e1de4f9d6f9fbf776e2fbd6339223c3b",
+     "sha256": "52d681fbd6aa204db5a51bc3575712254a0f37d5c0fbdc9382217fe6c6d069d0"
+    },
+    {
+     "date": "2026-08-22",
+     "commit": "475eb78ba436526118553ededa936ec84607733c",
+     "sha256": "854dc33bbaeb8fc5fc88a5be9dbf351baf75cfbaa6b860bc1b47afad898ee8e0"
+    },
+    {
+     "date": "2026-08-23",
+     "commit": "750005582359f99a2ef2b2133daca27926e5c661",
+     "sha256": "0600a20046d69f23fb3db4656c1955de409665b754e43d8e2c347490ac58edea"
+    },
+    {
+     "date": "2026-08-24",
+     "commit": "928993670dd34c939637f0caf7a3417b3fd0b36f",
+     "sha256": "be70045302195466b2b088858ddc229d06eca03ef55c0ef9fb75309def612ee3"
+    },
+    {
+     "date": "2026-08-25",
+     "commit": "4739b9f1f2fb75664b0312ac0a758e271ca01f9d",
+     "sha256": "f0273db97fdabad4c6a7d48c1aabc9792067ad2c4df5cdc16135a9362164e79e"
+    },
+    {
+     "date": "2026-08-26",
+     "commit": "fad442d62c70c34fd2b3f39e2364d1940e03c552",
+     "sha256": "5c5274b65f6a3449bbc45bb773bbd1fa52f32019afa49b7f532676c922361ebe"
+    },
+    {
+     "date": "2026-08-27",
+     "commit": "63050b429d2929e56a9d7486b8fb46efc1c505ec",
+     "sha256": "ed0d9de7bb22687814030de7f1a5611d65f4640eed627f7e740eff439d5ce925"
+    },
+    {
+     "date": "2026-08-28",
+     "commit": "021a1edea20ba778ceb60450e2bcfd5c688e3f59",
+     "sha256": "50e3ad53662c08f9aaa3feb4c7dcd15dd9a16b5cbc56640227d6069b171c436e"
+    },
+    {
+     "date": "2026-08-29",
+     "commit": "dcd85f229cafbd935cae4088fe54e29eefc43d30",
+     "sha256": "99fe35d39f5dd1e302670e2b9f40ad5ca01ca99b8ac483578944a5fa7a03cfa5"
+    },
+    {
+     "date": "2026-08-30",
+     "commit": "a5694ff63262fc621d997bd165447dd80c7aaac0",
+     "sha256": "7fb98e49b8d2938fe02f9fd66cf8bb014279da1edf191f4733f0a5cc6a67aa49"
+    },
+    {
+     "date": "2026-08-31",
+     "commit": "91795c8690bfb715c553c37f7a5d469620ff5b12",
+     "sha256": "e63b6acbca5ba1669be3938e4153c64c256c917dff39c65fe3ad730f57ebad9e"
+    },
+    {
+     "date": "2026-09-01",
+     "commit": "d4813b3ad6e037f026512253518c5ce56a71af85",
+     "sha256": "72cd1e3c8433d2fffc1312354a66ab2ceabe122faf4eecdedff09f40a138402a"
+    },
+    {
+     "date": "2026-09-02",
+     "commit": "f1aa8c04daa923fc2e92c451db465415f97806d5",
+     "sha256": "9b197554c9490b858fdf30a099ab0cf484d0edf97308d5f12f8c08a43d683e35"
+    },
+    {
+     "date": "2026-09-03",
+     "commit": "3ccfcc1ccc78e83358124981856f8d211156baeb",
+     "sha256": "9ee15ac40325ca61bb7f44a5c88a2f9f3ebd6f302ab5962c035119303d3c6af7"
+    },
+    {
+     "date": "2026-09-04",
+     "commit": "922cdc418ece366c08477db255ce394fdb004b83",
+     "sha256": "f300ed21cbd733463c9d3f5faf0f030e5a25ffb15d6967361b3d86c855050c72"
+    },
+    {
+     "date": "2026-09-05",
+     "commit": "591e981264cc8e0abb6541c186a8fb7b69f15b59",
+     "sha256": "abfee3f51556edd1996a6a485dea85abeab9089cf395409ef9b43b81b1614d7a"
+    },
+    {
+     "date": "2026-09-06",
+     "commit": "e9830ad6db8a650794a9a0322f9d83bf03f08237",
+     "sha256": "c58aae43ea375a0805e9b869530c903c99826b4ba72685dd2b456917e2332113"
+    },
+    {
+     "date": "2026-09-07",
+     "commit": "1bc0b0354537dc7c3511f3d26ca03d2e7504b67e",
+     "sha256": "0fba33cea4fffd327537a17065182a15849aa838f06c1e4ed3fb126c82dd26aa"
+    },
+    {
+     "date": "2026-09-08",
+     "commit": "d2acef317edac92d900a6b46e4ea39db97a31282",
+     "sha256": "81002c6ad0f65d8dea11d6b302022b8f8f755f7a4ecd05c9afb367fa7c044a28"
+    },
+    {
+     "date": "2026-09-09",
+     "commit": "da4d6798eb9b9769cf5de75ecb92ff998b31a9f6",
+     "sha256": "34d400634032657d44303fa16fb5078cc4f528ae6facced6447d1d931a611b5b"
+    },
+    {
+     "date": "2026-09-10",
+     "commit": "0e60010b4433b722f9196cf66649d0d8381f0e23",
+     "sha256": "df5c9850497878dd2e5ab5daf9325ffb7c750047c0c9688d4927bf2880d9653a"
+    },
+    {
+     "date": "2026-09-11",
+     "commit": "bc5867dd710130d53fa2c89d4304b35ea1aee518",
+     "sha256": "2ce526545cbce99c230124e3e29d22bcaf45f39952e8161afcff76d6caec8aee"
+    },
+    {
+     "date": "2026-09-12",
+     "commit": "03548a6cc840abc0d072eedb1593a6b1ae8a7133",
+     "sha256": "d01c50799dfb1877d0995b99b2bbe87aee0d6f8da63b18861bf471bfc3c59056"
+    },
+    {
+     "date": "2026-09-13",
+     "commit": "238cd660deef7beaa1c6b0f33bd9f7b23b359e7b",
+     "sha256": "837ed69df830bb1e7e980fdcfc76f4111f53c67ffffdedaec9f9812d793600b4"
+    },
+    {
+     "date": "2026-09-14",
+     "commit": "9cd182b1f82b9c84d31368b8e3c0c26e0aaad061",
+     "sha256": "e17dc8c574e12e2ed887ae897723ca505d885d43dec2ca11aa7f2910570cf030"
+    },
+    {
+     "date": "2026-09-15",
+     "commit": "9cd182b1f82b9c84d31368b8e3c0c26e0aaad061",
+     "sha256": "e17dc8c574e12e2ed887ae897723ca505d885d43dec2ca11aa7f2910570cf030"
+    },
+    {
+     "date": "2026-09-16",
+     "commit": "9cd182b1f82b9c84d31368b8e3c0c26e0aaad061",
+     "sha256": "e17dc8c574e12e2ed887ae897723ca505d885d43dec2ca11aa7f2910570cf030"
+    },
+    {
+     "date": "2026-09-17",
+     "commit": "9cd182b1f82b9c84d31368b8e3c0c26e0aaad061",
+     "sha256": "e17dc8c574e12e2ed887ae897723ca505d885d43dec2ca11aa7f2910570cf030"
+    },
+    {
+     "date": "2026-09-18",
+     "commit": "0001a17eb82897e5e86c27c8779cad908ee80da3",
+     "sha256": "5ad1a45f58a1e4c0151f5d105309eb19707c4ea913b396df4df25974eb271d23"
+    },
+    {
+     "date": "2026-09-19",
+     "commit": "422efa7cb229f28436b128f5c6f2d7b71dd9fb89",
+     "sha256": "952da7dfd951093064a9cff9ea274b57beb9cd7928d1f6c5938bb18e1147a1d2"
+    },
+    {
+     "date": "2026-09-20",
+     "commit": "3d117f733e8d4219aa7ca26f7bfe4ada4efe563d",
+     "sha256": "c1432c8393af31b3f87bc2ad23502d999fa5f025dbcce2ce1630bb07afc57e92"
+    },
+    {
+     "date": "2026-09-21",
+     "commit": "70113a0d11dd81c6b76d5b08c24a8393eb7ab5a0",
+     "sha256": "13180d02b937eea198ff9f4485ec71f053888509591498116bef711a9a8914c9"
+    },
+    {
+     "date": "2026-09-22",
+     "commit": "753310a5c8ae9b83d8d05ae21e3b2ae60bf87c98",
+     "sha256": "cae5d00f4b0c79130a0742f1e406a92d103de42f75956df6ce96cd17f4be9790"
+    },
+    {
+     "date": "2026-09-23",
+     "commit": "753310a5c8ae9b83d8d05ae21e3b2ae60bf87c98",
+     "sha256": "cae5d00f4b0c79130a0742f1e406a92d103de42f75956df6ce96cd17f4be9790"
+    },
+    {
+     "date": "2026-09-24",
+     "commit": "753310a5c8ae9b83d8d05ae21e3b2ae60bf87c98",
+     "sha256": "cae5d00f4b0c79130a0742f1e406a92d103de42f75956df6ce96cd17f4be9790"
+    },
+    {
+     "date": "2026-09-25",
+     "commit": "929fe79089d20d4f0a42ddd046012f98f3eaa519",
+     "sha256": "15bd4e551cbb5c000f5f473e8501b3448b6fdefe816bc0f6e4d7ba02b47e16a9"
+    },
+    {
+     "date": "2026-09-26",
+     "commit": "a27670fc35d66bec55d3eb3e2bded22730f1b17e",
+     "sha256": "4e1d86d51799b69e0cbe7d45eb26d6147dbec947be21bc91e2087e368c39bdb9"
+    },
+    {
+     "date": "2026-09-27",
+     "commit": "bc87664550a7e1c3df8620d6b1223779afdd6d9e",
+     "sha256": "5ebb370a15d9a5eccb07c4ab30d38f7e44f914383a1aaf479f856a433a4ea5ac"
+    },
+    {
+     "date": "2026-09-28",
+     "commit": "15e2d0258c5017559d00d447bc8335eb78d8b2be",
+     "sha256": "52b3af7621a577b27f0728111f315ff426c3731098daead2295b74abdaa5ae5b"
+    },
+    {
+     "date": "2026-09-29",
+     "commit": "9a6fb8b22dd5ce7646c2768141825df0b884ae64",
+     "sha256": "ea1802e51f5f5dc58e65cb253908ede4831354000a4a70b9d98ad1b8fddd0fd3"
+    },
+    {
+     "date": "2026-09-30",
+     "commit": "6e0592415d6cedadae81bdc6eef9d1ecf420854e",
+     "sha256": "ade8ea479f464d076fb9608a9a473202a8e47c681d2ca057118286bc36587117"
+    },
+    {
+     "date": "2026-10-01",
+     "commit": "6edf003d96bf351359f4dc5dbb28e795832a403c",
+     "sha256": "3d3018da1c1dda2bc1d0f438292b27a186c98e927406e6e35155be28f6d3010c"
+    },
+    {
+     "date": "2026-10-02",
+     "commit": "c0fdd45e45cc2c6b2f090a5f7e4d272bc70ac953",
+     "sha256": "0c61034b4687e86ce4ae761262a096c43eac1a5abbdee8d77cff47c1c44542bd"
+    },
+    {
+     "date": "2026-10-03",
+     "commit": "c0fdd45e45cc2c6b2f090a5f7e4d272bc70ac953",
+     "sha256": "0c61034b4687e86ce4ae761262a096c43eac1a5abbdee8d77cff47c1c44542bd"
+    },
+    {
+     "date": "2026-10-04",
+     "commit": "c0fdd45e45cc2c6b2f090a5f7e4d272bc70ac953",
+     "sha256": "0c61034b4687e86ce4ae761262a096c43eac1a5abbdee8d77cff47c1c44542bd"
+    },
+    {
+     "date": "2026-10-05",
+     "commit": "c0fdd45e45cc2c6b2f090a5f7e4d272bc70ac953",
+     "sha256": "0c61034b4687e86ce4ae761262a096c43eac1a5abbdee8d77cff47c1c44542bd"
+    },
+    {
+     "date": "2026-10-06",
+     "commit": "8dedbd3232a1b99d1190340f8385aaac2594f874",
+     "sha256": "7f658b2450b5eca6e08eeb74d1aa3a1e89a272aff09a46fa684cf26c8d868e03"
+    },
+    {
+     "date": "2026-10-07",
+     "commit": "d48bea2601a0fb7b4bdbcd833bf3860ae45ab7e6",
+     "sha256": "88fac77f54dbbc1dd0856f9022dd532bbc3fec0cd9a0d66bc3a5adbe90223f2e"
+    },
+    {
+     "date": "2026-10-08",
+     "commit": "99a3674a47f351d4876846f8080dc40e56b5a97b",
+     "sha256": "51bc188db259ffd8a068500c5b5b342c2c912aa02d5c35c4e565d95e65490e5c"
+    },
+    {
+     "date": "2026-10-09",
+     "commit": "faa560f2eafd39d57418524f24e98979ae5855e4",
+     "sha256": "95f7d26278b078d6decebe796dcc7fe1dd06883abfbea304a7bfbebfe618e140"
+    },
+    {
+     "date": "2026-10-10",
+     "commit": "64fa8b261d4eb4208e509c15622984621bc066f5",
+     "sha256": "12bfb3439ec33491e649ce02bca7fd3f6da4f8bf0caa86310442dd7039169017"
+    },
+    {
+     "date": "2026-10-11",
+     "commit": "5bd55331b4aadea7fa23ed0e91d23d0d2197c120",
+     "sha256": "1e2c9859e4d90b90312ad8c2c167d1d47723f92d86b9b132958a5a160192abe8"
+    },
+    {
+     "date": "2026-10-12",
+     "commit": "0553969c2c4fed6ebe29898fd7dcdf536c720e54",
+     "sha256": "f620abb9dd1c6c1a24908b7d4fbd0c4a3f7f53203c08cb41eb1a70e63e174bd4"
+    },
+    {
+     "date": "2026-10-13",
+     "commit": "271dc1426ac9902f1e8e0f078d1cc4b324abc9c1",
+     "sha256": "bfd1b109af9f499aeff0b191344551545b53d8cb2f22725cc05cae805de6aef3"
+    },
+    {
+     "date": "2026-10-14",
+     "commit": "79e8acca79a76268726ced57aeb80a9338462f56",
+     "sha256": "23a4a386d7ad48b5adeca51a8786b5fd87f1c3a8014803e90ff8fdfdb03a89c2"
+    },
+    {
+     "date": "2026-10-15",
+     "commit": "0edd90b2aadb19d5996176745ca44d30506085d5",
+     "sha256": "8a44de9201d06b241b3104cdd0041a989a6df32b135409c17d270c094a90a10f"
+    },
+    {
+     "date": "2026-10-16",
+     "commit": "08e5ac4a5ad12a25b4e46dfbcabf6a035dcf494d",
+     "sha256": "5b8014fab6be7c853f6f4857cfe81ae75410c69bd0d78a1cedce217ae052ce27"
+    },
+    {
+     "date": "2026-10-17",
+     "commit": "358da56065a48ae9c2ec8d6a92cd5bdb4c672479",
+     "sha256": "b950a4ff541b49152024a83cd33a8ff6689577eb800a9fa9e35bdcf52386cf8b"
+    },
+    {
+     "date": "2026-10-18",
+     "commit": "84fca5171d92426406ab1cc9cfdea95395528b68",
+     "sha256": "1c2be1b7c3109cdfd80e7819f031586c35f97839fdc2aa668b597cd502e94f63"
+    },
+    {
+     "date": "2026-10-19",
+     "commit": "bfce7b7054b32970df40812e522dc981335b9f93",
+     "sha256": "4a49a3bb17423163ea012acfd55f85eb623583298e20143fb6eeab7c6fad4224"
+    },
+    {
+     "date": "2026-10-20",
+     "commit": "30ac803f0b405a19194263cd1a776b7503d119c5",
+     "sha256": "02a549a41b33fe6b7a8a0dca07abe9a80f79ed9a1334931cedfa3c6db9e696b6"
+    },
+    {
+     "date": "2026-10-21",
+     "commit": "7334d037624e16d96ca8e9dc9fde4238f696edab",
+     "sha256": "4f93e4d5395c23b442d26f2e341bccf82693bd3816b19d93599d73982c890f44"
+    },
+    {
+     "date": "2026-10-22",
+     "commit": "ad24e69769c18a0654d0a0ceee7a677ead4f73b2",
+     "sha256": "9b5007d29110e8b9fc073ad9434b87ed98df77f1232bd0ac3abae93fd97f19b3"
+    },
+    {
+     "date": "2026-10-23",
+     "commit": "a81a09e8e882fe215a4fcdd3cc68ff110f6ecddc",
+     "sha256": "bbebda73da0f192055734706f3fbf10429f09866b7d90b04edbfb052e1ee8323"
+    },
+    {
+     "date": "2026-10-24",
+     "commit": "88b80cafa32a7b40e5d59809acd49ca219f485ae",
+     "sha256": "7161b51939e08e2ff5eb6c36a219fd0e5a82bc371feee54d31709297a69add84"
+    },
+    {
+     "date": "2026-10-25",
+     "commit": "f97e2d52c4600d8fbf5a7c7bd06e2d073e8c719f",
+     "sha256": "17b7e80d7f0e82e5c9533acf7eb55b2e0bbfda25184c3c7f40ef7e0fd3b198fc"
+    },
+    {
+     "date": "2026-10-26",
+     "commit": "f97e2d52c4600d8fbf5a7c7bd06e2d073e8c719f",
+     "sha256": "17b7e80d7f0e82e5c9533acf7eb55b2e0bbfda25184c3c7f40ef7e0fd3b198fc"
+    },
+    {
+     "date": "2026-10-27",
+     "commit": "fbd6cf7e6272f7db9358d2cfb15fcebf5ae5350f",
+     "sha256": "daf75fad9d16fa86ad5b310d354e1d821d70e66a2e03601315eb303df58a6a57"
+    },
+    {
+     "date": "2026-10-28",
+     "commit": "4210a20535f2b0706b6bb42283c1d677582af7b5",
+     "sha256": "43c07caecc00a514037205d7065e7e401362d60e0b9be554609acdf3544ceb35"
+    },
+    {
+     "date": "2026-10-29",
+     "commit": "4210a20535f2b0706b6bb42283c1d677582af7b5",
+     "sha256": "43c07caecc00a514037205d7065e7e401362d60e0b9be554609acdf3544ceb35"
+    },
+    {
+     "date": "2026-10-30",
+     "commit": "4210a20535f2b0706b6bb42283c1d677582af7b5",
+     "sha256": "43c07caecc00a514037205d7065e7e401362d60e0b9be554609acdf3544ceb35"
+    },
+    {
+     "date": "2026-10-31",
+     "commit": "4210a20535f2b0706b6bb42283c1d677582af7b5",
+     "sha256": "43c07caecc00a514037205d7065e7e401362d60e0b9be554609acdf3544ceb35"
+    },
+    {
+     "date": "2026-11-01",
+     "commit": "eabda96013ba691519815927470a5ff9986eee70",
+     "sha256": "24a82a8597bca187ddda3494b932ce83709f20409b8f7c48688f61c8c755fb37"
+    },
+    {
+     "date": "2026-11-02",
+     "commit": "87c9e143e6495c4147b4a603c35eeb32ac167724",
+     "sha256": "ba2bac58c1bba0d7d9e5ac9f99143af6f0fe0011e6de6a8a7de421b3a4c10239"
+    },
+    {
+     "date": "2026-11-03",
+     "commit": "9b076e5074cffb0331af4531f7116dd1006f15af",
+     "sha256": "fb1239d4118e2bd56a95f5158cf45d2e8e4295ce6adee1d0ea73b948cfc21dfe"
+    },
+    {
+     "date": "2026-11-04",
+     "commit": "e89657bd3b47de46fe067c75b1db97edd9998a99",
+     "sha256": "de76b5b787f68bb58b9b7a05f84b3fd636374a073080a9b836aa79e4794c2660"
+    },
+    {
+     "date": "2026-11-05",
+     "commit": "cb0205eb5f337c8137944c585b128288e9c3b904",
+     "sha256": "8ae8dfcee282e05b09792eb7254eb1b4081918a7ea723766659ec97125236b64"
+    },
+    {
+     "date": "2026-11-06",
+     "commit": "18fe8ea606ef0a300e8670f3c90e6567ece6af33",
+     "sha256": "dc88bf7affd45af44548009e01b3c994e3bb448e6620c35486e4a36f1c3525f7"
+    },
+    {
+     "date": "2026-11-07",
+     "commit": "8cff401b6eb4194c2557d285fd678d993d15a3d2",
+     "sha256": "0360e96ce74886bf4c62df5f910b65796e80293edc5dcdd7a2ed73854be18e77"
+    },
+    {
+     "date": "2026-11-08",
+     "commit": "198096d2d30642e6f5fbdff8b12f5241b3127d69",
+     "sha256": "d1c1716be514662403d99e9102c33ea67e60cae84020f1dbf90d7a1e39316466"
+    },
+    {
+     "date": "2026-11-09",
+     "commit": "9a1f1c81be7acf9ae3d1868a7495bb0663e6a7ed",
+     "sha256": "44632cabff3b54a5d0e892e5ee4610c76121010d4973ec33a05caa85f4ddf5b9"
+    },
+    {
+     "date": "2026-11-10",
+     "commit": "db66c23fe71f9c404fabced6d88ac154a60cc987",
+     "sha256": "4d07ef04a7db450bb29ff67efff01007d9ba788011d6c4b02c8f0eebe28519e0"
+    },
+    {
+     "date": "2026-11-11",
+     "commit": "8a78527d229cf089aa2ed8409726369bba18dde1",
+     "sha256": "d891e0c17f82c79882a65f7f16f400a15ca501bd4984c59df2036c5429fb7c8f"
+    },
+    {
+     "date": "2026-11-12",
+     "commit": "de283727051ef8d252f43e045daf8d8bd447541d",
+     "sha256": "5a62d4a65af1b3f2dbe32f300213c02e414684b8fa01c8e114b3ba505a1d7b59"
+    },
+    {
+     "date": "2026-11-13",
+     "commit": "302f08a672be979c30bee1a83d05a401df692c12",
+     "sha256": "922f0eec45ce7f80d2981f4e4d5b4326698011beb809f1f54c765bf38038baff"
+    },
+    {
+     "date": "2026-11-14",
+     "commit": "05338d457c3df658209f64a8a20ca807e9b6da96",
+     "sha256": "ca6078bcb7c22e3b59b98b7d52fa1987a6d35c52eaef7e69dce3724e29d12bf3"
+    },
+    {
+     "date": "2026-11-15",
+     "commit": "84bc4132e2f2d66d9133934f3b309aaa221f569b",
+     "sha256": "7506882c68f744cd5a781e8b62f990bd335821c4a24ba3b66a36f38d68b02f34"
+    },
+    {
+     "date": "2026-11-16",
+     "commit": "d4ad0ea6be76c606214e49d9c63cf1f1188b0079",
+     "sha256": "d8c398e000bf8689e8bd74ea65aad3a0d63a75a6909a190c4f66f3c6129e768c"
+    },
+    {
+     "date": "2026-11-17",
+     "commit": "82fb7b1bf1128fb0065f07cfbf796d842ac22d1a",
+     "sha256": "f94184827d33e69ed39efdbf0920b7f16bbae633f10ef3873e134110491f3ac1"
+    },
+    {
+     "date": "2026-11-18",
+     "commit": "922396aeca81f55202236259b5a5f054ce904a58",
+     "sha256": "8f4583f50068a7965024d1e333a753048908151c1078005931bac8b9e8b89181"
+    },
+    {
+     "date": "2026-11-19",
+     "commit": "6d33731adc1a54dd43cbcdf8cf6a2c8f72e67368",
+     "sha256": "496924484ed65bb5bd2d013812dff24a5138f9075103cdc2cff0860d823027ce"
+    },
+    {
+     "date": "2026-11-20",
+     "commit": "b67b9d5257c61e1fef3c714a9e6212b71a88b443",
+     "sha256": "5bf982f11ca426d59d6d44ac0eef6e9003cb53de9af3076b23eaa72b23d750aa"
+    },
+    {
+     "date": "2026-11-21",
+     "commit": "352c154fea670fa30373cdfd798940a969b4cc6b",
+     "sha256": "6ae7e0dcc9caad917fa251e1990ddfdfd82997de0db35d1a1ef13647f7fd9957"
+    },
+    {
+     "date": "2026-11-22",
+     "commit": "27780767465d5e013f581ce83792a0d0cf8cabbe",
+     "sha256": "015bd02030b5a0a6bdfcff5cc4c6708c03bf4774cdf8ff45514805a95d95f208"
+    },
+    {
+     "date": "2026-11-23",
+     "commit": "9563880727e6300136ce93b2d8cbafc6a407ecc4",
+     "sha256": "cefd0b81a4527c7fbfcb968ef33e87a391978ab0793f890fa9e231f0f58ed693"
+    },
+    {
+     "date": "2026-11-24",
+     "commit": "d72f5c2f171a92d0a0e2b2fe561263e82d481a75",
+     "sha256": "8a37abc22a095015ae7f4da6ff1efb2ce801e3e1073b91abe30f62b14be74565"
+    },
+    {
+     "date": "2026-11-25",
+     "commit": "e891cf2563f54d7a95ce776f97484d4efb6cace6",
+     "sha256": "50aaec1684cd5ce1afb2f44839543af5b4fd97e4c2cf35c51563dbef9380df77"
+    },
+    {
+     "date": "2026-11-26",
+     "commit": "d8ce07e6a466d4702ba3b6cccf66f92bf3fa0480",
+     "sha256": "9651c2e80a4831a9090bb3ec05514c53bb9b2da92718f2f2a175070bc2cd58a3"
+    },
+    {
+     "date": "2026-11-27",
+     "commit": "ec4a013b90524ad716582efe629e89b8e23ed77f",
+     "sha256": "d87ef40599fe65774df2f1abf601640db7db56f77d6b21bcab72f24086080581"
+    },
+    {
+     "date": "2026-11-28",
+     "commit": "34c1f6ffc6a2ad607242f8d2c50a2ca5766746a5",
+     "sha256": "0ef9c340026e7ace5e0ae26d7752ea6b2b7b58ff3380364b54e823854742db08"
+    },
+    {
+     "date": "2026-11-29",
+     "commit": "fa432eb6b8dea35a9c683b4628a1ca2b1f1e7f40",
+     "sha256": "78a38db20f7d03141e3997967d8aaefbc5a23c60152c679a2d737d6caf822141"
+    },
+    {
+     "date": "2026-11-30",
+     "commit": "8966f08c270d091eab631ea64ba4c5f5fe1563e2",
+     "sha256": "b3814d605ad8c0fee4ffcfc011ce40a68947a78632fa323318b563e72eadaa2c"
+    },
+    {
+     "date": "2026-12-01",
+     "commit": "562c618f5462e01088c0a2f9eeedd99642d8ec84",
+     "sha256": "b624c299c8c7644ea31863b5751aa039ae5ce5dad414cdf02b85272ea01b87cf"
+    },
+    {
+     "date": "2026-12-02",
+     "commit": "fab806b021732c384ff279ed83a4009e30fe5776",
+     "sha256": "b1f48e8c5357a3b0e4b269d840e143a6a81acb2440ed680f66d70cc241ede21c"
+    },
+    {
+     "date": "2026-12-03",
+     "commit": "62c2bcfc5da115dda7032e18b8f145a733bb6ab5",
+     "sha256": "56f322825eb7deafe864485f1f6fe8c39aa143a46a2360e2a0055bb165505902"
+    },
+    {
+     "date": "2026-12-04",
+     "commit": "9605a7d961ada67f998bf52418b10c158e2d21a7",
+     "sha256": "c11f5810a081afb48ddcc6637f186ced3f8fd39e2143be70933853dfa00c301a"
+    },
+    {
+     "date": "2026-12-05",
+     "commit": "9b390ce5d627536dbbd609a06154208d1f854540",
+     "sha256": "93767c578627d30982dedc2bf419783be940d5490c5dd973fb9d42a03fb36ecd"
+    },
+    {
+     "date": "2026-12-06",
+     "commit": "f82f438676f819487eacef157de4ae9047fb1277",
+     "sha256": "b1d6f14e66401f72cc88107de192998868a012cfa042f75d8c94043958ebb6a0"
+    },
+    {
+     "date": "2026-12-07",
+     "commit": "7ed7d7467f47f681faf0623bcb2ae09d3dc9e300",
+     "sha256": "474a10665aebe3278e98cd849ef4712974f870a2b9a9f7c115c66a62894f468a"
+    },
+    {
+     "date": "2026-12-08",
+     "commit": "95966d46e70076571d3e729aba3c208ddee735c6",
+     "sha256": "201513b7f82e3cbc0ddbda37e032bab750c02c70e1f7000eb00c321c526b52af"
+    },
+    {
+     "date": "2026-12-09",
+     "commit": "e3e2eb9332be02a143766054058291bb9de89ef6",
+     "sha256": "8bdf7c725f2b5d407aecff503d059a1199976234a008a4c28a8f21c5209953e5"
+    },
+    {
+     "date": "2026-12-10",
+     "commit": "da3eee53418ad08fe93d5aea24199ecde31bab32",
+     "sha256": "5856ef7744057c11be0b7b97e809fed8b3d8c0cbb1e8b403ee5d4980cbf86da5"
+    },
+    {
+     "date": "2026-12-11",
+     "commit": "c14f0fea59d2543fe7d71a46c7aaa2a13ab58da2",
+     "sha256": "81950fb41c57ccd03b34b9afcb07bbeb6bdae3079ab99eb389a6be6bfe6797c5"
+    },
+    {
+     "date": "2026-12-12",
+     "commit": "186d12ff5eeb43c3b1de89f6a84221212ad42976",
+     "sha256": "c348f4f60ac5fef01641dfccaa8ee76bc2a7fa9f2a9a8d916c4d36a1b92f68ef"
+    },
+    {
+     "date": "2026-12-13",
+     "commit": "e8b6b1e53fdec1c230fe6608242d04dda8cb4214",
+     "sha256": "1fc417af3526b79cb5c7680c64d2ac22b372b0f9b9685da67c20cf21f26885a1"
+    },
+    {
+     "date": "2026-12-14",
+     "commit": "bd02d8f3b2290f9c7bbd97a110b5046296d407b9",
+     "sha256": "8632448248a885c22e587fd9491c14d9380fa9f3807c57204f5ac8106f03e43b"
+    },
+    {
+     "date": "2026-12-15",
+     "commit": "bce3367e66cc33e910db9421b168deff0d8529b3",
+     "sha256": "f01d17ff0613788370bccf00f62d9580bc569176c7a8bbbd1ee6f84969ea8e14"
+    },
+    {
+     "date": "2026-12-16",
+     "commit": "161e4d72eba89446f7b30d4963785819f09f88f4",
+     "sha256": "52adbeb79a9f4d391d1e9de2b9ab159c9781d0ecad04f3d28496b10bf8b40bc9"
+    },
+    {
+     "date": "2026-12-17",
+     "commit": "f0584d57487dc4843c4f3aefacc482470f863a94",
+     "sha256": "0b80b0c4d81f1ede18c19a563d264915ddff3040e9b2a09c8600e818217e6ab4"
+    },
+    {
+     "date": "2026-12-18",
+     "commit": "efdc7238c8ceeafd14e4fad3032da34a8e6449c4",
+     "sha256": "01da3fc14c82333bc9015760461ee1e84888b9b7ce2d9c75c9097093b2bb9247"
+    },
+    {
+     "date": "2026-12-19",
+     "commit": "bc7b1b2dd08378a2b297cc9912ddb7cbf996dc96",
+     "sha256": "a7205c1ea95d4915c5cb2248363cf2b7e43139164b7d2fb7995a6aecd5a38fc0"
+    },
+    {
+     "date": "2026-12-20",
+     "commit": "fc6dce550d2f4a4eca79079fb578f0aedc232465",
+     "sha256": "d6f0e56b77ec6df692eace7017e08bfd1c08443a4bf52a7eabee210dcc20aa73"
+    },
+    {
+     "date": "2026-12-21",
+     "commit": "372fc1b6dc4297a785c56e2a76107eb2958c9aa5",
+     "sha256": "b01c68516f0d340555faba399956d70a3ef8b81de36ec449f1bdc3fade800553"
+    },
+    {
+     "date": "2026-12-22",
+     "commit": "a80b0ae5a9f5d3b9f6774e8ba90be0311694b35d",
+     "sha256": "151216729c9e148f42065d45382f0d4531f725dcbfe5760b05d12e70afefae6e"
+    },
+    {
+     "date": "2026-12-23",
+     "commit": "a638d530cfe7f9e0dbc2630f5bb5cc6a383d7e36",
+     "sha256": "3c415755bce7dc46875ffa717c26f458a7c0b585c259d466c8c860c754cd6ad3"
+    },
+    {
+     "date": "2026-12-24",
+     "commit": "ebe4f18e32f296ba2831cc36e9a4641764095fea",
+     "sha256": "32b918b6db0a1f0a9ed4125c7c2b26c8b232e8f47f3df01625ea0af8a97dd0a7"
+    }
+   ]
+  }
+ }
+}

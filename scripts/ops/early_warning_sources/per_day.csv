@@ -1,0 +1,2161 @@
+round,half,source,filter,names,hits
+2026-07-27,first,openphish,all names,60,0
+2026-07-27,first,openphish,crypto brand or word,0,0
+2026-07-27,first,openphish,"clean model, 1% crypto FPR",3,0
+2026-07-27,first,openphish,shipped model 0.999971 (leaky),2,0
+2026-07-27,first,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-07-28,first,openphish,all names,130,0
+2026-07-28,first,openphish,crypto brand or word,2,0
+2026-07-28,first,openphish,"clean model, 1% crypto FPR",2,0
+2026-07-28,first,openphish,shipped model 0.999971 (leaky),1,0
+2026-07-28,first,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-07-29,first,openphish,all names,143,1
+2026-07-29,first,openphish,crypto brand or word,2,0
+2026-07-29,first,openphish,"clean model, 1% crypto FPR",2,0
+2026-07-29,first,openphish,shipped model 0.999971 (leaky),2,0
+2026-07-29,first,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-07-30,first,openphish,all names,109,1
+2026-07-30,first,openphish,crypto brand or word,0,0
+2026-07-30,first,openphish,"clean model, 1% crypto FPR",0,0
+2026-07-30,first,openphish,shipped model 0.999971 (leaky),0,0
+2026-07-30,first,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-07-31,first,openphish,all names,109,0
+2026-07-31,first,openphish,crypto brand or word,0,0
+2026-07-31,first,openphish,"clean model, 1% crypto FPR",3,0
+2026-07-31,first,openphish,shipped model 0.999971 (leaky),3,0
+2026-07-31,first,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-01,first,openphish,all names,72,0
+2026-08-01,first,openphish,crypto brand or word,2,0
+2026-08-01,first,openphish,"clean model, 1% crypto FPR",2,0
+2026-08-01,first,openphish,shipped model 0.999971 (leaky),2,0
+2026-08-01,first,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-08-02,first,openphish,all names,87,1
+2026-08-02,first,openphish,crypto brand or word,2,0
+2026-08-02,first,openphish,"clean model, 1% crypto FPR",4,0
+2026-08-02,first,openphish,shipped model 0.999971 (leaky),4,0
+2026-08-02,first,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-08-03,first,openphish,all names,47,0
+2026-08-03,first,openphish,crypto brand or word,2,0
+2026-08-03,first,openphish,"clean model, 1% crypto FPR",3,0
+2026-08-03,first,openphish,shipped model 0.999971 (leaky),3,0
+2026-08-03,first,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-08-04,first,openphish,all names,84,1
+2026-08-04,first,openphish,crypto brand or word,1,0
+2026-08-04,first,openphish,"clean model, 1% crypto FPR",1,0
+2026-08-04,first,openphish,shipped model 0.999971 (leaky),1,0
+2026-08-04,first,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-08-05,first,openphish,all names,117,0
+2026-08-05,first,openphish,crypto brand or word,1,0
+2026-08-05,first,openphish,"clean model, 1% crypto FPR",3,0
+2026-08-05,first,openphish,shipped model 0.999971 (leaky),2,0
+2026-08-05,first,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-08-06,first,openphish,all names,99,0
+2026-08-06,first,openphish,crypto brand or word,2,0
+2026-08-06,first,openphish,"clean model, 1% crypto FPR",5,0
+2026-08-06,first,openphish,shipped model 0.999971 (leaky),3,0
+2026-08-06,first,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-08-07,first,openphish,all names,88,1
+2026-08-07,first,openphish,crypto brand or word,0,0
+2026-08-07,first,openphish,"clean model, 1% crypto FPR",2,0
+2026-08-07,first,openphish,shipped model 0.999971 (leaky),2,0
+2026-08-07,first,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-08,first,openphish,all names,87,0
+2026-08-08,first,openphish,crypto brand or word,4,0
+2026-08-08,first,openphish,"clean model, 1% crypto FPR",3,0
+2026-08-08,first,openphish,shipped model 0.999971 (leaky),4,0
+2026-08-08,first,openphish,CHOSEN crypto word + clean logit>=6,4,0
+2026-08-09,first,openphish,all names,77,0
+2026-08-09,first,openphish,crypto brand or word,4,0
+2026-08-09,first,openphish,"clean model, 1% crypto FPR",3,0
+2026-08-09,first,openphish,shipped model 0.999971 (leaky),3,0
+2026-08-09,first,openphish,CHOSEN crypto word + clean logit>=6,3,0
+2026-08-10,first,openphish,all names,81,0
+2026-08-10,first,openphish,crypto brand or word,2,0
+2026-08-10,first,openphish,"clean model, 1% crypto FPR",2,0
+2026-08-10,first,openphish,shipped model 0.999971 (leaky),2,0
+2026-08-10,first,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-08-11,first,openphish,all names,98,1
+2026-08-11,first,openphish,crypto brand or word,3,1
+2026-08-11,first,openphish,"clean model, 1% crypto FPR",6,1
+2026-08-11,first,openphish,shipped model 0.999971 (leaky),6,1
+2026-08-11,first,openphish,CHOSEN crypto word + clean logit>=6,2,1
+2026-08-12,first,openphish,all names,76,0
+2026-08-12,first,openphish,crypto brand or word,2,0
+2026-08-12,first,openphish,"clean model, 1% crypto FPR",3,0
+2026-08-12,first,openphish,shipped model 0.999971 (leaky),3,0
+2026-08-12,first,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-08-13,first,openphish,all names,105,0
+2026-08-13,first,openphish,crypto brand or word,3,0
+2026-08-13,first,openphish,"clean model, 1% crypto FPR",5,0
+2026-08-13,first,openphish,shipped model 0.999971 (leaky),3,0
+2026-08-13,first,openphish,CHOSEN crypto word + clean logit>=6,3,0
+2026-08-14,first,openphish,all names,50,0
+2026-08-14,first,openphish,crypto brand or word,3,0
+2026-08-14,first,openphish,"clean model, 1% crypto FPR",3,0
+2026-08-14,first,openphish,shipped model 0.999971 (leaky),4,0
+2026-08-14,first,openphish,CHOSEN crypto word + clean logit>=6,3,0
+2026-08-15,first,openphish,all names,86,1
+2026-08-15,first,openphish,crypto brand or word,3,0
+2026-08-15,first,openphish,"clean model, 1% crypto FPR",4,0
+2026-08-15,first,openphish,shipped model 0.999971 (leaky),5,0
+2026-08-15,first,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-08-16,first,openphish,all names,48,0
+2026-08-16,first,openphish,crypto brand or word,1,0
+2026-08-16,first,openphish,"clean model, 1% crypto FPR",2,0
+2026-08-16,first,openphish,shipped model 0.999971 (leaky),1,0
+2026-08-16,first,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-08-17,first,openphish,all names,136,1
+2026-08-17,first,openphish,crypto brand or word,3,1
+2026-08-17,first,openphish,"clean model, 1% crypto FPR",11,0
+2026-08-17,first,openphish,shipped model 0.999971 (leaky),9,0
+2026-08-17,first,openphish,CHOSEN crypto word + clean logit>=6,3,1
+2026-08-18,first,openphish,all names,95,1
+2026-08-18,first,openphish,crypto brand or word,1,0
+2026-08-18,first,openphish,"clean model, 1% crypto FPR",5,1
+2026-08-18,first,openphish,shipped model 0.999971 (leaky),3,1
+2026-08-18,first,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-08-19,first,openphish,all names,87,4
+2026-08-19,first,openphish,crypto brand or word,6,3
+2026-08-19,first,openphish,"clean model, 1% crypto FPR",3,1
+2026-08-19,first,openphish,shipped model 0.999971 (leaky),2,1
+2026-08-19,first,openphish,CHOSEN crypto word + clean logit>=6,5,3
+2026-08-20,first,openphish,all names,64,0
+2026-08-20,first,openphish,crypto brand or word,0,0
+2026-08-20,first,openphish,"clean model, 1% crypto FPR",5,0
+2026-08-20,first,openphish,shipped model 0.999971 (leaky),4,0
+2026-08-20,first,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-21,first,openphish,all names,93,1
+2026-08-21,first,openphish,crypto brand or word,3,0
+2026-08-21,first,openphish,"clean model, 1% crypto FPR",6,0
+2026-08-21,first,openphish,shipped model 0.999971 (leaky),5,0
+2026-08-21,first,openphish,CHOSEN crypto word + clean logit>=6,3,0
+2026-08-22,first,openphish,all names,77,0
+2026-08-22,first,openphish,crypto brand or word,1,0
+2026-08-22,first,openphish,"clean model, 1% crypto FPR",3,0
+2026-08-22,first,openphish,shipped model 0.999971 (leaky),3,0
+2026-08-22,first,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-08-23,first,openphish,all names,49,0
+2026-08-23,first,openphish,crypto brand or word,3,0
+2026-08-23,first,openphish,"clean model, 1% crypto FPR",2,0
+2026-08-23,first,openphish,shipped model 0.999971 (leaky),4,0
+2026-08-23,first,openphish,CHOSEN crypto word + clean logit>=6,3,0
+2026-08-24,first,openphish,all names,61,0
+2026-08-24,first,openphish,crypto brand or word,1,0
+2026-08-24,first,openphish,"clean model, 1% crypto FPR",2,0
+2026-08-24,first,openphish,shipped model 0.999971 (leaky),2,0
+2026-08-24,first,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-08-25,first,openphish,all names,111,0
+2026-08-25,first,openphish,crypto brand or word,2,0
+2026-08-25,first,openphish,"clean model, 1% crypto FPR",3,0
+2026-08-25,first,openphish,shipped model 0.999971 (leaky),3,0
+2026-08-25,first,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-08-26,first,openphish,all names,95,0
+2026-08-26,first,openphish,crypto brand or word,1,0
+2026-08-26,first,openphish,"clean model, 1% crypto FPR",3,0
+2026-08-26,first,openphish,shipped model 0.999971 (leaky),4,0
+2026-08-26,first,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-08-27,first,openphish,all names,85,3
+2026-08-27,first,openphish,crypto brand or word,3,0
+2026-08-27,first,openphish,"clean model, 1% crypto FPR",4,0
+2026-08-27,first,openphish,shipped model 0.999971 (leaky),4,0
+2026-08-27,first,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-08-28,first,openphish,all names,46,0
+2026-08-28,first,openphish,crypto brand or word,0,0
+2026-08-28,first,openphish,"clean model, 1% crypto FPR",2,0
+2026-08-28,first,openphish,shipped model 0.999971 (leaky),2,0
+2026-08-28,first,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-29,first,openphish,all names,37,0
+2026-08-29,first,openphish,crypto brand or word,1,0
+2026-08-29,first,openphish,"clean model, 1% crypto FPR",2,0
+2026-08-29,first,openphish,shipped model 0.999971 (leaky),2,0
+2026-08-29,first,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-08-30,first,openphish,all names,21,0
+2026-08-30,first,openphish,crypto brand or word,0,0
+2026-08-30,first,openphish,"clean model, 1% crypto FPR",0,0
+2026-08-30,first,openphish,shipped model 0.999971 (leaky),0,0
+2026-08-30,first,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-31,first,openphish,all names,77,0
+2026-08-31,first,openphish,crypto brand or word,1,0
+2026-08-31,first,openphish,"clean model, 1% crypto FPR",4,0
+2026-08-31,first,openphish,shipped model 0.999971 (leaky),4,0
+2026-08-31,first,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-09-01,first,openphish,all names,73,0
+2026-09-01,first,openphish,crypto brand or word,3,0
+2026-09-01,first,openphish,"clean model, 1% crypto FPR",1,0
+2026-09-01,first,openphish,shipped model 0.999971 (leaky),1,0
+2026-09-01,first,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-09-02,first,openphish,all names,45,0
+2026-09-02,first,openphish,crypto brand or word,3,0
+2026-09-02,first,openphish,"clean model, 1% crypto FPR",6,0
+2026-09-02,first,openphish,shipped model 0.999971 (leaky),4,0
+2026-09-02,first,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-09-03,first,openphish,all names,89,1
+2026-09-03,first,openphish,crypto brand or word,5,0
+2026-09-03,first,openphish,"clean model, 1% crypto FPR",6,0
+2026-09-03,first,openphish,shipped model 0.999971 (leaky),2,0
+2026-09-03,first,openphish,CHOSEN crypto word + clean logit>=6,4,0
+2026-09-04,first,openphish,all names,77,0
+2026-09-04,first,openphish,crypto brand or word,7,0
+2026-09-04,first,openphish,"clean model, 1% crypto FPR",5,0
+2026-09-04,first,openphish,shipped model 0.999971 (leaky),4,0
+2026-09-04,first,openphish,CHOSEN crypto word + clean logit>=6,5,0
+2026-09-05,first,openphish,all names,104,0
+2026-09-05,first,openphish,crypto brand or word,3,0
+2026-09-05,first,openphish,"clean model, 1% crypto FPR",6,0
+2026-09-05,first,openphish,shipped model 0.999971 (leaky),5,0
+2026-09-05,first,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-09-06,first,openphish,all names,68,0
+2026-09-06,first,openphish,crypto brand or word,3,0
+2026-09-06,first,openphish,"clean model, 1% crypto FPR",3,0
+2026-09-06,first,openphish,shipped model 0.999971 (leaky),3,0
+2026-09-06,first,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-09-07,first,openphish,all names,53,0
+2026-09-07,first,openphish,crypto brand or word,0,0
+2026-09-07,first,openphish,"clean model, 1% crypto FPR",2,0
+2026-09-07,first,openphish,shipped model 0.999971 (leaky),3,0
+2026-09-07,first,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-08,first,openphish,all names,56,0
+2026-09-08,first,openphish,crypto brand or word,1,0
+2026-09-08,first,openphish,"clean model, 1% crypto FPR",2,0
+2026-09-08,first,openphish,shipped model 0.999971 (leaky),1,0
+2026-09-08,first,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-09-09,first,openphish,all names,59,0
+2026-09-09,first,openphish,crypto brand or word,3,0
+2026-09-09,first,openphish,"clean model, 1% crypto FPR",2,0
+2026-09-09,first,openphish,shipped model 0.999971 (leaky),3,0
+2026-09-09,first,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-09-10,first,openphish,all names,60,0
+2026-09-10,first,openphish,crypto brand or word,0,0
+2026-09-10,first,openphish,"clean model, 1% crypto FPR",2,0
+2026-09-10,first,openphish,shipped model 0.999971 (leaky),2,0
+2026-09-10,first,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-11,first,openphish,all names,69,1
+2026-09-11,first,openphish,crypto brand or word,3,1
+2026-09-11,first,openphish,"clean model, 1% crypto FPR",5,1
+2026-09-11,first,openphish,shipped model 0.999971 (leaky),5,1
+2026-09-11,first,openphish,CHOSEN crypto word + clean logit>=6,3,1
+2026-09-12,first,openphish,all names,67,0
+2026-09-12,first,openphish,crypto brand or word,2,0
+2026-09-12,first,openphish,"clean model, 1% crypto FPR",4,0
+2026-09-12,first,openphish,shipped model 0.999971 (leaky),2,0
+2026-09-12,first,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-09-13,first,openphish,all names,30,0
+2026-09-13,first,openphish,crypto brand or word,1,0
+2026-09-13,first,openphish,"clean model, 1% crypto FPR",1,0
+2026-09-13,first,openphish,shipped model 0.999971 (leaky),1,0
+2026-09-13,first,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-09-14,first,openphish,all names,68,4
+2026-09-14,first,openphish,crypto brand or word,12,2
+2026-09-14,first,openphish,"clean model, 1% crypto FPR",10,3
+2026-09-14,first,openphish,shipped model 0.999971 (leaky),13,2
+2026-09-14,first,openphish,CHOSEN crypto word + clean logit>=6,10,2
+2026-09-15,first,openphish,all names,141,0
+2026-09-15,first,openphish,crypto brand or word,4,0
+2026-09-15,first,openphish,"clean model, 1% crypto FPR",3,0
+2026-09-15,first,openphish,shipped model 0.999971 (leaky),2,0
+2026-09-15,first,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-09-16,first,openphish,all names,118,1
+2026-09-16,first,openphish,crypto brand or word,2,1
+2026-09-16,first,openphish,"clean model, 1% crypto FPR",4,0
+2026-09-16,first,openphish,shipped model 0.999971 (leaky),5,1
+2026-09-16,first,openphish,CHOSEN crypto word + clean logit>=6,2,1
+2026-09-17,first,openphish,all names,92,0
+2026-09-17,first,openphish,crypto brand or word,1,0
+2026-09-17,first,openphish,"clean model, 1% crypto FPR",7,0
+2026-09-17,first,openphish,shipped model 0.999971 (leaky),7,0
+2026-09-17,first,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-09-18,first,openphish,all names,118,1
+2026-09-18,first,openphish,crypto brand or word,7,1
+2026-09-18,first,openphish,"clean model, 1% crypto FPR",12,0
+2026-09-18,first,openphish,shipped model 0.999971 (leaky),4,0
+2026-09-18,first,openphish,CHOSEN crypto word + clean logit>=6,7,1
+2026-09-19,first,openphish,all names,84,0
+2026-09-19,first,openphish,crypto brand or word,2,0
+2026-09-19,first,openphish,"clean model, 1% crypto FPR",7,0
+2026-09-19,first,openphish,shipped model 0.999971 (leaky),1,0
+2026-09-19,first,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-09-20,first,openphish,all names,59,0
+2026-09-20,first,openphish,crypto brand or word,6,0
+2026-09-20,first,openphish,"clean model, 1% crypto FPR",7,0
+2026-09-20,first,openphish,shipped model 0.999971 (leaky),4,0
+2026-09-20,first,openphish,CHOSEN crypto word + clean logit>=6,4,0
+2026-09-21,first,openphish,all names,64,0
+2026-09-21,first,openphish,crypto brand or word,5,0
+2026-09-21,first,openphish,"clean model, 1% crypto FPR",6,0
+2026-09-21,first,openphish,shipped model 0.999971 (leaky),4,0
+2026-09-21,first,openphish,CHOSEN crypto word + clean logit>=6,3,0
+2026-09-22,first,openphish,all names,78,0
+2026-09-22,first,openphish,crypto brand or word,2,0
+2026-09-22,first,openphish,"clean model, 1% crypto FPR",6,0
+2026-09-22,first,openphish,shipped model 0.999971 (leaky),5,0
+2026-09-22,first,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-09-23,first,openphish,all names,182,4
+2026-09-23,first,openphish,crypto brand or word,1,0
+2026-09-23,first,openphish,"clean model, 1% crypto FPR",2,0
+2026-09-23,first,openphish,shipped model 0.999971 (leaky),2,0
+2026-09-23,first,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-09-24,first,openphish,all names,102,0
+2026-09-24,first,openphish,crypto brand or word,7,0
+2026-09-24,first,openphish,"clean model, 1% crypto FPR",7,0
+2026-09-24,first,openphish,shipped model 0.999971 (leaky),6,0
+2026-09-24,first,openphish,CHOSEN crypto word + clean logit>=6,6,0
+2026-09-25,first,openphish,all names,82,0
+2026-09-25,first,openphish,crypto brand or word,8,0
+2026-09-25,first,openphish,"clean model, 1% crypto FPR",9,0
+2026-09-25,first,openphish,shipped model 0.999971 (leaky),9,0
+2026-09-25,first,openphish,CHOSEN crypto word + clean logit>=6,8,0
+2026-09-26,first,openphish,all names,74,1
+2026-09-26,first,openphish,crypto brand or word,4,1
+2026-09-26,first,openphish,"clean model, 1% crypto FPR",9,1
+2026-09-26,first,openphish,shipped model 0.999971 (leaky),6,1
+2026-09-26,first,openphish,CHOSEN crypto word + clean logit>=6,3,1
+2026-09-27,first,openphish,all names,65,1
+2026-09-27,first,openphish,crypto brand or word,2,0
+2026-09-27,first,openphish,"clean model, 1% crypto FPR",2,0
+2026-09-27,first,openphish,shipped model 0.999971 (leaky),2,0
+2026-09-27,first,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-09-28,first,openphish,all names,53,1
+2026-09-28,first,openphish,crypto brand or word,2,0
+2026-09-28,first,openphish,"clean model, 1% crypto FPR",4,0
+2026-09-28,first,openphish,shipped model 0.999971 (leaky),4,0
+2026-09-28,first,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-09-29,first,openphish,all names,108,0
+2026-09-29,first,openphish,crypto brand or word,10,0
+2026-09-29,first,openphish,"clean model, 1% crypto FPR",13,0
+2026-09-29,first,openphish,shipped model 0.999971 (leaky),12,0
+2026-09-29,first,openphish,CHOSEN crypto word + clean logit>=6,10,0
+2026-09-30,first,openphish,all names,86,0
+2026-09-30,first,openphish,crypto brand or word,3,0
+2026-09-30,first,openphish,"clean model, 1% crypto FPR",9,0
+2026-09-30,first,openphish,shipped model 0.999971 (leaky),7,0
+2026-09-30,first,openphish,CHOSEN crypto word + clean logit>=6,3,0
+2026-10-01,first,openphish,all names,78,1
+2026-10-01,first,openphish,crypto brand or word,2,0
+2026-10-01,first,openphish,"clean model, 1% crypto FPR",2,0
+2026-10-01,first,openphish,shipped model 0.999971 (leaky),2,0
+2026-10-01,first,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-10-02,first,openphish,all names,70,1
+2026-10-02,first,openphish,crypto brand or word,6,0
+2026-10-02,first,openphish,"clean model, 1% crypto FPR",5,0
+2026-10-02,first,openphish,shipped model 0.999971 (leaky),5,0
+2026-10-02,first,openphish,CHOSEN crypto word + clean logit>=6,5,0
+2026-10-03,first,openphish,all names,61,0
+2026-10-03,first,openphish,crypto brand or word,2,0
+2026-10-03,first,openphish,"clean model, 1% crypto FPR",3,0
+2026-10-03,first,openphish,shipped model 0.999971 (leaky),3,0
+2026-10-03,first,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-10-04,first,openphish,all names,47,0
+2026-10-04,first,openphish,crypto brand or word,11,0
+2026-10-04,first,openphish,"clean model, 1% crypto FPR",12,0
+2026-10-04,first,openphish,shipped model 0.999971 (leaky),11,0
+2026-10-04,first,openphish,CHOSEN crypto word + clean logit>=6,11,0
+2026-10-05,first,openphish,all names,79,1
+2026-10-05,first,openphish,crypto brand or word,7,0
+2026-10-05,first,openphish,"clean model, 1% crypto FPR",12,0
+2026-10-05,first,openphish,shipped model 0.999971 (leaky),13,0
+2026-10-05,first,openphish,CHOSEN crypto word + clean logit>=6,7,0
+2026-10-06,first,openphish,all names,48,1
+2026-10-06,first,openphish,crypto brand or word,1,0
+2026-10-06,first,openphish,"clean model, 1% crypto FPR",3,0
+2026-10-06,first,openphish,shipped model 0.999971 (leaky),3,0
+2026-10-06,first,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-07-27,first,pd_active,all names,1,0
+2026-07-27,first,pd_active,crypto brand or word,0,0
+2026-07-27,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-07-27,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-07-27,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-07-28,first,pd_active,all names,0,0
+2026-07-28,first,pd_active,crypto brand or word,0,0
+2026-07-28,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-07-28,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-07-28,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-07-29,first,pd_active,all names,2,0
+2026-07-29,first,pd_active,crypto brand or word,0,0
+2026-07-29,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-07-29,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-07-29,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-07-30,first,pd_active,all names,1,0
+2026-07-30,first,pd_active,crypto brand or word,0,0
+2026-07-30,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-07-30,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-07-30,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-07-31,first,pd_active,all names,0,0
+2026-07-31,first,pd_active,crypto brand or word,0,0
+2026-07-31,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-07-31,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-07-31,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-01,first,pd_active,all names,0,0
+2026-08-01,first,pd_active,crypto brand or word,0,0
+2026-08-01,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-01,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-01,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-02,first,pd_active,all names,0,0
+2026-08-02,first,pd_active,crypto brand or word,0,0
+2026-08-02,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-02,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-02,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-03,first,pd_active,all names,0,0
+2026-08-03,first,pd_active,crypto brand or word,0,0
+2026-08-03,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-03,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-03,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-04,first,pd_active,all names,0,0
+2026-08-04,first,pd_active,crypto brand or word,0,0
+2026-08-04,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-04,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-04,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-05,first,pd_active,all names,0,0
+2026-08-05,first,pd_active,crypto brand or word,0,0
+2026-08-05,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-05,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-05,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-06,first,pd_active,all names,0,0
+2026-08-06,first,pd_active,crypto brand or word,0,0
+2026-08-06,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-06,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-06,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-07,first,pd_active,all names,0,0
+2026-08-07,first,pd_active,crypto brand or word,0,0
+2026-08-07,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-07,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-07,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-08,first,pd_active,all names,0,0
+2026-08-08,first,pd_active,crypto brand or word,0,0
+2026-08-08,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-08,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-08,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-09,first,pd_active,all names,0,0
+2026-08-09,first,pd_active,crypto brand or word,0,0
+2026-08-09,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-09,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-09,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-10,first,pd_active,all names,0,0
+2026-08-10,first,pd_active,crypto brand or word,0,0
+2026-08-10,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-10,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-10,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-11,first,pd_active,all names,0,0
+2026-08-11,first,pd_active,crypto brand or word,0,0
+2026-08-11,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-11,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-11,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-12,first,pd_active,all names,0,0
+2026-08-12,first,pd_active,crypto brand or word,0,0
+2026-08-12,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-12,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-12,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-13,first,pd_active,all names,0,0
+2026-08-13,first,pd_active,crypto brand or word,0,0
+2026-08-13,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-13,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-13,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-14,first,pd_active,all names,0,0
+2026-08-14,first,pd_active,crypto brand or word,0,0
+2026-08-14,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-14,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-14,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-15,first,pd_active,all names,0,0
+2026-08-15,first,pd_active,crypto brand or word,0,0
+2026-08-15,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-15,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-15,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-16,first,pd_active,all names,0,0
+2026-08-16,first,pd_active,crypto brand or word,0,0
+2026-08-16,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-16,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-16,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-17,first,pd_active,all names,0,0
+2026-08-17,first,pd_active,crypto brand or word,0,0
+2026-08-17,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-17,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-17,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-18,first,pd_active,all names,0,0
+2026-08-18,first,pd_active,crypto brand or word,0,0
+2026-08-18,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-18,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-18,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-19,first,pd_active,all names,0,0
+2026-08-19,first,pd_active,crypto brand or word,0,0
+2026-08-19,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-19,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-19,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-20,first,pd_active,all names,0,0
+2026-08-20,first,pd_active,crypto brand or word,0,0
+2026-08-20,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-20,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-20,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-21,first,pd_active,all names,0,0
+2026-08-21,first,pd_active,crypto brand or word,0,0
+2026-08-21,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-21,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-21,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-22,first,pd_active,all names,0,0
+2026-08-22,first,pd_active,crypto brand or word,0,0
+2026-08-22,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-22,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-22,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-23,first,pd_active,all names,69,0
+2026-08-23,first,pd_active,crypto brand or word,0,0
+2026-08-23,first,pd_active,"clean model, 1% crypto FPR",3,0
+2026-08-23,first,pd_active,shipped model 0.999971 (leaky),1,0
+2026-08-23,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-24,first,pd_active,all names,0,0
+2026-08-24,first,pd_active,crypto brand or word,0,0
+2026-08-24,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-24,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-24,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-25,first,pd_active,all names,0,0
+2026-08-25,first,pd_active,crypto brand or word,0,0
+2026-08-25,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-25,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-25,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-26,first,pd_active,all names,0,0
+2026-08-26,first,pd_active,crypto brand or word,0,0
+2026-08-26,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-26,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-26,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-27,first,pd_active,all names,0,0
+2026-08-27,first,pd_active,crypto brand or word,0,0
+2026-08-27,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-27,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-27,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-28,first,pd_active,all names,0,0
+2026-08-28,first,pd_active,crypto brand or word,0,0
+2026-08-28,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-28,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-28,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-29,first,pd_active,all names,0,0
+2026-08-29,first,pd_active,crypto brand or word,0,0
+2026-08-29,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-29,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-29,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-30,first,pd_active,all names,0,0
+2026-08-30,first,pd_active,crypto brand or word,0,0
+2026-08-30,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-30,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-30,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-31,first,pd_active,all names,0,0
+2026-08-31,first,pd_active,crypto brand or word,0,0
+2026-08-31,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-08-31,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-08-31,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-01,first,pd_active,all names,0,0
+2026-09-01,first,pd_active,crypto brand or word,0,0
+2026-09-01,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-09-01,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-09-01,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-02,first,pd_active,all names,0,0
+2026-09-02,first,pd_active,crypto brand or word,0,0
+2026-09-02,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-09-02,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-09-02,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-03,first,pd_active,all names,0,0
+2026-09-03,first,pd_active,crypto brand or word,0,0
+2026-09-03,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-09-03,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-09-03,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-04,first,pd_active,all names,0,0
+2026-09-04,first,pd_active,crypto brand or word,0,0
+2026-09-04,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-09-04,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-09-04,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-05,first,pd_active,all names,0,0
+2026-09-05,first,pd_active,crypto brand or word,0,0
+2026-09-05,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-09-05,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-09-05,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-06,first,pd_active,all names,0,0
+2026-09-06,first,pd_active,crypto brand or word,0,0
+2026-09-06,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-09-06,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-09-06,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-07,first,pd_active,all names,0,0
+2026-09-07,first,pd_active,crypto brand or word,0,0
+2026-09-07,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-09-07,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-09-07,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-08,first,pd_active,all names,0,0
+2026-09-08,first,pd_active,crypto brand or word,0,0
+2026-09-08,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-09-08,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-09-08,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-09,first,pd_active,all names,0,0
+2026-09-09,first,pd_active,crypto brand or word,0,0
+2026-09-09,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-09-09,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-09-09,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-10,first,pd_active,all names,0,0
+2026-09-10,first,pd_active,crypto brand or word,0,0
+2026-09-10,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-09-10,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-09-10,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-11,first,pd_active,all names,0,0
+2026-09-11,first,pd_active,crypto brand or word,0,0
+2026-09-11,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-09-11,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-09-11,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-12,first,pd_active,all names,0,0
+2026-09-12,first,pd_active,crypto brand or word,0,0
+2026-09-12,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-09-12,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-09-12,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-13,first,pd_active,all names,0,0
+2026-09-13,first,pd_active,crypto brand or word,0,0
+2026-09-13,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-09-13,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-09-13,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-14,first,pd_active,all names,111,0
+2026-09-14,first,pd_active,crypto brand or word,1,0
+2026-09-14,first,pd_active,"clean model, 1% crypto FPR",6,0
+2026-09-14,first,pd_active,shipped model 0.999971 (leaky),6,0
+2026-09-14,first,pd_active,CHOSEN crypto word + clean logit>=6,1,0
+2026-09-15,first,pd_active,all names,1,0
+2026-09-15,first,pd_active,crypto brand or word,0,0
+2026-09-15,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-09-15,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-09-15,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-16,first,pd_active,all names,0,0
+2026-09-16,first,pd_active,crypto brand or word,0,0
+2026-09-16,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-09-16,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-09-16,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-17,first,pd_active,all names,1,0
+2026-09-17,first,pd_active,crypto brand or word,0,0
+2026-09-17,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-09-17,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-09-17,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-18,first,pd_active,all names,1,0
+2026-09-18,first,pd_active,crypto brand or word,0,0
+2026-09-18,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-09-18,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-09-18,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-19,first,pd_active,all names,4,0
+2026-09-19,first,pd_active,crypto brand or word,0,0
+2026-09-19,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-09-19,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-09-19,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-20,first,pd_active,all names,0,0
+2026-09-20,first,pd_active,crypto brand or word,0,0
+2026-09-20,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-09-20,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-09-20,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-21,first,pd_active,all names,0,0
+2026-09-21,first,pd_active,crypto brand or word,0,0
+2026-09-21,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-09-21,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-09-21,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-22,first,pd_active,all names,0,0
+2026-09-22,first,pd_active,crypto brand or word,0,0
+2026-09-22,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-09-22,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-09-22,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-23,first,pd_active,all names,1,0
+2026-09-23,first,pd_active,crypto brand or word,0,0
+2026-09-23,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-09-23,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-09-23,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-24,first,pd_active,all names,3,0
+2026-09-24,first,pd_active,crypto brand or word,1,0
+2026-09-24,first,pd_active,"clean model, 1% crypto FPR",1,0
+2026-09-24,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-09-24,first,pd_active,CHOSEN crypto word + clean logit>=6,1,0
+2026-09-25,first,pd_active,all names,7,0
+2026-09-25,first,pd_active,crypto brand or word,0,0
+2026-09-25,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-09-25,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-09-25,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-26,first,pd_active,all names,0,0
+2026-09-26,first,pd_active,crypto brand or word,0,0
+2026-09-26,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-09-26,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-09-26,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-27,first,pd_active,all names,40,0
+2026-09-27,first,pd_active,crypto brand or word,3,0
+2026-09-27,first,pd_active,"clean model, 1% crypto FPR",3,0
+2026-09-27,first,pd_active,shipped model 0.999971 (leaky),3,0
+2026-09-27,first,pd_active,CHOSEN crypto word + clean logit>=6,3,0
+2026-09-28,first,pd_active,all names,8,0
+2026-09-28,first,pd_active,crypto brand or word,0,0
+2026-09-28,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-09-28,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-09-28,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-29,first,pd_active,all names,2,0
+2026-09-29,first,pd_active,crypto brand or word,1,0
+2026-09-29,first,pd_active,"clean model, 1% crypto FPR",1,0
+2026-09-29,first,pd_active,shipped model 0.999971 (leaky),1,0
+2026-09-29,first,pd_active,CHOSEN crypto word + clean logit>=6,1,0
+2026-09-30,first,pd_active,all names,1,0
+2026-09-30,first,pd_active,crypto brand or word,0,0
+2026-09-30,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-09-30,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-09-30,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-01,first,pd_active,all names,55,0
+2026-10-01,first,pd_active,crypto brand or word,0,0
+2026-10-01,first,pd_active,"clean model, 1% crypto FPR",2,0
+2026-10-01,first,pd_active,shipped model 0.999971 (leaky),1,0
+2026-10-01,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-02,first,pd_active,all names,0,0
+2026-10-02,first,pd_active,crypto brand or word,0,0
+2026-10-02,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-02,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-02,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-03,first,pd_active,all names,4,0
+2026-10-03,first,pd_active,crypto brand or word,0,0
+2026-10-03,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-03,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-03,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-04,first,pd_active,all names,0,0
+2026-10-04,first,pd_active,crypto brand or word,0,0
+2026-10-04,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-04,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-04,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-05,first,pd_active,all names,0,0
+2026-10-05,first,pd_active,crypto brand or word,0,0
+2026-10-05,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-05,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-05,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-06,first,pd_active,all names,0,0
+2026-10-06,first,pd_active,crypto brand or word,0,0
+2026-10-06,first,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-06,first,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-06,first,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-07-27,first,pd_additions,all names,1,0
+2026-07-27,first,pd_additions,crypto brand or word,0,0
+2026-07-27,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-07-27,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-07-27,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-07-28,first,pd_additions,all names,0,0
+2026-07-28,first,pd_additions,crypto brand or word,0,0
+2026-07-28,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-07-28,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-07-28,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-07-29,first,pd_additions,all names,2,0
+2026-07-29,first,pd_additions,crypto brand or word,0,0
+2026-07-29,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-07-29,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-07-29,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-07-30,first,pd_additions,all names,1,0
+2026-07-30,first,pd_additions,crypto brand or word,0,0
+2026-07-30,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-07-30,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-07-30,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-07-31,first,pd_additions,all names,0,0
+2026-07-31,first,pd_additions,crypto brand or word,0,0
+2026-07-31,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-07-31,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-07-31,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-01,first,pd_additions,all names,0,0
+2026-08-01,first,pd_additions,crypto brand or word,0,0
+2026-08-01,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-08-01,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-08-01,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-02,first,pd_additions,all names,0,0
+2026-08-02,first,pd_additions,crypto brand or word,0,0
+2026-08-02,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-08-02,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-08-02,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-03,first,pd_additions,all names,0,0
+2026-08-03,first,pd_additions,crypto brand or word,0,0
+2026-08-03,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-08-03,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-08-03,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-04,first,pd_additions,all names,0,0
+2026-08-04,first,pd_additions,crypto brand or word,0,0
+2026-08-04,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-08-04,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-08-04,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-05,first,pd_additions,all names,2,0
+2026-08-05,first,pd_additions,crypto brand or word,0,0
+2026-08-05,first,pd_additions,"clean model, 1% crypto FPR",1,0
+2026-08-05,first,pd_additions,shipped model 0.999971 (leaky),1,0
+2026-08-05,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-06,first,pd_additions,all names,1,0
+2026-08-06,first,pd_additions,crypto brand or word,0,0
+2026-08-06,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-08-06,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-08-06,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-07,first,pd_additions,all names,0,0
+2026-08-07,first,pd_additions,crypto brand or word,0,0
+2026-08-07,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-08-07,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-08-07,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-08,first,pd_additions,all names,1,0
+2026-08-08,first,pd_additions,crypto brand or word,0,0
+2026-08-08,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-08-08,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-08-08,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-09,first,pd_additions,all names,0,0
+2026-08-09,first,pd_additions,crypto brand or word,0,0
+2026-08-09,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-08-09,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-08-09,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-10,first,pd_additions,all names,2,1
+2026-08-10,first,pd_additions,crypto brand or word,1,0
+2026-08-10,first,pd_additions,"clean model, 1% crypto FPR",1,0
+2026-08-10,first,pd_additions,shipped model 0.999971 (leaky),1,0
+2026-08-10,first,pd_additions,CHOSEN crypto word + clean logit>=6,1,0
+2026-08-11,first,pd_additions,all names,1,0
+2026-08-11,first,pd_additions,crypto brand or word,0,0
+2026-08-11,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-08-11,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-08-11,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-12,first,pd_additions,all names,0,0
+2026-08-12,first,pd_additions,crypto brand or word,0,0
+2026-08-12,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-08-12,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-08-12,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-13,first,pd_additions,all names,0,0
+2026-08-13,first,pd_additions,crypto brand or word,0,0
+2026-08-13,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-08-13,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-08-13,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-14,first,pd_additions,all names,5,0
+2026-08-14,first,pd_additions,crypto brand or word,0,0
+2026-08-14,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-08-14,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-08-14,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-15,first,pd_additions,all names,0,0
+2026-08-15,first,pd_additions,crypto brand or word,0,0
+2026-08-15,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-08-15,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-08-15,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-16,first,pd_additions,all names,0,0
+2026-08-16,first,pd_additions,crypto brand or word,0,0
+2026-08-16,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-08-16,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-08-16,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-17,first,pd_additions,all names,1,0
+2026-08-17,first,pd_additions,crypto brand or word,0,0
+2026-08-17,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-08-17,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-08-17,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-18,first,pd_additions,all names,2,0
+2026-08-18,first,pd_additions,crypto brand or word,0,0
+2026-08-18,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-08-18,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-08-18,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-19,first,pd_additions,all names,2,0
+2026-08-19,first,pd_additions,crypto brand or word,0,0
+2026-08-19,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-08-19,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-08-19,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-20,first,pd_additions,all names,2,0
+2026-08-20,first,pd_additions,crypto brand or word,0,0
+2026-08-20,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-08-20,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-08-20,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-21,first,pd_additions,all names,4,0
+2026-08-21,first,pd_additions,crypto brand or word,0,0
+2026-08-21,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-08-21,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-08-21,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-22,first,pd_additions,all names,0,0
+2026-08-22,first,pd_additions,crypto brand or word,0,0
+2026-08-22,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-08-22,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-08-22,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-23,first,pd_additions,all names,48,0
+2026-08-23,first,pd_additions,crypto brand or word,0,0
+2026-08-23,first,pd_additions,"clean model, 1% crypto FPR",2,0
+2026-08-23,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-08-23,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-24,first,pd_additions,all names,0,0
+2026-08-24,first,pd_additions,crypto brand or word,0,0
+2026-08-24,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-08-24,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-08-24,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-25,first,pd_additions,all names,0,0
+2026-08-25,first,pd_additions,crypto brand or word,0,0
+2026-08-25,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-08-25,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-08-25,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-26,first,pd_additions,all names,4,0
+2026-08-26,first,pd_additions,crypto brand or word,1,0
+2026-08-26,first,pd_additions,"clean model, 1% crypto FPR",1,0
+2026-08-26,first,pd_additions,shipped model 0.999971 (leaky),1,0
+2026-08-26,first,pd_additions,CHOSEN crypto word + clean logit>=6,1,0
+2026-08-27,first,pd_additions,all names,1,0
+2026-08-27,first,pd_additions,crypto brand or word,0,0
+2026-08-27,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-08-27,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-08-27,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-28,first,pd_additions,all names,10,0
+2026-08-28,first,pd_additions,crypto brand or word,0,0
+2026-08-28,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-08-28,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-08-28,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-29,first,pd_additions,all names,18,0
+2026-08-29,first,pd_additions,crypto brand or word,0,0
+2026-08-29,first,pd_additions,"clean model, 1% crypto FPR",1,0
+2026-08-29,first,pd_additions,shipped model 0.999971 (leaky),1,0
+2026-08-29,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-30,first,pd_additions,all names,1,0
+2026-08-30,first,pd_additions,crypto brand or word,0,0
+2026-08-30,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-08-30,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-08-30,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-08-31,first,pd_additions,all names,0,0
+2026-08-31,first,pd_additions,crypto brand or word,0,0
+2026-08-31,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-08-31,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-08-31,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-01,first,pd_additions,all names,5,0
+2026-09-01,first,pd_additions,crypto brand or word,0,0
+2026-09-01,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-09-01,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-09-01,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-02,first,pd_additions,all names,4,0
+2026-09-02,first,pd_additions,crypto brand or word,0,0
+2026-09-02,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-09-02,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-09-02,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-03,first,pd_additions,all names,57,0
+2026-09-03,first,pd_additions,crypto brand or word,0,0
+2026-09-03,first,pd_additions,"clean model, 1% crypto FPR",4,0
+2026-09-03,first,pd_additions,shipped model 0.999971 (leaky),4,0
+2026-09-03,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-04,first,pd_additions,all names,1,0
+2026-09-04,first,pd_additions,crypto brand or word,0,0
+2026-09-04,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-09-04,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-09-04,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-05,first,pd_additions,all names,0,0
+2026-09-05,first,pd_additions,crypto brand or word,0,0
+2026-09-05,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-09-05,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-09-05,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-06,first,pd_additions,all names,1,0
+2026-09-06,first,pd_additions,crypto brand or word,0,0
+2026-09-06,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-09-06,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-09-06,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-07,first,pd_additions,all names,0,0
+2026-09-07,first,pd_additions,crypto brand or word,0,0
+2026-09-07,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-09-07,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-09-07,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-08,first,pd_additions,all names,1,0
+2026-09-08,first,pd_additions,crypto brand or word,0,0
+2026-09-08,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-09-08,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-09-08,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-09,first,pd_additions,all names,3,0
+2026-09-09,first,pd_additions,crypto brand or word,0,0
+2026-09-09,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-09-09,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-09-09,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-10,first,pd_additions,all names,5,0
+2026-09-10,first,pd_additions,crypto brand or word,0,0
+2026-09-10,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-09-10,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-09-10,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-11,first,pd_additions,all names,0,0
+2026-09-11,first,pd_additions,crypto brand or word,0,0
+2026-09-11,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-09-11,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-09-11,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-12,first,pd_additions,all names,1,0
+2026-09-12,first,pd_additions,crypto brand or word,0,0
+2026-09-12,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-09-12,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-09-12,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-13,first,pd_additions,all names,1,0
+2026-09-13,first,pd_additions,crypto brand or word,0,0
+2026-09-13,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-09-13,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-09-13,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-14,first,pd_additions,all names,0,0
+2026-09-14,first,pd_additions,crypto brand or word,0,0
+2026-09-14,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-09-14,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-09-14,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-15,first,pd_additions,all names,1,0
+2026-09-15,first,pd_additions,crypto brand or word,0,0
+2026-09-15,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-09-15,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-09-15,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-16,first,pd_additions,all names,0,0
+2026-09-16,first,pd_additions,crypto brand or word,0,0
+2026-09-16,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-09-16,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-09-16,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-17,first,pd_additions,all names,1,0
+2026-09-17,first,pd_additions,crypto brand or word,0,0
+2026-09-17,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-09-17,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-09-17,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-18,first,pd_additions,all names,1,0
+2026-09-18,first,pd_additions,crypto brand or word,0,0
+2026-09-18,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-09-18,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-09-18,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-19,first,pd_additions,all names,4,0
+2026-09-19,first,pd_additions,crypto brand or word,0,0
+2026-09-19,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-09-19,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-09-19,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-20,first,pd_additions,all names,0,0
+2026-09-20,first,pd_additions,crypto brand or word,0,0
+2026-09-20,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-09-20,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-09-20,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-21,first,pd_additions,all names,0,0
+2026-09-21,first,pd_additions,crypto brand or word,0,0
+2026-09-21,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-09-21,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-09-21,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-22,first,pd_additions,all names,0,0
+2026-09-22,first,pd_additions,crypto brand or word,0,0
+2026-09-22,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-09-22,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-09-22,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-23,first,pd_additions,all names,1,0
+2026-09-23,first,pd_additions,crypto brand or word,0,0
+2026-09-23,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-09-23,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-09-23,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-24,first,pd_additions,all names,3,0
+2026-09-24,first,pd_additions,crypto brand or word,1,0
+2026-09-24,first,pd_additions,"clean model, 1% crypto FPR",1,0
+2026-09-24,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-09-24,first,pd_additions,CHOSEN crypto word + clean logit>=6,1,0
+2026-09-25,first,pd_additions,all names,7,0
+2026-09-25,first,pd_additions,crypto brand or word,0,0
+2026-09-25,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-09-25,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-09-25,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-26,first,pd_additions,all names,0,0
+2026-09-26,first,pd_additions,crypto brand or word,0,0
+2026-09-26,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-09-26,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-09-26,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-27,first,pd_additions,all names,40,0
+2026-09-27,first,pd_additions,crypto brand or word,3,0
+2026-09-27,first,pd_additions,"clean model, 1% crypto FPR",3,0
+2026-09-27,first,pd_additions,shipped model 0.999971 (leaky),3,0
+2026-09-27,first,pd_additions,CHOSEN crypto word + clean logit>=6,3,0
+2026-09-28,first,pd_additions,all names,8,0
+2026-09-28,first,pd_additions,crypto brand or word,0,0
+2026-09-28,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-09-28,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-09-28,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-09-29,first,pd_additions,all names,3,0
+2026-09-29,first,pd_additions,crypto brand or word,1,0
+2026-09-29,first,pd_additions,"clean model, 1% crypto FPR",1,0
+2026-09-29,first,pd_additions,shipped model 0.999971 (leaky),1,0
+2026-09-29,first,pd_additions,CHOSEN crypto word + clean logit>=6,1,0
+2026-09-30,first,pd_additions,all names,1,0
+2026-09-30,first,pd_additions,crypto brand or word,0,0
+2026-09-30,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-09-30,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-09-30,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-01,first,pd_additions,all names,54,0
+2026-10-01,first,pd_additions,crypto brand or word,0,0
+2026-10-01,first,pd_additions,"clean model, 1% crypto FPR",2,0
+2026-10-01,first,pd_additions,shipped model 0.999971 (leaky),1,0
+2026-10-01,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-02,first,pd_additions,all names,0,0
+2026-10-02,first,pd_additions,crypto brand or word,0,0
+2026-10-02,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-10-02,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-10-02,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-03,first,pd_additions,all names,4,0
+2026-10-03,first,pd_additions,crypto brand or word,0,0
+2026-10-03,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-10-03,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-10-03,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-04,first,pd_additions,all names,0,0
+2026-10-04,first,pd_additions,crypto brand or word,0,0
+2026-10-04,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-10-04,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-10-04,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-05,first,pd_additions,all names,0,0
+2026-10-05,first,pd_additions,crypto brand or word,0,0
+2026-10-05,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-10-05,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-10-05,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-06,first,pd_additions,all names,0,0
+2026-10-06,first,pd_additions,crypto brand or word,0,0
+2026-10-06,first,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-10-06,first,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-10-06,first,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-07,second,openphish,all names,59,0
+2026-10-07,second,openphish,crypto brand or word,3,0
+2026-10-07,second,openphish,"clean model, 1% crypto FPR",4,0
+2026-10-07,second,openphish,shipped model 0.999971 (leaky),4,0
+2026-10-07,second,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-10-08,second,openphish,all names,83,0
+2026-10-08,second,openphish,crypto brand or word,0,0
+2026-10-08,second,openphish,"clean model, 1% crypto FPR",3,0
+2026-10-08,second,openphish,shipped model 0.999971 (leaky),3,0
+2026-10-08,second,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-09,second,openphish,all names,84,0
+2026-10-09,second,openphish,crypto brand or word,1,0
+2026-10-09,second,openphish,"clean model, 1% crypto FPR",3,0
+2026-10-09,second,openphish,shipped model 0.999971 (leaky),2,0
+2026-10-09,second,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-10,second,openphish,all names,56,0
+2026-10-10,second,openphish,crypto brand or word,1,0
+2026-10-10,second,openphish,"clean model, 1% crypto FPR",2,0
+2026-10-10,second,openphish,shipped model 0.999971 (leaky),1,0
+2026-10-10,second,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-10-11,second,openphish,all names,59,1
+2026-10-11,second,openphish,crypto brand or word,2,0
+2026-10-11,second,openphish,"clean model, 1% crypto FPR",3,1
+2026-10-11,second,openphish,shipped model 0.999971 (leaky),3,1
+2026-10-11,second,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-10-12,second,openphish,all names,61,1
+2026-10-12,second,openphish,crypto brand or word,1,1
+2026-10-12,second,openphish,"clean model, 1% crypto FPR",2,0
+2026-10-12,second,openphish,shipped model 0.999971 (leaky),1,0
+2026-10-12,second,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-13,second,openphish,all names,64,0
+2026-10-13,second,openphish,crypto brand or word,3,0
+2026-10-13,second,openphish,"clean model, 1% crypto FPR",2,0
+2026-10-13,second,openphish,shipped model 0.999971 (leaky),2,0
+2026-10-13,second,openphish,CHOSEN crypto word + clean logit>=6,3,0
+2026-10-14,second,openphish,all names,66,0
+2026-10-14,second,openphish,crypto brand or word,0,0
+2026-10-14,second,openphish,"clean model, 1% crypto FPR",3,0
+2026-10-14,second,openphish,shipped model 0.999971 (leaky),4,0
+2026-10-14,second,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-15,second,openphish,all names,61,0
+2026-10-15,second,openphish,crypto brand or word,7,0
+2026-10-15,second,openphish,"clean model, 1% crypto FPR",5,0
+2026-10-15,second,openphish,shipped model 0.999971 (leaky),5,0
+2026-10-15,second,openphish,CHOSEN crypto word + clean logit>=6,6,0
+2026-10-16,second,openphish,all names,53,0
+2026-10-16,second,openphish,crypto brand or word,1,0
+2026-10-16,second,openphish,"clean model, 1% crypto FPR",1,0
+2026-10-16,second,openphish,shipped model 0.999971 (leaky),0,0
+2026-10-16,second,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-10-17,second,openphish,all names,62,1
+2026-10-17,second,openphish,crypto brand or word,9,0
+2026-10-17,second,openphish,"clean model, 1% crypto FPR",8,0
+2026-10-17,second,openphish,shipped model 0.999971 (leaky),7,0
+2026-10-17,second,openphish,CHOSEN crypto word + clean logit>=6,7,0
+2026-10-18,second,openphish,all names,64,0
+2026-10-18,second,openphish,crypto brand or word,2,0
+2026-10-18,second,openphish,"clean model, 1% crypto FPR",4,0
+2026-10-18,second,openphish,shipped model 0.999971 (leaky),2,0
+2026-10-18,second,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-10-19,second,openphish,all names,49,4
+2026-10-19,second,openphish,crypto brand or word,1,0
+2026-10-19,second,openphish,"clean model, 1% crypto FPR",2,0
+2026-10-19,second,openphish,shipped model 0.999971 (leaky),2,0
+2026-10-19,second,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-10-20,second,openphish,all names,75,3
+2026-10-20,second,openphish,crypto brand or word,5,0
+2026-10-20,second,openphish,"clean model, 1% crypto FPR",5,0
+2026-10-20,second,openphish,shipped model 0.999971 (leaky),4,0
+2026-10-20,second,openphish,CHOSEN crypto word + clean logit>=6,4,0
+2026-10-21,second,openphish,all names,44,0
+2026-10-21,second,openphish,crypto brand or word,1,0
+2026-10-21,second,openphish,"clean model, 1% crypto FPR",2,0
+2026-10-21,second,openphish,shipped model 0.999971 (leaky),1,0
+2026-10-21,second,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-10-22,second,openphish,all names,75,0
+2026-10-22,second,openphish,crypto brand or word,0,0
+2026-10-22,second,openphish,"clean model, 1% crypto FPR",0,0
+2026-10-22,second,openphish,shipped model 0.999971 (leaky),0,0
+2026-10-22,second,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-23,second,openphish,all names,108,0
+2026-10-23,second,openphish,crypto brand or word,1,0
+2026-10-23,second,openphish,"clean model, 1% crypto FPR",5,0
+2026-10-23,second,openphish,shipped model 0.999971 (leaky),3,0
+2026-10-23,second,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-10-24,second,openphish,all names,103,0
+2026-10-24,second,openphish,crypto brand or word,10,0
+2026-10-24,second,openphish,"clean model, 1% crypto FPR",12,0
+2026-10-24,second,openphish,shipped model 0.999971 (leaky),9,0
+2026-10-24,second,openphish,CHOSEN crypto word + clean logit>=6,10,0
+2026-10-25,second,openphish,all names,59,0
+2026-10-25,second,openphish,crypto brand or word,2,0
+2026-10-25,second,openphish,"clean model, 1% crypto FPR",3,0
+2026-10-25,second,openphish,shipped model 0.999971 (leaky),3,0
+2026-10-25,second,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-10-26,second,openphish,all names,57,0
+2026-10-26,second,openphish,crypto brand or word,1,0
+2026-10-26,second,openphish,"clean model, 1% crypto FPR",1,0
+2026-10-26,second,openphish,shipped model 0.999971 (leaky),1,0
+2026-10-26,second,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-10-27,second,openphish,all names,72,0
+2026-10-27,second,openphish,crypto brand or word,2,0
+2026-10-27,second,openphish,"clean model, 1% crypto FPR",3,0
+2026-10-27,second,openphish,shipped model 0.999971 (leaky),1,0
+2026-10-27,second,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-10-28,second,openphish,all names,46,0
+2026-10-28,second,openphish,crypto brand or word,0,0
+2026-10-28,second,openphish,"clean model, 1% crypto FPR",1,0
+2026-10-28,second,openphish,shipped model 0.999971 (leaky),1,0
+2026-10-28,second,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-29,second,openphish,all names,129,0
+2026-10-29,second,openphish,crypto brand or word,4,0
+2026-10-29,second,openphish,"clean model, 1% crypto FPR",5,0
+2026-10-29,second,openphish,shipped model 0.999971 (leaky),5,0
+2026-10-29,second,openphish,CHOSEN crypto word + clean logit>=6,4,0
+2026-10-30,second,openphish,all names,93,1
+2026-10-30,second,openphish,crypto brand or word,4,1
+2026-10-30,second,openphish,"clean model, 1% crypto FPR",5,1
+2026-10-30,second,openphish,shipped model 0.999971 (leaky),4,1
+2026-10-30,second,openphish,CHOSEN crypto word + clean logit>=6,4,1
+2026-10-31,second,openphish,all names,92,0
+2026-10-31,second,openphish,crypto brand or word,2,0
+2026-10-31,second,openphish,"clean model, 1% crypto FPR",3,0
+2026-10-31,second,openphish,shipped model 0.999971 (leaky),2,0
+2026-10-31,second,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-11-01,second,openphish,all names,81,1
+2026-11-01,second,openphish,crypto brand or word,2,0
+2026-11-01,second,openphish,"clean model, 1% crypto FPR",4,0
+2026-11-01,second,openphish,shipped model 0.999971 (leaky),0,0
+2026-11-01,second,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-11-02,second,openphish,all names,50,0
+2026-11-02,second,openphish,crypto brand or word,2,0
+2026-11-02,second,openphish,"clean model, 1% crypto FPR",0,0
+2026-11-02,second,openphish,shipped model 0.999971 (leaky),0,0
+2026-11-02,second,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-11-03,second,openphish,all names,75,0
+2026-11-03,second,openphish,crypto brand or word,4,0
+2026-11-03,second,openphish,"clean model, 1% crypto FPR",4,0
+2026-11-03,second,openphish,shipped model 0.999971 (leaky),2,0
+2026-11-03,second,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-11-04,second,openphish,all names,175,0
+2026-11-04,second,openphish,crypto brand or word,6,0
+2026-11-04,second,openphish,"clean model, 1% crypto FPR",8,0
+2026-11-04,second,openphish,shipped model 0.999971 (leaky),8,0
+2026-11-04,second,openphish,CHOSEN crypto word + clean logit>=6,6,0
+2026-11-05,second,openphish,all names,92,0
+2026-11-05,second,openphish,crypto brand or word,1,0
+2026-11-05,second,openphish,"clean model, 1% crypto FPR",4,0
+2026-11-05,second,openphish,shipped model 0.999971 (leaky),3,0
+2026-11-05,second,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-11-06,second,openphish,all names,102,1
+2026-11-06,second,openphish,crypto brand or word,3,0
+2026-11-06,second,openphish,"clean model, 1% crypto FPR",5,0
+2026-11-06,second,openphish,shipped model 0.999971 (leaky),5,0
+2026-11-06,second,openphish,CHOSEN crypto word + clean logit>=6,3,0
+2026-11-07,second,openphish,all names,102,1
+2026-11-07,second,openphish,crypto brand or word,2,0
+2026-11-07,second,openphish,"clean model, 1% crypto FPR",5,1
+2026-11-07,second,openphish,shipped model 0.999971 (leaky),5,1
+2026-11-07,second,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-11-08,second,openphish,all names,73,1
+2026-11-08,second,openphish,crypto brand or word,2,1
+2026-11-08,second,openphish,"clean model, 1% crypto FPR",2,0
+2026-11-08,second,openphish,shipped model 0.999971 (leaky),2,0
+2026-11-08,second,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-09,second,openphish,all names,59,0
+2026-11-09,second,openphish,crypto brand or word,7,0
+2026-11-09,second,openphish,"clean model, 1% crypto FPR",7,0
+2026-11-09,second,openphish,shipped model 0.999971 (leaky),5,0
+2026-11-09,second,openphish,CHOSEN crypto word + clean logit>=6,7,0
+2026-11-10,second,openphish,all names,91,0
+2026-11-10,second,openphish,crypto brand or word,2,0
+2026-11-10,second,openphish,"clean model, 1% crypto FPR",4,0
+2026-11-10,second,openphish,shipped model 0.999971 (leaky),2,0
+2026-11-10,second,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-11-11,second,openphish,all names,102,0
+2026-11-11,second,openphish,crypto brand or word,1,0
+2026-11-11,second,openphish,"clean model, 1% crypto FPR",5,0
+2026-11-11,second,openphish,shipped model 0.999971 (leaky),4,0
+2026-11-11,second,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-11-12,second,openphish,all names,121,0
+2026-11-12,second,openphish,crypto brand or word,6,0
+2026-11-12,second,openphish,"clean model, 1% crypto FPR",5,0
+2026-11-12,second,openphish,shipped model 0.999971 (leaky),3,0
+2026-11-12,second,openphish,CHOSEN crypto word + clean logit>=6,4,0
+2026-11-13,second,openphish,all names,75,2
+2026-11-13,second,openphish,crypto brand or word,1,0
+2026-11-13,second,openphish,"clean model, 1% crypto FPR",5,2
+2026-11-13,second,openphish,shipped model 0.999971 (leaky),5,2
+2026-11-13,second,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-11-14,second,openphish,all names,83,1
+2026-11-14,second,openphish,crypto brand or word,1,0
+2026-11-14,second,openphish,"clean model, 1% crypto FPR",6,0
+2026-11-14,second,openphish,shipped model 0.999971 (leaky),4,0
+2026-11-14,second,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-11-15,second,openphish,all names,55,0
+2026-11-15,second,openphish,crypto brand or word,2,0
+2026-11-15,second,openphish,"clean model, 1% crypto FPR",2,0
+2026-11-15,second,openphish,shipped model 0.999971 (leaky),3,0
+2026-11-15,second,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-11-16,second,openphish,all names,49,0
+2026-11-16,second,openphish,crypto brand or word,1,0
+2026-11-16,second,openphish,"clean model, 1% crypto FPR",4,0
+2026-11-16,second,openphish,shipped model 0.999971 (leaky),3,0
+2026-11-16,second,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-11-17,second,openphish,all names,72,0
+2026-11-17,second,openphish,crypto brand or word,2,0
+2026-11-17,second,openphish,"clean model, 1% crypto FPR",1,0
+2026-11-17,second,openphish,shipped model 0.999971 (leaky),2,0
+2026-11-17,second,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-11-18,second,openphish,all names,60,0
+2026-11-18,second,openphish,crypto brand or word,0,0
+2026-11-18,second,openphish,"clean model, 1% crypto FPR",5,0
+2026-11-18,second,openphish,shipped model 0.999971 (leaky),4,0
+2026-11-18,second,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-19,second,openphish,all names,55,0
+2026-11-19,second,openphish,crypto brand or word,2,0
+2026-11-19,second,openphish,"clean model, 1% crypto FPR",0,0
+2026-11-19,second,openphish,shipped model 0.999971 (leaky),1,0
+2026-11-19,second,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-11-20,second,openphish,all names,66,0
+2026-11-20,second,openphish,crypto brand or word,2,0
+2026-11-20,second,openphish,"clean model, 1% crypto FPR",3,0
+2026-11-20,second,openphish,shipped model 0.999971 (leaky),3,0
+2026-11-20,second,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-11-21,second,openphish,all names,57,0
+2026-11-21,second,openphish,crypto brand or word,3,0
+2026-11-21,second,openphish,"clean model, 1% crypto FPR",2,0
+2026-11-21,second,openphish,shipped model 0.999971 (leaky),2,0
+2026-11-21,second,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-11-22,second,openphish,all names,41,0
+2026-11-22,second,openphish,crypto brand or word,2,0
+2026-11-22,second,openphish,"clean model, 1% crypto FPR",1,0
+2026-11-22,second,openphish,shipped model 0.999971 (leaky),1,0
+2026-11-22,second,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-11-23,second,openphish,all names,57,0
+2026-11-23,second,openphish,crypto brand or word,0,0
+2026-11-23,second,openphish,"clean model, 1% crypto FPR",3,0
+2026-11-23,second,openphish,shipped model 0.999971 (leaky),3,0
+2026-11-23,second,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-24,second,openphish,all names,74,0
+2026-11-24,second,openphish,crypto brand or word,0,0
+2026-11-24,second,openphish,"clean model, 1% crypto FPR",1,0
+2026-11-24,second,openphish,shipped model 0.999971 (leaky),2,0
+2026-11-24,second,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-25,second,openphish,all names,46,1
+2026-11-25,second,openphish,crypto brand or word,0,0
+2026-11-25,second,openphish,"clean model, 1% crypto FPR",1,1
+2026-11-25,second,openphish,shipped model 0.999971 (leaky),1,1
+2026-11-25,second,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-26,second,openphish,all names,56,1
+2026-11-26,second,openphish,crypto brand or word,1,0
+2026-11-26,second,openphish,"clean model, 1% crypto FPR",4,0
+2026-11-26,second,openphish,shipped model 0.999971 (leaky),5,0
+2026-11-26,second,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-11-27,second,openphish,all names,71,0
+2026-11-27,second,openphish,crypto brand or word,0,0
+2026-11-27,second,openphish,"clean model, 1% crypto FPR",3,0
+2026-11-27,second,openphish,shipped model 0.999971 (leaky),3,0
+2026-11-27,second,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-28,second,openphish,all names,88,0
+2026-11-28,second,openphish,crypto brand or word,0,0
+2026-11-28,second,openphish,"clean model, 1% crypto FPR",3,0
+2026-11-28,second,openphish,shipped model 0.999971 (leaky),1,0
+2026-11-28,second,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-29,second,openphish,all names,52,0
+2026-11-29,second,openphish,crypto brand or word,0,0
+2026-11-29,second,openphish,"clean model, 1% crypto FPR",1,0
+2026-11-29,second,openphish,shipped model 0.999971 (leaky),1,0
+2026-11-29,second,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-30,second,openphish,all names,20,0
+2026-11-30,second,openphish,crypto brand or word,0,0
+2026-11-30,second,openphish,"clean model, 1% crypto FPR",0,0
+2026-11-30,second,openphish,shipped model 0.999971 (leaky),1,0
+2026-11-30,second,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-01,second,openphish,all names,45,0
+2026-12-01,second,openphish,crypto brand or word,1,0
+2026-12-01,second,openphish,"clean model, 1% crypto FPR",2,0
+2026-12-01,second,openphish,shipped model 0.999971 (leaky),2,0
+2026-12-01,second,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-12-02,second,openphish,all names,44,1
+2026-12-02,second,openphish,crypto brand or word,0,0
+2026-12-02,second,openphish,"clean model, 1% crypto FPR",1,1
+2026-12-02,second,openphish,shipped model 0.999971 (leaky),1,1
+2026-12-02,second,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-03,second,openphish,all names,74,0
+2026-12-03,second,openphish,crypto brand or word,0,0
+2026-12-03,second,openphish,"clean model, 1% crypto FPR",3,0
+2026-12-03,second,openphish,shipped model 0.999971 (leaky),0,0
+2026-12-03,second,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-04,second,openphish,all names,50,2
+2026-12-04,second,openphish,crypto brand or word,2,2
+2026-12-04,second,openphish,"clean model, 1% crypto FPR",2,2
+2026-12-04,second,openphish,shipped model 0.999971 (leaky),2,2
+2026-12-04,second,openphish,CHOSEN crypto word + clean logit>=6,2,2
+2026-12-05,second,openphish,all names,63,0
+2026-12-05,second,openphish,crypto brand or word,0,0
+2026-12-05,second,openphish,"clean model, 1% crypto FPR",1,0
+2026-12-05,second,openphish,shipped model 0.999971 (leaky),1,0
+2026-12-05,second,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-06,second,openphish,all names,48,0
+2026-12-06,second,openphish,crypto brand or word,1,0
+2026-12-06,second,openphish,"clean model, 1% crypto FPR",3,0
+2026-12-06,second,openphish,shipped model 0.999971 (leaky),3,0
+2026-12-06,second,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-12-07,second,openphish,all names,62,2
+2026-12-07,second,openphish,crypto brand or word,3,2
+2026-12-07,second,openphish,"clean model, 1% crypto FPR",3,1
+2026-12-07,second,openphish,shipped model 0.999971 (leaky),3,1
+2026-12-07,second,openphish,CHOSEN crypto word + clean logit>=6,2,1
+2026-12-08,second,openphish,all names,66,0
+2026-12-08,second,openphish,crypto brand or word,1,0
+2026-12-08,second,openphish,"clean model, 1% crypto FPR",3,0
+2026-12-08,second,openphish,shipped model 0.999971 (leaky),1,0
+2026-12-08,second,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-12-09,second,openphish,all names,65,1
+2026-12-09,second,openphish,crypto brand or word,0,0
+2026-12-09,second,openphish,"clean model, 1% crypto FPR",3,1
+2026-12-09,second,openphish,shipped model 0.999971 (leaky),3,1
+2026-12-09,second,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-10,second,openphish,all names,42,1
+2026-12-10,second,openphish,crypto brand or word,1,0
+2026-12-10,second,openphish,"clean model, 1% crypto FPR",0,0
+2026-12-10,second,openphish,shipped model 0.999971 (leaky),0,0
+2026-12-10,second,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-12-11,second,openphish,all names,51,0
+2026-12-11,second,openphish,crypto brand or word,1,0
+2026-12-11,second,openphish,"clean model, 1% crypto FPR",1,0
+2026-12-11,second,openphish,shipped model 0.999971 (leaky),2,0
+2026-12-11,second,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-12,second,openphish,all names,51,0
+2026-12-12,second,openphish,crypto brand or word,0,0
+2026-12-12,second,openphish,"clean model, 1% crypto FPR",1,0
+2026-12-12,second,openphish,shipped model 0.999971 (leaky),0,0
+2026-12-12,second,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-13,second,openphish,all names,52,0
+2026-12-13,second,openphish,crypto brand or word,5,0
+2026-12-13,second,openphish,"clean model, 1% crypto FPR",4,0
+2026-12-13,second,openphish,shipped model 0.999971 (leaky),3,0
+2026-12-13,second,openphish,CHOSEN crypto word + clean logit>=6,3,0
+2026-12-14,second,openphish,all names,49,1
+2026-12-14,second,openphish,crypto brand or word,1,0
+2026-12-14,second,openphish,"clean model, 1% crypto FPR",1,0
+2026-12-14,second,openphish,shipped model 0.999971 (leaky),1,0
+2026-12-14,second,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-15,second,openphish,all names,76,0
+2026-12-15,second,openphish,crypto brand or word,2,0
+2026-12-15,second,openphish,"clean model, 1% crypto FPR",3,0
+2026-12-15,second,openphish,shipped model 0.999971 (leaky),4,0
+2026-12-15,second,openphish,CHOSEN crypto word + clean logit>=6,2,0
+2026-12-16,second,openphish,all names,68,0
+2026-12-16,second,openphish,crypto brand or word,0,0
+2026-12-16,second,openphish,"clean model, 1% crypto FPR",0,0
+2026-12-16,second,openphish,shipped model 0.999971 (leaky),0,0
+2026-12-16,second,openphish,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-17,second,openphish,all names,60,0
+2026-12-17,second,openphish,crypto brand or word,1,0
+2026-12-17,second,openphish,"clean model, 1% crypto FPR",1,0
+2026-12-17,second,openphish,shipped model 0.999971 (leaky),1,0
+2026-12-17,second,openphish,CHOSEN crypto word + clean logit>=6,1,0
+2026-10-07,second,pd_active,all names,0,0
+2026-10-07,second,pd_active,crypto brand or word,0,0
+2026-10-07,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-07,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-07,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-08,second,pd_active,all names,0,0
+2026-10-08,second,pd_active,crypto brand or word,0,0
+2026-10-08,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-08,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-08,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-09,second,pd_active,all names,0,0
+2026-10-09,second,pd_active,crypto brand or word,0,0
+2026-10-09,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-09,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-09,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-10,second,pd_active,all names,0,0
+2026-10-10,second,pd_active,crypto brand or word,0,0
+2026-10-10,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-10,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-10,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-11,second,pd_active,all names,0,0
+2026-10-11,second,pd_active,crypto brand or word,0,0
+2026-10-11,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-11,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-11,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-12,second,pd_active,all names,0,0
+2026-10-12,second,pd_active,crypto brand or word,0,0
+2026-10-12,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-12,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-12,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-13,second,pd_active,all names,0,0
+2026-10-13,second,pd_active,crypto brand or word,0,0
+2026-10-13,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-13,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-13,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-14,second,pd_active,all names,0,0
+2026-10-14,second,pd_active,crypto brand or word,0,0
+2026-10-14,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-14,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-14,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-15,second,pd_active,all names,0,0
+2026-10-15,second,pd_active,crypto brand or word,0,0
+2026-10-15,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-15,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-15,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-16,second,pd_active,all names,0,0
+2026-10-16,second,pd_active,crypto brand or word,0,0
+2026-10-16,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-16,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-16,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-17,second,pd_active,all names,0,0
+2026-10-17,second,pd_active,crypto brand or word,0,0
+2026-10-17,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-17,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-17,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-18,second,pd_active,all names,0,0
+2026-10-18,second,pd_active,crypto brand or word,0,0
+2026-10-18,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-18,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-18,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-19,second,pd_active,all names,0,0
+2026-10-19,second,pd_active,crypto brand or word,0,0
+2026-10-19,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-19,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-19,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-20,second,pd_active,all names,0,0
+2026-10-20,second,pd_active,crypto brand or word,0,0
+2026-10-20,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-20,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-20,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-21,second,pd_active,all names,0,0
+2026-10-21,second,pd_active,crypto brand or word,0,0
+2026-10-21,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-21,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-21,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-22,second,pd_active,all names,0,0
+2026-10-22,second,pd_active,crypto brand or word,0,0
+2026-10-22,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-22,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-22,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-23,second,pd_active,all names,0,0
+2026-10-23,second,pd_active,crypto brand or word,0,0
+2026-10-23,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-23,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-23,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-24,second,pd_active,all names,0,0
+2026-10-24,second,pd_active,crypto brand or word,0,0
+2026-10-24,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-24,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-24,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-25,second,pd_active,all names,0,0
+2026-10-25,second,pd_active,crypto brand or word,0,0
+2026-10-25,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-25,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-25,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-26,second,pd_active,all names,0,0
+2026-10-26,second,pd_active,crypto brand or word,0,0
+2026-10-26,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-26,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-26,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-27,second,pd_active,all names,0,0
+2026-10-27,second,pd_active,crypto brand or word,0,0
+2026-10-27,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-27,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-27,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-28,second,pd_active,all names,0,0
+2026-10-28,second,pd_active,crypto brand or word,0,0
+2026-10-28,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-28,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-28,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-29,second,pd_active,all names,0,0
+2026-10-29,second,pd_active,crypto brand or word,0,0
+2026-10-29,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-29,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-29,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-30,second,pd_active,all names,0,0
+2026-10-30,second,pd_active,crypto brand or word,0,0
+2026-10-30,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-30,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-30,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-31,second,pd_active,all names,0,0
+2026-10-31,second,pd_active,crypto brand or word,0,0
+2026-10-31,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-10-31,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-10-31,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-01,second,pd_active,all names,0,0
+2026-11-01,second,pd_active,crypto brand or word,0,0
+2026-11-01,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-01,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-01,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-02,second,pd_active,all names,0,0
+2026-11-02,second,pd_active,crypto brand or word,0,0
+2026-11-02,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-02,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-02,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-03,second,pd_active,all names,0,0
+2026-11-03,second,pd_active,crypto brand or word,0,0
+2026-11-03,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-03,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-03,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-04,second,pd_active,all names,0,0
+2026-11-04,second,pd_active,crypto brand or word,0,0
+2026-11-04,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-04,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-04,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-05,second,pd_active,all names,0,0
+2026-11-05,second,pd_active,crypto brand or word,0,0
+2026-11-05,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-05,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-05,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-06,second,pd_active,all names,0,0
+2026-11-06,second,pd_active,crypto brand or word,0,0
+2026-11-06,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-06,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-06,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-07,second,pd_active,all names,0,0
+2026-11-07,second,pd_active,crypto brand or word,0,0
+2026-11-07,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-07,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-07,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-08,second,pd_active,all names,0,0
+2026-11-08,second,pd_active,crypto brand or word,0,0
+2026-11-08,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-08,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-08,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-09,second,pd_active,all names,0,0
+2026-11-09,second,pd_active,crypto brand or word,0,0
+2026-11-09,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-09,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-09,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-10,second,pd_active,all names,0,0
+2026-11-10,second,pd_active,crypto brand or word,0,0
+2026-11-10,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-10,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-10,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-11,second,pd_active,all names,0,0
+2026-11-11,second,pd_active,crypto brand or word,0,0
+2026-11-11,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-11,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-11,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-12,second,pd_active,all names,0,0
+2026-11-12,second,pd_active,crypto brand or word,0,0
+2026-11-12,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-12,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-12,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-13,second,pd_active,all names,0,0
+2026-11-13,second,pd_active,crypto brand or word,0,0
+2026-11-13,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-13,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-13,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-14,second,pd_active,all names,0,0
+2026-11-14,second,pd_active,crypto brand or word,0,0
+2026-11-14,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-14,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-14,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-15,second,pd_active,all names,0,0
+2026-11-15,second,pd_active,crypto brand or word,0,0
+2026-11-15,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-15,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-15,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-16,second,pd_active,all names,0,0
+2026-11-16,second,pd_active,crypto brand or word,0,0
+2026-11-16,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-16,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-16,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-17,second,pd_active,all names,0,0
+2026-11-17,second,pd_active,crypto brand or word,0,0
+2026-11-17,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-17,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-17,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-18,second,pd_active,all names,0,0
+2026-11-18,second,pd_active,crypto brand or word,0,0
+2026-11-18,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-18,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-18,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-19,second,pd_active,all names,0,0
+2026-11-19,second,pd_active,crypto brand or word,0,0
+2026-11-19,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-19,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-19,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-20,second,pd_active,all names,0,0
+2026-11-20,second,pd_active,crypto brand or word,0,0
+2026-11-20,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-20,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-20,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-21,second,pd_active,all names,0,0
+2026-11-21,second,pd_active,crypto brand or word,0,0
+2026-11-21,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-21,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-21,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-22,second,pd_active,all names,0,0
+2026-11-22,second,pd_active,crypto brand or word,0,0
+2026-11-22,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-22,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-22,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-23,second,pd_active,all names,0,0
+2026-11-23,second,pd_active,crypto brand or word,0,0
+2026-11-23,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-23,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-23,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-24,second,pd_active,all names,0,0
+2026-11-24,second,pd_active,crypto brand or word,0,0
+2026-11-24,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-24,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-24,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-25,second,pd_active,all names,0,0
+2026-11-25,second,pd_active,crypto brand or word,0,0
+2026-11-25,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-25,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-25,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-26,second,pd_active,all names,0,0
+2026-11-26,second,pd_active,crypto brand or word,0,0
+2026-11-26,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-26,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-26,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-27,second,pd_active,all names,0,0
+2026-11-27,second,pd_active,crypto brand or word,0,0
+2026-11-27,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-27,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-27,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-28,second,pd_active,all names,0,0
+2026-11-28,second,pd_active,crypto brand or word,0,0
+2026-11-28,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-28,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-28,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-29,second,pd_active,all names,0,0
+2026-11-29,second,pd_active,crypto brand or word,0,0
+2026-11-29,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-29,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-29,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-30,second,pd_active,all names,0,0
+2026-11-30,second,pd_active,crypto brand or word,0,0
+2026-11-30,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-11-30,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-11-30,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-01,second,pd_active,all names,0,0
+2026-12-01,second,pd_active,crypto brand or word,0,0
+2026-12-01,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-12-01,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-12-01,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-02,second,pd_active,all names,0,0
+2026-12-02,second,pd_active,crypto brand or word,0,0
+2026-12-02,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-12-02,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-12-02,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-03,second,pd_active,all names,0,0
+2026-12-03,second,pd_active,crypto brand or word,0,0
+2026-12-03,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-12-03,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-12-03,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-04,second,pd_active,all names,0,0
+2026-12-04,second,pd_active,crypto brand or word,0,0
+2026-12-04,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-12-04,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-12-04,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-05,second,pd_active,all names,0,0
+2026-12-05,second,pd_active,crypto brand or word,0,0
+2026-12-05,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-12-05,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-12-05,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-06,second,pd_active,all names,0,0
+2026-12-06,second,pd_active,crypto brand or word,0,0
+2026-12-06,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-12-06,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-12-06,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-07,second,pd_active,all names,550,10
+2026-12-07,second,pd_active,crypto brand or word,20,8
+2026-12-07,second,pd_active,"clean model, 1% crypto FPR",38,4
+2026-12-07,second,pd_active,shipped model 0.999971 (leaky),22,2
+2026-12-07,second,pd_active,CHOSEN crypto word + clean logit>=6,8,4
+2026-12-08,second,pd_active,all names,3,0
+2026-12-08,second,pd_active,crypto brand or word,0,0
+2026-12-08,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-12-08,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-12-08,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-09,second,pd_active,all names,1,0
+2026-12-09,second,pd_active,crypto brand or word,0,0
+2026-12-09,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-12-09,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-12-09,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-10,second,pd_active,all names,2,0
+2026-12-10,second,pd_active,crypto brand or word,0,0
+2026-12-10,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-12-10,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-12-10,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-11,second,pd_active,all names,2,0
+2026-12-11,second,pd_active,crypto brand or word,0,0
+2026-12-11,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-12-11,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-12-11,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-12,second,pd_active,all names,0,0
+2026-12-12,second,pd_active,crypto brand or word,0,0
+2026-12-12,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-12-12,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-12-12,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-13,second,pd_active,all names,0,0
+2026-12-13,second,pd_active,crypto brand or word,0,0
+2026-12-13,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-12-13,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-12-13,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-14,second,pd_active,all names,0,0
+2026-12-14,second,pd_active,crypto brand or word,0,0
+2026-12-14,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-12-14,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-12-14,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-15,second,pd_active,all names,0,0
+2026-12-15,second,pd_active,crypto brand or word,0,0
+2026-12-15,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-12-15,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-12-15,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-16,second,pd_active,all names,0,0
+2026-12-16,second,pd_active,crypto brand or word,0,0
+2026-12-16,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-12-16,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-12-16,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-17,second,pd_active,all names,0,0
+2026-12-17,second,pd_active,crypto brand or word,0,0
+2026-12-17,second,pd_active,"clean model, 1% crypto FPR",0,0
+2026-12-17,second,pd_active,shipped model 0.999971 (leaky),0,0
+2026-12-17,second,pd_active,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-07,second,pd_additions,all names,18,0
+2026-10-07,second,pd_additions,crypto brand or word,0,0
+2026-10-07,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-10-07,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-10-07,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-08,second,pd_additions,all names,0,0
+2026-10-08,second,pd_additions,crypto brand or word,0,0
+2026-10-08,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-10-08,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-10-08,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-09,second,pd_additions,all names,1,0
+2026-10-09,second,pd_additions,crypto brand or word,0,0
+2026-10-09,second,pd_additions,"clean model, 1% crypto FPR",1,0
+2026-10-09,second,pd_additions,shipped model 0.999971 (leaky),1,0
+2026-10-09,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-10,second,pd_additions,all names,28,0
+2026-10-10,second,pd_additions,crypto brand or word,0,0
+2026-10-10,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-10-10,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-10-10,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-11,second,pd_additions,all names,14,0
+2026-10-11,second,pd_additions,crypto brand or word,0,0
+2026-10-11,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-10-11,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-10-11,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-12,second,pd_additions,all names,0,0
+2026-10-12,second,pd_additions,crypto brand or word,0,0
+2026-10-12,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-10-12,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-10-12,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-13,second,pd_additions,all names,0,0
+2026-10-13,second,pd_additions,crypto brand or word,0,0
+2026-10-13,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-10-13,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-10-13,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-14,second,pd_additions,all names,2,0
+2026-10-14,second,pd_additions,crypto brand or word,0,0
+2026-10-14,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-10-14,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-10-14,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-15,second,pd_additions,all names,4,0
+2026-10-15,second,pd_additions,crypto brand or word,0,0
+2026-10-15,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-10-15,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-10-15,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-16,second,pd_additions,all names,5,0
+2026-10-16,second,pd_additions,crypto brand or word,0,0
+2026-10-16,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-10-16,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-10-16,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-17,second,pd_additions,all names,7,7
+2026-10-17,second,pd_additions,crypto brand or word,4,4
+2026-10-17,second,pd_additions,"clean model, 1% crypto FPR",1,1
+2026-10-17,second,pd_additions,shipped model 0.999971 (leaky),2,2
+2026-10-17,second,pd_additions,CHOSEN crypto word + clean logit>=6,2,2
+2026-10-18,second,pd_additions,all names,0,0
+2026-10-18,second,pd_additions,crypto brand or word,0,0
+2026-10-18,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-10-18,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-10-18,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-19,second,pd_additions,all names,1,0
+2026-10-19,second,pd_additions,crypto brand or word,0,0
+2026-10-19,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-10-19,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-10-19,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-20,second,pd_additions,all names,5,0
+2026-10-20,second,pd_additions,crypto brand or word,0,0
+2026-10-20,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-10-20,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-10-20,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-21,second,pd_additions,all names,0,0
+2026-10-21,second,pd_additions,crypto brand or word,0,0
+2026-10-21,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-10-21,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-10-21,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-22,second,pd_additions,all names,0,0
+2026-10-22,second,pd_additions,crypto brand or word,0,0
+2026-10-22,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-10-22,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-10-22,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-23,second,pd_additions,all names,2,1
+2026-10-23,second,pd_additions,crypto brand or word,0,0
+2026-10-23,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-10-23,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-10-23,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-24,second,pd_additions,all names,1,0
+2026-10-24,second,pd_additions,crypto brand or word,0,0
+2026-10-24,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-10-24,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-10-24,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-25,second,pd_additions,all names,0,0
+2026-10-25,second,pd_additions,crypto brand or word,0,0
+2026-10-25,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-10-25,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-10-25,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-26,second,pd_additions,all names,1,0
+2026-10-26,second,pd_additions,crypto brand or word,0,0
+2026-10-26,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-10-26,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-10-26,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-27,second,pd_additions,all names,5,0
+2026-10-27,second,pd_additions,crypto brand or word,0,0
+2026-10-27,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-10-27,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-10-27,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-28,second,pd_additions,all names,2,0
+2026-10-28,second,pd_additions,crypto brand or word,0,0
+2026-10-28,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-10-28,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-10-28,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-29,second,pd_additions,all names,0,0
+2026-10-29,second,pd_additions,crypto brand or word,0,0
+2026-10-29,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-10-29,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-10-29,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-30,second,pd_additions,all names,2,0
+2026-10-30,second,pd_additions,crypto brand or word,0,0
+2026-10-30,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-10-30,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-10-30,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-10-31,second,pd_additions,all names,3,0
+2026-10-31,second,pd_additions,crypto brand or word,0,0
+2026-10-31,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-10-31,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-10-31,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-01,second,pd_additions,all names,16,7
+2026-11-01,second,pd_additions,crypto brand or word,7,4
+2026-11-01,second,pd_additions,"clean model, 1% crypto FPR",4,3
+2026-11-01,second,pd_additions,shipped model 0.999971 (leaky),4,3
+2026-11-01,second,pd_additions,CHOSEN crypto word + clean logit>=6,4,4
+2026-11-02,second,pd_additions,all names,0,0
+2026-11-02,second,pd_additions,crypto brand or word,0,0
+2026-11-02,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-11-02,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-11-02,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-03,second,pd_additions,all names,0,0
+2026-11-03,second,pd_additions,crypto brand or word,0,0
+2026-11-03,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-11-03,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-11-03,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-04,second,pd_additions,all names,0,0
+2026-11-04,second,pd_additions,crypto brand or word,0,0
+2026-11-04,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-11-04,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-11-04,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-05,second,pd_additions,all names,0,0
+2026-11-05,second,pd_additions,crypto brand or word,0,0
+2026-11-05,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-11-05,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-11-05,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-06,second,pd_additions,all names,11,4
+2026-11-06,second,pd_additions,crypto brand or word,5,2
+2026-11-06,second,pd_additions,"clean model, 1% crypto FPR",3,2
+2026-11-06,second,pd_additions,shipped model 0.999971 (leaky),3,2
+2026-11-06,second,pd_additions,CHOSEN crypto word + clean logit>=6,3,2
+2026-11-07,second,pd_additions,all names,55,0
+2026-11-07,second,pd_additions,crypto brand or word,0,0
+2026-11-07,second,pd_additions,"clean model, 1% crypto FPR",2,0
+2026-11-07,second,pd_additions,shipped model 0.999971 (leaky),2,0
+2026-11-07,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-08,second,pd_additions,all names,0,0
+2026-11-08,second,pd_additions,crypto brand or word,0,0
+2026-11-08,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-11-08,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-11-08,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-09,second,pd_additions,all names,17,0
+2026-11-09,second,pd_additions,crypto brand or word,0,0
+2026-11-09,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-11-09,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-11-09,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-10,second,pd_additions,all names,2,0
+2026-11-10,second,pd_additions,crypto brand or word,0,0
+2026-11-10,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-11-10,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-11-10,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-11,second,pd_additions,all names,1,0
+2026-11-11,second,pd_additions,crypto brand or word,0,0
+2026-11-11,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-11-11,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-11-11,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-12,second,pd_additions,all names,16,1
+2026-11-12,second,pd_additions,crypto brand or word,3,1
+2026-11-12,second,pd_additions,"clean model, 1% crypto FPR",2,0
+2026-11-12,second,pd_additions,shipped model 0.999971 (leaky),1,1
+2026-11-12,second,pd_additions,CHOSEN crypto word + clean logit>=6,3,1
+2026-11-13,second,pd_additions,all names,4,0
+2026-11-13,second,pd_additions,crypto brand or word,0,0
+2026-11-13,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-11-13,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-11-13,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-14,second,pd_additions,all names,6,0
+2026-11-14,second,pd_additions,crypto brand or word,0,0
+2026-11-14,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-11-14,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-11-14,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-15,second,pd_additions,all names,0,0
+2026-11-15,second,pd_additions,crypto brand or word,0,0
+2026-11-15,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-11-15,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-11-15,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-16,second,pd_additions,all names,10,5
+2026-11-16,second,pd_additions,crypto brand or word,4,4
+2026-11-16,second,pd_additions,"clean model, 1% crypto FPR",5,5
+2026-11-16,second,pd_additions,shipped model 0.999971 (leaky),5,5
+2026-11-16,second,pd_additions,CHOSEN crypto word + clean logit>=6,4,4
+2026-11-17,second,pd_additions,all names,265,0
+2026-11-17,second,pd_additions,crypto brand or word,1,0
+2026-11-17,second,pd_additions,"clean model, 1% crypto FPR",25,0
+2026-11-17,second,pd_additions,shipped model 0.999971 (leaky),13,0
+2026-11-17,second,pd_additions,CHOSEN crypto word + clean logit>=6,1,0
+2026-11-18,second,pd_additions,all names,14,0
+2026-11-18,second,pd_additions,crypto brand or word,1,0
+2026-11-18,second,pd_additions,"clean model, 1% crypto FPR",3,0
+2026-11-18,second,pd_additions,shipped model 0.999971 (leaky),2,0
+2026-11-18,second,pd_additions,CHOSEN crypto word + clean logit>=6,1,0
+2026-11-19,second,pd_additions,all names,0,0
+2026-11-19,second,pd_additions,crypto brand or word,0,0
+2026-11-19,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-11-19,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-11-19,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-20,second,pd_additions,all names,0,0
+2026-11-20,second,pd_additions,crypto brand or word,0,0
+2026-11-20,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-11-20,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-11-20,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-21,second,pd_additions,all names,0,0
+2026-11-21,second,pd_additions,crypto brand or word,0,0
+2026-11-21,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-11-21,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-11-21,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-22,second,pd_additions,all names,0,0
+2026-11-22,second,pd_additions,crypto brand or word,0,0
+2026-11-22,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-11-22,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-11-22,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-23,second,pd_additions,all names,0,0
+2026-11-23,second,pd_additions,crypto brand or word,0,0
+2026-11-23,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-11-23,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-11-23,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-24,second,pd_additions,all names,43,2
+2026-11-24,second,pd_additions,crypto brand or word,5,1
+2026-11-24,second,pd_additions,"clean model, 1% crypto FPR",2,1
+2026-11-24,second,pd_additions,shipped model 0.999971 (leaky),2,1
+2026-11-24,second,pd_additions,CHOSEN crypto word + clean logit>=6,2,1
+2026-11-25,second,pd_additions,all names,0,0
+2026-11-25,second,pd_additions,crypto brand or word,0,0
+2026-11-25,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-11-25,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-11-25,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-26,second,pd_additions,all names,9,0
+2026-11-26,second,pd_additions,crypto brand or word,4,0
+2026-11-26,second,pd_additions,"clean model, 1% crypto FPR",1,0
+2026-11-26,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-11-26,second,pd_additions,CHOSEN crypto word + clean logit>=6,1,0
+2026-11-27,second,pd_additions,all names,0,0
+2026-11-27,second,pd_additions,crypto brand or word,0,0
+2026-11-27,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-11-27,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-11-27,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-28,second,pd_additions,all names,0,0
+2026-11-28,second,pd_additions,crypto brand or word,0,0
+2026-11-28,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-11-28,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-11-28,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-29,second,pd_additions,all names,0,0
+2026-11-29,second,pd_additions,crypto brand or word,0,0
+2026-11-29,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-11-29,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-11-29,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-11-30,second,pd_additions,all names,4,1
+2026-11-30,second,pd_additions,crypto brand or word,2,1
+2026-11-30,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-11-30,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-11-30,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-01,second,pd_additions,all names,0,0
+2026-12-01,second,pd_additions,crypto brand or word,0,0
+2026-12-01,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-12-01,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-12-01,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-02,second,pd_additions,all names,1,0
+2026-12-02,second,pd_additions,crypto brand or word,0,0
+2026-12-02,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-12-02,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-12-02,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-03,second,pd_additions,all names,0,0
+2026-12-03,second,pd_additions,crypto brand or word,0,0
+2026-12-03,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-12-03,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-12-03,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-04,second,pd_additions,all names,6,0
+2026-12-04,second,pd_additions,crypto brand or word,1,0
+2026-12-04,second,pd_additions,"clean model, 1% crypto FPR",1,0
+2026-12-04,second,pd_additions,shipped model 0.999971 (leaky),1,0
+2026-12-04,second,pd_additions,CHOSEN crypto word + clean logit>=6,1,0
+2026-12-05,second,pd_additions,all names,0,0
+2026-12-05,second,pd_additions,crypto brand or word,0,0
+2026-12-05,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-12-05,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-12-05,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-06,second,pd_additions,all names,0,0
+2026-12-06,second,pd_additions,crypto brand or word,0,0
+2026-12-06,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-12-06,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-12-06,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-07,second,pd_additions,all names,0,0
+2026-12-07,second,pd_additions,crypto brand or word,0,0
+2026-12-07,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-12-07,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-12-07,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-08,second,pd_additions,all names,3,0
+2026-12-08,second,pd_additions,crypto brand or word,0,0
+2026-12-08,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-12-08,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-12-08,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-09,second,pd_additions,all names,1,0
+2026-12-09,second,pd_additions,crypto brand or word,0,0
+2026-12-09,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-12-09,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-12-09,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-10,second,pd_additions,all names,2,0
+2026-12-10,second,pd_additions,crypto brand or word,0,0
+2026-12-10,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-12-10,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-12-10,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-11,second,pd_additions,all names,2,0
+2026-12-11,second,pd_additions,crypto brand or word,0,0
+2026-12-11,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-12-11,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-12-11,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-12,second,pd_additions,all names,0,0
+2026-12-12,second,pd_additions,crypto brand or word,0,0
+2026-12-12,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-12-12,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-12-12,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-13,second,pd_additions,all names,0,0
+2026-12-13,second,pd_additions,crypto brand or word,0,0
+2026-12-13,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-12-13,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-12-13,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-14,second,pd_additions,all names,2,1
+2026-12-14,second,pd_additions,crypto brand or word,1,1
+2026-12-14,second,pd_additions,"clean model, 1% crypto FPR",1,1
+2026-12-14,second,pd_additions,shipped model 0.999971 (leaky),1,1
+2026-12-14,second,pd_additions,CHOSEN crypto word + clean logit>=6,1,1
+2026-12-15,second,pd_additions,all names,0,0
+2026-12-15,second,pd_additions,crypto brand or word,0,0
+2026-12-15,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-12-15,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-12-15,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-16,second,pd_additions,all names,0,0
+2026-12-16,second,pd_additions,crypto brand or word,0,0
+2026-12-16,second,pd_additions,"clean model, 1% crypto FPR",0,0
+2026-12-16,second,pd_additions,shipped model 0.999971 (leaky),0,0
+2026-12-16,second,pd_additions,CHOSEN crypto word + clean logit>=6,0,0
+2026-12-17,second,pd_additions,all names,121,0
+2026-12-17,second,pd_additions,crypto brand or word,1,0
+2026-12-17,second,pd_additions,"clean model, 1% crypto FPR",2,0
+2026-12-17,second,pd_additions,shipped model 0.999971 (leaky),2,0
+2026-12-17,second,pd_additions,CHOSEN crypto word + clean logit>=6,1,0
