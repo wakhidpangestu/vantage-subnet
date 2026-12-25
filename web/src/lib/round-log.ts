@@ -18,7 +18,7 @@ import {
 } from "./yuma-mirror.ts";
 
 const SCHEMA_V1 = "vantage-round-log/1";
-const SUPPORTED_SCHEMAS = [SCHEMA_V1, "vantage-round-log/2"];
+const SUPPORTED_SCHEMAS = [SCHEMA_V1, "vantage-round-log/2", "vantage-round-log/3"];
 // Mirrors POOL_UNITS and FULL_POOL_HITS * HIT_UNITS.
 const POOL_UNITS = 300_000n;
 const FULL_POOL_CREDIT = 100n * 3_000_000n;

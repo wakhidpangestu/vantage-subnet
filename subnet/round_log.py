@@ -29,10 +29,12 @@ from subnet import reward as reward_mod
 from subnet.early_warning import apply_pool, apply_pool_v1
 from subnet.reward import MinerObservation
 
-ROUND_LOG_SCHEMA = "vantage-round-log/2"
+ROUND_LOG_SCHEMA = "vantage-round-log/3"
+# Version 2 has no ``known_truth`` per row: a graded real page was not visible in the public log.
+ROUND_LOG_SCHEMA_V2 = "vantage-round-log/2"
 # Version 1 has no ``skill`` field and burned the part of the early-warning pool nobody earned.
 ROUND_LOG_SCHEMA_V1 = "vantage-round-log/1"
-SUPPORTED_SCHEMAS = (ROUND_LOG_SCHEMA_V1, ROUND_LOG_SCHEMA)
+SUPPORTED_SCHEMAS = (ROUND_LOG_SCHEMA_V1, ROUND_LOG_SCHEMA_V2, ROUND_LOG_SCHEMA)
 _OBSERVATION_FIELDS = tuple(f.name for f in fields(MinerObservation))
 
 
@@ -98,6 +100,7 @@ def build_round_log(
     observations: Sequence[MinerObservation],
     targets: Sequence[str],
     discovery: Sequence[str],
+    known_truths: Optional[Sequence[Optional[str]]] = None,
     blocklist_sha256: Optional[str],
     previous_ema: Mapping[int, float],
     ema_alpha: float,
@@ -111,13 +114,16 @@ def build_round_log(
 ) -> Dict[str, Any]:
     labels: Dict[str, str] = {}
     rows: List[Dict[str, Any]] = []
-    for obs, target, grade in zip(observations, targets, discovery):
+    truths = list(known_truths) if known_truths is not None else [None] * len(observations)
+    for obs, target, grade, truth in zip(observations, targets, discovery, truths):
         row = asdict(obs)
         prefix = obs.ip_prefix_hash
         if isinstance(prefix, str) and prefix.strip():
             row["ip_prefix_hash"] = labels.setdefault(prefix.strip(), f"p{len(labels) + 1}")
         row["target_sha256"] = hashlib.sha256(target.encode("utf-8")).hexdigest()
         row["discovery"] = grade
+        # The answer the validator knows for a real page it could grade; None when it grades nothing.
+        row["known_truth"] = truth if truth in ("phishing_risk", "clean") else None
         rows.append(row)
     return {
         "schema": ROUND_LOG_SCHEMA,

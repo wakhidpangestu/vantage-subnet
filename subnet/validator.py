@@ -2984,6 +2984,11 @@ class BaseValidator:
         issued = self._issued_challenges.get(str(resp.task_id or "").strip()) or {}
         return str(issued.get("target_url") or resp.target_url or "").strip()
 
+    def _issued_truth(self, resp: VantageProbeSynapse) -> Optional[str]:
+        issued = self._issued_challenges.get(str(resp.task_id or "").strip()) or {}
+        truth = issued.get("known_truth")
+        return truth if truth in ("phishing_risk", "clean") else None
+
     def _grade_discoveries(
         self, responses: Sequence[VantageProbeSynapse], observations: List[MinerObservation]
     ) -> List[str]:
@@ -3559,6 +3564,7 @@ class BaseValidator:
                 observations=observations,
                 targets=[self._issued_target(resp) for resp in responses],
                 discovery=discovery_grades,
+                known_truths=[self._issued_truth(resp) for resp in responses],
                 blocklist_sha256=self.discovery_baseline.sha256 if self.discovery_baseline else None,
                 previous_ema=previous_ema,
                 ema_alpha=self.ema_alpha,
