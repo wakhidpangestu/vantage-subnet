@@ -32,6 +32,7 @@ dev = [
 vantage-miner = "subnet.cli:miner_main"
 vantage-validator = "subnet.cli:validator_main"
 vantage-join = "subnet.join:join_main"
+vantage-miner-check = "subnet.cli:miner_check_main"
 
 [tool.setuptools.packages.find]
 include = ["subnet*", "api*", "simulator*"]

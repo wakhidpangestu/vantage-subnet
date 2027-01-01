@@ -1,0 +1,161 @@
+name: Verify Live NetUID 682 Parity
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      rounds_url:
+        description: "Public validator rounds base URL"
+        required: false
+        default: "https://48-193-41-41.sslip.io/rounds"
+      latest_count:
+        description: "Number of newest public rounds to recompute"
+        required: false
+        default: "5"
+
+jobs:
+  verify-live-parity:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: .
+      CARGO_TERM_COLOR: always
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust cargo build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.lock
+          pip install -e . --no-deps
+
+      - name: Assert zero em-dashes in workflow and scripts
+        run: |
+          python -c '
+          import subprocess, sys
+          from pathlib import Path
+          for rel in subprocess.check_output(["git", "ls-files"], text=True).splitlines():
+              p = Path(rel)
+              if not p.is_file(): continue
+              try:
+                  text = p.read_bytes().decode("utf-8")
+              except UnicodeDecodeError:
+                  continue
+              if "\u2014" in text:
+                  print(f"ERROR: em-dash in {rel}")
+                  sys.exit(1)
+          print("Zero em-dashes verified.")
+          '
+
+      - name: Verify live Finney NetUID 682 head and recompute latest round logs
+        env:
+          ROUNDS_URL: ${{ inputs.rounds_url || 'https://48-193-41-41.sslip.io/rounds' }}
+          LATEST_COUNT: ${{ inputs.latest_count || '5' }}
+        run: |
+          set -o pipefail
+          mkdir -p artifacts
+          python -c '
+          import httpx, json
+          res = httpx.post("https://test.finney.opentensor.ai", json={"jsonrpc":"2.0","id":1,"method":"chain_getHeader","params":[]}, timeout=15)
+          res.raise_for_status()
+          head = int(res.json()["result"]["number"], 16)
+          print(json.dumps({"finney_head_block": head}, indent=2))
+          with open("artifacts/finney-head.json", "w") as f:
+              json.dump({"finney_head_block": head}, f, indent=2)
+          '
+          python -m scripts.ops.recompute_round --from "$ROUNDS_URL" --latest "$LATEST_COUNT" | tee artifacts/recompute-live.log
+
+      - name: Run deterministic revm / LiteSVM / rquickjs simulation proofs
+        run: |
+          set -o pipefail
+          mkdir -p artifacts
+          cargo test --manifest-path rust/Cargo.toml -p vantage-core --lib tier0_sim
+          cargo test --manifest-path rust/Cargo.toml -p vantage-jsbox
+          python scripts/ops/prove_mechanism.py --require-rust --json | tee artifacts/prove-mechanism.json
+
+          # Deterministic Tier-0 EVM Permit2 + Solana SetAuthority CLI proofs
+          python -c '
+          import json, subprocess
+
+          evm_req = {
+              "method": "eth_signTypedData_v4",
+              "params": [
+                  "0xf729269db8f6a2d16c954e07f574c7c04c2cc24b",
+                  {
+                      "primaryType": "PermitSingle",
+                      "domain": {"name": "Permit2", "verifyingContract": "0x000000000022d473030f116ddee9f6b43ac78ba3"},
+                      "message": {
+                          "details": {"token": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", "amount": "1461501637330902918203684832716283019655932542975"},
+                          "spender": "0xbad0000000000000000000000000000000000bad"
+                      }
+                  }
+              ],
+              "origin": "https://arb-airdrop-claim.xyz/permit2",
+              "claimed_intent": "Claim ARB Airdrop"
+          }
+          sol_req = {
+              "method": "solana_signAllTransactions",
+              "params": {
+                  "transactions": [{
+                      "program": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+                      "instruction": "SetAuthority",
+                      "newAuthority": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU"
+                  }]
+              },
+              "origin": "https://sol-rewards-claim.example/claim",
+              "claimed_intent": "Claim SOL Rewards"
+          }
+
+          results = []
+          for label, req in (("evm_permit2", evm_req), ("solana_set_authority", sol_req)):
+              out = subprocess.check_output(
+                  ["cargo", "run", "--quiet", "--manifest-path", "rust/Cargo.toml", "-p", "vantage-cli", "--", "simulate-tier0"],
+                  input=json.dumps(req),
+                  text=True,
+              )
+              parsed = json.loads(out)
+              assert parsed["blocked"] is True, f"{label} expected blocked=True: {parsed}"
+              assert parsed["verdict"] == "BLOCK", f"{label} expected BLOCK: {parsed}"
+              results.append({"case": label, "engine": parsed["engine"], "chain": parsed["chain"], "verdict": parsed["verdict"], "state_diff": parsed["state_diff"]})
+
+          with open("artifacts/tier0-sim-proof.json", "w") as f:
+              json.dump(results, f, indent=2)
+          print(json.dumps(results, indent=2))
+          '
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "## Vantage Live NetUID 682 Parity & Deterministic Sim Proof"
+            echo ""
+            echo "### Finney Head Block"
+            cat artifacts/finney-head.json || true
+            echo ""
+            echo "### Round Recomputation"
+            tail -n 20 artifacts/recompute-live.log || true
+            echo ""
+            echo "### Deterministic revm / LiteSVM Tier-0 Proofs"
+            cat artifacts/tier0-sim-proof.json || true
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload live verification proof artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-live-proofs
+          path: artifacts/

@@ -849,6 +849,7 @@ pub fn gateway_router(cfg: GatewayConfig) -> Router {
         .route("/health", get(health))
         .route("/v1/network/health", get(telemetry::network_health))
         .route("/v1/scan", post(scan::scan_url))
+        .route("/v1/sandbox", post(scan::sandbox_evaluate))
         .route("/v1/check", get(guard::check_url))
         .route("/v1/rpc", post(guard::rpc_guard))
         .route("/v1/guard", post(guard::rpc_guard))

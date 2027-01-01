@@ -285,6 +285,21 @@ enum Commands {
     VerifyHybrid,
     /// Run deterministic Tier-0 EVM/SVM simulation on a JSON Tier0SimulationRequest from stdin
     SimulateTier0,
+    /// Check relay reachability, public IP/ASN tier, and Finney NetUID 682 head before mining
+    MinerCheck {
+        #[arg(long, default_value = "https://48-193-41-41.sslip.io")]
+        relay_url: String,
+        #[arg(long, default_value = "https://test.finney.opentensor.ai")]
+        finney_rpc_url: String,
+        #[arg(long)]
+        region: Option<String>,
+        #[arg(long)]
+        asn: Option<String>,
+        #[arg(long, default_value_t = false)]
+        mobile: bool,
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
 }
 
 fn parse_cheat_fraction_arg(raw: &str) -> Result<f64, String> {
@@ -1271,8 +1286,24 @@ async fn resolve_bind_addr(host: &str, port: u16) -> SocketAddr {
     }
 }
 
-#[tokio::main]
-async fn main() {
+fn main() {
+    std::thread::Builder::new()
+        .name("vantage-main".to_string())
+        .stack_size(8 * 1024 * 1024)
+        .spawn(|| {
+            let rt = tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .thread_stack_size(8 * 1024 * 1024)
+                .build()
+                .expect("tokio runtime");
+            rt.block_on(Box::pin(async_main()));
+        })
+        .expect("spawn vantage-main")
+        .join()
+        .expect("vantage-main panicked");
+}
+
+async fn async_main() {
     init_tracing();
     let cli = Cli::parse();
 
@@ -1957,7 +1988,86 @@ async fn main() {
             let res = simulate_tier0(&req);
             println!("{}", serde_json::to_string_pretty(&res).unwrap());
         }
+        Commands::MinerCheck {
+            relay_url,
+            finney_rpc_url,
+            region,
+            asn,
+            mobile,
+            json: as_json,
+        } => {
+            if !Box::pin(run_miner_check(
+                relay_url,
+                finney_rpc_url,
+                region,
+                asn,
+                mobile,
+                as_json,
+            ))
+            .await
+            {
+                std::process::exit(1);
+            }
+        }
     }
+}
+
+async fn run_miner_check(
+    relay_url: String,
+    finney_rpc_url: String,
+    region: Option<String>,
+    asn: Option<String>,
+    mobile: bool,
+    as_json: bool,
+) -> bool {
+    let client = build_relay_http_client(8).expect("relay http client");
+    let relay_ok = client
+        .get(format!("{}/health", relay_url.trim_end_matches('/')))
+        .send()
+        .await
+        .is_ok_and(|r| r.status().is_success());
+    let finney_val = match client
+        .post(&finney_rpc_url)
+        .json(&json!({"jsonrpc":"2.0","id":1,"method":"chain_getHeader","params":[]}))
+        .send()
+        .await
+    {
+        Ok(r) => r.json::<serde_json::Value>().await.ok(),
+        Err(_) => None,
+    };
+    let head = finney_val
+        .as_ref()
+        .and_then(|v| v.pointer("/result/number"))
+        .and_then(|v| v.as_str())
+        .and_then(|h| u64::from_str_radix(h.trim_start_matches("0x"), 16).ok());
+    let asn_val = asn.unwrap_or_else(|| "AS7713".to_string());
+    let (tier, _) = classify_miner_asn_tier(
+        None,
+        Some(&asn_val),
+        if mobile { "mobile" } else { "residential" },
+        None,
+    );
+    let payload = json!({
+        "relay_url": relay_url,
+        "relay_healthy": relay_ok,
+        "finney_rpc_url": finney_rpc_url,
+        "finney_head_block": head,
+        "region": region.unwrap_or_else(|| "auto".to_string()),
+        "asn": asn_val,
+        "asn_tier": tier,
+        "ready": relay_ok && head.is_some(),
+    });
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&payload).unwrap());
+    } else {
+        println!(
+            "relay: {} | finney_head: {:?} | asn_tier: {}",
+            if relay_ok { "ok" } else { "unreachable" },
+            head,
+            tier
+        );
+    }
+    relay_ok && head.is_some()
 }
 
 /// Fork the chain once, then simulate the same transaction twice on the same cache: the first

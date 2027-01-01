@@ -857,16 +857,147 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
     return 0
 
 
+def miner_check_main(argv: Optional[List[str]] = None) -> int:
+    """Entrypoint for ``vantage-miner-check`` / ``python -m subnet.cli miner-check``."""
+    import httpx
+    from subnet.asn_verifier import classify_miner_asn_tier
+    from subnet.canary import ALLOWED_REGIONS
+    from subnet.join import (
+        DEFAULT_RELAY_URL,
+        REGION_BY_COUNTRY,
+        SetupError,
+        _has_chromium,
+        find_uid,
+        load_hotkey,
+        lookup_network,
+    )
+
+    parser = argparse.ArgumentParser(
+        prog="vantage-miner-check",
+        description="Verify hotkey registration, IP/ASN tier, CGNAT relay reachability, and Chromium readiness.",
+    )
+    parser.add_argument("--wallet-name", default="vantage-miner")
+    parser.add_argument("--wallet-hotkey", default="default")
+    parser.add_argument("--wallet-path", default=None)
+    parser.add_argument("--network", default="test")
+    parser.add_argument("--netuid", type=int, default=_default_netuid())
+    parser.add_argument("--relay-url", default=DEFAULT_RELAY_URL)
+    parser.add_argument("--region", choices=sorted(ALLOWED_REGIONS), default=None)
+    parser.add_argument("--asn", default=None)
+    parser.add_argument("--mobile", action="store_true")
+    parser.add_argument("--json", action="store_true", dest="as_json")
+    args = parser.parse_args(argv)
+
+    checks: Dict[str, Any] = {
+        "netuid": args.netuid,
+        "network": args.network,
+        "relay_url": args.relay_url,
+        "hotkey": None,
+        "uid": None,
+        "region": args.region,
+        "asn": args.asn,
+        "asn_tier": None,
+        "relay_healthy": False,
+        "chromium_ready": False,
+        "ready": False,
+        "errors": [],
+    }
+
+    def emit(msg: str) -> None:
+        if not args.as_json:
+            print(msg, flush=True)
+
+    try:
+        hotkey = load_hotkey(args)
+        ss58 = str(hotkey.ss58_address)
+        checks["hotkey"] = ss58
+        emit(f"ok    hotkey {ss58}")
+        uid = find_uid(ss58, netuid=args.netuid, network=args.network)
+        if uid is None:
+            raise SetupError(
+                f"hotkey {ss58} is not registered on netuid {args.netuid}. "
+                f"Run: btcli subnets register --netuid {args.netuid} -n {args.network} "
+                f"-w {args.wallet_name} -H {args.wallet_hotkey}"
+            )
+        checks["uid"] = uid
+        emit(f"ok    registered as UID {uid}")
+    except SetupError as exc:
+        checks["errors"].append(str(exc))
+        emit(f"fail  {exc}")
+    except Exception as exc:
+        msg = f"chain check failed ({type(exc).__name__}: {exc})"
+        checks["errors"].append(msg)
+        emit(f"fail  {msg}")
+
+    try:
+        seen = {"ip": "", "country": "", "asn": ""} if args.region and args.asn else lookup_network()
+        region = args.region or REGION_BY_COUNTRY.get(seen["country"])
+        asn = args.asn or seen["asn"]
+        if not region:
+            raise SetupError(
+                f"no Vantage region covers {seen['country'] or 'your country'} yet; pass --region"
+            )
+        if not asn:
+            raise SetupError("could not detect ASN; pass --asn AS<number>")
+        tier, _ = classify_miner_asn_tier(seen["ip"] or None, asn, "mobile" if args.mobile else "residential")
+        checks["region"] = region
+        checks["asn"] = asn
+        checks["asn_tier"] = tier
+        emit(f"ok    region {region}, network {asn}, {tier}")
+    except SetupError as exc:
+        checks["errors"].append(str(exc))
+        emit(f"fail  {exc}")
+
+    try:
+        resp = httpx.get(f"{args.relay_url.rstrip('/')}/health", timeout=10.0)
+        resp.raise_for_status()
+        checks["relay_healthy"] = True
+        emit(f"ok    relay {args.relay_url}")
+    except httpx.HTTPError as exc:
+        msg = f"relay unreachable at {args.relay_url} ({type(exc).__name__})"
+        checks["errors"].append(msg)
+        emit(f"fail  {msg}")
+
+    checks["chromium_ready"] = _has_chromium()
+    if checks["chromium_ready"]:
+        emit("ok    chromium ready")
+    else:
+        emit("warn  chromium missing (run: playwright install chromium)")
+
+    checks["ready"] = (
+        bool(checks["hotkey"])
+        and checks["uid"] is not None
+        and bool(checks["region"])
+        and bool(checks["asn"])
+        and bool(checks["relay_healthy"])
+        and not checks["errors"]
+    )
+    if args.as_json:
+        print(json.dumps(checks, indent=2), flush=True)
+    elif checks["ready"]:
+        print(
+            f"Ready. Start mining with: vantage-join --wallet-name {args.wallet_name} "
+            f"--wallet-hotkey {args.wallet_hotkey} --network {args.network} --netuid {args.netuid} "
+            f"--relay-url {args.relay_url}",
+            flush=True,
+        )
+    return 0 if checks["ready"] else 1
+
+
 def main(argv: Optional[List[str]] = None) -> int:
-    """``python -m subnet.cli {miner|validator} [options]`` (used by the Makefile targets)."""
+    """``python -m subnet.cli {miner|validator|miner-check} [options]`` (used by the Makefile targets)."""
     import sys
 
     args = list(sys.argv[1:] if argv is None else argv)
-    if not args or args[0] not in ("miner", "validator"):
-        print("usage: python -m subnet.cli {miner|validator} [options]", flush=True)
+    if not args or args[0] not in ("miner", "validator", "miner-check"):
+        print("usage: python -m subnet.cli {miner|validator} [options] (or miner-check)", flush=True)
         return 2
     role, rest = args[0], args[1:]
-    return miner_main(rest) if role == "miner" else validator_main(rest)
+    if role == "miner":
+        return miner_main(rest)
+    if role == "miner-check":
+        return miner_check_main(rest)
+    return validator_main(rest)
 
 
 if __name__ == "__main__":

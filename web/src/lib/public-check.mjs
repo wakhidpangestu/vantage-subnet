@@ -2,9 +2,14 @@
  * Site check that works without the subnet: both public wallet-phishing blocklists, a guard for
  * popular real sites, and the domain-name model. It never answers "safe", because no miner opened
  * the page. Measured numbers: docs/real-world-evidence.md.
+ *
+ * When `residential: true` is opted in, also queries the live gateway's residential relay
+ * comparison (`POST /v1/scan` with `residential_relay: true`).
  */
 import KNOWN from "../../data/known-sites.json" with { type: "json" };
 import { HIGH_RISK_THRESHOLD, normalizeHost, phishingProbability } from "./origin-model.mjs";
+import { DEFAULT_PUBLIC_GATEWAY_URL } from "./testnet-telemetry.mjs";
+import { minersOpenedPage } from "./vantage-contracts.mjs";
 
 export const PUBLIC_LISTS = [
   {
@@ -21,6 +26,7 @@ export const PUBLIC_LISTS = [
 export const LIST_TTL_MS = 30 * 60 * 1000;
 const RETRY_AFTER_FAILURE_MS = 60 * 1000;
 const LIST_TIMEOUT_MS = 8_000;
+const RELAY_TIMEOUT_MS = 10_000;
 
 /** Hosts where every subdomain or page belongs to a different customer. Mirrors discovery_baseline.py. */
 export const SHARED_HOSTS = new Set([
@@ -132,9 +138,95 @@ export function createListStore({ fetchImpl = fetch, now = Date.now } = {}) {
 const loadDefault = createListStore();
 const LIST_LABELS = { metamask: "MetaMask", scamsniffer: "Scam Sniffer" };
 
+async function runDefaultResidentialComparison(urlString, region, env = process.env, fetchImpl = fetch) {
+  const gatewayBaseRaw =
+    env.VANTAGE_API_BASE?.trim() ||
+    env.VANTAGE_GATEWAY_URL?.trim() ||
+    env.VANTAGE_API_URL?.trim() ||
+    DEFAULT_PUBLIC_GATEWAY_URL;
+  const gatewayBase = gatewayBaseRaw.replace(/\/+$/, "");
+
+  try {
+    const res = await fetchImpl(`${gatewayBase}/v1/scan`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        url: urlString,
+        target_region: region,
+        live_probe: true,
+        residential_relay: true,
+      }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(RELAY_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      return {
+        requested: true,
+        executed: false,
+        region,
+        gateway_reachable: true,
+        http_status: res.status,
+        execution_mode: "error",
+        is_cloaked: false,
+        cloaking_delta: 0,
+        opened_from_home_network: false,
+        consensus_slash24_count: 0,
+        status: `gateway_http_${res.status}`,
+        detail: `Residential comparison returned HTTP ${res.status}.`,
+      };
+    }
+    const body = await res.json();
+    const openedFromHome = minersOpenedPage(body);
+    const isCloaked = Boolean(body?.is_cloaked);
+    const delta = typeof body?.cloaking_delta === "number" ? body.cloaking_delta : 0;
+    const slash24 = typeof body?.consensus_slash24_count === "number" ? body.consensus_slash24_count : 0;
+    const relMeta = body?.residential_comparison;
+    return {
+      requested: true,
+      executed: true,
+      region,
+      gateway_reachable: body?.gateway_reachable !== false,
+      execution_mode: typeof body?.execution_mode === "string" ? body.execution_mode : "unknown",
+      is_cloaked: isCloaked,
+      cloaking_delta: delta,
+      opened_from_home_network: openedFromHome,
+      consensus_slash24_count: slash24,
+      status:
+        (relMeta && typeof relMeta.status === "string" && relMeta.status) ||
+        (openedFromHome ? "compared_residential_vs_datacenter" : "single_host_probe_only"),
+      detail: isCloaked
+        ? `Cloaked drainer divergence detected (delta ${(delta * 100).toFixed(1)}%).`
+        : openedFromHome
+          ? `Compared US-DC baseline against ${region} home network (${slash24} /24 cohort).`
+          : "Gateway responded without an online residential miner in this region.",
+    };
+  } catch {
+    return {
+      requested: true,
+      executed: false,
+      region,
+      gateway_reachable: false,
+      execution_mode: "offline",
+      is_cloaked: false,
+      cloaking_delta: 0,
+      opened_from_home_network: false,
+      consensus_slash24_count: 0,
+      status: "gateway_unreachable",
+      detail: "Gateway did not answer for residential relay comparison.",
+    };
+  }
+}
+
 /**
  * @param {string} rawUrl
- * @param {{ load?: ReturnType<typeof createListStore> }} [options]
+ * @param {{
+ *   load?: ReturnType<typeof createListStore>;
+ *   residential?: boolean;
+ *   region?: string;
+ *   compareResidentialImpl?: (url: string, region: string) => Promise<Record<string, unknown>>;
+ *   fetchImpl?: typeof fetch;
+ *   env?: NodeJS.ProcessEnv;
+ * }} [options]
  */
 export async function publicCheck(rawUrl, options = {}) {
   let url;
@@ -159,9 +251,10 @@ export async function publicCheck(rawUrl, options = {}) {
   // Scam Sniffer's public copy names some popular real sites (bing.com). Only an entry for the known
   // site itself is disputed: a listed page or customer subdomain on it still blocks.
   const disputed = listedBy.length > 0 && listedBy.every((hit) => hit.list !== "metamask" && KNOWN_SITES.has(hit.entry));
-  const blocked = listedBy.length > 0 && !disputed;
+  let blocked = listedBy.length > 0 && !disputed;
 
   let verdict = "UNKNOWN_UNSCANNED";
+  let statusClass = blocked ? "phishing_risk" : "unknown";
   const loaded = lists.filter((list) => list.entries).map((list) => LIST_LABELS[list.name]);
   const looked =
     loaded.length === lists.length
@@ -183,12 +276,34 @@ export async function publicCheck(rawUrl, options = {}) {
 
   const missing = lists.filter((list) => !list.entries).map((list) => list.name);
   if (missing.length && !blocked) reason += ` Could not load: ${missing.join(", ")}.`;
+
+  let comparedFromHome = false;
+  /** @type {Record<string, unknown> | undefined} */
+  let residentialComparison;
+
+  if (options.residential) {
+    const region = String(options.region || "APAC-ID").trim().toUpperCase() || "APAC-ID";
+    const compareFn =
+      options.compareResidentialImpl ||
+      ((u, r) => runDefaultResidentialComparison(u, r, options.env, options.fetchImpl));
+    residentialComparison = await compareFn(url.toString(), region);
+    comparedFromHome = Boolean(residentialComparison?.opened_from_home_network);
+    if (residentialComparison?.is_cloaked) {
+      blocked = true;
+      verdict = "BLOCKED_CLOAKED_DRAINER";
+      statusClass = "cloaked_malicious";
+      reason = String(residentialComparison.detail || "Residential relay comparison detected geo-cloaked drainer divergence.");
+    } else if (comparedFromHome && !blocked) {
+      reason = `${looked} Compared against residential relay in ${region}; no cloaking divergence observed.`;
+    }
+  }
+
   return {
     ok: true,
     host,
     verdict,
     blocked,
-    status_class: blocked ? "phishing_risk" : "unknown",
+    status_class: statusClass,
     reason,
     listed_by: listedBy,
     known_site: known,
@@ -198,7 +313,8 @@ export async function publicCheck(rawUrl, options = {}) {
       entries: list.entries ? list.entries.size : 0,
       fetched_at: list.fetchedAt ? new Date(list.fetchedAt).toISOString() : null,
     })),
-    execution_mode: "public_lists",
-    compared_from_home_network: false,
+    execution_mode: comparedFromHome ? "residential_relay_comparison" : "public_lists",
+    compared_from_home_network: comparedFromHome,
+    ...(residentialComparison ? { residential_comparison: residentialComparison } : {}),
   };
 }

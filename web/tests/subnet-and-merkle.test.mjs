@@ -4,8 +4,8 @@ import {
   clearSubnetStatusCache,
   getFinneyExplorerUrl,
   getSubnetStatus,
-  VERIFIED_NETUID_682_SNAPSHOT,
 } from "../src/lib/testnet-telemetry.mjs";
+import { encodeSs58Address } from "../src/lib/finney-metagraph.mjs";
 import {
   buildThreatTree,
   computeThreatLeaf,
@@ -15,25 +15,28 @@ import {
 } from "../src/lib/threat-merkle.mjs";
 import { parseWorkbenchTabParam } from "../src/lib/workbench-tabs.mjs";
 
-test("getSubnetStatus combines Finney NetUID 682, Chain 945 v3 Merkle root, and snapshot fallback", async () => {
+test("getSubnetStatus streams live Finney NetUID 682, Chain 945, recent rounds, and honest offline state", async () => {
   clearSubnetStatusCache();
 
-  // Case 1: RPCs fail -> clean verified snapshot fallback (never 0 miners or offline error)
-  const fallback = await getSubnetStatus({
+  // Case 1: RPCs + gateway + rounds all fail -> honest offline mode (no stale Dec 15 8664964 fallback)
+  const offline = await getSubnetStatus({
     bypassCache: true,
     env: {},
     fetchImpl: async () => {
       throw new Error("RPC unavailable");
     },
   });
-  assert.equal(fallback.statusMode, "verified_snapshot");
-  assert.equal(fallback.netuid, 682);
-  assert.equal(fallback.blockNumber, VERIFIED_NETUID_682_SNAPSHOT.blockNumber);
-  assert.equal(fallback.minersCount, 8);
-  assert.equal(fallback.epoch, VERIFIED_NETUID_682_SNAPSHOT.epoch);
-  assert.equal(fallback.snapshot.foundryTestsPassed, 77);
+  assert.equal(offline.statusMode, "offline");
+  assert.equal(offline.netuid, 682);
+  assert.equal(offline.blockNumber, null);
+  assert.equal(offline.epoch, null);
+  assert.equal(offline.minersCount, 0);
+  assert.equal(offline.metagraph.reachable, false);
+  assert.deepEqual(offline.metagraph.neurons, []);
+  assert.equal(offline.recentRounds.reachable, false);
+  assert.deepEqual(offline.recentRounds.rounds, []);
 
-  // Case 2: Live Finney + Chain 945 v3 latestEpoch/latestRoot/paused parsed
+  // Case 2: Live Finney + Chain 945 v3 + recent rounds index parsed without stale fallback
   const epochHex = "0".repeat(62) + "1d"; // 29
   const rootHex = "aa".repeat(32);
   const leafCountHex = "0".repeat(63) + "4";
@@ -47,6 +50,7 @@ test("getSubnetStatus combines Finney NetUID 682, Chain 945 v3 Merkle root, and 
   const live = await getSubnetStatus({
     bypassCache: true,
     env: {},
+    gatewayBase: "https://gw.example.test",
     fetchImpl: async (url) => {
       const target = String(url);
       if (target.includes("finney")) {
@@ -54,14 +58,36 @@ test("getSubnetStatus combines Finney NetUID 682, Chain 945 v3 Merkle root, and 
           JSON.stringify({
             jsonrpc: "2.0",
             id: 1,
-            result: { number: "0x837b00", parentHash: "0x" + "22".repeat(32) },
+            result: { number: "0x861641", parentHash: "0x" + "22".repeat(32) },
           }),
           { status: 200 },
         );
       }
+      if (target.endsWith("/rounds/index.json")) {
+        return new Response(
+          JSON.stringify({
+            netuid: 682,
+            rounds: [
+              {
+                epoch: 633,
+                file: "epoch-000633.json",
+                sha256: "bb".repeat(32),
+                metagraph_block: 8786476,
+                observations: 2,
+                weights: { "0": 0.645676, "6": 0.18371, "7": 0.170614 },
+                recomputes: true,
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (target.endsWith("/v1/telemetry")) {
+        return new Response("", { status: 503 });
+      }
       return new Response(
         JSON.stringify([
-          { jsonrpc: "2.0", id: 1, result: "0x837b05" },
+          { jsonrpc: "2.0", id: 1, result: "0x861645" },
           { jsonrpc: "2.0", id: 2, result: "0x6080" },
           { jsonrpc: "2.0", id: 3, result: "0x" + "0".repeat(63) + "3" },
           { jsonrpc: "2.0", id: 4, result: "0x" + "0".repeat(63) + "2" },
@@ -76,14 +102,16 @@ test("getSubnetStatus combines Finney NetUID 682, Chain 945 v3 Merkle root, and 
   });
 
   assert.equal(live.statusMode, "live_finney_rpc");
-  assert.equal(live.blockNumber, 0x837b00);
-  assert.equal(live.epoch, 29);
+  assert.equal(live.blockNumber, 0x861641);
+  assert.equal(live.epoch, 633);
+  assert.equal(live.recentRounds.reachable, true);
+  assert.equal(live.recentRounds.rounds[0].file, "epoch-000633.json");
   assert.equal(live.evm.latestEpoch, 29);
   assert.equal(live.evm.paused, false);
   assert.equal(live.evm.latestRoot.root, "0x" + rootHex);
   assert.equal(live.evm.latestRoot.leafCount, 4);
   assert.equal(live.evm.latestRoot.signers, 2);
-  assert.equal(live.explorerUrl, getFinneyExplorerUrl(0x837b00));
+  assert.equal(live.explorerUrl, getFinneyExplorerUrl(0x861641));
 
   // Case 3: Live gateway omits engine -> engine stays null (never falsely defaulted to vantage-rs)
   const gwNoEngine = await getSubnetStatus({
@@ -91,18 +119,31 @@ test("getSubnetStatus combines Finney NetUID 682, Chain 945 v3 Merkle root, and 
     env: { VANTAGE_GATEWAY_URL: "https://gw.example.test" },
     fetchImpl: async (url) => {
       const target = String(url);
-      if (target.includes("gw.example.test")) {
+      if (target.endsWith("/v1/telemetry")) {
         return new Response(
-          JSON.stringify({ miners: [{ uid: 1 }], epoch: 30, block_number: 8620000 }),
+          JSON.stringify({
+            miners: [{ uid: 0, weight: 0.64 }, { uid: 6, weight: 0.36, region: "APAC-ID" }],
+            epoch: 642,
+            block_number: 8787441,
+          }),
           { status: 200 },
         );
       }
       throw new Error("RPC unavailable");
     },
   });
+  assert.equal(gwNoEngine.statusMode, "live_gateway");
   assert.equal(gwNoEngine.gateway.reachable, true);
   assert.equal(gwNoEngine.gateway.engine, null);
-  assert.equal(gwNoEngine.explorerUrl, getFinneyExplorerUrl(8620000));
+  assert.equal(gwNoEngine.minersCount, 2);
+  assert.equal(gwNoEngine.metagraph.neurons.length, 2);
+  assert.equal(gwNoEngine.explorerUrl, getFinneyExplorerUrl(8787441));
+});
+
+test("encodeSs58Address encodes 32-byte Substrate pubkeys deterministically", () => {
+  const zeros = new Uint8Array(32);
+  const addr = encodeSs58Address(zeros);
+  assert.equal(addr, "5C4hrfjw9DjXZTzV3MwzrrAr9P1MJhSrvWGWqi1eSuyUpnhM");
 });
 
 test("threat-merkle matches VantageThreatRegistry v3 OZ StandardMerkleTree parity", () => {

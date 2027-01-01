@@ -2,10 +2,11 @@
 
     python -m scripts.ops.recompute_round artifacts/rounds/epoch-000044.json
     python -m scripts.ops.recompute_round --from https://48-193-41-41.sslip.io/rounds
+    python -m scripts.ops.recompute_round --from https://48-193-41-41.sslip.io/rounds --latest 5
 
-``--from`` downloads every round listed in ``index.json`` there, checks each file against its
-SHA-256 and names the missing epochs. Exit code 0 means every weight matches its log exactly, 1
-means at least one does not.
+``--from`` downloads every round listed in ``index.json`` there (or the newest ``--latest``
+rounds), checks each file against its SHA-256 and names the missing epochs. Exit code 0 means
+every weight matches its log exactly, 1 means at least one does not.
 """
 
 from __future__ import annotations
@@ -38,14 +39,16 @@ def check_log(name: str, log: Mapping[str, Any]) -> bool:
     return published == recomputed
 
 
-def check_site(base: str) -> bool:
-    """Download and check every round a validator publishes at ``base``."""
+def check_site(base: str, *, latest: Optional[int] = None) -> bool:
+    """Download and check rounds a validator publishes at ``base``."""
     base = base.rstrip("/")
-    rounds = json.loads(fetch_bytes(f"{base}/index.json"))["rounds"]
-    names = [str(r["file"]) for r in rounds]
-    if not names or not all(re.fullmatch(r"epoch-\d{6,}\.json", name) for name in names):
+    all_rounds = json.loads(fetch_bytes(f"{base}/index.json"))["rounds"]
+    all_rounds = sorted(all_rounds, key=lambda r: int(r["epoch"]))
+    if not all_rounds or not all(re.fullmatch(r"epoch-\d{6,}\.json", str(r["file"])) for r in all_rounds):
         print(f"no usable round list at {base}")
         return False
+    rounds = all_rounds[-latest:] if latest and latest > 0 else all_rounds
+    names = [str(r["file"]) for r in rounds]
     with ThreadPoolExecutor(max_workers=4) as pool:
         files = list(pool.map(lambda name: fetch_bytes(f"{base}/{name}"), names))
     matched = True
@@ -54,9 +57,15 @@ def check_site(base: str) -> bool:
             print(f"{name}: does not match the SHA-256 in the index  MISMATCH")
             matched = False
         matched &= check_log(name, json.loads(data))
-    epochs = {int(r["epoch"]) for r in rounds}
+    epochs = {int(r["epoch"]) for r in all_rounds}
     missing = sorted(set(range(min(epochs), max(epochs) + 1)) - epochs)
-    print(f"{len(epochs)} rounds, epochs {min(epochs)} to {max(epochs)}, missing: {missing or 'none'}")
+    if latest and latest > 0:
+        print(
+            f"checked {len(rounds)} of {len(epochs)} rounds (epochs {min(epochs)} to {max(epochs)}), "
+            f"missing: {missing or 'none'}"
+        )
+    else:
+        print(f"{len(epochs)} rounds, epochs {min(epochs)} to {max(epochs)}, missing: {missing or 'none'}")
     return matched
 
 
@@ -64,12 +73,18 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Recompute weights from Vantage round logs.")
     parser.add_argument("logs", nargs="*", type=Path, help="Round log JSON files.")
     parser.add_argument("--from", dest="site", help="Public folder of a validator, with an index.json.")
+    parser.add_argument(
+        "--latest",
+        type=int,
+        default=0,
+        help="When using --from, verify only the N newest rounds (0 = all rounds).",
+    )
     args = parser.parse_args(argv)
     if bool(args.logs) == bool(args.site):
         parser.error("give round log files or --from, not both")
 
     if args.site:
-        matched = check_site(args.site)
+        matched = check_site(args.site, latest=args.latest if args.latest > 0 else None)
     else:
         matched = all([check_log(path.name, json.loads(path.read_text(encoding="utf-8"))) for path in args.logs])
     print("MATCH" if matched else "MISMATCH")

@@ -385,6 +385,8 @@ pub(crate) struct CheckQuery {
     region: Option<String>,
     #[serde(default)]
     target_region: Option<String>,
+    #[serde(default, alias = "compare_residential")]
+    residential: Option<bool>,
 }
 
 pub(crate) async fn check_url(
@@ -476,6 +478,39 @@ pub(crate) async fn check_url(
             if let Some(obj) = res.as_object_mut() {
                 obj.insert("auto_scan_queued".to_string(), json!(true));
             }
+        }
+    }
+
+    if q.residential == Some(true) {
+        let has_miners =
+            !state.cfg.miner_endpoints.is_empty() || !state.cfg.miner_bindings.is_empty();
+        let exec_mode = res
+            .get("execution_mode")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let auto_queued = res.get("auto_scan_queued").and_then(Value::as_bool) == Some(true);
+        let from_home = exec_mode == "validator_consensus"
+            && res.get("cached").and_then(Value::as_bool) == Some(true);
+        if let Some(obj) = res.as_object_mut() {
+            obj.insert(
+                "residential_comparison".to_string(),
+                json!({
+                    "requested": true,
+                    "region": norm_region,
+                    "relay_configured": has_miners,
+                    "compared_from_home_network": from_home,
+                    "auto_scan_queued": auto_queued,
+                    "status": if from_home {
+                        "compared_from_home_network"
+                    } else if auto_queued {
+                        "residential_autoscan_queued"
+                    } else if has_miners {
+                        "relay_awaiting_residential_observation"
+                    } else {
+                        "relay_not_configured"
+                    },
+                }),
+            );
         }
     }
 

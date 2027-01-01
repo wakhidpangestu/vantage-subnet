@@ -1,26 +1,30 @@
-export const DEFAULT_FINNEY_RPC_URL = "https://test.finney.opentensor.ai";
+import { DEFAULT_FINNEY_RPC, fetchFinneyMetagraph } from "./finney-metagraph.mjs";
+
+export const DEFAULT_FINNEY_RPC_URL = DEFAULT_FINNEY_RPC;
 export const DEFAULT_EVM_RPC_URL = "https://test.chain.opentensor.ai";
+export const DEFAULT_PUBLIC_GATEWAY_URL = "https://48-193-41-41.sslip.io";
 export const REGISTRY_CONTRACT_ADDRESS = "0x29dDEa8952Fc0D5426DC68ED738139c0d7e3944F";
 export const FINNEY_NETUID = 682;
 export const EVM_CHAIN_ID = 945;
 export const FINNEY_EXPLORER_BASE_URL =
   "https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer/query/";
-export const FINNEY_EXPLORER_URL = `${FINNEY_EXPLORER_BASE_URL}8664964`;
+export const FINNEY_EXPLORER_ROOT_URL =
+  "https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer";
+export const FINNEY_EXPLORER_URL = FINNEY_EXPLORER_ROOT_URL;
 export const CONTRACT_SOURCE_URL =
   "https://github.com/wakhidpangestu/vantage-subnet/blob/main/contracts/src/VantageThreatRegistry.sol";
 export const EVM_EXPLORER_URL = CONTRACT_SOURCE_URL;
 
 /**
  * Returns a dynamic Polkadot.js Finney Explorer URL for a given block number,
- * falling back to the verified NetUID 682 snapshot block 8664964.
+ * or the live Finney explorer root when no block number has been observed yet.
  * @param {number | null | undefined} blockNumber
  */
 export function getFinneyExplorerUrl(blockNumber) {
-  const valid =
-    typeof blockNumber === "number" && Number.isSafeInteger(blockNumber) && blockNumber > 0
-      ? blockNumber
-      : 8664964;
-  return `${FINNEY_EXPLORER_BASE_URL}${valid}`;
+  if (typeof blockNumber === "number" && Number.isSafeInteger(blockNumber) && blockNumber > 0) {
+    return `${FINNEY_EXPLORER_BASE_URL}${blockNumber}`;
+  }
+  return FINNEY_EXPLORER_ROOT_URL;
 }
 
 // Verified 4-byte Keccak selectors from VantageThreatRegistry.sol (v2 + v3)
@@ -32,57 +36,6 @@ const CALLDATA_SAMPLE_IS_FLAGGED = `0x91b644e7${SAMPLE_DOMAIN_HASH}`;
 const SELECTOR_LATEST_EPOCH = "0x9cb118bf";
 const SELECTOR_LATEST_ROOT = "0xd7b0fef1";
 const SELECTOR_PAUSED = "0x5c975abb";
-
-export const VERIFIED_NETUID_682_SNAPSHOT = Object.freeze({
-  netuid: FINNEY_NETUID,
-  subnetName: "Vantage",
-  network: "Finney Testnet",
-  blockNumber: 8664964,
-  lastStep: 8664943,
-  validatorBlock: 8664978,
-  epoch: 44,
-  neuronCount: 8,
-  distinctColdkeys: 6,
-  distinctHotkeys: 8,
-  crv3RevealRound: 34841493,
-  crv3RevealPending: false,
-  crv3RevealedRound: 34841493,
-  extrinsicId: "8664541-0006",
-  crv3CommitExtrinsics: ["8664293-0009", "8664432-0006", "8664541-0006"],
-  revealBlocks: [8664588, 8664589],
-  revealedExtrinsicId: "8616333-0008",
-  incentivesU16: [5581, 0, 0, 0, 54267, 0, 5474, 211],
-  mechanismV2Live: {
-    liquidAlphaOn: true,
-    commitRevealPeriod: 1,
-    yumaVersion: 3,
-    weightsVersion: 2010,
-    canaryChallengesTotal: 9,
-    reserveBurnSettledShare: 0.085161,
-    epoch43ReserveBurnFallback: 0.80332,
-  },
-  activeGateway: "https://48-193-41-41.sslip.io",
-  foundryTestsPassed: 77,
-  foundryTestsTotal: 77,
-  explorerUrl: FINNEY_EXPLORER_URL,
-  registryAddress: REGISTRY_CONTRACT_ADDRESS,
-  registryExplorerUrl: EVM_EXPLORER_URL,
-  sampleAnchoredDomain: "arb-airdrop-claim.example",
-  sampleDomainHash: `0x${SAMPLE_DOMAIN_HASH}`,
-  sampleReportId: "0xc76db7c292ecfdbeb926da484726c11fcdfff194736786e541c684dee4c7bc2d",
-  sampleDeployTx: "0xfff052a7e15f0dcc532a4d4091a5e1dece5f2d0277e7fd2b53b4d010cb142f6f",
-  sampleAnchorTx: "0x88a91eb8e8a29023514c5ff1654ec7c2a18ad635be8f9422a0e56334bdc63e85",
-  neurons: [
-    { uid: 0, role: "Validator #1 + Reserve Burn UID 0 (Mechanism v2)", region: "APAC-SG", asnTier: "datacenter", validatorPermit: true, hotkeyPrefix: "5FqQGQrk", weight: 0.085159, incentive: 0.085161, dividends: 1.0, emissionAlpha: 160.1710 },
-    { uid: 1, role: "Validator #2 (historical)", region: "EU-GB", asnTier: "datacenter", validatorPermit: true, hotkeyPrefix: "5GqHkNaz", weight: 0.0, incentive: 0.0, legacyInactive: true },
-    { uid: 2, role: "Legacy APAC-ID Miner", region: "APAC-ID", asnTier: "residential", validatorPermit: false, hotkeyPrefix: "5HDku9dz", weight: 0.0, incentive: 0.0, legacyInactive: true },
-    { uid: 3, role: "Legacy EU-DE Miner", region: "EU-DE", asnTier: "residential", validatorPermit: false, hotkeyPrefix: "5HgBmYKm", weight: 0.0, incentive: 0.0, legacyInactive: true },
-    { uid: 4, role: "APAC-ID Residential CGNAT Miner (1.0x via vantage relay, AS142319)", region: "APAC-ID", asnTier: "residential", validatorPermit: true, hotkeyPrefix: "5FvErcTz", weight: 0.828069, incentive: 0.828061, emissionAlpha: 122.2236 },
-    { uid: 5, role: "Legacy US-DC Canary Adversary", region: "US-DC", asnTier: "datacenter", validatorPermit: false, hotkeyPrefix: "5G6ttbtw", weight: 0.0, incentive: 0.0, legacyInactive: true },
-    { uid: 6, role: "APAC-ID Azure Indonesia Miner (0.25x AS8075, own coldkey, run by the team)", region: "APAC-ID", asnTier: "datacenter", validatorPermit: true, hotkeyPrefix: "5ELXZ6Tu", axon: "48.193.41.41:8091", weight: 0.083536, incentive: 0.083528, emissionAlpha: 12.3296 },
-    { uid: 7, role: "APAC-SG Azure HK Miner (0.25x AS8075, own coldkey, run by the team)", region: "APAC-SG", asnTier: "datacenter", validatorPermit: true, hotkeyPrefix: "5DRmpwMA", axon: "20.205.40.66:8092", weight: 0.003236, incentive: 0.003220, emissionAlpha: 0.4774 },
-  ],
-});
 
 export const SUBNET_STATUS_CACHE_TTL_MS = 30_000;
 
@@ -177,20 +130,21 @@ function parseLatestRootTuple(hex) {
 }
 
 /**
- * Queries public read-only Finney (NetUID 682) and Subtensor EVM (Chain 945) RPCs.
+ * Queries public read-only Finney (NetUID 682 header + live SCALE metagraph) and Subtensor EVM (Chain 945) RPCs.
  * Never throws; returns explicit reachable booleans so UI stays honest on RPC timeouts.
- * @param {{ env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; timeoutMs?: number }} [options]
+ * @param {{ env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; timeoutMs?: number; includeMetagraph?: boolean }} [options]
  */
 export async function fetchTestnetStatus(options = {}) {
   const env = options.env || process.env;
   const fetchImpl = options.fetchImpl || fetch;
-  const timeoutMs = options.timeoutMs ?? 3500;
+  const timeoutMs = options.timeoutMs ?? 4500;
+  const includeMetagraph = options.includeMetagraph ?? true;
 
   const finneyRpcUrl = (env.VANTAGE_FINNEY_RPC_URL || DEFAULT_FINNEY_RPC_URL).trim();
   const evmRpcUrl = (env.VANTAGE_EVM_TESTNET_RPC_URL || DEFAULT_EVM_RPC_URL).trim();
   const registryTarget = REGISTRY_CONTRACT_ADDRESS.toLowerCase();
 
-  const [finneyRes, evmRes] = await Promise.allSettled([
+  const [finneyRes, metagraphRes, evmRes] = await Promise.allSettled([
     fetchImpl(finneyRpcUrl, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -198,6 +152,9 @@ export async function fetchTestnetStatus(options = {}) {
       cache: "no-store",
       signal: AbortSignal.timeout(timeoutMs),
     }),
+    includeMetagraph
+      ? fetchFinneyMetagraph({ rpcUrl: finneyRpcUrl, fetchImpl, timeoutMs })
+      : Promise.resolve(null),
     fetchImpl(evmRpcUrl, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -216,6 +173,8 @@ export async function fetchTestnetStatus(options = {}) {
     }),
   ]);
 
+  const metagraph = metagraphRes.status === "fulfilled" ? metagraphRes.value : null;
+
   let finney = {
     reachable: false,
     network: "Finney Testnet",
@@ -223,13 +182,16 @@ export async function fetchTestnetStatus(options = {}) {
     rpcUrl: finneyRpcUrl,
     blockNumber: /** @type {number | null} */ (null),
     parentHash: /** @type {string | null} */ (null),
+    metagraph: /** @type {ReturnType<typeof import("./finney-metagraph.mjs").decodeFinneyMetagraphHex>} */ (
+      null
+    ),
   };
 
   if (finneyRes.status === "fulfilled" && finneyRes.value.ok) {
     try {
       const json = await finneyRes.value.json();
       const header = json && typeof json === "object" ? json.result : null;
-      const blockNumber = parseHexInt(header?.number);
+      const blockNumber = parseHexInt(header?.number) ?? metagraph?.blockNumber ?? null;
       if (blockNumber !== null) {
         finney = {
           reachable: true,
@@ -238,11 +200,23 @@ export async function fetchTestnetStatus(options = {}) {
           rpcUrl: finneyRpcUrl,
           blockNumber,
           parentHash: typeof header?.parentHash === "string" ? header.parentHash : null,
+          metagraph,
         };
       }
     } catch {
-      // Malformed JSON keeps reachable: false
+      // Malformed JSON keeps reachable: false unless metagraph succeeded
     }
+  }
+  if (!finney.reachable && metagraph) {
+    finney = {
+      reachable: true,
+      network: "Finney Testnet",
+      netuid: FINNEY_NETUID,
+      rpcUrl: finneyRpcUrl,
+      blockNumber: metagraph.blockNumber,
+      parentHash: null,
+      metagraph,
+    };
   }
 
   let evm = {
@@ -304,39 +278,155 @@ export async function fetchTestnetStatus(options = {}) {
 }
 
 /**
- * Queries optional configured gateway telemetry (when VANTAGE_GATEWAY_URL / VANTAGE_API_BASE is set),
- * live Finney NetUID 682 + Chain 945 RPC, and provides the verified NetUID 682 snapshot fallback.
- * `gateway.reachable` stays false while the gateway is down so the UI can say so.
- * @param {{ env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; timeoutMs?: number; bypassCache?: boolean }} [options]
+ * Merges Finney metagraph neurons with live gateway miner telemetry so UI surfaces receive
+ * live hotkeys, coldkeys, axons, weights, incentives, regions, and ASN tiers without stale mocks.
+ * @param {any} metagraph
+ * @param {any[]} gatewayMiners
+ * @param {Record<string, unknown> | null} gatewayWeights
+ */
+function mergeLiveNeurons(metagraph, gatewayMiners, gatewayWeights) {
+  const gwByUid = new Map();
+  for (const m of gatewayMiners) {
+    if (m && typeof m === "object" && typeof m.uid === "number") {
+      gwByUid.set(m.uid, m);
+    }
+  }
+
+  const baseNeurons = Array.isArray(metagraph?.neurons) ? metagraph.neurons : [];
+  if (baseNeurons.length > 0) {
+    return baseNeurons.map((n) => {
+      const gw = gwByUid.get(n.uid);
+      const gwWeight =
+        gw && typeof gw.weight === "number"
+          ? gw.weight
+          : gatewayWeights && typeof gatewayWeights[String(n.uid)] === "number"
+            ? Number(gatewayWeights[String(n.uid)])
+            : null;
+      const role = n.uid === 0
+        ? "Validator #1 + Reserve Burn UID 0"
+        : gw?.region
+          ? `${gw.region} ${gw.asn_tier || "miner"}`
+          : n.validatorPermit
+            ? "Validator"
+            : n.axon
+              ? "Active Miner"
+              : "Registered UID";
+      return {
+        uid: n.uid,
+        role,
+        hotkey: n.hotkey,
+        hotkeyPrefix: n.hotkeyPrefix,
+        coldkey: n.coldkey,
+        coldkeyPrefix: n.coldkeyPrefix,
+        axon: n.axon,
+        active: n.active,
+        validatorPermit: n.validatorPermit,
+        lastUpdate: n.lastUpdate,
+        incentiveU16: n.incentiveU16,
+        incentive: n.incentive,
+        dividend: n.dividend,
+        consensus: n.consensus,
+        emissionAlpha: n.emissionAlpha,
+        weight: gwWeight ?? n.weight,
+        region: typeof gw?.region === "string" ? gw.region : "unobserved",
+        asnTier: typeof gw?.asn_tier === "string" ? gw.asn_tier : "unobserved",
+        latencyMs: typeof gw?.latency_ms === "number" ? gw.latency_ms : null,
+        hardGatePassed: typeof gw?.hard_gate_passed === "boolean" ? gw.hard_gate_passed : null,
+        canaryPassed: typeof gw?.canary_passed === "boolean" ? gw.canary_passed : null,
+        ipPrefixHash: typeof gw?.ip_prefix_hash === "string" ? gw.ip_prefix_hash : null,
+        statusClass: typeof gw?.status_class === "string" ? gw.status_class : n.active ? "ok" : "offline",
+        networkWitness: gw?.network_witness ?? null,
+      };
+    });
+  }
+
+  return gatewayMiners
+    .filter((m) => m && typeof m === "object" && typeof m.uid === "number")
+    .map((m) => ({
+      uid: m.uid,
+      role: m.uid === 0 ? "Validator #1 + Reserve Burn UID 0" : `${m.region || "unobserved"} miner`,
+      hotkey: null,
+      hotkeyPrefix: `UID-${m.uid}`,
+      coldkey: null,
+      coldkeyPrefix: null,
+      axon: m.network_witness?.axon_observed_ip ?? null,
+      active: m.status_class !== "offline",
+      validatorPermit: m.uid === 0,
+      lastUpdate: null,
+      incentiveU16: null,
+      incentive: typeof m.weight === "number" ? m.weight : 0,
+      dividend: m.uid === 0 ? 1 : 0,
+      consensus: null,
+      emissionAlpha: null,
+      weight:
+        typeof m.weight === "number"
+          ? m.weight
+          : gatewayWeights && typeof gatewayWeights[String(m.uid)] === "number"
+            ? Number(gatewayWeights[String(m.uid)])
+            : 0,
+      region: typeof m.region === "string" ? m.region : "unobserved",
+      asnTier: typeof m.asn_tier === "string" ? m.asn_tier : "unobserved",
+      latencyMs: typeof m.latency_ms === "number" ? m.latency_ms : null,
+      hardGatePassed: typeof m.hard_gate_passed === "boolean" ? m.hard_gate_passed : null,
+      canaryPassed: typeof m.canary_passed === "boolean" ? m.canary_passed : null,
+      ipPrefixHash: typeof m.ip_prefix_hash === "string" ? m.ip_prefix_hash : null,
+      statusClass: typeof m.status_class === "string" ? m.status_class : "unknown",
+      networkWitness: m.network_witness ?? null,
+    }));
+}
+
+/**
+ * Streams live Finney NetUID 682 metagraph neurons, weights, Chain 945 EVM state,
+ * optional live gateway telemetry, and recent round logs into /api/subnet-status and /verify.
+ * Never falls back to stale historical blocks; reports honest live timestamps and reachability.
+ * @param {{ env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; timeoutMs?: number; bypassCache?: boolean; gatewayBase?: string | null }} [options]
  */
 export async function getSubnetStatus(options = {}) {
-  const canUseCache = !options.bypassCache && !options.fetchImpl && !options.env;
+  const canUseCache =
+    !options.bypassCache && !options.fetchImpl && !options.env && options.gatewayBase === undefined;
   if (canUseCache && cachedSubnetStatus && Date.now() < cachedSubnetStatus.expiresAt) {
     return cachedSubnetStatus.value;
   }
 
   const env = options.env || process.env;
   const fetchImpl = options.fetchImpl || fetch;
-  const timeoutMs = options.timeoutMs ?? 3000;
+  const timeoutMs = options.timeoutMs ?? 4500;
 
-  const gatewayBaseRaw =
+  const configuredGateway =
     env.VANTAGE_API_BASE?.trim() ||
     env.VANTAGE_GATEWAY_URL?.trim() ||
     env.VANTAGE_API_URL?.trim() ||
     "";
+  const gatewayBaseRaw =
+    options.gatewayBase !== undefined
+      ? options.gatewayBase || ""
+      : configuredGateway || DEFAULT_PUBLIC_GATEWAY_URL;
   const gatewayBase = gatewayBaseRaw ? gatewayBaseRaw.replace(/\/+$/, "") : "";
+  const roundsBaseRaw = env.VANTAGE_ROUNDS_URL?.trim() || gatewayBase || DEFAULT_PUBLIC_GATEWAY_URL;
+  const roundsBase = roundsBaseRaw ? roundsBaseRaw.replace(/\/+$/, "") : "";
 
-  const testnetPromise = fetchTestnetStatus({ env, fetchImpl, timeoutMs });
+  const testnetPromise = fetchTestnetStatus({ env, fetchImpl, timeoutMs, includeMetagraph: true });
   const gatewayPromise = gatewayBase
     ? fetchImpl(`${gatewayBase}/v1/telemetry`, {
         method: "GET",
         headers: env.VANTAGE_API_KEY ? { "x-api-key": env.VANTAGE_API_KEY } : {},
         cache: "no-store",
-        signal: AbortSignal.timeout(Math.min(timeoutMs, 2500)),
+        signal: AbortSignal.timeout(Math.min(timeoutMs, 3500)),
+      })
+    : Promise.resolve(null);
+  const roundsPromise = roundsBase
+    ? fetchImpl(`${roundsBase}/rounds/index.json`, {
+        method: "GET",
+        cache: "no-store",
+        signal: AbortSignal.timeout(Math.min(timeoutMs, 3500)),
       })
     : Promise.resolve(null);
 
-  const [testnet, gwRes] = await Promise.all([testnetPromise, gatewayPromise.catch(() => null)]);
+  const [testnet, gwRes, roundsRes] = await Promise.all([
+    testnetPromise,
+    gatewayPromise.catch(() => null),
+    roundsPromise.catch(() => null),
+  ]);
 
   let gateway = {
     configured: Boolean(gatewayBase),
@@ -345,7 +435,12 @@ export async function getSubnetStatus(options = {}) {
     minerCount: /** @type {number | null} */ (null),
     epoch: /** @type {number | null} */ (null),
     blockNumber: /** @type {number | null} */ (null),
+    fetchedAt: /** @type {string | null} */ (null),
+    weights: /** @type {Record<string, number> | null} */ (null),
+    mechanism: /** @type {Record<string, unknown> | null} */ (null),
+    validatorRuntime: /** @type {Record<string, unknown> | null} */ (null),
   };
+  let gatewayMiners = /** @type {any[]} */ ([]);
 
   if (gwRes && gwRes.ok) {
     try {
@@ -353,10 +448,16 @@ export async function getSubnetStatus(options = {}) {
       if (
         gwData &&
         typeof gwData === "object" &&
+        !Array.isArray(gwData) &&
         gwData.gateway_reachable !== false &&
         gwData.execution_mode !== "offline_replay"
       ) {
         const miners = Array.isArray(gwData.miners) ? gwData.miners : [];
+        gatewayMiners = miners;
+        const rawWeights =
+          gwData.weights && typeof gwData.weights === "object" && !Array.isArray(gwData.weights)
+            ? gwData.weights
+            : null;
         gateway = {
           configured: true,
           reachable: true,
@@ -367,6 +468,14 @@ export async function getSubnetStatus(options = {}) {
           minerCount: miners.length > 0 ? miners.length : null,
           epoch: typeof gwData.epoch === "number" ? gwData.epoch : null,
           blockNumber: typeof gwData.block_number === "number" ? gwData.block_number : null,
+          fetchedAt: new Date().toISOString(),
+          weights: rawWeights,
+          mechanism:
+            gwData.mechanism && typeof gwData.mechanism === "object" ? gwData.mechanism : null,
+          validatorRuntime:
+            gwData.validator_runtime && typeof gwData.validator_runtime === "object"
+              ? gwData.validator_runtime
+              : null,
         };
       }
     } catch {
@@ -374,25 +483,67 @@ export async function getSubnetStatus(options = {}) {
     }
   }
 
+  let recentRounds = {
+    reachable: false,
+    fetchedAt: /** @type {string | null} */ (null),
+    totalRounds: 0,
+    latestEpoch: /** @type {number | null} */ (null),
+    rounds: /** @type {any[]} */ ([]),
+  };
+
+  if (roundsRes && roundsRes.ok) {
+    try {
+      const idxData = await roundsRes.json();
+      const rawList = Array.isArray(idxData?.rounds) ? idxData.rounds : [];
+      if (rawList.length > 0) {
+        const newestFirst = [...rawList]
+          .filter((r) => r && typeof r === "object" && typeof r.epoch === "number")
+          .sort((a, b) => b.epoch - a.epoch);
+        recentRounds = {
+          reachable: true,
+          fetchedAt: new Date().toISOString(),
+          totalRounds: newestFirst.length,
+          latestEpoch: newestFirst[0]?.epoch ?? null,
+          rounds: newestFirst.slice(0, 12),
+        };
+      }
+    } catch {
+      // Ignore malformed rounds index payload
+    }
+  }
+
+  const metagraphRaw = testnet.finney.metagraph;
+  const mergedNeurons = mergeLiveNeurons(metagraphRaw, gatewayMiners, gateway.weights);
+  const weightsByUid =
+    gateway.weights ??
+    (mergedNeurons.length > 0
+      ? Object.fromEntries(mergedNeurons.map((n) => [String(n.uid), n.weight]))
+      : recentRounds.rounds[0]?.weights ?? {});
+
   const blockNumber =
     gateway.blockNumber ??
-    (testnet.finney.reachable && testnet.finney.blockNumber !== null
-      ? testnet.finney.blockNumber
-      : VERIFIED_NETUID_682_SNAPSHOT.blockNumber);
+    testnet.finney.blockNumber ??
+    metagraphRaw?.blockNumber ??
+    recentRounds.rounds[0]?.metagraph_block ??
+    null;
 
   const epoch =
     gateway.epoch ??
+    recentRounds.latestEpoch ??
     (testnet.evm.latestEpoch !== null && testnet.evm.latestEpoch > 0
       ? testnet.evm.latestEpoch
-      : VERIFIED_NETUID_682_SNAPSHOT.epoch);
+      : null);
 
-  const minersCount = gateway.minerCount ?? VERIFIED_NETUID_682_SNAPSHOT.neuronCount;
+  const minersCount =
+    gateway.minerCount ??
+    metagraphRaw?.neuronCount ??
+    (mergedNeurons.length > 0 ? mergedNeurons.length : 0);
 
   const statusMode = gateway.reachable
     ? "live_gateway"
     : testnet.finney.reachable || testnet.evm.reachable
       ? "live_finney_rpc"
-      : "verified_snapshot";
+      : "offline";
 
   const value = {
     checkedAt: testnet.checkedAt,
@@ -402,12 +553,31 @@ export async function getSubnetStatus(options = {}) {
     blockNumber,
     epoch,
     minersCount,
+    weights: weightsByUid,
     explorerUrl: getFinneyExplorerUrl(blockNumber),
     registryExplorerUrl: EVM_EXPLORER_URL,
-    finney: testnet.finney,
+    finney: {
+      reachable: testnet.finney.reachable,
+      network: testnet.finney.network,
+      netuid: testnet.finney.netuid,
+      rpcUrl: testnet.finney.rpcUrl,
+      blockNumber: testnet.finney.blockNumber,
+      parentHash: testnet.finney.parentHash,
+    },
+    metagraph: {
+      reachable: Boolean(metagraphRaw || gateway.reachable),
+      source: metagraphRaw ? "finney_state_call" : gateway.reachable ? "gateway" : "unavailable",
+      blockNumber: metagraphRaw?.blockNumber ?? blockNumber,
+      lastStep: metagraphRaw?.lastStep ?? null,
+      neuronCount: metagraphRaw?.neuronCount ?? mergedNeurons.length,
+      distinctHotkeys: metagraphRaw?.distinctHotkeys ?? null,
+      distinctColdkeys: metagraphRaw?.distinctColdkeys ?? null,
+      incentivesU16: metagraphRaw?.incentivesU16 ?? null,
+      neurons: mergedNeurons,
+    },
+    recentRounds,
     evm: testnet.evm,
     gateway,
-    snapshot: VERIFIED_NETUID_682_SNAPSHOT,
   };
 
   if (canUseCache) {
