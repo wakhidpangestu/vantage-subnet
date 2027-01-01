@@ -99,6 +99,9 @@ or your secret store, never in git.
 | `VANTAGE_RELAY_MINER_UID_BINDINGS` | rs-cli relay | empty | Comma list `HOTKEY=UID`: which miner hotkey may serve which UID. |
 | `VANTAGE_RELAY_MINER_ROSTER` | rs-cli relay | unset | Path of the validator state JSON. Every hotkey in its `uid_hotkeys` may then pull the work of its own UID, without an entry in the lists above. Same as `--miner-roster`. |
 | `VANTAGE_CANARY_BEACON_SECRET` | rs-cli canary and cluster, py validator (`--canary-beacon-secret`) | empty (beacon not checked); `vantage cluster` falls back to a fixed local value | Secret the canary signs its beacon with, so a miner cannot fake a canary visit. Never sent to miners. Always set your own outside a local demo. |
+| `VANTAGE_CANARY_PUBLIC_URL`, `VANTAGE_CANARY_PUBLIC_URLS` | py validator | `http://$VANTAGE_EXTERNAL_IP:<port>` | Base URL(s) or wildcard hostname templates (`https://{rand}.canary.example`, `https://*.canary.example`) for blind canary rotation behind a reverse proxy. |
+| `VANTAGE_CANARY_TRUST_PROXY`, `VANTAGE_CANARY_TRUSTED_PROXIES` | py canary, rs canary | off, empty | Trust `X-Forwarded-For` / `X-Real-IP` on the canary origin only from loopback or the listed proxy CIDRs so reverse-proxied canaries track real miner egress IPs. |
+| `VANTAGE_STRICT_TIER2` | py-subnet, rs-cli | off (`1` when `VANTAGE_PRODUCTION_MODE=1`) | Strict production/benchmark mode: fail closed when Playwright Tier-2 is unavailable on miners and reject HTTP-fallback or synthetic evidence on validators. |
 | `VANTAGE_ASN_DB_PATH` | rs-core, py-subnet, witness | unset (built-in ASN rules only) | Optional ASN override database for the datacenter (0.25x) tier check. |
 | `VANTAGE_BROWSER_BACKEND` | py-subnet | `playwright` | Tier-2 backend: `playwright` or `lightpanda`. |
 | `VANTAGE_LIGHTPANDA_CDP_URL` | py-subnet | empty | CDP endpoint of a Lightpanda instance (for example `ws://127.0.0.1:9222`). |

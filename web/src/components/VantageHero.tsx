@@ -27,7 +27,7 @@ import {
   runScanWithFallback,
 } from "@/lib/vantage-data";
 import { REAL_CASE_RECORDS } from "@/lib/real-cases";
-import { BUILT_WITH_TOOLS, BittensorTauMark, POWERED_BY_CHAINS } from "@/components/brand/BrandStackIcons";
+import { BittensorTauMark, POWERED_BY_CHAINS } from "@/components/brand/BrandStackIcons";
 import { VantageMark } from "@/components/brand/VantageLogo";
 import { MOTION_MQ, useStage } from "@/components/motion/SmoothScroll";
 import { PublicCheckStrip } from "@/components/PublicCheckStrip";
@@ -343,7 +343,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
             target="_blank"
             rel="noopener noreferrer"
             title={`Polkadot.js Finney Explorer · NetUID 682 · Block #${(liveFinneyBlock ?? 8664964).toLocaleString()}`}
-            className="inline-flex h-8 items-center gap-2 rounded-[8px] border border-white/[.08] bg-[#131315] pr-3 pl-1.5 font-mono text-[12px] text-muted no-underline transition-colors hover:border-white/[.16] sm:h-9 sm:gap-2.5 sm:pr-3.5 sm:text-[13.5px]"
+            className="inline-flex h-8 items-center gap-2 rounded-[8px] border border-white/[.08] bg-[#131315] pr-3 pl-1.5 font-mono text-[12px] text-muted no-underline transition-colors hover:border-white/[.16] sm:h-9 sm:gap-2.5 sm:pr-3.5 sm:text-[13px]"
           >
             <span className="grid size-5 place-items-center rounded-[5px] bg-[#0a0a0c] text-white ring-1 ring-white/15 sm:size-6">
               <BittensorTauMark className="lp-breathe size-3 text-white sm:size-3.5" />
@@ -357,35 +357,18 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                 }`}
                 aria-hidden="true"
               />
-              <span data-testid="hero-network-status">
-                {gatewayStatus === "snapshot" ? "Gateway offline" : "Testnet"} ·{" "}
-                <span className="text-fg">NetUID 682</span>{" "}
-                <span className={gatewayStatus === "snapshot" ? "text-dim" : "text-green"}>
-                  #{(liveFinneyBlock ?? 8664964).toLocaleString()}
-                </span>
+              <span data-testid="hero-network-status" className="whitespace-nowrap text-fg">
+                Bittensor NetUID 682
+                <span className="hidden sm:inline"> · Pre-Click Threat Feed</span>
               </span>
             </span>
           </a>
-
-          <Link
-            href="/workbench?tab=telemetry#registry-explorer"
-            title={`Subtensor EVM Chain 945 · Registry ${shortRegistry} · Block #${testnet?.evm.blockNumber ?? "--"}`}
-            className="inline-flex h-8 items-center gap-2 rounded-[8px] border border-green/25 bg-[#111613] px-2.5 font-mono text-[12px] text-fg no-underline transition-colors hover:border-green/45 sm:h-9 sm:px-3 sm:text-[13px]"
-          >
-            <span
-              className="size-1.5 rounded-full bg-green shadow-[0_0_8px_var(--green)]"
-              aria-hidden="true"
-            />
-            <span>
-              Chain 945 <span className="text-green">{testnet?.evm.reachable ? "RPC Verified" : "Verified"}</span>
-            </span>
-          </Link>
 
           <a
             href="https://github.com/wakhidpangestu/vantage-subnet"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex h-8 items-center gap-2 rounded-[8px] border border-white/[.08] bg-[#131315] pr-3 pl-1.5 font-mono text-[12px] text-muted no-underline transition-colors hover:border-white/[.16] sm:h-9 sm:gap-2.5 sm:pr-3.5 sm:text-[13.5px]"
+            className="inline-flex h-8 items-center gap-2 rounded-[8px] border border-white/[.08] bg-[#131315] pr-3 pl-1.5 font-mono text-[12px] text-muted no-underline transition-colors hover:border-white/[.16] sm:h-9 sm:gap-2.5 sm:pr-3.5 sm:text-[13px]"
           >
             <span className="grid size-5 place-items-center rounded-[5px] bg-white text-black sm:size-6">
               <svg viewBox="0 0 16 16" aria-hidden="true" className="size-3.5 sm:size-4" fill="currentColor">
@@ -401,16 +384,18 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
 
         {/* Hero Typography */}
         <h1
-          className="lh-up mt-3 flex items-center gap-3 text-[clamp(20px,2.1vw,30px)] leading-tight font-medium tracking-[-0.02em] text-fg sm:mt-5"
+          className="lh-up mt-3 flex items-center gap-3 text-[clamp(22px,2.3vw,32px)] leading-tight font-medium tracking-[-0.02em] text-fg sm:mt-5"
           style={{ "--d": "0.12s" } as React.CSSProperties}
         >
-          <span>See what a dApp actually serves before you sign.</span>
+          <span>Decentralized pre-click early warning before you sign.</span>
         </h1>
         <p
-          className="lh-up mt-1 text-[clamp(14px,1.5vw,20px)] leading-tight text-dim sm:text-[clamp(16px,1.5vw,20px)]"
+          className="lh-up mt-1.5 max-w-[74ch] text-[clamp(14px,1.4vw,18px)] leading-snug text-dim sm:text-[clamp(15px,1.4vw,19px)]"
           style={{ "--d": "0.22s" } as React.CSSProperties}
         >
-          Paste a link. We check it against two public phishing lists right away, and home miners open the sites nobody has listed.
+          89.6% of new MetaMask phishing domains never reach Scam Sniffer, and MetaMask covers only
+          27.3% of 466,487 combined domains. Vantage unifies both lists instant pre-click, then
+          pays residential Bittensor miners to surface unlisted threats and datacenter-cloaked drainers.
         </p>
 
         {/* Deterministic Proof Strip Above the Fold */}
@@ -420,10 +405,10 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
           style={{ "--d": "0.27s" } as React.CSSProperties}
         >
           {[
-            { value: "466,487 domains", note: "Reported phishing, checked on every link" },
-            { value: "27.3% on MetaMask", note: "What its list alone covers of the two" },
-            { value: "6 of 696 hid", note: "Live phishing sites that dodged our cloud" },
-            { value: "0.08% false alarms", note: "Domain model on 100,000 popular sites" },
+            { value: "89.6% blind spot", note: "New MetaMask phishing domains never reach Scam Sniffer" },
+            { value: "27.3% list reach", note: "MetaMask coverage across 466,487 combined domains" },
+            { value: "466,487 domains", note: "Unified pre-click check before wallet prompts open" },
+            { value: "0.08% false alarms", note: "Early-warning domain model on 100,000 popular sites" },
           ].map((metric) => (
             <div
               key={metric.value}
@@ -442,12 +427,12 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
           rel="noopener noreferrer"
           className="mt-1.5 inline-block text-[11.5px] text-dim underline underline-offset-2 hover:text-fg"
         >
-          Measured on live data, 23 Dec 2026. Method and limits
+          Measured on live data (151-day blocklist study + 0.86% datacenter cloaking). Method and limits
         </a>
 
-        {/* Powered by / Built with Row */}
+        {/* Powered by Row (Clean chain strip above the fold; deep stack details live in /docs) */}
         <div
-          className="lh-up mt-3 flex flex-col gap-2 font-mono text-[11.5px] text-dim sm:mt-4 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4 sm:gap-y-2.5 sm:text-[12px]"
+          className="lh-up mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 font-mono text-[11.5px] text-dim sm:mt-4 sm:text-[12px]"
           style={{ "--d": "0.32s" } as React.CSSProperties}
         >
           <div data-testid="powered-by-row" className="flex flex-wrap items-center gap-1.5 sm:gap-2">
@@ -471,30 +456,6 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                   {chain.roleTooltip}
                 </span>
               </a>
-            ))}
-          </div>
-
-          <span aria-hidden="true" className="hidden h-5 w-px bg-white/[.12] xl:block" />
-
-          <div data-testid="built-with-row" className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            <span className="mr-0.5 shrink-0 text-[11px] sm:mr-1 sm:text-[12px]">Built with</span>
-            {BUILT_WITH_TOOLS.map((tool) => (
-              <Link
-                key={tool.name}
-                href={tool.href}
-                title={tool.roleTooltip}
-                aria-label={`${tool.name} - ${tool.roleTooltip}`}
-                className="group relative inline-flex size-7 items-center justify-center rounded-[7px] border border-white/[.08] bg-[#131315] text-text no-underline transition-all hover:-translate-y-0.5 hover:border-white/20 hover:text-fg sm:h-auto sm:w-auto sm:gap-1.5 sm:px-2 sm:py-1"
-              >
-                {tool.render()}
-                <span className="hidden sm:inline">{tool.shortLabel}</span>
-                <span
-                  role="tooltip"
-                  className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-1.5 hidden -translate-x-1/2 whitespace-nowrap rounded-md border border-white/15 bg-[#0b0b0d] px-2 py-1 text-[10.5px] text-fg opacity-0 shadow-lg transition-opacity group-hover:opacity-100 sm:block"
-                >
-                  {tool.roleTooltip}
-                </span>
-              </Link>
             ))}
           </div>
         </div>
@@ -938,7 +899,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                           style={{ "--c": "var(--dim)" } as React.CSSProperties}
                         />
                         <span className="kdot" />
-                        <b>vantage-tlsn &amp; PBQC</b>
+                        <b>Content &amp; geo witness</b>
                         <span
                           className="lab-badge dim"
                         >
@@ -952,7 +913,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                             <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                               <path d="M5 12l5 5L19 7" />
                             </svg>
-                            <span>vantage-tlsn (2PC-TLS) + PBQC RTT</span>
+                            <span>2PC-TLS proof + Geo-RTT physics</span>
                           </div>
                           <div className="lab-row-input">
                             <span>proof</span>
@@ -966,11 +927,12 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                           </div>
                           <div className="lab-prow mt-1">
                             <span className="font-mono text-[11px] text-dim">
-                              UIDs {activeMinersDisplay}
-                              {flaggedCountDisplay !== null && ` · Flagged ${flaggedCountDisplay}`}
+                              {flaggedCountDisplay !== null
+                                ? `Flagged feed ${flaggedCountDisplay}`
+                                : "Independent re-parse"}
                             </span>
                             <span className="lab-pout">
-                              <em>PBQC RTT</em>
+                              <em>Geo-RTT</em>
                               <i
                                 className="sock"
                                 style={{ "--c": "var(--green)" } as React.CSSProperties}
@@ -991,7 +953,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                       <b>vantage_scan</b>
                       <span className="lab-badge ok">
                         <i />
-                        100%
+                        Pre-Click
                       </span>
                     </div>
                     <div className="lab-body">
@@ -1000,22 +962,22 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                             <path d="M3 12h11M10 8l4 4-4 4M17 4h3v16h-3" />
                           </svg>
-                          <span>Rust Gateway</span>
+                          <span>Early-Warning Gateway</span>
                         </div>
                         <div className="lab-prow">
                           <span className="lab-pin">
                             <i className="sock" style={{ "--c": "var(--blue)" } as React.CSSProperties} />
-                            <em>Tier-0 revm/LiteSVM + QuickJS</em>
+                            <em>Pre-sign EVM/SVM simulation</em>
                           </span>
                           <span className="lab-pout">
-                            <em>28.58 µs Rust parse</em>
+                            <em>Rust AST parse</em>
                             <i data-port="g-scan-baseline" className="sock on" style={{ "--c": "var(--port)" } as React.CSSProperties} />
                           </span>
                         </div>
                         <div className="lab-prow">
                           <span className="lab-pin">
                             <i className="sock" style={{ "--c": "var(--yellow)" } as React.CSSProperties} />
-                            <em>2PC-TLS (.tlsn &lt;32 KB)</em>
+                            <em>2PC-TLS content witness</em>
                           </span>
                           <span className="lab-pout">
                             <em>Permit2/Seaport/ERC20</em>
@@ -1024,9 +986,9 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                         </div>
                         <div className="lab-prow">
                           <span className="lab-pin">
-                            <em className="text-dim">SQLite WAL cache</em>
+                            <em className="text-dim">466,487 domain index + cache</em>
                           </span>
-                          <span className="lab-pout font-mono text-[11px] text-dim">&lt; 1 ms</span>
+                          <span className="lab-pout font-mono text-[11px] text-dim">instant</span>
                         </div>
                       </div>
                     </div>
@@ -1046,7 +1008,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                           <div className="lab-prow">
                             <span className="lab-pin">
                               <i data-port="g-quorum-in" className="sock on" style={{ "--c": "var(--blue)" } as React.CSSProperties} />
-                              <em>UID 10001 Sandbox</em>
+                              <em>Isolated Browser Sandbox</em>
                             </span>
                             <span className="lab-pout">
                               <em>200 km/ms RTT</em>
@@ -1082,7 +1044,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                             </span>
                           </div>
                           <div className="mt-2 font-mono text-[11.5px] text-dim">
-                            Dec 15 settlement · UID 4 (82.81%) &amp; UID 0 burn (8.52%)
+                            CRv3 + Yuma3 + Early-Warning Discovery Pool
                           </div>
                         </div>
                       </div>
@@ -1111,14 +1073,14 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                           <div>
                             chain 945:{" "}
                             {testnet?.evm.reachable
-                              ? `RPC Verified (#${testnet.evm.blockNumber?.toLocaleString() ?? "--"}, ${testnet.evm.contractDeployed ? "77/77 Foundry" : "checking"})`
-                              : "Verified Snapshot (77/77 Foundry)"}
+                              ? `RPC Verified (#${testnet.evm.blockNumber?.toLocaleString() ?? "--"})`
+                              : "Testnet Snapshot Verified"}
                           </div>
                           <div>
-                            telemetry:{" "}
+                            status:{" "}
                             {gatewayStatus === "online"
                               ? `Live Gateway (${activeMinersDisplay} UIDs)`
-                              : `Gateway offline · Dec 15 snapshot (#${(subnetStatus?.blockNumber ?? 8664964).toLocaleString()} · ${activeMinersDisplay} UIDs)`}
+                              : "Portal Pre-Click Feed Active"}
                           </div>
                         </div>
                       </div>

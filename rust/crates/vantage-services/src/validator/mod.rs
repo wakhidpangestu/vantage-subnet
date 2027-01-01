@@ -467,6 +467,10 @@ pub struct BaseValidator {
     pub reserve_burn_uid: Option<i64>,
     /// Top-miner EMA needed for the full miner share (`VANTAGE_QUALITY_EMISSION_TARGET`).
     pub quality_emission_target: f64,
+    /// Strict Tier-2 mode: require real browser execution on `tier2_browser` / `playwright_readonly`.
+    pub strict_tier2: bool,
+    /// Strict non-synthetic mode: reject synthetic fixtures and `synthetic_simulation` responses.
+    pub disable_synthetic_evidence: bool,
 }
 
 /// Maximum accepted size of a base64 TLSNotary presentation in a miner result.
@@ -497,6 +501,18 @@ impl BaseValidator {
         meta.insert("canary_ratio_pct".to_string(), json!(0.0));
 
         let allow_hmac = hmac_secret.is_some();
+        let env_truthy = |k: &str| {
+            std::env::var(k).ok().is_some_and(|v| {
+                matches!(
+                    v.trim().to_ascii_lowercase().as_str(),
+                    "1" | "true" | "yes" | "on"
+                )
+            })
+        };
+        let prod_mode = env_truthy("VANTAGE_PRODUCTION_MODE");
+        let strict_tier2 = prod_mode || env_truthy("VANTAGE_STRICT_TIER2");
+        let disable_synthetic_evidence =
+            prod_mode || env_truthy("VANTAGE_DISABLE_SYNTHETIC_FALLBACK");
         let require_rtt_attestation = std::env::var("VANTAGE_REQUIRE_RTT_ATTESTATION")
             .ok()
             .map(|v| matches!(v.trim().to_lowercase().as_str(), "1" | "true" | "yes"))
@@ -556,6 +572,8 @@ impl BaseValidator {
                 .and_then(|v| v.trim().parse::<f64>().ok())
                 .filter(|v| v.is_finite() && *v > 0.0)
                 .unwrap_or(QUALITY_EMISSION_TARGET),
+            strict_tier2,
+            disable_synthetic_evidence,
         };
         val.load_state();
         val
@@ -565,6 +583,72 @@ impl BaseValidator {
         self.require_rtt_attestation
             || !self.witness_hybrid_pubkeys.is_empty()
             || self.witness_secret.is_some()
+    }
+
+    fn strict_tier2_evidence_ok(
+        issued_probe_tier: &str,
+        result_map: Option<&serde_json::Map<String, Value>>,
+        strict_tier2: bool,
+        disable_synthetic_evidence: bool,
+    ) -> bool {
+        let sandbox_mode = result_map
+            .and_then(|m| m.get("sandbox_mode"))
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_ascii_lowercase())
+            .unwrap_or_default();
+        let probe_backend = result_map
+            .and_then(|m| m.get("probe_backend"))
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_ascii_lowercase())
+            .unwrap_or_default();
+        let exec_mode = result_map
+            .and_then(|m| m.get("execution_mode"))
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_ascii_lowercase())
+            .unwrap_or_default();
+        let is_simulated = result_map
+            .and_then(|m| m.get("is_simulated"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+
+        if disable_synthetic_evidence
+            && (matches!(
+                sandbox_mode.as_str(),
+                "fixture" | "fixture_rejected" | "synthetic" | "synthetic_simulation"
+            ) || is_simulated
+                || exec_mode == "synthetic_simulation")
+        {
+            return false;
+        }
+        if strict_tier2 && matches!(issued_probe_tier, "tier2_browser" | "playwright_readonly") {
+            if matches!(
+                sandbox_mode.as_str(),
+                "" | "http_direct"
+                    | "http_direct_fallback"
+                    | "http_direct_bridge_fallback"
+                    | "fixture"
+                    | "fixture_rejected"
+                    | "synthetic"
+                    | "synthetic_simulation"
+            ) {
+                return false;
+            }
+            let has_browser_backend =
+                probe_backend.contains("playwright") || probe_backend.contains("lightpanda");
+            let allowed_mode = matches!(
+                sandbox_mode.as_str(),
+                "container_enforced"
+                    | "app_layer_only"
+                    | "playwright_readonly"
+                    | "playwright_bridge"
+                    | "tier2_playwright_pool"
+                    | "tier2_lightpanda_cdp"
+            );
+            if !has_browser_backend && !allowed_mode {
+                return false;
+            }
+        }
+        true
     }
 
     pub fn combined_runtime_witness_pubkeys(&self) -> BTreeMap<String, HybridPublicKey> {
@@ -1168,6 +1252,19 @@ impl BaseValidator {
             return false;
         }
         let result_map = resp.result.as_object();
+        let issued_tier = self
+            .issued_challenges
+            .get(&resp.task_id)
+            .map(|r| r.probe_tier.as_str())
+            .unwrap_or(resp.probe_tier.as_str());
+        if !Self::strict_tier2_evidence_ok(
+            issued_tier,
+            result_map,
+            self.strict_tier2,
+            self.disable_synthetic_evidence,
+        ) {
+            return false;
+        }
         let token = result_map
             .and_then(|m| m.get("beacon_token"))
             .and_then(Value::as_str)
@@ -1528,6 +1625,19 @@ impl BaseValidator {
 
         let reg_name = if claimed.is_empty() { target } else { claimed }.to_string();
         let result_map = resp.result.as_object();
+        let issued_tier = self
+            .issued_challenges
+            .get(&resp.task_id)
+            .map(|r| r.probe_tier.as_str())
+            .unwrap_or(resp.probe_tier.as_str());
+        if !Self::strict_tier2_evidence_ok(
+            issued_tier,
+            result_map,
+            self.strict_tier2,
+            self.disable_synthetic_evidence,
+        ) {
+            return (fail_obs(deadline as f64, region_fallback), None);
+        }
         let eff_expected_hk =
             expected_hotkey.or_else(|| self.miner_hotkeys.get(&bound_uid).map(String::as_str));
         let rtt_eval = self.evaluate_witness_rtt(

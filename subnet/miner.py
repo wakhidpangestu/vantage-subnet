@@ -443,6 +443,8 @@ class BaseMiner:
         runtime_witness_secret: Optional[bytes | str] = None,
         runtime_witness_keypair: Any = None,
         cheat_fraction: Optional[float] = None,
+        require_playwright_for_tier2: Optional[bool] = None,
+        disable_synthetic_fixtures: Optional[bool] = None,
     ) -> None:
         self.uid = uid
         self.region = region
@@ -463,6 +465,8 @@ class BaseMiner:
         # Evaluation/demo only: fraction of probes answered with a fabricated clean page instead
         # of a real fetch. Default 0.0 (honest). See ``cheat_schedule_hit``.
         self.cheat_fraction = resolve_cheat_fraction(cheat_fraction)
+        self.require_playwright_for_tier2: Optional[bool] = require_playwright_for_tier2
+        self.disable_synthetic_fixtures: Optional[bool] = disable_synthetic_fixtures
         # Folder with this miner's early-warning lists (scripts.ops.early_warning commit).
         early_warning_dir = os.getenv("VANTAGE_EARLY_WARNING_DIR", "").strip()
         self.early_warning_dir: Optional[Path] = Path(early_warning_dir) if early_warning_dir else None
@@ -661,9 +665,39 @@ class BaseMiner:
         started = time.monotonic()
         deadline_s = max(1.0, min(30.0, float(synapse.deadline_ms) / 1000.0))
         payload = synapse.payload or {}
+        disable_synth = (
+            bool(self.disable_synthetic_fixtures)
+            if self.disable_synthetic_fixtures is not None
+            else (
+                os.getenv("VANTAGE_DISABLE_SYNTHETIC_FALLBACK", "").strip() == "1"
+                or os.getenv("VANTAGE_PRODUCTION_MODE", "").strip() == "1"
+            )
+        )
+        if disable_synth and isinstance(payload.get("html"), str):
+            witness_meta = _normalize_witness_fields(payload, default_sandbox_mode="fixture_rejected")
+            return {
+                "dom_hash": hashlib.sha256(b"").hexdigest(),
+                "status_class": "error",
+                "drainer_signals": [],
+                "cloaking_delta": 0.0,
+                "status_code": 0,
+                "redirect_chain": [],
+                "evidence_html": "",
+                "rpc_calls": [],
+                "error": "synthetic_fixture_disabled",
+                **witness_meta,
+            }
         tier2_http_fallback = False
         if synapse.probe_tier == "tier2_browser" and not isinstance(payload.get("html"), str):
-            strict_tier2 = os.getenv("VANTAGE_REQUIRE_PLAYWRIGHT_FOR_TIER2", "").strip() == "1"
+            strict_tier2 = (
+                bool(self.require_playwright_for_tier2)
+                if self.require_playwright_for_tier2 is not None
+                else (
+                    os.getenv("VANTAGE_REQUIRE_PLAYWRIGHT_FOR_TIER2", "").strip() == "1"
+                    or os.getenv("VANTAGE_STRICT_TIER2", "").strip() == "1"
+                    or os.getenv("VANTAGE_PRODUCTION_MODE", "").strip() == "1"
+                )
+            )
             if strict_tier2 or not _is_unit_mocked_http_prober():
                 # Give the browser only part of the deadline, so the plain HTTP fetch below can
                 # use what is left. Strict mode has no HTTP fallback, so it keeps the full deadline.

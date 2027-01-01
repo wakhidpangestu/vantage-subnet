@@ -146,7 +146,7 @@ export const POWERED_BY_CHAINS: StackIcon[] = [
   {
     name: "Solana",
     shortLabel: "Solana",
-    roleTooltip: "LiteSVM 0.18.4 SPL Token & signAllTransactions Guard",
+    roleTooltip: "SPL Token & signAllTransactions Pre-Sign Guard",
     href: "https://solana.com",
     render: () => <SolanaOfficialMark className="block size-[18px] flex-none rounded-[4px]" />,
   },
@@ -224,7 +224,7 @@ export const BUILT_WITH_TOOLS: StackIcon[] = [
   {
     name: "Rust Engine (vantage-rs)",
     shortLabel: "Rust",
-    roleTooltip: "revm 43.0.3 · LiteSVM 0.18.4 · rquickjs 0.15 (2 MiB) · tract-onnx 0.23",
+    roleTooltip: "Native EVM/SVM simulation, JS sandbox & ONNX classifier",
     href: "/docs#runtime",
     render: () => (
       <span className="grid size-[18px] place-items-center rounded-[4px] bg-white p-[2px]">
@@ -241,9 +241,9 @@ export const BUILT_WITH_TOOLS: StackIcon[] = [
     ),
   },
   {
-    name: "Python Bittensor v11.3.11",
+    name: "Python Bittensor Subnet",
     shortLabel: "Python",
-    roleTooltip: "Thin Bittensor v11.3.11 SDK + CGNAT bridge",
+    roleTooltip: "Bittensor SDK validator, miner & CGNAT relay bridge",
     href: "/docs#pipeline",
     render: () => (
       <span className="grid size-[18px] place-items-center rounded-[4px] bg-white p-[2px]">
@@ -252,7 +252,7 @@ export const BUILT_WITH_TOOLS: StackIcon[] = [
     ),
   },
   {
-    name: "Solidity 0.8.24",
+    name: "Solidity",
     shortLabel: "Solidity",
     roleTooltip: "VantageThreatRegistry v3 (Chain 945)",
     href: "/docs#math-registry",
@@ -271,9 +271,9 @@ export const BUILT_WITH_TOOLS: StackIcon[] = [
     ),
   },
   {
-    name: "Foundry (77/77)",
+    name: "Foundry",
     shortLabel: "Foundry",
-    roleTooltip: "77/77 zero-skip Solidity unit, fuzz & invariant tests",
+    roleTooltip: "Solidity unit, fuzz & invariant verification",
     href: "/docs#math-registry",
     render: () => (
       <span className="grid size-[18px] place-items-center rounded-[4px] bg-white p-[2px]">
@@ -290,9 +290,9 @@ export const BUILT_WITH_TOOLS: StackIcon[] = [
     ),
   },
   {
-    name: "Next.js 16",
+    name: "Next.js",
     shortLabel: "Next.js",
-    roleTooltip: "Next.js 16 + React 19 Workbench & API Proxy",
+    roleTooltip: "Vantage Portal, Workbench & API Proxy",
     href: "/workbench?tab=inspector",
     render: () => (
       <span className="grid size-[18px] place-items-center rounded-[4px] bg-white p-[1px]">
@@ -301,9 +301,9 @@ export const BUILT_WITH_TOOLS: StackIcon[] = [
     ),
   },
   {
-    name: "Playwright + vantage-tlsn",
+    name: "Playwright + TLSNotary",
     shortLabel: "Playwright",
-    roleTooltip: "Playwright BrowserPool (Lightpanda CDP-compatible) + vantage-tlsn (tlsn 0.1.0-beta.1)",
+    roleTooltip: "Sandboxed Tier-2 browser pool & 2PC-TLS witness",
     href: "/docs#probing",
     render: () => (
       <span className="grid size-[18px] place-items-center rounded-[4px] bg-white p-[2px]">

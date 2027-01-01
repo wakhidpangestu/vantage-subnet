@@ -26,9 +26,9 @@ const spaceGrotesk = Space_Grotesk({
 });
 
 export const metadata: Metadata = {
-  title: "vantage: See what a dApp actually serves before you sign",
+  title: "vantage: Bittensor Decentralized Pre-Click Early-Warning & Threat Feed",
   description:
-    "Geo-vantage Web3 security subnet on Bittensor NetUID 682. Catch geo-cloaked Permit2 and Seaport wallet drainers across decentralized residential witnesses before a wallet signs.",
+    "Decentralized pre-click phishing early-warning and threat feed on Bittensor NetUID 682. Closes the 89.6% blocklist blind spot across 466,487 domains and catches geo-cloaked drainers before a wallet signs.",
 };
 
 export const viewport: Viewport = {

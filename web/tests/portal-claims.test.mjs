@@ -75,3 +75,24 @@ test("the clean demo case uses a reserved example domain, not a real product", (
   assert.match(cases, /https:\/\/clean-swap\.example/);
   assert.doesNotMatch(cases, /app\.uniswap\.org/);
 });
+
+test("header has a single Try trigger and landing hero avoids crate-version clutter", () => {
+  const nav = readFileSync(new URL("components/VantageNav.tsx", SRC), "utf8");
+  assert.equal((nav.match(/data-testid="nav-try-trigger/g) ?? []).length, 1);
+  assert.equal(nav.includes("nav-try-trigger-mobile"), false);
+
+  const hero = readFileSync(new URL("components/VantageHero.tsx", SRC), "utf8");
+  assert.match(hero, /89\.6%/);
+  assert.match(hero, /27\.3%/);
+  assert.match(hero, /466,487/);
+  assert.equal(hero.includes("built-with-row"), false);
+
+  for (const rel of [
+    "components/VantageHero.tsx",
+    "components/brand/BrandStackIcons.tsx",
+    "components/landing/FourLayersSection.tsx",
+  ]) {
+    const src = readFileSync(new URL(rel, SRC), "utf8");
+    assert.doesNotMatch(src, /\b(43\.0\.3|0\.18\.4|0\.15|0\.23|0\.1\.0-beta\.1)\b/, rel);
+  }
+});

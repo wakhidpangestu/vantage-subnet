@@ -6,12 +6,15 @@ when no external ``--canary-url`` is configured.
 """
 
 import html as _html
+import ipaddress
 import os
 import threading
-from typing import Any, Optional
+from typing import Any, List, Optional, Sequence
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
+
+from subnet.asn_verifier import is_globally_routable_ip
 
 from subnet.canary import (
     ALLOWED_REGIONS as _CANARY_ALLOWED_REGIONS,
@@ -264,11 +267,86 @@ def _render_kit(kit: str, region: str, token: str = "") -> str:
     return drainer_fn(region) if region in DRAINER_REGIONS else benign
 
 
+def _env_truthy(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _parse_trusted_proxy_nets(raw: Optional[Sequence[str] | str]) -> List[ipaddress.IPv4Network | ipaddress.IPv6Network]:
+    if raw is None:
+        env_raw = os.environ.get("VANTAGE_CANARY_TRUSTED_PROXIES") or os.environ.get("VANTAGE_TRUSTED_PROXIES") or ""
+        items = [part.strip() for part in env_raw.split(",") if part.strip()]
+    elif isinstance(raw, str):
+        items = [part.strip() for part in raw.split(",") if part.strip()]
+    else:
+        items = [str(part).strip() for part in raw if str(part).strip()]
+    nets: List[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+    for item in items:
+        try:
+            nets.append(ipaddress.ip_network(item, strict=False))
+        except ValueError:
+            continue
+    return nets
+
+
+def extract_canary_client_ip(
+    request: Optional[Request],
+    *,
+    trust_reverse_proxy: bool = False,
+    trusted_proxies: Sequence[ipaddress.IPv4Network | ipaddress.IPv6Network] = (),
+) -> Optional[str]:
+    """Extract the miner egress IP, honoring X-Forwarded-For / X-Real-IP only from trusted proxies."""
+    if request is None or request.client is None or not request.client.host:
+        return None
+    peer_raw = request.client.host.strip()
+    if not trust_reverse_proxy:
+        return peer_raw
+    try:
+        peer_ip = ipaddress.ip_address(peer_raw)
+    except ValueError:
+        return peer_raw
+
+    proxy_trusted = (
+        any(peer_ip in net for net in trusted_proxies)
+        if trusted_proxies
+        else peer_ip.is_loopback
+    )
+    if not proxy_trusted:
+        return peer_raw
+
+    raw_xff = request.headers.get("x-forwarded-for", "").strip()
+    if raw_xff:
+        parsed_hops: List[str] = []
+        for hop in raw_xff.split(","):
+            cand = hop.strip().strip("[]")
+            if not cand:
+                continue
+            try:
+                ipaddress.ip_address(cand)
+                parsed_hops.append(cand)
+            except ValueError:
+                continue
+        if parsed_hops:
+            for cand in reversed(parsed_hops):
+                if is_globally_routable_ip(cand):
+                    return cand
+            return parsed_hops[-1]
+
+    raw_real = request.headers.get("x-real-ip", "").strip().strip("[]")
+    if raw_real:
+        try:
+            return str(ipaddress.ip_address(raw_real))
+        except ValueError:
+            pass
+    return peer_raw
+
+
 def create_canary_app(
     beacon_secret: Optional[str] = None,
     registry: Optional[CanaryBeaconRegistry] = None,
     *,
     allow_legacy_header_mode: bool = False,
+    trust_reverse_proxy: Optional[bool] = None,
+    trusted_proxies: Optional[Sequence[str] | str] = None,
 ) -> FastAPI:
     """Create the canary FastAPI app with optional server-side beacon secret.
 
@@ -290,6 +368,12 @@ def create_canary_app(
     if registry is None and reg_secret:
         registry = CanaryBeaconRegistry(reg_secret)
     register_nonces = RegisterNonceGuard()
+    eff_trust_proxy = (
+        bool(trust_reverse_proxy)
+        if trust_reverse_proxy is not None
+        else (_env_truthy("VANTAGE_CANARY_TRUST_PROXY") or _env_truthy("VANTAGE_TRUST_REVERSE_PROXY"))
+    )
+    eff_trusted_nets = _parse_trusted_proxy_nets(trusted_proxies)
 
     @canary_app.get("/health")
     def health() -> dict[str, str]:
@@ -389,8 +473,14 @@ def create_canary_app(
         if found is None:
             # Unknown slugs look like any missing page: nothing distinguishes a canary origin.
             raise HTTPException(status_code=404, detail="Not Found")
-        if registry is not None and request is not None and request.client is not None:
-            registry.record_hit(slug, request.client.host)
+        if registry is not None:
+            client_ip = extract_canary_client_ip(
+                request,
+                trust_reverse_proxy=eff_trust_proxy,
+                trusted_proxies=eff_trusted_nets,
+            )
+            if client_ip:
+                registry.record_hit(slug, client_ip)
         token, region = found
         page = registry.page(slug) if registry is not None else None
         if page is not None:
@@ -444,6 +534,8 @@ def start_embedded_canary_origin(
     host: str = "0.0.0.0",
     port: int = 8090,
     public_base_url: Optional[str] = None,
+    trust_reverse_proxy: Optional[bool] = None,
+    trusted_proxies: Optional[Sequence[str] | str] = None,
 ) -> EmbeddedCanaryOrigin:
     """Serve the canary origin from a daemon thread and return its in-process registry.
 
@@ -453,7 +545,12 @@ def start_embedded_canary_origin(
     import uvicorn
 
     registry = CanaryBeaconRegistry(beacon_secret)
-    app_obj = create_canary_app(beacon_secret=beacon_secret, registry=registry)
+    app_obj = create_canary_app(
+        beacon_secret=beacon_secret,
+        registry=registry,
+        trust_reverse_proxy=trust_reverse_proxy,
+        trusted_proxies=trusted_proxies,
+    )
     config = uvicorn.Config(app_obj, host=host, port=int(port), log_level="warning", access_log=False)
     server = uvicorn.Server(config)
 

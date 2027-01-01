@@ -976,3 +976,166 @@ fn test_rust_miner_reports_reproducible_phishing_lure() {
         "clean"
     );
 }
+
+#[tokio::test]
+async fn test_canary_hostname_randomization_and_reverse_proxy_client_ip() {
+    use axum::http::HeaderMap;
+    use vantage_services::canary::{
+        canary_router_with_proxy, extract_canary_client_ip, parse_canary_trusted_proxies,
+        parse_canary_url_pool, per_miner_canary_url, resolve_canary_base_url,
+    };
+
+    assert_eq!(
+        resolve_canary_base_url("https://{rand}.edge.example/", Some("cdn-a1b2c3d4")),
+        "https://cdn-a1b2c3d4.edge.example"
+    );
+    assert_eq!(
+        resolve_canary_base_url("https://*.portal.example/p?x=1", Some("app-00112233")),
+        "https://app-00112233.portal.example/p?x=1"
+    );
+    let pool = parse_canary_url_pool("https://{rand}.one.example, https://*.two.example ");
+    assert_eq!(pool.len(), 2);
+    let pm = per_miner_canary_url("https://{rand}.edge.example", "slug99");
+    assert!(pm.starts_with("https://") && pm.ends_with(".edge.example/slug99"));
+    assert!(!pm.contains("{rand}"));
+
+    let trusted = parse_canary_trusted_proxies("127.0.0.1/32");
+    let mut hdrs = HeaderMap::new();
+    hdrs.insert(
+        "x-forwarded-for",
+        "151.101.1.69, 93.184.216.34, 10.0.0.3".parse().unwrap(),
+    );
+    let trusted_peer: SocketAddr = "127.0.0.1:41234".parse().unwrap();
+    let untrusted_peer: SocketAddr = "192.0.2.99:41234".parse().unwrap();
+
+    // Trust disabled -> peer IP only.
+    assert_eq!(
+        extract_canary_client_ip(&hdrs, Some(trusted_peer), false, &trusted).as_deref(),
+        Some("127.0.0.1")
+    );
+    // Trusted proxy -> rightmost globally routable hop.
+    assert_eq!(
+        extract_canary_client_ip(&hdrs, Some(trusted_peer), true, &trusted).as_deref(),
+        Some("93.184.216.34")
+    );
+    // Untrusted peer -> XFF ignored.
+    assert_eq!(
+        extract_canary_client_ip(&hdrs, Some(untrusted_peer), true, &trusted).as_deref(),
+        Some("192.0.2.99")
+    );
+
+    // End-to-end router check with CanaryRegistry over HTTP.
+    let secret = "proxy-canary-secret";
+    let reg = CanaryRegistry::default();
+    reg.register("s1", "n1", "APAC-ID", Some("hk1"), secret);
+    let (port, handle) = spawn(canary_router_with_proxy(
+        Some(secret.to_string()),
+        reg.clone(),
+        false,
+        true,
+        trusted,
+    ))
+    .await;
+    let resp = Client::new()
+        .get(format!("http://127.0.0.1:{port}/s1"))
+        .header("x-forwarded-for", "1.1.1.1")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    assert_eq!(reg.observed_ip("s1").as_deref(), Some("1.1.1.1"));
+    handle.abort();
+}
+
+#[tokio::test]
+async fn test_rust_strict_tier2_and_non_synthetic_enforcement() {
+    let secret = b"rust-strict-secret".to_vec();
+    let mut cfg = MinerConfig {
+        uid: 1,
+        hmac_secret: Some(secret.clone()),
+        require_playwright_for_tier2: true,
+        disable_synthetic_fixtures: true,
+        ..Default::default()
+    };
+    let mut val = BaseValidator::new("live_probe", 0.0, None, Some(secret.clone()), true);
+    val.strict_tier2 = true;
+    val.disable_synthetic_evidence = true;
+    let mut syn = val.build_challenge_for(
+        "https://docs.example/",
+        "APAC-ID",
+        "tier2_browser",
+        Some("live_probe"),
+        None,
+        None,
+        Some(1),
+        None,
+    );
+    syn.payload = json!({"html": CLEAN_HTML, "status_code": 200});
+    let out_fixture = handle_synapse(&cfg, syn.clone()).await;
+    assert_eq!(out_fixture.status_class, "error");
+    assert_eq!(
+        out_fixture.result["error"].as_str(),
+        Some("synthetic_fixture_disabled")
+    );
+
+    cfg.disable_synthetic_fixtures = false;
+    syn.payload = json!({});
+    let out_no_pw = handle_synapse(&cfg, syn.clone()).await;
+    assert_eq!(out_no_pw.status_class, "error");
+    assert_eq!(
+        out_no_pw.result["error"].as_str(),
+        Some("browser_prober_unavailable")
+    );
+
+    let chal = syn;
+
+    let make_signed = |sandbox_mode: &str, probe_backend: Option<&str>| {
+        let dom_hash = vantage_core::drainer::analyze_html(CLEAN_HTML).dom_hash;
+        let mut res = json!({
+            "evidence_html": CLEAN_HTML,
+            "status_code": 200,
+            "sandbox_mode": sandbox_mode,
+        });
+        if let Some(pb) = probe_backend {
+            res.as_object_mut()
+                .unwrap()
+                .insert("probe_backend".to_string(), json!(pb));
+        }
+        let mut r = chal.clone();
+        r.miner_uid = Some(1);
+        r.claimed_region = Some("APAC-ID".to_string());
+        r.asn = Some("AS7713".to_string());
+        r.asn_tier = "residential".to_string();
+        r.ip_prefix_hash = Some("pref1".to_string());
+        r.dom_hash = Some(dom_hash);
+        r.status_class = "clean".to_string();
+        r.drainer_signals = vec![];
+        r.cloaking_delta = 0.0;
+        r.latency_ms = Some(350.0);
+        r.result = res;
+        r.evidence_hash = Some(compute_evidence_hash(&r));
+        let sig = vantage_core::protocol::sign_synapse(&mut r, &secret).expect("sign");
+        r.signature = Some(sig);
+        r
+    };
+
+    let obs_fallback = val.default_scorer(
+        &make_signed("http_direct_fallback", None),
+        Some(1),
+        Some(350.0),
+        true,
+    );
+    assert!(!obs_fallback.evidence_valid);
+
+    let obs_fixture = val.default_scorer(&make_signed("fixture", None), Some(1), Some(350.0), true);
+    assert!(!obs_fixture.evidence_valid);
+
+    let obs_ok = val.default_scorer(
+        &make_signed("container_enforced", Some("playwright_chromium")),
+        Some(1),
+        Some(350.0),
+        true,
+    );
+    assert!(obs_ok.evidence_valid);
+    assert!(obs_ok.correctness > 0.0);
+}

@@ -48,7 +48,9 @@ from subnet.canary import (
     canary_expected_verdict,
     kit_canary_base,
     new_slug,
+    parse_canary_url_pool,
     per_miner_canary_url,
+    pick_canary_base_url,
 )
 from subnet.protocol import (
     HAS_BITTENSOR,
@@ -988,6 +990,49 @@ def _normalize_ip_str(value: Any) -> Optional[str]:
         return None
 
 
+def _strict_tier2_evidence_ok(
+    issued_probe_tier: str,
+    result_map: Dict[str, Any],
+    *,
+    strict_tier2: bool,
+    disable_synthetic_evidence: bool,
+) -> bool:
+    """Enforce real Tier-2 browser execution and reject synthetic fixtures in strict mode."""
+    sandbox_mode = str(result_map.get("sandbox_mode") or "").strip().lower()
+    probe_backend = str(result_map.get("probe_backend") or "").strip().lower()
+    exec_mode = str(result_map.get("execution_mode") or "").strip().lower()
+    if disable_synthetic_evidence:
+        if (
+            sandbox_mode in {"fixture", "fixture_rejected", "synthetic", "synthetic_simulation"}
+            or result_map.get("is_simulated") is True
+            or exec_mode == "synthetic_simulation"
+        ):
+            return False
+    if strict_tier2 and issued_probe_tier in ("tier2_browser", "playwright_readonly"):
+        disallowed = {
+            "",
+            "http_direct",
+            "http_direct_fallback",
+            "http_direct_bridge_fallback",
+            "fixture",
+            "fixture_rejected",
+            "synthetic",
+            "synthetic_simulation",
+        }
+        if sandbox_mode in disallowed:
+            return False
+        allowed_modes = {
+            "container_enforced",
+            "app_layer_only",
+            "playwright_readonly",
+            "playwright_bridge",
+            "tier2_playwright_pool",
+            "tier2_lightpanda_cdp",
+        }
+        has_browser_backend = "playwright" in probe_backend or "lightpanda" in probe_backend
+        if not has_browser_backend and sandbox_mode not in allowed_modes:
+            return False
+    return True
 def _env_flag(name: str, default: bool = False) -> bool:
     raw = os.getenv(name)
     if raw is None:
@@ -1212,6 +1257,8 @@ class BaseValidator:
         discovery_baseline: Optional[DiscoveryBaseline] = None,
         round_log_dir: Optional[str | Path] = None,
         early_warning_dir: Optional[str | Path] = None,
+        strict_tier2: Optional[bool] = None,
+        disable_synthetic_evidence: Optional[bool] = None,
     ) -> None:
         self.task_type = task_type
         # Public blocklist snapshot that grades discovery_novelty. None keeps the neutral 0.5.
@@ -1238,6 +1285,16 @@ class BaseValidator:
         self.allow_hmac = (hmac_secret is not None) if allow_hmac is None else allow_hmac
         self.allow_unverified_geo = allow_unverified_geo
         self.require_verifiable_evidence = require_verifiable_evidence
+        self.strict_tier2: bool = (
+            bool(strict_tier2)
+            if strict_tier2 is not None
+            else (_env_flag("VANTAGE_STRICT_TIER2") or _env_flag("VANTAGE_PRODUCTION_MODE"))
+        )
+        self.disable_synthetic_evidence: bool = (
+            bool(disable_synthetic_evidence)
+            if disable_synthetic_evidence is not None
+            else (_env_flag("VANTAGE_DISABLE_SYNTHETIC_FALLBACK") or _env_flag("VANTAGE_PRODUCTION_MODE"))
+        )
         self.witness_secret = witness_secret
         self.witness_keypair = witness_keypair
         self.witness_pubkeys: Dict[str, str] = dict(witness_pubkeys or {})
@@ -1725,6 +1782,15 @@ class BaseValidator:
         if expected_dom_hash is not None and (not has_dom or resp.dom_hash != expected_dom_hash):
             return False
         issued_rec = self._issued_challenges.get(resp.task_id) or {}
+        result_map_strict = resp.result if isinstance(resp.result, dict) else {}
+        issued_tier_strict = str(issued_rec.get("probe_tier") or resp.probe_tier or "")
+        if not _strict_tier2_evidence_ok(
+            issued_tier_strict,
+            result_map_strict,
+            strict_tier2=self.strict_tier2,
+            disable_synthetic_evidence=self.disable_synthetic_evidence,
+        ):
+            return False
         blind_canary_region: Optional[str] = None
         if issued_rec.get("canary_slug"):
             blind_canary_region = str(
@@ -2383,6 +2449,14 @@ class BaseValidator:
 
         result_map = resp.result if isinstance(resp.result, dict) else {}
         if not _result_payload_within_bounds(resp, result_map):
+            return _fail_obs(float(auth_deadline), claimed or target)
+        issued_tier = str(issued_for_resp.get("probe_tier") or resp.probe_tier or "")
+        if not _strict_tier2_evidence_ok(
+            issued_tier,
+            result_map,
+            strict_tier2=self.strict_tier2,
+            disable_synthetic_evidence=self.disable_synthetic_evidence,
+        ):
             return _fail_obs(float(auth_deadline), claimed or target)
         tlsn_quality = self.tlsn_evidence_quality(resp)
         if tlsn_quality is None:
@@ -3949,6 +4023,7 @@ def _issue_per_miner_challenges(
     # Our own origin keeps the kit to itself. One in another process still needs it in the URL.
     blind = canary_kit is not None and hasattr(canary_registry, "set_page")
     skin = secrets.randbits(32)
+    canary_pool = parse_canary_url_pool(target_url) if (canary_registry is not None and task_type == "canary") else []
     for uid, hk in bindings:
         url = target_url
         last_seen = validator._miner_telemetry.get(int(uid), {}) if uid is not None else {}
@@ -3957,7 +4032,8 @@ def _issue_per_miner_challenges(
         slug: Optional[str] = None
         if canary_registry is not None and task_type == "canary":
             slug = new_slug()
-            base = kit_canary_base(target_url, canary_kit) if canary_kit and not blind else target_url
+            chosen_target = pick_canary_base_url(canary_pool) if canary_pool else target_url
+            base = kit_canary_base(chosen_target, canary_kit) if canary_kit and not blind else chosen_target
             url = per_miner_canary_url(base, slug)
         syn = validator.build_challenge(
             target_url=url,
