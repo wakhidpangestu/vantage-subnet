@@ -1,7 +1,7 @@
 //! Deterministic anti-cloaking canary HTTP server for Vantage demos and checks.
 
 use std::collections::HashMap;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -12,9 +12,11 @@ use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use chrono::Utc;
+use ipnet::IpNet;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use vantage_core::asn_verifier::parse_public_ip;
 use vantage_core::protocol::{constant_time_eq_str, hmac_sha256_hex};
 
 /// Registration endpoint a validator in another process uses (mirrors `subnet.canary`).
@@ -189,11 +191,78 @@ pub fn new_slug() -> String {
     uuid::Uuid::new_v4().simple().to_string()
 }
 
-/// `base/slug` (query string preserved).
+pub const NEUTRAL_CANARY_HOST_PREFIXES: [&str; 10] = [
+    "app", "cdn", "edge", "assets", "portal", "web", "static", "node", "auth", "sync",
+];
+
+/// Generate a neutral DNS-safe subdomain label without canary/vantage markers.
+pub fn random_canary_subdomain_label() -> String {
+    let raw = uuid::Uuid::new_v4().simple().to_string();
+    let idx = usize::from(raw.as_bytes()[0]) % NEUTRAL_CANARY_HOST_PREFIXES.len();
+    format!("{}-{}", NEUTRAL_CANARY_HOST_PREFIXES[idx], &raw[..8])
+}
+
+/// Parse a comma-separated list of canary base URLs or wildcard host templates.
+pub fn parse_canary_url_pool(raw: &str) -> Vec<String> {
+    raw.split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .collect()
+}
+
+/// Expand `{rand}` / `{random}` / `://*.` host templates into a concrete base URL.
+pub fn resolve_canary_base_url(spec: &str, rand_label: Option<&str>) -> String {
+    let (mut base, query) = match spec.trim().split_once('?') {
+        Some((b, q)) => (b.to_string(), format!("?{q}")),
+        None => (spec.trim().to_string(), String::new()),
+    };
+    if base.contains("{rand}") || base.contains("{random}") || base.contains("://*.") {
+        let label = rand_label
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_ascii_lowercase())
+            .unwrap_or_else(random_canary_subdomain_label);
+        base = base.replace("{rand}", &label).replace("{random}", &label);
+        if base.contains("://*.") {
+            base = base.replacen("://*.", &format!("://{label}."), 1);
+        }
+    }
+    format!("{}{}", base.trim_end_matches('/'), query)
+}
+
+/// Pick one canary base URL from `pool` and expand any randomized hostname template.
+pub fn pick_canary_base_url(pool: &[String], rand_label: Option<&str>) -> Option<String> {
+    let candidates: Vec<&str> = pool
+        .iter()
+        .map(String::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    if candidates.is_empty() {
+        return None;
+    }
+    let raw = uuid::Uuid::new_v4().as_bytes()[0] as usize;
+    let chosen = candidates[raw % candidates.len()];
+    Some(resolve_canary_base_url(chosen, rand_label))
+}
+
+/// `base/slug` (query string preserved). Expands comma-separated pools or `{rand}`/`*.` templates.
 pub fn per_miner_canary_url(base_url: &str, slug: &str) -> String {
-    let (base, query) = match base_url.split_once('?') {
+    let trimmed = base_url.trim();
+    let expanded = if trimmed.contains(',')
+        || trimmed.contains("{rand}")
+        || trimmed.contains("{random}")
+        || trimmed.contains("://*.")
+    {
+        let pool = parse_canary_url_pool(trimmed);
+        pick_canary_base_url(&pool, None).unwrap_or_else(|| trimmed.to_string())
+    } else {
+        trimmed.to_string()
+    };
+    let (base, query) = match expanded.split_once('?') {
         Some((b, q)) => (b, format!("?{q}")),
-        None => (base_url, String::new()),
+        None => (expanded.as_str(), String::new()),
     };
     format!("{}/{slug}{query}", base.trim_end_matches('/'))
 }
@@ -428,6 +497,76 @@ pub struct CanaryState {
     pub registry: CanaryRegistry,
     pub allow_legacy_header_mode: bool,
     pub register_nonces: RegisterNonceGuard,
+    pub trust_reverse_proxy: bool,
+    pub trusted_proxies: Vec<IpNet>,
+}
+
+fn env_truthy(name: &str) -> bool {
+    std::env::var(name).ok().is_some_and(|v| {
+        matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        )
+    })
+}
+
+pub fn parse_canary_trusted_proxies(raw: &str) -> Vec<IpNet> {
+    raw.split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .filter_map(|item| {
+            item.parse::<IpNet>()
+                .ok()
+                .or_else(|| item.parse::<IpAddr>().ok().map(IpNet::from))
+        })
+        .collect()
+}
+
+pub fn extract_canary_client_ip(
+    headers: &HeaderMap,
+    peer_addr: Option<SocketAddr>,
+    trust_reverse_proxy: bool,
+    trusted_proxies: &[IpNet],
+) -> Option<String> {
+    let peer_ip = peer_addr.map(|a| a.ip())?;
+    if !trust_reverse_proxy {
+        return Some(peer_ip.to_string());
+    }
+    let proxy_trusted = if trusted_proxies.is_empty() {
+        peer_ip.is_loopback()
+    } else {
+        trusted_proxies.iter().any(|net| net.contains(&peer_ip))
+    };
+    if !proxy_trusted {
+        return Some(peer_ip.to_string());
+    }
+    if let Some(raw_xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
+        let mut hops = Vec::new();
+        for hop in raw_xff.split(',') {
+            let cand = hop.trim().trim_start_matches('[').trim_end_matches(']');
+            if let Ok(ip) = cand.parse::<IpAddr>() {
+                hops.push(ip);
+            }
+        }
+        if let Some(last) = hops.last() {
+            for addr in hops.iter().rev() {
+                if parse_public_ip(Some(&addr.to_string())).is_some() {
+                    return Some(addr.to_string());
+                }
+            }
+            return Some(last.to_string());
+        }
+    }
+    if let Some(raw_real) = headers.get("x-real-ip").and_then(|v| v.to_str().ok()) {
+        let cand = raw_real
+            .trim()
+            .trim_start_matches('[')
+            .trim_end_matches(']');
+        if let Ok(ip) = cand.parse::<IpAddr>() {
+            return Some(ip.to_string());
+        }
+    }
+    Some(peer_ip.to_string())
 }
 
 #[derive(Deserialize)]
@@ -617,18 +756,30 @@ fn serve_registered(state: &CanaryState, kit: &str, slug: &str, peer_ip: Option<
 async fn canary_registered_root(
     State(state): State<CanaryState>,
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
     Path(slug): Path<String>,
 ) -> Response {
-    let ip = peer.map(|Extension(ConnectInfo(addr))| addr.ip().to_string());
+    let ip = extract_canary_client_ip(
+        &headers,
+        peer.map(|Extension(c)| c.0),
+        state.trust_reverse_proxy,
+        &state.trusted_proxies,
+    );
     serve_registered(&state, "", &slug, ip.as_deref())
 }
 
 async fn canary_registered_kit(
     State(state): State<CanaryState>,
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
     Path((kit, slug)): Path<(String, String)>,
 ) -> Response {
-    let ip = peer.map(|Extension(ConnectInfo(addr))| addr.ip().to_string());
+    let ip = extract_canary_client_ip(
+        &headers,
+        peer.map(|Extension(c)| c.0),
+        state.trust_reverse_proxy,
+        &state.trusted_proxies,
+    );
     serve_registered(&state, &kit, &slug, ip.as_deref())
 }
 
@@ -738,11 +889,35 @@ pub fn canary_router_with_options(
     registry: CanaryRegistry,
     allow_legacy_header_mode: bool,
 ) -> Router {
+    let trust_reverse_proxy =
+        env_truthy("VANTAGE_CANARY_TRUST_PROXY") || env_truthy("VANTAGE_TRUST_REVERSE_PROXY");
+    let raw_proxies = std::env::var("VANTAGE_CANARY_TRUSTED_PROXIES")
+        .or_else(|_| std::env::var("VANTAGE_TRUSTED_PROXIES"))
+        .unwrap_or_default();
+    canary_router_with_proxy(
+        beacon_secret,
+        registry,
+        allow_legacy_header_mode,
+        trust_reverse_proxy,
+        parse_canary_trusted_proxies(&raw_proxies),
+    )
+}
+
+/// Canary router constructor with explicit reverse-proxy client IP configuration.
+pub fn canary_router_with_proxy(
+    beacon_secret: Option<String>,
+    registry: CanaryRegistry,
+    allow_legacy_header_mode: bool,
+    trust_reverse_proxy: bool,
+    trusted_proxies: Vec<IpNet>,
+) -> Router {
     let state = CanaryState {
         beacon_secret,
         registry,
         allow_legacy_header_mode,
         register_nonces: RegisterNonceGuard::default(),
+        trust_reverse_proxy,
+        trusted_proxies,
     };
     let mut router = Router::new().route("/health", get(health));
     if allow_legacy_header_mode {

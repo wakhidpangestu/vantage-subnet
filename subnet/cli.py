@@ -11,7 +11,12 @@ from typing import Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 from subnet.auth import CallerPolicy
-from subnet.canary import DEFAULT_CANARY_RATIO, RemoteCanaryRegistry, draw_canary_kit
+from subnet.canary import (
+    DEFAULT_CANARY_RATIO,
+    RemoteCanaryRegistry,
+    draw_canary_kit,
+    parse_canary_url_pool,
+)
 from subnet.discovery_baseline import DiscoveryBaseline
 from subnet.miner import BaseMiner, resolve_cheat_fraction, run_miner_server
 from subnet.protocol import HAS_BITTENSOR, bt
@@ -122,6 +127,18 @@ def build_miner_parser() -> argparse.ArgumentParser:
             "or VANTAGE_CHEAT_FRACTION / CHEAT_FRACTION."
         ),
     )
+    parser.add_argument(
+        "--require-playwright-tier2",
+        action="store_true",
+        default=_env_flag("VANTAGE_REQUIRE_PLAYWRIGHT_FOR_TIER2") or _env_flag("VANTAGE_STRICT_TIER2"),
+        help="Fail closed on Tier-2 probes if Playwright Chromium is unavailable.",
+    )
+    parser.add_argument(
+        "--strict-mode",
+        action="store_true",
+        default=_env_flag("VANTAGE_PRODUCTION_MODE"),
+        help="Strict production/benchmark mode: require Playwright Tier-2 and reject synthetic fixtures.",
+    )
     return parser
 
 
@@ -182,6 +199,8 @@ def miner_main(argv: Optional[List[str]] = None) -> int:
         keypair=keypair,
         allow_loopback_ports=allow_ports,
         cheat_fraction=args.cheat_fraction,
+        require_playwright_for_tier2=bool(args.require_playwright_tier2 or args.strict_mode),
+        disable_synthetic_fixtures=bool(args.strict_mode or _env_flag("VANTAGE_DISABLE_SYNTHETIC_FALLBACK")),
     )
     if miner.cheat_fraction > 0.0:
         print(
@@ -355,9 +374,25 @@ def build_validator_parser() -> argparse.ArgumentParser:
         "--canary-public-url",
         default=os.environ.get("VANTAGE_CANARY_PUBLIC_URL"),
         help=(
-            "Base URL miners use to reach the embedded canary origin (default "
-            "http://$VANTAGE_EXTERNAL_IP:<port>, else loopback for local clusters)."
+            "Base URL (or comma-separated pool / wildcard template like https://{rand}.canary.example) "
+            "miners use to reach the embedded canary origin (default http://$VANTAGE_EXTERNAL_IP:<port>)."
         ),
+    )
+    parser.add_argument(
+        "--canary-public-urls",
+        default=os.environ.get("VANTAGE_CANARY_PUBLIC_URLS"),
+        help="Optional comma-separated pool of reverse-proxy / randomized canary base URLs.",
+    )
+    parser.add_argument(
+        "--canary-trust-proxy",
+        action="store_true",
+        default=_env_flag("VANTAGE_CANARY_TRUST_PROXY") or _env_flag("VANTAGE_TRUST_REVERSE_PROXY"),
+        help="Trust X-Forwarded-For / X-Real-IP from trusted reverse proxies on the embedded canary origin.",
+    )
+    parser.add_argument(
+        "--canary-trusted-proxies",
+        default=os.environ.get("VANTAGE_CANARY_TRUSTED_PROXIES") or os.environ.get("VANTAGE_TRUSTED_PROXIES"),
+        help="Comma-separated trusted proxy IPs or CIDRs for the embedded canary origin.",
     )
     parser.add_argument(
         "--reserve-burn-uid",
@@ -476,6 +511,18 @@ def build_validator_parser() -> argparse.ArgumentParser:
     parser.add_argument("--network", default="test")
     parser.add_argument("--once", action="store_true", help="Run a single validation step and exit.")
     parser.add_argument("--interval", type=float, default=30.0, help="Loop interval in seconds.")
+    parser.add_argument(
+        "--strict-tier2",
+        action="store_true",
+        default=_env_flag("VANTAGE_STRICT_TIER2"),
+        help="Require real Playwright/browser execution on Tier-2 probes (reject HTTP fallback/fixtures).",
+    )
+    parser.add_argument(
+        "--strict-mode",
+        action="store_true",
+        default=_env_flag("VANTAGE_PRODUCTION_MODE"),
+        help="Strict production/benchmark mode: enforce Tier-2 browser checks and reject synthetic evidence.",
+    )
     return parser
 
 
@@ -571,6 +618,12 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
     embedded_canary = None
     canary_beacon_secret = args.canary_beacon_secret
     rotate_kits = False
+    raw_public_urls = [
+        item
+        for chunk in (args.canary_public_url, args.canary_public_urls)
+        for item in parse_canary_url_pool(chunk)
+    ]
+    merged_public_spec = ",".join(raw_public_urls) if raw_public_urls else None
     if canary_url is None and not args.once and not args.no_embedded_canary:
         from subnet.canary_origin import start_embedded_canary_origin
         import secrets as _secrets
@@ -579,7 +632,7 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
             bind_host, bind_port = _parse_bind(args.canary_bind)
         except ValueError as exc:
             parser.error(str(exc))
-        public_url, routable = _embedded_canary_public_url(args.canary_public_url, bind_port)
+        public_url, routable = _embedded_canary_public_url(merged_public_spec, bind_port)
         if not routable:
             # A canary miners cannot reach would fail every honest miner and reset its EMA, so the
             # embedded origin only runs with a routable public URL.
@@ -600,6 +653,8 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
                 host=bind_host,
                 port=bind_port,
                 public_base_url=public_url,
+                trust_reverse_proxy=bool(args.canary_trust_proxy),
+                trusted_proxies=args.canary_trusted_proxies,
             )
             if not origin.wait_ready(timeout_s=10.0):
                 origin.stop()
@@ -627,7 +682,9 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
                     flush=True,
                 )
     elif canary_url is not None:
-        rotate_kits = urlparse(canary_url).path.strip("/") == ""
+        pool = parse_canary_url_pool(canary_url)
+        first_url = pool[0] if pool else canary_url
+        rotate_kits = urlparse(first_url.replace("{rand}", "node").replace("{random}", "node").replace("://*.", "://node.")).path.strip("/") == ""
 
     canary_registry = None
     if embedded_canary is not None:
@@ -675,6 +732,8 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
         discovery_baseline=discovery_baseline,
         round_log_dir=args.round_log_dir,
         early_warning_dir=args.early_warning_dir,
+        strict_tier2=bool(args.strict_tier2 or args.strict_mode),
+        disable_synthetic_evidence=bool(args.strict_mode or _env_flag("VANTAGE_DISABLE_SYNTHETIC_FALLBACK")),
     )
     endpoints = _parse_miners(args.miners)
     cohort_uids = _parse_cohort_uids(args.cohort_uids)

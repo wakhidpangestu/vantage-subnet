@@ -21,7 +21,7 @@ import re
 import secrets
 import threading
 import time
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 REGISTER_PATH = "/_vantage/canary/register"
 REGISTER_SIGNATURE_HEADER = "X-Vantage-Canary-Register-Signature"
@@ -30,6 +30,18 @@ DEFAULT_MAX_ENTRIES = 4096
 REGISTER_MAX_SKEW_S = 300
 REGISTER_NONCE_MAX_ENTRIES = 8192
 ALLOWED_REGIONS = frozenset({"US-DC", "APAC-ID", "APAC-SG", "LATAM-BR", "EU-DE"})
+NEUTRAL_CANARY_HOST_PREFIXES: Tuple[str, ...] = (
+    "app",
+    "cdn",
+    "edge",
+    "assets",
+    "portal",
+    "web",
+    "static",
+    "node",
+    "auth",
+    "sync",
+)
 _SAFE_SLUG_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 _HEX64_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
@@ -50,8 +62,47 @@ def new_slug() -> str:
     return secrets.token_hex(16)
 
 
+def random_canary_subdomain_label() -> str:
+    """Generate a neutral, DNS-safe subdomain label without any canary/vantage markers."""
+    return f"{secrets.choice(NEUTRAL_CANARY_HOST_PREFIXES)}-{secrets.token_hex(4)}"
+
+
+def parse_canary_url_pool(raw: Optional[str]) -> List[str]:
+    """Parse a comma-separated list of canary base URLs or wildcard host templates."""
+    if not isinstance(raw, str) or not raw.strip():
+        return []
+    return [part.strip() for part in raw.split(",") if part.strip()]
+
+
+def resolve_canary_base_url(spec: str, *, rand_label: Optional[str] = None) -> str:
+    """Expand ``{rand}`` / ``{random}`` / ``://*.`` host templates into a concrete base URL."""
+    base = (spec or "").strip()
+    query = ""
+    if "?" in base:
+        base, query = base.split("?", 1)
+        query = "?" + query
+    if "{rand}" in base or "{random}" in base or "://*." in base:
+        label = (rand_label or random_canary_subdomain_label()).strip().lower()
+        base = base.replace("{rand}", label).replace("{random}", label)
+        if "://*." in base:
+            base = base.replace("://*.", f"://{label}.", 1)
+    return f"{base.rstrip('/')}{query}"
+
+
+def pick_canary_base_url(pool: Sequence[str], *, rand_label: Optional[str] = None) -> str:
+    """Choose one canary base URL from ``pool`` and expand any randomized hostname template."""
+    candidates = [entry.strip() for entry in pool if isinstance(entry, str) and entry.strip()]
+    if not candidates:
+        raise ValueError("canary URL pool must not be empty")
+    chosen = secrets.choice(candidates)
+    return resolve_canary_base_url(chosen, rand_label=rand_label)
+
+
 def per_miner_canary_url(base_url: str, slug: str) -> str:
-    base = (base_url or "").strip()
+    raw = (base_url or "").strip()
+    if "," in raw or "{rand}" in raw or "{random}" in raw or "://*." in raw:
+        raw = pick_canary_base_url(parse_canary_url_pool(raw))
+    base = raw
     query = ""
     if "?" in base:
         base, query = base.split("?", 1)

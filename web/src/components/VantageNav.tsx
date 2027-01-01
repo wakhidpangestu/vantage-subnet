@@ -111,10 +111,8 @@ function TelegramPaperPlaneIcon({ className = "size-5" }: { className?: string }
 
 function TryDropdown({
   pathname,
-  compact = false,
 }: {
   pathname: string;
-  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -158,15 +156,11 @@ function TryDropdown({
         type="button"
         aria-expanded={open}
         aria-haspopup="menu"
-        data-testid={compact ? "nav-try-trigger-mobile" : "nav-try-trigger"}
+        data-testid="nav-try-trigger"
         onClick={() => setOpen((prev) => !prev)}
-        className={
-          compact
-            ? "hdr-pill sm cursor-pointer"
-            : "hdr-pill cursor-pointer md:!px-3 md:text-[12.5px] lg:!px-[14px] lg:text-[13px]"
-        }
+        className="hdr-pill cursor-pointer max-md:!h-8 max-md:!gap-1.5 max-md:!px-3 max-md:!text-[12.5px] md:!px-3 md:text-[12.5px] lg:!px-[14px] lg:text-[13px]"
       >
-        <TryAppsSfIcon className={compact ? "size-[14px] shrink-0" : "size-[15px] shrink-0"} />
+        <TryAppsSfIcon className="size-[14px] shrink-0 md:size-[15px]" />
         <span>Try</span>
         <SfChevronDownIcon
           className={`size-3 text-dim transition-transform duration-200 ${open ? "rotate-180" : ""}`}
@@ -178,7 +172,7 @@ function TryDropdown({
         <div
           role="menu"
           aria-label="Try Vantage Guard"
-          data-testid={compact ? "nav-try-menu-mobile" : "nav-try-menu"}
+          data-testid="nav-try-menu"
           className="absolute right-0 top-[calc(100%+10px)] z-50 w-[280px] max-w-[calc(100vw-24px)] overflow-hidden rounded-[18px] border border-white/[.14] bg-[#141417]/95 p-1.5 shadow-[0_24px_60px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(255,255,255,0.05)] backdrop-blur-2xl"
         >
           <div className="px-2.5 pt-1.5 pb-1 font-mono text-[10px] tracking-[0.08em] text-dim uppercase">
@@ -486,18 +480,13 @@ export function VantageNav(_props: VantageNavProps) {
             </li>
           </ul>
 
-          {/* Mobile top-right Try CTA */}
-          <div className="flex shrink-0 items-center md:hidden">
-            <TryDropdown pathname={pathname} compact />
-          </div>
-
-          {/* Desktop/Tablet right-side CTAs: Try + Launch app */}
-          <div className="hidden shrink-0 items-center gap-1.5 md:flex lg:gap-2">
+          {/* Single Try CTA + Desktop/Tablet Launch app CTA */}
+          <div className="flex shrink-0 items-center gap-1.5 lg:gap-2">
             <TryDropdown pathname={pathname} />
             <Link
               href="/workbench?tab=inspector"
               aria-current={activeKey === "launch" ? "page" : undefined}
-              className={`group hdr-pill no-underline md:!px-3 md:text-[12.5px] lg:!px-[14px] lg:text-[13px] ${
+              className={`group hdr-pill max-md:!hidden no-underline md:!px-3 md:text-[12.5px] lg:!px-[14px] lg:text-[13px] ${
                 activeKey === "launch" ? "hdr-pill-orange font-medium" : "lit"
               }`}
             >

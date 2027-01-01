@@ -28,25 +28,25 @@ interface LayerSpec {
 const LAYERS: LayerSpec[] = [
   {
     num: "1",
-    title: "Tier-0/1 Pre-Sign & Sandbox",
-    summary: "Simulate EVM (revm 43.0.3) / Solana (LiteSVM 0.18.4) state-diffs and rquickjs 0.15 (2 MiB) honey-wallets.",
+    title: "Pre-Sign & Sandbox Simulation",
+    summary: "Simulate EVM/Solana transaction state-diffs and run page scripts in a QuickJS honey-wallet.",
     detail:
-      "Validator pins DNS A/AAAA records, injects a zero-key EIP-6963 honey-wallet, and evaluates tract-onnx 0.23 origin classifiers before escalating to UID 10001 Playwright BrowserPool (Lightpanda CDP-compatible).",
+      "Validator pins DNS records, injects a zero-key EIP-6963 honey-wallet, and runs the ONNX domain risk classifier before escalating suspicious origins to an isolated Playwright browser pool.",
     leftPills: [
-      { t: "revm 43 / LiteSVM", code: true },
-      { t: "rquickjs 2 MiB", code: true },
+      { t: "EVM / SVM Sim", code: true },
+      { t: "QuickJS Sandbox", code: true },
     ],
     rightPills: [{ t: "State-Diff + DOM" }],
     icon: SfActivityIcon,
   },
   {
     num: "2",
-    title: "vantage-tlsn & PBQC RTT",
-    summary: "Enforce 200 km/ms PBQC RTT physics (redacted TLS presentation cap <= 25 ms; geo-RTT 2(d+r)*1.35/200 + 45 ms jitter budget) and vantage-tlsn (2PC-TLS) proofs.",
+    title: "2PC-TLS & Geo-RTT Physics",
+    summary: "Enforce 200 km/ms fiber RTT physics and optional TLSNotary content witnesses across regions.",
     detail:
-      "Designed for one US datacenter view against 7 home regions. One home region (APAC-ID) has run so far. TLSNotary proofs (tlsn 0.1.0-beta.1) are optional and not used on NetUID 682 yet.",
+      "Designed to compare one US datacenter baseline against 7 residential regions (one home region live so far), ensuring miners actually fetch from the region they claim.",
     leftPills: [
-      { t: "vantage-tlsn 2PC", code: true },
+      { t: "2PC-TLS Witness", code: true },
       { t: "200 km/ms RTT", code: true },
     ],
     rightPills: [
@@ -57,10 +57,10 @@ const LAYERS: LayerSpec[] = [
   },
   {
     num: "3",
-    title: "Score & CRv3 Commit",
-    summary: "Apply 1/k /24 Sybil decay and submit Commit-Reveal v3 weights.",
+    title: "Discovery Pool & CRv3 Commit",
+    summary: "Reward early phishing discovery, apply 1/k /24 Sybil decay, and submit Commit-Reveal v3 weights.",
     detail:
-      "Reward math in vantage-core caps datacenter ASNs at 0.25x vs 1.0x residential nodes and commits encrypted u16 weight vectors summing to 65535 on NetUID 682.",
+      "Scoring caps datacenter ASNs at 0.25x vs 1.0x residential nodes, penalizes missed canaries, and commits encrypted u16 weight vectors on Bittensor NetUID 682.",
     leftPills: [
       { t: "1/k /24 Sybil" },
       { t: "0.25x DC Cap", tone: "warn" },
@@ -72,13 +72,13 @@ const LAYERS: LayerSpec[] = [
   {
     num: "4",
     title: "Quarantine & Merkle v3",
-    summary: "Enforce -32000 pre-click RPC blocks and verify per-epoch Merkle roots.",
+    summary: "Enforce -32000 pre-click RPC blocks and verify per-epoch Merkle roots on chain.",
     detail:
-      "Corroborated /24 detections block Permit2, Seaport BulkOrder, ERC20.transfer, and Solana signAllTransactions while anchoring OZ StandardMerkleTree roots (77/77 Foundry tests).",
+      "Corroborated detections block Permit2, Seaport BulkOrder, ERC20.transfer, and Solana signAllTransactions while anchoring StandardMerkleTree roots on Chain 945.",
     leftPills: [
-      { t: "28.58 us Rust", code: true },
-      { t: "77/77 Foundry", code: true },
-      { t: "75.60 us Yuma", code: true },
+      { t: "Unified Threat Feed", code: true },
+      { t: "Foundry Verified", code: true },
+      { t: "Yuma CRv3", code: true },
     ],
     rightPills: [
       { t: "Block -32000", tone: "bad" },
@@ -222,7 +222,7 @@ function StepWidget({ idx }: { idx: number }) {
           </div>
           <div className="rounded-inner border border-white/[.06] bg-[#0b0b0d] p-3">
             <div className="text-green">vantage-tlsn (2PC-TLS .presentation.tlsn)</div>
-            <div className="mt-1 text-dim">Redacted TLS 1.2 witness (tlsn 0.1.0-beta.1), optional, not used on NetUID 682 yet</div>
+            <div className="mt-1 text-dim">Optional redacted TLS 1.2 witness, not yet used on NetUID 682</div>
           </div>
         </div>
       </div>

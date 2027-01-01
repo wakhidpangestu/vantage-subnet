@@ -28,7 +28,9 @@ use vantage_core::tier1_sandbox::run_tier1_sandbox_probe;
 use vantage_core::zktls::{
     build_redacted_presentation, verify_redacted_presentation, TlsnBuildParams,
 };
-use vantage_services::canary::canary_router;
+use vantage_services::canary::{
+    canary_router_with_proxy, parse_canary_trusted_proxies, CanaryRegistry,
+};
 use vantage_services::cluster::{run_cluster, ClusterConfig};
 use vantage_services::egress_witness::{witness_router, WitnessConfig};
 use vantage_services::gateway::{gateway_router, parse_miner_endpoint_binding, GatewayConfig};
@@ -121,6 +123,12 @@ enum Commands {
         /// clean page instead of a real fetch (deterministic schedule). Default 0.0.
         #[arg(long, env = "VANTAGE_CHEAT_FRACTION", value_parser = parse_cheat_fraction_arg)]
         cheat_fraction: Option<f64>,
+        /// Fail closed on Tier-2 probes when Playwright/browser bridge is unavailable.
+        #[arg(long, default_value_t = false)]
+        require_playwright_tier2: bool,
+        /// Strict production/benchmark mode: require Tier-2 browser and reject synthetic fixtures.
+        #[arg(long, default_value_t = false)]
+        strict_mode: bool,
     },
     /// Run standalone CGNAT Outbound Relay service for home-lab miners behind ISP NAT
     Relay {
@@ -169,6 +177,12 @@ enum Commands {
         require_rtt: bool,
         #[arg(long, default_value_t = false)]
         strict_geo: bool,
+        /// Require real browser execution on Tier-2 probes (reject HTTP fallback/fixtures).
+        #[arg(long, default_value_t = false)]
+        strict_tier2: bool,
+        /// Strict production/benchmark mode: enforce Tier-2 browser checks and reject synthetic evidence.
+        #[arg(long, default_value_t = false)]
+        strict_mode: bool,
         #[arg(long, default_value_t = false)]
         once: bool,
         #[arg(long, default_value_t = 30)]
@@ -182,6 +196,10 @@ enum Commands {
         port: u16,
         #[arg(long, env = "VANTAGE_CANARY_BEACON_SECRET")]
         beacon_secret: Option<String>,
+        #[arg(long, default_value_t = false)]
+        trust_reverse_proxy: bool,
+        #[arg(long, env = "VANTAGE_CANARY_TRUSTED_PROXIES", default_value = "")]
+        trusted_proxies: String,
     },
     /// Run standalone Egress Witness microservice
     Witness {
@@ -1313,6 +1331,8 @@ async fn main() {
             relay_wait_ms,
             relay_hmac_secret,
             cheat_fraction,
+            require_playwright_tier2,
+            strict_mode,
         } => {
             let mut allow_ports = Vec::new();
             if allow_local_canary {
@@ -1386,6 +1406,12 @@ async fn main() {
                 ..Default::default()
             };
             let mut cfg = cfg;
+            if require_playwright_tier2 || strict_mode {
+                cfg.require_playwright_for_tier2 = true;
+            }
+            if strict_mode {
+                cfg.disable_synthetic_fixtures = true;
+            }
             if let Some(frac) = cheat_fraction {
                 cfg.cheat_fraction = frac;
             }
@@ -1503,6 +1529,8 @@ async fn main() {
             witness_secret,
             require_rtt,
             strict_geo,
+            strict_tier2,
+            strict_mode,
             once,
             interval,
         } => {
@@ -1550,6 +1578,12 @@ async fn main() {
                 val.runtime_witness_secret = clean_witness_secret;
             }
             val.require_rtt_attestation = require_rtt;
+            if strict_tier2 || strict_mode {
+                val.strict_tier2 = true;
+            }
+            if strict_mode {
+                val.disable_synthetic_evidence = true;
+            }
             for target in &parsed_miners {
                 if let (Some(uid), Some(ref hk)) = (target.uid, &target.expected_hotkey) {
                     val.observe_uid_hotkey(uid, hk);
@@ -1704,10 +1738,28 @@ async fn main() {
             host,
             port,
             beacon_secret,
+            trust_reverse_proxy,
+            trusted_proxies,
         } => {
             let addr = resolve_bind_addr(&host, port).await;
             let listener = TcpListener::bind(addr).await.expect("bind canary");
-            let app = canary_router(beacon_secret);
+            let parsed_proxies = parse_canary_trusted_proxies(&trusted_proxies);
+            let env_trust = std::env::var("VANTAGE_CANARY_TRUST_PROXY")
+                .or_else(|_| std::env::var("VANTAGE_TRUST_REVERSE_PROXY"))
+                .ok()
+                .is_some_and(|v| {
+                    matches!(
+                        v.trim().to_ascii_lowercase().as_str(),
+                        "1" | "true" | "yes" | "on"
+                    )
+                });
+            let app = canary_router_with_proxy(
+                beacon_secret,
+                CanaryRegistry::default(),
+                false,
+                trust_reverse_proxy || env_trust,
+                parsed_proxies,
+            );
             axum::serve(listener, app)
                 .with_graceful_shutdown(async {
                     let _ = tokio::signal::ctrl_c().await;

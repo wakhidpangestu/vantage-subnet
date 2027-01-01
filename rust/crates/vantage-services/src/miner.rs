@@ -92,6 +92,11 @@ pub struct MinerConfig {
     pub require_btauth: bool,
     /// Folder with this miner's early-warning lists (`scripts.ops.early_warning commit`).
     pub early_warning_dir: Option<PathBuf>,
+    /// Strict Tier-2 mode: fail closed on `tier2_browser` / `playwright_readonly` if the browser
+    /// bridge is unset or fails instead of falling back to direct HTTP.
+    pub require_playwright_for_tier2: bool,
+    /// Strict non-synthetic mode: reject inline `payload.html` synthetic fixtures.
+    pub disable_synthetic_fixtures: bool,
 }
 
 /// Env vars read for the default cheat fraction (`VANTAGE_CHEAT_FRACTION` wins).
@@ -232,6 +237,20 @@ impl Default for MinerConfig {
         let tlsn_bin = env_opt("VANTAGE_TLSN_BIN");
         let tlsn_notary_addr = env_opt("VANTAGE_TLSN_NOTARY_ADDR");
         let early_warning_dir = env_opt("VANTAGE_EARLY_WARNING_DIR").map(PathBuf::from);
+        let env_truthy = |k: &str| {
+            std::env::var(k).ok().is_some_and(|v| {
+                matches!(
+                    v.trim().to_ascii_lowercase().as_str(),
+                    "1" | "true" | "yes" | "on"
+                )
+            })
+        };
+        let prod_mode = env_truthy("VANTAGE_PRODUCTION_MODE");
+        let require_playwright_for_tier2 = prod_mode
+            || env_truthy("VANTAGE_REQUIRE_PLAYWRIGHT_FOR_TIER2")
+            || env_truthy("VANTAGE_STRICT_TIER2");
+        let disable_synthetic_fixtures =
+            prod_mode || env_truthy("VANTAGE_DISABLE_SYNTHETIC_FALLBACK");
         Self {
             uid: 1,
             region: "APAC-ID".to_string(),
@@ -259,6 +278,8 @@ impl Default for MinerConfig {
             sr25519_signer: None,
             require_btauth: false,
             early_warning_dir,
+            require_playwright_for_tier2,
+            disable_synthetic_fixtures,
         }
     }
 }
@@ -968,25 +989,43 @@ async fn probe_and_finalize(
             .and_then(|m| m.get("html"))
             .and_then(Value::as_str)
     {
-        let sc = payload_obj
-            .and_then(|m| m.get("status_code"))
-            .and_then(Value::as_i64)
-            .unwrap_or(200) as u16;
-        let meta = json!({
-            "probe_timestamp_utc": Utc::now().format("%Y-%m-%dT%H:%M:%S%.6fZ").to_string(),
-            "resolved_target_ip": Value::Null,
-            "dns_answers": [],
-            "tls_cert_sha256": Value::Null,
-            "sandbox_mode": "fixture",
-        });
-        (
-            sc,
-            fixture_html.to_string(),
-            String::new(),
-            Vec::new(),
-            None,
-            meta,
-        )
+        if cfg.disable_synthetic_fixtures {
+            let meta = json!({
+                "probe_timestamp_utc": Utc::now().format("%Y-%m-%dT%H:%M:%S%.6fZ").to_string(),
+                "resolved_target_ip": Value::Null,
+                "dns_answers": [],
+                "tls_cert_sha256": Value::Null,
+                "sandbox_mode": "fixture_rejected",
+            });
+            (
+                0u16,
+                String::new(),
+                String::new(),
+                Vec::new(),
+                Some("synthetic_fixture_disabled".to_string()),
+                meta,
+            )
+        } else {
+            let sc = payload_obj
+                .and_then(|m| m.get("status_code"))
+                .and_then(Value::as_i64)
+                .unwrap_or(200) as u16;
+            let meta = json!({
+                "probe_timestamp_utc": Utc::now().format("%Y-%m-%dT%H:%M:%S%.6fZ").to_string(),
+                "resolved_target_ip": Value::Null,
+                "dns_answers": [],
+                "tls_cert_sha256": Value::Null,
+                "sandbox_mode": "fixture",
+            });
+            (
+                sc,
+                fixture_html.to_string(),
+                String::new(),
+                Vec::new(),
+                None,
+                meta,
+            )
+        }
     } else {
         is_http_direct = true;
         let timeout_s = (synapse.deadline_ms as f64 / 1000.0).clamp(1.0, 30.0);
@@ -1008,6 +1047,22 @@ async fn probe_and_finalize(
         if let Some((sc, b_html, b_hash, b_redir, b_meta, b_rpc)) = bridge_res {
             bridge_rpc_calls = b_rpc;
             (sc, b_html, b_hash, b_redir, None, b_meta)
+        } else if cfg.require_playwright_for_tier2 && want_browser {
+            let meta = json!({
+                "probe_timestamp_utc": Utc::now().format("%Y-%m-%dT%H:%M:%S%.6fZ").to_string(),
+                "resolved_target_ip": Value::Null,
+                "dns_answers": [],
+                "tls_cert_sha256": Value::Null,
+                "sandbox_mode": "playwright_readonly",
+            });
+            (
+                0u16,
+                String::new(),
+                String::new(),
+                Vec::new(),
+                Some("browser_prober_unavailable".to_string()),
+                meta,
+            )
         } else {
             let fallback_mode = if bridge_attempted {
                 "http_direct_bridge_fallback"

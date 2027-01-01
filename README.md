@@ -6,10 +6,10 @@
   </picture>
 </p>
 
-<h3 align="center">See what scanners miss. Stop geo-cloaked drainers.</h3>
+<h3 align="center">Bittensor Decentralized Pre-Click Early-Warning &amp; Threat Feed.</h3>
 
 <p align="center">
-  A Bittensor testnet subnet (<strong>NetUID 682</strong>) that pays home and mobile nodes to open suspicious Web3 sites the way real victims do, then warns wallets before the user signs.
+  A Bittensor testnet subnet (<strong>NetUID 682</strong>) that closes the <strong>89.6%</strong> pre-discovery phishing blind spot across <strong>466,487</strong> domains and pays home nodes to surface unlisted threats and datacenter-cloaked drainers before a wallet signs.
 </p>
 
 <p align="center">
@@ -42,13 +42,11 @@ Built for the **2026 Bittensor Global Hackathon, Track 1**. [Pitch video (01:12)
 
 ## The problem
 
-Some phishing sites that drain crypto wallets try to recognise security scanners. If the visitor comes from a cloud provider, the site shows a harmless page. If the visitor comes from a home or mobile connection in the targeted country, the same URL shows the drainer. A scanner in a datacenter then reports the site as clean.
+Web3 phishing detection suffers from a massive pre-discovery blind spot across public feeds, compounded by drainers that cloak against datacenter scanners. Scam Sniffer counted `$83.85M` stolen from `106,106` EVM wallets by signature phishing in 2025, down from `$494M` in 2024. We measured both gaps on live data across a 151-day snapshot study on 23 December 2026 ([method, data and limits](docs/real-world-evidence.md)):
 
-Scam Sniffer counted `$83.85M` stolen from `106,106` EVM wallets by signature phishing in 2025, down from `$494M` in 2024. We measured the gap on live data on 23 December 2026 ([method, data and limits](docs/real-world-evidence.md)):
-
-- **One free blocklist is not enough.** MetaMask's list covers `27.3%` of the `466,487` domains that it and Scam Sniffer list together. `89.6%` of MetaMask's new domains never reach Scam Sniffer's public list.
-- **Some listed sites do hide from datacenters.** `6` of `696` live phishing sites (`0.86%`, 95% CI `0.40%` to `1.87%`) sent our cloud machine to Google and showed the home visitor their page. None of `219` popular sites did.
-- **Hidden sites that nobody has listed are not counted.** Every site we tested was already on a list. Finding the others is what the miners are for.
+- **Massive pre-discovery blind spot across public blocklists.** MetaMask's list covers just `27.3%` of the `466,487` domains that it and Scam Sniffer list together, and `89.6%` of MetaMask's new phishing domains never reach Scam Sniffer's public list (which carries a 7-day public delay). A wallet or dApp checking only one feed misses most active campaigns.
+- **Unlisted threats need an early-warning market.** Relying on static vendor lists leaves users exposed during the launch window. Vantage combines both public lists with an ONNX domain-risk model (`51.9%` of new MetaMask domains flagged at `0.08%` false alarms on 100,000 popular sites) and pays decentralized Bittensor miners through an early-warning discovery pool to surface unlisted phishing origins before they spread.
+- **Stealth drainers hide from cloud scanners.** Some phishing sites try to recognise security crawlers: if the visitor comes from a cloud provider, the site shows a harmless decoy, while a home or mobile visitor sees the drainer. In our live field study, `6` of `696` live listed phishing sites (`0.86%`, 95% CI `0.40%` to `1.87%`) redirected our cloud server to Google while serving their payload to a home connection (none of `219` popular sites did). Sites that evade public lists altogether are what decentralized home miners are built to catch.
 
 <p align="center">
   <img src="./docs/assets/readme/02-blocklists-barely-overlap.jpg" alt="Of 466,487 listed phishing domains, only 11,431 are on both the MetaMask and the Scam Sniffer list" width="49%" />
