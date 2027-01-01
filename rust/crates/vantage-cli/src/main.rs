@@ -13,7 +13,9 @@ use tracing_subscriber::EnvFilter;
 
 use vantage_core::asn_verifier::classify_miner_asn_tier;
 use vantage_core::drainer::{analyze_html, analyze_phishing_lure_html, compute_cloaking_delta};
-use vantage_core::pqc::{verify_hybrid, HybridKeypair, CTX_WITNESS_V1};
+use vantage_core::pqc::{
+    verify_hybrid, verify_hybrid_request, HybridKeypair, HybridVerifyRequest, CTX_WITNESS_V1,
+};
 use vantage_core::prober::{safe_fetch, sanitize_target_url};
 use vantage_core::protocol::{compute_ip_prefix_hash, VantageProbeSynapse};
 use vantage_core::registry::{
@@ -279,6 +281,10 @@ enum Commands {
         #[arg(long, default_value_t = 2000)]
         iterations: usize,
     },
+    /// Verify a hybrid Ed25519 + NIST FIPS 204 ML-DSA-65 signature (JSON from stdin)
+    VerifyHybrid,
+    /// Run deterministic Tier-0 EVM/SVM simulation on a JSON Tier0SimulationRequest from stdin
+    SimulateTier0,
 }
 
 fn parse_cheat_fraction_arg(raw: &str) -> Result<f64, String> {
@@ -1901,6 +1907,55 @@ async fn main() {
         Commands::Bench { iterations } => {
             let report = run_bench(iterations.max(1));
             println!("{}", serde_json::to_string_pretty(&report).unwrap());
+        }
+        Commands::VerifyHybrid => {
+            use std::io::Read;
+            let mut input = String::new();
+            if let Err(e) = std::io::stdin().read_to_string(&mut input) {
+                eprintln!("verify-hybrid: stdin read failed: {e}");
+                std::process::exit(2);
+            }
+            let req: HybridVerifyRequest = match serde_json::from_str(&input) {
+                Ok(v) => v,
+                Err(e) => {
+                    println!(
+                        "{}",
+                        serde_json::json!({
+                            "valid": false,
+                            "scheme": vantage_core::pqc::HYBRID_SIG_SCHEME,
+                            "error": format!("invalid_request: {e}")
+                        })
+                    );
+                    return;
+                }
+            };
+            let valid = verify_hybrid_request(&req);
+            println!(
+                "{}",
+                serde_json::json!({
+                    "valid": valid,
+                    "scheme": vantage_core::pqc::HYBRID_SIG_SCHEME,
+                    "key_id": req.pubkey.key_id,
+                    "ctx": req.ctx,
+                })
+            );
+        }
+        Commands::SimulateTier0 => {
+            use std::io::Read;
+            let mut input = String::new();
+            if let Err(e) = std::io::stdin().read_to_string(&mut input) {
+                eprintln!("simulate-tier0: stdin read failed: {e}");
+                std::process::exit(2);
+            }
+            let req: Tier0SimulationRequest = match serde_json::from_str(&input) {
+                Ok(v) => v,
+                Err(e) => {
+                    eprintln!("simulate-tier0: invalid json: {e}");
+                    std::process::exit(2);
+                }
+            };
+            let res = simulate_tier0(&req);
+            println!("{}", serde_json::to_string_pretty(&res).unwrap());
         }
     }
 }

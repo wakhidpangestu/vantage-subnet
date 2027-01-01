@@ -1569,7 +1569,7 @@ pub(crate) async fn scan_url(
         clean_ttl_s
     };
 
-    Ok(Json(format_scan_response(
+    let mut response = format_scan_response(
         &domain,
         &sanitized_url,
         &stripped_params,
@@ -1593,7 +1593,55 @@ pub(crate) async fn scan_url(
         challenge_nonce.as_deref(),
         consensus_slash24_count,
         miner_observations_count,
-    )))
+    );
+    attach_scan_deterministic_simulation(
+        &mut response,
+        &sanitized_url,
+        &drainer_signals,
+        &regional_vantage,
+    );
+    Ok(Json(response))
+}
+
+fn attach_scan_deterministic_simulation(
+    response: &mut Value,
+    sanitized_url: &str,
+    drainer_signals: &[String],
+    regional_vantage: &Value,
+) {
+    let reg_html = regional_vantage
+        .get("dom_snippet")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let rpc_calls = regional_vantage
+        .get("rpc_calls")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let Some(sim) = vantage_core::tier0_sim::simulate_scan_ground_truth(
+        sanitized_url,
+        drainer_signals,
+        &rpc_calls,
+        reg_html,
+    ) else {
+        return;
+    };
+    if let Some(obj) = response.as_object_mut() {
+        obj.insert(
+            "deterministic_simulation".to_string(),
+            json!({
+                "engine": sim.engine,
+                "chain": sim.chain,
+                "vector": sim.vector,
+                "verdict": sim.verdict,
+                "blocked": sim.blocked,
+                "risk_score": sim.risk_score,
+                "state_diff": sim.state_diff,
+                "intent_mismatch": sim.intent_mismatch,
+                "latency_us": sim.latency_us,
+            }),
+        );
+    }
 }
 
 const AUTO_SCAN_DEDUP_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(60);

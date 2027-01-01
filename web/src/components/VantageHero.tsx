@@ -3,12 +3,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  SfActivityIcon,
   SfChevronRightIcon,
   SfCopyIcon,
-  SfGuardShieldIcon,
   SfPlayIcon,
-  SfShieldCheckIcon,
   SfXIcon,
 } from "@/components/AppleIcons";
 import { validateUrlOrDomainInput } from "@/lib/input-validation.mjs";
@@ -22,15 +19,14 @@ import {
 import {
   ScanUnavailableError,
   VANTAGE_REGIONS,
-  formatLatencyMs,
-  resolveEngineRuntime,
   runScanWithFallback,
 } from "@/lib/vantage-data";
-import { REAL_CASE_RECORDS } from "@/lib/real-cases";
+import { REAL_CASE_RECORDS, buildRealCaseScanVerdict } from "@/lib/real-cases";
 import { BittensorTauMark, POWERED_BY_CHAINS } from "@/components/brand/BrandStackIcons";
 import { VantageMark } from "@/components/brand/VantageLogo";
 import { MOTION_MQ, useStage } from "@/components/motion/SmoothScroll";
 import { PublicCheckStrip } from "@/components/PublicCheckStrip";
+import { SplitViewJudgeCard } from "@/components/SplitViewJudgeCard";
 import { VantageSelect } from "@/components/VantageSelect";
 
 interface VantageHeroProps {
@@ -62,12 +58,6 @@ interface WireSpec {
   pulse?: boolean;
 }
 
-const SCENARIO_WIRES: WireSpec[] = [
-  { id: "origin-scan", from: "origin-out", to: "scan-in-origin", stroke: "#8e8e95" },
-  { id: "scan-gate", from: "scan-out-verdict", to: "gate-in", stroke: "#f87171", pulse: true },
-  { id: "scan-pqc", from: "scan-out-flow", to: "pqc-in", stroke: "#8e8e95", dashed: true },
-];
-
 const GRAPH_WIRES: WireSpec[] = [
   { id: "g-1", from: "g-scan-baseline", to: "g-quorum-in", stroke: "#8e8e95" },
   { id: "g-2", from: "g-scan-selectors", to: "g-yuma-in", stroke: "#f87171" },
@@ -75,18 +65,15 @@ const GRAPH_WIRES: WireSpec[] = [
   { id: "g-4", from: "g-yuma-out", to: "g-reg-in", stroke: "#60a5fa" },
 ];
 
-function shortFingerprint(value?: string | null): string {
-  if (!value) return "pending";
-  if (value.length <= 16) return value;
-  return `${value.slice(0, 8)}..${value.slice(-6)}`;
-}
-
 export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
+  const defaultHeroCase = REAL_CASE_RECORDS[0];
   const [canvasView, setCanvasView] = useState<"graph" | "scenarios">("scenarios");
-  const [urlInput, setUrlInput] = useState("");
-  const [region, setRegion] = useState<VantageRegion>("LATAM-BR");
-  const [activePresetId, setActivePresetId] = useState<string | null>(null);
-  const [verdict, setVerdict] = useState<ScanVerdict | null>(null);
+  const [urlInput, setUrlInput] = useState(defaultHeroCase.url);
+  const [region, setRegion] = useState<VantageRegion>(defaultHeroCase.defaultRegion);
+  const [activePresetId, setActivePresetId] = useState<string | null>(defaultHeroCase.id);
+  const [verdict, setVerdict] = useState<ScanVerdict | null>(() =>
+    buildRealCaseScanVerdict(defaultHeroCase, defaultHeroCase.defaultRegion),
+  );
   const [loading, setLoading] = useState(false);
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
   const [checkedUrl, setCheckedUrl] = useState<string | null>(null);
@@ -98,7 +85,7 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
   const stageCardRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [wirePaths, setWirePaths] = useState<{ id: string; d: string; spec: WireSpec }[]>([]);
-  const [userInteracted, setUserInteracted] = useState(false);
+  const [, setUserInteracted] = useState(false);
 
   const setupHeroExit = useCallback((el: HTMLElement, g: typeof import("gsap").default) => {
     const q = g.utils.selector(el);
@@ -116,36 +103,6 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
   }, []);
 
   useStage(heroRef, setupHeroExit, MOTION_MQ);
-
-  // Auto-cycle hero preview between Scenarios and Graph every 6500ms,
-  // paused when offscreen, hovered, focused, or reduced-motion.
-  useEffect(() => {
-    const card = stageCardRef.current;
-    if (!card || userInteracted) return;
-    const reducedMq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let inView = true;
-    const io = new IntersectionObserver(([entry]) => {
-      inView = entry.isIntersecting;
-    });
-    io.observe(card);
-
-    const timer = window.setInterval(() => {
-      if (
-        reducedMq.matches ||
-        !inView ||
-        document.hidden ||
-        card.matches(":hover, :focus-within")
-      ) {
-        return;
-      }
-      setCanvasView((prev) => (prev === "scenarios" ? "graph" : "scenarios"));
-    }, 6500);
-
-    return () => {
-      window.clearInterval(timer);
-      io.disconnect();
-    };
-  }, [userInteracted]);
 
   const runDispatch = useCallback(async (targetUrl: string, targetRegion: VantageRegion) => {
     if (!targetUrl.trim()) {
@@ -183,12 +140,12 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
 
   const measureWires = useCallback(() => {
     const container = stageRef.current;
-    if (!container || !window.matchMedia("(min-width: 1024px)").matches) {
+    if (!container || canvasView !== "graph" || !window.matchMedia("(min-width: 1024px)").matches) {
       setWirePaths((prev) => (prev.length === 0 ? prev : []));
       return;
     }
     const baseRect = container.getBoundingClientRect();
-    const specs = canvasView === "scenarios" ? SCENARIO_WIRES : GRAPH_WIRES;
+    const specs = GRAPH_WIRES;
     const computed: { id: string; d: string; spec: WireSpec }[] = [];
 
     for (const spec of specs) {
@@ -283,29 +240,12 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
   }
 
   const isCloaked = verdict?.verdict === "CLOAKED_DRAINER";
-  const isClean = verdict?.verdict === "CLEAN_CONSISTENT";
-  const isPhishingRisk = verdict?.verdict === "PHISHING_RISK";
-  // Red only for a cloaked site, green only when miners confirmed the page.
-  const quietLabel = isClean ? "Clear" : isPhishingRisk ? "Phishing risk" : "Not confirmed";
-  const isDns422Replay =
-    verdict?.executionMode === "verified_case_replay_422" ||
-    verdict?.verdictDisclaimer === "VERIFIED_CASE_REPLAY_LIVE_DNS_422";
-  const deltaPct = verdict ? Math.round(verdict.cloakingDelta * 100) : null;
-  const isOfflineReplay = Boolean(
-    verdict &&
-      (verdict.isSimulated ||
-        verdict.executionMode === "offline_reference_replay" ||
-        verdict.executionMode === "verified_snapshot" ||
-        isDns422Replay),
-  );
-  const scanRuntime = resolveEngineRuntime(verdict?.engine ?? health?.engine);
   const gatewayStatus =
     health === undefined ? "connecting" : health === null ? "snapshot" : "online";
   const activeMinersDisplay =
     health && telemetry && telemetry.executionMode !== "offline_demo"
       ? String(telemetry.miners.length)
       : String(subnetStatus?.minersCount ?? 8);
-  const flaggedCountDisplay = feed && !feed.isOfflineFallback ? String(feed.items.length) : null;
   const liveFinneyBlock =
     testnet?.finney.reachable && testnet.finney.blockNumber !== null
       ? testnet.finney.blockNumber
@@ -319,8 +259,6 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
     workbenchParams.set("region", region);
   }
   const workbenchHref = `/workbench?${workbenchParams.toString()}`;
-
-  const primarySelector = verdict?.regional.selectors[0]?.selector;
 
   return (
     <section
@@ -577,372 +515,136 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
               </svg>
 
               {canvasView === "scenarios" ? (
-                <div className="relative z-10 grid grid-cols-1 items-center gap-6 lg:grid-cols-[minmax(0,3.6fr)_minmax(0,4.6fr)_minmax(0,3.8fr)] lg:gap-7">
-                  {/* Col 1: Origin Target Config Node */}
-                  <div className="lab-card min-w-0 max-w-full">
-                    <div className="lab-card-head">
-                      <span className="kdot" />
-                      <b>Origin · target</b>
-                    </div>
-                    <div className="lab-body min-w-0 max-w-full">
-                      <div className="lab-inner min-w-0 max-w-full space-y-2.5">
-                        <div className="lab-kind">
-                          <SfActivityIcon aria-hidden="true" />
-                          <span>Target Origin</span>
+                <div className="relative z-10 space-y-4">
+                  {/* Compact URL Input + 5 Scenario Chips */}
+                  <div className="rounded-card border border-white/[.08] bg-[#131316]/90 p-3.5 sm:p-4">
+                    <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-[minmax(0,1fr)_180px_auto] lg:items-end">
+                      <div className="min-w-0">
+                        <div className="mb-1 flex items-center justify-between gap-2">
+                          <label
+                            htmlFor="hero-target-url"
+                            className="text-[12px] font-medium text-text"
+                          >
+                            Paste any dApp URL or pick one of the 5 scenarios
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => void handlePasteHeroUrl()}
+                            className="inline-flex h-6 items-center gap-1 rounded-full border border-white/[.1] bg-white/[.04] px-2 font-mono text-[10px] text-muted transition-colors hover:border-white/25 hover:text-fg"
+                          >
+                            <SfCopyIcon className="size-2.5" aria-hidden="true" />
+                            <span>Paste</span>
+                          </button>
                         </div>
-
-                        <div className="min-w-0">
-                          <div className="mb-1 flex items-center justify-between gap-2">
-                            <label
-                              htmlFor="hero-target-url"
-                              className="font-mono text-[11px] text-muted"
-                            >
-                              url
-                            </label>
+                        <div className="flex min-h-[44px] w-full min-w-0 items-center gap-1.5 rounded-[10px] border border-white/[.12] bg-field px-3 transition-colors focus-within:border-white/35 focus-within:ring-2 focus-within:ring-white/10">
+                          <input
+                            id="hero-target-url"
+                            aria-label="Target URL"
+                            type="text"
+                            inputMode="url"
+                            autoCapitalize="none"
+                            autoCorrect="off"
+                            spellCheck={false}
+                            value={urlInput}
+                            placeholder="https://arb-airdrop-claim.xyz/permit2"
+                            onChange={(e) => {
+                              setActivePresetId(null);
+                              setUrlInput(e.target.value);
+                              if (errorDetail) setErrorDetail(null);
+                            }}
+                            className="h-[42px] min-w-0 flex-1 bg-transparent font-mono text-[16px] text-fg placeholder:text-dim focus:outline-none sm:text-[12.5px]"
+                          />
+                          {urlInput.length > 0 && (
                             <button
                               type="button"
-                              onClick={() => void handlePasteHeroUrl()}
-                              className="inline-flex h-6 items-center gap-1 rounded-full border border-white/[.1] bg-white/[.04] px-2 font-mono text-[10px] text-muted transition-colors hover:border-white/25 hover:text-fg"
+                              onClick={() => {
+                                setActivePresetId(null);
+                                setUrlInput("");
+                                setErrorDetail(null);
+                              }}
+                              aria-label="Clear target URL"
+                              className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-dim transition-colors hover:bg-white/[.08] hover:text-fg"
                             >
-                              <SfCopyIcon className="size-2.5" aria-hidden="true" />
-                              <span>Paste</span>
+                              <SfXIcon className="size-3.5" aria-hidden="true" />
                             </button>
-                          </div>
-                          <div className="flex min-h-[46px] w-full min-w-0 items-center gap-1.5 rounded-[10px] border border-white/[.12] bg-field px-3 transition-colors focus-within:border-white/35 focus-within:ring-2 focus-within:ring-white/10">
-                            <input
-                              id="hero-target-url"
-                              aria-label="Target URL"
-                              type="text"
-                              inputMode="url"
-                              autoCapitalize="none"
-                              autoCorrect="off"
-                              spellCheck={false}
-                              value={urlInput}
-                              placeholder="https://app.uniswap.org"
-                              onChange={(e) => {
-                                setActivePresetId(null);
-                                setUrlInput(e.target.value);
-                                if (errorDetail) setErrorDetail(null);
-                              }}
-                              className="h-[44px] min-w-0 flex-1 bg-transparent font-mono text-[16px] text-fg placeholder:text-dim focus:outline-none sm:text-[12.5px]"
-                            />
-                            {urlInput.length > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setActivePresetId(null);
-                                  setUrlInput("");
-                                  setErrorDetail(null);
-                                }}
-                                aria-label="Clear target URL"
-                                className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-dim transition-colors hover:bg-white/[.08] hover:text-fg"
-                              >
-                                <SfXIcon className="size-3.5" aria-hidden="true" />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1">
-                          <div className="min-w-0">
-                            <span className="mb-1 block font-mono text-[11px] text-muted">
-                              preset
-                            </span>
-                            <VantageSelect
-                              ariaLabel="Target preset"
-                              size="sm"
-                              className="w-full min-w-0"
-                              triggerClassName="min-h-[40px] h-[40px] px-3 text-[12.5px]"
-                              value={activePresetId ?? "custom"}
-                              onChange={(val) => handlePresetChange(val)}
-                              options={[
-                                { value: "custom", label: "Select a demo case..." },
-                                ...HERO_DISPATCH_PRESETS.map((p) => ({
-                                  value: p.id,
-                                  label: p.label,
-                                })),
-                              ]}
-                            />
-                          </div>
-
-                          <div className="min-w-0">
-                            <span className="mb-1 block font-mono text-[11px] text-muted">
-                              region
-                            </span>
-                            <VantageSelect
-                              ariaLabel="Residential region"
-                              size="sm"
-                              className="w-full min-w-0"
-                              triggerClassName="min-h-[40px] h-[40px] px-3 text-[12.5px]"
-                              value={region}
-                              onChange={(val) => {
-                                setActivePresetId(null);
-                                setRegion(val as VantageRegion);
-                              }}
-                              options={VANTAGE_REGIONS.map((item) => ({
-                                value: item.id,
-                                label: item.id,
-                              }))}
-                            />
-                          </div>
-                        </div>
-
-                        <div className="lab-prow mt-1">
-                          <span />
-                          <span className="lab-pout">
-                            <em>probe · url</em>
-                            <i
-                              data-port="origin-out"
-                              className="sock on"
-                              style={{ "--c": "var(--blue)" } as React.CSSProperties}
-                            />
-                          </span>
+                          )}
                         </div>
                       </div>
-                    </div>
-                  </div>
 
-                  {/* Col 2: Center Differential Call Card */}
-                  <div className="lab-card min-w-0 max-w-full">
-                    <div className="lab-card-head">
-                      <i
-                        className="sock"
-                        style={{ "--c": "var(--dim)" } as React.CSSProperties}
-                      />
-                      <span className="kdot" />
-                      <b>Call POST /v1/scan</b>
-                      <span className={`lab-badge ${!verdict ? "dim" : isClean ? "ok" : "warn"}`}>
-                        <i />
-                        delta {deltaPct !== null ? `${deltaPct}%` : "--"}
-                      </span>
-                      <span className={`lab-badge ${!verdict ? "dim" : isCloaked ? "revert" : isClean ? "pass" : "warn"}`}>
-                        <i />
-                        {!verdict ? "Idle" : isCloaked ? "Cloaked" : quietLabel}
-                      </span>
-                      <i
-                        data-port="scan-out-flow"
-                        className="sock on"
-                        style={{ "--c": "var(--dim)" } as React.CSSProperties}
-                      />
-                    </div>
-
-                    <div className={`lab-body ${!verdict ? "" : isCloaked ? "run-revert" : isClean ? "run-pass" : ""}`}>
-                      <div className="lab-inner">
-                        <div className="lab-kind">
-                          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                            <path d="M3 12h11M10 8l4 4-4 4M17 4h3v16h-3" />
-                          </svg>
-                          <span>Differential Probe</span>
-                        </div>
-
-                        {!verdict && !loading ? (
-                          <div
-                            data-testid="hero-idle-prompt"
-                            className="my-2 rounded-inner border border-white/[.07] bg-[#0b0b0d]/90 px-3 py-2.5 text-[12px] leading-relaxed text-muted"
-                          >
-                            Paste a dApp URL or click a demo case below.
-                          </div>
-                        ) : null}
-
-                        <div className="lab-prow">
-                          <span className="lab-pin">
-                            <i
-                              data-port="scan-in-origin"
-                              className="sock on"
-                              style={{ "--c": "var(--blue)" } as React.CSSProperties}
-                            />
-                            <em>baseline · US-DC</em>
-                          </span>
-                          <span className="lab-pout font-mono text-[11.5px]">
-                            <em>
-                              {verdict
-                                ? `HTTP ${verdict.baseline.httpStatus} · ${formatLatencyMs(verdict.baseline.latencyMs)}`
-                                : "Standby"}
-                            </em>
-                            <i
-                              className="sock"
-                              style={{ "--c": "var(--port)" } as React.CSSProperties}
-                            />
-                          </span>
-                        </div>
-
-                        <div className="lab-prow">
-                          <span className="lab-pin">
-                            <i
-                              className="sock on"
-                              style={{ "--c": "var(--blue)" } as React.CSSProperties}
-                            />
-                            <em>witness · {verdict?.regional.region ?? region}</em>
-                          </span>
-                          <span className="lab-pout font-mono text-[11.5px]">
-                            <em>
-                              {verdict
-                                ? `HTTP ${verdict.regional.httpStatus} · ${formatLatencyMs(verdict.regional.latencyMs)}`
-                                : "Standby"}
-                            </em>
-                            <i
-                              className="sock"
-                              style={{ "--c": "var(--port)" } as React.CSSProperties}
-                            />
-                          </span>
-                        </div>
-
-                        <div className="lab-prow">
-                          <span className="lab-pin min-w-0">
-                            <span
-                              className={`truncate text-[11.5px] ${
-                                verdict
-                                  ? isOfflineReplay
-                                    ? "text-yellow"
-                                    : "text-green"
-                                  : "text-dim"
-                              }`}
-                            >
-                              {loading
-                                ? "probing..."
-                                : verdict
-                                  ? isDns422Replay
-                                    ? "Synthetic demo (no live site)"
-                                    : isOfflineReplay
-                                      ? "Synthetic demo (no live site)"
-                                      : `${scanRuntime.label} (POST /v1/scan)`
-                                  : "Ready · datacenter vs home view"}
-                            </span>
-                          </span>
-                          <span className="lab-pout font-mono text-[11.5px]">
-                            <em className={!verdict ? "text-dim" : isCloaked ? "text-red" : isClean ? "text-green" : "text-yellow"}>
-                              {!verdict
-                                ? "awaiting target"
-                                : primarySelector || (isCloaked ? "drainer_hook" : "0 hooks")}
-                            </em>
-                            <i
-                              data-port="scan-out-verdict"
-                              className="sock on"
-                              style={
-                                {
-                                  "--c": !verdict
-                                    ? "var(--dim)"
-                                    : isCloaked
-                                      ? "var(--red)"
-                                      : isClean ? "var(--green)" : "var(--dim)",
-                                } as React.CSSProperties
-                              }
-                            />
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Col 3: Right Verification Pair */}
-                  <div className="flex min-w-0 max-w-full flex-col gap-5">
-                    {/* Top Right: Pre-Click Guard */}
-                    <div className="lab-card">
-                      <div className="lab-card-head">
-                        <span className="kdot" />
-                        <b>Pre-click RPC gate</b>
-                        <span className={`lab-badge ${!verdict ? "dim" : isCloaked ? "revert" : isClean ? "pass" : "warn"}`}>
-                          <i />
-                          {!verdict ? "Standby" : isCloaked ? "Blocked" : quietLabel}
+                      <div className="min-w-0">
+                        <span className="mb-1 block text-[12px] font-medium text-text">
+                          Witness Region
                         </span>
-                      </div>
-                      <div className={`lab-body ${isCloaked ? "run-revert" : isClean ? "run-pass" : ""}`}>
-                        <div className="lab-inner">
-                          <div className="lab-kind">
-                            {isCloaked ? (
-                              <SfGuardShieldIcon aria-hidden="true" />
-                            ) : (
-                              <SfShieldCheckIcon aria-hidden="true" />
-                            )}
-                            <span>JSON-RPC Firewall</span>
-                          </div>
-                          <div className="lab-row-input">
-                            <span>rule</span>
-                            <div className="lab-field flex items-center justify-between font-mono text-[12px]">
-                              <span>{!verdict ? "awaiting probe" : isCloaked ? "error -32000" : isClean ? "SAFE_PASS" : "REVIEW"}</span>
-                              <span className="text-dim">EIP-6963</span>
-                            </div>
-                          </div>
-                          <div className="lab-prow mt-1">
-                            <span className="lab-pin">
-                              <i
-                                data-port="gate-in"
-                                className="sock on"
-                                style={{
-                                  "--c": !verdict
-                                    ? "var(--dim)"
-                                    : isCloaked
-                                      ? "var(--red)"
-                                      : isClean ? "var(--green)" : "var(--dim)",
-                                } as React.CSSProperties}
-                              />
-                              <em>{!verdict ? "standby" : isCloaked ? "quarantined" : isClean ? "clean origin" : "review origin"}</em>
-                            </span>
-                            <span className="lab-pout">
-                              <em>{verdict ? "enforced" : "armed"}</em>
-                              <i
-                                className="sock"
-                                style={{ "--c": "var(--green)" } as React.CSSProperties}
-                              />
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Bottom Right: Witness Attestation */}
-                    <div className="lab-card">
-                      <div className="lab-card-head">
-                        <i
-                          data-port="pqc-in"
-                          className="sock on"
-                          style={{ "--c": "var(--dim)" } as React.CSSProperties}
+                        <VantageSelect
+                          ariaLabel="Residential region"
+                          size="sm"
+                          className="w-full min-w-0"
+                          triggerClassName="min-h-[44px] h-[44px] px-3 text-[12.5px]"
+                          value={region}
+                          onChange={(val) => {
+                            setActivePresetId(null);
+                            setRegion(val as VantageRegion);
+                          }}
+                          options={VANTAGE_REGIONS.map((item) => ({
+                            value: item.id,
+                            label: item.id,
+                          }))}
                         />
-                        <span className="kdot" />
-                        <b>Content &amp; geo witness</b>
-                        <span
-                          className="lab-badge dim"
-                        >
-                          <i />
-                          {verdict?.zkTlsWitness ? "Demo" : "Optional"}
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={loading}
+                        className="inline-flex h-[44px] shrink-0 items-center justify-center gap-2 rounded-full bg-mint px-5 font-medium text-[13px] text-primary-fg shadow-[0_10px_40px_-8px_rgba(134,239,172,.45)] transition-colors hover:bg-[#a7f3c4] disabled:opacity-60"
+                      >
+                        <SfPlayIcon className="size-3.5" aria-hidden="true" />
+                        <span>
+                          {loading ? "Probing..." : isCloaked ? "Run · quarantine" : "Run · probe"}
                         </span>
-                      </div>
-                      <div className="lab-body">
-                        <div className="lab-inner">
-                          <div className="lab-kind">
-                            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                              <path d="M5 12l5 5L19 7" />
-                            </svg>
-                            <span>2PC-TLS proof + Geo-RTT physics</span>
-                          </div>
-                          <div className="lab-row-input">
-                            <span>proof</span>
-                            <div className="lab-field flex items-center justify-between truncate font-mono text-[12px]">
-                              <span className="truncate">
-                                {verdict?.zkTlsWitness
-                                  ? `.tlsn <32KB · ${shortFingerprint(verdict.evidenceHash)}`
-                                  : "none for this probe"}
-                              </span>
-                            </div>
-                          </div>
-                          <div className="lab-prow mt-1">
-                            <span className="font-mono text-[11px] text-dim">
-                              {flaggedCountDisplay !== null
-                                ? `Flagged feed ${flaggedCountDisplay}`
-                                : "Independent re-parse"}
-                            </span>
-                            <span className="lab-pout">
-                              <em>Geo-RTT</em>
-                              <i
-                                className="sock"
-                                style={{ "--c": "var(--green)" } as React.CSSProperties}
-                              />
-                            </span>
-                          </div>
-                        </div>
-                      </div>
+                      </button>
+                    </div>
+
+                    {/* 5 Attack & Clean Scenarios */}
+                    <div
+                      className="mt-3 flex flex-wrap items-center gap-2 border-t border-white/[.06] pt-3"
+                      data-testid="hero-quick-samples"
+                    >
+                      <span className="mr-1 font-mono text-[11px] text-dim">
+                        5 scenarios (demo):
+                      </span>
+                      {HERO_DISPATCH_PRESETS.map((preset) => {
+                        const active = activePresetId === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => handlePresetChange(preset.id)}
+                            aria-pressed={active}
+                            className={`max-w-full rounded-full border px-3.5 py-1.5 font-mono text-[11.5px] leading-snug transition-colors ${
+                              active
+                                ? "border-transparent bg-primary font-medium text-primary-fg"
+                                : "border-white/[.1] bg-[#141416] text-muted hover:border-white/25 hover:text-fg"
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
+
+                  {/* Ultra-Visual Side-by-Side Split View + Verdict Card + Expandable Technical Proof */}
+                  {verdict && !loading ? (
+                    <SplitViewJudgeCard
+                      verdict={verdict}
+                      onExportProof={handleExportProof}
+                      compact
+                    />
+                  ) : loading ? (
+                    <div className="rounded-card border border-white/[.08] bg-[#131316] p-8 text-center font-mono text-[13px] text-muted">
+                      Running Vantage differential probe across US-DC and {region}...
+                    </div>
+                  ) : null}
                 </div>
               ) : (
                 /* Architecture Graph View */
@@ -1088,56 +790,6 @@ export function VantageHero({ telemetry, feed, health }: VantageHeroProps) {
                   </div>
                 </div>
               )}
-            </div>
-
-            {/* Quick Sample Chips */}
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-2" data-testid="hero-quick-samples">
-              <span className="mr-1 font-mono text-[11px] text-dim">Demo cases (synthetic):</span>
-              {HERO_DISPATCH_PRESETS.map((preset) => {
-                const active = activePresetId === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => handlePresetChange(preset.id)}
-                    aria-pressed={active}
-                    className={`max-w-full rounded-full border px-3.5 py-1.5 font-mono text-[11.5px] leading-snug transition-colors ${
-                      active
-                        ? "border-transparent bg-primary font-medium text-primary-fg"
-                        : "border-white/[.1] bg-[#141416] text-muted hover:border-white/25 hover:text-fg"
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Bottom Floating Action Dock */}
-            <div className="mt-3.5 flex justify-center sm:mt-4">
-              <div className="inline-flex max-w-full flex-wrap items-center justify-center gap-1 rounded-full border border-white/[.08] bg-[#141416] p-1.5 shadow-float">
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="inline-flex h-9 items-center gap-2 rounded-full bg-mint px-3.5 font-medium text-[13px] text-primary-fg shadow-[0_10px_40px_-8px_rgba(134,239,172,.45)] transition-colors hover:bg-[#a7f3c4] disabled:opacity-60 sm:px-4"
-                >
-                  <SfPlayIcon className="size-3.5" aria-hidden="true" />
-                  <span>
-                    {loading ? "Probing..." : isCloaked ? "Run · quarantine" : "Run · probe"}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleExportProof}
-                  disabled={!verdict}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] text-fg transition-colors hover:bg-white/[.06] disabled:opacity-40 sm:px-4"
-                >
-                  <span>Export proof .json</span>
-                  <span aria-hidden="true" className="text-muted">
-                    ↓
-                  </span>
-                </button>
-              </div>
             </div>
           </form>
         </div>

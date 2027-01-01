@@ -60,6 +60,12 @@ from subnet.protocol import (
     compute_evidence_hash,
     verify_synapse_signature,
 )
+from subnet.pqc_bridge import (
+    CTX_WITNESS_V1 as PQC_CTX_WITNESS_V1,
+    domain_bind_ed25519_msg as pqc_domain_bind_ed25519_msg,
+    verify_hybrid_signature,
+)
+from subnet.sim_ground_truth import simulate_rpc_calls_ground_truth
 from subnet.reward import MinerObservation
 from subnet.round_log import build_round_log, write_round_log
 from subnet import tlsn_witness
@@ -270,12 +276,12 @@ def evaluate_relativistic_rtt(
     }
 
 
-CTX_WITNESS_V1 = b"vantage.egress_witness.v1"
+CTX_WITNESS_V1 = PQC_CTX_WITNESS_V1
 
 
 def domain_bind_ed25519_msg(msg: bytes, ctx: bytes = CTX_WITNESS_V1) -> bytes:
     """Domain-bind an Ed25519 payload matching Rust vantage_core::pqc::domain_bind_ed25519_msg."""
-    return hashlib.sha256(len(ctx).to_bytes(8, "big") + ctx + msg).digest()
+    return pqc_domain_bind_ed25519_msg(msg, ctx)
 
 
 def canonical_rtt_attestation_bytes(attestation: Dict[str, Any]) -> bytes:
@@ -291,11 +297,28 @@ def verify_rtt_attestation(
     signature: Optional[str] = None,
     ed25519_signature: Optional[str] = None,
     hybrid_ed25519_signature: Optional[str] = None,
+    hybrid_signature: Optional[Dict[str, Any]] = None,
     witness_secret: Optional[bytes | str] = None,
     witness_ed25519_pk_hex: Optional[str] = None,
+    witness_hybrid_pubkey: Optional[Dict[str, Any]] = None,
+    strict_hybrid_pqc: bool = False,
+    rust_bin: Optional[str] = None,
 ) -> bool:
-    """Verify Ed25519, domain-bound hybrid Ed25519, or HMAC signature over canonical RTT attestation bytes."""
+    """Verify hybrid Ed25519 + ML-DSA-65, Ed25519, or HMAC signature over canonical RTT attestation bytes."""
     msg = canonical_rtt_attestation_bytes(attestation)
+    if isinstance(witness_hybrid_pubkey, dict) and witness_hybrid_pubkey.get("mldsa65_pk_hex"):
+        if not isinstance(hybrid_signature, dict):
+            return False
+        return verify_hybrid_signature(
+            witness_hybrid_pubkey,
+            msg,
+            hybrid_signature,
+            ctx=CTX_WITNESS_V1,
+            require_full_mldsa65=strict_hybrid_pqc,
+            rust_bin=rust_bin,
+        )
+    if strict_hybrid_pqc:
+        return False
     if witness_ed25519_pk_hex:
         pk_hex = witness_ed25519_pk_hex.strip()
         if hybrid_ed25519_signature is not None:
@@ -836,11 +859,14 @@ def verify_runtime_witness(
     witness_keypair: Any = None,
     witness_pubkeys: Optional[Dict[str, str]] = None,
     witness_hybrid_pubkeys: Optional[Dict[str, Any]] = None,
+    strict_hybrid_pqc: bool = False,
+    rust_bin: Optional[str] = None,
 ) -> bool:
     """Verify cryptographic runtime RPC witness binding task_id, nonce, uid, dom_hash, and rpc_calls.
 
-    Supports hmac, keypair/ed25519, and hybrid-ed25519-mldsa65 (note: Python verifies the
-    domain-bound CTX_WITNESS_V1 Ed25519 component while native Rust verifies both Ed25519 + ML-DSA-65).
+    Supports ``hybrid-ed25519-mldsa65`` (with full Ed25519 + NIST FIPS 204 ML-DSA-65 verification
+    via ``vantage verify-hybrid`` when full hybrid pubkeys or ``strict_hybrid_pqc`` are active),
+    as well as ``keypair``/``ed25519`` and ``hmac`` in non-strict mode.
     """
     if (
         witness_secret is None
@@ -872,6 +898,14 @@ def verify_runtime_witness(
     )
     scheme = att.get("sig_scheme")
 
+    def _collect_hybrid_pks() -> List[Dict[str, Any]]:
+        out: List[Dict[str, Any]] = []
+        if isinstance(witness_hybrid_pubkeys, dict):
+            for val in witness_hybrid_pubkeys.values():
+                if isinstance(val, dict) and str(val.get("mldsa65_pk_hex") or "").strip():
+                    out.append(val)
+        return out
+
     def _collect_ed25519_pks() -> List[str]:
         pks: List[str] = []
         for mapping in (witness_pubkeys, witness_hybrid_pubkeys):
@@ -887,10 +921,37 @@ def verify_runtime_witness(
         return pks
 
     if scheme == "hybrid-ed25519-mldsa65":
-        # Python verifies the domain-bound (CTX_WITNESS_V1) Ed25519 half of hybrid-ed25519-mldsa65;
-        # native Rust vantage-services verifies both Ed25519 and NIST FIPS 204 ML-DSA-65.
         hsig = att.get("hybrid_signature")
-        ed_sig_hex = hsig.get("ed25519_sig_hex") if isinstance(hsig, dict) else None
+        if not isinstance(hsig, dict):
+            return False
+        hybrid_pks = _collect_hybrid_pks()
+        if strict_hybrid_pqc:
+            if not hybrid_pks:
+                return False
+            return any(
+                verify_hybrid_signature(
+                    hpk,
+                    msg,
+                    hsig,
+                    ctx=CTX_WITNESS_V1,
+                    require_full_mldsa65=True,
+                    rust_bin=rust_bin,
+                )
+                for hpk in hybrid_pks
+            )
+        if hybrid_pks:
+            return any(
+                verify_hybrid_signature(
+                    hpk,
+                    msg,
+                    hsig,
+                    ctx=CTX_WITNESS_V1,
+                    require_full_mldsa65=False,
+                    rust_bin=rust_bin,
+                )
+                for hpk in hybrid_pks
+            )
+        ed_sig_hex = hsig.get("ed25519_sig_hex")
         if not isinstance(ed_sig_hex, str) or not ed_sig_hex.strip():
             return False
         bound_msg = domain_bind_ed25519_msg(msg, CTX_WITNESS_V1)
@@ -903,6 +964,9 @@ def verify_runtime_witness(
         for pk_hex in _collect_ed25519_pks():
             if verify_ed25519_pk_hex(pk_hex, bound_msg, ed_sig_hex.strip()):
                 return True
+        return False
+
+    if strict_hybrid_pqc:
         return False
 
     sig_val = att.get("signature")
@@ -1259,6 +1323,10 @@ class BaseValidator:
         early_warning_dir: Optional[str | Path] = None,
         strict_tier2: Optional[bool] = None,
         disable_synthetic_evidence: Optional[bool] = None,
+        strict_mode: Optional[bool] = None,
+        strict_hybrid_pqc: Optional[bool] = None,
+        witness_hybrid_pubkeys: Optional[Dict[str, Any]] = None,
+        rust_bin: Optional[str] = None,
     ) -> None:
         self.task_type = task_type
         # Public blocklist snapshot that grades discovery_novelty. None keeps the neutral 0.5.
@@ -1285,19 +1353,31 @@ class BaseValidator:
         self.allow_hmac = (hmac_secret is not None) if allow_hmac is None else allow_hmac
         self.allow_unverified_geo = allow_unverified_geo
         self.require_verifiable_evidence = require_verifiable_evidence
+        self.strict_mode: bool = (
+            bool(strict_mode) if strict_mode is not None else _env_flag("VANTAGE_PRODUCTION_MODE")
+        )
         self.strict_tier2: bool = (
             bool(strict_tier2)
             if strict_tier2 is not None
-            else (_env_flag("VANTAGE_STRICT_TIER2") or _env_flag("VANTAGE_PRODUCTION_MODE"))
+            else (self.strict_mode or _env_flag("VANTAGE_STRICT_TIER2"))
         )
         self.disable_synthetic_evidence: bool = (
             bool(disable_synthetic_evidence)
             if disable_synthetic_evidence is not None
-            else (_env_flag("VANTAGE_DISABLE_SYNTHETIC_FALLBACK") or _env_flag("VANTAGE_PRODUCTION_MODE"))
+            else (self.strict_mode or _env_flag("VANTAGE_DISABLE_SYNTHETIC_FALLBACK"))
         )
+        self.strict_hybrid_pqc: bool = (
+            bool(strict_hybrid_pqc)
+            if strict_hybrid_pqc is not None
+            else (self.strict_mode or _env_flag("VANTAGE_STRICT_HYBRID_PQC"))
+        )
+        if self.strict_mode and allow_hmac is None:
+            self.allow_hmac = False
         self.witness_secret = witness_secret
         self.witness_keypair = witness_keypair
         self.witness_pubkeys: Dict[str, str] = dict(witness_pubkeys or {})
+        self.witness_hybrid_pubkeys: Dict[str, Any] = dict(witness_hybrid_pubkeys or {})
+        self.rust_bin: Optional[str] = rust_bin
         self.require_rtt_attestation = (
             bool(require_rtt_attestation)
             if require_rtt_attestation is not None
@@ -1377,7 +1457,28 @@ class BaseValidator:
         return bool(
             self.require_rtt_attestation
             or self.witness_rtt_pubkeys
+            or self.witness_hybrid_pubkeys
             or self.rtt_witness_secret is not None
+        )
+
+    def _verify_runtime_witness_for(
+        self,
+        resp: VantageProbeSynapse,
+        result_map: Dict[str, Any],
+    ) -> bool:
+        return verify_runtime_witness(
+            resp,
+            result_map,
+            witness_secret=(
+                self.runtime_witness_secret
+                if self.runtime_witness_secret is not None
+                else self.witness_secret
+            ),
+            witness_keypair=self.witness_keypair,
+            witness_pubkeys=self.witness_pubkeys,
+            witness_hybrid_pubkeys=self.witness_hybrid_pubkeys,
+            strict_hybrid_pqc=self.strict_hybrid_pqc,
+            rust_bin=self.rust_bin,
         )
 
     def _verify_result_rtt_attestation(
@@ -1467,6 +1568,7 @@ class BaseValidator:
         hybrid_ed25519_sig = hsig.get("ed25519_sig_hex") if isinstance(hsig, dict) else None
 
         trusted_pk = self.witness_rtt_pubkeys.get(anchor_id)
+        trusted_hybrid_pk = self.witness_hybrid_pubkeys.get(anchor_id)
         trusted_sec = (
             self.rtt_witness_secret if self.rtt_witness_secret is not None else self.witness_secret
         )
@@ -1477,8 +1579,12 @@ class BaseValidator:
             hybrid_ed25519_signature=(
                 str(hybrid_ed25519_sig) if isinstance(hybrid_ed25519_sig, str) else None
             ),
+            hybrid_signature=hsig if isinstance(hsig, dict) else None,
             witness_secret=trusted_sec,
             witness_ed25519_pk_hex=trusted_pk,
+            witness_hybrid_pubkey=trusted_hybrid_pk if isinstance(trusted_hybrid_pk, dict) else None,
+            strict_hybrid_pqc=self.strict_hybrid_pqc,
+            rust_bin=self.rust_bin,
         ):
             return None
         if not self.rtt_replay_cache.check_and_consume(anchor_id, nonce, now_ms=now_ms):
@@ -2557,17 +2663,7 @@ class BaseValidator:
             # RPC signals when a cryptographic runtime witness verifies against validator key/secret.
             runtime_attested = bool(
                 unverified_rpc_claims
-                and verify_runtime_witness(
-                    resp,
-                    result_map,
-                    witness_secret=(
-                        self.runtime_witness_secret
-                        if self.runtime_witness_secret is not None
-                        else self.witness_secret
-                    ),
-                    witness_keypair=self.witness_keypair,
-                    witness_pubkeys=self.witness_pubkeys,
-                )
+                and self._verify_runtime_witness_for(resp, result_map)
             )
             if unverified_rpc_claims and not runtime_attested:
                 claims_map = self.runtime_metadata.setdefault("unverified_rpc_claims", {})
@@ -2582,6 +2678,28 @@ class BaseValidator:
                     combined_signals.append(sig)
             eff_risk_score = analysis.risk_score
             eff_is_malicious = analysis.is_malicious
+            attested_rpc_sim = (
+                simulate_rpc_calls_ground_truth(resp.target_url, result_map.get("rpc_calls") or [])
+                if runtime_attested
+                else None
+            )
+            if attested_rpc_sim is not None:
+                sim_map = self.runtime_metadata.setdefault("last_deterministic_simulations", {})
+                sim_map[f"{resp.task_id}:{bound_uid}"] = {
+                    "engine": attested_rpc_sim.get("engine"),
+                    "chain": attested_rpc_sim.get("chain"),
+                    "verdict": attested_rpc_sim.get("verdict"),
+                    "blocked": bool(attested_rpc_sim.get("blocked")),
+                    "state_diff": attested_rpc_sim.get("state_diff", []),
+                }
+                while len(sim_map) > MAX_UNVERIFIED_RPC_CLAIMS:
+                    sim_map.pop(next(iter(sim_map)))
+                if attested_rpc_sim.get("blocked"):
+                    eff_risk_score = max(eff_risk_score, float(attested_rpc_sim.get("risk_score", 0.0)))
+                    eff_is_malicious = True
+                    for sim_reason in attested_rpc_sim.get("reasons", []):
+                        if sim_reason not in combined_signals:
+                            combined_signals.append(sim_reason)
             ext_js = result_map.get("external_script_evidence")
             ext_urls_val = result_map.get("external_script_urls")
             if isinstance(ext_js, str) and ext_js.strip():
@@ -2669,6 +2787,14 @@ class BaseValidator:
                         signals=combined_signals,
                     )
                 if benign_truth and not self.tlsn_witness_verified(resp):
+                    correctness = 0.0
+                    false_positive = True
+                if (
+                    not analysis.signals
+                    and attested_rpc_sim is not None
+                    and attested_rpc_sim.get("verdict") == "ALLOW"
+                    and not attested_rpc_sim.get("blocked")
+                ):
                     correctness = 0.0
                     false_positive = True
             else:
@@ -2808,17 +2934,7 @@ class BaseValidator:
                 if float(obs.correctness) < 0.50:
                     continue
                 rmap = resp.result if isinstance(resp.result, dict) else {}
-                runtime_attested = verify_runtime_witness(
-                    resp,
-                    rmap,
-                    witness_secret=(
-                        self.runtime_witness_secret
-                        if self.runtime_witness_secret is not None
-                        else self.witness_secret
-                    ),
-                    witness_keypair=self.witness_keypair,
-                    witness_pubkeys=self.witness_pubkeys,
-                )
+                runtime_attested = self._verify_runtime_witness_for(resp, rmap)
                 grp["malicious_prefixes"].add(prefix_key)
                 if runtime_attested:
                     grp["any_runtime_attested"] = True
@@ -3397,17 +3513,7 @@ class BaseValidator:
                 if responses[i].status_class != "cloaked_malicious" or i in asym_witness_idx:
                     continue
                 rmap = responses[i].result if isinstance(responses[i].result, dict) else {}
-                runtime_attested = verify_runtime_witness(
-                    responses[i],
-                    rmap,
-                    witness_secret=(
-                        self.runtime_witness_secret
-                        if self.runtime_witness_secret is not None
-                        else self.witness_secret
-                    ),
-                    witness_keypair=self.witness_keypair,
-                    witness_pubkeys=self.witness_pubkeys,
-                )
+                runtime_attested = self._verify_runtime_witness_for(responses[i], rmap)
                 if not runtime_attested:
                     observations[i] = replace(
                         observations[i],

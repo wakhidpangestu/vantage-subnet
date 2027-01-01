@@ -734,6 +734,7 @@ def validator_main(argv: Optional[List[str]] = None) -> int:
         early_warning_dir=args.early_warning_dir,
         strict_tier2=bool(args.strict_tier2 or args.strict_mode),
         disable_synthetic_evidence=bool(args.strict_mode or _env_flag("VANTAGE_DISABLE_SYNTHETIC_FALLBACK")),
+        strict_mode=bool(args.strict_mode),
     )
     endpoints = _parse_miners(args.miners)
     cohort_uids = _parse_cohort_uids(args.cohort_uids)

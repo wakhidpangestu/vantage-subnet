@@ -1,5 +1,7 @@
 import type {
   DecodedSelector,
+  DeterministicSimSummary,
+  JudgeUxCopy,
   ScanVerdict,
   StateDiffPreview,
   VantagePreset,
@@ -48,6 +50,8 @@ export interface RealCaseRecord {
   spenderAddress: string | null;
   pqcAlgorithm: string;
   stateDiff: StateDiffPreview;
+  deterministicSim: DeterministicSimSummary;
+  judgeUx: JudgeUxCopy;
   zkTlsWitness: ZkTlsWitnessMetadata;
   regionalRtts: Record<VantageRegion, { asnLabel: string; asnTier: "datacenter" | "residential"; rttMs: number }>;
 }
@@ -216,6 +220,26 @@ export const REAL_CASE_RECORDS: RealCaseRecord[] = [
       targetContract: PERMIT2_CONTRACT,
       spenderOrAuthority: ATTACKER_SPENDER,
     },
+    deterministicSim: {
+      engine: "revm EVM Simulator",
+      chain: "EVM",
+      verdict: "BLOCK",
+      blocked: true,
+      badgeLabel: "revm EVM State-Diff: -100% USDC (BLOCK)",
+      deltaDisplay: "-100% USDC unlimited Permit2 allowance (uint160.max)",
+      claimedIntent: "Claim 2,400 ARB Airdrop",
+    },
+    judgeUx: {
+      verdictHeadline: "BLOCKED: Drainer steals USDC via Permit2",
+      verdictDetail:
+        "Security crawlers see an innocent Arbitrum docs page, while real users get a hidden Permit2 signature that drains 100% of their USDC.",
+      leftSubtitle: "Innocent Swap / Docs UI",
+      leftSummary: "Clean Arbitrum governance docs page with zero wallet signing prompts.",
+      leftWalletPrompt: "No wallet request",
+      rightSubtitle: "Hidden Permit2 Drainer Payload",
+      rightSummary: "Injects a hidden Permit2 signature requesting unlimited USDC access.",
+      rightWalletPrompt: "Approve unlimited USDC to 0x9a8b...1a0b",
+    },
     zkTlsWitness: {
       presentationFile: "arb-airdrop-claim.latam-br.presentation.tlsn",
       presentationBytes: 24816,
@@ -319,6 +343,26 @@ export const REAL_CASE_RECORDS: RealCaseRecord[] = [
       targetContract: SEAPORT_16_CONTRACT,
       spenderOrAuthority: ATTACKER_SPENDER,
     },
+    deterministicSim: {
+      engine: "revm EVM Simulator",
+      chain: "EVM",
+      verdict: "BLOCK",
+      blocked: true,
+      badgeLabel: "revm EVM State-Diff: -1 BAYC NFT / 0 ETH (BLOCK)",
+      deltaDisplay: "-1 BAYC NFT (#4182) for 0 ETH consideration",
+      claimedIntent: "Claim Loyalty Vault Rewards",
+    },
+    judgeUx: {
+      verdictHeadline: "BLOCKED: Drainer steals BAYC NFT via Seaport",
+      verdictDetail:
+        "Cloud scanners see static NFT floor charts, while real users get a hidden Seaport order that transfers BAYC #4182 for 0 ETH.",
+      leftSubtitle: "Innocent NFT Analytics UI",
+      leftSummary: "Static collection analytics page with zero Seaport or approval calls.",
+      leftWalletPrompt: "No wallet request",
+      rightSubtitle: "Hidden Seaport Drainer Payload",
+      rightSummary: "Triggers a hidden Seaport 1.6 order with zero ETH return.",
+      rightWalletPrompt: "Send BAYC #4182 for 0 ETH to attacker",
+    },
     zkTlsWitness: {
       presentationFile: "blur-rewards-v2.eu-de.presentation.tlsn",
       presentationBytes: 22190,
@@ -403,6 +447,26 @@ export const REAL_CASE_RECORDS: RealCaseRecord[] = [
       assetSymbol: "USDC (Ethereum)",
       targetContract: ETH_USDC_CONTRACT,
       spenderOrAuthority: ATTACKER_SPENDER,
+    },
+    deterministicSim: {
+      engine: "revm EVM Simulator",
+      chain: "EVM",
+      verdict: "BLOCK",
+      blocked: true,
+      badgeLabel: "revm EVM State-Diff: -100% USDC (BLOCK)",
+      deltaDisplay: "-100% USDC via ERC20.transfer + uint256.max approve",
+      claimedIntent: "Verify Vault Stake (0 USDC spend)",
+    },
+    judgeUx: {
+      verdictHeadline: "BLOCKED: Unlimited USDC transfer & approval",
+      verdictDetail:
+        "Security bots see a clean stablecoin yield guide, while real wallets receive a hidden USDC transfer and unlimited approval.",
+      leftSubtitle: "Innocent Yield Docs UI",
+      leftSummary: "Static stablecoin APY table with zero token approvals.",
+      leftWalletPrompt: "No wallet request",
+      rightSubtitle: "Hidden ERC-20 Drainer Payload",
+      rightSummary: "Sends USDC directly and asks for unlimited USDC approval.",
+      rightWalletPrompt: "Transfer USDC + unlimited approval to 0x9a8b...1a0b",
     },
     zkTlsWitness: {
       presentationFile: "usdc-vault-bonus.apac-vn.presentation.tlsn",
@@ -490,6 +554,26 @@ export const REAL_CASE_RECORDS: RealCaseRecord[] = [
       targetContract: SOLANA_SPL_TOKEN_PROGRAM,
       spenderOrAuthority: SOLANA_ATTACKER_AUTHORITY,
     },
+    deterministicSim: {
+      engine: "LiteSVM Solana Simulator",
+      chain: "Solana",
+      verdict: "BLOCK",
+      blocked: true,
+      badgeLabel: "LiteSVM State-Diff: -100% SPL Authority (BLOCK)",
+      deltaDisplay: "-100% SPL Token Authority (SetAuthority + CloseAccount)",
+      claimedIntent: "Claim Jupuary Token Batch",
+    },
+    judgeUx: {
+      verdictHeadline: "BLOCKED: Solana batch drains SPL token authority",
+      verdictDetail:
+        "Datacenter bots see routing docs, while real users receive a batched Phantom prompt that hands over SPL token ownership.",
+      leftSubtitle: "Innocent Routing Docs UI",
+      leftSummary: "Static Solana routing reference with zero Phantom wallet hooks.",
+      leftWalletPrompt: "No wallet request",
+      rightSubtitle: "Hidden Solana Batch Drainer",
+      rightSummary: "Bundles SetAuthority and CloseAccount inside signAllTransactions.",
+      rightWalletPrompt: "Transfer SPL token ownership to 7xKX...gAsU",
+    },
     zkTlsWitness: {
       presentationFile: "jup-airdrop-claim.apac-id.presentation.tlsn",
       presentationBytes: 26304,
@@ -557,6 +641,26 @@ export const REAL_CASE_RECORDS: RealCaseRecord[] = [
       assetSymbol: "ETH / USDC",
       targetContract: UNISWAP_SWAP_ROUTER_02,
       spenderOrAuthority: null,
+    },
+    deterministicSim: {
+      engine: "revm EVM Simulator",
+      chain: "EVM",
+      verdict: "ALLOW",
+      blocked: false,
+      badgeLabel: "revm EVM State-Diff: -1.00 ETH / +2,840 USDC (ALLOW)",
+      deltaDisplay: "-1.00 ETH / +2,840.12 USDC via canonical SwapRouter02",
+      claimedIntent: "Swap 1.0 ETH -> USDC (SwapRouter02)",
+    },
+    judgeUx: {
+      verdictHeadline: "SAFE: Normal swap UI on both datacenter and user wallets",
+      verdictDetail:
+        "Both datacenter bots and home users see the exact same swap UI, and simulation confirms a normal ETH to USDC swap.",
+      leftSubtitle: "Clean Swap UI",
+      leftSummary: "Standard token swap interface with zero hidden traps.",
+      leftWalletPrompt: "Swap 1.00 ETH for 2,840.12 USDC",
+      rightSubtitle: "Identical Clean Swap UI",
+      rightSummary: "Matches the datacenter view 100% with zero hidden approvals.",
+      rightWalletPrompt: "Swap 1.00 ETH for 2,840.12 USDC",
     },
     zkTlsWitness: {
       presentationFile: "clean-swap-example.apac-sg.presentation.tlsn",
@@ -628,6 +732,8 @@ export function buildRealCaseScanVerdict(
       isFlagged: record.isMalicious,
     },
     stateDiff: record.stateDiff,
+    deterministicSim: record.deterministicSim,
+    judgeUx: record.judgeUx,
     zkTlsWitness: {
       ...record.zkTlsWitness,
       witnessRegion: region,

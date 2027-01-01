@@ -38,7 +38,22 @@
 
 ---
 
-Built for the **2026 Bittensor Global Hackathon, Track 1**. [Pitch video (01:12)](https://youtu.be/QcQGquOzdqk) · [Demo video (01:07)](https://youtu.be/C5SYoOmjCgY) · [Portal](https://vantage-subnet.vercel.app) · [What was built when](submission/README_DISCLOSURE.md)
+## 10-Second Judge Guide & TL;DR
+
+**TL;DR (why Vantage wins Bittensor Track 1):**
+- **Closes the 89.6% blind spot:** In our 151-day live study across **466,487** phishing domains, **89.6%** of new MetaMask phishing domains never reach Scam Sniffer's public list (which carries a 7-day delay), and MetaMask alone covers just **27.3%**. Vantage unifies both lists pre-click and runs an ONNX domain model (`0.08%` false alarms on 100k popular sites).
+- **Catches datacenter-cloaked drainers before you sign:** Phishing kits serve clean decoy pages to cloud scanners (`0.86%` of live listed sites redirected our cloud server while attacking home IPs). Home Bittensor miners on NetUID 682 fetch from real ISP connections, backed by **200 km/ms PBQC fiber RTT**, **2PC-TLS** witnesses, and **hybrid Ed25519 + NIST ML-DSA-65** signatures.
+- **Deterministic ground-truth pre-sign defense:** Every suspicious payload is simulated deterministically in **`revm` (EVM)** and **`LiteSVM` (Solana)** + **`rquickjs`** before a wallet popup opens, returning `JSON-RPC -32000` inside the Chrome MV3 extension and scoring miners on verifiable state-diff ground truth.
+
+| Resource | Link | What to check in 10 seconds |
+| :--- | :--- | :--- |
+| **Live Workbench** | [vantage-subnet.vercel.app/workbench](https://vantage-subnet.vercel.app/workbench) | Click any of the 5 scenarios to see the Side-by-Side Split View (Datacenter vs Real User Wallet), Plain-English Verdict Card, and `revm`/`LiteSVM` simulation proof |
+| **Pitch Video (01:12)** | [youtu.be/QcQGquOzdqk](https://youtu.be/QcQGquOzdqk) | Problem, 89.6% blind-spot evidence, and Bittensor NetUID 682 incentive thesis |
+| **Demo Video (01:07)** | [youtu.be/C5SYoOmjCgY](https://youtu.be/C5SYoOmjCgY) | End-to-end live pre-click block + split-view inspection + round payout verification |
+| **89.6% Blind Spot Proof** | [docs/real-world-evidence.md](docs/real-world-evidence.md) | 151-day MetaMask vs Scam Sniffer overlap study, 466,487 domains, and live cloaking field test |
+| **On-Chain Round Verifier** | [vantage-subnet.vercel.app/verify](https://vantage-subnet.vercel.app/verify) | Recompute NetUID 682 miner weights directly in your browser |
+
+Built for the **2026 Bittensor Global Hackathon, Track 1**. [Portal](https://vantage-subnet.vercel.app) · [What was built when](submission/README_DISCLOSURE.md)
 
 ## The problem
 

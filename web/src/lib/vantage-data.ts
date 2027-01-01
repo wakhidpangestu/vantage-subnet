@@ -1,13 +1,16 @@
 import type {
   ApiMode,
   DecodedSelector,
+  DeterministicSimSummary,
   FeedPayload,
+  JudgeUxCopy,
   MinerTelemetryRow,
   NetworkWitness,
   RegionCoverageStat,
   RegistryCommitmentInfo,
   ScanMeteringInfo,
   ScanVerdict,
+  StateDiffPreview,
   TelemetryExecutionMode,
   TelemetryPayload,
   ThreatFeedItem,
@@ -522,17 +525,118 @@ export async function runScanWithFallback(
     const isConfirmed =
       isSimulated || (minersOpenedPage(data) && baseHttpStatus < 400 && regHttpStatus < 400);
 
-    return {
-      targetUrl: pickNonEmptyString(data.sanitized_url ?? data.targetUrl) ?? normalizedUrl,
-      verdict: isCloaked
-        ? "CLOAKED_DRAINER"
-        : isPhishingRisk
+    const rawDetSim =
+      data.deterministic_simulation && typeof data.deterministic_simulation === "object"
+        ? (data.deterministic_simulation as Record<string, unknown>)
+        : null;
+    const rawDetDiffs =
+      rawDetSim && Array.isArray(rawDetSim.state_diff)
+        ? (rawDetSim.state_diff as Record<string, unknown>[])
+        : [];
+    const firstDiff = rawDetDiffs[0] ?? null;
+    const rawMismatch =
+      rawDetSim && rawDetSim.intent_mismatch && typeof rawDetSim.intent_mismatch === "object"
+        ? (rawDetSim.intent_mismatch as Record<string, unknown>)
+        : null;
+    const detChain: "EVM" | "Solana" =
+      String(rawDetSim?.chain ?? "").toLowerCase() === "solana" ? "Solana" : "EVM";
+    const detEngineLabel =
+      detChain === "Solana" ? "LiteSVM Solana Simulator" : "revm EVM Simulator";
+    const detBlocked = Boolean(rawDetSim?.blocked);
+    const detVerdictRaw = String(rawDetSim?.verdict ?? "").toUpperCase();
+    const detVerdict: "BLOCK" | "WARN" | "ALLOW" =
+      detVerdictRaw === "BLOCK" || detBlocked
+        ? "BLOCK"
+        : detVerdictRaw === "WARN"
+          ? "WARN"
+          : "ALLOW";
+    const detDeltaDisplay =
+      pickNonEmptyString(firstDiff?.delta_display) ??
+      pickNonEmptyString(rawMismatch?.summary) ??
+      (detBlocked ? "Blocked by deterministic calldata simulation" : "No unexpected outflow");
+    const parsedDeterministicSim: DeterministicSimSummary | null = rawDetSim
+      ? {
+          engine: detEngineLabel,
+          chain: detChain,
+          verdict: detVerdict,
+          blocked: detBlocked,
+          badgeLabel: `${detChain === "Solana" ? "LiteSVM" : "revm EVM"} State-Diff: ${detDeltaDisplay} (${detVerdict})`,
+          deltaDisplay: detDeltaDisplay,
+          claimedIntent:
+            pickNonEmptyString(rawMismatch?.claimed_intent) ?? "Interact with dApp",
+        }
+      : matchedCase?.deterministicSim ?? null;
+
+    const parsedStateDiff: StateDiffPreview | null = rawDetSim
+      ? {
+          engine: `Live ${detEngineLabel}`,
+          claimedUiIntent:
+            pickNonEmptyString(rawMismatch?.claimed_intent) ?? "Interact with dApp",
+          simulatedDelta: detDeltaDisplay,
+          mismatchSeverity:
+            Boolean(rawMismatch?.detected) || detBlocked
+              ? "CRITICAL_MISMATCH"
+              : "VERIFIED_MATCH",
+          assetSymbol: pickNonEmptyString(firstDiff?.asset) ?? (detChain === "Solana" ? "SOL / SPL" : "ERC20 / NFT"),
+          targetContract: pickNonEmptyString(firstDiff?.recipient_or_spender) ?? "Target Contract",
+          spenderOrAuthority: pickNonEmptyString(firstDiff?.recipient_or_spender) ?? null,
+          source: "live_gateway",
+        }
+      : matchedCase?.stateDiff ?? null;
+
+    const finalVerdict: ScanVerdict["verdict"] = isCloaked
+      ? "CLOAKED_DRAINER"
+      : isPhishingRisk
         ? "PHISHING_RISK"
         : statusClass === "waf_blocked"
-        ? "WAF_CHALLENGE"
-        : isConfirmed
-        ? "CLEAN_CONSISTENT"
-        : "NOT_CONFIRMED",
+          ? "WAF_CHALLENGE"
+          : isConfirmed
+            ? "CLEAN_CONSISTENT"
+            : "NOT_CONFIRMED";
+
+    const liveJudgeUx: JudgeUxCopy = matchedCase?.judgeUx ?? {
+      verdictHeadline:
+        finalVerdict === "CLOAKED_DRAINER"
+          ? `BLOCKED: Hidden drainer detected in ${regRegion}`
+          : finalVerdict === "PHISHING_RISK"
+            ? "WARNING: Phishing or brand impersonation detected"
+            : finalVerdict === "CLEAN_CONSISTENT"
+              ? "SAFE: Consistent clean page across datacenter and home nodes"
+              : finalVerdict === "WAF_CHALLENGE"
+                ? "NOT CONFIRMED: Site blocked bots with a challenge page"
+                : "NOT CONFIRMED: Only cloud servers opened this page",
+      verdictDetail:
+        finalVerdict === "CLOAKED_DRAINER"
+          ? `Datacenter bots saw a clean page, while ${regRegion} saw ${regSelectors[0]?.selector ?? "hidden wallet-drain hooks"}.`
+          : finalVerdict === "PHISHING_RISK"
+            ? "Phishing or lookalike indicators fired on this URL before any wallet prompt opened."
+            : finalVerdict === "CLEAN_CONSISTENT"
+              ? `No hidden wallet-drain scripts or cloaking detected across US-DC and ${regRegion}.`
+              : "Cloud nodes cannot prove a page is safe against residential cloaking on their own.",
+      leftSubtitle: "Datacenter / Bot View",
+      leftSummary:
+        baseSelectors.length === 0
+          ? "Clean page returned to US datacenter scanner with zero wallet traps."
+          : `Returned ${baseSelectors.length} suspicious signal(s) on datacenter fetch.`,
+      leftWalletPrompt: baseSelectors.length === 0 ? "No wallet request" : baseSelectors[0].selector,
+      rightSubtitle:
+        finalVerdict === "CLOAKED_DRAINER"
+          ? `User Wallet View (${regRegion})`
+          : "User View",
+      rightSummary:
+        regSelectors.length > 0
+          ? `Detected ${regSelectors.map((s) => s.selector).slice(0, 2).join(", ")} on user view.`
+          : finalVerdict === "CLEAN_CONSISTENT"
+            ? "Matches the datacenter view with zero hidden wallet prompts."
+            : "No wallet-drain payload observed from this host.",
+      rightWalletPrompt:
+        parsedDeterministicSim?.deltaDisplay ??
+        (regSelectors.length > 0 ? regSelectors[0].selector : "No wallet request"),
+    };
+
+    return {
+      targetUrl: pickNonEmptyString(data.sanitized_url ?? data.targetUrl) ?? normalizedUrl,
+      verdict: finalVerdict,
       statusClass,
       cloakingDelta,
       confidence,
@@ -553,7 +657,9 @@ export async function runScanWithFallback(
       creditsRemaining: metering?.creditsRemaining ?? null,
       metering,
       registryCommitment,
-      stateDiff: matchedCase?.stateDiff ?? null,
+      stateDiff: parsedStateDiff,
+      deterministicSim: parsedDeterministicSim,
+      judgeUx: liveJudgeUx,
       zkTlsWitness: matchedCase?.zkTlsWitness ?? null,
       executionMode,
       isSimulated,
