@@ -27,13 +27,13 @@ export const GATE_EXCERPTS = {
   },
   guard: {
     file: "rust/crates/vantage-services/src/gateway/guard.rs",
-    line: 2477,
+    line: 2481,
     lines: [
-      { n: 2469, t: "if !reasons.is_empty() {" },
-      { n: 2470, t: "    return Ok(Json(json!({" },
-      { n: 2474, t: "        \"blocked\": true," },
-      { n: 2475, t: "        \"verdict\": \"BLOCKED\"," },
-      { n: 2477, t: "            \"code\": -32000," },
+      { n: 2473, t: "if !reasons.is_empty() {" },
+      { n: 2474, t: "    return Ok(Json(json!({" },
+      { n: 2478, t: "        \"blocked\": true," },
+      { n: 2479, t: "        \"verdict\": \"BLOCKED\"," },
+      { n: 2481, t: "            \"code\": -32000," },
     ],
   },
   rtt: {
