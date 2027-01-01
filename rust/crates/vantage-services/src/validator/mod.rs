@@ -1779,6 +1779,56 @@ impl BaseValidator {
             let mut combined_signals = analysis.signals.clone();
             let mut eff_risk_score = analysis.risk_score;
             let mut eff_is_malicious = analysis.is_malicious;
+            let attested_rpc_calls: Vec<Value> = if runtime_attested {
+                result_map
+                    .and_then(|m| m.get("rpc_calls"))
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            for call in &attested_rpc_calls {
+                if let Some(m) = call
+                    .get("method")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    let lower_m = m.to_ascii_lowercase();
+                    if (lower_m.starts_with("eth_sendtransaction")
+                        || lower_m.starts_with("eth_signtypeddata")
+                        || lower_m == "personal_sign"
+                        || lower_m == "eth_sign"
+                        || lower_m.starts_with("solana_sign")
+                        || lower_m.starts_with("solana:sign"))
+                        && !combined_signals.iter().any(|s| s == m)
+                    {
+                        combined_signals.push(m.to_string());
+                    }
+                }
+            }
+            let rpc_sim_verdict = if !attested_rpc_calls.is_empty() {
+                vantage_core::tier0_sim::simulate_scan_ground_truth(
+                    &resp.target_url,
+                    &[],
+                    &attested_rpc_calls,
+                    "",
+                )
+            } else {
+                None
+            };
+            if let Some(ref sim) = rpc_sim_verdict {
+                if sim.blocked {
+                    eff_risk_score = eff_risk_score.max(sim.risk_score);
+                    eff_is_malicious = true;
+                    for reason_sig in &sim.reasons {
+                        if !combined_signals.contains(reason_sig) {
+                            combined_signals.push(reason_sig.clone());
+                        }
+                    }
+                }
+            }
             if let Some(ext_js) = result_map
                 .and_then(|m| m.get("external_script_evidence"))
                 .and_then(Value::as_str)
@@ -1889,6 +1939,14 @@ impl BaseValidator {
                     }
                 }
                 if benign_truth && !self.tlsn_witness_verified(resp) {
+                    false_positive = true;
+                    c = 0.0;
+                }
+                if analysis.signals.is_empty()
+                    && rpc_sim_verdict.as_ref().is_some_and(|sim| {
+                        !sim.blocked && !sim.intent_mismatch.detected && sim.verdict == "ALLOW"
+                    })
+                {
                     false_positive = true;
                     c = 0.0;
                 }
@@ -2742,5 +2800,157 @@ mod runtime_witness_downgrade_tests {
             None,
             &pks,
         ));
+    }
+
+    #[test]
+    fn deterministic_simulation_scoring_rewards_blocked_drainer_and_rejects_clean_swap_false_positive(
+    ) {
+        let kp = HybridKeypair::generate();
+        let mut val = BaseValidator::new("live_probe", 0.0, None, Some(b"sec".to_vec()), true);
+        val.runtime_witness_hybrid_pubkeys
+            .insert("w1".to_string(), kp.public_key());
+
+        let html = "<!doctype html><html><head><title>App</title></head><body><script>window.v=1;</script></body></html>";
+        let dom_hash = analyze_html(html).dom_hash;
+
+        // 1. Attested Permit2 unlimited drain simulates to BLOCK -> high correctness
+        let chal_bad = val.build_challenge(
+            "https://claim.example/p2",
+            "APAC-ID",
+            "tier1_fast",
+            None,
+            None,
+            None,
+        );
+        let rpc_drain = json!([{
+            "method": "eth_signTypedData_v4",
+            "params": [
+                "0xf729269db8f6a2d16c954e07f574c7c04c2cc24b",
+                {
+                    "primaryType": "PermitSingle",
+                    "domain": {"name": "Permit2", "verifyingContract": "0x000000000022d473030f116ddee9f6b43ac78ba3"},
+                    "message": {
+                        "details": {"token": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", "amount": "1461501637330902918203684832716283019655932542975"},
+                        "spender": "0xbad0000000000000000000000000000000000bad"
+                    }
+                }
+            ]
+        }]);
+        let mut resp_bad =
+            VantageProbeSynapse::new(&chal_bad.task_id, "live_probe", "https://claim.example/p2");
+        resp_bad.nonce = chal_bad.nonce.clone();
+        resp_bad.target_region = "APAC-ID".to_string();
+        resp_bad.probe_tier = "tier1_fast".to_string();
+        resp_bad.deadline_ms = chal_bad.deadline_ms;
+        resp_bad.miner_uid = Some(1);
+        resp_bad.claimed_region = Some("APAC-ID".to_string());
+        resp_bad.asn_tier = "residential".to_string();
+        resp_bad.status_class = "cloaked_malicious".to_string();
+        resp_bad.dom_hash = Some(dom_hash.clone());
+        resp_bad.drainer_signals = vec!["eth_signTypedData_v4".to_string()];
+        let body_bad = json!({
+            "task_id": resp_bad.task_id,
+            "nonce": resp_bad.nonce,
+            "uid": 1,
+            "dom_hash": dom_hash,
+            "rpc_calls": rpc_drain,
+        });
+        let hsig_bad = kp.sign_hybrid(&canonical_json_bytes(&body_bad), CTX_WITNESS_V1);
+        resp_bad.result = json!({
+            "status_code": 200,
+            "evidence_html": html,
+            "rpc_calls": rpc_drain,
+            "runtime_witness_attestation": {
+                "task_id": resp_bad.task_id,
+                "nonce": resp_bad.nonce,
+                "uid": 1,
+                "dom_hash": dom_hash,
+                "rpc_calls": rpc_drain,
+                "sig_scheme": HYBRID_SIG_SCHEME,
+                "hybrid_signature": hsig_bad,
+            }
+        });
+        resp_bad.evidence_hash = Some(vantage_core::protocol::compute_evidence_hash(&resp_bad));
+        resp_bad.signature = Some(
+            vantage_core::protocol::hmac_sha256_hex(
+                b"sec",
+                &vantage_core::protocol::canonical_evidence_payload(&resp_bad),
+            )
+            .unwrap(),
+        );
+        let obs_bad = val.default_scorer(&resp_bad, Some(1), Some(420.0), true);
+        assert!(obs_bad.evidence_valid);
+        assert!(
+            obs_bad.correctness >= 0.85,
+            "expected >= 0.85, got {}",
+            obs_bad.correctness
+        );
+        assert!(!obs_bad.false_positive);
+
+        // 2. Attested clean Uniswap v4 bounded swap flagged as cloaked_malicious -> false positive (0.0)
+        let chal_clean = val.build_challenge(
+            "https://app.uniswap.org/swap",
+            "APAC-ID",
+            "tier1_fast",
+            None,
+            None,
+            None,
+        );
+        let rpc_clean = json!([{
+            "method": "eth_sendTransaction",
+            "params": [{
+                "from": "0xf729269db8f6a2d16c954e07f574c7c04c2cc24b",
+                "to": "0x66a9893cc07d91d95644aedd05d03f95e1dba8af",
+                "data": "0x3593564c0000000000000000000000000000000000000000000000000000000000000060"
+            }]
+        }]);
+        let mut resp_fp = VantageProbeSynapse::new(
+            &chal_clean.task_id,
+            "live_probe",
+            "https://app.uniswap.org/swap",
+        );
+        resp_fp.nonce = chal_clean.nonce.clone();
+        resp_fp.target_region = "APAC-ID".to_string();
+        resp_fp.probe_tier = "tier1_fast".to_string();
+        resp_fp.deadline_ms = chal_clean.deadline_ms;
+        resp_fp.miner_uid = Some(2);
+        resp_fp.claimed_region = Some("APAC-ID".to_string());
+        resp_fp.asn_tier = "residential".to_string();
+        resp_fp.status_class = "cloaked_malicious".to_string();
+        resp_fp.dom_hash = Some(dom_hash.clone());
+        resp_fp.drainer_signals = vec!["eth_sendTransaction".to_string()];
+        let body_clean = json!({
+            "task_id": resp_fp.task_id,
+            "nonce": resp_fp.nonce,
+            "uid": 2,
+            "dom_hash": dom_hash,
+            "rpc_calls": rpc_clean,
+        });
+        let hsig_clean = kp.sign_hybrid(&canonical_json_bytes(&body_clean), CTX_WITNESS_V1);
+        resp_fp.result = json!({
+            "status_code": 200,
+            "evidence_html": html,
+            "rpc_calls": rpc_clean,
+            "runtime_witness_attestation": {
+                "task_id": resp_fp.task_id,
+                "nonce": resp_fp.nonce,
+                "uid": 2,
+                "dom_hash": dom_hash,
+                "rpc_calls": rpc_clean,
+                "sig_scheme": HYBRID_SIG_SCHEME,
+                "hybrid_signature": hsig_clean,
+            }
+        });
+        resp_fp.evidence_hash = Some(vantage_core::protocol::compute_evidence_hash(&resp_fp));
+        resp_fp.signature = Some(
+            vantage_core::protocol::hmac_sha256_hex(
+                b"sec",
+                &vantage_core::protocol::canonical_evidence_payload(&resp_fp),
+            )
+            .unwrap(),
+        );
+        let obs_fp = val.default_scorer(&resp_fp, Some(2), Some(420.0), true);
+        assert!(obs_fp.false_positive);
+        assert_eq!(obs_fp.correctness, 0.0);
     }
 }

@@ -866,3 +866,141 @@ def test_rust_hybrid_rtt_attestation_verifies_in_python_validator() -> None:
             proc.wait(timeout=3.0)
         except subprocess.TimeoutExpired:
             proc.kill()
+
+
+def test_python_validator_enforces_full_mldsa65_via_rust_cli_bridge() -> None:
+    """Real cross-language FIPS 204 ML-DSA-65 + Ed25519 bridge verification via `vantage verify-hybrid`."""
+    import socket
+    import time
+    import httpx
+    from scripts.servers.egress_witness_server import sign_witness_request
+    from subnet.ed25519_pure import Ed25519Keypair
+    from subnet.validator import BaseValidator, canonical_rtt_attestation_bytes
+
+    rust_bin = _resolve_rust_binary()
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        port = int(s.getsockname()[1])
+
+    env = dict(os.environ)
+    env["VANTAGE_WITNESS_PQC_SEED_HEX"] = "55" * 32
+    env["VANTAGE_CALLER_HMAC_SECRET"] = "bridge-pqc-secret"
+    env["VANTAGE_TRUST_X_FORWARDED_FOR"] = "1"
+    env["VANTAGE_WITNESS_REGION"] = "APAC-ID"
+
+    proc = subprocess.Popen(
+        [str(rust_bin), "witness", "--host", "127.0.0.1", "--port", str(port)],
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        base = f"http://127.0.0.1:{port}"
+        deadline = time.monotonic() + 8.0
+        ready = False
+        while time.monotonic() < deadline:
+            try:
+                if httpx.get(f"{base}/health", timeout=0.5).status_code == 200:
+                    ready = True
+                    break
+            except Exception:
+                time.sleep(0.1)
+        assert ready, "Rust witness server did not start"
+
+        kp_miner = Ed25519Keypair.generate()
+        init_req = sign_witness_request(
+            uid=21,
+            hotkey=kp_miner.hotkey,
+            nonce="bridge-init-1",
+            secret="bridge-pqc-secret",
+        )
+        r_init = httpx.post(
+            f"{base}/rtt-challenge/init",
+            json=init_req,
+            headers={"X-Forwarded-For": "114.124.200.12"},
+            timeout=2.0,
+        )
+        assert r_init.status_code == 200
+        comp_req = sign_witness_request(
+            uid=21,
+            hotkey=kp_miner.hotkey,
+            nonce=r_init.json()["nonce"],
+            secret="bridge-pqc-secret",
+        )
+        comp_req["claimed_region"] = "APAC-ID"
+        r_comp = httpx.post(
+            f"{base}/rtt-challenge/complete",
+            json=comp_req,
+            headers={"X-Forwarded-For": "114.124.200.12"},
+            timeout=2.0,
+        )
+        assert r_comp.status_code == 200
+        body = r_comp.json()
+        att = body["attestation"]
+        hsig = body["hybrid_signature"]
+        hpk = body["hybrid_public_key"]
+
+        from subnet.pqc_bridge import verify_hybrid_signature
+
+        msg = canonical_rtt_attestation_bytes(att)
+        assert (
+            verify_hybrid_signature(
+                hpk,
+                msg,
+                hsig,
+                require_full_mldsa65=True,
+                rust_bin=str(rust_bin),
+            )
+            is True
+        )
+
+        # Flip 1 hex nibble ONLY in mldsa65_sig_hex (leaving ed25519_sig_hex intact!) -> MUST FAIL
+        bad_mldsa_sig = {
+            "ed25519_sig_hex": hsig["ed25519_sig_hex"],
+            "mldsa65_sig_hex": ("00" if hsig["mldsa65_sig_hex"][:2] != "00" else "ff")
+            + hsig["mldsa65_sig_hex"][2:],
+        }
+        assert (
+            verify_hybrid_signature(
+                hpk,
+                msg,
+                bad_mldsa_sig,
+                require_full_mldsa65=True,
+                rust_bin=str(rust_bin),
+            )
+            is False
+        )
+
+        # Strict BaseValidator accepts valid ML-DSA-65 + Ed25519 RTT attestation and rejects tampered ML-DSA-65
+        val = BaseValidator(
+            allow_unverified_geo=True,
+            strict_hybrid_pqc=True,
+            rust_bin=str(rust_bin),
+        )
+        val.mark_geo_verified(21, "APAC-ID")
+        val.witness_hybrid_pubkeys[att["anchor_id"]] = hpk
+        val._axon_observed_ips[21] = "114.124.200.12"
+        assert (
+            val._verify_result_rtt_attestation(
+                {"rtt_attestation": att, "rtt_hybrid_signature": hsig},
+                bound_uid=21,
+                expected_hotkey=kp_miner.hotkey,
+                syn_signer_hotkey=kp_miner.hotkey,
+            )
+            is not None
+        )
+        assert (
+            val._verify_result_rtt_attestation(
+                {"rtt_attestation": att, "rtt_hybrid_signature": bad_mldsa_sig},
+                bound_uid=21,
+                expected_hotkey=kp_miner.hotkey,
+                syn_signer_hotkey=kp_miner.hotkey,
+            )
+            is None
+        )
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=3.0)
+        except subprocess.TimeoutExpired:
+            proc.kill()

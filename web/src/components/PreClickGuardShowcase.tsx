@@ -555,15 +555,28 @@ export function PreClickGuardShowcase({ embedded = false }: { embedded?: boolean
                     <span className="min-w-0 break-words font-mono text-[11.5px] font-medium text-fg [overflow-wrap:anywhere]">
                       {result.stateDiff.engine}
                     </span>
-                    <span className="max-w-full rounded-chip border border-green/35 bg-[#16261c] px-2 py-0.5 font-mono text-[10.5px] text-green break-words">
-                      {result.domainlessFirewall?.address_poisoning_detected
-                        ? "Address Poisoning Detected"
-                        : result.tierExecuted
-                          ? `Tier: ${result.tierExecuted}`
-                          : result.source === "synthetic_demo"
-                            ? "Synthetic demo"
-                            : "Calldata / Graph Firewall: Active"}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        data-testid="guard-deterministic-proof-badge"
+                        className={`rounded-chip border px-2 py-0.5 font-mono text-[10.5px] font-semibold ${
+                          result.stateDiff.mismatchSeverity === "CRITICAL_MISMATCH" || result.blocked
+                            ? "border-red/35 bg-red/10 text-red"
+                            : "border-green/35 bg-[#16261c] text-green"
+                        }`}
+                      >
+                        {method.toLowerCase().startsWith("solana") ? "LiteSVM" : "revm EVM"} State-Diff:{" "}
+                        {result.blocked ? "BLOCK" : "ALLOW"}
+                      </span>
+                      <span className="max-w-full rounded-chip border border-green/35 bg-[#16261c] px-2 py-0.5 font-mono text-[10.5px] text-green break-words">
+                        {result.domainlessFirewall?.address_poisoning_detected
+                          ? "Address Poisoning Detected"
+                          : result.tierExecuted
+                            ? `Tier: ${result.tierExecuted}`
+                            : result.source === "synthetic_demo"
+                              ? "Synthetic demo"
+                              : "Calldata / Graph Firewall: Active"}
+                      </span>
+                    </div>
                   </div>
                   <div className="mt-2.5 grid grid-cols-1 gap-2.5 font-mono text-[11.5px] sm:grid-cols-2">
                     <div className="min-w-0 rounded-[8px] border border-white/[.06] bg-[#0b0b0d] p-2.5">

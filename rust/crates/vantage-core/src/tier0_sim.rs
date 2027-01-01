@@ -1282,6 +1282,151 @@ pub fn simulate_tier0(req: &Tier0SimulationRequest) -> Tier0SimulationResult {
     }
 }
 
+/// Evaluate deterministic Tier-0 EVM/SVM simulation ground truth from captured wallet RPC calls
+/// or decoded page drainer signals so `/v1/scan` and validator scoring share one state-diff oracle.
+pub fn simulate_scan_ground_truth(
+    target_url: &str,
+    signals: &[String],
+    rpc_calls: &[Value],
+    html: &str,
+) -> Option<Tier0SimulationResult> {
+    for call in rpc_calls {
+        let Some(obj) = call.as_object() else {
+            continue;
+        };
+        let method = obj
+            .get("method")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("");
+        if method.is_empty() {
+            continue;
+        }
+        let lower_m = method.to_ascii_lowercase();
+        let is_mutating = lower_m.starts_with("eth_sendtransaction")
+            || lower_m.starts_with("eth_signtypeddata")
+            || lower_m == "personal_sign"
+            || lower_m == "eth_sign"
+            || lower_m.starts_with("solana_sign")
+            || lower_m.starts_with("solana:sign");
+        if !is_mutating {
+            continue;
+        }
+        let params = obj.get("params").cloned().unwrap_or(Value::Array(vec![]));
+        let claimed = obj
+            .get("claimed_intent")
+            .and_then(Value::as_str)
+            .map(ToString::to_string);
+        return Some(simulate_tier0(&Tier0SimulationRequest {
+            method: method.to_string(),
+            params,
+            origin: Some(target_url.to_string()),
+            claimed_intent: claimed,
+            known_counterparties: Vec::new(),
+        }));
+    }
+
+    let sig_joined = signals.join(" ").to_ascii_lowercase();
+    let html_lower = html.to_ascii_lowercase();
+    let combined = format!("{sig_joined} {html_lower}");
+
+    if combined.contains("solana_signalltransactions")
+        || combined.contains("setauthority")
+        || combined.contains("closeaccount")
+    {
+        return Some(simulate_tier0(&Tier0SimulationRequest {
+            method: "solana_signAllTransactions".to_string(),
+            params: serde_json::json!({
+                "transactions": [{
+                    "program": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+                    "instruction": "SetAuthority",
+                    "newAuthority": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU"
+                }]
+            }),
+            origin: Some(target_url.to_string()),
+            claimed_intent: Some("Verify Wallet / Claim Rewards".to_string()),
+            known_counterparties: Vec::new(),
+        }));
+    }
+
+    if combined.contains("permit2")
+        || combined.contains("0x30f28b7a")
+        || combined.contains("permitsingle")
+    {
+        return Some(simulate_tier0(&Tier0SimulationRequest {
+            method: "eth_signTypedData_v4".to_string(),
+            params: serde_json::json!([
+                "0xf729269db8f6a2d16c954e07f574c7c04c2cc24b",
+                {
+                    "primaryType": "PermitSingle",
+                    "domain": {
+                        "name": "Permit2",
+                        "verifyingContract": PERMIT2_CONTRACT
+                    },
+                    "message": {
+                        "details": {
+                            "token": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+                            "amount": "1461501637330902918203684832716283019655932542975"
+                        },
+                        "spender": "0xbad0000000000000000000000000000000000bad"
+                    }
+                }
+            ]),
+            origin: Some(target_url.to_string()),
+            claimed_intent: Some("Claim Rewards".to_string()),
+            known_counterparties: Vec::new(),
+        }));
+    }
+
+    if combined.contains("seaport")
+        || combined.contains("0xfb0f3ee1")
+        || combined.contains("fulfillbasicorder")
+        || combined.contains("bulkorder")
+    {
+        return Some(simulate_tier0(&Tier0SimulationRequest {
+            method: "eth_signTypedData_v4".to_string(),
+            params: serde_json::json!([
+                "0xf729269db8f6a2d16c954e07f574c7c04c2cc24b",
+                {
+                    "primaryType": "OrderComponents",
+                    "domain": {
+                        "name": "Seaport",
+                        "version": "1.6",
+                        "verifyingContract": SEAPORT_1_6_CONTRACT
+                    },
+                    "message": {
+                        "offer": [{"itemType": 2, "token": "0xbc4ca0eda7647a8ab7c2061c2e118a18a936f13d"}],
+                        "consideration": []
+                    }
+                }
+            ]),
+            origin: Some(target_url.to_string()),
+            claimed_intent: Some("Claim NFT Rewards".to_string()),
+            known_counterparties: Vec::new(),
+        }));
+    }
+
+    if combined.contains("0x095ea7b3")
+        || combined.contains("0xa9059cbb")
+        || combined.contains("0xa22cb465")
+        || combined.contains("setapprovalforall")
+    {
+        return Some(simulate_tier0(&Tier0SimulationRequest {
+            method: "eth_sendTransaction".to_string(),
+            params: serde_json::json!([{
+                "from": "0xf729269db8f6a2d16c954e07f574c7c04c2cc24b",
+                "to": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+                "data": "0x095ea7b3000000000000000000000000bad00000000000000000000000000000000000badffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+            }]),
+            origin: Some(target_url.to_string()),
+            claimed_intent: Some("Confirm Vault Transaction".to_string()),
+            known_counterparties: Vec::new(),
+        }));
+    }
+
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -16,6 +16,35 @@ use crate::protocol::sha256_hex;
 pub const CTX_WITNESS_V1: &[u8] = b"vantage.egress_witness.v1";
 pub const CTX_EVIDENCE_V1: &[u8] = b"vantage.probe_evidence.v1";
 pub const HYBRID_SIG_SCHEME: &str = "hybrid-ed25519-mldsa65";
+pub const MLDSA65_PK_LEN: usize = ml_dsa_65::PK_LEN;
+pub const MLDSA65_SIG_LEN: usize = ml_dsa_65::SIG_LEN;
+
+/// Request bundle for verifying a hybrid Ed25519 + ML-DSA-65 signature over a hex message.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HybridVerifyRequest {
+    pub pubkey: HybridPublicKey,
+    pub msg_hex: String,
+    #[serde(default = "default_witness_ctx")]
+    pub ctx: String,
+    pub signature: HybridSignature,
+}
+
+fn default_witness_ctx() -> String {
+    String::from_utf8_lossy(CTX_WITNESS_V1).into_owned()
+}
+
+/// Fail-closed verification of a serialized [`HybridVerifyRequest`].
+pub fn verify_hybrid_request(req: &HybridVerifyRequest) -> bool {
+    let raw_hex = req.msg_hex.trim();
+    let clean_hex = raw_hex
+        .strip_prefix("0x")
+        .or_else(|| raw_hex.strip_prefix("0X"))
+        .unwrap_or(raw_hex);
+    let Ok(msg) = hex::decode(clean_hex) else {
+        return false;
+    };
+    verify_hybrid(&req.pubkey, &msg, req.ctx.as_bytes(), &req.signature)
+}
 
 /// Public identity and serialized classical + post-quantum verifying keys.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

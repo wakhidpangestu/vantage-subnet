@@ -118,6 +118,27 @@ export interface ZkTlsWitnessMetadata {
   pqcInterNodeSig: string;
 }
 
+export interface JudgeUxCopy {
+  verdictHeadline: string;
+  verdictDetail: string;
+  leftSubtitle: string;
+  leftSummary: string;
+  leftWalletPrompt: string;
+  rightSubtitle: string;
+  rightSummary: string;
+  rightWalletPrompt: string;
+}
+
+export interface DeterministicSimSummary {
+  engine: string;
+  chain: "EVM" | "Solana";
+  verdict: "BLOCK" | "WARN" | "ALLOW";
+  blocked: boolean;
+  badgeLabel: string;
+  deltaDisplay: string;
+  claimedIntent: string;
+}
+
 export interface ScanVerdict {
   targetUrl: string;
   verdict: "CLOAKED_DRAINER" | "PHISHING_RISK" | "CLEAN_CONSISTENT" | "NOT_CONFIRMED" | "WAF_CHALLENGE";
@@ -134,6 +155,8 @@ export interface ScanVerdict {
   metering?: ScanMeteringInfo | null;
   registryCommitment?: RegistryCommitmentInfo | null;
   stateDiff?: StateDiffPreview | null;
+  deterministicSim?: DeterministicSimSummary | null;
+  judgeUx?: JudgeUxCopy | null;
   zkTlsWitness?: ZkTlsWitnessMetadata | null;
   probeSource?: string;
   executionMode?: string;
