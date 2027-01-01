@@ -5,6 +5,7 @@ export type TelemetryExecutionMode =
   | "validator_consensus"
   | "local_validator_weight_submitted"
   | "persisted_local_validator"
+  | "live_finney_rpc"
   | "strict_disabled"
   | "synthetic_cohort"
   | "offline_demo";
@@ -163,6 +164,15 @@ export interface ScanVerdict {
   engine?: string;
   isSimulated?: boolean;
   verdictDisclaimer?: string;
+  residentialComparison?: {
+    requested: boolean;
+    relayConfigured?: boolean;
+    residentialMinersUsed?: number;
+    datacenterMinersUsed?: number;
+    comparedFromHomeNetwork?: boolean;
+    cloakingDelta?: number;
+    status?: string;
+  } | null;
   baseline: VantageSideSnapshot;
   regional: VantageSideSnapshot;
   mode: ApiMode;

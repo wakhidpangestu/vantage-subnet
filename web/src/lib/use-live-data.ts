@@ -177,17 +177,74 @@ export interface LatestRootRecord {
   publisher: string;
 }
 
+export interface MetagraphNeuronRow {
+  uid: number;
+  role: string;
+  hotkey: string | null;
+  hotkeyPrefix: string;
+  coldkey: string | null;
+  coldkeyPrefix: string | null;
+  axon: string | null;
+  active: boolean;
+  validatorPermit: boolean;
+  lastUpdate: number | null;
+  incentiveU16: number | null;
+  incentive: number;
+  dividend: number;
+  consensus: number | null;
+  emissionAlpha: number | null;
+  weight: number;
+  region: string;
+  asnTier: string;
+  latencyMs: number | null;
+  hardGatePassed: boolean | null;
+  canaryPassed: boolean | null;
+  ipPrefixHash: string | null;
+  statusClass: string;
+  networkWitness: Record<string, unknown> | null;
+}
+
+export interface RecentRoundSummary {
+  epoch: number;
+  file: string;
+  sha256: string;
+  metagraph_block: number | null;
+  observations: number;
+  weights: Record<string, number>;
+  recomputes?: boolean;
+  submission?: { status?: string; extrinsic?: string | null; reveal_round?: number | null } | null;
+}
+
 export interface SubnetStatusReadout {
   checkedAt: string;
   cacheTtlSec: number;
-  statusMode: "live_gateway" | "live_finney_rpc" | "verified_snapshot";
+  statusMode: "live_gateway" | "live_finney_rpc" | "offline";
   netuid: number;
-  blockNumber: number;
-  epoch: number;
+  blockNumber: number | null;
+  epoch: number | null;
   minersCount: number;
+  weights: Record<string, number>;
   explorerUrl: string;
   registryExplorerUrl: string;
   finney: TestnetStatusReadout["finney"];
+  metagraph: {
+    reachable: boolean;
+    source: string;
+    blockNumber: number | null;
+    lastStep: number | null;
+    neuronCount: number;
+    distinctHotkeys: number | null;
+    distinctColdkeys: number | null;
+    incentivesU16: number[] | null;
+    neurons: MetagraphNeuronRow[];
+  };
+  recentRounds: {
+    reachable: boolean;
+    fetchedAt: string | null;
+    totalRounds: number;
+    latestEpoch: number | null;
+    rounds: RecentRoundSummary[];
+  };
   evm: TestnetStatusReadout["evm"] & {
     latestEpoch: number | null;
     paused: boolean | null;
@@ -200,45 +257,10 @@ export interface SubnetStatusReadout {
     minerCount: number | null;
     epoch: number | null;
     blockNumber: number | null;
-  };
-  snapshot: {
-    netuid: number;
-    subnetName: string;
-    network: string;
-    blockNumber: number;
-    validatorBlock: number;
-    epoch: number;
-    neuronCount: number;
-    distinctColdkeys: number;
-    distinctHotkeys: number;
-    crv3RevealRound: number;
-    crv3RevealPending?: boolean;
-    crv3CommitExtrinsics?: string[];
-    crv3RevealedRound: number;
-    extrinsicId: string;
-    revealedExtrinsicId: string;
-    foundryTestsPassed: number;
-    foundryTestsTotal: number;
-    explorerUrl: string;
-    registryAddress: string;
-    registryExplorerUrl: string;
-    sampleAnchoredDomain: string;
-    sampleDomainHash: string;
-    sampleReportId: string;
-    sampleDeployTx: string;
-    sampleAnchorTx: string;
-    neurons: {
-      uid: number;
-      role: string;
-      region: string;
-      asnTier: "residential" | "mobile" | "datacenter";
-      validatorPermit: boolean;
-      hotkeyPrefix: string;
-      axon?: string;
-      weight: number;
-      incentive?: number;
-      legacyInactive?: boolean;
-    }[];
+    fetchedAt: string | null;
+    weights: Record<string, number> | null;
+    mechanism: Record<string, unknown> | null;
+    validatorRuntime: Record<string, unknown> | null;
   };
 }
 

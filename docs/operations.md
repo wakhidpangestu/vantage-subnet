@@ -185,7 +185,7 @@ A miner is known to the relay after the next validator round. If the UID is late
 
 | Route | Rust gateway | Python gateway |
 | --- | --- | --- |
-| `/health`, `/v1/network/health`, `/v1/scan`, `/v1/check`, `/v1/rpc`, `/v1/guard`, `/v1/feed`, `/v1/telemetry`, `/v1/simulate`, `/v1/economics`, `/v1/keys`, `/v1/keys/me` | yes | yes |
+| `/health`, `/v1/network/health`, `/v1/scan`, `/v1/sandbox`, `/v1/check`, `/v1/rpc`, `/v1/guard`, `/v1/feed`, `/v1/telemetry`, `/v1/simulate`, `/v1/economics`, `/v1/keys`, `/v1/keys/me` | yes | yes |
 | `GET /v1/merkle/latest`, `POST /v1/merkle/proof` | yes | yes (identical output) |
 | `POST /mcp` | no (use `python -m api.mcp_server`) | yes |
 
@@ -277,3 +277,46 @@ python -m scripts.ops.field_study compare --datacenter dc.jsonl.gz --residential
 It sends plain GET requests to live phishing sites from your IP, runs no JavaScript and submits nothing. Sites that cloak in JavaScript are missed, so the result is a lower bound. The scan files hold raw phishing HTML: keep them private. The report has only defanged URLs, counts and a confidence interval. Report the number whatever it turns out to be.
 
 The first published result is in [real-world evidence](real-world-evidence.md). Add a control run on popular sites (`sample --feed popular`) to see how often ordinary sites trip the same rules.
+
+## 9. Azure RG-VANTAGE live VM hardening (production_mode & UID 10001 sandbox)
+
+Read-only inspection via `az vm list -g RG-VANTAGE` and `az vm run-command invoke` confirmed:
+
+- `vantage-node-sg` (`48.193.41.41`) runs `vantage-gateway.service` (`127.0.0.1:8080`, `VANTAGE_DISABLE_SYNTHETIC_FALLBACK=1`, `EnvironmentFile=/etc/vantage-gateway.env`), `vantage-relay.service` (`127.0.0.1:8098`), `vantage-validator.service` (NetUID 682, publishing `/rounds/`), `vantage-miner-uid6.service` (host Python miner on port `8091`), and `caddy`. Docker is installed, but the `vantage-browser-sandbox` image has not been built yet and port `8091` is actively bound by `vantage-miner-uid6.service`.
+- `vantage-node-hk` (`20.205.40.66`) runs `vantage-miner-uid7.service` (host Python miner on port `8092`). Docker is not installed on `vantage-node-hk`.
+
+Why both toggles remain documented rather than blindly flipped in place:
+
+1. `VANTAGE_PRODUCTION_MODE=1` enforces `GatewayConfig::validate_production()`, which refuses to boot unless `VANTAGE_REQUIRE_API_KEY=1`, non-empty `VANTAGE_API_KEYS`, strict `VANTAGE_CORS_ORIGINS`, and `VANTAGE_MINER_ENDPOINTS` are all configured together. Flipping it without updating `/etc/vantage-gateway.env` and issuing portal keys would break anonymous public `/v1/scan` and `/v1/keys` calls.
+2. `scripts/deploy/docker-compose.browser-sandbox.yml` binds `127.0.0.1:8091:8091`, which collides with `vantage-miner-uid6.service` unless the systemd miner is stopped and the container is mounted with the miner's Bittensor wallet and `--allowed-validator-hotkey` flags.
+
+Safe rollout sequence when ready for a maintenance window:
+
+```bash
+# 1. On vantage-node-sg (48.193.41.41): configure strict production gateway env
+sudo tee -a /etc/vantage-gateway.env >/dev/null <<'EOF'
+VANTAGE_PRODUCTION_MODE=1
+VANTAGE_REQUIRE_API_KEY=1
+VANTAGE_API_KEYS=<issued-comma-separated-keys>
+VANTAGE_CORS_ORIGINS=https://vantage-subnet.vercel.app
+VANTAGE_MINER_ENDPOINTS=6|<uid6-ss58>@http://127.0.0.1:8091,7|<uid7-ss58>@http://20.205.40.66:8092
+EOF
+sudo systemctl restart vantage-gateway.service
+
+# 2. On vantage-node-sg: build and launch UID 10001 iptables browser sandbox on port 8091
+cd ~/vantage-subnet
+sudo systemctl stop vantage-miner-uid6.service
+docker compose -f scripts/deploy/docker-compose.browser-sandbox.yml build
+docker compose -f scripts/deploy/docker-compose.browser-sandbox.yml run -d --name vantage-miner-uid6-sandbox \
+  -p 127.0.0.1:8091:8091 \
+  -v ~/.bittensor/wallets:/home/vantage/.bittensor/wallets:ro \
+  vantage-browser-sandbox \
+  --uid 6 --region APAC-ID --asn-tier datacenter --external-ip 48.193.41.41 --port 8091 \
+  --netuid 682 --network test --wallet-name vantage_miner_apac --wallet-hotkey default \
+  --allowed-validator-hotkey 5FqQGQrk2Ym631Sgu59kNb44UosYJW5iG86rahHkcsxmGyMq
+
+# 3. Verify UID 10001 + iptables rules inside the running sandbox container
+docker exec vantage-miner-uid6-sandbox id
+docker exec vantage-miner-uid6-sandbox iptables -L OUTPUT -n -v
+```
+

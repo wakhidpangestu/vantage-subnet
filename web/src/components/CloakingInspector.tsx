@@ -78,6 +78,7 @@ export function CloakingInspector({
     null,
   );
   const [checkedUrl, setCheckedUrl] = useState<string | null>(null);
+  const [residentialRelay, setResidentialRelay] = useState(false);
   const [copied, setCopied] = useState(false);
   const seqRef = useRef(0);
   const lastHandledNonceRef = useRef<number | null>(null);
@@ -114,6 +115,7 @@ export function CloakingInspector({
       try {
         const res = await runScanWithFallback(targetUrl, targetRegion, {
           liveProbe: true,
+          residentialRelay,
         });
         if (seq !== seqRef.current) return;
         setVerdict(res);
@@ -139,7 +141,7 @@ export function CloakingInspector({
         if (seq === seqRef.current) setLoading(false);
       }
     },
-    [onModeDetected, onScanCompleted, onVerdictChange],
+    [onModeDetected, onScanCompleted, onVerdictChange, residentialRelay],
   );
 
   useEffect(() => {
@@ -393,36 +395,51 @@ export function CloakingInspector({
             </button>
           </form>
 
-          <div className="mt-4 border-t border-white/[.07] pt-3.5">
-            <div className="mb-2 flex items-center justify-between gap-2 text-[11.5px] text-dim">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/[.07] pt-3.5">
+            <div className="text-[11.5px] text-dim">
               <span className="font-medium">Demo cases (synthetic pages, not live sites)</span>
             </div>
-            <div
-              data-testid="inspector-quick-samples"
-              className="flex flex-wrap items-center gap-2"
-            >
-              {VANTAGE_PRESETS.map((preset) => {
-                const active = activePresetId === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => handlePresetClick(preset.id)}
-                    aria-pressed={active}
-                    className={`max-w-full rounded-full border px-3.5 py-1.5 text-[12px] leading-snug transition-colors ${
-                      active
-                        ? "border-transparent bg-primary font-medium text-primary-fg"
-                        : "border-white/[.08] bg-inset text-muted hover:border-white/[.16] hover:text-fg"
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                );
-              })}
-            </div>
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-white/[.1] bg-[#141417] px-3 py-1 text-[11.5px] text-muted transition-colors hover:border-white/25 hover:text-fg">
+              <input
+                type="checkbox"
+                checked={residentialRelay}
+                onChange={(e) => setResidentialRelay(e.target.checked)}
+                data-testid="residential-relay-toggle"
+                className="size-3.5 accent-[#86efac]"
+              />
+              <span>Opt-in residential relay comparison</span>
+            </label>
+          </div>
+          <div
+            data-testid="inspector-quick-samples"
+            className="mt-2 flex flex-wrap items-center gap-2"
+          >
+            {VANTAGE_PRESETS.map((preset) => {
+              const active = activePresetId === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => handlePresetClick(preset.id)}
+                  aria-pressed={active}
+                  className={`max-w-full rounded-full border px-3.5 py-1.5 text-[12px] leading-snug transition-colors ${
+                    active
+                      ? "border-transparent bg-primary font-medium text-primary-fg"
+                      : "border-white/[.08] bg-inset text-muted hover:border-white/[.16] hover:text-fg"
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
           </div>
 
-          <PublicCheckStrip url={checkedUrl} className="mt-4" />
+          <PublicCheckStrip
+            url={checkedUrl}
+            residential={residentialRelay}
+            region={region}
+            className="mt-4"
+          />
 
           {errorState && (
             <div

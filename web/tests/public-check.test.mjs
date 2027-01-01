@@ -100,3 +100,30 @@ test("junk input is refused", async () => {
   }
   assert.throws(() => parseList('{"version": 2}'));
 });
+
+test("publicCheck supports opt-in residential relay comparison without breaking default check", async () => {
+  const res = await publicCheck("https://cloaked-test.example/claim", {
+    load: createListStore({ fetchImpl: listFetch().impl }),
+    residential: true,
+    region: "APAC-ID",
+    compareResidentialImpl: async (targetUrl, reg) => ({
+      requested: true,
+      executed: true,
+      region: reg,
+      gateway_reachable: true,
+      execution_mode: "validator_consensus",
+      is_cloaked: true,
+      cloaking_delta: 0.91,
+      opened_from_home_network: true,
+      consensus_slash24_count: 2,
+      status: "compared_residential_vs_datacenter",
+      detail: `Cloaked drainer divergence detected for ${targetUrl} (delta 91.0%).`,
+    }),
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.blocked, true);
+  assert.equal(res.verdict, "BLOCKED_CLOAKED_DRAINER");
+  assert.equal(res.compared_from_home_network, true);
+  assert.equal(res.execution_mode, "residential_relay_comparison");
+  assert.equal(res.residential_comparison.region, "APAC-ID");
+});

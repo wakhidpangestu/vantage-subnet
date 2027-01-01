@@ -394,6 +394,7 @@ export interface RunScanOptions {
   liveProbe?: boolean;
   forceRefresh?: boolean;
   forceLive?: boolean;
+  residentialRelay?: boolean;
 }
 
 const MINERS_OFF_NOTE =
@@ -408,6 +409,7 @@ export async function runScanWithFallback(
   const matchedCase = findRealCaseByUrl(normalizedUrl);
   const liveProbe = options.liveProbe ?? true;
   const forceRefresh = options.forceRefresh ?? false;
+  const residentialRelay = options.residentialRelay ?? false;
 
   try {
     const controller = new AbortController();
@@ -420,6 +422,7 @@ export async function runScanWithFallback(
         target_region: region,
         live_probe: liveProbe,
         force_refresh: forceRefresh,
+        residential_relay: residentialRelay,
       }),
       signal: controller.signal,
     });
@@ -664,6 +667,22 @@ export async function runScanWithFallback(
       executionMode,
       isSimulated,
       verdictDisclaimer,
+      ...(data.residential_comparison && typeof data.residential_comparison === "object"
+        ? {
+            residentialComparison: {
+              requested: Boolean((data.residential_comparison as Record<string, unknown>).requested),
+              relayConfigured: Boolean((data.residential_comparison as Record<string, unknown>).relay_configured),
+              comparedFromHomeNetwork: Boolean(
+                (data.residential_comparison as Record<string, unknown>).compared_from_home_network
+              ),
+              cloakingDelta:
+                parseFiniteNumber((data.residential_comparison as Record<string, unknown>).cloaking_delta) ?? 0,
+              status:
+                pickNonEmptyString((data.residential_comparison as Record<string, unknown>).status) ??
+                "unknown",
+            },
+          }
+        : {}),
       ...(engine !== undefined ? { engine } : {}),
       ...(probeSource !== undefined ? { probeSource } : {}),
       baseline: {
@@ -995,277 +1014,165 @@ function parseValidatorRuntime(raw: unknown): ValidatorRuntimeSummary | null {
   };
 }
 
-const VERIFIED_SNAPSHOT_MINERS: MinerTelemetryRow[] = [
-  {
-    uid: 0,
-    label: "validator_1_reserve_burn",
-    region: "APAC-SG",
-    asnTier: "datacenter",
-    tierMultiplier: 0.25,
-    ipPrefixHash: "--",
-    hardGatePassed: true,
-    hardGateReason: "Validator #1 + Mechanism v2 reserve_burn_uid=0: CRv3 weight 0.085159, settled incentive 0.085161 (u16=5581, 8.52% reserve burn), div 1.0, 160.1710 TAO-alpha at last_step 8,664,943 (CRv3 8664293-0009, 8664432-0006, 8664541-0006)",
-    canaryPassed: true,
-    sybilFactor: 1.0,
-    latencyMs: null,
-    correctness: 1.0,
-    geoScore: 1.0,
-    emaScore: 0.0,
-    yumaWeight: 0.085159,
-    statusClass: "ok",
-    networkWitness: {
-      egressVerifiedSigned: false,
-      egressBindingBasis: "validator_reserve_burn_uid0",
-      axonMatchesEgress: null,
-      axonObservedIp: null,
-      externalWitnessEgressIp: null,
-      probeTimestampUtc: "2026-12-15T07:33:17Z",
-      resolvedTargetIp: null,
-      dnsAnswers: [],
-      tlsCertSha256: null,
-      sandboxMode: "validator_crv3_mech_v2",
-    },
-  },
-  {
-    uid: 1,
-    label: "validator_2_finney",
-    region: "EU-GB",
-    asnTier: "datacenter",
-    tierMultiplier: 0.25,
-    ipPrefixHash: "--",
-    hardGatePassed: true,
-    hardGateReason: "Validator permit; historical CRv3 reveal 8616333-0008 (round 34645029), inactive",
-    canaryPassed: true,
-    sybilFactor: 1.0,
-    latencyMs: null,
-    correctness: 1.0,
-    geoScore: 0.96,
-    emaScore: 0.0,
-    yumaWeight: 0.0,
-    statusClass: "unobserved",
-    networkWitness: {
-      egressVerifiedSigned: false,
-      egressBindingBasis: "historical_validator_reveal",
-      axonMatchesEgress: null,
-      axonObservedIp: null,
-      externalWitnessEgressIp: null,
-      probeTimestampUtc: "2026-12-08T14:39:42Z",
-      resolvedTargetIp: null,
-      dnsAnswers: [],
-      tlsCertSha256: null,
-      sandboxMode: "inactive",
-    },
-  },
-  {
-    uid: 2,
-    label: "legacy_apac_id_miner",
-    region: "APAC-ID",
-    asnTier: "residential",
-    tierMultiplier: 1.0,
-    ipPrefixHash: "--",
-    hardGatePassed: false,
-    hardGateReason: "Legacy UID (Dec 8 round); inactive, no axon, incentive 0.0000 at last_step 8,664,943",
-    canaryPassed: false,
-    sybilFactor: 1.0,
-    latencyMs: null,
-    correctness: null,
-    geoScore: null,
-    emaScore: 0.0,
-    yumaWeight: 0.0,
-    statusClass: "unobserved",
-    networkWitness: {
-      egressVerifiedSigned: false,
-      egressBindingBasis: "legacy_inactive",
-      axonMatchesEgress: null,
-      axonObservedIp: null,
-      externalWitnessEgressIp: null,
-      probeTimestampUtc: null,
-      resolvedTargetIp: null,
-      dnsAnswers: [],
-      tlsCertSha256: null,
-      sandboxMode: "inactive",
-    },
-  },
-  {
-    uid: 3,
-    label: "legacy_eu_de_miner",
-    region: "EU-DE",
-    asnTier: "residential",
-    tierMultiplier: 1.0,
-    ipPrefixHash: "--",
-    hardGatePassed: false,
-    hardGateReason: "Legacy UID (Dec 8 round); inactive, no axon, incentive 0.0000 at last_step 8,664,943",
-    canaryPassed: false,
-    sybilFactor: 1.0,
-    latencyMs: null,
-    correctness: null,
-    geoScore: null,
-    emaScore: 0.0,
-    yumaWeight: 0.0,
-    statusClass: "unobserved",
-    networkWitness: {
-      egressVerifiedSigned: false,
-      egressBindingBasis: "legacy_inactive",
-      axonMatchesEgress: null,
-      axonObservedIp: null,
-      externalWitnessEgressIp: null,
-      probeTimestampUtc: null,
-      resolvedTargetIp: null,
-      dnsAnswers: [],
-      tlsCertSha256: null,
-      sandboxMode: "inactive",
-    },
-  },
-  {
-    uid: 4,
-    label: "apac_id_residential_cgnat",
-    region: "APAC-ID",
-    asnTier: "residential",
-    tierMultiplier: 1.0,
-    ipPrefixHash: "withheld",
-    hardGatePassed: true,
-    hardGateReason: "Residential CGNAT (AS142319, outbound vantage relay, 1.0x tier): CRv3 weight 0.828069, settled incentive 0.828061 (u16=54267, 82.81%, 122.2236 TAO-alpha) at last_step 8,664,943",
-    canaryPassed: true,
-    sybilFactor: 1.0,
-    latencyMs: 158.47,
-    correctness: 1.0,
-    geoScore: 1.0,
-    emaScore: 0.619124,
-    yumaWeight: 0.828069,
-    statusClass: "ok",
-    networkWitness: {
-      egressVerifiedSigned: false,
-      egressBindingBasis: "validator_external_witness_ip",
-      axonMatchesEgress: null,
-      axonObservedIp: null,
-      externalWitnessEgressIp: null,
-      probeTimestampUtc: "2026-12-15T07:33:17Z",
-      resolvedTargetIp: null,
-      dnsAnswers: [],
-      tlsCertSha256: null,
-      sandboxMode: "outbound_cgnat_relay",
-    },
-  },
-  {
-    uid: 5,
-    label: "us_dc_canary_adversary",
-    region: "US-DC",
-    asnTier: "datacenter",
-    tierMultiplier: 0.25,
-    ipPrefixHash: "--",
-    hardGatePassed: false,
-    hardGateReason: "Failed rotating canary (slashed 0.0000)",
-    canaryPassed: false,
-    sybilFactor: 1.0,
-    latencyMs: null,
-    correctness: 0.0,
-    geoScore: 0.0,
-    emaScore: 0.0,
-    yumaWeight: 0.0,
-    statusClass: "canary_slashed",
-    networkWitness: {
-      egressVerifiedSigned: false,
-      egressBindingBasis: "canary_trap_mismatch",
-      axonMatchesEgress: false,
-      axonObservedIp: null,
-      externalWitnessEgressIp: null,
-      probeTimestampUtc: "2026-12-08T14:39:42Z",
-      resolvedTargetIp: null,
-      dnsAnswers: [],
-      tlsCertSha256: null,
-      sandboxMode: "slashed",
-    },
-  },
-  {
-    uid: 6,
-    label: "vantage_miner_azure_id",
-    region: "APAC-ID",
-    asnTier: "datacenter",
-    tierMultiplier: 0.25,
-    ipPrefixHash: "a258f7b2a59b9232",
-    hardGatePassed: true,
-    hardGateReason: "Azure Indonesia 48.193.41.41:8091 (AS8075, 0.25x datacenter cap): CRv3 weight 0.083536, settled incentive 0.083528 (u16=5474, 8.35%, 12.3296 TAO-alpha) at last_step 8,664,943",
-    canaryPassed: true,
-    sybilFactor: 1.0,
-    latencyMs: 1835.68,
-    correctness: 0.899372,
-    geoScore: 1.0,
-    emaScore: 0.184388,
-    yumaWeight: 0.083536,
-    statusClass: "ok",
-    networkWitness: {
-      egressVerifiedSigned: false,
-      egressBindingBasis: "validator_external_witness_ip",
-      axonMatchesEgress: true,
-      axonObservedIp: "48.193.41.41",
-      externalWitnessEgressIp: "48.193.41.41",
-      probeTimestampUtc: "2026-12-15T07:33:17Z",
-      resolvedTargetIp: null,
-      dnsAnswers: [],
-      tlsCertSha256: null,
-      sandboxMode: "app_layer_only",
-    },
-  },
-  {
-    uid: 7,
-    label: "vantage_miner_azure_hk",
-    region: "APAC-SG",
-    asnTier: "datacenter",
-    tierMultiplier: 0.25,
-    ipPrefixHash: "5f93a57a700fc65a",
-    hardGatePassed: true,
-    hardGateReason: "Azure HK 20.205.40.66:8092 (AS8075, 0.25x datacenter cap): CRv3 weight 0.003236, settled incentive 0.003220 (u16=211, 0.32%, 0.4774 TAO-alpha) at last_step 8,664,943",
-    canaryPassed: true,
-    sybilFactor: 1.0,
-    latencyMs: 700.88,
-    correctness: 0.9,
-    geoScore: 1.0,
-    emaScore: 0.119115,
-    yumaWeight: 0.003236,
-    statusClass: "ok",
-    networkWitness: {
-      egressVerifiedSigned: false,
-      egressBindingBasis: "validator_external_witness_ip",
-      axonMatchesEgress: true,
-      axonObservedIp: "20.205.40.66",
-      externalWitnessEgressIp: "20.205.40.66",
-      probeTimestampUtc: "2026-12-15T07:33:17Z",
-      resolvedTargetIp: null,
-      dnsAnswers: [],
-      tlsCertSha256: null,
-      sandboxMode: "http_direct_fallback",
-    },
-  },
-];
-
-export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
+async function fetchLiveFinneyTelemetryFallback(): Promise<TelemetryPayload> {
   const offlineFallback: TelemetryPayload = {
     netuid: 682,
-    epoch: 44,
-    blockNumber: 8664964,
-    globalCooldownSec: 600,
-    canaryRatioPct: 9.1,
-    totalApiCreditsUsed: 57,
-    miners: VERIFIED_SNAPSHOT_MINERS,
-    regions: aggregateRegionCoverage(null, VERIFIED_SNAPSHOT_MINERS, "onchain_verified"),
+    epoch: null,
+    blockNumber: null,
+    globalCooldownSec: null,
+    canaryRatioPct: null,
+    totalApiCreditsUsed: null,
+    miners: [],
+    regions: [],
     mode: "subnet",
     executionMode: "offline_demo",
-    engine: "Finney NetUID 682 Snapshot",
-    chainVerificationStatus: "verified_finney_snapshot",
-    validatorRuntime: {
-      netuid: 682,
-      blockNumber: 8664964,
-      epoch: 44,
-      canaryRatioPct: 9.1,
-      network: "Finney Testnet",
-      unverifiedRpcClaims: false,
-    },
-    onchainConfirmed: true,
-    chainSynced: true,
+    engine: "Finney NetUID 682 (Offline)",
+    chainVerificationStatus: "rpc_unreachable",
+    validatorRuntime: null,
+    onchainConfirmed: false,
+    chainSynced: false,
     simulatedScanCount: 0,
     errorDetail: null,
   };
 
+  if (typeof fetch !== "function" || typeof window === "undefined") {
+    return offlineFallback;
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    const res = await fetch("/api/subnet-status", {
+      method: "GET",
+      signal: controller.signal,
+      cache: "no-store",
+    });
+    clearTimeout(timer);
+    if (!res.ok) return offlineFallback;
+    const status = (await res.json()) as Record<string, unknown>;
+    const metagraph =
+      status.metagraph && typeof status.metagraph === "object"
+        ? (status.metagraph as Record<string, unknown>)
+        : null;
+    const rawNeurons = Array.isArray(metagraph?.neurons)
+      ? (metagraph.neurons as Record<string, unknown>[])
+      : [];
+    const reachable =
+      status.statusMode === "live_gateway" ||
+      status.statusMode === "live_finney_rpc" ||
+      rawNeurons.length > 0;
+    if (!reachable) return offlineFallback;
+
+    const miners: MinerTelemetryRow[] = rawNeurons.map((n, idx) => {
+      const uid = parseFiniteNumber(n.uid) ?? idx;
+      const weight = parseFiniteNumber(n.weight) ?? parseFiniteNumber(n.incentive) ?? 0;
+      const rawTier = String(n.asnTier ?? "").toLowerCase();
+      const asnTier: MinerTelemetryRow["asnTier"] =
+        rawTier === "residential" || rawTier === "mobile" || rawTier === "datacenter"
+          ? rawTier
+          : n.axon
+            ? "datacenter"
+            : "unobserved";
+      const tierMult =
+        asnTier === "datacenter" ? 0.25 : asnTier === "residential" || asnTier === "mobile" ? 1.0 : null;
+      const region = pickNonEmptyString(n.region) ?? "unobserved";
+      const active = n.active === true;
+      const validatorPermit = n.validatorPermit === true;
+      const hardGatePassed =
+        typeof n.hardGatePassed === "boolean"
+          ? n.hardGatePassed
+          : uid === 0
+            ? null
+            : weight > 0
+              ? true
+              : null;
+      const hotkeyPrefix = pickNonEmptyString(n.hotkeyPrefix) ?? `UID-${uid}`;
+      const axon = pickNonEmptyString(n.axon);
+      const nw =
+        n.networkWitness && typeof n.networkWitness === "object"
+          ? parseNetworkWitness(n.networkWitness)
+          : {
+              egressVerifiedSigned: false,
+              egressBindingBasis: axon ? "finney_metagraph_axon" : "finney_metagraph_uid",
+              axonMatchesEgress: null,
+              axonObservedIp: axon ? axon.split(":")[0] : null,
+              externalWitnessEgressIp: null,
+              probeTimestampUtc: pickNonEmptyString(status.checkedAt) ?? null,
+              resolvedTargetIp: null,
+              dnsAnswers: [],
+              tlsCertSha256: null,
+              sandboxMode: active ? "finney_rpc" : "inactive",
+            };
+
+      return {
+        uid,
+        label: uid === 0 ? "validator_reserve_burn" : `uid_${uid}_${hotkeyPrefix}`,
+        region,
+        asnTier,
+        tierMultiplier: tierMult,
+        ipPrefixHash: pickNonEmptyString(n.ipPrefixHash) ?? "unobserved",
+        hardGatePassed,
+        hardGateReason:
+          uid === 0
+            ? `Reserve burn + Validator UID 0 (weight ${(weight * 100).toFixed(2)}%)`
+            : validatorPermit
+              ? `Validator permit (${hotkeyPrefix})`
+              : axon
+                ? `Axon ${axon} (weight ${(weight * 100).toFixed(2)}%)`
+                : active
+                  ? `Active UID ${uid} (${hotkeyPrefix})`
+                  : `Inactive UID ${uid} (${hotkeyPrefix})`,
+        canaryPassed: typeof n.canaryPassed === "boolean" ? n.canaryPassed : null,
+        sybilFactor: weight > 0 ? 1.0 : null,
+        latencyMs: parseFiniteNumber(n.latencyMs),
+        correctness: null,
+        geoScore: null,
+        emaScore: parseFiniteNumber(n.incentive),
+        yumaWeight: weight,
+        statusClass: active ? "ok" : "offline",
+        networkWitness: nw,
+      };
+    });
+
+    const blockNumber = parseFiniteNumber(status.blockNumber);
+    const epoch = parseFiniteNumber(status.epoch);
+    const gw =
+      status.gateway && typeof status.gateway === "object"
+        ? (status.gateway as Record<string, unknown>)
+        : null;
+    const gwEngine = pickNonEmptyString(gw?.engine);
+    return {
+      netuid: parseFiniteNumber(status.netuid) ?? 682,
+      epoch,
+      blockNumber,
+      globalCooldownSec: null,
+      canaryRatioPct: null,
+      totalApiCreditsUsed: null,
+      miners,
+      regions: aggregateRegionCoverage(null, miners, "live_finney_rpc"),
+      mode: "subnet",
+      executionMode: gw?.reachable ? "onchain_verified" : "live_finney_rpc",
+      engine: gwEngine ?? "Finney NetUID 682 Live RPC",
+      chainVerificationStatus: "finney_metagraph_live",
+      validatorRuntime: {
+        netuid: 682,
+        blockNumber,
+        epoch,
+        canaryRatioPct: null,
+        network: "Finney Testnet",
+        unverifiedRpcClaims: false,
+      },
+      onchainConfirmed: true,
+      chainSynced: true,
+      simulatedScanCount: 0,
+      errorDetail: null,
+    };
+  } catch {
+    return offlineFallback;
+  }
+}
+
+export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
   let res: Response;
   try {
     const controller = new AbortController();
@@ -1277,12 +1184,11 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
     });
     clearTimeout(timer);
   } catch {
-    // Strictly reserved for true network/connection/timeout failures
-    return offlineFallback;
+    return fetchLiveFinneyTelemetryFallback();
   }
 
   if (res.status === 502 || res.status === 504) {
-    return offlineFallback;
+    return fetchLiveFinneyTelemetryFallback();
   }
 
   if (res.status === 503) {
@@ -1337,7 +1243,7 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
       data.execution_mode === "offline_replay" ||
       !Array.isArray(data.miners)
     ) {
-      return offlineFallback;
+      return fetchLiveFinneyTelemetryFallback();
     }
 
     const { executionMode, mode, onchainConfirmed } = resolveExecutionContract(data);
@@ -1491,7 +1397,7 @@ export async function fetchTelemetryWithFallback(): Promise<TelemetryPayload> {
       errorDetail: null,
     };
   } catch {
-    return offlineFallback;
+    return fetchLiveFinneyTelemetryFallback();
   }
 }
 

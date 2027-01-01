@@ -1,11 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
-import { resolveUpstreamBase } from "@/lib/gateway-proxy.mjs";
+import { DEFAULT_PUBLIC_GATEWAY_URL } from "@/lib/testnet-telemetry.mjs";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
 const ROUND_FILE = /^(index|epoch-\d{6,12})\.json$/;
 const MAX_BYTES = 4 * 1024 * 1024;
+
+function resolveRoundsUpstreamBase() {
+  const raw =
+    process.env.VANTAGE_ROUNDS_URL?.trim() ||
+    process.env.VANTAGE_API_BASE?.trim() ||
+    process.env.VANTAGE_GATEWAY_URL?.trim() ||
+    process.env.VANTAGE_API_URL?.trim() ||
+    DEFAULT_PUBLIC_GATEWAY_URL;
+  return raw.replace(/\/+$/, "");
+}
 
 /** The validator's public round logs, byte for byte, so the reader can check their SHA-256. */
 export async function GET(
@@ -15,7 +25,7 @@ export async function GET(
   const { file } = await context.params;
   if (!ROUND_FILE.test(file)) return NextResponse.json({ detail: "Not a round file" }, { status: 404 });
   try {
-    const upstream = await fetch(`${resolveUpstreamBase()}/rounds/${file}`, {
+    const upstream = await fetch(`${resolveRoundsUpstreamBase()}/rounds/${file}`, {
       cache: "no-store",
       redirect: "error",
       signal: AbortSignal.timeout(15_000),
@@ -27,7 +37,7 @@ export async function GET(
       headers: {
         "content-type": "application/json",
         "x-content-type-options": "nosniff",
-        "cache-control": file === "index.json" ? "public, s-maxage=60" : "public, s-maxage=3600",
+        "cache-control": file === "index.json" ? "public, s-maxage=30" : "public, s-maxage=3600",
       },
     });
   } catch {

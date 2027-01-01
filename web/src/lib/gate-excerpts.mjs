@@ -5,13 +5,13 @@
 export const GATE_EXCERPTS = {
   scan: {
     file: "rust/crates/vantage-services/src/gateway/scan.rs",
-    line: 1174,
+    line: 1176,
     lines: [
-      { n: 1173, t: "let genuine_div = !signals.is_empty()" },
-      { n: 1174, t: "    && cloaking_delta >= CLOAKING_DELTA_THRESHOLD" },
-      { n: 1175, t: "    && reg_status < 400" },
-      { n: 1176, t: "    && base_status < 400;" },
-      { n: 1177, t: "let cloaked = reg_malicious || genuine_div;" },
+      { n: 1175, t: "let genuine_div = !signals.is_empty()" },
+      { n: 1176, t: "    && cloaking_delta >= CLOAKING_DELTA_THRESHOLD" },
+      { n: 1177, t: "    && reg_status < 400" },
+      { n: 1178, t: "    && base_status < 400;" },
+      { n: 1179, t: "let cloaked = reg_malicious || genuine_div;" },
     ],
   },
   reward: {
@@ -27,13 +27,13 @@ export const GATE_EXCERPTS = {
   },
   guard: {
     file: "rust/crates/vantage-services/src/gateway/guard.rs",
-    line: 2446,
+    line: 2477,
     lines: [
-      { n: 2438, t: "if !reasons.is_empty() {" },
-      { n: 2439, t: "    return Ok(Json(json!({" },
-      { n: 2443, t: "        \"blocked\": true," },
-      { n: 2444, t: "        \"verdict\": \"BLOCKED\"," },
-      { n: 2446, t: "            \"code\": -32000," },
+      { n: 2469, t: "if !reasons.is_empty() {" },
+      { n: 2470, t: "    return Ok(Json(json!({" },
+      { n: 2474, t: "        \"blocked\": true," },
+      { n: 2475, t: "        \"verdict\": \"BLOCKED\"," },
+      { n: 2477, t: "            \"code\": -32000," },
     ],
   },
   rtt: {

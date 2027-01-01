@@ -811,12 +811,18 @@ class ScanRequest(BaseModel):
     target_region: str = Field(default="APAC-ID", min_length=2, max_length=24)
     force_refresh: bool = False
     live_probe: bool = False
+    residential_relay: bool = False
 
     @model_validator(mode="before")
     @classmethod
     def _alias_target_url(cls, data: Any) -> Any:
-        if isinstance(data, dict) and "url" not in data and "target_url" in data:
-            return {**data, "url": data["target_url"]}
+        if isinstance(data, dict):
+            updated = dict(data)
+            if "url" not in updated and "target_url" in updated:
+                updated["url"] = updated["target_url"]
+            if "residential_relay" not in updated and "compare_residential" in updated:
+                updated["residential_relay"] = updated["compare_residential"]
+            return updated
         return data
 
     @field_validator("url")
@@ -824,6 +830,22 @@ class ScanRequest(BaseModel):
     def _check_url(cls, v: str) -> str:
         sanitize_target_url(v)
         return v.strip()
+
+    @field_validator("target_region")
+    @classmethod
+    def _check_region(cls, v: str) -> str:
+        return _normalize_region(v)
+
+
+class SandboxRequest(BaseModel):
+    """Input payload for POST /v1/sandbox (custom JS + EVM/Solana calldata simulation)."""
+
+    url: str = Field(default="https://sandbox-payload.example/", max_length=2048)
+    target_region: str = Field(default="APAC-ID", min_length=2, max_length=24)
+    html_or_js: str = Field(default="", max_length=65536)
+    method: Optional[str] = Field(default=None, max_length=128)
+    params: Any = Field(default_factory=list)
+    claimed_intent: Optional[str] = Field(default=None, max_length=256)
 
     @field_validator("target_region")
     @classmethod
@@ -3649,7 +3671,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     if isinstance(cached_reg_vantage, dict)
                     else {}
                 )
-                return _format_scan_response(
+                resp = _format_scan_response(
                     domain=cached_row["domain"],
                     sanitized_url=cached_row["sanitized_url"],
                     stripped_params=stripped_params,
@@ -3674,6 +3696,28 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     consensus_slash24_count=int(consensus_meta.get("consensus_slash24_count", 0)),
                     miner_observations_count=consensus_meta.get("miner_observations_count"),
                 )
+                if req.residential_relay:
+                    opened_home = bool(
+                        isinstance(cached_reg_vantage, dict)
+                        and cached_reg_vantage.get("opened_from_home_network")
+                    )
+                    relay_cfg = bool(
+                        os.getenv("VANTAGE_MINER_ENDPOINTS", "").strip()
+                        or os.getenv("VANTAGE_MINER_BINDINGS", "").strip()
+                    )
+                    resp["residential_comparison"] = {
+                        "requested": True,
+                        "relay_configured": relay_cfg,
+                        "compared_from_home_network": opened_home,
+                        "consensus_slash24_count": int(consensus_meta.get("consensus_slash24_count", 0)),
+                        "cloaking_delta": float(cached_row["cloaking_delta"]),
+                        "status": (
+                            "compared_residential_vs_datacenter"
+                            if opened_home
+                            else ("relay_no_residential_miner_online" if relay_cfg else "relay_not_configured")
+                        ),
+                    }
+                return resp
 
         try:
             verdict = await _run_diff_probe(
@@ -3761,7 +3805,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             _logger.error("Failed to persist scan row: %s", exc)
             raise HTTPException(status_code=500, detail="Database error") from exc
 
-        return _format_scan_response(
+        resp = _format_scan_response(
             domain=domain,
             sanitized_url=sanitized_url,
             stripped_params=stripped_params,
@@ -3786,6 +3830,26 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             consensus_slash24_count=int(verdict.get("consensus_slash24_count", 0)),
             miner_observations_count=verdict.get("miner_observations_count"),
         )
+        if req.residential_relay:
+            reg_v = verdict.get("regional_vantage") or {}
+            opened_home = bool(isinstance(reg_v, dict) and reg_v.get("opened_from_home_network"))
+            relay_cfg = bool(
+                os.getenv("VANTAGE_MINER_ENDPOINTS", "").strip()
+                or os.getenv("VANTAGE_MINER_BINDINGS", "").strip()
+            )
+            resp["residential_comparison"] = {
+                "requested": True,
+                "relay_configured": relay_cfg,
+                "compared_from_home_network": opened_home,
+                "consensus_slash24_count": int(verdict.get("consensus_slash24_count", 0)),
+                "cloaking_delta": float(verdict["cloaking_delta"]),
+                "status": (
+                    "compared_residential_vs_datacenter"
+                    if opened_home
+                    else ("relay_no_residential_miner_online" if relay_cfg else "relay_not_configured")
+                ),
+            }
+        return resp
 
     @application.get("/v1/feed")
     def threat_feed(
@@ -4251,6 +4315,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         url: str = Query(..., min_length=1, max_length=2048),
         region: Optional[str] = Query(default=None, min_length=2, max_length=24),
         target_region: Optional[str] = Query(default=None, min_length=2, max_length=24),
+        residential: bool = Query(default=False),
+        compare_residential: bool = Query(default=False),
     ) -> Dict[str, Any]:
         _enforce_read_rate_limit(request)
         try:
@@ -4287,6 +4353,29 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 norm_region,
             ):
                 res["auto_scan_queued"] = True
+        if residential or compare_residential:
+            has_miners = bool(
+                os.getenv("VANTAGE_MINER_ENDPOINTS", "").strip()
+                or os.getenv("VANTAGE_MINER_BINDINGS", "").strip()
+            )
+            from_home = res.get("execution_mode") == "validator_consensus" and bool(res.get("cached"))
+            queued = bool(res.get("auto_scan_queued"))
+            res["residential_comparison"] = {
+                "requested": True,
+                "region": norm_region,
+                "relay_configured": has_miners,
+                "compared_from_home_network": from_home,
+                "auto_scan_queued": queued,
+                "status": (
+                    "compared_from_home_network"
+                    if from_home
+                    else (
+                        "residential_autoscan_queued"
+                        if queued
+                        else ("relay_awaiting_residential_observation" if has_miners else "relay_not_configured")
+                    )
+                ),
+            }
         return res
 
     async def _maybe_run_eth_call_simulation(method: str, params: Any) -> Dict[str, Any]:
@@ -5013,6 +5102,52 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             "proof": proof_entry["proof"],
             "record": rec,
             "verify_threat_calldata": "0x" + calldata.hex(),
+        }
+
+    @application.post("/v1/sandbox")
+    async def sandbox_evaluate(req: SandboxRequest, request: Request) -> Dict[str, Any]:
+        _enforce_read_rate_limit(request)
+        raw_payload = req.html_or_js.strip()
+        html_doc = (
+            raw_payload
+            if ("<script" in raw_payload.lower() or "<html" in raw_payload.lower())
+            else f"<!doctype html><html><body><script>{raw_payload}</script></body></html>"
+        )
+        html_analysis = analyze_html(html_doc)
+        js_analysis = analyze_script_js(raw_payload)
+        signals = list(dict.fromkeys([*html_analysis.signals, *js_analysis.signals]))
+        sim_method = (req.method or "").strip()
+        if not sim_method:
+            lower_all = f"{' '.join(signals)} {raw_payload}".lower()
+            if "solana" in lower_all or "setauthority" in lower_all:
+                sim_method = "solana_signAllTransactions"
+            elif "permit2" in lower_all or "seaport" in lower_all or "0x30f28b7a" in lower_all or "0xfb0f3ee1" in lower_all:
+                sim_method = "eth_signTypedData_v4"
+            else:
+                sim_method = "eth_sendTransaction"
+        tier0 = simulate_tier0_local(
+            method=sim_method,
+            params=req.params,
+            origin=req.url,
+            claimed_intent=req.claimed_intent or "Interact with dApp",
+        )
+        is_cloaked = bool(html_analysis.is_malicious or js_analysis.is_malicious or tier0.get("blocked"))
+        risk_score = max(
+            float(html_analysis.risk_score),
+            float(js_analysis.risk_score),
+            float(tier0.get("risk_score", 0.0)),
+        )
+        return {
+            "ok": True,
+            "engine": "vantage-py",
+            "target_url": req.url,
+            "target_region": req.target_region,
+            "is_cloaked": is_cloaked,
+            "verdict": "CLOAKED_DRAINER" if is_cloaked else "CLEAN_CONSISTENT",
+            "cloaking_delta": round(max(0.85, risk_score), 4) if is_cloaked else 0.0,
+            "risk_score": round(min(1.0, risk_score), 4),
+            "drainer_signals": signals,
+            "deterministic_simulation": tier0,
         }
 
     @application.post("/mcp")

@@ -777,8 +777,8 @@ export function FindingsAndComparisonSection({
 
   const livePillsRow1 = useMemo(() => {
     const base = [
-      "NetUID 682 · CRv3 settled Dec 15",
-      "8 UIDs · UID 4/6/7 earned Dec 15",
+      "NetUID 682 · CRv3 Live",
+      "8 UIDs · Finney Metagraph",
       "8 Region Codes · <32 KB .tlsn",
       "77/77 Foundry · Merkle v3",
       "TLS cap <= 25 ms · geo-RTT + 45 ms",
@@ -1276,7 +1276,7 @@ export function FindingsAndComparisonSection({
                 On-Chain Verifiable Proof Strip
               </span>
               <span className="rounded-chip border border-green/35 bg-[#16261c] px-2 py-0.5 font-mono text-[10.5px] font-medium text-green">
-                Finney NetUID 682 · #{(liveBlock ?? 8664964).toLocaleString()}
+                Finney NetUID 682{liveBlock ? ` · #${liveBlock.toLocaleString()}` : ""}
               </span>
               <span className="rounded-chip border border-white/[.1] bg-[#0b0b0d] px-2 py-0.5 font-mono text-[10.5px] text-muted">
                 77/77 Foundry v3

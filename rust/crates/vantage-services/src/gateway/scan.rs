@@ -76,6 +76,8 @@ pub(crate) struct ScanRequestRaw {
     force_refresh: bool,
     #[serde(default)]
     live_probe: bool,
+    #[serde(default, alias = "compare_residential")]
+    residential_relay: bool,
 }
 
 fn default_region_id() -> String {
@@ -1600,7 +1602,245 @@ pub(crate) async fn scan_url(
         &drainer_signals,
         &regional_vantage,
     );
+    if req.residential_relay {
+        attach_residential_comparison(
+            &mut response,
+            &state.cfg,
+            &regional_vantage,
+            cloaking_delta,
+            consensus_slash24_count,
+        );
+    }
     Ok(Json(response))
+}
+
+fn attach_residential_comparison(
+    response: &mut Value,
+    cfg: &GatewayConfig,
+    regional_vantage: &Value,
+    cloaking_delta: f64,
+    consensus_slash24_count: usize,
+) {
+    let opened_from_home = regional_vantage
+        .get("opened_from_home_network")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let relay_configured = has_miners(cfg);
+    let status = if opened_from_home {
+        "compared_residential_vs_datacenter"
+    } else if relay_configured {
+        "relay_no_residential_miner_online"
+    } else {
+        "relay_not_configured"
+    };
+    if let Some(obj) = response.as_object_mut() {
+        obj.insert(
+            "residential_comparison".to_string(),
+            json!({
+                "requested": true,
+                "relay_configured": relay_configured,
+                "compared_from_home_network": opened_from_home,
+                "consensus_slash24_count": consensus_slash24_count,
+                "cloaking_delta": cloaking_delta,
+                "status": status,
+            }),
+        );
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct SandboxRequestRaw {
+    #[serde(default = "default_sandbox_url")]
+    url: String,
+    #[serde(default)]
+    target_region: Option<String>,
+    #[serde(default)]
+    html_or_js: String,
+    #[serde(default)]
+    method: Option<String>,
+    #[serde(default)]
+    params: Value,
+    #[serde(default)]
+    claimed_intent: Option<String>,
+}
+
+fn default_sandbox_url() -> String {
+    "https://sandbox-payload.example/".to_string()
+}
+
+pub(crate) async fn sandbox_evaluate(
+    State(state): State<GatewayState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(req): Json<SandboxRequestRaw>,
+) -> Result<Json<Value>, ApiErr> {
+    check_sliding_bucket(
+        &state.read_rate_buckets,
+        &format!(
+            "sandbox:{}",
+            client_ip_str(&state.cfg, &headers, Some(peer_addr))
+        ),
+        state.cfg.read_rate_limit_per_min,
+    )?;
+
+    let target_url = if req.url.trim().is_empty() {
+        default_sandbox_url()
+    } else {
+        req.url.trim().to_string()
+    };
+    let region = normalize_region(req.target_region.as_deref().unwrap_or("APAC-ID"))
+        .map_err(|e| api_err(StatusCode::UNPROCESSABLE_ENTITY, e))?;
+    let raw_payload = req.html_or_js.trim().to_string();
+    let html_doc = if raw_payload.is_empty() {
+        "<html><body><p>Empty payload</p></body></html>".to_string()
+    } else if raw_payload.to_ascii_lowercase().contains("<script")
+        || raw_payload.to_ascii_lowercase().contains("<html")
+    {
+        raw_payload.clone()
+    } else {
+        format!("<!doctype html><html><body><script>{raw_payload}</script></body></html>")
+    };
+
+    let method_opt = req
+        .method
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+    let params_val = req.params.clone();
+    let claimed_intent = req.claimed_intent.clone();
+    let url_c = target_url.clone();
+    let region_c = region.clone();
+
+    let out = tokio::task::spawn_blocking(move || -> Value {
+        let opts = vantage_jsbox::JsBoxOptions {
+            url: url_c.clone(),
+            ..Default::default()
+        };
+        let js_report = vantage_jsbox::run_page(&html_doc, &opts);
+        let html_analysis = analyze_html(&html_doc);
+        let js_analysis = analyze_script_js(&raw_payload);
+        let mut signals: Vec<String> = html_analysis.signals.clone();
+        for sig in js_analysis.signals {
+            if !signals.contains(&sig) {
+                signals.push(sig);
+            }
+        }
+        for finding in &js_report.findings {
+            if !signals.contains(&finding.rule) {
+                signals.push(finding.rule.clone());
+            }
+        }
+
+        let mut rpc_calls: Vec<Value> = js_report
+            .wallet_calls
+            .iter()
+            .map(|c| {
+                json!({
+                    "method": c.method,
+                    "params": c.params,
+                    "claimed_intent": claimed_intent.clone().unwrap_or_else(|| "Claim / Interact".to_string()),
+                })
+            })
+            .collect();
+
+        if let Some(ref m) = method_opt {
+            rpc_calls.insert(
+                0,
+                json!({
+                    "method": m,
+                    "params": params_val,
+                    "claimed_intent": claimed_intent.clone().unwrap_or_else(|| "Sign Transaction".to_string()),
+                }),
+            );
+        }
+
+        let sim = vantage_core::tier0_sim::simulate_scan_ground_truth(
+            &url_c,
+            &signals,
+            &rpc_calls,
+            &html_doc,
+        )
+        .or_else(|| {
+            method_opt.as_ref().map(|m| {
+                vantage_core::tier0_sim::simulate_tier0(
+                    &vantage_core::tier0_sim::Tier0SimulationRequest {
+                        method: m.clone(),
+                        params: params_val.clone(),
+                        origin: Some(url_c.clone()),
+                        claimed_intent: claimed_intent.clone(),
+                        known_counterparties: Vec::new(),
+                    },
+                )
+            })
+        });
+
+        let sim_blocked = sim.as_ref().is_some_and(|s| s.blocked);
+        let is_cloaked = js_report.malicious
+            || html_analysis.is_malicious
+            || js_analysis.is_malicious
+            || sim_blocked;
+        let risk_score = html_analysis
+            .risk_score
+            .max(js_analysis.risk_score)
+            .max(sim.as_ref().map_or(0.0, |s| s.risk_score))
+            .max(if js_report.malicious { 0.92 } else { 0.0 });
+        let cloaking_delta = if is_cloaked {
+            (0.85f64).max(risk_score).min(1.0)
+        } else {
+            0.0
+        };
+        let ev_hash = compute_gateway_evidence_hash(
+            &url_c,
+            &region_c,
+            "0x0000000000000000000000000000000000000000000000000000000000000000",
+            &html_analysis.dom_hash,
+            &signals,
+        );
+
+        json!({
+            "ok": true,
+            "engine": "vantage-rs",
+            "target_url": url_c,
+            "target_region": region_c,
+            "is_cloaked": is_cloaked,
+            "verdict": if is_cloaked { "CLOAKED_DRAINER" } else { "CLEAN_CONSISTENT" },
+            "cloaking_delta": round_4(cloaking_delta),
+            "risk_score": round_4(risk_score.min(1.0)),
+            "drainer_signals": signals,
+            "evidence_hash": ev_hash,
+            "jsbox": {
+                "engine": js_report.engine,
+                "honey_account": js_report.honey_account,
+                "scripts_run": js_report.scripts_run,
+                "wallet_calls": js_report.wallet_calls,
+                "findings": js_report.findings,
+                "malicious": js_report.malicious,
+                "memory_used_bytes": js_report.memory_used_bytes,
+                "memory_limit_bytes": js_report.memory_limit_bytes,
+                "elapsed_us": js_report.elapsed_us,
+                "errors": js_report.errors,
+            },
+            "deterministic_simulation": sim.map(|s| json!({
+                "engine": s.engine,
+                "tier_executed": s.tier_executed,
+                "chain": s.chain,
+                "vector": s.vector,
+                "verdict": s.verdict,
+                "blocked": s.blocked,
+                "risk_score": s.risk_score,
+                "state_diff": s.state_diff,
+                "intent_mismatch": s.intent_mismatch,
+                "domainless_firewall": s.domainless_firewall,
+                "reasons": s.reasons,
+                "latency_us": s.latency_us,
+            })),
+        })
+    })
+    .await
+    .map_err(|e| join_err("sandbox_evaluate", e))?;
+
+    Ok(Json(out))
 }
 
 fn attach_scan_deterministic_simulation(

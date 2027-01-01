@@ -594,7 +594,7 @@ export function ProductHubSection() {
                   <div className="mt-6 rounded-card border border-white/[.07] bg-inner-grad p-5 text-left">
                     <div className="grid grid-cols-2 gap-3 font-mono text-[12px] sm:grid-cols-4">
                       {[
-                        { reg: "APAC-ID", city: "Jakarta", bound: "Home miner, scored Dec 15" },
+                        { reg: "APAC-ID", city: "Jakarta", bound: "Residential CGNAT + Azure ID" },
                         { reg: "APAC-SG", city: "Singapore", bound: "Held by a Hong Kong VM" },
                         { reg: "APAC-VN", city: "Ho Chi Minh", bound: "No miner yet" },
                         { reg: "EU-DE", city: "Frankfurt", bound: "No miner yet" },

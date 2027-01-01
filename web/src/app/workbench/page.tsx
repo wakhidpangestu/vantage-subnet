@@ -24,6 +24,10 @@ const TelemetryBoard = dynamic(
   () => import("@/components/TelemetryBoard").then((m) => m.TelemetryBoard),
   { loading: () => <div className="mx-auto max-w-[1240px] min-h-[760px] px-4 md:px-6" /> },
 );
+const PayloadSandboxPanel = dynamic(
+  () => import("@/components/PayloadSandboxPanel").then((m) => m.PayloadSandboxPanel),
+  { loading: () => <div className="mx-auto max-w-[1240px] min-h-[760px] px-4 md:px-6" /> },
+);
 const YumaSimulatorPanel = dynamic(
   () => import("@/components/YumaSimulatorPanel").then((m) => m.YumaSimulatorPanel),
   { loading: () => <div className="mx-auto max-w-[1240px] min-h-[760px] px-4 md:px-6" /> },
@@ -33,7 +37,7 @@ const PreClickGuardShowcase = dynamic(
   { loading: () => <div className="mx-auto max-w-[1240px] min-h-[760px] px-4 md:px-6" /> },
 );
 
-type WorkbenchTab = "inspector" | "telemetry" | "simulator" | "guard";
+type WorkbenchTab = "inspector" | "sandbox" | "telemetry" | "simulator" | "guard";
 
 const VALID_REGIONS: readonly VantageRegion[] = [
   "APAC-ID",
@@ -53,9 +57,10 @@ const WORKBENCH_TABS: {
   endpoint: string;
   icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
 }[] = [
-  { id: "inspector", label: "Inspector", shortLabel: "Inspector", endpoint: "POST /v1/scan", icon: SfInspectorIcon },
+  { id: "inspector", label: "Inspector", shortLabel: "Inspect", endpoint: "POST /v1/scan", icon: SfInspectorIcon },
+  { id: "sandbox", label: "Sandbox", shortLabel: "Sandbox", endpoint: "POST /api/sandbox", icon: SfGuardShieldIcon },
   { id: "telemetry", label: "Telemetry", shortLabel: "Telemetry", endpoint: "GET /v1/telemetry", icon: SfTelemetryGlobeIcon },
-  { id: "simulator", label: "Simulator", shortLabel: "Simulator", endpoint: "POST /v1/simulate", icon: SfSimulatorSlidersIcon },
+  { id: "simulator", label: "Simulator", shortLabel: "Sim", endpoint: "POST /v1/simulate", icon: SfSimulatorSlidersIcon },
   { id: "guard", label: "RPC Guard", shortLabel: "Guard", endpoint: "POST /v1/rpc", icon: SfGuardShieldIcon },
 ];
 
@@ -112,17 +117,27 @@ function WorkbenchShell() {
 
   const runtime = resolveEngineRuntime(health?.engine ?? telemetry?.engine);
   const gatewayStatus =
-    health === undefined ? "connecting" : health === null ? "snapshot" : "online";
+    health === undefined
+      ? "connecting"
+      : health === null
+        ? subnetStatus?.statusMode === "live_gateway"
+          ? "gateway_live"
+          : subnetStatus?.statusMode === "live_finney_rpc"
+            ? "finney_rpc"
+            : "offline"
+        : "online";
   const activeMinersDisplay =
     health && telemetry && telemetry.executionMode !== "offline_demo"
       ? String(telemetry.miners.length)
-      : String(subnetStatus?.minersCount ?? 8);
+      : subnetStatus?.minersCount
+        ? String(subnetStatus.minersCount)
+        : "--";
   const resolvedEpoch =
     (telemetry && telemetry.executionMode !== "offline_demo" ? telemetry.epoch : null) ??
     health?.epoch ??
     subnetStatus?.epoch ??
-    28;
-  const epochLabel = `Epoch #${resolvedEpoch}`;
+    null;
+  const epochLabel = resolvedEpoch !== null ? `Epoch #${resolvedEpoch}` : "Epoch --";
   const flaggedCount = feed && !feed.isOfflineFallback ? feed.items.length : null;
 
   const inspectorKeySeed = useMemo(() => {
@@ -184,11 +199,11 @@ function WorkbenchShell() {
         <section className="border-b border-white/[.07] bg-[#0b0b0d]/90">
           <div className="mx-auto max-w-[1240px] px-4 py-2.5 md:px-6 md:py-3.5">
             <div className="flex flex-col justify-between gap-2.5 lg:flex-row lg:items-center lg:gap-4">
-              {/* Left 4-Mode Apple-Style Segmented Control */}
+              {/* Left 5-Mode Apple-Style Segmented Control */}
               <div
                 role="tablist"
                 aria-label="Workbench modules"
-                className="grid w-full grid-cols-4 gap-1 rounded-[14px] border border-white/[.08] bg-[#141417] p-1 md:inline-flex md:w-auto md:items-center md:gap-1 md:rounded-full"
+                className="grid w-full grid-cols-5 gap-1 rounded-[14px] border border-white/[.08] bg-[#141417] p-1 md:inline-flex md:w-auto md:items-center md:gap-1 md:rounded-full"
               >
                 {WORKBENCH_TABS.map((tab) => {
                   const Icon = tab.icon;
@@ -253,27 +268,39 @@ function WorkbenchShell() {
                   <span className="inline-flex min-w-0 items-center gap-1.5">
                     <span
                       className={`size-1.5 shrink-0 rounded-full ${
-                        health ? "animate-pulse bg-green shadow-[0_0_8px_var(--green)]" : "bg-mint"
+                        health || gatewayStatus === "gateway_live"
+                          ? "animate-pulse bg-green shadow-[0_0_8px_var(--green)]"
+                          : gatewayStatus === "finney_rpc"
+                            ? "bg-green"
+                            : "bg-mint"
                       }`}
                       aria-hidden="true"
                     />
                     <span className="truncate font-medium text-fg md:hidden">
-                      {gatewayStatus === "snapshot"
-                        ? "Snapshot #682"
-                        : gatewayStatus === "connecting"
-                          ? "Connecting..."
-                          : runtime.isRust
-                            ? "Rust GW"
-                            : runtime.isPython
-                              ? "Python GW"
-                              : "Gateway"}
+                      {gatewayStatus === "gateway_live"
+                        ? "Live #682"
+                        : gatewayStatus === "finney_rpc"
+                          ? "Finney #682"
+                          : gatewayStatus === "offline"
+                            ? "Gateway Off"
+                            : gatewayStatus === "connecting"
+                              ? "Connecting..."
+                              : runtime.isRust
+                                ? "Rust GW"
+                                : runtime.isPython
+                                  ? "Python GW"
+                                  : "Gateway"}
                     </span>
                     <span className="hidden truncate font-medium text-fg md:inline">
-                      {gatewayStatus === "snapshot"
-                        ? "Dec 15 snapshot"
-                        : gatewayStatus === "connecting"
-                          ? "Connecting..."
-                          : runtime.label}
+                      {gatewayStatus === "gateway_live"
+                        ? subnetStatus?.gateway?.engine || "Live NetUID 682"
+                        : gatewayStatus === "finney_rpc"
+                          ? "Finney RPC Live"
+                          : gatewayStatus === "offline"
+                            ? "Gateway Offline"
+                            : gatewayStatus === "connecting"
+                              ? "Connecting..."
+                              : runtime.label}
                     </span>
                   </span>
                   <span aria-hidden="true" className="text-white/20">
@@ -343,6 +370,8 @@ function WorkbenchShell() {
                   onScanCompleted={handleScanCompleted}
                 />
               )}
+
+              {activeTab === "sandbox" && <PayloadSandboxPanel />}
 
               {activeTab === "telemetry" && (
                 <TelemetryBoard
